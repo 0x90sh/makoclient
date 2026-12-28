@@ -193,6 +193,7 @@ public final class Oracle {
 	private long tickStart;
 	private final List<Entity> targets = new ArrayList<>();
 	private Entity mounted;
+	private boolean inventoryLogged;
 	private GameType modeNow = GameType.SURVIVAL;
 	private boolean abilitiesTouched;
 	private final List<Object[]> modifiersAdded = new ArrayList<>();
@@ -1418,6 +1419,7 @@ public final class Oracle {
 			for (Scenario.MapSpec spec : target.maps) {
 				createMap(world, spec);
 			}
+			logFirstInventory(player);
 			player.getInventory().clearContent();
 			player.containerMenu.setCarried(ItemStack.EMPTY);
 			player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
@@ -4596,5 +4598,29 @@ public final class Oracle {
 
 	private static void log(String message) {
 		System.out.println("[mako-oracle] " + message);
+	}
+
+	/** What a player has in a world that was just created, before the first scenario takes it away. */
+	private void logFirstInventory(ServerPlayer player) {
+		if (inventoryLogged) {
+			return;
+		}
+		inventoryLogged = true;
+		int stacks = 0;
+		for (int slot = 0; slot < 36; slot++) {
+			ItemStack stack = player.getInventory().getItem(slot);
+			if (!stack.isEmpty()) {
+				stacks++;
+				log("fresh world, slot " + slot + ": " + stack);
+			}
+		}
+		for (EquipmentSlot slot : EquipmentSlot.values()) {
+			ItemStack stack = player.getItemBySlot(slot);
+			if (!stack.isEmpty()) {
+				stacks++;
+				log("fresh world, " + slot + ": " + stack);
+			}
+		}
+		log("fresh world: " + stacks + " stacks in the inventory");
 	}
 }
