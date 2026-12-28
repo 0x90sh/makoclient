@@ -2562,15 +2562,15 @@ impl EntitiesV774Client {
                 let mats = &self.part_mats.0;
                 let glint = crate::v774_hud::glints(stack, &world.registries);
                 let layers = self.custom_armour.layers(id, piece);
-                for (index, layer) in layers.iter().enumerate() {
-                    let grow = index as f32 * ARMOUR_OVERLAY_GROW;
+                for (over, layer) in (0u8..=u8::MAX).zip(layers) {
                     let (Some(cell), Some(tint)) =
                         (self.trims.cell(layer.look()), layer.tint(stack))
                     else {
                         continue;
                     };
-                    model.armour_quads(mats, piece, grow, &mut self.armour_quads);
+                    model.armour_quads(mats, piece, 0.0, &mut self.armour_quads);
                     place(&mut self.armour_quads);
+                    armour::lay_over(&mut self.armour_quads, over, None);
                     let quads = &self.armour_quads;
                     mesh.push_tinted(quads, false, cell, ARMOUR_TEX_SIZE, 1.0, false, tint);
                     if glint {
@@ -2581,9 +2581,10 @@ impl EntitiesV774Client {
                 let trim = trims::trim_of(stack, &world.registries, id, piece.leggings_layer())
                     .filter(|_| !layers.is_empty());
                 if let Some(cell) = trim.and_then(|look| self.trims.cell(look)) {
-                    let grow = ARMOUR_TRIM_GROW.max(layers.len() as f32 * ARMOUR_OVERLAY_GROW);
-                    model.armour_quads(mats, piece, grow, &mut self.armour_quads);
+                    let over = u8::try_from(layers.len()).unwrap_or(u8::MAX).max(2);
+                    model.armour_quads(mats, piece, 0.0, &mut self.armour_quads);
                     place(&mut self.armour_quads);
+                    armour::lay_over(&mut self.armour_quads, over, None);
                     let quads = &self.armour_quads;
                     mesh.push(quads, false, cell, ARMOUR_TEX_SIZE, 1.0, false);
                     if glint {
@@ -4440,14 +4441,14 @@ impl EntitiesV774Client {
                 let mats = &self.part_mats.0;
                 let glint = crate::v774_hud::glints(stack, &world.registries);
                 let layers = self.custom_armour.layers(id, piece);
-                for (index, layer) in layers.iter().enumerate() {
-                    let grow = index as f32 * ARMOUR_OVERLAY_GROW;
+                for (over, layer) in (0u8..=u8::MAX).zip(layers) {
                     let (Some(cell), Some(tint)) =
                         (self.trims.cell(layer.look()), layer.tint(stack))
                     else {
                         continue;
                     };
-                    model.armour_quads(mats, piece, grow, &mut self.armour_quads);
+                    model.armour_quads(mats, piece, 0.0, &mut self.armour_quads);
+                    armour::lay_over(&mut self.armour_quads, over, Some(camera.eye_offset()));
                     let quads = &self.armour_quads;
                     mesh.push_tinted(quads, false, cell, ARMOUR_TEX_SIZE, brightness, false, tint);
                     if glint {
@@ -4458,8 +4459,9 @@ impl EntitiesV774Client {
                 let trim = trims::trim_of(stack, &world.registries, id, piece.leggings_layer())
                     .filter(|_| !layers.is_empty());
                 if let Some(cell) = trim.and_then(|look| self.trims.cell(look)) {
-                    let grow = ARMOUR_TRIM_GROW.max(layers.len() as f32 * ARMOUR_OVERLAY_GROW);
-                    model.armour_quads(mats, piece, grow, &mut self.armour_quads);
+                    let over = u8::try_from(layers.len()).unwrap_or(u8::MAX).max(2);
+                    model.armour_quads(mats, piece, 0.0, &mut self.armour_quads);
+                    armour::lay_over(&mut self.armour_quads, over, Some(camera.eye_offset()));
                     let quads = &self.armour_quads;
                     mesh.push(quads, false, cell, ARMOUR_TEX_SIZE, brightness, false);
                     if glint {
