@@ -1127,6 +1127,9 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
             | "fishing_rod_cast"
             | "elytra_broken"
             | "tooting_goat_horn"
+            // Its definition lists the one in the hand as its fallback, like a spear's.
+            | "spyglass"
+            | "spyglass_in_hand"
     ) {
         return bake_model_v774(read, &format!("item/{item}"));
     }

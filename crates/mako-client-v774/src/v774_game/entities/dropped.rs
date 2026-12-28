@@ -436,12 +436,7 @@ impl DroppedItems {
                         hand != super::worn_head::HEAD || super::worn_head::is_item_head(name)
                     })
                 {
-                    let name = if hand == super::worn_head::HEAD {
-                        &name
-                    } else {
-                        hand_model(&name)
-                    };
-                    self.ensure(name, bake);
+                    self.ensure(hand_model(&name), bake);
                 }
             }
             let name = || world.entity_kind_name(entity.kind);
@@ -923,7 +918,10 @@ impl DroppedItems {
         mesh: &mut EntityMeshV774,
     ) {
         let (name, colour) = split_colour(name);
-        let Some((item, slot)) = self.models.named(name).and_then(Baked::drawable) else {
+        let Some(baked) = self.models.named(name) else {
+            return;
+        };
+        let Some((item, slot)) = baked.drawable() else {
             return;
         };
         let sprite = &item.sprite;
@@ -933,13 +931,7 @@ impl DroppedItems {
             * Mat4::from_scale(Vec3::new(0.625, -0.625, -0.625))
             * display_matrix(&sprite.model.head);
         self.quads.clear();
-        held_quads(
-            matrix,
-            &sprite.model,
-            HELD_ATLAS as f32,
-            Mat3::IDENTITY,
-            &mut self.quads,
-        );
+        push_quads(baked, item, matrix, None, &mut self.quads);
         push_item(&self.quads, sprite, colour, slot, brightness, mesh);
     }
 
