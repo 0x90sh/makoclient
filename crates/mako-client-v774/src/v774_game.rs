@@ -9653,7 +9653,7 @@ impl Game {
                     .as_ref()
                     .map_or(0, |gfx| gfx.renderer.world().stats().visible_sections),
                 distance: u32::from(self.base_quality().render_distance),
-                tall: self.world.dimension.height as u32 / 16,
+                tall: self.world.dimension.height / 16,
                 waiting: self.dirty.len() + flying,
                 uploads,
                 builders,
