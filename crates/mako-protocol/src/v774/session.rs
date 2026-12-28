@@ -2989,7 +2989,8 @@ mod tests {
     }
 
     /// `online_rejoin` in `scenarios/1.21.11-network`, and `online_no_encryption`: without
-    /// encryption the real client announces nothing, although it has a key.
+    /// encryption the real client announces nothing, although it has a key. A Respawn is no Login:
+    /// the chat session goes on (not recorded).
     #[test]
     fn every_login_starts_a_chat_session_and_only_with_encryption() {
         use super::super::hud::serverbound as hsb;
@@ -3012,6 +3013,11 @@ mod tests {
                     } else {
                         play_sb::ClientTickEnd::decode(&s.read()).unwrap();
                     }
+                    s.send(&super::super::play::clientbound::Respawn {
+                        spawn: super::super::play::tests::login().spawn,
+                        copy_metadata: 0,
+                    });
+                    play_sb::ClientTickEnd::decode(&s.read()).unwrap();
                     let line = hsb::ChatMessage::decode(&s.read()).unwrap();
                     assert_eq!(line.signature.is_some(), encrypts);
                     play_sb::ClientTickEnd::decode(&s.read()).unwrap();
@@ -3033,6 +3039,12 @@ mod tests {
                 assert!(!sender.has_chat_signing());
                 sender.end_tick().unwrap();
                 sender.joined();
+                sender.end_tick().unwrap();
+                assert!(matches!(
+                    play.next_event(&options).unwrap(),
+                    PlayEvent::Respawn(_)
+                ));
+                assert_eq!(sender.has_chat_signing(), encrypts);
                 sender.end_tick().unwrap();
                 sender.send_chat("hello").unwrap();
                 sender.end_tick().unwrap();
