@@ -7,6 +7,7 @@ use std::borrow::Cow;
 use std::collections::hash_map::Entry;
 
 use glam::{DVec3, Mat4, Vec3};
+use mako_assets::Place;
 use mako_physics_v774::{Aabb, CollisionWorld, Shot, ShotKind};
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_render::v774::shot_objects::{self as models, WIND_CELL_SIZE};
@@ -146,7 +147,7 @@ pub fn item<'a>(world: &'a World, entity: &Entity, kind: &str) -> Option<Cow<'a,
         _ => return None,
     };
     if let Some(stack) = stack_of(entity).filter(|stack| !stack.is_empty()) {
-        return item_look(world, stack);
+        return item_look(world, stack, Place::Ground);
     }
     let id = world.registries.item_id(default)?;
     world.item_name(i32::try_from(id).ok()?).map(Cow::Borrowed)

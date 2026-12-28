@@ -7,12 +7,13 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use glam::{Mat4, Vec3};
+use mako_assets::Place;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_render::v774::{EntityMeshV774, MobPose};
 use mako_world_v774::{Entity, World};
 
 use super::dropped::{MAIN_HAND, OFF_HAND};
-use super::{EntitiesV774Client, item_look};
+use super::{EntitiesV774Client, arm_place, item_look};
 use crate::v774_hand::{hand_model, split_colour};
 
 /// The kinds that show the item as it lies on the ground, in their main hand's place.
@@ -180,7 +181,11 @@ impl EntitiesV774Client {
         else {
             return;
         };
-        let Some(item) = item_look(world, stack) else {
+        let shown = match hold {
+            Hold::Ground(_) => Place::Ground,
+            Hold::Fist(_) => arm_place(world, entity, hand),
+        };
+        let Some(item) = item_look(world, stack, shown) else {
             return;
         };
         let item = item.as_ref();

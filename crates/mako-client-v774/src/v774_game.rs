@@ -6647,7 +6647,7 @@ impl Game {
                     self.entities.item_arrived(name, sprite);
                     arrivals += 1;
                 }
-                let baker = &mut self.item_baker;
+                let (baker, files) = (&mut self.item_baker, &self.assets.files);
                 self.entities.prepare_items(
                     &self.world,
                     [eye.x, eye.y, eye.z],
@@ -6655,7 +6655,7 @@ impl Game {
                     &mut |name| match item_source(name, registry) {
                         None => Bake::done(None),
                         Some(source) => {
-                            if baker.ask(name, source) {
+                            if baker.ask(name, source, files) {
                                 Bake::Ordered
                             } else {
                                 Bake::Later
@@ -8638,6 +8638,9 @@ impl Game {
         self.forget_meshes();
         self.hand.forget_items();
         self.entities.forget_hanging_pictures();
+        // What the baker still has belongs to the packs before.
+        self.item_baker = item_baker::ItemBaker::default();
+        self.entities.forget_items();
         self.sounds.reload(stack);
         let locale = v774_settings::locale(&self.options);
         let lang = if locale == "en_us" {

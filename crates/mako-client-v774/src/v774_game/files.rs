@@ -33,6 +33,12 @@ impl GameFiles {
         self.with(self.packs.to_vec(), work)
     }
 
+    /// The jar with the resource packs of the assets on top, for a thread of its own.
+    pub fn copy(&self) -> Option<VersionJar> {
+        let held = self.jar.lock().unwrap_or_else(PoisonError::into_inner);
+        Some(held.as_ref()?.clone().with_packs(self.packs.to_vec()))
+    }
+
     /// The file at `path` as the game ships it.
     pub fn read(&self, path: &str) -> Option<Vec<u8>> {
         self.plain(|jar| jar.read(path).ok())

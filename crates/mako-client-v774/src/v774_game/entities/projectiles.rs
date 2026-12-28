@@ -6,6 +6,7 @@
 use std::borrow::Cow;
 
 use glam::Vec3;
+use mako_assets::Place;
 use mako_physics_v774::{
     Aabb, CollisionWorld, Projectile, ProjectileKind, ProjectilePose, ServerState,
 };
@@ -86,7 +87,7 @@ pub fn default_item(entity_name: &str) -> Option<&'static str> {
 /// The item a thrown-item projectile shows, a potion in the colour of its effects.
 pub fn thrown_item<'a>(world: &'a World, entity: &Entity, name: &str) -> Option<Cow<'a, str>> {
     stack_of(entity)
-        .and_then(|stack| item_look(world, stack))
+        .and_then(|stack| item_look(world, stack, Place::Ground))
         .or_else(|| {
             let item = default_item(name)?;
             // Hand back the registry's own string, so the caller may keep it.
