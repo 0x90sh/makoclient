@@ -37,6 +37,7 @@ const ARMOR_STAND: usize = 5;
 /// The fixture's chunks: empty, or with stone in the lowest four layers above height 0.
 #[derive(Default)]
 struct Chunks {
+    sent: HashSet<(i32, i32)>,
     floor: HashSet<(i32, i32)>,
 }
 
@@ -57,7 +58,7 @@ impl CollisionWorld for Chunks {
     }
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
-        self.floor.contains(&(chunk_x, chunk_z))
+        self.sent.contains(&(chunk_x, chunk_z))
     }
 }
 
@@ -147,7 +148,7 @@ impl Client {
     /// Empties the world when our client does.
     fn change_world(&mut self, event: &PlayEvent) {
         if opens_new_world(&mut self.dimension, event) {
-            self.chunks.floor.clear();
+            self.chunks = Chunks::default();
             self.world.reset(Dimension::OVERWORLD);
             self.local.world_emptied();
         }
@@ -223,6 +224,7 @@ impl Client {
             "chunk" => {
                 for at in event["chunks"].as_array().unwrap() {
                     let at = ints(at);
+                    self.chunks.sent.insert((at[0], at[1]));
                     if event["floor"] == true {
                         self.chunks.floor.insert((at[0], at[1]));
                     }
@@ -231,6 +233,7 @@ impl Client {
             "one_chunk" => {
                 assert_eq!(event["floor"], true);
                 let at = (int(&event["x"]), int(&event["z"]));
+                self.chunks.sent.insert(at);
                 self.chunks.floor.insert(at);
             }
             "teleport" => self.teleport(int(&event["id"]), triple(&event["pos"]), event),
@@ -354,9 +357,10 @@ fn wire(packet: &Outgoing) -> (i64, String) {
 
 const TICK_END: i64 = 0x0c;
 const PLAYER_LOADED: i64 = 0x2b;
-/// Not the player's: chunk batches, client information, keep alives, and the pongs, which the log
-/// has a tick early or late (their order is checked in `tick_packet_order_matches_vanilla_1_21_11`).
-const NOT_THE_PLAYERS: [i64; 4] = [0x0a, 0x0d, 0x1b, PONG];
+/// Not the player's: the count of seen chat messages (`network_chat_1211` checks it), chunk
+/// batches, client information, keep alives, and the pongs, which the log has a tick early or late
+/// (their order is checked in `tick_packet_order_matches_vanilla_1_21_11`).
+const NOT_THE_PLAYERS: [i64; 5] = [0x05, 0x0a, 0x0d, 0x1b, PONG];
 const PONG: i64 = 0x2c;
 
 /// A tick in which our player did something else than the real one, and the server packets that
