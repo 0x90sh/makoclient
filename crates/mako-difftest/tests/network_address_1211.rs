@@ -1,7 +1,8 @@
 //! Addresses and server list pings on 1.21.11 against the real client: SRV records, the name in
 //! the handshake, the id of a player without an account, odd status answers and the ping of
 //! clients before 1.7. Recorded by Oracle traces runs 52112146328, 52112143183 and 52174349774
-//! (reverse names, two SRV records) from `scenarios/1.21.11-network/dns.json` and `list.json`.
+//! (reverse names, two SRV records) from `scenarios/1.21.11-network/dns.json` and `list.json`, and
+//! 52340864739 (transfers) from `dns_transfer.json`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
