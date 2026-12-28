@@ -1,0 +1,1074 @@
+{
+ "name": "g3d",
+ "start": {
+  "x": 4.5,
+  "y": 7.0,
+  "z": 4.5,
+  "yaw": 0.0,
+  "pitch": 45.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -11,
+    2,
+    -9
+   ],
+   "to": [
+    11,
+    2,
+    15
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -11,
+    3,
+    -9
+   ],
+   "to": [
+    11,
+    3,
+    15
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4,
+    6,
+    4
+   ],
+   "to": [
+    4,
+    6,
+    4
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    -7,
+    3,
+    2
+   ],
+   "to": [
+    -7,
+    3,
+    2
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    2
+   ],
+   "to": [
+    -7,
+    4,
+    2
+   ],
+   "state": "minecraft:short_grass"
+  },
+  {
+   "from": [
+    -5,
+    3,
+    2
+   ],
+   "to": [
+    -5,
+    3,
+    2
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    2
+   ],
+   "to": [
+    -5,
+    4,
+    2
+   ],
+   "state": "minecraft:fern"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    2
+   ],
+   "to": [
+    -3,
+    3,
+    2
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    2
+   ],
+   "to": [
+    -3,
+    4,
+    2
+   ],
+   "state": "minecraft:tall_grass[half=lower]"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    2
+   ],
+   "to": [
+    -3,
+    5,
+    2
+   ],
+   "state": "minecraft:tall_grass[half=upper]"
+  },
+  {
+   "from": [
+    -1,
+    3,
+    2
+   ],
+   "to": [
+    -1,
+    3,
+    2
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    2
+   ],
+   "to": [
+    -1,
+    4,
+    2
+   ],
+   "state": "minecraft:large_fern[half=lower]"
+  },
+  {
+   "from": [
+    -1,
+    5,
+    2
+   ],
+   "to": [
+    -1,
+    5,
+    2
+   ],
+   "state": "minecraft:large_fern[half=upper]"
+  },
+  {
+   "from": [
+    1,
+    3,
+    2
+   ],
+   "to": [
+    1,
+    3,
+    2
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    1,
+    4,
+    2
+   ],
+   "to": [
+    1,
+    4,
+    2
+   ],
+   "state": "minecraft:dandelion"
+  },
+  {
+   "from": [
+    3,
+    3,
+    2
+   ],
+   "to": [
+    3,
+    3,
+    2
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    3,
+    4,
+    2
+   ],
+   "to": [
+    3,
+    4,
+    2
+   ],
+   "state": "minecraft:poppy"
+  },
+  {
+   "from": [
+    5,
+    3,
+    2
+   ],
+   "to": [
+    5,
+    3,
+    2
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    5,
+    4,
+    2
+   ],
+   "to": [
+    5,
+    4,
+    2
+   ],
+   "state": "minecraft:sunflower[half=lower]"
+  },
+  {
+   "from": [
+    5,
+    5,
+    2
+   ],
+   "to": [
+    5,
+    5,
+    2
+   ],
+   "state": "minecraft:sunflower[half=upper]"
+  },
+  {
+   "from": [
+    7,
+    3,
+    2
+   ],
+   "to": [
+    7,
+    3,
+    2
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    7,
+    4,
+    2
+   ],
+   "to": [
+    7,
+    4,
+    2
+   ],
+   "state": "minecraft:rose_bush[half=lower]"
+  },
+  {
+   "from": [
+    7,
+    5,
+    2
+   ],
+   "to": [
+    7,
+    5,
+    2
+   ],
+   "state": "minecraft:rose_bush[half=upper]"
+  },
+  {
+   "from": [
+    -7,
+    3,
+    4
+   ],
+   "to": [
+    -7,
+    3,
+    4
+   ],
+   "state": "minecraft:farmland"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    4
+   ],
+   "to": [
+    -7,
+    4,
+    4
+   ],
+   "state": "minecraft:wheat[age=7]"
+  },
+  {
+   "from": [
+    -5,
+    3,
+    4
+   ],
+   "to": [
+    -5,
+    3,
+    4
+   ],
+   "state": "minecraft:farmland"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    4
+   ],
+   "to": [
+    -5,
+    4,
+    4
+   ],
+   "state": "minecraft:carrots[age=7]"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    4
+   ],
+   "to": [
+    -3,
+    3,
+    4
+   ],
+   "state": "minecraft:farmland"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    4
+   ],
+   "to": [
+    -3,
+    4,
+    4
+   ],
+   "state": "minecraft:potatoes[age=3]"
+  },
+  {
+   "from": [
+    -1,
+    3,
+    4
+   ],
+   "to": [
+    -1,
+    3,
+    4
+   ],
+   "state": "minecraft:farmland"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    4
+   ],
+   "to": [
+    -1,
+    4,
+    4
+   ],
+   "state": "minecraft:beetroots[age=3]"
+  },
+  {
+   "from": [
+    1,
+    3,
+    4
+   ],
+   "to": [
+    1,
+    3,
+    4
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    1,
+    4,
+    4
+   ],
+   "to": [
+    1,
+    4,
+    4
+   ],
+   "state": "minecraft:nether_wart[age=3]"
+  },
+  {
+   "from": [
+    3,
+    3,
+    4
+   ],
+   "to": [
+    3,
+    3,
+    4
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    3,
+    4,
+    4
+   ],
+   "to": [
+    3,
+    4,
+    4
+   ],
+   "state": "minecraft:sweet_berry_bush[age=3]"
+  },
+  {
+   "from": [
+    5,
+    3,
+    3
+   ],
+   "to": [
+    5,
+    3,
+    3
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    5,
+    3,
+    4
+   ],
+   "to": [
+    5,
+    3,
+    4
+   ],
+   "state": "minecraft:sand"
+  },
+  {
+   "from": [
+    5,
+    4,
+    4
+   ],
+   "to": [
+    5,
+    4,
+    4
+   ],
+   "state": "minecraft:sugar_cane"
+  },
+  {
+   "from": [
+    5,
+    5,
+    4
+   ],
+   "to": [
+    5,
+    5,
+    4
+   ],
+   "state": "minecraft:sugar_cane"
+  },
+  {
+   "from": [
+    7,
+    3,
+    4
+   ],
+   "to": [
+    7,
+    3,
+    4
+   ],
+   "state": "minecraft:sand"
+  },
+  {
+   "from": [
+    7,
+    4,
+    4
+   ],
+   "to": [
+    7,
+    4,
+    4
+   ],
+   "state": "minecraft:cactus"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    6
+   ],
+   "to": [
+    -7,
+    4,
+    6
+   ],
+   "state": "minecraft:brown_mushroom"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    6
+   ],
+   "to": [
+    -5,
+    4,
+    6
+   ],
+   "state": "minecraft:cobweb"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    6
+   ],
+   "to": [
+    -3,
+    3,
+    6
+   ],
+   "state": "minecraft:sand"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    6
+   ],
+   "to": [
+    -3,
+    4,
+    6
+   ],
+   "state": "minecraft:dead_bush"
+  },
+  {
+   "from": [
+    -1,
+    3,
+    6
+   ],
+   "to": [
+    -1,
+    3,
+    6
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    6
+   ],
+   "to": [
+    -1,
+    4,
+    6
+   ],
+   "state": "minecraft:oak_sapling"
+  },
+  {
+   "from": [
+    1,
+    3,
+    6
+   ],
+   "to": [
+    1,
+    3,
+    6
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    1,
+    4,
+    6
+   ],
+   "to": [
+    1,
+    4,
+    6
+   ],
+   "state": "minecraft:azalea"
+  },
+  {
+   "from": [
+    3,
+    4,
+    6
+   ],
+   "to": [
+    3,
+    4,
+    6
+   ],
+   "state": "minecraft:moss_carpet"
+  },
+  {
+   "from": [
+    5,
+    3,
+    6
+   ],
+   "to": [
+    5,
+    3,
+    6
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    5,
+    4,
+    6
+   ],
+   "to": [
+    5,
+    4,
+    6
+   ],
+   "state": "minecraft:pink_petals[flower_amount=4]"
+  },
+  {
+   "from": [
+    7,
+    4,
+    6
+   ],
+   "to": [
+    7,
+    4,
+    6
+   ],
+   "state": "minecraft:leaf_litter[segment_amount=3]"
+  },
+  {
+   "from": [
+    -7,
+    3,
+    8
+   ],
+   "to": [
+    -7,
+    3,
+    8
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    8
+   ],
+   "to": [
+    -7,
+    4,
+    8
+   ],
+   "state": "minecraft:wildflowers[flower_amount=4]"
+  },
+  {
+   "from": [
+    -5,
+    3,
+    8
+   ],
+   "to": [
+    -5,
+    3,
+    8
+   ],
+   "state": "minecraft:clay"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    8
+   ],
+   "to": [
+    -5,
+    4,
+    8
+   ],
+   "state": "minecraft:big_dripleaf"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    8
+   ],
+   "to": [
+    -3,
+    3,
+    8
+   ],
+   "state": "minecraft:clay"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    8
+   ],
+   "to": [
+    -3,
+    4,
+    8
+   ],
+   "state": "minecraft:small_dripleaf[half=lower]"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    8
+   ],
+   "to": [
+    -3,
+    5,
+    8
+   ],
+   "state": "minecraft:small_dripleaf[half=upper]"
+  },
+  {
+   "from": [
+    -1,
+    3,
+    8
+   ],
+   "to": [
+    -1,
+    3,
+    8
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    8
+   ],
+   "to": [
+    -1,
+    4,
+    8
+   ],
+   "state": "minecraft:firefly_bush"
+  },
+  {
+   "from": [
+    1,
+    3,
+    8
+   ],
+   "to": [
+    1,
+    3,
+    8
+   ],
+   "state": "minecraft:sand"
+  },
+  {
+   "from": [
+    1,
+    4,
+    8
+   ],
+   "to": [
+    1,
+    4,
+    8
+   ],
+   "state": "minecraft:cactus"
+  },
+  {
+   "from": [
+    1,
+    5,
+    8
+   ],
+   "to": [
+    1,
+    5,
+    8
+   ],
+   "state": "minecraft:cactus_flower"
+  },
+  {
+   "from": [
+    3,
+    3,
+    8
+   ],
+   "to": [
+    3,
+    3,
+    8
+   ],
+   "state": "minecraft:sand"
+  },
+  {
+   "from": [
+    3,
+    4,
+    8
+   ],
+   "to": [
+    3,
+    4,
+    8
+   ],
+   "state": "minecraft:short_dry_grass"
+  },
+  {
+   "from": [
+    5,
+    3,
+    8
+   ],
+   "to": [
+    5,
+    3,
+    8
+   ],
+   "state": "minecraft:crimson_nylium"
+  },
+  {
+   "from": [
+    5,
+    4,
+    8
+   ],
+   "to": [
+    5,
+    4,
+    8
+   ],
+   "state": "minecraft:crimson_fungus"
+  },
+  {
+   "from": [
+    7,
+    3,
+    8
+   ],
+   "to": [
+    7,
+    3,
+    8
+   ],
+   "state": "minecraft:warped_nylium"
+  },
+  {
+   "from": [
+    7,
+    4,
+    8
+   ],
+   "to": [
+    7,
+    4,
+    8
+   ],
+   "state": "minecraft:nether_sprouts"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    10
+   ],
+   "to": [
+    -7,
+    4,
+    10
+   ],
+   "state": "minecraft:redstone_wire[north=side,south=side,power=15]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    10
+   ],
+   "to": [
+    -5,
+    4,
+    10
+   ],
+   "state": "minecraft:repeater[delay=3,powered=true]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    10
+   ],
+   "to": [
+    -3,
+    4,
+    10
+   ],
+   "state": "minecraft:comparator[mode=subtract]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    10
+   ],
+   "to": [
+    -1,
+    4,
+    10
+   ],
+   "state": "minecraft:piston[facing=up]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    10
+   ],
+   "to": [
+    1,
+    4,
+    10
+   ],
+   "state": "minecraft:daylight_detector"
+  },
+  {
+   "from": [
+    3,
+    4,
+    10
+   ],
+   "to": [
+    3,
+    4,
+    10
+   ],
+   "state": "minecraft:bamboo_fence"
+  },
+  {
+   "from": [
+    5,
+    4,
+    10
+   ],
+   "to": [
+    5,
+    4,
+    10
+   ],
+   "state": "minecraft:copper_chain"
+  },
+  {
+   "from": [
+    7,
+    3,
+    10
+   ],
+   "to": [
+    7,
+    3,
+    10
+   ],
+   "state": "minecraft:end_stone"
+  },
+  {
+   "from": [
+    7,
+    4,
+    10
+   ],
+   "to": [
+    7,
+    4,
+    10
+   ],
+   "state": "minecraft:chorus_flower[age=5]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "gamemode": "survival"
+  }
+ ],
+ "cleanup": [
+  "gamemode survival @p",
+  "fill -11 4 -9 11 14 15 minecraft:air",
+  "fill -11 3 -9 11 3 15 minecraft:air",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 45,
+   "screenshot": "v"
+  }
+ ],
+ "loose": true
+}
