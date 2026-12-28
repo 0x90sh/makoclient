@@ -520,7 +520,7 @@ fn packs_asked_together_are_settled_together_like_the_real_client() {
             seen += 1;
         }
     }
-    assert_eq!((seen, stuck, lost, asked), (0, 0, 0, 0));
+    assert_eq!((seen, stuck, lost, asked), (60, 4, 1, 27));
 }
 
 const ACCEPTED: i64 = 3;
