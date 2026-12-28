@@ -4337,7 +4337,7 @@ impl EntitiesV774Client {
                     pose.hurt,
                 );
                 // The young have no work, but the hat of it takes away that of the biome.
-                let profession = if pose.baby { 0 } else { profession };
+                let profession = if baby { 0 } else { profession };
                 let layers = [
                     zombie_villager_profession_slot(profession),
                     zombie_villager_level_slot(profession, level),
@@ -4410,7 +4410,7 @@ impl EntitiesV774Client {
         if model.name == "minecraft:villager" && shown {
             let (kind, profession, level) = villager_data(entity);
             let hat = self.villager_hats.biome_shows(false, kind, profession);
-            let profession = if pose.baby { 0 } else { profession };
+            let profession = if baby { 0 } else { profession };
             villager_layer_quads(&self.part_mats.0, 0.02, hat, &mut self.armour_quads);
             mesh.push(
                 &self.armour_quads,
