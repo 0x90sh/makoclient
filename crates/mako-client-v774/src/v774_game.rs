@@ -8956,6 +8956,7 @@ impl Game {
                 &self.assets.registry,
                 &self.near,
                 self.local.position(),
+                self.game_ticks as i64,
             );
             self.tick_signs();
             self.sprint_particle();

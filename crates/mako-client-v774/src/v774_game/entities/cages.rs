@@ -27,9 +27,9 @@ const LIFT: f32 = 0.2;
 const LEAN: f32 = -30.0;
 /// Within this many blocks of a player a spawner turns, unless it says otherwise.
 const PLAYER_RANGE: f64 = 16.0;
-/// Degrees a trial spawner turns in a tick while it waits, and while it spawns.
+/// Degrees a trial spawner turns in a tick while it waits. One that spawns turns like a spawner
+/// (`1.21.11-shots-spawner-trial`, oracle run 52207638701).
 const TRIAL_WAITS: f32 = 10.0;
-const TRIAL_SPAWNS: f32 = 50.0;
 /// The states of a trial spawner in which it shows its mob.
 const WAITS: &str = "waiting_for_players";
 const SPAWNS: &str = "active";
@@ -126,13 +126,14 @@ impl Cages {
         }
     }
 
-    /// One client tick, with the player at `player`.
+    /// One client tick at the world age `now`, with the player at `player`.
     pub fn tick(
         &mut self,
         world: &World,
         registry: &BlockRegistry,
         near: &NearBlocks,
         player: [f64; 3],
+        now: i64,
     ) {
         self.tick = self.tick.wrapping_add(1);
         for (at, state) in near.of(near::Kind::Cage) {
@@ -181,7 +182,13 @@ impl Cages {
             }
             let step = match trial {
                 Some(WAITS) => TRIAL_WAITS,
-                Some(SPAWNS) => TRIAL_SPAWNS,
+                Some(SPAWNS) => {
+                    let next = match data.and_then(|data| data.get("next_mob_spawns_at")) {
+                        Some(Nbt::Long(next)) => next.saturating_sub(now),
+                        _ => 0,
+                    };
+                    turn_in_a_tick(next.clamp(0, i64::from(i32::MAX)) as i32)
+                }
                 Some(_) => 0.0,
                 None if near::distance_squared(at, player) > cage.range * cage.range => 0.0,
                 None => cage.count_down(),
