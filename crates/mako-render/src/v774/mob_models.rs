@@ -1148,10 +1148,18 @@ pub const ARMOUR_TEX_SIZE: [u32; 2] = [64, 32];
 const ARMOUR_OUTER: f32 = 1.0;
 const ARMOUR_LEGGINGS: f32 = 0.5;
 
-static HELMET_CUBES: [(&str, Cube); 1] = [(
-    "head",
-    c([0.0, 0.0], [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0]).grow(ARMOUR_OUTER),
-)];
+/// The helmet and its second layer. The game's own textures are empty there, packs paint it. Its
+/// growth was fitted to `1.21.11-shots-packhelmet` (oracle run 52309913922), each axis open: 1.5.
+static HELMET_CUBES: [(&str, Cube); 2] = [
+    (
+        "head",
+        c([0.0, 0.0], [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0]).grow(ARMOUR_OUTER),
+    ),
+    (
+        "head",
+        c([32.0, 0.0], [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0]).grow(1.5),
+    ),
+];
 static CHEST_CUBES: [(&str, Cube); 3] = [
     (
         "body",
@@ -4655,20 +4663,26 @@ mod tests {
             (ArmourPiece::Feet, 2),
             (ArmourPiece::Legs, 3),
             (ArmourPiece::Chest, 3),
-            (ArmourPiece::Head, 1),
+            (ArmourPiece::Head, 2),
         ] {
             assert!(player.armour_quads(&mats, piece, 0.0, &mut armour));
             assert_eq!(armour.len(), cubes * 6, "{piece:?}");
         }
         // The helmet is the 8 pixel head inflated by one pixel on each side
-        // (and so half a pixel outside the player's 0.5 hat layer).
+        // (and so half a pixel outside the player's 0.5 hat layer), its second
+        // layer by one and a half.
         let width = |quads: &[MobQuad]| {
             let xs = quads.iter().flat_map(|q| q.corners.map(|c| c.x));
             let (lo, hi) = xs.fold((f32::MAX, f32::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)));
             hi - lo
         };
         player.armour_quads(&mats, ArmourPiece::Head, 0.0, &mut armour);
-        let helmet = width(&armour);
+        let (helmet, second) = armour.split_at(6);
+        let (helmet, second) = (width(helmet), width(second));
+        assert!(
+            (second - 11.0 * PIXEL * player.scale).abs() < 1e-4,
+            "{second}"
+        );
         assert!(
             (helmet - 10.0 * PIXEL * player.scale).abs() < 1e-4,
             "{helmet}"
