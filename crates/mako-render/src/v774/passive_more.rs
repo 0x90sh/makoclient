@@ -156,8 +156,10 @@ const FROG_LEG_L: [Cube; 1] = [c([14.0, 25.0], [-1.0, 0.0, -2.0], [3.0, 3.0, 4.0
 const FROG_LEG_R: [Cube; 1] = [c([0.0, 25.0], [-2.0, 0.0, -2.0], [3.0, 3.0, 4.0])];
 const FROG_FOOT_L: [Cube; 1] = [c([2.0, 32.0], [-4.0, 0.01, -4.0], [8.0, 0.0, 8.0])];
 const FROG_FOOT_R: [Cube; 1] = [c([18.0, 32.0], [-4.0, 0.01, -4.0], [8.0, 0.0, 8.0])];
-const FROG_SAC: [Cube; 1] = [c([26.0, 5.0], [-3.5, 0.0, -3.0], [7.0, 2.0, 3.0])];
-const FROG_TONGUE: [Cube; 1] = [c([17.0, 13.0], [-2.0, 0.0, -7.0], [4.0, 0.0, 7.0])];
+// Both fitted openly to near pictures, the sac to 8 frogs, the tongue to 12 (`1.21.11-shots-poses`, oracle run
+// 52357682584): a twentieth of a pixel aside is worse for each number.
+const FROG_SAC: [Cube; 1] = [c([26.0, 5.0], [-3.5, -0.1, -2.9], [7.0, 2.0, 3.0]).grow(-0.1)];
+const FROG_TONGUE: [Cube; 1] = [c([17.0, 13.0], [-2.0, 0.0, -7.1], [4.0, 0.0, 7.0])];
 
 static FROG_PARTS: [PPart; 14] = [
     pp("body", &FROG_BODY, [0.0, 22.0, 4.0]),
