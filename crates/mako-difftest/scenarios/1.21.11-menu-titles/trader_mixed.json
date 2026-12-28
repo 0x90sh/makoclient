@@ -1,0 +1,17 @@
+{
+ "name": "trader_mixed",
+ "loose": true,
+ "harness_level": 1,
+ "harness_cursor": [213.5, 120],
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [
+  {"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 2, "command": "summon minecraft:villager 0.5 4 2.5 {NoAI:1b,CustomName:[\"Item \",{text:\"Shop\",color:\"dark_green\"}],VillagerData:{profession:\"minecraft:farmer\",level:1,type:\"minecraft:plains\"},Offers:{Recipes:[{buy:{id:\"minecraft:wheat\",count:20},sell:{id:\"minecraft:emerald\",count:1},maxUses:16}]}}"},
+  {"tick": 8, "trade": true, "trade_title": ["Item ", {"text": "Shop", "color": "dark_green"}]}
+ ],
+ "steps": [
+  {"ticks": 30, "keys": "", "screenshot": "open"}
+ ]
+}

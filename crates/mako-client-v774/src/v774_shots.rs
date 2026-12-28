@@ -516,7 +516,7 @@ enum Screen {
     HideGui,
     Window {
         kind: i32,
-        title: String,
+        title: Value,
         items: Vec<(usize, String, i32)>,
         /// The first slot holds the scenario's book (`harness_book`).
         book: bool,
@@ -524,7 +524,8 @@ enum Screen {
         /// brewing time, enchantment costs, anvil cost), by property index.
         data: Vec<i16>,
     },
-    Trade,
+    /// Trading with a villager of this name.
+    Trade(Value),
 }
 
 struct Timed {
@@ -1124,7 +1125,7 @@ impl Shots {
             } else if event["ui"]["open"].as_str() == Some("hide_gui") {
                 Some(Screen::HideGui)
             } else if event["trade"].as_bool() == Some(true) {
-                Some(Screen::Trade)
+                Some(Screen::Trade(event["trade_title"].clone()))
             } else if let Some(window) = event["open"].as_object() {
                 let kind = match window
                     .get("kind")
@@ -1192,9 +1193,8 @@ impl Shots {
                     kind,
                     title: window
                         .get("title")
-                        .and_then(Value::as_str)
-                        .unwrap_or("Container")
-                        .to_string(),
+                        .cloned()
+                        .unwrap_or_else(|| "Container".into()),
                     items,
                     book: window.get("held_item").and_then(Value::as_bool) == Some(true),
                     data: window
@@ -3390,7 +3390,14 @@ impl Shots {
                 book,
                 data,
             } => (kind, title, items, book, data),
-            Screen::Trade => (19, "Farmer".to_string(), Vec::new(), false, Vec::new()),
+            Screen::Trade(title) => {
+                let title = if title.is_null() {
+                    "Farmer".into()
+                } else {
+                    title
+                };
+                (19, title, Vec::new(), false, Vec::new())
+            }
             Screen::Inventory | Screen::Debug | Screen::HideGui => return,
         };
         let count = match kind {
@@ -3490,7 +3497,7 @@ impl Shots {
         out.push(PlayEvent::OpenScreen(entity_cb::OpenScreen {
             container_id: id,
             kind,
-            title: text(&title),
+            title: component(&title),
         }));
         out.push(PlayEvent::ContainerSetContent(Box::new(
             slot_cb::ContainerSetContent {
