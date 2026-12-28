@@ -2770,15 +2770,7 @@ impl EntitiesV774Client {
                 if let Some(kind) = self.dropped.skull(look) {
                     if let Some(placed) = self.dropped.skull_worn(look, matrix) {
                         let stack = Some(stack);
-                        self.draw_skull_item(
-                            kind,
-                            placed,
-                            entity.uuid,
-                            stack,
-                            brightness,
-                            false,
-                            mesh,
-                        );
+                        self.draw_skull_item(kind, placed, entity.uuid, stack, brightness, mesh);
                     }
                     return;
                 }
