@@ -234,7 +234,9 @@ impl Textures {
         self.dissolve(read);
         if !self.missing.is_empty() {
             let mut missing: Vec<_> = self.missing.drain().collect();
-            missing.sort_unstable_by_key(|&(path, (rank, _))| (rank, path));
+            missing.sort_unstable_by(|(path, (rank, _)), (other, (far, _))| {
+                (rank, path).cmp(&(far, other))
+            });
             for (path, (rank, own)) in missing {
                 if self.read.1 >= LOADS || self.read.0 >= TEXELS {
                     return;
