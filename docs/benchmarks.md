@@ -1015,3 +1015,24 @@ Founder laptop (Ryzen 5 PRO 5650U, Vega 7, AC), release builds without AVX2 and 
 - 1 % lows at 24 chunks did not change.
 - Each part with its own switch, off against on: `MAKO_UPLOAD_RING` front view 28 % sooner; `MAKO_LOD_BACKFACE` far terrain +7 % FPS; `MAKO_TILE_HELPER` p99 frame while loading -21 %; `MAKO_PAGE_TIDY` p99 frame -12 %, but the first 8 chunks came later in the same series; `MAKO_ENTITY_CULL` peak memory -4 %. `MAKO_UI_RETAIN`, `MAKO_V774_BOXES`, `MAKO_MESH_THREADS` and `MAKO_READ_AHEAD` made no difference beyond the noise. `MAKO_ENTITY_RECORDS` and `MAKO_MEM_TRIM` came out 3 to 4 % (15 MB) higher in memory, which is near the noise of that number.
 - Not measured: dedicated graphics cards, Windows, macOS, AMD processors with two chiplets, mice above 1000 Hz, VSync at 144 Hz.
+
+## Kept terrain, unchanged sections and singleplayer ticks (2026-12-28)
+
+Founder laptop (Ryzen 5 PRO 5650U, Vega 7, AC), release builds without AVX2 and PGO, Vulkan inside an invisible gamescope, `tools/perf-compare.py`, runs that take turns. `main` is `a3f293126` (what #1040 merged), the branch is `bd8987516`. Each cell is `main` → branch, the median of the runs.
+
+| Scene | Pairs | FPS | 1 % low | CPU per frame | GPU per frame | GPU memory |
+|---|---|---|---|---|---|---|
+| 1920x1080, 16 chunks, standing still | 3 | 328 → 536 | 171 → 182 | 1.77 → 1.55 ms | 2.79 → 1.70 ms | 348 → 372 MB |
+| the same again, shorter runs | 8 | 317 → 523 | 167 → 186 | 1.85 → 1.60 ms | 2.95 → 1.68 ms | 348 → 372 MB |
+| 1920x1080, 16 chunks, turning | 3 | 319 → 324 | 165 → 172 | 1.85 → 1.70 ms | 2.87 → 2.84 ms | 348 → 348 MB |
+| 1280x720, 8 chunks with mobs | 8 | 759 → 755 | 274 → 277 | 1.44 → 1.43 ms | 1.16 → 1.17 ms | 196 → 196 MB |
+| 640x360, 8 chunks, Fast, two cores | 3 | 1669 → 1639 | 512 → 513 | 0.58 → 0.58 ms | 0.34 → 0.34 ms | 189 → 188 MB |
+| 1.21.11, flat world over TCP, 1280x720 | 6 | 1074 → 1092 | 336 → 342 | 1.16 → 1.14 ms | 0.68 → 0.67 ms | 218 → 218 MB |
+
+- Only the first two rows differ by more than the noise, and there the slowest frames (0.1 % low) did not change: 153 → 151 and 152 → 158 FPS. They are the frames that draw the terrain anew.
+- The kept picture costs 24 MB of graphics memory at 1920x1080 and gives it back three seconds after its last use.
+- In a flat 1.21.11 world the trial leaves the picture out, because copying it takes longer than drawing that world. Without the trial it cost 14 % of the FPS there (1125 → 972, quick build).
+- Loading 16 chunks, ten pairs: no difference in the medians (first frame 441 → 431 ms, full view 1038 → 931 ms). The full view took 871 to 2806 ms on `main` and 872 to 950 ms on the branch, but while standing still in the first scene both sides had runs of 2.5 to 3.9 s, so nothing can be said about it.
+- Singleplayer ticks at render distance 16, quick builds (`opt-level` 2): mean 0.20 → 0.12 ms, p99 3.1 → 1.8 ms.
+- Mouse at 8000 Hz with a limit of 240 FPS on a Windows CI runner: the main loop woke up 4,800 times a second, now 430 times (run 52190020365).
+- Not measured: dedicated graphics cards, macOS, the mouse on a real Windows PC.
