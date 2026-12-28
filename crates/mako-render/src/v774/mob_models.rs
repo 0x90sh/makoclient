@@ -1142,7 +1142,7 @@ const ARMOUR_OUTER: f32 = 1.0;
 const ARMOUR_LEGGINGS: f32 = 0.5;
 /// How much closer to the legs leggings and boots are than that: 1 pixel at each side in pictures
 /// where a pixel of the model is 7 wide and the legs are seen from the side as well
-/// (`1.21.11-shots-smithing-stand/w01_stand_legs`, oracle run 52335565772; the zombie beside the
+/// (`1.21.11-shots-containers2/w01_stand_legs`, oracle run 52335565772; the zombie beside the
 /// stands has it too).
 const ARMOUR_LEG_FIT: f32 = 0.1;
 

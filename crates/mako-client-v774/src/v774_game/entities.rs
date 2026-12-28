@@ -4102,7 +4102,7 @@ impl EntitiesV774Client {
             1
         };
         // A small stand has the shape of a baby: its head shrinks less than the rest
-        // (`1.21.11-shots-smithing-stand/w01_stand_legs`, oracle run 52335565772).
+        // (`1.21.11-shots-containers2/w01_stand_legs`, oracle run 52335565772).
         let (small_stand, show_arms, show_base_plate, stand_poses) =
             if model.name == "minecraft:armor_stand" {
                 let flags = match entity.metadata.get(&15) {
