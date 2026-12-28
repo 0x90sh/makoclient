@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use glam::{DVec3, IVec3, Vec3};
+use glam::{DVec3, IVec3, Vec3, Vec3Swizzles};
 use mako_physics_v774::{Aabb, CollisionWorld, Direction, is_sturdy};
 use mako_render::boxes::{Boxes, LineView};
 use mako_render::rgba;
