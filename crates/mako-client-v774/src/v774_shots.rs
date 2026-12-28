@@ -619,9 +619,10 @@ enum ScreenEvent {
     /// `v774_command_line::nodes_from_json` reads it.
     Commands(Vec<mako_protocol::v774::play::CommandNode>),
     /// `harness_pack_offer`: `{forced, prompt}`, a resource pack push the consent screen asks about.
+    /// The prompt is a text or a text component.
     PackOffer {
         forced: bool,
-        prompt: Option<String>,
+        prompt: Option<Nbt>,
     },
     /// `harness_statistics`: the Award Statistics answer of a fresh player (no entries).
     Statistics,
@@ -1584,10 +1585,7 @@ impl Shots {
                         .get("forced")
                         .and_then(Value::as_bool)
                         .unwrap_or(false),
-                    prompt: offer
-                        .get("prompt")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned),
+                    prompt: offer.get("prompt").map(json_nbt),
                 });
             }
             if let Some(list) = event["harness_chat_packets"].as_array() {
@@ -3528,7 +3526,6 @@ impl Shots {
                 },
             )],
             ScreenEvent::PackOffer { forced, prompt } => {
-                let prompt = prompt.map(mako_protocol::v774::nbt::Nbt::String);
                 vec![PlayEvent::ResourcePackPush(Box::new(
                     mako_protocol::v774::play::clientbound::ResourcePackPush(
                         mako_protocol::v774::configuration::clientbound::AddResourcePack {
