@@ -1,0 +1,144 @@
+{
+ "name": "02_phantoms",
+ "loose": true,
+ "shot_after_frame": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+  "kill @e[type=!minecraft:player]",
+  "difficulty normal",
+  "fill -16 4 -16 16 9 16 minecraft:air"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -6
+   ],
+   "to": [
+    16,
+    3,
+    20
+   ],
+   "state": "minecraft:smooth_stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "summon minecraft:phantom -2.5 5.2 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[90f,0f],size:0}",
+    "summon minecraft:phantom 1.5 5.2 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[90f,30f],size:0}",
+    "summon minecraft:phantom -2.5 7.2 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[90f,-25f],size:0}",
+    "summon minecraft:phantom 1.5 7.2 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,20f],size:0}",
+    "summon minecraft:phantom -9.5 6 9.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[90f,0f],size:4}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "f1": true
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "s0"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "s1"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "s2"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "s3"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "s4"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "s5"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 0.0,
+   "screenshot": "large0"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 0.0,
+   "screenshot": "large1"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 0.0,
+   "screenshot": "large2"
+  }
+ ]
+}
