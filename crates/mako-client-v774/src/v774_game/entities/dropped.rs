@@ -1435,7 +1435,8 @@ mod tests {
             Mat3::IDENTITY,
             &mut all,
         );
-        push_seen_quads(&potion.model, Mat4::IDENTITY, size, eye, &mut seen);
+        let viewer = (eye, SIDE_SWAY);
+        push_seen_quads(&potion.model, Mat4::IDENTITY, size, viewer, &mut seen);
         let parts = |quads: &[MobQuad]| quads.iter().map(|quad| quad.part).collect::<Vec<_>>();
         all.retain(|quad| quad.normal.min_element() >= 0.0);
         assert_eq!(parts(&seen), parts(&all));
