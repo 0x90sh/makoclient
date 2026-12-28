@@ -1715,6 +1715,11 @@ impl Shots {
                 if let Some(code) = json["language"].as_str() {
                     text.push_str(&format!("lang:{code}\n"));
                 }
+                for (bind, key) in json["binds"].as_object().into_iter().flatten() {
+                    if let Some(key) = key.as_str() {
+                        text.push_str(&format!("key_{bind}:{key}\n"));
+                    }
+                }
                 text
             },
             effects_shown: Vec::new(),
