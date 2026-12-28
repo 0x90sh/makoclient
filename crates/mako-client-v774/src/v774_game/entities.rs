@@ -1769,7 +1769,7 @@ fn falling_in_view(at: [f64; 3], camera: &Camera, frustum: &Frustum, max_distanc
 /// Whether water reaches the entity's feet: the block its feet are in holds water up to that
 /// height (a swimming player in the sea leans along the look direction, one crawling on land
 /// leans flat).
-fn entity_in_water(blocks: &mako_physics_v774::WorldCollider<'_>, feet: [f64; 3]) -> bool {
+pub fn entity_in_water(blocks: &mako_physics_v774::WorldCollider<'_>, feet: [f64; 3]) -> bool {
     let (x, y, z) = (
         feet[0].floor() as i32,
         feet[1].floor() as i32,

@@ -1,0 +1,68 @@
+{
+ "name": "po_effectsa",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "record_particles": true,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "kill @e[type=!minecraft:player]",
+  "effect clear @p"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 180.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -20
+   ],
+   "to": [
+    20,
+    3,
+    20
+   ],
+   "state": "minecraft:smooth_stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "difficulty normal",
+    "effect give @p minecraft:resistance infinite 4 true",
+    "summon minecraft:husk 0.5 6 11.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,active_effects:[{id:\"minecraft:speed\",amplifier:0b,duration:-1,show_particles:1b,ambient:0b}]}",
+    "summon minecraft:husk 6.5 6 9.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,active_effects:[{id:\"minecraft:speed\",amplifier:0b,duration:-1,show_particles:1b,ambient:0b},{id:\"minecraft:strength\",amplifier:0b,duration:-1,show_particles:1b,ambient:0b}]}",
+    "summon minecraft:husk 10.5 6 3.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,active_effects:[{id:\"minecraft:speed\",amplifier:0b,duration:-1,show_particles:1b,ambient:0b},{id:\"minecraft:strength\",amplifier:0b,duration:-1,show_particles:1b,ambient:0b},{id:\"minecraft:resistance\",amplifier:0b,duration:-1,show_particles:1b,ambient:0b},{id:\"minecraft:fire_resistance\",amplifier:0b,duration:-1,show_particles:1b,ambient:0b},{id:\"minecraft:luck\",amplifier:0b,duration:-1,show_particles:1b,ambient:0b}]}",
+    "summon minecraft:husk 10.5 6 -2.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,active_effects:[{id:\"minecraft:speed\",amplifier:0b,duration:-1,show_particles:0b,ambient:0b}]}",
+    "summon minecraft:husk 6.5 6 -8.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,active_effects:[{id:\"minecraft:speed\",amplifier:0b,duration:-1,show_particles:1b,ambient:1b}]}",
+    "summon minecraft:husk 0.5 6 -10.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,active_effects:[{id:\"minecraft:speed\",amplifier:0b,duration:-1,show_particles:1b,ambient:1b},{id:\"minecraft:strength\",amplifier:0b,duration:-1,show_particles:1b,ambient:0b}]}",
+    "summon minecraft:husk -5.5 6 -8.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,active_effects:[{id:\"minecraft:invisibility\",amplifier:0b,duration:-1,show_particles:1b,ambient:0b}]}",
+    "summon minecraft:husk -9.5 6 -2.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,active_effects:[{id:\"minecraft:invisibility\",amplifier:0b,duration:-1,show_particles:0b,ambient:0b},{id:\"minecraft:speed\",amplifier:0b,duration:-1,show_particles:1b,ambient:0b}]}",
+    "summon minecraft:ravager -9.5 6 3.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,active_effects:[{id:\"minecraft:speed\",amplifier:0b,duration:-1,show_particles:1b,ambient:0b}]}",
+    "summon minecraft:chicken -5.5 6 9.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,active_effects:[{id:\"minecraft:speed\",amplifier:0b,duration:-1,show_particles:1b,ambient:0b}]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 820,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 0.0
+  }
+ ]
+}

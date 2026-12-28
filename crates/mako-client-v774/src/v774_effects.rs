@@ -10,7 +10,7 @@ use mako_particles::spawn::{
     SMOKE_LARGE,
 };
 use mako_particles::{Anim, Behaviour, Particle, ParticleSystem, Rng, Setting, Sprite, make};
-use mako_protocol::v774::metadata::ParticleData;
+use mako_protocol::v774::metadata::{EntityDataValue, ParticleData};
 use mako_protocol::v774::play::clientbound::{Explosion, LevelParticles};
 use mako_protocol::v774::slot::FireworkExplosion;
 use mako_render::ParticleBatch;
@@ -88,7 +88,14 @@ const TRACKING_ROUNDS: usize = 3;
 const TRACKING_TRIES: usize = 16;
 /// The totem burst runs 29 ticks, 30 rounds (recorded: 240 particles in ticks 11 to 39, 17 on the first).
 const TOTEM_TICKS: i32 = 29;
+/// In how many ticks an entity with effects shows one particle, the same for an invisible one, and
+/// how much rarer it is when all effects are ambient.
 const SWIRL_ONE_IN: u32 = 4;
+const INVISIBLE_SWIRL_ONE_IN: u32 = 15;
+const AMBIENT_SWIRL_RARER: u32 = 5;
+// Entity data of every living entity (Minecraft Wiki, Entity metadata).
+pub const METADATA_EFFECT_PARTICLES: u8 = 10;
+pub const METADATA_EFFECTS_AMBIENT: u8 = 11;
 /// One tick in this many a flying spectral arrow leaves a ring (fitted from a real frame series).
 const ARROW_RING_ONE_IN: u32 = 3;
 /// A ring's start velocity upward and its least life in ticks (first fit, from the same series).
@@ -227,6 +234,32 @@ enum EmitterKind {
 struct Emitter {
     kind: EmitterKind,
     age: i32,
+}
+
+/// What the server says about the particles of an entity's effects.
+#[derive(Debug, Clone, Copy)]
+pub struct EffectMarks<'a> {
+    /// One for each effect that shows particles.
+    pub particles: &'a [mako_protocol::v774::metadata::Particle],
+    /// All of them are ambient, like a beacon's.
+    pub ambient: bool,
+    pub invisible: bool,
+}
+
+impl<'a> EffectMarks<'a> {
+    pub fn of(entity: &'a mako_world_v774::Entity) -> Self {
+        Self {
+            particles: match entity.metadata.get(&METADATA_EFFECT_PARTICLES) {
+                Some(EntityDataValue::Particles(particles)) => particles,
+                _ => &[],
+            },
+            ambient: matches!(
+                entity.metadata.get(&METADATA_EFFECTS_AMBIENT),
+                Some(EntityDataValue::Boolean(true))
+            ),
+            invisible: entity.is_invisible(),
+        }
+    }
 }
 
 pub struct Effects {
@@ -996,37 +1029,35 @@ impl Effects {
         }
     }
 
-    /// One tick of the potion swirl around an entity with active effects: a quarter of the ticks
-    /// one effect particle, in the colour of one of the visible effects (picked at random, not
-    /// blended), at a random point of the entity's box. Recorded on a player with speed and
-    /// strength: 95 particles in 414 ticks (0.23 a tick), colours exactly the effects' own.
-    pub fn entity_effect_swirl(
-        &mut self,
-        feet: [f64; 3],
-        width: f64,
-        height: f64,
-        colours: &[i32],
-    ) {
-        if colours.is_empty() || !self.system.allowed() {
+    /// One tick of the swirl around an entity with effects: one of its particles, picked at random,
+    /// at a random point of its box in a quarter of the ticks. Recorded in 801 ticks each
+    /// (`1.21.11-particles-others`, run 52197928228): 185 to 227 with one to five effects, 45 with an
+    /// ambient one alone, 65 and 49 around an invisible husk, 6 with both.
+    pub fn effect_swirl(&mut self, feet: [f64; 3], width: f64, height: f64, marks: EffectMarks) {
+        if marks.particles.is_empty() {
             return;
         }
+        let one_in = if marks.invisible {
+            INVISIBLE_SWIRL_ONE_IN
+        } else {
+            SWIRL_ONE_IN
+        };
+        let rarer = if marks.ambient {
+            AMBIENT_SWIRL_RARER
+        } else {
+            1
+        };
         let rng = &mut self.system.rng;
-        if rng.below(SWIRL_ONE_IN) != 0 {
+        if rng.below(one_in * rarer) != 0 {
             return;
         }
-        let colour = colours[rng.below(colours.len() as u32) as usize];
+        let shown = &marks.particles[rng.below(marks.particles.len() as u32) as usize];
         let pos = [
             feet[0] + (rng.unit() - 0.5) * width,
             feet[1] + rng.unit() * height,
             feet[2] + (rng.unit() - 0.5) * width,
         ];
-        let data = ParticleData::Spell {
-            color: colour,
-            power: 1.0,
-        };
-        if let Some(particle) = more::make(More::Effect, pos, [0.0; 3], &data, None, rng) {
-            self.system.push(particle);
-        }
+        self.spawn_id_with(shown.id, pos, [0.0; 3], &shown.data);
     }
 
     /// A critical arrow's four crit particles of one tick: from `from` a quarter of its `motion`
