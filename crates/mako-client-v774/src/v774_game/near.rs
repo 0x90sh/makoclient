@@ -226,9 +226,11 @@ mod tests {
             Kind::Beacon,
             Kind::Sign,
             Kind::Gateway,
+            Kind::Laid,
+            Kind::Laid,
             Kind::Other,
         ];
-        let seen: [Kind; 10] = std::array::from_fn(|state| kinds.get(state as BlockState));
+        let seen: [Kind; 12] = std::array::from_fn(|state| kinds.get(state as BlockState));
         assert_eq!(seen, expected);
     }
 
