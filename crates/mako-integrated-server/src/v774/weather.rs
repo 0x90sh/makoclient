@@ -87,6 +87,20 @@ impl Weather {
         }
     }
 
+    /// What `/weather` asks for, for this long or as long as it would last by itself.
+    pub fn set(&mut self, raining: bool, thundering: bool, ticks: Option<u32>) {
+        let range = match (raining, thundering) {
+            (_, true) => THUNDER_TICKS,
+            (true, _) => RAIN_TICKS,
+            _ => CLEAR_TICKS,
+        };
+        let ticks = ticks.unwrap_or_else(|| Self::duration(&mut self.rng, range));
+        self.saved.raining = raining;
+        self.saved.rain_ticks = ticks;
+        self.saved.thundering = thundering;
+        self.saved.thunder_ticks = ticks;
+    }
+
     /// One tick; the events every player is told.
     pub fn tick(&mut self) -> Vec<GameEvent> {
         let saved = &mut self.saved;

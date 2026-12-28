@@ -27,6 +27,8 @@ use crate::properties::color_target;
 const MAX_NESTING: usize = 64;
 /// See [`check_global_arrays`].
 const MAX_GLOBAL_ARRAYS: usize = 1024;
+/// Functions and prototypes of one name. naga compares each with all before it that share its name.
+const MAX_SAME_NAME: usize = 256;
 const SAMPLE_COORD_ZERO: &str = "vec4(0.0, 0.0, 0.0, 1.0)";
 
 /// Vertex shader of programs that only have a `.fsh`: what fixed-function OpenGL would hand over.
@@ -2217,13 +2219,18 @@ fn check_global_arrays(reader: &Reader, items: &[Item]) -> Outcome<()> {
 /// overloads with as many parameters are left out here; [`check_calls`] finds what they do in naga's module.
 fn check_recursion(reader: &Reader, items: &[Item]) -> Outcome<()> {
     let mut nodes: HashMap<(&str, usize), Vec<usize>> = HashMap::new();
-    let mut names: HashSet<&str> = HashSet::new();
+    let mut names: HashMap<&str, usize> = HashMap::new();
     let mut bodies = Vec::new();
     for item in items.iter().filter(|item| item.kind != ItemKind::Other) {
         let Some((name, parameters, close)) = signature(reader, item) else {
             continue;
         };
-        names.insert(name);
+        let same = names.entry(name).or_default();
+        *same += 1;
+        if *same > MAX_SAME_NAME {
+            let message = format!("there are too many functions called \"{name}\"");
+            return Err(reader.fault(SourceErrorKind::Unsupported, item.range.start, message));
+        }
         if item.kind == ItemKind::Function {
             nodes
                 .entry((name, parameters))
@@ -2247,7 +2254,7 @@ fn check_recursion(reader: &Reader, items: &[Item]) -> Outcome<()> {
             match text {
                 "(" => {
                     let before = at.checked_sub(1).map(|before| reader.text(before));
-                    let callee = before.filter(|before| names.contains(before));
+                    let callee = before.filter(|before| names.contains_key(before));
                     open.push((callee, 0));
                 }
                 "[" | "{" => open.push((None, 0)),
@@ -3085,6 +3092,22 @@ mod tests {
     use super::*;
     use crate::files::PackFiles;
     use crate::preprocess::preprocess;
+
+    #[test]
+    fn too_many_functions_of_one_name_stop_before_naga() {
+        let check = |count: usize| {
+            let tokens = crate::lex::lex(&"void f(){}\n".repeat(count), 0, 1);
+            let reader = Reader {
+                stage: ShaderStage::Fragment,
+                tokens: &tokens,
+                files: &[],
+            };
+            let items = reader.items().unwrap();
+            check_recursion(&reader, &items).is_ok()
+        };
+        assert!(check(MAX_SAME_NAME));
+        assert!(!check(MAX_SAME_NAME + 1));
+    }
 
     #[test]
     fn rejects_recursive_glsl_before_naga() {

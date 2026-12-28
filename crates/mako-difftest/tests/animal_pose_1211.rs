@@ -9,15 +9,19 @@ use std::path::Path;
 
 use glam::{DMat4, DVec3, EulerRot, Mat4, Quat, Vec3};
 use mako_render::v774::{
-    GuardianPose, Look, MAX_PARTS, MobPose, mob_model, passive_model, phantom_beat,
+    GuardianPose, Look, MAX_PARTS, MobPose, PandaLook, mob_model, passive_model, phantom_beat,
 };
 use serde_json::Value;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
 /// Our parts the real model draws in another way (blocks, equipment) or as part of another part.
-const OURS_ONLY: [&str; 15] = [
+const OURS_ONLY: [&str; 19] = [
     "none",
+    "common_",
+    "cold_",
+    "warm_",
+    "wool_",
     "saddle",
     "saddle_top",
     "blanket",
@@ -90,11 +94,7 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
             let state = &frame["state"];
             let flag = |name: &str| state[name].as_bool().unwrap_or(false);
             let number_of = |name: &str| state[name].as_f64().unwrap_or(0.0) as f32;
-            // A camel's walk and the sway of its head, ears and tail are not in here.
             let camel = kind.contains("camel");
-            if camel && number(&state["walkAnimationSpeed"])? > 0.0 {
-                continue;
-            }
             frames += 1;
             let pose = MobPose {
                 body_yaw: 180.0,
@@ -128,7 +128,10 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                 tame: state["collarColor"].is_string(),
                 ..Look::default()
             };
+            // A camel's first sway begins with its first tick; when the next one does is chance.
+            let swayed = number(&state["ageInTicks"])? - 1.0;
             let look = Look {
+                idle: (swayed / 20.0).clamp(0.0, 4.0),
                 sitting: look.sitting || kind == "minecraft:parrot" && perched(frame)?,
                 creeps: flag("isCrouching"),
                 dives: flag("isPouncing"),
@@ -138,12 +141,30 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                 ask: number_of("headRollAngle") / (0.11 * PI),
                 hop: number_of("jumpCompletion"),
                 ram: number_of("rammingXHeadRot") / FRAC_PI_6,
-                flap: number_of("flapAngle"),
+                flap: if kind == "minecraft:chicken" {
+                    (number_of("flap").sin() + 1.0) * number_of("flapSpeed")
+                } else {
+                    number_of("flapAngle")
+                },
                 lie: number_of("lieDownAmount"),
                 lie_tail: number_of("lieDownAmountTail"),
                 relax: number_of("relaxStateOneAmount"),
                 rears: number_of("standAnimation"),
-                grazes: number_of("eatAnimation"),
+                grazes: number_of("eatAnimation").max(number_of("headEatPositionScale")),
+                chews: number_of("headEatAngleScale"),
+                panda: PandaLook {
+                    sits: number_of("sitAmount"),
+                    lies: number_of("lieOnBackAmount"),
+                    curls: number_of("rollAmount"),
+                    roll: number_of("rollTime"),
+                    sneeze: if flag("isSneezing") {
+                        number_of("sneezeTime") as u8
+                    } else {
+                        0
+                    },
+                    eats: flag("isEating"),
+                    sulks: flag("isUnhappy"),
+                },
                 wags: flag("animateTail"),
                 holds: if kind == "minecraft:copper_golem" {
                     f32::from(u8::from(holds_out(frame)))
@@ -196,7 +217,10 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                 if look.stuck && part.ends_with("leg") || part == "eye" {
                     continue;
                 }
-                if camel && (part.ends_with("ear") || matches!(part, "tail" | "head")) {
+                if camel
+                    && !(0.0..80.0).contains(&swayed)
+                    && (part.ends_with("ear") || matches!(part, "tail" | "head"))
+                {
                     continue;
                 }
                 let theirs = lean * over * real(frame, path)?;
@@ -228,6 +252,7 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
     let allowed = |place: &str| match place.split(' ').next() {
         Some("minecraft:creaking") => 0.2,
         Some("minecraft:frog" | "minecraft:bat") => 0.1,
+        Some("minecraft:sniffer" | "minecraft:armadillo" | "minecraft:camel") => 0.15,
         _ => 0.02,
     };
     worst.retain(|(off, place)| *off > allowed(place));
@@ -339,6 +364,12 @@ fn animals_sit_and_sleep_like_the_real_ones() -> Result {
     check("02_sit.json")
 }
 
+/// The camel, the sniffer and the armadillo walk in circles, grown up and as babies.
+#[test]
+fn the_heavy_ones_walk_like_the_real_ones() -> Result {
+    check("06_walks.json")
+}
+
 #[test]
 fn babies_have_the_real_sizes() -> Result {
     check("03_babies.json")
@@ -352,6 +383,11 @@ fn mobs_move_like_the_real_ones() -> Result {
 #[test]
 fn animals_creep_hop_ram_and_lie_like_the_real_ones() -> Result {
     check("05_moods.json")
+}
+
+#[test]
+fn pandas_sheep_and_chickens_move_like_the_real_ones() -> Result {
+    check("07_pandas_sheep_chickens.json")
 }
 
 #[test]

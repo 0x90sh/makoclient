@@ -181,11 +181,24 @@ pub struct Look {
     pub sitting: bool,
     pub sleeping: bool,
     pub hanging: bool,
+    /// A dolphin moves, as the server says.
+    pub swims: bool,
     /// A bee that has lost its sting.
     pub stung: bool,
     /// A fox about to pounce or stuck with its nose in the snow: its body follows its pitch.
     pub dives: bool,
     pub stuck: bool,
+    /// How far a shulker is open, 0 to 1, and the side of its block it sits on: 0 down, 1 up, 2 north,
+    /// 3 south, 4 west, 5 east.
+    pub lid: f32,
+    pub side: u8,
+    /// The colour of a sheep's wool.
+    pub wool: [f32; 3],
+    /// How far a squid spreads its arms, in radians, and how it lies in the water, in degrees.
+    pub arms: f32,
+    pub tilt: f32,
+    pub roll: f32,
+    pub panda: PandaLook,
     /// How far a stuck fox has paddled, in radians.
     pub paddle: f32,
     /// How far a fox has crept down (0 to 3 pixels) and tilts its head (0 to 1).
@@ -196,6 +209,8 @@ pub struct Look {
     pub ram: f32,
     /// How far a rabbit's hop has gone, 0 to 1.
     pub hop: f32,
+    /// The seconds since a camel began to sway, 4 when it has ended.
+    pub idle: f32,
     /// How far a parrot has its wings up, 0 to 2.
     pub flap: f32,
     /// How far a cat has lain down, its body and its tail, and lifted its head, 0 to 1.
@@ -205,6 +220,8 @@ pub struct Look {
     /// How far a horse has reared up and how far its head is down in the grass, 0 to 1.
     pub rears: f32,
     pub grazes: f32,
+    /// The angle of the head of a sheep that eats grass, in radians; `grazes` says how far it is down.
+    pub chews: f32,
     /// A horse wags its tail.
     pub wags: bool,
     /// How far an allay holds its item out, 0 to 1; 1 for a copper golem with an item.
@@ -217,6 +234,19 @@ pub struct Look {
     pub horns: u8,
 }
 
+/// What a panda does: how far it has sat down, lain down on its back and curled up (0 to 1), and for how many
+/// ticks it has rolled and sneezed.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct PandaLook {
+    pub sits: f32,
+    pub lies: f32,
+    pub curls: f32,
+    pub roll: f32,
+    pub sneeze: u8,
+    pub eats: bool,
+    pub sulks: bool,
+}
+
 impl Default for Look {
     fn default() -> Self {
         Self {
@@ -225,6 +255,13 @@ impl Default for Look {
             tame: false,
             angry: false,
             collar: -1,
+            lid: 0.0,
+            side: 0,
+            wool: super::farm_animals::wool(0),
+            arms: 0.0,
+            tilt: 0.0,
+            roll: 0.0,
+            panda: PandaLook::default(),
             body_colour: 0,
             pattern_colour: 0,
             body_item: 0,
@@ -236,6 +273,7 @@ impl Default for Look {
             sitting: false,
             sleeping: false,
             hanging: false,
+            swims: false,
             stung: false,
             dives: false,
             stuck: false,
@@ -245,12 +283,14 @@ impl Default for Look {
             ask: 0.0,
             ram: 0.0,
             hop: 0.0,
+            idle: 0.0,
             flap: 0.0,
             lie: 0.0,
             lie_tail: 0.0,
             relax: 0.0,
             rears: 0.0,
             grazes: 0.0,
+            chews: 0.0,
             wags: false,
             holds: 0.0,
             wounds: 0.0,
@@ -443,7 +483,7 @@ impl PModel {
         let young = self.young.filter(|_| pose.baby);
         if let Some(young) = young {
             for (joint, part) in joints.iter_mut().zip(self.parts) {
-                if part.parent == NO_PARENT {
+                if part.parent == NO_PARENT || part.head {
                     joint.pivot = young.group(part.name, part.head).place(joint.pivot);
                 }
             }
@@ -490,7 +530,7 @@ impl PModel {
                 mats[usize::from(part.parent)]
             };
             mats[i] = group * joint_matrix(&joints[i]);
-            if let Some(young) = young.filter(|_| part.parent == NO_PARENT) {
+            if let Some(young) = young.filter(|_| part.parent == NO_PARENT || part.head) {
                 let size = young.group(part.name, part.head).scale;
                 mats[i] *= Mat4::from_scale(Vec3::from(size));
             }
@@ -1129,7 +1169,7 @@ fn llama_layers(look: &Look, out: &mut Layers) {
 
 fn trader_llama_layers(look: &Look, out: &mut Layers) {
     let mask = if look.chested { BASE | DECOR } else { BASE };
-    out.push(Layer::base(tex!("llama/creamy.png"), [128, 64]).on(mask, 0.0));
+    out.push(Layer::base(LLAMA_COATS[usize::from(look.variant).min(3)], [128, 64]).on(mask, 0.0));
     if look.body_item >= 8 {
         llama_extra(look, out);
     } else {
@@ -1265,31 +1305,15 @@ const SQUID_BODY: [Cube; 1] = [c([0.0, 0.0], [-6.0, -8.0, -6.0], [12.0, 16.0, 12
 const SQUID_TENTACLE: [Cube; 1] = [c([48.0, 0.0], [-1.0, 0.0, -1.0], [2.0, 18.0, 2.0])];
 
 static SQUID_PARTS: [PPart; 9] = [
-    pp("body", &SQUID_BODY, [0.0, 16.0, 0.0]),
-    pp("tentacle0", &SQUID_TENTACLE, [5.000, 23.0, 0.000])
-        .rot(0.0, FRAC_PI_2, 0.0)
-        .sine(0, 0.15, 0.2, 0.0),
-    pp("tentacle1", &SQUID_TENTACLE, [3.536, 23.0, 3.536])
-        .rot(0.0, FRAC_PI_4, 0.0)
-        .sine(0, 0.15, 0.2, 1.0),
-    pp("tentacle2", &SQUID_TENTACLE, [0.000, 23.0, 5.000])
-        .rot(0.0, 0.0000, 0.0)
-        .sine(0, 0.15, 0.2, 2.0),
-    pp("tentacle3", &SQUID_TENTACLE, [-3.536, 23.0, 3.536])
-        .rot(0.0, -FRAC_PI_4, 0.0)
-        .sine(0, 0.15, 0.2, 3.0),
-    pp("tentacle4", &SQUID_TENTACLE, [-5.000, 23.0, 0.000])
-        .rot(0.0, -FRAC_PI_2, 0.0)
-        .sine(0, 0.15, 0.2, 4.0),
-    pp("tentacle5", &SQUID_TENTACLE, [-3.536, 23.0, -3.536])
-        .rot(0.0, -2.3562, 0.0)
-        .sine(0, 0.15, 0.2, 5.0),
-    pp("tentacle6", &SQUID_TENTACLE, [-0.000, 23.0, -5.000])
-        .rot(0.0, -PI, 0.0)
-        .sine(0, 0.15, 0.2, 6.0),
-    pp("tentacle7", &SQUID_TENTACLE, [3.536, 23.0, -3.536])
-        .rot(0.0, -3.9270, 0.0)
-        .sine(0, 0.15, 0.2, 7.0),
+    pp("body", &SQUID_BODY, [0.0, 8.0, 0.0]),
+    pp("tentacle0", &SQUID_TENTACLE, [5.000, 15.0, 0.000]).rot(0.0, FRAC_PI_2, 0.0),
+    pp("tentacle1", &SQUID_TENTACLE, [3.536, 15.0, 3.536]).rot(0.0, FRAC_PI_4, 0.0),
+    pp("tentacle2", &SQUID_TENTACLE, [0.000, 15.0, 5.000]).rot(0.0, 0.0000, 0.0),
+    pp("tentacle3", &SQUID_TENTACLE, [-3.536, 15.0, 3.536]).rot(0.0, -FRAC_PI_4, 0.0),
+    pp("tentacle4", &SQUID_TENTACLE, [-5.000, 15.0, 0.000]).rot(0.0, -FRAC_PI_2, 0.0),
+    pp("tentacle5", &SQUID_TENTACLE, [-3.536, 15.0, -3.536]).rot(0.0, -2.3562, 0.0),
+    pp("tentacle6", &SQUID_TENTACLE, [-0.000, 15.0, -5.000]).rot(0.0, -PI, 0.0),
+    pp("tentacle7", &SQUID_TENTACLE, [3.536, 15.0, -3.536]).rot(0.0, -3.9270, 0.0),
 ];
 
 fn squid_layers(_: &Look, out: &mut Layers) {
@@ -1436,7 +1460,9 @@ pub static PASSIVE_MODELS: [PModel; 18] = [
         0.5,
     )
     .acting(animal_poses::snow_golem),
-    model("minecraft:squid", 1.0, &SQUID_PARTS, squid_layers, 0.0).with_baby(Baby::Whole),
+    model("minecraft:squid", 1.0, &SQUID_PARTS, squid_layers, 0.0)
+        .with_baby(Baby::Whole)
+        .acting(animal_poses::squid),
     model(
         "minecraft:glow_squid",
         1.0,
@@ -1444,13 +1470,15 @@ pub static PASSIVE_MODELS: [PModel; 18] = [
         glow_squid_layers,
         0.0,
     )
-    .with_baby(Baby::Whole),
+    .with_baby(Baby::Whole)
+    .acting(animal_poses::squid),
 ];
 
-fn models() -> impl Iterator<Item = &'static PModel> {
+pub fn models() -> impl Iterator<Item = &'static PModel> {
     PASSIVE_MODELS
         .iter()
         .chain(super::passive_more::MORE_MODELS.iter())
+        .chain(super::farm_animals::FARM_MODELS.iter())
         .chain(super::ghast_nautilus::GHAST_NAUTILUS_MODELS.iter())
         .chain([&super::dragon::DRAGON_MODEL])
 }

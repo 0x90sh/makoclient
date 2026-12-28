@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use mako_physics::floor_double;
-use mako_world::{BlockState, ColumnPos, SectionPos, World};
+use mako_world::{BlockState, ColumnPos, SectionPos, World, takes_random_ticks};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::survival::rng::Rng;
@@ -21,7 +21,6 @@ const MIN_RADIUS: i32 = 2;
 const MAX_RADIUS: i32 = 32;
 const RANDOM_PICKS: usize = 3;
 const MAX_SCHEDULED_PER_TICK: usize = 1000;
-const RANDOM_BLOCKS: &[u16] = &[2, 6, 18, 161, 59, 60, 81, 83, 141, 142];
 const NEIGHBOURS: [Pos; 7] = [
     [0, 0, 0],
     [1, 0, 0],
@@ -121,7 +120,7 @@ impl BlockTicks {
             radius,
             &mut self.rng,
             &mut self.picks,
-            |id| RANDOM_BLOCKS.contains(&id),
+            takes_random_ticks,
         );
         let mut picks = std::mem::take(&mut self.picks);
         for pos in picks.drain(..) {
@@ -251,13 +250,14 @@ fn state_at(world: &World, at: Pos) -> Option<BlockState> {
     Some(world.block(at[0], at[1], at[2]))
 }
 
+/// Picks three cells of every section that can hold a block with random ticks. The others are most of the world.
 fn sample_random_blocks(
     world: &World,
     centre: ColumnPos,
     radius: i32,
     rng: &mut Rng,
     picks: &mut Vec<Pos>,
-    wanted: impl Fn(u16) -> bool,
+    wanted: impl Fn(BlockState) -> bool,
 ) {
     picks.clear();
     for dz in -radius..=radius {
@@ -266,11 +266,13 @@ fn sample_random_blocks(
                 x: centre.x + dx,
                 z: centre.z + dz,
             };
-            let Some(data) = world.column(column) else {
+            let Some((data, mut ticking)) = world.ticking_sections(column) else {
                 continue;
             };
-            for (sy, slot) in data.sections.iter().enumerate() {
-                let Some(section) = slot.as_ref().filter(|section| !section.is_empty()) else {
+            while ticking != 0 {
+                let sy = ticking.trailing_zeros() as usize;
+                ticking &= ticking - 1;
+                let Some(section) = data.sections[sy].as_ref() else {
                     continue;
                 };
                 for _ in 0..RANDOM_PICKS {
@@ -280,7 +282,7 @@ fn sample_random_blocks(
                         ((bits >> 4) & 15) as usize,
                         ((bits >> 8) & 15) as usize,
                     );
-                    if wanted(section.get(lx, ly, lz).id()) {
+                    if wanted(section.get(lx, ly, lz)) {
                         picks.push([
                             column.x * 16 + lx as i32,
                             sy as i32 * 16 + ly as i32,
@@ -301,7 +303,13 @@ mod tests {
 
     pub(super) const STONE: BlockState = BlockState::new(1, 0);
 
+    const GRASS: BlockState = BlockState::new(2, 0);
+
     pub(super) fn flat_world(floor_y: i32, half: i32) -> World {
+        flat_world_of(STONE, floor_y, half)
+    }
+
+    fn flat_world_of(floor: BlockState, floor_y: i32, half: i32) -> World {
         let mut world = World::new();
         for cx in -half..=half {
             for cz in -half..=half {
@@ -310,7 +318,7 @@ mod tests {
         }
         for x in -half * 16..half * 16 {
             for z in -half * 16..half * 16 {
-                world.set_block(x, floor_y, z, STONE);
+                world.set_block(x, floor_y, z, floor);
             }
         }
         world
@@ -365,7 +373,7 @@ mod tests {
 
     #[test]
     fn random_ticks_reach_as_far_as_the_view_distance() {
-        let world = flat_world(60, 10);
+        let world = flat_world_of(GRASS, 60, 10);
         let mut ticks = BlockTicks::with_rng(Rng::new(5), 2);
         assert_eq!(ticks.radius, RANDOM_RADIUS);
         ticks.set_radius(8);
@@ -394,7 +402,7 @@ mod tests {
 
     #[test]
     fn random_picks_cover_three_cells_per_filled_section_near_the_centre_only() {
-        let world = flat_world(60, 6);
+        let world = flat_world_of(GRASS, 60, 6);
         let mut rng = Rng::new(3);
         let mut picks = Vec::new();
         sample_random_blocks(
@@ -418,7 +426,7 @@ mod tests {
             RANDOM_RADIUS,
             &mut rng,
             &mut picks,
-            |id| id == 1,
+            |state| state == GRASS,
         );
         assert!(!picks.is_empty());
         sample_random_blocks(
@@ -427,9 +435,18 @@ mod tests {
             RANDOM_RADIUS,
             &mut rng,
             &mut picks,
-            |id| id == 2,
+            |state| state == STONE,
         );
         assert!(picks.is_empty());
+        sample_random_blocks(
+            &flat_world(60, 6),
+            ColumnPos { x: 0, z: 0 },
+            RANDOM_RADIUS,
+            &mut rng,
+            &mut picks,
+            |_| true,
+        );
+        assert!(picks.is_empty(), "nothing in stone ticks");
     }
 
     #[test]
