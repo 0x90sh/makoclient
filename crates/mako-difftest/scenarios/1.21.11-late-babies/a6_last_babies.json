@@ -1,0 +1,78 @@
+{
+ "name": "a6_last_babies",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -6
+   ],
+   "to": [
+    24,
+    3,
+    70
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:blaze -15.00 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:bogged -10.00 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:breeze -5.00 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:copper_golem 0.00 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:creeper 5.00 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:enderman 10.00 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:evoker 15.00 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:ghast -15.00 4.00 18.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:giant -10.00 4.00 18.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:guardian -5.00 4.00 18.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:illusioner 0.00 4.00 18.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:parched 5.00 4.00 18.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:piglin_brute 10.00 4.00 18.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:pillager 15.00 4.00 18.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:skeleton -15.00 4.00 24.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:snow_golem -10.00 4.00 24.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:stray -5.00 4.00 24.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:vindicator 0.00 4.00 24.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:witch 5.00 4.00 24.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:wither 10.00 4.00 24.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:wither_skeleton 15.00 4.00 24.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:wandering_trader -15.00 4.00 30.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:slime -10.00 4.00 30.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:magma_cube -5.00 4.00 30.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}",
+    "summon minecraft:pufferfish 0.00 4.00 30.00 {NoAI:1b,Silent:1b,Invulnerable:1b,NoGravity:1b,PersistenceRequired:1b,Rotation:[200f,0f],Age:-24000,IsBaby:1b}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
