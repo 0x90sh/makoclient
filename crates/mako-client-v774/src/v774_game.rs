@@ -25,7 +25,9 @@ use mako_protocol::v774::hud::clientbound::LevelEvent;
 use mako_protocol::v774::metadata::{EntityDataValue, ParticleData};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound::SyncPosition;
-use mako_protocol::v774::play::serverbound::{ChangeGameMode, SwingArm, TeleportToEntity};
+use mako_protocol::v774::play::serverbound::{
+    CLIENT_COMMAND_RESPAWN, ChangeGameMode, ClientCommand, SwingArm, TeleportToEntity,
+};
 use mako_protocol::v774::screens::DialogRef;
 use mako_protocol::v774::session::DimensionLightData;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
@@ -98,6 +100,7 @@ use crate::v774_edit::Mods;
 use crate::v774_effect_list::EffectList;
 use crate::v774_effects::{self, EffectMarks, Effects};
 use crate::v774_elder;
+use crate::v774_end_roll::{self, EndRoll};
 use crate::v774_entity_events::{self, Body};
 use crate::v774_event_particles::{self, BoneMeal, EventBlock};
 use crate::v774_hand::{self, Hand, HandItem, HandScene};
@@ -117,6 +120,7 @@ use crate::v774_loading::{
     Label, LoadingBackdrop, LoadingScreen, neighbours_loaded, terrain_ready,
 };
 use crate::v774_locator::{Locator, LocatorSprites, LocatorView};
+use crate::v774_loop_sounds::LoopSounds;
 use crate::v774_menu_keys::BoundInput;
 use crate::v774_mod_menu::{MenuInput, MenuScreen, ModMenuHost};
 use crate::v774_more_particles::{self, ItemTexture};
@@ -174,10 +178,11 @@ pub(crate) mod chunks;
 mod conduits;
 mod dirty;
 pub(crate) mod entities;
-mod files;
+pub(crate) mod files;
 mod handover;
 mod item_baker;
 mod lids;
+mod loops;
 pub(crate) mod maps;
 mod mesh_pool;
 pub mod mouse_look;
@@ -1141,6 +1146,8 @@ pub struct Game {
     ctrl: bool,
     shift: bool,
     death: Death,
+    /// The end poem and the credits, over everything else.
+    end_roll: Option<EndRoll>,
     /// The server window that was open when the player died.
     hurt_view: HurtView,
     cursor: (f32, f32),
@@ -1169,6 +1176,7 @@ pub struct Game {
     effects: Effects,
     /// The noises of this tick, on their way to the sound engine.
     block_noises: Vec<v774_block_noises::Noise>,
+    loops: LoopSounds,
     elder: v774_elder::Curse,
     effect_list: EffectList,
     /// The block under the crosshair with its state, and the outline of that.
@@ -1205,7 +1213,6 @@ pub struct Game {
     /// clock in a shot).
     glint_seconds: f32,
     weather: Weather,
-    way_back: crate::v774_end::WayBack,
     server_hud: ServerHud,
     titles: crate::v774_titles::Titles,
     captions: crate::v774_captions::Captions,
@@ -1544,6 +1551,7 @@ impl Game {
             ctrl: false,
             shift: false,
             death: Death::default(),
+            end_roll: None,
             hurt_view: HurtView::default(),
             cursor: (0.0, 0.0),
             entities: EntitiesV774Client::default(),
@@ -1569,6 +1577,7 @@ impl Game {
             hand: Hand::default(),
             effects: Effects::new(particle_seed()),
             block_noises: Vec::new(),
+            loops: LoopSounds::default(),
             elder: Default::default(),
             effect_list: EffectList::default(),
             outlined: None,
@@ -1591,7 +1600,6 @@ impl Game {
             fire_clock: 0.0,
             glint_seconds: 0.0,
             weather: Weather::default(),
-            way_back: Default::default(),
             server_hud: ServerHud::default(),
             titles: crate::v774_titles::Titles::default(),
             captions: Default::default(),
@@ -4181,7 +4189,6 @@ impl Game {
         }
         match event {
             PlayEvent::Joined(login) => {
-                self.way_back.arrived();
                 self.hud.locator.clear();
                 self.world.inventory.new_player();
                 self.chat
@@ -4329,9 +4336,9 @@ impl Game {
                 self.spawn = Some((spawn.global_pos.dimension.clone(), [at.x, at.y, at.z]));
             }
             PlayEvent::Respawn(respawn) => {
-                self.way_back.arrived();
                 // Also into the same dimension (`respawn_*`, oracle run 52137609721).
                 self.watched = None;
+                self.end_roll = None;
                 self.world.inventory.new_player();
                 self.mod_hud.respawned();
                 self.hud.locator.respawned();
@@ -4351,7 +4358,8 @@ impl Game {
                 self.effects.clear();
                 self.level_events.clear();
                 self.sounds.stop_all_records();
-                self.music.dimension_changed(&self.sounds);
+                self.loops.clear();
+                self.music.stop_for_now(&self.sounds);
                 self.weather.clear();
                 let entity_id = self.local.entity_id();
                 let hardcore = self.local.hardcore();
@@ -4502,8 +4510,8 @@ impl Game {
                     self.loading.chunks_coming(Instant::now());
                 }
                 self.weather.on_game_event(event.reason, event.value);
-                if let Some(command) = self.way_back.answer(&event) {
-                    self.outgoing.push(Outgoing::Command(command));
+                if v774_end_roll::starts(&event) {
+                    self.open_end_roll();
                 }
                 if v774_elder::is_curse(&event) {
                     self.effects.start_curse();
@@ -6108,6 +6116,7 @@ impl Game {
                 self.pack_screen.is_some(),
                 self.debug_options.is_some(),
                 self.worlds.is_some(),
+                self.end_roll.is_some(),
             ],
         ) {
             self.set_grab(true);
@@ -6360,6 +6369,9 @@ impl Game {
                     .outline_shown(&self.world, &self.assets.registry, hit)
         });
         self.update_outline(outlined.map(|hit| hit.pos));
+        if self.end_roll.as_mut().is_some_and(|roll| roll.advance(dt)) {
+            self.close_end_roll();
+        }
         let dig = self
             .local
             .dig_progress()
@@ -7357,6 +7369,14 @@ impl Game {
                     icons.slot_with(key, &mut upload, |_| Some(image.clone()))
                 });
             }
+            if let Some(roll) = &mut self.end_roll {
+                let icons = &mut self.assets.icons;
+                let mut upload =
+                    |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
+                roll.resolve_icons(&mut |key, image| {
+                    icons.slot_with(key, &mut upload, |_| Some(image.clone()))
+                });
+            }
             if let Some(demo) = self.server_screens.demo() {
                 let icons = &mut self.assets.icons;
                 let mut upload =
@@ -7801,7 +7821,8 @@ impl Game {
                 looked_at,
                 menu_open,
             );
-            let starfield = gfx.renderer.has_starfield() && self.loading.shows_starfield();
+            let starfield = gfx.renderer.has_starfield()
+                && (self.loading.shows_starfield() || self.end_roll.is_some());
             let ui = gfx.renderer.ui_mut();
             ui.begin(width, height, scale);
             ui.set_icon_nudge(ICON_NUDGE);
@@ -8355,6 +8376,9 @@ impl Game {
                     );
                 }
             }
+            if let Some(roll) = &mut self.end_roll {
+                roll.draw(ui, starfield);
+            }
             let toast_mode = self
                 .options
                 .modern
@@ -8368,6 +8392,7 @@ impl Game {
             if self.server_hud.tab_held
                 && !self.hud_hidden
                 && !self.death.screen_open()
+                && self.end_roll.is_none()
                 && TabList::shows(&self.world, self.singleplayer)
             {
                 let source = TabSource {
@@ -8726,18 +8751,7 @@ impl Game {
             return;
         }
         let positioned = self.local.is_positioned() && self.worlds.is_none();
-        let eye = self.local.eye();
-        let [x, y, z] = eye.to_array().map(|v| v.floor() as i32);
-        let biome = positioned
-            .then(|| {
-                let dimension = self.world.dimension;
-                let y = y.clamp(
-                    dimension.min_y,
-                    dimension.min_y + dimension.height as i32 - 1,
-                );
-                self.world.biome(x, y, z).map(|id| id as i32)
-            })
-            .flatten();
+        let biome = positioned.then(|| self.eye_biome()).flatten();
         let name = biome.and_then(|id| self.world.registries.name("minecraft:worldgen/biome", id));
         let in_end = self.dimension_name == "minecraft:the_end";
         let place = self
@@ -8754,6 +8768,7 @@ impl Game {
                 .boss_bars
                 .iter()
                 .any(|bar| bar.flags & BOSS_MUSIC_FLAG != 0),
+            credits: self.end_roll.is_some(),
             place,
         };
         let modern = &self.options.modern;
@@ -8850,6 +8865,7 @@ impl Game {
         self.effects.clear();
         self.level_events.clear();
         self.sounds.stop_all_records();
+        self.loops.clear();
         self.titles = Default::default();
         self.elder = Default::default();
         // The recipes and advancements go, the server's links in the pause menu stay
@@ -9557,6 +9573,7 @@ impl Game {
             self.sprint_particle();
             self.tick_effect_swirls();
             self.tick_ambient();
+            self.tick_loops();
         }
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
@@ -10684,10 +10701,12 @@ impl Game {
         self.server_packs = PlayPacks::new();
         self.advancements = Default::default();
         self.death = Death::default();
+        self.end_roll = None;
         self.local = LocalPlayer::new();
         self.outgoing.clear();
         self.level_events.clear();
         self.sounds.stop_all_records();
+        self.loops.clear();
         self.music.world_changed(&self.sounds);
         self.reset_world(Dimension::OVERWORLD);
         self.worlds = Some(WorldScreen::new(crate::v774_host::saves()));
@@ -10777,6 +10796,7 @@ impl Game {
             || self.waiting.is_some()
             || self.pack_screen.is_some()
             || self.debug_options.is_some()
+            || self.end_roll.is_some()
     }
 
     fn stopwatch_input(&mut self, code: Option<i32>) -> bool {
@@ -11664,6 +11684,25 @@ impl Game {
         }
     }
 
+    /// The end poem takes the place of every other screen, also of one that rolls already
+    /// (`fast` in server stream run 52301185765).
+    fn open_end_roll(&mut self) {
+        self.close_screens_for_death();
+        self.end_roll = Some(EndRoll::open(&self.assets.files, &self.player.name));
+        self.set_grab(false);
+    }
+
+    /// The server puts the player back when it hears this.
+    fn close_end_roll(&mut self) {
+        if self.end_roll.take().is_some() {
+            let action = CLIENT_COMMAND_RESPAWN;
+            self.outgoing
+                .push(Outgoing::Command(ClientCommand { action }));
+            self.music.stop_for_now(&self.sounds);
+            self.take_mouse_after_loading();
+        }
+    }
+
     fn score_death(&mut self) {
         let line = self.chat.lang().get("deathScreen.score.value");
         self.death
@@ -11829,6 +11868,9 @@ impl ApplicationHandler for Game {
                 self.held_keys.clear();
                 self.controls.clear();
                 self.debug.release_keys();
+                if let Some(roll) = &mut self.end_roll {
+                    roll.release_keys();
+                }
                 // Vanilla pauses when the window loses focus while in the world.
                 if self.playing() && self.options.pause_on_lost_focus {
                     self.open_pause();
@@ -12080,6 +12122,9 @@ impl ApplicationHandler for Game {
                     }
                     return;
                 }
+                if self.end_roll.is_some() {
+                    return;
+                }
                 if self.death.screen_open() {
                     if pressed && button == MouseButton::Left {
                         let (size, cursor) = self.gui_geometry();
@@ -12254,6 +12299,12 @@ impl ApplicationHandler for Game {
                             self.sounds.play_button_click();
                         }
                         self.pause_action(action, event_loop);
+                    }
+                    return;
+                }
+                if let Some(roll) = &mut self.end_roll {
+                    if roll.key(code, pressed) {
+                        self.close_end_roll();
                     }
                     return;
                 }

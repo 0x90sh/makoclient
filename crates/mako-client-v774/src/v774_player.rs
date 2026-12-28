@@ -679,6 +679,13 @@ const NAUSEA_TURN: f32 = 7.0;
 /// The wire id of the `equippable` component.
 const EQUIPPABLE_COMPONENT: i32 = 32;
 
+/// One tick inside or outside a portal: the distortion after it, and whether the portal is heard
+/// beginning. It is only when nothing is left of the last time.
+fn portal_step(strength: f32, inside: bool) -> (f32, bool) {
+    let step = if inside { PORTAL_GAIN } else { -PORTAL_FADE };
+    ((strength + step).clamp(0.0, 1.0), inside && strength == 0.0)
+}
+
 /// A block changed by the tool in the own hand: the level event whose particles show it,
 /// its sound and the block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -711,6 +718,7 @@ pub struct LocalPlayer {
     tick_times_asked: bool,
     /// The portal and nausea distortion, `[last tick, this tick]` of each, 0 to 1.
     portal: [f32; 2],
+    portal_began: bool,
     nausea: [f32; 2],
     sight: SightState,
     /// The angle of the distortion's turning axis, degrees, `[last tick, this tick]`.
@@ -1787,6 +1795,7 @@ impl LocalPlayer {
             charts: (false, false),
             tick_times_asked: false,
             portal: [0.0; 2],
+            portal_began: false,
             nausea: [0.0; 2],
             sight: SightState::default(),
             turn: [0.0; 2],
@@ -2594,12 +2603,9 @@ impl LocalPlayer {
     /// Nausea and Nether portal; real client, `1.21.11-shots-overlay-measure`).
     fn tick_distortion(&mut self, world: &impl CollisionWorld) {
         self.screen_ticks = self.screen_ticks.wrapping_add(1);
-        let step = if self.in_nether_portal(world) {
-            PORTAL_GAIN
-        } else {
-            -PORTAL_FADE
-        };
-        self.portal = [self.portal[1], (self.portal[1] + step).clamp(0.0, 1.0)];
+        let (strength, begins) = portal_step(self.portal[1], self.in_nether_portal(world));
+        self.portal = [self.portal[1], strength];
+        self.portal_began |= begins;
         let left = self
             .status_effects()
             .find_map(|(name, effect)| (name == "minecraft:nausea").then_some(effect.duration));
@@ -2655,6 +2661,11 @@ impl LocalPlayer {
                 })
             })
         })
+    }
+
+    /// Whether a portal began to pull at the player since the last call.
+    pub fn take_portal_began(&mut self) -> bool {
+        std::mem::take(&mut self.portal_began)
     }
 
     /// The portal distortion this frame, 0 to 1.
@@ -6760,6 +6771,58 @@ mod tests {
             assert!((drawn(local.nausea) - strength).abs() < 0.004, "{at}");
             let off = (drawn(local.turn) - turn + 90.0).rem_euclid(180.0) - 90.0;
             assert!(off.abs() < 0.5, "{at}: {off}");
+        }
+    }
+
+    /// The entries of Oracle run 52302009700 (`cs_portal_enter`): the fifth comes two ticks after
+    /// 40 ticks inside and is silent.
+    #[test]
+    fn a_portal_is_heard_only_when_its_pull_begins_anew() {
+        let mut strength = 0.0;
+        let mut heard = Vec::new();
+        for tick in 0..240 {
+            let inside = [21..61, 91..96, 99..104, 131..171, 173..181]
+                .iter()
+                .any(|stay| stay.contains(&tick));
+            let (next, begins) = portal_step(strength, inside);
+            strength = next;
+            heard.extend(begins.then_some(tick));
+        }
+        assert_eq!(heard, [21, 91, 99, 131]);
+    }
+
+    /// Oracle run 52315083880 (`cx_portal_again`): the ticks inside, the ticks outside after them,
+    /// and whether the next entry was heard. 5 after 20 leaves the last bit of a float.
+    #[test]
+    fn a_portal_is_heard_again_once_its_pull_is_gone() {
+        for (inside, outside, heard) in [
+            (8, 10, true),
+            (40, 5, false),
+            (40, 8, false),
+            (40, 9, false),
+            (40, 10, true),
+            (40, 11, true),
+            (40, 13, true),
+            (20, 3, false),
+            (20, 4, false),
+            (20, 5, false),
+            (20, 6, true),
+            (20, 8, true),
+            (60, 12, false),
+            (60, 14, false),
+            (60, 15, true),
+            (60, 16, true),
+            (60, 18, true),
+        ] {
+            let stays = [(inside, true), (outside, false)];
+            let left = stays.into_iter().fold(0.0, |strength, (ticks, inside)| {
+                (0..ticks).fold(strength, |strength, _| portal_step(strength, inside).0)
+            });
+            assert_eq!(
+                portal_step(left, true).1,
+                heard,
+                "{inside} in, {outside} out"
+            );
         }
     }
 
