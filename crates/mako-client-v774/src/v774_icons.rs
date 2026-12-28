@@ -10,7 +10,9 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use mako_assets::{Image, decode_png};
+use mako_assets::{
+    Image, MISSING_MODEL, decode_png, is_model_texture, look_parts, missing_texture,
+};
 use mako_render::ui::{ICON_SIZE, ICON_SLOTS};
 use mako_render::v774::block_entities::{
     DOWN, DRAGON_TEXTURE, EAST, NORTH, SOUTH, ShapeQuad, UP, WEST, banner_item_quads, shape_of,
@@ -57,6 +59,13 @@ impl Canvas {
             self.rgba[at + offset] = (blended / out).round() as u8;
         }
         self.rgba[at + 3] = (out * 255.0).round() as u8;
+    }
+
+    /// Lays a finished icon over what is there.
+    fn lay(&mut self, icon: &Image) {
+        for (index, pixel) in icon.rgba.as_chunks::<4>().0.iter().enumerate() {
+            self.over(index % SIZE, index / SIZE, *pixel);
+        }
     }
 
     fn into_image(self) -> Image {
@@ -191,6 +200,13 @@ const BLOCK_GUI: Gui = Gui {
     scale: [0.625; 3],
 };
 
+/// The place of a model without a `display.gui`: as large as the slot, seen from the front.
+const FRONT_GUI: Gui = Gui {
+    rotation: [0.0; 3],
+    translation: [0.0; 3],
+    scale: [1.0; 3],
+};
+
 fn vec3(value: Option<&Value>, default: [f32; 3]) -> [f32; 3] {
     let Some(values) = value.and_then(Value::as_array) else {
         return default;
@@ -257,6 +273,35 @@ fn resolve_model(read: &mut Reader, id: &str, depth: usize) -> Option<Model> {
 }
 
 impl Model {
+    /// Makes the layers of a flat model faces, so that its `display.gui` applies to them.
+    fn stand_up(&mut self) {
+        let layer = |index: usize| {
+            let name = format!("layer{index}");
+            self.textures.contains_key(&name).then(|| {
+                let front = 8.5 + index as f32 / 64.0;
+                serde_json::json!({
+                    "from": [0, 0, 7.5], "to": [16, 16, front],
+                    "faces": {"south": {"texture": format!("#{name}"), "tintindex": index}},
+                })
+            })
+        };
+        self.elements = (0..).map_while(layer).collect();
+        self.generated = false;
+        self.front_light = true;
+    }
+
+    /// Takes away the faces whose colour hides them.
+    fn hide(&mut self, tints: &[Option<u32>]) {
+        for element in &mut self.elements {
+            if let Some(faces) = element.get_mut("faces").and_then(Value::as_object_mut) {
+                faces.retain(|_, face| {
+                    let index = face.get("tintindex").and_then(Value::as_u64);
+                    index.and_then(|index| tints.get(index as usize)) != Some(&None)
+                });
+            }
+        }
+    }
+
     fn texture<'a>(&'a self, reference: &'a str) -> Option<&'a str> {
         let mut current = reference;
         for _ in 0..MAX_PARENTS {
@@ -269,7 +314,30 @@ impl Model {
     }
 }
 
+/// What a texture that is not there is called in a model.
+const MISSING_TEXTURE: &str = "minecraft:block/builtin_missing";
+
+/// A block with the missing texture on every side, seen from the front.
+fn missing_model() -> Model {
+    let face = || serde_json::json!({"texture": MISSING_TEXTURE});
+    let faces = ["down", "up", "north", "south", "west", "east"].map(|side| (side.into(), face()));
+    let block = serde_json::json!({
+        "from": [0, 0, 0], "to": [16, 16, 16],
+        "faces": Value::Object(faces.into_iter().collect()),
+    });
+    Model {
+        textures: HashMap::new(),
+        elements: vec![block],
+        generated: false,
+        gui: None,
+        front_light: false,
+    }
+}
+
 fn load_texture(read: &mut Reader, id: &str) -> Option<Image> {
+    if id == MISSING_TEXTURE {
+        return Some(missing_texture());
+    }
     let image = decode_png(&read(&asset_path(id, "textures", "png"))?).ok()?;
     if image.height <= image.width {
         return Some(image);
@@ -363,22 +431,22 @@ fn default_uv(name: &str, from: Vec3, to: Vec3) -> [f32; 4] {
     }
 }
 
-/// How lit a face is, from its normal in view space (x right, y up, z toward the viewer):
-/// a fit through what the real client shows on a block item (0.988 up, 0.643 left, 0.396 right)
-/// and on the front of a bed, which is turned otherwise and has the least light too (run
-/// 52185731957).
-fn side_shade([x, y, z]: Vec3) -> f32 {
-    (0.396 + (0.638 * y + 0.0814 * z - 0.6 * x).max(0.0)).min(1.0)
-}
+/// The brightest white the real client shows in a slot: 252 of 255.
+const SLOT_WHITE: f32 = 252.0 / 255.0;
 
-/// How lit a face of a model with `gui_light: front` is, from its normal in view space: a fit
-/// through the faces the real client shows of a banner, a shield and a pot in a slot (0.770; 0.925
-/// and 0.472; 0.797 and 0.612; run 52185731957). A pot's top has all the light.
-fn front_shade(normal: Vec3) -> f32 {
-    if normal[1] > 0.5 {
-        return 0.9875;
-    }
-    (0.37 - 0.131 * normal[0] + 0.077 * normal[1] + 0.592 * normal[2]).clamp(0.0, 1.0)
+/// How bright a face is in a slot: a base and two lamps. Measured on 154 faces of white cubes in 36
+/// turns, for both values of a model's `gui_light` (`1.21.11-item-shade`, oracle run 52183692552).
+fn slot_shade(normal: Vec3, front_light: bool) -> f32 {
+    let lamps = if front_light {
+        [[-0.2184, 0.1662, 0.9616], [-0.2203, 0.9711, 0.0918]]
+    } else {
+        [[-0.9331, 0.2597, -0.2487], [-0.1081, 0.9766, 0.1862]]
+    };
+    let lit = |lamp: Vec3| {
+        let facing: f32 = lamp.iter().zip(normal).map(|(a, b)| a * b).sum();
+        0.6 * facing.max(0.0)
+    };
+    SLOT_WHITE * (0.4 + lit(lamps[0]) + lit(lamps[1])).min(1.0)
 }
 
 /// A textured parallelogram in icon pixels with a depth.
@@ -592,11 +660,7 @@ fn draw_elements(
                 _ => [0.0, -1.0, 0.0],
             };
             let outward = normal_to_view(outward);
-            let shade = if model.front_light {
-                front_shade(outward)
-            } else {
-                side_shade(outward)
-            };
+            let shade = slot_shade(outward, model.front_light);
             // Screen: x right, y down, z toward the viewer.
             let screen = |p: Vec3| [32.5 + SIZE as f32 * p[0], 32.5 - SIZE as f32 * p[1], p[2]];
             let (sa, sb, sc) = (screen(a), screen(b), screen(c));
@@ -1022,6 +1086,9 @@ pub fn build_head_icon(read: &mut Reader, skin: &Image) -> Option<Image> {
 /// Builds the 64x64 icon of an item (`minecraft:apple`), or `None` when its
 /// definition or textures are missing from the jar.
 pub fn build_icon(read: &mut Reader, item: &str) -> Option<Image> {
+    if let Some(parts) = look_parts(item) {
+        return build_look_icon(read, parts);
+    }
     if let Some((item, state)) = item.split_once("|state:") {
         return build_state_icon(read, item, state.split_once('=')?);
     }
@@ -1029,6 +1096,47 @@ pub fn build_icon(read: &mut Reader, item: &str) -> Option<Image> {
         return None;
     }
     build_icon_tinted(read, item, None)
+}
+
+/// The icon of a look: the models it lists, each over the one before.
+fn build_look_icon<'a>(
+    read: &mut Reader,
+    parts: impl Iterator<Item = (&'a str, Vec<Option<u32>>)>,
+) -> Option<Image> {
+    let mut canvas = Canvas::new();
+    for (model, tints) in parts {
+        if let Some(item) = model.strip_prefix('=') {
+            if let Some(layer) = build_icon(read, item) {
+                canvas.lay(&layer);
+            }
+            continue;
+        }
+        let resolved = (model != MISSING_MODEL)
+            .then(|| resolve_model(read, model, 0))
+            .flatten()
+            .filter(|model| model.generated || !model.elements.is_empty());
+        let mut resolved = resolved.unwrap_or_else(missing_model);
+        resolved.gui.get_or_insert(FRONT_GUI);
+        for texture in resolved.textures.values_mut() {
+            let there = texture.starts_with('#')
+                || is_model_texture(texture) && load_texture(read, texture).is_some();
+            if !there {
+                *texture = MISSING_TEXTURE.to_string();
+            }
+        }
+        if resolved.generated {
+            resolved.stand_up();
+        }
+        resolved.hide(&tints);
+        let tints: Vec<Value> = tints
+            .into_iter()
+            .map(|tint| serde_json::json!({"type": "constant", "value": tint}))
+            .collect();
+        if let Some(layer) = draw_resolved(read, &resolved, &tints) {
+            canvas.lay(&layer);
+        }
+    }
+    Some(canvas.into_image())
 }
 
 /// The icon of an item whose definition looks at a block state of the stack (a light's level).
@@ -1064,6 +1172,11 @@ fn flat_layers(read: &mut Reader, item: &str) -> Vec<String> {
     if item.starts_with("item/") {
         return vec![format!("minecraft:{item}")];
     }
+    if let Some(parts) = look_parts(item) {
+        return parts
+            .flat_map(|(model, _)| layers_of(read, model))
+            .collect();
+    }
     let item = item.split('|').next().unwrap_or(item);
     let definition = read_json(read, &asset_path(item, "items", "json"));
     let node = definition.as_ref().and_then(|json| json.get("model"));
@@ -1079,7 +1192,12 @@ fn flat_layers(read: &mut Reader, item: &str) -> Vec<String> {
         },
         |(id, _)| id,
     );
-    let Some(model) = resolve_model(read, &id, 0).filter(|model| model.generated) else {
+    layers_of(read, &id)
+}
+
+/// The textures of a flat model, bottom one first; none for another one.
+fn layers_of(read: &mut Reader, model: &str) -> Vec<String> {
+    let Some(model) = resolve_model(read, model, 0).filter(|model| model.generated) else {
         return Vec::new();
     };
     (0..)
@@ -1159,10 +1277,14 @@ pub fn build_icon_tinted(read: &mut Reader, item: &str, tint: Option<u32>) -> Op
 
 fn draw_model(read: &mut Reader, id: &str, tints: &[Value]) -> Option<Image> {
     let model = resolve_model(read, id, 0)?;
+    draw_resolved(read, &model, tints)
+}
+
+fn draw_resolved(read: &mut Reader, model: &Model, tints: &[Value]) -> Option<Image> {
     let mut canvas = Canvas::new();
     if model.generated {
-        draw_layers(&mut canvas, read, &model, tints)?;
-    } else if draw_elements(&mut canvas, read, &model, tints, None).is_none() {
+        draw_layers(&mut canvas, read, model, tints)?;
+    } else if draw_elements(&mut canvas, read, model, tints, None).is_none() {
         let particle = model.texture("#particle")?.to_string();
         draw_flat(&mut canvas, &load_texture(read, &particle)?, WHITE);
     }
@@ -1885,6 +2007,18 @@ mod tests {
         assert_eq!((icon.width, icon.height), (ICON_SIZE, ICON_SIZE));
         assert_eq!(at(&icon, 0, 0), [200, 0, 0, 255]);
         assert_eq!(at(&icon, 63, 63), [200, 0, 0, 255]);
+    }
+
+    #[test]
+    fn faces_in_a_slot_are_as_bright_as_the_real_ones() {
+        let shown = |normal: Vec3, front| (slot_shade(normal, front) * 255.0).round() as i32;
+        // The top, the left and the right side of a block, and a face seen straight on.
+        let block = |[x, y, z]: Vec3| rotate_x(rotate_y([x, y, z], 225.0), 30.0);
+        assert!((shown(block([0.0, 1.0, 0.0]), false) - 252).abs() <= 1);
+        assert!((shown(block([1.0, 0.0, 0.0]), false) - 164).abs() <= 1);
+        assert!((shown(block([0.0, 0.0, -1.0]), false) - 101).abs() <= 1);
+        assert!((shown([0.0, 0.0, 1.0], false) - 130).abs() <= 2);
+        assert_eq!(shown([0.0, 0.0, 1.0], true), 252);
     }
 
     #[test]

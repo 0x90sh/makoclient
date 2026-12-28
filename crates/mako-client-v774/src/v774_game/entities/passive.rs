@@ -18,7 +18,7 @@ use super::kinds::ById;
 use super::mob_textures::{DISSOLVED, Textures};
 use super::visibility::Body;
 use super::{EntitiesV774Client, EntityScene, entity_in_water, holders};
-use crate::v774_game::sheet_pool::{DECORATION, Upload};
+use crate::v774_game::sheet_pool::{DECORATION, SheetPool, Upload};
 
 /// The name that lets the wool of a sheep go through all colours.
 const RAINBOW: &str = "jeb_";
@@ -85,6 +85,16 @@ pub struct Passive {
 }
 
 impl Passive {
+    /// Where the textures of the mobs and the pictures of paintings lie on the sheet.
+    pub fn pool(&mut self) -> &mut SheetPool {
+        &mut self.textures.pool
+    }
+
+    /// A new frame of the sheet. It comes before anything on the sheet is touched.
+    pub fn begin_frame(&mut self) {
+        self.textures.begin();
+    }
+
     /// Lists who rides what; call once per frame (the list is reused).
     pub fn collect_riders(&mut self, world: &World) {
         self.riders.clear();
@@ -458,7 +468,6 @@ impl EntitiesV774Client {
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
         let textures = &mut self.passive.textures;
-        textures.begin();
         self.passive.models.begin();
         for entity in world.entities.iter() {
             let name = || world.entity_kind_name(entity.kind);
@@ -820,7 +829,7 @@ mod tests {
     use super::*;
     use crate::v774_game::entities::mob_textures::fixed_placement;
     use crate::v774_game::sheet::Area;
-    use crate::v774_game::sheet_pool::{POOL_CELLS, SheetPool};
+    use crate::v774_game::sheet_pool::POOL_CELLS;
 
     const WOODS: [&str; 10] = [
         "oak", "spruce", "birch", "jungle", "acacia", "cherry", "dark_oak", "pale_oak", "mangrove",

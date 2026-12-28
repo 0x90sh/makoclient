@@ -241,7 +241,9 @@ pub(crate) fn texture(
         .iter()
         .map(|&(pattern, dye)| Layer { pattern, dye })
         .collect();
-    Banners::default().compose(base, &layers, read)
+    Banners::default()
+        .compose(base, &layers, read)
+        .map(|image| picture::fitted(image, [TEXTURE; 2]))
 }
 
 /// Lays `pattern` in the colour `dye` over the whole of `image`, as shields do.
@@ -302,12 +304,13 @@ fn blend(image: &mut Image, pattern: &Image, color: u32) {
 
 fn blend_where(image: &mut Image, pattern: &Image, color: u32, inside: fn(u32, u32, u32) -> bool) {
     let tint = channels(color);
+    let side = image.width;
     for y in 0..image.height {
         for x in 0..image.width {
-            if !inside(image.width, x, y) {
+            if !inside(side, x, y) {
                 continue;
             }
-            let at = ((y * image.width + x) * 4) as usize;
+            let at = ((y * side + x) * 4) as usize;
             let alpha = u32::from(pattern.rgba[at + 3]);
             if alpha == 0 {
                 continue;

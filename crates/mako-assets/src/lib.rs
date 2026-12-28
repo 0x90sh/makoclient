@@ -6,6 +6,7 @@ mod block_models;
 mod block_tints;
 mod font_glyphs;
 mod install;
+mod item_definitions;
 mod items;
 mod jar_file;
 mod lang;
@@ -43,6 +44,10 @@ pub use font_glyphs::{
     glyph_widths, sheet_code,
 };
 pub use install::{ASSET_INDEX, GAME_VERSION, MISSING_FILES_EXIT_CODE};
+pub use item_definitions::{
+    Facts, ItemDefinitions, Look, MISSING_MODEL, MODEL_LOOK, Place, full_id, is_model_texture,
+    look_parts, missing_texture,
+};
 pub use trim_textures::{dyed_case, paint_trim, read_with_trims, trimmed_case};
 
 pub use block_tints::state_tint;

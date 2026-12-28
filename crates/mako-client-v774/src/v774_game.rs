@@ -352,7 +352,7 @@ pub struct Assets {
     physics: BlockPhysicsTable,
     block_kinds: Kinds,
     ambient: Ambient,
-    items: ItemRegistry,
+    items: Arc<ItemRegistry>,
     models: Arc<ModelSetV774>,
     atlas: BlockAtlas,
     /// The animated block textures (water, lava, magma, sea lantern, ...) from the jar's `.mcmeta`.
@@ -361,6 +361,8 @@ pub struct Assets {
     sprites: SpriteSheet,
     locator: LocatorSprites,
     icons: ItemIcons,
+    /// The item definitions of the resource packs.
+    item_definitions: Arc<mako_assets::ItemDefinitions>,
     glint_sprites: Arc<mako_render::v774::GlintSprites>,
     containers: ContainerTextures,
     language: std::collections::HashMap<String, String>,
@@ -411,6 +413,7 @@ impl Assets {
     /// screen drew its own pictures into the icon cells, and the options may have changed.
     fn begin_game(&mut self, locale: &str, fancy: bool, load: impl FnOnce(&str) -> Lang) {
         self.icons.forget_cells();
+        crate::v774_item_looks::use_definitions(&self.item_definitions, &self.items);
         self.tiles = self.models.tile_table(&self.atlas, fancy);
         if self.locale != locale {
             self.language = load(locale);
@@ -2311,6 +2314,7 @@ fn load_pictures(
     let text_font = parts.text_font.finish()?;
     let panorama = parts.panorama.finish()?;
     let glint_sprites = Arc::new(parts.glint_sprites.finish()?);
+    let item_definitions = Arc::new(jar.pack_item_definitions());
     let files = GameFiles::new(jar, packs.to_vec());
     let icon_files = files.clone();
     let icons = ItemIcons::new(move |path| {
@@ -2323,7 +2327,7 @@ fn load_pictures(
         physics: reports.physics,
         block_kinds: reports.block_kinds,
         ambient: reports.ambient,
-        items: reports.items,
+        items: Arc::new(reports.items),
         models: Arc::new(models),
         atlas,
         animations,
@@ -2331,6 +2335,7 @@ fn load_pictures(
         sprites,
         locator,
         icons,
+        item_definitions,
         glint_sprites,
         containers,
         language,
@@ -2509,18 +2514,22 @@ fn load_text_font(
         .and_then(|index| dir.asset_store(&index))
         .ok()
         .map(|store| store.with_packs(packs.to_vec()));
+    let mut reads = mako_render::mc_font::PackReads::default();
     let mut read = |path: &str| -> Option<Vec<u8>> {
         let name = path.strip_prefix("assets/");
-        let from_store = |name: Option<&str>| store.as_ref()?.read(name?).ok();
+        let from_assets = |reads: &mut mako_render::mc_font::PackReads| {
+            let (store, name) = store.as_ref().zip(name)?;
+            reads.file(|| store.read(name))
+        };
         if path.ends_with(".json") {
             // Every pack's font file adds to the ones below it. Both lists end with the same
             // packs; the asset index comes first when it has the file itself.
             let assets = store
                 .as_ref()
                 .zip(name)
-                .and_then(|(store, name)| store.read_layers(name).ok())
+                .map(|(store, name)| reads.json(|| store.read_layers(name)))
                 .unwrap_or_default();
-            let own = jar.read_layers(path).unwrap_or_default();
+            let own = reads.json(|| jar.read_layers(path));
             let layers = if own.len() > assets.len() {
                 own
             } else {
@@ -2529,14 +2538,14 @@ fn load_text_font(
             return mako_render::mc_font::merge_layers(&layers);
         }
         if font_file_comes_from_assets(path)
-            && let Some(bytes) = from_store(name)
+            && let Some(bytes) = from_assets(&mut reads)
         {
             return Some(bytes);
         }
-        if let Ok(bytes) = jar.read(path) {
+        if let Some(bytes) = reads.file(|| jar.read(path)) {
             return Some(bytes);
         }
-        from_store(name)
+        from_assets(&mut reads)
     };
     let font = mako_render::McFont::load(&mut read);
     match &font {
@@ -6503,6 +6512,7 @@ impl Game {
                         .light_at(&self.world, self.local.eye().as_vec3(), 0.0);
                 let frame = self.local.hand_frame();
                 let off = self.local.off_hand_frame();
+                let left_handed = self.options.modern.int(Setting::MainHand) == 0;
                 let view = dial_view(
                     &self.dimension_name,
                     &self.local,
@@ -6510,9 +6520,18 @@ impl Game {
                     [&self.spawn, &self.last_death],
                 );
                 let dials = &mut self.dials;
-                let mut name = |slot: &Slot| {
+                let mut name = |slot: &Slot, off_hand: bool| {
                     if slot.is_empty() {
                         return None;
+                    }
+                    let place = if off_hand == left_handed {
+                        mako_assets::Place::FirstPersonRight
+                    } else {
+                        mako_assets::Place::FirstPersonLeft
+                    };
+                    let look = crate::v774_item_looks::look(slot, &self.world.registries, place);
+                    if let Some(look) = look {
+                        return Some(look.into());
                     }
                     if let Some(dial) = dial_model(slot, &self.world, dials, &view) {
                         return Some(dial.into());
@@ -6524,7 +6543,7 @@ impl Game {
                         &self.world.registries,
                     ))
                 };
-                let (main_name, off_name) = (name(frame.visible), name(off.visible));
+                let (main_name, off_name) = (name(frame.visible, false), name(off.visible, true));
                 let [main_skull, off_skull] = [(frame.visible, 1), (off.visible, 2)]
                     .map(|(stack, hand)| self.entities.hand_skull(&self.world, uuid ^ hand, stack));
                 let [main, off_hand] = self.entities.rod_models(
@@ -6544,7 +6563,7 @@ impl Game {
                         glint: crate::v774_hud::glints(off.visible, &self.world.registries),
                         skull: off_skull,
                     },
-                    left_handed: self.options.modern.int(Setting::MainHand) == 0,
+                    left_handed,
                     sway: frame.sway,
                     skin: self.entities.own_skin(&self.world, uuid),
                     invisible: crate::v774_hand::own_skin_hidden(
@@ -6775,6 +6794,8 @@ impl Game {
                 f64::from(self.render_distance) * 16.0 + 16.0,
                 &mut |path| files.packed(|jar| jar.read(path).ok()),
             );
+            self.entities
+                .load_paintings(&mut |path| files.packed(|jar| jar.read(path).ok()));
             mesh.set_fine_cells(self.entities.fine_cells());
             self.entities.set_lighting(gfx.renderer.world().lighting());
             self.entities
@@ -6969,12 +6990,8 @@ impl Game {
             for (at, image) in self.entities.drain_passive_uploads() {
                 gfx.renderer.write_entity_v774_region(at, &image);
             }
-            for (slot, image) in self.entities.drain_hanging_uploads() {
-                gfx.renderer.write_entity_v774_texture(
-                    slot,
-                    [image.width, image.height],
-                    &image.rgba,
-                );
+            for (at, image) in self.entities.drain_hanging_uploads() {
+                gfx.renderer.write_entity_v774_region(at, &image);
             }
             for (hash, face, hat) in self.entities.drain_faces() {
                 self.server_hud.heads.accept(hash, face, hat);
@@ -7355,6 +7372,11 @@ impl Game {
                     .player_slots
                     .get(slot)
                     .filter(|slot| !slot.is_empty())
+                    .filter(|slot| {
+                        let lookups = &self.world.registries;
+                        crate::v774_item_looks::look(slot, lookups, mako_assets::Place::Gui)
+                            .is_none()
+                    })
                     .and_then(|slot| self.world.item_name(slot.item_id))
                     .and_then(|name| v774_hand::use_icon(name, using))
                     .and_then(|model| resolve.icon(model));
@@ -8751,6 +8773,7 @@ impl Game {
             assets.icons.spread_builds();
         }
         self.assets = assets;
+        crate::v774_item_looks::use_definitions(&self.assets.item_definitions, &self.assets.items);
         // The workers still build from the old models. The caller marks the world again.
         self.forget_meshes();
         self.hand.forget_items();
@@ -12805,7 +12828,7 @@ mod second_game_tests {
             block_kinds: Kinds::new(&registry),
             physics,
             registry: Arc::new(registry),
-            items: ItemRegistry::empty(),
+            items: Arc::new(ItemRegistry::empty()),
             tiles: models.tile_table(&atlas, true),
             models: Arc::new(models),
             atlas,
@@ -12813,6 +12836,7 @@ mod second_game_tests {
             sprites: SpriteSheet::load(&mut jar),
             locator: LocatorSprites::load(&mut jar),
             icons: ItemIcons::new(move |path| reader.read(path).ok()),
+            item_definitions: Default::default(),
             glint_sprites: Default::default(),
             containers: ContainerTextures::empty(),
             language: Lang::from([("key".into(), "English".into())]),
