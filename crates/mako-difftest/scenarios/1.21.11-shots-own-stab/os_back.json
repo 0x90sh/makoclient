@@ -1,0 +1,260 @@
+{
+ "name": "os_back",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_hand": true,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 6.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    22
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    -8
+   ],
+   "to": [
+    14,
+    14,
+    -8
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "clear @p",
+    "time set 6000",
+    "weather clear",
+    "item replace entity @p weapon.mainhand with minecraft:iron_spear"
+   ]
+  },
+  {
+   "tick": 40,
+   "server_swing": {
+    "self": true,
+    "raw": true,
+    "hand": "main"
+   }
+  },
+  {
+   "tick": 80,
+   "server_swing": {
+    "self": true,
+    "raw": true,
+    "hand": "off"
+   }
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "clear @p",
+    "item replace entity @p weapon.offhand with minecraft:iron_spear"
+   ]
+  },
+  {
+   "tick": 150,
+   "server_swing": {
+    "self": true,
+    "raw": true,
+    "hand": "main"
+   }
+  },
+  {
+   "tick": 180,
+   "server_swing": {
+    "self": true,
+    "raw": true,
+    "hand": "off"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 38,
+   "keys": "",
+   "screenshot": "rest",
+   "f5": 1
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "a04"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "a06"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "a08"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "a10"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "a13"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a17"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a21"
+  },
+  {
+   "ticks": 23,
+   "keys": "",
+   "screenshot": "b04"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "b06"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "b08"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "b10"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "b13"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b17"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b21"
+  },
+  {
+   "ticks": 53,
+   "keys": "",
+   "screenshot": "c04"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "c06"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "c08"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "c10"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "c13"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "c17"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "c21"
+  },
+  {
+   "ticks": 13,
+   "keys": "",
+   "screenshot": "d04"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "d06"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "d08"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "d10"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "d13"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "d17"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "d21"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "clear @p"
+ ]
+}
