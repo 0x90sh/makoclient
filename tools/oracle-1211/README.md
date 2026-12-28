@@ -123,6 +123,7 @@ Same skeleton as oracle-189, with modern block states:
   `press` and `shift` only send one event.
 - `all_packets`: list the class name of every serverbound packet the recorder
   does not classify (as `other`), not only in combat scenarios.
+- `clipboard`: write the text of the clipboard on every tick that changes it.
 - `play_packets`: also list the clientbound packets that change the own player or its blocks
   (slots, health, attributes, entity data, block updates and so on) as `recv_*` with their `wire`
   bytes, in the order the client handled them. `latency_ms` holds every packet of the integrated

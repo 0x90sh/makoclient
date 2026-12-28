@@ -192,6 +192,8 @@ final class Scenario {
 	/** Lists every other serverbound packet by class name too. */
 	@SerializedName("all_packets")
 	boolean allPackets;
+	/** Writes the clipboard on every tick that changes it. */
+	boolean clipboard;
 	/** Writes the frame each tick ran in, its time and the partial tick the frame left over. */
 	@SerializedName("frame_times")
 	boolean frameTimes;

@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -422,6 +423,7 @@ public final class Oracle {
 						mc.gui.getChat().clearMessages(true);
 					}
 					trace = new ArrayList<>();
+					lastClipboard = null;
 					Map<String, Object> initial = snapshot(mc.player, -1);
 					AABB bounds = mc.player.getBoundingBox();
 					initial.put("bounds", Arrays.asList(bits(bounds.minX), bits(bounds.minY), bits(bounds.minZ),
@@ -630,6 +632,13 @@ public final class Oracle {
 				}
 				if (look != null) {
 					state.put("look", look.take());
+				}
+				if (scenario.clipboard) {
+					String text = org.lwjgl.glfw.GLFW.glfwGetClipboardString(mc.getWindow().handle());
+					if (!Objects.equals(text, lastClipboard)) {
+						state.put("clipboard", text);
+						lastClipboard = text;
+					}
 				}
 				trace.add(state);
 				tick++;
@@ -2714,6 +2723,9 @@ public final class Oracle {
 		mc.player.xRotO = pitch;
 	}
 
+	/** The clipboard as the trace has it already. */
+	private String lastClipboard;
+
 	private void releaseKeys(Minecraft mc) {
 		if (current != null) {
 			KeyMapping.releaseAll();
@@ -2964,7 +2976,8 @@ public final class Oracle {
 			} catch (RuntimeException e) {
 				p.put("wire_error", String.valueOf(e.getMessage()));
 			}
-		} else if (packet.getClass().getSimpleName().equals("ServerboundChangeGameModePacket")
+		} else if (packet.getClass().getSimpleName().endsWith("TagQueryPacket")
+				|| packet.getClass().getSimpleName().equals("ServerboundChangeGameModePacket")
 				|| packet.getClass().getSimpleName().equals("ServerboundChatCommandPacket")
 				|| packet.getClass().getSimpleName().equals("ServerboundTeleportToEntityPacket")) {
 			p.put("type", "other");
