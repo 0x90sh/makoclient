@@ -16,6 +16,8 @@ use mako_protocol::v774::hud::serverbound::ChatMessage;
 use mako_protocol::v774::{PlayEvent, PlaySender};
 
 const PATIENCE: Duration = Duration::from_secs(20);
+/// The real server's answer to a message with a wrong signature.
+const INVALID_SIGNATURE: &str = "chat.disabled.invalid_signature";
 /// The server throws out who chats too fast.
 const PAUSE: Duration = Duration::from_millis(1200);
 
@@ -27,8 +29,7 @@ fn setting(name: &str) -> String {
 enum Heard {
     Ready,
     Player(Box<PlayerChat>),
-    /// Only shown when a test prints what it heard.
-    System(#[allow(dead_code)] String),
+    System(String),
     Ended(String),
 }
 
@@ -196,7 +197,9 @@ fn the_real_server_refuses_a_wrong_signature_and_an_unsigned_message() {
     let heard = carol.listen(Duration::from_secs(3));
     println!("after a wrong signature: {heard:?}");
     assert!(!heard.iter().any(|heard| matches!(heard, Heard::Player(_))));
-    assert!(heard.iter().any(|heard| matches!(heard, Heard::Ended(_))));
+    // It lets the player stay and says why nobody hears them.
+    let told = |heard: &Heard| matches!(heard, Heard::System(text) if text == INVALID_SIGNATURE);
+    assert!(heard.iter().any(told));
     drop(carol);
 
     std::thread::sleep(Duration::from_secs(1));
