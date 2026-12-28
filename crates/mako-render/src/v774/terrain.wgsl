@@ -79,6 +79,9 @@ fn fs_v774_opaque(in: TerrainOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(apply_fog(faded(c.rgb * in.light, shown(in.tile)), in.rel), 1.0);
 }
 
+// Less than this can't be seen in the picture.
+const CLEAR: f32 = 0.5 / 255.0;
+
 // Every 1.21.11 face is one-sided: the pipeline leaves out the backs.
 @fragment
 fn fs_v774_cutout(in: TerrainOutput) -> @location(0) vec4<f32> {
@@ -92,5 +95,9 @@ fn fs_v774_cutout(in: TerrainOutput) -> @location(0) vec4<f32> {
 @fragment
 fn fs_v774_translucent(in: TerrainOutput) -> @location(0) vec4<f32> {
     let c = block_texel(in.texel, in.tile);
+    // Clouds and rain show through the clear pixels of glass, which must not count as in front.
+    if c.a < CLEAR {
+        discard;
+    }
     return vec4<f32>(apply_fog(faded(c.rgb * in.light, shown(in.tile)), in.rel), c.a);
 }
