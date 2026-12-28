@@ -4794,7 +4794,7 @@ mod tests {
         );
         assert_eq!(
             mob_model("minecraft:slime").unwrap().quads(&pose()).len(),
-            30
+            36
         );
         assert_eq!(
             mob_model("minecraft:armor_stand")

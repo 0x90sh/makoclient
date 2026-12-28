@@ -1823,7 +1823,8 @@ mod tests {
         let slime_quads = slime.quads(&pose);
         mesh.clear();
         mesh.push(&slime_quads, false, 0, slime.tex_size, 1.0, false);
-        assert_eq!(mesh.quad_count(), 30);
+        // 24 of the body, and the skin from both sides.
+        assert_eq!(mesh.quad_count(), 24 + 12);
         assert_eq!(mesh.vertices().len(), 24 * 4);
     }
 }
