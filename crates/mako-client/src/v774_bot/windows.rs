@@ -714,7 +714,7 @@ mod tests {
     /// The route's own `expect-log` lines, so a change to it that clicks less is seen here and not
     /// first on the server.
     #[test]
-    fn the_routes_for_the_anticheat_click_what_they_expect() {
+    fn the_route_for_the_anticheat_clicks_what_it_expects() {
         plays_as_expected(
             include_str!("../../../../tools/anticheat-1211/scenarios/window-clicks.route"),
             &[
@@ -723,6 +723,10 @@ mod tests {
                 (4, "dirt", 33),
             ],
         );
+    }
+
+    #[test]
+    fn the_route_with_component_stacks_clicks_what_it_expects() {
         plays_as_expected(
             include_str!("../../../../tools/anticheat-1211/scenarios/window-stacks.route"),
             &[],
