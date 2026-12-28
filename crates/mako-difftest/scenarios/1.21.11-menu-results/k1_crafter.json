@@ -1,0 +1,55 @@
+{
+ "name": "k1_crafter",
+ "wire": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 30.0},
+ "blocks": [
+  {"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"},
+  {"from": [0, 4, 2], "to": [0, 4, 2], "state": "minecraft:crafter[orientation=north_up]"}
+ ],
+ "events": [
+  {"tick": 16, "ui": {"mouse": "press", "slot": 0, "button": 0, "shift": false}},
+  {"tick": 17, "ui": {"mouse": "release", "slot": 0, "button": 0, "shift": false}},
+  {"tick": 23, "ui": {"mouse": "press", "slot": 1, "button": 0, "shift": false}},
+  {"tick": 24, "ui": {"mouse": "release", "slot": 1, "button": 0, "shift": false}},
+  {"tick": 30, "ui": {"mouse": "press", "slot": 0, "button": 0, "shift": false}},
+  {"tick": 31, "ui": {"mouse": "release", "slot": 0, "button": 0, "shift": false}},
+  {"tick": 37, "ui": {"mouse": "press", "slot": 9, "button": 0, "shift": false}},
+  {"tick": 38, "ui": {"mouse": "release", "slot": 9, "button": 0, "shift": false}},
+  {"tick": 39, "ui": {"mouse": "press", "slot": 4, "button": 0, "shift": false}},
+  {"tick": 40, "ui": {"mouse": "release", "slot": 4, "button": 0, "shift": false}},
+  {"tick": 41, "ui": {"mouse": "press", "slot": 9, "button": 0, "shift": false}},
+  {"tick": 42, "ui": {"mouse": "release", "slot": 9, "button": 0, "shift": false}},
+  {"tick": 48, "ui": {"mouse": "press", "slot": 9, "button": 0, "shift": true}},
+  {"tick": 49, "ui": {"mouse": "release", "slot": 9, "button": 0, "shift": true}},
+  {"tick": 55, "ui": {"mouse": "press", "slot": 10, "button": 0, "shift": true}},
+  {"tick": 56, "ui": {"mouse": "release", "slot": 10, "button": 0, "shift": true}},
+  {"tick": 62, "ui": {"mouse": "press", "slot": 45, "button": 0, "shift": false}},
+  {"tick": 63, "ui": {"mouse": "release", "slot": 45, "button": 0, "shift": false}},
+  {"tick": 69, "ui": {"mouse": "press", "slot": 45, "button": 0, "shift": true}},
+  {"tick": 70, "ui": {"mouse": "release", "slot": 45, "button": 0, "shift": true}},
+  {"tick": 76, "ui": {"key": 53, "hover": 45}},
+  {"tick": 82, "ui": {"mouse": "press", "slot": 8, "button": 0, "shift": false}},
+  {"tick": 83, "ui": {"mouse": "release", "slot": 8, "button": 0, "shift": false}},
+  {"tick": 89, "ui": {"mouse": "press", "slot": 4, "button": 1, "shift": false}},
+  {"tick": 90, "ui": {"mouse": "release", "slot": 4, "button": 1, "shift": false}},
+  {"tick": 91, "ui": {"mouse": "press", "slot": 5, "button": 0, "shift": false}},
+  {"tick": 92, "ui": {"mouse": "release", "slot": 5, "button": 0, "shift": false}},
+  {"tick": 98, "ui": {"key": 53, "hover": 2}},
+  {"tick": 104, "ui": {"mouse": "press", "slot": 4, "button": 0, "shift": true}},
+  {"tick": 105, "ui": {"mouse": "release", "slot": 4, "button": 0, "shift": true}},
+  {"tick": 111, "ui": {"mouse": "press", "slot": 0, "button": 0, "shift": true}},
+  {"tick": 112, "ui": {"mouse": "release", "slot": 0, "button": 0, "shift": true}},
+  {"tick": 120, "ui": {"close": "escape"}}
+ ],
+ "steps": [
+  {"ticks": 6, "keys": ""},
+  {"ticks": 2, "keys": "U"},
+  {"ticks": 134, "keys": ""}
+ ],
+ "inventory": [
+  {"item": "minecraft:oak_planks", "count": 20, "slot": 0},
+  {"item": "minecraft:stick", "count": 9, "slot": 1},
+  {"item": "minecraft:dirt", "count": 3, "slot": 9}
+ ],
+ "hotbar": []
+}
