@@ -682,23 +682,24 @@ mod tests {
                     shift: frame.shift,
                 };
                 for action in &frame.window {
+                    let held = self.world.inventory.cursor.clone();
                     self.windows.act(*action, &mut self.world, &hands)?;
-                }
-                let sent: Vec<_> = self.windows.outgoing().collect();
-                if let Some(open) = &self.world.inventory.open_container {
-                    let own = self.chest.len();
-                    self.chest.clone_from_slice(&open.slots[..own]);
-                }
-                if sent.iter().any(is_close) {
-                    let cursor = std::mem::take(&mut self.world.inventory.cursor);
-                    self.world.inventory.insert_stack(cursor, &self.items);
-                }
-                let asked = sent
-                    .iter()
-                    .any(|packet| matches!(packet, WindowPacket::Ask(_)));
-                self.sent.extend(sent);
-                if let Some(mount) = self.mount.filter(|_| asked) {
-                    self.open_mount(mount);
+                    let sent: Vec<_> = self.windows.outgoing().collect();
+                    if let Some(open) = &self.world.inventory.open_container {
+                        let own = self.chest.len();
+                        self.chest.clone_from_slice(&open.slots[..own]);
+                    }
+                    if sent.iter().any(is_close) {
+                        self.world.inventory.cursor = Slot::empty();
+                        self.world.inventory.insert_stack(held, &self.items);
+                    }
+                    let asked = sent
+                        .iter()
+                        .any(|packet| matches!(packet, WindowPacket::Ask(_)));
+                    self.sent.extend(sent);
+                    if let Some(mount) = self.mount.filter(|_| asked) {
+                        self.open_mount(mount);
+                    }
                 }
                 if frame.right_click && !self.windows.is_open() {
                     self.open_chest();

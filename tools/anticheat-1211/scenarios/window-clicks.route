@@ -17,7 +17,7 @@
 # expect-log: window click: slot 26 button 2 mode 2
 # expect-log: window click: slot 56 button 0 mode 4, arm swing
 # expect-log: window click: slot 9 button 40 mode 2
-# expect-log: window clicks: 52
+# expect-log: window clicks: 50
 # expect-log: window answers: 0 corrected, 0 repeated
 chat /effect clear Bot
 3
