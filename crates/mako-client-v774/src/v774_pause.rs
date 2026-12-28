@@ -13,7 +13,9 @@ use crate::game_options::GameOptions;
 use crate::v774_edit::Mods;
 use crate::v774_focus::{Way, step};
 use crate::v774_lan::{LanAction, LanScreen};
-use crate::v774_options::{Lang, OptionsScreen, Outcome, Page as OptionsPage, draw_button};
+use crate::v774_options::{
+    Lang, MENU_SHADE, OptionsScreen, Outcome, Page as OptionsPage, draw_button,
+};
 use crate::widgets::Rect;
 use mako_integrated_server::v774::{Guests, PlayerMode};
 use mako_protocol::v774::hud::clientbound::StatisticEntry;
@@ -30,14 +32,6 @@ const ROW_STEP: f32 = 24.0;
 /// The title's top, measured on the real 1.21.11 Game Menu (oracle `screen_pause`).
 const TITLE_Y: f32 = 40.0;
 const BARE_TITLE_Y: f32 = 10.0;
-/// Black laid over the blurred world on every menu page. Measured on the real frames of the
-/// Game Menu and the four option pages: the centre of the screen keeps 78 % of the blurred world
-/// (fitted alpha 0.196 to 0.238, mean 0.22). The edges of those frames are darker by a vignette
-/// of 0.09 to 0.28 times the squared distance from the centre that differs per frame (the
-/// join-time vignette of the real HUD, still fading when the oracle opens the menu) and is not
-/// drawn here.
-const SHADE: f32 = 0.22;
-
 const WHITE: u32 = 0xffffff;
 const TEXT: u32 = 0xe0e0e0;
 
@@ -889,7 +883,7 @@ impl Pause {
             ui.split_for_blur();
         }
         let (w, h) = ui.size();
-        ui.rect(0.0, 0.0, w, h, rgba(0, SHADE), 0.0);
+        ui.rect(0.0, 0.0, w, h, rgba(0, MENU_SHADE), 0.0);
     }
 
     pub fn draw(&mut self, ui: &mut Ui, cursor: (f32, f32), options: &GameOptions) {
@@ -908,19 +902,19 @@ impl Pause {
         // The HUD drawn so far goes under the blur, like the real client's.
         ui.split_for_blur();
         // The world behind is blurred by the renderer (`wants_blur`).
-        ui.rect(0.0, 0.0, w, h, rgba(0, SHADE), 0.0);
-        if self.page == Page::Options {
-            self.options.draw(ui, cursor, options);
-            return;
-        }
         if self.page == Page::Statistics {
             self.draw_statistics(ui, cursor);
             return;
         }
+        ui.rect(0.0, 0.0, w, h, rgba(0, MENU_SHADE), 0.0);
         if self.page == Page::Lan {
             if let Some(lan) = &self.lan {
                 lan.draw(ui, cursor, self.options.lang());
             }
+            return;
+        }
+        if self.page == Page::Options {
+            self.options.draw(ui, cursor, options);
             return;
         }
         if self.page == Page::Feedback {
@@ -992,7 +986,7 @@ impl Pause {
             self.options.tr("stat.itemsButton", "Items").to_string(),
             self.options.tr("stat.mobsButton", "Mobs").to_string(),
         ];
-        crate::v774_options::draw_list_shade(ui, top, h);
+        crate::v774_options::draw_shade_below(ui, top);
         let enabled = [0, 1, 2].map(|tab| self.stats_tab_enabled(tab));
         draw_stats_tabs(ui, x, &tabs, self.stats_tab, enabled);
         match &self.stats {
@@ -1098,16 +1092,15 @@ fn draw_stats_tabs(ui: &mut Ui, x: f32, labels: &[String; 3], chosen: usize, ena
         let selected = index == chosen;
         let top = if selected { 0.0 } else { 4.0 };
         let bottom = if selected { 23.0 } else { 22.0 };
-        if !selected {
-            ui.rect(
-                left + 2.0,
-                6.0,
-                TAB_W - 4.0,
-                16.0,
-                rgba(0x000000, 0.85),
-                0.0,
-            );
-        }
+        // The chosen tab is shaded inside like the list below it, the others are nearly black
+        // (run 52215333049).
+        let (inside, alpha) = if selected {
+            (Rect::new(left + 2.0, 2.0, TAB_W - 4.0, 22.0), MENU_SHADE)
+        } else {
+            (Rect::new(left + 2.0, 6.0, TAB_W - 4.0, 16.0), 0.85)
+        };
+        let color = rgba(0x000000, alpha);
+        ui.rect(inside.x, inside.y, inside.w, inside.h, color, 0.0);
         ui.rect(left, top, TAB_W, 1.0, dark, 0.0);
         ui.rect(left + 1.0, top + 1.0, TAB_W - 2.0, 1.0, light, 0.0);
         for (side, inner) in [(left, left + 1.0), (left + TAB_W - 1.0, left + TAB_W - 2.0)] {
@@ -1506,5 +1499,33 @@ mod tests {
         pause.draw(&mut ui, (0.0, 0.0), &options);
         pause.page = Page::Options;
         pause.draw(&mut ui, (0.0, 0.0), &options);
+    }
+
+    #[test]
+    fn every_page_shades_the_world_once() {
+        let options = GameOptions::default();
+        let mut pause = Pause::new(true);
+        pause.open();
+        for page in [Page::Main, Page::Options, Page::Statistics, Page::Feedback] {
+            pause.page = page;
+            let mut ui = Ui::new();
+            ui.begin(854, 480, 2.0);
+            pause.draw(&mut ui, (0.0, 0.0), &options);
+            assert_eq!(ui.vertex_color(0), Some(rgba(0, MENU_SHADE)), "{page:?}");
+            let shades = (0..ui.vertex_count())
+                .filter(|vertex| ui.vertex_color(*vertex) == Some(rgba(0, MENU_SHADE)))
+                .count();
+            // The chosen tab lies above the shade of the statistics and has its own.
+            let areas = if page == Page::Statistics { 2 } else { 1 };
+            assert_eq!(shades, areas * 4, "{page:?}");
+        }
+    }
+
+    #[test]
+    fn the_shade_of_the_statistics_starts_below_the_tabs() {
+        let mut ui = Ui::new();
+        ui.begin(854, 480, 2.0);
+        crate::v774_options::draw_shade_below(&mut ui, stats_bounds(240.0).0);
+        assert_eq!(ui.extent_since(0), Some([0.0, 24.0, 427.0, 216.0]));
     }
 }
