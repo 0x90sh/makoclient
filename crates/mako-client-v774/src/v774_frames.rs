@@ -192,9 +192,14 @@ fn menu_from(ui: &mut Ui, behind: Behind, top: f32, area: Rect) {
 /// A list's own shade. Its picture moves with the list; without scrolling its corner lies one
 /// list's width and height left of and above the window's.
 pub fn list(ui: &mut Ui, behind: Behind, area: Rect, scroll: f32) {
+    covered_list(ui, behind, area, area.w, scroll);
+}
+
+/// The same for a list `width` wide that is not seen as a whole.
+pub fn covered_list(ui: &mut Ui, behind: Behind, area: Rect, width: f32, scroll: f32) {
     match frames(|frames| of(frames.list, behind)) {
         Some(ground) => {
-            let from = (-area.w, -(area.h + scroll.floor()));
+            let from = (-width, -(area.h + scroll.floor()));
             ground.draw(ui, area, (TILE, TILE), from);
         }
         None => ui.rect(area.x, area.y, area.w, area.h, rgba(0, LIST_SHADE), 0.0),

@@ -472,6 +472,9 @@ const COPY_FILES: usize = 20_000;
 /// y 30, list bottom at y 207.
 const ROW: f32 = 36.0;
 const COLUMN_W: f32 = 198.0;
+/// Both lists are wider than what is seen of them: their shade repeats as in one of this width
+/// (run 52306529290).
+const LIST_W: f32 = 200.0;
 const LIST_TOP: f32 = 65.0;
 /// Below the list to the screen's bottom edge.
 const BELOW_LIST: f32 = 33.0;
@@ -1053,7 +1056,7 @@ impl PackScreen {
             let x = Self::column_x(size, column);
             let panel_w = COLUMN_W + column as f32;
             let panel = Rect::new(x, 49.0, panel_w, bottom - 49.0);
-            v774_frames::list(ui, Behind::World, panel, self.scroll[column]);
+            v774_frames::covered_list(ui, Behind::World, panel, LIST_W, self.scroll[column]);
             v774_frames::header_line(ui, Behind::World, (x, 49.0, panel_w));
             v774_frames::footer_line(ui, Behind::World, (x, bottom, panel_w));
             ui.set_clip(Some((x, 49.0, COLUMN_W, bottom - 49.0)));
