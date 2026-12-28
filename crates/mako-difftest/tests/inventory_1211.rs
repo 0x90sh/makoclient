@@ -909,10 +909,10 @@ fn summoned(scenario: &Value) -> Option<String> {
 
 /// Every kind of click on every slot of a horse's, a donkey's and a llama's window (oracle run
 /// 52212888706), on the bare panel of a donkey's (52301449752), and on stacks that are too big and
-/// on cursed armour (52358811106).
+/// on cursed armour (52358811106), and with such stacks between the player's rows (52370360357).
 #[test]
 fn clicks_in_the_window_of_a_mount_match_the_real_client() -> Result {
-    replay_set("1.21.11-mount-clicks", 6, &[])
+    replay_set("1.21.11-mount-clicks", 7, &[])
 }
 
 /// The off-hand key over every kind of slot. Only the player's own menu shows the off hand itself.
