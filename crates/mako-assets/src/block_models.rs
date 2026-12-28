@@ -113,6 +113,15 @@ impl Frame {
         [u0, v0, u1, v1]
     }
 
+    /// The place on this side of the block whose `locked_uv` is `uv`.
+    fn place_of(&self, uv: [f32; 2]) -> [f32; 3] {
+        let mut place = [if self.at_max { 16.0 } else { 0.0 }; 3];
+        for ((axis, sign), at) in [self.u, self.v].into_iter().zip(uv) {
+            place[axis] = if sign > 0.0 { at } else { 16.0 - at };
+        }
+        place
+    }
+
     fn locked_uv(&self, p: [f32; 3]) -> [f32; 2] {
         let coord = |(axis, sign): (usize, f32)| {
             if sign > 0.0 { p[axis] } else { 16.0 - p[axis] }
@@ -419,13 +428,14 @@ pub fn bake_cached(
     bake_with(read, variant, cache, false)
 }
 
-/// `bare_names`: a face may name a texture variable without its `#`, as the heavy core's model of
-/// 1.21.11 does. The 1.8.9 client does not come this way.
+/// `modern`: a face may name a texture variable without its `#`, as the heavy core's model of
+/// 1.21.11 does, and keeps its own `uv` when the blockstate locks it. The 1.8.9 client does not
+/// come this way.
 fn bake_with(
     read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     variant: &Variant,
     cache: &mut ModelJsonCache,
-    bare_names: bool,
+    modern: bool,
 ) -> Option<BakedModel> {
     let mut chain: Vec<Arc<Value>> = Vec::new();
     let mut path = normalize_model_path(&variant.model, true)?;
@@ -463,7 +473,7 @@ fn bake_with(
     };
     let lookup = |name: &str| -> Option<String> {
         let mut current = name.to_string();
-        if bare_names && !current.starts_with('#') && known(&current) {
+        if modern && !current.starts_with('#') && known(&current) {
             current.insert(0, '#');
         }
         for _ in 0..MAX_PARENTS {
@@ -480,7 +490,7 @@ fn bake_with(
     let mut quads = Vec::new();
     let mut boxes = Vec::new();
     for element in elements {
-        bake_element(element, &lookup, variant, &mut quads);
+        bake_element(element, &lookup, variant, modern, &mut quads);
         boxes.extend(element_box(element, variant));
     }
     let particle = lookup("#particle").map(|path| texture_name(&path));
@@ -697,6 +707,7 @@ fn bake_element(
     element: &Value,
     lookup: &dyn Fn(&str) -> Option<String>,
     variant: &Variant,
+    modern: bool,
     out: &mut Vec<BakedQuad>,
 ) {
     let (Some(from), Some(to)) = (vec3(element.get("from")), vec3(element.get("to"))) else {
@@ -787,17 +798,23 @@ fn bake_element(
             [uv[2], uv[3]],
             [uv[2], uv[1]],
         ];
-        if variant.uvlock && rotation.is_none() {
-            let locked = final_dir.frame();
-            for (uv, corner) in uvs.iter_mut().zip(&corners) {
-                *uv = locked.locked_uv(*corner);
-            }
-        } else {
+        let locked = variant.uvlock && rotation.is_none();
+        if modern || !locked {
             let spin = face
                 .get("rotation")
                 .and_then(Value::as_u64)
                 .map_or(0, |d| quarter_turns((d % 360) as u32));
             uvs.rotate_left(spin);
+        }
+        if locked {
+            let side = final_dir.frame();
+            for (uv, corner) in uvs.iter_mut().zip(&corners) {
+                *uv = side.locked_uv(if modern {
+                    turn_model(frame.place_of(*uv), turns_x, turns_y, 8.0)
+                } else {
+                    *corner
+                });
+            }
         }
         let cull = face
             .get("cullface")
@@ -1033,6 +1050,28 @@ mod tests {
         assert!(down.positions.iter().all(|p| (p[1] - 16.0).abs() < 1e-4));
         let x90 = bake(&mut reader(&files), &variant("s", 90, 0, false)).unwrap();
         assert!(x90.quads.iter().any(|q| q.cull == Some(Dir::South)));
+    }
+
+    /// The lower rail of an open fence gate of 1.21.11 shows two texels over four, whichever way it
+    /// faces (`olw_1`, oracle run 52326673724). The 1.8.9 client goes by the place in the block.
+    #[test]
+    fn a_locked_face_keeps_its_own_uv_in_the_newer_version_only() {
+        let files = [(
+            "block/rail",
+            r##"{"textures": {"t": "x"}, "elements": [{"from": [0, 6, 9], "to": [2, 9, 13],
+                "faces": {"east": {"uv": [13, 7, 15, 10], "texture": "#t"},
+                          "up": {"uv": [0, 9, 2, 13], "texture": "#t"}}}]}"##,
+        )];
+        let uvs = |quad: &BakedQuad| [quad.uvs[0], quad.uvs[2]];
+        for y in [0, 90, 180, 270] {
+            let turned = variant("rail", 0, y, true);
+            let new = bake_variants(&mut reader(&files), &[&turned]).unwrap();
+            assert_eq!(uvs(&new.quads[0]), [[13.0, 7.0], [15.0, 10.0]], "{y}");
+            let old = bake(&mut reader(&files), &turned).unwrap();
+            assert_ne!(uvs(&old.quads[0]), uvs(&new.quads[0]));
+            // This one lies where the box does, so both agree.
+            assert_eq!(new.quads[1].uvs, old.quads[1].uvs, "{y}");
+        }
     }
 
     #[test]
