@@ -34,6 +34,10 @@ impl Hosted {
         self.owner
     }
 
+    pub fn is_open_to_lan(&self) -> bool {
+        self.door.is_some()
+    }
+
     /// What this world is called in the list of LAN worlds and over its player list.
     pub fn motd(&self, player: &str) -> String {
         format!("{player} - {}", self.name)

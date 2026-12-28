@@ -1136,7 +1136,7 @@ fn seed_of(text: &str) -> i64 {
     })
 }
 
-fn draw_hover_text(ui: &mut Ui, cursor: (f32, f32), widget: Rect, text: &str) {
+pub(crate) fn draw_hover_text(ui: &mut Ui, cursor: (f32, f32), widget: Rect, text: &str) {
     let span = FlatSpan {
         events: None,
         text: text.to_owned(),

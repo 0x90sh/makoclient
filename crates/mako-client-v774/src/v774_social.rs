@@ -13,12 +13,16 @@ use crate::v774_edit::{Field, Mods};
 use crate::v774_focus::{Way, step};
 use crate::v774_options::{Lang, compose, draw_button, draw_text_at, shadowed};
 use crate::v774_server_hud::draw_spans;
+use crate::v774_worlds::draw_hover_text;
 use crate::widgets::Rect;
 
 const WHITE: u32 = 0xffffff;
 const EDGE: u32 = 0xa0a0a0;
 const GRAY: u32 = 0xa8a8a8;
 const ROW: u32 = 0x4a4a4a;
+/// The row of somebody with a line under the name, and how solid that white line is.
+const DARK_ROW: u32 = 0x303030;
+const STATUS_ALPHA: f32 = 140.0 / 255.0;
 const HINT: u32 = 0xa8a8a8;
 const TEXT_SIZE: f32 = 8.0;
 const MAX_SEARCH: usize = 16;
@@ -40,7 +44,7 @@ const ROW_STEP: f32 = 36.0;
 const ROW_W: f32 = 216.0;
 const FACE: f32 = 24.0;
 
-/// The list under the search box, measured at a window 240 high.
+/// The list under the search box, measured at windows 240 and 480 high.
 fn list_height(height: f32) -> f32 {
     height - 160.0
 }
@@ -77,7 +81,7 @@ pub enum SocialAction {
     None,
     Close,
     /// The chat hides or shows this player's messages from now on.
-    Hide(u128, bool),
+    Hide(u128, String, bool),
 }
 
 #[derive(Debug)]
@@ -93,6 +97,16 @@ pub struct SocialScreen {
     label: String,
     /// Opened with Player Reporting, so closing leads back to the pause menu.
     from_pause: bool,
+}
+
+fn italic(text: &str, color: u32) -> FlatSpan {
+    FlatSpan {
+        events: None,
+        text: text.into(),
+        color,
+        bold: false,
+        marks: MARK_ITALIC,
+    }
 }
 
 /// `social_interactions/background`, whose borders keep their size.
@@ -157,8 +171,12 @@ impl SocialScreen {
         self.label.clear();
         let pattern = lang.get(key).map_or(english, String::as_str);
         compose(&mut self.label, pattern, &[server, &count]);
+        let same = people.len() == self.people.len()
+            && (people.iter().zip(&self.people)).all(|(new, old)| new.uuid == old.uuid);
         self.people = people;
-        self.sift();
+        if !same {
+            self.sift();
+        }
     }
 
     fn sift(&mut self) {
@@ -292,10 +310,9 @@ impl SocialScreen {
                 let Some(person) = self.shown.get(index).map(|at| &mut self.people[*at]) else {
                     return SocialAction::None;
                 };
+                // The row stays where it is until the list is made anew.
                 person.hidden = !person.hidden;
-                let action = SocialAction::Hide(person.uuid, person.hidden);
-                self.sift();
-                return action;
+                return SocialAction::Hide(person.uuid, person.name.clone(), person.hidden);
             }
             Spot::Done => return SocialAction::Close,
             // The real button opens a web page; which one is not measured.
@@ -369,17 +386,42 @@ impl SocialScreen {
         ui.rect(x, y, field.w - 2.0, field.h - 2.0, rgb(0), 0.0);
         let text = (field.x + 4.0, field.y + 3.0);
         if self.search.text().is_empty() && !focused {
-            let span = FlatSpan {
-                events: None,
-                text: hint.into(),
-                color: HINT,
-                bold: false,
-                marks: MARK_ITALIC,
-            };
-            draw_spans(ui, text, &[span], 1.0, true);
+            draw_spans(ui, text, &[italic(hint, HINT)], 1.0, true);
         } else {
             let place = (text.0, text.1, field.w - 8.0, 11.0);
             self.search.draw(ui, place, WHITE, 0, focused);
+        }
+    }
+
+    /// What the button of a row does, under the button.
+    fn draw_tooltip(&self, ui: &mut Ui, cursor: (f32, f32), lang: &Lang) {
+        let size = ui.size();
+        if !Self::list(size).contains(cursor) {
+            return;
+        }
+        for (index, person) in self.shown.iter().enumerate() {
+            let person = &self.people[*person];
+            let row = self.row(size, index);
+            if person.own || !row.contains(cursor) {
+                continue;
+            }
+            let (hide, report) = (Self::hide_button(row), Self::report_button(row));
+            let (rect, key, english) = if report.contains(cursor) {
+                (
+                    report,
+                    "gui.socialInteractions.tooltip.report.disabled",
+                    "The reporting service is unavailable",
+                )
+            } else if !hide.contains(cursor) {
+                return;
+            } else if person.hidden {
+                (hide, "gui.socialInteractions.tooltip.show", "Show messages")
+            } else {
+                (hide, "gui.socialInteractions.tooltip.hide", "Hide messages")
+            };
+            let text = lang.get(key).map_or(english, String::as_str);
+            draw_hover_text(ui, cursor, rect, text);
+            return;
         }
     }
 
@@ -387,6 +429,7 @@ impl SocialScreen {
         &self,
         ui: &mut Ui,
         cursor: (f32, f32),
+        lang: &Lang,
         textures: &ContainerTextures,
         face: &mut dyn FnMut(&mut Ui, &Person, Rect),
     ) {
@@ -399,9 +442,20 @@ impl SocialScreen {
             if row.y + row.h <= list.y || row.y >= list.y + list.h {
                 continue;
             }
-            ui.rect(row.x, row.y, row.w, row.h, rgb(ROW), 0.0);
+            let ground = if person.hidden { DARK_ROW } else { ROW };
+            ui.rect(row.x, row.y, row.w, row.h, rgb(ground), 0.0);
             face(ui, person, Rect::new(row.x + 4.0, row.y + 4.0, FACE, FACE));
-            shadowed(ui, row.x + 32.0, row.y + 11.0, &person.name, WHITE);
+            let x = row.x + 32.0;
+            if person.hidden {
+                shadowed(ui, x, row.y + 7.0, &person.name, WHITE);
+                let status = lang
+                    .get("gui.socialInteractions.status_hidden")
+                    .map_or("Hidden", String::as_str);
+                let status = italic(status, WHITE);
+                draw_spans(ui, (x, row.y + 19.0), &[status], STATUS_ALPHA, true);
+            } else {
+                shadowed(ui, x, row.y + 11.0, &person.name, WHITE);
+            }
             if person.own {
                 continue;
             }
@@ -461,7 +515,7 @@ impl SocialScreen {
         }
         let hint = tr("gui.socialInteractions.search_hint", "Search...");
         self.draw_search(ui, textures, &hint);
-        self.draw_rows(ui, cursor, textures, face);
+        self.draw_rows(ui, cursor, lang, textures, face);
         for (spot, rect) in self.spots(size) {
             let lit = rect.contains(cursor) || self.focus == Some(spot);
             let (key, english) = match spot {
@@ -483,6 +537,7 @@ impl SocialScreen {
                 ui.rect(x, rect.y + 15.0, width, 1.0, rgb(WHITE), 0.0);
             }
         }
+        self.draw_tooltip(ui, cursor, lang);
         if self.shown.is_empty() {
             let (key, english) = if !self.search.text().is_empty() {
                 (
@@ -570,11 +625,14 @@ mod tests {
         // Recorded: the button of the second row at 273..293 x 134..154, the first row has none.
         assert_eq!(screen.press(LEFT, (283.0, 108.0), SIZE), SocialAction::None);
         let hide = screen.press(LEFT, (283.0, 144.0), SIZE);
-        assert_eq!(hide, SocialAction::Hide(3, true));
+        assert_eq!(hide, SocialAction::Hide(3, "Alex".into(), true));
         assert_eq!(screen.press(LEFT, (213.0, 55.0), SIZE), SocialAction::None);
         assert_eq!(names(&screen), ["Alex"]);
         let show = screen.press(LEFT, (283.0, 108.0), SIZE);
-        assert_eq!(show, SocialAction::Hide(3, false));
+        assert_eq!(show, SocialAction::Hide(3, "Alex".into(), false));
+        // Recorded: the row stays until the tab is opened again (`social_hide`, `shown_again`).
+        assert_eq!(names(&screen), ["Alex"]);
+        screen.press(LEFT, (213.0, 55.0), SIZE);
         assert!(names(&screen).is_empty());
     }
 

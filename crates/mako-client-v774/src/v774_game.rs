@@ -10853,7 +10853,9 @@ impl Game {
     fn social_action(&mut self, action: SocialAction) {
         match action {
             SocialAction::None => {}
-            SocialAction::Hide(uuid, hidden) => self.chat.hide_player(uuid, hidden),
+            SocialAction::Hide(uuid, name, hidden) => {
+                self.chat.hide_player(uuid, &name, hidden, Instant::now());
+            }
             SocialAction::Close => {
                 let from_pause = self.social.take().is_some_and(|social| social.from_pause());
                 if from_pause {
@@ -12260,8 +12262,13 @@ impl ApplicationHandler for Game {
                     && self.grabbed
                     && self.net.is_some()
                 {
-                    self.look.screen_key();
-                    self.open_social(false);
+                    let alone = |world: &crate::v774_host::Hosted| !world.is_open_to_lan();
+                    if self.hosted.as_ref().is_some_and(alone) {
+                        self.chat.no_social_interactions(Instant::now());
+                    } else {
+                        self.look.screen_key();
+                        self.open_social(false);
+                    }
                     return;
                 }
                 if pressed

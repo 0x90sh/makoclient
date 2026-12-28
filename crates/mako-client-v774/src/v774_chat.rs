@@ -1571,12 +1571,33 @@ impl ChatOverlay {
         self.hidden.contains(&player)
     }
 
-    pub fn hide_player(&mut self, player: u128, hide: bool) {
-        if hide {
+    /// The Social Interactions screen hides this player's messages or shows them again, and the chat says so
+    /// (`social_hide`).
+    pub fn hide_player(&mut self, player: u128, name: &str, hide: bool, now: Instant) {
+        let (key, english) = if hide {
             self.hidden.insert(player);
+            (
+                "gui.socialInteractions.hidden_in_chat",
+                "Chat messages from %s will be hidden",
+            )
         } else {
             self.hidden.remove(&player);
-        }
+            (
+                "gui.socialInteractions.shown_in_chat",
+                "Chat messages from %s will be shown",
+            )
+        };
+        let line = self.lang.get(key).map_or(english, String::as_str);
+        self.local_message(&line.replacen("%s", name, 1), now);
+    }
+
+    /// Key P in a world of one's own that nobody else can join (`social_alone`).
+    pub fn no_social_interactions(&mut self, now: Instant) {
+        let text = compound(vec![(
+            "translate",
+            Nbt::String("multiplayer.socialInteractions.not_available".into()),
+        )]);
+        self.set_action_bar(&text, now);
     }
 
     pub fn player_chat(&mut self, chat: &PlayerChat, now: Instant) {
@@ -3723,12 +3744,19 @@ mod tests {
     fn who_is_hidden_writes_nothing_into_the_chat() {
         let mut overlay = ChatOverlay::new(lang());
         let now = Instant::now();
-        overlay.hide_player(0, true);
+        overlay.hide_player(0, "Steve", true, now);
         overlay.player_chat(&player_chat("not for me"), now);
-        overlay.hide_player(0, false);
+        overlay.hide_player(0, "Steve", false, now);
         overlay.player_chat(&player_chat("back again"), now);
         draw(&mut overlay, &mut Ui::new(), now);
-        assert_eq!(line_texts(&overlay), vec!["<Steve> back again".to_string()]);
+        assert_eq!(
+            line_texts(&overlay),
+            [
+                "Chat messages from Steve will be hidden",
+                "Chat messages from Steve will be shown",
+                "<Steve> back again",
+            ]
+        );
     }
 
     #[test]
