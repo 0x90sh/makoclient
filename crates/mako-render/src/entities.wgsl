@@ -77,7 +77,8 @@ fn vs_main(v: VertexIn) -> VertexOut {
 fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
     let texel = textureSampleLevel(sheet, sheet_sampler, v.uv, 0.0);
     let base = select(vec4<f32>(1.0, 1.0, 1.0, 1.0), texel, v.extra.x > 0.5);
-    if (base.a * v.color.a < 0.1) {
+    let alpha = base.a * abs(v.color.a);
+    if (alpha < 0.1) {
         discard;
     }
     let hurt = v.extra.y > 0.0;
@@ -90,8 +91,9 @@ fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
         let saturation = max(base.r, max(base.g, base.b)) - neutral;
         shaded = vec3<f32>(neutral) + saturation * v.color.rgb;
     }
-    let f = fog_at(v.rel);
-    return vec4<f32>(mix(shaded, fog.color_end.rgb, f), base.a * v.color.a);
+    // A name behind a wall has a negative alpha in 1.21.11: no fog hides it.
+    let f = select(fog_at(v.rel), 0.0, v.color.a < 0.0);
+    return vec4<f32>(mix(shaded, fog.color_end.rgb, f), alpha);
 }
 
 const SHEET_SIZE: vec2<f32> = vec2<f32>(2048.0, 8064.0);

@@ -2059,7 +2059,14 @@ impl EntityMesh {
         } else {
             Layer::SeeThrough
         };
+        // The shader leaves a negative alpha without fog.
+        let behind = if sneaking || style.fog_behind_walls {
+            1.0
+        } else {
+            -1.0
+        };
         if style.background {
+            let [r, g, b, a] = LABEL_BACKGROUND;
             let (x0, x1, y1) = if style.modern_box {
                 (
                     -(width + badge_width) / 2.0 - 1.0,
@@ -2073,10 +2080,11 @@ impl EntityMesh {
                 background,
                 rect(x0, -1.0, x1, y1),
                 [[0.0; 2]; 4],
-                LABEL_BACKGROUND,
+                [r, g, b, a * behind],
                 [0.0, 0.0],
             );
         }
+        let faint_alpha = style.faint * behind;
         let faint = if sneaking {
             Layer::Label
         } else {
@@ -2114,7 +2122,7 @@ impl EntityMesh {
             })
         };
         if badge.is_some() {
-            self.badge(faint, &rect, -half, style.faint, badge);
+            self.badge(faint, &rect, -half, faint_alpha, badge);
         }
         if style.shadow {
             self.text(
@@ -2122,11 +2130,11 @@ impl EntityMesh {
                 &below,
                 left + 1.0,
                 shadowed(faint_light),
-                style.faint,
+                faint_alpha,
             );
         }
-        self.text(faint, &rect, left, glyphs_in(faint_light), style.faint);
-        self.lines(faint, &rect, left, lines_in(faint_light), style.faint);
+        self.text(faint, &rect, left, glyphs_in(faint_light), faint_alpha);
+        self.lines(faint, &rect, left, lines_in(faint_light), faint_alpha);
         if !sneaking {
             if badge.is_some() {
                 self.badge(Layer::Label, &rect, -half, 1.0, badge);
@@ -2496,6 +2504,8 @@ pub struct LabelStyle {
     pub faint: f32,
     /// The light on what is in view. A name behind a wall is not darkened by it.
     pub light: [f32; 3],
+    /// Whether fog, also that of Blindness and Darkness, hides a name behind a wall.
+    pub fog_behind_walls: bool,
 }
 
 impl Default for LabelStyle {
@@ -2507,6 +2517,7 @@ impl Default for LabelStyle {
             modern_box: false,
             faint: LABEL_FAINT_ALPHA,
             light: [1.0; 3],
+            fog_behind_walls: true,
         }
     }
 }
@@ -4889,6 +4900,38 @@ mod tests {
         assert_eq!(letters(false, Layer::Label), Some([0.2, 0.1, 0.4, 1.0]));
         assert_eq!(letters(true, Layer::Label), Some([0.2, 0.1, 0.4, 0.5]));
         assert_eq!(letters(true, Layer::SeeThrough), None);
+    }
+
+    /// Blindness hides a name in view at 5 blocks, but one behind a wall not even at 20
+    /// (`1.21.11-name-fog`, oracle run 52208598649).
+    #[test]
+    fn only_a_name_behind_a_wall_is_marked_to_take_no_fog() {
+        let alphas = |sneaking: bool, fog_behind_walls: bool| {
+            let mut mesh = EntityMesh::default();
+            mesh.label_styled(
+                Vec3::ZERO,
+                (Vec3::X, Vec3::Y),
+                8.0,
+                (
+                    [(b'a', 0.0, [1.0; 4], false)].into_iter(),
+                    std::iter::empty(),
+                ),
+                (sneaking, false),
+                LabelStyle {
+                    faint: 0.5,
+                    fog_behind_walls,
+                    ..LabelStyle::default()
+                },
+            );
+            [Layer::SeeThrough, Layer::DepthOnly, Layer::Label].map(|layer| {
+                let vertices = &mesh.batches[layer as usize].vertices;
+                let first = vertices.chunks(4).map(|quad| quad[0].color[3]);
+                first.collect::<Vec<f32>>()
+            })
+        };
+        assert_eq!(alphas(false, false), [vec![-0.25, -0.5], vec![], vec![1.0]]);
+        assert_eq!(alphas(false, true), [vec![0.25, 0.5], vec![], vec![1.0]]);
+        assert_eq!(alphas(true, false), [vec![], vec![0.25], vec![0.5]]);
     }
 
     #[test]

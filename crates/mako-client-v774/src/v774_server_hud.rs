@@ -1712,6 +1712,7 @@ impl NameTags {
             scale: scene.style.scale * TAG_SCALE,
             modern_box: true,
             faint: FAINT_NAME,
+            fog_behind_walls: false,
             ..scene.style
         };
         let mut shown = 0usize;
