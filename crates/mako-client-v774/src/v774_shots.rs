@@ -4048,6 +4048,12 @@ impl Shots {
                             {
                                 EntityDataValue::Byte(*flags as i8)
                             }
+                            // What a panda does.
+                            EntityDataValue::Int(flags)
+                                if index == 22 && kind.ends_with("panda") =>
+                            {
+                                EntityDataValue::Byte(*flags as i8)
+                            }
                             other => other.clone(),
                         };
                         out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {

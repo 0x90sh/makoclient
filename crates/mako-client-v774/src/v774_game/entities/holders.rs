@@ -8,7 +8,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 use glam::{Mat4, Vec3};
 use mako_protocol::v774::metadata::EntityDataValue;
-use mako_render::v774::{EntityMeshV774, MobPose};
+use mako_render::v774::{EntityMeshV774, Look, MobPose, panda_paws};
 use mako_world_v774::{Entity, World};
 
 use super::dropped::{MAIN_HAND, OFF_HAND};
@@ -24,6 +24,7 @@ pub fn shows_ground_item(name: &str) -> bool {
             | "minecraft:villager"
             | "minecraft:wandering_trader"
             | "minecraft:witch"
+            | "minecraft:panda"
     )
 }
 
@@ -115,23 +116,27 @@ pub fn has_items(entity: &Entity) -> bool {
     })
 }
 
-/// Where a passive mob holds its item. `part` finds a part's matrix, `holds` is how far an allay
-/// stretches out its arms.
+/// Where a passive mob holds its item. `part` finds a part's matrix.
 pub fn passive_hold(
     name: &str,
     part: impl Fn(&str) -> Option<Mat4>,
     pose: &MobPose,
-    sleeping: bool,
-    holds: f32,
+    look: &Look,
 ) -> Option<Hold> {
     Some(match name {
-        "minecraft:fox" => Hold::Ground(fox(part("head")?, pose, sleeping)),
+        "minecraft:fox" => Hold::Ground(fox(part("head")?, pose, look.sleeping)),
         "minecraft:dolphin" => Hold::Ground(dolphin(pose)),
+        "minecraft:panda" if look.panda.sits > 0.0 => Hold::Ground(
+            Mat4::from_translation(pose.position)
+                * Mat4::from_rotation_y((180.0 - pose.body_yaw).to_radians())
+                * panda_paws(look.panda, pose.age, pose.baby)
+                * Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0)),
+        ),
         "minecraft:wandering_trader" => Hold::Ground(crossed_arms(part("arms")?)),
         "minecraft:allay" => Hold::Fist(
             part("body")?
                 * at(0.0, 0.0625, 0.1875)
-                * Mat4::from_rotation_x(-PI / 3.0 * holds)
+                * Mat4::from_rotation_x(-PI / 3.0 * look.holds)
                 * Mat4::from_scale(Vec3::splat(0.7))
                 * at(0.0625, 0.0, 0.0),
         ),
@@ -213,7 +218,7 @@ impl EntitiesV774Client {
 mod tests {
     use mako_assets::ItemDisplay;
     use mako_render::v774::hand::display_matrix;
-    use mako_render::v774::{Look, MAX_PARTS, mob_model, passive_model};
+    use mako_render::v774::{MAX_PARTS, PandaLook, mob_model, passive_model};
     use serde_json::Value;
 
     use super::*;
@@ -318,7 +323,7 @@ mod tests {
                     let ours = if let Some(model) = passive_model(name) {
                         model.pose_parts(&pose, &look, &mut mats);
                         let part = |part: &str| model.part_index(part).map(|i| mats[i]);
-                        passive_hold(name, part, &pose, look.sleeping, holds)
+                        passive_hold(name, part, &pose, &look)
                     } else {
                         let model = mob_model(name).unwrap();
                         model.quads_and_parts(&pose, &mut Vec::new(), &mut mats);
@@ -368,5 +373,28 @@ mod tests {
             .collect();
         assert!(off.is_empty() && others == 5, "{worst:#?}");
         assert!(worst.len() > 20, "{worst:#?}");
+    }
+
+    /// Bamboo in the paws of a panda that has sat down, two bites of `panda_moods` (oracle run 52212233401):
+    /// where the item is, seen from the feet of the turned model.
+    #[test]
+    fn a_panda_holds_its_food_like_the_recorded_one() {
+        let panda = PandaLook {
+            sits: 1.0,
+            ..PandaLook::default()
+        };
+        for (age, real) in [
+            (26.52, [0.15, 0.2078, -1.0095]),
+            (34.12, [0.15, 0.3159, -1.2497]),
+            (98.98, [0.15, 0.2528, -1.1095]),
+        ] {
+            // Sitting down turns the model by a right angle and lifts it.
+            let sat = Mat4::from_translation(Vec3::Y * 0.8)
+                * Mat4::from_rotation_x(FRAC_PI_2)
+                * Mat4::from_translation(Vec3::NEG_Y);
+            let ours = (sat.inverse() * panda_paws(panda, age, false)).w_axis;
+            let off = ours.truncate().distance(Vec3::from_array(real));
+            assert!(off < 0.001, "{age}: {ours}, {real:?}");
+        }
     }
 }
