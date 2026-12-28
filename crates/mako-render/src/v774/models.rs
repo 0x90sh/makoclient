@@ -34,7 +34,7 @@ const BLOCK_UNITS: f32 = 16.0;
 const BLOCK_SIDE: u32 = POS_SCALE << MODEL_FRACTION_BITS;
 const BLOCK_MODEL_UNITS: f32 = BLOCK_SIDE as f32;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TintKind {
     None,
     Grass,
@@ -46,6 +46,8 @@ pub enum TintKind {
     Birch,
     Spruce,
     LilyPad,
+    /// The colour of the block's state (`mako_assets::state_tint`): stems and redstone wire.
+    State(u32),
 }
 
 /// Which sides of a see-through block are not drawn against the same block.
@@ -475,6 +477,10 @@ impl ModelSetV774 {
                 look.more |= STILLS_WATER;
             }
             let mut placed = None;
+            let tint = mako_assets::state_tint(&entry.short_name, |key| {
+                let (_, value) = info.properties.iter().find(|(k, _)| k.as_ref() == key)?;
+                Some(value)
+            });
             let model_idx = if entry.render_class == BlockRenderClass::Liquid {
                 let level = info
                     .properties
@@ -513,13 +519,15 @@ impl ModelSetV774 {
                 if let Some(parts) = pick.parts {
                     placed = Some((pick.multipart, parts));
                 }
-                builder.bake(
-                    &mut set,
-                    read,
-                    &entry.short_name,
-                    entry.render_class,
-                    pick.models,
-                )
+                builder
+                    .bake(
+                        &mut set,
+                        read,
+                        &entry.short_name,
+                        entry.render_class,
+                        pick.models,
+                    )
+                    .map(|model| builder.recolour(&mut set, model, tint))
             } else {
                 None
             };
@@ -535,6 +543,7 @@ impl ModelSetV774 {
                         read,
                         &entry.short_name,
                         entry.render_class,
+                        tint,
                         parts,
                     ),
                 };
@@ -939,6 +948,8 @@ struct Builder {
     /// Whether a block texture (animation strips included) has fully clear pixels.
     clear_pixels: HashMap<String, bool>,
     placed: HashMap<Placed, u16>,
+    /// The copies of a model in the colours of its states.
+    recoloured: FxHashMap<(u32, u32), u32>,
     shapes: HashMap<QuadShape, u32>,
     /// Where each list of faces and of boxes starts in the set. The states of a wall or a fence
     /// and the blocks of one family repeat them.
@@ -1281,6 +1292,7 @@ impl Builder {
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
         short_name: &str,
         render_class: BlockRenderClass,
+        tint: Option<u32>,
         parts: Vec<Vec<(u32, Variant)>>,
     ) -> Box<[Choice]> {
         parts
@@ -1293,12 +1305,26 @@ impl Builder {
                         total = total.saturating_add(i32::try_from(weight).unwrap_or(1));
                         let model =
                             self.bake(set, read, short_name, render_class, vec![variant])?;
-                        Some((total, model))
+                        Some((total, self.recolour(set, model, tint)))
                     })
                     .collect();
                 Choice { upto }
             })
             .collect()
+    }
+
+    /// The model with the colour of the state; its quads are the same for all colours.
+    fn recolour(&mut self, set: &mut ModelSetV774, model: u32, tint: Option<u32>) -> u32 {
+        let Some(tint) = tint else {
+            return model;
+        };
+        *self.recoloured.entry((model, tint)).or_insert_with(|| {
+            set.models.push(V774Model {
+                tint_kind: TintKind::State(tint),
+                ..set.models[model as usize]
+            });
+            set.models.len() as u32 - 1
+        })
     }
 
     fn bake(
@@ -1687,6 +1713,73 @@ mod tests {
         assert_eq!(classify_tint("vine"), TintKind::Foliage);
         assert_eq!(classify_tint("leaf_litter"), TintKind::DryFoliage);
         assert_eq!(classify_tint("snow"), TintKind::None);
+    }
+
+    /// Every block of 1.21.11 with a tint index in its models. A new one belongs either into
+    /// `classify_tint`, into `mako_assets::state_tint` or among the plain ones here.
+    #[test]
+    fn every_block_with_a_tint_index_has_a_colour_or_is_known_to_have_none() {
+        // The real client's dust of these has the colour of blocks that have no tint
+        // (`v774_dust_colours.txt`).
+        let plain = [
+            "bamboo",
+            "bamboo_sapling",
+            "cherry_leaves",
+            "pale_oak_leaves",
+            "lava_cauldron",
+            "powder_snow_cauldron",
+            "stonecutter",
+        ];
+        let coloured = "acacia_leaves attached_melon_stem attached_pumpkin_stem birch_leaves bush \
+            dark_oak_leaves fern grass_block jungle_leaves large_fern leaf_litter lily_pad \
+            mangrove_leaves melon_stem oak_leaves pink_petals potted_fern pumpkin_stem \
+            redstone_wire short_grass spruce_leaves sugar_cane tall_grass vine water_cauldron \
+            wildflowers";
+        let has_colour = |name: &str| {
+            classify_tint(name) != TintKind::None
+                || mako_assets::state_tint(name, |_| None).is_some()
+        };
+        for name in plain {
+            assert!(!has_colour(name), "{name}");
+        }
+        for name in coloured.split_whitespace() {
+            assert!(has_colour(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_states_of_a_wire_share_their_faces_and_have_their_own_colours() {
+        let report = r##"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:redstone_wire": {"states": [
+                {"id": 1, "default": true, "properties": {"power": "0"}},
+                {"id": 2, "properties": {"power": "15"}},
+                {"id": 3, "properties": {"power": "99"}}
+            ]}
+        }"##;
+        let files = HashMap::from([
+            (
+                "assets/minecraft/blockstates/redstone_wire.json",
+                r##"{"variants": {"": {"model": "minecraft:block/wire"}}}"##,
+            ),
+            (
+                "assets/minecraft/models/block/wire.json",
+                r##"{"textures": {"all": "minecraft:block/dot"}, "elements": [{
+                    "from": [0, 0, 0], "to": [16, 1, 16],
+                    "faces": {"up": {"texture": "#all", "tintindex": 0}}
+                }]}"##,
+            ),
+        ]);
+        let reg = BlockRegistry::from_blocks_report(report.as_bytes()).unwrap();
+        let set = ModelSetV774::build(&reg, &mut |path| {
+            files.get(path).map(|text| text.as_bytes().to_vec())
+        });
+        let [off, full, odd] = [1, 2, 3].map(|state| *set.model(state).unwrap());
+        assert_eq!((off.start, off.len), (full.start, full.len));
+        let colour = |model: V774Model| super::super::tinter::tint_rgb(model.tint_kind);
+        assert_eq!(colour(off), 0x4c_00_00);
+        assert_eq!(colour(full), 0xff_32_00);
+        assert_eq!(colour(odd), 0xff_32_00);
     }
 
     #[test]
