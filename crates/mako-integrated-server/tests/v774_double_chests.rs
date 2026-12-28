@@ -105,7 +105,9 @@ impl Place {
     fn filled(&self) -> LocalServer {
         let server = self.open();
         let client = Client::join(&server, 1);
-        PAIR.map(|typed| client.run(typed));
+        for typed in PAIR {
+            client.run(typed);
+        }
         drop(client);
         server.shutdown().unwrap();
         let half = |at: BlockPos, first: (&str, i64), last: (&str, i64)| SavedContainerV774 {
