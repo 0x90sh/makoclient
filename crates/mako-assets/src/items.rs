@@ -1131,21 +1131,19 @@ impl Cells {
         HELD_COLUMNS * self.cell
     }
 
-    /// Puts a texture into the cell `index`. Where its first texel is, and its side.
-    fn put(&mut self, index: usize, image: &Image, span: u32) -> [f32; 3] {
-        let index = index as u32;
+    /// Puts a square texture into the cell `index`. Where its first texel is, and its side.
+    fn put(&mut self, index: usize, image: &Image) -> [f32; 3] {
+        let (index, span) = (index as u32, image.width);
         let (left, top) = (
             index % HELD_COLUMNS * self.cell,
             index / HELD_COLUMNS * self.cell,
         );
         let side = self.side();
-        // What is higher than wide and has no frames shows its first square.
-        let (width, height) = (image.width, image.height.min(image.width));
         for y in 0..span + 2 {
-            let sy = y.saturating_sub(1).min(span - 1) * height / span;
+            let sy = y.saturating_sub(1).min(span - 1);
             for x in 0..span + 2 {
-                let sx = x.saturating_sub(1).min(span - 1) * width / span;
-                let from = (sy * width + sx) as usize * 4;
+                let sx = x.saturating_sub(1).min(span - 1);
+                let from = (sy * span + sx) as usize * 4;
                 let to = ((top + y) * side + left + x) as usize * 4;
                 if let (Some(from), Some(to)) = (
                     image.rgba.get(from..from + 4),
@@ -1167,18 +1165,23 @@ impl Cells {
     }
 }
 
-/// The side a texture has in the atlas: its own, or a half, a third and so on of it, so that it is
-/// at most `finest`. Never less than the game's own.
-fn span_of(image: &Image, finest: u32) -> u32 {
-    let side = image.width.max(image.height.min(image.width));
+/// The side a texture of `side` texels has in the atlas: its own, or a half, a third and so on of
+/// it, so that it is at most `finest`. Never less than the game's own.
+fn span_of(side: u32, finest: u32) -> u32 {
     if finest <= ICON || side <= ICON {
         return ICON;
     }
     (side / side.div_ceil(finest)).max(ICON)
 }
 
-/// A texture (`minecraft:item/apple`) for a model, of an animated one its first frame.
-fn model_texture(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, name: &str) -> Option<Image> {
+/// A texture (`minecraft:item/apple`) for a model, of an animated one its first frame, as a square
+/// of the side it has in the atlas. A model may have 36 textures of 64 MiB each, so none of them
+/// may stay in its own size until the last one is read.
+fn model_texture(
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    name: &str,
+    finest: u32,
+) -> Option<Image> {
     let (namespace, path) = name.split_once(':')?;
     let path = format!("assets/{namespace}/textures/{path}.png");
     let image = crate::decode_png(&read(&path)?).ok()?;
@@ -1186,14 +1189,33 @@ fn model_texture(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, name: &str) -> O
         return None;
     }
     let meta = read(&format!("{path}.mcmeta"));
-    Some(match meta.and_then(|meta| first_frame(&meta, &image)) {
-        Some(frame) => frame,
-        None => image,
+    // What is higher than wide and has no frames shows its first square.
+    let [left, top, width, height] = meta.and_then(|meta| first_frame(&meta, &image)).unwrap_or([
+        0,
+        0,
+        image.width,
+        image.height.min(image.width),
+    ]);
+    // The model's faces map the whole frame, whatever its shape.
+    let span = span_of(width.max(height), finest);
+    let mut rgba = Vec::with_capacity((span * span * 4) as usize);
+    for y in 0..span {
+        let row = (top + y * height / span) as usize * image.width as usize;
+        for x in 0..span {
+            let at = (row + (left + x * width / span) as usize) * 4;
+            rgba.extend(image.rgba.get(at..at + 4).unwrap_or(&[0; 4]));
+        }
+    }
+    Some(Image {
+        width: span,
+        height: span,
+        rgba,
     })
 }
 
-/// The first frame an animation shows. Frames lie in rows from the top left.
-fn first_frame(meta: &[u8], image: &Image) -> Option<Image> {
+/// Where the first frame lies that an animation shows: left, top, width and height. Frames lie in
+/// rows from the top left.
+fn first_frame(meta: &[u8], image: &Image) -> Option<[u32; 4]> {
     let meta: Value = serde_json::from_slice(meta).ok()?;
     let animation = meta.get("animation")?;
     let number = |value: &Value| u32::try_from(value.as_u64()?).ok().filter(|n| *n > 0);
@@ -1210,31 +1232,11 @@ fn first_frame(meta: &[u8], image: &Image) -> Option<Image> {
     let first = animation.get("frames").and_then(|frames| frames.get(0));
     let index = first.and_then(|frame| frame.get("index").unwrap_or(frame).as_u64());
     let index = u32::try_from(index.unwrap_or(0)).ok()?;
-    let (left, top) = (
-        index % columns * width,
-        u64::from(index / columns) * u64::from(height),
-    );
-    let index = if top + u64::from(height) > u64::from(image.height) {
-        None
+    let top = u64::from(index / columns) * u64::from(height);
+    Some(if top + u64::from(height) > u64::from(image.height) {
+        [0, 0, width, height]
     } else {
-        Some(top as u32)
-    };
-    let (left, top) = index.map_or((0, 0), |top| (left, top));
-    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
-    for y in top..top + height {
-        let at = (y * image.width + left) as usize * 4;
-        rgba.extend(image.rgba.get(at..at + width as usize * 4)?);
-    }
-    let frame = Image {
-        width,
-        height,
-        rgba,
-    };
-    // The model's faces map the whole frame, whatever its shape.
-    Some(if height > width {
-        fitted(&frame, [height; 2])
-    } else {
-        frame
+        [index % columns * width, top as u32, width, height]
     })
 }
 
@@ -1709,9 +1711,9 @@ fn bake_model_v774(
     let finest = if large { finest.max(2 * ICON) } else { finest };
     let images: Vec<Option<Image>> = wanted
         .iter()
-        .map(|name| model_texture(read, name))
+        .map(|name| model_texture(read, name, finest))
         .collect();
-    let spans = images.iter().flatten().map(|image| span_of(image, finest));
+    let spans = images.iter().flatten().map(|image| image.width);
     let mut cells = if large && finest == 2 * ICON {
         Cells::new(std::iter::empty(), ICON)
     } else {
@@ -1723,7 +1725,7 @@ fn bake_model_v774(
         let Some(image) = image else {
             continue;
         };
-        let icon = cells.put(index, image, span_of(image, finest));
+        let icon = cells.put(index, image);
         icons.insert((*name).to_string(), icon);
         held_textures.push(HeldTexture {
             name: (*name).to_string(),
@@ -1828,7 +1830,7 @@ fn bake_state_v774(
     let mut images = Vec::with_capacity(wanted.len());
     for &(name, tinted) in &wanted {
         let image = safe_name(name)
-            .then(|| model_texture(read, &format!("minecraft:block/{name}")))
+            .then(|| model_texture(read, &format!("minecraft:block/{name}"), finest))
             .flatten();
         images.push(image.map(|mut image| {
             if let Some(colour) = tint.filter(|_| tinted) {
@@ -1841,14 +1843,14 @@ fn bake_state_v774(
             image
         }));
     }
-    let spans = images.iter().flatten().map(|image| span_of(image, finest));
+    let spans = images.iter().flatten().map(|image| image.width);
     let mut cells = Cells::new(spans, finest);
     let icons: Vec<Option<[f32; 3]>> = images
         .iter()
         .enumerate()
         .map(|(index, image)| {
             let image = image.as_ref()?;
-            Some(cells.put(index, image, span_of(image, finest)))
+            Some(cells.put(index, image))
         })
         .collect();
     let textures = wanted.iter().zip(&icons).filter_map(|((name, _), icon)| {
@@ -2166,6 +2168,57 @@ mod tests {
                 (ICON as f32, HELD_ATLAS)
             );
         }
+    }
+
+    /// A small file can hold a very large picture, and a model can have 36 of them.
+    #[test]
+    fn a_texture_is_made_small_before_the_next_one_is_read() {
+        let plain = |width: u32, height: u32| Image {
+            width,
+            height,
+            rgba: [9, 8, 7, 255].repeat((width * height) as usize),
+        };
+        let strip = r#"{"animation":{"width":1,"height":4096}}"#;
+        for (picture, meta) in [
+            (plain(4096, 4096), None),
+            (plain(1, 4096), Some(strip)),
+            (plain(4096, 1), Some(r#"{"animation":{"width":4096}}"#)),
+        ] {
+            let files = pack(&picture, meta);
+            for finest in [ICON, 2 * ICON, FINEST] {
+                let read = &mut |path: &str| files.get(path).cloned();
+                let image = model_texture(read, "shop:item/fruit", finest).unwrap();
+                assert_eq!([image.width, image.height], [finest; 2]);
+                assert_eq!(
+                    image.rgba,
+                    [9, 8, 7, 255].repeat((finest * finest) as usize)
+                );
+            }
+        }
+        // As many as a model may have.
+        let mut files = pack(&plain(1024, 1024), None);
+        let picture = files["assets/shop/textures/item/fruit.png"].clone();
+        let mut textures = serde_json::Map::new();
+        for n in 0..36 {
+            let path = format!("assets/shop/textures/item/fruit_{n}.png");
+            files.insert(path, picture.clone());
+            textures.insert(n.to_string(), format!("shop:item/fruit_{n}").into());
+        }
+        let element = |n: u32| {
+            serde_json::json!({
+                "from": [0, 0, 0],
+                "to": [16, 16, 16],
+                "faces": { "north": { "texture": format!("#{n}") } },
+            })
+        };
+        let elements: Vec<_> = (0..36).map(element).collect();
+        let model = serde_json::json!({ "textures": textures, "elements": elements });
+        let path = "assets/shop/models/item/fruit.json";
+        files.insert(path.into(), model.to_string().into());
+        let sprite = baked(&files, FINEST);
+        assert_eq!(sprite.atlas.width, HELD_COLUMNS * (FINEST + 2));
+        assert_eq!(sprite.textures.len(), 36);
+        assert!(sprite.textures.iter().all(|texture| texture.span == 64.0));
     }
 
     #[test]
