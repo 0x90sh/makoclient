@@ -150,8 +150,8 @@ fn angle(degrees: f32) -> f32 {
 #[derive(Debug, Clone, Default)]
 pub struct EntityStore {
     entities: FxHashMap<i32, Entity>,
-    /// Numbers the entities in the order the server added them.
-    arrivals: FxHashMap<i32, u64>,
+    /// Numbers the entities in the order the server added them, with the place each came to.
+    arrivals: FxHashMap<i32, (u64, [f64; 3])>,
     arrived: u64,
 }
 
@@ -162,12 +162,18 @@ impl EntityStore {
 
     /// The place of an entity in the order the server added them.
     pub fn arrival(&self, id: i32) -> u64 {
-        self.arrivals.get(&id).copied().unwrap_or(0)
+        self.arrivals.get(&id).map_or(0, |(number, _)| *number)
+    }
+
+    /// Where the server added an entity.
+    pub fn first_place(&self, id: i32) -> Option<[f64; 3]> {
+        self.arrivals.get(&id).map(|(_, place)| *place)
     }
 
     pub fn spawn(&mut self, p: &SpawnEntity) {
         self.arrived += 1;
-        self.arrivals.insert(p.entity_id, self.arrived);
+        self.arrivals
+            .insert(p.entity_id, (self.arrived, p.position));
         self.entities.insert(
             p.entity_id,
             Entity {

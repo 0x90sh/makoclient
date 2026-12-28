@@ -1123,6 +1123,16 @@ impl Motion {
         }
     }
 
+    /// It came into view at `place` and has moved since: it walks there from `place`, as after any
+    /// move (`boat_along_0` in `1.21.11-border-rule`).
+    fn start_at(&mut self, place: [f64; 3]) {
+        self.seen.0 = place;
+        self.seen_teleports = 0;
+        self.target = place;
+        self.pos = place;
+        self.prev_pos = place;
+    }
+
     fn apply_rules(&mut self, rules: MotionRules) {
         self.head_limit = rules.head_limit;
         self.ticks_swing = rules.ticks_swing;
@@ -1657,6 +1667,9 @@ impl Motions {
             }
             let rules = rules(entity);
             let mut motion = Motion::new(entity);
+            if let Some(place) = entities.first_place(entity.id) {
+                motion.start_at(place);
+            }
             motion.apply_rules(rules);
             motion.entered = (self.ticks, entities.arrival(entity.id));
             self.motions.insert(entity.id, motion);

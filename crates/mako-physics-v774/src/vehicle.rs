@@ -201,6 +201,8 @@ pub struct Boat {
     /// The walk the boat still has to finish toward the place the server gave it before the
     /// rider sat down.
     pub glide: Glide,
+    /// The server took its weight (`use_boat_part` in `1.21.11-border-rule`).
+    pub weightless: bool,
     /// The rider's seat: height over the boat's feet and distance along its heading.
     seat: (f32, f64),
     /// What a block the boat is stuck in leaves of the next move.
@@ -224,6 +226,7 @@ impl Boat {
             horizontal_collision: false,
             status: None,
             glide: Glide::NONE,
+            weightless: false,
             seat: (BOAT_HEIGHT / 3.0, 0.0),
             stuck: None,
             water_level: 0.0,
@@ -461,7 +464,7 @@ impl Boat {
         status: BoatStatus,
         world: &impl CollisionWorld,
     ) {
-        let mut lift = -GRAVITY;
+        let mut lift = if self.weightless { 0.0 } else { -GRAVITY };
         let mut buoyancy = 0.0;
         if previous == Some(BoatStatus::InAir)
             && status != BoatStatus::InAir

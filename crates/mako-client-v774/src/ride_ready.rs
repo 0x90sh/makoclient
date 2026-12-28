@@ -56,6 +56,12 @@ impl Waiting {
         }
     }
 
+    /// It came into view at `place` and has moved since: it walks there from `place`
+    /// (`boat_along_0` in `1.21.11-border-rule`).
+    pub fn start_at(&mut self, place: [f64; 3]) {
+        self.position = place;
+    }
+
     /// `aboard` once the local player is on it: a move that came after that is not walked to.
     /// `moves` stops counting when anybody sits down, so it holds the ones that came before.
     pub fn observe(&mut self, entity: &Entity, aboard: bool) {
@@ -86,6 +92,15 @@ impl Waiting {
             && !self.glide.active()
         {
             boat.yaw = entity.yaw;
+        }
+    }
+
+    /// The player pushes back at a boat that pushes it, and whoever sits down in the next tick
+    /// drives off with that (`boat_along_4` in `1.21.11-border-rule`).
+    pub fn push_boat(&mut self, [x, z]: [f64; 2]) {
+        if self.boat.is_some() {
+            self.velocity[0] += x;
+            self.velocity[2] += z;
         }
     }
 
