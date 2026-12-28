@@ -4383,6 +4383,9 @@ impl Game {
                     self.loading.chunks_coming(Instant::now());
                 }
                 self.weather.on_game_event(event.reason, event.value);
+                if let Some(command) = crate::v774_end::way_back(&event) {
+                    self.outgoing.push(Outgoing::Command(command));
+                }
                 if v774_elder::is_curse(&event) {
                     self.effects.start_curse();
                 }
