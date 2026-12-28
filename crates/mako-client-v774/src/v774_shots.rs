@@ -4103,10 +4103,16 @@ impl Shots {
                 })));
             }
             // `particle minecraft:falling_dust{block_state:"<block>"} x y z dx dy dz speed count`, or
-            // `minecraft:item{item:"<item>"}`.
+            // `minecraft:block{block_state:"<block>"}`, `minecraft:item{item:"<item>"}` or
+            // `minecraft:dust{color:[r,g,b],scale:s}`.
             ("particle", kind)
-                if kind.starts_with("minecraft:falling_dust{")
-                    || kind.starts_with("minecraft:item{") =>
+                if ["falling_dust", "block", "item", "dust"]
+                    .iter()
+                    .any(|name| {
+                        let options = kind.strip_prefix("minecraft:");
+                        options
+                            .is_some_and(|o| o.split('{').next() == Some(name) && o.contains('{'))
+                    }) =>
             {
                 let name = kind.split('"').nth(1).unwrap_or_default();
                 let particle = if kind.starts_with("minecraft:item{") {
@@ -4116,11 +4122,28 @@ impl Shots {
                         id: crate::v774_more_particles::ID_ITEM,
                         data: ParticleData::Item(Box::new(stack)),
                     }
+                } else if kind.starts_with("minecraft:dust{") {
+                    let list = kind.split(['[', ']']).nth(1).unwrap_or_default();
+                    let mut parts = list.split(',').map(|v| v.parse::<f32>().unwrap_or(1.0));
+                    let mut part = || (parts.next().unwrap_or(1.0).clamp(0.0, 1.0) * 255.0) as i32;
+                    Particle {
+                        id: crate::v774_more_particles::ID_DUST,
+                        data: ParticleData::Dust {
+                            color: (0..3).fold(0, |rest, _| (rest << 8) | part()),
+                            scale: kind
+                                .split("scale:")
+                                .nth(1)
+                                .and_then(|scale| scale.trim_end_matches('}').parse().ok())
+                                .unwrap_or(1.0),
+                        },
+                    }
                 } else {
                     let state = Self::state_id(blocks, name)
                         .with_context(|| format!("dust needs a known block: {kind}"))?;
+                    let plain = kind.split('{').next().unwrap_or(kind);
+                    let id = self.names.particles.get(plain).copied();
                     Particle {
-                        id: crate::v774_more_particles::ID_FALLING_DUST,
+                        id: id.unwrap_or(crate::v774_more_particles::ID_FALLING_DUST),
                         data: ParticleData::BlockState(state as i32),
                     }
                 };
