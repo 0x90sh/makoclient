@@ -14,9 +14,11 @@
 use std::collections::HashMap;
 
 use glam::{Mat4, Vec3};
+use mako_assets::{HeldQuad, TINT_NONE};
 use serde::Deserialize;
 
 use crate::cosmetic_animation::Animation;
+use crate::held_models::{PartFaces, part_faces};
 use crate::player_model::{PartKind, SkinBox, box_faces};
 
 pub const MAX_JSON_BYTES: usize = 256 * 1024;
@@ -119,6 +121,8 @@ pub struct ModelQuad {
 pub struct CosmeticModel {
     attach: Attach,
     quads: Box<[ModelQuad]>,
+    /// The same quads, for the GPU.
+    models: PartFaces,
     parts: u8,
     bounds: (Vec3, Vec3),
     texture: (u32, u32),
@@ -333,9 +337,19 @@ impl CosmeticModel {
                 high = high.max(corner);
             }
         }
+        let models = part_faces(quads.iter().map(|quad| {
+            let face = HeldQuad {
+                corners: quad.corners.map(|c| c.to_array()),
+                uv: quad.uv,
+                normal: quad.normal.to_array(),
+                tint: TINT_NONE,
+            };
+            (quad.part, face)
+        }));
         Ok(Self {
             attach,
             quads: quads.into_boxed_slice(),
+            models,
             parts,
             bounds: (low, high),
             texture,
@@ -407,6 +421,10 @@ impl CosmeticModel {
 
     pub fn quads(&self) -> &[ModelQuad] {
         &self.quads
+    }
+
+    pub(crate) fn models(&self) -> &PartFaces {
+        &self.models
     }
 
     pub fn follows(&self, part: PartKind) -> bool {

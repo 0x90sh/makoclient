@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use bytemuck::{Pod, Zeroable};
 
@@ -27,7 +27,8 @@ const PALETTE_STATES: usize = 256 << 4;
 const HOLE_SHADE: f32 = 0.3;
 
 pub const NO_MATERIAL: u16 = u16::MAX;
-pub const QUAD_SIZE: u64 = std::mem::size_of::<LodQuad>() as u64;
+/// The GPU quad has 12 bits for the material; the last value means none.
+pub(crate) const MATERIAL_LIMIT: u16 = 0xfff;
 pub const FULL_LIGHT: u8 = 60 << 2;
 
 pub mod flag {
@@ -190,12 +191,18 @@ pub(crate) mod slot {
     pub const DOWN: usize = 2;
 }
 
+/// Made at renderer start, but the colours are only worked out when far terrain first needs them.
 #[derive(Debug, Clone)]
 pub struct LodPalette {
-    looks: Vec<Option<[FaceLook; 3]>>,
+    source: BlockAtlas,
+    looks: OnceLock<Looks>,
+}
+
+#[derive(Debug, Clone)]
+struct Looks {
+    blocks: Vec<Option<[FaceLook; 3]>>,
     textures: Vec<u16>,
     materials: Vec<[[f32; 4]; 3]>,
-    atlas: Option<Arc<Image>>,
 }
 
 type MaterialKey = (String, String, bool);
@@ -216,7 +223,7 @@ fn material_for(
         base_tinted,
     );
     match base_rect {
-        Some(rect) if materials.len() < usize::from(NO_MATERIAL) => {
+        Some(rect) if materials.len() < usize::from(MATERIAL_LIMIT) => {
             *ids.entry(key).or_insert_with(|| {
                 materials.push([
                     rect_array(rect),
@@ -235,13 +242,13 @@ fn material_for(
     }
 }
 
-impl LodPalette {
-    pub fn from_atlas(atlas: &BlockAtlas) -> Self {
+impl Looks {
+    fn new(atlas: &BlockAtlas) -> Self {
         let tables = render_tables();
         let mut stats: HashMap<&str, Option<([u8; 3], f32)>> = HashMap::new();
         let mut materials: Vec<[[f32; 4]; 3]> = Vec::new();
         let mut material_ids: HashMap<MaterialKey, u16> = HashMap::new();
-        let looks = (0..PALETTE_STATES)
+        let blocks = (0..PALETTE_STATES)
             .map(|index| {
                 let state = BlockState(index as u16);
                 if state.is_air() {
@@ -290,11 +297,23 @@ impl LodPalette {
             .map(|name| material_for(atlas, &mut materials, &mut material_ids, name, None, true))
             .collect();
         Self {
-            looks,
+            blocks,
             textures,
             materials,
-            atlas: Some(Arc::new(atlas.image.clone())),
         }
+    }
+}
+
+impl LodPalette {
+    pub fn from_atlas(atlas: &BlockAtlas) -> Self {
+        Self {
+            source: atlas.clone(),
+            looks: OnceLock::new(),
+        }
+    }
+
+    fn looks(&self) -> &Looks {
+        self.looks.get_or_init(|| Looks::new(&self.source))
     }
 
     fn look(&self, block: u16, data: u8, side: bool) -> Option<FaceLook> {
@@ -305,7 +324,8 @@ impl LodPalette {
     }
 
     pub(crate) fn face_look(&self, state: BlockState, slot: usize) -> Option<FaceLook> {
-        self.looks
+        self.looks()
+            .blocks
             .get(usize::from(state.0))
             .copied()
             .flatten()
@@ -313,18 +333,19 @@ impl LodPalette {
     }
 
     pub(crate) fn texture_material(&self, texture: u16) -> u16 {
-        self.textures
+        self.looks()
+            .textures
             .get(usize::from(texture))
             .copied()
             .unwrap_or(NO_MATERIAL)
     }
 
     pub fn materials(&self) -> &[[[f32; 4]; 3]] {
-        &self.materials
+        &self.looks().materials
     }
 
     pub fn atlas(&self) -> Option<&Image> {
-        self.atlas.as_deref()
+        Some(&self.source.image)
     }
 }
 

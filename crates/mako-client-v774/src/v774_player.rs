@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::v774_motion_sounds::{self, Motion, MotionKind, MotionSound, StepTracker};
 use crate::v774_sight::SightState;
@@ -41,8 +42,9 @@ use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::first_person::{Bobbing, HandUse};
 use mako_world_v774::{
-    AttributeInstance, BlockRegistry, ItemRegistry, Motions, RegistryLookups, ReportNames, Team,
-    Tool, World, motion_rules_for, placed_block_name, player_inventory_slot_to_menu_index, sizes,
+    AttributeInstance, BlockRegistry, Entity, ItemRegistry, Motions, RegistryLookups, ReportNames,
+    Team, Tool, World, motion_rules_for, placed_block_name, player_inventory_slot_to_menu_index,
+    sizes,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
@@ -256,11 +258,19 @@ struct DigData {
     max_damage: FxHashMap<Box<str>, i32>,
 }
 
+/// The data every player of this run shares.
+static DIG_DATA: OnceLock<Arc<DigData>> = OnceLock::new();
+
+/// Lends the item report of `dir` to the players of this run, which would read and parse the same
+/// file again for the first of them. Later calls change nothing.
+pub fn share_item_report(dir: &mako_assets::MinecraftDir, items: &ItemRegistry) {
+    DIG_DATA.get_or_init(|| Arc::new(DigData::from_reports(dir, items)));
+}
+
 impl DigData {
     #[cfg(not(test))]
     fn shared() -> Arc<Self> {
-        static SHARED: std::sync::OnceLock<Arc<DigData>> = std::sync::OnceLock::new();
-        SHARED.get_or_init(|| Arc::new(Self::load())).clone()
+        DIG_DATA.get_or_init(|| Arc::new(Self::load())).clone()
     }
 
     #[cfg(test)]
@@ -292,6 +302,12 @@ impl DigData {
                 ItemRegistry::empty()
             }
         };
+        Self::from_reports(&dir, &items)
+    }
+
+    /// `items` with the attribute and effect names of the reports in `dir`.
+    fn from_reports(dir: &mako_assets::MinecraftDir, items: &ItemRegistry) -> Self {
+        use crate::v774_game::VERSION_ID;
         let names = dir.registries_report_path(VERSION_ID).map(|path| {
             ReportNames::from_file(&path, &["minecraft:attribute", "minecraft:mob_effect"])
         });
@@ -306,7 +322,7 @@ impl DigData {
             }
             _ => Default::default(),
         };
-        Self::new(&items, attributes, effects)
+        Self::new(items, attributes, effects)
     }
 
     fn new(items: &ItemRegistry, attributes: ReportNames, effects: ReportNames) -> Self {
@@ -780,7 +796,7 @@ pub struct LocalPlayer {
     predicted_placements: Vec<(mako_world_v774::BlockState, [i32; 3], i32)>,
     block_predictions: BlockPredictions,
     /// The cells of `predicted_placements`, shared with the view a tick moves in.
-    predicted_cells: std::sync::Arc<std::sync::Mutex<Vec<[i32; 3]>>>,
+    predicted_cells: Arc<PlacedCells>,
 }
 
 /// The equipment slot of a happy ghast's harness.
@@ -1103,6 +1119,14 @@ pub fn teams_collide(mine: Option<&Team>, theirs: Option<&Team>) -> bool {
     })
 }
 
+/// The name of an entity type: the server's, else that of the client's own list `names`.
+fn vehicle_name<'a>(world: &'a World, names: &'a [String], kind: i32) -> Option<&'a str> {
+    world
+        .registries
+        .entity_type_name(kind)
+        .or_else(|| names.get(usize::try_from(kind).ok()?).map(String::as_str))
+}
+
 impl Default for LocalPlayer {
     fn default() -> Self {
         Self::new()
@@ -1111,29 +1135,18 @@ impl Default for LocalPlayer {
 
 impl LocalPlayer {
     /// Keeps what the real client does to a boat or a rideable mob near the player before the
-    /// player sits on it, so the first ridden tick starts from the same state.
-    fn watch_vehicles(&mut self, world: &World, names: &[String]) {
+    /// player sits on it, so the first ridden tick starts from the same state. `near` are the
+    /// other entities within `WATCH_REACH`.
+    fn watch_vehicles(&mut self, world: &World, names: &[String], near: &[&Entity]) {
         if self.riding.is_some() {
             self.waiting.clear();
             return;
         }
-        let [px, _, pz] = self.player.position;
         for waiting in &mut self.waiting {
             waiting.seen = false;
         }
-        for entity in world.entities.iter() {
-            let [x, _, z] = entity.position;
-            if entity.id == self.entity_id
-                || (x - px).abs() > WATCH_REACH
-                || (z - pz).abs() > WATCH_REACH
-            {
-                continue;
-            }
-            let Some(name) = world.registries.entity_type_name(entity.kind).or_else(|| {
-                names
-                    .get(usize::try_from(entity.kind).ok()?)
-                    .map(String::as_str)
-            }) else {
+        for &entity in near {
+            let Some(name) = vehicle_name(world, names, entity.kind) else {
                 continue;
             };
             let boat = vehicle::is_boat(name);
@@ -1166,41 +1179,47 @@ impl LocalPlayer {
         self.vehicle_boxes.clear();
         self.rockets = 0;
         let names = std::mem::take(&mut self.entity_names);
-        self.watch_vehicles(world, &names);
-        let mount = world
-            .entities
-            .iter()
-            .filter(|entity| entity.passengers.contains(&self.entity_id))
-            .find_map(|entity| {
-                let name = world.registries.entity_type_name(entity.kind).or_else(|| {
-                    names
-                        .get(usize::try_from(entity.kind).ok()?)
-                        .map(String::as_str)
-                })?;
-                Some(Mount {
-                    id: entity.id,
-                    name,
-                    position: entity.position,
-                    yaw: entity.yaw,
-                    steers: entity.passengers.first() == Some(&self.entity_id),
-                    drive: self.drive_of(world, entity, name),
-                    velocity: entity.velocity,
-                    motions: entity.motions,
-                    pitch: entity.pitch,
-                    head_yaw: entity.head_yaw,
-                    pose: camel_pose(entity),
-                    standing: horse_standing(entity),
-                    places: entity.places,
-                    teleports: entity.teleports,
-                    seatings: entity.seatings,
-                    index: entity
-                        .passengers
-                        .iter()
-                        .position(|id| *id == self.entity_id)
-                        .unwrap_or(0),
-                    count: entity.passengers.len(),
-                })
-            });
+        let [px, _, pz] = self.player.position;
+        // One pass over all entities; most are far away and of no use to the rest.
+        let mut under_player = None;
+        let mut near = Vec::new();
+        for entity in world.entities.iter() {
+            if under_player.is_none() && entity.passengers.contains(&self.entity_id) {
+                under_player = vehicle_name(world, &names, entity.kind).map(|name| (entity, name));
+            }
+            let [x, _, z] = entity.position;
+            if entity.id == self.entity_id
+                || (x - px).abs() > WATCH_REACH
+                || (z - pz).abs() > WATCH_REACH
+            {
+                continue;
+            }
+            near.push(entity);
+        }
+        self.watch_vehicles(world, &names, &near);
+        let mount = under_player.map(|(entity, name)| Mount {
+            id: entity.id,
+            name,
+            position: entity.position,
+            yaw: entity.yaw,
+            steers: entity.passengers.first() == Some(&self.entity_id),
+            drive: self.drive_of(world, entity, name),
+            velocity: entity.velocity,
+            motions: entity.motions,
+            pitch: entity.pitch,
+            head_yaw: entity.head_yaw,
+            pose: camel_pose(entity),
+            standing: horse_standing(entity),
+            places: entity.places,
+            teleports: entity.teleports,
+            seatings: entity.seatings,
+            index: entity
+                .passengers
+                .iter()
+                .position(|id| *id == self.entity_id)
+                .unwrap_or(0),
+            count: entity.passengers.len(),
+        });
         self.update_mount(mount);
         self.entity_names = names;
         if self.riding.is_some() {
@@ -1210,7 +1229,6 @@ impl LocalPlayer {
         if self.game_mode == GAME_MODE_SPECTATOR || !self.positioned {
             return;
         }
-        let [px, _, pz] = self.player.position;
         let board = &world.ui.scoreboard;
         let mut mine = None;
         for entity in world.entities.iter() {
@@ -3327,7 +3345,7 @@ impl LocalPlayer {
             return true;
         }
         let block = self.crosshair_hit(collider);
-        let targets = self.pick_targets(world);
+        let targets = self.targets_in_reach(world);
         match self.crosshair_entity(block.as_ref(), targets) {
             Some(entity) => world
                 .entities
@@ -3352,41 +3370,29 @@ impl LocalPlayer {
             .map_or(entity.position, |motion| motion.position())
     }
 
-    /// Entities the crosshair may target, with metadata/attribute-adjusted boxes. The iterator
-    /// is lazy: no entity is inspected unless a click or the charged-attack indicator consumes it.
-    pub fn pick_targets<'a>(
+    /// The entities the crosshair may target whose box can come within `reach` of `at`. Not among
+    /// them: players in spectator mode, the own mount, and whoever rides it too (`bot_spectator`,
+    /// `mount_horse_55`, `boat_passenger_180`).
+    fn targets_near<'a>(
         &'a self,
         world: &'a World,
+        at: [f64; 3],
+        reach: f64,
     ) -> impl Iterator<Item = PickTarget> + use<'a> {
-        let scale_attribute = self.scale_attribute_id();
-        let eye = self.eye_array();
-        let ranges = &self.player.attributes;
-        let weapon = self.held_attack.range.map_or(0.0, |range| {
-            f64::from(self.reach(range)[1]) + f64::from(range.margin)
-        });
-        let reach = ranges
-            .entity_interaction_range
-            .max(ranges.block_interaction_range)
-            .max(weapon);
-        // Nor is the own mount a target, or whoever rides it too (`mount_horse_55`,
-        // `boat_passenger_180`).
+        let scale = self.scale_attribute_id();
         let mount = self.vehicle_id();
         let riders = mount.and_then(|id| world.entities.get(id));
         let riders = riders.map_or(&[][..], |mount| &mount.passengers);
         world.entities.iter().filter_map(move |entity| {
-            if Some(entity.id) == mount || riders.contains(&entity.id) {
-                return None;
-            }
-            let place = self.place_of(entity);
-            let away = (place[0] - eye[0]).abs().max((place[2] - eye[2]).abs()) - reach;
             let name = world.registries.entity_type_name(entity.kind)?;
-            if away > 0.0 && away > PickTarget::half_width(name, entity, scale_attribute) {
-                return None;
-            }
-            if name == "minecraft:player" && is_spectating(world, entity) {
-                return None;
-            }
-            PickTarget::from_entity(name, entity, place, scale_attribute)
+            let place = self.place_of(entity);
+            let left_out = !PickTarget::may_reach(name, entity, place, scale, at, reach)
+                || Some(entity.id) == mount
+                || riders.contains(&entity.id)
+                || name == "minecraft:player" && is_spectating(world, entity);
+            (!left_out)
+                .then(|| PickTarget::from_entity(name, entity, place, scale))
+                .flatten()
         })
     }
 
@@ -3460,7 +3466,7 @@ impl LocalPlayer {
         // Looked at last, and only at entities near enough to be hit.
         shown
             && self
-                .crosshair_entity(Some(block), self.pick_targets(world))
+                .crosshair_entity(Some(block), self.targets_in_reach(world))
                 .is_none()
     }
 
@@ -3493,6 +3499,22 @@ impl LocalPlayer {
                 .filter(|target| target.id != own && Some(target.id) != through)
                 .chain(body),
         )
+    }
+
+    /// The entities a click can meet from where it aims now, with metadata/attribute-adjusted
+    /// boxes. Those out of reach of the hands and of the weapon, which a crowd in view mostly is,
+    /// are left out. The iterator is lazy: no entity is inspected unless a click or the
+    /// charged-attack indicator consumes it.
+    pub fn targets_in_reach<'a>(
+        &'a self,
+        world: &'a World,
+    ) -> impl Iterator<Item = PickTarget> + use<'a> {
+        let hands = self.player.attributes.entity_interaction_range.abs();
+        let weapon = self.held_attack.range.map_or(0.0, |range| {
+            let [min, max] = self.reach(range).map(f64::from);
+            min.max(max) + f64::from(range.margin)
+        });
+        self.targets_near(world, self.eye_array(), hands.max(weapon))
     }
 
     /// The entity a weapon with its own reach would hit.
@@ -3778,25 +3800,28 @@ impl LocalPlayer {
         // player's box overlaps the full-block target cell.
         boxes.is_empty()
             || (!boxes.iter().any(|block| player.intersects(block))
-                && !self.somebody_in(view.world, &boxes))
+                && !self.somebody_in(view.world, [x, y, z], &boxes))
     }
 
     /// Whether an entity is in the way of a block with these boxes. That is another question than
     /// whether it can be hit: a frame is not, the own mount is (`1.21.11-place-into`).
-    fn somebody_in(&self, world: &World, boxes: &[Aabb]) -> bool {
-        let scale_attribute = self.scale_attribute_id();
+    fn somebody_in(&self, world: &World, cell: [i32; 3], boxes: &[Aabb]) -> bool {
+        let scale = self.scale_attribute_id();
+        // The boxes of a block stay within 2 blocks of its middle.
+        let middle = cell.map(|v| f64::from(v) + 0.5);
         world.entities.iter().any(|entity| {
             let Some(name) = world.registries.entity_type_name(entity.kind) else {
                 return false;
             };
+            let place = self.place_of(entity);
             if entity.id == self.entity_id
                 || !sizes::entity_size(name).is_some_and(|size| size.obstructs)
+                || !PickTarget::may_reach(name, entity, place, scale, middle, 2.0)
                 || name == "minecraft:player" && is_spectating(world, entity)
             {
                 return false;
             }
-            let place = self.place_of(entity);
-            PickTarget::from_entity(name, entity, place, scale_attribute)
+            PickTarget::from_entity(name, entity, place, scale)
                 .is_some_and(|body| boxes.iter().any(|block| body.bounds.intersects(block)))
         })
     }
@@ -3876,9 +3901,7 @@ impl LocalPlayer {
             let plan = std::mem::take(&mut *self.placed_plan.borrow_mut());
             for (cell, at) in plan {
                 self.predicted_placements.push((cell, at, sequence));
-                if let Ok(mut cells) = self.predicted_cells.lock() {
-                    cells.push(at);
-                }
+                self.predicted_cells.push(at);
             }
             self.motion_sounds.push(MotionSound {
                 kind: MotionKind::Place { state },
@@ -4242,7 +4265,7 @@ impl LocalPlayer {
         let boxes = std::mem::take(&mut self.vehicle_boxes);
         // Blocks placed by a use before the move are in the player's world for that move, as in
         // the real client; the owner of the world commits them after this call.
-        let cells = std::sync::Arc::clone(&self.predicted_cells);
+        let cells = Arc::clone(&self.predicted_cells);
         for _ in 0..ticks {
             let [px, _, pz] = self.player.position;
             let here = world.is_loaded((px.floor() as i32) >> 4, (pz.floor() as i32) >> 4);
@@ -4640,9 +4663,7 @@ impl LocalPlayer {
     /// while it waits for the server, and returns the cells that changed.
     pub fn commit_predicted_placements(&mut self, world: &mut World) -> Vec<[i32; 3]> {
         self.commit_spent(world);
-        if let Ok(mut cells) = self.predicted_cells.lock() {
-            cells.clear();
-        }
+        self.predicted_cells.clear();
         let mut changed = Vec::new();
         for (state, at, sequence) in self.predicted_placements.drain(..) {
             self.block_predictions.predict(world, at, state, sequence);
@@ -4657,9 +4678,7 @@ impl LocalPlayer {
         self.spent.clear();
         let count = self.predicted_placements.len();
         self.predicted_placements.clear();
-        if let Ok(mut cells) = self.predicted_cells.lock() {
-            cells.clear();
-        }
+        self.predicted_cells.clear();
         count
     }
 
@@ -4787,11 +4806,39 @@ fn spectator_opens_entity(name: &str) -> bool {
         || name.ends_with("_chest_raft")
 }
 
+/// The cells of the placements the owner of the world has not committed yet.
+#[derive(Debug, Default)]
+struct PlacedCells {
+    /// Whether `cells` holds any, so that looking into the usual empty list takes no lock.
+    any: AtomicBool,
+    cells: Mutex<Vec<[i32; 3]>>,
+}
+
+impl PlacedCells {
+    fn push(&self, at: [i32; 3]) {
+        if let Ok(mut cells) = self.cells.lock() {
+            cells.push(at);
+            self.any.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn clear(&self) {
+        if let Ok(mut cells) = self.cells.lock() {
+            cells.clear();
+            self.any.store(false, Ordering::Relaxed);
+        }
+    }
+
+    fn contains(&self, at: [i32; 3]) -> bool {
+        self.any.load(Ordering::Relaxed) && self.cells.lock().is_ok_and(|cells| cells.contains(&at))
+    }
+}
+
 /// `world` with plain full cubes at `cells`: placements the player made that the owner of the
 /// world has not committed yet.
 struct PredictedCells<'a, W> {
     world: &'a W,
-    cells: &'a std::sync::Mutex<Vec<[i32; 3]>>,
+    cells: &'a PlacedCells,
     /// The chunk under the player arrived but the server's next ping is still unanswered.
     hold_chunk: bool,
 }
@@ -4812,9 +4859,7 @@ enum ChunkAck {
 
 impl<W> PredictedCells<'_, W> {
     fn has_cell(&self, x: i32, y: i32, z: i32) -> bool {
-        self.cells
-            .lock()
-            .is_ok_and(|cells| cells.contains(&[x, y, z]))
+        self.cells.contains([x, y, z])
     }
 }
 
@@ -4832,6 +4877,21 @@ impl<W: CollisionWorld> CollisionWorld for PredictedCells<'_, W> {
             push_block_boxes(mako_physics_v774::BlockPhysics::SOLID, x, y, z, out);
         } else {
             self.world.block_boxes(x, y, z, out);
+        }
+    }
+
+    fn boxes_of(
+        &self,
+        physics: mako_physics_v774::BlockPhysics,
+        x: i32,
+        y: i32,
+        z: i32,
+        out: &mut Vec<Aabb>,
+    ) {
+        if self.has_cell(x, y, z) {
+            push_block_boxes(mako_physics_v774::BlockPhysics::SOLID, x, y, z, out);
+        } else {
+            self.world.boxes_of(physics, x, y, z, out);
         }
     }
 
@@ -7385,13 +7445,13 @@ mod tests {
     fn a_long_weapon_still_finds_targets_past_the_reach_of_the_hand() {
         let world = world_with("minecraft:zombie", [0.0, 0.0, 20.0], 0);
         let mut local = LocalPlayer::new();
-        assert_eq!(local.pick_targets(&world).count(), 0);
+        assert_eq!(local.targets_in_reach(&world).count(), 0);
         local.held_attack.range = Some(v774_item_attack::AttackRange {
             survival: [0.0, 24.0],
             creative: [0.0, 24.0],
             margin: 0.0,
         });
-        assert_eq!(local.pick_targets(&world).count(), 1);
+        assert_eq!(local.targets_in_reach(&world).count(), 1);
     }
 
     /// Their box is up to a block away from the block the server sends.
@@ -7409,7 +7469,7 @@ mod tests {
             for axis in [0, 2] {
                 local.player.position = [0.5, 64.0, 0.5];
                 local.player.position[axis] = far_side + 4.9;
-                assert_eq!(local.pick_targets(&world).count(), 1, "{kind} {axis}");
+                assert_eq!(local.targets_in_reach(&world).count(), 1, "{kind} {axis}");
             }
         }
     }

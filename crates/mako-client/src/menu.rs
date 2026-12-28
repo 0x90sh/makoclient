@@ -1,8 +1,9 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
+use std::hash::{BuildHasher, RandomState};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -45,6 +46,8 @@ const ICON_X: f32 = 3.0;
 const TEXT_X: f32 = 38.0;
 const DRAG_START: f32 = 4.0;
 const DEFAULT_ICON: &str = "";
+/// Server pictures decoded in one frame, so a long list opens without a stutter.
+const ICONS_PER_FRAME: usize = 4;
 const UNKNOWN_SERVER: &str = "assets/minecraft/textures/misc/unknown_server.png";
 const GRAY: u32 = 0xa0a0a0;
 const DARK_GRAY: u32 = 0x808080;
@@ -367,6 +370,8 @@ pub struct Menu {
     bar_drag: Option<(f32, f32)>,
     icons: Icons,
     icons_dirty: bool,
+    /// The slot of the connected server's picture, kept because the HUD asks for it every frame.
+    connected_icon: Option<Option<u16>>,
     default_icon: Option<u16>,
     import_offer: Option<String>,
     coin_toast: Option<(String, Instant)>,
@@ -392,31 +397,89 @@ struct Drag {
 
 #[derive(Default)]
 struct Icons {
-    slots: HashMap<String, u16>,
+    /// By the hash of the picture's data URL: the URL itself is up to 64 KB and already kept on the entry.
+    /// `None` is a picture that cannot be read, so it is not decoded again.
+    slots: HashMap<u64, Option<u16>>,
+    hasher: RandomState,
     pending: Vec<(u16, Image)>,
     next: u16,
     picture: Option<Image>,
     picture_tried: bool,
+    loading: Option<Receiver<Option<Image>>>,
+    /// How many more pictures may be decoded in this pass, and whether one had to wait for the next pass.
+    budget: usize,
+    waiting: bool,
 }
 
 impl Icons {
-    fn resolve(&mut self, key: &str) -> Option<u16> {
-        if let Some(&slot) = self.slots.get(key) {
-            return Some(slot);
+    fn begin_pass(&mut self, budget: usize) {
+        // A pass that continues the last one keeps the slots it already filled.
+        if !std::mem::take(&mut self.waiting) && self.full() {
+            self.clear();
         }
+        self.budget = budget;
+    }
+
+    fn resolve(&mut self, key: &str) -> Option<u16> {
+        let hash = self.hasher.hash_one(key);
+        if let Some(&slot) = self.slots.get(&hash) {
+            return slot;
+        }
+        if self.full() {
+            return None;
+        }
+        if self.budget == 0 {
+            self.waiting = true;
+            return None;
+        }
+        self.budget -= 1;
         let image = if key == DEFAULT_ICON {
+            if self.picture_loading() {
+                self.waiting = true;
+                return None;
+            }
             self.picture().cloned()
         } else {
             favicon::decode(key)
-        }?;
-        if self.next >= crate::importer::PEAKSTONE_ICON_BASE {
-            return None;
+        };
+        let slot = image.map(|image| {
+            let slot = self.next;
+            self.next += 1;
+            self.pending.push((slot, image));
+            slot
+        });
+        self.slots.insert(hash, slot);
+        slot
+    }
+
+    /// Reads the default picture from the game jar on its own thread, so opening the list does not wait for it.
+    fn preload_picture(&mut self) {
+        if self.picture_tried {
+            return;
         }
-        let slot = self.next;
-        self.next += 1;
-        self.slots.insert(key.to_string(), slot);
-        self.pending.push((slot, image));
-        Some(slot)
+        let (sender, receiver) = channel();
+        let spawned = std::thread::Builder::new()
+            .name("mako-server-icon".into())
+            .spawn(move || {
+                let _ = sender.send(load_default_icon());
+            });
+        if spawned.is_ok() {
+            self.picture_tried = true;
+            self.loading = Some(receiver);
+        }
+    }
+
+    fn picture_loading(&mut self) -> bool {
+        let Some(loading) = &self.loading else {
+            return false;
+        };
+        match loading.try_recv() {
+            Ok(picture) => self.picture = picture,
+            Err(TryRecvError::Empty) => return true,
+            Err(TryRecvError::Disconnected) => {}
+        }
+        self.loading = None;
+        false
     }
 
     fn picture(&mut self) -> Option<&Image> {
@@ -628,6 +691,7 @@ impl Menu {
             bar_drag: None,
             icons: Icons::default(),
             icons_dirty: true,
+            connected_icon: None,
             default_icon: None,
             import_offer: None,
             coin_toast: None,
@@ -643,7 +707,7 @@ impl Menu {
     pub fn reload_servers(&mut self) {
         self.servers = load_servers(self.path.as_deref());
         self.sync_slots();
-        self.icons_dirty = true;
+        self.mark_icons_dirty();
         if matches!(self.page, Page::Servers { .. }) {
             let lang = Arc::clone(&self.lang);
             self.refresh(&lang);
@@ -695,6 +759,7 @@ impl Menu {
 
     pub fn set_connected_server(&mut self, address: &str) {
         self.last_server = Some(address.to_string());
+        self.connected_icon = None;
         self.reconnect_allowed = true;
     }
 
@@ -703,15 +768,30 @@ impl Menu {
     }
 
     pub fn connected_icon_slot(&mut self) -> Option<u16> {
+        if let Some(slot) = self.connected_icon {
+            return slot;
+        }
+        let slot = self.find_connected_icon();
+        self.connected_icon = Some(slot);
+        slot
+    }
+
+    fn find_connected_icon(&mut self) -> Option<u16> {
         let address = self.last_server.as_deref()?;
         let target = crate::net::Target::parse(address, "").ok()?;
         let icon = self.servers.iter().find_map(|entry| {
             let saved = crate::net::Target::parse(&entry.address, "").ok()?;
             (saved.host.eq_ignore_ascii_case(&target.host) && saved.port == target.port)
-                .then(|| entry.icon.clone())
+                .then_some(entry.icon.as_deref())
                 .flatten()
         })?;
-        self.icons.resolve(&icon)
+        self.icons.budget = self.icons.budget.max(1);
+        self.icons.resolve(icon)
+    }
+
+    fn mark_icons_dirty(&mut self) {
+        self.icons_dirty = true;
+        self.connected_icon = None;
     }
 
     fn connect_to(&mut self, address: String) -> Option<MenuEvent> {
@@ -823,7 +903,7 @@ impl Menu {
         let mut screen = WorldScreen::new(Saves::new(self.worlds_root.clone()));
         screen.set_cursor(self.cursor.0, self.cursor.1);
         self.icons.clear();
-        self.icons_dirty = true;
+        self.mark_icons_dirty();
         self.worlds = Some(screen);
     }
 
@@ -936,23 +1016,29 @@ impl Menu {
     }
 
     pub fn poll(&mut self, now: Instant) {
-        while let Ok((generation, id, ping)) = self.results.try_recv() {
+        let mut new_icons = false;
+        while let Ok((generation, id, mut ping)) = self.results.try_recv() {
             if generation != self.generation {
                 continue;
             }
             let Some(index) = self.pings.iter().position(|slot| slot.id == id) else {
                 continue;
             };
-            if let Ping::Online { favicon, .. } = &ping
-                && self.servers.get(index).is_some_and(|e| e.icon != *favicon)
-            {
-                if let Some(entry) = self.servers.get_mut(index) {
-                    entry.icon = favicon.clone();
+            if let Ping::Online { favicon, .. } = &mut ping {
+                // The entry keeps the picture, so the ping does not hold a second copy.
+                let favicon = favicon.take();
+                if let Some(entry) = self.servers.get_mut(index)
+                    && entry.icon != favicon
+                {
+                    entry.icon = favicon;
+                    new_icons = true;
                 }
-                self.icons_dirty = true;
-                self.save();
             }
             self.pings[index].ping = ping;
+        }
+        if new_icons {
+            self.mark_icons_dirty();
+            self.save();
         }
         self.poll_lan(now);
         self.drag_autoscroll();
@@ -1005,28 +1091,27 @@ impl Menu {
             });
         }
         self.pings.truncate(self.servers.len());
-        self.icons_dirty = true;
+        self.mark_icons_dirty();
     }
 
     pub fn reupload_icons(&mut self) {
         self.icons.clear();
-        self.icons_dirty = true;
+        self.mark_icons_dirty();
         if let Some(worlds) = &mut self.worlds {
             worlds.refresh();
         }
     }
 
     fn refresh_icons(&mut self) {
-        self.icons_dirty = false;
-        if self.icons.full() {
-            self.icons.clear();
-        }
+        self.connected_icon = None;
+        self.icons.begin_pass(ICONS_PER_FRAME);
         for (slot, entry) in self.pings.iter_mut().zip(&self.servers) {
             slot.icon = self
                 .icons
                 .resolve(entry.icon.as_deref().unwrap_or(DEFAULT_ICON));
         }
         self.default_icon = self.icons.resolve(DEFAULT_ICON);
+        self.icons_dirty = self.icons.waiting;
     }
 
     fn lan_games(&self) -> &[lan::Game] {
@@ -1693,6 +1778,7 @@ impl Menu {
         self.drag = None;
         self.bar_drag = None;
         self.scroll = 0.0;
+        self.icons.preload_picture();
         self.refresh(lang);
     }
 

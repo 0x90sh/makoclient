@@ -137,6 +137,10 @@ impl CosmeticsSync {
     pub fn finish(&mut self) {
         let Some(jobs) = self.jobs.take() else { return };
         let minutes = self.take_minutes();
+        // A game that ends before its first frame sent nothing, and its worker may still wait at the gate.
+        if minutes == 0 && self.next_refresh.is_none() {
+            return;
+        }
         if minutes > 0 {
             let _ = jobs.send(Job::Playtime(minutes));
         }
@@ -170,6 +174,11 @@ impl CosmeticsSync {
     }
 
     pub fn start(endpoints: Endpoints, session: Option<GameSession>) -> Self {
+        Self::start_after(|| {}, endpoints, session)
+    }
+
+    /// Like `start`; the thread does nothing before `gate` lets it through.
+    pub fn start_after(gate: fn(), endpoints: Endpoints, session: Option<GameSession>) -> Self {
         coins::reset();
         let Some(session) = session else {
             return Self::disabled();
@@ -179,7 +188,10 @@ impl CosmeticsSync {
         let (outbox, found) = mpsc::channel();
         let spawned = thread::Builder::new()
             .name("mako-cosmetics".into())
-            .spawn(move || worker(endpoints, session, inbox, outbox));
+            .spawn(move || {
+                gate();
+                worker(endpoints, session, inbox, outbox);
+            });
         match spawned {
             Ok(_) => Self {
                 jobs: Some(jobs),
@@ -1024,6 +1036,15 @@ mod tests {
         sync.finish();
         assert_eq!(reply.join().unwrap(), [4]);
         assert!(sync.jobs.is_none());
+    }
+
+    #[test]
+    fn quitting_before_the_first_frame_does_not_wait_for_the_worker() {
+        let (mut sync, inbox, _outbox) = sync();
+        let begun = Instant::now();
+        sync.finish();
+        assert!(begun.elapsed() < FLUSH_WAIT);
+        assert!(inbox.try_iter().next().is_none());
     }
 
     #[test]
