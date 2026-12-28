@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::inventory::{
     CLICK_LEFT, CLICK_RIGHT, CRAFTING_TABLE_CRAFT_SLOTS, CRAFTING_TABLE_SLOTS, PLAYER_MENU_SLOTS,
-    click_left, click_right, max_stack_size, same_kind,
+    click_left, click_right, same_kind, stack_limit,
 };
 use mako_world_v774::{InventoryState, ItemRegistry};
 
@@ -162,7 +162,7 @@ impl Menu<'_> {
         items: &ItemRegistry,
         changes: &mut Vec<usize>,
     ) -> Slot {
-        let max = max_stack_size(items, stack.item_id);
+        let max = stack_limit(items, &stack);
         for &slot in order {
             if stack.is_empty() {
                 break;
@@ -304,7 +304,7 @@ impl Menu<'_> {
         if cursor.is_empty() {
             self.inventory.cursor = self.taken(result);
         } else if same_kind(cursor, &result)
-            && cursor.count + result.count <= max_stack_size(items, result.item_id)
+            && cursor.count + result.count <= stack_limit(items, &result)
         {
             self.inventory.cursor.count += result.count;
         } else {
@@ -516,7 +516,7 @@ impl Menu<'_> {
                 .map(|kind| kind.available / kind.used);
             let by_stack = chosen
                 .iter()
-                .map(|&(_, kind)| max_stack_size(items, kinds[kind].template.item_id));
+                .map(|&(_, kind)| stack_limit(items, &kinds[kind].template));
             by_supply.chain(by_stack).min().unwrap_or(1).max(1)
         } else {
             1

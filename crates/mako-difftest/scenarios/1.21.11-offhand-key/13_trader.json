@@ -1,0 +1,36 @@
+{
+ "name": "13_trader",
+ "wire": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [
+  {"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 1, "send": {"kind": "content", "items": []}},
+  {"tick": 2, "command": "summon minecraft:villager 0.5 4 2.5 {NoAI:1b,VillagerData:{profession:\"minecraft:farmer\",level:2,type:\"minecraft:plains\"},Offers:{Recipes:[{buy:{id:\"minecraft:wheat\",count:20},sell:{id:\"minecraft:emerald\",count:1},maxUses:16}]}}"},
+  {"tick": 6, "trade": true},
+  {"tick": 10, "send": {"kind": "content", "items": []}},
+  {"tick": 12, "send": {"kind": "content", "container": true, "items": [{"item": "minecraft:apple", "count": 5, "slot": 0}]}},
+  {"tick": 16, "ui": {"key": 70, "hover": 0}},
+  {"tick": 24, "send": {"kind": "content", "items": [{"item": "minecraft:stone", "count": 20, "slot": 45}]}},
+  {"tick": 26, "send": {"kind": "content", "container": true, "items": []}},
+  {"tick": 30, "ui": {"key": 70, "hover": 0}},
+  {"tick": 38, "send": {"kind": "content", "items": [{"item": "minecraft:stone", "count": 20, "slot": 45}]}},
+  {"tick": 40, "send": {"kind": "content", "container": true, "items": [{"item": "minecraft:apple", "count": 5, "slot": 0}]}},
+  {"tick": 44, "ui": {"key": 70, "hover": 0}},
+  {"tick": 52, "send": {"kind": "content", "items": []}},
+  {"tick": 54, "send": {"kind": "content", "container": true, "items": [{"item": "minecraft:emerald", "count": 1, "slot": 2}]}},
+  {"tick": 58, "ui": {"key": 70, "hover": 2}},
+  {"tick": 66, "send": {"kind": "content", "items": [{"item": "minecraft:stone", "count": 20, "slot": 45}]}},
+  {"tick": 68, "send": {"kind": "content", "container": true, "items": [{"item": "minecraft:emerald", "count": 1, "slot": 2}]}},
+  {"tick": 72, "ui": {"key": 70, "hover": 2}},
+  {"tick": 80, "send": {"kind": "content", "items": [{"item": "minecraft:stone", "count": 20, "slot": 45}]}},
+  {"tick": 82, "send": {"kind": "content", "container": true, "items": []}},
+  {"tick": 86, "ui": {"key": 70, "hover": 2}},
+  {"tick": 94, "ui": {"close": "escape"}},
+  {"tick": 98, "send": {"kind": "content", "items": []}}
+ ],
+ "steps": [
+  {"ticks": 106, "keys": ""}
+ ]
+}
