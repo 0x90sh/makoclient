@@ -93,13 +93,18 @@ jobs:
           NAMES: ${{ inputs.scenarios }}
         run: |
           set -u
-          sudo apt-get install -yq --no-install-recommends imagemagick xdotool x11-utils
+          sudo apt-get install -yq --no-install-recommends imagemagick xdotool x11-utils xinput
           icd="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)"
           export VK_ICD_FILENAMES="$icd" VK_DRIVER_FILES="$icd" MAKO_MINECRAFT_DIR="$HOME/.minecraft"
           mkdir -p out
           for set in $NAMES; do
             scenes="crates/mako-difftest/scenarios/1.21.11-network/$set.json"
             mkdir -p "out/$set"
+            # Our player needs longer for a click and a picture than the real client's own hook.
+            if [ "$set" != config_gap ]; then
+              python3 -I -c "import json,sys;S=json.load(open(sys.argv[1]));[e.update(quiet=e['quiet']*2.5) for s in S for e in s.get('config',[]) if 'quiet' in e];json.dump(S,open(sys.argv[2],'w'))" "$scenes" "out/$set/scenes.json"
+              scenes="out/$set/scenes.json"
+            fi
             python3 -I tools/net-fixture-server.py --scenarios "$scenes" --out "out/$set/packserver.json" --port 25599 --also 25565 > "out/$set/server.log" 2>&1 &
             server=$!
             sleep 1

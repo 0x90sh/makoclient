@@ -18,9 +18,13 @@ def move(x, y):
     time.sleep(0.12)
 
 
+KEYS = {258: "Tab", 257: "Return", 32: "space", 256: "Escape", 264: "Down", 265: "Up", 263: "Left", 262: "Right",
+        266: "Prior", 267: "Next", 268: "Home", 269: "End"}
+
+
 def act(answer, size):
     if "key" in answer:
-        xdo("key", "--delay", 80, "Escape")
+        xdo("key", "--delay", 80, KEYS[answer["key"]])
     elif "scroll" in answer:
         move(213, 120)
         n = answer["scroll"]
@@ -62,7 +66,15 @@ for n, scene in enumerate(json.load(open(scenes))):
         xdo("windowfocus", window)
         move(420, 5)
         time.sleep(1.5)
+        events = None
+        if name == "conduct_keys":
+            events = subprocess.Popen(["xinput", "test-xi2", "--root"], stdout=open(f"{out}/{name}.events", "w"))
         answers = scene.get("answers", [])
+        if name.startswith("gap_"):
+            for i in range(24):
+                shot(f"{name}-{i:02}", size)
+                time.sleep(0.25)
+            answers = []
         if answers and answers[0]["screen"] == "Reconfig":
             for i in range(16):
                 shot(f"{name}-{i:02}", size)
@@ -71,13 +83,15 @@ for n, scene in enumerate(json.load(open(scenes))):
                 time.sleep(0.4)
             answers = []
         for answer in answers:
-            time.sleep(answer.get("after", 30) * 0.05 - 0.5)
+            time.sleep(max(answer.get("after", 30) * 0.05 - 0.5, 0.1))
             if "shot" in answer:
                 shot(answer["shot"], size)
             time.sleep(0.2)
             act(answer, size)
         time.sleep(1.0)
         shot(f"{name}-end", size)
+        if events:
+            events.kill()
     while p.poll() is None and time.time() - started < scene.get("end", 5000) / 1000 + 60:
         time.sleep(0.2)
     if p.poll() is None:
