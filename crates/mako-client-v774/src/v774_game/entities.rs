@@ -1670,8 +1670,6 @@ pub struct EntitiesV774Client {
     pub motions: Motions,
     /// The entity the camera sits in, which is not drawn.
     pub watched: Option<i32>,
-    /// How many entities were in the last picture, for the debug screen.
-    pub in_picture: usize,
     textures: EntityTextures,
     skins: SkinProperties,
     worn_heads: worn_head::WornHeads,
@@ -3223,7 +3221,6 @@ impl EntitiesV774Client {
         self.advance_motions(left, scene);
         self.pickups.advance(world, &self.motions, self.own_place);
         self.passive.collect_riders(world);
-        self.in_picture = usize::from(self.own.active);
         if self.own.active {
             self.draw_own(scene, mesh);
         }
@@ -3272,8 +3269,6 @@ impl EntitiesV774Client {
                     continue;
                 }
             }
-            let at = (DVec3::from_array(entity.position) - origin).as_vec3();
-            self.in_picture += usize::from(extent.in_view(at, 1.0, &frustum));
             let outline = if marks_players || entity.is_glowing() {
                 type_name()
                     .and_then(|name| outline::color_of(world, entity, name, scene.viewer, false))

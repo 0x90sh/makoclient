@@ -39,18 +39,86 @@ impl ChunkCounts {
     }
 }
 
-/// `E: 0/1, SD: 12`: entities in the picture, all of them with the player, simulation distance.
+/// `E: 0/1, SD: 12`: all entities with the player and the simulation distance. The first number is
+/// 0 in every real picture, also in those with cows and a zombie in view (`l03_counts`, oracle run
+/// 52340086864).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct EntityCounts {
-    pub drawn: usize,
     pub all: usize,
     pub simulation: i32,
 }
 
 impl EntityCounts {
     pub fn line(self) -> String {
-        format!("E: {}/{}, SD: {}", self.drawn, self.all, self.simulation)
+        format!("E: 0/{}, SD: {}", self.all, self.simulation)
     }
+}
+
+/// How far from the player chunks count for the mobs that may spawn: 17 x 17 of them, the 289 of
+/// the real line.
+const SPAWN_CHUNKS: u32 = 8;
+
+/// `SC: 289, M: 0, C: 2, A: 3, A: 4, U: 5, W: 6, W: 7, M: 0`: the chunks around the player and the
+/// mobs of each spawn category (`l03_counts`: zombie, cows, bats, axolotls, glow squid, squid,
+/// cod). The last one, for everything else, stays 0 beside a villager and an armour stand. The
+/// zombie was one that never goes away, which the real line leaves out; only the server knows it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SpawnCounts {
+    pub chunks: usize,
+    pub mobs: [usize; 7],
+}
+
+impl SpawnCounts {
+    pub fn of(world: &World, x: i32, z: i32) -> Self {
+        let (cx, cz) = (x >> 4, z >> 4);
+        let near =
+            |&(x, z): &(i32, i32)| x.abs_diff(cx) <= SPAWN_CHUNKS && z.abs_diff(cz) <= SPAWN_CHUNKS;
+        let mut mobs = [0; 7];
+        for entity in world.entities.iter() {
+            let kind = world.entity_kind_name(entity.kind);
+            if let Some(category) = kind.and_then(spawn_category) {
+                mobs[category] += 1;
+            }
+        }
+        Self {
+            chunks: world.column_positions().filter(near).count(),
+            mobs,
+        }
+    }
+
+    pub fn line(self) -> String {
+        let [monsters, creatures, bats, axolotls, glow_squid, squid, fish] = self.mobs;
+        format!(
+            "SC: {}, M: {monsters}, C: {creatures}, A: {bats}, A: {axolotls}, U: {glow_squid}, \
+             W: {squid}, W: {fish}, M: 0",
+            self.chunks
+        )
+    }
+}
+
+/// The place in the line of the kinds that a mob cap counts (the Minecraft Wiki, "Mob spawning").
+fn spawn_category(kind: &str) -> Option<usize> {
+    Some(match kind.strip_prefix("minecraft:").unwrap_or(kind) {
+        "blaze" | "bogged" | "breeze" | "camel_husk" | "cave_spider" | "creaking" | "creeper"
+        | "drowned" | "elder_guardian" | "ender_dragon" | "enderman" | "endermite" | "evoker"
+        | "ghast" | "giant" | "guardian" | "hoglin" | "husk" | "illusioner" | "magma_cube"
+        | "parched" | "phantom" | "piglin" | "piglin_brute" | "pillager" | "ravager"
+        | "shulker" | "silverfish" | "skeleton" | "slime" | "spider" | "stray" | "vex"
+        | "vindicator" | "warden" | "witch" | "wither" | "wither_skeleton" | "zoglin"
+        | "zombie" | "zombie_horse" | "zombie_nautilus" | "zombie_villager"
+        | "zombified_piglin" => 0,
+        "allay" | "armadillo" | "bee" | "camel" | "cat" | "chicken" | "cow" | "donkey" | "fox"
+        | "frog" | "goat" | "happy_ghast" | "horse" | "llama" | "mooshroom" | "mule" | "ocelot"
+        | "panda" | "parrot" | "pig" | "polar_bear" | "rabbit" | "sheep" | "skeleton_horse"
+        | "sniffer" | "strider" | "tadpole" | "trader_llama" | "turtle" | "wandering_trader"
+        | "wolf" => 1,
+        "bat" => 2,
+        "axolotl" => 3,
+        "glow_squid" => 4,
+        "dolphin" | "nautilus" | "squid" => 5,
+        "cod" | "pufferfish" | "salmon" | "tropical_fish" => 6,
+        _ => return None,
+    })
 }
 
 /// How hard a place is and how much of that counts for what mobs wear and do.
@@ -84,6 +152,8 @@ pub fn moon_fullness(time: i64) -> f32 {
 
 /// `Local Difficulty: 1.50 // 0.00 (Day 0)`.
 pub fn difficulty_line((regional, clamped): (f32, f32), day: i64) -> String {
+    // A half goes up: 0.125 shows as 0.13.
+    let [regional, clamped] = [regional, clamped].map(|v| (v * 100.0 + 0.5).floor() / 100.0);
     format!(
         "Local Difficulty: {regional:.2} // {clamped:.2} (Day {})",
         day.div_euclid(24_000)
@@ -189,16 +259,34 @@ mod tests {
             "C: 18/26136 (s) D: 16, pC: 000, pU: 00, aB: 04"
         );
         let entities = EntityCounts {
-            drawn: 0,
             all: 1,
             simulation: 12,
         };
         assert_eq!(entities.line(), "E: 0/1, SD: 12");
+        let mobs = SpawnCounts {
+            chunks: 289,
+            mobs: [0, 2, 3, 4, 5, 6, 7],
+        };
+        assert_eq!(
+            mobs.line(),
+            "SC: 289, M: 0, C: 2, A: 3, A: 4, U: 5, W: 6, W: 7, M: 0"
+        );
         let normal = local_difficulty(2, 6_000, 0, 1.0);
         assert_eq!(
             difficulty_line(normal, 6_000),
             "Local Difficulty: 1.50 // 0.00 (Day 0)"
         );
+        // `l03_counts`, oracle run 52340086864: hard, easy on day 10, hard on day 70, peaceful.
+        for (level, day, line) in [
+            (3, 6_000, "2.25 // 0.13 (Day 0)"),
+            (1, 240_006, "0.79 // 0.00 (Day 10)"),
+            (3, 1_680_006, "3.38 // 0.69 (Day 70)"),
+            (0, 18_000, "0.00 // 0.00 (Day 0)"),
+        ] {
+            let hard = local_difficulty(level, day, 0, moon_fullness(day));
+            let whole = format!("Local Difficulty: {line}");
+            assert_eq!(difficulty_line(hard, day), whole);
+        }
         let heights = Heights {
             surface: 3,
             floor: 3,

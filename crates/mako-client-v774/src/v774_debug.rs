@@ -7,13 +7,19 @@ use winit::keyboard::KeyCode;
 
 use crate::keybinds::Bind;
 use crate::v774_debug_charts::{Chart, Samples};
-use crate::v774_debug_counts::{ChunkCounts, EntityCounts, Heights, difficulty_line, sound_line};
+use crate::v774_debug_counts::{
+    ChunkCounts, EntityCounts, Heights, SpawnCounts, difficulty_line, sound_line,
+};
+use crate::v774_debug_fluid::LookedFluid;
 use crate::v774_debug_options::{Entries, Entry};
 use crate::v774_settings::{BindCategory, ModernBind, ModernOptions};
 
 const TEXT_SIZE: f32 = 8.0;
 const MARGIN: f32 = 2.0;
 const TEXT_COLOR: u32 = 0xdddddd;
+/// `true` and `false` of a property (`l01_fluid`, oracle run 52340086864).
+const TRUE_COLOR: u32 = 0x54fc54;
+const FALSE_COLOR: u32 = 0xfc5454;
 const BACKGROUND: u32 = 0x505050;
 const BACKGROUND_ALPHA: f32 = 0.56;
 pub const VERSION: &str = "Minecraft 1.21.11 (Mako Client)";
@@ -70,6 +76,8 @@ pub enum Server {
 pub struct More {
     pub biome: Option<String>,
     pub entities: Option<EntityCounts>,
+    /// Mobs by spawn category, in the own world only.
+    pub spawns: Option<SpawnCounts>,
     pub chunks: Option<ChunkCounts>,
     /// Regional and clamped regional difficulty and the day time, in the own world only.
     pub difficulty: Option<((f32, f32), i64)>,
@@ -82,6 +90,7 @@ pub struct More {
     /// The block under the crosshair up to 20 blocks away, and the entity.
     pub looked_block: Option<Looked>,
     pub looked_entity: Option<String>,
+    pub looked_fluid: Option<LookedFluid>,
 }
 
 /// The block under the crosshair with its state and tags.
@@ -112,8 +121,30 @@ pub fn read_cpu() -> Option<String> {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Line {
     pub text: String,
-    /// The headline of a block or entity under the crosshair.
+    /// The headline of a block, fluid or entity under the crosshair.
     pub underlined: bool,
+    /// Where a `true` or `false` starts that has a colour, and which.
+    flag: Option<(usize, bool)>,
+}
+
+impl Line {
+    pub fn headline(text: String) -> Self {
+        Self {
+            text,
+            underlined: true,
+            flag: None,
+        }
+    }
+
+    /// `key: value` of a block or fluid.
+    pub fn property(key: &str, value: &str) -> Self {
+        let flag = value.parse().ok().map(|on| (key.len() + 2, on));
+        Self {
+            text: format!("{key}: {value}"),
+            underlined: false,
+            flag,
+        }
+    }
 }
 
 impl From<String> for Line {
@@ -121,6 +152,7 @@ impl From<String> for Line {
         Self {
             text,
             underlined: false,
+            flag: None,
         }
     }
 }
@@ -198,16 +230,13 @@ fn looked_lines(looked: &Looked) -> Vec<Line> {
     let [x, y, z] = looked.at;
     let (name, properties) = split_state(&looked.state);
     let mut lines = vec![
-        Line {
-            text: format!("Targeted Block: {x}, {y}, {z}"),
-            underlined: true,
-        },
+        Line::headline(format!("Targeted Block: {x}, {y}, {z}")),
         name.into(),
     ];
     lines.extend(
         properties
             .iter()
-            .map(|(key, value)| Line::from(format!("{key}: {value}"))),
+            .map(|(key, value)| Line::property(key, value)),
     );
     lines.extend(looked.tags.iter().map(|tag| Line::from(format!("#{tag}"))));
     lines
@@ -268,6 +297,10 @@ pub fn build(snapshot: &Snapshot, on: &dyn Fn(Entry) -> bool, charts: Option<Str
         more.entities.map(|count| count.line().into()),
     );
     single(
+        Entry::EntitySpawnCounts,
+        more.spawns.map(|count| count.line().into()),
+    );
+    single(
         Entry::LocalDifficulty,
         more.difficulty
             .map(|(hard, day)| difficulty_line(hard, day).into()),
@@ -326,15 +359,15 @@ pub fn build(snapshot: &Snapshot, on: &dyn Fn(Entry) -> bool, charts: Option<Str
         on(Entry::LookingAtEntity),
         more.looked_entity.as_ref().map_or_else(Vec::new, |name| {
             vec![
-                Line {
-                    text: "Targeted Entity".into(),
-                    underlined: true,
-                },
+                Line::headline("Targeted Entity".into()),
                 name.as_str().into(),
             ]
         }),
     );
-    group(on(Entry::LookingAtFluid), Vec::new());
+    group(
+        on(Entry::LookingAtFluid),
+        more.looked_fluid.map_or_else(Vec::new, LookedFluid::lines),
+    );
     // The JVM's allocation rate and allocated lines have no equivalent in a Rust process; they stay
     // empty and keep the rows below where the real client has them.
     let memory = snapshot.memory.map_or_else(Line::default, |(used, total)| {
@@ -737,14 +770,15 @@ fn draw_line(ui: &mut Ui, row: usize, line: &Line, x: impl Fn(f32) -> f32) {
     let x = x(width);
     let background = rgba(BACKGROUND, BACKGROUND_ALPHA);
     ui.rect(x - 1.0, y - 1.0, width + 2.0, step, background, 0.0);
-    ui.text(
-        x,
-        y,
-        &line.text,
-        TEXT_SIZE,
-        Weight::Regular,
-        rgb(TEXT_COLOR),
-    );
+    let (plain, flag) = line
+        .text
+        .split_at(line.flag.map_or(line.text.len(), |(from, _)| from));
+    ui.text(x, y, plain, TEXT_SIZE, Weight::Regular, rgb(TEXT_COLOR));
+    if let Some((_, on)) = line.flag {
+        let x = x + ui.text_width(plain, TEXT_SIZE, Weight::Regular);
+        let color = if on { TRUE_COLOR } else { FALSE_COLOR };
+        ui.text(x, y, flag, TEXT_SIZE, Weight::Regular, rgb(color));
+    }
     if line.underlined {
         ui.rect(x - 1.0, y + 8.0, width + 1.0, 1.0, rgb(TEXT_COLOR), 0.0);
     }

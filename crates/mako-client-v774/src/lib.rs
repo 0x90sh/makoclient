@@ -37,6 +37,7 @@ pub mod v774_death;
 pub mod v774_debug;
 mod v774_debug_charts;
 pub mod v774_debug_counts;
+pub mod v774_debug_fluid;
 mod v774_debug_options;
 mod v774_debug_world;
 pub mod v774_dialog;

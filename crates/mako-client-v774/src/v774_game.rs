@@ -86,8 +86,9 @@ use crate::v774_creative::Creative;
 use crate::v774_death::{Death, DeathClick};
 use crate::v774_debug::{self, DebugAction, DebugScreen};
 use crate::v774_debug_counts::{
-    ChunkCounts, Counted, EntityCounts, Heights, local_difficulty, moon_fullness,
+    ChunkCounts, Counted, EntityCounts, Heights, SpawnCounts, local_difficulty, moon_fullness,
 };
+use crate::v774_debug_fluid::{LookedFluid, WithFluids};
 use crate::v774_debug_options::{DebugOptionsScreen, Entries, Entry as DebugEntry, OptionsAction};
 use crate::v774_debug_world;
 use crate::v774_dialog::Dialogs;
@@ -9632,6 +9633,13 @@ impl Game {
         let looked_block = on(DebugEntry::LookingAtBlock)
             .then(|| self.looked_block())
             .flatten();
+        let looked_fluid = on(DebugEntry::LookingAtFluid)
+            .then(|| {
+                let world = WithFluids(self.collider());
+                let hit = self.local.look_ray(&world, v774_debug::LOOK_DISTANCE)?;
+                Some(LookedFluid::at(&world.0, hit.pos))
+            })
+            .flatten();
         let looked_entity = on(DebugEntry::LookingAtEntity)
             .then(|| self.local.looked_entity(&self.world, &self.collider()))
             .flatten()
@@ -9652,12 +9660,13 @@ impl Game {
             }
         });
         let entities = on(DebugEntry::EntityRenderStats).then(|| EntityCounts {
-            drawn: self.entities.in_picture,
             all: self.world.entities.len(),
             simulation: self.simulation_distance,
         });
         // Only the server knows how long players were in a chunk; our own does not count it.
         let own_world = self.hosted.is_some() || self.in_harness();
+        let spawns = (own_world && on(DebugEntry::EntitySpawnCounts))
+            .then(|| SpawnCounts::of(&self.world, x, z));
         let difficulty = (own_world && on(DebugEntry::LocalDifficulty)).then(|| {
             let time = self.day.time() as i64;
             let day = self.world_day.map_or(time, |day| {
@@ -9693,6 +9702,7 @@ impl Game {
             biome: biome.map(str::to_string),
             chunks,
             entities,
+            spawns,
             difficulty,
             heights,
             particles,
@@ -9700,6 +9710,7 @@ impl Game {
             light,
             looked_block,
             looked_entity: looked_entity.map(str::to_string),
+            looked_fluid,
         }
     }
 
