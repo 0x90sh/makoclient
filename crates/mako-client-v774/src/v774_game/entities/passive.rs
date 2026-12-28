@@ -821,7 +821,7 @@ impl EntitiesV774Client {
             } else {
                 0.0
             },
-            limb_swing: motion.limb_swing,
+            limb_swing: motion.steps(baby),
             limb_amount: motion.limb_amount,
             age: motion.age,
             swing: motion.swing,
