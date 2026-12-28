@@ -1,0 +1,77 @@
+{
+ "name": "boat_two",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 5.5,
+  "z": -1.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    0,
+    3,
+    -2
+   ],
+   "to": [
+    0,
+    4,
+    -2
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:oak_boat -3 4 3 {Rotation:[180f,0f],Silent:1b,Invulnerable:1b,Passengers:[{id:\"minecraft:cow\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f]},{id:\"minecraft:pig\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f]}]}",
+    "summon minecraft:oak_boat 0 4 3 {Rotation:[135f,0f],Silent:1b,Invulnerable:1b,Passengers:[{id:\"minecraft:cow\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[135f,0f]},{id:\"minecraft:pig\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[135f,0f]}]}",
+    "summon minecraft:oak_boat 3 4 3 {Rotation:[90f,0f],Silent:1b,Invulnerable:1b,Passengers:[{id:\"minecraft:cow\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f]},{id:\"minecraft:pig\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f]}]}",
+    "summon minecraft:minecart -3 4 7 {Rotation:[180f,0f],Invulnerable:1b,Passengers:[{id:\"minecraft:cow\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f]}]}",
+    "summon minecraft:minecart 0 4 7 {Rotation:[90f,0f],Invulnerable:1b,Passengers:[{id:\"minecraft:pig\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f]}]}",
+    "summon minecraft:minecart 3 4 7 {Rotation:[90f,0f],Invulnerable:1b,Passengers:[{id:\"minecraft:sheep\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f]}]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
