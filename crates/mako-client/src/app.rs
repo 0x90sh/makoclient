@@ -10541,6 +10541,7 @@ impl App {
             timer.frame(now, ready);
         }
         self.frames += 1;
+        crate::v774_shell::SPEED_FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if self.frames == 1 {
             crate::startup::mark("first frame drawn");
             crate::telemetry::reached(crate::telemetry::Phase::FirstFrame);
