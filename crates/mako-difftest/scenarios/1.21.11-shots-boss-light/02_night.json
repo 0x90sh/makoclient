@@ -1,0 +1,237 @@
+{
+ "name": "02_night",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": -8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -4
+   ],
+   "to": [
+    10,
+    3,
+    10
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    10
+   ],
+   "to": [
+    10,
+    12,
+    10
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    5,
+    4,
+    8
+   ],
+   "to": [
+    5,
+    4,
+    8
+   ],
+   "state": "minecraft:white_shulker_box"
+  },
+  {
+   "from": [
+    6,
+    4,
+    8
+   ],
+   "to": [
+    6,
+    4,
+    8
+   ],
+   "state": "minecraft:chest[facing=north]"
+  },
+  {
+   "from": [
+    -3,
+    8,
+    9
+   ],
+   "to": [
+    -3,
+    8,
+    9
+   ],
+   "state": "minecraft:white_wall_banner[facing=north]"
+  },
+  {
+   "from": [
+    -1,
+    8,
+    9
+   ],
+   "to": [
+    -1,
+    8,
+    9
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    3,
+    8,
+    9
+   ],
+   "to": [
+    3,
+    8,
+    9
+   ],
+   "state": "minecraft:skeleton_wall_skull[facing=north]"
+  },
+  {
+   "from": [
+    5,
+    8,
+    9
+   ],
+   "to": [
+    5,
+    8,
+    9
+   ],
+   "state": "minecraft:sea_lantern"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "time set 18000",
+    "item replace entity @p weapon.mainhand with minecraft:white_concrete",
+    "summon minecraft:sheep -5.5 4 8.5 {NoAI:1b,Silent:1b,NoGravity:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:enderman -3.5 4 8.5 {NoAI:1b,Silent:1b,NoGravity:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:blaze -1.5 4 8.5 {NoAI:1b,Silent:1b,NoGravity:1b,Invulnerable:1b,Rotation:[180f,0f]}",
+    "summon minecraft:armor_stand 0.5 4 8.5 {NoGravity:1b,Rotation:[180f,0f],CustomName:'\"Name\"',CustomNameVisible:1b}",
+    "summon minecraft:item 2.5 4.2 8.5 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:white_concrete\",count:1}}",
+    "summon minecraft:block_display 3.5 4 8 {block_state:{Name:\"minecraft:white_concrete\"}}",
+    "summon minecraft:text_display 0.5 8 8.5 {text:\"Text\",background:-1,Rotation:[180f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[4f,4f,4f]}}",
+    "summon minecraft:item_frame -5.5 8.5 9.03 {Facing:2b,Item:{id:\"minecraft:white_concrete\",count:1}}",
+    "summon minecraft:magma_cube -8.0 4 8.5 {NoAI:1b,Silent:1b,NoGravity:1b,Invulnerable:1b,Rotation:[180f,0f],Size:1}",
+    "summon minecraft:glow_squid 8.0 5 8.5 {NoAI:1b,Silent:1b,NoGravity:1b,Invulnerable:1b,Rotation:[180f,0f]}"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 168,
+   "commands": [
+    "summon minecraft:wither 0.5 20 -30 {NoAI:1b,Invulnerable:1b,Silent:1b}"
+   ]
+  },
+  {
+   "tick": 208,
+   "commands": [
+    "item replace entity @p weapon.mainhand with minecraft:white_concrete"
+   ]
+  },
+  {
+   "tick": 232,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -8.0
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -8.0,
+   "screenshot": "off"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -8.0,
+   "screenshot": "off_arm"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -60.0,
+   "screenshot": "off_up"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -8.0,
+   "screenshot": "on_arm"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -8.0,
+   "screenshot": "on"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -60.0,
+   "screenshot": "on_up"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -60.0
+  }
+ ]
+}
