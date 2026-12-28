@@ -316,6 +316,7 @@ mod tests {
     #[test]
     fn the_eyes_follow_pose_age_and_scale() {
         let near = |ours: f64, real: f64| assert!((ours - real).abs() < 0.003, "{ours} {real}");
+        let eyes = |kind: &str, entity: &Entity, height: f64| height * eye_share(kind, entity);
         let standing = entity(vec![]);
         near(eyes("minecraft:player", &standing, 1.8), 1.62);
         near(eyes("minecraft:player", &standing, 2.7), 2.43);
