@@ -1802,6 +1802,12 @@ impl Motions {
         self.motions.get(&id)
     }
 
+    /// The motion of this very entity, not of an older one with the same number.
+    pub fn of(&self, entity: &Entity) -> Option<&Motion> {
+        self.get(entity.id)
+            .filter(|motion| motion.uuid == entity.uuid)
+    }
+
     pub fn sample(&self, id: i32) -> Option<EntityPose> {
         self.motions.get(&id).map(|m| m.sample(self.partial()))
     }
