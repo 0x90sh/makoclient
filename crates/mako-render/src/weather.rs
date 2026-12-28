@@ -649,17 +649,17 @@ impl WeatherRenderer {
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
     }
 
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        let Some(group) = &self.group else {
-            return;
-        };
-        if self.draw_rain {
+    pub fn draw_rain(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if let (true, Some(group)) = (self.draw_rain, &self.group) {
             pass.set_pipeline(&self.pipelines.streaks);
             pass.set_bind_group(0, group, &[]);
             pass.set_vertex_buffer(0, self.instances.slice(..));
             pass.draw(0..6, 0..self.column_count);
         }
-        if self.draw_bolts {
+    }
+
+    pub fn draw_bolts(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if let (true, Some(group)) = (self.draw_bolts, &self.group) {
             pass.set_pipeline(if self.modern {
                 &self.pipelines.outer_bolts
             } else {

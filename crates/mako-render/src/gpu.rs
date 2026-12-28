@@ -48,6 +48,7 @@ pub const POST_RENDER_SCALE: u8 = 16;
 use crate::screen_overlay::{OverlayView, ScreenOverlay};
 use crate::shadows::{ShadowRenderer, Shadows};
 use crate::sky::SkyRenderer;
+use crate::still::{Step, StillKey, StillTerrain};
 use crate::tile_mesh::{StaticMesh, TileVertex};
 use crate::tiles::TileRenderer;
 use crate::ui::{ICON_SIZE, Ui, UiRenderer};
@@ -187,6 +188,7 @@ pub struct Renderer {
     entity_renderer: EntityRenderer,
     entities_v774_renderer: crate::v774::EntitiesV774,
     glow_outline: crate::v774::GlowOutline,
+    still: StillTerrain,
     outline: OutlineRenderer,
     outline_target: Vec<(Vec3, Vec3)>,
     outline_block: IVec3,
@@ -1175,6 +1177,13 @@ impl Renderer {
         let mut lod = LodRenderer::new(config.format, DEPTH_FORMAT, multi_draw);
         lod.set_palette(Some(Arc::new(LodPalette::from_atlas(atlas))));
         let glow_outline = crate::v774::GlowOutline::new(format, DEPTH_FORMAT);
+        let still = StillTerrain::new(
+            &device,
+            queue.get_timestamp_period(),
+            adapter_info.backend,
+            format,
+            DEPTH_FORMAT,
+        );
         let tile_depth = depth_stays_in_tiles(
             std::env::var_os("MAKO_TILE_DEPTH"),
             adapter_info.backend,
@@ -1210,6 +1219,7 @@ impl Renderer {
             entities: EntityMesh::with_box_instances(),
             entities_v774: crate::v774::EntityMeshV774::default(),
             glow_outline,
+            still,
             hand_v774: crate::v774::EntityMeshV774::default(),
             gui_v774: crate::v774::EntityMeshV774::default(),
             gui_v774_at: None,
@@ -1997,6 +2007,22 @@ impl Renderer {
             .write_texture(&self.queue, slot, tex_size, rgba)
     }
 
+    /// Writes a picture anywhere on the sheet of the 1.21.11 entities.
+    pub fn write_entity_v774_region(&self, at: [u32; 2], image: &Image) -> bool {
+        self.entities_v774_renderer
+            .write_region(&self.queue, at, image)
+    }
+
+    /// Whether the crumbs of items take their texels from the 1.21.11 sheet, not from 1.8.9's.
+    pub fn set_modern_crumbs(&mut self, modern: bool) {
+        let sheet = if modern {
+            self.entities_v774_renderer.sheet_view()
+        } else {
+            self.entity_renderer.sheet_view()
+        };
+        self.particles.set_items(&self.device, &sheet);
+    }
+
     pub fn gui_entities_mut(&mut self) -> &mut EntityMesh {
         &mut self.gui_entities
     }
@@ -2249,6 +2275,7 @@ impl Renderer {
     }
 
     fn rebuild_scene_targets(&mut self) {
+        self.still.forget();
         self.scaled = None;
         self.motion_blur = None;
         if self.render_scale < render_scale::FULL_PERCENT {
@@ -2286,6 +2313,7 @@ impl Renderer {
             crate::deferred::first_frame_drawn();
         }
         let readback = self.gpu_timer.finish(&mut encoder);
+        let readback = Readback::join(readback, self.still.finish_timing(&mut encoder));
         (encoder, Readback::join(self.cull_readback.take(), readback))
     }
 
@@ -2669,12 +2697,40 @@ impl Renderer {
         };
         // The panorama fills the screen, so nothing under it is drawn. A blur shows the world.
         let panorama_only = self.panorama_active && self.panorama_loaded && blur.is_none();
-        let gpu_culled = self.world.culls_on_gpu();
-        let split = self.world.culls_this_frame() && self.world.cull_splits();
-        if self.world.culls_this_frame() && !panorama_only {
+        let still = {
+            // Far terrain lies behind the near one and in front of the sky, which moves.
+            let key = (!panorama_only && !lod_draw).then(|| StillKey {
+                terrain: self.world.terrain_key(),
+                fog,
+                backdrop: environment.backdrop,
+                size: scene_size,
+            });
+            self.still.step(&self.device, key, t_prepare)
+        };
+        self.still.start_timing(&mut encoder);
+        let gpu_culled = self.world.culls_on_gpu() && still != Step::Show;
+        let split = gpu_culled && self.world.culls_this_frame() && self.world.cull_splits();
+        if self.world.culls_this_frame() && !panorama_only && still != Step::Show {
             self.cull_readback = self.world.cull_early(&mut encoder);
             timer.mark_encoder(&mut encoder, Section::Cull);
         }
+        if still == Step::Keep
+            && let Some((color, depth)) = self.still.target()
+        {
+            let readback = draw_still_terrain(
+                &mut self.world,
+                &mut encoder,
+                timer,
+                (color, depth),
+                clear,
+                (gpu_culled, split),
+            );
+            if split {
+                self.cull_readback = readback;
+            }
+        }
+        let show = still != Step::Draw;
+        let (gpu_culled, split) = (gpu_culled && !show, split && !show);
         if !panorama_only {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("world"),
@@ -2717,13 +2773,18 @@ impl Renderer {
                 self.entity_renderer.reset_depth(&mut pass);
                 timer.mark(&mut pass, Section::FarTerrain);
             }
-            self.world.draw_opaque(&mut pass);
-            timer.mark(&mut pass, Section::TerrainOpaque);
-            self.world.draw_cutout(&mut pass);
-            timer.mark(&mut pass, Section::TerrainCutout);
+            if show {
+                self.still.show(&mut pass);
+                timer.mark(&mut pass, Section::TerrainOpaque);
+            } else {
+                self.world.draw_opaque(&mut pass);
+                timer.mark(&mut pass, Section::TerrainOpaque);
+                self.world.draw_cutout(&mut pass);
+                timer.mark(&mut pass, Section::TerrainCutout);
+            }
             if split {
                 drop(pass);
-                self.cull_readback = self.world.cull_late(&mut encoder);
+                self.cull_readback = self.world.cull_late(&mut encoder, None);
                 timer.mark_encoder(&mut encoder, Section::Cull);
                 pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("world late"),
@@ -2782,20 +2843,22 @@ impl Renderer {
             self.outline.draw(&mut pass);
             timer.mark(&mut pass, Section::BlockEntities);
             self.entities_v774_renderer.draw_water_masks(&mut pass);
-            let beams_first = self.world.see_through_hides();
-            if beams_first {
-                self.tiles.draw_beams(&mut pass);
+            // Lightning is seen through stained glass, ice and water; rain is not.
+            let bolts_first = self.world.see_through_hides();
+            if bolts_first {
+                self.weather_renderer.draw_bolts(&mut pass);
             }
             self.world.draw_translucent(&mut pass);
             timer.mark(&mut pass, Section::Translucent);
-            self.weather_renderer.draw(&mut pass);
+            self.weather_renderer.draw_rain(&mut pass);
+            if !bolts_first {
+                self.weather_renderer.draw_bolts(&mut pass);
+            }
             timer.mark(&mut pass, Section::Weather);
             self.clouds.draw(&mut pass);
             timer.mark(&mut pass, Section::Clouds);
             self.particles.draw(&mut pass);
-            if !beams_first {
-                self.tiles.draw_beams(&mut pass);
-            }
+            self.tiles.draw_beams(&mut pass);
             timer.mark(&mut pass, Section::Particles);
             if self.entity_renderer.has_hand() || self.entities_v774_renderer.has_hand() {
                 self.entity_renderer.reset_depth(&mut pass);
@@ -2819,6 +2882,7 @@ impl Renderer {
                 timer.mark(&mut pass, Section::Hud);
             }
         }
+        self.still.end_timing(&mut encoder);
         if merge_overlay {
             return encoder;
         }
@@ -3198,6 +3262,16 @@ impl Renderer {
         }
     }
 
+    /// Keeps the solid terrain of every view that stands still, without a trial that asks whether that is faster.
+    pub fn always_keep_terrain(&mut self) {
+        self.still.use_always();
+    }
+
+    /// How many frames kept the solid terrain, and how many showed the kept one instead of drawing it.
+    pub fn kept_terrain(&self) -> (u64, u64) {
+        self.still.counts()
+    }
+
     /// Whether a screenshot needs a frame of its own, because the surface cannot be copied.
     fn captures_apart(&self) -> bool {
         !self.config.usage.contains(wgpu::TextureUsages::COPY_SRC)
@@ -3395,6 +3469,69 @@ fn depth_stays_in_tiles(
         _ => switch.is_none_or(|value| value != "0"),
     };
     wanted && saves_memory == Some(true) && !culls_on_gpu
+}
+
+/// Draws the solid terrain alone, for the picture that is kept while the view stands still. With `split` the
+/// sections that the first pass uncovers follow in a second one.
+fn draw_still_terrain(
+    world: &mut WorldRenderer,
+    encoder: &mut wgpu::CommandEncoder,
+    timer: &GpuTimer,
+    (color, depth): (&wgpu::TextureView, &wgpu::TextureView),
+    clear: wgpu::Color,
+    (gpu_culled, split): (bool, bool),
+) -> Option<Readback> {
+    let begin = |encoder: &mut wgpu::CommandEncoder, first: bool| {
+        encoder
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("still terrain"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: color,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: if first {
+                            wgpu::LoadOp::Clear(clear)
+                        } else {
+                            wgpu::LoadOp::Load
+                        },
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: if first {
+                            wgpu::LoadOp::Clear(1.0)
+                        } else {
+                            wgpu::LoadOp::Load
+                        },
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: timer.pass_writes(Section::TerrainCutout),
+                ..Default::default()
+            })
+            .forget_lifetime()
+    };
+    let mut pass = begin(encoder, true);
+    world.draw_opaque(&mut pass);
+    timer.mark(&mut pass, Section::TerrainOpaque);
+    world.draw_cutout(&mut pass);
+    let mut readback = None;
+    if split {
+        timer.mark(&mut pass, Section::TerrainCutout);
+        drop(pass);
+        readback = world.cull_late(encoder, Some(depth));
+        timer.mark_encoder(encoder, Section::Cull);
+        pass = begin(encoder, false);
+    }
+    if gpu_culled {
+        world.draw_late(&mut pass);
+    }
+    timer.mark(&mut pass, Section::TerrainCutout);
+    readback
 }
 
 fn create_depth_view(

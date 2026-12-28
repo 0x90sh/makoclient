@@ -1,0 +1,75 @@
+{
+ "name": "kind_cold_chicken_baby_top",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 5.5,
+  "z": -0.5,
+  "yaw": 0.0,
+  "pitch": 50.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    0,
+    4,
+    -2
+   ],
+   "to": [
+    0,
+    4,
+    -1
+   ],
+   "state": "minecraft:barrier"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:chicken -1.45 4 1.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],variant:\"minecraft:cold\",Age:-24000}",
+    "summon minecraft:chicken -0.15 4 1.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[135f,0f],variant:\"minecraft:cold\",Age:-24000}",
+    "summon minecraft:chicken 1.15 4 1.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],variant:\"minecraft:cold\",Age:-24000}",
+    "summon minecraft:chicken 2.45 4 1.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],variant:\"minecraft:cold\",Age:-24000}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

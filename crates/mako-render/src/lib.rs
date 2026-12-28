@@ -55,6 +55,7 @@ pub mod shadows;
 pub mod skin_mesh;
 pub mod sky;
 mod stars;
+mod still;
 pub mod tile_mesh;
 pub mod tile_worker;
 pub mod tiles;

@@ -1,0 +1,88 @@
+{
+ "name": "03_holders_front",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 12.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    20
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:fox -6 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:apple\",count:1}}}",
+    "summon minecraft:fox -4 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Sitting:1b,equipment:{mainhand:{id:\"minecraft:apple\",count:1}}}",
+    "summon minecraft:fox -2 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Sleeping:1b,equipment:{mainhand:{id:\"minecraft:apple\",count:1}}}",
+    "summon minecraft:fox 0 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Age:-24000,equipment:{mainhand:{id:\"minecraft:apple\",count:1}}}",
+    "summon minecraft:dolphin 2 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:apple\",count:1}}}",
+    "summon minecraft:allay 4 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:apple\",count:1}}}",
+    "summon minecraft:copper_golem 6 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:apple\",count:1}}}",
+    "summon minecraft:fox -6 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1}}}",
+    "summon minecraft:fox -4 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Sitting:1b,equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1}}}",
+    "summon minecraft:fox -2 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Sleeping:1b,equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1}}}",
+    "summon minecraft:fox 0 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Age:-24000,equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1}}}",
+    "summon minecraft:dolphin 2 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1}}}",
+    "summon minecraft:allay 4 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1}}}",
+    "summon minecraft:copper_golem 6 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1}}}",
+    "summon minecraft:fox -6 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:stone\",count:1}}}",
+    "summon minecraft:fox -4 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Sitting:1b,equipment:{mainhand:{id:\"minecraft:stone\",count:1}}}",
+    "summon minecraft:fox -2 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Sleeping:1b,equipment:{mainhand:{id:\"minecraft:stone\",count:1}}}",
+    "summon minecraft:fox 0 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Age:-24000,equipment:{mainhand:{id:\"minecraft:stone\",count:1}}}",
+    "summon minecraft:dolphin 2 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:stone\",count:1}}}",
+    "summon minecraft:allay 4 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:stone\",count:1}}}",
+    "summon minecraft:copper_golem 6 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:stone\",count:1}}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

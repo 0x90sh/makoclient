@@ -213,7 +213,7 @@ final class FakePlayer {
 		});
 	}
 
-	private static Component parseText(String json) {
+	static Component parseText(String json) {
 		try {
 			com.google.gson.JsonElement element = com.google.gson.JsonParser.parseString(json);
 			Object codec = Class.forName("net.minecraft.network.chat.ComponentSerialization").getField("CODEC").get(null);
@@ -224,7 +224,7 @@ final class FakePlayer {
 				return component;
 			}
 		} catch (ReflectiveOperationException | RuntimeException e) {
-			System.out.println("[mako-oracle] fake player list name: " + e);
+			System.out.println("[mako-oracle] text: " + e);
 		}
 		return Component.literal(json);
 	}
@@ -314,9 +314,18 @@ final class FakePlayer {
 		if (spec.sneak != null) {
 			player.setShiftKeyDown(spec.sneak);
 		}
-		if (spec.use != null) {
-			InteractionHand hand = "off".equals(spec.use) ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
-			player.gameMode.useItem(player, player.level(), player.getItemInHand(hand), hand);
+		if ("stop".equals(spec.use)) {
+			player.stopUsingItem();
+		} else if (spec.use != null) {
+			if (spec.use.startsWith("then_")) {
+				player.stopUsingItem();
+			}
+			InteractionHand hand = spec.use.endsWith("off") ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+			if (player.getItemInHand(hand).is(net.minecraft.world.item.Items.BRUSH)) {
+				player.startUsingItem(hand);
+			} else {
+				player.gameMode.useItem(player, player.level(), player.getItemInHand(hand), hand);
+			}
 		}
 	}
 

@@ -1,0 +1,129 @@
+{
+ "name": "z3_horses",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 12.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    20
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:horse -6 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"rear\"]}",
+    "summon minecraft:horse -3 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"rear\"],Tame:1b,equipment:{saddle:{id:\"minecraft:saddle\",count:1}}}",
+    "summon minecraft:donkey 0 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"rear\"]}",
+    "summon minecraft:skeleton_horse 3 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"rear\"],Tame:1b,equipment:{saddle:{id:\"minecraft:saddle\",count:1}}}",
+    "summon minecraft:mule 6 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"rear\"]}",
+    "summon minecraft:horse 0 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"eat\"]}",
+    "summon minecraft:horse 4 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"rear\"],Age:-24000}"
+   ]
+  },
+  {
+   "tick": 16,
+   "entity_data": [
+    {
+     "tag": "rear",
+     "index": 17,
+     "value": "32"
+    },
+    {
+     "tag": "eat",
+     "index": 17,
+     "value": "16"
+    }
+   ]
+  },
+  {
+   "tick": 48,
+   "entity_data": [
+    {
+     "tag": "rear",
+     "index": 17,
+     "value": "0"
+    },
+    {
+     "tag": "eat",
+     "index": 17,
+     "value": "0"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 18,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "c"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "d"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "e"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "f"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

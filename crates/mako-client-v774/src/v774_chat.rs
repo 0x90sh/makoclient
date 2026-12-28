@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -30,12 +30,14 @@ use crate::chat_history::ChatHistory;
 use crate::clipboard::SystemClipboard;
 use crate::font::Format;
 use crate::game_options::{ChatVisibility, GameOptions};
+use crate::keybinds::Action;
 use crate::text_field;
 use crate::titles::ActionLine;
 use crate::v774_chat_events::{ClickEvent, SpanEvents, parse_events, same_events};
 pub use crate::v774_command_line::Doubt;
 use crate::v774_command_line::{CommandLine, Hint, KnownNames};
 use crate::v774_offers::{Names, Offers, block_properties};
+use crate::v774_settings::ModernBind;
 use crate::v774_suggest::{CommandTree, SuggestList};
 
 const MAX_DEPTH: usize = 32;
@@ -44,6 +46,33 @@ const SENDER: i32 = 0;
 const TARGET: i32 = 1;
 const CONTENT: i32 = 2;
 const GRAY: u32 = 0xaaaaaa;
+/// The options of 1.8.9 that 1.21.11 has no key for.
+const OLD_KEYS: [Action; 4] = [
+    Action::StreamStartStop,
+    Action::StreamPauseUnpause,
+    Action::StreamCommercials,
+    Action::StreamToggleMic,
+];
+
+thread_local! {
+    /// What the player's keys are called, by the name of the key bind.
+    static KEY_NAMES: RefCell<HashMap<String, String>> = RefCell::default();
+}
+
+/// Tells the texts that name a key (`{"keybind":"key.jump"}`) which ones the player has set.
+pub fn name_keys(options: &GameOptions, lang: &HashMap<String, String>) {
+    let name = |bind| crate::v774_options::bind_name(bind, lang);
+    let shared = Action::ALL
+        .into_iter()
+        .filter(|action| !OLD_KEYS.contains(action))
+        .map(|action| (action.id(), name(options.keys.get(action))));
+    let modern = ModernBind::ALL
+        .iter()
+        .map(|bind| (bind.id().to_string(), name(options.modern.bind(*bind))));
+    let names = shared.chain(modern).collect();
+    KEY_NAMES.with(|keys| *keys.borrow_mut() = names);
+}
+
 const DELETED_KEY: &str = "chat.deleted_marker";
 const DELETED_TEXT: &str = "This chat message has been deleted by the server.";
 const MAX_SPANS: usize = 256;
@@ -326,47 +355,15 @@ fn format_translation(
     out: &mut Vec<FlatSpan>,
 ) {
     let mut text = String::new();
-    let mut next = 0usize;
-    let mut chars = pattern.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c != '%' {
-            text.push(c);
-            continue;
-        }
-        let mut digits = String::new();
-        while let Some(d) = chars.peek().filter(|d| d.is_ascii_digit()) {
-            digits.push(*d);
-            chars.next();
-        }
-        if !digits.is_empty() && chars.peek() == Some(&'$') {
-            chars.next();
-        }
-        match chars.next() {
-            Some('s') | Some('d') => {
-                let index = digits
-                    .parse::<usize>()
-                    .ok()
-                    .and_then(|i| i.checked_sub(1))
-                    .unwrap_or_else(|| {
-                        next += 1;
-                        next - 1
-                    });
-                if let Some(arg) = args.get(index) {
-                    push_legacy(&text, style, out);
-                    text.clear();
-                    for span in arg.as_ref() {
-                        push_piece(&span.text, &style_of_span(span), out);
-                    }
-                }
+    fill_places(pattern, &mut text, |index, text| {
+        if let Some(arg) = args.get(index) {
+            push_legacy(text, style, out);
+            text.clear();
+            for span in arg.as_ref() {
+                push_piece(&span.text, &style_of_span(span), out);
             }
-            Some('%') => text.push('%'),
-            Some(other) => {
-                text.push('%');
-                text.push(other);
-            }
-            None => text.push('%'),
         }
-    }
+    });
     push_legacy(&text, style, out);
 }
 
@@ -386,6 +383,185 @@ fn arguments_needed(pattern: &str) -> usize {
         }
     }
     plain.max(numbered)
+}
+
+/// What a translated text shows: the text of the language, or the fallback the server gave, or the
+/// key itself (`1.21.11-network/signs`, runs 52197944324 and 52199719732).
+fn pattern_of<'a>(tag: &'a Nbt, key: &'a str, lang: &'a HashMap<String, String>) -> &'a str {
+    let known = lang.get(key).map(String::as_str);
+    known
+        .or_else(|| tag.get("fallback").and_then(Nbt::as_str))
+        .unwrap_or(key)
+}
+
+/// With too few arguments, or a place that is not a `%s`, the real client shows the pattern itself.
+fn shown_as_it_is(pattern: &str, args: usize) -> bool {
+    arguments_needed(pattern) > args || pattern.replace("%%", "").contains("%d")
+}
+
+/// The text of a component without its looks, letter for letter as the real client puts it into the
+/// sign editor: formatting codes stay, and what cannot be written has a name in brackets.
+pub fn bare_text(tag: &Nbt, lang: &HashMap<String, String>) -> String {
+    let mut steps = MAX_BARE_STEPS;
+    let mut out = String::new();
+    BareText {
+        lang,
+        steps: &mut steps,
+    }
+    .write(tag, 0, &mut out);
+    out
+}
+
+/// The most bytes a string of a packet has, whatever its letters are.
+const MAX_BARE_TEXT: usize = 3 * mako_protocol::codec::MAX_STRING_CHARS;
+/// The parts of a component and the letters of its translations that are looked at.
+const MAX_BARE_STEPS: usize = 65_536;
+
+/// The part of `text` that still fits into `room` bytes.
+fn beginning(text: &str, room: usize) -> &str {
+    let mut end = room.min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+fn push_bare(text: &str, out: &mut String) {
+    out.push_str(beginning(text, MAX_BARE_TEXT.saturating_sub(out.len())));
+}
+
+struct BareText<'a> {
+    lang: &'a HashMap<String, String>,
+    steps: &'a mut usize,
+}
+
+impl BareText<'_> {
+    fn spend(&mut self, steps: usize) -> bool {
+        let left = self.steps.checked_sub(steps);
+        *self.steps = left.unwrap_or(0);
+        left.is_some()
+    }
+
+    fn write(&mut self, tag: &Nbt, depth: usize, out: &mut String) {
+        if depth > MAX_DEPTH || out.len() >= MAX_BARE_TEXT || !self.spend(1) {
+            return;
+        }
+        match tag {
+            Nbt::String(text) => push_bare(text, out),
+            Nbt::Byte(number) => push_bare(&number.to_string(), out),
+            Nbt::Short(number) => push_bare(&number.to_string(), out),
+            Nbt::Int(number) => push_bare(&number.to_string(), out),
+            Nbt::Long(number) => push_bare(&number.to_string(), out),
+            Nbt::Float(number) => push_bare(&format!("{number:?}"), out),
+            Nbt::Double(number) => push_bare(&format!("{number:?}"), out),
+            Nbt::List(items) => {
+                for item in items {
+                    if *self.steps == 0 {
+                        break;
+                    }
+                    self.write(item, depth + 1, out);
+                }
+            }
+            Nbt::Compound(entries) if matches!(entries.as_slice(), [(name, _)] if name.is_empty()) =>
+            {
+                self.write(&entries[0].1, depth + 1, out);
+            }
+            Nbt::Compound(_) => {
+                self.write_content(tag, depth, out);
+                if let Some(extra) = tag.get("extra") {
+                    self.write(extra, depth + 1, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn write_content(&mut self, tag: &Nbt, depth: usize, out: &mut String) {
+        let named = |key: &str| tag.get(key).and_then(Nbt::as_str);
+        if let Some(text) = named("text") {
+            push_bare(text, out);
+        } else if let Some(key) = named("translate") {
+            self.write_translation(tag, key, depth, out);
+        } else if let Some(key) = named("keybind") {
+            KEY_NAMES.with_borrow(|names| {
+                push_bare(names.get(key).map_or(key, String::as_str), out);
+            });
+        } else if let Some(selector) = named("selector") {
+            push_bare(selector, out);
+        } else if let Some(sprite) = named("sprite") {
+            let short = |name: &str| {
+                let name = name.strip_prefix("minecraft:").unwrap_or(name);
+                beginning(name, MAX_BARE_TEXT).to_owned()
+            };
+            let atlas = named("atlas").map(short).filter(|atlas| atlas != "blocks");
+            let at = atlas.map(|atlas| format!("@{atlas}")).unwrap_or_default();
+            push_bare(&format!("[{}{at}]", short(sprite)), out);
+        } else if let Some(player) = tag.get("player") {
+            let name = player
+                .as_str()
+                .or_else(|| player.get("name").and_then(Nbt::as_str));
+            let name = beginning(name.unwrap_or("unknown player"), MAX_BARE_TEXT);
+            push_bare(&format!("[{name} head]"), out);
+        }
+    }
+
+    fn write_translation(&mut self, tag: &Nbt, key: &str, depth: usize, out: &mut String) {
+        let mut args = Vec::new();
+        if let Some(Nbt::List(items)) = tag.get("with") {
+            for item in items {
+                if *self.steps == 0 {
+                    break;
+                }
+                let mut arg = String::new();
+                self.write(item, depth + 1, &mut arg);
+                args.push(arg);
+            }
+        }
+        let pattern = beginning(pattern_of(tag, key, self.lang), MAX_BARE_TEXT);
+        if !self.spend(pattern.len()) {
+            return;
+        }
+        if shown_as_it_is(pattern, args.len()) {
+            push_bare(pattern, out);
+            return;
+        }
+        let mut filled = String::new();
+        fill_places(pattern, &mut filled, |index, filled| {
+            if let Some(arg) = args.get(index) {
+                push_bare(arg, filled);
+            }
+        });
+        push_bare(&filled, out);
+    }
+}
+
+/// Goes through a translation: its text goes to `out`, and `place` writes each argument there.
+fn fill_places<O: Extend<char>>(pattern: &str, out: &mut O, mut place: impl FnMut(usize, &mut O)) {
+    let mut next = 0;
+    let mut chars = pattern.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '%' {
+            out.extend([c]);
+            continue;
+        }
+        let mut digits = String::new();
+        while let Some(digit) = chars.next_if(char::is_ascii_digit) {
+            digits.push(digit);
+        }
+        if !digits.is_empty() {
+            chars.next_if_eq(&'$');
+        }
+        match chars.next() {
+            Some('s' | 'd') => {
+                let numbered = digits.parse::<usize>().ok().and_then(|i| i.checked_sub(1));
+                place(numbered.unwrap_or(next), out);
+                next += usize::from(numbered.is_none());
+            }
+            Some('%') => out.extend(['%']),
+            Some(other) => out.extend(['%', other]),
+            None => out.extend(['%']),
+        }
+    }
 }
 
 fn walk(
@@ -435,23 +611,21 @@ fn walk(
                         .collect(),
                     _ => Vec::new(),
                 };
-                match lang.get(key) {
-                    Some(pattern) if !spend_text(pattern.len()) => {}
-                    // Too few arguments: the real client shows the pattern as it is.
-                    Some(pattern) if arguments_needed(pattern) > args.len() => {
-                        push_legacy(pattern, style, out);
-                    }
-                    Some(pattern) => format_translation(pattern, &args, style, out),
-                    None => {
-                        push_legacy(key, style, out);
-                        for arg in &args {
-                            push_piece(" ", style, out);
-                            for span in arg {
-                                push_piece(&span.text, &style_of_span(span), out);
-                            }
-                        }
-                    }
+                let pattern = pattern_of(tag, key, lang);
+                if !spend_text(pattern.len()) {
+                    // The text is long enough already.
+                } else if shown_as_it_is(pattern, args.len()) {
+                    push_legacy(pattern, style, out);
+                } else {
+                    format_translation(pattern, &args, style, out);
                 }
+            }
+            if let Some(key) = tag.get("keybind").and_then(Nbt::as_str) {
+                KEY_NAMES.with(|names| {
+                    let names = names.borrow();
+                    let name = names.get(key).map_or(key, String::as_str);
+                    push_legacy(name, style, out);
+                });
             }
             if let Some(extra) = tag.get("extra") {
                 walk(extra, style, lang, depth + 1, out);
@@ -2018,8 +2192,37 @@ impl ChatOverlay {
         Self::draw_piece(ui, TEXT_ORIGIN, bottom + 1.0, label, alpha);
     }
 
+    /// The chat lies over this line where they meet (`keybinds_more`, oracle run 52189755187).
+    fn draw_action_bar(&self, ui: &mut Ui, now: Instant) {
+        let (width, height) = ui.size();
+        if let Some(bar) = &self.action_bar
+            && !self.action_bar_moved
+            && let Some(bar_alpha) = bar.alpha(now)
+        {
+            let total = spans_width(ui, &bar.spans);
+            let mut pen = ((width - total) / 2.0).max(0.0);
+            let y = height - ACTION_BAR_BOTTOM;
+            let backdrop = self.look.backdrop.map(|a| a * bar_alpha);
+            crate::v774_titles::text_backdrop(ui, (pen, y), total, 1.0, backdrop);
+            let left = ACTION_BAR_SHOW.saturating_sub(now.saturating_duration_since(bar.at));
+            let colour = now_playing_color(left.as_secs_f32() * 20.0);
+            for piece in &bar.spans {
+                pen += if bar.colourful && piece.color == WHITE {
+                    let piece = FlatSpan {
+                        color: colour,
+                        ..piece.clone()
+                    };
+                    Self::draw_piece(ui, pen, y, &piece, bar_alpha)
+                } else {
+                    Self::draw_piece(ui, pen, y, piece, bar_alpha)
+                };
+            }
+        }
+    }
+
     pub fn draw(&mut self, ui: &mut Ui, now: Instant, cursor: (f32, f32)) {
         self.wrap(ui, now);
+        self.draw_action_bar(ui, now);
         let mut hovered: Option<Arc<SpanEvents>> = None;
         let (width, height) = ui.size();
         let open = self.input.is_some();
@@ -2113,29 +2316,6 @@ impl ChatOverlay {
             ui.scale_since(first_vertex, (-centre, centre), (scale, scale));
         }
         self.hover = hovered;
-        if let Some(bar) = &self.action_bar
-            && !self.action_bar_moved
-            && let Some(bar_alpha) = bar.alpha(now)
-        {
-            let total = spans_width(ui, &bar.spans);
-            let mut pen = ((width - total) / 2.0).max(0.0);
-            let y = height - ACTION_BAR_BOTTOM;
-            let backdrop = self.look.backdrop.map(|a| a * bar_alpha);
-            crate::v774_titles::text_backdrop(ui, (pen, y), total, 1.0, backdrop);
-            let left = ACTION_BAR_SHOW.saturating_sub(now.saturating_duration_since(bar.at));
-            let colour = now_playing_color(left.as_secs_f32() * 20.0);
-            for piece in &bar.spans {
-                pen += if bar.colourful && piece.color == WHITE {
-                    let piece = FlatSpan {
-                        color: colour,
-                        ..piece.clone()
-                    };
-                    Self::draw_piece(ui, pen, y, &piece, bar_alpha)
-                } else {
-                    Self::draw_piece(ui, pen, y, piece, bar_alpha)
-                };
-            }
-        }
         let Some(input) = &mut self.input else {
             return;
         };
@@ -2693,6 +2873,49 @@ mod tests {
         assert_eq!(marks, [MARK_ITALIC, MARK_ITALIC | MARK_STRIKE, 0]);
     }
 
+    /// `keybinds` and `keybinds_more`, oracle run 52189755187.
+    #[test]
+    fn a_text_names_the_players_own_key() {
+        let mut options = GameOptions::default();
+        let chat = ChatOverlay::new(lang());
+        let named = |chat: &ChatOverlay, key: &str| {
+            let line = compound(vec![
+                ("text", text("Press ")),
+                (
+                    "extra",
+                    Nbt::List(vec![compound(vec![("keybind", text(key))])]),
+                ),
+            ]);
+            spans_plain(&flatten(&line, chat.lang()))
+        };
+        assert_eq!(named(&chat, "key.jump"), "Press key.jump", "not told yet");
+        name_keys(&options, chat.lang());
+        for (key, name) in [
+            ("key.jump", "Space"),
+            ("key.sneak", "Left Shift"),
+            ("key.attack", "Left Button"),
+            ("key.use", "Right Button"),
+            ("key.hotbar.1", "1"),
+            ("key.inventory", "E"),
+            ("key.swapOffhand", "F"),
+            ("key.saveToolbarActivator", "C"),
+            ("key.spectatorOutlines", "Not Bound"),
+            ("key.quickActions", "G"),
+            ("key.playerlist", "Tab"),
+            ("key.chat", "T"),
+            ("key.none.such", "key.none.such"),
+            ("key.streamStartStop", "key.streamStartStop"),
+        ] {
+            assert_eq!(named(&chat, key), format!("Press {name}"));
+        }
+        options
+            .keys
+            .set(Action::Jump, crate::keybinds::Bind::Mouse(1))
+            .unwrap();
+        name_keys(&options, chat.lang());
+        assert_eq!(named(&chat, "key.jump"), "Press Right Button");
+    }
+
     #[test]
     fn flatten_reads_text_extra_colors_and_bold() {
         let component = compound(vec![
@@ -2865,16 +3088,60 @@ mod tests {
         assert_eq!(spans_plain(&flatten(&text("after"), &lang)), "after");
     }
 
+    /// Counted in steps, so a slow computer does not matter.
     #[test]
-    fn unknown_translation_keys_print_the_key_and_arguments() {
-        let component = compound(vec![
-            ("translate", text("some.missing.key")),
-            ("with", Nbt::List(vec![text("one"), text("two")])),
+    fn huge_components_give_a_short_bare_text_in_few_steps() {
+        let huge = "x".repeat(65_535);
+        let mut nested = compound(vec![("text", text(&huge))]);
+        for _ in 0..40 {
+            nested = compound(vec![
+                ("translate", text("no.such.key")),
+                ("fallback", text(&format!("%s{}", &huge[..65_000]))),
+                ("with", Nbt::List(vec![nested])),
+            ]);
+        }
+        let many = Nbt::List(vec![compound(vec![("text", text(""))]); 300_000]);
+        let places = compound(vec![
+            ("translate", text("no.such.key")),
+            ("fallback", text(&"%1$s".repeat(16_000))),
+            ("with", Nbt::List(vec![text(&huge)])),
         ]);
-        assert_eq!(
-            spans_plain(&flatten(&component, &lang())),
-            "some.missing.key one two"
-        );
+        let words = lang();
+        for tag in [
+            text(&huge),
+            nested,
+            many,
+            places,
+            text(&"\u{1f600}".repeat(16_000)),
+        ] {
+            let mut steps = MAX_BARE_STEPS;
+            let mut out = String::new();
+            let mut bare = BareText {
+                lang: &words,
+                steps: &mut steps,
+            };
+            bare.write(&tag, 0, &mut out);
+            assert!(out.len() <= MAX_BARE_TEXT, "{}", out.len());
+        }
+        assert_eq!(bare_text(&text(&huge), &words).len(), huge.len());
+        let twice = Nbt::List(vec![text(&huge), text(&huge)]);
+        assert_eq!(bare_text(&twice, &words).len(), MAX_BARE_TEXT);
+    }
+
+    #[test]
+    fn unknown_translation_keys_print_the_fallback_or_the_key() {
+        let shown = |fallback: Option<&str>| {
+            let mut entries = vec![
+                ("translate", text("some.missing.key")),
+                ("with", Nbt::List(vec![text("one"), text("two")])),
+            ];
+            entries.extend(fallback.map(|fallback| ("fallback", text(fallback))));
+            spans_plain(&flatten(&compound(entries), &lang()))
+        };
+        // Runs 52197944324 and 52199719732 (`1.21.11-network/signs`, `signs_more`).
+        assert_eq!(shown(None), "some.missing.key");
+        assert_eq!(shown(Some("%2$s, %s")), "two, one");
+        assert_eq!(shown(Some("%s %s %s")), "%s %s %s");
     }
 
     fn open_overlay() -> ChatOverlay {

@@ -19,7 +19,7 @@ use mako_protocol::v774::hud::NumberFormat;
 use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::nbt::Nbt;
-use mako_render::entities::{LabelLine, NAME_TAG_SCALE, label_lift};
+use mako_render::entities::{NAME_TAG_SCALE, label_lift};
 use mako_render::{Camera, Color, EntityMesh, LabelStyle, TextStyle, Ui, Weight, rgb, rgba};
 use mako_world::SkinModel;
 use mako_world_v774::sizes::{baby_hitbox_scale, baby_metadata_index, entity_size};
@@ -91,6 +91,9 @@ const BOSS_LERP_SECONDS: f32 = 0.1;
 
 const NAME_TAG_RANGE: f64 = 64.0;
 const SNEAKING_NAME_TAG_RANGE: f64 = 32.0;
+/// The letters of a sneaking player and of a name behind a wall are half as strong (measured on
+/// black: 130 of 255, `1.21.11-sneak-names`); 1.8.9 has an eighth.
+const FAINT_NAME: f32 = 128.0 / 255.0;
 const BELOW_NAME_RANGE: f64 = 10.0;
 const NAME_TAG_LIFT: f64 = 0.5;
 // Vanilla 1.21 draws name tags at 0.025 blocks a pixel.
@@ -617,6 +620,7 @@ struct TabKey {
     board: u64,
     banners: u64,
     heads: u64,
+    faces: bool,
     width: u32,
     scale: u32,
     style: (bool, bool, bool),
@@ -627,6 +631,10 @@ pub struct TabSource<'a> {
     pub world: &'a World,
     pub lang: &'a Lang,
     pub heads: &'a TabHeads,
+    /// The players have their faces beside their names: in an own world and on a server that
+    /// encrypts. One that does not has narrower cells (854 x 480, `tab_list`: 104 pixels of the GUI
+    /// against 113).
+    pub faces: bool,
 }
 
 #[derive(Debug, Default)]
@@ -634,6 +642,7 @@ pub struct TabList {
     key: Option<TabKey>,
     entries: Vec<TabEntry>,
     hearts: Option<bool>,
+    faces: bool,
     /// The list objective's name (not its display name): it follows the number a crowded hearts row shows.
     hearts_label: String,
     max_name: f32,
@@ -697,6 +706,7 @@ impl TabList {
             board: world.ui.scoreboard.generation(),
             banners: world.ui.tab_generation,
             heads: source.heads.generation,
+            faces: source.faces,
             width: w.to_bits(),
             scale: ui.scale().to_bits(),
             style: (style.header, style.footer, style.ping_numbers),
@@ -734,6 +744,7 @@ impl TabList {
         let objective = board.display_objective(DISPLAY_SLOT_LIST);
         self.hearts = objective.map(|o| o.render_type == RENDER_HEARTS);
         self.hearts_label = objective.map(|o| o.name.clone()).unwrap_or_default();
+        self.faces = source.faces;
         self.entries.clear();
         self.max_name = 0.0;
         self.max_score = 0.0;
@@ -809,7 +820,7 @@ impl TabList {
         } else {
             0.0
         };
-        let per_cell = HEAD_ADVANCE + self.max_name + value + TAB_CELL_PADDING + ping;
+        let per_cell = self.name_left() + self.max_name + value + TAB_CELL_PADDING + ping;
         self.cell = ((cols as f32 * per_cell).min(w - TAB_SIDE_ROOM) / cols as f32).floor();
         let list = self.cell * cols as f32 + (cols - 1) as f32 * TAB_COLUMN_GAP;
         self.width = self
@@ -818,6 +829,11 @@ impl TabList {
             .chain(&self.footer)
             .map(|(_, width)| *width)
             .fold(list, f32::max);
+    }
+
+    /// Where a name begins in its cell.
+    fn name_left(&self) -> f32 {
+        if self.faces { HEAD_ADVANCE } else { 0.0 }
     }
 
     fn banner(
@@ -899,11 +915,13 @@ impl TabList {
                     src
                 }
             };
-            ui.sprite(x, cy, HEAD, HEAD, turned(entry.head.face), tint);
-            if let Some(hat) = entry.head.hat {
-                ui.sprite(x, cy, HEAD, HEAD, turned(hat), tint);
+            if self.faces {
+                ui.sprite(x, cy, HEAD, HEAD, turned(entry.head.face), tint);
+                if let Some(hat) = entry.head.hat {
+                    ui.sprite(x, cy, HEAD, HEAD, turned(hat), tint);
+                }
             }
-            let tx = x + HEAD_ADVANCE;
+            let tx = x + self.name_left();
             draw_spans(ui, (tx, cy), &entry.name, alpha, true);
             if let Some(hearts) = self.hearts
                 && !entry.spectator
@@ -1521,7 +1539,7 @@ pub fn entity_height(kind: &str, entity: &Entity) -> f64 {
             if baby {
                 height * f64::from(baby_hitbox_scale(kind))
             } else {
-                height
+                height * f64::from(mako_physics_v774::grown_factor(kind, entity))
             }
         }
     }
@@ -1568,9 +1586,10 @@ pub struct TagScene<'a> {
     pub lighting: mako_render::Lighting,
 }
 
-/// The colour with the light at an entity's cell multiplied in.
-fn lit([r, g, b, a]: [f32; 4], light: [f32; 3]) -> [f32; 4] {
-    [r * light[0], g * light[1], b * light[2], a]
+/// The block light on a name in view. A standing player's never has less than 2: at night it shows
+/// as (88, 80, 125), a sneaking one's as the place is lit (`1.21.11-sneak-names`).
+fn name_glow(block: u8, sneaking: bool) -> u8 {
+    if sneaking { block } else { block.max(2) }
 }
 
 /// Name tags above players and named mobs, drawn with the jar's
@@ -1713,6 +1732,8 @@ impl NameTags {
         let style = LabelStyle {
             scale: scene.style.scale * TAG_SCALE,
             modern_box: true,
+            faint: FAINT_NAME,
+            fog_behind_walls: false,
             ..scene.style
         };
         let mut shown = 0usize;
@@ -1755,10 +1776,12 @@ impl NameTags {
                     continue;
                 }
             }
+            let place = world.place_of(entity);
             let feet = scene
                 .motions
                 .sample(entity.id)
-                .map_or(entity.position, |pose| pose.position);
+                .filter(|_| place == entity.position)
+                .map_or(place, |pose| pose.position);
             let feet = DVec3::from_array(feet);
             let range = if sneaking {
                 SNEAKING_NAME_TAG_RANGE
@@ -1770,20 +1793,18 @@ impl NameTags {
                 continue;
             }
             let reach = (scene.reach)(entity, kind);
-            if DVec3::from_array(entity.position).distance_squared(eye) >= reach * reach {
+            if DVec3::from_array(place).distance_squared(eye) >= reach * reach {
                 continue;
             }
             let person = matches!(kind, PLAYER | MANNEQUIN);
-            let height = if person {
-                // The pose's box height times the scale attribute.
-                let scale = scene
-                    .scale_attribute
-                    .and_then(|id| entity.attributes.get(&id))
-                    .map_or(1.0, |attribute| attribute.value());
-                entity_height(kind, entity) * scale
-            } else {
-                entity_height(kind, entity)
-            };
+            // The height of its box, which grows with the scale attribute.
+            let scale = scene
+                .scale_attribute
+                .and_then(|id| entity.attributes.get(&id))
+                .map_or(1.0, |scale| {
+                    mako_physics_v774::attribute_value("scale", scale)
+                });
+            let height = entity_height(kind, entity) * scale;
             // A crouching player is drawn an eighth of a block lower, and its tag moves with it
             // (measured: the real tag sits 9 px, 0.125 blocks at 5 blocks, below ours without it).
             // A mannequin crouches by its pose alone, and its tag stays bright.
@@ -1804,8 +1825,9 @@ impl NameTags {
                 let (x, y, z) = (cell(feet.x, 0.0), cell(feet.y, 1.0), cell(feet.z, 0.0));
                 let sky = world.sky_light(x, y, z).unwrap_or(15);
                 let block = world.block_light(x, y, z).unwrap_or(0);
-                scene.lighting.light(sky, block)
+                scene.lighting.light(sky, name_glow(block, sneaking))
             };
+            let style = LabelStyle { light, ..style };
             let mut line = anchor.as_vec3() - up * label_lift(sneaking, style);
             if let Some((below, width)) = &tag.below
                 && distance < BELOW_NAME_RANGE * BELOW_NAME_RANGE
@@ -1815,12 +1837,8 @@ impl NameTags {
                     (right, up),
                     *width,
                     (
-                        colored_glyphs(&self.font, below)
-                            .map(move |(c, x, color, i)| (c, x, lit(color, light), i)),
-                        span_lines(&self.font, below).map(move |l| LabelLine {
-                            color: lit(l.color, light),
-                            ..l
-                        }),
+                        colored_glyphs(&self.font, below),
+                        span_lines(&self.font, below),
                     ),
                     (sneaking, false),
                     style,
@@ -1832,12 +1850,8 @@ impl NameTags {
                 (right, up),
                 tag.width,
                 (
-                    colored_glyphs(&self.font, &tag.name)
-                        .map(move |(c, x, color, i)| (c, x, lit(color, light), i)),
-                    span_lines(&self.font, &tag.name).map(move |l| LabelLine {
-                        color: lit(l.color, light),
-                        ..l
-                    }),
+                    colored_glyphs(&self.font, &tag.name),
+                    span_lines(&self.font, &tag.name),
                 ),
                 (sneaking, false),
                 style,
@@ -1942,6 +1956,13 @@ mod tests {
             list_order: order,
             show_hat: true,
         }
+    }
+
+    #[test]
+    fn only_a_standing_players_name_glows_in_the_dark() {
+        let glow = |sneaking| [0, 1, 2, 7].map(|block| name_glow(block, sneaking));
+        assert_eq!(glow(false), [2, 2, 2, 7]);
+        assert_eq!(glow(true), [0, 1, 2, 7]);
     }
 
     #[test]
@@ -2315,10 +2336,21 @@ mod tests {
             world: &world,
             lang: &lang(),
             heads: &heads,
+            faces: true,
         };
         let style = crate::ui_style::UiStyle::default().tab;
         tab.sync(&mut ui, &source, style, &mut |_, _| requested += 1);
         assert_eq!((tab.cols, tab.rows), (2, 15));
+        let (cell, bare) = (
+            tab.cell,
+            TabSource {
+                faces: false,
+                ..source
+            },
+        );
+        tab.sync(&mut ui, &bare, style, &mut |_, _| {});
+        assert_eq!(cell - tab.cell, HEAD_ADVANCE);
+        tab.sync(&mut ui, &source, style, &mut |_, _| {});
         assert_eq!(tab.entries.len(), 30);
         assert_eq!(tab.header.len(), 2);
         assert!(tab.footer.is_empty());

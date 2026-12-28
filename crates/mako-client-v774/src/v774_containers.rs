@@ -24,7 +24,7 @@ use mako_protocol::v774::slot::{DataComponent, HolderSet, Slot};
 use mako_render::{
     BookAnim, Picture, Renderer, ScreenBookFace, Ui, Weight, gui_book_faces, resized, rgb, rgba,
 };
-use mako_world_v774::inventory::max_stack_size;
+use mako_world_v774::inventory::stack_limit;
 use mako_world_v774::lectern_ui;
 use mako_world_v774::menu_click::{Layout, MODE_CLONE, MODE_THROW};
 use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, NO_SLOT, build_click, hashed_slot};
@@ -32,6 +32,7 @@ use mako_world_v774::merchant_ui::{BUTTON_HEIGHT, BUTTON_Y, TradeList, VISIBLE};
 use mako_world_v774::{InventoryState, ItemRegistry, MenuKind, RegistryLookups, ReportNames};
 use winit::keyboard::KeyCode;
 
+use crate::v774_chat::{FlatSpan, flatten_in, spans_width};
 use crate::v774_creative::SlotKey;
 use crate::v774_edit::{Field, Mods};
 use crate::v774_frames::Frames;
@@ -39,6 +40,7 @@ use crate::v774_game::hashed;
 use crate::v774_hud::{IconResolver, SlotIcon, effect_icon, effect_src, item_icon, slot_icon};
 use crate::v774_menu_keys::BoundInput;
 use crate::v774_pictures;
+use crate::v774_server_hud::draw_spans;
 
 const SHEET_TOP: u32 = 256;
 const SPRITE_BOTTOM: u32 = 1792;
@@ -898,7 +900,7 @@ impl ContainerTextures {
                 jar.read(&format!("{dir}{name}.png"))
                     .and_then(|bytes| decode_png(&bytes))
                     .ok()
-                    .filter(|sprite| (sprite.width, sprite.height) == (8, 8))
+                    .map(|sprite| crate::v774_game::picture::fitted(sprite, [8, 8]))
             })
             .collect();
         let (sheet_origins, sprite_origins) = atlas_origins();
@@ -1065,14 +1067,17 @@ impl ContainerTextures {
         table: bool,
         origin: (f32, f32),
         language: &HashMap<String, String>,
-        title: Option<&str>,
+        title: Option<&[FlatSpan]>,
     ) {
         let text =
             |key: &str, fallback: &'static str| language.get(key).map_or(fallback, String::as_str);
         let crafting = text("container.crafting", "Crafting");
         if table {
-            let title = title.unwrap_or(crafting);
-            label(ui, origin.0 + 29.0, origin.1 + 6.0, title, TEXT, false);
+            let at = (origin.0 + 29.0, origin.1 + 6.0);
+            match title {
+                Some(title) => draw_spans(ui, at, title, 1.0, false),
+                None => label(ui, at.0, at.1, crafting, TEXT, false),
+            }
             let inventory = text("container.inventory", "Inventory");
             label(ui, origin.0 + 8.0, origin.1 + 72.0, inventory, TEXT, false);
         } else {
@@ -1398,7 +1403,8 @@ pub struct PlayerView {
 
 pub struct ContainerScreen {
     open: Option<(i32, MenuKind)>,
-    title: String,
+    /// In its own colours and styles, else in the dark grey of the labels.
+    title: Vec<FlatSpan>,
     inventory_label: String,
     cost_pattern: String,
     too_expensive: String,
@@ -1545,7 +1551,7 @@ impl ContainerScreen {
     pub fn new() -> Self {
         Self {
             open: None,
-            title: String::new(),
+            title: Vec::new(),
             inventory_label: String::new(),
             cost_pattern: String::new(),
             too_expensive: String::new(),
@@ -1611,6 +1617,8 @@ impl ContainerScreen {
     ) -> Vec<ContainerClick> {
         let layout = Layout::of(inventory);
         let lookups = &self.lookups;
+        let curse = lookups.id("minecraft:enchantment", "minecraft:binding_curse");
+        inventory.binding_curse = curse.and_then(|id| i32::try_from(id).ok());
         ops.iter()
             .map(|op| {
                 build_click(inventory, items, layout, op, &|slot| {
@@ -1773,7 +1781,7 @@ impl ContainerScreen {
         let cloned = op.mode == MODE_CLONE && creative && inventory.cursor.is_empty();
         let mut packet = self.click_packets(inventory, items, vec![op]).pop()?;
         if let Some(mut stack) = filled.filter(|_| cloned) {
-            stack.count = max_stack_size(items, stack.item_id);
+            stack.count = stack_limit(items, &stack);
             inventory.cursor = stack;
             packet.cursor = hashed_slot(&inventory.cursor, &self.lookups);
         }
@@ -1787,12 +1795,12 @@ impl ContainerScreen {
         let Some(open) = &inventory.open_container else {
             return false;
         };
+        self.title = flatten_in(&open.title, language, TEXT);
         let Some(kind) = MenuKind::from_id(open.kind).filter(|&kind| frame_of(kind).is_some())
         else {
             return false;
         };
         self.open = Some((open.id, kind));
-        self.title = flat_text(&open.title, language);
         self.inventory_label = translate(language, "container.inventory", "Inventory");
         self.cost_pattern = translate(language, "container.repair.cost", "Enchantment Cost: %1$s");
         self.too_expensive = translate(language, "container.repair.expensive", "Too Expensive!");
@@ -1803,6 +1811,11 @@ impl ContainerScreen {
             "Secondary Power",
         );
         true
+    }
+
+    /// The title of the window the server opened last.
+    pub fn title(&self) -> &[FlatSpan] {
+        &self.title
     }
 
     pub fn close(&mut self) {
@@ -2118,7 +2131,9 @@ impl ContainerScreen {
             return;
         };
         self.icons.clear();
+        let window = inventory.open_container.as_ref().map_or(0, |open| open.id);
         for menu in 0..kind.total_slots() {
+            resolve.at(window, menu);
             let icon = match inventory.menu_slot(menu) {
                 Some(slot) => slot_icon(slot, lookups, items, &mut *resolve),
                 None => SlotIcon::EMPTY,
@@ -2303,27 +2318,23 @@ impl ContainerScreen {
 
     fn draw_labels(&self, ui: &mut Ui, kind: MenuKind, frame: &Frame, (left, top): (f32, f32)) {
         match frame.title {
-            Title::At(x, y) => label(ui, left + x, top + y, &self.title, TEXT, false),
+            Title::At(x, y) => draw_spans(ui, (left + x, top + y), &self.title, 1.0, false),
             Title::Centered(y) => {
-                let width = ui.text_width(&self.title, TEXT_SIZE, Weight::Regular);
+                let width = spans_width(ui, &self.title);
                 let x = ((frame.width - width) / 2.0).floor();
-                label(ui, left + x, top + y, &self.title, TEXT, false);
+                draw_spans(ui, (left + x, top + y), &self.title, 1.0, false);
             }
             Title::Hidden => {}
         }
         if kind == MenuKind::Merchant {
             const LEVELS: [&str; 5] = ["Novice", "Apprentice", "Journeyman", "Expert", "Master"];
             let level = LEVELS[(self.villager_level.clamp(1, 5) - 1) as usize];
-            let line = format!("{} - {level}", self.title);
-            let width = ui.text_width(&line, TEXT_SIZE, Weight::Regular);
-            label(
-                ui,
-                left + 49.0 + 276.0 / 2.0 - width / 2.0,
-                top + 6.0,
-                &line,
-                TEXT,
-                false,
-            );
+            let level = format!(" - {level}");
+            let named = spans_width(ui, &self.title);
+            let width = named + ui.text_width(&level, TEXT_SIZE, Weight::Regular);
+            let x = left + 49.0 + 276.0 / 2.0 - width / 2.0;
+            draw_spans(ui, (x, top + 6.0), &self.title, 1.0, false);
+            label(ui, x + named, top + 6.0, &level, TEXT, false);
             let trades = ui.text_width("Trades", TEXT_SIZE, Weight::Regular);
             label(
                 ui,
@@ -4615,10 +4626,51 @@ mod tests {
         assert_eq!(cost.get(7, ""), "7");
     }
 
+    /// `1.21.11-menu-titles`, oracle run 52196753900: `hex` and `nested`.
+    #[test]
+    fn a_title_keeps_its_colours_and_is_dark_grey_without_one() {
+        let text = |text: &str, more: Vec<(&str, Nbt)>| {
+            let mut fields = vec![("text".to_string(), Nbt::String(text.into()))];
+            fields.extend(
+                more.into_iter()
+                    .map(|(key, value)| (key.to_string(), value)),
+            );
+            Nbt::Compound(fields)
+        };
+        let shop = text(
+            "Shop ",
+            vec![
+                ("color", Nbt::String("#ff8800".into())),
+                ("bold", Nbt::Byte(1)),
+            ],
+        );
+        let title = text(
+            "",
+            vec![("extra", Nbt::List(vec![shop, text("/3", Vec::new())]))],
+        );
+        for (menu, handled) in [(2, true), (12, false)] {
+            let mut inventory = InventoryState::default();
+            inventory.open_screen(&OpenScreen {
+                container_id: 1,
+                kind: menu,
+                title: title.clone(),
+            });
+            let mut screen = ContainerScreen::new();
+            assert_eq!(screen.open(&inventory, &HashMap::new()), handled);
+            let spans = screen.title().iter().filter(|span| !span.text.is_empty());
+            let spans: Vec<_> = spans.map(|s| (&*s.text, s.color, s.bold)).collect();
+            assert_eq!(spans, [("Shop ", 0xff_8800, true), ("/3", TEXT, false)]);
+        }
+    }
+
     #[test]
     fn titles_come_from_the_open_screen_packet() {
         let (screen, inventory) = opened(20);
-        assert_eq!(screen.title, "Box");
+        assert_eq!(screen.title.len(), 1);
+        assert_eq!(
+            (&*screen.title[0].text, screen.title[0].color),
+            ("Box", TEXT)
+        );
         assert_eq!(screen.inventory_label, "Inventory");
         assert!(screen.is_open(&inventory));
         let mut other = inventory.clone();

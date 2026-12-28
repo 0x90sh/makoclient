@@ -1041,7 +1041,7 @@ impl Mob {
         self.death_time > 0
     }
 
-    fn uuid(&self) -> u128 {
+    pub fn uuid(&self) -> u128 {
         UUID_PREFIX | self.id as u128
     }
 
@@ -2885,6 +2885,35 @@ impl Mobs {
                 self.list[index] = target;
             }
         }
+    }
+
+    /// Moves a mob, as `/tp` does. Everybody hears of it with its next movement.
+    pub fn put(&mut self, id: i32, position: [f64; 3]) {
+        if let Some(mob) = self.list.iter_mut().find(|mob| mob.id == id) {
+            mob.position = position;
+            mob.velocity = [0.0; 3];
+        }
+    }
+
+    /// Ends a mob as `/kill` does.
+    pub fn end(&mut self, id: i32) -> MobOutput {
+        let mut out = MobOutput::default();
+        if let Some(index) = self.list.iter().position(|mob| mob.id == id) {
+            let mut mob = std::mem::replace(
+                &mut self.list[index],
+                Mob::new(0, MobKind::Pig, [0.0; 3], 0.0, 1),
+            );
+            self.damage_mob(
+                &mut mob,
+                f32::MAX,
+                DAMAGE_GENERIC_KILL,
+                None,
+                None,
+                &mut out,
+            );
+            self.list[index] = mob;
+        }
+        out
     }
 
     /// Applies damage to a mob. Returns (damage applied, died).

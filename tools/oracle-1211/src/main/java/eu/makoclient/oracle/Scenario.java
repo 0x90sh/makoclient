@@ -140,6 +140,9 @@ final class Scenario {
 	 */
 	@SerializedName("entity_state")
 	boolean entityState;
+	/** Attributes whose value, as the client works it out, is recorded each tick, with the effects it has. */
+	@SerializedName("attribute_values")
+	List<String> attributeValues = new ArrayList<>();
 	/** Records the field of view modifier each tick. */
 	@SerializedName("fov_trace")
 	boolean fovTrace;
@@ -197,6 +200,8 @@ final class Scenario {
 	boolean recordTargets;
 	/** Writes the arrows and tridents in the client world (position, motion, synced data) each tick. */
 	boolean projectiles;
+	/** With projectiles: dropped items and experience orbs are listed too. */
+	boolean items;
 	/** Writes every particle of the client's particle engine each tick: class, sprite and all numeric fields. */
 	/**
 	 * Positions whose client light (sky, block) every screenshot's state records; the chunk and light update
@@ -212,6 +217,9 @@ final class Scenario {
 	/** Writes what the renderer was given for every entity that is not alive. */
 	@SerializedName("record_draws")
 	boolean recordDraws;
+	/** Writes for every frame where each of those entities was from the camera, and how far into the tick. */
+	@SerializedName("record_draw_frames")
+	boolean recordDrawFrames;
 	/** Writes the first-person item matrix of every frame drawn since the last tick. */
 	@SerializedName("record_hand")
 	boolean recordHand;
@@ -220,6 +228,8 @@ final class Scenario {
 	/** The rotation is set only by steps that give one, so the game's own turns stay. */
 	@SerializedName("free_look")
 	boolean freeLook;
+	/** Feeds mouse reports frame by frame and records the look after every frame (needs `free_look`). */
+	LookRecorder.Look look;
 	int selected;
 	int food = 20;
 	int[][] probe = new int[0][];
@@ -287,10 +297,21 @@ final class Scenario {
 		@SerializedName("custom_name")
 		String customName;
 		boolean unbreakable;
+		/** The max_stack_size component. */
+		@SerializedName("max_stack")
+		Integer maxStack;
 		/** A potion's type (minecraft:swiftness). */
 		String potion;
 		/** A bundle's contents. */
 		List<Stack> bundle;
+	}
+
+	/** Set Container Content (`content`), Set Container Slot (`slot`), Set Player Inventory Slot (`inventory`) or Set Cursor Item (`cursor`). */
+	static final class Send {
+		String kind = "content";
+		/** The open menu instead of the player's own. */
+		boolean container;
+		List<Stack> items = new ArrayList<>();
 	}
 
 	static final class Cooldown {
@@ -420,10 +441,18 @@ final class Scenario {
 		Window open;
 		/** The integrated server sets a slot of the open menu (or of the player menu without "container"). */
 		Stack set;
+		/** Stacks the server sends as they are, without having them: `Send`. */
+		Send send;
+		/** Mobs with this tag use the item in `hand` (`main`, `off`), or `stop`. */
+		@SerializedName("mob_use")
+		Swing mobUse;
 		@SerializedName("server_close")
 		boolean serverClose;
 		/** A command the integrated server runs with full permission, for example a give with components. */
 		String command;
+		/** Lines the client reads as its options.txt, as at a start. */
+		@SerializedName("load_options")
+		List<String> loadOptions = new ArrayList<>();
 		/** The player right-clicks the nearest villager, which opens its trading screen. */
 		Boolean trade;
 		/** Waypoint packet bodies (hex) the client handles as if the server had sent them. */
@@ -441,6 +470,9 @@ final class Scenario {
 		/** Set Experience packet bodies (hex), handled the same way. */
 		@SerializedName("client_experience")
 		List<String> clientExperience = new ArrayList<>();
+		/** Update Attributes packet bodies (hex), for what no server command sends. {player} stands for the player's id. */
+		@SerializedName("client_attributes")
+		List<String> clientAttributes = new ArrayList<>();
 		/** The player presses Respawn on the death screen (the real Perform Respawn client command). */
 		boolean respawn;
 		/** The integrated server awards the player statistics, as mining, crafting or killing would. */
@@ -485,7 +517,8 @@ final class Scenario {
 		@SerializedName("list_order")
 		Integer listOrder;
 		Boolean sneak;
-		/** With `update`: use the item in this hand (`main` or `off`), as a right click would. */
+		/** With `update`: use the item in this hand (`main` or `off`), as a right click would; `stop`
+		 * lets go of it, `then_main` and `then_off` let go and use at once. */
 		String use;
 		/** Skin texture hash from textures.minecraft.net (otherwise the default skin of the id). */
 		String skin;
@@ -512,7 +545,8 @@ final class Scenario {
 	static final class Window {
 		String kind = "chest";
 		int rows = 3;
-		String title = "Container";
+		/** Plain, or a text component with colours and styles. */
+		com.google.gson.JsonElement title;
 		List<Stack> items = new ArrayList<>();
 		/** Synced menu numbers in packet property order: furnace (lit, lit total, cook, cook total), brewing (time, fuel), anvil (cost), enchanting (3 costs, seed, 3 clues, 3 levels). */
 		List<Integer> data = new ArrayList<>();
@@ -838,7 +872,7 @@ final class Scenario {
 
 	boolean hasUi() {
 		for (Event event : events) {
-			if (event.ui != null || event.open != null || event.set != null || event.serverClose || event.command != null || event.trade != null) {
+			if (event.ui != null || event.open != null || event.set != null || event.send != null || event.serverClose || event.command != null || event.trade != null) {
 				return true;
 			}
 		}
