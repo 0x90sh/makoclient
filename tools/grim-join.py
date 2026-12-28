@@ -33,11 +33,11 @@ KINDS = ("hole", "open", "stays")
 HOLDS = (0, 0.07)
 EXPLODE = 0x24
 FEET = (-100.5, 100, -100.5)
-# The first teleport of the route "fall-damage", again and again (--falls). Back at the start the client waits
-# for a moment or for so long that the server has unloaded the far chunks too.
+# The first teleport of the route "fall-damage", again and again (--falls): after a moment back at the start, after
+# so long that the server has unloaded the far chunks too, and to a place where nobody has been on this server.
 FALL_FROM = (288.6850330622161, 67.0, -90.5, -90, 19.95)
 FALL_TO = (200.5, 79.0, 185.5, -90, 0)
-WAITS = (3, 14)
+FALLS = (("again", 3), ("unloaded", 14), ("new", 3))
 
 
 def varint_at(data, at):
@@ -175,12 +175,25 @@ def blasts(join, rounds):
     return answers
 
 
+def new_place():
+    """A place 12 blocks above ground that no client of this server has been to."""
+    try:
+        with open("places-used") as used:
+            number = int(used.read())
+    except FileNotFoundError:
+        number = 0
+    with open("places-used", "w") as used:
+        used.write(str(number + 1))
+    return (3000.5 + 320 * number, 79.0, 185.5, -90, 0)
+
+
 def falls(join, rounds):
     """What Grim says to each far teleport into the air, and where in the events it is."""
     answers = []
     for number in range(rounds):
-        for wait in WAITS:
-            for place, stay in ((FALL_FROM, wait), (FALL_TO, 3)):
+        for kind, wait in FALLS:
+            target = new_place() if kind == "new" else FALL_TO
+            for place, stay in ((FALL_FROM, wait), (target, 3)):
                 before, _ = flags(0)
                 first = len(join.events)
                 rcon(args.rcon, args.password, [f"effect give {join.name} minecraft:instant_health 1 5",
@@ -188,10 +201,10 @@ def falls(join, rounds):
                 if join.over.wait(stay):
                     return answers
                 after, _ = flags(0)
-                answers.append({"to": place[:3], "waited": wait, "first": first, "last": len(join.events),
-                                "flags": after[len(before):]})
-                if place is FALL_TO:
-                    print(args.client, number, wait, after[len(before):], flush=True)
+                answers.append({"to": place[:3], "kind": kind if place is target else "back", "first": first,
+                                "last": len(join.events), "flags": after[len(before):]})
+                if place is target:
+                    print(args.client, number, kind, after[len(before):], flush=True)
     return answers
 
 
