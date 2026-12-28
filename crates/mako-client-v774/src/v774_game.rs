@@ -24,7 +24,9 @@ use mako_protocol::v774::hud::clientbound::LevelEvent;
 use mako_protocol::v774::metadata::{EntityDataValue, ParticleData};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound::SyncPosition;
-use mako_protocol::v774::play::serverbound::{ChangeGameMode, SwingArm, TeleportToEntity};
+use mako_protocol::v774::play::serverbound::{
+    CLIENT_COMMAND_RESPAWN, ChangeGameMode, ClientCommand, SwingArm, TeleportToEntity,
+};
 use mako_protocol::v774::screens::DialogRef;
 use mako_protocol::v774::session::DimensionLightData;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
@@ -83,6 +85,7 @@ use crate::v774_corrections::{Correction, Corrections};
 use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
 use crate::v774_creative::Creative;
 use crate::v774_death::{Death, DeathClick};
+use crate::v774_end_roll::{self, EndRoll};
 use crate::v774_debug::{self, DebugAction, DebugScreen};
 use crate::v774_debug_options::{DebugOptionsScreen, Entries, Entry as DebugEntry, OptionsAction};
 use crate::v774_debug_world;
@@ -1137,6 +1140,8 @@ pub struct Game {
     ctrl: bool,
     shift: bool,
     death: Death,
+    /// The end poem and the credits, over everything else.
+    end_roll: Option<EndRoll>,
     /// The server window that was open when the player died.
     hurt_view: HurtView,
     cursor: (f32, f32),
@@ -1537,6 +1542,7 @@ impl Game {
             ctrl: false,
             shift: false,
             death: Death::default(),
+            end_roll: None,
             hurt_view: HurtView::default(),
             cursor: (0.0, 0.0),
             entities: EntitiesV774Client::default(),
@@ -4212,6 +4218,7 @@ impl Game {
             PlayEvent::Respawn(respawn) => {
                 // Also into the same dimension (`respawn_*`, oracle run 52137609721).
                 self.watched = None;
+                self.end_roll = None;
                 self.world.inventory.new_player();
                 self.mod_hud.respawned();
                 self.hud.locator.respawned();
@@ -4373,8 +4380,8 @@ impl Game {
                     self.loading.chunks_coming(Instant::now());
                 }
                 self.weather.on_game_event(event.reason, event.value);
-                if let Some(command) = crate::v774_end::way_back(&event) {
-                    self.outgoing.push(Outgoing::Command(command));
+                if v774_end_roll::starts(&event) {
+                    self.open_end_roll();
                 }
                 if v774_elder::is_curse(&event) {
                     self.effects.start_curse();
@@ -5880,6 +5887,7 @@ impl Game {
                 self.pack_screen.is_some(),
                 self.debug_options.is_some(),
                 self.worlds.is_some(),
+                self.end_roll.is_some(),
             ],
         ) {
             self.set_grab(true);
@@ -6113,6 +6121,9 @@ impl Game {
         let target = hit.map(|hit| hit.pos);
         self.tick_particles(dt, hit);
         self.tick_music(dt);
+        if self.end_roll.as_mut().is_some_and(|roll| roll.advance(dt)) {
+            self.close_end_roll();
+        }
         let outlined = hit.filter(|hit| {
             !self.hud_hidden
                 && self
@@ -7066,6 +7077,14 @@ impl Game {
                     icons.slot_with(key, &mut upload, |_| Some(image.clone()))
                 });
             }
+            if let Some(roll) = &mut self.end_roll {
+                let icons = &mut self.assets.icons;
+                let mut upload =
+                    |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
+                roll.resolve_icons(&mut |key, image| {
+                    icons.slot_with(key, &mut upload, |_| Some(image.clone()))
+                });
+            }
             if let Some(screen) = &mut self.pack_screen {
                 let icons = &mut self.assets.icons;
                 let mut upload =
@@ -7460,7 +7479,8 @@ impl Game {
                 looked_at,
                 menu_open,
             );
-            let starfield = gfx.renderer.has_starfield() && self.loading.shows_starfield();
+            let starfield = gfx.renderer.has_starfield()
+                && (self.loading.shows_starfield() || self.end_roll.is_some());
             let ui = gfx.renderer.ui_mut();
             ui.begin(width, height, scale);
             ui.set_icon_nudge(ICON_NUDGE);
@@ -8023,6 +8043,9 @@ impl Game {
                     );
                 }
             }
+            if let Some(roll) = &mut self.end_roll {
+                roll.draw(ui, starfield);
+            }
             let toast_mode = self
                 .options
                 .modern
@@ -8036,6 +8059,7 @@ impl Game {
             if self.server_hud.tab_held
                 && !self.hud_hidden
                 && !self.death.screen_open()
+                && self.end_roll.is_none()
                 && TabList::shows(&self.world, self.singleplayer)
             {
                 let source = TabSource {
@@ -10284,6 +10308,7 @@ impl Game {
         self.server_packs = PlayPacks::new();
         self.advancements = Default::default();
         self.death = Death::default();
+        self.end_roll = None;
         self.local = LocalPlayer::new();
         self.outgoing.clear();
         self.level_events.clear();
@@ -10377,6 +10402,7 @@ impl Game {
             || self.waiting.is_some()
             || self.pack_screen.is_some()
             || self.debug_options.is_some()
+            || self.end_roll.is_some()
     }
 
     fn stopwatch_input(&mut self, code: Option<i32>) -> bool {
@@ -11256,6 +11282,24 @@ impl Game {
         }
     }
 
+    /// The end poem takes the place of every other screen, also of one that rolls already
+    /// (`fast` in server stream run 52301185765).
+    fn open_end_roll(&mut self) {
+        self.close_screens_for_death();
+        self.end_roll = Some(EndRoll::open(&self.assets.files, &self.player.name));
+        self.set_grab(false);
+    }
+
+    /// The server puts the player back when it hears this.
+    fn close_end_roll(&mut self) {
+        if self.end_roll.take().is_some() {
+            let action = CLIENT_COMMAND_RESPAWN;
+            self.outgoing
+                .push(Outgoing::Command(ClientCommand { action }));
+            self.take_mouse_after_loading();
+        }
+    }
+
     fn score_death(&mut self) {
         let line = self.chat.lang().get("deathScreen.score.value");
         self.death
@@ -11421,6 +11465,9 @@ impl ApplicationHandler for Game {
                 self.held_keys.clear();
                 self.controls.clear();
                 self.debug.release_keys();
+                if let Some(roll) = &mut self.end_roll {
+                    roll.release_keys();
+                }
                 // Vanilla pauses when the window loses focus while in the world.
                 if self.playing() && self.options.pause_on_lost_focus {
                     self.open_pause();
@@ -11672,6 +11719,9 @@ impl ApplicationHandler for Game {
                     }
                     return;
                 }
+                if self.end_roll.is_some() {
+                    return;
+                }
                 if self.death.screen_open() {
                     if pressed && button == MouseButton::Left {
                         let (size, cursor) = self.gui_geometry();
@@ -11846,6 +11896,12 @@ impl ApplicationHandler for Game {
                             self.sounds.play_button_click();
                         }
                         self.pause_action(action, event_loop);
+                    }
+                    return;
+                }
+                if let Some(roll) = &mut self.end_roll {
+                    if roll.key(code, pressed) {
+                        self.close_end_roll();
                     }
                     return;
                 }
