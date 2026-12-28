@@ -41,7 +41,16 @@ jobs:
         with:
           tool: tauri-cli@2
       - name: Build the Dev installer
-        run: CARGO_TARGET_DIR="$HOME/.cache/mako/target-dev-windows" bash tools/package-launcher-windows-cross.sh
+        run: |
+          # One build cache per Rust version; the runner's disk has no room for a second one.
+          cache="$HOME/.cache/mako/target-dev-windows-$RUSTUP_TOOLCHAIN"
+          for old in "$HOME"/.cache/mako/target-dev-windows*; do
+            if [ "$old" != "$cache" ]; then rm -rf "$old"; fi
+          done
+          df -h "$HOME"
+          CARGO_TARGET_DIR="$cache" bash tools/package-launcher-windows-cross.sh
+          df -h "$HOME"
+          du -sh "$cache"
       - uses: actions/upload-artifact@v7
         with:
           name: dev-windows-x64
