@@ -30,6 +30,9 @@ const PLAYER_RANGE: f64 = 16.0;
 /// Degrees a trial spawner turns in a tick while it waits, and while it spawns.
 const TRIAL_WAITS: f32 = 10.0;
 const TRIAL_SPAWNS: f32 = 50.0;
+/// The states of a trial spawner in which it shows its mob.
+const WAITS: &str = "waiting_for_players";
+const SPAWNS: &str = "active";
 /// The Block Event with which a spawner starts to count again.
 const STARTS_AGAIN: u8 = 1;
 /// The bits of a cage's mob in the numbers of entities, where no server's lie.
@@ -64,6 +67,41 @@ pub(super) struct InCage {
     pub light: [u8; 2],
     /// The camera's eye, seen from the mob as it stands before it is put into the cage.
     pub eye: Vec3,
+}
+
+impl Cage {
+    fn new() -> Self {
+        Self {
+            mob: None,
+            name: String::new(),
+            kind: Kind::of(""),
+            shown: None,
+            sent: None,
+            delay: 0,
+            shortest: 0,
+            range: PLAYER_RANGE,
+            turn: [0.0; 2],
+            seen: 0,
+        }
+    }
+
+    /// One tick less to the next mob; how far the cage turns in it.
+    fn count_down(&mut self) -> f32 {
+        self.delay = (self.delay - 1).max(0);
+        turn_in_a_tick(self.delay)
+    }
+
+    fn turn_by(&mut self, step: f32) {
+        self.turn = [self.turn[1], self.turn[1] + step];
+        if self.turn[0] >= 360.0 {
+            self.turn = self.turn.map(|turn| turn - 360.0);
+        }
+    }
+
+    /// The turn in degrees `partial` of a tick after the last one.
+    fn turn_at(&self, partial: f32) -> f32 {
+        self.turn[0] + (self.turn[1] - self.turn[0]) * partial
+    }
 }
 
 #[derive(Default)]
@@ -102,7 +140,10 @@ impl Cages {
                 .block_entity(at[0], at[1], at[2])
                 .and_then(|entry| entry.data.as_ref());
             let trial = registry.property(state, "trial_spawner_state");
+            // Nothing stands in a trial spawner that is done.
+            let empty = trial.is_some_and(|state| !matches!(state, WAITS | SPAWNS));
             let shown = data
+                .filter(|_| !empty)
                 .and_then(|data| {
                     data.get(if trial.is_some() {
                         "spawn_data"
@@ -111,18 +152,7 @@ impl Cages {
                     })
                 })
                 .and_then(|spawn| spawn.get("entity"));
-            let cage = self.cages.entry(at).or_insert_with(|| Cage {
-                mob: None,
-                name: String::new(),
-                kind: Kind::of(""),
-                shown: None,
-                sent: None,
-                delay: 0,
-                shortest: 0,
-                range: PLAYER_RANGE,
-                turn: [0.0; 2],
-                seen: 0,
-            });
+            let cage = self.cages.entry(at).or_insert_with(Cage::new);
             cage.seen = self.tick;
             if cage.shown.as_ref() != shown {
                 cage.shown = shown.cloned();
@@ -149,21 +179,14 @@ impl Cages {
                 cage.shortest = number("MinSpawnDelay").unwrap_or(200);
                 cage.range = number("RequiredPlayerRange").map_or(PLAYER_RANGE, f64::from);
             }
-            cage.turn[0] = cage.turn[1];
             let step = match trial {
-                Some("waiting_for_players") => TRIAL_WAITS,
-                Some("active") => TRIAL_SPAWNS,
+                Some(WAITS) => TRIAL_WAITS,
+                Some(SPAWNS) => TRIAL_SPAWNS,
                 Some(_) => 0.0,
                 None if near::distance_squared(at, player) > cage.range * cage.range => 0.0,
-                None => {
-                    cage.delay = (cage.delay - 1).max(0);
-                    turn_in_a_tick(cage.delay)
-                }
+                None => cage.count_down(),
             };
-            cage.turn[1] += step;
-            if cage.turn[0] >= 360.0 {
-                cage.turn = cage.turn.map(|turn| turn - 360.0);
-            }
+            cage.turn_by(step);
         }
         let (tick, mobs) = (self.tick, &mut self.mobs);
         self.cages.retain(|_, cage| {
@@ -339,7 +362,7 @@ impl EntitiesV774Client {
             {
                 continue;
             }
-            let turn = cage.turn[0] + (cage.turn[1] - cage.turn[0]) * partial;
+            let turn = cage.turn_at(partial);
             let place = Mat4::from_translation(corner + Vec3::new(0.5, LIFT, 0.5))
                 * Mat4::from_rotation_y(turn.to_radians())
                 * Mat4::from_rotation_x(LEAN.to_radians())
@@ -413,6 +436,33 @@ mod tests {
             assert!((turn_in_a_tick(delay) - recorded).abs() < 0.3, "{delay}");
         }
         assert_eq!(turn_in_a_tick(-5), 50.0);
+    }
+
+    /// The turn in frames of `1.21.11-shots-spawner-mob/01_turn`, ticks after the spawner appeared
+    /// with 300 and with 60 ticks to go.
+    #[test]
+    fn a_cage_turns_as_far_as_the_real_one() {
+        let frames = [
+            (300, 4, 0.82, 76.773),
+            (300, 19, 0.78, 23.229),
+            (300, 52, 0.44, 6.81),
+            (300, 119, 0.92, 199.113),
+            (300, 228, 0.1, 303.362),
+            (60, 4, 0.82, 148.311),
+            (60, 52, 0.44, 49.327),
+            (60, 174, 0.68, 33.42),
+            (60, 228, 0.1, 184.42),
+        ];
+        for (delay, ticks, partial, recorded) in frames {
+            let mut cage = Cage::new();
+            cage.delay = delay;
+            for _ in 0..ticks {
+                let step = cage.count_down();
+                cage.turn_by(step);
+            }
+            let off = (cage.turn_at(partial) - recorded + 540.0).rem_euclid(360.0) - 180.0;
+            assert!(off.abs() < 0.3, "{delay} {ticks}: {off}");
+        }
     }
 
     #[test]
