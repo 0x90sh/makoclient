@@ -52,7 +52,7 @@ jobs:
           set -euo pipefail
           for b in before after; do
             find $b/crates $b/Cargo.toml -type f -exec touch {} +
-            (cd $b && CARGO_TARGET_DIR=$RUNNER_TEMP/target cargo test --profile release-fast -p mako-client-v774 --lib --no-run --message-format=json | jq -r 'select(.executable != null and .target.name == "mako_client_v774") | .executable' > $RUNNER_TEMP/exe.txt && cp "$(tail -n1 $RUNNER_TEMP/exe.txt)" $RUNNER_TEMP/$b && sha256sum $RUNNER_TEMP/$b)
+            (cd $b && CARGO_TARGET_DIR=$RUNNER_TEMP/target cargo test --profile release-fast -p mako-client-v774 --lib --no-run --message-format=json-render-diagnostics | jq -r 'select(.executable != null and .target.name == "mako_client_v774") | .executable' > $RUNNER_TEMP/exe.txt && cp "$(tail -n1 $RUNNER_TEMP/exe.txt)" $RUNNER_TEMP/$b && sha256sum $RUNNER_TEMP/$b)
           done
       - name: Minecraft files (from Mojang, never committed)
         run: |
