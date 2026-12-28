@@ -6631,7 +6631,7 @@ impl Game {
                     let info = self.world.players.get(entity.uuid);
                     let spectator = info.is_some_and(|info| info.game_mode == 3);
                     let shown = near && v774_debug_world::box_shown(entity, spectator);
-                    (drawn && shown).then(|| v774_debug_world::Boxed {
+                    (drawn && shown).then_some(v774_debug_world::Boxed {
                         kind,
                         entity,
                         pose,
