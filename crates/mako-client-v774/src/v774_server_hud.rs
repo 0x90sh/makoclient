@@ -19,7 +19,7 @@ use mako_protocol::v774::hud::NumberFormat;
 use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::nbt::Nbt;
-use mako_render::entities::{LabelLine, NAME_TAG_SCALE, label_lift};
+use mako_render::entities::{NAME_TAG_SCALE, label_lift};
 use mako_render::{Camera, Color, EntityMesh, LabelStyle, TextStyle, Ui, Weight, rgb, rgba};
 use mako_world::SkinModel;
 use mako_world_v774::sizes::{baby_hitbox_scale, baby_metadata_index, entity_size};
@@ -1571,11 +1571,6 @@ pub struct TagScene<'a> {
     pub lighting: mako_render::Lighting,
 }
 
-/// The colour with the light at an entity's cell multiplied in.
-fn lit([r, g, b, a]: [f32; 4], light: [f32; 3]) -> [f32; 4] {
-    [r * light[0], g * light[1], b * light[2], a]
-}
-
 /// Name tags above players and named mobs, drawn with the jar's
 /// `font/ascii.png` through the shared label pass: see-through when the
 /// entity stands, faint and hidden behind blocks when it sneaks.
@@ -1810,6 +1805,7 @@ impl NameTags {
                 let block = world.block_light(x, y, z).unwrap_or(0);
                 scene.lighting.light(sky, block)
             };
+            let style = LabelStyle { light, ..style };
             let mut line = anchor.as_vec3() - up * label_lift(sneaking, style);
             if let Some((below, width)) = &tag.below
                 && distance < BELOW_NAME_RANGE * BELOW_NAME_RANGE
@@ -1819,12 +1815,8 @@ impl NameTags {
                     (right, up),
                     *width,
                     (
-                        colored_glyphs(&self.font, below)
-                            .map(move |(c, x, color, i)| (c, x, lit(color, light), i)),
-                        span_lines(&self.font, below).map(move |l| LabelLine {
-                            color: lit(l.color, light),
-                            ..l
-                        }),
+                        colored_glyphs(&self.font, below),
+                        span_lines(&self.font, below),
                     ),
                     (sneaking, false),
                     style,
@@ -1836,12 +1828,8 @@ impl NameTags {
                 (right, up),
                 tag.width,
                 (
-                    colored_glyphs(&self.font, &tag.name)
-                        .map(move |(c, x, color, i)| (c, x, lit(color, light), i)),
-                    span_lines(&self.font, &tag.name).map(move |l| LabelLine {
-                        color: lit(l.color, light),
-                        ..l
-                    }),
+                    colored_glyphs(&self.font, &tag.name),
+                    span_lines(&self.font, &tag.name),
                 ),
                 (sneaking, false),
                 style,
