@@ -215,9 +215,6 @@ struct Baked {
     bounds: Option<(Vec3, Vec3)>,
     /// See [`closed`].
     closed: bool,
-    /// A block's own model: like in the terrain its sides are seen from the front only
-    /// (`1.21.11-shots-block-details/05_display`, run 52190467461).
-    one_sided: bool,
 }
 
 impl Baked {
@@ -240,7 +237,6 @@ impl Baked {
             }),
             bounds: known.and_then(bounds),
             closed: known.is_some_and(closed),
-            one_sided: key.starts_with(STATE_PREFIX),
             item: sprite.map(Item::new),
         }
     }
@@ -397,6 +393,18 @@ pub struct Onlooker {
     pub view: Frustum,
 }
 
+/// Which sides of a model are drawn.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sides {
+    /// All that may show, also the inside of a model around the camera.
+    Both,
+    /// Those of a display: only the ones whose front looks at the camera. The real client draws
+    /// nothing of a display that the camera is in, be it stone or glass, an item or a block, and shows
+    /// the inside of the far sides of a mirrored one (`1.21.11-shots-inside-displays`, runs
+    /// 52205634942 and 52206662997).
+    Front,
+}
+
 /// How far behind a side the camera must be before the side is left out: the drawn view bobs
 /// around it by less.
 const SIDE_SWAY: f32 = 0.25;
@@ -540,7 +548,7 @@ impl DroppedItems {
         self.key = key;
     }
 
-    /// Draws a block display's model: the block's 1x1x1 model under `pose`.
+    /// Draws a block's 1x1x1 model under `pose`.
     pub fn draw_state(
         &mut self,
         state: i32,
@@ -548,12 +556,34 @@ impl DroppedItems {
         brightness: f32,
         mesh: &mut EntityMeshV774,
     ) {
+        self.push_state(state, pose, brightness, Sides::Both, mesh);
+    }
+
+    /// The same for a block display.
+    pub fn draw_displayed_state(
+        &mut self,
+        state: i32,
+        pose: Mat4,
+        brightness: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        self.push_state(state, pose, brightness, Sides::Front, mesh);
+    }
+
+    fn push_state(
+        &mut self,
+        state: i32,
+        pose: Mat4,
+        brightness: f32,
+        sides: Sides,
+        mesh: &mut EntityMeshV774,
+    ) {
         self.quads.clear();
         if let Some(baked) = self.models.of_state(state, 0)
             && let Some((item, slot)) = baked.drawable()
             && baked.in_view(&pose, self.viewer)
         {
-            push_quads(baked, item, pose, self.viewer, &mut self.quads);
+            push_quads(baked, item, pose, sides, self.viewer, &mut self.quads);
             mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
         }
     }
@@ -589,7 +619,14 @@ impl DroppedItems {
         if let Some(baked) = baked
             && let Some((item, slot)) = baked.drawable()
         {
-            push_quads(baked, item, matrix, self.viewer, &mut self.quads);
+            push_quads(
+                baked,
+                item,
+                matrix,
+                Sides::Both,
+                self.viewer,
+                &mut self.quads,
+            );
             mesh.push_primed(&self.quads, slot, [HELD_ATLAS; 2], light, white);
         }
     }
@@ -611,7 +648,14 @@ impl DroppedItems {
         if let Some(baked) = self.models.of_state(state, choice)
             && let Some((item, slot)) = baked.drawable()
         {
-            push_quads(baked, item, Mat4::IDENTITY, None, &mut self.quads);
+            push_quads(
+                baked,
+                item,
+                Mat4::IDENTITY,
+                Sides::Both,
+                None,
+                &mut self.quads,
+            );
             for quad in &mut self.quads {
                 if quad.normal.dot(eye - corner - quad.corners[0]) <= 0.0 {
                     continue;
@@ -629,7 +673,7 @@ impl DroppedItems {
         }
     }
 
-    /// Draws an item display's model, centred on `pose`, with the item's transform for the display
+    /// Draws an item's model, centred on `pose`, with the item's transform for the display
     /// `context` (0 none, 1 and 2 third person left and right hand, 3 and 4 first person, 5 head,
     /// 6 gui, 7 ground, 8 fixed).
     pub fn draw_display_item(
@@ -638,6 +682,30 @@ impl DroppedItems {
         context: u8,
         pose: Mat4,
         brightness: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        self.push_in_context(name, context, pose, brightness, Sides::Both, mesh);
+    }
+
+    /// The same for an item display.
+    pub fn draw_displayed_item(
+        &mut self,
+        name: &str,
+        context: u8,
+        pose: Mat4,
+        brightness: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        self.push_in_context(name, context, pose, brightness, Sides::Front, mesh);
+    }
+
+    fn push_in_context(
+        &mut self,
+        name: &str,
+        context: u8,
+        pose: Mat4,
+        brightness: f32,
+        sides: Sides,
         mesh: &mut EntityMeshV774,
     ) {
         // A glint drawn next must not cover the item before this one.
@@ -651,7 +719,7 @@ impl DroppedItems {
             if !baked.in_view(&matrix, self.viewer) {
                 return;
             }
-            push_quads(baked, item, matrix, self.viewer, &mut self.quads);
+            push_quads(baked, item, matrix, sides, self.viewer, &mut self.quads);
             self.textures = Arc::clone(&item.sprite.textures);
             push_item(&self.quads, &item.sprite, colour, slot, brightness, mesh);
         }
@@ -817,7 +885,14 @@ impl DroppedItems {
         };
         let matrix = arm * baked.held[usize::from(left)];
         self.quads.clear();
-        push_quads(baked, item, matrix, self.viewer, &mut self.quads);
+        push_quads(
+            baked,
+            item,
+            matrix,
+            Sides::Both,
+            self.viewer,
+            &mut self.quads,
+        );
         self.textures = Arc::clone(&item.sprite.textures);
         push_item(&self.quads, &item.sprite, colour, slot, brightness, mesh);
         if glint {
@@ -961,7 +1036,14 @@ impl DroppedItems {
         if let Some(baked) = self.models.named(name)
             && let Some((item, slot)) = baked.drawable()
         {
-            push_quads(baked, item, matrix, self.viewer, &mut self.quads);
+            push_quads(
+                baked,
+                item,
+                matrix,
+                Sides::Both,
+                self.viewer,
+                &mut self.quads,
+            );
             self.textures = Arc::clone(&item.sprite.textures);
             push_item(&self.quads, &item.sprite, colour, slot, brightness, mesh);
         }
@@ -997,19 +1079,26 @@ impl DroppedItems {
         self.textures = Arc::clone(&sprite.textures);
         for shift in shifts.iter().take(n) {
             let matrix = model_matrix_at(position, *shift, age, phase, sprite.model.block);
-            push_quads(baked, item, matrix, self.viewer, &mut self.quads);
+            push_quads(
+                baked,
+                item,
+                matrix,
+                Sides::Both,
+                self.viewer,
+                &mut self.quads,
+            );
         }
         push_item(&self.quads, sprite, colour, slot, brightness, mesh);
     }
 }
 
 /// An item's quads under `matrix`: its baked ones, or the trident's own model. The sides of a
-/// closed model that `viewer` is behind are left out, its other sides cover them. Those of a
-/// block's model are left out from inside too.
+/// closed model that `viewer` is behind are left out, its other sides cover them.
 fn push_quads(
     baked: &Baked,
     item: &Item,
     matrix: Mat4,
+    sides: Sides,
     viewer: Option<Onlooker>,
     out: &mut Vec<MobQuad>,
 ) {
@@ -1021,30 +1110,33 @@ fn push_quads(
         for quad in &mut out[first..] {
             quad.uvs = quad.uvs.map(|[u, v]| [u + x, v + y]);
         }
-    } else if let Some(viewer) = viewer.filter(|_| baked.one_sided) {
-        push_seen_quads(model, matrix, size, (viewer.eye, 0.0), out);
+    } else if let Some(viewer) = viewer.filter(|_| sides == Sides::Front) {
+        // Mirroring turns every side over.
+        let facing = matrix.determinant().signum();
+        push_seen_quads(model, matrix, size, (viewer.eye, 0.0, facing), out);
     } else if let Some(viewer) =
         viewer.filter(|viewer| baked.closed && !baked.surrounds(&matrix, viewer.eye))
     {
-        push_seen_quads(model, matrix, size, (viewer.eye, SIDE_SWAY), out);
+        push_seen_quads(model, matrix, size, (viewer.eye, SIDE_SWAY, 1.0), out);
     } else {
         held_quads(matrix, model, size, Mat3::IDENTITY, out);
     }
 }
 
-/// [`held_quads`] of the sides that `eye` is not further behind than `sway`.
+/// [`held_quads`] of the sides that `eye` is not further behind than `sway`, or in front of with a
+/// `facing` of -1.
 fn push_seen_quads(
     model: &HeldModel,
     matrix: Mat4,
     size: f32,
-    (eye, sway): (Vec3, f32),
+    (eye, sway, facing): (Vec3, f32, f32),
     out: &mut Vec<MobQuad>,
 ) {
     let normals = Mat3::from_mat4(matrix).inverse().transpose();
     for quad in &model.quads {
         let normal = (normals * Vec3::from(quad.normal)).normalize_or_zero();
         let corner = matrix.transform_point3(Vec3::from(quad.corners[0]));
-        if normal.dot(eye - corner) < -sway {
+        if normal.dot(eye - corner) * facing < -sway {
             continue;
         }
         out.push(MobQuad {
@@ -1542,7 +1634,7 @@ mod tests {
         let view = crate::v774_displays::wide_view(&camera, 1.0);
         let normals = |matrix: Mat4, viewer: Option<Onlooker>| {
             let mut quads = Vec::new();
-            push_quads(&baked, item, matrix, viewer, &mut quads);
+            push_quads(&baked, item, matrix, Sides::Both, viewer, &mut quads);
             quads.iter().map(|quad| quad.normal).collect::<Vec<_>>()
         };
         let at = |x: f32| Mat4::from_translation(Vec3::new(x, 0.0, 0.0));
@@ -1565,27 +1657,32 @@ mod tests {
     }
 
     #[test]
-    fn nobody_sees_the_inside_of_a_glass_display() {
+    fn a_display_shows_only_the_front_of_its_sides() {
         let camera = mako_render::Camera::new(glam::Vec3::ZERO, 0.0, 0.0);
         let Some(view) = crate::v774_displays::wide_view(&camera, 1.0) else {
             return;
         };
-        let sides = |key: &str, eye: Vec3| {
-            let baked = Baked::new(key, Some(boxed([1.0; 3], 0)));
-            let mut quads = Vec::new();
-            let viewer = Some(Onlooker { eye, view });
-            let sprite = baked.sprite.as_ref().unwrap();
-            push_quads(&baked, sprite, Mat4::IDENTITY, viewer, &mut quads);
-            quads.len()
-        };
-        let outside = Vec3::new(5.0, 5.0, 5.0);
-        assert_eq!(sides("state:562", outside), 3);
-        assert_eq!(sides("state:562", Vec3::splat(0.5)), 0, "from inside");
-        assert_eq!(
-            sides("minecraft:glass", outside),
-            6,
-            "an item, not measured"
-        );
+        for texel in [255, 0] {
+            let baked = Baked::new("minecraft:stone", Some(boxed([1.0; 3], texel)));
+            let normals = |matrix: Mat4, eye: Vec3| {
+                let mut quads = Vec::new();
+                let viewer = Some(Onlooker { eye, view });
+                let item = baked.item.as_ref().unwrap();
+                push_quads(&baked, item, matrix, Sides::Front, viewer, &mut quads);
+                quads.iter().map(|quad| quad.normal).collect::<Vec<_>>()
+            };
+            let outside = Vec3::splat(5.0);
+            let plain = Mat4::IDENTITY;
+            assert_eq!(normals(plain, outside), [Vec3::X, Vec3::Y, Vec3::Z]);
+            for eye in [Vec3::splat(0.5), Vec3::new(0.5, 0.5, 0.95)] {
+                assert!(normals(plain, eye).is_empty(), "from inside");
+            }
+            assert!(normals(Mat4::from_scale(Vec3::splat(4.0)), Vec3::splat(2.0)).is_empty());
+            // Mirrored, the inside of the far sides shows (`do-block_stone_flip`).
+            let mirrored = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+            let seen = normals(mirrored, outside);
+            assert_eq!(seen, [Vec3::NEG_X, Vec3::NEG_Y, Vec3::NEG_Z]);
+        }
     }
 
     #[test]
@@ -1604,7 +1701,7 @@ mod tests {
             Mat3::IDENTITY,
             &mut all,
         );
-        let viewer = (eye, SIDE_SWAY);
+        let viewer = (eye, SIDE_SWAY, 1.0);
         push_seen_quads(&potion.model, Mat4::IDENTITY, size, viewer, &mut seen);
         let parts = |quads: &[MobQuad]| quads.iter().map(|quad| quad.part).collect::<Vec<_>>();
         all.retain(|quad| quad.normal.min_element() >= 0.0);

@@ -3121,7 +3121,8 @@ impl EntitiesV774Client {
             display::Kind::Block => {
                 if let Some(state) = display::block_state(entity) {
                     mesh.with_block_outline(|mesh| {
-                        self.dropped.draw_state(state, pose, brightness, mesh);
+                        self.dropped
+                            .draw_displayed_state(state, pose, brightness, mesh);
                     });
                 }
             }
@@ -3152,7 +3153,7 @@ impl EntitiesV774Client {
                         }
                     } else {
                         self.dropped
-                            .draw_display_item(name, context, pose, brightness, mesh);
+                            .draw_displayed_item(name, context, pose, brightness, mesh);
                         if crate::v774_hud::glints(stack, &world.registries) {
                             self.dropped.draw_glint(mesh);
                         }
