@@ -626,6 +626,7 @@ mod tests {
     use mako_protocol::v774::entities::clientbound::{
         AttributeModifier, EntityAttribute, MinecartStep, PlayerInfoEntry,
     };
+    use mako_protocol::v774::metadata::EntityDataEntry;
 
     use crate::{Dimension, World};
 

@@ -3511,7 +3511,8 @@ impl EntitiesV774Client {
         let mob_pose = MobPose {
             carries_block: carried_block.is_some(),
             lying,
-            spyglass,
+            // Its arm only goes up with a use that was seen to begin.
+            spyglass: spyglass.map(|eye| eye && pose.using.is_some()),
             aggressive,
             bow: hands[0].is_some_and(|item| item == "minecraft:bow"),
             left_handed,

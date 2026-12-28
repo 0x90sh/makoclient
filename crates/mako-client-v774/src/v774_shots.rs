@@ -4378,7 +4378,11 @@ impl Shots {
                     other => bail!("item replace slot {other} is not replayed"),
                 };
                 let item = word(6).split('[').next().unwrap_or_default();
-                let stack = Self::item_slot(items, item, 1).context("unknown item")?;
+                let stack = if item == "minecraft:air" {
+                    Slot::empty()
+                } else {
+                    Self::item_slot(items, item, 1).context("unknown item")?
+                };
                 let fake = self.fakes.iter_mut().find(|f| f.name == word(3));
                 if let Some(entity_id) = fake.and_then(|fake| {
                     fake.equipment.insert(slot, stack.clone());
