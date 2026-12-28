@@ -186,7 +186,7 @@ fn open_microsoft(url: &str) -> Result<(), AuthError> {
     spawn_browser(url.as_str())
 }
 
-fn spawn_browser(url: &str) -> Result<(), AuthError> {
+pub(crate) fn spawn_browser(url: &str) -> Result<(), AuthError> {
     let mut command = if cfg!(windows) {
         let mut command = Command::new("rundll32");
         command.arg("url.dll,FileProtocolHandler");
@@ -738,6 +738,11 @@ impl Accounts {
 
     fn session_for_launch(&self) -> Result<GameSession, String> {
         self.verified_session(true, OWNER_FRESH)
+    }
+
+    /// The signed-in player, checked with Mojang like before a launch.
+    pub fn verified_player(&self) -> Result<GameSession, String> {
+        self.session_for_launch()
     }
 
     pub fn warm_session(&self) {
