@@ -350,6 +350,26 @@ fn breaking_one_half_leaves_the_other_with_its_things() {
     }
 }
 
+/// Then a new chest can join it again (`split`).
+#[test]
+fn a_command_that_takes_one_half_leaves_a_single_chest() {
+    for (gone, kept) in [(RIGHT, LEFT), (LEFT, RIGHT)] {
+        let place = Place::new();
+        let server = place.filled();
+        let client = Client::join(&server, 1);
+        client.run(&format!("setblock {} -60 2 stone", gone.x));
+        let single = blocks().default_state("minecraft:chest");
+        assert_eq!(server.block(kept.x, kept.y, kept.z).unwrap(), single);
+        let came = client.click(kept);
+        assert_eq!(all::<OpenScreen>(&came)[0].kind, 2);
+        drop(client);
+        server.shutdown().unwrap();
+        let saved = read_containers(&place.dir()).unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].position, [kept.x, kept.y, kept.z]);
+    }
+}
+
 #[test]
 fn a_block_on_either_half_keeps_both_shut() {
     let place = Place::new();

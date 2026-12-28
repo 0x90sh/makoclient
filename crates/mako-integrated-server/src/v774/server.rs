@@ -21,6 +21,7 @@ mod farm;
 mod lids;
 
 use super::chests::ChestStore;
+use super::doubled;
 use super::items::{ItemDrop, ItemEntities};
 use super::maps::MapStore;
 use super::mobs::{Attacker, MobOutput, Mobs, PlayerRef, World as MobWorld, weapon};
@@ -930,6 +931,10 @@ impl State {
         {
             self.broadcast(&[payload]);
         }
+        // Half a chest without the other is a whole one again, whoever took the other away.
+        for (at, single) in doubled::left_alone(&self.config.blocks, &mut self.world, pos) {
+            self.set_block(at, single);
+        }
         let kind =
             |state: Option<u32>| state.and_then(|state| self.config.blocks.short_name(state));
         if kind(before) == kind(Some(state)) {
@@ -1396,6 +1401,36 @@ mod tests {
         });
         assert!(state.config.chests.lock().unwrap().is_empty());
         assert_eq!(state.items.len(), 1);
+    }
+
+    #[test]
+    fn a_blast_beside_half_a_chest_leaves_a_single_one() {
+        let (mut config, world, _, at) = sleeper();
+        let half = |id: u32, half: &str| {
+            serde_json::json!({"id": id, "default": id == 10,
+                "properties": {"facing": "north", "type": half}})
+        };
+        let chest = [half(10, "single"), half(11, "right"), half(12, "left")];
+        let report = serde_json::json!({
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:chest": {"states": chest},
+        });
+        let report = serde_json::to_vec(&report).unwrap();
+        let blocks = mako_world_v774::BlockRegistry::from_blocks_report(&report).unwrap();
+        config.blocks = Arc::new(blocks);
+        let mut state = state_with(config, world);
+        let left = at.x - 1;
+        for (gone, x, other) in [(11, left, 12), (12, at.x, 11)] {
+            assert!(state.world.set_block(at.x, at.y, at.z, 11));
+            assert!(state.world.set_block(left, at.y, at.z, 12));
+            let blown = if gone == 11 { at.x } else { left };
+            assert_eq!(state.world.block(x, at.y, at.z), Some(other));
+            state.apply_mob_output(MobOutput {
+                blocks: vec![([blown, at.y, at.z], 0)],
+                ..MobOutput::default()
+            });
+            assert_eq!(state.world.block(x, at.y, at.z), Some(10));
+        }
     }
 
     /// A saved bed that stayed taken would turn everyone away for ever.
