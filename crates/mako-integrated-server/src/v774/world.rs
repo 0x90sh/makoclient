@@ -716,12 +716,7 @@ impl ServerWorld {
     /// The biome of a column, as its number in `BIOME_NAMES`; a flat world is plains.
     pub fn biome_at(&self, x: i32, z: i32) -> u8 {
         match &self.ground {
-            Ground::Flat(_) => {
-                let plains = super::registries::BIOME_NAMES
-                    .iter()
-                    .position(|name| *name == "plains");
-                plains.unwrap_or(0) as u8
-            }
+            Ground::Flat(_) => 0,
             Ground::Generated(world) => world.biome_at(x, z),
         }
     }

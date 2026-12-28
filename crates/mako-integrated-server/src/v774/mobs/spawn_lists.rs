@@ -67,7 +67,8 @@ impl SpawnLists {
     pub fn read<'a>(files: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> Self {
         let mut lists = Self::default();
         for (name, file) in files {
-            let Some(index) = BIOME_NAMES.iter().position(|biome| *biome == name) else {
+            let known = |biome: &&str| biome.strip_prefix("minecraft:") == Some(name);
+            let Some(index) = BIOME_NAMES.iter().position(|biome| known(&biome)) else {
                 continue;
             };
             match serde_json::from_slice(file) {
@@ -176,7 +177,10 @@ mod tests {
             "creature": [{"type": "minecraft:cow", "weight": 1, "minCount": 0, "maxCount": 4000000000},
                 {"type": "minecraft:cow", "weight": -1, "minCount": 1, "maxCount": 1}]}}"#;
         let lists = SpawnLists::read([("desert", &file[..]), ("nowhere", b"{}"), ("river", b"?")]);
-        let desert = BIOME_NAMES.iter().position(|n| *n == "desert").unwrap() as u8;
+        let desert = BIOME_NAMES
+            .iter()
+            .position(|n| *n == "minecraft:desert")
+            .unwrap() as u8;
         let monsters = lists.of(desert, true);
         assert_eq!(monsters[0].kind, Some(MobKind::Zombie));
         assert_eq!((monsters[1].kind, monsters[1].weight), (None, 80));
@@ -184,7 +188,10 @@ mod tests {
         assert_eq!(lists.of(desert, false).len(), 1);
         assert_eq!(lists.herd_chance(desert), 0.07);
         let plains = SpawnLists::default();
-        let river = BIOME_NAMES.iter().position(|n| *n == "river").unwrap() as u8;
+        let river = BIOME_NAMES
+            .iter()
+            .position(|n| *n == "minecraft:river")
+            .unwrap() as u8;
         assert_eq!(lists.of(river, true), plains.of(river, true));
         assert_eq!(lists.of(u8::MAX, true), []);
     }
