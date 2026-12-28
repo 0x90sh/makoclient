@@ -1,0 +1,320 @@
+{
+ "name": "inventory_held",
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "clear @p",
+    "time set 6000",
+    "item replace entity @p container.0 with minecraft:diamond_sword",
+    "item replace entity @p container.1 with minecraft:torch",
+    "item replace entity @p container.2 with minecraft:stone",
+    "item replace entity @p container.3 with minecraft:shield",
+    "item replace entity @p container.4 with minecraft:bow",
+    "item replace entity @p container.5 with minecraft:trident",
+    "item replace entity @p container.6 with minecraft:iron_spear",
+    "item replace entity @p container.7 with minecraft:stick",
+    "item replace entity @p container.8 with minecraft:crossbow"
+   ]
+  },
+  {
+   "tick": 20,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 22,
+   "ui": {
+    "mouse": "move",
+    "x": 51,
+    "y": 40
+   }
+  },
+  {
+   "tick": 34,
+   "ui": {
+    "close": "escape"
+   }
+  },
+  {
+   "tick": 60,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 62,
+   "ui": {
+    "mouse": "move",
+    "x": 51,
+    "y": 40
+   }
+  },
+  {
+   "tick": 74,
+   "ui": {
+    "close": "escape"
+   }
+  },
+  {
+   "tick": 100,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 102,
+   "ui": {
+    "mouse": "move",
+    "x": 51,
+    "y": 40
+   }
+  },
+  {
+   "tick": 114,
+   "ui": {
+    "close": "escape"
+   }
+  },
+  {
+   "tick": 140,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 142,
+   "ui": {
+    "mouse": "move",
+    "x": 51,
+    "y": 40
+   }
+  },
+  {
+   "tick": 154,
+   "ui": {
+    "close": "escape"
+   }
+  },
+  {
+   "tick": 180,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 182,
+   "ui": {
+    "mouse": "move",
+    "x": 51,
+    "y": 40
+   }
+  },
+  {
+   "tick": 194,
+   "ui": {
+    "close": "escape"
+   }
+  },
+  {
+   "tick": 220,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 222,
+   "ui": {
+    "mouse": "move",
+    "x": 51,
+    "y": 40
+   }
+  },
+  {
+   "tick": 234,
+   "ui": {
+    "close": "escape"
+   }
+  },
+  {
+   "tick": 260,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 262,
+   "ui": {
+    "mouse": "move",
+    "x": 51,
+    "y": 40
+   }
+  },
+  {
+   "tick": 274,
+   "ui": {
+    "close": "escape"
+   }
+  },
+  {
+   "tick": 300,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 302,
+   "ui": {
+    "mouse": "move",
+    "x": 51,
+    "y": 40
+   }
+  },
+  {
+   "tick": 314,
+   "ui": {
+    "close": "escape"
+   }
+  },
+  {
+   "tick": 340,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 342,
+   "ui": {
+    "mouse": "move",
+    "x": 51,
+    "y": 40
+   }
+  },
+  {
+   "tick": 354,
+   "ui": {
+    "close": "escape"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 32,
+   "keys": "",
+   "slot": 0,
+   "screenshot": "h0"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 32,
+   "keys": "",
+   "slot": 1,
+   "screenshot": "h1"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 32,
+   "keys": "",
+   "slot": 2,
+   "screenshot": "h2"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 32,
+   "keys": "",
+   "slot": 3,
+   "screenshot": "h3"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 32,
+   "keys": "",
+   "slot": 4,
+   "screenshot": "h4"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 32,
+   "keys": "",
+   "slot": 5,
+   "screenshot": "h5"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 32,
+   "keys": "",
+   "slot": 6,
+   "screenshot": "h6"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 32,
+   "keys": "",
+   "slot": 7,
+   "screenshot": "h7"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 32,
+   "keys": "",
+   "slot": 8,
+   "screenshot": "h8"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "clear @p"
+ ]
+}
