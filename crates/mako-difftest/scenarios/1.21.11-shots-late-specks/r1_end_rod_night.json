@@ -1,0 +1,150 @@
+{
+ "name": "r1_end_rod_night",
+ "loose": true,
+ "shot_after_frame": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "creative": true,
+ "record_particles": true,
+ "options": {
+  "particles": 0,
+  "cloudStatus": 0
+ },
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -4
+   ],
+   "to": [
+    10,
+    3,
+    10
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    10
+   ],
+   "to": [
+    10,
+    14,
+    10
+   ],
+   "state": "minecraft:black_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+    "time set 18000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "particle minecraft:end_rod 0.5 5.6 3 0.6 0.4 0 0 60 force"
+   ]
+  }
+ ],
+ "cleanup": [
+  "time set 6000",
+  "fillbiome -12 0 -12 12 36 12 minecraft:the_void"
+ ],
+ "steps": [
+  {
+   "ticks": 120,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "a04"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "a20"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "a28"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "a32"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "a36"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "a40"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "a46"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "a52"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "a58"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ]
+}
