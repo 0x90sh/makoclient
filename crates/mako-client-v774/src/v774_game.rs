@@ -710,7 +710,9 @@ fn refresh_player_preview(
         if *last != 0 {
             *last = 0;
             renderer.set_gui_v774_at(None);
-            renderer.gui_v774_mut().clear();
+            let mesh = renderer.gui_v774_mut();
+            mesh.clear();
+            mesh.set_fine_cells(std::iter::empty());
         }
         return;
     };
@@ -736,6 +738,12 @@ fn refresh_player_preview(
             .map(|stack| (stack.item_id, stack.added.len()))
             .hash(&mut hasher);
     }
+    // A finer copy of what it wears came, moved or went.
+    for (cell, _) in renderer.gui_v774_mut().used_fine_cells() {
+        let copy = entities.fine_copy(cell);
+        copy.map(|copy| (copy.at, copy.scale.map(f32::to_bits)))
+            .hash(&mut hasher);
+    }
     let key = hasher.finish() | 1;
     renderer.set_gui_v774_at(Some(place.at));
     if key == *last {
@@ -744,6 +752,9 @@ fn refresh_player_preview(
     *last = key;
     let tilt = mako_render::player_model::InventoryLook::new(place.look.0, place.look.1);
     let matrix = mako_render::player_model::inventory_matrix(0.0, 0.0, place.scale, tilt);
+    renderer
+        .gui_v774_mut()
+        .set_fine_cells(entities.fine_cells());
     entities.fill_inventory_player(
         world,
         input.uuid,
@@ -6650,8 +6661,10 @@ impl Game {
                 f64::from(self.render_distance) * 16.0 + 16.0,
                 &mut |path| files.read(path),
             );
+            let figure = gfx.renderer.gui_v774_mut();
+            self.entities.note_fine_cells(figure.used_fine_cells());
             let mesh = gfx.renderer.entities_v774_mut();
-            self.entities.note_fine_cells(mesh.used_fine_cells());
+            self.entities.note_more_fine_cells(mesh.used_fine_cells());
             self.entities.prepare_passive(
                 &self.world,
                 [eye.x, eye.y, eye.z],

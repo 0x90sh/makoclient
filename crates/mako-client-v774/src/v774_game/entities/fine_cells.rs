@@ -48,6 +48,11 @@ impl EntitiesV774Client {
         self.fine.used.extend(used);
     }
 
+    /// As [`Self::note_fine_cells`], beside those it was told already.
+    pub fn note_more_fine_cells(&mut self, used: impl Iterator<Item = (u16, u32)>) {
+        self.fine.used.extend(used);
+    }
+
     /// Asks for the copies of what the last frame showed.
     pub(super) fn want_fine_cells(&mut self) {
         for (slot, near) in &self.fine.used {
@@ -55,6 +60,12 @@ impl EntitiesV774Client {
                 self.passive.textures.want_copy(path, *own, *near);
             }
         }
+    }
+
+    /// The finer copy of what cell `slot` holds, if there is one now.
+    pub fn fine_copy(&self, slot: u16) -> Option<FineCopy> {
+        let fine = self.fine.cells.get(&slot)?;
+        self.passive.textures.copy(&fine.path)
     }
 
     /// The cells with a finer texture, and its copy if there is one now.

@@ -371,7 +371,9 @@ impl Textures {
     /// is not enough, what is farther away goes.
     fn make_room(&mut self, path: &str, rank: u32, read: &mut Read<'_>) -> Option<[u32; 2]> {
         let size = self.known.get(path)?.size();
-        while self.read.0 < TEXELS {
+        // One step is always allowed: the picture that needs the room may have used up the frame's texels.
+        let mut first = true;
+        while std::mem::take(&mut first) || self.read.0 < TEXELS {
             let Some((finer, _)) = self.farthest_finer() else {
                 break;
             };
@@ -466,7 +468,14 @@ impl Textures {
     }
 
     fn upload(&mut self, path: &str, image: &Image, at: [u32; 2]) {
-        let times = self.known.get(path).map_or(1, |known| known.times);
+        let known = self.known.get(path);
+        // The file of a pack in a folder was changed while the game runs: its place has the old size.
+        if known.is_some_and(|known| known.file != [image.width, image.height]) {
+            self.known.remove(path);
+            self.pool.remove(path);
+            return;
+        }
+        let times = known.map_or(1, |known| known.times);
         self.uploads.push((at, shrunk(image, times)));
     }
 
@@ -620,6 +629,50 @@ mod tests {
         assert_eq!(reads, 1);
         let [width, _] = textures.get("huge").unwrap().size;
         assert!((32..=64).contains(&width), "{width}");
+    }
+
+    /// The area is full of fine textures when a near kind comes whose picture is as large as all that may
+    /// be read in a frame: something gets coarser, and nobody loses the body.
+    #[test]
+    fn a_new_kind_with_a_large_picture_takes_no_other_its_body() {
+        let far: Vec<String> = (0..28).map(|n| format!("far {n}")).collect();
+        let mut textures = Textures::default();
+        for frame in 0..100 {
+            textures.begin();
+            for (i, path) in far.iter().enumerate() {
+                textures.want(path, [64, 64], 1000 + i as u32);
+            }
+            if frame == 99 {
+                assert!(
+                    far.iter()
+                        .all(|path| textures.get(path).unwrap().size == [256, 256])
+                );
+                textures.want("near", [64, 64], 1);
+            }
+            textures.load(&mut |path| Some(png(if path == "near" { 1024 } else { 256 })));
+        }
+        assert!(textures.get("near").is_some());
+        assert!(far.iter().all(|path| textures.get(path).is_some()));
+    }
+
+    #[test]
+    fn a_file_that_changed_its_size_is_measured_again() {
+        let mut textures = Textures::default();
+        let mut side = 64;
+        for frame in 0..4 {
+            if frame == 1 {
+                // It has to be read again.
+                textures.pool.remove("cow");
+                side = 512;
+            }
+            textures.begin();
+            textures.want("cow", [64, 64], 0);
+            textures.load(&mut |_| Some(png(side)));
+            for (_, image) in textures.drain_uploads() {
+                assert_eq!(image.width, if frame == 0 { 64 } else { 256 });
+            }
+        }
+        assert_eq!(textures.get("cow").unwrap().size, [256, 256]);
     }
 
     #[test]
