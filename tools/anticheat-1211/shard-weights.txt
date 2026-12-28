@@ -44,6 +44,7 @@ ice-sprint 15
 idle 13
 jump-crit 30
 jump-onto-block 13
+jump-powerless 25
 jump-spam 16
 kb-idle 33
 kb-jump 37
