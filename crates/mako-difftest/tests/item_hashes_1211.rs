@@ -13,11 +13,11 @@ use mako_client_v774::v774_saved_hotbars::SavedHotbars;
 use mako_protocol::Packet;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::entities::serverbound::ContainerClick;
-use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetSlot, SetPlayerInventory,
 };
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
+use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::menu_pointer::hashed_slot;
 use mako_world_v774::{InventoryState, RegistryLookups};
 use serde_json::Value;
@@ -198,7 +198,15 @@ fn a_hotbar_file_of_the_real_client_gives_its_stacks() -> Result {
         .collect();
     let saved = SavedHotbars::of_the_game(&bytes?).ok_or("hotbar.nbt")?;
     let trace = read("traces/1.21.11-hotbar-file/hotbar_file.json")?;
+    // Components and enchantments are maps, whose order the real client changes.
     let sorted = |mut stack: Slot| {
+        for component in &mut stack.added {
+            if let DataComponent::Enchantments(all) | DataComponent::StoredEnchantments(all) =
+                component
+            {
+                all.sort_unstable();
+            }
+        }
         stack
             .added
             .sort_by_cached_key(|component| format!("{component:?}"));
