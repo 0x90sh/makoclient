@@ -908,6 +908,7 @@ mod tests {
                 ground: ItemDisplay::default(),
                 fixed: ItemDisplay::default(),
                 gui: ItemDisplay::default(),
+                on_shelf: ItemDisplay::default(),
             });
             Some(head)
         };

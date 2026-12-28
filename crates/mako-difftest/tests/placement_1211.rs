@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use mako_client::v774_player::{Key, LocalPlayer, Outgoing};
 use mako_integrated_server::v774::{
-    FlatWorld, ItemPatch, Output as ServerOutput, PlayerDataV774, SaveTarget, SavedItemV774,
+    FlatBlocks, ItemPatch, Output as ServerOutput, PlayerDataV774, SaveTarget, SavedItemV774,
     SavedSlotV774, SavesV774, ServerConfig, ServerWorld, Session, WorldTypeV774, item_blocks,
 };
 use mako_integrated_server::{GameMode, PlayerState};
@@ -32,7 +32,7 @@ use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_world_v774::registry::{REGISTRY_ENTITY_TYPE, REGISTRY_ITEM};
 use mako_world_v774::{
-    BlockRegistry, Dimension, ItemRegistry, RegistryLookups, ReportNames, World,
+    AIR, BlockRegistry, Dimension, ItemRegistry, RegistryLookups, ReportNames, World,
 };
 use serde_json::{Map, Value, json};
 
@@ -1539,7 +1539,14 @@ fn survival_save(
 }
 
 fn server_world(scenario: &Value, blocks: &BlockRegistry) -> Result<ServerWorld> {
-    let mut world = ServerWorld::Flat(FlatWorld::new(Dimension::OVERWORLD, vec![]));
+    // Nothing but air: every block of the scene is set below.
+    let air = FlatBlocks {
+        bedrock: AIR,
+        dirt: AIR,
+        grass: AIR,
+        stone: AIR,
+    };
+    let mut world = ServerWorld::flat(Dimension::OVERWORLD, air);
     for b in scenario["blocks"].as_array().ok_or("blocks")? {
         let corner = |key: &str| -> Result<[i32; 3]> {
             let list = b[key].as_array().ok_or("corner")?;

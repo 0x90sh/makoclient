@@ -1057,7 +1057,7 @@ impl DroppedItems {
             * Mat4::from_scale(Vec3::new(0.625, -0.625, -0.625))
             * display_matrix(&sprite.model.head);
         self.quads.clear();
-        push_quads(baked, item, matrix, None, &mut self.quads);
+        push_quads(baked, item, matrix, Sides::Both, None, &mut self.quads);
         push_item(&self.quads, sprite, colour, slot, brightness, mesh);
     }
 
