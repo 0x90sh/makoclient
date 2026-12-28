@@ -3083,6 +3083,15 @@ impl WorldRenderer {
         };
     }
 
+    pub fn trouble(&self) -> String {
+        format!(
+            "culling {} {} stats {:?}",
+            self.culling_now,
+            self.cull.as_ref().map_or(String::new(), GpuCull::trouble),
+            self.stats
+        )
+    }
+
     fn gpu_stats(&mut self) {
         let Some(cull) = &self.cull else {
             return;

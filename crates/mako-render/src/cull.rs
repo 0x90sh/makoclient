@@ -1145,6 +1145,15 @@ impl GpuCull {
         Some(Readback::new(slot.buffer.clone(), slot.state.clone()))
     }
 
+    pub fn trouble(&self) -> String {
+        let states: Vec<u8> = self
+            .stat_slots
+            .iter()
+            .map(|slot| slot.state.load(Ordering::Acquire))
+            .collect();
+        format!("frame {} states {states:?} visible {} quads {}", self.frame, self.stats.visible, self.stats.quads)
+    }
+
     fn collect_stats(&mut self) {
         for slot in &self.stat_slots {
             match slot.state.load(Ordering::Acquire) {

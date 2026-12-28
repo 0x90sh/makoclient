@@ -9696,6 +9696,9 @@ impl Game {
             .and_then(|entity| lookups.entity_type_name(entity.kind));
         let chunks = on(DebugEntry::ChunkRenderStats).then(|| {
             let [flying, uploads, builders] = self.pool.as_ref().map_or([0; 3], MeshPool::counts);
+            if let Some(gfx) = &self.gfx {
+                eprintln!("sections: {} pool {}", gfx.renderer.world().trouble(), self.pool.is_some());
+            }
             ChunkCounts {
                 drawn: self
                     .gfx
