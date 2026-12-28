@@ -451,7 +451,6 @@ pub struct PackScreen {
     default_icon: Option<Arc<Image>>,
     default_slot: Option<u16>,
     /// The jar's picture for a pack without a `pack.png`.
-    unknown_icon: Option<Arc<Image>>,
 }
 
 /// How far one notch of the wheel scrolls; half a notch scrolls half as far (run 51050048165,
@@ -499,6 +498,9 @@ const BUILTIN_PACKS: [(&str, &str, &str); 2] = [
 ];
 const GAME_VERSION: &str = "1.21.11";
 const USER_ICON: u32 = 0x808080;
+
+/// The picture of a pack without one.
+pub const UNKNOWN_PACK: &str = "assets/minecraft/textures/misc/unknown_pack.png";
 
 /// The icon sheet takes 128 pixel squares only; a `pack.png` may be any size.
 const SHEET_ICON: u32 = 128;
@@ -642,7 +644,6 @@ impl PackScreen {
             typing: true,
             default_icon: read("pack.png"),
             default_slot: None,
-            unknown_icon: read("assets/minecraft/textures/misc/unknown_pack.png"),
         }
     }
 
@@ -663,20 +664,16 @@ impl PackScreen {
     }
 
     /// Gives every pack's picture a slot in the icon sheet (`resolve` uploads it on first use and
-    /// answers the slot, `None` when the picture does not fit). Called once a frame before drawing.
-    pub fn resolve_icons(&mut self, resolve: &mut dyn FnMut(&str, &Image) -> Option<u16>) {
-        let unknown = self.unknown_icon.clone();
+    /// answers the slot, `None` when the picture does not fit). A pack without one shows
+    /// [`UNKNOWN_PACK`], also as another pack draws it. Called once a frame before drawing.
+    pub fn resolve_icons(&mut self, resolve: &mut dyn FnMut(&str, Option<&Image>) -> Option<u16>) {
         for entry in self.available.iter_mut().chain(self.selected.iter_mut()) {
-            entry.slot = entry
-                .icon
-                .as_ref()
-                .or(unknown.as_ref())
-                .and_then(|image| resolve(&entry.key, image));
+            entry.slot = resolve(&entry.key, entry.icon.as_deref());
         }
         self.default_slot = self
             .default_icon
             .as_ref()
-            .and_then(|image| resolve("pack:vanilla", image));
+            .and_then(|image| resolve("pack:vanilla", Some(image)));
     }
 
     /// Typing into the search box.
@@ -1367,7 +1364,6 @@ mod tests {
             typing: true,
             default_icon: None,
             default_slot: None,
-            unknown_icon: None,
         }
     }
 

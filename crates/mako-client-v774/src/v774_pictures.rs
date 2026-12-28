@@ -78,25 +78,26 @@ const FINEST: u32 = 8;
 const MOST_PIXELS: usize = 1 << 24;
 
 /// Adds a picture to those that were loaded before it, not finer than it can be seen. A pack may
-/// have hundreds of them, each of 64 MiB: when they take too much together all get coarser.
-pub fn keep(pictures: &mut Vec<Picture>, mut picture: Picture) {
-    while picture.is_finer_than(FINEST) {
-        picture.halve();
-    }
+/// have hundreds of them, each of 64 MiB: when they take too much together the finest get coarser.
+pub fn keep(pictures: &mut Vec<Picture>, picture: Picture) {
     pictures.push(picture);
-    while pictures.iter().map(Picture::pixels).sum::<usize>() > MOST_PIXELS {
-        let mut finer = pictures
-            .iter_mut()
-            .filter(|picture| picture.is_finer_than(1))
-            .peekable();
-        if finer.peek().is_none() {
-            // Then it is the number of their frames.
-            pictures
-                .iter_mut()
-                .for_each(|picture| picture.motion = None);
+    let mut finest = FINEST;
+    loop {
+        for picture in &mut *pictures {
+            while picture.is_finer_than(finest) {
+                picture.halve();
+            }
+        }
+        if pictures.iter().map(Picture::pixels).sum::<usize>() <= MOST_PIXELS {
             return;
         }
-        finer.for_each(Picture::halve);
+        if finest == 1 {
+            // Then it is the number of their frames.
+            let moving = pictures.iter_mut();
+            moving.for_each(|picture| picture.motion = None);
+            return;
+        }
+        finest /= 2;
     }
 }
 

@@ -6870,7 +6870,13 @@ impl Game {
                 let mut upload =
                     |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
                 screen.resolve_icons(&mut |key, image| {
-                    icons.slot_with(key, &mut upload, |_| Some(image.clone()))
+                    icons.slot_with(key, &mut upload, |read| match image {
+                        Some(image) => Some(image.clone()),
+                        None => {
+                            let file = read(crate::v774_pack_screen::UNKNOWN_PACK)?;
+                            crate::v774_pack_screen::sheet_picture(&file)
+                        }
+                    })
                 });
             }
             let icon_cache = &mut self.assets.icons;
