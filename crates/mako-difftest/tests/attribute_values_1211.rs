@@ -135,3 +135,45 @@ fn modifiers_add_up_like_in_the_real_client() -> Result {
     check("no_number")?;
     Ok(())
 }
+
+/// The packet's order of the modifiers is the real one while an attribute has up to four. With more
+/// the real client adds some up in another order, which nothing in the packets shows: the last bits
+/// differ, the 32-bit number the client moves and digs with does not.
+#[test]
+fn many_modifiers_add_up_in_the_order_of_the_packet() -> Result {
+    let list = values("order")?;
+    let exact =
+        |(_, _, theirs, ours): &&(usize, String, f64, f64)| theirs.to_bits() == ours.to_bits();
+    assert!(list.len() > 300, "{}", list.len());
+    for (tick, name, theirs, ours) in &list {
+        assert_eq!(*theirs as f32, *ours as f32, "tick {tick}: {name}");
+    }
+    let right = list.iter().filter(exact).count();
+    assert!(right * 5 > list.len() * 4, "{right} of {}", list.len());
+    Ok(())
+}
+
+/// The server sets the base speed to 700 and to 5000 while the player sprints. In the first ticks of
+/// a sprint, and in the first ones after it, the server's packet has not come yet.
+#[test]
+fn the_sprint_bonus_stays_under_the_limit() -> Result {
+    let list = values("sprint")?;
+    let waiting = list
+        .iter()
+        .filter(|(_, _, theirs, ours)| theirs.to_bits() != ours.to_bits());
+    let with_bonus = |speed: f64| {
+        let sum = speed * (1.0 + mako_physics_v774::SPRINT_SPEED_MODIFIER);
+        sum.min(1024.0).to_bits()
+    };
+    for (tick, _, theirs, ours) in waiting {
+        let started = theirs.to_bits() == with_bonus(*ours);
+        let stopped = with_bonus(*theirs) == ours.to_bits();
+        assert!(started || stopped, "tick {tick}: {theirs} {ours}");
+    }
+    assert!(
+        list.iter()
+            .any(|(_, _, theirs, _)| *theirs == 910.000_008_344_650_3)
+    );
+    assert!(list.iter().any(|(_, _, theirs, _)| *theirs == 1024.0));
+    Ok(())
+}

@@ -47,24 +47,27 @@ fn byte_angle(b: i8) -> f32 {
 #[derive(Debug, Clone, PartialEq)]
 pub struct AttributeInstance {
     pub base: f64,
-    pub modifiers: FxHashMap<String, (f64, i8)>,
+    /// Id, amount and operation in the order the packet lists them. With up to four of them the real
+    /// client adds them up in that order (`order` in `1.21.11-attribute-values`), which shows in the
+    /// last bit.
+    pub modifiers: Vec<(String, (f64, i8))>,
 }
 
 impl AttributeInstance {
     pub fn value(&self) -> f64 {
         let mut d0 = self.base;
-        for &(amount, op) in self.modifiers.values() {
+        for &(_, (amount, op)) in &self.modifiers {
             if op == 0 {
                 d0 += amount;
             }
         }
         let mut d1 = d0;
-        for &(amount, op) in self.modifiers.values() {
+        for &(_, (amount, op)) in &self.modifiers {
             if op == 1 {
                 d1 += d0 * amount;
             }
         }
-        for &(amount, op) in self.modifiers.values() {
+        for &(_, (amount, op)) in &self.modifiers {
             if op == 2 {
                 d1 *= 1.0 + amount;
             }
@@ -370,10 +373,11 @@ impl EntityStore {
             return false;
         };
         for attr in &p.attributes {
-            let mut modifiers = FxHashMap::default();
-            for m in &attr.modifiers {
-                modifiers.insert(m.id.clone(), (m.amount, m.operation));
-            }
+            let modifiers = attr
+                .modifiers
+                .iter()
+                .map(|m| (m.id.clone(), (m.amount, m.operation)))
+                .collect();
             e.attributes.insert(
                 attr.id,
                 AttributeInstance {
