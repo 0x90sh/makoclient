@@ -638,9 +638,14 @@ impl State {
             items: &self.config.items,
             physics: &self.physics,
         };
+        let storm = self.weather.thundering();
+        self.mobs.set_sky(match (self.weather.raining(), storm) {
+            (_, true) => super::commands::Sky::Thunder,
+            (true, false) => super::commands::Sky::Rain,
+            (false, false) => super::commands::Sky::Clear,
+        });
         self.mobs
             .tick(&mut ctx, &players, self.time_of_day, &mut out);
-        let storm = self.weather.thundering();
         self.mobs
             .tick_lightning(&mut ctx, &players, storm, &mut out);
         self.apply_mob_output(out);
@@ -1323,6 +1328,7 @@ fn thread_main(
         weather: Weather::new(Default::default(), 0),
         lids: lids::Lids::new(),
     };
+    state.mobs.set_spawn_lists(state.config.spawns.clone());
     if let Some(target) = &state.save {
         state.mobs.restore(&target.mobs);
         state.mobs.set_difficulty(
