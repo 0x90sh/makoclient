@@ -1,0 +1,53 @@
+{
+ "name": "02_chest_rows",
+ "wire": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [
+  {"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 1, "send": {"kind": "content", "items": []}},
+  {"tick": 2, "open": {"kind": "chest", "title": "Test", "items": []}},
+  {"tick": 10, "send": {"kind": "content", "items": []}},
+  {"tick": 12, "send": {"kind": "content", "container": true, "items": [{"item": "minecraft:apple", "count": 5, "slot": 30}]}},
+  {"tick": 16, "ui": {"key": 70, "hover": 30}},
+  {"tick": 24, "send": {"kind": "content", "items": [{"item": "minecraft:stone", "count": 20, "slot": 45}]}},
+  {"tick": 26, "send": {"kind": "content", "container": true, "items": []}},
+  {"tick": 30, "ui": {"key": 70, "hover": 30}},
+  {"tick": 38, "send": {"kind": "content", "items": [{"item": "minecraft:stone", "count": 20, "slot": 45}]}},
+  {"tick": 40, "send": {"kind": "content", "container": true, "items": [{"item": "minecraft:apple", "count": 5, "slot": 30}]}},
+  {"tick": 44, "ui": {"key": 70, "hover": 30}},
+  {"tick": 52, "send": {"kind": "content", "items": [{"item": "minecraft:stone", "count": 20, "slot": 45}]}},
+  {"tick": 54, "send": {"kind": "content", "container": true, "items": [{"item": "minecraft:stone", "count": 10, "slot": 30}]}},
+  {"tick": 58, "ui": {"key": 70, "hover": 30}},
+  {"tick": 66, "send": {"kind": "content", "items": [{"item": "minecraft:stone", "count": 20, "slot": 45}]}},
+  {"tick": 68, "send": {"kind": "content", "container": true, "items": [{"item": "minecraft:stone", "count": 64, "slot": 30}]}},
+  {"tick": 72, "ui": {"key": 70, "hover": 30}},
+  {"tick": 80, "send": {"kind": "content", "items": []}},
+  {"tick": 82, "send": {"kind": "content", "container": true, "items": [{"item": "minecraft:red_bed", "count": 16, "slot": 30}]}},
+  {"tick": 86, "ui": {"key": 70, "hover": 30}},
+  {"tick": 94, "send": {"kind": "content", "items": [{"item": "minecraft:stone", "count": 20, "slot": 45}]}},
+  {"tick": 96, "send": {"kind": "content", "container": true, "items": [{"item": "minecraft:red_bed", "count": 16, "slot": 30}]}},
+  {"tick": 100, "ui": {"key": 70, "hover": 30}},
+  {"tick": 108, "send": {"kind": "content", "items": [{"item": "minecraft:red_bed", "count": 16, "slot": 45}]}},
+  {"tick": 110, "send": {"kind": "content", "container": true, "items": [{"item": "minecraft:apple", "count": 5, "slot": 30}]}},
+  {"tick": 114, "ui": {"key": 70, "hover": 30}},
+  {"tick": 122, "send": {"kind": "content", "items": [{"item": "minecraft:stone", "count": 99, "slot": 45}]}},
+  {"tick": 124, "send": {"kind": "content", "container": true, "items": []}},
+  {"tick": 128, "ui": {"key": 70, "hover": 30}},
+  {"tick": 136, "send": {"kind": "content", "items": [{"item": "minecraft:stone", "count": 99, "slot": 45}]}},
+  {"tick": 138, "send": {"kind": "content", "container": true, "items": [{"item": "minecraft:apple", "count": 5, "slot": 30}]}},
+  {"tick": 142, "ui": {"key": 70, "hover": 30}},
+  {"tick": 150, "send": {"kind": "content", "items": []}},
+  {"tick": 152, "send": {"kind": "content", "container": true, "items": []}},
+  {"tick": 156, "ui": {"key": 70, "hover": 30}},
+  {"tick": 164, "send": {"kind": "content", "items": [{"item": "minecraft:cobblestone", "count": 5, "max_stack": 1, "slot": 45}]}},
+  {"tick": 166, "send": {"kind": "content", "container": true, "items": [{"item": "minecraft:dirt", "count": 99, "max_stack": 99, "slot": 30}]}},
+  {"tick": 170, "ui": {"key": 70, "hover": 30}},
+  {"tick": 178, "ui": {"close": "escape"}},
+  {"tick": 182, "send": {"kind": "content", "items": []}}
+ ],
+ "steps": [
+  {"ticks": 190, "keys": ""}
+ ]
+}

@@ -5,8 +5,8 @@ use std::sync::LazyLock;
 
 use mako_render::v774::{CELL_SIZE, SHEET_SIZE, SHEET_SLOTS};
 
-use super::entities::{self, armour, hanging, item_cells, passive, shot_objects, trims};
-use super::{banners, block_things, lids, maps};
+use super::entities::{self, armour, hanging, item_cells, shot_objects, trims};
+use super::{banners, block_things, lids, maps, sheet_pool};
 
 /// Cells in a row of the sheet.
 pub const COLUMNS: u16 = (SHEET_SIZE / CELL_SIZE) as u16;
@@ -47,8 +47,8 @@ areas! {
     Hanging: hanging::CELLS, 1;
     Banners: banners::RING_SLOTS, 1;
     OffHand: 1, 1;
-    /// Textures larger than a cell lie on two rows.
-    Passive: passive::REGION_SLOTS, COLUMNS;
+    /// Whole rows, for textures of all sizes.
+    Pool: sheet_pool::POOL_CELLS, COLUMNS;
     Maps: maps::CELLS, 1;
     Lids: lids::CELLS, 1;
     BlockThings: block_things::CELLS, 1;

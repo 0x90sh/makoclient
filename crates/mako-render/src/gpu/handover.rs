@@ -66,6 +66,7 @@ impl Renderer {
             end_flash: _,
             border: _,
             glow_outline: _,
+            still,
             device: _,
             queue: _,
             config: _,
@@ -134,6 +135,7 @@ impl Renderer {
             upscaler: _,
         } = self;
         world.leave_game();
+        still.forget();
         ui.set_mc_font(None);
         *blur_background = false;
         *blur_look = BlurLook::default();

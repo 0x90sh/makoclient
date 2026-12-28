@@ -80,6 +80,7 @@ import net.minecraft.network.protocol.game.ClientboundBlockDestructionPacket;
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
 import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
 import net.minecraft.network.protocol.game.ClientboundTrackedWaypointPacket;
+import net.minecraft.network.protocol.game.ClientboundUpdateAttributesPacket;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
@@ -456,7 +457,7 @@ public final class Oracle {
 					Latency.set(scenario.latencyMs);
 					Capture.recordSounds(true);
 					ModelRecorder.start(scenario.recordModel);
-					DrawRecorder.start(scenario.recordDraws);
+					DrawRecorder.start(scenario.recordDraws, scenario.recordDrawFrames);
 					phase = Phase.RUN;
 				}
 				break;
@@ -556,7 +557,8 @@ public final class Oracle {
 								|| type.equals("minecraft:spectral_arrow") || type.equals("minecraft:snowball")
 								|| type.equals("minecraft:egg") || type.equals("minecraft:ender_pearl")
 								|| type.equals("minecraft:splash_potion") || type.equals("minecraft:lingering_potion")
-								|| type.equals("minecraft:experience_bottle") || type.equals("minecraft:fishing_bobber")) {
+								|| type.equals("minecraft:experience_bottle") || type.equals("minecraft:fishing_bobber")
+								|| scenario.items && (type.equals("minecraft:item") || type.equals("minecraft:experience_orb"))) {
 							Map<String, Object> entry = riddenState(e);
 							if (e instanceof net.minecraft.world.entity.projectile.arrow.AbstractArrow arrow) {
 								entry.put("ground_time", groundTime(arrow));
@@ -593,6 +595,9 @@ public final class Oracle {
 				}
 				if (scenario.recordDraws) {
 					state.put("draws", DrawRecorder.take());
+				}
+				if (scenario.recordDrawFrames) {
+					state.put("draw_frames", DrawRecorder.takeFrames());
 				}
 				if (scenario.recordHand) {
 					state.put("hand", HandRecorder.take());
@@ -1531,6 +1536,12 @@ public final class Oracle {
 			for (String hex : event.clientParticles) {
 				ClientboundLevelParticlesPacket.STREAM_CODEC.decode(body(mc, withIds(mc, hex))).handle(mc.getConnection());
 			}
+			for (String hex : event.clientAttributes) {
+				// Over the server's connection, so that the client treats an error in it as it would online.
+				ClientboundUpdateAttributesPacket sent = ClientboundUpdateAttributesPacket.STREAM_CODEC
+						.decode(body(mc, withIds(mc, hex)));
+				server.execute(() -> serverPlayer(mc).connection.send(sent));
+			}
 			for (String hex : event.clientExperience) {
 				ClientboundSetExperiencePacket.STREAM_CODEC.decode(body(mc, hex)).handle(mc.getConnection());
 			}
@@ -1840,6 +1851,25 @@ public final class Oracle {
 					menu.broadcastChanges();
 				});
 			}
+			if (event.send != null) {
+				Scenario.Send send = event.send;
+				server.execute(() -> sendStacks(serverPlayer(mc), send));
+			}
+			if (event.mobUse != null) {
+				Scenario.Swing use = event.mobUse;
+				server.execute(() -> {
+					for (var entity : server.overworld().getAllEntities()) {
+						if (!(entity instanceof net.minecraft.world.entity.LivingEntity mob) || !entity.getTags().contains(use.tag)) {
+							continue;
+						}
+						if (use.hand.equals("stop")) {
+							mob.stopUsingItem();
+						} else {
+							mob.startUsingItem(use.hand.equals("off") ? net.minecraft.world.InteractionHand.OFF_HAND : net.minecraft.world.InteractionHand.MAIN_HAND);
+						}
+					}
+				});
+			}
 			if (event.serverClose) {
 				server.execute(() -> serverPlayer(mc).closeContainer());
 			}
@@ -1912,6 +1942,31 @@ public final class Oracle {
 				Identifier.parse(name)));
 	}
 
+	private static void sendStacks(ServerPlayer player, Scenario.Send send) {
+		AbstractContainerMenu menu = send.container ? player.containerMenu : player.inventoryMenu;
+		RegistryAccess access = player.level().registryAccess();
+		if (send.kind.equals("content")) {
+			List<ItemStack> all = new ArrayList<>();
+			menu.getItems().forEach(s -> all.add(s.copy()));
+			for (Scenario.Stack spec : send.items) {
+				all.set(spec.slot, stack(spec, access));
+			}
+			player.connection.send(new net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket(
+					menu.containerId, menu.incrementStateId(), all, menu.getCarried().copy()));
+			return;
+		}
+		for (Scenario.Stack spec : send.items) {
+			ItemStack stack = stack(spec, access);
+			player.connection.send(switch (send.kind) {
+				case "slot" -> new net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket(
+						menu.containerId, menu.incrementStateId(), spec.slot, stack);
+				case "inventory" -> new net.minecraft.network.protocol.game.ClientboundSetPlayerInventoryPacket(spec.slot, stack);
+				case "cursor" -> new net.minecraft.network.protocol.game.ClientboundSetCursorItemPacket(stack);
+				default -> throw new IllegalStateException("unknown send kind " + send.kind);
+			});
+		}
+	}
+
 	private static ItemStack stack(Scenario.Stack spec, RegistryAccess registryAccess) {
 		ItemStack stack = new ItemStack(item(spec.item), spec.count);
 		for (Scenario.Ench ench : spec.ench) {
@@ -1919,6 +1974,9 @@ public final class Oracle {
 					.lookupOrThrow(Registries.ENCHANTMENT)
 					.getOrThrow(ResourceKey.create(Registries.ENCHANTMENT, Identifier.parse(ench.id)));
 			stack.enchant(holder, ench.level);
+		}
+		if (spec.maxStack != null) {
+			stack.set(DataComponents.MAX_STACK_SIZE, spec.maxStack);
 		}
 		if (spec.damage != null) {
 			stack.setDamageValue(spec.damage);
@@ -4262,7 +4320,7 @@ public final class Oracle {
 				applyData(menu, window.kind, window.data);
 			}
 			return menu;
-		}, Component.literal(window.title)));
+		}, window.title == null ? Component.literal("Container") : FakePlayer.parseText(window.title.toString())));
 	}
 
 	/**

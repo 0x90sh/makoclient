@@ -1,0 +1,35 @@
+{
+ "name": "09_smithing",
+ "wire": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [
+  {"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 1, "send": {"kind": "content", "items": []}},
+  {"tick": 2, "open": {"kind": "smithing", "title": "Test", "items": []}},
+  {"tick": 10, "send": {"kind": "content", "items": [{"item": "minecraft:stone", "count": 20, "slot": 45}]}},
+  {"tick": 12, "send": {"kind": "content", "container": true, "items": []}},
+  {"tick": 16, "ui": {"key": 70, "hover": 0}},
+  {"tick": 24, "send": {"kind": "content", "items": []}},
+  {"tick": 26, "send": {"kind": "content", "container": true, "items": [{"item": "minecraft:diamond_sword", "count": 1, "slot": 1}]}},
+  {"tick": 30, "ui": {"key": 70, "hover": 1}},
+  {"tick": 38, "send": {"kind": "content", "items": [{"item": "minecraft:diamond_sword", "count": 1, "slot": 45}]}},
+  {"tick": 40, "send": {"kind": "content", "container": true, "items": []}},
+  {"tick": 44, "ui": {"key": 70, "hover": 1}},
+  {"tick": 52, "send": {"kind": "content", "items": []}},
+  {"tick": 54, "send": {"kind": "content", "container": true, "items": [{"item": "minecraft:netherite_sword", "count": 1, "slot": 3}]}},
+  {"tick": 58, "ui": {"key": 70, "hover": 3}},
+  {"tick": 66, "send": {"kind": "content", "items": [{"item": "minecraft:stone", "count": 20, "slot": 45}]}},
+  {"tick": 68, "send": {"kind": "content", "container": true, "items": [{"item": "minecraft:netherite_sword", "count": 1, "slot": 3}]}},
+  {"tick": 72, "ui": {"key": 70, "hover": 3}},
+  {"tick": 80, "send": {"kind": "content", "items": [{"item": "minecraft:stone", "count": 20, "slot": 45}]}},
+  {"tick": 82, "send": {"kind": "content", "container": true, "items": []}},
+  {"tick": 86, "ui": {"key": 70, "hover": 3}},
+  {"tick": 94, "ui": {"close": "escape"}},
+  {"tick": 98, "send": {"kind": "content", "items": []}}
+ ],
+ "steps": [
+  {"ticks": 106, "keys": ""}
+ ]
+}
