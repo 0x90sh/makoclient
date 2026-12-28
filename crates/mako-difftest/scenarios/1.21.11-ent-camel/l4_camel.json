@@ -1,0 +1,153 @@
+{
+ "name": "l4_camel",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -4
+   ],
+   "to": [
+    12,
+    3,
+    18
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    10
+   ],
+   "to": [
+    -2,
+    4,
+    10
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    5,
+    4,
+    10
+   ],
+   "to": [
+    5,
+    4,
+    10
+   ],
+   "state": "minecraft:oak_fence"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:camel -4.5 4.0 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],Tags:[\"a\"],leash:[I;-2,4,10],LastPoseTick:0L}",
+    "summon minecraft:camel 2.5 4.0 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],Tags:[\"b\"],leash:[I;5,4,10],LastPoseTick:0L,Age:-24000}"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:camel -4.5 4.0 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],Tags:[\"a\"],leash:[I;-2,4,10],LastPoseTick:-101L}",
+    "summon minecraft:camel 2.5 4.0 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],Tags:[\"b\"],leash:[I;5,4,10],LastPoseTick:-101L,Age:-24000}"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:camel -4.5 4.0 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],Tags:[\"a\"],leash:[I;-2,4,10],LastPoseTick:171L}",
+    "summon minecraft:camel 2.5 4.0 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],Tags:[\"b\"],leash:[I;5,4,10],LastPoseTick:171L,Age:-24000}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 29,
+   "keys": "",
+   "screenshot": "t029"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "t034"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "t044"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "t054"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t060"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t066"
+  },
+  {
+   "ticks": 9,
+   "keys": "",
+   "screenshot": "t075"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "t099"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "t104"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "t114"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "t124"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "t134"
+  },
+  {
+   "ticks": 18,
+   "keys": "",
+   "screenshot": "t152"
+  },
+  {
+   "ticks": 13,
+   "keys": "",
+   "screenshot": "t165"
+  }
+ ],
+ "harness_tick_clock": true
+}
