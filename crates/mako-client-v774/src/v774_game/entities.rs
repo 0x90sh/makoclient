@@ -3019,7 +3019,7 @@ impl EntitiesV774Client {
         mesh.set_origin(IVec3::ZERO);
         mesh.set_outline(None);
         mesh.hide_shadows(true);
-        mesh.place_in_window(Some((upright * Mat4::from_mat3(tilt), tilt)));
+        mesh.place_in_window(upright * Mat4::from_mat3(tilt));
         self.dropped.look_from(None);
         self.in_window = true;
         let kind = Kind::of(name);
@@ -3036,7 +3036,7 @@ impl EntitiesV774Client {
         );
         self.in_window = false;
         mesh.set_light_tint(None);
-        mesh.place_in_window(None);
+        mesh.leave_window();
         Some(kind.height(name, entity) as f32)
     }
 

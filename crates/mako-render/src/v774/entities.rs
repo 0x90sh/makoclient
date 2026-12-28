@@ -289,11 +289,24 @@ impl EntityMeshV774 {
         self.gui_lamps = on;
     }
 
-    /// Draws a mob of the world into a window: from now on corners are moved by `matrix`, normals
-    /// turned by `turn` and the lamps those of the screens. `None` ends it.
-    pub fn place_in_window(&mut self, placing: Option<(Mat4, Mat3)>) {
-        self.gui_lamps = placing.is_some();
-        self.placing = placing.map(|(matrix, turn)| Placing { matrix, turn });
+    /// Draws a mob of the world into a window, until [`Self::leave_window`]: what is pushed is moved
+    /// by `matrix`, which turns, mirrors and scales alike in all directions, and lit by the lamps of
+    /// the screens.
+    pub fn place_in_window(&mut self, matrix: Mat4) {
+        self.gui_lamps = true;
+        self.placing = Some(Placing {
+            matrix,
+            turn: Mat3::from_mat4(matrix),
+        });
+    }
+
+    /// Ends [`Self::place_in_window`]. A window has no see-through bodies, so what the mob wears and
+    /// holds simply comes after its body, in the one list that is drawn there.
+    pub fn leave_window(&mut self) {
+        self.gui_lamps = false;
+        self.placing = None;
+        self.opaque.append(&self.worn, Vec3::ZERO);
+        self.worn.clear();
     }
 
     /// Runs `push` with `quads` moved to their place, when there is one; else says so with false.
@@ -308,7 +321,7 @@ impl EntityMeshV774 {
                 corners: quad
                     .corners
                     .map(|corner| placing.matrix.transform_point3(corner)),
-                normal: placing.turn * quad.normal,
+                normal: (placing.turn * quad.normal).normalize_or_zero(),
                 ..*quad
             }
         }));
@@ -1937,6 +1950,30 @@ mod tests {
             same(&mesh.worn.flattened(), &kept.worn.flattened());
             assert!(!kept.translucent_vertices.is_empty() && !kept.worn.is_empty());
         }
+    }
+
+    /// A window's y points down, so a mob is mirrored on its way there, and its light with it.
+    #[test]
+    fn a_mob_in_a_window_is_lit_from_above_with_what_it_wears_on_top() {
+        let face = |normal: Vec3| MobQuad {
+            normal,
+            ..quad(0.0)
+        };
+        let mut mesh = EntityMeshV774::default();
+        mesh.place_in_window(Mat4::from_scale(Vec3::new(17.0, -17.0, 17.0)));
+        mesh.toggle_worn();
+        mesh.push(&[face(Vec3::Y)], false, 2, [64, 64], 1.0, false);
+        mesh.toggle_worn();
+        mesh.push(&[face(Vec3::Y)], false, 1, [64, 64], 1.0, false);
+        mesh.push(&[face(Vec3::NEG_Y)], false, 1, [64, 64], 1.0, false);
+        mesh.leave_window();
+        let drawn = mesh.vertices();
+        assert_eq!(drawn.len(), 12, "the saddle too");
+        let [back, belly, saddle] = [0, 4, 8].map(|first| drawn[first]);
+        assert!(back.color[0] > belly.color[0]);
+        assert_eq!(saddle.color, back.color);
+        assert_ne!(saddle.uv, back.uv, "the saddle comes last");
+        assert_eq!(mesh.worn.quad_count(), 0);
     }
 
     /// The shared indices draw the corners 0, 3, 2 and 0, 2, 1 of each quad.
