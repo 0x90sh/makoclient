@@ -11,7 +11,7 @@ use mako_world_v774::BlockRegistry;
 use crate::v774_effects::Effects;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Place {
+pub(crate) enum Place {
     Middle,
     Bottom,
     /// The block's own whole coordinates.
@@ -22,12 +22,12 @@ enum Place {
 /// it.
 #[derive(Debug, PartialEq)]
 pub struct Kind {
-    event: &'static str,
-    chance: f64,
-    volume: [f32; 2],
-    pitch: [f32; 2],
-    place: Place,
-    category: Category,
+    pub(crate) event: &'static str,
+    pub(crate) chance: f64,
+    pub(crate) volume: [f32; 2],
+    pub(crate) pitch: [f32; 2],
+    pub(crate) place: Place,
+    pub(crate) category: Category,
 }
 
 /// A sound to start this tick.
@@ -84,7 +84,7 @@ const NETHER_PORTAL: Kind = Kind {
     pitch: [0.8, 0.4],
     ..FIRE
 };
-const WET_GHAST: Kind = Kind {
+pub(crate) const WET_GHAST: Kind = Kind {
     event: "block.dried_ghast.ambient_water",
     chance: 1.0 / 40.0,
     place: Place::Middle,
@@ -190,20 +190,26 @@ pub fn of_spawner(registry: &BlockRegistry, id: u32) -> Option<&'static Kind> {
 impl Kind {
     /// One pick of the block at `at`.
     pub fn pick(&self, effects: &mut Effects, at: [i32; 3], noises: &mut Vec<Noise>) {
+        self.pick_at(effects, self.place_in(at), noises);
+    }
+
+    pub(crate) fn place_in(&self, at: [i32; 3]) -> [f64; 3] {
         let lift = match self.place {
             Place::Middle => [0.5; 3],
             Place::Bottom => [0.5, 0.0, 0.5],
             Place::Corner => [0.0; 3],
         };
-        let place = std::array::from_fn(|i| f64::from(at[i]) + lift[i]);
-        self.pick_at(effects, place, noises);
+        std::array::from_fn(|i| f64::from(at[i]) + lift[i])
     }
 
     /// One pick, sounding at a place of its own.
     pub fn pick_at(&self, effects: &mut Effects, at: [f64; 3], noises: &mut Vec<Noise>) {
-        if !effects.roll(self.chance) {
-            return;
+        if effects.roll(self.chance) {
+            self.sound(effects, at, noises);
         }
+    }
+
+    pub(crate) fn sound(&self, effects: &mut Effects, at: [f64; 3], noises: &mut Vec<Noise>) {
         let mut spread = |[least, width]: [f32; 2]| {
             if width == 0.0 {
                 least
