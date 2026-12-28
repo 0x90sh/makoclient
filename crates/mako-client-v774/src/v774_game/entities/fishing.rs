@@ -132,7 +132,7 @@ impl EntitiesV774Client {
     fn line_end(&self, scene: &EntityScene<'_>, owner: i32, view: &LineView) -> Option<Vec3> {
         let angler = self.bobbers.angler;
         let own = owner == scene.local_id;
-        if own && !self.own.active {
+        if own && !self.own.shown {
             let side = if angler.left { -1.0 } else { 1.0 };
             return Some(fishing::own_line_end(view, side, angler.swing));
         }

@@ -16,7 +16,7 @@ use crate::heads;
 use crate::hud::icon;
 use crate::hud_mods::element_rect;
 use crate::server_ui::mask_spans;
-use crate::text::{draw_spans, spans_width, wrap_spans};
+use crate::text::{StackText, draw_spans, spans_width, wrap_spans};
 use crate::ui_style::{BoardStyle, TabStyle};
 use crate::widgets::Rect;
 
@@ -37,6 +37,18 @@ fn white() -> mako_render::Color {
     rgb(WHITE)
 }
 
+/// One plain string with a shadow, ending at `right`.
+fn draw_right(
+    ui: &mut Ui,
+    font: &BitmapFont,
+    text: &str,
+    color: mako_render::Color,
+    (right, y): (f32, f32),
+) {
+    let at = (right - font.width(text), y);
+    font.draw_styled(ui, at, text, color, 1.0, true, Format::default());
+}
+
 pub fn formatted_name(board: &Scoreboard, owner: &str) -> Vec<Span> {
     let mut text = String::new();
     board.format_name(owner, &mut text);
@@ -53,6 +65,10 @@ struct SidebarLine {
 #[derive(Debug, Default)]
 pub struct Sidebar {
     key: Option<(u64, Option<String>, Option<String>)>,
+    /// The font the widths were measured with.
+    font: u64,
+    revision: u64,
+    obfuscated: bool,
     lines: Vec<SidebarLine>,
     title: Vec<Span>,
     title_width: f32,
@@ -94,15 +110,22 @@ impl Sidebar {
 
     pub fn sync(&mut self, board: &Scoreboard, local: &str, nick: Option<&str>, font: &BitmapFont) {
         let objective = sidebar_objective(board, local);
-        let key = (
+        if let Some((generation, seen_objective, seen_nick)) = &self.key
+            && *generation == board.generation()
+            && seen_objective.as_deref() == objective
+            && seen_nick.as_deref() == nick
+            && self.font == font.generation()
+        {
+            return;
+        }
+        self.key = Some((
             board.generation(),
             objective.map(str::to_owned),
             nick.map(str::to_owned),
-        );
-        if self.key.as_ref() == Some(&key) {
-            return;
-        }
-        self.key = Some(key);
+        ));
+        self.font = font.generation();
+        self.revision += 1;
+        self.obfuscated = false;
         self.lines.clear();
         self.title.clear();
         let Some(objective_name) = objective else {
@@ -132,10 +155,24 @@ impl Sidebar {
                 score_width,
             });
         }
+        self.obfuscated = std::iter::once(&self.title)
+            .chain(self.lines.iter().map(|line| &line.name))
+            .flatten()
+            .any(|span| span.format.obfuscated);
     }
 
     pub fn is_empty(&self) -> bool {
         self.lines.is_empty()
+    }
+
+    /// Goes up whenever the text, the colours or the font may have changed.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Whether some text is obfuscated (§k): its letters change every frame.
+    pub fn is_obfuscated(&self) -> bool {
+        self.obfuscated
     }
 
     fn text_width(&self, style: BoardStyle) -> f32 {
@@ -259,12 +296,16 @@ impl Sidebar {
             ui.rect(left - 2.0, y, right - left + 2.0, LINE, row, 0.0);
             draw_spans(font, ui, (left, y), &line.name, 1.0, shadow);
             if style.numbers {
-                let score = [Span {
-                    text: line.score.clone(),
-                    color: rgb(RED),
-                    format: Format::default(),
-                }];
-                draw_spans(font, ui, (right - line.score_width, y), &score, 1.0, shadow);
+                let at = (right - line.score_width, y);
+                font.draw_styled(
+                    ui,
+                    at,
+                    &line.score,
+                    rgb(RED),
+                    1.0,
+                    shadow,
+                    Format::default(),
+                );
             }
             if index + 1 == count {
                 ui.rect(
@@ -342,10 +383,14 @@ fn fitted(wanted: f32, room: f32) -> f32 {
 }
 
 pub fn ping_text(ping: i32) -> String {
+    ping_stack(ping).as_str().to_owned()
+}
+
+fn ping_stack(ping: i32) -> StackText<8> {
     if ping < 0 {
-        "--".to_string()
+        StackText::of(format_args!("--"))
     } else {
-        ping.min(9999).to_string()
+        StackText::of(format_args!("{}", ping.min(9999)))
     }
 }
 
@@ -410,17 +455,22 @@ impl TabList {
         font: &BitmapFont,
     ) {
         let (local, nick) = mask;
-        let key = (
+        if let Some((listed, scored, texts, seen_width, seen_nick)) = &self.key
+            && *listed == players.generation()
+            && *scored == board.generation()
+            && *texts == header_footer.0
+            && *seen_width == width as i32
+            && seen_nick.as_deref() == nick
+        {
+            return;
+        }
+        self.key = Some((
             players.generation(),
             board.generation(),
             header_footer.0,
             width as i32,
             nick.map(str::to_owned),
-        );
-        if self.key.as_ref() == Some(&key) {
-            return;
-        }
-        self.key = Some(key);
+        ));
         let objective = board.objective_in_slot(SLOT_LIST);
         self.hearts = objective.map(|(_, o)| o.kind == ObjectiveKind::Hearts);
         let mut sorted: Vec<&PlayerInfo> = players.iter().collect();
@@ -621,13 +671,9 @@ impl TabList {
                 }
             }
             if style.ping_numbers {
-                let text = [Span {
-                    text: ping_text(entry.ping),
-                    color: rgb(ping_color(entry.ping)),
-                    format: Format::default(),
-                }];
-                let tw = spans_width(font, &text);
-                draw_spans(font, ui, (x + cell - 1.0 - tw, cy), &text, 1.0, true);
+                let color = rgb(ping_color(entry.ping));
+                let text = ping_stack(entry.ping);
+                draw_right(ui, font, text.as_str(), color, (x + cell - 1.0, cy));
                 continue;
             }
             ui.sprite(
@@ -661,22 +707,12 @@ impl TabList {
                     }
                 }
             } else {
-                let text = [Span {
-                    text: format!("{}", score as f32 / 2.0),
-                    color: white(),
-                    format: Format::default(),
-                }];
-                let tw = spans_width(font, &text);
-                draw_spans(font, ui, (x2 - tw, y), &text, 1.0, true);
+                let text = StackText::<24>::of(format_args!("{}", score as f32 / 2.0));
+                draw_right(ui, font, text.as_str(), white(), (x2, y));
             }
         } else {
-            let text = [Span {
-                text: score.to_string(),
-                color: rgb(YELLOW),
-                format: Format::default(),
-            }];
-            let tw = spans_width(font, &text);
-            draw_spans(font, ui, (x2 - tw, y), &text, 1.0, true);
+            let mut buffer = itoa::Buffer::new();
+            draw_right(ui, font, buffer.format(score), rgb(YELLOW), (x2, y));
         }
     }
 }
@@ -760,6 +796,37 @@ mod tests {
             crate::ui_style::UiStyle::default().board,
             None,
         );
+    }
+
+    #[test]
+    fn the_sidebar_counts_its_changes_and_knows_obfuscated_text() {
+        let mut board = board();
+        board.set_score("alice", "side", 3);
+        let same = font();
+        let mut sidebar = Sidebar::default();
+        let mut changed = |board: &Scoreboard, nick: Option<&str>, font: &BitmapFont| {
+            let before = sidebar.revision();
+            sidebar.sync(board, "me", nick, font);
+            (sidebar.revision() > before, sidebar.is_obfuscated())
+        };
+        assert_eq!(changed(&board, None, &same), (true, false));
+        assert_eq!(changed(&board, None, &same), (false, false));
+        assert_eq!(changed(&board, Some("You"), &same), (true, false));
+        assert_eq!(changed(&board, Some("You"), &font()), (true, false));
+        board.set_score("§kbob", "side", 4);
+        assert_eq!(changed(&board, None, &same), (true, true));
+        board.remove_score("§kbob", "side");
+        assert_eq!(changed(&board, None, &same), (true, false));
+        board.apply_objective(
+            "side",
+            ObjectiveMode::Update {
+                display_name: "§kTitle".into(),
+                kind: ObjectiveKind::Integer,
+            },
+        );
+        assert_eq!(changed(&board, None, &same), (true, true));
+        board.clear();
+        assert_eq!(changed(&board, None, &same), (true, false));
     }
 
     #[test]

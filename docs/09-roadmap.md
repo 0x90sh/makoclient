@@ -38,7 +38,7 @@ Since 2026-11-29 Mako Client is free and open source (GPL-3.0, `makoclient/makoc
 | **B** | **end of April 2027** | | | How many testers still play after a month? Does anyone buy? |
 | 7 | **May 2027** | Friends, parties, cosmetics, mod store (WASM) | Public beta in waves, before summer | Public beta |
 | 8 | summer 2027 | 1.21.11 polish | Benchmark video for 1.21.11 | 1.21.11 ban-free on big servers, benchmark published |
-| 9 | later | 26.x adapter, macOS | Benchmark video for 26.x | 26.x ban-free, benchmark published |
+| 9 | later | 26.x adapter, first macOS release | Benchmark video for 26.x | 26.x ban-free, benchmark published |
 
 1.8.9, 1.21.11 and 26.x are all targets. A new version starts only when the previous one is ban-free and its benchmark is published. If players do not come back to a well-working 1.8.9, more versions will not fix it: fix 1.8.9 first.
 

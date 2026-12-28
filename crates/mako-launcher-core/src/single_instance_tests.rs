@@ -126,6 +126,8 @@ fn a_stale_socket_file_is_taken_over() {
     let endpoint = Endpoint::File(path.clone());
     let (callback, received) = channel_callback();
     let primary = first(acquire_at(&endpoint, callback));
+    let mode = std::os::unix::fs::MetadataExt::mode(&path.metadata().expect("socket"));
+    assert_eq!(mode & 0o777, 0o600);
     assert!(is_second(acquire_at(&endpoint, |_| {})));
     assert_eq!(received.recv_timeout(WAIT), Ok(Message::Show));
     drop(primary);
