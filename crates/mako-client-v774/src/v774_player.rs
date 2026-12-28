@@ -3976,8 +3976,7 @@ impl LocalPlayer {
         let item = self
             .dig_data
             .item_name(stack.item_id, &view.world.registries)?;
-        tool_use(item, view.registry.short_name(state)?)
-            .map(|event| ToolUse { event, at: hit.pos })
+        tool_use(item, view.registry.short_name(state)?).map(|event| ToolUse { event, at: hit.pos })
     }
 
     pub fn take_tool_use(&mut self) -> Option<ToolUse> {
@@ -5232,10 +5231,7 @@ mod tests {
 
     #[test]
     fn honeycomb_and_axe_clicks_name_what_they_did() {
-        assert_eq!(
-            tool_use("minecraft:honeycomb", "copper_block"),
-            Some(3003)
-        );
+        assert_eq!(tool_use("minecraft:honeycomb", "copper_block"), Some(3003));
         assert_eq!(
             tool_use("minecraft:iron_axe", "waxed_oxidized_copper"),
             Some(3004)

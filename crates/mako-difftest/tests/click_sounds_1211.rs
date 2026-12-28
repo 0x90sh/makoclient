@@ -36,8 +36,8 @@ fn numbers(ranges: &str) -> Result<Vec<usize>> {
 
 #[test]
 fn a_click_sounds_like_it_does_in_the_real_client() -> Result {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("traces/1.21.11-click-sounds/table.json");
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("traces/1.21.11-click-sounds/table.json");
     let table: Value = serde_json::from_slice(&std::fs::read(path)?)?;
     let mut wrong = Vec::new();
     let mut compared = 0;

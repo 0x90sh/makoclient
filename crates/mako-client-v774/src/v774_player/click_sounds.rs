@@ -91,9 +91,12 @@ impl LocalPlayer {
             return;
         };
         let lookups = &view.world.registries;
-        let Some((mob, entity)) = view.world.entities.get(target).and_then(|entity| {
-            Some((lookups.entity_type_name(entity.kind)?, entity))
-        }) else {
+        let Some((mob, entity)) = view
+            .world
+            .entities
+            .get(target)
+            .and_then(|entity| Some((lookups.entity_type_name(entity.kind)?, entity)))
+        else {
             return;
         };
         let item = self.heard_item(lookups, offhand).map(|(name, _)| name);
@@ -133,9 +136,9 @@ impl LocalPlayer {
         }
         let takes_water = |at: [i32; 3]| {
             water
-                && self
-                    .block_now(&view, at)
-                    .is_some_and(|state| view.registry.property(state, "waterlogged") == Some("false"))
+                && self.block_now(&view, at).is_some_and(|state| {
+                    view.registry.property(state, "waterlogged") == Some("false")
+                })
         };
         let cell = beside(hit);
         let at = if takes_water(hit.pos) {
