@@ -1,0 +1,61 @@
+{
+ "name": "00_first",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 14.0,
+  "z": -11.0,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -8
+   ],
+   "to": [
+    20,
+    3,
+    60
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -18,
+    3,
+    2
+   ],
+   "to": [
+    18,
+    3,
+    2
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -1,
+    13,
+    -12
+   ],
+   "to": [
+    1,
+    13,
+    -10
+   ],
+   "state": "minecraft:barrier"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": ""
+  }
+ ]
+}
