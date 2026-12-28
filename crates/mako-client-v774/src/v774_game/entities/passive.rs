@@ -578,6 +578,9 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
                 Some(V::Byte(colour @ 0..=15)) => *colour as u8,
                 _ => 16,
             };
+            if let Some(V::Direction(side @ 0..=5)) = meta(16) {
+                look.side = *side as u8;
+            }
         }
         "mooshroom" => look.variant = u8::from(int(17).unwrap_or(0) != 0),
         "panda" => {
