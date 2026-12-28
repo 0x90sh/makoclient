@@ -450,7 +450,6 @@ pub struct PackScreen {
     typing: bool,
     default_icon: Option<Arc<Image>>,
     default_slot: Option<u16>,
-    /// The jar's picture for a pack without a `pack.png`.
 }
 
 /// How far one notch of the wheel scrolls; half a notch scrolls half as far (run 51050048165,
