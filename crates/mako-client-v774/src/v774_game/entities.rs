@@ -911,9 +911,8 @@ fn shadow_radius(name: &str, baby: bool, slime_size: i32) -> f32 {
         return radius;
     }
     let base = match short {
-        "giant" => 3.0,
         "slime" | "magma_cube" => 0.25 * slime_size.max(1) as f32,
-        "armor_stand" | "item" | "item_frame" => 0.0,
+        "item" | "item_frame" => 0.0,
         _ => 0.5,
     };
     if baby { base * 0.5 } else { base }
