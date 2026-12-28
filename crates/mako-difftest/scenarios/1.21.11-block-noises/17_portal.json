@@ -1,0 +1,135 @@
+{
+ "name": "own_portal",
+ "start": {
+  "x": 1,
+  "y": 4,
+  "z": -2.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -8
+   ],
+   "to": [
+    4,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    4
+   ],
+   "to": [
+    2,
+    8,
+    4
+   ],
+   "state": "minecraft:obsidian"
+  },
+  {
+   "from": [
+    0,
+    5,
+    4
+   ],
+   "to": [
+    1,
+    7,
+    4
+   ],
+   "state": "minecraft:nether_portal[axis=x]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    3
+   ],
+   "to": [
+    2,
+    4,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    5
+   ],
+   "to": [
+    2,
+    4,
+    5
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 260
+  }
+ ],
+ "events": [
+  {
+   "tick": 20,
+   "commands": [
+    "tp @p 1 5 4.5"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "tp @p 1 4 -2.5"
+   ]
+  },
+  {
+   "tick": 70,
+   "commands": [
+    "tp @p 1 5 4.5"
+   ]
+  },
+  {
+   "tick": 75,
+   "commands": [
+    "tp @p 1 4 -2.5"
+   ]
+  },
+  {
+   "tick": 90,
+   "commands": [
+    "tp @p 1 5 4.5"
+   ]
+  },
+  {
+   "tick": 95,
+   "commands": [
+    "tp @p 1 4 -2.5"
+   ]
+  },
+  {
+   "tick": 130,
+   "commands": [
+    "tp @p 1 5 4.5"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "tp @p 1 4 -2.5"
+   ]
+  }
+ ],
+ "sound_state": true,
+ "loose": true
+}
