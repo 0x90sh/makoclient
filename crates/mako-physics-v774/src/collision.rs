@@ -1440,16 +1440,17 @@ fn collide_stepping(
         let base_dist = rx * rx + rz * rz;
         // The lowest ledge that gets the player further wins, not the highest in reach
         // (`lantern_chain`: the lantern's body before its cap).
-        let mut tried = 0.0;
+        let mut tried = None;
         let mut step = None;
         while step.is_none()
             && let Some(ledge) = boxes
                 .iter()
                 .map(|b| b.max_y - start.min_y)
-                .filter(|&height| height > tried && height <= step_height)
+                .filter(|&height| height >= 0.0 && height <= step_height)
+                .filter(|&height| tried.is_none_or(|tried| height > tried))
                 .min_by(f64::total_cmp)
         {
-            tried = ledge;
+            tried = Some(ledge);
             let (sx, sy, sz) = collide_axes(&start, dx, ledge, dz, boxes);
             step = (sx * sx + sz * sz > base_dist).then_some((sx, sy, sz));
         }
