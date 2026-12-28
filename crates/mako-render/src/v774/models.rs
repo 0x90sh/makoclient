@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::hash::Hash;
+use std::ops::Range;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use glam::Vec3;
@@ -399,6 +400,8 @@ pub struct ModelSetV774 {
     fluid_tiles: [[u16; 2]; 2],
     /// The tile of water's side behind glass and leaves.
     water_overlay: u16,
+    /// The states of the piston's head, which lie together.
+    piston_heads: Range<BlockState>,
 }
 
 impl Default for ModelSetV774 {
@@ -422,6 +425,7 @@ impl ModelSetV774 {
             textures: vec!["stone".to_string()],
             fluid_tiles: [[0; 2]; 2],
             water_overlay: 0,
+            piston_heads: 0..0,
         }
     }
 
@@ -466,6 +470,14 @@ impl ModelSetV774 {
             let Some(entry) = registry.block(state_id) else {
                 continue;
             };
+            if entry.short_name == "piston_head" {
+                let heads = &mut set.piston_heads;
+                *heads = if heads.is_empty() {
+                    state_id
+                } else {
+                    heads.start
+                }..state_id + 1;
+            }
             let mut look = StateLook {
                 more: light_flags(&entry.short_name, &info.properties),
                 ..StateLook::UNKNOWN
@@ -605,6 +617,10 @@ impl ModelSetV774 {
             None if state == AIR => StateLook::AIR,
             None => StateLook::UNKNOWN,
         }
+    }
+
+    pub(super) fn is_piston_head(&self, state: BlockState) -> bool {
+        self.piston_heads.contains(&state)
     }
 
     /// The fluid in a cell of this state: water for waterlogged blocks and water plants.

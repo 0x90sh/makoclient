@@ -169,6 +169,9 @@ pub(super) struct Surroundings {
     pub light: Grid<u8>,
     /// Where the blocks of full brightness are.
     emissive: Vec<u16>,
+    piston_heads: Vec<u16>,
+    /// Scratch of `light_piston_heads`.
+    dark: Vec<(u16, u8)>,
 }
 
 impl Default for Surroundings {
@@ -179,6 +182,8 @@ impl Default for Surroundings {
             cells: [0; PAD_VOLUME],
             light: [OPEN_SKY; PAD_VOLUME],
             emissive: Vec::new(),
+            piston_heads: Vec::new(),
+            dark: Vec::new(),
         }
     }
 }
@@ -201,11 +206,13 @@ impl Surroundings {
         }
 
         self.emissive.clear();
+        self.piston_heads.clear();
         let look_at = |state: u16| {
             let look = models.look(u32::from(state));
             let solid = !fancy && look.cell & cell::LEAVES != 0;
             let bits = look.cell | if solid { cell::OCCLUDES } else { 0 };
-            (bits, look.more & EMISSIVE != 0)
+            let head = models.is_piston_head(u32::from(state));
+            (bits, look.more & EMISSIVE != 0, head)
         };
         let states = self.states.as_chunks::<PAD>().0;
         let cells = self.cells.as_chunks_mut::<PAD>().0;
@@ -213,18 +220,25 @@ impl Surroundings {
             let start = row * PAD;
             // Most rows hold one state: air or stone.
             if *states == [states[0]; PAD] {
-                let (bits, emissive) = look_at(states[0]);
+                let (bits, emissive, head) = look_at(states[0]);
                 cells.fill(bits);
+                let all = (start..start + PAD).map(|i| i as u16);
                 if emissive {
-                    self.emissive.extend((start..start + PAD).map(|i| i as u16));
+                    self.emissive.extend(all.clone());
+                }
+                if head {
+                    self.piston_heads.extend(all);
                 }
                 continue;
             }
             for (x, (&state, cell)) in states.iter().zip(cells).enumerate() {
-                let (bits, emissive) = look_at(state);
+                let (bits, emissive, head) = look_at(state);
                 *cell = bits;
                 if emissive {
                     self.emissive.push((start + x) as u16);
+                }
+                if head {
+                    self.piston_heads.push((start + x) as u16);
                 }
             }
         }
@@ -294,10 +308,34 @@ impl Surroundings {
                 }
             }
         }
-        // A block of full brightness lights its own cell. A dark cell stays dark, whatever stands in
-        // it: the floor under tinted glass is (oracle run 52328976424, `02_outline-o8`).
+        self.light_piston_heads();
+        // Any other dark cell stays dark, whatever stands in it: tinted glass (oracle run
+        // 52328976424, `02_outline-o8`), slabs and stairs that close a hole (52366033632).
+
+        // A block of full brightness lights its own cell.
         for &i in &self.emissive {
             self.light[usize::from(i)] = u8::MAX;
+        }
+    }
+
+    /// The head of a piston in a dark cell takes the brightest light beside it. In oracle run
+    /// 52366033632 (`d0_roof_day-up1`) its arm is bright though the server sends no light there.
+    /// This is not exact: ours has 106, 100, 89 and the real client 89, 84, 75.
+    fn light_piston_heads(&mut self) {
+        self.dark.clear();
+        for &cell in &self.piston_heads {
+            let i = usize::from(cell);
+            let inside = [i % PAD, i / PAD % PAD, i / PAD_LAYER]
+                .iter()
+                .all(|at| (1..PAD - 1).contains(at));
+            if inside && self.light[i] == 0 {
+                let beside = FACE_OFFSETS.map(|offset| self.light[i.wrapping_add_signed(offset)]);
+                self.dark.push((cell, beside.into_iter().fold(0, brighter)));
+            }
+        }
+        // Only now: every one of them reads what the server sent.
+        for &(i, light) in &self.dark {
+            self.light[usize::from(i)] = light;
         }
     }
 }
@@ -314,7 +352,9 @@ mod tests {
         "minecraft:oak_leaves": {"states": [{"id": 2, "default": true}]},
         "minecraft:water": {"states": [{"id": 3, "default": true, "properties": {"level": "0"}}]},
         "minecraft:lava": {"states": [{"id": 4, "default": true, "properties": {"level": "0"}}]},
-        "minecraft:glass": {"states": [{"id": 5, "default": true}]}
+        "minecraft:glass": {"states": [{"id": 5, "default": true}]},
+        "minecraft:piston_head": {"states": [{"id": 6, "default": true}, {"id": 7}]},
+        "minecraft:tinted_glass": {"states": [{"id": 8, "default": true}]}
     }"#;
     const CUBE: &str = r##"{
         "textures": {"all": "minecraft:block/stone"},
@@ -414,6 +454,15 @@ mod tests {
         ]
     }
 
+    /// The light that the world has in a cell of the grid.
+    fn sent(world: &World, i: usize) -> u8 {
+        let [x, y, z] = at(i);
+        cell_light(
+            world.sky_light(x, y, z).unwrap_or(15),
+            world.block_light(x, y, z).unwrap_or(0),
+        )
+    }
+
     #[test]
     fn sixteen_flags_become_sixteen_bits() {
         for bits in 0..=u16::MAX {
@@ -431,19 +480,56 @@ mod tests {
         let columns = columns_around(&world, POS);
         around.load_blocks(&columns, section_index(&world), &models, true);
         around.load_light(&world, &columns, section_index(&world));
-        let sent = |[x, y, z]: [i32; 3]| {
-            cell_light(
-                world.sky_light(x, y, z).unwrap_or(15),
-                world.block_light(x, y, z).unwrap_or(0),
-            )
-        };
         for i in 0..PAD_VOLUME {
             let [x, y, z] = at(i);
             let state = world.block(x, y, z).unwrap_or(AIR);
             assert_eq!(u32::from(around.states[i]), state, "{x} {y} {z}");
             // Also in a dark cell that holds glass or water.
-            assert_eq!(around.light[i], sent([x, y, z]), "{x} {y} {z}");
+            assert_eq!(around.light[i], sent(&world, i), "{x} {y} {z}");
         }
+    }
+
+    /// Looks at every dark cell inside the grid that holds `state`: what it holds then, and the
+    /// brightest light that was sent beside it.
+    fn dark_cells_of(state: BlockState) -> Vec<[u8; 2]> {
+        let models = models();
+        let world = jumble(&[0, 1, 5, 6, 7, 8]);
+        let mut around = Surroundings::default();
+        let columns = columns_around(&world, POS);
+        around.load_blocks(&columns, section_index(&world), &models, true);
+        around.load_light(&world, &columns, section_index(&world));
+        let sent = |i: usize| sent(&world, i);
+        let inside = |i: usize| {
+            [i % PAD, i / PAD % PAD, i / PAD_LAYER]
+                .iter()
+                .all(|v| (1..PAD - 1).contains(v))
+        };
+        (0..PAD_VOLUME)
+            .filter(|&i| inside(i) && u32::from(around.states[i]) == state && sent(i) == 0)
+            .map(|i| {
+                let beside = FACE_OFFSETS.map(|offset| sent(i.wrapping_add_signed(offset)));
+                [around.light[i], beside.into_iter().fold(0, brighter)]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_piston_head_in_the_dark_takes_the_brightest_light_beside_it() {
+        for state in [6, 7] {
+            let cells = dark_cells_of(state);
+            assert!(cells.iter().any(|[_, beside]| *beside != 0), "{state}");
+            assert!(
+                cells.iter().all(|[light, beside]| light == beside),
+                "{state}"
+            );
+        }
+    }
+
+    #[test]
+    fn tinted_glass_in_the_dark_stays_dark() {
+        let cells = dark_cells_of(8);
+        assert!(cells.iter().any(|[_, beside]| *beside != 0));
+        assert!(cells.iter().all(|[light, _]| *light == 0));
     }
 
     #[test]
