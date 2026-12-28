@@ -1,6 +1,6 @@
 //! Fences, panes, bars, walls and strings reach to the blocks beside them as soon as they or their neighbour
-//! are placed (`placed_joins_1211.rs`, the real client's answers next to and under every block
-//! state).
+//! are placed, and grass turns white under snow (`placed_joins_1211.rs`, the real client's answers
+//! next to and under every block state).
 
 use mako_physics_v774::collision::{classify_block, push_block_boxes};
 use mako_physics_v774::{Aabb, Direction, is_sturdy, is_tagged};
@@ -154,8 +154,8 @@ fn known(
         .or_else(|| world.block(at.x, at.y, at.z))
 }
 
-/// Joins `state` at `at` to its neighbours: to the one at `side`, or to all without a side. The
-/// block above shapes a wall in any case.
+/// `state` at `at` with its arms to the blocks at `sides`. The block above shapes a wall in any
+/// case, and makes grass white.
 fn updated(
     registry: &BlockRegistry,
     tags: Option<&RegistryLookups>,
@@ -164,6 +164,17 @@ fn updated(
     (at, state): (BlockPos, BlockState),
     sides: &[Direction],
 ) -> BlockState {
+    let above = known(world, cells, beside(at, Direction::Up)).unwrap_or(AIR);
+    if registry.property(state, "snowy").is_some() {
+        let white = matches!(
+            registry.short_name(above),
+            Some("snow" | "snow_block" | "powder_snow")
+        );
+        let value = if white { "true" } else { "false" };
+        return registry
+            .with_property(state, "snowy", value)
+            .unwrap_or(state);
+    }
     let Some(own) = registry.short_name(state).and_then(kind) else {
         return state;
     };
@@ -176,7 +187,6 @@ fn updated(
         }
     }
     if own == Kind::Wall {
-        let above = known(world, cells, beside(at, Direction::Up)).unwrap_or(AIR);
         return wall(registry, tags, state, joined, above);
     }
     let mut state = state;
@@ -188,7 +198,7 @@ fn updated(
 }
 
 /// Joins the placed cells to their neighbours and the neighbours to them. What changes shapes the
-/// wall below it in turn.
+/// block below it in turn.
 pub(super) fn join(
     registry: &BlockRegistry,
     tags: Option<&RegistryLookups>,

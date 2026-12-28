@@ -367,3 +367,41 @@ fn chests_and_string_join_their_own_kind_as_in_1_21_11() -> Result {
     );
     Ok(())
 }
+
+/// The recorded answers for all three kinds of grass: white with snow of any height, a block of it
+/// or powder snow above, and green with every other state.
+#[test]
+fn grass_is_white_under_snow_at_once_as_in_1_21_11() -> Result {
+    let game = game()?;
+    let state = |name: &str| game.registry.state_by_name(&format!("minecraft:{name}"));
+    for grass in ["grass_block", "podzol", "mycelium"] {
+        for above in 0..u32::try_from(game.registry.state_count())? {
+            let white = matches!(
+                game.registry.short_name(above),
+                Some("snow" | "snow_block" | "powder_snow")
+            );
+            let cells = place_among(&game, grass, &[(ABOVE, above)])?;
+            let real = state(&format!("{grass}[snowy={white}]"));
+            assert_eq!(cells.first().map(|cell| cell.1), real, "{grass}, {above}");
+        }
+        for (placed, white) in [
+            ("stone", false),
+            ("oak_fence", false),
+            ("snow", true),
+            ("snow_block", true),
+            ("powder_snow", true),
+        ] {
+            for before in [true, false] {
+                let below = state(&format!("{grass}[snowy={before}]")).ok_or("grass")?;
+                let cells = place_among(&game, placed, &[(BELOW, below)])?;
+                let ours = cells
+                    .iter()
+                    .find(|(cell, _)| *cell == BELOW)
+                    .map_or(below, |(_, state)| *state);
+                let real = state(&format!("{grass}[snowy={white}]"));
+                assert_eq!(Some(ours), real, "{placed} on {grass}, white {before}");
+            }
+        }
+    }
+    Ok(())
+}
