@@ -280,6 +280,7 @@ def record(args):
 
 def start_bots(args):
     """Other players on the server itself, each with its route."""
+    os.makedirs(args.shots, exist_ok=True)
     bots = []
     for name, route in scenes.BOTS.items():
         path = os.path.join(args.shots, name)
