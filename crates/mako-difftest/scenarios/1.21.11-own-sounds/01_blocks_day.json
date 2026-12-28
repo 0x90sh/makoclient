@@ -410,63 +410,63 @@
     0,
     3
    ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -2,
-    3,
-    -3
-   ],
-   "to": [
-    -2,
-    3,
-    -3
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -2,
-    3,
-    3
-   ],
-   "to": [
-    -2,
-    3,
-    3
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -2,
-    6,
-    -3
-   ],
-   "to": [
-    -2,
-    6,
-    -3
-   ],
    "state": "minecraft:netherrack"
   },
   {
    "from": [
     -2,
-    6,
-    -2
+    3,
+    -3
    ],
    "to": [
     -2,
-    6,
-    -2
+    3,
+    -3
    ],
    "state": "minecraft:soul_sand"
   },
   {
    "from": [
     -2,
+    3,
+    3
+   ],
+   "to": [
+    -2,
+    3,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    6,
+    -3
+   ],
+   "to": [
+    -2,
+    6,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    6,
+    -2
+   ],
+   "to": [
+    -2,
+    6,
+    -2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
     6,
     -1
    ],
@@ -760,103 +760,103 @@
     0,
     0,
     -2
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    0,
-    0,
-    -1
-   ],
-   "to": [
-    0,
-    0,
-    -1
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    0,
-    0,
-    0
-   ],
-   "to": [
-    0,
-    0,
-    0
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    0,
-    0,
-    1
-   ],
-   "to": [
-    0,
-    0,
-    1
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    0,
-    0,
-    2
-   ],
-   "to": [
-    0,
-    0,
-    2
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    0,
-    0,
-    3
-   ],
-   "to": [
-    0,
-    0,
-    3
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    0,
-    3,
-    -3
-   ],
-   "to": [
-    0,
-    3,
-    -3
    ],
    "state": "minecraft:netherrack"
   },
   {
    "from": [
     0,
-    3,
-    3
+    0,
+    -1
    ],
    "to": [
     0,
-    3,
-    3
+    0,
+    -1
    ],
    "state": "minecraft:soul_sand"
   },
   {
    "from": [
     0,
+    0,
+    0
+   ],
+   "to": [
+    0,
+    0,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    0,
+    1
+   ],
+   "to": [
+    0,
+    0,
+    1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    0,
+    2
+   ],
+   "to": [
+    0,
+    0,
+    2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    0,
+    3
+   ],
+   "to": [
+    0,
+    0,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    3,
+    -3
+   ],
+   "to": [
+    0,
+    3,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    3,
+    3
+   ],
+   "to": [
+    0,
+    3,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
     6,
     -3
    ],
@@ -1085,141 +1085,141 @@
     1,
     6,
     -2
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    1,
-    6,
-    -1
-   ],
-   "to": [
-    1,
-    6,
-    -1
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    1,
-    6,
-    0
-   ],
-   "to": [
-    1,
-    6,
-    0
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    1,
-    6,
-    1
-   ],
-   "to": [
-    1,
-    6,
-    1
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    1,
-    6,
-    2
-   ],
-   "to": [
-    1,
-    6,
-    2
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    1,
-    6,
-    3
-   ],
-   "to": [
-    1,
-    6,
-    3
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    2,
-    0,
-    -3
-   ],
-   "to": [
-    2,
-    0,
-    -3
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    2,
-    0,
-    -2
-   ],
-   "to": [
-    2,
-    0,
-    -2
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    2,
-    0,
-    -1
-   ],
-   "to": [
-    2,
-    0,
-    -1
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    2,
-    0,
-    0
-   ],
-   "to": [
-    2,
-    0,
-    0
    ],
    "state": "minecraft:netherrack"
   },
   {
    "from": [
-    2,
-    0,
-    1
+    1,
+    6,
+    -1
    ],
    "to": [
-    2,
-    0,
-    1
+    1,
+    6,
+    -1
    ],
    "state": "minecraft:soul_sand"
   },
   {
    "from": [
+    1,
+    6,
+    0
+   ],
+   "to": [
+    1,
+    6,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    6,
+    1
+   ],
+   "to": [
+    1,
+    6,
+    1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    6,
+    2
+   ],
+   "to": [
+    1,
+    6,
+    2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    6,
+    3
+   ],
+   "to": [
+    1,
+    6,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    0,
+    -3
+   ],
+   "to": [
+    2,
+    0,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    0,
+    -2
+   ],
+   "to": [
+    2,
+    0,
+    -2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    0,
+    -1
+   ],
+   "to": [
+    2,
+    0,
+    -1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    0,
+    0
+   ],
+   "to": [
+    2,
+    0,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    0,
+    1
+   ],
+   "to": [
+    2,
+    0,
+    1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
     2,
     0,
     2
@@ -1371,181 +1371,181 @@
     3,
     0,
     -3
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    3,
-    0,
-    -2
-   ],
-   "to": [
-    3,
-    0,
-    -2
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    3,
-    0,
-    -1
-   ],
-   "to": [
-    3,
-    0,
-    -1
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    3,
-    0,
-    0
-   ],
-   "to": [
-    3,
-    0,
-    0
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    3,
-    0,
-    1
-   ],
-   "to": [
-    3,
-    0,
-    1
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    3,
-    0,
-    2
-   ],
-   "to": [
-    3,
-    0,
-    2
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    3,
-    0,
-    3
-   ],
-   "to": [
-    3,
-    0,
-    3
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    3,
-    3,
-    -3
-   ],
-   "to": [
-    3,
-    3,
-    -3
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    3,
-    3,
-    -2
-   ],
-   "to": [
-    3,
-    3,
-    -2
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    3,
-    3,
-    -1
-   ],
-   "to": [
-    3,
-    3,
-    -1
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    3,
-    3,
-    0
-   ],
-   "to": [
-    3,
-    3,
-    0
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    3,
-    3,
-    1
-   ],
-   "to": [
-    3,
-    3,
-    1
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    3,
-    3,
-    2
-   ],
-   "to": [
-    3,
-    3,
-    2
    ],
    "state": "minecraft:netherrack"
   },
   {
    "from": [
     3,
-    3,
-    3
+    0,
+    -2
    ],
    "to": [
     3,
-    3,
-    3
+    0,
+    -2
    ],
    "state": "minecraft:soul_sand"
   },
   {
    "from": [
     3,
+    0,
+    -1
+   ],
+   "to": [
+    3,
+    0,
+    -1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    0,
+    0
+   ],
+   "to": [
+    3,
+    0,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    0,
+    1
+   ],
+   "to": [
+    3,
+    0,
+    1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    0,
+    2
+   ],
+   "to": [
+    3,
+    0,
+    2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    0,
+    3
+   ],
+   "to": [
+    3,
+    0,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    3,
+    -3
+   ],
+   "to": [
+    3,
+    3,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    3,
+    -2
+   ],
+   "to": [
+    3,
+    3,
+    -2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    3,
+    -1
+   ],
+   "to": [
+    3,
+    3,
+    -1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    3,
+    0
+   ],
+   "to": [
+    3,
+    3,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    3,
+    1
+   ],
+   "to": [
+    3,
+    3,
+    1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    3,
+    2
+   ],
+   "to": [
+    3,
+    3,
+    2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    3,
+    3
+   ],
+   "to": [
+    3,
+    3,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
     6,
     -3
    ],
@@ -1606,7 +1606,7 @@
     6,
     1
    ],
-   "state": "minecraft:stone"
+   "state": "minecraft:netherrack"
   },
   {
    "from": [
@@ -1619,7 +1619,7 @@
     6,
     2
    ],
-   "state": "minecraft:stone"
+   "state": "minecraft:soul_sand"
   },
   {
    "from": [
@@ -1801,33 +1801,33 @@
     3,
     -1
    ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    0
+   ],
+   "to": [
+    -4,
+    3,
+    0
+   ],
    "state": "minecraft:netherrack"
   },
   {
    "from": [
     -4,
     3,
-    0
+    1
    ],
    "to": [
     -4,
     3,
-    0
+    1
    ],
    "state": "minecraft:soul_sand"
-  },
-  {
-   "from": [
-    -4,
-    3,
-    1
-   ],
-   "to": [
-    -4,
-    3,
-    1
-   ],
-   "state": "minecraft:stone"
   },
   {
    "from": [
@@ -1996,75 +1996,75 @@
     0,
     -4
    ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -3,
-    0,
-    4
-   ],
-   "to": [
-    -3,
-    0,
-    4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -3,
-    3,
-    -4
-   ],
-   "to": [
-    -3,
-    3,
-    -4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -3,
-    3,
-    4
-   ],
-   "to": [
-    -3,
-    3,
-    4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -3,
-    6,
-    -4
-   ],
-   "to": [
-    -3,
-    6,
-    -4
-   ],
    "state": "minecraft:netherrack"
   },
   {
    "from": [
     -3,
-    6,
+    0,
     4
    ],
    "to": [
     -3,
-    6,
+    0,
     4
    ],
    "state": "minecraft:soul_sand"
   },
   {
    "from": [
+    -3,
+    3,
+    -4
+   ],
+   "to": [
+    -3,
+    3,
+    -4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    4
+   ],
+   "to": [
+    -3,
+    3,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    6,
+    -4
+   ],
+   "to": [
+    -3,
+    6,
+    -4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    6,
+    4
+   ],
+   "to": [
+    -3,
+    6,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
     -2,
     0,
     -4
@@ -2175,318 +2175,6 @@
    ],
    "to": [
     -1,
-    3,
-    -4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -1,
-    3,
-    4
-   ],
-   "to": [
-    -1,
-    3,
-    4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -1,
-    6,
-    -4
-   ],
-   "to": [
-    -1,
-    6,
-    -4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -1,
-    6,
-    4
-   ],
-   "to": [
-    -1,
-    6,
-    4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    0,
-    0,
-    -4
-   ],
-   "to": [
-    0,
-    0,
-    -4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    0,
-    0,
-    4
-   ],
-   "to": [
-    0,
-    0,
-    4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    0,
-    3,
-    -4
-   ],
-   "to": [
-    0,
-    3,
-    -4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    0,
-    3,
-    4
-   ],
-   "to": [
-    0,
-    3,
-    4
-   ],
-   "state": "minecraft:netherrack"
-  },
-  {
-   "from": [
-    0,
-    6,
-    -4
-   ],
-   "to": [
-    0,
-    6,
-    -4
-   ],
-   "state": "minecraft:soul_sand"
-  },
-  {
-   "from": [
-    0,
-    6,
-    4
-   ],
-   "to": [
-    0,
-    6,
-    4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    1,
-    0,
-    -4
-   ],
-   "to": [
-    1,
-    0,
-    -4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    1,
-    0,
-    4
-   ],
-   "to": [
-    1,
-    0,
-    4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    1,
-    3,
-    -4
-   ],
-   "to": [
-    1,
-    3,
-    -4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    1,
-    3,
-    4
-   ],
-   "to": [
-    1,
-    3,
-    4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    1,
-    6,
-    -4
-   ],
-   "to": [
-    1,
-    6,
-    -4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    1,
-    6,
-    4
-   ],
-   "to": [
-    1,
-    6,
-    4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    2,
-    0,
-    -4
-   ],
-   "to": [
-    2,
-    0,
-    -4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    2,
-    0,
-    4
-   ],
-   "to": [
-    2,
-    0,
-    4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    2,
-    3,
-    -4
-   ],
-   "to": [
-    2,
-    3,
-    -4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    2,
-    3,
-    4
-   ],
-   "to": [
-    2,
-    3,
-    4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    2,
-    6,
-    -4
-   ],
-   "to": [
-    2,
-    6,
-    -4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    2,
-    6,
-    4
-   ],
-   "to": [
-    2,
-    6,
-    4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    3,
-    0,
-    -4
-   ],
-   "to": [
-    3,
-    0,
-    -4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    3,
-    0,
-    4
-   ],
-   "to": [
-    3,
-    0,
-    4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    3,
-    3,
-    -4
-   ],
-   "to": [
-    3,
     3,
     -4
    ],
@@ -2494,12 +2182,12 @@
   },
   {
    "from": [
-    3,
+    -1,
     3,
     4
    ],
    "to": [
-    3,
+    -1,
     3,
     4
    ],
@@ -2507,6 +2195,318 @@
   },
   {
    "from": [
+    -1,
+    6,
+    -4
+   ],
+   "to": [
+    -1,
+    6,
+    -4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    6,
+    4
+   ],
+   "to": [
+    -1,
+    6,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    0,
+    -4
+   ],
+   "to": [
+    0,
+    0,
+    -4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    0,
+    4
+   ],
+   "to": [
+    0,
+    0,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    3,
+    -4
+   ],
+   "to": [
+    0,
+    3,
+    -4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    3,
+    4
+   ],
+   "to": [
+    0,
+    3,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    6,
+    -4
+   ],
+   "to": [
+    0,
+    6,
+    -4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    6,
+    4
+   ],
+   "to": [
+    0,
+    6,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    0,
+    -4
+   ],
+   "to": [
+    1,
+    0,
+    -4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    0,
+    4
+   ],
+   "to": [
+    1,
+    0,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    3,
+    -4
+   ],
+   "to": [
+    1,
+    3,
+    -4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    3,
+    4
+   ],
+   "to": [
+    1,
+    3,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    6,
+    -4
+   ],
+   "to": [
+    1,
+    6,
+    -4
+   ],
+   "state": "minecraft:netherrack"
+  },
+  {
+   "from": [
+    1,
+    6,
+    4
+   ],
+   "to": [
+    1,
+    6,
+    4
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    2,
+    0,
+    -4
+   ],
+   "to": [
+    2,
+    0,
+    -4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    0,
+    4
+   ],
+   "to": [
+    2,
+    0,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    3,
+    -4
+   ],
+   "to": [
+    2,
+    3,
+    -4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    3,
+    4
+   ],
+   "to": [
+    2,
+    3,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    6,
+    -4
+   ],
+   "to": [
+    2,
+    6,
+    -4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    6,
+    4
+   ],
+   "to": [
+    2,
+    6,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    0,
+    -4
+   ],
+   "to": [
+    3,
+    0,
+    -4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    0,
+    4
+   ],
+   "to": [
+    3,
+    0,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    3,
+    -4
+   ],
+   "to": [
+    3,
+    3,
+    -4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    3,
+    4
+   ],
+   "to": [
+    3,
+    3,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
     3,
     6,
     -4
@@ -2542,7 +2542,7 @@
     0,
     -4
    ],
-   "state": "minecraft:stone"
+   "state": "minecraft:netherrack"
   },
   {
    "from": [
@@ -2555,7 +2555,7 @@
     0,
     -3
    ],
-   "state": "minecraft:stone"
+   "state": "minecraft:soul_sand"
   },
   {
    "from": [
@@ -2880,7 +2880,7 @@
     6,
     4
    ],
-   "state": "minecraft:stone"
+   "state": "minecraft:netherrack"
   },
   {
    "from": [
@@ -2893,59 +2893,59 @@
     0,
     -5
    ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -5,
-    0,
-    -4
-   ],
-   "to": [
-    -5,
-    0,
-    -4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -5,
-    0,
-    -3
-   ],
-   "to": [
-    -5,
-    0,
-    -3
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -5,
-    0,
-    -2
-   ],
-   "to": [
-    -5,
-    0,
-    -2
-   ],
-   "state": "minecraft:netherrack"
-  },
-  {
-   "from": [
-    -5,
-    0,
-    -1
-   ],
-   "to": [
-    -5,
-    0,
-    -1
-   ],
    "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    -5,
+    0,
+    -4
+   ],
+   "to": [
+    -5,
+    0,
+    -4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    0,
+    -3
+   ],
+   "to": [
+    -5,
+    0,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    0,
+    -2
+   ],
+   "to": [
+    -5,
+    0,
+    -2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    0,
+    -1
+   ],
+   "to": [
+    -5,
+    0,
+    -1
+   ],
+   "state": "minecraft:stone"
   },
   {
    "from": [
@@ -3049,64 +3049,64 @@
     3,
     -4
    ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -5,
-    3,
-    -3
-   ],
-   "to": [
-    -5,
-    3,
-    -3
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -5,
-    3,
-    -2
-   ],
-   "to": [
-    -5,
-    3,
-    -2
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -5,
-    3,
-    -1
-   ],
-   "to": [
-    -5,
-    3,
-    -1
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -5,
-    3,
-    0
-   ],
-   "to": [
-    -5,
-    3,
-    0
-   ],
    "state": "minecraft:netherrack"
   },
   {
    "from": [
     -5,
     3,
+    -3
+   ],
+   "to": [
+    -5,
+    3,
+    -3
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    -5,
+    3,
+    -2
+   ],
+   "to": [
+    -5,
+    3,
+    -2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    3,
+    -1
+   ],
+   "to": [
+    -5,
+    3,
+    -1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    3,
+    0
+   ],
+   "to": [
+    -5,
+    3,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    3,
     1
    ],
    "to": [
@@ -3114,7 +3114,7 @@
     3,
     1
    ],
-   "state": "minecraft:soul_sand"
+   "state": "minecraft:stone"
   },
   {
    "from": [
@@ -3218,64 +3218,64 @@
     6,
     -2
    ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -5,
-    6,
-    -1
-   ],
-   "to": [
-    -5,
-    6,
-    -1
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -5,
-    6,
-    0
-   ],
-   "to": [
-    -5,
-    6,
-    0
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -5,
-    6,
-    1
-   ],
-   "to": [
-    -5,
-    6,
-    1
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -5,
-    6,
-    2
-   ],
-   "to": [
-    -5,
-    6,
-    2
-   ],
    "state": "minecraft:netherrack"
   },
   {
    "from": [
     -5,
     6,
+    -1
+   ],
+   "to": [
+    -5,
+    6,
+    -1
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    -5,
+    6,
+    0
+   ],
+   "to": [
+    -5,
+    6,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    6,
+    1
+   ],
+   "to": [
+    -5,
+    6,
+    1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    6,
+    2
+   ],
+   "to": [
+    -5,
+    6,
+    2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    6,
     3
    ],
    "to": [
@@ -3283,7 +3283,7 @@
     6,
     3
    ],
-   "state": "minecraft:soul_sand"
+   "state": "minecraft:stone"
   },
   {
    "from": [
@@ -3387,69 +3387,17 @@
     6,
     5
    ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -3,
-    0,
-    -5
-   ],
-   "to": [
-    -3,
-    0,
-    -5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -3,
-    0,
-    5
-   ],
-   "to": [
-    -3,
-    0,
-    5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -3,
-    3,
-    -5
-   ],
-   "to": [
-    -3,
-    3,
-    -5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -3,
-    3,
-    5
-   ],
-   "to": [
-    -3,
-    3,
-    5
-   ],
    "state": "minecraft:netherrack"
   },
   {
    "from": [
     -3,
-    6,
+    0,
     -5
    ],
    "to": [
     -3,
-    6,
+    0,
     -5
    ],
    "state": "minecraft:soul_sand"
@@ -3457,6 +3405,58 @@
   {
    "from": [
     -3,
+    0,
+    5
+   ],
+   "to": [
+    -3,
+    0,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    -5
+   ],
+   "to": [
+    -3,
+    3,
+    -5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    5
+   ],
+   "to": [
+    -3,
+    3,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    6,
+    -5
+   ],
+   "to": [
+    -3,
+    6,
+    -5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
     6,
     5
    ],
@@ -3491,140 +3491,140 @@
     0,
     5
    ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -2,
-    3,
-    -5
-   ],
-   "to": [
-    -2,
-    3,
-    -5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -2,
-    3,
-    5
-   ],
-   "to": [
-    -2,
-    3,
-    5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -2,
-    6,
-    -5
-   ],
-   "to": [
-    -2,
-    6,
-    -5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -2,
-    6,
-    5
-   ],
-   "to": [
-    -2,
-    6,
-    5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -1,
-    0,
-    -5
-   ],
-   "to": [
-    -1,
-    0,
-    -5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -1,
-    0,
-    5
-   ],
-   "to": [
-    -1,
-    0,
-    5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -1,
-    3,
-    -5
-   ],
-   "to": [
-    -1,
-    3,
-    -5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -1,
-    3,
-    5
-   ],
-   "to": [
-    -1,
-    3,
-    5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -1,
-    6,
-    -5
-   ],
-   "to": [
-    -1,
-    6,
-    -5
-   ],
    "state": "minecraft:netherrack"
   },
   {
    "from": [
-    -1,
-    6,
-    5
+    -2,
+    3,
+    -5
    ],
    "to": [
-    -1,
-    6,
-    5
+    -2,
+    3,
+    -5
    ],
    "state": "minecraft:soul_sand"
   },
   {
    "from": [
+    -2,
+    3,
+    5
+   ],
+   "to": [
+    -2,
+    3,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    6,
+    -5
+   ],
+   "to": [
+    -2,
+    6,
+    -5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    6,
+    5
+   ],
+   "to": [
+    -2,
+    6,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    0,
+    -5
+   ],
+   "to": [
+    -1,
+    0,
+    -5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    0,
+    5
+   ],
+   "to": [
+    -1,
+    0,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    3,
+    -5
+   ],
+   "to": [
+    -1,
+    3,
+    -5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    3,
+    5
+   ],
+   "to": [
+    -1,
+    3,
+    5
+   ],
+   "state": "minecraft:netherrack"
+  },
+  {
+   "from": [
+    -1,
+    6,
+    -5
+   ],
+   "to": [
+    -1,
+    6,
+    -5
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    -1,
+    6,
+    5
+   ],
+   "to": [
+    -1,
+    6,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
     0,
     0,
     -5
@@ -3696,84 +3696,6 @@
    ],
    "to": [
     0,
-    6,
-    5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    1,
-    0,
-    -5
-   ],
-   "to": [
-    1,
-    0,
-    -5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    1,
-    0,
-    5
-   ],
-   "to": [
-    1,
-    0,
-    5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    1,
-    3,
-    -5
-   ],
-   "to": [
-    1,
-    3,
-    -5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    1,
-    3,
-    5
-   ],
-   "to": [
-    1,
-    3,
-    5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    1,
-    6,
-    -5
-   ],
-   "to": [
-    1,
-    6,
-    -5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    1,
-    6,
-    5
-   ],
-   "to": [
-    1,
     6,
     5
    ],
@@ -3781,12 +3703,12 @@
   },
   {
    "from": [
-    2,
+    1,
     0,
     -5
    ],
    "to": [
-    2,
+    1,
     0,
     -5
    ],
@@ -3794,6 +3716,84 @@
   },
   {
    "from": [
+    1,
+    0,
+    5
+   ],
+   "to": [
+    1,
+    0,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    3,
+    -5
+   ],
+   "to": [
+    1,
+    3,
+    -5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    3,
+    5
+   ],
+   "to": [
+    1,
+    3,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    6,
+    -5
+   ],
+   "to": [
+    1,
+    6,
+    -5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    6,
+    5
+   ],
+   "to": [
+    1,
+    6,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    0,
+    -5
+   ],
+   "to": [
+    2,
+    0,
+    -5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
     2,
     0,
     5
@@ -3803,7 +3803,7 @@
     0,
     5
    ],
-   "state": "minecraft:stone"
+   "state": "minecraft:netherrack"
   },
   {
    "from": [
@@ -3816,7 +3816,7 @@
     3,
     -5
    ],
-   "state": "minecraft:stone"
+   "state": "minecraft:soul_sand"
   },
   {
    "from": [
@@ -3893,19 +3893,32 @@
     3,
     3,
     -5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    3,
+    5
+   ],
+   "to": [
+    3,
+    3,
+    5
    ],
    "state": "minecraft:netherrack"
   },
   {
    "from": [
     3,
-    3,
-    5
+    6,
+    -5
    ],
    "to": [
     3,
-    3,
-    5
+    6,
+    -5
    ],
    "state": "minecraft:soul_sand"
   },
@@ -3913,19 +3926,6 @@
    "from": [
     3,
     6,
-    -5
-   ],
-   "to": [
-    3,
-    6,
-    -5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    3,
-    6,
     5
    ],
    "to": [
@@ -3946,7 +3946,7 @@
     0,
     -5
    ],
-   "state": "minecraft:stone"
+   "state": "minecraft:netherrack"
   },
   {
    "from": [
@@ -3959,7 +3959,7 @@
     0,
     5
    ],
-   "state": "minecraft:stone"
+   "state": "minecraft:soul_sand"
   },
   {
    "from": [
@@ -3983,35 +3983,35 @@
    "to": [
     4,
     3,
-    5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    4,
-    6,
-    -5
-   ],
-   "to": [
-    4,
-    6,
-    -5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    4,
-    6,
-    5
-   ],
-   "to": [
-    4,
-    6,
     5
    ],
    "state": "minecraft:netherrack"
+  },
+  {
+   "from": [
+    4,
+    6,
+    -5
+   ],
+   "to": [
+    4,
+    6,
+    -5
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    4,
+    6,
+    5
+   ],
+   "to": [
+    4,
+    6,
+    5
+   ],
+   "state": "minecraft:stone"
   },
   {
    "from": [
@@ -4024,20 +4024,20 @@
     0,
     -5
    ],
-   "state": "minecraft:soul_sand"
+   "state": "minecraft:netherrack"
   },
   {
    "from": [
-    5,
-    0,
-    -4
-   ],
-   "to": [
     5,
     0,
     -4
    ],
-   "state": "minecraft:stone"
+   "to": [
+    5,
+    0,
+    -4
+   ],
+   "state": "minecraft:soul_sand"
   },
   {
    "from": [
@@ -4063,7 +4063,7 @@
     0,
     -2
    ],
-   "state": "minecraft:stone"
+   "state": "minecraft:netherrack"
   },
   {
    "from": [
@@ -4076,7 +4076,7 @@
     0,
     -1
    ],
-   "state": "minecraft:stone"
+   "state": "minecraft:soul_sand"
   },
   {
    "from": [
@@ -4102,7 +4102,7 @@
     0,
     1
    ],
-   "state": "minecraft:stone"
+   "state": "minecraft:netherrack"
   },
   {
    "from": [
@@ -4115,7 +4115,7 @@
     0,
     2
    ],
-   "state": "minecraft:stone"
+   "state": "minecraft:soul_sand"
   },
   {
    "from": [
@@ -4154,7 +4154,7 @@
     0,
     5
    ],
-   "state": "minecraft:stone"
+   "state": "minecraft:netherrack"
   },
   {
    "from": [
@@ -4167,7 +4167,7 @@
     3,
     -5
    ],
-   "state": "minecraft:stone"
+   "state": "minecraft:soul_sand"
   },
   {
    "from": [
@@ -4180,7 +4180,7 @@
     3,
     -4
    ],
-   "state": "minecraft:stone"
+   "state": "minecraft:netherrack"
   },
   {
    "from": [
@@ -4193,7 +4193,7 @@
     3,
     -3
    ],
-   "state": "minecraft:stone"
+   "state": "minecraft:soul_sand"
   },
   {
    "from": [
@@ -4206,7 +4206,7 @@
     3,
     -2
    ],
-   "state": "minecraft:stone"
+   "state": "minecraft:netherrack"
   },
   {
    "from": [
@@ -4219,657 +4219,7 @@
     3,
     -1
    ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    5,
-    3,
-    0
-   ],
-   "to": [
-    5,
-    3,
-    0
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    5,
-    3,
-    1
-   ],
-   "to": [
-    5,
-    3,
-    1
-   ],
-   "state": "minecraft:netherrack"
-  },
-  {
-   "from": [
-    5,
-    3,
-    2
-   ],
-   "to": [
-    5,
-    3,
-    2
-   ],
    "state": "minecraft:soul_sand"
-  },
-  {
-   "from": [
-    5,
-    3,
-    3
-   ],
-   "to": [
-    5,
-    3,
-    3
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    5,
-    3,
-    4
-   ],
-   "to": [
-    5,
-    3,
-    4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    5,
-    3,
-    5
-   ],
-   "to": [
-    5,
-    3,
-    5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    5,
-    6,
-    -5
-   ],
-   "to": [
-    5,
-    6,
-    -5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    5,
-    6,
-    -4
-   ],
-   "to": [
-    5,
-    6,
-    -4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    5,
-    6,
-    -3
-   ],
-   "to": [
-    5,
-    6,
-    -3
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    5,
-    6,
-    -2
-   ],
-   "to": [
-    5,
-    6,
-    -2
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    5,
-    6,
-    -1
-   ],
-   "to": [
-    5,
-    6,
-    -1
-   ],
-   "state": "minecraft:netherrack"
-  },
-  {
-   "from": [
-    5,
-    6,
-    0
-   ],
-   "to": [
-    5,
-    6,
-    0
-   ],
-   "state": "minecraft:soul_sand"
-  },
-  {
-   "from": [
-    5,
-    6,
-    1
-   ],
-   "to": [
-    5,
-    6,
-    1
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    5,
-    6,
-    2
-   ],
-   "to": [
-    5,
-    6,
-    2
-   ],
-   "state": "minecraft:netherrack"
-  },
-  {
-   "from": [
-    5,
-    6,
-    3
-   ],
-   "to": [
-    5,
-    6,
-    3
-   ],
-   "state": "minecraft:soul_sand"
-  },
-  {
-   "from": [
-    5,
-    6,
-    4
-   ],
-   "to": [
-    5,
-    6,
-    4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    5,
-    6,
-    5
-   ],
-   "to": [
-    5,
-    6,
-    5
-   ],
-   "state": "minecraft:netherrack"
-  },
-  {
-   "from": [
-    -6,
-    0,
-    -6
-   ],
-   "to": [
-    -6,
-    0,
-    -6
-   ],
-   "state": "minecraft:soul_sand"
-  },
-  {
-   "from": [
-    -6,
-    0,
-    -5
-   ],
-   "to": [
-    -6,
-    0,
-    -5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -6,
-    0,
-    -4
-   ],
-   "to": [
-    -6,
-    0,
-    -4
-   ],
-   "state": "minecraft:netherrack"
-  },
-  {
-   "from": [
-    -6,
-    0,
-    -3
-   ],
-   "to": [
-    -6,
-    0,
-    -3
-   ],
-   "state": "minecraft:soul_sand"
-  },
-  {
-   "from": [
-    -6,
-    0,
-    -2
-   ],
-   "to": [
-    -6,
-    0,
-    -2
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -6,
-    0,
-    -1
-   ],
-   "to": [
-    -6,
-    0,
-    -1
-   ],
-   "state": "minecraft:netherrack"
-  },
-  {
-   "from": [
-    -6,
-    0,
-    0
-   ],
-   "to": [
-    -6,
-    0,
-    0
-   ],
-   "state": "minecraft:soul_sand"
-  },
-  {
-   "from": [
-    -6,
-    0,
-    1
-   ],
-   "to": [
-    -6,
-    0,
-    1
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -6,
-    0,
-    2
-   ],
-   "to": [
-    -6,
-    0,
-    2
-   ],
-   "state": "minecraft:netherrack"
-  },
-  {
-   "from": [
-    -6,
-    0,
-    3
-   ],
-   "to": [
-    -6,
-    0,
-    3
-   ],
-   "state": "minecraft:soul_sand"
-  },
-  {
-   "from": [
-    -6,
-    0,
-    4
-   ],
-   "to": [
-    -6,
-    0,
-    4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -6,
-    0,
-    5
-   ],
-   "to": [
-    -6,
-    0,
-    5
-   ],
-   "state": "minecraft:netherrack"
-  },
-  {
-   "from": [
-    -6,
-    0,
-    6
-   ],
-   "to": [
-    -6,
-    0,
-    6
-   ],
-   "state": "minecraft:soul_sand"
-  },
-  {
-   "from": [
-    -6,
-    3,
-    -6
-   ],
-   "to": [
-    -6,
-    3,
-    -6
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -6,
-    3,
-    -5
-   ],
-   "to": [
-    -6,
-    3,
-    -5
-   ],
-   "state": "minecraft:netherrack"
-  },
-  {
-   "from": [
-    -6,
-    3,
-    -4
-   ],
-   "to": [
-    -6,
-    3,
-    -4
-   ],
-   "state": "minecraft:soul_sand"
-  },
-  {
-   "from": [
-    -6,
-    3,
-    -3
-   ],
-   "to": [
-    -6,
-    3,
-    -3
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -6,
-    3,
-    -2
-   ],
-   "to": [
-    -6,
-    3,
-    -2
-   ],
-   "state": "minecraft:netherrack"
-  },
-  {
-   "from": [
-    -6,
-    3,
-    -1
-   ],
-   "to": [
-    -6,
-    3,
-    -1
-   ],
-   "state": "minecraft:soul_sand"
-  },
-  {
-   "from": [
-    -6,
-    3,
-    0
-   ],
-   "to": [
-    -6,
-    3,
-    0
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -6,
-    3,
-    1
-   ],
-   "to": [
-    -6,
-    3,
-    1
-   ],
-   "state": "minecraft:netherrack"
-  },
-  {
-   "from": [
-    -6,
-    3,
-    2
-   ],
-   "to": [
-    -6,
-    3,
-    2
-   ],
-   "state": "minecraft:soul_sand"
-  },
-  {
-   "from": [
-    -6,
-    3,
-    3
-   ],
-   "to": [
-    -6,
-    3,
-    3
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -6,
-    3,
-    4
-   ],
-   "to": [
-    -6,
-    3,
-    4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -6,
-    3,
-    5
-   ],
-   "to": [
-    -6,
-    3,
-    5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -6,
-    3,
-    6
-   ],
-   "to": [
-    -6,
-    3,
-    6
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -6,
-    6,
-    -6
-   ],
-   "to": [
-    -6,
-    6,
-    -6
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -6,
-    6,
-    -5
-   ],
-   "to": [
-    -6,
-    6,
-    -5
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -6,
-    6,
-    -4
-   ],
-   "to": [
-    -6,
-    6,
-    -4
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -6,
-    6,
-    -3
-   ],
-   "to": [
-    -6,
-    6,
-    -3
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -6,
-    6,
-    -2
-   ],
-   "to": [
-    -6,
-    6,
-    -2
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -6,
-    6,
-    -1
-   ],
-   "to": [
-    -6,
-    6,
-    -1
-   ],
-   "state": "minecraft:stone"
-  },
-  {
-   "from": [
-    -6,
-    6,
-    0
-   ],
-   "to": [
-    -6,
-    6,
-    0
-   ],
-   "state": "minecraft:stone"
   },
   {
    "from": [
@@ -4999,44 +4349,18 @@
     4,
     -1
    ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -3,
-    4,
-    0
-   ],
-   "to": [
-    -3,
-    4,
-    0
-   ],
-   "state": "minecraft:nether_portal[axis=z]"
-  },
-  {
-   "from": [
-    -3,
-    4,
-    1
-   ],
-   "to": [
-    -3,
-    4,
-    1
-   ],
    "state": "minecraft:candle[candles=1,lit=true]"
   },
   {
    "from": [
     -3,
     4,
-    2
+    0
    ],
    "to": [
     -3,
     4,
-    2
+    0
    ],
    "state": "minecraft:candle[candles=4,lit=true]"
   },
@@ -5044,6 +4368,32 @@
    "from": [
     -3,
     4,
+    1
+   ],
+   "to": [
+    -3,
+    4,
+    1
+   ],
+   "state": "minecraft:candle_cake[lit=true]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    2
+   ],
+   "to": [
+    -3,
+    4,
+    2
+   ],
+   "state": "minecraft:respawn_anchor[charges=1]"
+  },
+  {
+   "from": [
+    -3,
+    4,
     3
    ],
    "to": [
@@ -5051,44 +4401,18 @@
     4,
     3
    ],
-   "state": "minecraft:candle_cake[lit=true]"
-  },
-  {
-   "from": [
-    -3,
-    7,
-    -3
-   ],
-   "to": [
-    -3,
-    7,
-    -3
-   ],
-   "state": "minecraft:respawn_anchor[charges=1]"
-  },
-  {
-   "from": [
-    -3,
-    7,
-    -2
-   ],
-   "to": [
-    -3,
-    7,
-    -2
-   ],
    "state": "minecraft:respawn_anchor[charges=4]"
   },
   {
    "from": [
     -3,
     7,
-    -1
+    -3
    ],
    "to": [
     -3,
     7,
-    -1
+    -3
    ],
    "state": "minecraft:respawn_anchor[charges=0]"
   },
@@ -5096,12 +4420,12 @@
    "from": [
     -3,
     7,
-    0
+    -2
    ],
    "to": [
     -3,
     7,
-    0
+    -2
    ],
    "state": "minecraft:dried_ghast[hydration=0]"
   },
@@ -5109,12 +4433,12 @@
    "from": [
     -3,
     7,
-    1
+    -1
    ],
    "to": [
     -3,
     7,
-    1
+    -1
    ],
    "state": "minecraft:dried_ghast[hydration=3]"
   },
@@ -5122,64 +4446,51 @@
    "from": [
     -3,
     7,
-    2
+    0
    ],
    "to": [
     -3,
     7,
-    2
-   ],
-   "state": "minecraft:dried_ghast[hydration=2,waterlogged=true]"
-  },
-  {
-   "from": [
-    -3,
-    7,
-    3
-   ],
-   "to": [
-    -3,
-    7,
-    3
+    0
    ],
    "state": "minecraft:trial_spawner"
   },
   {
    "from": [
-    -2,
-    1,
-    -3
+    -3,
+    7,
+    1
    ],
    "to": [
-    -2,
-    1,
-    -3
+    -3,
+    7,
+    1
    ],
    "state": "minecraft:magma_block"
   },
   {
    "from": [
-    -2,
-    1,
-    -2
+    -3,
+    7,
+    2
    ],
    "to": [
-    -2,
-    1,
-    -2
+    -3,
+    7,
+    2
    ],
    "state": "minecraft:lantern"
   },
   {
    "from": [
-    -2,
-    1,
-    -1
+    -3,
+    7,
+    3
    ],
    "to": [
-    -2,
-    1,
-    -1
+    -3,
+    7,
+    3
    ],
    "state": "minecraft:end_portal"
   },
@@ -5187,12 +4498,12 @@
    "from": [
     -2,
     1,
-    0
+    -3
    ],
    "to": [
     -2,
     1,
-    0
+    -3
    ],
    "state": "minecraft:enchanting_table"
   },
@@ -5200,12 +4511,12 @@
    "from": [
     -2,
     1,
-    1
+    -2
    ],
    "to": [
     -2,
     1,
-    1
+    -2
    ],
    "state": "minecraft:brewing_stand"
   },
@@ -5213,12 +4524,12 @@
    "from": [
     -2,
     1,
-    2
+    -1
    ],
    "to": [
     -2,
     1,
-    2
+    -1
    ],
    "state": "minecraft:beacon"
   },
@@ -5226,6 +4537,45 @@
    "from": [
     -2,
     1,
+    0
+   ],
+   "to": [
+    -2,
+    1,
+    0
+   ],
+   "state": "minecraft:conduit"
+  },
+  {
+   "from": [
+    -2,
+    1,
+    1
+   ],
+   "to": [
+    -2,
+    1,
+    1
+   ],
+   "state": "minecraft:lava_cauldron"
+  },
+  {
+   "from": [
+    -2,
+    1,
+    2
+   ],
+   "to": [
+    -2,
+    1,
+    2
+   ],
+   "state": "minecraft:water_cauldron[level=3]"
+  },
+  {
+   "from": [
+    -2,
+    1,
     3
    ],
    "to": [
@@ -5233,70 +4583,31 @@
     1,
     3
    ],
-   "state": "minecraft:conduit"
-  },
-  {
-   "from": [
-    -2,
-    4,
-    -3
-   ],
-   "to": [
-    -2,
-    4,
-    -3
-   ],
-   "state": "minecraft:lava_cauldron"
-  },
-  {
-   "from": [
-    -2,
-    4,
-    3
-   ],
-   "to": [
-    -2,
-    4,
-    3
-   ],
-   "state": "minecraft:water_cauldron[level=3]"
-  },
-  {
-   "from": [
-    -2,
-    7,
-    -3
-   ],
-   "to": [
-    -2,
-    7,
-    -3
-   ],
    "state": "minecraft:fire"
   },
   {
    "from": [
     -2,
-    7,
-    -2
+    4,
+    -3
    ],
    "to": [
     -2,
-    7,
-    -2
+    4,
+    -3
    ],
    "state": "minecraft:soul_fire"
   },
   {
    "from": [
     -2,
-    7,
-    -1
+    4,
+    3
    ],
    "to": [
     -2,
-    7,
-    -1
+    4,
+    3
    ],
    "state": "minecraft:campfire[lit=true]"
   },
@@ -5304,12 +4615,12 @@
    "from": [
     -2,
     7,
-    0
+    -3
    ],
    "to": [
     -2,
     7,
-    0
+    -3
    ],
    "state": "minecraft:soul_campfire[lit=true]"
   },
@@ -5317,12 +4628,12 @@
    "from": [
     -2,
     7,
-    1
+    -2
    ],
    "to": [
     -2,
     7,
-    1
+    -2
    ],
    "state": "minecraft:campfire[lit=false]"
   },
@@ -5330,12 +4641,12 @@
    "from": [
     -2,
     7,
-    2
+    -1
    ],
    "to": [
     -2,
     7,
-    2
+    -1
    ],
    "state": "minecraft:furnace[lit=true,facing=north]"
   },
@@ -5343,6 +4654,45 @@
    "from": [
     -2,
     7,
+    0
+   ],
+   "to": [
+    -2,
+    7,
+    0
+   ],
+   "state": "minecraft:blast_furnace[lit=true,facing=north]"
+  },
+  {
+   "from": [
+    -2,
+    7,
+    1
+   ],
+   "to": [
+    -2,
+    7,
+    1
+   ],
+   "state": "minecraft:smoker[lit=true,facing=north]"
+  },
+  {
+   "from": [
+    -2,
+    7,
+    2
+   ],
+   "to": [
+    -2,
+    7,
+    2
+   ],
+   "state": "minecraft:furnace[lit=false]"
+  },
+  {
+   "from": [
+    -2,
+    7,
     3
    ],
    "to": [
@@ -5350,83 +4700,18 @@
     7,
     3
    ],
-   "state": "minecraft:blast_furnace[lit=true,facing=north]"
-  },
-  {
-   "from": [
-    -1,
-    1,
-    -3
-   ],
-   "to": [
-    -1,
-    1,
-    -3
-   ],
-   "state": "minecraft:smoker[lit=true,facing=north]"
-  },
-  {
-   "from": [
-    -1,
-    1,
-    -2
-   ],
-   "to": [
-    -1,
-    1,
-    -2
-   ],
-   "state": "minecraft:furnace[lit=false]"
-  },
-  {
-   "from": [
-    -1,
-    1,
-    -1
-   ],
-   "to": [
-    -1,
-    1,
-    -1
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -1,
-    1,
-    0
-   ],
-   "to": [
-    -1,
-    1,
-    0
-   ],
-   "state": "minecraft:nether_portal[axis=z]"
-  },
-  {
-   "from": [
-    -1,
-    1,
-    1
-   ],
-   "to": [
-    -1,
-    1,
-    1
-   ],
    "state": "minecraft:candle[candles=1,lit=true]"
   },
   {
    "from": [
     -1,
     1,
-    2
+    -3
    ],
    "to": [
     -1,
     1,
-    2
+    -3
    ],
    "state": "minecraft:candle[candles=4,lit=true]"
   },
@@ -5434,6 +4719,71 @@
    "from": [
     -1,
     1,
+    -2
+   ],
+   "to": [
+    -1,
+    1,
+    -2
+   ],
+   "state": "minecraft:candle_cake[lit=true]"
+  },
+  {
+   "from": [
+    -1,
+    1,
+    -1
+   ],
+   "to": [
+    -1,
+    1,
+    -1
+   ],
+   "state": "minecraft:respawn_anchor[charges=1]"
+  },
+  {
+   "from": [
+    -1,
+    1,
+    0
+   ],
+   "to": [
+    -1,
+    1,
+    0
+   ],
+   "state": "minecraft:respawn_anchor[charges=4]"
+  },
+  {
+   "from": [
+    -1,
+    1,
+    1
+   ],
+   "to": [
+    -1,
+    1,
+    1
+   ],
+   "state": "minecraft:respawn_anchor[charges=0]"
+  },
+  {
+   "from": [
+    -1,
+    1,
+    2
+   ],
+   "to": [
+    -1,
+    1,
+    2
+   ],
+   "state": "minecraft:dried_ghast[hydration=0]"
+  },
+  {
+   "from": [
+    -1,
+    1,
     3
    ],
    "to": [
@@ -5441,109 +4791,31 @@
     1,
     3
    ],
-   "state": "minecraft:candle_cake[lit=true]"
-  },
-  {
-   "from": [
-    -1,
-    4,
-    -3
-   ],
-   "to": [
-    -1,
-    4,
-    -3
-   ],
-   "state": "minecraft:respawn_anchor[charges=1]"
-  },
-  {
-   "from": [
-    -1,
-    4,
-    3
-   ],
-   "to": [
-    -1,
-    4,
-    3
-   ],
-   "state": "minecraft:respawn_anchor[charges=4]"
-  },
-  {
-   "from": [
-    -1,
-    7,
-    -3
-   ],
-   "to": [
-    -1,
-    7,
-    -3
-   ],
-   "state": "minecraft:respawn_anchor[charges=0]"
-  },
-  {
-   "from": [
-    -1,
-    7,
-    -2
-   ],
-   "to": [
-    -1,
-    7,
-    -2
-   ],
-   "state": "minecraft:dried_ghast[hydration=0]"
-  },
-  {
-   "from": [
-    -1,
-    7,
-    -1
-   ],
-   "to": [
-    -1,
-    7,
-    -1
-   ],
    "state": "minecraft:dried_ghast[hydration=3]"
   },
   {
    "from": [
     -1,
-    7,
-    0
+    4,
+    -3
    ],
    "to": [
     -1,
-    7,
-    0
-   ],
-   "state": "minecraft:dried_ghast[hydration=2,waterlogged=true]"
-  },
-  {
-   "from": [
-    -1,
-    7,
-    1
-   ],
-   "to": [
-    -1,
-    7,
-    1
+    4,
+    -3
    ],
    "state": "minecraft:trial_spawner"
   },
   {
    "from": [
     -1,
-    7,
-    2
+    4,
+    3
    ],
    "to": [
     -1,
-    7,
-    2
+    4,
+    3
    ],
    "state": "minecraft:magma_block"
   },
@@ -5551,90 +4823,90 @@
    "from": [
     -1,
     7,
-    3
+    -3
    ],
    "to": [
     -1,
     7,
-    3
+    -3
    ],
    "state": "minecraft:lantern"
   },
   {
    "from": [
-    0,
-    1,
-    -3
+    -1,
+    7,
+    -2
    ],
    "to": [
-    0,
-    1,
-    -3
+    -1,
+    7,
+    -2
    ],
    "state": "minecraft:end_portal"
   },
   {
    "from": [
-    0,
-    1,
-    -2
+    -1,
+    7,
+    -1
    ],
    "to": [
-    0,
-    1,
-    -2
+    -1,
+    7,
+    -1
    ],
    "state": "minecraft:enchanting_table"
   },
   {
    "from": [
-    0,
-    1,
-    -1
+    -1,
+    7,
+    0
    ],
    "to": [
-    0,
-    1,
-    -1
+    -1,
+    7,
+    0
    ],
    "state": "minecraft:brewing_stand"
   },
   {
    "from": [
-    0,
-    1,
-    0
+    -1,
+    7,
+    1
    ],
    "to": [
-    0,
-    1,
-    0
+    -1,
+    7,
+    1
    ],
    "state": "minecraft:beacon"
   },
   {
    "from": [
-    0,
-    1,
-    1
+    -1,
+    7,
+    2
    ],
    "to": [
-    0,
-    1,
-    1
+    -1,
+    7,
+    2
    ],
    "state": "minecraft:conduit"
   },
   {
    "from": [
-    0,
-    1,
-    2
+    -1,
+    7,
+    3
    ],
    "to": [
-    0,
-    1,
-    2
+    -1,
+    7,
+    3
    ],
    "state": "minecraft:lava_cauldron"
   },
@@ -5642,6 +4914,84 @@
    "from": [
     0,
     1,
+    -3
+   ],
+   "to": [
+    0,
+    1,
+    -3
+   ],
+   "state": "minecraft:water_cauldron[level=3]"
+  },
+  {
+   "from": [
+    0,
+    1,
+    -2
+   ],
+   "to": [
+    0,
+    1,
+    -2
+   ],
+   "state": "minecraft:fire"
+  },
+  {
+   "from": [
+    0,
+    1,
+    -1
+   ],
+   "to": [
+    0,
+    1,
+    -1
+   ],
+   "state": "minecraft:soul_fire"
+  },
+  {
+   "from": [
+    0,
+    1,
+    0
+   ],
+   "to": [
+    0,
+    1,
+    0
+   ],
+   "state": "minecraft:campfire[lit=true]"
+  },
+  {
+   "from": [
+    0,
+    1,
+    1
+   ],
+   "to": [
+    0,
+    1,
+    1
+   ],
+   "state": "minecraft:soul_campfire[lit=true]"
+  },
+  {
+   "from": [
+    0,
+    1,
+    2
+   ],
+   "to": [
+    0,
+    1,
+    2
+   ],
+   "state": "minecraft:campfire[lit=false]"
+  },
+  {
+   "from": [
+    0,
+    1,
     3
    ],
    "to": [
@@ -5649,109 +4999,31 @@
     1,
     3
    ],
-   "state": "minecraft:water_cauldron[level=3]"
-  },
-  {
-   "from": [
-    0,
-    4,
-    -3
-   ],
-   "to": [
-    0,
-    4,
-    -3
-   ],
-   "state": "minecraft:fire"
-  },
-  {
-   "from": [
-    0,
-    4,
-    3
-   ],
-   "to": [
-    0,
-    4,
-    3
-   ],
-   "state": "minecraft:soul_fire"
-  },
-  {
-   "from": [
-    0,
-    7,
-    -3
-   ],
-   "to": [
-    0,
-    7,
-    -3
-   ],
-   "state": "minecraft:campfire[lit=true]"
-  },
-  {
-   "from": [
-    0,
-    7,
-    -2
-   ],
-   "to": [
-    0,
-    7,
-    -2
-   ],
-   "state": "minecraft:soul_campfire[lit=true]"
-  },
-  {
-   "from": [
-    0,
-    7,
-    -1
-   ],
-   "to": [
-    0,
-    7,
-    -1
-   ],
-   "state": "minecraft:campfire[lit=false]"
-  },
-  {
-   "from": [
-    0,
-    7,
-    0
-   ],
-   "to": [
-    0,
-    7,
-    0
-   ],
    "state": "minecraft:furnace[lit=true,facing=north]"
   },
   {
    "from": [
     0,
-    7,
-    1
+    4,
+    -3
    ],
    "to": [
     0,
-    7,
-    1
+    4,
+    -3
    ],
    "state": "minecraft:blast_furnace[lit=true,facing=north]"
   },
   {
    "from": [
     0,
-    7,
-    2
+    4,
+    3
    ],
    "to": [
     0,
-    7,
-    2
+    4,
+    3
    ],
    "state": "minecraft:smoker[lit=true,facing=north]"
   },
@@ -5759,6 +5031,84 @@
    "from": [
     0,
     7,
+    -3
+   ],
+   "to": [
+    0,
+    7,
+    -3
+   ],
+   "state": "minecraft:furnace[lit=false]"
+  },
+  {
+   "from": [
+    0,
+    7,
+    -2
+   ],
+   "to": [
+    0,
+    7,
+    -2
+   ],
+   "state": "minecraft:candle[candles=1,lit=true]"
+  },
+  {
+   "from": [
+    0,
+    7,
+    -1
+   ],
+   "to": [
+    0,
+    7,
+    -1
+   ],
+   "state": "minecraft:candle[candles=4,lit=true]"
+  },
+  {
+   "from": [
+    0,
+    7,
+    0
+   ],
+   "to": [
+    0,
+    7,
+    0
+   ],
+   "state": "minecraft:candle_cake[lit=true]"
+  },
+  {
+   "from": [
+    0,
+    7,
+    1
+   ],
+   "to": [
+    0,
+    7,
+    1
+   ],
+   "state": "minecraft:respawn_anchor[charges=1]"
+  },
+  {
+   "from": [
+    0,
+    7,
+    2
+   ],
+   "to": [
+    0,
+    7,
+    2
+   ],
+   "state": "minecraft:respawn_anchor[charges=4]"
+  },
+  {
+   "from": [
+    0,
+    7,
     3
    ],
    "to": [
@@ -5766,160 +5116,43 @@
     7,
     3
    ],
-   "state": "minecraft:furnace[lit=false]"
-  },
-  {
-   "from": [
-    1,
-    1,
-    -3
-   ],
-   "to": [
-    1,
-    1,
-    -3
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    1,
-    1,
-    -2
-   ],
-   "to": [
-    1,
-    1,
-    -2
-   ],
-   "state": "minecraft:nether_portal[axis=z]"
-  },
-  {
-   "from": [
-    1,
-    1,
-    -1
-   ],
-   "to": [
-    1,
-    1,
-    -1
-   ],
-   "state": "minecraft:candle[candles=1,lit=true]"
-  },
-  {
-   "from": [
-    1,
-    1,
-    0
-   ],
-   "to": [
-    1,
-    1,
-    0
-   ],
-   "state": "minecraft:candle[candles=4,lit=true]"
-  },
-  {
-   "from": [
-    1,
-    1,
-    1
-   ],
-   "to": [
-    1,
-    1,
-    1
-   ],
-   "state": "minecraft:candle_cake[lit=true]"
-  },
-  {
-   "from": [
-    1,
-    1,
-    2
-   ],
-   "to": [
-    1,
-    1,
-    2
-   ],
-   "state": "minecraft:respawn_anchor[charges=1]"
-  },
-  {
-   "from": [
-    1,
-    1,
-    3
-   ],
-   "to": [
-    1,
-    1,
-    3
-   ],
-   "state": "minecraft:respawn_anchor[charges=4]"
-  },
-  {
-   "from": [
-    1,
-    4,
-    -3
-   ],
-   "to": [
-    1,
-    4,
-    -3
-   ],
    "state": "minecraft:respawn_anchor[charges=0]"
   },
   {
    "from": [
     1,
-    4,
-    3
+    1,
+    -3
    ],
    "to": [
     1,
-    4,
-    3
+    1,
+    -3
    ],
    "state": "minecraft:dried_ghast[hydration=0]"
   },
   {
    "from": [
     1,
-    7,
-    -3
+    1,
+    -2
    ],
    "to": [
     1,
-    7,
-    -3
+    1,
+    -2
    ],
    "state": "minecraft:dried_ghast[hydration=3]"
   },
   {
    "from": [
     1,
-    7,
-    -2
-   ],
-   "to": [
     1,
-    7,
-    -2
-   ],
-   "state": "minecraft:dried_ghast[hydration=2,waterlogged=true]"
-  },
-  {
-   "from": [
-    1,
-    7,
     -1
    ],
    "to": [
     1,
-    7,
+    1,
     -1
    ],
    "state": "minecraft:trial_spawner"
@@ -5927,12 +5160,12 @@
   {
    "from": [
     1,
-    7,
+    1,
     0
    ],
    "to": [
     1,
-    7,
+    1,
     0
    ],
    "state": "minecraft:magma_block"
@@ -5940,12 +5173,12 @@
   {
    "from": [
     1,
-    7,
+    1,
     1
    ],
    "to": [
     1,
-    7,
+    1,
     1
    ],
    "state": "minecraft:lantern"
@@ -5953,12 +5186,12 @@
   {
    "from": [
     1,
-    7,
+    1,
     2
    ],
    "to": [
     1,
-    7,
+    1,
     2
    ],
    "state": "minecraft:end_portal"
@@ -5966,129 +5199,129 @@
   {
    "from": [
     1,
-    7,
+    1,
     3
    ],
    "to": [
     1,
-    7,
+    1,
     3
    ],
    "state": "minecraft:enchanting_table"
   },
   {
    "from": [
-    2,
     1,
+    4,
     -3
    ],
    "to": [
-    2,
     1,
+    4,
     -3
    ],
    "state": "minecraft:brewing_stand"
   },
   {
    "from": [
-    2,
     1,
-    -2
+    4,
+    3
    ],
    "to": [
-    2,
     1,
-    -2
+    4,
+    3
    ],
    "state": "minecraft:lava_cauldron"
   },
   {
    "from": [
-    2,
     1,
-    -1
+    7,
+    -3
    ],
    "to": [
-    2,
     1,
-    -1
+    7,
+    -3
    ],
    "state": "minecraft:water_cauldron[level=3]"
   },
   {
    "from": [
-    2,
     1,
-    0
+    7,
+    -2
    ],
    "to": [
-    2,
     1,
-    0
+    7,
+    -2
    ],
    "state": "minecraft:fire"
   },
   {
    "from": [
-    2,
     1,
-    1
+    7,
+    -1
    ],
    "to": [
-    2,
     1,
-    1
+    7,
+    -1
    ],
    "state": "minecraft:soul_fire"
   },
   {
    "from": [
-    2,
     1,
-    2
+    7,
+    0
    ],
    "to": [
-    2,
     1,
-    2
+    7,
+    0
    ],
    "state": "minecraft:campfire[lit=true]"
   },
   {
    "from": [
-    2,
     1,
-    3
+    7,
+    1
    ],
    "to": [
-    2,
     1,
-    3
+    7,
+    1
    ],
    "state": "minecraft:soul_campfire[lit=true]"
   },
   {
    "from": [
-    2,
-    4,
-    -3
+    1,
+    7,
+    2
    ],
    "to": [
-    2,
-    4,
-    -3
+    1,
+    7,
+    2
    ],
    "state": "minecraft:campfire[lit=false]"
   },
   {
    "from": [
-    2,
-    4,
+    1,
+    7,
     3
    ],
    "to": [
-    2,
-    4,
+    1,
+    7,
     3
    ],
    "state": "minecraft:furnace[lit=true,facing=north]"
@@ -6096,12 +5329,12 @@
   {
    "from": [
     2,
-    7,
+    1,
     -3
    ],
    "to": [
     2,
-    7,
+    1,
     -3
    ],
    "state": "minecraft:blast_furnace[lit=true,facing=north]"
@@ -6109,12 +5342,12 @@
   {
    "from": [
     2,
-    7,
+    1,
     -2
    ],
    "to": [
     2,
-    7,
+    1,
     -2
    ],
    "state": "minecraft:smoker[lit=true,facing=north]"
@@ -6122,12 +5355,12 @@
   {
    "from": [
     2,
-    7,
+    1,
     -1
    ],
    "to": [
     2,
-    7,
+    1,
     -1
    ],
    "state": "minecraft:furnace[lit=false]"
@@ -6135,45 +5368,162 @@
   {
    "from": [
     2,
-    7,
+    1,
     0
    ],
    "to": [
     2,
-    7,
+    1,
     0
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    2,
-    7,
-    1
-   ],
-   "to": [
-    2,
-    7,
-    1
-   ],
-   "state": "minecraft:nether_portal[axis=z]"
-  },
-  {
-   "from": [
-    2,
-    7,
-    2
-   ],
-   "to": [
-    2,
-    7,
-    2
    ],
    "state": "minecraft:candle[candles=1,lit=true]"
   },
   {
    "from": [
     2,
+    1,
+    1
+   ],
+   "to": [
+    2,
+    1,
+    1
+   ],
+   "state": "minecraft:candle[candles=4,lit=true]"
+  },
+  {
+   "from": [
+    2,
+    1,
+    2
+   ],
+   "to": [
+    2,
+    1,
+    2
+   ],
+   "state": "minecraft:candle_cake[lit=true]"
+  },
+  {
+   "from": [
+    2,
+    1,
+    3
+   ],
+   "to": [
+    2,
+    1,
+    3
+   ],
+   "state": "minecraft:respawn_anchor[charges=1]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    -3
+   ],
+   "to": [
+    2,
+    4,
+    -3
+   ],
+   "state": "minecraft:respawn_anchor[charges=4]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    3
+   ],
+   "to": [
+    2,
+    4,
+    3
+   ],
+   "state": "minecraft:respawn_anchor[charges=0]"
+  },
+  {
+   "from": [
+    2,
+    7,
+    -3
+   ],
+   "to": [
+    2,
+    7,
+    -3
+   ],
+   "state": "minecraft:dried_ghast[hydration=0]"
+  },
+  {
+   "from": [
+    2,
+    7,
+    -2
+   ],
+   "to": [
+    2,
+    7,
+    -2
+   ],
+   "state": "minecraft:dried_ghast[hydration=3]"
+  },
+  {
+   "from": [
+    2,
+    7,
+    -1
+   ],
+   "to": [
+    2,
+    7,
+    -1
+   ],
+   "state": "minecraft:magma_block"
+  },
+  {
+   "from": [
+    2,
+    7,
+    0
+   ],
+   "to": [
+    2,
+    7,
+    0
+   ],
+   "state": "minecraft:end_portal"
+  },
+  {
+   "from": [
+    2,
+    7,
+    1
+   ],
+   "to": [
+    2,
+    7,
+    1
+   ],
+   "state": "minecraft:enchanting_table"
+  },
+  {
+   "from": [
+    2,
+    7,
+    2
+   ],
+   "to": [
+    2,
+    7,
+    2
+   ],
+   "state": "minecraft:lava_cauldron"
+  },
+  {
+   "from": [
+    2,
     7,
     3
    ],
@@ -6182,413 +5532,413 @@
     7,
     3
    ],
-   "state": "minecraft:candle[candles=4,lit=true]"
-  },
-  {
-   "from": [
-    3,
-    1,
-    -3
-   ],
-   "to": [
-    3,
-    1,
-    -3
-   ],
-   "state": "minecraft:candle_cake[lit=true]"
-  },
-  {
-   "from": [
-    3,
-    1,
-    -2
-   ],
-   "to": [
-    3,
-    1,
-    -2
-   ],
-   "state": "minecraft:respawn_anchor[charges=1]"
-  },
-  {
-   "from": [
-    3,
-    1,
-    -1
-   ],
-   "to": [
-    3,
-    1,
-    -1
-   ],
-   "state": "minecraft:respawn_anchor[charges=4]"
-  },
-  {
-   "from": [
-    3,
-    1,
-    0
-   ],
-   "to": [
-    3,
-    1,
-    0
-   ],
-   "state": "minecraft:respawn_anchor[charges=0]"
-  },
-  {
-   "from": [
-    3,
-    1,
-    1
-   ],
-   "to": [
-    3,
-    1,
-    1
-   ],
-   "state": "minecraft:dried_ghast[hydration=0]"
-  },
-  {
-   "from": [
-    3,
-    1,
-    2
-   ],
-   "to": [
-    3,
-    1,
-    2
-   ],
-   "state": "minecraft:dried_ghast[hydration=3]"
-  },
-  {
-   "from": [
-    3,
-    1,
-    3
-   ],
-   "to": [
-    3,
-    1,
-    3
-   ],
-   "state": "minecraft:dried_ghast[hydration=2,waterlogged=true]"
-  },
-  {
-   "from": [
-    3,
-    4,
-    -3
-   ],
-   "to": [
-    3,
-    4,
-    -3
-   ],
-   "state": "minecraft:magma_block"
-  },
-  {
-   "from": [
-    3,
-    4,
-    -2
-   ],
-   "to": [
-    3,
-    4,
-    -2
-   ],
-   "state": "minecraft:end_portal"
-  },
-  {
-   "from": [
-    3,
-    4,
-    -1
-   ],
-   "to": [
-    3,
-    4,
-    -1
-   ],
-   "state": "minecraft:enchanting_table"
-  },
-  {
-   "from": [
-    3,
-    4,
-    0
-   ],
-   "to": [
-    3,
-    4,
-    0
-   ],
-   "state": "minecraft:lava_cauldron"
-  },
-  {
-   "from": [
-    3,
-    4,
-    1
-   ],
-   "to": [
-    3,
-    4,
-    1
-   ],
    "state": "minecraft:water_cauldron[level=3]"
   },
   {
    "from": [
     3,
-    4,
-    2
+    1,
+    -3
    ],
    "to": [
     3,
-    4,
-    2
+    1,
+    -3
    ],
    "state": "minecraft:fire"
   },
   {
    "from": [
     3,
-    4,
-    3
+    1,
+    -2
    ],
    "to": [
     3,
-    4,
-    3
+    1,
+    -2
    ],
    "state": "minecraft:soul_fire"
   },
   {
    "from": [
     3,
-    7,
-    -3
+    1,
+    -1
    ],
    "to": [
     3,
-    7,
-    -3
+    1,
+    -1
    ],
    "state": "minecraft:campfire[lit=true]"
   },
   {
    "from": [
     3,
-    7,
-    -2
+    1,
+    0
    ],
    "to": [
     3,
-    7,
-    -2
+    1,
+    0
    ],
    "state": "minecraft:soul_campfire[lit=true]"
   },
   {
    "from": [
     3,
-    7,
-    -1
+    1,
+    1
    ],
    "to": [
     3,
-    7,
-    -1
+    1,
+    1
    ],
    "state": "minecraft:campfire[lit=false]"
   },
   {
    "from": [
     3,
-    7,
-    0
+    1,
+    2
    ],
    "to": [
     3,
-    7,
-    0
+    1,
+    2
    ],
    "state": "minecraft:furnace[lit=true,facing=north]"
   },
   {
    "from": [
     3,
-    7,
-    1
+    1,
+    3
    ],
    "to": [
     3,
-    7,
-    1
+    1,
+    3
    ],
    "state": "minecraft:blast_furnace[lit=true,facing=north]"
   },
   {
    "from": [
     3,
-    7,
-    2
+    4,
+    -3
    ],
    "to": [
     3,
-    7,
-    2
+    4,
+    -3
    ],
    "state": "minecraft:smoker[lit=true,facing=north]"
   },
   {
    "from": [
     3,
-    7,
-    3
+    4,
+    -2
    ],
    "to": [
     3,
-    7,
-    3
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -4,
-    1,
-    -4
-   ],
-   "to": [
-    -4,
-    1,
-    -4
-   ],
-   "state": "minecraft:nether_portal[axis=z]"
-  },
-  {
-   "from": [
-    -4,
-    1,
-    -3
-   ],
-   "to": [
-    -4,
-    1,
-    -3
+    4,
+    -2
    ],
    "state": "minecraft:candle[candles=1,lit=true]"
   },
   {
    "from": [
-    -4,
-    1,
-    -2
+    3,
+    4,
+    -1
    ],
    "to": [
-    -4,
-    1,
-    -2
+    3,
+    4,
+    -1
    ],
    "state": "minecraft:candle[candles=4,lit=true]"
   },
   {
    "from": [
-    -4,
-    1,
-    -1
+    3,
+    4,
+    0
    ],
    "to": [
-    -4,
-    1,
-    -1
+    3,
+    4,
+    0
    ],
    "state": "minecraft:candle_cake[lit=true]"
   },
   {
    "from": [
-    -4,
-    1,
-    0
+    3,
+    4,
+    1
    ],
    "to": [
-    -4,
-    1,
-    0
+    3,
+    4,
+    1
    ],
    "state": "minecraft:respawn_anchor[charges=1]"
   },
   {
    "from": [
-    -4,
-    1,
-    1
+    3,
+    4,
+    2
    ],
    "to": [
-    -4,
-    1,
-    1
+    3,
+    4,
+    2
    ],
    "state": "minecraft:respawn_anchor[charges=4]"
   },
   {
    "from": [
-    -4,
-    1,
-    2
+    3,
+    4,
+    3
    ],
    "to": [
-    -4,
-    1,
-    2
+    3,
+    4,
+    3
    ],
    "state": "minecraft:dried_ghast[hydration=0]"
   },
   {
    "from": [
-    -4,
-    1,
-    3
+    3,
+    7,
+    -3
    ],
    "to": [
-    -4,
-    1,
-    3
+    3,
+    7,
+    -3
    ],
    "state": "minecraft:dried_ghast[hydration=3]"
   },
   {
    "from": [
-    -4,
-    1,
-    4
+    3,
+    7,
+    -2
    ],
    "to": [
-    -4,
-    1,
-    4
-   ],
-   "state": "minecraft:dried_ghast[hydration=2,waterlogged=true]"
-  },
-  {
-   "from": [
-    -4,
-    4,
-    -4
-   ],
-   "to": [
-    -4,
-    4,
-    -4
+    3,
+    7,
+    -2
    ],
    "state": "minecraft:magma_block"
   },
   {
    "from": [
+    3,
+    7,
+    -1
+   ],
+   "to": [
+    3,
+    7,
+    -1
+   ],
+   "state": "minecraft:lava_cauldron"
+  },
+  {
+   "from": [
+    3,
+    7,
+    0
+   ],
+   "to": [
+    3,
+    7,
+    0
+   ],
+   "state": "minecraft:water_cauldron[level=3]"
+  },
+  {
+   "from": [
+    3,
+    7,
+    1
+   ],
+   "to": [
+    3,
+    7,
+    1
+   ],
+   "state": "minecraft:fire"
+  },
+  {
+   "from": [
+    3,
+    7,
+    2
+   ],
+   "to": [
+    3,
+    7,
+    2
+   ],
+   "state": "minecraft:soul_fire"
+  },
+  {
+   "from": [
+    3,
+    7,
+    3
+   ],
+   "to": [
+    3,
+    7,
+    3
+   ],
+   "state": "minecraft:campfire[lit=true]"
+  },
+  {
+   "from": [
+    -4,
+    1,
+    -4
+   ],
+   "to": [
+    -4,
+    1,
+    -4
+   ],
+   "state": "minecraft:soul_campfire[lit=true]"
+  },
+  {
+   "from": [
+    -4,
+    1,
+    -3
+   ],
+   "to": [
+    -4,
+    1,
+    -3
+   ],
+   "state": "minecraft:furnace[lit=true,facing=north]"
+  },
+  {
+   "from": [
+    -4,
+    1,
+    -2
+   ],
+   "to": [
+    -4,
+    1,
+    -2
+   ],
+   "state": "minecraft:blast_furnace[lit=true,facing=north]"
+  },
+  {
+   "from": [
+    -4,
+    1,
+    -1
+   ],
+   "to": [
+    -4,
+    1,
+    -1
+   ],
+   "state": "minecraft:smoker[lit=true,facing=north]"
+  },
+  {
+   "from": [
+    -4,
+    1,
+    0
+   ],
+   "to": [
+    -4,
+    1,
+    0
+   ],
+   "state": "minecraft:candle[candles=1,lit=true]"
+  },
+  {
+   "from": [
+    -4,
+    1,
+    1
+   ],
+   "to": [
+    -4,
+    1,
+    1
+   ],
+   "state": "minecraft:candle[candles=4,lit=true]"
+  },
+  {
+   "from": [
+    -4,
+    1,
+    2
+   ],
+   "to": [
+    -4,
+    1,
+    2
+   ],
+   "state": "minecraft:candle_cake[lit=true]"
+  },
+  {
+   "from": [
+    -4,
+    1,
+    3
+   ],
+   "to": [
+    -4,
+    1,
+    3
+   ],
+   "state": "minecraft:respawn_anchor[charges=1]"
+  },
+  {
+   "from": [
+    -4,
+    1,
+    4
+   ],
+   "to": [
+    -4,
+    1,
+    4
+   ],
+   "state": "minecraft:respawn_anchor[charges=4]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -4
+   ],
+   "to": [
+    -4,
+    4,
+    -4
+   ],
+   "state": "minecraft:dried_ghast[hydration=0]"
+  },
+  {
+   "from": [
     -4,
     4,
     -3
@@ -6597,6 +5947,19 @@
     -4,
     4,
     -3
+   ],
+   "state": "minecraft:dried_ghast[hydration=3]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -2
+   ],
+   "to": [
+    -4,
+    4,
+    -2
    ],
    "state": "minecraft:lava_cauldron"
   },
@@ -6604,12 +5967,12 @@
    "from": [
     -4,
     4,
-    -2
+    -1
    ],
    "to": [
     -4,
     4,
-    -2
+    -1
    ],
    "state": "minecraft:water_cauldron[level=3]"
   },
@@ -6617,12 +5980,12 @@
    "from": [
     -4,
     4,
-    -1
+    0
    ],
    "to": [
     -4,
     4,
-    -1
+    0
    ],
    "state": "minecraft:fire"
   },
@@ -6630,12 +5993,12 @@
    "from": [
     -4,
     4,
-    0
+    1
    ],
    "to": [
     -4,
     4,
-    0
+    1
    ],
    "state": "minecraft:soul_fire"
   },
@@ -6643,12 +6006,12 @@
    "from": [
     -4,
     4,
-    1
+    2
    ],
    "to": [
     -4,
     4,
-    1
+    2
    ],
    "state": "minecraft:campfire[lit=true]"
   },
@@ -6656,12 +6019,12 @@
    "from": [
     -4,
     4,
-    2
+    3
    ],
    "to": [
     -4,
     4,
-    2
+    3
    ],
    "state": "minecraft:soul_campfire[lit=true]"
   },
@@ -6669,25 +6032,25 @@
    "from": [
     -4,
     4,
-    3
+    4
    ],
    "to": [
     -4,
     4,
-    3
+    4
    ],
    "state": "minecraft:furnace[lit=true,facing=north]"
   },
   {
    "from": [
     -4,
-    4,
-    4
+    7,
+    -4
    ],
    "to": [
     -4,
-    4,
-    4
+    7,
+    -4
    ],
    "state": "minecraft:blast_furnace[lit=true,facing=north]"
   },
@@ -6695,12 +6058,12 @@
    "from": [
     -4,
     7,
-    -4
+    -3
    ],
    "to": [
     -4,
     7,
-    -4
+    -3
    ],
    "state": "minecraft:smoker[lit=true,facing=north]"
   },
@@ -6708,38 +6071,12 @@
    "from": [
     -4,
     7,
-    -3
-   ],
-   "to": [
-    -4,
-    7,
-    -3
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -4,
-    7,
     -2
    ],
    "to": [
     -4,
     7,
     -2
-   ],
-   "state": "minecraft:nether_portal[axis=z]"
-  },
-  {
-   "from": [
-    -4,
-    7,
-    -1
-   ],
-   "to": [
-    -4,
-    7,
-    -1
    ],
    "state": "minecraft:candle[candles=1,lit=true]"
   },
@@ -6747,12 +6084,12 @@
    "from": [
     -4,
     7,
-    0
+    -1
    ],
    "to": [
     -4,
     7,
-    0
+    -1
    ],
    "state": "minecraft:candle[candles=4,lit=true]"
   },
@@ -6760,12 +6097,12 @@
    "from": [
     -4,
     7,
-    1
+    0
    ],
    "to": [
     -4,
     7,
-    1
+    0
    ],
    "state": "minecraft:candle_cake[lit=true]"
   },
@@ -6773,12 +6110,12 @@
    "from": [
     -4,
     7,
-    2
+    1
    ],
    "to": [
     -4,
     7,
-    2
+    1
    ],
    "state": "minecraft:respawn_anchor[charges=1]"
   },
@@ -6786,12 +6123,12 @@
    "from": [
     -4,
     7,
-    3
+    2
    ],
    "to": [
     -4,
     7,
-    3
+    2
    ],
    "state": "minecraft:respawn_anchor[charges=4]"
   },
@@ -6799,6 +6136,19 @@
    "from": [
     -4,
     7,
+    3
+   ],
+   "to": [
+    -4,
+    7,
+    3
+   ],
+   "state": "minecraft:dried_ghast[hydration=0]"
+  },
+  {
+   "from": [
+    -4,
+    7,
     4
    ],
    "to": [
@@ -6806,69 +6156,17 @@
     7,
     4
    ],
-   "state": "minecraft:dried_ghast[hydration=0]"
-  },
-  {
-   "from": [
-    -3,
-    1,
-    -4
-   ],
-   "to": [
-    -3,
-    1,
-    -4
-   ],
    "state": "minecraft:dried_ghast[hydration=3]"
   },
   {
    "from": [
     -3,
     1,
-    4
+    -4
    ],
    "to": [
     -3,
     1,
-    4
-   ],
-   "state": "minecraft:dried_ghast[hydration=2,waterlogged=true]"
-  },
-  {
-   "from": [
-    -3,
-    4,
-    -4
-   ],
-   "to": [
-    -3,
-    4,
-    -4
-   ],
-   "state": "minecraft:lava_cauldron"
-  },
-  {
-   "from": [
-    -3,
-    4,
-    4
-   ],
-   "to": [
-    -3,
-    4,
-    4
-   ],
-   "state": "minecraft:water_cauldron[level=3]"
-  },
-  {
-   "from": [
-    -3,
-    7,
-    -4
-   ],
-   "to": [
-    -3,
-    7,
     -4
    ],
    "state": "minecraft:fire"
@@ -6876,6 +6174,58 @@
   {
    "from": [
     -3,
+    1,
+    4
+   ],
+   "to": [
+    -3,
+    1,
+    4
+   ],
+   "state": "minecraft:soul_fire"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -4
+   ],
+   "to": [
+    -3,
+    4,
+    -4
+   ],
+   "state": "minecraft:campfire[lit=true]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    4
+   ],
+   "to": [
+    -3,
+    4,
+    4
+   ],
+   "state": "minecraft:soul_campfire[lit=true]"
+  },
+  {
+   "from": [
+    -3,
+    7,
+    -4
+   ],
+   "to": [
+    -3,
+    7,
+    -4
+   ],
+   "state": "minecraft:furnace[lit=true,facing=north]"
+  },
+  {
+   "from": [
+    -3,
     7,
     4
    ],
@@ -6884,69 +6234,17 @@
     7,
     4
    ],
-   "state": "minecraft:soul_fire"
-  },
-  {
-   "from": [
-    -2,
-    1,
-    -4
-   ],
-   "to": [
-    -2,
-    1,
-    -4
-   ],
-   "state": "minecraft:campfire[lit=true]"
-  },
-  {
-   "from": [
-    -2,
-    1,
-    4
-   ],
-   "to": [
-    -2,
-    1,
-    4
-   ],
-   "state": "minecraft:soul_campfire[lit=true]"
-  },
-  {
-   "from": [
-    -2,
-    4,
-    -4
-   ],
-   "to": [
-    -2,
-    4,
-    -4
-   ],
-   "state": "minecraft:furnace[lit=true,facing=north]"
-  },
-  {
-   "from": [
-    -2,
-    4,
-    4
-   ],
-   "to": [
-    -2,
-    4,
-    4
-   ],
    "state": "minecraft:blast_furnace[lit=true,facing=north]"
   },
   {
    "from": [
     -2,
-    7,
+    1,
     -4
    ],
    "to": [
     -2,
-    7,
+    1,
     -4
    ],
    "state": "minecraft:smoker[lit=true,facing=north]"
@@ -6954,37 +6252,11 @@
   {
    "from": [
     -2,
-    7,
+    1,
     4
    ],
    "to": [
     -2,
-    7,
-    4
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -1,
-    1,
-    -4
-   ],
-   "to": [
-    -1,
-    1,
-    -4
-   ],
-   "state": "minecraft:nether_portal[axis=z]"
-  },
-  {
-   "from": [
-    -1,
-    1,
-    4
-   ],
-   "to": [
-    -1,
     1,
     4
    ],
@@ -6992,12 +6264,12 @@
   },
   {
    "from": [
-    -1,
+    -2,
     4,
     -4
    ],
    "to": [
-    -1,
+    -2,
     4,
     -4
    ],
@@ -7005,12 +6277,12 @@
   },
   {
    "from": [
-    -1,
+    -2,
     4,
     4
    ],
    "to": [
-    -1,
+    -2,
     4,
     4
    ],
@@ -7018,12 +6290,12 @@
   },
   {
    "from": [
-    -1,
+    -2,
     7,
     -4
    ],
    "to": [
-    -1,
+    -2,
     7,
     -4
    ],
@@ -7031,12 +6303,12 @@
   },
   {
    "from": [
-    -1,
+    -2,
     7,
     4
    ],
    "to": [
-    -1,
+    -2,
     7,
     4
    ],
@@ -7044,12 +6316,12 @@
   },
   {
    "from": [
-    0,
+    -1,
     1,
     -4
    ],
    "to": [
-    0,
+    -1,
     1,
     -4
    ],
@@ -7057,12 +6329,12 @@
   },
   {
    "from": [
-    0,
+    -1,
     1,
     4
    ],
    "to": [
-    0,
+    -1,
     1,
     4
    ],
@@ -7070,396 +6342,474 @@
   },
   {
    "from": [
-    0,
+    -1,
     4,
     -4
    ],
    "to": [
-    0,
+    -1,
     4,
     -4
-   ],
-   "state": "minecraft:dried_ghast[hydration=2,waterlogged=true]"
-  },
-  {
-   "from": [
-    0,
-    4,
-    4
-   ],
-   "to": [
-    0,
-    4,
-    4
    ],
    "state": "minecraft:fire"
   },
   {
    "from": [
-    0,
-    7,
-    -4
+    -1,
+    4,
+    4
    ],
    "to": [
-    0,
-    7,
-    -4
+    -1,
+    4,
+    4
    ],
    "state": "minecraft:soul_fire"
   },
   {
    "from": [
-    0,
+    -1,
     7,
-    4
+    -4
    ],
    "to": [
-    0,
+    -1,
     7,
-    4
+    -4
    ],
    "state": "minecraft:campfire[lit=true]"
   },
   {
    "from": [
-    1,
-    1,
-    -4
+    -1,
+    7,
+    4
    ],
    "to": [
-    1,
-    1,
-    -4
+    -1,
+    7,
+    4
    ],
    "state": "minecraft:soul_campfire[lit=true]"
   },
   {
    "from": [
+    0,
     1,
-    1,
-    4
+    -4
    ],
    "to": [
+    0,
     1,
-    1,
-    4
+    -4
    ],
    "state": "minecraft:furnace[lit=true,facing=north]"
   },
   {
    "from": [
+    0,
     1,
-    4,
-    -4
+    4
    ],
    "to": [
+    0,
     1,
-    4,
-    -4
+    4
    ],
    "state": "minecraft:blast_furnace[lit=true,facing=north]"
   },
   {
    "from": [
-    1,
+    0,
     4,
-    4
+    -4
    ],
    "to": [
-    1,
+    0,
     4,
-    4
+    -4
    ],
    "state": "minecraft:smoker[lit=true,facing=north]"
   },
   {
    "from": [
-    1,
-    7,
-    -4
-   ],
-   "to": [
-    1,
-    7,
-    -4
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    1,
-    7,
+    0,
+    4,
     4
    ],
    "to": [
-    1,
-    7,
+    0,
+    4,
     4
-   ],
-   "state": "minecraft:nether_portal[axis=z]"
-  },
-  {
-   "from": [
-    2,
-    1,
-    -4
-   ],
-   "to": [
-    2,
-    1,
-    -4
    ],
    "state": "minecraft:candle[candles=1,lit=true]"
   },
   {
    "from": [
-    2,
-    1,
-    4
+    0,
+    7,
+    -4
    ],
    "to": [
-    2,
-    1,
-    4
+    0,
+    7,
+    -4
    ],
    "state": "minecraft:candle[candles=4,lit=true]"
   },
   {
    "from": [
-    2,
-    4,
-    -4
+    0,
+    7,
+    4
    ],
    "to": [
-    2,
-    4,
-    -4
+    0,
+    7,
+    4
    ],
    "state": "minecraft:candle_cake[lit=true]"
   },
   {
    "from": [
-    2,
-    4,
-    4
+    1,
+    1,
+    -4
    ],
    "to": [
-    2,
-    4,
-    4
+    1,
+    1,
+    -4
    ],
    "state": "minecraft:respawn_anchor[charges=1]"
   },
   {
    "from": [
-    2,
-    7,
-    -4
+    1,
+    1,
+    4
    ],
    "to": [
-    2,
-    7,
-    -4
+    1,
+    1,
+    4
    ],
    "state": "minecraft:respawn_anchor[charges=4]"
   },
   {
    "from": [
-    2,
-    7,
-    4
+    1,
+    4,
+    -4
    ],
    "to": [
-    2,
-    7,
-    4
+    1,
+    4,
+    -4
    ],
    "state": "minecraft:dried_ghast[hydration=0]"
   },
   {
    "from": [
-    3,
     1,
-    -4
+    4,
+    4
    ],
    "to": [
-    3,
     1,
-    -4
+    4,
+    4
    ],
    "state": "minecraft:dried_ghast[hydration=3]"
   },
   {
    "from": [
-    3,
     1,
-    4
-   ],
-   "to": [
-    3,
-    1,
-    4
-   ],
-   "state": "minecraft:dried_ghast[hydration=2,waterlogged=true]"
-  },
-  {
-   "from": [
-    3,
-    4,
+    7,
     -4
    ],
    "to": [
-    3,
-    4,
+    1,
+    7,
     -4
    ],
    "state": "minecraft:fire"
   },
   {
    "from": [
-    3,
-    4,
+    1,
+    7,
     4
    ],
    "to": [
-    3,
-    4,
+    1,
+    7,
     4
    ],
    "state": "minecraft:soul_fire"
   },
   {
    "from": [
-    3,
-    7,
+    2,
+    1,
     -4
    ],
    "to": [
-    3,
-    7,
+    2,
+    1,
     -4
    ],
    "state": "minecraft:campfire[lit=true]"
   },
   {
    "from": [
-    3,
-    7,
+    2,
+    1,
     4
    ],
    "to": [
-    3,
-    7,
+    2,
+    1,
     4
    ],
    "state": "minecraft:soul_campfire[lit=true]"
   },
   {
    "from": [
+    2,
     4,
-    1,
     -4
    ],
    "to": [
+    2,
     4,
-    1,
     -4
    ],
    "state": "minecraft:furnace[lit=true,facing=north]"
   },
   {
    "from": [
+    2,
     4,
-    1,
-    -3
+    4
    ],
    "to": [
+    2,
     4,
-    1,
-    -3
+    4
    ],
    "state": "minecraft:blast_furnace[lit=true,facing=north]"
   },
   {
    "from": [
-    4,
-    1,
-    -2
+    2,
+    7,
+    -4
    ],
    "to": [
-    4,
-    1,
-    -2
+    2,
+    7,
+    -4
    ],
    "state": "minecraft:smoker[lit=true,facing=north]"
   },
   {
    "from": [
-    4,
-    1,
-    -1
+    2,
+    7,
+    4
    ],
    "to": [
-    4,
-    1,
-    -1
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    4,
-    1,
-    0
-   ],
-   "to": [
-    4,
-    1,
-    0
-   ],
-   "state": "minecraft:nether_portal[axis=z]"
-  },
-  {
-   "from": [
-    4,
-    1,
-    1
-   ],
-   "to": [
-    4,
-    1,
-    1
+    2,
+    7,
+    4
    ],
    "state": "minecraft:candle[candles=1,lit=true]"
   },
   {
    "from": [
-    4,
+    3,
     1,
-    2
+    -4
    ],
    "to": [
-    4,
+    3,
     1,
-    2
+    -4
    ],
    "state": "minecraft:candle[candles=4,lit=true]"
   },
   {
    "from": [
-    4,
+    3,
     1,
-    3
+    4
    ],
    "to": [
-    4,
+    3,
     1,
-    3
+    4
    ],
    "state": "minecraft:candle_cake[lit=true]"
   },
   {
    "from": [
+    3,
+    4,
+    -4
+   ],
+   "to": [
+    3,
+    4,
+    -4
+   ],
+   "state": "minecraft:respawn_anchor[charges=1]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    4
+   ],
+   "to": [
+    3,
+    4,
+    4
+   ],
+   "state": "minecraft:respawn_anchor[charges=4]"
+  },
+  {
+   "from": [
+    3,
+    7,
+    -4
+   ],
+   "to": [
+    3,
+    7,
+    -4
+   ],
+   "state": "minecraft:dried_ghast[hydration=0]"
+  },
+  {
+   "from": [
+    3,
+    7,
+    4
+   ],
+   "to": [
+    3,
+    7,
+    4
+   ],
+   "state": "minecraft:dried_ghast[hydration=3]"
+  },
+  {
+   "from": [
+    4,
+    1,
+    -4
+   ],
+   "to": [
+    4,
+    1,
+    -4
+   ],
+   "state": "minecraft:fire"
+  },
+  {
+   "from": [
+    4,
+    1,
+    -3
+   ],
+   "to": [
+    4,
+    1,
+    -3
+   ],
+   "state": "minecraft:soul_fire"
+  },
+  {
+   "from": [
+    4,
+    1,
+    -2
+   ],
+   "to": [
+    4,
+    1,
+    -2
+   ],
+   "state": "minecraft:campfire[lit=true]"
+  },
+  {
+   "from": [
+    4,
+    1,
+    -1
+   ],
+   "to": [
+    4,
+    1,
+    -1
+   ],
+   "state": "minecraft:soul_campfire[lit=true]"
+  },
+  {
+   "from": [
+    4,
+    1,
+    0
+   ],
+   "to": [
+    4,
+    1,
+    0
+   ],
+   "state": "minecraft:furnace[lit=true,facing=north]"
+  },
+  {
+   "from": [
+    4,
+    1,
+    1
+   ],
+   "to": [
+    4,
+    1,
+    1
+   ],
+   "state": "minecraft:blast_furnace[lit=true,facing=north]"
+  },
+  {
+   "from": [
+    4,
+    1,
+    2
+   ],
+   "to": [
+    4,
+    1,
+    2
+   ],
+   "state": "minecraft:smoker[lit=true,facing=north]"
+  },
+  {
+   "from": [
+    4,
+    1,
+    3
+   ],
+   "to": [
+    4,
+    1,
+    3
+   ],
+   "state": "minecraft:candle[candles=1,lit=true]"
+  },
+  {
+   "from": [
     4,
     1,
     4
@@ -7468,6 +6818,19 @@
     4,
     1,
     4
+   ],
+   "state": "minecraft:candle[candles=4,lit=true]"
+  },
+  {
+   "from": [
+    4,
+    4,
+    -4
+   ],
+   "to": [
+    4,
+    4,
+    -4
    ],
    "state": "minecraft:respawn_anchor[charges=1]"
   },
@@ -7475,12 +6838,12 @@
    "from": [
     4,
     4,
-    -4
+    -3
    ],
    "to": [
     4,
     4,
-    -4
+    -3
    ],
    "state": "minecraft:respawn_anchor[charges=4]"
   },
@@ -7488,12 +6851,12 @@
    "from": [
     4,
     4,
-    -3
+    -2
    ],
    "to": [
     4,
     4,
-    -3
+    -2
    ],
    "state": "minecraft:dried_ghast[hydration=0]"
   },
@@ -7501,27 +6864,14 @@
    "from": [
     4,
     4,
-    -2
+    -1
    ],
    "to": [
     4,
     4,
-    -2
+    -1
    ],
    "state": "minecraft:dried_ghast[hydration=3]"
-  },
-  {
-   "from": [
-    4,
-    4,
-    -1
-   ],
-   "to": [
-    4,
-    4,
-    -1
-   ],
-   "state": "minecraft:dried_ghast[hydration=2,waterlogged=true]"
   },
   {
    "from": [
@@ -7625,44 +6975,18 @@
     7,
     -2
    ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    4,
-    7,
-    -1
-   ],
-   "to": [
-    4,
-    7,
-    -1
-   ],
-   "state": "minecraft:nether_portal[axis=z]"
-  },
-  {
-   "from": [
-    4,
-    7,
-    0
-   ],
-   "to": [
-    4,
-    7,
-    0
-   ],
    "state": "minecraft:candle[candles=1,lit=true]"
   },
   {
    "from": [
     4,
     7,
-    1
+    -1
    ],
    "to": [
     4,
     7,
-    1
+    -1
    ],
    "state": "minecraft:candle[candles=4,lit=true]"
   },
@@ -7670,25 +6994,12 @@
    "from": [
     4,
     7,
-    2
+    0
    ],
    "to": [
     4,
     7,
-    2
-   ],
-   "state": "minecraft:candle_cake[lit=true]"
-  },
-  {
-   "from": [
-    4,
-    7,
-    3
-   ],
-   "to": [
-    4,
-    7,
-    3
+    0
    ],
    "state": "minecraft:respawn_anchor[charges=1]"
   },
@@ -7696,6 +7007,45 @@
    "from": [
     4,
     7,
+    1
+   ],
+   "to": [
+    4,
+    7,
+    1
+   ],
+   "state": "minecraft:respawn_anchor[charges=4]"
+  },
+  {
+   "from": [
+    4,
+    7,
+    2
+   ],
+   "to": [
+    4,
+    7,
+    2
+   ],
+   "state": "minecraft:dried_ghast[hydration=0]"
+  },
+  {
+   "from": [
+    4,
+    7,
+    3
+   ],
+   "to": [
+    4,
+    7,
+    3
+   ],
+   "state": "minecraft:dried_ghast[hydration=3]"
+  },
+  {
+   "from": [
+    4,
+    7,
     4
    ],
    "to": [
@@ -7703,7 +7053,7 @@
     7,
     4
    ],
-   "state": "minecraft:respawn_anchor[charges=4]"
+   "state": "minecraft:fire"
   },
   {
    "from": [
@@ -7713,6 +7063,591 @@
    ],
    "to": [
     -5,
+    1,
+    -5
+   ],
+   "state": "minecraft:soul_fire"
+  },
+  {
+   "from": [
+    -5,
+    1,
+    -4
+   ],
+   "to": [
+    -5,
+    1,
+    -4
+   ],
+   "state": "minecraft:campfire[lit=true]"
+  },
+  {
+   "from": [
+    -5,
+    1,
+    -3
+   ],
+   "to": [
+    -5,
+    1,
+    -3
+   ],
+   "state": "minecraft:soul_campfire[lit=true]"
+  },
+  {
+   "from": [
+    -5,
+    1,
+    -2
+   ],
+   "to": [
+    -5,
+    1,
+    -2
+   ],
+   "state": "minecraft:furnace[lit=true,facing=north]"
+  },
+  {
+   "from": [
+    -5,
+    1,
+    -1
+   ],
+   "to": [
+    -5,
+    1,
+    -1
+   ],
+   "state": "minecraft:blast_furnace[lit=true,facing=north]"
+  },
+  {
+   "from": [
+    -5,
+    1,
+    0
+   ],
+   "to": [
+    -5,
+    1,
+    0
+   ],
+   "state": "minecraft:smoker[lit=true,facing=north]"
+  },
+  {
+   "from": [
+    -5,
+    1,
+    1
+   ],
+   "to": [
+    -5,
+    1,
+    1
+   ],
+   "state": "minecraft:candle[candles=1,lit=true]"
+  },
+  {
+   "from": [
+    -5,
+    1,
+    2
+   ],
+   "to": [
+    -5,
+    1,
+    2
+   ],
+   "state": "minecraft:candle[candles=4,lit=true]"
+  },
+  {
+   "from": [
+    -5,
+    1,
+    3
+   ],
+   "to": [
+    -5,
+    1,
+    3
+   ],
+   "state": "minecraft:respawn_anchor[charges=1]"
+  },
+  {
+   "from": [
+    -5,
+    1,
+    4
+   ],
+   "to": [
+    -5,
+    1,
+    4
+   ],
+   "state": "minecraft:respawn_anchor[charges=4]"
+  },
+  {
+   "from": [
+    -5,
+    1,
+    5
+   ],
+   "to": [
+    -5,
+    1,
+    5
+   ],
+   "state": "minecraft:dried_ghast[hydration=0]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -5
+   ],
+   "to": [
+    -5,
+    4,
+    -5
+   ],
+   "state": "minecraft:dried_ghast[hydration=3]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -4
+   ],
+   "to": [
+    -5,
+    4,
+    -4
+   ],
+   "state": "minecraft:fire"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -3
+   ],
+   "to": [
+    -5,
+    4,
+    -3
+   ],
+   "state": "minecraft:soul_fire"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -2
+   ],
+   "to": [
+    -5,
+    4,
+    -2
+   ],
+   "state": "minecraft:campfire[lit=true]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -1
+   ],
+   "to": [
+    -5,
+    4,
+    -1
+   ],
+   "state": "minecraft:soul_campfire[lit=true]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    0
+   ],
+   "to": [
+    -5,
+    4,
+    0
+   ],
+   "state": "minecraft:furnace[lit=true,facing=north]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    1
+   ],
+   "to": [
+    -5,
+    4,
+    1
+   ],
+   "state": "minecraft:blast_furnace[lit=true,facing=north]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    2
+   ],
+   "to": [
+    -5,
+    4,
+    2
+   ],
+   "state": "minecraft:smoker[lit=true,facing=north]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    3
+   ],
+   "to": [
+    -5,
+    4,
+    3
+   ],
+   "state": "minecraft:candle[candles=1,lit=true]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    4
+   ],
+   "to": [
+    -5,
+    4,
+    4
+   ],
+   "state": "minecraft:candle[candles=4,lit=true]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    5
+   ],
+   "to": [
+    -5,
+    4,
+    5
+   ],
+   "state": "minecraft:respawn_anchor[charges=1]"
+  },
+  {
+   "from": [
+    -5,
+    7,
+    -5
+   ],
+   "to": [
+    -5,
+    7,
+    -5
+   ],
+   "state": "minecraft:respawn_anchor[charges=4]"
+  },
+  {
+   "from": [
+    -5,
+    7,
+    -4
+   ],
+   "to": [
+    -5,
+    7,
+    -4
+   ],
+   "state": "minecraft:dried_ghast[hydration=0]"
+  },
+  {
+   "from": [
+    -5,
+    7,
+    -3
+   ],
+   "to": [
+    -5,
+    7,
+    -3
+   ],
+   "state": "minecraft:dried_ghast[hydration=3]"
+  },
+  {
+   "from": [
+    -5,
+    7,
+    -2
+   ],
+   "to": [
+    -5,
+    7,
+    -2
+   ],
+   "state": "minecraft:fire"
+  },
+  {
+   "from": [
+    -5,
+    7,
+    -1
+   ],
+   "to": [
+    -5,
+    7,
+    -1
+   ],
+   "state": "minecraft:soul_fire"
+  },
+  {
+   "from": [
+    -5,
+    7,
+    0
+   ],
+   "to": [
+    -5,
+    7,
+    0
+   ],
+   "state": "minecraft:campfire[lit=true]"
+  },
+  {
+   "from": [
+    -5,
+    7,
+    1
+   ],
+   "to": [
+    -5,
+    7,
+    1
+   ],
+   "state": "minecraft:soul_campfire[lit=true]"
+  },
+  {
+   "from": [
+    -5,
+    7,
+    2
+   ],
+   "to": [
+    -5,
+    7,
+    2
+   ],
+   "state": "minecraft:furnace[lit=true,facing=north]"
+  },
+  {
+   "from": [
+    -5,
+    7,
+    3
+   ],
+   "to": [
+    -5,
+    7,
+    3
+   ],
+   "state": "minecraft:blast_furnace[lit=true,facing=north]"
+  },
+  {
+   "from": [
+    -5,
+    7,
+    4
+   ],
+   "to": [
+    -5,
+    7,
+    4
+   ],
+   "state": "minecraft:smoker[lit=true,facing=north]"
+  },
+  {
+   "from": [
+    -5,
+    7,
+    5
+   ],
+   "to": [
+    -5,
+    7,
+    5
+   ],
+   "state": "minecraft:candle[candles=1,lit=true]"
+  },
+  {
+   "from": [
+    -4,
+    1,
+    -5
+   ],
+   "to": [
+    -4,
+    1,
+    -5
+   ],
+   "state": "minecraft:candle[candles=4,lit=true]"
+  },
+  {
+   "from": [
+    -4,
+    1,
+    5
+   ],
+   "to": [
+    -4,
+    1,
+    5
+   ],
+   "state": "minecraft:respawn_anchor[charges=1]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -5
+   ],
+   "to": [
+    -4,
+    4,
+    -5
+   ],
+   "state": "minecraft:respawn_anchor[charges=4]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    5
+   ],
+   "to": [
+    -4,
+    4,
+    5
+   ],
+   "state": "minecraft:dried_ghast[hydration=0]"
+  },
+  {
+   "from": [
+    -4,
+    7,
+    -5
+   ],
+   "to": [
+    -4,
+    7,
+    -5
+   ],
+   "state": "minecraft:dried_ghast[hydration=3]"
+  },
+  {
+   "from": [
+    -4,
+    7,
+    5
+   ],
+   "to": [
+    -4,
+    7,
+    5
+   ],
+   "state": "minecraft:fire"
+  },
+  {
+   "from": [
+    -3,
+    1,
+    -5
+   ],
+   "to": [
+    -3,
+    1,
+    -5
+   ],
+   "state": "minecraft:soul_fire"
+  },
+  {
+   "from": [
+    -3,
+    1,
+    5
+   ],
+   "to": [
+    -3,
+    1,
+    5
+   ],
+   "state": "minecraft:campfire[lit=true]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -5
+   ],
+   "to": [
+    -3,
+    4,
+    -5
+   ],
+   "state": "minecraft:soul_campfire[lit=true]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    5
+   ],
+   "to": [
+    -3,
+    4,
+    5
+   ],
+   "state": "minecraft:furnace[lit=true,facing=north]"
+  },
+  {
+   "from": [
+    -3,
+    7,
+    -5
+   ],
+   "to": [
+    -3,
+    7,
+    -5
+   ],
+   "state": "minecraft:blast_furnace[lit=true,facing=north]"
+  },
+  {
+   "from": [
+    -3,
+    7,
+    5
+   ],
+   "to": [
+    -3,
+    7,
+    5
+   ],
+   "state": "minecraft:smoker[lit=true,facing=north]"
+  },
+  {
+   "from": [
+    -2,
+    1,
+    -5
+   ],
+   "to": [
+    -2,
     1,
     -5
    ],
@@ -7720,572 +7655,39 @@
   },
   {
    "from": [
-    -5,
-    1,
-    -4
-   ],
-   "to": [
-    -5,
-    1,
-    -4
-   ],
-   "state": "minecraft:dried_ghast[hydration=3]"
-  },
-  {
-   "from": [
-    -5,
-    1,
-    -3
-   ],
-   "to": [
-    -5,
-    1,
-    -3
-   ],
-   "state": "minecraft:dried_ghast[hydration=2,waterlogged=true]"
-  },
-  {
-   "from": [
-    -5,
-    1,
-    -2
-   ],
-   "to": [
-    -5,
-    1,
-    -2
-   ],
-   "state": "minecraft:fire"
-  },
-  {
-   "from": [
-    -5,
-    1,
-    -1
-   ],
-   "to": [
-    -5,
-    1,
-    -1
-   ],
-   "state": "minecraft:soul_fire"
-  },
-  {
-   "from": [
-    -5,
-    1,
-    0
-   ],
-   "to": [
-    -5,
-    1,
-    0
-   ],
-   "state": "minecraft:campfire[lit=true]"
-  },
-  {
-   "from": [
-    -5,
-    1,
-    1
-   ],
-   "to": [
-    -5,
-    1,
-    1
-   ],
-   "state": "minecraft:soul_campfire[lit=true]"
-  },
-  {
-   "from": [
-    -5,
-    1,
-    2
-   ],
-   "to": [
-    -5,
-    1,
-    2
-   ],
-   "state": "minecraft:furnace[lit=true,facing=north]"
-  },
-  {
-   "from": [
-    -5,
-    1,
-    3
-   ],
-   "to": [
-    -5,
-    1,
-    3
-   ],
-   "state": "minecraft:blast_furnace[lit=true,facing=north]"
-  },
-  {
-   "from": [
-    -5,
-    1,
-    4
-   ],
-   "to": [
-    -5,
-    1,
-    4
-   ],
-   "state": "minecraft:smoker[lit=true,facing=north]"
-  },
-  {
-   "from": [
-    -5,
+    -2,
     1,
     5
    ],
    "to": [
-    -5,
+    -2,
     1,
-    5
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -5,
-    4,
-    -5
-   ],
-   "to": [
-    -5,
-    4,
-    -5
-   ],
-   "state": "minecraft:nether_portal[axis=z]"
-  },
-  {
-   "from": [
-    -5,
-    4,
-    -4
-   ],
-   "to": [
-    -5,
-    4,
-    -4
-   ],
-   "state": "minecraft:candle[candles=1,lit=true]"
-  },
-  {
-   "from": [
-    -5,
-    4,
-    -3
-   ],
-   "to": [
-    -5,
-    4,
-    -3
-   ],
-   "state": "minecraft:candle[candles=4,lit=true]"
-  },
-  {
-   "from": [
-    -5,
-    4,
-    -2
-   ],
-   "to": [
-    -5,
-    4,
-    -2
-   ],
-   "state": "minecraft:respawn_anchor[charges=1]"
-  },
-  {
-   "from": [
-    -5,
-    4,
-    -1
-   ],
-   "to": [
-    -5,
-    4,
-    -1
-   ],
-   "state": "minecraft:respawn_anchor[charges=4]"
-  },
-  {
-   "from": [
-    -5,
-    4,
-    0
-   ],
-   "to": [
-    -5,
-    4,
-    0
-   ],
-   "state": "minecraft:fire"
-  },
-  {
-   "from": [
-    -5,
-    4,
-    1
-   ],
-   "to": [
-    -5,
-    4,
-    1
-   ],
-   "state": "minecraft:soul_fire"
-  },
-  {
-   "from": [
-    -5,
-    4,
-    2
-   ],
-   "to": [
-    -5,
-    4,
-    2
-   ],
-   "state": "minecraft:campfire[lit=true]"
-  },
-  {
-   "from": [
-    -5,
-    4,
-    3
-   ],
-   "to": [
-    -5,
-    4,
-    3
-   ],
-   "state": "minecraft:soul_campfire[lit=true]"
-  },
-  {
-   "from": [
-    -5,
-    4,
-    4
-   ],
-   "to": [
-    -5,
-    4,
-    4
-   ],
-   "state": "minecraft:furnace[lit=true,facing=north]"
-  },
-  {
-   "from": [
-    -5,
-    4,
-    5
-   ],
-   "to": [
-    -5,
-    4,
-    5
-   ],
-   "state": "minecraft:blast_furnace[lit=true,facing=north]"
-  },
-  {
-   "from": [
-    -5,
-    7,
-    -5
-   ],
-   "to": [
-    -5,
-    7,
-    -5
-   ],
-   "state": "minecraft:smoker[lit=true,facing=north]"
-  },
-  {
-   "from": [
-    -5,
-    7,
-    -4
-   ],
-   "to": [
-    -5,
-    7,
-    -4
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -5,
-    7,
-    -3
-   ],
-   "to": [
-    -5,
-    7,
-    -3
-   ],
-   "state": "minecraft:nether_portal[axis=z]"
-  },
-  {
-   "from": [
-    -5,
-    7,
-    -2
-   ],
-   "to": [
-    -5,
-    7,
-    -2
-   ],
-   "state": "minecraft:candle[candles=1,lit=true]"
-  },
-  {
-   "from": [
-    -5,
-    7,
-    -1
-   ],
-   "to": [
-    -5,
-    7,
-    -1
-   ],
-   "state": "minecraft:candle[candles=4,lit=true]"
-  },
-  {
-   "from": [
-    -5,
-    7,
-    0
-   ],
-   "to": [
-    -5,
-    7,
-    0
-   ],
-   "state": "minecraft:respawn_anchor[charges=1]"
-  },
-  {
-   "from": [
-    -5,
-    7,
-    1
-   ],
-   "to": [
-    -5,
-    7,
-    1
-   ],
-   "state": "minecraft:respawn_anchor[charges=4]"
-  },
-  {
-   "from": [
-    -5,
-    7,
-    2
-   ],
-   "to": [
-    -5,
-    7,
-    2
-   ],
-   "state": "minecraft:fire"
-  },
-  {
-   "from": [
-    -5,
-    7,
-    3
-   ],
-   "to": [
-    -5,
-    7,
-    3
-   ],
-   "state": "minecraft:soul_fire"
-  },
-  {
-   "from": [
-    -5,
-    7,
-    4
-   ],
-   "to": [
-    -5,
-    7,
-    4
-   ],
-   "state": "minecraft:campfire[lit=true]"
-  },
-  {
-   "from": [
-    -5,
-    7,
-    5
-   ],
-   "to": [
-    -5,
-    7,
-    5
-   ],
-   "state": "minecraft:soul_campfire[lit=true]"
-  },
-  {
-   "from": [
-    -4,
-    1,
-    -5
-   ],
-   "to": [
-    -4,
-    1,
-    -5
-   ],
-   "state": "minecraft:furnace[lit=true,facing=north]"
-  },
-  {
-   "from": [
-    -4,
-    1,
-    5
-   ],
-   "to": [
-    -4,
-    1,
-    5
-   ],
-   "state": "minecraft:blast_furnace[lit=true,facing=north]"
-  },
-  {
-   "from": [
-    -4,
-    4,
-    -5
-   ],
-   "to": [
-    -4,
-    4,
-    -5
-   ],
-   "state": "minecraft:smoker[lit=true,facing=north]"
-  },
-  {
-   "from": [
-    -4,
-    4,
-    5
-   ],
-   "to": [
-    -4,
-    4,
-    5
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -4,
-    7,
-    -5
-   ],
-   "to": [
-    -4,
-    7,
-    -5
-   ],
-   "state": "minecraft:nether_portal[axis=z]"
-  },
-  {
-   "from": [
-    -4,
-    7,
-    5
-   ],
-   "to": [
-    -4,
-    7,
-    5
-   ],
-   "state": "minecraft:candle[candles=1,lit=true]"
-  },
-  {
-   "from": [
-    -3,
-    1,
-    -5
-   ],
-   "to": [
-    -3,
-    1,
-    -5
-   ],
-   "state": "minecraft:candle[candles=4,lit=true]"
-  },
-  {
-   "from": [
-    -3,
-    1,
-    5
-   ],
-   "to": [
-    -3,
-    1,
-    5
-   ],
-   "state": "minecraft:respawn_anchor[charges=1]"
-  },
-  {
-   "from": [
-    -3,
-    4,
-    -5
-   ],
-   "to": [
-    -3,
-    4,
-    -5
-   ],
-   "state": "minecraft:respawn_anchor[charges=4]"
-  },
-  {
-   "from": [
-    -3,
-    4,
-    5
-   ],
-   "to": [
-    -3,
-    4,
     5
    ],
    "state": "minecraft:fire"
   },
   {
    "from": [
-    -3,
-    7,
+    -2,
+    4,
     -5
    ],
    "to": [
-    -3,
-    7,
+    -2,
+    4,
     -5
    ],
    "state": "minecraft:soul_fire"
   },
   {
    "from": [
-    -3,
-    7,
+    -2,
+    4,
     5
    ],
    "to": [
-    -3,
-    7,
+    -2,
+    4,
     5
    ],
    "state": "minecraft:campfire[lit=true]"
@@ -8293,12 +7695,12 @@
   {
    "from": [
     -2,
-    1,
+    7,
     -5
    ],
    "to": [
     -2,
-    1,
+    7,
     -5
    ],
    "state": "minecraft:soul_campfire[lit=true]"
@@ -8306,96 +7708,44 @@
   {
    "from": [
     -2,
-    1,
+    7,
     5
    ],
    "to": [
     -2,
-    1,
+    7,
     5
    ],
    "state": "minecraft:furnace[lit=true,facing=north]"
   },
   {
    "from": [
-    -2,
-    4,
+    -1,
+    1,
     -5
    ],
    "to": [
-    -2,
-    4,
+    -1,
+    1,
     -5
    ],
    "state": "minecraft:blast_furnace[lit=true,facing=north]"
   },
   {
    "from": [
-    -2,
-    4,
+    -1,
+    1,
     5
    ],
    "to": [
-    -2,
-    4,
+    -1,
+    1,
     5
    ],
    "state": "minecraft:smoker[lit=true,facing=north]"
   },
   {
    "from": [
-    -2,
-    7,
-    -5
-   ],
-   "to": [
-    -2,
-    7,
-    -5
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -2,
-    7,
-    5
-   ],
-   "to": [
-    -2,
-    7,
-    5
-   ],
-   "state": "minecraft:nether_portal[axis=z]"
-  },
-  {
-   "from": [
-    -1,
-    1,
-    -5
-   ],
-   "to": [
-    -1,
-    1,
-    -5
-   ],
-   "state": "minecraft:candle[candles=1,lit=true]"
-  },
-  {
-   "from": [
-    -1,
-    1,
-    5
-   ],
-   "to": [
-    -1,
-    1,
-    5
-   ],
-   "state": "minecraft:candle[candles=4,lit=true]"
-  },
-  {
-   "from": [
     -1,
     4,
     -5
@@ -8405,7 +7755,7 @@
     4,
     -5
    ],
-   "state": "minecraft:respawn_anchor[charges=1]"
+   "state": "minecraft:dried_ghast[hydration=0]"
   },
   {
    "from": [
@@ -8417,19 +7767,6 @@
     -1,
     4,
     5
-   ],
-   "state": "minecraft:respawn_anchor[charges=4]"
-  },
-  {
-   "from": [
-    -1,
-    7,
-    -5
-   ],
-   "to": [
-    -1,
-    7,
-    -5
    ],
    "state": "minecraft:fire"
   },
@@ -8437,25 +7774,25 @@
    "from": [
     -1,
     7,
+    -5
+   ],
+   "to": [
+    -1,
+    7,
+    -5
+   ],
+   "state": "minecraft:soul_fire"
+  },
+  {
+   "from": [
+    -1,
+    7,
     5
    ],
    "to": [
     -1,
     7,
     5
-   ],
-   "state": "minecraft:soul_fire"
-  },
-  {
-   "from": [
-    0,
-    1,
-    -5
-   ],
-   "to": [
-    0,
-    1,
-    -5
    ],
    "state": "minecraft:campfire[lit=true]"
   },
@@ -8463,25 +7800,25 @@
    "from": [
     0,
     1,
-    5
+    -5
    ],
    "to": [
     0,
     1,
-    5
+    -5
    ],
    "state": "minecraft:soul_campfire[lit=true]"
   },
   {
    "from": [
     0,
-    4,
-    -5
+    1,
+    5
    ],
    "to": [
     0,
-    4,
-    -5
+    1,
+    5
    ],
    "state": "minecraft:furnace[lit=true,facing=north]"
   },
@@ -8489,25 +7826,25 @@
    "from": [
     0,
     4,
-    5
+    -5
    ],
    "to": [
     0,
     4,
-    5
+    -5
    ],
    "state": "minecraft:blast_furnace[lit=true,facing=north]"
   },
   {
    "from": [
     0,
-    7,
-    -5
+    4,
+    5
    ],
    "to": [
     0,
-    7,
-    -5
+    4,
+    5
    ],
    "state": "minecraft:smoker[lit=true,facing=north]"
   },
@@ -8515,6 +7852,19 @@
    "from": [
     0,
     7,
+    -5
+   ],
+   "to": [
+    0,
+    7,
+    -5
+   ],
+   "state": "minecraft:dried_ghast[hydration=0]"
+  },
+  {
+   "from": [
+    0,
+    7,
     5
    ],
    "to": [
@@ -8522,94 +7872,16 @@
     7,
     5
    ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    1,
-    1,
-    -5
-   ],
-   "to": [
-    1,
-    1,
-    -5
-   ],
-   "state": "minecraft:nether_portal[axis=z]"
-  },
-  {
-   "from": [
-    1,
-    1,
-    5
-   ],
-   "to": [
-    1,
-    1,
-    5
-   ],
-   "state": "minecraft:candle[candles=1,lit=true]"
-  },
-  {
-   "from": [
-    1,
-    4,
-    -5
-   ],
-   "to": [
-    1,
-    4,
-    -5
-   ],
-   "state": "minecraft:candle[candles=4,lit=true]"
-  },
-  {
-   "from": [
-    1,
-    4,
-    5
-   ],
-   "to": [
-    1,
-    4,
-    5
-   ],
-   "state": "minecraft:respawn_anchor[charges=1]"
-  },
-  {
-   "from": [
-    1,
-    7,
-    -5
-   ],
-   "to": [
-    1,
-    7,
-    -5
-   ],
-   "state": "minecraft:respawn_anchor[charges=4]"
-  },
-  {
-   "from": [
-    1,
-    7,
-    5
-   ],
-   "to": [
-    1,
-    7,
-    5
-   ],
    "state": "minecraft:fire"
   },
   {
    "from": [
-    2,
+    1,
     1,
     -5
    ],
    "to": [
-    2,
+    1,
     1,
     -5
    ],
@@ -8617,12 +7889,12 @@
   },
   {
    "from": [
-    2,
+    1,
     1,
     5
    ],
    "to": [
-    2,
+    1,
     1,
     5
    ],
@@ -8630,12 +7902,12 @@
   },
   {
    "from": [
-    2,
+    1,
     4,
     -5
    ],
    "to": [
-    2,
+    1,
     4,
     -5
    ],
@@ -8643,12 +7915,12 @@
   },
   {
    "from": [
-    2,
+    1,
     4,
     5
    ],
    "to": [
-    2,
+    1,
     4,
     5
    ],
@@ -8656,12 +7928,12 @@
   },
   {
    "from": [
-    2,
+    1,
     7,
     -5
    ],
    "to": [
-    2,
+    1,
     7,
     -5
    ],
@@ -8669,1030 +7941,510 @@
   },
   {
    "from": [
+    1,
+    7,
+    5
+   ],
+   "to": [
+    1,
+    7,
+    5
+   ],
+   "state": "minecraft:smoker[lit=true,facing=north]"
+  },
+  {
+   "from": [
     2,
-    7,
+    1,
+    -5
+   ],
+   "to": [
+    2,
+    1,
+    -5
+   ],
+   "state": "minecraft:dried_ghast[hydration=0]"
+  },
+  {
+   "from": [
+    2,
+    1,
     5
    ],
    "to": [
     2,
-    7,
-    5
-   ],
-   "state": "minecraft:smoker[lit=true,facing=north]"
-  },
-  {
-   "from": [
-    3,
     1,
-    -5
-   ],
-   "to": [
-    3,
-    1,
-    -5
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    3,
-    1,
-    5
-   ],
-   "to": [
-    3,
-    1,
-    5
-   ],
-   "state": "minecraft:nether_portal[axis=z]"
-  },
-  {
-   "from": [
-    3,
-    4,
-    -5
-   ],
-   "to": [
-    3,
-    4,
-    -5
-   ],
-   "state": "minecraft:fire"
-  },
-  {
-   "from": [
-    3,
-    4,
-    5
-   ],
-   "to": [
-    3,
-    4,
-    5
-   ],
-   "state": "minecraft:soul_fire"
-  },
-  {
-   "from": [
-    3,
-    7,
-    -5
-   ],
-   "to": [
-    3,
-    7,
-    -5
-   ],
-   "state": "minecraft:campfire[lit=true]"
-  },
-  {
-   "from": [
-    3,
-    7,
-    5
-   ],
-   "to": [
-    3,
-    7,
-    5
-   ],
-   "state": "minecraft:soul_campfire[lit=true]"
-  },
-  {
-   "from": [
-    4,
-    1,
-    -5
-   ],
-   "to": [
-    4,
-    1,
-    -5
-   ],
-   "state": "minecraft:furnace[lit=true,facing=north]"
-  },
-  {
-   "from": [
-    4,
-    1,
-    5
-   ],
-   "to": [
-    4,
-    1,
-    5
-   ],
-   "state": "minecraft:blast_furnace[lit=true,facing=north]"
-  },
-  {
-   "from": [
-    4,
-    4,
-    -5
-   ],
-   "to": [
-    4,
-    4,
-    -5
-   ],
-   "state": "minecraft:smoker[lit=true,facing=north]"
-  },
-  {
-   "from": [
-    4,
-    4,
-    5
-   ],
-   "to": [
-    4,
-    4,
-    5
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    4,
-    7,
-    -5
-   ],
-   "to": [
-    4,
-    7,
-    -5
-   ],
-   "state": "minecraft:nether_portal[axis=z]"
-  },
-  {
-   "from": [
-    4,
-    7,
-    5
-   ],
-   "to": [
-    4,
-    7,
     5
    ],
    "state": "minecraft:fire"
   },
   {
    "from": [
-    5,
-    1,
+    2,
+    4,
     -5
    ],
    "to": [
-    5,
-    1,
+    2,
+    4,
     -5
    ],
    "state": "minecraft:soul_fire"
   },
   {
    "from": [
-    5,
-    1,
-    -4
-   ],
-   "to": [
-    5,
-    1,
-    -4
-   ],
-   "state": "minecraft:campfire[lit=true]"
-  },
-  {
-   "from": [
-    5,
-    1,
-    -3
-   ],
-   "to": [
-    5,
-    1,
-    -3
-   ],
-   "state": "minecraft:soul_campfire[lit=true]"
-  },
-  {
-   "from": [
-    5,
-    1,
-    -2
-   ],
-   "to": [
-    5,
-    1,
-    -2
-   ],
-   "state": "minecraft:furnace[lit=true,facing=north]"
-  },
-  {
-   "from": [
-    5,
-    1,
-    -1
-   ],
-   "to": [
-    5,
-    1,
-    -1
-   ],
-   "state": "minecraft:blast_furnace[lit=true,facing=north]"
-  },
-  {
-   "from": [
-    5,
-    1,
-    0
-   ],
-   "to": [
-    5,
-    1,
-    0
-   ],
-   "state": "minecraft:smoker[lit=true,facing=north]"
-  },
-  {
-   "from": [
-    5,
-    1,
-    1
-   ],
-   "to": [
-    5,
-    1,
-    1
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    5,
-    1,
-    2
-   ],
-   "to": [
-    5,
-    1,
-    2
-   ],
-   "state": "minecraft:nether_portal[axis=z]"
-  },
-  {
-   "from": [
-    5,
-    1,
-    3
-   ],
-   "to": [
-    5,
-    1,
-    3
-   ],
-   "state": "minecraft:fire"
-  },
-  {
-   "from": [
-    5,
-    1,
-    4
-   ],
-   "to": [
-    5,
-    1,
-    4
-   ],
-   "state": "minecraft:soul_fire"
-  },
-  {
-   "from": [
-    5,
-    1,
+    2,
+    4,
     5
    ],
    "to": [
-    5,
-    1,
+    2,
+    4,
     5
    ],
    "state": "minecraft:campfire[lit=true]"
   },
   {
    "from": [
-    5,
-    4,
+    2,
+    7,
     -5
    ],
    "to": [
-    5,
-    4,
+    2,
+    7,
     -5
    ],
    "state": "minecraft:soul_campfire[lit=true]"
   },
   {
    "from": [
-    5,
-    4,
-    -4
-   ],
-   "to": [
-    5,
-    4,
-    -4
-   ],
-   "state": "minecraft:furnace[lit=true,facing=north]"
-  },
-  {
-   "from": [
-    5,
-    4,
-    -3
-   ],
-   "to": [
-    5,
-    4,
-    -3
-   ],
-   "state": "minecraft:blast_furnace[lit=true,facing=north]"
-  },
-  {
-   "from": [
-    5,
-    4,
-    -2
-   ],
-   "to": [
-    5,
-    4,
-    -2
-   ],
-   "state": "minecraft:smoker[lit=true,facing=north]"
-  },
-  {
-   "from": [
-    5,
-    4,
-    -1
-   ],
-   "to": [
-    5,
-    4,
-    -1
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    5,
-    4,
-    0
-   ],
-   "to": [
-    5,
-    4,
-    0
-   ],
-   "state": "minecraft:nether_portal[axis=z]"
-  },
-  {
-   "from": [
-    5,
-    4,
-    1
-   ],
-   "to": [
-    5,
-    4,
-    1
-   ],
-   "state": "minecraft:fire"
-  },
-  {
-   "from": [
-    5,
-    4,
-    2
-   ],
-   "to": [
-    5,
-    4,
-    2
-   ],
-   "state": "minecraft:soul_fire"
-  },
-  {
-   "from": [
-    5,
-    4,
-    3
-   ],
-   "to": [
-    5,
-    4,
-    3
-   ],
-   "state": "minecraft:campfire[lit=true]"
-  },
-  {
-   "from": [
-    5,
-    4,
-    4
-   ],
-   "to": [
-    5,
-    4,
-    4
-   ],
-   "state": "minecraft:soul_campfire[lit=true]"
-  },
-  {
-   "from": [
-    5,
-    4,
+    2,
+    7,
     5
    ],
    "to": [
-    5,
-    4,
+    2,
+    7,
     5
    ],
    "state": "minecraft:furnace[lit=true,facing=north]"
   },
   {
    "from": [
-    5,
-    7,
+    3,
+    1,
     -5
    ],
    "to": [
-    5,
-    7,
+    3,
+    1,
     -5
    ],
    "state": "minecraft:blast_furnace[lit=true,facing=north]"
   },
   {
    "from": [
-    5,
-    7,
-    -4
+    3,
+    1,
+    5
    ],
    "to": [
-    5,
-    7,
-    -4
+    3,
+    1,
+    5
    ],
    "state": "minecraft:smoker[lit=true,facing=north]"
   },
   {
    "from": [
-    5,
+    3,
+    4,
+    -5
+   ],
+   "to": [
+    3,
+    4,
+    -5
+   ],
+   "state": "minecraft:dried_ghast[hydration=0]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    5
+   ],
+   "to": [
+    3,
+    4,
+    5
+   ],
+   "state": "minecraft:fire"
+  },
+  {
+   "from": [
+    3,
     7,
+    -5
+   ],
+   "to": [
+    3,
+    7,
+    -5
+   ],
+   "state": "minecraft:soul_fire"
+  },
+  {
+   "from": [
+    3,
+    7,
+    5
+   ],
+   "to": [
+    3,
+    7,
+    5
+   ],
+   "state": "minecraft:dried_ghast[hydration=0]"
+  },
+  {
+   "from": [
+    4,
+    1,
+    -5
+   ],
+   "to": [
+    4,
+    1,
+    -5
+   ],
+   "state": "minecraft:fire"
+  },
+  {
+   "from": [
+    4,
+    1,
+    5
+   ],
+   "to": [
+    4,
+    1,
+    5
+   ],
+   "state": "minecraft:soul_fire"
+  },
+  {
+   "from": [
+    4,
+    4,
+    -5
+   ],
+   "to": [
+    4,
+    4,
+    -5
+   ],
+   "state": "minecraft:dried_ghast[hydration=0]"
+  },
+  {
+   "from": [
+    4,
+    4,
+    5
+   ],
+   "to": [
+    4,
+    4,
+    5
+   ],
+   "state": "minecraft:fire"
+  },
+  {
+   "from": [
+    4,
+    7,
+    -5
+   ],
+   "to": [
+    4,
+    7,
+    -5
+   ],
+   "state": "minecraft:soul_fire"
+  },
+  {
+   "from": [
+    4,
+    7,
+    5
+   ],
+   "to": [
+    4,
+    7,
+    5
+   ],
+   "state": "minecraft:dried_ghast[hydration=0]"
+  },
+  {
+   "from": [
+    5,
+    1,
+    -5
+   ],
+   "to": [
+    5,
+    1,
+    -5
+   ],
+   "state": "minecraft:fire"
+  },
+  {
+   "from": [
+    5,
+    1,
+    -4
+   ],
+   "to": [
+    5,
+    1,
+    -4
+   ],
+   "state": "minecraft:soul_fire"
+  },
+  {
+   "from": [
+    5,
+    1,
     -3
    ],
    "to": [
     5,
-    7,
+    1,
     -3
+   ],
+   "state": "minecraft:dried_ghast[hydration=0]"
+  },
+  {
+   "from": [
+    5,
+    1,
+    -2
+   ],
+   "to": [
+    5,
+    1,
+    -2
+   ],
+   "state": "minecraft:fire"
+  },
+  {
+   "from": [
+    5,
+    1,
+    -1
+   ],
+   "to": [
+    5,
+    1,
+    -1
+   ],
+   "state": "minecraft:soul_fire"
+  },
+  {
+   "from": [
+    5,
+    1,
+    0
+   ],
+   "to": [
+    5,
+    1,
+    0
+   ],
+   "state": "minecraft:dried_ghast[hydration=0]"
+  },
+  {
+   "from": [
+    5,
+    1,
+    1
+   ],
+   "to": [
+    5,
+    1,
+    1
+   ],
+   "state": "minecraft:fire"
+  },
+  {
+   "from": [
+    5,
+    1,
+    2
+   ],
+   "to": [
+    5,
+    1,
+    2
+   ],
+   "state": "minecraft:soul_fire"
+  },
+  {
+   "from": [
+    5,
+    1,
+    3
+   ],
+   "to": [
+    5,
+    1,
+    3
+   ],
+   "state": "minecraft:fire"
+  },
+  {
+   "from": [
+    5,
+    1,
+    4
+   ],
+   "to": [
+    5,
+    1,
+    4
+   ],
+   "state": "minecraft:soul_fire"
+  },
+  {
+   "from": [
+    5,
+    1,
+    5
+   ],
+   "to": [
+    5,
+    1,
+    5
+   ],
+   "state": "minecraft:fire"
+  },
+  {
+   "from": [
+    5,
+    4,
+    -5
+   ],
+   "to": [
+    5,
+    4,
+    -5
+   ],
+   "state": "minecraft:soul_fire"
+  },
+  {
+   "from": [
+    5,
+    4,
+    -4
+   ],
+   "to": [
+    5,
+    4,
+    -4
+   ],
+   "state": "minecraft:fire"
+  },
+  {
+   "from": [
+    5,
+    4,
+    -3
+   ],
+   "to": [
+    5,
+    4,
+    -3
+   ],
+   "state": "minecraft:soul_fire"
+  },
+  {
+   "from": [
+    5,
+    4,
+    -2
+   ],
+   "to": [
+    5,
+    4,
+    -2
+   ],
+   "state": "minecraft:fire"
+  },
+  {
+   "from": [
+    5,
+    4,
+    -1
+   ],
+   "to": [
+    5,
+    4,
+    -1
+   ],
+   "state": "minecraft:soul_fire"
+  },
+  {
+   "from": [
+    -5,
+    3,
+    10
+   ],
+   "to": [
+    5,
+    12,
+    10
+   ],
+   "state": "minecraft:obsidian"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    10
+   ],
+   "to": [
+    4,
+    11,
+    10
    ],
    "state": "minecraft:nether_portal[axis=x]"
   },
   {
    "from": [
-    5,
-    7,
-    -2
+    10,
+    3,
+    -5
    ],
    "to": [
-    5,
-    7,
-    -2
+    10,
+    12,
+    5
+   ],
+   "state": "minecraft:obsidian"
+  },
+  {
+   "from": [
+    10,
+    4,
+    -4
+   ],
+   "to": [
+    10,
+    11,
+    4
    ],
    "state": "minecraft:nether_portal[axis=z]"
-  },
-  {
-   "from": [
-    5,
-    7,
-    -1
-   ],
-   "to": [
-    5,
-    7,
-    -1
-   ],
-   "state": "minecraft:fire"
-  },
-  {
-   "from": [
-    5,
-    7,
-    0
-   ],
-   "to": [
-    5,
-    7,
-    0
-   ],
-   "state": "minecraft:soul_fire"
-  },
-  {
-   "from": [
-    5,
-    7,
-    1
-   ],
-   "to": [
-    5,
-    7,
-    1
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    5,
-    7,
-    2
-   ],
-   "to": [
-    5,
-    7,
-    2
-   ],
-   "state": "minecraft:fire"
-  },
-  {
-   "from": [
-    5,
-    7,
-    3
-   ],
-   "to": [
-    5,
-    7,
-    3
-   ],
-   "state": "minecraft:soul_fire"
-  },
-  {
-   "from": [
-    5,
-    7,
-    4
-   ],
-   "to": [
-    5,
-    7,
-    4
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    5,
-    7,
-    5
-   ],
-   "to": [
-    5,
-    7,
-    5
-   ],
-   "state": "minecraft:fire"
-  },
-  {
-   "from": [
-    -6,
-    1,
-    -6
-   ],
-   "to": [
-    -6,
-    1,
-    -6
-   ],
-   "state": "minecraft:soul_fire"
-  },
-  {
-   "from": [
-    -6,
-    1,
-    -5
-   ],
-   "to": [
-    -6,
-    1,
-    -5
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -6,
-    1,
-    -4
-   ],
-   "to": [
-    -6,
-    1,
-    -4
-   ],
-   "state": "minecraft:fire"
-  },
-  {
-   "from": [
-    -6,
-    1,
-    -3
-   ],
-   "to": [
-    -6,
-    1,
-    -3
-   ],
-   "state": "minecraft:soul_fire"
-  },
-  {
-   "from": [
-    -6,
-    1,
-    -2
-   ],
-   "to": [
-    -6,
-    1,
-    -2
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -6,
-    1,
-    -1
-   ],
-   "to": [
-    -6,
-    1,
-    -1
-   ],
-   "state": "minecraft:fire"
-  },
-  {
-   "from": [
-    -6,
-    1,
-    0
-   ],
-   "to": [
-    -6,
-    1,
-    0
-   ],
-   "state": "minecraft:soul_fire"
-  },
-  {
-   "from": [
-    -6,
-    1,
-    1
-   ],
-   "to": [
-    -6,
-    1,
-    1
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -6,
-    1,
-    2
-   ],
-   "to": [
-    -6,
-    1,
-    2
-   ],
-   "state": "minecraft:fire"
-  },
-  {
-   "from": [
-    -6,
-    1,
-    3
-   ],
-   "to": [
-    -6,
-    1,
-    3
-   ],
-   "state": "minecraft:soul_fire"
-  },
-  {
-   "from": [
-    -6,
-    1,
-    4
-   ],
-   "to": [
-    -6,
-    1,
-    4
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -6,
-    1,
-    5
-   ],
-   "to": [
-    -6,
-    1,
-    5
-   ],
-   "state": "minecraft:fire"
-  },
-  {
-   "from": [
-    -6,
-    1,
-    6
-   ],
-   "to": [
-    -6,
-    1,
-    6
-   ],
-   "state": "minecraft:soul_fire"
-  },
-  {
-   "from": [
-    -6,
-    4,
-    -6
-   ],
-   "to": [
-    -6,
-    4,
-    -6
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -6,
-    4,
-    -5
-   ],
-   "to": [
-    -6,
-    4,
-    -5
-   ],
-   "state": "minecraft:fire"
-  },
-  {
-   "from": [
-    -6,
-    4,
-    -4
-   ],
-   "to": [
-    -6,
-    4,
-    -4
-   ],
-   "state": "minecraft:soul_fire"
-  },
-  {
-   "from": [
-    -6,
-    4,
-    -3
-   ],
-   "to": [
-    -6,
-    4,
-    -3
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -6,
-    4,
-    -2
-   ],
-   "to": [
-    -6,
-    4,
-    -2
-   ],
-   "state": "minecraft:fire"
-  },
-  {
-   "from": [
-    -6,
-    4,
-    -1
-   ],
-   "to": [
-    -6,
-    4,
-    -1
-   ],
-   "state": "minecraft:soul_fire"
-  },
-  {
-   "from": [
-    -6,
-    4,
-    0
-   ],
-   "to": [
-    -6,
-    4,
-    0
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -6,
-    4,
-    1
-   ],
-   "to": [
-    -6,
-    4,
-    1
-   ],
-   "state": "minecraft:fire"
-  },
-  {
-   "from": [
-    -6,
-    4,
-    2
-   ],
-   "to": [
-    -6,
-    4,
-    2
-   ],
-   "state": "minecraft:soul_fire"
-  },
-  {
-   "from": [
-    -6,
-    4,
-    3
-   ],
-   "to": [
-    -6,
-    4,
-    3
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -6,
-    4,
-    4
-   ],
-   "to": [
-    -6,
-    4,
-    4
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -6,
-    4,
-    5
-   ],
-   "to": [
-    -6,
-    4,
-    5
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -6,
-    4,
-    6
-   ],
-   "to": [
-    -6,
-    4,
-    6
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -6,
-    7,
-    -6
-   ],
-   "to": [
-    -6,
-    7,
-    -6
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -6,
-    7,
-    -5
-   ],
-   "to": [
-    -6,
-    7,
-    -5
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -6,
-    7,
-    -4
-   ],
-   "to": [
-    -6,
-    7,
-    -4
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -6,
-    7,
-    -3
-   ],
-   "to": [
-    -6,
-    7,
-    -3
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -6,
-    7,
-    -2
-   ],
-   "to": [
-    -6,
-    7,
-    -2
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -6,
-    7,
-    -1
-   ],
-   "to": [
-    -6,
-    7,
-    -1
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
-  },
-  {
-   "from": [
-    -6,
-    7,
-    0
-   ],
-   "to": [
-    -6,
-    7,
-    0
-   ],
-   "state": "minecraft:nether_portal[axis=x]"
   }
  ],
  "steps": [
@@ -9714,5 +8466,6 @@
   "gamerule random_tick_speed 3",
   "gamerule fire_spread_radius_around_player 128"
  ],
+ "sound_state": true,
  "loose": true
 }

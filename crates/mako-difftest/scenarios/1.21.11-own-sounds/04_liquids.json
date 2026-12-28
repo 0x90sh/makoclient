@@ -76,32 +76,6 @@
   },
   {
    "from": [
-    -9,
-    4,
-    1
-   ],
-   "to": [
-    -9,
-    4,
-    9
-   ],
-   "state": "minecraft:air"
-  },
-  {
-   "from": [
-    -9,
-    4,
-    9
-   ],
-   "to": [
-    -9,
-    4,
-    9
-   ],
-   "state": "minecraft:water"
-  },
-  {
-   "from": [
     -7,
     4,
     -9
@@ -123,32 +97,6 @@
     -7,
     4,
     -9
-   ],
-   "state": "minecraft:water"
-  },
-  {
-   "from": [
-    -7,
-    4,
-    1
-   ],
-   "to": [
-    -7,
-    4,
-    9
-   ],
-   "state": "minecraft:air"
-  },
-  {
-   "from": [
-    -7,
-    4,
-    9
-   ],
-   "to": [
-    -7,
-    4,
-    9
    ],
    "state": "minecraft:water"
   },
@@ -385,6 +333,45 @@
     8
    ],
    "state": "minecraft:lava"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    1
+   ],
+   "to": [
+    -9,
+    4,
+    9
+   ],
+   "state": "minecraft:dried_ghast[hydration=2,waterlogged=true]"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    1
+   ],
+   "to": [
+    -7,
+    4,
+    4
+   ],
+   "state": "minecraft:dried_ghast[hydration=0,waterlogged=true]"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    5
+   ],
+   "to": [
+    -7,
+    4,
+    9
+   ],
+   "state": "minecraft:dried_ghast[hydration=3,waterlogged=true]"
   },
   {
    "from": [
