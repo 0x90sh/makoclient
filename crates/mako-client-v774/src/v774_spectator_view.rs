@@ -282,7 +282,7 @@ mod tests {
     }
 
     fn check(kind: &str, data: &[(u8, EntityDataValue)], recorded: f64) {
-        let ours = eye_height(kind, &entity(data), None);
+        let ours = eye_height(&format!("minecraft:{kind}"), &entity(data), None);
         assert!(
             (ours - recorded).abs() < 1e-4,
             "{kind} {data:?} {ours} {recorded}"
@@ -335,7 +335,7 @@ mod tests {
             modifiers: Vec::new(),
         };
         calf.attributes.insert(SCALE, twice);
-        let eyes = eye_height("cow", &calf, Some(SCALE));
+        let eyes = eye_height("minecraft:cow", &calf, Some(SCALE));
         assert!((eyes - 1.33).abs() < 1e-4, "{eyes}");
     }
 
