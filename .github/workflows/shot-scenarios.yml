@@ -103,7 +103,7 @@ jobs:
               unzip -q "real/$id.zip" -d "real/$id"
             done
           done
-          find real -mindepth 2 -name '*.state.json' -exec cp {} real/state/ \;
+          find real -mindepth 2 \( -name '*.state.json' -o -name '*.light.json' \) -exec cp {} real/state/ \;
           # The 1.8.9 recorder names its state files <scenario>-<step>.json.
           find real -mindepth 2 -name '*-view.json' -exec cp {} real/state/ \;
           # The render distance at every picture: the real client picks it when it starts.
