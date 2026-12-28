@@ -20,6 +20,8 @@ const FORMAT: u16 = 1;
 /// Both sides of a sign full of the longest lines the protocol allows are under 10 KiB.
 pub const MAX_ENTRY_BYTES: usize = 16 * 1024;
 const MAX_TOTAL_BYTES: usize = 32 * 1024 * 1024;
+/// A column goes to the players in one packet, and a packet can hold 2 MiB.
+const MAX_COLUMN_BYTES: usize = 1024 * 1024;
 const MAX_ENTRIES: usize = 65_536;
 const MAX_NAME_BYTES: usize = 256;
 /// Position, two lengths and the longest name.
@@ -44,9 +46,15 @@ struct Entry {
     bytes: usize,
 }
 
+#[derive(Debug, Default, PartialEq)]
+struct Column {
+    blocks: BTreeMap<BlockKey, Entry>,
+    bytes: usize,
+}
+
 #[derive(Debug, Default)]
 pub struct BlockDataStore {
-    chunks: BTreeMap<(i32, i32), BTreeMap<BlockKey, Entry>>,
+    chunks: BTreeMap<(i32, i32), Column>,
     entries: usize,
     bytes: usize,
     /// Something changed since the file was read or written.
@@ -65,7 +73,7 @@ fn encoded(data: &Nbt) -> Option<Vec<u8>> {
 
 impl BlockDataStore {
     fn entry(&self, key: BlockKey) -> Option<&Entry> {
-        self.chunks.get(&chunk_of(key))?.get(&key)
+        self.chunks.get(&chunk_of(key))?.blocks.get(&key)
     }
 
     pub fn get(&self, key: BlockKey) -> Option<&Nbt> {
@@ -79,7 +87,10 @@ impl BlockDataStore {
         };
         let before = self.entry(key).map(|entry| entry.bytes);
         let total = self.bytes - before.unwrap_or(0) + bytes;
+        let column = self.chunks.get(&chunk_of(key)).map_or(0, |c| c.bytes);
+        let column = column - before.unwrap_or(0) + bytes;
         if total > MAX_TOTAL_BYTES
+            || column > MAX_COLUMN_BYTES
             || block.len() > MAX_NAME_BYTES
             || (before.is_none() && self.entries >= MAX_ENTRIES)
         {
@@ -94,7 +105,8 @@ impl BlockDataStore {
             bytes,
         };
         let chunk = self.chunks.entry(chunk_of(key)).or_default();
-        chunk.insert(key, entry);
+        chunk.blocks.insert(key, entry);
+        chunk.bytes = column;
         true
     }
 
@@ -113,12 +125,13 @@ impl BlockDataStore {
         let Some(chunk) = self.chunks.get_mut(&at) else {
             return;
         };
-        if let Some(entry) = chunk.remove(&key) {
+        if let Some(entry) = chunk.blocks.remove(&key) {
+            chunk.bytes -= entry.bytes;
             self.entries -= 1;
             self.bytes -= entry.bytes;
             self.unsaved = true;
         }
-        if chunk.is_empty() {
+        if chunk.blocks.is_empty() {
             self.chunks.remove(&at);
         }
     }
@@ -140,7 +153,7 @@ impl BlockDataStore {
                 data: Some(entry.data.clone()),
             })
         };
-        chunk.iter().filter_map(block_entity).collect()
+        chunk.blocks.iter().filter_map(block_entity).collect()
     }
 
     /// Leaves out what does not fit the world: an older Mako changes blocks without the data.
@@ -148,7 +161,7 @@ impl BlockDataStore {
         let gone: Vec<BlockKey> = self
             .chunks
             .values()
-            .flatten()
+            .flat_map(|chunk| &chunk.blocks)
             .filter(|&(key, entry)| !fits(*key, &entry.block))
             .map(|(key, _)| *key)
             .collect();
@@ -162,7 +175,7 @@ impl BlockDataStore {
         out.extend_from_slice(MAGIC);
         out.extend_from_slice(&FORMAT.to_le_bytes());
         out.extend_from_slice(&(self.entries as u32).to_le_bytes());
-        for (&(x, y, z), entry) in self.chunks.values().flatten() {
+        for (&(x, y, z), entry) in self.chunks.values().flat_map(|c| &c.blocks) {
             for value in [x, y, z] {
                 out.extend_from_slice(&value.to_le_bytes());
             }
@@ -307,7 +320,24 @@ mod tests {
         assert!(!store.set((0, 0, 0), "oak_sign", text(&"x".repeat(MAX_ENTRY_BYTES))));
         store.entries = MAX_ENTRIES;
         assert!(!store.set((0, 0, 0), "oak_sign", text("a")));
+        // A column that every player can still be sent, however full its signs are.
         store.entries = 0;
+        let full = text(&"x".repeat(10_000));
+        let fitted = (0..200).take_while(|&y| store.set((3, y, 3), "oak_sign", full.clone()));
+        assert_eq!(fitted.count(), 104);
+        assert!(store.set((3, 7, 3), "oak_sign", text("shorter")));
+        assert!(
+            store.set((3, 104, 3), "oak_sign", full.clone()),
+            "there is room again"
+        );
+        assert!(!store.set((4, 105, 4), "oak_sign", full.clone()));
+        assert!(store.set((16, 105, 4), "oak_sign", full), "the next column");
+        let column: usize = store
+            .in_chunk(0, 0)
+            .iter()
+            .map(|block| encoded(block.data.as_ref().unwrap()).unwrap().len())
+            .sum();
+        assert_eq!(column, store.chunks[&(0, 0)].bytes);
         store.bytes = MAX_TOTAL_BYTES;
         assert!(!store.set((0, 0, 0), "oak_sign", text("a")));
     }
