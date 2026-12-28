@@ -480,6 +480,9 @@ const LIST_TOP: f32 = 65.0;
 const BELOW_LIST: f32 = 33.0;
 const TEXT_X: f32 = 36.0;
 const DESC_GREY: u32 = 0xaaaaaa;
+/// The description of a pack from the folder is darker than that of a pack of the game: 126 beside
+/// 168 of 252 (run 52306529290).
+const FOLDER_DESC_GREY: u32 = 0x808080;
 
 /// The Default row, always selected and last: the game's own files.
 const DEFAULT_ICON: u32 = 0x5d672e;
@@ -537,6 +540,7 @@ fn sheet_icon(image: Image) -> Arc<Image> {
 struct Shown<'a> {
     name: &'a str,
     description: &'a str,
+    description_color: u32,
     icon: u32,
     slot: Option<u16>,
     /// Index into `available` or `selected`; `None` for the Default row.
@@ -548,6 +552,11 @@ impl<'a> Shown<'a> {
         Self {
             name: &entry.name,
             description: &entry.description,
+            description_color: if entry.builtin.is_some() {
+                DESC_GREY
+            } else {
+                FOLDER_DESC_GREY
+            },
             icon: USER_ICON,
             slot: entry.slot,
             index: Some(index),
@@ -887,6 +896,7 @@ impl PackScreen {
             None => Shown {
                 name: self.default_name(),
                 description: &self.default_description,
+                description_color: DESC_GREY,
                 icon: DEFAULT_ICON,
                 slot: self.default_slot,
                 index: None,
@@ -1057,8 +1067,10 @@ impl PackScreen {
             let panel_w = COLUMN_W + column as f32;
             let panel = Rect::new(x, 49.0, panel_w, bottom - 49.0);
             v774_frames::covered_list(ui, Behind::World, panel, LIST_W, self.scroll[column]);
-            v774_frames::header_line(ui, Behind::World, (x, 49.0, panel_w));
-            v774_frames::footer_line(ui, Behind::World, (x, bottom, panel_w));
+            // The lines are as wide as the list, so the left ones start beside the screen.
+            let line_x = if column == 0 { COLUMN_W - LIST_W } else { x };
+            v774_frames::header_line(ui, Behind::World, (line_x, 49.0, LIST_W));
+            v774_frames::footer_line(ui, Behind::World, (line_x, bottom, LIST_W));
             ui.set_clip(Some((x, 49.0, COLUMN_W, bottom - 49.0)));
             let top = 53.0 - self.scroll[column];
             let width = ui.text_width(title, SIZE, Weight::SemiBold);
@@ -1176,20 +1188,22 @@ impl PackScreen {
                 }
             }
         }
-        let (name, description) = match compat.texts() {
-            Some((why, _)) if hover.is_some() => {
-                (self.words.get("pack.incompatible"), self.words.get(why))
-            }
-            _ => (item.name, item.description),
+        let (name, description, color) = match compat.texts() {
+            Some((why, _)) if hover.is_some() => (
+                self.words.get("pack.incompatible"),
+                self.words.get(why),
+                DESC_GREY,
+            ),
+            _ => (item.name, item.description, item.description_color),
         };
         let text_w = rect.w - TEXT_X - 6.0;
         let name = fitted(ui, name, text_w);
         shadowed(ui, rect.x + TEXT_X, rect.y + 2.0, &name, WHITE);
         let (first, rest) = two_lines(ui, description, text_w);
-        shadowed(ui, rect.x + TEXT_X, rect.y + 13.0, first, DESC_GREY);
+        shadowed(ui, rect.x + TEXT_X, rect.y + 13.0, first, color);
         if !rest.is_empty() {
             let rest = fitted(ui, rest, text_w);
-            shadowed(ui, rect.x + TEXT_X, rect.y + 22.0, &rest, DESC_GREY);
+            shadowed(ui, rect.x + TEXT_X, rect.y + 22.0, &rest, color);
         }
     }
 }
@@ -1412,6 +1426,18 @@ mod tests {
         let row = screen.row_rect(SIZE, 1, 1);
         screen.press((row.x + 5.0, row.y + 5.0), SIZE);
         assert_eq!(screen.entries(), ["programmer_art"]);
+    }
+
+    #[test]
+    fn a_folder_pack_is_described_in_a_darker_gray() {
+        let screen = screen(&["a.zip"], &["programmer_art"]);
+        assert_eq!(screen.shown(0, 0).name, "High Contrast");
+        assert_eq!(screen.shown(0, 0).description_color, 0xaaaaaa);
+        assert_eq!(screen.shown(0, 1).name, "a.zip");
+        assert_eq!(screen.shown(0, 1).description_color, 0x808080);
+        assert_eq!(screen.shown(1, 0).description_color, 0xaaaaaa);
+        assert_eq!(screen.shown(1, 1).name, "Default");
+        assert_eq!(screen.shown(1, 1).description_color, 0xaaaaaa);
     }
 
     #[test]
