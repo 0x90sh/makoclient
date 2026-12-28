@@ -3249,6 +3249,36 @@ mod tests {
         }
     }
 
+    /// The names of keys in the player's language, on a sign and inside a translation
+    /// (`1.21.11-network/signs_german`, run 52315164953).
+    #[test]
+    fn the_sign_editor_names_keys_in_the_players_language() {
+        let file = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../mako-difftest/traces/1.21.11-sign-editor/lines_german.json"
+        );
+        let cases: Vec<serde_json::Value> =
+            serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+        let words = [
+            ("key.keyboard.space", "Leertaste"),
+            ("key.keyboard.left.shift", "Umschalt links"),
+            ("key.keyboard.left.control", "Strg links"),
+            ("key.keyboard.unknown", "Nicht belegt"),
+            ("key.mouse.left", "Linksklick"),
+            ("key.mouse.middle", "Mittelklick"),
+            ("mount.onboard", "Dr\u{fc}cke %1$s, um abzusteigen"),
+            ("block.minecraft.stone", "Stein"),
+        ];
+        let words = words.map(|(key, word)| (key.to_string(), word.to_string()));
+        let lang: &Lang = &words.into_iter().collect();
+        crate::v774_chat::name_keys(&crate::game_options::GameOptions::default(), lang);
+        assert_eq!(cases.len(), 4);
+        for case in &cases {
+            let ours = sent_back(case, lang);
+            assert_eq!(ours, from_hex(&case["sent"]), "{}", case["case"]);
+        }
+    }
+
     /// The real client does not cut a line at the 384 characters a server reads
     /// (`1.21.11-network/signs_long`, run 52305479444).
     #[test]
