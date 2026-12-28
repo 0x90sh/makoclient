@@ -1703,6 +1703,11 @@ fn vignette_next(current: f32, eye_light: u8, dt: f32) -> f32 {
     current + (target - current) * follow
 }
 
+/// How many blocks around the camera the Weather Radius option lets it rain.
+fn weather_radius(options: &GameOptions) -> i32 {
+    options.modern.int(Setting::WeatherRadius).clamp(3, 10)
+}
+
 /// The mesher settings of the Smooth Lighting, Mipmap Levels and See-Through
 /// Leaves options.
 fn terrain_settings(options: &GameOptions) -> TerrainSettings {
@@ -9184,7 +9189,7 @@ impl Game {
         if let Some(bolts) = weather.lightning.changed() {
             gfx.renderer.set_modern_bolts(bolts);
         }
-        let radius = options.modern.int(Setting::WeatherRadius).clamp(3, 10);
+        let radius = weather_radius(options);
         let raining = follows && view.rain > 0.0;
         if weather.refresh(
             world,
@@ -9205,12 +9210,18 @@ impl Game {
         if rain <= 0.0 || !self.in_world_view() {
             return;
         }
-        let eye = self.camera.eye();
-        let feet = [eye.x, eye.y - EYE_HEIGHT, eye.z];
+        let radius = weather_radius(&self.options);
         let effects = &mut self.effects;
-        self.weather
-            .splashes(feet, rain, self.terrain.fancy, |at| effects.rain_drop(at));
-        if let Some(sound) = self.weather.rain_sound(feet, rain) {
+        let sound = self.weather.drops(
+            &self.world,
+            &self.assets.registry,
+            &self.assets.physics,
+            self.camera.eye().to_array(),
+            radius,
+            rain,
+            |at| effects.rain_drop(at),
+        );
+        if let Some(sound) = sound {
             self.sounds
                 .play_weather(sound.event, sound.at, sound.volume, sound.pitch);
         }
