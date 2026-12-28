@@ -1741,7 +1741,7 @@ mod tests {
             mesh.push_flat(&[quad(0.0)], 3, [64, 64], [1.0; 4]);
             mesh.push(&slime.quads(&pose), false, 4, slime.tex_size, 0.7, false);
             mesh.push_see_through(&quads, 1, zombie.tex_size, 0.7);
-            mesh.push_charge(&quads, 5, [64, 32], 0.1);
+            mesh.push_charge(&quads, 5, [64, 32], [0.1, 0.0]);
             mesh.toggle_worn();
             mesh.push_armour_glint(&quads, 2);
             mesh.push(&quads, false, 6, zombie.tex_size, 0.7, false);
