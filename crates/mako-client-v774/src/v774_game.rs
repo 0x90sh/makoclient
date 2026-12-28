@@ -2544,7 +2544,7 @@ pub fn report_entity_types() -> Vec<String> {
 
 /// The registries the game looks names up in that a server never sends. Without the items nobody
 /// wears armour or holds anything in third person, and a writable book does not open.
-const NAMED: [&str; 12] = [
+const NAMED: [&str; 13] = [
     "minecraft:item",
     "minecraft:mob_effect",
     "minecraft:potion",
@@ -2553,6 +2553,7 @@ const NAMED: [&str; 12] = [
     "minecraft:sound_event",
     "minecraft:particle_type",
     "minecraft:data_component_type",
+    "minecraft:data_component_predicate_type",
     "minecraft:custom_stat",
     "minecraft:point_of_interest_type",
     "minecraft:block_entity_type",
@@ -3484,6 +3485,9 @@ impl Game {
         let clicked = packets
             .iter()
             .rposition(|packet| matches!(packet, ContainerPacket::Click(_)));
+        if clicked.is_some() {
+            self.local.keep_xp_level(self.world.inventory.xp_level);
+        }
         // The name field takes over a new item as the click is played out, so its packet is first.
         if let Some(click) = clicked
             && let Some(rename) = self.follow_container()

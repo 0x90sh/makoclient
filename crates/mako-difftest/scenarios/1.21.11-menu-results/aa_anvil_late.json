@@ -220,5 +220,6 @@
    }
   }
  ],
- "latency_ms": 400
+ "latency_ms": 400,
+ "play_packets": true
 }

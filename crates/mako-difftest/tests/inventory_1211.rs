@@ -22,6 +22,7 @@ use mako_protocol::v774::containers::clientbound::DeclareRecipes;
 use mako_protocol::v774::entities::clientbound::{CloseContainer, OpenScreen};
 use mako_protocol::v774::entities::serverbound::ContainerClick;
 use mako_protocol::v774::nbt::Nbt;
+use mako_protocol::v774::play::clientbound::SetExperience;
 use mako_protocol::v774::play::serverbound::{ContainerButtonClick, SelectTrade};
 use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetData, ContainerSetSlot, MerchantOffers, SetCursorItem,
@@ -293,7 +294,7 @@ impl<'a> Replay<'a> {
             trade_list: TradeList::default(),
             screen,
             textures: ContainerTextures::empty(),
-            language: HashMap::new(),
+            language: HashMap::from([("item.minecraft.iron_sword".into(), "Iron Sword".into())]),
             answers: Vec::new(),
         }
     }
@@ -373,7 +374,10 @@ impl<'a> Replay<'a> {
                 );
                 self.pointer.reset();
             }
-            // Traders, dropped items and unlocked recipes, which no slot depends on.
+            "recv_set_experience" => {
+                inventory.xp_level = decode_clientbound::<SetExperience>(wire)?.level;
+            }
+            // Traders, dropped items, unlocked recipes and blocks, which no slot depends on.
             "recv_add_entity"
             | "recv_set_entity_data"
             | "recv_move_entity"
@@ -381,6 +385,8 @@ impl<'a> Replay<'a> {
             | "recv_set_entity_motion"
             | "recv_remove_entities"
             | "recv_recipe_book_add"
+            | "recv_block_update"
+            | "recv_block_changed_ack"
             | "recv_sound" => {}
             other => return Err(format!("unhandled {other}").into()),
         }
@@ -711,6 +717,7 @@ fn replay(
     replay.inventory.creative = scenario["creative"].as_bool().unwrap_or(false);
     // Without `all_packets` the recorder leaves out what it has no name for.
     let all_packets = scenario["all_packets"].as_bool().unwrap_or(false);
+    let levels_recorded = scenario["play_packets"].as_bool().unwrap_or(false);
     let recipes = decode_clientbound::<DeclareRecipes>(recipes)?;
     replay.inventory.set_property_sets(&recipes.property_sets);
     replay
@@ -736,7 +743,8 @@ fn replay(
         }
         let mut ours = std::mem::take(&mut replay.answers);
         for event in events.iter().filter(|e| e["tick"].as_i64() == Some(number)) {
-            if let Some(levels) = event["command"].as_str().and_then(levels_set) {
+            let levels = event["command"].as_str().and_then(levels_set);
+            if let (Some(levels), false) = (levels, levels_recorded) {
                 replay.inventory.xp_level = levels;
             }
             if let Some(slot) = event["held_slot"].as_i64() {
@@ -838,7 +846,7 @@ fn clicks_in_every_window_match_the_real_client() -> Result {
 /// What the anvil, the grindstone, the loom and the others give, and taking it.
 #[test]
 fn results_of_every_window_match_the_real_client() -> Result {
-    replay_set("1.21.11-menu-results", 41, &[])
+    replay_set("1.21.11-menu-results", 43, &[])
 }
 
 /// Every scene of `set` has to match, but for those in `skipped`: windows whose rules are not known.
