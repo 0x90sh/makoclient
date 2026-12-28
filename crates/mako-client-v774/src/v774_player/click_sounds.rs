@@ -32,7 +32,7 @@ impl LocalPlayer {
         self.click_sounds.drain(..)
     }
 
-    fn hand(&self, offhand: bool) -> &Slot {
+    pub(super) fn hand(&self, offhand: bool) -> &Slot {
         if offhand { &self.offhand } else { &self.held }
     }
 
