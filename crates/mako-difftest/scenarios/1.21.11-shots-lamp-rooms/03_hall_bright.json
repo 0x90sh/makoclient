@@ -1,0 +1,223 @@
+{
+ "name": "03_hall_bright",
+ "loose": true,
+ "shot_after_frame": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 1.0,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -16 0 -16 16 36 16 minecraft:plains",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -8,
+    9,
+    -8
+   ],
+   "to": [
+    8,
+    9,
+    8
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    8,
+    4,
+    -8
+   ],
+   "to": [
+    8,
+    8,
+    8
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    8
+   ],
+   "to": [
+    8,
+    8,
+    8
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    -8
+   ],
+   "to": [
+    8,
+    8,
+    -8
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    7
+   ],
+   "to": [
+    7,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=15]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -16 0 -16 16 36 16 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "time set 6000",
+    "tp @p 6.5 4 -6.5 45 25"
+   ]
+  },
+  {
+   "tick": 124,
+   "commands": [
+    "time set 6000",
+    "tp @p -6.5 4 -6.5 -45 25"
+   ]
+  },
+  {
+   "tick": 148,
+   "commands": [
+    "time set 6000",
+    "tp @p -6.5 4 5.5 -135 25"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "f1": true
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 25.0,
+   "screenshot": "t6000_a0"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 20.0,
+   "pitch": 35.0,
+   "screenshot": "t6000_a1"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 75.0,
+   "pitch": 20.0,
+   "screenshot": "t6000_a2"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": -45.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": -45.0,
+   "pitch": 25.0,
+   "screenshot": "t6000_b0"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": -20.0,
+   "pitch": 35.0,
+   "screenshot": "t6000_b1"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 20.0,
+   "screenshot": "t6000_b2"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": -135.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": -135.0,
+   "pitch": 25.0,
+   "screenshot": "t6000_c0"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": -110.0,
+   "pitch": 20.0,
+   "screenshot": "t6000_c1"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ]
+}
