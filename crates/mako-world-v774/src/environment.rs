@@ -5,7 +5,9 @@ use mako_protocol::v774::nbt::Nbt;
 
 const BACKGROUND_MUSIC: &str = "minecraft:audio/background_music";
 const MUSIC_VOLUME: &str = "minecraft:audio/music_volume";
+const AMBIENT_SOUNDS: &str = "minecraft:audio/ambient_sounds";
 const MAX_SOUND_NAME: usize = 256;
+const MAX_ADDITIONS: usize = 8;
 
 /// One music entry: the sound event and the delays in ticks around it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,6 +25,33 @@ pub struct PlaceMusic {
     pub default: Option<MusicEntry>,
     pub creative: Option<MusicEntry>,
     pub underwater: Option<MusicEntry>,
+}
+
+/// A sound that now and then plays in dark places.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mood {
+    pub sound: Box<str>,
+    /// Ticks in the dark until it plays.
+    pub tick_delay: i32,
+    /// How many blocks away the dark is looked for, along each axis.
+    pub extent: i32,
+    /// How much farther away than the dark block it sounds.
+    pub offset: f64,
+}
+
+/// A sound that plays by chance.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Addition {
+    pub sound: Box<str>,
+    pub tick_chance: f64,
+}
+
+/// The `audio/ambient_sounds` attribute.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PlaceAmbience {
+    pub looped: Option<Box<str>>,
+    pub mood: Option<Mood>,
+    pub additions: Vec<Addition>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -53,6 +82,7 @@ impl VolumeChange {
 pub struct Attributes {
     pub music: Option<PlaceMusic>,
     pub music_volume: Option<VolumeChange>,
+    pub ambience: Option<PlaceAmbience>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -76,16 +106,50 @@ fn number(value: &Nbt) -> Option<f64> {
     })
 }
 
-fn music_entry(value: &Nbt) -> Option<MusicEntry> {
-    let sound = value.get("sound")?;
-    let sound = match sound {
+/// A sound event by its name or written out, without the `minecraft:` namespace.
+fn sound_name(value: &Nbt) -> Option<&str> {
+    let sound = match value {
         Nbt::String(name) => name.as_str(),
         other => other.get("sound_id")?.as_str()?,
     };
     let sound = sound.strip_prefix("minecraft:").unwrap_or(sound);
-    if sound.len() > MAX_SOUND_NAME {
-        return None;
+    (sound.len() <= MAX_SOUND_NAME).then_some(sound)
+}
+
+fn ambience(value: &Nbt) -> PlaceAmbience {
+    let addition = |value: &Nbt| {
+        Some(Addition {
+            sound: sound_name(value.get("sound")?)?.into(),
+            tick_chance: number(value.get("tick_chance")?)?,
+        })
+    };
+    let additions = match value.get("additions") {
+        Some(Nbt::List(list)) => list
+            .iter()
+            .take(MAX_ADDITIONS)
+            .filter_map(addition)
+            .collect(),
+        Some(one) => addition(one).into_iter().collect(),
+        None => Vec::new(),
+    };
+    let mood = value.get("mood").and_then(|mood| {
+        let whole = |key| mood.get(key).and_then(number).map(|v| v as i32);
+        Some(Mood {
+            sound: sound_name(mood.get("sound")?)?.into(),
+            tick_delay: whole("tick_delay")?.max(1),
+            extent: whole("block_search_extent")?.clamp(0, 64),
+            offset: number(mood.get("offset")?)?,
+        })
+    });
+    PlaceAmbience {
+        looped: value.get("loop").and_then(sound_name).map(Into::into),
+        mood,
+        additions,
     }
+}
+
+fn music_entry(value: &Nbt) -> Option<MusicEntry> {
+    let sound = sound_name(value.get("sound")?)?;
     let delay = |key| {
         value
             .get(key)
@@ -141,9 +205,14 @@ pub fn attributes(data: &Nbt) -> Attributes {
             _ => return None,
         })
     });
+    let ambience = map.get(AMBIENT_SOUNDS).map(|value| {
+        let (_, value) = modified(value);
+        ambience(value)
+    });
     Attributes {
         music,
         music_volume,
+        ambience,
     }
 }
 
