@@ -36,6 +36,7 @@ use crate::v774_chat::{FlatSpan, draw_tooltip, flatten, shadowed_text, wrap_span
 use crate::v774_chat_events::{ClickEvent, HoverItem, SpanEvents};
 use crate::v774_command_line::Doubt;
 use crate::v774_containers::{ContainerTextures, draw_dim};
+use crate::v774_demo::DemoScreen;
 use crate::v774_dialog::{
     self as dialog, Action, AfterAction, Body, Button, Dialog, Dialogs, Input, Kind, Value,
 };
@@ -415,6 +416,7 @@ enum Screen {
     Sign(Box<SignEditor>),
     Book(Box<BookScreen>),
     Dialog(Box<DialogScreen>),
+    Demo(Box<DemoScreen>),
 }
 
 pub struct ServerScreens {
@@ -878,6 +880,11 @@ impl ServerScreens {
         }
     }
 
+    pub fn open_demo(&mut self, screen: DemoScreen) {
+        self.close();
+        self.screen = Some(Screen::Demo(Box::new(screen)));
+    }
+
     pub fn is_open(&self) -> bool {
         self.screen.is_some() || self.prompt.is_some() || self.question.is_some()
     }
@@ -1065,7 +1072,7 @@ impl ServerScreens {
     pub fn wants_blur(&self) -> bool {
         self.prompt.is_some()
             || self.question.is_some()
-            || matches!(self.screen, Some(Screen::Dialog(_)))
+            || matches!(self.screen, Some(Screen::Dialog(_) | Screen::Demo(_)))
     }
 
     pub fn takes_wheel(&self) -> bool {
@@ -1298,6 +1305,11 @@ impl ServerScreens {
         let mut out = Outcome::default();
         match &mut self.screen {
             None => {}
+            Some(Screen::Demo(_)) => {
+                if code == KeyCode::Escape {
+                    out.closed = self.close();
+                }
+            }
             Some(Screen::Sign(sign)) => match code {
                 KeyCode::Escape => {
                     out.send.push(ScreenSend::UpdateSign(sign.packet()));
@@ -1534,6 +1546,12 @@ impl ServerScreens {
             if button == MouseButton::Left {
                 let action = book.press(cursor, size);
                 self.book_action(action, lang, now, &mut out);
+            }
+            return out;
+        }
+        if let Some(Screen::Demo(_)) = &self.screen {
+            if button == MouseButton::Left && DemoScreen::closes(cursor, size) {
+                out.closed = self.close();
             }
             return out;
         }
@@ -1801,6 +1819,7 @@ impl ServerScreens {
             None => {}
             Some(Screen::Sign(sign)) => draw_sign(ui, sign, size, lang, now, cursor, textures),
             Some(Screen::Book(book)) => book.draw(ui, cursor, lang, now, textures),
+            Some(Screen::Demo(demo)) => demo.draw(ui, cursor, textures),
             Some(Screen::Dialog(top)) => match top.waiting {
                 Some(since) => draw_waiting(ui, top, since, (size, cursor), lang, now),
                 None => draw_dialog(ui, top, size, cursor, now),
