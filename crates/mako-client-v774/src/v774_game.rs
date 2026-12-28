@@ -180,7 +180,7 @@ use entities::EntitiesV774Client;
 pub use entities::{default_skin_index, default_skin_model, default_skin_path, upside_down};
 use files::GameFiles;
 use mesh_pool::MeshPool;
-use mouse_look::MouseLook;
+use mouse_look::{Frame as _, MouseLook};
 use near::{Kinds, NearBlocks};
 
 pub const VERSION_ID: &str = "1.21.11";
@@ -3065,29 +3065,6 @@ impl Game {
         PhysicalPosition::new(f64::from(width / 2), f64::from(height / 2))
     }
 
-    /// Turns the view by the mouse motion since the last call, if the mouse is still held. Runs once
-    /// a frame, after its ticks and before the picture: a tick and its packets still have the look
-    /// from before, as in the real client (`1.21.11-mouse-look`).
-    fn turn_view(&mut self) {
-        if !self.grabbed || self.screen_wants_mouse() {
-            self.look.clear();
-            return;
-        }
-        if self.freecam {
-            if let Some((dx, dy)) = self.look.take() {
-                self.camera.rotate(dx as f32, dy as f32);
-            }
-            return;
-        }
-        // Through a spyglass the mouse turns an eighth as fast (Minecraft Wiki).
-        let slow = if self.perspective.is_first() && self.local.scoping() {
-            0.125
-        } else {
-            1.0
-        };
-        self.look.turn(&self.controls, slow, &mut self.local);
-    }
-
     fn set_grab(&mut self, grab: bool) {
         self.look.clear();
         if grab {
@@ -5636,7 +5613,10 @@ impl Game {
         self.local.set_fov_effects(effects);
         let window = self.options.modern.int(Setting::SprintWindow);
         self.local.set_sprint_window(window.clamp(0, 10) as u8);
-        self.turn_view();
+    }
+
+    /// Puts the camera where the player looks from.
+    fn follow_player(&mut self) {
         if self.local.is_positioned() {
             self.camera.set_eye(self.local.camera_eye());
             self.camera.yaw = (180.0 - self.local.yaw()).to_radians();
@@ -5910,10 +5890,15 @@ impl Game {
             } else {
                 FLY_SPEED
             };
-            self.turn_view();
+            if let Some((dx, dy)) = self.look.take()
+                && self.held()
+            {
+                self.camera.rotate(dx as f32, dy as f32);
+            }
             self.camera.translate(self.controls.movement(), dt, speed);
         } else {
-            self.step_player(dt, raw_dt);
+            mouse_look::frame(self, |game| game.step_player(dt, raw_dt));
+            self.follow_player();
         }
         self.update_view();
         let eye = self.view_cam.eye();
@@ -10630,10 +10615,8 @@ impl Game {
                 .use_item(pressed && !self.freecam, Instant::now()),
             _ => {}
         }
-        // These open their screen at once. The real client waits for the next tick and turns until
-        // then (`open_chat`, `open_inventory`).
         if pressed && matches!(action, Action::Inventory | Action::Chat | Action::Command) {
-            self.turn_view();
+            self.look.screen_key();
         }
         if !pressed {
             if action == Action::Attack && !self.freecam {
@@ -10960,6 +10943,20 @@ fn mode_key(mode: &winit::monitor::VideoModeHandle) -> (u32, u32, u32, u16) {
     let size = mode.size();
     let millihertz = mode.refresh_rate_millihertz();
     (size.width, size.height, millihertz, mode.bit_depth())
+}
+
+impl mouse_look::Frame for Game {
+    fn held(&self) -> bool {
+        self.grabbed && !self.screen_wants_mouse()
+    }
+
+    fn first_person(&self) -> bool {
+        self.perspective.is_first()
+    }
+
+    fn view(&mut self) -> (&mut MouseLook, &Controls, &mut LocalPlayer) {
+        (&mut self.look, &self.controls, &mut self.local)
+    }
 }
 
 impl ApplicationHandler for Game {
@@ -11506,7 +11503,7 @@ impl ApplicationHandler for Game {
                     && self.grabbed
                     && self.net.is_some()
                 {
-                    self.turn_view();
+                    self.look.screen_key();
                     self.open_advancements(false);
                     return;
                 }

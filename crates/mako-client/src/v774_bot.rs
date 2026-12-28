@@ -19,7 +19,7 @@ use crate::bot::route::{Frame, Route};
 use crate::game_options::GameOptions;
 use crate::net::Target;
 use crate::v774_controls::Controls;
-use crate::v774_game::mouse_look::MouseLook;
+use crate::v774_game::mouse_look::{self, MouseLook};
 use crate::v774_game::{NetMessage, VERSION_ID, spawn_network};
 use crate::v774_join;
 use crate::v774_player::{Key, LocalPlayer, Outgoing};
@@ -98,6 +98,20 @@ struct Bot {
     ultrawarm: bool,
 }
 
+impl mouse_look::Frame for Bot {
+    fn held(&self) -> bool {
+        true
+    }
+
+    fn first_person(&self) -> bool {
+        true
+    }
+
+    fn view(&mut self) -> (&mut MouseLook, &Controls, &mut LocalPlayer) {
+        (&mut self.look, &self.controls, &mut self.local)
+    }
+}
+
 impl Bot {
     fn new(name: String) -> Self {
         Self {
@@ -161,7 +175,7 @@ impl Bot {
             })
     }
 
-    /// Moves the mouse. The view follows with `turn_view`.
+    /// Moves the mouse. The view follows at the end of the next frame.
     fn steer(&mut self, frame: &Frame) {
         if let Some(sensitivity) = frame.sensitivity {
             self.options.sensitivity = sensitivity;
@@ -194,10 +208,6 @@ impl Bot {
         let sensitivity = self.options.sensitivity;
         self.look.add(counts(yaw_delta, sensitivity), 0.0);
         self.look.add(0.0, counts(pitch_delta, sensitivity));
-    }
-
-    fn turn_view(&mut self) {
-        self.look.turn(&self.controls, 1.0, &mut self.local);
     }
 
     /// The server's side of a dig, next to the `dig trace sent` lines.
@@ -580,7 +590,8 @@ fn run_tick(
     }
     bot.steer(frame);
     if !frame.late {
-        bot.turn_view();
+        // A frame without a tick, so that the tick has the new look.
+        mouse_look::frame(bot, |_| ());
     }
     // A click is a press and a release before the tick; a hold keeps the key down.
     if frame.left_held || frame.left_click {
@@ -611,14 +622,16 @@ fn run_tick(
     }
     let input = Bot::input_of(frame);
     bot.local.gather_pushers(&bot.world, &bot.name);
-    let collider = WorldCollider::new(&bot.world, &data.registry).with_table(&data.physics);
     let ride_before = if trace && bot.ride_ticks < RIDE_TRACE_TICKS {
         bot.local.ride_report()
     } else {
         None
     };
-    bot.local
-        .advance(TICK.as_secs_f32(), input, &collider, &mut bot.outgoing);
+    mouse_look::frame(bot, |bot| {
+        let collider = WorldCollider::new(&bot.world, &data.registry).with_table(&data.physics);
+        bot.local
+            .advance(TICK.as_secs_f32(), input, &collider, &mut bot.outgoing);
+    });
     if let Some(before) = ride_before {
         log::info!(
             "ride trace {number} before: {before} after: {}",
@@ -627,7 +640,6 @@ fn run_tick(
         bot.ride_ticks += 1;
     }
     bot.local.commit_predicted_placements(&mut bot.world);
-    bot.turn_view();
     let steered = bot.local.controlled_vehicle();
     if let Some((id, position, yaw)) = steered {
         bot.world.entities.place(id, position, yaw);
