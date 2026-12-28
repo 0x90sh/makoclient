@@ -35,6 +35,23 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// The packets in what the server sent: id and body.
+pub fn packets(mut frames: &[u8]) -> Vec<(i32, Vec<u8>)> {
+    let mut out = Vec::new();
+    while !frames.is_empty() {
+        let digits = 1 + frames.iter().position(|byte| byte & 0x80 == 0).unwrap();
+        let length = frames[..digits]
+            .iter()
+            .rev()
+            .fold(0, |sum, byte| sum << 7 | usize::from(byte & 0x7f));
+        let (packet, rest) = frames[digits..].split_at(length);
+        // The ids from 0x80 on take two bytes; none of them matters here.
+        out.push((i32::from(packet[0]), packet[1..].to_vec()));
+        frames = rest;
+    }
+    out
+}
+
 /// The connections of a recorded scenario of `traces/1.21.11-network/<file>.json`.
 pub fn connections(file: &str, scenario: &str) -> Vec<Value> {
     let recorded = json(&format!("traces/1.21.11-network/{file}.json"));

@@ -275,6 +275,28 @@ impl PlaySender {
         send_tapped(self.tap.as_ref(), &mut *writer, &self.codec, packet)
     }
 
+    /// Ends a client tick. A chat session that is due goes out right before the end of the tick, as
+    /// the real client's does after each join (`online_*` in `scenarios/1.21.11-network`).
+    pub fn end_tick(&self) -> Result<()> {
+        if !self.writer.configuring() {
+            let mut chat = self.chat.lock();
+            if chat.joined
+                && let Some(signer) = chat.next.take()
+                && !signer.is_expired_at(now_ms()?)
+            {
+                self.send(&signer.session_update_packet())?;
+                chat.signer = Some(signer);
+            }
+        }
+        self.send(&play_sb::ClientTickEnd)
+    }
+
+    /// The caller has taken part in the world of a Joined event (only after
+    /// [`PlaySession::reply_from_caller`]): the next tick is the first there.
+    pub fn joined(&self) {
+        self.chat.lock().joined = true;
+    }
+
     fn send_either<P: Packet, C: Packet>(&self, play: &P, configuration: &C) -> Result<()> {
         let mut writer = self.writer.lock();
         if self.writer.configuring() {
@@ -316,6 +338,7 @@ impl PlaySender {
         let _ = self.writer.0.stream.shutdown(Shutdown::Both);
     }
 
+    /// Whether the server knows the chat session: from then on chat is signed.
     pub fn has_chat_signing(&self) -> bool {
         self.chat.lock().signer.is_some()
     }
@@ -487,6 +510,18 @@ impl ConfiguredSession {
         self.chat_keys.as_ref()
     }
 
+    /// Signs chat with these keys. The real client does so only on an encrypted connection, with
+    /// or without a session join (`online_no_encryption` and `online_no_session` in
+    /// `scenarios/1.21.11-network`).
+    fn signer(&self, keys: Option<&ChatKeys>) -> Result<Option<ChatSigner>> {
+        match keys {
+            Some(keys) if self.io.reader.is_encrypted() && !keys.is_expired_at(now_ms()?) => {
+                keys.signer(self.profile.uuid).map(Some)
+            }
+            _ => Ok(None),
+        }
+    }
+
     pub fn registry(&self, id: &str) -> Option<&Registry> {
         self.registries.iter().find(|r| r.id == id)
     }
@@ -590,10 +625,7 @@ impl ConfiguredSession {
 
     pub fn play(self) -> Result<PlaySession> {
         self.io.stream.set_read_timeout(Some(PLAY_READ_TIMEOUT))?;
-        let signer = match self.chat_keys.as_ref() {
-            Some(keys) if !keys.is_expired_at(now_ms()?) => Some(keys.signer(self.profile.uuid)?),
-            _ => None,
-        };
+        let next = self.signer(self.chat_keys.as_ref())?;
         Ok(PlaySession {
             recorder: None,
             scratch: FrameScratch::new(),
@@ -608,7 +640,9 @@ impl ConfiguredSession {
             bundled: VecDeque::new(),
             links_due: None,
             chat: SharedChat::new(ChatState {
-                signer,
+                signer: None,
+                next,
+                joined: false,
                 seen: SeenChat::default(),
                 commands: SignTree::default(),
             }),
@@ -762,7 +796,12 @@ pub enum PlayEvent {
 }
 
 struct ChatState {
+    /// Signs with the session the server knows.
     signer: Option<ChatSigner>,
+    /// The session to announce at the end of a tick.
+    next: Option<ChatSigner>,
+    /// Between the caller's join and the next configuration.
+    joined: bool,
     seen: SeenChat,
     commands: SignTree,
 }
@@ -869,7 +908,12 @@ impl PlaySession {
     }
 
     pub fn has_chat_signing(&self) -> bool {
-        self.chat.lock().signer.is_some()
+        self.sender().has_chat_signing()
+    }
+
+    /// Whether the server had the connection encrypted at login.
+    pub fn is_encrypted(&self) -> bool {
+        self.session.io.reader.is_encrypted()
     }
 
     pub fn needs_certificate_refresh(&self, now_ms: i64) -> bool {
@@ -879,21 +923,17 @@ impl PlaySession {
             .is_some_and(|keys| keys.is_expired_at(now_ms))
     }
 
-    /// Swaps the chat signing keys during play and announces the new chat
-    /// session. Refreshed certificates come from
+    /// Swaps the chat signing keys during play. The end of the next tick announces the new chat
+    /// session; until then the old one signs. Refreshed certificates come from
     /// `mako_auth::Auth::fetch_certificates`; convert them with
     /// `PlayerCertificates::to_chat_keys`.
     pub fn update_chat_keys(&mut self, keys: &ChatKeys) -> Result<()> {
+        let next = self.session.signer(Some(keys))?;
         let mut chat = self.chat.lock();
-        let signer = if keys.is_expired_at(now_ms()?) {
-            None
-        } else {
-            let signer = keys.signer(self.session.profile.uuid)?;
-            // While the server configures the client this is dropped; the Login after it repeats it.
-            self.sender().send(&signer.session_update_packet())?;
-            Some(signer)
-        };
-        chat.signer = signer;
+        if next.is_none() {
+            chat.signer = None;
+        }
+        chat.next = next;
         drop(chat);
         self.session.chat_keys = Some(keys.clone());
         Ok(())
@@ -990,16 +1030,13 @@ impl PlaySession {
                 self.links_due = self.session.server_links.take();
                 let mut chat = self.chat.lock();
                 chat.seen.join(login.enforces_secure_chat);
-                if let Some(signer) = &chat.signer
-                    && !signer.is_expired_at(now_ms()?)
-                {
-                    send_tapped(
-                        tap,
-                        &mut io.writer,
-                        &io.codec,
-                        &signer.session_update_packet(),
-                    )?;
+                // Every Login starts a chat session of its own, also without a new configuration
+                // (`online_rejoin` and `online_reconfigure` in `scenarios/1.21.11-network`).
+                let old = chat.signer.take();
+                if chat.next.is_none() {
+                    chat.next = old.map(ChatSigner::renewed).transpose()?;
                 }
+                chat.joined = !self.caller_replies;
                 PlayEvent::Joined(login)
             }
             PlayPacket::SyncPosition(sync) => {
@@ -1063,6 +1100,7 @@ impl PlaySession {
                 let ack = {
                     let mut chat = self.chat.lock();
                     chat.seen.leave();
+                    chat.joined = false;
                     chat.seen.tracker.flush_ack()
                 };
                 if let Some(ack) = ack {
@@ -1658,6 +1696,42 @@ mod tests {
     }
 
     impl ServerSide {
+        /// Asks for encryption and turns it on; gives the shared secret.
+        fn encrypt(
+            &mut self,
+            private: &rsa::PrivateKey,
+            public_key: &[u8],
+            should_authenticate: bool,
+        ) -> [u8; 16] {
+            self.send(&EncryptionRequest {
+                server_id: String::new(),
+                public_key: public_key.to_vec(),
+                verify_token: vec![4, 5, 6, 7],
+                should_authenticate,
+            });
+            let response = crate::packet::EncryptionResponse::decode(&self.read()).unwrap();
+            let secret: [u8; 16] = private
+                .pkcs1v15_decrypt(&response.shared_secret)
+                .unwrap()
+                .try_into()
+                .unwrap();
+            assert_eq!(
+                private.pkcs1v15_decrypt(&response.verify_token).unwrap(),
+                [4, 5, 6, 7]
+            );
+            self.stream.enable(&secret);
+            self.reader.enable(&secret);
+            secret
+        }
+
+        /// The chat session, right before the end of the client's tick.
+        fn chat_session(&mut self) -> super::super::hud::serverbound::ChatSessionUpdate {
+            let update =
+                super::super::hud::serverbound::ChatSessionUpdate::decode(&self.read()).unwrap();
+            play_sb::ClientTickEnd::decode(&self.read()).unwrap();
+            update
+        }
+
         fn accept(listener: &TcpListener) -> Self {
             let (stream, _) = listener.accept().unwrap();
             stream.set_read_timeout(Some(WAIT)).unwrap();
@@ -1994,24 +2068,7 @@ mod tests {
         let handle = std::thread::spawn(move || {
             let mut s = ServerSide::accept(&listener);
             s.handshake_and_start();
-            s.send(&EncryptionRequest {
-                server_id: String::new(),
-                public_key: public_key.clone(),
-                verify_token: vec![4, 5, 6, 7],
-                should_authenticate,
-            });
-            let response = crate::packet::EncryptionResponse::decode(&s.read()).unwrap();
-            let secret: [u8; 16] = private
-                .pkcs1v15_decrypt(&response.shared_secret)
-                .unwrap()
-                .try_into()
-                .unwrap();
-            assert_eq!(
-                private.pkcs1v15_decrypt(&response.verify_token).unwrap(),
-                [4, 5, 6, 7]
-            );
-            s.stream.enable(&secret);
-            s.reader.enable(&secret);
+            let secret = s.encrypt(&private, &public_key, should_authenticate);
             s.success();
             s.expect_login_acknowledged();
             s.expect_brand_and_information();
@@ -2122,10 +2179,28 @@ mod tests {
     fn after_login(
         script: impl FnOnce(&mut ServerSide) + Send + 'static,
     ) -> (u16, std::thread::JoinHandle<()>) {
+        after_login_with(false, script)
+    }
+
+    /// The same on an encrypted connection.
+    fn after_encrypted_login(
+        script: impl FnOnce(&mut ServerSide) + Send + 'static,
+    ) -> (u16, std::thread::JoinHandle<()>) {
+        after_login_with(true, script)
+    }
+
+    fn after_login_with(
+        encrypts: bool,
+        script: impl FnOnce(&mut ServerSide) + Send + 'static,
+    ) -> (u16, std::thread::JoinHandle<()>) {
         let (listener, port) = listener();
         let handle = std::thread::spawn(move || {
             let mut s = ServerSide::accept(&listener);
             s.handshake_and_start();
+            if encrypts {
+                let (private, public_key) = server_key();
+                s.encrypt(&private, &public_key, false);
+            }
             s.success();
             s.expect_login_acknowledged();
             s.expect_brand_and_information();
@@ -2579,10 +2654,10 @@ mod tests {
         let key_signature = keys.key_signature.clone();
         let (peer, peer_chat) = peer();
         let peer_sig = *peer_chat.signature.clone().unwrap();
-        let (port, server) = after_login(move |s| {
+        let (port, server) = after_encrypted_login(move |s| {
             s.finish();
             s.send(&super::super::play::tests::login());
-            let update = hsb::ChatSessionUpdate::decode(&s.read()).unwrap();
+            let update = s.chat_session();
             assert_ne!(update.session_id, 0);
             assert_eq!(update.public_key, public_der);
             assert_eq!(update.key_signature, key_signature);
@@ -2665,11 +2740,13 @@ mod tests {
             .unwrap()
             .play()
             .unwrap();
-        assert!(play.has_chat_signing());
+        assert!(!play.has_chat_signing());
         assert!(matches!(
             play.next_event(&options).unwrap(),
             PlayEvent::Joined(_)
         ));
+        play.sender().end_tick().unwrap();
+        assert!(play.has_chat_signing());
         play.send_chat("hello secure world").unwrap();
         assert!(matches!(
             play.next_event(&options).unwrap(),
@@ -2754,10 +2831,10 @@ mod tests {
         let (keys, _) = chat_keys();
         let (peer, peer_chat) = peer();
         let peer_sig = *peer_chat.signature.clone().unwrap();
-        let (port, server) = after_login(move |s| {
+        let (port, server) = after_encrypted_login(move |s| {
             s.finish();
             s.send(&super::super::play::tests::login());
-            let update = hsb::ChatSessionUpdate::decode(&s.read()).unwrap();
+            let update = s.chat_session();
             s.send(&say_tree());
             s.send(&peer);
             s.send(&peer_chat);
@@ -2815,11 +2892,13 @@ mod tests {
             .play()
             .unwrap();
         let sender = play.sender();
-        assert!(sender.has_chat_signing());
+        assert!(!sender.has_chat_signing());
         assert!(matches!(
             play.next_event(&options).unwrap(),
             PlayEvent::Joined(_)
         ));
+        sender.end_tick().unwrap();
+        assert!(sender.has_chat_signing());
         assert!(matches!(
             play.next_event(&options).unwrap(),
             PlayEvent::Commands(_)
@@ -2849,7 +2928,7 @@ mod tests {
         use super::super::play::clientbound as pcb;
 
         let (keys, public_der) = chat_keys();
-        let (port, server) = after_login(move |s| {
+        let (port, server) = after_encrypted_login(move |s| {
             s.finish();
             s.send(&super::super::play::tests::login());
             s.send(&say_tree());
@@ -2861,7 +2940,7 @@ mod tests {
             assert_eq!(msg.message, "plain");
             assert!(msg.signature.is_none());
 
-            let update = hsb::ChatSessionUpdate::decode(&s.read()).unwrap();
+            let update = s.chat_session();
             assert_eq!(update.public_key, public_der);
             let signed = hsb::ChatMessage::decode(&s.read()).unwrap();
             assert_eq!(signed.message, "signed later");
@@ -2898,6 +2977,8 @@ mod tests {
         sender.send_command("say hi").unwrap();
         sender.send_chat("plain").unwrap();
         play.update_chat_keys(&keys).unwrap();
+        assert!(!sender.has_chat_signing());
+        sender.end_tick().unwrap();
         assert!(sender.has_chat_signing());
         sender.send_chat("signed later").unwrap();
         assert!(matches!(
@@ -2907,17 +2988,71 @@ mod tests {
         server.join().unwrap();
     }
 
+    /// `online_rejoin` in `scenarios/1.21.11-network`, and `online_no_encryption`: without
+    /// encryption the real client announces nothing, although it has a key.
+    #[test]
+    fn every_login_starts_a_chat_session_and_only_with_encryption() {
+        use super::super::hud::serverbound as hsb;
+
+        let (keys, _) = chat_keys();
+        let options = ConnectOptions {
+            chat_keys: Some(keys),
+            ..ConnectOptions::default()
+        };
+        for encrypts in [true, false] {
+            let (port, server) = after_login_with(encrypts, move |s| {
+                s.finish();
+                let mut sessions = Vec::new();
+                for _ in 0..2 {
+                    s.send(&super::super::play::tests::login());
+                    // Still in the old world: the caller has not joined the new one yet.
+                    play_sb::ClientTickEnd::decode(&s.read()).unwrap();
+                    if encrypts {
+                        sessions.push(s.chat_session().session_id);
+                    } else {
+                        play_sb::ClientTickEnd::decode(&s.read()).unwrap();
+                    }
+                    let line = hsb::ChatMessage::decode(&s.read()).unwrap();
+                    assert_eq!(line.signature.is_some(), encrypts);
+                    play_sb::ClientTickEnd::decode(&s.read()).unwrap();
+                }
+                sessions.dedup();
+                assert_eq!(sessions.len(), if encrypts { 2 } else { 0 });
+            });
+            let mut play = connect("127.0.0.1", port, "Tester", UUID, None, &options)
+                .unwrap()
+                .play()
+                .unwrap();
+            play.reply_from_caller();
+            let sender = play.sender();
+            for _ in 0..2 {
+                assert!(matches!(
+                    play.next_event(&options).unwrap(),
+                    PlayEvent::Joined(_)
+                ));
+                assert!(!sender.has_chat_signing());
+                sender.end_tick().unwrap();
+                sender.joined();
+                sender.end_tick().unwrap();
+                sender.send_chat("hello").unwrap();
+                sender.end_tick().unwrap();
+            }
+            server.join().unwrap();
+        }
+    }
+
     #[test]
     fn expired_chat_keys_are_never_announced_and_chat_goes_unsigned() {
         use super::super::hud::serverbound as hsb;
 
         let (mut keys, _) = chat_keys();
         keys.expires_at_ms = 1;
-        let (port, server) = after_login(|s| {
+        let (port, server) = after_encrypted_login(|s| {
             s.finish();
             s.send(&super::super::play::tests::login());
-            // The first client frame after Login must be the chat packet
+            // The first client frame after the tick must be the chat packet
             // itself: an expired key is never announced.
+            play_sb::ClientTickEnd::decode(&s.read()).unwrap();
             let msg = hsb::ChatMessage::decode(&s.read()).unwrap();
             assert_eq!(msg.message, "still hello");
             assert!(msg.signature.is_none());
@@ -2937,6 +3072,7 @@ mod tests {
             play.next_event(&options).unwrap(),
             PlayEvent::Joined(_)
         ));
+        play.sender().end_tick().unwrap();
         play.send_chat("still hello").unwrap();
         server.join().unwrap();
     }
@@ -2950,10 +3086,10 @@ mod tests {
         let (keys, public_der) = chat_keys();
         let expires_at = keys.expires_at_ms;
         let key_signature = keys.key_signature.clone();
-        let (port, server) = after_login(move |s| {
+        let (port, server) = after_encrypted_login(move |s| {
             s.finish();
             s.send(&super::super::play::tests::login());
-            let update = hsb::ChatSessionUpdate::decode(&s.read()).unwrap();
+            let update = s.chat_session();
             assert_ne!(update.session_id, 0);
             assert_eq!(update.public_key, public_der);
             assert_eq!(update.key_signature, key_signature);
@@ -2987,6 +3123,7 @@ mod tests {
             PlayEvent::Joined(_)
         ));
         play.update_chat_keys(&keys).unwrap();
+        play.sender().end_tick().unwrap();
         assert!(play.has_chat_signing());
         assert!(!play.needs_certificate_refresh(keys.expires_at_ms - 1));
         play.send_chat("signed after refresh").unwrap();
@@ -3007,10 +3144,10 @@ mod tests {
         let (fresh, fresh_public) = chat_keys();
         let fresh_sig = fresh.key_signature.clone();
         let fresh_expiry = fresh.expires_at_ms;
-        let (port, server) = after_login(move |s| {
+        let (port, server) = after_encrypted_login(move |s| {
             s.finish();
             s.send(&super::super::play::tests::login());
-            hsb::ChatSessionUpdate::decode(&s.read()).unwrap();
+            s.chat_session();
 
             let msg = hsb::ChatMessage::decode(&s.read()).unwrap();
             assert_eq!(msg.message, "no longer signed");
@@ -3019,7 +3156,7 @@ mod tests {
             assert_eq!(cmd.command, "say hi");
             assert!(cmd.argument_signatures.is_empty());
 
-            let rotated = hsb::ChatSessionUpdate::decode(&s.read()).unwrap();
+            let rotated = s.chat_session();
             assert_eq!(rotated.public_key, fresh_public);
             assert_eq!(rotated.key_signature, fresh_sig);
             assert_eq!(rotated.expires_at, fresh_expiry);
@@ -3055,6 +3192,7 @@ mod tests {
             play.next_event(&options).unwrap(),
             PlayEvent::Joined(_)
         ));
+        play.sender().end_tick().unwrap();
 
         // The certificate expiry arrives while the session is up.
         let mut expired = play.session.chat_keys.clone().unwrap();
@@ -3068,6 +3206,7 @@ mod tests {
         play.send_command_signed("say hi", &[("message", "hi")])
             .unwrap();
         play.update_chat_keys(&fresh).unwrap();
+        play.sender().end_tick().unwrap();
         assert!(!play.needs_certificate_refresh(fresh.expires_at_ms - 1));
         play.send_chat("signed again").unwrap();
         assert!(matches!(
