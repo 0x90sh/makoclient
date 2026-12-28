@@ -1,0 +1,59 @@
+{
+ "name": "drop_down",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 60.0
+ },
+ "projectiles": true,
+ "items": true,
+ "wire": true,
+ "loose": true,
+ "food": 20,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond",
+   "count": 24
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "clear @a",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 8,
+   "keys": "",
+   "pitch": 60
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "pitch": 60,
+   "drop_key": true
+  },
+  {
+   "ticks": 61,
+   "keys": "",
+   "pitch": 60
+  }
+ ]
+}

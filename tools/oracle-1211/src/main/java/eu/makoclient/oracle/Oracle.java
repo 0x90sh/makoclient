@@ -544,7 +544,8 @@ public final class Oracle {
 								|| type.equals("minecraft:spectral_arrow") || type.equals("minecraft:snowball")
 								|| type.equals("minecraft:egg") || type.equals("minecraft:ender_pearl")
 								|| type.equals("minecraft:splash_potion") || type.equals("minecraft:lingering_potion")
-								|| type.equals("minecraft:experience_bottle") || type.equals("minecraft:fishing_bobber")) {
+								|| type.equals("minecraft:experience_bottle") || type.equals("minecraft:fishing_bobber")
+								|| scenario.items && (type.equals("minecraft:item") || type.equals("minecraft:experience_orb"))) {
 							Map<String, Object> entry = riddenState(e);
 							if (e instanceof net.minecraft.world.entity.projectile.arrow.AbstractArrow arrow) {
 								entry.put("ground_time", groundTime(arrow));

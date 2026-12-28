@@ -228,6 +228,25 @@ fn length_sq(v: [f64; 3]) -> f64 {
 /// projectile ticks and on mounts in a channel was that vector times 0.014, exactly
 /// (`projectiles_1211`, `riding_mobs_1211`).
 pub(crate) fn water_touch(world: &impl CollisionWorld, bounds: &Aabb) -> (bool, [f64; 3]) {
+    match fluid_around(world, false, bounds) {
+        Some((_, push)) => (true, push),
+        None => (false, [0.0; 3]),
+    }
+}
+
+/// Whether the water around `point` reaches up to it.
+pub(crate) fn is_under_water(world: &impl CollisionWorld, point: [f64; 3]) -> bool {
+    let [x, y, z] = point.map(floor_double);
+    let height = fluid_height_of(world, false, x, y, z);
+    height > 0.0 && f64::from(y as f32 + height) > point[1]
+}
+
+/// The same for the water or the lava, with how far it reaches over the feet; `None` when `bounds` touches none.
+pub(crate) fn fluid_around(
+    world: &impl CollisionWorld,
+    lava: bool,
+    bounds: &Aabb,
+) -> Option<(f64, [f64; 3])> {
     let (min_x, max_x) = (
         floor_double(bounds.min_x + 0.001),
         (bounds.max_x - 0.001).ceil() as i32,
@@ -247,10 +266,10 @@ pub(crate) fn water_touch(world: &impl CollisionWorld, bounds: &Aabb) -> (bool, 
     for x in min_x..max_x {
         for y in min_y..max_y {
             for z in min_z..max_z {
-                if fluid_in(world, false, x, y, z).is_empty() {
+                if fluid_in(world, lava, x, y, z).is_empty() {
                     continue;
                 }
-                let top = f64::from(y as f32 + fluid_height_of(world, false, x, y, z));
+                let top = f64::from(y as f32 + fluid_height_of(world, lava, x, y, z));
                 if top < feet {
                     continue;
                 }
@@ -258,7 +277,7 @@ pub(crate) fn water_touch(world: &impl CollisionWorld, bounds: &Aabb) -> (bool, 
                 // Shallow water counts by the depth found so far (`boat_river_up`).
                 depth = depth.max(top - feet);
                 let weight = if depth < 0.4 { depth } else { 1.0 };
-                let flow = water_flow(world, false, x, y, z);
+                let flow = water_flow(world, lava, x, y, z);
                 for (sum, f) in push.iter_mut().zip(flow) {
                     *sum += f * weight;
                 }
@@ -266,11 +285,12 @@ pub(crate) fn water_touch(world: &impl CollisionWorld, bounds: &Aabb) -> (bool, 
         }
     }
     let length = length_sq(push).sqrt();
-    if length > 1e-5 {
-        (touched, push.map(|p| p / length))
+    let push = if length > 1e-5 {
+        push.map(|p| p / length)
     } else {
-        (touched, [0.0; 3])
-    }
+        [0.0; 3]
+    };
+    touched.then_some((depth, push))
 }
 
 impl Projectile {
