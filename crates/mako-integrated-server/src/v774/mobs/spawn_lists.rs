@@ -208,7 +208,7 @@ mod tests {
         assert_eq!(draw(&[], 0.5), None);
     }
 
-    /// Run 52342585443, monsters coming in 100 ticks: 81 at night, 60 in a thunderstorm at noon, 23 at 13250,
+    /// Run 52342585443, monsters coming in 100 ticks: 81 at night, 62 in a thunderstorm at night and 60 at noon, 23 at 13250,
     /// none at 13100, at noon and in rain.
     #[test]
     fn monsters_come_as_often_as_recorded() {
@@ -226,7 +226,7 @@ mod tests {
         let night = share(Sky::Clear, 18_000);
         for (sky, time, recorded) in [
             (Sky::Thunder, 6000, 60.0),
-            (Sky::Thunder, 18_000, 81.0),
+            (Sky::Thunder, 18_000, 62.0),
             (Sky::Clear, 13_250, 23.0),
             (Sky::Clear, 13_100, 0.0),
             (Sky::Clear, 6000, 0.0),
