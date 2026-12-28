@@ -125,6 +125,7 @@ use crate::v774_pack_screen::{Consent, PackAction, PackScreen};
 use crate::v774_packs;
 use crate::v774_particles::{self, BlockParticles, Texture};
 use crate::v774_pause::{Pause, PauseAction};
+use crate::v774_plant_noises;
 use crate::v774_player::{Key, LocalPlayer, Outgoing};
 use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
 use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
@@ -9082,6 +9083,7 @@ impl Game {
         let sample = v774_ambient::Sample {
             feet: [feet[0], feet[1], feet[2]],
             night: v774_ambient::is_night(self.day.time()),
+            chirps: v774_plant_noises::fireflies_chirp(self.day.time()),
             game_time: self.game_ticks as i64,
             raining: weather.rain > 0.2,
             thundering: weather.thunder > 0.9,
@@ -9097,7 +9099,11 @@ impl Game {
             &mut self.block_noises,
         );
         for noise in self.block_noises.drain(..) {
-            self.sounds.play_noise(&noise);
+            if noise.event == v774_plant_noises::DRY_GRASS_EVENT {
+                self.loops.go_along(&noise, feet, &self.sounds);
+            } else {
+                self.sounds.play_noise(&noise);
+            }
         }
     }
 

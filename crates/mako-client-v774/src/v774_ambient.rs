@@ -17,6 +17,8 @@ use crate::v774_block_noises::{self, Kind, Noise};
 use crate::v774_effects::Effects;
 use crate::v774_game::near;
 use crate::v774_more_particles;
+use crate::v774_plant_noises::{self, Ground, Plant, Site};
+use crate::v774_weather::stops_rain;
 
 use mako_world_v774::position::block_offset;
 
@@ -178,12 +180,18 @@ struct State {
     /// Its block entity makes particles, see `Ambient::block_entities`.
     entity: bool,
     noise: Option<&'static Kind>,
+    plant: Option<&'static Plant>,
+    ground: Ground,
+    /// Keeps what is below it from the open sky; leaves don't.
+    covers: bool,
 }
 
 /// What the sampler needs to know besides the world.
 pub struct Sample<'a> {
     pub feet: [f64; 3],
     pub night: bool,
+    /// The hours in which a firefly bush is heard, longer than its particles' night.
+    pub chirps: bool,
     pub game_time: i64,
     pub raining: bool,
     pub thundering: bool,
@@ -397,6 +405,10 @@ impl Ambient {
                         "campfire" | "soul_campfire" | "spawner" | "trial_spawner" | "vault"
                     ),
                     noise: v774_block_noises::of_state(registry, id),
+                    plant: v774_plant_noises::of_state(registry, id),
+                    ground: Ground::of_state(registry, id),
+                    covers: stops_rain(physics.get(registry, id).kind)
+                        && !name.ends_with("_leaves"),
                 }
             })
             .collect();
@@ -446,6 +458,18 @@ impl Ambient {
         if let Some(noise) = state.noise {
             noise.pick(effects, at, noises);
         }
+        if let Some(plant) = state.plant {
+            let near = |d: [i32; 3]| {
+                let block = self.state(world, std::array::from_fn(|i| at[i] + d[i]));
+                block.map_or(Ground::Other, |block| block.ground)
+            };
+            let site = Site {
+                near: &near,
+                open: &|| self.is_open(world, at),
+                chirps: sample.chirps,
+            };
+            plant.pick(&site, effects, at, noises);
+        }
         if state.class != Class::None {
             self.block_effect(world, effects, sample, at, state.class, noises);
         }
@@ -481,6 +505,14 @@ impl Ambient {
             let pos = random_in(effects, at);
             effects.spawn_id(particle, pos, [0.0; 3]);
         }
+    }
+
+    fn is_open(&self, world: &World, [x, y, z]: [i32; 3]) -> bool {
+        let top = world.dimension.min_y + world.dimension.height as i32;
+        (y + 1..top).all(|y| {
+            self.state(world, [x, y, z])
+                .is_none_or(|state| !state.covers)
+        })
     }
 
     /// A liquid above a ceiling drips through it now and then.
@@ -1252,6 +1284,7 @@ mod tests {
         let sample = Sample {
             feet,
             night: false,
+            chirps: false,
             game_time: 0,
             raining: false,
             thundering: false,
@@ -1338,6 +1371,7 @@ mod tests {
         let sample = Sample {
             feet: [0.0; 3],
             night: false,
+            chirps: false,
             game_time: 0,
             raining: false,
             thundering: false,
