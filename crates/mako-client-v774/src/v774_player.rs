@@ -6535,6 +6535,41 @@ mod tests {
         assert_eq!(heard, [21, 91, 99, 131]);
     }
 
+    /// Oracle run 52315083880 (`cx_portal_again`): the ticks inside, the ticks outside after them,
+    /// and whether the next entry was heard. 5 after 20 leaves the last bit of a float.
+    #[test]
+    fn a_portal_is_heard_again_once_its_pull_is_gone() {
+        for (inside, outside, heard) in [
+            (8, 10, true),
+            (40, 5, false),
+            (40, 8, false),
+            (40, 9, false),
+            (40, 10, true),
+            (40, 11, true),
+            (40, 13, true),
+            (20, 3, false),
+            (20, 4, false),
+            (20, 5, false),
+            (20, 6, true),
+            (20, 8, true),
+            (60, 12, false),
+            (60, 14, false),
+            (60, 15, true),
+            (60, 16, true),
+            (60, 18, true),
+        ] {
+            let stays = [(inside, true), (outside, false)];
+            let left = stays.into_iter().fold(0.0, |strength, (ticks, inside)| {
+                (0..ticks).fold(strength, |strength, _| portal_step(strength, inside).0)
+            });
+            assert_eq!(
+                portal_step(left, true).1,
+                heard,
+                "{inside} in, {outside} out"
+            );
+        }
+    }
+
     fn hud_state() -> LocalPlayer {
         let mut local = settled();
         local.dig_data = dig_data();
