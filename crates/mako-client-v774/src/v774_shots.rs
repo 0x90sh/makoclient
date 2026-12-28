@@ -1762,11 +1762,7 @@ impl Shots {
             })
             .collect();
         let normal_world = json["harness_normal_world"].as_bool().unwrap_or(false);
-        // `harness_view_distance` is not read: the recorder does not know it, and 650 scenes name a
-        // distance there that the real run did not have.
-        let view_distance = json["options"]["renderDistance"]
-            .as_f64()
-            .map_or(RECORDER_VIEW_DISTANCE, |chunks| chunks.round() as i32);
+        let view_distance = recorder_view_distance(&json);
         // Models are picked by position: pick them as at the oracle's height.
         mako_render::v774::models::PICK_Y_OFFSET
             .store(-Y_SHIFT, std::sync::atomic::Ordering::Relaxed);
@@ -6670,6 +6666,14 @@ impl Shots {
     }
 }
 
+/// The render distance of the real run. `harness_view_distance` is not read: the recorder does not
+/// know it, and most scenes that have it name a distance that the real run did not have.
+fn recorder_view_distance(scenario: &Value) -> i32 {
+    scenario["options"]["renderDistance"]
+        .as_f64()
+        .map_or(RECORDER_VIEW_DISTANCE, |chunks| chunks.round() as i32)
+}
+
 /// The biome of the recorder's world, an index of the hosted server's biome registry: the game's
 /// flat preset "The Void" has the biome of that name. Its other worlds and dimensions stay plains.
 fn recorder_biome(dimension: Option<&str>, normal_world: bool) -> i32 {
@@ -7474,6 +7478,25 @@ fn harness_statistic_entries(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scene_has_the_distance_and_the_biome_of_the_recorder() {
+        let named = serde_json::json!({"harness_view_distance": 16});
+        let set =
+            serde_json::json!({"harness_view_distance": 16, "options": {"renderDistance": 4.0}});
+        assert_eq!(recorder_view_distance(&named), 12);
+        assert_eq!(recorder_view_distance(&set), 4);
+        let biome = |dimension, normal_world| {
+            let id = recorder_biome(dimension, normal_world) as usize;
+            mako_integrated_server::v774::BIOME_NAMES[id]
+        };
+        assert_eq!(biome(None, false), "minecraft:the_void");
+        assert_eq!(biome(None, true), "minecraft:plains");
+        assert_eq!(
+            biome(Some("minecraft:the_nether"), false),
+            "minecraft:plains"
+        );
+    }
 
     #[test]
     fn listed_entities_become_summons_and_levels_have_their_points() {
