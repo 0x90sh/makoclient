@@ -74,6 +74,9 @@ pub fn wolf(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
             // Seven tame wolves with 1 to 8 of 8 health (`1.21.11-shots-wolf-armour/17_wolf_tail`,
             // oracle run 52146212719).
             tail.angles.x = (0.55 - 0.4 * look.wounds) * PI;
+        } else if look.angry {
+            // Two wild wolves (`1.21.11-shots-anger/an_wolves`, oracle run 52362720135).
+            tail.angles.x = 1.5394;
         }
         if !look.angry {
             tail.angles.y = stride.cos() * 1.4 * pose.limb_amount;
