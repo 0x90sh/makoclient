@@ -19,6 +19,7 @@ pub mod ride_ready;
 pub mod v774_advancements;
 pub mod v774_adventure;
 pub mod v774_ambient;
+pub mod v774_block_noises;
 pub mod v774_bob;
 pub mod v774_book;
 pub mod v774_captions;
