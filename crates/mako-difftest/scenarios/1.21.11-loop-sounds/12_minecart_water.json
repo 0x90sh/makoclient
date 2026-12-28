@@ -1,0 +1,104 @@
+{
+ "name": "own_minecart_water",
+ "start": {
+  "x": 0.5,
+  "y": 0,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -2,
+    -1,
+    -2
+   ],
+   "to": [
+    2,
+    7,
+    40
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -1,
+    0,
+    -1
+   ],
+   "to": [
+    1,
+    6,
+    39
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    0,
+    -1,
+    0
+   ],
+   "to": [
+    0,
+    -1,
+    30
+   ],
+   "state": "minecraft:redstone_block"
+  },
+  {
+   "from": [
+    0,
+    0,
+    0
+   ],
+   "to": [
+    0,
+    0,
+    30
+   ],
+   "state": "minecraft:powered_rail[shape=north_south,powered=true,waterlogged=true]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10
+  },
+  {
+   "ticks": 140,
+   "keys": "W"
+  },
+  {
+   "ticks": 30
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "effect give @p minecraft:water_breathing 1000 0 true"
+   ]
+  },
+  {
+   "tick": 2,
+   "server_mount": {
+    "type": "object",
+    "name": "minecraft:minecart",
+    "x": 0.5,
+    "y": 0,
+    "z": 0.5
+   }
+  },
+  {
+   "tick": 150,
+   "server_dismount": true
+  }
+ ],
+ "sound_state": true,
+ "cleanup": [
+  "effect clear @p"
+ ],
+ "loose": true
+}

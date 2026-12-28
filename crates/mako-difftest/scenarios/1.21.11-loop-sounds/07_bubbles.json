@@ -1,0 +1,182 @@
+{
+ "name": "own_bubbles",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 9.5,
+  "yaw": 180,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    -9,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    6
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -5,
+    -8,
+    -5
+   ],
+   "to": [
+    5,
+    3,
+    5
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    2,
+    -9,
+    0
+   ],
+   "to": [
+    2,
+    -9,
+    0
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    -2,
+    -9,
+    0
+   ],
+   "to": [
+    -2,
+    -9,
+    0
+   ],
+   "state": "minecraft:magma_block"
+  },
+  {
+   "from": [
+    2,
+    -8,
+    0
+   ],
+   "to": [
+    2,
+    3,
+    0
+   ],
+   "state": "minecraft:bubble_column[drag=false]"
+  },
+  {
+   "from": [
+    -2,
+    -8,
+    0
+   ],
+   "to": [
+    -2,
+    3,
+    0
+   ],
+   "state": "minecraft:bubble_column[drag=true]"
+  },
+  {
+   "from": [
+    -7,
+    3,
+    7
+   ],
+   "to": [
+    7,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 900
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "effect give @p minecraft:water_breathing 1000 0 true"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "tp @p 2.5 -7 0.5"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "tp @p -1.5 0 0.5"
+   ]
+  },
+  {
+   "tick": 300,
+   "commands": [
+    "tp @p 0.5 -4 0.5"
+   ]
+  },
+  {
+   "tick": 330,
+   "commands": [
+    "tp @p 2.5 -4 0.5"
+   ]
+  },
+  {
+   "tick": 334,
+   "commands": [
+    "tp @p 0.5 -4 0.5"
+   ]
+  },
+  {
+   "tick": 338,
+   "commands": [
+    "tp @p 2.5 -4 0.5"
+   ]
+  },
+  {
+   "tick": 345,
+   "commands": [
+    "tp @p -1.5 -4 0.5"
+   ]
+  },
+  {
+   "tick": 355,
+   "commands": [
+    "tp @p 2.5 -4 0.5"
+   ]
+  },
+  {
+   "tick": 375,
+   "commands": [
+    "tp @p 0.5 4 9.5"
+   ]
+  },
+  {
+   "tick": 400,
+   "commands": [
+    "tp @p 2.5 4.5 0.5"
+   ]
+  }
+ ],
+ "sound_state": true,
+ "cleanup": [
+  "effect clear @p"
+ ],
+ "loose": true
+}

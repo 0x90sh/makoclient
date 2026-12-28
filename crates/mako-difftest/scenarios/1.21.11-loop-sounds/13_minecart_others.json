@@ -1,0 +1,157 @@
+{
+ "name": "own_minecart_others",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -30,
+    3,
+    -4
+   ],
+   "to": [
+    30,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -30,
+    3,
+    4
+   ],
+   "to": [
+    30,
+    3,
+    4
+   ],
+   "state": "minecraft:redstone_block"
+  },
+  {
+   "from": [
+    -30,
+    3,
+    8
+   ],
+   "to": [
+    30,
+    3,
+    8
+   ],
+   "state": "minecraft:redstone_block"
+  },
+  {
+   "from": [
+    -29,
+    4,
+    4
+   ],
+   "to": [
+    29,
+    4,
+    4
+   ],
+   "state": "minecraft:powered_rail[shape=east_west,powered=true]"
+  },
+  {
+   "from": [
+    -29,
+    4,
+    8
+   ],
+   "to": [
+    29,
+    4,
+    8
+   ],
+   "state": "minecraft:powered_rail[shape=east_west,powered=true]"
+  },
+  {
+   "from": [
+    -30,
+    4,
+    4
+   ],
+   "to": [
+    -30,
+    4,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    30,
+    4,
+    4
+   ],
+   "to": [
+    30,
+    4,
+    8
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 280
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:minecart -20 4 4.5 {Motion:[0.4d,0d,0d]}"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:chest_minecart -25 4 8.5 {Motion:[0.2d,0d,0d]}"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "kill @e[type=minecraft:chest_minecart]"
+   ]
+  },
+  {
+   "tick": 200,
+   "commands": [
+    "kill @e[type=minecraft:minecart]"
+   ]
+  },
+  {
+   "tick": 220,
+   "commands": [
+    "summon minecraft:minecart 2 4 0.5 {Silent:1b}"
+   ]
+  },
+  {
+   "tick": 222,
+   "commands": [
+    "data merge entity @e[type=minecraft:minecart,limit=1] {Motion:[0.3d,0d,0d]}"
+   ]
+  },
+  {
+   "tick": 260,
+   "commands": [
+    "kill @e[type=minecraft:minecart]"
+   ]
+  }
+ ],
+ "sound_state": true,
+ "received_wire": true,
+ "entity_state": true,
+ "loose": true
+}

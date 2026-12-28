@@ -1,0 +1,126 @@
+{
+ "name": "own_minecart",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -8
+   ],
+   "to": [
+    4,
+    3,
+    90
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    3,
+    0
+   ],
+   "to": [
+    0,
+    3,
+    80
+   ],
+   "state": "minecraft:redstone_block"
+  },
+  {
+   "from": [
+    0,
+    4,
+    0
+   ],
+   "to": [
+    0,
+    4,
+    40
+   ],
+   "state": "minecraft:powered_rail[shape=north_south,powered=true]"
+  },
+  {
+   "from": [
+    0,
+    3,
+    41
+   ],
+   "to": [
+    0,
+    3,
+    80
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    41
+   ],
+   "to": [
+    0,
+    4,
+    80
+   ],
+   "state": "minecraft:rail[shape=north_south]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    81
+   ],
+   "to": [
+    0,
+    5,
+    81
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10
+  },
+  {
+   "ticks": 150,
+   "keys": "W"
+  },
+  {
+   "ticks": 60
+  },
+  {
+   "ticks": 3,
+   "keys": "N"
+  },
+  {
+   "ticks": 40
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "server_mount": {
+    "type": "object",
+    "name": "minecraft:minecart",
+    "x": 0.5,
+    "y": 4,
+    "z": 0.5
+   }
+  }
+ ],
+ "sound_state": true,
+ "received_wire": true,
+ "all_packets": true,
+ "loose": true
+}

@@ -1,0 +1,800 @@
+{
+ "name": "own_glide_other",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -4
+   ],
+   "to": [
+    24,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 200
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 0,
+   "server_fake_player": {
+    "name": "Gl",
+    "tag": "g"
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "item replace entity Gl armor.chest with minecraft:elytra",
+    "tp Gl -20 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 10,
+   "server_glide": "Gl"
+  },
+  {
+   "tick": 11,
+   "commands": [
+    "tp Gl -20.00 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 12,
+   "commands": [
+    "tp Gl -19.30 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 13,
+   "commands": [
+    "tp Gl -18.60 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 14,
+   "commands": [
+    "tp Gl -17.90 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 15,
+   "commands": [
+    "tp Gl -17.20 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 16,
+   "commands": [
+    "tp Gl -16.50 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 17,
+   "commands": [
+    "tp Gl -15.80 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 18,
+   "commands": [
+    "tp Gl -15.10 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 19,
+   "commands": [
+    "tp Gl -14.40 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "tp Gl -13.70 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 21,
+   "commands": [
+    "tp Gl -13.00 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 22,
+   "commands": [
+    "tp Gl -12.30 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 23,
+   "commands": [
+    "tp Gl -11.60 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "tp Gl -10.90 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 25,
+   "commands": [
+    "tp Gl -10.20 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 26,
+   "commands": [
+    "tp Gl -9.50 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 27,
+   "commands": [
+    "tp Gl -8.80 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 28,
+   "commands": [
+    "tp Gl -8.10 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 29,
+   "commands": [
+    "tp Gl -7.40 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "tp Gl -6.70 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 31,
+   "commands": [
+    "tp Gl -6.00 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 32,
+   "commands": [
+    "tp Gl -5.30 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 33,
+   "commands": [
+    "tp Gl -4.60 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 34,
+   "commands": [
+    "tp Gl -3.90 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 35,
+   "commands": [
+    "tp Gl -3.20 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 36,
+   "commands": [
+    "tp Gl -2.50 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 37,
+   "commands": [
+    "tp Gl -1.80 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 38,
+   "commands": [
+    "tp Gl -1.10 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 39,
+   "commands": [
+    "tp Gl -0.40 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "tp Gl 0.30 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 41,
+   "commands": [
+    "tp Gl 1.00 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 42,
+   "commands": [
+    "tp Gl 1.70 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 43,
+   "commands": [
+    "tp Gl 2.40 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 44,
+   "commands": [
+    "tp Gl 3.10 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 45,
+   "commands": [
+    "tp Gl 3.80 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 46,
+   "commands": [
+    "tp Gl 4.50 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 47,
+   "commands": [
+    "tp Gl 5.20 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 48,
+   "commands": [
+    "tp Gl 5.90 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 49,
+   "commands": [
+    "tp Gl 6.60 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "tp Gl 7.30 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 51,
+   "commands": [
+    "tp Gl 8.00 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 52,
+   "commands": [
+    "tp Gl 8.70 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 53,
+   "commands": [
+    "tp Gl 9.40 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 54,
+   "commands": [
+    "tp Gl 10.10 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 55,
+   "commands": [
+    "tp Gl 10.80 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 56,
+   "commands": [
+    "tp Gl 11.50 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 57,
+   "commands": [
+    "tp Gl 12.20 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 58,
+   "commands": [
+    "tp Gl 12.90 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 59,
+   "commands": [
+    "tp Gl 13.60 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "tp Gl 14.30 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 61,
+   "commands": [
+    "tp Gl 15.00 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 62,
+   "commands": [
+    "tp Gl 15.70 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 63,
+   "commands": [
+    "tp Gl 16.40 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 64,
+   "commands": [
+    "tp Gl 17.10 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 65,
+   "commands": [
+    "tp Gl 17.80 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 66,
+   "commands": [
+    "tp Gl 18.50 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 67,
+   "commands": [
+    "tp Gl 19.20 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 68,
+   "commands": [
+    "tp Gl 19.90 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 69,
+   "commands": [
+    "tp Gl 20.60 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 70,
+   "commands": [
+    "tp Gl 21.30 9 8 -90 0"
+   ]
+  },
+  {
+   "tick": 90,
+   "commands": [
+    "effect give Gl minecraft:invisibility 1000 0 true"
+   ]
+  },
+  {
+   "tick": 95,
+   "commands": [
+    "tp Gl 20.00 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 96,
+   "commands": [
+    "tp Gl 19.30 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 97,
+   "commands": [
+    "tp Gl 18.60 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 98,
+   "commands": [
+    "tp Gl 17.90 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 99,
+   "commands": [
+    "tp Gl 17.20 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "tp Gl 16.50 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 101,
+   "commands": [
+    "tp Gl 15.80 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 102,
+   "commands": [
+    "tp Gl 15.10 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 103,
+   "commands": [
+    "tp Gl 14.40 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 104,
+   "commands": [
+    "tp Gl 13.70 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 105,
+   "commands": [
+    "tp Gl 13.00 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 106,
+   "commands": [
+    "tp Gl 12.30 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 107,
+   "commands": [
+    "tp Gl 11.60 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 108,
+   "commands": [
+    "tp Gl 10.90 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 109,
+   "commands": [
+    "tp Gl 10.20 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "tp Gl 9.50 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 111,
+   "commands": [
+    "tp Gl 8.80 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 112,
+   "commands": [
+    "tp Gl 8.10 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 113,
+   "commands": [
+    "tp Gl 7.40 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 114,
+   "commands": [
+    "tp Gl 6.70 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 115,
+   "commands": [
+    "tp Gl 6.00 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 116,
+   "commands": [
+    "tp Gl 5.30 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 117,
+   "commands": [
+    "tp Gl 4.60 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 118,
+   "commands": [
+    "tp Gl 3.90 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 119,
+   "commands": [
+    "tp Gl 3.20 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "tp Gl 2.50 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 121,
+   "commands": [
+    "tp Gl 1.80 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 122,
+   "commands": [
+    "tp Gl 1.10 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 123,
+   "commands": [
+    "tp Gl 0.40 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 124,
+   "commands": [
+    "tp Gl -0.30 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 125,
+   "commands": [
+    "tp Gl -1.00 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 126,
+   "commands": [
+    "tp Gl -1.70 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 127,
+   "commands": [
+    "tp Gl -2.40 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 128,
+   "commands": [
+    "tp Gl -3.10 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 129,
+   "commands": [
+    "tp Gl -3.80 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 130,
+   "commands": [
+    "tp Gl -4.50 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 131,
+   "commands": [
+    "tp Gl -5.20 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 132,
+   "commands": [
+    "tp Gl -5.90 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 133,
+   "commands": [
+    "tp Gl -6.60 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 134,
+   "commands": [
+    "tp Gl -7.30 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 135,
+   "commands": [
+    "tp Gl -8.00 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 136,
+   "commands": [
+    "tp Gl -8.70 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 137,
+   "commands": [
+    "tp Gl -9.40 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 138,
+   "commands": [
+    "tp Gl -10.10 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 139,
+   "commands": [
+    "tp Gl -10.80 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp Gl -11.50 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 141,
+   "commands": [
+    "tp Gl -12.20 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 142,
+   "commands": [
+    "tp Gl -12.90 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 143,
+   "commands": [
+    "tp Gl -13.60 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 144,
+   "commands": [
+    "tp Gl -14.30 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 145,
+   "commands": [
+    "tp Gl -15.00 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 146,
+   "commands": [
+    "tp Gl -15.70 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 147,
+   "commands": [
+    "tp Gl -16.40 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 148,
+   "commands": [
+    "tp Gl -17.10 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 149,
+   "commands": [
+    "tp Gl -17.80 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "tp Gl -18.50 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 151,
+   "commands": [
+    "tp Gl -19.20 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 152,
+   "commands": [
+    "tp Gl -19.90 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 153,
+   "commands": [
+    "tp Gl -20.60 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 154,
+   "commands": [
+    "tp Gl -21.30 9 8 90 0"
+   ]
+  },
+  {
+   "tick": 170,
+   "commands": [
+    "tp Gl 0 4 8 0 0"
+   ]
+  },
+  {
+   "tick": 198,
+   "server_fake_player": {
+    "all": true,
+    "remove": true
+   }
+  }
+ ],
+ "sound_state": true,
+ "received_wire": true,
+ "entity_state": true,
+ "loose": true
+}
