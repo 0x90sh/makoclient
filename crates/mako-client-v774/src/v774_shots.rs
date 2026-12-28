@@ -1302,11 +1302,17 @@ impl Shots {
                 let angler = event["harness_angler"].as_str().unwrap_or("@p");
                 commands.push(format!("bobber {angler} {x} {y} {z}"));
             }
-            // `server_swing` makes the tagged entities swing: an internal `swing <tag> <hand>`.
+            // `server_swing` makes the tagged entities or the own player swing: an internal
+            // `swing <tag> <hand>`.
             if let Some(swing) = event["server_swing"].as_object() {
+                let own = swing.get("self").and_then(Value::as_bool) == Some(true);
                 commands.push(format!(
                     "swing {} {}",
-                    swing.get("tag").and_then(Value::as_str).unwrap_or(""),
+                    if own {
+                        "@p"
+                    } else {
+                        swing.get("tag").and_then(Value::as_str).unwrap_or("")
+                    },
                     swing.get("hand").and_then(Value::as_str).unwrap_or("main"),
                 ));
             }
@@ -4295,6 +4301,12 @@ impl Shots {
             }
             ("swing", tag) => {
                 let animation = if word(2) == "off" { 3 } else { 0 };
+                if tag == "@p" {
+                    out.push(PlayEvent::Animate(hud_cb::Animate {
+                        entity_id,
+                        animation,
+                    }));
+                }
                 for (id, .., tags) in &self.summoned {
                     if tags.iter().any(|t| t == tag) {
                         out.push(PlayEvent::Animate(hud_cb::Animate {
