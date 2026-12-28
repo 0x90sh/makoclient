@@ -107,8 +107,11 @@ impl Flight {
     }
 
     /// The boxes of a dragon at `at`, turned to `yaw` degrees, as of the last tick. Fitted to the
-    /// boxes of the real client (`traces/1.21.11-dragon-parts`, oracle run 52326756015). A dragon
-    /// that has not flown yet, and one without AI, has none near it.
+    /// boxes of the real client (`traces/1.21.11-dragon-parts`, oracle run 52326756015).
+    ///
+    /// A dragon that has not flown yet has none, and one without AI never flies: the real client
+    /// keeps all eight of that one at 0, 0, 0 of the world (`04_noai`). None either while a height
+    /// or a yaw from the server is no number to reckon with.
     pub fn parts(&self, at: [f64; 3], yaw: f32, sits: bool) -> Option<[DragonPart; DRAGON_PARTS]> {
         if !self.started {
             return None;
@@ -142,7 +145,7 @@ impl Flight {
             part(x, y, z, 2.0, 2.0)
         };
         let [side_x, side_z] = [-forward[1] * 4.5, forward[0] * 4.5];
-        Some([
+        let parts = [
             before_body(6.5, 1.0),
             before_body(5.5, 3.0),
             part(forward[0] * 0.5, 0.0, forward[1] * 0.5, 5.0, 3.0),
@@ -151,7 +154,9 @@ impl Flight {
             tail(2),
             part(side_x, 2.0, side_z, 4.0, 2.0),
             part(-side_x, 2.0, -side_z, 4.0, 2.0),
-        ])
+        ];
+        let sound = parts.iter().flat_map(|part| part.feet).all(f64::is_finite);
+        sound.then_some(parts)
     }
 
     /// The flight `t` of the way from the last tick to the next.

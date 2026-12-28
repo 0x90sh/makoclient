@@ -7813,6 +7813,55 @@ mod tests {
         assert_eq!(width(&world, &local), 4.0);
     }
 
+    /// Wherever the server puts a dragon, a click far from it finds none of its parts.
+    #[test]
+    fn a_dragon_at_places_that_are_no_numbers_catches_no_click() {
+        let home = [0.0, 100.0, 0.0];
+        let far = [300.0, 100.0, 300.0];
+        let looks = [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.6, 0.0, -0.8]];
+        let heights = [
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NAN,
+            1.0e300,
+            -1.0e300,
+        ];
+        let yaws = [f32::INFINITY, f32::NAN, 1.0e30, 45.0];
+        for (height, yaw) in heights.into_iter().flat_map(|h| yaws.map(|yaw| (h, yaw))) {
+            let mut world = world_with("minecraft:ender_dragon", home, 0);
+            let mut local = LocalPlayer::new();
+            let mut tick = |world: &World| {
+                let name = |kind| world.registries.entity_type_name(kind).unwrap_or("");
+                local.others.track_rules(&world.entities, |entity| {
+                    motion_rules_for(name(entity.kind), entity)
+                });
+                local.others.advance(TICK_SECONDS, &world.entities);
+                let dragon = world.entities.get(10).unwrap();
+                let parts = local.dragon_targets(dragon);
+                for look in looks {
+                    let targets = parts.into_iter().flatten();
+                    let hit = pick_entity(far, look, 5.0, None, targets);
+                    assert_eq!(hit, None, "{height} {yaw}");
+                }
+                parts.into_iter().flatten().count()
+            };
+            assert_eq!(tick(&world), DRAGON_PARTS);
+            for step in 0..60 {
+                let (place, turn) = match step % 3 {
+                    0 => ([0.0, height, 0.0], 0.0),
+                    1 => (home, yaw),
+                    _ => (home, 0.0),
+                };
+                if step < 30 {
+                    world.entities.place(10, place, turn);
+                } else {
+                    world.entities.place(10, home, 0.0);
+                }
+                tick(&world);
+            }
+        }
+    }
+
     #[test]
     fn sizes_that_are_no_numbers_do_not_catch_every_click() {
         let place = [0.0, 0.0, 3.0];
