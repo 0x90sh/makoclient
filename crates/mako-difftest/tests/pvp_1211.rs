@@ -83,6 +83,7 @@ const SETS: &[&str] = &[
     "1.21.11-spectator-more",
     "1.21.11-spectator-switch",
     "1.21.11-attribute-limits",
+    "1.21.11-fill-swing",
 ];
 const TICK: f32 = 0.05;
 /// The key as GLFW counts it.
@@ -187,6 +188,9 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (891, "minecraft:flint_and_steel", json!({})),
         (939, "minecraft:diamond_axe", speed(8.0)),
         (1013, "minecraft:water_bucket", json!({})),
+        (1014, "minecraft:lava_bucket", json!({})),
+        (1015, "minecraft:powder_snow_bucket", json!({})),
+        (1218, "minecraft:fire_charge", json!({})),
         (1082, "minecraft:bone_meal", json!({})),
         (1331, "minecraft:trident", no_creative()),
         (
