@@ -22,6 +22,8 @@ pub enum Kind {
     Beacon,
     Gateway,
     Sign,
+    /// A spawner with a mob in it.
+    Cage,
     /// Items lie in it: a campfire or a shelf.
     Laid,
 }
@@ -40,6 +42,8 @@ impl Kind {
             Self::Gateway
         } else if sign_of(name).is_some() {
             Self::Sign
+        } else if matches!(name, "spawner" | "trial_spawner") {
+            Self::Cage
         } else if name.ends_with("campfire") || name.ends_with("_shelf") {
             Self::Laid
         } else {
