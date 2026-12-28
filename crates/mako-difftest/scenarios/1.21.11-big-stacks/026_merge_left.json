@@ -6,6 +6,7 @@
   {"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"}
  ],
  "events": [
+  {"tick": 1, "send": {"kind": "content", "items": []}},
   {"tick": 2, "open": {"kind": "chest", "rows": 3, "title": "Test", "items": []}},
   {"tick": 8, "send": {"kind": "content", "container": true, "items": [{"slot": 0, "item": "minecraft:stone", "count": 99}]}},
   {"tick": 9, "send": {"kind": "cursor", "items": [{"slot": 0, "item": "minecraft:stone", "count": 10}]}},

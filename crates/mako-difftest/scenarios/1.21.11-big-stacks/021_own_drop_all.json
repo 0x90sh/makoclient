@@ -6,6 +6,7 @@
   {"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"}
  ],
  "events": [
+  {"tick": 1, "send": {"kind": "content", "items": []}},
   {"tick": 2, "ui": {"open": "inventory"}},
   {"tick": 8, "send": {"kind": "content", "container": false, "items": [{"slot": 9, "item": "minecraft:red_bed", "count": 16}, {"slot": 10, "item": "minecraft:ender_pearl", "count": 64}, {"slot": 11, "item": "minecraft:stone", "count": 99}, {"slot": 12, "item": "minecraft:stone", "count": 127}, {"slot": 13, "item": "minecraft:dirt", "count": 99, "max_stack": 99}, {"slot": 14, "item": "minecraft:cobblestone", "count": 5, "max_stack": 1}, {"slot": 15, "item": "minecraft:diamond_sword", "count": 5}, {"slot": 16, "item": "minecraft:white_bed", "count": 16, "max_stack": 16}]}},
   {"tick": 12, "ui": {"key": 81, "hover": 9, "ctrl": true}},

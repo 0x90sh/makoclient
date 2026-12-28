@@ -32,6 +32,7 @@ const CONNECTION_LOST: &str = "the 1.21.11 connection was lost";
 struct Data {
     registry: BlockRegistry,
     physics: BlockPhysicsTable,
+    items: ItemRegistry,
 }
 
 fn load_data() -> Result<Data> {
@@ -41,12 +42,14 @@ fn load_data() -> Result<Data> {
     })?;
     let registry = BlockRegistry::from_file(&report)
         .map_err(|error| anyhow!("cannot read the blocks report: {error}"))?;
-    let _items = dir
+    let items = dir
         .items_report_path(VERSION_ID)
         .map(|path| ItemRegistry::from_file(&path))
         .transpose()
-        .map_err(|error| anyhow!("cannot read the items report: {error}"))?;
+        .map_err(|error| anyhow!("cannot read the items report: {error}"))?
+        .unwrap_or_default();
     Ok(Data {
+        items,
         physics: BlockPhysicsTable::new(&registry),
         registry,
     })
@@ -75,6 +78,7 @@ fn counts(degrees: f32) -> f32 {
 const RIDE_TRACE_TICKS: u32 = 12;
 
 struct Bot {
+    items: ItemRegistry,
     world: World,
     local: LocalPlayer,
     outgoing: Vec<Outgoing>,
@@ -94,8 +98,9 @@ struct Bot {
 }
 
 impl Bot {
-    fn new(name: String) -> Self {
+    fn new(name: String, items: ItemRegistry) -> Self {
         Self {
+            items,
             world: World::new(Dimension::OVERWORLD),
             local: LocalPlayer::new(),
             outgoing: Vec::new(),
@@ -287,10 +292,10 @@ impl Bot {
             PlayEvent::Chat { text, .. } => log::info!("chat: {text}"),
             PlayEvent::PlayerChat(chat) => log::info!("chat: {}", chat.plain_text()),
             PlayEvent::ContainerSetContent(content) => {
-                self.world.inventory.apply_content(&content);
+                self.world.inventory.apply_content(&content, &self.items);
             }
             PlayEvent::ContainerSetSlot(slot) => {
-                self.world.inventory.apply_slot(&slot);
+                self.world.inventory.apply_slot(&slot, &self.items);
             }
             PlayEvent::ContainerSetData(data) => {
                 self.world.inventory.apply_data(&data);
@@ -430,7 +435,7 @@ fn receive_within(rx: &Receiver<NetMessage>, bot: &mut Bot, wait: Duration) -> R
 }
 
 pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) -> Result<()> {
-    let data = load_data()?;
+    let mut data = load_data()?;
     let (options, signing) = v774_join::connect_options(target);
     log::info!("connecting to {}:{}", target.host, target.port);
     let play = v774_join::connect(target, &options)?;
@@ -438,7 +443,7 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
     let (tx, rx) = mpsc::channel();
     spawn_network(play, target, options, signing, tx, None)?;
 
-    let mut bot = Bot::new(target.name.clone());
+    let mut bot = Bot::new(target.name.clone(), std::mem::take(&mut data.items));
     let trace = std::env::var_os("MAKO_BOT_TICKS").is_some();
     bot.trace = trace;
     let deadline = Instant::now() + Duration::from_secs(seconds);
@@ -667,7 +672,7 @@ mod tests {
     #[test]
     fn waiting_ends_at_a_message_at_the_timeout_and_on_a_lost_connection() {
         let (tx, rx) = mpsc::channel();
-        let mut bot = Bot::new("Bot".into());
+        let mut bot = Bot::new("Bot".into(), ItemRegistry::empty());
         tx.send(NetMessage::Ultrawarm(true)).unwrap();
         let start = Instant::now();
         receive_within(&rx, &mut bot, Duration::from_secs(30)).unwrap();

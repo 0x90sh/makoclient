@@ -194,10 +194,12 @@ impl Replay<'_> {
         match kind {
             "recv_open_screen" => inventory.open_screen(&decode_clientbound::<OpenScreen>(wire)?),
             "recv_container_set_content" => {
-                inventory.apply_content(&decode_clientbound::<ContainerSetContent>(wire)?);
+                let packet = decode_clientbound::<ContainerSetContent>(wire)?;
+                inventory.apply_content(&packet, self.items);
             }
             "recv_container_set_slot" => {
-                inventory.apply_slot(&decode_clientbound::<ContainerSetSlot>(wire)?);
+                let packet = decode_clientbound::<ContainerSetSlot>(wire)?;
+                inventory.apply_slot(&packet, self.items);
             }
             "recv_set_cursor_item" => {
                 inventory.apply_cursor(&decode_clientbound::<SetCursorItem>(wire)?);
@@ -221,6 +223,8 @@ impl Replay<'_> {
                 );
                 self.pointer.reset();
             }
+            // The trader of a scene, which no slot depends on.
+            "recv_add_entity" | "recv_set_entity_data" | "recv_move_entity" | "recv_sound" => {}
             other => return Err(format!("unhandled {other}").into()),
         }
         Ok(())
@@ -428,6 +432,8 @@ fn replay(
         pointer: MenuPointer::new(),
         trade_list: TradeList::default(),
     };
+    let curse = lookups.id("minecraft:enchantment", "minecraft:binding_curse");
+    replay.inventory.binding_curse = curse.map(|id| id as i32);
     if let Some(state) = first_click_state(&trace) {
         replay.inventory.player_state_id = state;
     }
@@ -470,6 +476,22 @@ fn replay(
 
 #[test]
 fn inventory_and_container_clicks_match_the_real_client() -> Result {
+    replay_set(SET, 58)
+}
+
+/// Stacks larger than their item allows, sent into every kind of slot.
+#[test]
+fn clicks_on_oversized_stacks_match_the_real_client() -> Result {
+    replay_set("1.21.11-big-stacks", 39)
+}
+
+/// The off-hand key over every kind of slot. Only the player's own menu shows the off hand itself.
+#[test]
+fn the_off_hand_key_matches_the_real_client() -> Result {
+    replay_set("1.21.11-offhand-key", 14)
+}
+
+fn replay_set(set: &str, at_least: usize) -> Result {
     let traces = dir("traces");
     if !traces.join("items.json").exists() {
         return Err(format!(
@@ -480,7 +502,7 @@ fn inventory_and_container_clicks_match_the_real_client() -> Result {
     }
     let (items, ids) = registry(&traces.join("items.json"))?;
     let lookups = lookups(&traces.join("enchantments.json"))?;
-    let mut names: Vec<String> = fs::read_dir(dir("scenarios"))?
+    let mut names: Vec<String> = fs::read_dir(dir_in(set, "scenarios"))?
         .filter_map(|e| e.ok())
         .filter_map(|e| e.file_name().to_str().map(str::to_owned))
         .filter_map(|n| n.strip_suffix(".json").map(str::to_owned))
@@ -489,7 +511,7 @@ fn inventory_and_container_clicks_match_the_real_client() -> Result {
     let mut failures = Vec::new();
     let mut matched = 0;
     for name in &names {
-        match replay(SET, name, &items, &lookups, &ids) {
+        match replay(set, name, &items, &lookups, &ids) {
             Ok(true) => matched += 1,
             Ok(false) => println!("skipped (menu rules not modelled): {name}"),
             Err(error) => failures.push(error.to_string()),
@@ -500,7 +522,7 @@ fn inventory_and_container_clicks_match_the_real_client() -> Result {
         names.len()
     );
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
-    assert!(matched >= 58, "only {matched} scenarios replayed");
+    assert!(matched >= at_least, "only {matched} scenarios replayed");
     let _ = to_hex;
     Ok(())
 }

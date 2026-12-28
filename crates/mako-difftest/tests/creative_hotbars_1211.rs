@@ -210,7 +210,7 @@ fn replay(name: &str, saved: SavedHotbars) -> Result<(usize, usize, SavedHotbars
             match packet["type"].as_str() {
                 Some("recv_container_set_slot") => {
                     let packet = body::<ContainerSetSlot>(wire.ok_or("wire")?)?;
-                    player.inventory.apply_slot(&packet);
+                    player.inventory.apply_slot(&packet, &ItemRegistry::empty());
                 }
                 Some("creative_action") => {
                     let packet = body::<SetCreativeModeSlot>(wire.ok_or("wire")?)?;

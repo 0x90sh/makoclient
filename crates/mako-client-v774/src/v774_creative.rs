@@ -17,7 +17,7 @@ use mako_world_v774::menu_click::{
     MenuCopy, OFFHAND_BUTTON, OUTSIDE,
 };
 use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, NO_SLOT};
-use mako_world_v774::{InventoryState, ItemRegistry, RegistryLookups, max_stack_size};
+use mako_world_v774::{InventoryState, ItemRegistry, RegistryLookups, stack_limit};
 use winit::keyboard::KeyCode;
 
 use crate::v774_containers::{Background, ContainerTextures, Sprite};
@@ -986,7 +986,7 @@ impl Creative {
             && !slot.is_empty()
         {
             let mut stack = slot.clone();
-            stack.count = max_stack_size(items, stack.item_id);
+            stack.count = stack_limit(items, &stack);
             inventory.cursor = stack;
         }
         self.run_all(
@@ -1010,7 +1010,7 @@ impl Creative {
         items: &ItemRegistry,
     ) {
         let offered = self.grid_stack(index);
-        let max = max_stack_size(items, offered.item_id);
+        let max = stack_limit(items, &offered);
         let cursor = &mut inventory.cursor;
         if cursor.is_empty() {
             if !offered.is_empty() {
@@ -1080,6 +1080,8 @@ impl Creative {
                 }
             }
         }
+        // In creative mode the Curse of Binding keeps nothing on.
+        view.binding_curse = None;
         let mut menu = MenuCopy::of(&view, Layout::Player, items);
         let before = menu.slots.clone();
         match (&op.drag, op.mode) {
@@ -1246,7 +1248,7 @@ impl Creative {
                 if stack.is_empty() {
                     return Writes::new();
                 }
-                stack.count = max_stack_size(items, stack.item_id);
+                stack.count = stack_limit(items, &stack);
                 let to = match key {
                     SlotKey::Hotbar(column) => MENU_HOTBAR_FIRST + usize::from(column),
                     _ => OFFHAND_MENU,
@@ -1277,7 +1279,7 @@ impl Creative {
         if stack.is_empty() {
             return false;
         }
-        stack.count = max_stack_size(items, stack.item_id);
+        stack.count = stack_limit(items, &stack);
         inventory.cursor = stack;
         true
     }
@@ -1296,7 +1298,7 @@ impl Creative {
                     return Writes::new();
                 }
                 stack.count = if control {
-                    max_stack_size(items, stack.item_id)
+                    stack_limit(items, &stack)
                 } else {
                     1
                 };
@@ -1998,7 +2000,10 @@ mod tests {
             &mut inv,
             &items,
         );
-        assert_eq!(inv.cursor, stack(1, max_stack_size(&items, 1)));
+        assert_eq!(
+            inv.cursor,
+            stack(1, mako_world_v774::max_stack_size(&items, 1))
+        );
     }
 
     #[test]

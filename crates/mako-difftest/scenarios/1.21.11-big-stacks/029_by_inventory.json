@@ -6,6 +6,7 @@
   {"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"}
  ],
  "events": [
+  {"tick": 1, "send": {"kind": "content", "items": []}},
   {"tick": 2, "open": {"kind": "chest", "rows": 3, "title": "Test", "items": []}},
   {"tick": 8, "send": {"kind": "inventory", "container": true, "items": [{"slot": 9, "item": "minecraft:red_bed", "count": 16}]}},
   {"tick": 12, "ui": {"mouse": "press", "slot": 27, "button": 0, "shift": false}},
