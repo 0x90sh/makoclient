@@ -645,8 +645,8 @@ const OFF_HAND_MENU: usize = 45;
 /// lower than its middle in the middle of the frame, in blocks. The outlines of 13 mobs (oracle runs
 /// 52211941181 and 52213236892) are off by 1.7 % of their pixels, and by 5 % and more when the mobs
 /// are 2 % larger or smaller or half a GUI pixel higher or lower.
-const MOUNT_SCALE: f32 = 17.0;
-const MOUNT_LOWER: f32 = 0.25;
+const MOUNT_SCALE: f32 = 13.0;
+const MOUNT_LOWER: f32 = 0.0;
 
 type Place = Option<(String, [i32; 3])>;
 
