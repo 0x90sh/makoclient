@@ -232,11 +232,12 @@ mod tests {
             (
                 "End",
                 format!(
-                    "{} {} {} {}",
+                    "{} {} {} {} {}",
                     r.starfield_ticks,
                     r.starfield_backdrop,
                     r.end_sky,
-                    (r.flash_now.is_some(), r.border_now.is_some())
+                    r.flash_now.is_some(),
+                    r.border_now.is_some()
                 ),
             ),
             (
