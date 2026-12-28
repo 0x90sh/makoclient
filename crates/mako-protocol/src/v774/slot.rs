@@ -3020,13 +3020,15 @@ mod tests {
         assert_eq!(DataComponent::read_depth(&mut &out[..], 0).unwrap(), bees);
     }
 
-    /// `can_place_on` with a range and `can_break` with stored data, as the real server sent them
-    /// (`1.21.11-item-hashes`, `h4_more_components`, run 52309773949).
+    /// `can_place_on` with a range, `can_break` with stored data and a book with filtered pages, as
+    /// the real server sent them (`1.21.11-item-hashes`, runs 52309773949 and 52318299114).
     #[test]
-    fn recorded_block_predicates_decode_and_encode_back() {
+    fn recorded_predicates_and_filtered_pages_decode_and_encode_back() {
         for wire in [
             "0e02010231010104617869730001017801017900000001020900000000",
             "0f010000010a0300016100000001000000",
+            "3501540101550141000308000171010800017a0a08000474657874000170010004626f6c640100010a\
+             080004746578740001720100066974616c696301000800016e0000",
         ] {
             let bytes: Vec<u8> = (0..wire.len())
                 .step_by(2)
