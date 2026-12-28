@@ -1,0 +1,490 @@
+{
+ "name": "po_real",
+ "record_model": true,
+ "entity_state": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 6.0,
+  "z": -5.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -8
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    3,
+    8
+   ],
+   "to": [
+    -8,
+    3,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    8
+   ],
+   "to": [
+    -8,
+    4,
+    10
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    9
+   ],
+   "to": [
+    -9,
+    4,
+    9
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    16
+   ],
+   "to": [
+    -6,
+    7,
+    18
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    8,
+    16
+   ],
+   "to": [
+    -6,
+    8,
+    18
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -7,
+    8,
+    17
+   ],
+   "to": [
+    -7,
+    8,
+    17
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    8
+   ],
+   "to": [
+    -4,
+    7,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    8,
+    8
+   ],
+   "to": [
+    -4,
+    8,
+    10
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -5,
+    8,
+    9
+   ],
+   "to": [
+    -5,
+    8,
+    9
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    16
+   ],
+   "to": [
+    -2,
+    3,
+    18
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    16
+   ],
+   "to": [
+    -2,
+    4,
+    18
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    17
+   ],
+   "to": [
+    -3,
+    4,
+    17
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -2,
+    3,
+    8
+   ],
+   "to": [
+    0,
+    3,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    8
+   ],
+   "to": [
+    0,
+    4,
+    10
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    9
+   ],
+   "to": [
+    -1,
+    4,
+    9
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    0,
+    3,
+    16
+   ],
+   "to": [
+    2,
+    7,
+    18
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    8,
+    16
+   ],
+   "to": [
+    2,
+    8,
+    18
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    1,
+    8,
+    17
+   ],
+   "to": [
+    1,
+    8,
+    17
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    2,
+    3,
+    8
+   ],
+   "to": [
+    4,
+    7,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    8,
+    8
+   ],
+   "to": [
+    4,
+    8,
+    10
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    3,
+    8,
+    9
+   ],
+   "to": [
+    3,
+    8,
+    9
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    4,
+    3,
+    16
+   ],
+   "to": [
+    6,
+    3,
+    18
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4,
+    4,
+    16
+   ],
+   "to": [
+    6,
+    4,
+    18
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    5,
+    4,
+    17
+   ],
+   "to": [
+    5,
+    4,
+    17
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    6,
+    3,
+    8
+   ],
+   "to": [
+    8,
+    3,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    6,
+    4,
+    8
+   ],
+   "to": [
+    8,
+    4,
+    10
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    7,
+    4,
+    9
+   ],
+   "to": [
+    7,
+    4,
+    9
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    8,
+    3,
+    16
+   ],
+   "to": [
+    10,
+    3,
+    18
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    8,
+    4,
+    16
+   ],
+   "to": [
+    10,
+    4,
+    18
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    9,
+    4,
+    17
+   ],
+   "to": [
+    9,
+    4,
+    17
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -1,
+    3,
+    -7
+   ],
+   "to": [
+    1,
+    5,
+    -5
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "gamemode creative @p"
+   ]
+  },
+  {
+   "tick": 3,
+   "commands": [
+    "summon minecraft:villager -6.5 8 17.5 {Silent:1b,PersistenceRequired:1b,NoAI:1b}",
+    "summon minecraft:pillager -8.5 4 9.5 {Silent:1b,PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:crossbow\",count:1}}}",
+    "summon minecraft:villager -2.5 4 17.5 {Silent:1b,PersistenceRequired:1b,NoAI:1b}",
+    "summon minecraft:pillager -4.5 8 9.5 {Silent:1b,PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:crossbow\",count:1}},LeftHanded:1b}",
+    "summon minecraft:villager 1.5 8 17.5 {Silent:1b,PersistenceRequired:1b,NoAI:1b}",
+    "summon minecraft:illusioner -0.5 4 9.5 {Silent:1b,PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:bow\",count:1}}}",
+    "summon minecraft:villager 5.5 4 17.5 {Silent:1b,PersistenceRequired:1b,NoAI:1b}",
+    "summon minecraft:illusioner 3.5 8 9.5 {Silent:1b,PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:bow\",count:1}},LeftHanded:1b}",
+    "summon minecraft:villager 9.5 4 17.5 {Silent:1b,PersistenceRequired:1b,NoAI:1b}",
+    "summon minecraft:evoker 7.5 4 9.5 {Silent:1b,PersistenceRequired:1b,Tags:[\"m\"]}",
+    "effect give @e[type=minecraft:villager] minecraft:resistance infinite 4"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "c"
+  },
+  {
+   "ticks": 60,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p"
+ ]
+}

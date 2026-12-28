@@ -1,0 +1,145 @@
+{
+ "name": "po_aim",
+ "record_model": true,
+ "entity_state": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -8
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:illusioner -6 4 9 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"m\",\"a\"],equipment:{mainhand:{id:\"minecraft:bow\",count:1}}}",
+    "summon minecraft:illusioner -3 4 9 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"m\",\"b\"],equipment:{mainhand:{id:\"minecraft:bow\",count:1}},LeftHanded:1b}",
+    "summon minecraft:pillager 0.5 4 9 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"m\",\"c\"],equipment:{mainhand:{id:\"minecraft:crossbow\",count:1}}}",
+    "summon minecraft:pillager 4 4 9 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"m\",\"d\"],equipment:{mainhand:{id:\"minecraft:crossbow\",count:1}},LeftHanded:1b}",
+    "summon minecraft:vindicator 7 4 9 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"m\",\"e\"],equipment:{mainhand:{id:\"minecraft:iron_axe\",count:1}}}"
+   ]
+  },
+  {
+   "tick": 20,
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 15,
+     "value": "5"
+    },
+    {
+     "tag": "b",
+     "index": 15,
+     "value": "5"
+    },
+    {
+     "tag": "c",
+     "index": 15,
+     "value": "5"
+    },
+    {
+     "tag": "d",
+     "index": 15,
+     "value": "5"
+    },
+    {
+     "tag": "e",
+     "index": 15,
+     "value": "5"
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "execute as @e[tag=m] at @s run rotate @s ~ -50"
+   ]
+  },
+  {
+   "tick": 45,
+   "commands": [
+    "execute as @e[tag=m] at @s run rotate @s ~ 50"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "execute as @e[tag=m] at @s run rotate @s ~ 0"
+   ]
+  },
+  {
+   "tick": 70,
+   "commands": [
+    "execute as @e[tag=m] at @s run rotate @s ~35 -20"
+   ]
+  },
+  {
+   "tick": 85,
+   "commands": [
+    "execute as @e[tag=m] at @s run rotate @s ~-70 30"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "execute as @e[tag=m] at @s run rotate @s ~35 0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 28,
+   "keys": ""
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "up"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "screenshot": "down"
+  },
+  {
+   "ticks": 25,
+   "keys": "",
+   "screenshot": "side"
+  },
+  {
+   "ticks": 50,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p"
+ ]
+}
