@@ -1,6 +1,8 @@
 //! How wide the ground shadow of each mob is: the `shadowRadius` of the recorded render states
-//! (`1.21.11-model-mobs`, oracle runs 52117287179 and, for `a5_other_babies`, 52144153204;
-//! `1.21.11-model-riders`, 52122040350).
+//! (`1.21.11-model-mobs`, oracle runs 52117287179 and, for the babies, 52144153204 and 52332494252;
+//! `1.21.11-model-riders`, 52122040350; `1.21.11-shots-angry-enderman/ea_shadows`, 52324079553). The rest is
+//! from the scenes of other topics: bogged, piglin brute, vindicator and zombie villager 51215852669 (its baby
+//! 52103824979), illusioner 52103631793, ender dragon 51201381430, giant 51075752290.
 
 /// The type without its namespace, the radius in blocks of a grown mob and of a baby. A type whose two
 /// numbers are the same has no baby, or stayed grown when it was summoned as one. Every living type is
@@ -83,7 +85,7 @@ const RADII: [(&str, f32, f32); 89] = [
     ("vex", 0.3, 0.3),
     ("villager", 0.5, 0.125),
     ("vindicator", 0.5, 0.5),
-    ("wandering_trader", 0.5, 0.25),
+    ("wandering_trader", 0.5, 0.5),
     ("warden", 0.9, 0.9),
     ("witch", 0.5, 0.5),
     ("wither", 1.0, 1.0),
@@ -92,7 +94,7 @@ const RADII: [(&str, f32, f32); 89] = [
     ("zoglin", 0.7, 0.35),
     ("zombie", 0.5, 0.25),
     ("zombie_horse", 0.75, 0.375),
-    ("zombie_nautilus", 0.7, 0.35),
+    ("zombie_nautilus", 0.7, 0.7),
     ("zombie_villager", 0.5, 0.25),
     ("zombified_piglin", 0.5, 0.25),
 ];

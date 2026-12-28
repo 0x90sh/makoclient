@@ -4672,7 +4672,11 @@ mod tests {
                 assert!(look.abs_diff_eq(part("head"), 1e-4), "{pitch}");
                 assert!((look * at(0.0, jaw)).abs_diff_eq(part("hat"), 1e-4));
                 assert!((root * at(0.0, -14.0)).abs_diff_eq(part("body"), 1e-4));
-                assert!((root * at(-2.0, -5.0)).abs_diff_eq(part("right_leg"), 1e-4));
+                for (leg, side) in [("right_leg", 1.0), ("left_leg", -1.0)] {
+                    let turn = Quat::from_euler(EulerRot::ZYX, 0.005 * side, 0.005 * side, 0.0);
+                    let hip = root * at(-2.0 * side, -5.0) * Mat4::from_quat(turn);
+                    assert!(hip.abs_diff_eq(part(leg), 1e-4), "{leg}");
+                }
             }
         }
     }
