@@ -7,6 +7,8 @@ use mako_assets::{Image, VersionJar};
 use super::animal_poses::{Line, along};
 use super::by_name::ByName;
 use super::skin_layers;
+use super::spear_arm::stab;
+use super::spear_mobs::{MobSpear, hold_spear, strikes_its_own_way};
 use super::swim_stroke;
 use super::use_arms::{ArmUse, used_arm};
 pub use crate::mob_parts::MAX_PARTS;
@@ -620,9 +622,6 @@ const CAPE_REST: f32 = 6.0 * PI / 180.0;
 // The wings hang from the model's root, not from the body: these are their own offsets and turns,
 // read from the real client's elytra model (model recorder, oracle run 51050258324).
 const WING_SNEAK_DROP: f32 = 3.0;
-/// How far forward a player holds a spear's arm: 43 to 47 degrees in real frames (oracle run
-/// 51038635567, `hold_side`), where any other item's arm is at 18.
-const SPEAR_ARM: f32 = FRAC_PI_4;
 /// The turns of folded wings, see [`MobPose::wings`].
 const WINGS_FOLDED: [f32; 3] = [PI / 12.0, 0.0, -PI / 12.0];
 const CAPE_CUBE: [Cube; 1] = [c([0.0, 0.0], [-5.0, 0.0, -1.0], [10.0, 16.0, 1.0])];
@@ -1256,14 +1255,16 @@ pub struct MobPose {
     /// An item in the right and left hand: the arm is raised a little
     /// (vanilla `ArmPose.ITEM`).
     pub holding: [bool; 2],
-    /// The item in the right or left hand is a spear: a player holds that arm further out.
-    pub spear: [bool; 2],
+    /// The swing is a stab: a spear is in the swinging hand.
+    pub stabs: bool,
     /// An enderman holds a block before it, its arms still ([`carried_block`]).
     pub carries_block: bool,
     /// An enderman that has been looked at: the head goes up, its jaw (the hat) stays.
     pub raises_head: bool,
     /// What a player uses the items in the right and the left arm for.
     pub uses: [ArmUse; 2],
+    /// The spear a mob holds.
+    pub mob_spear: Option<MobSpear>,
     /// A player's arm that holds a spyglass to the eye: right, left.
     pub spyglass: [bool; 2],
     /// The mob is attacking someone: zombies lift their arms higher, skeletons raise them or
@@ -1357,10 +1358,11 @@ impl Default for MobPose {
             swing_off_hand: false,
             on_ground: false,
             holding: [false; 2],
-            spear: [false; 2],
+            stabs: false,
             carries_block: false,
             raises_head: false,
             uses: [ArmUse::None; 2],
+            mob_spear: None,
             spyglass: [false; 2],
             sneaking: false,
             riding: false,
@@ -1422,7 +1424,7 @@ fn triangle(p: f32, q: f32) -> f32 {
 /// A rider's legs (pitch, spread, roll) and the pitch added to its arms, as recorded in
 /// `1.21.11-model-riders`.
 const RIDING_LEG: Vec3 = Vec3::new(-1.4137, 0.3142, 0.0785);
-const RIDING_ARM: f32 = -0.6283;
+pub(super) const RIDING_ARM: f32 = -0.6283;
 /// The arm of an attacking piglin that holds a melee weapon (`1.21.11-model-pose`).
 const PIGLIN_WEAPON_ARM: f32 = -1.8;
 /// How far an admiring piglin bows its head.
@@ -1592,15 +1594,10 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                 let busy = side
                     .filter(|_| player)
                     .and_then(|side| used_arm(pose.uses, side, a.x, look));
-                if let Some([pitch, yaw]) = busy {
-                    (a.x, a.y) = (pitch, yaw);
-                } else if let Some(side) = side.filter(|&side| !piglin && pose.holding[side]) {
-                    let raise = if player && pose.spear[side] {
-                        SPEAR_ARM
-                    } else {
-                        PI / 10.0
-                    };
-                    a.x = a.x * 0.5 - raise;
+                if let Some([pitch, yaw, roll]) = busy {
+                    *a = Vec3::new(pitch, yaw, roll);
+                } else if side.is_some_and(|side| !piglin && pose.holding[side]) {
+                    a.x = a.x * 0.5 - PI / 10.0;
                 }
                 if (player || piglin)
                     && let Some(side) = side
@@ -1825,6 +1822,8 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             );
         }
     }
+    let step = (stride + PI).cos() * amount;
+    hold_spear(joints, parts, pose, [bob, sway], step);
 }
 
 const SPYGLASS_ARM_RAISE: f32 = PI * 2.0 / 3.0;
@@ -1882,7 +1881,7 @@ pub fn carried_block(body: Mat4) -> Mat4 {
 impl MobPose {
     /// Whether a piglin in this state attacks with the weapon in its main hand.
     fn piglin_fights(&self) -> bool {
-        self.aggressive && self.holding[usize::from(self.left_handed)]
+        self.aggressive && self.mob_spear.is_none() && self.holding[usize::from(self.left_handed)]
     }
 }
 
@@ -1892,7 +1891,7 @@ fn wing_turn(pose: &MobPose, side: f32) -> Vec3 {
 }
 
 /// The joints of a model in one state: the walk and idle motion, the attack, then the stroke.
-fn pose_joints(joints: &mut [Joint], parts: &[MobPart], walk: &MobPose, pose: &MobPose) {
+pub(super) fn pose_joints(joints: &mut [Joint], parts: &[MobPart], walk: &MobPose, pose: &MobPose) {
     animate(joints, parts, walk);
     attack_swing(joints, parts, pose);
     swim_limbs(joints, parts, pose);
@@ -1951,6 +1950,12 @@ fn attack_swing(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     joints[left].pivot.z = -sin * 5.0;
     joints[left].pivot.x = cos * 5.0;
     let arm = if pose.swing_off_hand { left } else { right };
+    if pose.stabs {
+        if !strikes_its_own_way(&parts[arm], pose) {
+            joints[arm].angles.x += stab(progress).to_radians();
+        }
+        return;
+    }
     if !raised(right) {
         joints[right].angles.y += twist;
     }
@@ -2898,16 +2903,16 @@ static VEX_PARTS: [MobPart; 6] = [
 
 // ---- Bogged and parched: skeletons with their own layers ------------------------------------
 
-const BOGGED_MUSHROOM_RED: [Cube; 2] = [
-    c([50.0, 16.0], [-3.0, -4.0, 0.0], [6.0, 4.0, 0.0]),
-    c([50.0, 16.0], [0.0, -4.0, -3.0], [0.0, 4.0, 6.0]),
-];
-const BOGGED_MUSHROOM_BROWN: [Cube; 2] = [
-    c([52.0, 22.0], [-2.0, -3.0, 0.0], [3.0, 3.0, 0.0]),
-    c([52.0, 22.0], [0.0, -3.0, -2.0], [0.0, 3.0, 3.0]),
-];
+// Each mushroom of a bogged is two crossed planes on the recorded parts. Their places in the texture and
+// their sizes are fitted to a real picture from behind (`1.21.11-shots-mob-elytra/04_stand_and_others`,
+// oracle run 52103824979) and checked from the front (`1.21.11-shots-mob-spears/a_mt_bones`, run
+// 52315337461).
+const BOGGED_RED: [Cube; 1] = [c([50.0, 16.0], [-3.0, -3.0, 0.0], [6.0, 4.0, 0.0])];
+const BOGGED_BROWN: [Cube; 1] = [c([50.0, 22.0], [-3.0, -3.0, 0.0], [6.0, 4.0, 0.0])];
+/// It grows out of the back of the head.
+const BOGGED_BROWN_BACK: [Cube; 1] = [c([51.0, 28.0], [-2.0, -4.0, 0.0], [4.0, 4.0, 0.0])];
 
-static BOGGED_PARTS: [MobPart; 14] = [
+static BOGGED_PARTS: [MobPart; 18] = [
     part("head", &ZOMBIE_HEAD, [0.0, 0.0, 0.0]).look(),
     part("body", &[ZOMBIE_BODY], [0.0, 0.0, 0.0]),
     part("right_arm", &SKELETON_ARM, [-5.0, 2.0, 0.0]).anim(PartAnim::SkeletonArm { side: 1.0 }),
@@ -2932,30 +2937,45 @@ static BOGGED_PARTS: [MobPart; 14] = [
     part("left_leg_layer", &STRAY_LEG_L_OUT, [0.0, 0.0, 0.0])
         .of(5)
         .over(),
-    part("red_mushroom", &BOGGED_MUSHROOM_RED, [3.0, -8.0, 3.0]).of(0),
-    part("brown_mushroom", &BOGGED_MUSHROOM_BROWN, [-3.0, -8.0, 2.0]).of(0),
+    part("red_mushroom_1", &BOGGED_RED, [3.0, -8.0, 3.0])
+        .rot(0.0, FRAC_PI_4, 0.0)
+        .of(0),
+    part("red_mushroom_2", &BOGGED_RED, [3.0, -8.0, 3.0])
+        .rot(0.0, 3.0 * FRAC_PI_4, 0.0)
+        .of(0),
+    part("brown_mushroom_1", &BOGGED_BROWN, [-3.0, -8.0, -3.0])
+        .rot(0.0, FRAC_PI_4, 0.0)
+        .of(0),
+    part("brown_mushroom_2", &BOGGED_BROWN, [-3.0, -8.0, -3.0])
+        .rot(0.0, 3.0 * FRAC_PI_4, 0.0)
+        .of(0),
+    part("brown_mushroom_3", &BOGGED_BROWN_BACK, [-2.0, -1.0, 4.0])
+        .rot(-FRAC_PI_2, 0.0, FRAC_PI_4)
+        .of(0),
+    part("brown_mushroom_4", &BOGGED_BROWN_BACK, [-2.0, -1.0, 4.0])
+        .rot(-FRAC_PI_2, 0.0, 3.0 * FRAC_PI_4)
+        .of(0),
 ];
 
 const PARCHED_ARM_L: [Cube; 1] = [c([56.0, 16.0], [-1.0, -2.0, -1.0], [2.0, 12.0, 2.0])];
+// The cloths of a parched: places in its texture, sizes and growth fitted together to four real
+// pictures of `1.21.11-shots-mob-spears/a_mt_bones` (oracle run 52315337461).
 const PARCHED_HEAD_CLOTH: [Cube; 1] =
     [c([0.0, 32.0], [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0]).grow(0.2)];
 const PARCHED_BODY_CLOTH: [Cube; 1] =
-    [c([16.0, 32.0], [-4.0, 0.0, -2.0], [8.0, 12.0, 4.0]).grow(0.2)];
-const PARCHED_ARM_CLOTH: [Cube; 1] =
-    [c([40.0, 32.0], [-1.0, -2.0, -1.0], [2.0, 12.0, 2.0]).grow(0.2)];
-const PARCHED_ARM_L_CLOTH: [Cube; 1] =
-    [c([48.0, 48.0], [-1.0, -2.0, -1.0], [2.0, 12.0, 2.0]).grow(0.2)];
-const PARCHED_LEG_CLOTH: [Cube; 1] =
-    [c([0.0, 48.0], [-1.0, 0.0, -1.0], [2.0, 12.0, 2.0]).grow(0.2)];
-const PARCHED_LEG_L_CLOTH: [Cube; 1] = [c([0.0, 48.0], [-1.0, 0.0, -1.0], [2.0, 12.0, 2.0])
-    .grow(0.2)
-    .flip()];
+    [c([16.0, 48.0], [-4.0, 0.0, -2.0], [8.0, 12.0, 4.0]).grow(0.025)];
+const PARCHED_ARM_CLOTH: [Cube; 1] = [c([42.0, 33.0], [-1.5, -2.0, -1.5], [3.0, 12.0, 3.0])];
+const PARCHED_ARM_L_CLOTH: [Cube; 1] = [c([40.0, 48.0], [-1.5, -2.0, -1.5], [3.0, 12.0, 3.0])];
+const PARCHED_LEG_CLOTH: [Cube; 1] = [c([0.0, 49.0], [-1.5, 0.0, -1.5], [3.0, 12.0, 3.0])];
+const PARCHED_LEG_L_CLOTH: [Cube; 1] = [c([4.0, 49.0], [-1.5, 0.0, -1.5], [3.0, 12.0, 3.0])];
 
+/// The arms move like those of the other skeletons, from shoulders that are half a pixel further out
+/// (`1.21.11-shots-mob-spears/a_mt_bones`, oracle run 52315337461; a swing brings them to 5).
 static PARCHED_PARTS: [MobPart; 12] = [
     part("head", &ZOMBIE_HEAD, [0.0, 0.0, 0.0]).look(),
     part("body", &[ZOMBIE_BODY], [0.0, 0.0, 0.0]),
-    part("right_arm", &SKELETON_ARM, [-5.0, 2.0, 0.0]).arm(PI),
-    part("left_arm", &PARCHED_ARM_L, [5.0, 2.0, 0.0]).arm(0.0),
+    part("right_arm", &SKELETON_ARM, [-5.5, 2.0, 0.0]).anim(PartAnim::SkeletonArm { side: 1.0 }),
+    part("left_arm", &PARCHED_ARM_L, [5.5, 2.0, 0.0]).anim(PartAnim::SkeletonArm { side: -1.0 }),
     part("right_leg", &SKELETON_LEG, [-2.0, 12.0, 0.0]).limb(0.0, LEG_SWING),
     part("left_leg", &SKELETON_LEG_L, [2.0, 12.0, 0.0]).limb(PI, LEG_SWING),
     part("head_cloth", &PARCHED_HEAD_CLOTH, [0.0, 0.0, 0.0]).of(0),
@@ -3670,16 +3690,22 @@ mod tests {
         let forward = |spear| {
             let mut quads = Vec::new();
             let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+            let held = if spear {
+                ArmUse::Spear(None)
+            } else {
+                ArmUse::None
+            };
             let pose = MobPose {
                 holding: [true, false],
-                spear: [spear, false],
+                uses: [held, ArmUse::None],
                 ..pose()
             };
             model.quads_and_parts(&pose, &mut quads, &mut mats);
             mats[hand].transform_vector3(Vec3::Y).normalize()
         };
         let apart = forward(true).angle_between(forward(false));
-        assert!((apart - (SPEAR_ARM - PI / 10.0)).abs() < 1e-3, "{apart}");
+        // 44.2 degrees forward and 5.7 inwards against 18 forward.
+        assert!((0.44..0.48).contains(&apart), "{apart}");
     }
 
     #[test]
