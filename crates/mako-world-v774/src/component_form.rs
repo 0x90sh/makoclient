@@ -1,16 +1,18 @@
 //! The written form of the values of data components, as commands and data files give them
 //! (Minecraft Wiki, "Data component format"). A click packet names a stack's components by hashes of
 //! this form ([`crate::component_hash`]). Which fields the real client leaves out, and which numbers
-//! are whole, is from its clicks on 269 stacks (`mako-difftest`, `1.21.11-item-hashes`).
+//! are whole, is from its clicks on recorded stacks (`mako-difftest`, `1.21.11-item-hashes`).
 
 use mako_protocol::v774::hud::SoundHolder;
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::slot::{
     AttributeModifierEntry, BlockPredicate, ConsumeEffect, DataComponent, EffectDetails,
-    EitherHolder, FireworkExplosion, HolderSet, KineticCondition, ModifierDisplay, PotionEffect,
-    ProfileKind, PropertyValue, RegistryHolder, ResolvableProfile, Slot, TypedEntityData,
+    EitherHolder, FireworkExplosion, HolderSet, KineticCondition, MatcherKind, ModifierDisplay,
+    PotionEffect, ProfileKind, PropertyValue, RegistryHolder, ResolvableProfile, Slot,
+    TypedEntityData,
 };
 
+use crate::data_text::data_text;
 use crate::registry::RegistryLookups;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -197,11 +199,23 @@ pub fn text(value: &Nbt) -> Option<Form> {
 
 const MAX_DEPTH: usize = 64;
 
+/// A list of different kinds arrives with each of its values under an empty name (Minecraft Wiki,
+/// "NBT format").
+pub fn unwrapped(part: &Nbt) -> &Nbt {
+    match part {
+        Nbt::Compound(entries) => match entries.as_slice() {
+            [(name, value)] if name.is_empty() => value,
+            _ => part,
+        },
+        _ => part,
+    }
+}
+
 fn text_at(value: &Nbt, depth: usize) -> Option<Form> {
     if depth > MAX_DEPTH {
         return None;
     }
-    let entries = match value {
+    let entries = match unwrapped(value) {
         Nbt::String(text) => return Some(text.into()),
         Nbt::List(parts) => return parts_of_text(parts, depth),
         Nbt::Compound(entries) => entries,
@@ -229,8 +243,10 @@ fn text_at(value: &Nbt, depth: usize) -> Option<Form> {
             ("with", Nbt::List(args)) => {
                 let args = args
                     .iter()
-                    .map(|arg| match arg {
-                        Nbt::Compound(_) | Nbt::String(_) | Nbt::List(_) => text_at(arg, depth + 1),
+                    .map(|arg| match unwrapped(arg) {
+                        arg @ (Nbt::Compound(_) | Nbt::String(_) | Nbt::List(_)) => {
+                            text_at(arg, depth + 1)
+                        }
                         number => Some(plain(number)),
                     })
                     .collect::<Option<_>>()?;
@@ -312,7 +328,7 @@ pub fn plain(value: &Nbt) -> Form {
         Nbt::Float(v) => Form::Float(*v),
         Nbt::Double(v) => Form::Double(*v),
         Nbt::String(v) => v.into(),
-        Nbt::List(items) => Form::List(items.iter().map(plain).collect()),
+        Nbt::List(items) => Form::List(items.iter().map(|item| plain(unwrapped(item))).collect()),
         Nbt::Compound(entries) => {
             Form::Map(entries.iter().map(|(k, v)| (k.clone(), plain(v))).collect())
         }
@@ -452,11 +468,36 @@ impl Names<'_> {
     }
 
     fn predicate(&self, predicate: &BlockPredicate) -> Option<Form> {
-        if !predicate.components.exact.is_empty() || !predicate.components.partial.is_empty() {
-            return None;
-        }
+        let components = &predicate.components;
+        let exact = components
+            .exact
+            .iter()
+            .map(|component| {
+                let name = self
+                    .0
+                    .name("minecraft:data_component_type", component.id())?;
+                Some((name.to_owned(), form(component, self.0)?))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let partial = components
+            .partial
+            .iter()
+            .map(|matcher| {
+                let name = match matcher.kind {
+                    MatcherKind::Predicate(id) => {
+                        self.0.name("minecraft:data_component_predicate_type", id)
+                    }
+                    MatcherKind::Component(id) => self.0.name("minecraft:data_component_type", id),
+                };
+                Some((name?.to_owned(), plain(&matcher.value)))
+            })
+            .collect::<Option<Vec<_>>>()?;
         let blocks = match &predicate.blocks {
             Some(set) => Some(self.set("minecraft:block", set)?),
+            None => None,
+        };
+        let nbt = match &predicate.nbt {
+            Some(data) => Some(data_text(data)?),
             None => None,
         };
         let state = predicate.properties.as_ref().map(|properties| {
@@ -480,7 +521,15 @@ impl Names<'_> {
             fields()
                 .maybe("blocks", blocks)
                 .maybe("state", state)
-                .maybe("nbt", predicate.nbt.as_ref().map(plain))
+                .maybe("nbt", nbt.map(Form::Text))
+                .maybe(
+                    "components",
+                    (!exact.is_empty()).then_some(Form::Map(exact)),
+                )
+                .maybe(
+                    "predicates",
+                    (!partial.is_empty()).then_some(Form::Map(partial)),
+                )
                 .done(),
         )
     }
@@ -620,7 +669,7 @@ fn profile(profile: &ResolvableProfile) -> Form {
     let patch = &profile.skin_patch;
     let model = patch
         .model
-        .and_then(|model| one_of(&["slim", "wide"], model));
+        .and_then(|model| one_of(&["wide", "slim"], model));
     fields()
         .maybe("name", name)
         .maybe("id", id)
@@ -1035,7 +1084,7 @@ pub fn form(component: &DataComponent, lookups: &RegistryLookups) -> Option<Form
                 .collect::<Option<Vec<_>>>()?;
             let wear = &shield.item_damage;
             let wear = (wear.threshold, wear.base, wear.factor);
-            let usual_wear = wear == (0.0, 0.0, 1.5);
+            let usual_wear = wear == (1.0, 0.0, 1.0);
             let wear = fields()
                 .with("threshold", wear.0)
                 .with("base", wear.1)
