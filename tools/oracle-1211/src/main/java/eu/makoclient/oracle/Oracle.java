@@ -183,6 +183,7 @@ public final class Oracle {
 	private float yaw;
 	/** The mouse turned the player: leave the rotation alone until a step sets one. */
 	private boolean freeLook;
+	private LookRecorder look;
 	private float pitch;
 	private List<Map<String, Object>> packets = new ArrayList<>();
 	private boolean capturing;
@@ -615,6 +616,9 @@ public final class Oracle {
 					// The loading and death screens are screens of their own: the tick they close is data.
 					state.put("screen", mc.screen == null ? "" : mc.screen.getClass().getSimpleName());
 				}
+				if (look != null) {
+					state.put("look", look.take());
+				}
 				trace.add(state);
 				tick++;
 				if (tick < scenario.totalTicks() && scenario.inputAt(tick).early) {
@@ -787,6 +791,10 @@ public final class Oracle {
 	}
 
 	private void finishScenario(Minecraft mc) {
+		if (look != null) {
+			look.stop(mc);
+			look = null;
+		}
 		Latency.set(0);
 		Capture.recordSounds(false);
 		mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
@@ -839,6 +847,13 @@ public final class Oracle {
 	/** Called once the frame is drawn: what the player holds now is what that frame shows. */
 	public void afterFrame(Minecraft mc) {
 		frames++;
+		if (capturing && scenario != null && scenario.look != null && mc.player != null) {
+			if (look == null) {
+				look = new LookRecorder(mc, scenario.look);
+				look.start(mc);
+			}
+			look.frame(mc, tick);
+		}
 		if (lateShots.isEmpty() || mc.player == null) {
 			return;
 		}
@@ -2164,7 +2179,7 @@ public final class Oracle {
 	}
 
 	/** A key press as the window reports it (the handler's method is private). */
-	private static void pressKey(Minecraft mc, int key) {
+	static void pressKey(Minecraft mc, int key) {
 		try {
 			for (java.lang.reflect.Method method : mc.keyboardHandler.getClass().getDeclaredMethods()) {
 				Class<?>[] types = method.getParameterTypes();

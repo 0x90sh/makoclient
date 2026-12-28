@@ -1,8 +1,11 @@
 //! The mouse motion waiting to turn the view.
 //!
 //! A mouse reports up to 8000 times a second. The real client adds the reports up and turns the
-//! player once a frame; a turn per report rounds yaw and pitch differently and costs a lookup,
-//! a clamp and a boat check each time.
+//! player once a frame (`1.21.11-mouse-look`); a turn per report rounds yaw and pitch differently
+//! and costs a lookup, a clamp and a boat check each time.
+
+use crate::v774_controls::Controls;
+use crate::v774_player::LocalPlayer;
 
 #[derive(Debug, Default)]
 pub struct MouseLook {
@@ -21,6 +24,17 @@ impl MouseLook {
         (moved != (0.0, 0.0)).then_some(moved)
     }
 
+    /// Turns the player by the motion since the last call. `slow` is 1, or less through a spyglass.
+    pub fn turn(&mut self, controls: &Controls, slow: f64, player: &mut LocalPlayer) {
+        let Some((dx, dy)) = self.take() else {
+            return;
+        };
+        let (yaw, pitch) = controls.look(dx * slow, dy * slow);
+        if yaw.is_finite() && pitch.is_finite() {
+            player.turn(yaw, pitch);
+        }
+    }
+
     /// Forgets the motion, so that it does not turn the view later.
     pub fn clear(&mut self) {
         self.moved = (0.0, 0.0);
@@ -31,8 +45,6 @@ impl MouseLook {
 mod tests {
     use super::*;
     use crate::game_options::GameOptions;
-    use crate::v774_controls::Controls;
-    use crate::v774_player::LocalPlayer;
 
     fn turned(moves: &[(f64, f64)]) -> (u32, u32) {
         let controls = Controls::new(&GameOptions::default());
@@ -66,6 +78,25 @@ mod tests {
         let once = turned(&[(1000.0, 0.0)]);
         assert_eq!(turned(&[look.take().unwrap()]), once);
         assert_ne!(turned(&reports), once);
+    }
+
+    #[test]
+    fn motion_without_a_number_or_an_end_leaves_the_view_alone() {
+        let controls = Controls::new(&GameOptions::default());
+        let mut player = LocalPlayer::new();
+        let mut look = MouseLook::default();
+        look.add(10.0, 0.0);
+        look.turn(&controls, 1.0, &mut player);
+        let before = (player.yaw(), player.pitch());
+        assert_eq!(before, (1.5, 0.0));
+        for (dx, dy) in [(f64::NAN, 1.0), (1.0, f64::INFINITY), (1.0e300, 0.0)] {
+            look.add(dx, dy);
+            look.turn(&controls, 1.0, &mut player);
+            assert_eq!((player.yaw(), player.pitch()), before, "{dx} {dy}");
+        }
+        look.add(0.0, 1.0e6);
+        look.turn(&controls, 1.0, &mut player);
+        assert_eq!((player.yaw(), player.pitch()), (1.5, 90.0));
     }
 
     #[test]

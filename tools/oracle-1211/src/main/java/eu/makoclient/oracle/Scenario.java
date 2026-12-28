@@ -223,6 +223,8 @@ final class Scenario {
 	/** The rotation is set only by steps that give one, so the game's own turns stay. */
 	@SerializedName("free_look")
 	boolean freeLook;
+	/** Feeds mouse reports frame by frame and records the look after every frame (needs `free_look`). */
+	LookRecorder.Look look;
 	int selected;
 	int food = 20;
 	int[][] probe = new int[0][];
