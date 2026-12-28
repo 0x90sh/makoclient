@@ -1,0 +1,123 @@
+# Place blocks that take their state from the blocks around them, and walk into each in the same tick: walls
+# beside a wall and under a block, a door, a gate and a trapdoor beside redstone power (open at once), the
+# second half of a double chest, and snow, string and a lamp. The server says at the end what stands there.
+# expect-log: the wall joins and is tall
+# expect-log: the door is open
+# expect-log: the gate is open
+# expect-log: the trapdoor is open
+# expect-log: the chest is double
+# expect-log: the grass is snowy
+# expect-log: the string is joined
+# expect-log: the lamp is lit
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /gamemode survival Bot
+3
+chat /fill 200 67 -163 270 70 -157 air
+3
+chat /give Bot cobblestone_wall 8
+2
+chat /give Bot stone 8
+2
+chat /give Bot oak_door 8
+2
+chat /give Bot oak_fence_gate 8
+2
+chat /give Bot oak_trapdoor 8
+2
+chat /give Bot chest 8
+2
+chat /give Bot snow 8
+2
+chat /give Bot string 8
+2
+chat /give Bot redstone_lamp 8
+2
+chat /setblock 203 67 -161 cobblestone_wall
+2
+chat /setblock 213 67 -161 redstone_block
+2
+chat /setblock 223 67 -161 redstone_block
+2
+chat /setblock 233 67 -161 redstone_block
+2
+chat /setblock 267 67 -161 redstone_block
+2
+chat /setblock 243 67 -161 chest[facing=west]
+2
+chat /setblock 260 67 -160 tripwire
+2
+10
+chat /tp Bot 201.5 67 -159.5 -90 0
+30
+1 slot=0 pitch=33 rclick
+6 forward
+6
+1 slot=1 pitch=17
+chat /tp Bot 201.5 67 -159.5 -90 0
+30
+1 slot=1 pitch=17 rclick
+12 forward sprint pitch=0
+12 forward left
+12 forward right jump
+chat /tp Bot 211.5 67 -159.5 -90 0
+30
+1 slot=2 pitch=33 rclick
+30 forward sprint pitch=0
+5
+chat /tp Bot 221.5 67 -159.5 -90 0
+30
+1 slot=3 pitch=33 rclick
+30 forward sprint pitch=0
+5
+chat /tp Bot 231.5 67 -159.5 -90 0
+30
+1 slot=4 pitch=33 rclick
+15 forward pitch=0
+15 forward jump
+5
+chat /tp Bot 241.5 67 -159.5 -90 0
+30
+1 slot=5 pitch=33 rclick
+15 forward pitch=0
+15 forward sprint jump
+10
+chat /tp Bot 251.5 67 -159.5 -90 0
+30
+1 slot=6 pitch=33 rclick
+25 forward pitch=0
+5
+chat /tp Bot 257.5 67 -159.5 -90 0
+30
+1 slot=7 pitch=33 rclick
+25 forward pitch=0
+5
+chat /tp Bot 265.5 67 -159.5 -90 0
+30
+1 slot=8 pitch=33 rclick
+15 forward pitch=0
+15 forward sprint jump
+10
+chat /execute if block 203 67 -160 cobblestone_wall[north=tall] run say the wall joins and is tall
+3
+chat /execute if block 213 67 -160 oak_door[open=true,powered=true] run say the door is open
+3
+chat /execute if block 223 67 -160 oak_fence_gate[open=true,powered=true] run say the gate is open
+3
+chat /execute if block 233 67 -160 oak_trapdoor[open=true,powered=true] run say the trapdoor is open
+3
+chat /execute if block 243 67 -160 chest unless block 243 67 -160 chest[type=single] run say the chest is double
+3
+chat /execute if block 253 66 -160 grass_block[snowy=true] run say the grass is snowy
+3
+chat /execute if block 259 67 -160 tripwire[east=true] run say the string is joined
+3
+chat /execute if block 267 67 -160 redstone_lamp[lit=true] run say the lamp is lit
+3
+5
+chat /fill 200 67 -163 270 70 -157 air
+5
+chat /clear Bot
+5
