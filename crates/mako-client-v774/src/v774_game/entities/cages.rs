@@ -667,6 +667,11 @@ mod tests {
         assert_eq!(cold, (18, V::PigVariant(0)));
         let coat = one("minecraft:horse", &[("Variant", Nbt::Int(515))]);
         assert_eq!(coat, (18, V::Int(515)));
+        // As `passive` reads them: the shorn bit above the colour of the wool.
+        let shorn = [("Color", Nbt::Byte(14)), ("Sheared", Nbt::Byte(1))];
+        assert_eq!(one("minecraft:sheep", &shorn), (17, V::Byte(0x1e)));
+        let shell = one("minecraft:shulker", &[("Color", Nbt::Byte(5))]);
+        assert_eq!(shell, (18, V::Byte(5)));
         let work = compound(&[
             ("profession", text("minecraft:librarian")),
             ("type", text("desert")),
