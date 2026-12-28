@@ -889,7 +889,7 @@ fn input_of(step: &Value) -> Input {
 fn look_only(scenario: &Value) -> bool {
     let name = scenario["name"].as_str().unwrap_or("");
     let mounts = ["click_", "ride_", "turned_"];
-    let others = ["boat", "z1_teleport", "z4_boat", "z5_horse", "z6_spectate"];
+    let others = ["boat", "z1_teleport", "z4_boat", "z6_spectate"];
     scenario["free_look"] == true
         && (others.contains(&name) || mounts.iter().any(|kind| name.starts_with(kind)))
 }
