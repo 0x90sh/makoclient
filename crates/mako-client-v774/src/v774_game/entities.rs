@@ -4385,7 +4385,12 @@ impl EntitiesV774Client {
                 mesh.push(&self.quads, false, eyes, tex_size, 1.0, false);
                 mesh.set_light_tint(tint);
             } else if model.name != "minecraft:creaking" || awake() {
-                mesh.push_emissive(&self.quads, eyes, tex_size);
+                let mut quads = &self.quads;
+                if name == "minecraft:enderman" {
+                    enderman::outer_sides(quads, camera.eye_offset(), &mut self.accessory_quads);
+                    quads = &self.accessory_quads;
+                }
+                mesh.push_emissive(quads, eyes, tex_size);
             }
         }
         mesh.toggle_worn();

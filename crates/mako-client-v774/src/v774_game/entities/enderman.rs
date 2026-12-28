@@ -5,6 +5,7 @@ use std::f32::consts::TAU;
 
 use glam::Vec3;
 use mako_protocol::v774::metadata::EntityDataValue;
+use mako_render::v774::MobQuad;
 use mako_world_v774::Entity;
 use mako_world_v774::position::JavaRandom;
 
@@ -16,6 +17,15 @@ const SPREAD: f32 = 0.02;
 pub fn is_angry(name: &str, entity: &Entity) -> bool {
     name == "minecraft:enderman"
         && entity.metadata.get(&META_ANGRY) == Some(&EntityDataValue::Boolean(true))
+}
+
+/// The sides of the glowing layer that `eye` sees from outside. Under the raised head of an angry one the inner
+/// side of its face shows, and there the eyes are plain white: only the body's own texture (`ea_near` and
+/// `ea_look`).
+pub fn outer_sides(quads: &[MobQuad], eye: Vec3, out: &mut Vec<MobQuad>) {
+    out.clear();
+    let outside = |quad: &&MobQuad| quad.normal.dot(eye - quad.corners[0]) > 0.0;
+    out.extend(quads.iter().filter(outside));
 }
 
 pub struct Tremble(JavaRandom);
@@ -39,7 +49,35 @@ impl Tremble {
 
 #[cfg(test)]
 mod tests {
+    use mako_render::v774::{MobPose, mob_model};
+
     use super::*;
+
+    #[test]
+    fn its_eyes_glow_only_on_the_outside_of_its_face() {
+        let pose = MobPose {
+            raises_head: true,
+            ..MobPose::default()
+        };
+        let quads = mob_model("minecraft:enderman").unwrap().quads(&pose);
+        let faces = |eye| {
+            let mut out = Vec::new();
+            outer_sides(&quads, eye, &mut out);
+            let head = out.iter().filter(|quad| quad.part == "head");
+            head.map(|quad| quad.normal.round()).collect::<Vec<_>>()
+        };
+        let (front, back) = (Vec3::new(0.0, 2.0, 5.0), Vec3::new(0.0, 2.0, -5.0));
+        let face = faces(front);
+        assert!(
+            face.contains(&Vec3::Z) && !face.contains(&Vec3::NEG_Z),
+            "{face:?}"
+        );
+        let nape = faces(back);
+        assert!(
+            nape.contains(&Vec3::NEG_Z) && !nape.contains(&Vec3::Z),
+            "{nape:?}"
+        );
+    }
 
     #[test]
     fn the_places_spread_like_the_recorded_ones() {
