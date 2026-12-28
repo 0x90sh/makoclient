@@ -13,6 +13,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.ServerList;
 import net.minecraft.network.chat.Component;
@@ -46,7 +47,7 @@ public final class NetSession {
 		return lastServer;
 	}
 
-	/** The scenario's "answers" in order: {"screen": part of the class name, "press": button text or number (none only looks), "after": ticks}. */
+	/** The scenario's "answers" in order: {"screen": part of the class name, "press": button text or number (none only looks), "key": a key code, "scroll": notches down, "after": ticks}. */
 	@SuppressWarnings("unchecked")
 	static void answer(Minecraft mc, Map<String, Object> scenario) throws Exception {
 		List<Map<String, Object>> answers = (List<Map<String, Object>>) scenario.getOrDefault("answers", List.of());
@@ -73,6 +74,14 @@ public final class NetSession {
 		}
 		nextAnswer++;
 		answered = null;
+		if (answer.get("key") instanceof Number key) {
+			screen.keyPressed(new KeyEvent(key.intValue(), 0, 0));
+			return;
+		}
+		if (answer.get("scroll") instanceof Number notches) {
+			screen.mouseScrolled(screen.width / 2.0, screen.height / 2.0, 0.0, -notches.doubleValue());
+			return;
+		}
 		if (answer.get("press") instanceof String text) {
 			PackSession.pressText(screen, text);
 			return;
