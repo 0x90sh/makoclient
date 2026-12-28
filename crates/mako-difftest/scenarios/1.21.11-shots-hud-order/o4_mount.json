@@ -1,0 +1,135 @@
+{
+ "name": "o4_mount",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "harness_tick_clock": true,
+ "record_model": false,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "summon horse 0.5 4 0.5 {NoAI:1b,Silent:1b,Tags:[\"m\"],Tame:1b,equipment:{saddle:{id:\"minecraft:saddle\",count:1}},attributes:[{id:\"minecraft:max_health\",base:60d}],Health:60f}",
+    "item replace entity @p hotbar.3 with stone[custom_name=\"HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH\"] 9",
+    "item replace entity @p hotbar.4 with stone[custom_name=\"HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH\"] 19"
+   ]
+  },
+  {
+   "tick": 6,
+   "commands": [
+    "ride @p mount @e[tag=m,limit=1]"
+   ]
+  },
+  {
+   "tick": 20,
+   "client_waypoint": [
+    "0001556b1afe9da31bf55607cbef48a761a4116d696e6563726166743a64656661756c7401ff000001313722",
+    "00014e3871ed52b5cdb1c75f85329fb472c5116d696e6563726166743a64656661756c740100ff00012a372a",
+    "00014d23807cb23d34ccd4a6f11bc79ddf6b116d696e6563726166743a64656661756c74010000ff01223731",
+    "00015cd18314bed7b4e8a810611dc0e48539116d696e6563726166743a64656661756c7401ffff0001193736",
+    "00018f5e7f9d0c1999773198d227ceb30d22116d696e6563726166743a64656661756c7401ff00ff0110373a",
+    "0001fe6fb7f329c35e0aa451f32f8bf0843a116d696e6563726166743a64656661756c740100ffff0105373c",
+    "000162c037fa2b45e92a5d2f6d97f3cacfe2116d696e6563726166743a64656661756c7401ff800001fbffffff0f373c",
+    "00015590144189dfab64a8e3dad386d88dc3116d696e6563726166743a64656661756c740180ff0001f0ffffff0f373a",
+    "0001f01087f2db9007a523687fe53488bb8e116d696e6563726166743a64656661756c74010080ff01e7ffffff0f3736",
+    "000155a18f3be49be5c16f75b7870e52d797116d696e6563726166743a64656661756c74018000ff01deffffff0f3731",
+    "000184c49949108bb23021b9594698b44a89116d696e6563726166743a64656661756c7401ff008001d6ffffff0f372a",
+    "0001c3f8c890fa428c815894d88d8bce627e116d696e6563726166743a64656661756c7401ffffff01cfffffff0f3722",
+    "0001c385afec72f7564c021d9ca4e95422a2116d696e6563726166743a64656661756c7401ff00000100373c"
+   ]
+  },
+  {
+   "tick": 30,
+   "held_slot": 3
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "gamemode creative @p"
+   ]
+  },
+  {
+   "tick": 50,
+   "held_slot": 4
+  },
+  {
+   "tick": 55,
+   "client_waypoint": [
+    "0101556b1afe9da31bf55607cbef48a761a4116d696e6563726166743a64656661756c740000",
+    "01014e3871ed52b5cdb1c75f85329fb472c5116d696e6563726166743a64656661756c740000",
+    "01014d23807cb23d34ccd4a6f11bc79ddf6b116d696e6563726166743a64656661756c740000",
+    "01015cd18314bed7b4e8a810611dc0e48539116d696e6563726166743a64656661756c740000",
+    "01018f5e7f9d0c1999773198d227ceb30d22116d696e6563726166743a64656661756c740000",
+    "0101fe6fb7f329c35e0aa451f32f8bf0843a116d696e6563726166743a64656661756c740000",
+    "010162c037fa2b45e92a5d2f6d97f3cacfe2116d696e6563726166743a64656661756c740000",
+    "01015590144189dfab64a8e3dad386d88dc3116d696e6563726166743a64656661756c740000",
+    "0101f01087f2db9007a523687fe53488bb8e116d696e6563726166743a64656661756c740000",
+    "010155a18f3be49be5c16f75b7870e52d797116d696e6563726166743a64656661756c740000",
+    "010184c49949108bb23021b9594698b44a89116d696e6563726166743a64656661756c740000",
+    "0101c3f8c890fa428c815894d88d8bce627e116d696e6563726166743a64656661756c740000",
+    "0101c385afec72f7564c021d9ca4e95422a2116d696e6563726166743a64656661756c740000"
+   ],
+   "commands": [
+    "ride @p dismount",
+    "kill @e[tag=m]",
+    "gamemode survival @p",
+    "clear @p"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "survival"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "survival_name"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "creative"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "creative_name"
+  },
+  {
+   "ticks": 15,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "ride @p dismount",
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p",
+  "clear @p"
+ ]
+}

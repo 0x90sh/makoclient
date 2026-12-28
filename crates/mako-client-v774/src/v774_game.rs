@@ -7701,17 +7701,15 @@ impl Game {
                     input.effects.clear();
                 }
                 self.hud.draw(ui, &input);
-                if input.game_mode == GAME_MODE_SPECTATOR
-                    && let Some((menu, alpha)) = self.spectator_menu.menu(toast_now)
-                {
-                    let title = menu.title(self.chat.lang());
+                let open = self.spectator_menu.menu(toast_now);
+                let open = open.filter(|_| input.game_mode == GAME_MODE_SPECTATOR);
+                if let Some((menu, alpha)) = open {
                     let heads = &self.server_hud.heads;
                     let entities = &mut self.entities;
                     crate::v774_hud::draw_spectator_menu(
                         ui,
                         menu,
                         alpha,
-                        &title,
                         &self.hud.colors(),
                         &mut |ui, member, at, alpha| {
                             if heads.draw_large(ui, member.uuid, &member.properties, at, alpha) {
@@ -7719,6 +7717,11 @@ impl Game {
                             }
                         },
                     );
+                }
+                self.hud.draw_spectator_dots(ui, &input);
+                if let Some((menu, alpha)) = open {
+                    let title = menu.title(self.chat.lang());
+                    crate::v774_hud::draw_spectator_title(ui, alpha, &title);
                 }
                 let ping = if self.singleplayer || !self.mod_hud.wants_ping() {
                     None

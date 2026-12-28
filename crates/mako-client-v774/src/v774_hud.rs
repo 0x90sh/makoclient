@@ -1819,7 +1819,6 @@ pub fn draw_spectator_menu(
     ui: &mut Ui,
     menu: &Menu,
     alpha: f32,
-    title: &[FlatSpan],
     colors: &mako_mods::HudColors,
     head: &mut HeadDraw,
 ) {
@@ -1874,6 +1873,11 @@ pub fn draw_spectator_menu(
             draw_count(ui, ix, iy, digit, alpha);
         }
     }
+}
+
+/// What the spectator menu says about the chosen slot.
+pub fn draw_spectator_title(ui: &mut Ui, alpha: f32, title: &[FlatSpan]) {
+    let (width, height) = ui.size();
     let left = ((width - spans_width(ui, title)) / 2.0).floor();
     draw_spans(
         ui,
@@ -1958,7 +1962,6 @@ impl Hud {
             // A spectator has no hotbar but still sees the others.
             if self.locator.is_tracking() {
                 self.locator.draw_bar(ui, width, height);
-                self.locator.draw_dots(ui, width, height, &input.view);
             }
             return;
         }
@@ -1971,7 +1974,6 @@ impl Hud {
             None => {}
         }
         if bars_visible(input.game_mode) {
-            level_number(ui, width, height, input.xp_level);
             let hearts = health_hearts(input.max_health) + absorption_hearts(input.absorption);
             let rows = heart_rows(hearts);
             self.hearts(ui, width, height, input, rows);
@@ -1988,11 +1990,25 @@ impl Hud {
         // A creative player has no bars of their own but sees those of the mount
         // (`1.21.11-shots-mount-hud/creative_*`, oracle run 52189755187).
         self.mount_hearts(ui, width, height, input);
+        // A long number lies over the last heart and the first food, and under the dots
+        // (`1.21.11-shots-hud-order/o1_level`, oracle run 52366792677).
+        if bars_visible(input.game_mode) {
+            level_number(ui, width, height, input.xp_level);
+        }
         if let Some(Bar::Locator) = bar {
             self.locator.draw_dots(ui, width, height, &input.view);
         }
         self.held_name(ui, width, height, input);
         self.effects(ui, width, input);
+    }
+
+    /// The dots of a spectator's locator bar. They lie over the slots of the menu and under its
+    /// title (`1.21.11-shots-hud-order/o3_spectator`, oracle run 52366792677).
+    pub fn draw_spectator_dots(&self, ui: &mut Ui, input: &HudInput) {
+        if !input.freecam && !hotbar_visible(input.game_mode) && self.locator.is_tracking() {
+            let (width, height) = ui.size();
+            self.locator.draw_dots(ui, width, height, &input.view);
+        }
     }
 
     /// The one bar above the hotbar. A jump being charged or rested comes first. While
