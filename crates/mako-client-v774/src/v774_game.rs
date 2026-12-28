@@ -3071,6 +3071,10 @@ impl Game {
         ) {
             log::warn!("the ground shadow texture was rejected");
         }
+        self.entities.forget_fine_cells();
+        for (slot, fine) in &self.assets.fine_cells {
+            self.entities.set_fine_cell(*slot, Some(fine.clone()));
+        }
         for (slot, tex_size, rgba) in &self.assets.entity_textures {
             if !renderer.write_entity_v774_texture(*slot, *tex_size, rgba) {
                 log::warn!("entity texture cell {slot} rejected");
@@ -8558,10 +8562,6 @@ impl Game {
         self.forget_meshes();
         self.hand.forget_items();
         self.entities.forget_passive_textures();
-        self.entities.forget_fine_cells();
-        for (slot, fine) in self.assets.fine_cells.drain(..) {
-            self.entities.set_fine_cell(slot, Some(fine));
-        }
         self.sounds.reload(stack);
         let locale = v774_settings::locale(&self.options);
         let lang = if locale == "en_us" {
