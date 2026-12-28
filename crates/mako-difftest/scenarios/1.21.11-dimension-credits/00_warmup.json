@@ -1,0 +1,41 @@
+{
+ "name": "warmup",
+ "music": true,
+ "wire": true,
+ "received_wire": true,
+ "play_packets": true,
+ "all_packets": true,
+ "loose": true,
+ "frame_times": true,
+ "options": {
+  "musicFrequency": 2.0
+ },
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": ""
+  }
+ ]
+}

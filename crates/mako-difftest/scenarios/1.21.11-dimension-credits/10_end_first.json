@@ -1,0 +1,69 @@
+{
+ "name": "end_first",
+ "music": true,
+ "wire": true,
+ "received_wire": true,
+ "play_packets": true,
+ "all_packets": true,
+ "loose": true,
+ "frame_times": true,
+ "options": {
+  "musicFrequency": 2.0
+ },
+ "start": {
+  "x": 0.5,
+  "y": 100.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "dimension": "minecraft:the_end",
+ "blocks": [
+  {
+   "from": [
+    -4,
+    99,
+    -4
+   ],
+   "to": [
+    4,
+    99,
+    4
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "effect give @a minecraft:resistance 1000 5 true"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "execute in minecraft:the_end run setblock 0 100 0 end_portal"
+   ]
+  },
+  {
+   "tick": 160,
+   "ui": {
+    "key": 256
+   }
+  },
+  {
+   "tick": 100000,
+   "respawn": true
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 260,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "execute in minecraft:the_end run setblock 0 100 0 air"
+ ]
+}
