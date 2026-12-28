@@ -147,6 +147,25 @@ fn angle(degrees: f32) -> f32 {
 #[derive(Debug, Clone, Default)]
 pub struct EntityStore {
     entities: FxHashMap<i32, Entity>,
+    /// The item an entity had in its hand when the server said that it uses it.
+    used: FxHashMap<i32, i32>,
+}
+
+/// The living flags entry: bit 0 says the entity uses its item, bit 1 that it is in the off hand.
+pub(crate) const LIVING_FLAGS: u8 = 8;
+
+/// The item in the hand that the living flags say is in use.
+pub(crate) fn flagged_item(entity: &Entity) -> Option<i32> {
+    let hand = match entity.metadata.get(&LIVING_FLAGS) {
+        Some(EntityDataValue::Byte(flags)) if flags & 1 != 0 => u8::from(flags & 2 != 0),
+        _ => return None,
+    };
+    let stack = entity.equipment.get(&hand)?;
+    (stack.count > 0).then_some(stack.item_id)
+}
+
+fn is_flagged(entity: &Entity) -> bool {
+    matches!(entity.metadata.get(&LIVING_FLAGS), Some(EntityDataValue::Byte(flags)) if flags & 1 != 0)
 }
 
 impl EntityStore {
@@ -155,6 +174,7 @@ impl EntityStore {
     }
 
     pub fn spawn(&mut self, p: &SpawnEntity) {
+        self.used.remove(&p.entity_id);
         self.entities.insert(
             p.entity_id,
             Entity {
@@ -187,6 +207,7 @@ impl EntityStore {
     pub fn remove(&mut self, p: &RemoveEntities) -> usize {
         let mut removed = 0;
         for id in &p.entity_ids {
+            self.used.remove(id);
             if self.entities.remove(id).is_some() {
                 removed += 1;
             }
@@ -400,8 +421,15 @@ impl EntityStore {
         let Some(e) = self.entities.get_mut(&p.entity_id) else {
             return false;
         };
+        let before = is_flagged(e);
         for entry in &p.entries {
             e.metadata.insert(entry.index, entry.value.clone());
+        }
+        if before != is_flagged(e) {
+            match flagged_item(e) {
+                Some(item) => self.used.insert(p.entity_id, item),
+                None => self.used.remove(&p.entity_id),
+            };
         }
         true
     }
@@ -413,7 +441,18 @@ impl EntityStore {
         for (slot, item) in &p.slots {
             e.equipment.insert(*slot, item.clone());
         }
+        if self.used.get(&p.entity_id).copied() != flagged_item(e) {
+            self.used.remove(&p.entity_id);
+        }
         true
+    }
+
+    /// The item an entity is seen to use. The real client looks into the hand when the flag comes,
+    /// not later: somebody who already used an item when they came into view had nothing in the hand
+    /// yet, and is not seen to use it until they begin anew. Another item in the hand ends the use
+    /// (`1.21.11-seen-use`, oracle run 52200222255).
+    pub fn item_in_use(&self, id: i32) -> Option<i32> {
+        self.used.get(&id).copied()
     }
 
     pub fn get_mut(&mut self, id: i32) -> Option<&mut Entity> {
@@ -442,6 +481,7 @@ impl EntityStore {
 
     pub fn clear(&mut self) {
         self.entities.clear();
+        self.used.clear();
     }
 }
 
@@ -590,6 +630,60 @@ mod tests {
     use crate::{Dimension, World};
 
     use super::*;
+
+    /// `1.21.11-seen-use/a9_shield_enters` and `a10_shield_changes`, oracle run 52200222255.
+    #[test]
+    fn an_item_is_in_use_if_the_hand_held_it_when_the_flag_came() {
+        const SHIELD: i32 = 9;
+        const SWORD: i32 = 4;
+        let mut store = EntityStore::new();
+        store.spawn(&SpawnEntity {
+            entity_id: 7,
+            uuid: 7,
+            kind: 1,
+            position: [0.0; 3],
+            velocity: LpVec3([0.0; 3]),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        let flags = |store: &mut EntityStore, flags: i8| {
+            store.apply_metadata(&SetEntityData {
+                entity_id: 7,
+                entries: vec![EntityDataEntry {
+                    index: LIVING_FLAGS,
+                    value: EntityDataValue::Byte(flags),
+                }],
+            });
+            store.item_in_use(7)
+        };
+        let hold = |store: &mut EntityStore, hand: u8, item_id: i32| {
+            let stack = Slot {
+                count: i32::from(item_id != 0),
+                item_id,
+                ..Slot::default()
+            };
+            store.apply_equipment(&SetEquipment {
+                entity_id: 7,
+                slots: vec![(hand, stack)],
+            });
+            store.item_in_use(7)
+        };
+        // Coming into view with the shield up: the flag is there before the shield.
+        assert_eq!(flags(&mut store, 3), None);
+        assert_eq!(hold(&mut store, 1, SHIELD), None);
+        assert_eq!(flags(&mut store, 0), None);
+        assert_eq!(flags(&mut store, 3), Some(SHIELD));
+        // Another shield goes on, a sword or an empty hand ends it for good.
+        assert_eq!(hold(&mut store, 1, SHIELD), Some(SHIELD));
+        assert_eq!(hold(&mut store, 0, SWORD), Some(SHIELD));
+        assert_eq!(hold(&mut store, 1, SWORD), None);
+        assert_eq!(hold(&mut store, 1, SHIELD), None);
+        flags(&mut store, 0);
+        assert_eq!(flags(&mut store, 1), Some(SWORD));
+        assert_eq!(hold(&mut store, 0, 0), None);
+    }
 
     #[test]
     fn entity_store_tracks_spawn_moves_teleports_passengers_attributes_and_effects() {

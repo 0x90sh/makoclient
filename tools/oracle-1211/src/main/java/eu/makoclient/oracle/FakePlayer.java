@@ -314,7 +314,9 @@ final class FakePlayer {
 		if (spec.sneak != null) {
 			player.setShiftKeyDown(spec.sneak);
 		}
-		if (spec.use != null) {
+		if ("stop".equals(spec.use)) {
+			player.stopUsingItem();
+		} else if (spec.use != null) {
 			InteractionHand hand = "off".equals(spec.use) ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
 			player.gameMode.useItem(player, player.level(), player.getItemInHand(hand), hand);
 		}

@@ -836,6 +836,9 @@ struct Fake {
     latency: i32,
     list_order: i32,
     list_name: Option<Nbt>,
+    /// The living flags, and what it holds and wears: sent again when it comes back into view.
+    living: i8,
+    equipment: std::collections::BTreeMap<u8, Slot>,
 }
 
 /// The `UUID:[I;a,b,c,d]` of a summon command.
@@ -856,6 +859,16 @@ fn summon_uuid(line: &str) -> Option<u128> {
 
 /// The uuid whose default skin (slim ari, index 1) is the oracle player's.
 pub(crate) const ORACLE_OWN_UUID: u128 = 19;
+
+fn living_flags(entity_id: i32, flags: i8) -> PlayEvent {
+    PlayEvent::SetEntityData(meta_cb::SetEntityData {
+        entity_id,
+        entries: vec![EntityDataEntry {
+            index: 8,
+            value: EntityDataValue::Byte(flags),
+        }],
+    })
+}
 
 /// Whether a `tp` or `kill` target (a name, or `@a[tag=x]` / `@e[tag=x]`) names this fake player.
 fn fake_selected(fake: &Fake, target: &str) -> bool {
@@ -4235,6 +4248,16 @@ impl Shots {
                                     }],
                                 }));
                             }
+                            // The real server sends the data before the equipment.
+                            if fake.living != 0 {
+                                out.push(living_flags(entity_id, fake.living));
+                            }
+                            if !fake.equipment.is_empty() {
+                                out.push(PlayEvent::SetEquipment(slot_cb::SetEquipment {
+                                    entity_id,
+                                    slots: fake.equipment.clone().into_iter().collect(),
+                                }));
+                            }
                         }
                     }
                 }
@@ -4354,9 +4377,13 @@ impl Shots {
                     "armor.head" => 5,
                     other => bail!("item replace slot {other} is not replayed"),
                 };
-                let entity = self.fakes.iter().find(|f| f.name == word(3));
-                if let Some(entity_id) = entity.and_then(|f| f.entity) {
-                    let stack = Self::item_slot(items, word(6), 1).context("unknown item")?;
+                let item = word(6).split('[').next().unwrap_or_default();
+                let stack = Self::item_slot(items, item, 1).context("unknown item")?;
+                let fake = self.fakes.iter_mut().find(|f| f.name == word(3));
+                if let Some(entity_id) = fake.and_then(|fake| {
+                    fake.equipment.insert(slot, stack.clone());
+                    fake.entity
+                }) {
                     out.push(PlayEvent::SetEquipment(slot_cb::SetEquipment {
                         entity_id,
                         slots: vec![(slot, stack)],
@@ -5753,6 +5780,14 @@ impl Shots {
                     entries: vec![entry],
                 }));
             }
+            if let Some(hand) = json["use"].as_str() {
+                fake.living = match hand {
+                    "stop" => 0,
+                    "off" => 3,
+                    _ => 1,
+                };
+                out.extend(fake.entity.map(|id| living_flags(id, fake.living)));
+            }
             if let (Some(sneak), Some(entity_id)) = (flag("sneak"), fake.entity) {
                 out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
                     entity_id,
@@ -5800,6 +5835,8 @@ impl Shots {
                         Some(value) => list_name(value)?,
                         None => None,
                     },
+                    living: 0,
+                    equipment: Default::default(),
                 };
                 let properties = fake.skin.iter().map(|hash| {
                     let metadata = if fake.slim {
