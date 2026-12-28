@@ -4239,7 +4239,7 @@ impl Game {
                 self.effects.clear();
                 self.level_events.clear();
                 self.sounds.stop_all_records();
-        self.loops.clear();
+                self.loops.clear();
                 self.music.dimension_changed(&self.sounds);
                 self.weather.clear();
                 let entity_id = self.local.entity_id();

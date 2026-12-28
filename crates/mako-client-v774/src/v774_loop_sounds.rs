@@ -316,14 +316,8 @@ impl LoopSounds {
     /// The player sits in the cart: a hollow noise, another one with the eyes under water.
     fn sit(&mut self, cart: i32, volume: f32, around: &Around<'_>, sounds: &Sounds) {
         if self.ride.as_ref().is_none_or(|ride| ride.cart != cart) {
-            let follow = |event| {
-                sounds.follow(
-                    event,
-                    Category::Neutral,
-                    None,
-                    state(0.0, 1.0, around.feet),
-                )
-            };
+            let follow =
+                |event| sounds.follow(event, Category::Neutral, None, state(0.0, 1.0, around.feet));
             self.ride = Some(Ride {
                 cart,
                 dry: follow("entity.minecart.inside"),
