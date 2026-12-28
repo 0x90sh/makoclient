@@ -214,13 +214,14 @@ impl WornHeads {
         }
     }
 
-    /// The lowest and the highest point of the skull `kind` in its block model, in blocks.
+    /// The lowest and the highest point of the skull `kind` as an item, in blocks of its block model.
     pub fn reach(&self, kind: HeadKind) -> [f32; 2] {
         self.models[kind as usize]
             .iter()
             .flat_map(|quad| quad.corners)
-            .fold([f32::MAX, f32::MIN], |[low, high], corner| {
-                [low.min(corner[1] / 16.0), high.max(corner[1] / 16.0)]
+            .map(|corner| sunk(kind, corner)[1] / 16.0)
+            .fold([f32::MAX, f32::MIN], |[low, high], y| {
+                [low.min(y), high.max(y)]
             })
     }
 
@@ -297,6 +298,19 @@ mod tests {
         assert!(is_item_head("minecraft:carved_pumpkin"));
         assert!(!is_item_head("minecraft:iron_helmet"));
         assert!(!is_item_head("minecraft:zombie_head"));
+    }
+
+    /// A shelf places a head by its reach (`1.21.11-shots-shelf-heights`, run 52198569246).
+    #[test]
+    fn a_heads_reach_is_that_of_the_drawn_item() {
+        let heads = WornHeads::default();
+        for kind in HeadKind::ALL {
+            let mut quads = Vec::new();
+            heads.hand_quads(kind, Mat4::IDENTITY, Mat3::IDENTITY, [64, 64], &mut quads);
+            let ys = || quads.iter().flat_map(|quad| quad.corners).map(|c| c.y);
+            let drawn = [ys().fold(f32::MAX, f32::min), ys().fold(f32::MIN, f32::max)];
+            assert_eq!(heads.reach(kind), drawn, "{kind:?}");
+        }
     }
 
     /// A zombie head on a head part at the origin, facing the way a zombie's front does.
