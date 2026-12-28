@@ -1,0 +1,224 @@
+{
+ "name": "aa_anvil_late",
+ "wire": true,
+ "all_packets": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 30.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    2
+   ],
+   "to": [
+    0,
+    4,
+    2
+   ],
+   "state": "minecraft:anvil"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 171,
+   "keys": ""
+  }
+ ],
+ "inventory": [],
+ "hotbar": [],
+ "cleanup": [
+  "xp set @p 0 levels",
+  "clear @p",
+  "kill @e[type=item]"
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "command": "xp set @p 5 levels"
+  },
+  {
+   "tick": 14,
+   "command": "clear @p"
+  },
+  {
+   "tick": 14,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 14,
+   "command": "item replace entity @p container.9 with minecraft:iron_sword[minecraft:damage=100] 1"
+  },
+  {
+   "tick": 14,
+   "command": "item replace entity @p container.10 with minecraft:iron_ingot 30"
+  },
+  {
+   "tick": 14,
+   "command": "item replace entity @p container.11 with minecraft:iron_sword[minecraft:damage=90] 1"
+  },
+  {
+   "tick": 14,
+   "command": "item replace entity @p container.12 with minecraft:iron_sword[minecraft:damage=80] 1"
+  },
+  {
+   "tick": 40,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 41,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 43,
+   "ui": {
+    "mouse": "press",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 44,
+   "ui": {
+    "mouse": "release",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 83,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 84,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 87,
+   "ui": {
+    "mouse": "press",
+    "slot": 5,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 88,
+   "ui": {
+    "mouse": "release",
+    "slot": 5,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 91,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 92,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 95,
+   "ui": {
+    "mouse": "press",
+    "slot": 6,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 96,
+   "ui": {
+    "mouse": "release",
+    "slot": 6,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 99,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 100,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 175,
+   "ui": {
+    "close": "escape"
+   }
+  }
+ ],
+ "latency_ms": 400
+}

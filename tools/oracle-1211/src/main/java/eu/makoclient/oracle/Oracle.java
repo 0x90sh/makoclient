@@ -4216,6 +4216,11 @@ public final class Oracle {
 				case "loom" -> new LoomMenu(id, inventory);
 				case "cartography" -> new net.minecraft.world.inventory.CartographyTableMenu(id, inventory);
 				case "lectern" -> new LecternMenu(id);
+				case "grindstone" -> new net.minecraft.world.inventory.GrindstoneMenu(id, inventory);
+				case "stonecutter" -> new net.minecraft.world.inventory.StonecutterMenu(id, inventory);
+				case "crafter" -> new net.minecraft.world.inventory.CrafterMenu(id, inventory);
+				case "beacon" -> new net.minecraft.world.inventory.BeaconMenu(id, inventory);
+				case "shulker_box" -> new net.minecraft.world.inventory.ShulkerBoxMenu(id, inventory);
 				default -> throw new IllegalStateException("unknown window kind " + window.kind);
 			};
 			for (Scenario.Stack spec : window.items) {
