@@ -5,7 +5,7 @@ use glam::{IVec3, Mat3, Mat4, Vec3};
 use mako_assets::{
     ARMOUR_HEIGHT, ARMOUR_TEXTURES, ARMOUR_WIDTH, GLINT_SIZE, GUI_ATLAS_HEIGHT, GUI_ATLAS_SIZE,
     GUI_FONT, GUI_GALACTIC, GUI_ICONS, GUI_ICONS_EXTRA_HEIGHT, GUI_ICONS_EXTRA_TOP, GUI_SKULL_TOP,
-    GUI_WINDOWS_TOP, HeldModel, Image, MOB_AREA_HEIGHT, MOB_ORIGINS, MOB_TEXTURE_COUNT,
+    GUI_WINDOWS_TOP, HeldModel, HeldQuad, Image, MOB_AREA_HEIGHT, MOB_ORIGINS, MOB_TEXTURE_COUNT,
     MOB_TEXTURES, SKULL_TEXTURE_AT, TINT_NONE,
 };
 use mako_world::SkinModel;
@@ -16,18 +16,24 @@ use crate::cosmetic_animation::Animation;
 use crate::cosmetic_model::{Attach, CosmeticModel};
 use crate::daylight::FogUniform;
 use crate::deferred::Deferred;
-use crate::entity_boxes::{BOX_LAYOUT, BOX_SIZE, BoxInstance, QUADS_PER_BOX};
+use crate::entity_boxes::{
+    BOX_LAYOUT, BOX_SIZE, BoxInstance, QUADS_PER_BOX, WORN_GLINT, box_lights,
+};
 use crate::first_person::MapArms;
 use crate::frame_arena::{ArenaSlice, FrameArena};
 use crate::frame_uniforms::{FrameUniforms, Slot, ViewUniform};
 use crate::hearts::{self, HeartBar};
+use crate::held_models::{
+    HeldModels, MODEL_LAYOUTS, ModelGeometry, ModelInstance, TINTS, packed_tints,
+};
+use crate::label_quads::{LABEL_LAYERS, LABEL_LAYOUT, LabelGeometry, LabelQuads};
 use crate::player_model::{
     ARMOUR_OVERLAY_GROW, ARMOUR_SLOTS, ArmPose, CAPE_BOX, CAPE_SEGMENTS, CapeShape, FACE_POINTS,
     INVENTORY_DEPTH, InventoryLook, MODEL_LIFT, MODEL_SCALE, PARTS, PIXEL, PartKind, PlayerPose,
-    Skeleton, SkinBox, armour_boxes, armour_layer, box_faces, box_points, box_uvs, cape_rows,
-    corpse_root_matrix, display_matrix, entity_lights, entity_shade, hand_matrix, inventory_light,
-    inventory_matrix, lit, old_held_matrix, render_feet, root_matrix, skin_boxes,
-    sleep_root_matrix,
+    SkinBox, armour_boxes, armour_layer, box_faces, box_points, box_uvs, cape_rows,
+    corpse_root_matrix, display_matrix, entity_lights, entity_shade, hand_from_arm,
+    inventory_light, inventory_matrix, lit, old_held_matrix, render_feet, root_matrix,
+    skin_box_table, sleep_root_matrix,
 };
 use crate::quad_indices::{ENTITY_QUAD_WINDING, QuadIndices};
 use crate::queue_gate::GatedQueue;
@@ -199,21 +205,25 @@ pub(crate) struct EntityVertex {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Layer {
     Model = 0,
-    Translucent = 1,
-    SeeThrough = 2,
-    DepthOnly = 3,
-    Label = 4,
-    Glint = 5,
-    Emissive = 6,
-    Border = 7,
+    /// Drawn like `Model` and right after it. A mesh that sends boxes as records keeps its other
+    /// quads here, so that what a crowd holds does not cut the run of boxes.
+    Detail = 1,
+    Translucent = 2,
+    SeeThrough = 3,
+    DepthOnly = 4,
+    Label = 5,
+    Glint = 6,
+    /// To `Glint` what `Detail` is to `Model`.
+    DetailGlint = 7,
+    Emissive = 8,
+    DetailEmissive = 9,
+    Border = 10,
 }
 
-const LAYERS: usize = 8;
+const LAYERS: usize = 11;
 const INITIAL_ENTITY_QUADS: u32 = 16_384;
 /// Atlas texels per glint tile on 1.8.9 items: a 16 pixel icon shows a quarter of the picture.
 pub(crate) const GLINT_TEXELS_PER_TILE: f32 = 64.0;
-/// Marks worn armour for `fs_glint`, which draws it at other angles and a third of the scale.
-const WORN_GLINT: f32 = 0.5;
 /// The glint over armour is this much of the tint it has over items.
 const ARMOUR_GLINT_STRENGTH: f32 = 0.76;
 /// Armour textures per second the two layers over armour move down the texture.
@@ -311,8 +321,8 @@ impl Batch {
     }
 
     /// Called before quads are added. A short run of boxes before them is written as vertices
-    /// instead, as `vs_box` would make them, so a crowd that holds things does not cost a draw
-    /// call or two for each of its mobs.
+    /// instead, as `vs_box` would make them, so slimes among other translucent things do not cost
+    /// a draw call or two each.
     #[inline]
     fn before_quads(&mut self) {
         if let Some(&cut) = self.cuts[self.sealed..].last()
@@ -581,6 +591,10 @@ pub struct EntityMesh {
     ghost: bool,
     /// Whether whole boxes are sent as one record each instead of as vertices.
     box_instances: bool,
+    /// Item models drawn from records, in the detail layers.
+    held_models: HeldModels,
+    /// Labels drawn from records, before the vertices of their layers.
+    labels: LabelQuads,
     hd_capes: u8,
     still_capes: bool,
     worn: Vec<WornModel>,
@@ -612,6 +626,8 @@ impl Default for EntityMesh {
             armour_hurt: false,
             ghost: false,
             box_instances: false,
+            held_models: HeldModels::default(),
+            labels: LabelQuads::default(),
             hd_capes: 0,
             still_capes: false,
             worn: Vec::new(),
@@ -626,12 +642,17 @@ impl Default for EntityMesh {
 }
 
 fn held_uv(u: f32, v: f32) -> [f32; 2] {
+    sheet_uv((0, held_top(v)), u, v)
+}
+
+/// How much further down on the sheet the copy of this row of the item atlas is.
+fn held_top(v: f32) -> u32 {
     if v >= GUI_ICONS_EXTRA_TOP as f32 {
-        sheet_uv((0, ENTITY_ICONS_TOP - GUI_ICONS_EXTRA_TOP), u, v)
+        ENTITY_ICONS_TOP - GUI_ICONS_EXTRA_TOP
     } else if v >= BANNER_BAND_TOP as f32 {
-        sheet_uv((0, BANNER_TOP - BANNER_BAND_TOP), u, v)
+        BANNER_TOP - BANNER_BAND_TOP
     } else {
-        sheet_uv((0, GUI_TOP), u, v)
+        GUI_TOP
     }
 }
 
@@ -643,21 +664,18 @@ pub(crate) fn sheet_uv(origin: (u32, u32), u: f32, v: f32) -> [f32; 2] {
 }
 
 impl EntityMesh {
-    /// A mesh that leaves the faces of whole boxes to the vertex shader.
+    /// A mesh that leaves the faces of whole boxes, item models and labels to the vertex shader.
+    /// `MAKO_ENTITY_RECORDS=0` turns that off, to tell whether a graphics driver is at fault.
     pub fn with_box_instances() -> Self {
+        if std::env::var_os("MAKO_ENTITY_RECORDS").is_some_and(|value| value == "0") {
+            return Self::default();
+        }
         Self {
             box_instances: true,
+            held_models: HeldModels::kept(),
+            labels: LabelQuads::kept(),
             ..Self::default()
         }
-    }
-
-    /// Draws something that has quads between its boxes. Its boxes are written as vertices at
-    /// once: its runs of records would be too short to be worth a draw call.
-    pub(crate) fn between_quads(&mut self, holds: bool, draw: impl FnOnce(&mut Self)) {
-        let records = self.box_instances;
-        self.box_instances &= !holds;
-        draw(self);
-        self.box_instances = records;
     }
 
     pub fn lamp_rgb(&self) -> [f32; 3] {
@@ -724,19 +742,26 @@ impl EntityMesh {
         base: [[f32; 2]; 4],
     ) {
         let uv = texels.map(|t| t.map(|c| c / GLINT_TEXELS_PER_TILE));
-        self.glint_quad(corners, uv, base, self.glint_tint, 1.0);
+        let layer = self.loose(Layer::Glint);
+        self.glint_quad(layer, corners, uv, base, self.glint_color(1.0), 1.0);
     }
 
     /// `texels`: the quad's place in the 64 x 32 armour texture.
     fn armour_glint(&mut self, corners: [Vec3; 4], texels: [[f32; 2]; 4], base: [[f32; 2]; 4]) {
         let uv = texels.map(|[u, v]| [u / ARMOUR_WIDTH as f32, v / ARMOUR_HEIGHT as f32]);
-        let tint = self.glint_tint.map(|c| c * ARMOUR_GLINT_STRENGTH);
-        self.glint_quad(corners, uv, base, tint, WORN_GLINT);
+        let tint = self.glint_color(ARMOUR_GLINT_STRENGTH);
+        self.glint_quad(Layer::Glint, corners, uv, base, tint, WORN_GLINT);
+    }
+
+    /// The client lights the glint like what it lies on, before the square.
+    fn glint_color(&self, strength: f32) -> [f32; 3] {
+        std::array::from_fn(|i| self.glint_tint[i] * strength * self.lamp[i])
     }
 
     /// Static coordinates; `fs_glint` turns and scrolls them by the frame's glint clock.
     fn glint_quad(
         &mut self,
+        layer: Layer,
         corners: [Vec3; 4],
         uv: [[f32; 2]; 4],
         base: [[f32; 2]; 4],
@@ -746,16 +771,24 @@ impl EntityMesh {
         if !corners.iter().all(|c| c.is_finite()) {
             return;
         }
-        // The client lights the glint like what it lies on, before the square.
-        let [lr, lg, lb] = self.lamp;
-        let batch = &mut self.batches[Layer::Glint as usize];
-        for ((pos, uv), base) in corners.iter().zip(uv).zip(base) {
-            batch.vertices.push(EntityVertex {
-                pos: pos.to_array(),
-                uv,
-                color: [r * lr, g * lg, b * lb, kind],
-                extra: base,
-            });
+        let vertex = |i: usize| EntityVertex {
+            pos: corners[i].to_array(),
+            uv: uv[i],
+            color: [r, g, b, kind],
+            extra: base[i],
+        };
+        let batch = &mut self.batches[layer as usize];
+        batch.before_quads();
+        batch.vertices.extend((0..4).map(vertex));
+    }
+
+    /// Where quads that are no part of a box go, so that they do not cut a run of box records.
+    fn loose(&self, layer: Layer) -> Layer {
+        match layer {
+            Layer::Model if self.box_instances => Layer::Detail,
+            Layer::Glint if self.box_instances => Layer::DetailGlint,
+            Layer::Emissive if self.box_instances => Layer::DetailEmissive,
+            layer => layer,
         }
     }
 
@@ -768,6 +801,10 @@ impl EntityMesh {
         self.hd_capes = 0;
         self.still_capes = false;
         self.worn.clear();
+        self.labels.clear();
+        let parts = &self.inserted.parts[..self.inserted.used()];
+        self.held_models
+            .next_frame(parts.iter().map(|part| &part.held_models));
         self.inserted.groups.clear();
         for batch in &mut self.batches {
             batch.clear();
@@ -775,7 +812,10 @@ impl EntityMesh {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.batches.iter().all(Batch::is_empty) && self.parts().iter().all(|part| part.is_empty())
+        self.batches.iter().all(Batch::is_empty)
+            && self.held_models.is_empty()
+            && self.labels.is_empty()
+            && self.parts().iter().all(|part| part.is_empty())
     }
 
     fn parts(&self) -> &[Arc<Self>] {
@@ -800,12 +840,24 @@ impl EntityMesh {
     /// The vertices of a layer in drawing order, boxes turned into vertices as `vs_box` does.
     #[cfg(test)]
     pub(crate) fn flattened(&self, layer: usize) -> Vec<EntityVertex> {
-        let mut vertices = Vec::new();
+        let mut vertices = self.labels.vertices(layer);
         self.pieces(layer, |_, piece| match piece {
             Piece::Quads(run) => vertices.extend_from_slice(run),
             Piece::Boxes(run) => vertices.extend(run.iter().flat_map(BoxInstance::vertices)),
         });
+        if layer == Layer::Detail as usize || layer == Layer::DetailGlint as usize {
+            let glint = layer == Layer::DetailGlint as usize;
+            for mesh in std::iter::once(self).chain(self.parts().iter().map(Arc::as_ref)) {
+                vertices.extend(mesh.held_models.vertices(&self.held_models, glint));
+            }
+        }
         vertices
+    }
+
+    #[cfg(test)]
+    pub(crate) fn held_records(&self) -> usize {
+        let parts = self.parts().iter().map(|part| part.held_models.len());
+        self.held_models.len() + parts.sum::<usize>()
     }
 
     #[cfg(test)]
@@ -814,10 +866,12 @@ impl EntityMesh {
             || self.parts().iter().any(|part| part.holds_boxes())
     }
 
+    /// `box_instances`: compared with a mesh that sends boxes as records.
     #[cfg(test)]
-    pub(crate) fn reference() -> Self {
+    pub(crate) fn reference(box_instances: bool) -> Self {
         Self {
             reference: true,
+            box_instances,
             ..Self::default()
         }
     }
@@ -831,6 +885,7 @@ impl EntityMesh {
         self.armour_hurt = of.armour_hurt;
         self.ghost = of.ghost;
         self.box_instances = of.box_instances;
+        self.held_models.share(&of.held_models);
         self.eye = of.eye;
         self.origin = of.origin;
         self.skin_meshes = Arc::clone(&of.skin_meshes);
@@ -838,6 +893,11 @@ impl EntityMesh {
         {
             self.reference = of.reference;
         }
+    }
+
+    /// Called when everything is drawn here, so that the mesh it is for has its models to itself.
+    pub(crate) fn finish_part(&mut self) {
+        self.held_models.release();
     }
 
     /// `count` empty meshes with this mesh's settings, drawn after what it holds now and before
@@ -893,7 +953,22 @@ impl EntityMesh {
         let animation = model.animation();
         let motion = animation.map_or(Mat4::IDENTITY, |a| a.motion(worn.phase, model.pivot()));
         let glow = animation.and_then(|a| a.brightness(worn.phase));
+        // The parts drawn from records; one that glows is lit in its own way.
+        let mut drawn = 0u8;
+        if glow.is_none() {
+            let pixels = Mat4::from_scale(Vec3::splat(PIXEL)) * motion;
+            for part in PARTS {
+                let m = matrices[part as usize] * pixels;
+                let faces = &model.models()[part as usize];
+                if self.part_record(&m, faces, light, origin, [1.0; 4], [1.0, hurt]) {
+                    drawn |= 1 << part as u8;
+                }
+            }
+        }
         for quad in model.quads() {
+            if drawn & (1 << quad.part as u8) != 0 {
+                continue;
+            }
             let m = &matrices[quad.part as usize];
             let normal = m
                 .transform_vector3(motion.transform_vector3(quad.normal))
@@ -993,8 +1068,7 @@ impl EntityMesh {
     fn worn_models(
         &mut self,
         player: &PlayerInstance,
-        skeleton: &Skeleton,
-        root: Mat4,
+        parts: &[Mat4; 6],
         light: Mat3,
         crowned: bool,
         hurt: f32,
@@ -1009,8 +1083,7 @@ impl EntityMesh {
                 let mut matrices = [Mat4::IDENTITY; 6];
                 for part in PARTS {
                     if item.model.follows(part) {
-                        matrices[part as usize] = root
-                            * skeleton.joint(part).matrix()
+                        matrices[part as usize] = parts[part as usize]
                             * Mat4::from_translation(-rest.joint(part).pivot * PIXEL);
                     }
                 }
@@ -1037,14 +1110,30 @@ impl EntityMesh {
     }
 
     pub fn quad_count(&self) -> usize {
-        std::iter::once(&self.batches)
-            .chain(self.parts().iter().map(|part| &part.batches))
-            .flatten()
-            .map(Batch::quads)
+        std::iter::once(self)
+            .chain(self.parts().iter().map(Arc::as_ref))
+            .map(|mesh| {
+                let quads: usize = mesh.batches.iter().map(Batch::quads).sum();
+                quads + mesh.held_models.quads() + mesh.labels.len()
+            })
             .sum()
     }
 
     pub(crate) fn quad(
+        &mut self,
+        layer: Layer,
+        corners: [Vec3; 4],
+        uv: [[f32; 2]; 4],
+        color: Color,
+        extra: [f32; 2],
+    ) {
+        if !self.labels.push(layer, &corners, &uv, color, extra) {
+            self.face(self.loose(layer), corners, uv, color, extra);
+        }
+    }
+
+    /// Adds a quad to exactly this layer.
+    fn face(
         &mut self,
         layer: Layer,
         corners: [Vec3; 4],
@@ -1193,9 +1282,7 @@ impl EntityMesh {
         self.mesh_here = self.eye.is_none_or(|eye| {
             eye.distance_squared(feet) <= crate::skin_mesh::MESH_DISTANCE.powi(2)
         });
-        self.between_quads(held.is_some() || head.is_some(), |mesh| {
-            mesh.model(player, root, cape_root, Mat3::IDENTITY, held, head);
-        });
+        self.model(player, root, cape_root, Mat3::IDENTITY, held, head);
         self.mesh_here = true;
     }
 
@@ -1210,8 +1297,8 @@ impl EntityMesh {
             render_feet(player.position, sneaking)
         };
         let root = corpse_root_matrix(feet, player.body_yaw, sneaking, player.death);
-        let skeleton = player.pose.skeleton(player.model);
-        let boxes = skin_boxes(player.model);
+        let parts = player.pose.skeleton(player.model).matrices(root);
+        let boxes = skin_box_table(player.model);
         let mut state = u64::from(seed as u32) ^ STUCK_ARROW_SEED;
         let mut next = move || {
             state ^= state << 13;
@@ -1228,7 +1315,7 @@ impl EntityMesh {
             let Some(b) = inner else { continue };
             let point = b.origin + b.size * Vec3::new(next(), next(), next());
             let dir = Vec3::new(next() * 2.0 - 1.0, next() * 2.0 - 1.0, next() * 2.0 - 1.0);
-            let m = root * skeleton.joint(b.part).matrix();
+            let m = parts[b.part as usize];
             let center = m.transform_point3(point * PIXEL);
             self.arrow(center, m.transform_vector3(dir), lamp);
         }
@@ -1359,7 +1446,7 @@ impl EntityMesh {
         held: Option<&HeldItem<'_>>,
         crown: Option<&HeadItem<'_>>,
     ) {
-        let skeleton = player.pose.skeleton(player.model);
+        let parts = player.pose.skeleton(player.model).matrices(root);
         let origin = match (player.skin, player.model) {
             (Some(slot), _) => slot_origin(slot),
             (None, SkinModel::Classic) => STEVE_ORIGIN,
@@ -1377,7 +1464,7 @@ impl EntityMesh {
             .filter(|_| textured && self.mesh_here)
             .and_then(|slot| self.skin_meshes.get(&slot))
             .and_then(|m| m[usize::from(player.model == SkinModel::Slim)].clone());
-        for b in skin_boxes(player.model) {
+        for b in skin_box_table(player.model) {
             if b.outer
                 && (!textured
                     || player.layers & layer_bit(b.part) == 0
@@ -1385,20 +1472,10 @@ impl EntityMesh {
             {
                 continue;
             }
-            let m: Mat4 = root * skeleton.joint(b.part).matrix();
-            self.skin_box(&b, m, light, origin, base, extra);
+            self.skin_box(b, parts[b.part as usize], light, origin, base, extra);
         }
         if let Some(mesh) = &mesh {
-            self.skin_mesh(
-                mesh,
-                player.layers,
-                &skeleton,
-                root,
-                light,
-                origin,
-                base,
-                extra,
-            );
+            self.skin_mesh(mesh, player.layers, &parts, light, origin, base, extra);
         }
         if let Some(cape) = player.cape {
             let rows = cape_rows(cape_root, &cape.shape, player.pose.sneaking);
@@ -1421,18 +1498,12 @@ impl EntityMesh {
         {
             armour[helmet] = None;
         }
-        self.armour_set(
-            &armour,
-            |part| skeleton.joint(part).matrix(),
-            root,
-            light,
-            armour_hurt,
-        );
+        self.armour_set(&armour, &parts, light, armour_hurt);
         if !self.worn.is_empty() {
-            self.worn_models(player, &skeleton, root, light, crown.is_some(), hurt);
+            self.worn_models(player, &parts, light, crown.is_some(), hurt);
         }
         if let Some(held) = held {
-            let hand = hand_matrix(root, &skeleton);
+            let hand = hand_from_arm(parts[PartKind::RightArm as usize]);
             let adjust = if self.old_held {
                 old_held_matrix()
             } else {
@@ -1450,7 +1521,7 @@ impl EntityMesh {
             self.held_item(matrix, held, light, hurt);
         }
         if let Some(crown) = crown {
-            let head = root * skeleton.joint(PartKind::Head).matrix();
+            let head = parts[PartKind::Head as usize];
             self.held_item(head * head_item_matrix(crown), &crown.held, light, hurt);
         }
     }
@@ -1458,8 +1529,7 @@ impl EntityMesh {
     pub(crate) fn armour_set(
         &mut self,
         armour: &[Option<Armour>; ARMOUR_SLOTS],
-        joint: impl Fn(PartKind) -> Mat4,
-        root: Mat4,
+        parts: &[Mat4; 6],
         light: Mat3,
         hurt: f32,
     ) {
@@ -1480,7 +1550,7 @@ impl EntityMesh {
                 [1.0; 4]
             };
             for b in armour_boxes(slot) {
-                let m: Mat4 = root * joint(b.part);
+                let m = parts[b.part as usize];
                 self.skin_box(b, m, light, main, color, worn);
                 if leather {
                     let overlay = SkinBox {
@@ -1519,11 +1589,11 @@ impl EntityMesh {
         }
         .skeleton(arm.model);
         let m = matrix * skeleton.joint(part).matrix();
-        for b in skin_boxes(arm.model) {
+        for b in skin_box_table(arm.model) {
             if b.part != part || (b.outer && !(textured && arm.sleeve)) {
                 continue;
             }
-            self.skin_box(&b, m, arm.light, origin, base, extra);
+            self.skin_box(b, m, arm.light, origin, base, extra);
         }
     }
 
@@ -1542,7 +1612,56 @@ impl EntityMesh {
         self.held_quads(m, held, normals, 0.0);
     }
 
+    /// Whether a model with this matrix and these normals can be a record of this mesh.
+    fn takes_models(&self, m: &Mat4, normals: Mat3) -> bool {
+        #[cfg(test)]
+        if self.reference {
+            return false;
+        }
+        self.box_instances
+            && m.is_finite()
+            && normals == Mat3::from_mat4(*m)
+            && self.lamp.iter().all(|c| c.is_finite())
+    }
+
+    /// Adds an item as one record. `false` if it has to go quad by quad: its model is new, or its
+    /// place or colours are not ones a record can hold.
+    fn held_record(&mut self, m: &Mat4, held: &HeldItem<'_>, normals: Mat3, hurt: f32) -> bool {
+        if !self.takes_models(m, normals) {
+            return false;
+        }
+        let Some(tints) = packed_tints(&held.tints) else {
+            return false;
+        };
+        let Some(model) = self.held_models.find(&held.model.quads) else {
+            return false;
+        };
+        let [du, dv] = held.uv_shift;
+        let to_sheet = if let Some((x, y)) = held.skull_skin.map(slot_origin) {
+            [
+                x as f32 - SKULL_TEXTURE_AT.0 as f32,
+                y as f32 - SKULL_TEXTURE_AT.1 as f32,
+            ]
+        } else {
+            let [top, bottom] = model.rows.map(|v| held_top(v + dv));
+            if top != bottom {
+                return false;
+            }
+            [du, top as f32 + dv]
+        };
+        let instance = ModelInstance::new(m, (self.lamp, hurt), to_sheet, held.uv_shift, tints);
+        self.held_models.push(model, instance);
+        if held.enchanted {
+            let glint = instance.glint(self.glint_color(1.0));
+            self.held_models.push(model, glint);
+        }
+        true
+    }
+
     fn held_quads(&mut self, m: Mat4, held: &HeldItem<'_>, normals: Mat3, hurt: f32) {
+        if self.held_record(&m, held, normals, hurt) {
+            return;
+        }
         let skin = held.skull_skin.map(slot_origin);
         let [du, dv] = held.uv_shift;
         for q in &held.model.quads {
@@ -1597,37 +1716,65 @@ impl EntityMesh {
         &mut self,
         mesh: &crate::skin_mesh::SkinMesh,
         layers: u8,
-        skeleton: &Skeleton,
-        root: Mat4,
+        parts: &[Mat4; 6],
         light: Mat3,
         origin: (u32, u32),
         base: Color,
         extra: [f32; 2],
     ) {
-        let mut part = None;
-        let mut m = Mat4::IDENTITY;
+        // Parts that no record holds, or that are new, go face by face.
+        let mut faces_of = 0;
+        for part in PARTS {
+            let bit = layers & layer_bit(part);
+            let (m, faces) = (&parts[part as usize], &mesh.models()[part as usize]);
+            if bit != 0 && !self.part_record(m, faces, light, origin, base, extra) {
+                faces_of |= bit;
+            }
+        }
+        if faces_of == 0 {
+            return;
+        }
         for face in mesh.faces() {
-            if layers & layer_bit(face.part) == 0 {
+            if faces_of & layer_bit(face.part) == 0 {
                 continue;
             }
-            if part != Some(face.part) {
-                part = Some(face.part);
-                m = root * skeleton.joint(face.part).matrix();
-            }
+            let m = &parts[face.part as usize];
             let normal = m.transform_vector3(face.normal).normalize_or_zero();
             let (light, _) = entity_lights(light * normal);
             let color = lit(base, light, self.lamp);
             let corners = face.corners.map(|c| m.transform_point3(c * PIXEL));
-            // The middle of the pixel, so filtering never reaches a neighbour.
-            let (u, v) = (f32::from(face.texel[0]), f32::from(face.texel[1]));
-            let uv = [
-                sheet_uv(origin, u + 0.25, v + 0.25),
-                sheet_uv(origin, u + 0.75, v + 0.25),
-                sheet_uv(origin, u + 0.75, v + 0.75),
-                sheet_uv(origin, u + 0.25, v + 0.75),
-            ];
+            let uv = face.uv().map(|[u, v]| sheet_uv(origin, u, v));
             self.quad(Layer::Model, corners, uv, color, extra);
         }
+    }
+
+    /// Adds what hangs on one part of a body as one record, coloured `base` and with its texture
+    /// at `origin`. `false` if it has to go face by face.
+    fn part_record(
+        &mut self,
+        m: &Mat4,
+        faces: &Arc<[HeldQuad]>,
+        light: Mat3,
+        origin: (u32, u32),
+        base: Color,
+        [textured, hurt]: [f32; 2],
+    ) -> bool {
+        if faces.is_empty() {
+            return true;
+        }
+        if textured != 1.0 || !self.takes_models(m, light * Mat3::from_mat4(*m)) {
+            return false;
+        }
+        let Some(tints) = packed_tints(&[base; TINTS]) else {
+            return false;
+        };
+        let Some(model) = self.held_models.find_shared(faces) else {
+            return false;
+        };
+        let to_sheet = [origin.0 as f32, origin.1 as f32];
+        let instance = ModelInstance::new(m, (self.lamp, hurt), to_sheet, [0.0; 2], tints);
+        self.held_models.push(model, instance);
+        true
     }
 
     pub(crate) fn skin_box(
@@ -1653,62 +1800,34 @@ impl EntityMesh {
         base: Color,
         extra: [f32; 2],
     ) {
-        self.scaled_box(layer, b, m, light, (origin, 1.0), base, extra);
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn scaled_box(
-        &mut self,
-        layer: Layer,
-        b: &SkinBox,
-        m: Mat4,
-        light: Mat3,
-        (origin, scale): ((u32, u32), f32),
-        base: Color,
-        extra: [f32; 2],
-    ) {
         #[cfg(test)]
         if self.reference {
-            self.scaled_box_reference(layer, b, m, light, (origin, scale), base, extra);
+            self.reference_box(layer, b, m, light, origin, base, extra);
             return;
         }
-        let points = box_points(b);
-        let corners = points.map(|c| m.transform_point3(c * PIXEL));
-        // A box with a corner that is not finite goes face by face through `quad`, which drops the bad ones.
-        let whole = corners.iter().all(|c| c.is_finite());
-        // Opposite faces share their normal up to the sign, so each axis is worked out once.
-        let [(x, neg_x), (y, neg_y), (z, neg_z)] = [Vec3::X, Vec3::Y, Vec3::Z]
-            .map(|axis| entity_lights(light * m.transform_vector3(axis).normalize_or_zero()));
-        let lights = [neg_z, z, neg_x, x, neg_y, y];
-        let uvs = box_uvs(b);
-        // The box pipelines exist for the two layers boxes are drawn in.
+        // The box pipelines exist for the two layers lit boxes are drawn in.
         if self.box_instances
-            && whole
             && matches!(layer, Layer::Model | Layer::Translucent)
-            && base.iter().chain(&self.lamp).all(|c| c.is_finite())
+            && light == Mat3::IDENTITY
+            && let Some(instance) = BoxInstance::lit(b, &m, origin, base, self.lamp, extra)
         {
-            let instance =
-                BoxInstance::new(corners, b, (origin, scale), lights, base, self.lamp, extra);
-            self.batches[layer as usize].push_box(instance);
             if self.glint_on {
-                for (face, rect) in FACE_POINTS.iter().zip(uvs) {
-                    let [u0, v0, u1, v1] = rect.map(|c| c * scale);
-                    let [left, top] = sheet_uv(origin, u0, v0);
-                    let [right, bottom] = sheet_uv(origin, u1, v1);
-                    let uv = [[left, top], [right, top], [right, bottom], [left, bottom]];
-                    let [u0, v0, u1, v1] = rect;
-                    let texels = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
-                    self.armour_glint(face.map(|i| corners[i]), texels, uv);
-                }
+                let tint = self.glint_color(ARMOUR_GLINT_STRENGTH);
+                self.batches[Layer::Glint as usize].push_box(instance.glint(tint));
             }
+            self.batches[layer as usize].push_box(instance);
             return;
         }
+        let corners = box_points(b).map(|c| m.transform_point3(c * PIXEL));
+        // A box with a corner that is not finite goes through `face`, which drops the bad ones.
+        let whole = corners.iter().all(|c| c.is_finite());
         if whole {
             self.batches[layer as usize].vertices.reserve(24);
         }
-        for ((face, light), rect) in FACE_POINTS.iter().zip(lights).zip(uvs) {
+        let lights = box_lights(&m, light);
+        for ((face, light), rect) in FACE_POINTS.iter().zip(lights).zip(box_uvs(b)) {
             let color = lit(base, light, self.lamp);
-            let [u0, v0, u1, v1] = rect.map(|c| c * scale);
+            let [u0, v0, u1, v1] = rect;
             let [left, top] = sheet_uv(origin, u0, v0);
             let [right, bottom] = sheet_uv(origin, u1, v1);
             let uv = [[left, top], [right, top], [right, bottom], [left, bottom]];
@@ -1716,10 +1835,9 @@ impl EntityMesh {
             if whole {
                 self.push_quad(layer, at, uv, color, extra);
             } else {
-                self.quad(layer, at, uv, color, extra);
+                self.face(layer, at, uv, color, extra);
             }
             if self.glint_on {
-                let [u0, v0, u1, v1] = rect;
                 self.armour_glint(at, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], uv);
             }
         }
@@ -1727,13 +1845,13 @@ impl EntityMesh {
 
     #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
-    fn scaled_box_reference(
+    fn reference_box(
         &mut self,
         layer: Layer,
         b: &SkinBox,
         m: Mat4,
         light: Mat3,
-        (origin, scale): ((u32, u32), f32),
+        origin: (u32, u32),
         base: Color,
         extra: [f32; 2],
     ) {
@@ -1742,17 +1860,12 @@ impl EntityMesh {
             let (light, _) = entity_lights(light * normal);
             let color = lit(base, light, self.lamp);
             let corners = face.corners.map(|c| m.transform_point3(c * PIXEL));
-            let [u0, v0, u1, v1] = face.uv.map(|c| c * scale);
-            let uv = [
-                sheet_uv(origin, u0, v0),
-                sheet_uv(origin, u1, v0),
-                sheet_uv(origin, u1, v1),
-                sheet_uv(origin, u0, v1),
-            ];
-            self.quad(layer, corners, uv, color, extra);
+            let [u0, v0, u1, v1] = face.uv;
+            let texels = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+            let uv = texels.map(|[u, v]| sheet_uv(origin, u, v));
+            self.face(layer, corners, uv, color, extra);
             if self.glint_on {
-                let [u0, v0, u1, v1] = face.uv;
-                self.armour_glint(corners, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], uv);
+                self.armour_glint(corners, texels, uv);
             }
         }
     }
@@ -1814,31 +1927,25 @@ impl EntityMesh {
         color: Color,
         scroll: [f32; 2],
     ) {
-        let cell = [origin.0 as f32, origin.1 as f32];
         #[cfg(test)]
-        if self.reference {
-            for face in box_faces(b) {
-                let corners = face.corners.map(|c| m.transform_point3(c * PIXEL));
-                let [u0, v0, u1, v1] = face.uv;
-                let uv = [
-                    [u0 + scroll[0], v0 + scroll[1]],
-                    [u1 + scroll[0], v0 + scroll[1]],
-                    [u1 + scroll[0], v1 + scroll[1]],
-                    [u0 + scroll[0], v1 + scroll[1]],
-                ];
-                self.quad(Layer::Emissive, corners, uv, color, cell);
-            }
+        let records = self.box_instances && !self.reference;
+        #[cfg(not(test))]
+        let records = self.box_instances;
+        if records && let Some(instance) = BoxInstance::glow(b, &m, origin, color, scroll) {
+            self.batches[Layer::Emissive as usize].push_box(instance);
             return;
         }
-        let corners = box_points(b).map(|c| m.transform_point3(c * PIXEL));
-        for (face, [u0, v0, u1, v1]) in FACE_POINTS.iter().zip(box_uvs(b)) {
+        let cell = [origin.0 as f32, origin.1 as f32];
+        for face in box_faces(b) {
+            let corners = face.corners.map(|c| m.transform_point3(c * PIXEL));
+            let [u0, v0, u1, v1] = face.uv;
             let uv = [
                 [u0 + scroll[0], v0 + scroll[1]],
                 [u1 + scroll[0], v0 + scroll[1]],
                 [u1 + scroll[0], v1 + scroll[1]],
                 [u0 + scroll[0], v1 + scroll[1]],
             ];
-            self.quad(Layer::Emissive, face.map(|i| corners[i]), uv, color, cell);
+            self.face(Layer::Emissive, corners, uv, color, cell);
         }
     }
 
@@ -2433,8 +2540,12 @@ struct Draw {
     count: u32,
 }
 
+/// Up to this many bytes, one copy into the frame arena costs less than a write to the queue for
+/// each of the meshes a crowd was built in.
+const SMALL_CROWD: u64 = 512 * 1024;
+
 /// What a stream draws. Own vertices and boxes go through the frame arena; those of inserted
-/// meshes are written from where they were built into buffers of their own.
+/// meshes are written from where they were built into buffers of their own, unless they are few.
 #[derive(Clone, Default)]
 struct Geometry {
     own: Option<ArenaSlice>,
@@ -2444,16 +2555,21 @@ struct Geometry {
     draws: Vec<Draw>,
     /// Where in `draws` each layer ends.
     ends: [usize; LAYERS],
+    /// The item models, drawn at the end of the detail layers.
+    models: ModelGeometry,
+    labels: LabelGeometry,
 }
 
 impl Geometry {
     fn is_empty(&self) -> bool {
-        self.draws.is_empty()
+        self.draws.is_empty() && self.models.is_empty() && self.labels.is_empty()
     }
 
     fn clear(&mut self) {
         self.own = None;
         self.own_boxes = None;
+        self.models.clear();
+        self.labels.clear();
         self.draws.clear();
         self.ends = [0; LAYERS];
     }
@@ -2479,12 +2595,22 @@ impl Geometry {
             let (vertices, boxes) = bytes(&part.batches);
             (sum.0 + vertices, sum.1 + boxes)
         });
-        let (own, own_boxes) = bytes(&mesh.batches);
+        let (mut own, mut own_boxes) = bytes(&mesh.batches);
         // As when the arena cannot hold a frame, one too large for any buffer is not drawn.
         if crowd.max(crowd_boxes) > device.limits().max_buffer_size {
             return 0;
         }
-        // Both are asked for even if the first does not fit, so the arena grows for the two at once.
+        let small = crowd + crowd_boxes <= SMALL_CROWD;
+        if small {
+            own += crowd;
+            own_boxes += crowd_boxes;
+        }
+        // All are asked for even if one does not fit, so the arena grows for everything at once.
+        let parts = mesh.parts().iter().map(|part| &part.held_models);
+        let mut max_quads = self
+            .models
+            .upload((device, queue), arena, &mesh.held_models, parts);
+        max_quads = max_quads.max(self.labels.upload(arena, &mesh.labels));
         if own > 0 {
             self.own = arena.reserve(own);
         }
@@ -2492,18 +2618,19 @@ impl Geometry {
             self.own_boxes = arena.reserve(own_boxes);
         }
         if (own > 0 && self.own.is_none()) || (own_boxes > 0 && self.own_boxes.is_none()) {
+            self.models.clear();
+            self.labels.clear();
             return 0;
         }
-        if crowd > 0 {
+        if crowd > 0 && !small {
             reserve_crowd(&mut self.crowd, device, crowd);
         }
-        if crowd_boxes > 0 {
+        if crowd_boxes > 0 && !small {
             reserve_crowd(&mut self.crowd_boxes, device, crowd_boxes);
         }
         // Vertices and boxes written so far, to the own buffers and to the crowd's.
         let mut own_at = [0usize; 2];
         let mut crowd_at = [0usize; 2];
-        let mut max_quads = 0u32;
         for layer in 0..LAYERS {
             let start = self.draws.len();
             mesh.pieces(layer, |part, piece| {
@@ -2512,7 +2639,7 @@ impl Geometry {
                     Piece::Boxes(run) => (true, bytemuck::cast_slice(run), run.len()),
                 };
                 let size = if boxes { BOX_SIZE } else { VERTEX_SIZE };
-                let crowd = part.is_some();
+                let crowd = part.is_some() && !small;
                 let written = if crowd { &mut crowd_at } else { &mut own_at };
                 let first = written[usize::from(boxes)];
                 written[usize::from(boxes)] += count;
@@ -2547,6 +2674,9 @@ impl Geometry {
                     draw.count / 4
                 });
             }
+        }
+        if small {
+            return max_quads;
         }
         // An inserted mesh's vertices and boxes are each drawn in the order it holds them, so
         // they are handed to the queue whole.
@@ -2689,6 +2819,11 @@ impl Stream {
         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
         let mut start = 0;
         for (layer, &end) in geometry.ends.iter().enumerate() {
+            if let Some(index) = LABEL_LAYERS.iter().position(|l| *l as usize == layer) {
+                geometry
+                    .labels
+                    .draw(index, &pipelines[LABELS + index], pass);
+            }
             for draw in &geometry.draws[start..end] {
                 let vertices = match (draw.boxes, draw.crowd) {
                     (false, false) => geometry.own.as_ref().map(ArenaSlice::slice),
@@ -2704,20 +2839,40 @@ impl Stream {
                     // The first six quads of the index buffer are the faces of one box.
                     pass.draw_indexed(0..QUADS_PER_BOX * 6, 0, instances);
                 } else {
-                    pass.set_pipeline(&pipelines[layer]);
+                    pass.set_pipeline(&pipelines[QUAD_PIPELINE[layer]]);
                     pass.draw_indexed(0..draw.count / 4 * 6, draw.first as i32, 0..1);
                 }
             }
             start = end;
+            if layer == Layer::Detail as usize {
+                geometry.models.draw(false, &pipelines[MODELS], pass);
+            } else if layer == Layer::DetailGlint as usize {
+                geometry.models.draw(true, &pipelines[MODEL_GLINTS], pass);
+            }
         }
     }
 }
 
-/// The pipelines of the layers, then those that draw boxes in the model and translucent layers.
-const PIPELINES: usize = LAYERS + 2;
+/// The pipelines that draw quads, then those for boxes, for item models and for labels.
+const PIPELINES: usize = LABELS + LABEL_LAYERS.len();
+const QUAD_PIPELINES: usize = 8;
+const MODELS: usize = QUAD_PIPELINES + 4;
+const MODEL_GLINTS: usize = MODELS + 1;
+const LABELS: usize = MODEL_GLINTS + 1;
+/// Which one each layer's quads are drawn with; the detail layers share theirs.
+const QUAD_PIPELINE: [usize; LAYERS] = [0, 0, 1, 2, 3, 4, 5, 5, 6, 6, 7];
 
 fn box_pipeline(layer: usize) -> usize {
-    LAYERS + usize::from(layer == Layer::Translucent as usize)
+    const TRANSLUCENT: usize = Layer::Translucent as usize;
+    const GLINT: usize = Layer::Glint as usize;
+    const EMISSIVE: usize = Layer::Emissive as usize;
+    QUAD_PIPELINES
+        + match layer {
+            TRANSLUCENT => 1,
+            GLINT => 2,
+            EMISSIVE => 3,
+            _ => 0,
+        }
 }
 
 pub struct EntityRenderer {
@@ -2847,61 +3002,67 @@ impl EntityRenderer {
                     source: wgpu::ShaderSource::Wgsl(
                         concat!(
                             include_str!("entities.wgsl"),
-                            include_str!("entity_boxes.wgsl")
+                            include_str!("entity_records.wgsl")
                         )
                         .into(),
                     ),
                 });
-                let vertices = wgpu::VertexBufferLayout {
+                let vertex = wgpu::VertexBufferLayout {
                     array_stride: VERTEX_SIZE as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &wgpu::vertex_attr_array![
                         0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Float32x2
                     ],
                 };
-                let make_full =
-                    |label,
-                     cull,
-                     compare,
-                     depth_write,
-                     entry: &str,
-                     blend: wgpu::BlendState,
-                     (vertex_entry, buffer): (&str, &wgpu::VertexBufferLayout<'_>)| {
-                        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some(label),
-                    layout: Some(&pipeline_layout),
-                    vertex: wgpu::VertexState {
-                        module: &shader,
-                        entry_point: Some(vertex_entry),
-                        compilation_options: Default::default(),
-                        buffers: &[Some(buffer.clone())],
-                    },
-                    primitive: wgpu::PrimitiveState {
-                        cull_mode: cull,
-                        ..Default::default()
-                    },
-                    depth_stencil: Some(wgpu::DepthStencilState {
-                        format: depth_format,
-                        depth_write_enabled: Some(depth_write),
-                        depth_compare: Some(compare),
-                        stencil: Default::default(),
-                        bias: Default::default(),
-                    }),
-                    multisample: Default::default(),
-                    fragment: Some(wgpu::FragmentState {
-                        module: &shader,
-                        entry_point: Some(entry),
-                        compilation_options: Default::default(),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format: color_format,
-                            blend: Some(blend),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                    }),
-                    multiview_mask: None,
-                    cache: None,
-                })
-                    };
+                let vertices = [Some(vertex)];
+                let boxes = [Some(BOX_LAYOUT)];
+                let models = MODEL_LAYOUTS.map(Some);
+                let labels = [Some(LABEL_LAYOUT)];
+                let make_full = |label,
+                                 cull,
+                                 compare,
+                                 depth_write,
+                                 entry: &str,
+                                 blend: wgpu::BlendState,
+                                 (vertex_entry, buffers): (
+                    &str,
+                    &[Option<wgpu::VertexBufferLayout<'_>>],
+                )| {
+                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some(label),
+                        layout: Some(&pipeline_layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader,
+                            entry_point: Some(vertex_entry),
+                            compilation_options: Default::default(),
+                            buffers,
+                        },
+                        primitive: wgpu::PrimitiveState {
+                            cull_mode: cull,
+                            ..Default::default()
+                        },
+                        depth_stencil: Some(wgpu::DepthStencilState {
+                            format: depth_format,
+                            depth_write_enabled: Some(depth_write),
+                            depth_compare: Some(compare),
+                            stencil: Default::default(),
+                            bias: Default::default(),
+                        }),
+                        multisample: Default::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader,
+                            entry_point: Some(entry),
+                            compilation_options: Default::default(),
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format: color_format,
+                                blend: Some(blend),
+                                write_mask: wgpu::ColorWrites::ALL,
+                            })],
+                        }),
+                        multiview_mask: None,
+                        cache: None,
+                    })
+                };
                 let make = |label, cull, compare, depth_write| {
                     make_full(
                         label,
@@ -2910,7 +3071,7 @@ impl EntityRenderer {
                         depth_write,
                         "fs_main",
                         wgpu::BlendState::ALPHA_BLENDING,
-                        ("vs_main", &vertices),
+                        ("vs_main", vertices.as_slice()),
                     )
                 };
                 let make_box = |label, cull, depth_write| {
@@ -2921,7 +3082,18 @@ impl EntityRenderer {
                         depth_write,
                         "fs_main",
                         wgpu::BlendState::ALPHA_BLENDING,
-                        ("vs_box", &BOX_LAYOUT),
+                        ("vs_box", boxes.as_slice()),
+                    )
+                };
+                let make_label = |label, compare, depth_write| {
+                    make_full(
+                        label,
+                        None,
+                        compare,
+                        depth_write,
+                        "fs_main",
+                        wgpu::BlendState::ALPHA_BLENDING,
+                        ("vs_label", labels.as_slice()),
                     )
                 };
                 let additive = wgpu::BlendState {
@@ -2969,7 +3141,7 @@ impl EntityRenderer {
                         false,
                         "fs_glint",
                         additive,
-                        ("vs_main", &vertices),
+                        ("vs_main", vertices.as_slice()),
                     ),
                     make_full(
                         "emissive",
@@ -2978,7 +3150,7 @@ impl EntityRenderer {
                         false,
                         "fs_emissive",
                         additive,
-                        ("vs_main", &vertices),
+                        ("vs_main", vertices.as_slice()),
                     ),
                     make_full(
                         "world border",
@@ -2987,10 +3159,57 @@ impl EntityRenderer {
                         false,
                         "fs_border",
                         wgpu::BlendState::ALPHA_BLENDING,
-                        ("vs_main", &vertices),
+                        ("vs_main", vertices.as_slice()),
                     ),
                     make_box("entity model boxes", Some(wgpu::Face::Back), true),
                     make_box("translucent entity boxes", None, false),
+                    make_full(
+                        "entity glint boxes",
+                        Some(wgpu::Face::Back),
+                        wgpu::CompareFunction::LessEqual,
+                        false,
+                        "fs_glint",
+                        additive,
+                        ("vs_box", boxes.as_slice()),
+                    ),
+                    make_full(
+                        "glowing entity boxes",
+                        Some(wgpu::Face::Back),
+                        wgpu::CompareFunction::LessEqual,
+                        false,
+                        "fs_emissive",
+                        additive,
+                        ("vs_box", boxes.as_slice()),
+                    ),
+                    make_full(
+                        "item models",
+                        Some(wgpu::Face::Back),
+                        wgpu::CompareFunction::LessEqual,
+                        true,
+                        "fs_main",
+                        wgpu::BlendState::ALPHA_BLENDING,
+                        ("vs_model", models.as_slice()),
+                    ),
+                    make_full(
+                        "item model glints",
+                        Some(wgpu::Face::Back),
+                        wgpu::CompareFunction::LessEqual,
+                        false,
+                        "fs_glint",
+                        additive,
+                        ("vs_model", models.as_slice()),
+                    ),
+                    make_label(
+                        "see-through label records",
+                        wgpu::CompareFunction::Always,
+                        false,
+                    ),
+                    make_label(
+                        "depth-tested label records",
+                        wgpu::CompareFunction::LessEqual,
+                        false,
+                    ),
+                    make_label("label records", wgpu::CompareFunction::LessEqual, true),
                 ]
             })
         };
@@ -4051,11 +4270,17 @@ mod tests {
     #[test]
     fn entity_shader_parses_and_validates() {
         use wgpu::naga::valid::{Capabilities, ValidationFlags, Validator};
-        let module = wgpu::naga::front::wgsl::parse_str(include_str!("entities.wgsl")).unwrap();
+        let source = concat!(
+            include_str!("entities.wgsl"),
+            include_str!("entity_records.wgsl")
+        );
+        let module = wgpu::naga::front::wgsl::parse_str(source).unwrap();
         Validator::new(ValidationFlags::all(), Capabilities::all())
             .validate(&module)
             .unwrap();
-        assert!(module.entry_points.iter().any(|e| e.name == "fs_emissive"));
+        for entry in ["fs_emissive", "vs_box", "vs_model", "vs_label"] {
+            assert!(module.entry_points.iter().any(|e| e.name == entry));
+        }
     }
 
     #[test]
@@ -5312,6 +5537,28 @@ mod tests {
     }
 
     #[test]
+    fn a_small_crowd_goes_through_the_arena_and_is_one_draw_a_layer() {
+        let (device, queue) = noop_device();
+        let mut arena = FrameArena::new(&device);
+        let mut geometry = Geometry::default();
+        let mut builder = crate::MobCrowd::with_threads(2);
+        let mut mesh = EntityMesh::with_box_instances();
+        for count in [2000, 200] {
+            mesh.clear();
+            mesh.player(&player(SkinModel::Classic, true));
+            builder.draw(&mut mesh, &mobs(count, 0.0));
+            mesh.player(&player(SkinModel::Slim, true));
+            geometry.upload(&device, &queue, &mut arena, &mesh);
+            arena.flush(&device, &queue);
+            assert!(uploaded(&device, &queue, &geometry) == expected(&mesh));
+            let from_crowd = geometry.draws.iter().any(|draw| draw.crowd);
+            assert_eq!(from_crowd, count == 2000);
+        }
+        // The bodies, and the outsides of the slimes.
+        assert_eq!(geometry.draws.len(), 2);
+    }
+
+    #[test]
     fn a_crowd_larger_than_the_arena_starts_is_drawn_in_its_first_frame() {
         let (device, queue) = noop_device();
         let mut arena = FrameArena::new(&device);
@@ -5367,6 +5614,106 @@ mod tests {
             let draws = geometry.draws.len();
             assert!(draws < 200, "one in {every} armed: {draws} draws");
         }
+    }
+
+    #[test]
+    fn a_3d_skin_layer_looks_the_same_as_records() {
+        let boxes = [[0, -72], [16, -72], [48, 64]].map(|[x, z]| crate::skin_mesh::MeshBox {
+            part: PartKind::Head,
+            min: [x, -128, z],
+            size: [16, 16, 8],
+            texel: [40 + (x / 16) as u8, 8],
+        });
+        let layer = Arc::new(crate::skin_mesh::SkinMesh::new(SkinModel::Classic, &boxes));
+        let skinned = PlayerInstance {
+            skin: Some(7),
+            hurt: true,
+            ..player(SkinModel::Classic, true)
+        };
+        let mut plain = EntityMesh::reference(true);
+        let mut fast = EntityMesh::with_box_instances();
+        for mesh in [&mut plain, &mut fast] {
+            mesh.set_skin_mesh(7, [Some(layer.clone()), None]);
+            // The mesh is new in the first frame and still goes face by face.
+            for _ in 0..2 {
+                mesh.clear();
+                mesh.set_lamp([0.5, 0.6, 0.7]);
+                mesh.player(&skinned);
+            }
+        }
+        assert_eq!((plain.held_records(), fast.held_records()), (0, 1));
+        let [want, got] = [&plain, &fast].map(|mesh| mesh.flattened(Layer::Detail as usize));
+        assert_eq!(want.len(), layer.faces().len() * 4);
+        assert_eq!(want.len(), got.len());
+        for (want, got) in want.iter().zip(&got) {
+            assert_eq!(
+                (want.pos, want.uv, want.extra),
+                (got.pos, got.uv, got.extra)
+            );
+            let off = want.color.iter().zip(got.color).map(|(a, b)| (a - b).abs());
+            assert!(off.fold(0.0, f32::max) < 1e-5);
+        }
+    }
+
+    #[test]
+    fn a_worn_model_looks_the_same_as_a_record() {
+        let worn = hat(true, 3);
+        let mut plain = EntityMesh::reference(true);
+        let mut fast = EntityMesh::with_box_instances();
+        for mesh in [&mut plain, &mut fast] {
+            for _ in 0..2 {
+                mesh.clear();
+                mesh.wear(worn.clone());
+                mesh.player(&player(SkinModel::Slim, true));
+            }
+        }
+        assert_eq!((plain.held_records(), fast.held_records()), (0, 1));
+        let [want, got] = [&plain, &fast].map(|mesh| mesh.flattened(Layer::Detail as usize));
+        assert!(!want.is_empty() && want.len() == got.len());
+        for (want, got) in want.iter().zip(&got) {
+            assert!((Vec3::from(want.pos) - Vec3::from(got.pos)).length() < 1e-4);
+            assert_eq!((want.uv, want.extra), (got.uv, got.extra));
+            let off = want.color.iter().zip(got.color).map(|(a, b)| (a - b).abs());
+            assert!(off.fold(0.0, f32::max) < 1e-4);
+        }
+    }
+
+    #[test]
+    fn an_item_in_many_hands_is_one_draw_and_its_faces_are_sent_once() {
+        let (device, queue) = noop_device();
+        let mut arena = FrameArena::new(&device);
+        let model = sword();
+        let held = |enchanted| HeldItem {
+            model: &model,
+            enchanted,
+            uv_shift: [0.0; 2],
+            skull_skin: None,
+            tints: [[1.0; 4]; 5],
+        };
+        let mut mesh = EntityMesh::with_box_instances();
+        let mut geometry = Geometry::default();
+        let mut sent = 0;
+        for frame in 0..3 {
+            mesh.clear();
+            for i in 0..30 {
+                mesh.player_held(&player(SkinModel::Classic, true), Some(&held(i % 2 == 0)));
+            }
+            geometry.upload(&device, &queue, &mut arena, &mesh);
+            arena.flush(&device, &queue);
+            let (draws, bytes) = geometry.models.draws_and_bytes();
+            if frame == 0 {
+                assert_eq!((draws, mesh.held_records()), (0, 0));
+                continue;
+            }
+            // The swords and the glints over half of them.
+            assert_eq!((draws, mesh.held_records()), (2, 45));
+            assert!(bytes > 0 && (frame == 1 || bytes == sent));
+            sent = bytes;
+        }
+        mesh.clear();
+        assert!(mesh.is_empty());
+        assert_eq!(geometry.upload(&device, &queue, &mut arena, &mesh), 0);
+        assert!(geometry.is_empty());
     }
 
     #[test]

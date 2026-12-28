@@ -2560,7 +2560,7 @@ fn wrap_spans_with(
                 at_line_start = true;
                 continue;
             }
-            let advance = ui.text_width(c.to_string().as_str(), TEXT_SIZE, weight);
+            let advance = ui.text_width(c.encode_utf8(&mut [0; 4]), TEXT_SIZE, weight);
             if c == ' ' {
                 flush_word(
                     &mut word,
@@ -2580,7 +2580,7 @@ fn wrap_spans_with(
             word_width += advance;
             if word_width > wrap_width {
                 for wc in word.drain(..) {
-                    let advance = ui.text_width(wc.to_string().as_str(), TEXT_SIZE, weight);
+                    let advance = ui.text_width(wc.encode_utf8(&mut [0; 4]), TEXT_SIZE, weight);
                     if width + advance > wrap_width && !at_line_start {
                         push_wrapped(&mut piece, span, &mut lines);
                         lines.push(Vec::new());
@@ -3663,8 +3663,8 @@ mod tests {
         options.chat_scale = 0.75;
         let three_quarters = draw_text(&options, " ");
         assert!(
-            // 266 chat pixels are screen pixel 598.5, snapped to 599, plus the soft edge.
-            (three_quarters[1] + three_quarters[3] - 200.0).abs() < 0.1,
+            // 266 chat pixels are screen pixel 598.5, snapped to 599.
+            (three_quarters[1] + three_quarters[3] - 599.0 / 3.0).abs() < 0.01,
             "{three_quarters:?}"
         );
         options.chat_scale = 0.0;

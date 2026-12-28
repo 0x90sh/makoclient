@@ -174,7 +174,8 @@ fn keyboard(key: &str) -> Option<i32> {
         return match number {
             1..=10 => Some(58 + number),
             11 | 12 => Some(76 + number),
-            13..=15 => Some(87 + number),
+            13..=18 => Some(87 + number),
+            19 => Some(113),
             _ => None,
         };
     }
@@ -211,7 +212,11 @@ mod tests {
         assert_eq!(code("key.keyboard.f12"), Some(88));
         assert_eq!(code("key.keyboard.f13"), Some(100));
         assert_eq!(code("key.keyboard.f15"), Some(102));
-        assert_eq!(code("key.keyboard.f16"), None);
+        assert_eq!(code("key.keyboard.f16"), Some(103));
+        assert_eq!(code("key.keyboard.f17"), Some(104));
+        assert_eq!(code("key.keyboard.f18"), Some(105));
+        assert_eq!(code("key.keyboard.f19"), Some(113));
+        assert_eq!(code("key.keyboard.f20"), None);
     }
 
     #[test]
@@ -272,6 +277,7 @@ mod tests {
         assert_eq!(lwjgl("KEY_0"), Some(11));
         assert_eq!(lwjgl("KEY_F4"), Some(62));
         assert_eq!(lwjgl("KEY_F12"), Some(88));
+        assert_eq!(lwjgl("KEY_F19"), Some(113));
         assert_eq!(lwjgl("KEY_NUMPAD0"), Some(82));
         assert_eq!(lwjgl("KEY_NUMPAD9"), Some(73));
         assert_eq!(lwjgl("KEY_LSHIFT"), Some(42));

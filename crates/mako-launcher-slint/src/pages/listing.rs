@@ -155,7 +155,7 @@ fn decode(uri: &str) -> Option<Pixels> {
     } else {
         picture
     };
-    let rgba = picture.to_rgba8();
+    let rgba = picture.into_rgba8();
     let mut pixels = Pixels::new(rgba.width(), rgba.height());
     pixels.make_mut_bytes().copy_from_slice(rgba.as_raw());
     Some(pixels)

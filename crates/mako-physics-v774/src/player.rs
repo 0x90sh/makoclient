@@ -7,7 +7,7 @@ use mako_protocol::v774::play::serverbound::{
 
 use crate::aabb::Aabb;
 use crate::attributes::{Abilities, PlayerAttributes, PlayerEffects};
-use crate::collision::{BlockKind, CollisionWorld, collide_swept, has_collision};
+use crate::collision::{BlockKind, CollisionWorld, collide_swept, has_collision, with_boxes};
 use crate::item_use::UseEffects;
 use crate::math::{
     cos, cos_wide, floor_double, sin, sin_wide, sqrt_float, view_vector, wrap_degrees_f32,
@@ -1864,14 +1864,22 @@ impl Player {
             b.min_y,
             b.max_z + oz,
         );
-        let mut boxes = Vec::new();
+        with_boxes(|boxes| self.closest_touching(&probe, world, boxes))
+    }
+
+    fn closest_touching(
+        &self,
+        probe: &Aabb,
+        world: &impl CollisionWorld,
+        boxes: &mut Vec<Aabb>,
+    ) -> Option<[i32; 3]> {
         let mut best: Option<([i32; 3], f64)> = None;
         for y in floor_double(probe.min_y)..=floor_double(probe.max_y) {
             for z in floor_double(probe.min_z)..=floor_double(probe.max_z) {
                 for x in floor_double(probe.min_x)..=floor_double(probe.max_x) {
                     boxes.clear();
-                    world.block_boxes(x, y, z, &mut boxes);
-                    if !boxes.iter().any(|b| b.intersects(&probe)) {
+                    world.block_boxes(x, y, z, boxes);
+                    if !boxes.iter().any(|b| b.intersects(probe)) {
                         continue;
                     }
                     let d = (f64::from(x) + 0.5 - self.position[0]).powi(2)
@@ -2423,7 +2431,8 @@ impl<W: CollisionWorld> CollisionWorld for WalkerView<'_, W> {
         let (bx, by, bz) = (f64::from(x), f64::from(y), f64::from(z));
         let above = |height: f64| self.feet_y > by + height - f64::from(1.0e-5f32);
         let slab = |from: f64, to: f64| Aabb::new(bx, by + from, bz, bx + 1.0, by + to, bz + 1.0);
-        match self.inner.block_physics(x, y, z).kind {
+        let physics = self.inner.block_physics(x, y, z);
+        match physics.kind {
             BlockKind::PowderSnow => {}
             BlockKind::Scaffolding { floor } => {
                 if above(1.0) && !self.descending {
@@ -2434,7 +2443,7 @@ impl<W: CollisionWorld> CollisionWorld for WalkerView<'_, W> {
                 return;
             }
             _ => {
-                self.inner.block_boxes(x, y, z, out);
+                self.inner.boxes_of(physics, x, y, z, out);
                 return;
             }
         }
