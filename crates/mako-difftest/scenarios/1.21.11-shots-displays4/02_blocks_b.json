@@ -1,0 +1,134 @@
+{
+ "name": "02_blocks_b",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "cleanup": [
+  "time set 6000",
+  "weather clear 1000000",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -4
+   ],
+   "to": [
+    12,
+    3,
+    12
+   ],
+   "state": "minecraft:light_gray_concrete"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    12
+   ],
+   "to": [
+    12,
+    14,
+    12
+   ],
+   "state": "minecraft:light_gray_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000",
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "summon minecraft:block_display 8.4 4.6 8.0 {block_state:{Name:\"minecraft:oak_wall_sign\",Properties:{facing:\"north\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 5.6 4.6 8.0 {block_state:{Name:\"minecraft:oak_sign\",Properties:{rotation:\"4\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 2.8 4.6 8.0 {block_state:{Name:\"minecraft:oak_hanging_sign\",Properties:{attached:\"false\",rotation:\"4\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 0.0 4.6 8.0 {block_state:{Name:\"minecraft:oak_hanging_sign\",Properties:{attached:\"true\",rotation:\"2\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -2.8 4.6 8.0 {block_state:{Name:\"minecraft:oak_wall_hanging_sign\",Properties:{facing:\"north\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -5.6 4.6 8.0 {block_state:{Name:\"minecraft:skeleton_skull\",Properties:{rotation:\"4\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -8.4 4.6 8.0 {block_state:{Name:\"minecraft:skeleton_wall_skull\",Properties:{facing:\"north\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 8.4 7.5 8.0 {block_state:{Name:\"minecraft:dragon_head\",Properties:{rotation:\"8\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 5.6 7.5 8.0 {block_state:{Name:\"minecraft:dragon_wall_head\",Properties:{facing:\"north\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 2.8 7.5 8.0 {block_state:{Name:\"minecraft:piglin_head\",Properties:{rotation:\"8\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 0.0 7.5 8.0 {block_state:{Name:\"minecraft:creeper_wall_head\",Properties:{facing:\"east\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -2.8 7.5 8.0 {block_state:{Name:\"minecraft:player_wall_head\",Properties:{facing:\"north\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -5.6 7.5 8.0 {block_state:{Name:\"minecraft:chest\",Properties:{facing:\"east\",type:\"left\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -8.4 7.5 8.0 {block_state:{Name:\"minecraft:red_shulker_box\",Properties:{facing:\"north\"}},Rotation:[20f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:block_display 8.4 4.6 8.0 {block_state:{Name:\"minecraft:oak_wall_sign\",Properties:{facing:\"north\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 5.6 4.6 8.0 {block_state:{Name:\"minecraft:oak_sign\",Properties:{rotation:\"4\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 2.8 4.6 8.0 {block_state:{Name:\"minecraft:oak_hanging_sign\",Properties:{attached:\"false\",rotation:\"4\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 0.0 4.6 8.0 {block_state:{Name:\"minecraft:oak_hanging_sign\",Properties:{attached:\"true\",rotation:\"2\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -2.8 4.6 8.0 {block_state:{Name:\"minecraft:oak_wall_hanging_sign\",Properties:{facing:\"north\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -5.6 4.6 8.0 {block_state:{Name:\"minecraft:skeleton_skull\",Properties:{rotation:\"4\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -8.4 4.6 8.0 {block_state:{Name:\"minecraft:skeleton_wall_skull\",Properties:{facing:\"north\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 8.4 7.5 8.0 {block_state:{Name:\"minecraft:dragon_head\",Properties:{rotation:\"8\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 5.6 7.5 8.0 {block_state:{Name:\"minecraft:dragon_wall_head\",Properties:{facing:\"north\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 2.8 7.5 8.0 {block_state:{Name:\"minecraft:piglin_head\",Properties:{rotation:\"8\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display 0.0 7.5 8.0 {block_state:{Name:\"minecraft:creeper_wall_head\",Properties:{facing:\"east\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -2.8 7.5 8.0 {block_state:{Name:\"minecraft:player_wall_head\",Properties:{facing:\"north\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -5.6 7.5 8.0 {block_state:{Name:\"minecraft:chest\",Properties:{facing:\"east\",type:\"left\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}",
+    "summon minecraft:block_display -8.4 7.5 8.0 {block_state:{Name:\"minecraft:red_shulker_box\",Properties:{facing:\"north\"}},Rotation:[155f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-0.5f,0f,-0.5f],scale:[1f,1f,1f]}}"
+   ]
+  },
+  {
+   "tick": 176,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 39,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "front"
+  },
+  {
+   "ticks": 35,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "back"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ]
+}
