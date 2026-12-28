@@ -1,0 +1,1317 @@
+{
+ "name": "1_single",
+ "loose": true,
+ "creative": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 8,
+ "cleanup": [
+  "time set 6000",
+  "weather clear 1000000",
+  "fill -15 3 -6 15 14 12 minecraft:air"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -15,
+    3,
+    2
+   ],
+   "to": [
+    15,
+    14,
+    12
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    1
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -14,
+    5,
+    3
+   ],
+   "to": [
+    -14,
+    14,
+    3
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -12,
+    5,
+    3
+   ],
+   "to": [
+    -12,
+    14,
+    3
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -12,
+    12,
+    3
+   ],
+   "to": [
+    -12,
+    12,
+    3
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -10,
+    5,
+    3
+   ],
+   "to": [
+    -10,
+    14,
+    3
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -10,
+    12,
+    3
+   ],
+   "to": [
+    -10,
+    12,
+    3
+   ],
+   "state": "minecraft:tinted_glass"
+  },
+  {
+   "from": [
+    -8,
+    5,
+    3
+   ],
+   "to": [
+    -8,
+    14,
+    3
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -8,
+    12,
+    3
+   ],
+   "to": [
+    -8,
+    12,
+    3
+   ],
+   "state": "minecraft:white_stained_glass"
+  },
+  {
+   "from": [
+    -6,
+    5,
+    3
+   ],
+   "to": [
+    -6,
+    14,
+    3
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -6,
+    12,
+    3
+   ],
+   "to": [
+    -6,
+    12,
+    3
+   ],
+   "state": "minecraft:glass_pane"
+  },
+  {
+   "from": [
+    -4,
+    5,
+    3
+   ],
+   "to": [
+    -4,
+    14,
+    3
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -4,
+    12,
+    3
+   ],
+   "to": [
+    -4,
+    12,
+    3
+   ],
+   "state": "minecraft:ice"
+  },
+  {
+   "from": [
+    -2,
+    5,
+    3
+   ],
+   "to": [
+    -2,
+    14,
+    3
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -2,
+    12,
+    3
+   ],
+   "to": [
+    -2,
+    12,
+    3
+   ],
+   "state": "minecraft:packed_ice"
+  },
+  {
+   "from": [
+    0,
+    5,
+    3
+   ],
+   "to": [
+    0,
+    14,
+    3
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    0,
+    12,
+    3
+   ],
+   "to": [
+    0,
+    12,
+    3
+   ],
+   "state": "minecraft:blue_ice"
+  },
+  {
+   "from": [
+    2,
+    5,
+    3
+   ],
+   "to": [
+    2,
+    14,
+    3
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    2,
+    12,
+    3
+   ],
+   "to": [
+    2,
+    12,
+    3
+   ],
+   "state": "minecraft:slime_block"
+  },
+  {
+   "from": [
+    4,
+    5,
+    3
+   ],
+   "to": [
+    4,
+    14,
+    3
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    4,
+    12,
+    3
+   ],
+   "to": [
+    4,
+    12,
+    3
+   ],
+   "state": "minecraft:honey_block"
+  },
+  {
+   "from": [
+    6,
+    5,
+    3
+   ],
+   "to": [
+    6,
+    14,
+    3
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    6,
+    12,
+    3
+   ],
+   "to": [
+    6,
+    12,
+    3
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    8,
+    5,
+    3
+   ],
+   "to": [
+    8,
+    14,
+    3
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    8,
+    12,
+    3
+   ],
+   "to": [
+    8,
+    12,
+    3
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    10,
+    5,
+    3
+   ],
+   "to": [
+    10,
+    14,
+    3
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    10,
+    12,
+    3
+   ],
+   "to": [
+    10,
+    12,
+    3
+   ],
+   "state": "minecraft:azalea_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    12,
+    5,
+    3
+   ],
+   "to": [
+    12,
+    14,
+    3
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    12,
+    12,
+    3
+   ],
+   "to": [
+    12,
+    12,
+    3
+   ],
+   "state": "minecraft:cobweb"
+  },
+  {
+   "from": [
+    14,
+    5,
+    3
+   ],
+   "to": [
+    14,
+    14,
+    3
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    14,
+    12,
+    3
+   ],
+   "to": [
+    14,
+    12,
+    3
+   ],
+   "state": "minecraft:powder_snow"
+  },
+  {
+   "from": [
+    -14,
+    5,
+    5
+   ],
+   "to": [
+    -14,
+    14,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -14,
+    12,
+    5
+   ],
+   "to": [
+    -14,
+    12,
+    5
+   ],
+   "state": "minecraft:scaffolding[distance=0]"
+  },
+  {
+   "from": [
+    -12,
+    5,
+    5
+   ],
+   "to": [
+    -12,
+    14,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -12,
+    12,
+    5
+   ],
+   "to": [
+    -12,
+    12,
+    5
+   ],
+   "state": "minecraft:iron_bars"
+  },
+  {
+   "from": [
+    -10,
+    5,
+    5
+   ],
+   "to": [
+    -10,
+    14,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -10,
+    12,
+    5
+   ],
+   "to": [
+    -10,
+    12,
+    5
+   ],
+   "state": "minecraft:copper_grate"
+  },
+  {
+   "from": [
+    -8,
+    5,
+    5
+   ],
+   "to": [
+    -8,
+    14,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -8,
+    12,
+    5
+   ],
+   "to": [
+    -8,
+    12,
+    5
+   ],
+   "state": "minecraft:spawner"
+  },
+  {
+   "from": [
+    -6,
+    5,
+    5
+   ],
+   "to": [
+    -6,
+    14,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -6,
+    12,
+    5
+   ],
+   "to": [
+    -6,
+    12,
+    5
+   ],
+   "state": "minecraft:hopper"
+  },
+  {
+   "from": [
+    -4,
+    5,
+    5
+   ],
+   "to": [
+    -4,
+    14,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -4,
+    12,
+    5
+   ],
+   "to": [
+    -4,
+    12,
+    5
+   ],
+   "state": "minecraft:cauldron"
+  },
+  {
+   "from": [
+    -2,
+    5,
+    5
+   ],
+   "to": [
+    -2,
+    14,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -2,
+    12,
+    5
+   ],
+   "to": [
+    -2,
+    12,
+    5
+   ],
+   "state": "minecraft:smooth_stone_slab[type=bottom]"
+  },
+  {
+   "from": [
+    0,
+    5,
+    5
+   ],
+   "to": [
+    0,
+    14,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    0,
+    12,
+    5
+   ],
+   "to": [
+    0,
+    12,
+    5
+   ],
+   "state": "minecraft:smooth_stone_slab[type=top]"
+  },
+  {
+   "from": [
+    2,
+    5,
+    5
+   ],
+   "to": [
+    2,
+    14,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    2,
+    12,
+    5
+   ],
+   "to": [
+    2,
+    12,
+    5
+   ],
+   "state": "minecraft:smooth_stone_slab[type=double]"
+  },
+  {
+   "from": [
+    4,
+    5,
+    5
+   ],
+   "to": [
+    4,
+    14,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    4,
+    12,
+    5
+   ],
+   "to": [
+    4,
+    12,
+    5
+   ],
+   "state": "minecraft:oak_stairs"
+  },
+  {
+   "from": [
+    6,
+    5,
+    5
+   ],
+   "to": [
+    6,
+    14,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    6,
+    12,
+    5
+   ],
+   "to": [
+    6,
+    12,
+    5
+   ],
+   "state": "minecraft:oak_trapdoor"
+  },
+  {
+   "from": [
+    8,
+    5,
+    5
+   ],
+   "to": [
+    8,
+    14,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    8,
+    12,
+    5
+   ],
+   "to": [
+    8,
+    12,
+    5
+   ],
+   "state": "minecraft:oak_trapdoor[open=true]"
+  },
+  {
+   "from": [
+    10,
+    5,
+    5
+   ],
+   "to": [
+    10,
+    14,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    10,
+    12,
+    5
+   ],
+   "to": [
+    10,
+    12,
+    5
+   ],
+   "state": "minecraft:snow[layers=1]"
+  },
+  {
+   "from": [
+    12,
+    5,
+    5
+   ],
+   "to": [
+    12,
+    14,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    12,
+    12,
+    5
+   ],
+   "to": [
+    12,
+    12,
+    5
+   ],
+   "state": "minecraft:snow[layers=8]"
+  },
+  {
+   "from": [
+    14,
+    5,
+    5
+   ],
+   "to": [
+    14,
+    14,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    14,
+    12,
+    5
+   ],
+   "to": [
+    14,
+    12,
+    5
+   ],
+   "state": "minecraft:farmland"
+  },
+  {
+   "from": [
+    -14,
+    5,
+    7
+   ],
+   "to": [
+    -14,
+    14,
+    7
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -14,
+    12,
+    7
+   ],
+   "to": [
+    -14,
+    12,
+    7
+   ],
+   "state": "minecraft:dirt_path"
+  },
+  {
+   "from": [
+    -12,
+    5,
+    7
+   ],
+   "to": [
+    -12,
+    14,
+    7
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -12,
+    12,
+    7
+   ],
+   "to": [
+    -12,
+    12,
+    7
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    -10,
+    5,
+    7
+   ],
+   "to": [
+    -10,
+    14,
+    7
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -10,
+    12,
+    7
+   ],
+   "to": [
+    -10,
+    12,
+    7
+   ],
+   "state": "minecraft:mud"
+  },
+  {
+   "from": [
+    -8,
+    5,
+    7
+   ],
+   "to": [
+    -8,
+    14,
+    7
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -8,
+    12,
+    7
+   ],
+   "to": [
+    -8,
+    12,
+    7
+   ],
+   "state": "minecraft:enchanting_table"
+  },
+  {
+   "from": [
+    -6,
+    5,
+    7
+   ],
+   "to": [
+    -6,
+    14,
+    7
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -6,
+    12,
+    7
+   ],
+   "to": [
+    -6,
+    12,
+    7
+   ],
+   "state": "minecraft:lectern"
+  },
+  {
+   "from": [
+    -4,
+    5,
+    7
+   ],
+   "to": [
+    -4,
+    14,
+    7
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -4,
+    12,
+    7
+   ],
+   "to": [
+    -4,
+    12,
+    7
+   ],
+   "state": "minecraft:mangrove_roots"
+  },
+  {
+   "from": [
+    -2,
+    5,
+    7
+   ],
+   "to": [
+    -2,
+    14,
+    7
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -2,
+    12,
+    7
+   ],
+   "to": [
+    -2,
+    12,
+    7
+   ],
+   "state": "minecraft:moss_carpet"
+  },
+  {
+   "from": [
+    0,
+    5,
+    7
+   ],
+   "to": [
+    0,
+    14,
+    7
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    0,
+    12,
+    7
+   ],
+   "to": [
+    0,
+    12,
+    7
+   ],
+   "state": "minecraft:beacon"
+  },
+  {
+   "from": [
+    2,
+    5,
+    7
+   ],
+   "to": [
+    2,
+    14,
+    7
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    2,
+    12,
+    7
+   ],
+   "to": [
+    2,
+    12,
+    7
+   ],
+   "state": "minecraft:chest"
+  },
+  {
+   "from": [
+    4,
+    5,
+    7
+   ],
+   "to": [
+    4,
+    14,
+    7
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    4,
+    12,
+    7
+   ],
+   "to": [
+    4,
+    12,
+    7
+   ],
+   "state": "minecraft:shulker_box"
+  },
+  {
+   "from": [
+    6,
+    5,
+    7
+   ],
+   "to": [
+    6,
+    14,
+    7
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    6,
+    12,
+    7
+   ],
+   "to": [
+    6,
+    12,
+    7
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    8,
+    5,
+    7
+   ],
+   "to": [
+    8,
+    14,
+    7
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    8,
+    12,
+    7
+   ],
+   "to": [
+    8,
+    12,
+    7
+   ],
+   "state": "minecraft:bamboo_block"
+  },
+  {
+   "from": [
+    10,
+    5,
+    7
+   ],
+   "to": [
+    10,
+    14,
+    7
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    10,
+    12,
+    7
+   ],
+   "to": [
+    10,
+    12,
+    7
+   ],
+   "state": "minecraft:cactus"
+  },
+  {
+   "from": [
+    12,
+    5,
+    7
+   ],
+   "to": [
+    12,
+    14,
+    7
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    12,
+    12,
+    7
+   ],
+   "to": [
+    12,
+    12,
+    7
+   ],
+   "state": "minecraft:grindstone"
+  },
+  {
+   "from": [
+    14,
+    5,
+    7
+   ],
+   "to": [
+    14,
+    14,
+    7
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    14,
+    12,
+    7
+   ],
+   "to": [
+    14,
+    12,
+    7
+   ],
+   "state": "minecraft:composter"
+  },
+  {
+   "from": [
+    -14,
+    5,
+    9
+   ],
+   "to": [
+    -14,
+    14,
+    9
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -14,
+    12,
+    9
+   ],
+   "to": [
+    -14,
+    12,
+    9
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -12,
+    5,
+    9
+   ],
+   "to": [
+    -12,
+    14,
+    9
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -12,
+    12,
+    9
+   ],
+   "to": [
+    -12,
+    12,
+    9
+   ],
+   "state": "minecraft:oak_door"
+  },
+  {
+   "from": [
+    -10,
+    5,
+    9
+   ],
+   "to": [
+    -10,
+    14,
+    9
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -10,
+    12,
+    9
+   ],
+   "to": [
+    -10,
+    12,
+    9
+   ],
+   "state": "minecraft:smooth_stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000",
+    "gamerule random_tick_speed 0"
+   ]
+  }
+ ],
+ "light_boxes": [
+  [
+   -14,
+   4,
+   3,
+   14,
+   14,
+   10
+  ]
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "light"
+  }
+ ]
+}
