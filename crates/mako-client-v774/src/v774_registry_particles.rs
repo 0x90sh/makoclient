@@ -675,6 +675,7 @@ pub fn make(
             friction: s.friction,
             anim: s.anim,
             fade: s.fade,
+            turns: None,
         },
         Law::Track(t) => Behaviour::Track {
             friction: s.friction,

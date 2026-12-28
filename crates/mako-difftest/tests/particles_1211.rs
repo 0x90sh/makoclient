@@ -734,13 +734,18 @@ fn motion_matches_the_real_particles_tick_by_tick() {
                     ));
                     break;
                 }
-                if base == "dust_color_transition" {
-                    for ch in 0..3 {
-                        let allowed = if num(&row[0]) >= 3.0 { 0.03 } else { 0.08 };
-                        if (f64::from(p.colour[ch]) - num(&row[8 + ch])).abs() > allowed {
-                            failures.push(format!("{label}: tick {k} colour channel {ch}"));
-                            break;
-                        }
+                let allowed = match base {
+                    "dust_color_transition" if num(&row[0]) >= 3.0 => 0.03,
+                    "dust_color_transition" => 0.08,
+                    _ => 0.001,
+                };
+                for ch in 0..3 {
+                    let (ours, real) = (f64::from(p.colour[ch]), num(&row[8 + ch]));
+                    if (ours - real).abs() > allowed {
+                        failures.push(format!(
+                            "{label}: tick {k} colour channel {ch}: {ours:.4} real {real:.4}"
+                        ));
+                        break;
                     }
                 }
                 // The fishing splash picks its sprite phase at birth: see `fishing_sprites_*`.

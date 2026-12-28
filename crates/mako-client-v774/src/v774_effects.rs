@@ -418,6 +418,7 @@ impl Effects {
                             friction: 0.98,
                             anim: Anim::None,
                             fade: false,
+                            turns: None,
                         },
                     );
                     particle.gravity = 0.0;
