@@ -38,8 +38,6 @@ pub const OFF_HAND: u8 = 1;
 
 /// Models kept, more than there is room to show at once.
 const MAX_BAKED: usize = 1024;
-const FLAT_SCALE: f32 = 0.5;
-const BLOCK_SCALE: f32 = 0.25;
 const BOB_AMPLITUDE: f32 = 0.1;
 const BOB_TICKS: f32 = 10.0;
 const SPIN_TICKS: f32 = 20.0;
@@ -141,22 +139,25 @@ fn copy_spread() -> f32 {
     COPY_SPREAD
 }
 
-/// Places a model of the unit cube: scaled to its ground size, turned about
-/// the vertical axis, resting on `position` plus the bobbing height.
-#[cfg(test)]
-pub fn model_matrix(position: Vec3, age: f32, phase: f32, block: bool) -> Mat4 {
-    model_matrix_at(position, Vec3::ZERO, age, phase, block)
+/// Places a model on `position` plus the bobbing height, turned about the vertical axis: its
+/// `ground` display `display`, moved up or down until its lowest point `lowest` rests there. In the
+/// real client heads, blocks, a slab, an anvil, a statue and a conduit all rest at one height
+/// (oracle run 52201436892, 18 pictures of one bobbing). `shift` is the offset of a copy, which
+/// turns with the item.
+fn resting(look: &ItemLook, shift: Vec3, display: Mat4, lowest: f32) -> Mat4 {
+    let phase = phase_of(look.uuid);
+    let lift = Vec3::Y * (bob(look.age, phase) + REST_FIT - lowest);
+    Mat4::from_translation(look.position + lift)
+        * Mat4::from_rotation_y(spin(look.age, phase))
+        * Mat4::from_translation(shift)
+        * display
 }
 
-/// [`model_matrix`] with the copy offset `shift`, which turns with the item.
-fn model_matrix_at(position: Vec3, shift: Vec3, age: f32, phase: f32, block: bool) -> Mat4 {
-    let scale = if block { BLOCK_SCALE } else { FLAT_SCALE };
-    let lift = Vec3::Y * (bob(age, phase) + scale * 0.5 + REST_FIT);
-    Mat4::from_translation(position + lift)
-        * Mat4::from_rotation_y(spin(age, phase))
-        * Mat4::from_translation(shift)
-        * Mat4::from_scale(Vec3::splat(scale))
-        * Mat4::from_translation(Vec3::splat(-0.5))
+/// The lowest of `points` under `matrix`.
+pub fn lowest_point(matrix: &Mat4, points: impl Iterator<Item = Vec3>) -> Option<f32> {
+    points
+        .map(|point| matrix.transform_point3(point).y)
+        .reduce(f32::min)
 }
 
 /// The stack an item entity carries, once its metadata arrived.
@@ -215,13 +216,20 @@ struct Baked {
     bounds: Option<(Vec3, Vec3)>,
     /// See [`closed`].
     closed: bool,
+    /// The lowest point of the model in its `ground` display.
+    lowest: f32,
 }
 
 impl Baked {
     fn new(key: &str, sprite: Option<HeldSprite>) -> Self {
         let known = sprite.as_ref();
         let special = known.and_then(|sprite| sprite.special.as_ref());
+        let lowest = known.and_then(|sprite| {
+            let corners = sprite.model.quads.iter().flat_map(|quad| quad.corners);
+            lowest_point(&context_matrix(sprite, GROUND), corners.map(Vec3::from))
+        });
         Self {
+            lowest: lowest.unwrap_or_default(),
             key: key.into(),
             skull: special.and_then(|special| HeadKind::of_special(&special.kind)),
             trident: special.is_some_and(|special| special.kind == "trident"),
@@ -857,18 +865,19 @@ impl DroppedItems {
     }
 
     /// Where a skull lying on the ground is, copy `copy` of a stack: the item's `ground` display
-    /// under the bobbing and the turn.
-    pub fn skull_ground(&self, name: &str, look: &ItemLook, copy: usize) -> Option<Mat4> {
+    /// under the bobbing and the turn. `lowest` gives the lowest point of the skull so displayed.
+    pub fn skull_ground(
+        &self,
+        name: &str,
+        look: &ItemLook,
+        copy: usize,
+        lowest: impl Fn(&Mat4) -> f32,
+    ) -> Option<Mat4> {
         let special = self.models.named(name)?.sprite()?.special.as_ref()?;
         let n = copies(look.count);
         let shift = *copy_offsets(n).get(copy).filter(|_| copy < n)?;
-        let phase = phase_of(look.uuid);
-        Some(
-            Mat4::from_translation(look.position + Vec3::Y * (bob(look.age, phase) + 0.25))
-                * Mat4::from_rotation_y(spin(look.age, phase))
-                * Mat4::from_translation(shift)
-                * display_matrix(&special.ground),
-        )
+        let display = display_matrix(&special.ground);
+        Some(resting(look, shift, display, lowest(&display)))
     }
 
     /// Where a skull is in an item frame whose flat item matrix is `frame`: the `fixed` display
@@ -972,11 +981,7 @@ impl DroppedItems {
     /// without a texture cell are skipped.
     pub fn draw(&mut self, name: &str, look: &ItemLook, mesh: &mut EntityMeshV774) {
         let ItemLook {
-            count,
-            uuid,
-            position,
-            age,
-            brightness,
+            count, brightness, ..
         } = *look;
         self.quads.clear();
         let (name, colour) = split_colour(name);
@@ -987,12 +992,12 @@ impl DroppedItems {
             return;
         };
         let sprite = &item.sprite;
-        let phase = phase_of(uuid);
         let n = copies(count);
         let shifts = copy_offsets(n);
+        let display = baked.contexts[usize::from(GROUND)];
         self.textures = Arc::clone(&sprite.textures);
         for shift in shifts.iter().take(n) {
-            let matrix = model_matrix_at(position, *shift, age, phase, sprite.model.block);
+            let matrix = resting(look, *shift, display, baked.lowest);
             push_quads(baked, item, matrix, self.viewer, &mut self.quads);
         }
         push_item(&self.quads, sprite, colour, slot, brightness, mesh);
@@ -1259,29 +1264,51 @@ mod tests {
         assert_eq!(copies(0), 1);
     }
 
+    /// A model of the unit cube cut off at `low` and `high`, displayed on the ground as `scale` and
+    /// `translation` (in pixels) say.
+    fn on_the_ground(age: f32, [low, high]: [f32; 2], scale: f32, translation: [f32; 3]) -> Mat4 {
+        let display = display_matrix(&ItemDisplay {
+            rotation: [0.0; 3],
+            translation: translation.map(|pixels| pixels / 16.0),
+            scale: [scale; 3],
+        });
+        let points = [low, high].map(|y| Vec3::new(0.5, y, 0.5));
+        let lowest = lowest_point(&display, points.into_iter()).unwrap();
+        let look = ItemLook {
+            count: 1,
+            uuid: 0,
+            position: Vec3::new(10.0, 64.0, -3.0),
+            age,
+            brightness: 1.0,
+        };
+        resting(&look, Vec3::ZERO, display, lowest)
+    }
+
     #[test]
-    fn a_flat_item_rests_on_the_ground_and_a_block_is_smaller() {
-        let origin = Vec3::new(10.0, 64.0, -3.0);
-        let flat = model_matrix(origin, 0.0, 0.0, false);
-        let low = flat.transform_point3(Vec3::new(0.5, 0.0, 0.5));
-        let high = flat.transform_point3(Vec3::new(0.5, 1.0, 0.5));
-        assert!((high.y - low.y - 0.5).abs() < 1e-5, "half a block tall");
-        assert!(
-            (low.y - (64.0 + 0.1 + REST_FIT)).abs() < 1e-5,
-            "bottom at ground + bob + rest fit"
-        );
-        assert!((low.x - 10.0).abs() < 1e-5 && (low.z + 3.0).abs() < 1e-5);
-        let block = model_matrix(origin, 0.0, 0.0, true);
-        let size = block.transform_point3(Vec3::ONE) - block.transform_point3(Vec3::ZERO);
-        assert!((size.x.abs() - 0.25).abs() < 1e-5 || (size.z.abs() - 0.25).abs() < 1e-5);
-        assert!((size.y - 0.25).abs() < 1e-5);
+    fn every_model_rests_with_its_lowest_point_at_one_height() {
+        let height = 64.0 + 0.1 + REST_FIT;
+        for (range, scale, translation) in [
+            ([0.0, 1.0], 0.5, [0.0, 2.0, 0.0]),
+            ([0.0, 1.0], 0.25, [0.0, 3.0, 0.0]),
+            ([0.0, 0.5], 0.25, [0.0, 3.0, 0.0]),
+            ([0.3, 0.7], 0.5, [0.0, 3.0, 0.0]),
+            ([-0.5, 1.5], 0.25, [2.0, 4.0, 2.0]),
+        ] {
+            let placed = on_the_ground(0.0, range, scale, translation);
+            let [low, high] = range.map(|y| placed.transform_point3(Vec3::new(0.5, y, 0.5)));
+            assert!((low.y - height).abs() < 1e-5, "{range:?}: {}", low.y);
+            assert!((high.y - low.y - scale * (range[1] - range[0])).abs() < 1e-5);
+            let aside = [translation[0], translation[2]].map(|pixels| pixels / 16.0);
+            assert!(
+                (low.x - 10.0 - aside[0]).abs() < 1e-5 && (low.z + 3.0 - aside[1]).abs() < 1e-5
+            );
+        }
     }
 
     #[test]
     fn the_model_turns_about_its_own_centre() {
-        let origin = Vec3::new(1.0, 2.0, 3.0);
-        let before = model_matrix(origin, 0.0, 0.0, false);
-        let after = model_matrix(origin, 40.0, 0.0, false);
+        let [before, after] =
+            [0.0, 40.0].map(|age| on_the_ground(age, [0.0, 1.0], 0.5, [0.0, 2.0, 0.0]));
         let centre = |m: Mat4| m.transform_point3(Vec3::splat(0.5));
         let (a, b) = (centre(before), centre(after));
         assert!((a.x - b.x).abs() < 1e-5 && (a.z - b.z).abs() < 1e-5);

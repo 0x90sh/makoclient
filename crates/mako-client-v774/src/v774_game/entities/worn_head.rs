@@ -142,6 +142,13 @@ impl Default for WornHeads {
 }
 
 impl WornHeads {
+    /// The lowest point of the skull `kind` as an item placed by `matrix`.
+    pub fn lowest(&self, kind: HeadKind, matrix: &Mat4) -> f32 {
+        let corners = self.models[kind as usize].iter().flat_map(|q| q.corners);
+        let points = corners.map(|corner| Vec3::from(corner) / 16.0);
+        super::dropped::lowest_point(matrix, points).unwrap_or_default()
+    }
+
     /// Adds the skull `kind` on a head part with the matrix `head`; `tex` is the size of its
     /// texture cell.
     #[allow(clippy::too_many_arguments)]

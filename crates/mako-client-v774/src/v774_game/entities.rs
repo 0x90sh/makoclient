@@ -3299,7 +3299,10 @@ impl EntitiesV774Client {
                 };
                 if let Some(skull) = self.dropped.skull(item) {
                     for copy in 0..5 {
-                        let Some(matrix) = self.dropped.skull_ground(item, &look, copy) else {
+                        let heads = &self.worn_heads;
+                        let lowest = |place: &Mat4| heads.lowest(skull, place);
+                        let Some(matrix) = self.dropped.skull_ground(item, &look, copy, lowest)
+                        else {
                             break;
                         };
                         self.draw_skull_item(
