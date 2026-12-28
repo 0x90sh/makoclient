@@ -329,6 +329,194 @@
   ]
  },
  {
+  "name": "by_reverse_name",
+  "stage": "play",
+  "track": true,
+  "end": 1000,
+  "end_ticks": 420,
+  "address": "127.0.0.2:25599",
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "by_false_reverse_name",
+  "stage": "play",
+  "track": true,
+  "end": 1000,
+  "end_ticks": 420,
+  "address": "127.0.0.3:25599",
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "srv_two",
+  "stage": "play",
+  "track": true,
+  "end": 1000,
+  "end_ticks": 420,
+  "address": "two.mako.test",
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "srv_two_reversed",
+  "stage": "play",
+  "track": true,
+  "end": 1000,
+  "end_ticks": 420,
+  "address": "owt.mako.test",
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
   "name": "list_srv",
   "stage": "list",
   "status": "{\"version\": {\"name\": \"Fixture 1.21.11\", \"protocol\": 774}, \"players\": {\"max\": 20, \"online\": 3}, \"description\": \"A fixture\"}",
