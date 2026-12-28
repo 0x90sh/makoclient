@@ -156,9 +156,8 @@ impl Cages {
                 Some(_) => 0.0,
                 None if near::distance_squared(at, player) > cage.range * cage.range => 0.0,
                 None => {
-                    let step = turn_in_a_tick(cage.delay);
                     cage.delay = (cage.delay - 1).max(0);
-                    step
+                    turn_in_a_tick(cage.delay)
                 }
             };
             cage.turn[1] += step;
@@ -223,7 +222,18 @@ fn spawn(
         head_yaw: 0,
         data: 0,
     });
-    let entries = data.map_or_else(Vec::new, |data| entity_data(name, data));
+    // Without ground under it a chicken would flap its wings.
+    if let Some(mob) = mobs.get_mut(id) {
+        mob.on_ground = true;
+    }
+    let mut entries = data.map_or_else(Vec::new, |data| entity_data(name, data));
+    if let (true, Some(item)) = (
+        name == "minecraft:item",
+        data.and_then(|data| stack(data.get("Item")?, registries)),
+    ) {
+        let value = EntityDataValue::ItemStack(item);
+        entries.push(EntityDataEntry { index: 8, value });
+    }
     mobs.apply_metadata(&SetEntityData {
         entity_id: id,
         entries,
