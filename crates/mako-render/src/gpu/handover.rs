@@ -64,6 +64,7 @@ impl Renderer {
             starfield: _,
             end_flash: _,
             glow_outline: _,
+            still,
             device: _,
             queue: _,
             config: _,
@@ -132,6 +133,7 @@ impl Renderer {
             upscaler: _,
         } = self;
         world.leave_game();
+        still.forget();
         ui.set_mc_font(None);
         *blur_background = false;
         *blur_look = BlurLook::default();
@@ -172,6 +174,7 @@ impl Renderer {
         self.set_camera_overlay_texture(None);
         self.set_rain_columns(&[], 0);
         self.set_bolts(&[]);
+        self.set_modern_crumbs(false);
         self.set_weather(WeatherView::default());
         self.set_sky_state(SkyState::default());
     }

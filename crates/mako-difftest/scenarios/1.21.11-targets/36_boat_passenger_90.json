@@ -1,0 +1,29 @@
+{
+ "name": "boat_passenger_90",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 90.0, "pitch": 20.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["summon minecraft:oak_boat 0.5 4 0.5 {Tags:[t]}", "summon minecraft:pig 0.5 4 2.5 {NoAI:1b,Silent:1b,Tags:[p]}"]},
+  {"tick": 2, "commands": ["ride @p mount @e[tag=t,limit=1]"]},
+  {"tick": 4, "commands": ["ride @e[tag=p,limit=1] mount @e[tag=t,limit=1]"]}
+ ],
+ "cleanup": ["ride @p dismount", "gamemode survival @p", "effect clear @p", "kill @e[type=!minecraft:player]", "fill -8 4 -8 8 12 40 minecraft:air"],
+ "steps": [
+  {"ticks": 12, "keys": ""},
+  {"ticks": 1, "keys": "C"},
+  {"ticks": 5, "keys": ""},
+  {"ticks": 1, "keys": "V"},
+  {"ticks": 5, "keys": ""},
+  {"ticks": 6, "keys": "L"},
+  {"ticks": 6, "keys": ""}
+ ]
+}

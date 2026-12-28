@@ -8,22 +8,44 @@ use std::collections::HashMap;
 use mako_protocol::v774::slot::Slot;
 use mako_world_v774::ItemRegistry;
 
-use super::save::{ItemPatch, SavedContainerV774, SavedItemV774, SavedSlotV774};
+use super::doubled::is_chest;
+use super::item_data::{Budget, from_saved, to_saved};
+use super::save::{SavedContainerV774, SavedSlotV774};
 
 pub const CHEST_SLOTS: usize = 27;
 /// `generic_9x3` in the `minecraft:menu` registry.
 pub const MENU_CHEST: i32 = 2;
+/// `generic_9x6`, for two chests that are one.
+pub const MENU_DOUBLE_CHEST: i32 = 5;
 pub const MAX_CONTAINERS: usize = 65_536;
 
 pub type BlockKey = (i32, i32, i32);
 
-/// The menu title of a block that stores items, by its short block name.
-pub fn storage_title(block: &str) -> Option<&'static str> {
-    match block {
-        "chest" | "trapped_chest" => Some("Chest"),
-        "barrel" => Some("Barrel"),
-        _ => None,
+/// What one window shows: a chest, or the right and then the left half of a double one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Storage {
+    pub first: BlockKey,
+    pub second: Option<BlockKey>,
+}
+
+impl Storage {
+    pub fn keys(self) -> impl Iterator<Item = BlockKey> {
+        std::iter::once(self.first).chain(self.second)
     }
+
+    /// The key of the window's title in the language files.
+    pub fn title(self, block: &str) -> &'static str {
+        match block {
+            "barrel" => "container.barrel",
+            _ if self.second.is_some() => "container.chestDouble",
+            _ => "container.chest",
+        }
+    }
+}
+
+/// Whether a click on the block opens its 27 places.
+pub fn stores_items(block: &str) -> bool {
+    block == "barrel" || is_chest(block)
 }
 
 #[derive(Debug, Default)]
@@ -76,29 +98,25 @@ impl ChestStore {
     }
 
     pub fn to_saved(&self, items: &ItemRegistry) -> Vec<SavedContainerV774> {
+        let mut budget = Budget::world();
         let mut saved: Vec<SavedContainerV774> = self
             .chests
             .iter()
-            .map(|(&(x, y, z), slots)| SavedContainerV774 {
-                position: [x, y, z],
-                items: slots
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(index, slot)| {
-                        let name = u16::try_from(slot.item_id)
-                            .ok()
-                            .and_then(|id| items.name(id))
-                            .filter(|_| !slot.is_empty())?;
-                        Some(SavedSlotV774 {
-                            slot: index as i64,
-                            stack: SavedItemV774 {
-                                item: name.to_string(),
-                                count: i64::from(slot.count),
-                                patch: ItemPatch::default(),
-                            },
+            .map(|(&(x, y, z), slots)| {
+                budget.next_block();
+                SavedContainerV774 {
+                    position: [x, y, z],
+                    items: slots
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(index, slot)| {
+                            Some(SavedSlotV774 {
+                                slot: index as i64,
+                                stack: to_saved(slot, items, &mut budget)?,
+                            })
                         })
-                    })
-                    .collect(),
+                        .collect(),
+                }
             })
             .filter(|container| !container.items.is_empty())
             .collect();
@@ -111,19 +129,11 @@ impl ChestStore {
         for container in saved.iter().take(MAX_CONTAINERS) {
             let mut slots = vec![Slot::empty(); CHEST_SLOTS];
             for saved_slot in &container.items {
-                let (Ok(index), Some(item), Ok(count)) = (
-                    usize::try_from(saved_slot.slot),
-                    items.index(&saved_slot.stack.item),
-                    i32::try_from(saved_slot.stack.count),
-                ) else {
-                    continue;
-                };
-                if let Some(slot) = slots.get_mut(index) {
-                    *slot = Slot {
-                        count,
-                        item_id: i32::from(item),
-                        ..Slot::empty()
-                    };
+                let slot = usize::try_from(saved_slot.slot);
+                if let Some(slot) = slot.ok().and_then(|index| slots.get_mut(index))
+                    && let Some(stack) = from_saved(&saved_slot.stack, items)
+                {
+                    *slot = stack;
                 }
             }
             let [x, y, z] = container.position;
@@ -135,6 +145,8 @@ impl ChestStore {
 
 #[cfg(test)]
 mod tests {
+    use mako_protocol::v774::slot::DataComponent;
+
     use super::*;
 
     fn items() -> ItemRegistry {
@@ -152,7 +164,8 @@ mod tests {
         slots[4] = Slot {
             count: 12,
             item_id: stone,
-            ..Slot::empty()
+            added: vec![DataComponent::Damage(3)],
+            removed: Vec::new(),
         };
         store.set((1, 2, 3), &slots);
         store.set((9, 9, 9), &[Slot::empty(), Slot::empty()]);
@@ -171,9 +184,20 @@ mod tests {
     }
 
     #[test]
-    fn only_storage_blocks_have_titles() {
-        assert_eq!(storage_title("chest"), Some("Chest"));
-        assert_eq!(storage_title("barrel"), Some("Barrel"));
-        assert_eq!(storage_title("furnace"), None);
+    fn storage_blocks_have_their_titles() {
+        let first = (0, 0, 0);
+        let one = Storage {
+            first,
+            second: None,
+        };
+        let two = Storage {
+            second: Some((1, 0, 0)),
+            ..one
+        };
+        assert_eq!(one.title("trapped_chest"), "container.chest");
+        assert_eq!(two.title("copper_chest"), "container.chestDouble");
+        assert_eq!(one.title("barrel"), "container.barrel");
+        assert!(stores_items("waxed_exposed_copper_chest"));
+        assert!(!stores_items("ender_chest") && !stores_items("furnace"));
     }
 }

@@ -17,6 +17,7 @@ pub use mako_client_base::{
 
 pub mod ride_ready;
 pub mod v774_advancements;
+pub mod v774_adventure;
 pub mod v774_ambient;
 pub mod v774_bob;
 pub mod v774_book;
@@ -34,6 +35,8 @@ pub mod v774_creative;
 pub mod v774_credits;
 pub mod v774_death;
 pub mod v774_debug;
+mod v774_debug_charts;
+mod v774_debug_options;
 mod v774_debug_world;
 pub mod v774_dialog;
 pub mod v774_displays;
@@ -44,6 +47,7 @@ pub mod v774_effect_colors;
 pub mod v774_effect_list;
 pub mod v774_effects;
 pub mod v774_elder;
+pub mod v774_end;
 pub mod v774_entity_events;
 pub mod v774_event_particles;
 mod v774_focus;
@@ -59,6 +63,7 @@ pub mod v774_hud_mods;
 pub mod v774_hurt;
 pub mod v774_icons;
 pub mod v774_item_attack;
+pub mod v774_item_looks;
 pub mod v774_item_name;
 pub mod v774_item_use;
 pub mod v774_join;
@@ -94,10 +99,13 @@ pub mod v774_shot_trails;
 #[cfg(feature = "dev")]
 pub mod v774_shots;
 #[cfg(feature = "dev")]
+mod v774_shots_items;
+#[cfg(feature = "dev")]
 mod v774_shots_snbt;
 pub mod v774_sight;
 pub mod v774_sign_text;
 pub mod v774_sounds;
+pub mod v774_special_items;
 pub mod v774_spectator_menu;
 pub mod v774_spectator_view;
 mod v774_suggest;

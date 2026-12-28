@@ -515,6 +515,9 @@ mod tests {
         });
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
         let (device, _) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+        // Background builds are skipped once the last renderer of the process, here one of another
+        // test, is gone.
+        crate::deferred::renderer_opened(wgpu::Backend::Noop);
         let color = wgpu::TextureFormat::Bgra8Unorm;
         let depth = wgpu::TextureFormat::Depth32Float;
         let uniforms = crate::frame_uniforms::FrameUniforms::new(&device);
@@ -525,12 +528,14 @@ mod tests {
         let start = std::time::Instant::now();
         while !outline.prepare(&device, &entities, (64, 32), false) {
             assert!(outline.targets.is_none());
-            assert!(start.elapsed().as_secs() < 20, "never ready");
-            std::thread::yield_now();
+            // Other tests may keep the threads that build busy for a while.
+            assert!(start.elapsed().as_secs() < 300, "never ready");
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
         assert!(outline.targets.is_some());
         let mut picture = GlowOutline::new(color, depth);
         assert!(picture.prepare(&device, &entities, (64, 32), true));
+        crate::deferred::renderer_closed();
     }
 
     #[test]

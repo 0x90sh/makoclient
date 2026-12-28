@@ -1,0 +1,113 @@
+{
+ "name": "shadow_open",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -1.5,
+  "yaw": 0.0,
+  "pitch": 25.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -4
+   ],
+   "to": [
+    12,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 3,
+   "commands": [
+    "summon minecraft:text_display -2.5 4 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "summon minecraft:text_display -1.5 4 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "summon minecraft:text_display -0.5 4 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "summon minecraft:text_display 0.5 4 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "summon minecraft:text_display 1.5 4 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "summon minecraft:text_display 2.5 4 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "summon minecraft:text_display 3.5 4 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "time set 12500"
+   ]
+  },
+  {
+   "tick": 56,
+   "commands": [
+    "time set 13000"
+   ]
+  },
+  {
+   "tick": 82,
+   "commands": [
+    "time set 13500"
+   ]
+  },
+  {
+   "tick": 108,
+   "commands": [
+    "time set 18000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 26,
+   "keys": "",
+   "screenshot": "noon"
+  },
+  {
+   "ticks": 26,
+   "keys": "",
+   "screenshot": "dusk1"
+  },
+  {
+   "ticks": 26,
+   "keys": "",
+   "screenshot": "dusk2"
+  },
+  {
+   "ticks": 26,
+   "keys": "",
+   "screenshot": "dusk3"
+  },
+  {
+   "ticks": 26,
+   "keys": "",
+   "screenshot": "night"
+  },
+  {
+   "ticks": 3,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "time set 6000"
+ ]
+}

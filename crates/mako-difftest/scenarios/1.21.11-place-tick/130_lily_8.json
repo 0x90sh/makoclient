@@ -1,0 +1,27 @@
+{
+ "name": "lily_8",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": -0.7, "yaw": 0.0, "pitch": 58.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"},
+  {"from": [-1, 3, 1], "to": [1, 3, 4], "state": "minecraft:water"},
+  {"from": [-2, 2, 0], "to": [2, 2, 5], "state": "minecraft:stone"}
+ ],
+ "hotbar": [
+  {"slot": 0, "item": "minecraft:lily_pad", "count": 16}
+ ],
+ "events": [],
+ "cleanup": ["gamemode survival @p", "kill @e[type=!minecraft:player]", "fill -8 0 -8 8 12 40 minecraft:air", "fill -8 3 -8 8 3 40 minecraft:stone"],
+ "steps": [
+  {"ticks": 4, "keys": ""},
+  {"ticks": 4, "keys": "W"},
+  {"ticks": 1, "keys": "WV"},
+  {"ticks": 12, "keys": "W"}
+ ]
+}

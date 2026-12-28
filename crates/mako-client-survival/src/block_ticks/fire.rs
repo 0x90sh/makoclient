@@ -238,6 +238,7 @@ impl BlockTicks {
 mod tests {
     use super::super::tests::{STONE, flat_world, run, ticks};
     use super::*;
+    use crate::survival::rng::Rng;
 
     const PLANKS: BlockState = BlockState::new(5, 0);
     const LOG: BlockState = BlockState::new(17, 0);
@@ -337,28 +338,40 @@ mod tests {
         assert_eq!(world.block(3, 62, 3).meta(), MAX_AGE);
     }
 
+    /// Runs `check` with the dice of eight different worlds and counts how often it was true.
+    fn rolls(check: impl Fn(Rng) -> bool) -> usize {
+        (1..=8u64)
+            .filter(|roll| check(Rng::new(roll.wrapping_mul(0x9E37_79B9_7F4A_7C15))))
+            .count()
+    }
+
     #[test]
     fn fire_spreads_over_a_wooden_floor_and_burns_it_away() {
-        let mut world = flat_world(60, 1);
-        for x in -6..=6 {
-            for z in -6..=6 {
-                world.set_block(x, 61, z, PLANKS);
+        // One fire alone goes out early in about every third world.
+        let spread = rolls(|rng| {
+            let mut world = flat_world(60, 1);
+            for x in -6..=6 {
+                for z in -6..=6 {
+                    world.set_block(x, 61, z, PLANKS);
+                }
             }
-        }
-        let mut ticks = ticks(&mut world);
-        ticks.set_difficulty(3);
-        world.set_block(0, 62, 0, BlockState::new(FIRE, 0));
-        let mut most = 0;
-        for _ in 0..40 {
-            run(&mut ticks, &mut world, 100);
-            most = most.max(fire_count(&world));
-        }
-        assert!(most > 3, "fire never spread: {most}");
-        let planks = (-6..=6)
-            .flat_map(|x| (-6..=6).map(move |z| (x, z)))
-            .filter(|&(x, z)| world.block(x, 61, z) == PLANKS)
-            .count();
-        assert!(planks < 169, "nothing burned");
+            let mut ticks = BlockTicks::with_rng(rng, 1);
+            world.track_changes();
+            ticks.set_difficulty(3);
+            world.set_block(0, 62, 0, BlockState::new(FIRE, 0));
+            let mut most = 0;
+            for _ in 0..40 {
+                run(&mut ticks, &mut world, 100);
+                most = most.max(fire_count(&world));
+            }
+            let planks = (-6..=6)
+                .flat_map(|x| (-6..=6).map(move |z| (x, z)))
+                .filter(|&(x, z)| world.block(x, 61, z) == PLANKS)
+                .count();
+            assert!(planks < 169, "nothing burned");
+            most > 3
+        });
+        assert!(spread >= 4, "fire spread in {spread} of 8 worlds");
     }
 
     #[test]
@@ -384,24 +397,31 @@ mod tests {
 
     #[test]
     fn rain_puts_out_fire_under_the_open_sky_but_not_under_a_roof() {
-        let mut world = flat_world(60, 1);
-        world.set_block(0, 61, 0, PLANKS);
-        for x in 2..=8 {
-            for z in -3..=3 {
-                world.set_block(x, 66, z, STONE);
+        let lit = |world: &World, x: i32, y: i32| world.block(x, y, 0).id() == FIRE;
+        // The fire on the plank goes out by itself in about one of fourteen worlds.
+        let kept = rolls(|rng| {
+            let mut world = flat_world(60, 1);
+            world.set_block(0, 61, 0, PLANKS);
+            for x in 2..=8 {
+                for z in -3..=3 {
+                    world.set_block(x, 66, z, STONE);
+                }
             }
-        }
-        let mut ticks = ticks(&mut world);
-        ticks.set_raining(true);
-        world.set_block(0, 62, 0, BlockState::new(FIRE, 0));
-        world.set_block(5, 61, 0, BlockState::new(FIRE, 0));
-        run(&mut ticks, &mut world, 60);
-        assert!(world.block(0, 62, 0).is_air());
-        assert_eq!(world.block(5, 61, 0).id(), FIRE);
-        ticks.set_raining(false);
-        world.set_block(0, 62, 0, BlockState::new(FIRE, 0));
-        run(&mut ticks, &mut world, 45);
-        assert_eq!(world.block(0, 62, 0).id(), FIRE);
+            let mut ticks = BlockTicks::with_rng(rng, 1);
+            world.track_changes();
+            ticks.set_raining(true);
+            world.set_block(0, 62, 0, BlockState::new(FIRE, 0));
+            world.set_block(5, 61, 0, BlockState::new(FIRE, 0));
+            run(&mut ticks, &mut world, 60);
+            assert!(world.block(0, 62, 0).is_air());
+            assert!(lit(&world, 5, 61));
+            ticks.set_raining(false);
+            world.set_block(0, 61, 0, PLANKS);
+            world.set_block(0, 62, 0, BlockState::new(FIRE, 0));
+            run(&mut ticks, &mut world, 45);
+            lit(&world, 0, 62)
+        });
+        assert!(kept >= 6, "the dry fire kept burning in {kept} of 8 worlds");
     }
 
     #[test]

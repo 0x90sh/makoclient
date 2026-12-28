@@ -1,4 +1,3 @@
-use std::cmp::Reverse;
 use std::path::Path;
 
 use serde_json::{Map, Value};
@@ -29,23 +28,18 @@ pub(crate) fn import(install: &Install, report: &mut ImportReport) {
     }
 
     let keys_allowed = install.minecraft_version.as_deref() == Some(LEGACY_VERSION);
-    let mut files: Vec<&str> = OPTION_FILES
+    let newest = OPTION_FILES
         .iter()
-        .copied()
-        .filter(|name| game.join(name).is_file())
-        .collect();
-    files.sort_by_key(|name| {
-        Reverse(
-            std::fs::metadata(game.join(name))
+        .filter_map(|name| {
+            let path = game.join(name);
+            let pairs = options::parse_pairs(&scan.text(&path, name)?);
+            let modified = std::fs::metadata(&path)
                 .and_then(|meta| meta.modified())
-                .ok(),
-        )
-    });
-    let text = files
-        .first()
-        .and_then(|name| scan.text(&game.join(name), name));
-    if let Some(text) = text {
-        let pairs = options::parse_pairs(&text);
+                .ok();
+            Some((written_by_game(&pairs), modified, pairs))
+        })
+        .max_by_key(|(by_game, modified, _)| (*by_game, *modified));
+    if let Some((_, _, pairs)) = newest {
         let mode = if keys_allowed {
             options::key_mode(&pairs)
         } else {
@@ -59,6 +53,14 @@ pub(crate) fn import(install: &Install, report: &mut ImportReport) {
     }
     report.servers = servers::read_first(&mut scan, &[(game, "servers.dat")]);
     report.unmapped.extend(scan.unmapped);
+}
+
+/// The Dawn launcher writes a short `options.txt` before each start. The game's own files also have a version or
+/// key binds, so they win over that one even when they are older.
+fn written_by_game(pairs: &[(String, String)]) -> bool {
+    pairs
+        .iter()
+        .any(|(key, _)| key == "version" || key.starts_with("key_"))
 }
 
 fn current_profile(config: &Path) -> String {

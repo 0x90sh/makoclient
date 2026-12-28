@@ -9,7 +9,7 @@ use mako_render::v774::{fire_immune, mob_model};
 use mako_world_v774::sizes::{baby_hitbox_scale, baby_metadata_index, entity_size};
 use mako_world_v774::{Entity, display};
 
-use super::{END_CRYSTAL, EntitiesV774Client, falling, hanging, passive};
+use super::{END_CRYSTAL, EntitiesV774Client, falling, hanging, holders, passive};
 use crate::v774_server_hud::entity_height;
 
 /// Values by the network id of what they describe, each made from the registry name of the id.
@@ -99,6 +99,8 @@ pub struct Kind {
     pub role: Role,
     /// A minecart: it can carry a block.
     pub cart: bool,
+    /// It carries an item as one lies on the ground.
+    pub shows_ground_item: bool,
     pub fire_immune: bool,
     baby_index: Option<u8>,
     /// The box height of a grown one and of a baby, unless its pose decides it.
@@ -126,11 +128,18 @@ impl Kind {
         } else {
             Role::Other
         };
-        let posed = matches!(
+        let varies = matches!(
             name,
-            "minecraft:player" | "minecraft:mannequin" | "minecraft:armor_stand"
+            "minecraft:player"
+                | "minecraft:mannequin"
+                | "minecraft:armor_stand"
+                | "minecraft:slime"
+                | "minecraft:magma_cube"
+                | "minecraft:phantom"
+                | "minecraft:pufferfish"
+                | "minecraft:salmon"
         );
-        let heights = (!posed).then(|| {
+        let heights = (!varies).then(|| {
             let height = entity_size(name).map_or(1.8, |size| {
                 (f64::from(size.height) * 1000.0).round() / 1000.0
             });
@@ -139,6 +148,7 @@ impl Kind {
         Self {
             role,
             cart: name.ends_with("minecart"),
+            shows_ground_item: holders::shows_ground_item(name),
             fire_immune: fire_immune(name),
             baby_index: baby_metadata_index(name),
             heights,
@@ -252,6 +262,8 @@ mod tests {
                 "minecraft:zombie",
                 "minecraft:piglin",
                 "minecraft:chicken",
+                "minecraft:phantom",
+                "minecraft:slime",
                 "minecraft:turtle",
                 "minecraft:frog",
                 "minecraft:skeleton",
