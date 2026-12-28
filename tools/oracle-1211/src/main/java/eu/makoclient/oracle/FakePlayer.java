@@ -194,7 +194,8 @@ final class FakePlayer {
 			return;
 		}
 		try {
-			Field field = Class.forName("net.minecraft.network.protocol.game." + spec.packet).getDeclaredField("STREAM_CODEC");
+			Field field = Class.forName("net.minecraft.network.protocol."
+					+ (spec.packet.contains(".") ? "" : "game.") + spec.packet).getDeclaredField("STREAM_CODEC");
 			field.setAccessible(true);
 			RegistryFriendlyByteBuf body = new RegistryFriendlyByteBuf(
 					Unpooled.wrappedBuffer(java.util.HexFormat.of().parseHex(spec.wire)), server.registryAccess());
