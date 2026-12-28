@@ -1792,6 +1792,10 @@ public final class Oracle {
 					menu.broadcastChanges();
 				});
 			}
+			if (event.send != null) {
+				Scenario.Send send = event.send;
+				server.execute(() -> sendStacks(serverPlayer(mc), send));
+			}
 			if (event.serverClose) {
 				server.execute(() -> serverPlayer(mc).closeContainer());
 			}
@@ -1861,6 +1865,31 @@ public final class Oracle {
 				Identifier.parse(name)));
 	}
 
+	private static void sendStacks(ServerPlayer player, Scenario.Send send) {
+		AbstractContainerMenu menu = send.container ? player.containerMenu : player.inventoryMenu;
+		RegistryAccess access = player.level().registryAccess();
+		if (send.kind.equals("content")) {
+			List<ItemStack> all = new ArrayList<>();
+			menu.getItems().forEach(s -> all.add(s.copy()));
+			for (Scenario.Stack spec : send.items) {
+				all.set(spec.slot, stack(spec, access));
+			}
+			player.connection.send(new net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket(
+					menu.containerId, menu.incrementStateId(), all, menu.getCarried().copy()));
+			return;
+		}
+		for (Scenario.Stack spec : send.items) {
+			ItemStack stack = stack(spec, access);
+			player.connection.send(switch (send.kind) {
+				case "slot" -> new net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket(
+						menu.containerId, menu.incrementStateId(), spec.slot, stack);
+				case "inventory" -> new net.minecraft.network.protocol.game.ClientboundSetPlayerInventoryPacket(spec.slot, stack);
+				case "cursor" -> new net.minecraft.network.protocol.game.ClientboundSetCursorItemPacket(stack);
+				default -> throw new IllegalStateException("unknown send kind " + send.kind);
+			});
+		}
+	}
+
 	private static ItemStack stack(Scenario.Stack spec, RegistryAccess registryAccess) {
 		ItemStack stack = new ItemStack(item(spec.item), spec.count);
 		for (Scenario.Ench ench : spec.ench) {
@@ -1868,6 +1897,9 @@ public final class Oracle {
 					.lookupOrThrow(Registries.ENCHANTMENT)
 					.getOrThrow(ResourceKey.create(Registries.ENCHANTMENT, Identifier.parse(ench.id)));
 			stack.enchant(holder, ench.level);
+		}
+		if (spec.maxStack != null) {
+			stack.set(DataComponents.MAX_STACK_SIZE, spec.maxStack);
 		}
 		if (spec.damage != null) {
 			stack.setDamageValue(spec.damage);
@@ -4184,6 +4216,11 @@ public final class Oracle {
 				case "loom" -> new LoomMenu(id, inventory);
 				case "cartography" -> new net.minecraft.world.inventory.CartographyTableMenu(id, inventory);
 				case "lectern" -> new LecternMenu(id);
+				case "grindstone" -> new net.minecraft.world.inventory.GrindstoneMenu(id, inventory);
+				case "stonecutter" -> new net.minecraft.world.inventory.StonecutterMenu(id, inventory);
+				case "crafter" -> new net.minecraft.world.inventory.CrafterMenu(id, inventory);
+				case "beacon" -> new net.minecraft.world.inventory.BeaconMenu(id, inventory);
+				case "shulker_box" -> new net.minecraft.world.inventory.ShulkerBoxMenu(id, inventory);
 				default -> throw new IllegalStateException("unknown window kind " + window.kind);
 			};
 			for (Scenario.Stack spec : window.items) {
