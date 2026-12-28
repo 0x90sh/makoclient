@@ -23,6 +23,8 @@ pub enum ArmUse {
     Brush,
     /// A spear, which its arm points along the look all the time.
     Spear(Option<SpearUse>),
+    /// One of two spears, the one that does not point: its arm hangs.
+    SpareSpear,
 }
 
 impl ArmUse {
@@ -33,8 +35,13 @@ impl ArmUse {
 
 /// The uses of the right and the left arm as they are drawn. If the arm `main` needs both arms, the other
 /// one only holds its item (a loaded crossbow in each hand: `1.21.11-loaded/loaded_both`, oracle run
-/// 52174125713).
+/// 52174125713). Of two spears only one points: the used one, or else that of the other arm
+/// (`1.21.11-shots-mob-spears/a_mt_more`, oracle run 52315337461).
 pub fn settled(mut uses: [ArmUse; 2], main: usize) -> [ArmUse; 2] {
+    if let [ArmUse::Spear(_), ArmUse::Spear(_)] = uses {
+        let used = matches!(uses[main], ArmUse::Spear(Some(_)));
+        uses[if used { 1 - main } else { main }] = ArmUse::SpareSpear;
+    }
     if uses[main].takes_both() {
         uses[1 - main] = ArmUse::None;
     }
@@ -84,6 +91,7 @@ pub(super) fn used_arm(
         ArmUse::Loaded => [-FRAC_PI_2 + 0.1 + pitch, out * 0.3 + yaw],
         ArmUse::Horn => [pitch - HORN_UP, out * FRAC_PI_6 + yaw],
         ArmUse::Brush => [walk * 0.5 - PI / 5.0, 0.0],
+        ArmUse::SpareSpear => [walk, 0.0],
     };
     Some([pitch, yaw, 0.0])
 }
@@ -93,6 +101,27 @@ mod tests {
     use serde_json::Value;
 
     use super::*;
+
+    /// A mannequin with a spear in each hand, right-handed (`1.21.11-shots-mob-spears/a_mt_more`, oracle
+    /// run 52315337461).
+    #[test]
+    fn only_one_of_two_spears_points() {
+        let rest = ArmUse::Spear(None);
+        let used = ArmUse::Spear(Some(SpearUse {
+            ticks: 1.0,
+            delay: 12.0,
+            dismount: 62.0,
+            knockback: 147.0,
+            damage: 237.0,
+        }));
+        for (uses, hangs) in [([rest; 2], 0), ([used, rest], 1), ([rest, used], 0)] {
+            let uses = settled(uses, 0);
+            let arm = |side| used_arm(uses, side, 0.0, [0.0; 2]).unwrap();
+            assert_eq!(arm(hangs), [0.0; 3], "{uses:?}");
+            assert!(arm(1 - hangs)[0] < -0.7, "{uses:?}");
+        }
+        assert_eq!(settled([rest, ArmUse::None], 0), [rest, ArmUse::None]);
+    }
 
     #[test]
     fn a_crossbow_in_the_main_hand_takes_the_other_arm_along() {

@@ -71,11 +71,15 @@ pub fn mob_spear(
         | "minecraft:wither_skeleton" => false,
         _ => return None,
     };
-    let stack = entity.equipment.get(&MAIN_HAND)?;
-    spear_windows(world.item_name(stack.item_id)?, stack)?;
+    let spear_in = |hand| {
+        let stack = entity.equipment.get(&hand)?;
+        spear_windows(world.item_name(stack.item_id)?, stack)
+    };
+    spear_in(MAIN_HAND)?;
     let charge = spear_in_use(world, entity, MAIN_HAND, using);
     Some(MobSpear {
-        crossed,
+        // With two spears every kind does (`1.21.11-shots-mob-spears/a_mt_*`, oracle run 52315337461).
+        crossed: crossed || spear_in(OFF_HAND).is_some(),
         used: charge.is_some(),
         using: charge.filter(|_| !left_handed),
     })
