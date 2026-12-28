@@ -1,0 +1,122 @@
+{
+ "name": "04_ground",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -14,
+    3,
+    9
+   ],
+   "to": [
+    14,
+    12,
+    9
+   ],
+   "state": "minecraft:smooth_stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 3,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:item -7.5 4.0 5.5 {Item:{id:\"minecraft:apple\",count:1},PickupDelay:32767,Age:-32768,NoGravity:1b,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item -5.5 4.0 5.5 {Item:{id:\"minecraft:bread\",count:1},PickupDelay:32767,Age:-32768,NoGravity:1b,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item -3.5 4.0 5.5 {Item:{id:\"minecraft:carrot\",count:1},PickupDelay:32767,Age:-32768,NoGravity:1b,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item -1.5 4.0 5.5 {Item:{id:\"minecraft:iron_ingot\",count:1},PickupDelay:32767,Age:-32768,NoGravity:1b,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item 0.5 4.0 5.5 {Item:{id:\"minecraft:diamond_sword\",count:1},PickupDelay:32767,Age:-32768,NoGravity:1b,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item 2.5 4.0 5.5 {Item:{id:\"minecraft:iron_pickaxe\",count:1},PickupDelay:32767,Age:-32768,NoGravity:1b,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item 4.5 4.0 5.5 {Item:{id:\"minecraft:golden_axe\",count:1},PickupDelay:32767,Age:-32768,NoGravity:1b,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item 6.5 4.0 5.5 {Item:{id:\"minecraft:book\",count:1},PickupDelay:32767,Age:-32768,NoGravity:1b,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item -7.5 5.5 7.0 {Item:{id:\"minecraft:clay_ball\",count:1},PickupDelay:32767,Age:-32768,NoGravity:1b,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item -5.5 5.5 7.0 {Item:{id:\"minecraft:leather_boots\",count:1,components:{\"minecraft:dyed_color\":3368703}},PickupDelay:32767,Age:-32768,NoGravity:1b,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item -3.5 5.5 7.0 {Item:{id:\"minecraft:potion\",count:1,components:{\"minecraft:potion_contents\":{custom_color:16720384}}},PickupDelay:32767,Age:-32768,NoGravity:1b,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item -1.5 5.5 7.0 {Item:{id:\"minecraft:stone\",count:1},PickupDelay:32767,Age:-32768,NoGravity:1b,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item 0.5 5.5 7.0 {Item:{id:\"minecraft:dirt\",count:1},PickupDelay:32767,Age:-32768,NoGravity:1b,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item 2.5 5.5 7.0 {Item:{id:\"minecraft:bookshelf\",count:1},PickupDelay:32767,Age:-32768,NoGravity:1b,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item 4.5 5.5 7.0 {Item:{id:\"minecraft:oak_planks\",count:1},PickupDelay:32767,Age:-32768,NoGravity:1b,Motion:[0.0,0.0,0.0]}",
+    "summon minecraft:item 6.5 5.5 7.0 {Item:{id:\"minecraft:emerald\",count:1},PickupDelay:32767,Age:-32768,NoGravity:1b,Motion:[0.0,0.0,0.0]}"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp @p -4.5 4.0 2.5 0.0 8.0"
+   ]
+  },
+  {
+   "tick": 145,
+   "commands": [
+    "tp @p 3.5 4.0 2.5 0.0 8.0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 140,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "left"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "right"
+  }
+ ]
+}

@@ -1,0 +1,228 @@
+{
+ "name": "02_close",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -14,
+    3,
+    9
+   ],
+   "to": [
+    14,
+    12,
+    9
+   ],
+   "state": "minecraft:smooth_stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 3,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:item_frame -7 5 8 {Facing:2b,Fixed:1b,Item:{id:\"minecraft:apple\",count:1}}",
+    "summon minecraft:item_frame -5 5 8 {Facing:2b,Fixed:1b,Item:{id:\"minecraft:bread\",count:1}}",
+    "summon minecraft:item_frame -3 5 8 {Facing:2b,Fixed:1b,Item:{id:\"minecraft:carrot\",count:1}}",
+    "summon minecraft:item_frame -1 5 8 {Facing:2b,Fixed:1b,Item:{id:\"minecraft:iron_ingot\",count:1}}",
+    "summon minecraft:item_frame 1 5 8 {Facing:2b,Fixed:1b,Item:{id:\"minecraft:diamond_sword\",count:1}}",
+    "summon minecraft:item_frame 3 5 8 {Facing:2b,Fixed:1b,Item:{id:\"minecraft:iron_pickaxe\",count:1}}",
+    "summon minecraft:item_frame 5 5 8 {Facing:2b,Fixed:1b,Item:{id:\"minecraft:golden_axe\",count:1}}",
+    "summon minecraft:item_frame 7 5 8 {Facing:2b,Fixed:1b,Item:{id:\"minecraft:book\",count:1}}"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp @p -6.5 4.0 7.3 0.0 2.0"
+   ]
+  },
+  {
+   "tick": 145,
+   "commands": [
+    "tp @p -4.5 4.0 7.3 0.0 2.0"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "tp @p -2.5 4.0 7.3 0.0 2.0"
+   ]
+  },
+  {
+   "tick": 155,
+   "commands": [
+    "tp @p -0.5 4.0 7.3 0.0 2.0"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "tp @p 1.5 4.0 7.3 0.0 2.0"
+   ]
+  },
+  {
+   "tick": 165,
+   "commands": [
+    "tp @p 3.5 4.0 7.3 0.0 2.0"
+   ]
+  },
+  {
+   "tick": 170,
+   "commands": [
+    "tp @p 5.5 4.0 7.3 0.0 2.0"
+   ]
+  },
+  {
+   "tick": 175,
+   "commands": [
+    "tp @p 7.5 4.0 7.3 0.0 2.0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 140,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0,
+   "screenshot": "apple"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0,
+   "screenshot": "bread"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0,
+   "screenshot": "carrot"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0,
+   "screenshot": "iron_ingot"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0,
+   "screenshot": "diamond_sword"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0,
+   "screenshot": "iron_pickaxe"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0,
+   "screenshot": "golden_axe"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 2.0,
+   "screenshot": "book"
+  }
+ ]
+}
