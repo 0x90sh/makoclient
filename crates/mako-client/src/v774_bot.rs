@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use mako_assets::MinecraftDir;
+use mako_physics_v774::interact::MAIN_HAND;
 use mako_physics_v774::{BlockPhysicsTable, Input, InteractionPacket, WorldCollider};
 use mako_protocol::v774::PlayEvent;
 use mako_protocol::v774::play::serverbound::{CLIENT_COMMAND_RESPAWN, ClientCommand};
@@ -405,6 +406,17 @@ impl Bot {
         }
     }
 
+    /// What the hands hold, for the log.
+    fn held_name(&self) -> String {
+        let (inventory, lookups) = (&self.world.inventory, &self.world.registries);
+        let slot = inventory.hotbar_item(self.local.selected_slot());
+        let [main, off] = [slot, inventory.offhand_item()].map(|stack| {
+            let name = (!stack.is_empty()).then(|| lookups.item_name(stack.item_id));
+            name.flatten().unwrap_or("nothing")
+        });
+        format!("{main} and {off}")
+    }
+
     fn input_of(frame: &Frame) -> Input {
         Input {
             forward: frame.input.forward,
@@ -584,6 +596,23 @@ fn flush(bot: &mut Bot, sender: &mako_protocol::v774::PlaySender) -> Result<()> 
     Ok(())
 }
 
+/// The use packets and swings of a tick in their order.
+fn clicks_of(packets: &[Outgoing]) -> String {
+    let mut clicks = String::new();
+    for packet in packets {
+        clicks.push_str(match packet {
+            Outgoing::Interact(InteractionPacket::UseItemOn(_)) => " use_item_on",
+            Outgoing::Interact(InteractionPacket::UseItem(_)) => " use_item",
+            Outgoing::Interact(InteractionPacket::Swing(swing)) if swing.hand == MAIN_HAND => {
+                " swing"
+            }
+            Outgoing::Interact(InteractionPacket::Swing(_)) => " swing_off",
+            _ => "",
+        });
+    }
+    clicks
+}
+
 fn run_tick(
     bot: &mut Bot,
     data: &Data,
@@ -628,6 +657,7 @@ fn run_tick(
         bot.local.release_use();
         bot.use_down = false;
     }
+    let using = (frame.right_held || frame.right_click).then(|| bot.held_name());
     let input = Bot::input_of(frame);
     bot.local.gather_pushers(&bot.world, &bot.name);
     let ride_before = if trace && bot.ride_ticks < RIDE_TRACE_TICKS {
@@ -662,6 +692,12 @@ fn run_tick(
         bot.steering = steered.is_some();
         bot.ride_ticks = 0;
         log::info!("steering mount {}", if bot.steering { "on" } else { "off" });
+    }
+    if let Some(item) = using {
+        let clicks = clicks_of(&bot.outgoing);
+        if !clicks.is_empty() {
+            log::info!("click with {item}:{clicks}");
+        }
     }
     for packet in bot.outgoing.drain(..) {
         if let Outgoing::PlayerCommand(command) = &packet

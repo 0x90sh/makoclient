@@ -192,6 +192,17 @@ impl HandMotion {
         side.now = 0.0;
     }
 
+    /// The last one of a stack was put into the world: the hand is empty at once and does not rise again
+    /// (`hand_fill_snow`).
+    pub fn emptied(&mut self, offhand: bool) {
+        let side = if offhand {
+            &mut self.off
+        } else {
+            &mut self.main
+        };
+        side.visible = Slot::empty();
+    }
+
     /// A use click may be about to shorten the held stack.
     pub fn allow_shrink(&mut self) {
         self.shrink = SHRINK_TICKS;
