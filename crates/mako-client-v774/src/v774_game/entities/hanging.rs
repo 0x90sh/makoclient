@@ -121,13 +121,17 @@ pub fn frame_rotation(entity: &Entity) -> i32 {
 /// each one the item is turned. All 52 compasses of `dials_frames` point like that (oracle run
 /// 52340442486).
 pub fn reading_yaw(entity: &Entity) -> f32 {
-    let wall = match facing(entity) {
+    yaw_at(facing(entity), frame_rotation(entity))
+}
+
+fn yaw_at(side: i32, turns: i32) -> f32 {
+    let wall = match side {
         3 => 180.0,
         4 => -90.0,
         5 => 90.0,
         _ => 0.0,
     };
-    wall + 45.0 * frame_rotation(entity) as f32
+    wall + 45.0 * turns as f32
 }
 
 /// The map id of a filled map stack.
@@ -473,6 +477,60 @@ mod tests {
         );
         assert_eq!(kind_of("minecraft:experience_orb"), Some(Kind::Orb));
         assert_eq!(kind_of("minecraft:item"), None);
+    }
+
+    /// Read off the pictures of `dials_frames` (oracle run 52340442486): where a frame hangs, its side,
+    /// the turns of its compass and the needle for four world spawns.
+    #[test]
+    fn compasses_in_frames_point_like_the_real_ones() {
+        use crate::v774_dynamic_icons::{DialView, Dials, WorldDials};
+        let real = [
+            (-0.5, 2.96875, 2, 0, [8, 16, 29, 7]),
+            (-0.5, -1.96875, 3, 0, [23, 0, 13, 27]),
+            (-1.96875, -0.5, 5, 0, [0, 8, 21, 3]),
+            (2.96875, -0.5, 4, 0, [16, 23, 5, 23]),
+            (-0.5, 1.5, 0, 0, [8, 16, 29, 7]),
+            (-0.5, 2.96875, 2, 1, [4, 12, 23, 3]),
+            (-0.5, -1.96875, 3, 1, [20, 27, 7, 23]),
+            (-1.96875, -0.5, 5, 1, [27, 4, 17, 31]),
+            (2.96875, -0.5, 4, 1, [12, 20, 1, 19]),
+            (0.5, 2.96875, 2, 2, [0, 8, 21, 31]),
+            (0.5, -1.96875, 3, 2, [16, 23, 5, 21]),
+            (-1.96875, 0.5, 5, 2, [23, 0, 13, 26]),
+            (2.96875, 0.5, 4, 2, [8, 16, 29, 15]),
+        ];
+        // These frames of the compass are one picture.
+        let picture = |frame: usize| match frame {
+            9 => 7,
+            24 | 25 => 23,
+            28 => 27,
+            other => other,
+        };
+        let mut dials = WorldDials::default();
+        for (phase, (x, z)) in [(100, 0), (0, 100), (-60, -80), (3, 2)]
+            .into_iter()
+            .enumerate()
+        {
+            let view = DialView {
+                dimension: "minecraft:overworld",
+                player: (0.5, 0.5),
+                yaw: 0.0,
+                day_time: 6000.0,
+                spawn: Some(("minecraft:overworld", x, z)),
+                death: None,
+            };
+            dials.update(&Dials::default(), &view);
+            for (x, z, side, turns, needle) in real {
+                let reader = ((x, z), yaw_at(side, turns));
+                let model = dials.model("minecraft:compass", || None, reader);
+                let frame = model.and_then(|name| name.rsplit('_').next()?.parse().ok());
+                assert_eq!(
+                    frame.map(picture),
+                    Some(needle[phase]),
+                    "{x} {z} {side} {turns} {phase}"
+                );
+            }
+        }
     }
 
     #[test]
