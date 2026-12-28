@@ -16,6 +16,17 @@ pub const SHEEP_SHEAR: i32 = 1380; // entity.sheep.shear
 pub const COW_MILK: i32 = 425; // entity.cow.milk
 pub const CHICKEN_EGG: i32 = 332; // entity.chicken.egg
 pub const DYE_USE: i32 = 540; // item.dye.use
+/// From the packets of `1.21.11-double-chests`.
+pub const CHEST_OPEN: i32 = 329;
+pub const CHEST_CLOSE: i32 = 327;
+pub const COPPER_CHEST_OPEN: i32 = 379;
+pub const COPPER_CHEST_CLOSE: i32 = 378;
+pub const WEATHERED_COPPER_CHEST_OPEN: i32 = 381;
+pub const WEATHERED_COPPER_CHEST_CLOSE: i32 = 380;
+pub const OXIDIZED_COPPER_CHEST_OPEN: i32 = 383;
+pub const OXIDIZED_COPPER_CHEST_CLOSE: i32 = 382;
+pub const BARREL_OPEN: i32 = 141;
+pub const BARREL_CLOSE: i32 = 140;
 pub const SHEEP_STEP: i32 = 1381; // entity.sheep.step
 pub const CHICKEN_AMBIENT: i32 = 330; // entity.chicken.ambient
 pub const CHICKEN_HURT: i32 = 333; // entity.chicken.hurt

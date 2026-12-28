@@ -1,0 +1,2452 @@
+{
+ "placed": [
+  {
+   "scene": "place_north",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 0.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003effd2cc00008c01",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_north",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 90.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f00169a3f8000003f00000000008d01",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_north",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a00008e01",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_north",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 270.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013effd2cc3f8000003f00000000008f01",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_north",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 0.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003effd2cc00009001",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=right,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=north,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_north",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 90.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f00169a3f8000003f00000000009101",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_north",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a00009201",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_north",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 270.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013effd2cc3f8000003f00000000009301",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_north",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 0.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003effd2cc00009401",
+   "before": {
+    "0 4 0": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_north",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 90.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f00169a3f8000003f00000000009501",
+   "before": {
+    "0 4 0": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_north",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a00009601",
+   "before": {
+    "0 4 0": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_north",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 270.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013effd2cc3f8000003f00000000009701",
+   "before": {
+    "0 4 0": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_north",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 0.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003effd2cc00009801",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=left,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=north,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_north",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 90.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f00169a3f8000003f00000000009901",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_north",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a00009a01",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_north",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 270.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013effd2cc3f8000003f00000000009b01",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_south",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 0.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003effd2cc0000ac01",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_south",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 90.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f00169a3f8000003f0000000000ad01",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_south",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a0000ae01",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_south",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 270.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013effd2cc3f8000003f0000000000af01",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_south",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 0.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003effd2cc0000b001",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_south",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 90.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f00169a3f8000003f0000000000b101",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_south",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a0000b201",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=left,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=south,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_south",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 270.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013effd2cc3f8000003f0000000000b301",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_south",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 0.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003effd2cc0000b401",
+   "before": {
+    "0 4 0": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_south",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 90.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f00169a3f8000003f0000000000b501",
+   "before": {
+    "0 4 0": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_south",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a0000b601",
+   "before": {
+    "0 4 0": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_south",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 270.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013effd2cc3f8000003f0000000000b701",
+   "before": {
+    "0 4 0": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_south",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 0.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003effd2cc0000b801",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_south",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 90.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f00169a3f8000003f0000000000b901",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_south",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a0000ba01",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=right,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=south,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_south",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 270.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013effd2cc3f8000003f0000000000bb01",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_west",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 0.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003effd2cc0000bc01",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_west",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 90.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f00169a3f8000003f0000000000bd01",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_west",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a0000be01",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_west",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 270.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013effd2cc3f8000003f0000000000bf01",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=right,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=west,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_west",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 0.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003effd2cc0000c001",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_west",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 90.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f00169a3f8000003f0000000000c101",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_west",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a0000c201",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_west",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 270.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013effd2cc3f8000003f0000000000c301",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_west",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 0.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003effd2cc0000c401",
+   "before": {
+    "0 4 0": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_west",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 90.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f00169a3f8000003f0000000000c501",
+   "before": {
+    "0 4 0": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_west",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a0000c601",
+   "before": {
+    "0 4 0": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_west",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 270.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013effd2cc3f8000003f0000000000c701",
+   "before": {
+    "0 4 0": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=left,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=west,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_west",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 0.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003effd2cc0000c801",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_west",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 90.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f00169a3f8000003f0000000000c901",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_west",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a0000ca01",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_west",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 270.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013effd2cc3f8000003f0000000000cb01",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_east",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 0.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003effd2cc00007c",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_east",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 90.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f00169a3f8000003f00000000007d",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=left,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=east,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_east",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a00007e",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_east",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 270.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013effd2cc3f8000003f00000000007f",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_east",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 0.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003effd2cc00008001",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_east",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 90.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f00169a3f8000003f00000000008101",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_east",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a00008201",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_east",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 270.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013effd2cc3f8000003f00000000008301",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_east",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 0.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003effd2cc00008401",
+   "before": {
+    "0 4 0": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_east",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 90.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f00169a3f8000003f00000000008501",
+   "before": {
+    "0 4 0": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=right,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=east,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_east",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a00008601",
+   "before": {
+    "0 4 0": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_east",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 270.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013effd2cc3f8000003f00000000008701",
+   "before": {
+    "0 4 0": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_east",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 0.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003effd2cc00008801",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_east",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 90.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f00169a3f8000003f00000000008901",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_east",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a00008a01",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_east",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 270.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013effd2cc3f8000003f00000000008b01",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_sneak",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 180.0,
+   "pitch": 63.93000030517578,
+   "use": "000000000000001003013f0000003f8000003f00084f00009c01",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_sneak",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 180.0,
+   "pitch": 63.93000030517578,
+   "use": "000000000000001003013f0000003f8000003f00084f00009d01",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_sneak",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 180.0,
+   "pitch": 63.93000030517578,
+   "use": "000000000000001003013f0000003f8000003f00084f00009e01",
+   "before": {
+    "0 4 0": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_sneak",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 180.0,
+   "pitch": 63.93000030517578,
+   "use": "000000000000001003013f0000003f8000003f00084f00009f01",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_sneak",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 270.0,
+   "pitch": 63.93000030517578,
+   "use": "000000000000001003013effef623f8000003f0000000000a001",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_sneak",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 270.0,
+   "pitch": 63.93000030517578,
+   "use": "000000000000001003013effef623f8000003f0000000000a101",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_sneak",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 270.0,
+   "pitch": 63.93000030517578,
+   "use": "000000000000001003013effef623f8000003f0000000000a201",
+   "before": {
+    "0 4 0": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_sneak",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 270.0,
+   "pitch": 63.93000030517578,
+   "use": "000000000000001003013effef623f8000003f0000000000a301",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_sneak",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 0.0,
+   "pitch": 63.93000030517578,
+   "use": "000000000000001003013f0000003f8000003effef620000a401",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_sneak",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 0.0,
+   "pitch": 63.93000030517578,
+   "use": "000000000000001003013f0000003f8000003effef620000a501",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_sneak",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 0.0,
+   "pitch": 63.93000030517578,
+   "use": "000000000000001003013f0000003f8000003effef620000a601",
+   "before": {
+    "0 4 0": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_sneak",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 0.0,
+   "pitch": 63.93000030517578,
+   "use": "000000000000001003013f0000003f8000003effef620000a701",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_sneak",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 90.0,
+   "pitch": 63.93000030517578,
+   "use": "000000000000001003013f00084f3f8000003f0000000000a801",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_sneak",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 90.0,
+   "pitch": 63.93000030517578,
+   "use": "000000000000001003013f00084f3f8000003f0000000000a901",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_sneak",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 90.0,
+   "pitch": 63.93000030517578,
+   "use": "000000000000001003013f00084f3f8000003f0000000000aa01",
+   "before": {
+    "0 4 0": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "place_sneak",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 90.0,
+   "pitch": 63.93000030517578,
+   "use": "000000000000001003013f00084f3f8000003f0000000000ab01",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "against_north",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 180.0,
+   "pitch": 59.9900016784668,
+   "use": "000000000000001004033f0000003effbcf83f70000000000d",
+   "before": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "against_north",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 230.0,
+   "pitch": 59.9900016784668,
+   "use": "000000000000001004033effd4293f0014c93f70000000000e",
+   "before": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "against_north",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 130.0,
+   "pitch": 59.9900016784668,
+   "use": "000000000000001004033f0006463f00000a3f70000000000f",
+   "before": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "against_north",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 270.0,
+   "pitch": 59.9900016784668,
+   "use": "000000000000001004043d8000003effbcf83f000000000010",
+   "before": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=right,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=north,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "against_north",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 320.0,
+   "pitch": 59.9900016784668,
+   "use": "000000000000001004043d8000003f0014c93effd429000011",
+   "before": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=right,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=north,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "against_north",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 220.0,
+   "pitch": 59.9900016784668,
+   "use": "000000000000001004043d8000003f00000a3f000646000012",
+   "before": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=right,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=north,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "against_north",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 0.0,
+   "pitch": 59.9900016784668,
+   "use": "000000000000001004023f0000003effbcf83d800000000013",
+   "before": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "against_north",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 50.0,
+   "pitch": 59.9900016784668,
+   "use": "000000000000001004023f000cbd3f00000a3d800000000014",
+   "before": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "against_north",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 310.0,
+   "pitch": 59.9900016784668,
+   "use": "000000000000001004023efff3743f00000a3d800000000015",
+   "before": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "against_north",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 90.0,
+   "pitch": 59.9900016784668,
+   "use": "000000000000001004053f7000003effbcf83f000000000016",
+   "before": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=left,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=north,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "against_north",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 140.0,
+   "pitch": 59.9900016784668,
+   "use": "000000000000001004053f7000003f0014c93f0015ec000017",
+   "before": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=left,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=north,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "against_north",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 40.0,
+   "pitch": 59.9900016784668,
+   "use": "000000000000001004053f7000003f00000a3effe685000018",
+   "before": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=left,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=north,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "against_east",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 230.0,
+   "pitch": 59.9900016784668,
+   "use": "000000004000002003013f7273363f8000003ea5bd78000002",
+   "before": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "against_east",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 130.0,
+   "pitch": 59.9900016784668,
+   "use": "000000000000001004033f0006463f00000a3f700000000003",
+   "before": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=left,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=east,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "against_east",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 270.0,
+   "pitch": 59.9900016784668,
+   "use": "000000000000001004043d8000003effbcf83f000000000004",
+   "before": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "against_east",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 320.0,
+   "pitch": 59.9900016784668,
+   "use": "000000000000001004043d8000003f0014c93effd429000005",
+   "before": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "against_east",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 220.0,
+   "pitch": 59.9900016784668,
+   "use": "000000000000001004043d8000003f00000a3f000646000006",
+   "before": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "against_east",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 0.0,
+   "pitch": 59.9900016784668,
+   "use": "000000000000001004023f0000003effbcf83d800000000007",
+   "before": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=right,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=east,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "against_east",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 50.0,
+   "pitch": 59.9900016784668,
+   "use": "000000000000001004023f000cbd3f00000a3d800000000008",
+   "before": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=right,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=east,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "against_east",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 310.0,
+   "pitch": 59.9900016784668,
+   "use": "000000000000001004023efff3743f00000a3d800000000009",
+   "before": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=right,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=east,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "against_east",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 90.0,
+   "pitch": 59.9900016784668,
+   "use": "000000000000001004053f7000003effbcf83f00000000000a",
+   "before": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "against_east",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 140.0,
+   "pitch": 59.9900016784668,
+   "use": "000000000000001004053f7000003f0014c93f0015ec00000b",
+   "before": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "against_east",
+   "held": "minecraft:chest",
+   "sneaking": true,
+   "yaw": 40.0,
+   "pitch": 59.9900016784668,
+   "use": "000000000000001004053f7000003f00000a3effe68500000c",
+   "before": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:trapped_chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a00005a",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:trapped_chest[facing=south,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:trapped_chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a00005b",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:trapped_chest[facing=south,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a00005c",
+   "before": {
+    "-1 4 1": "minecraft:trapped_chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:trapped_chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a00005d",
+   "before": {
+    "1 4 1": "minecraft:trapped_chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:trapped_chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:trapped_chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a00005e",
+   "before": {
+    "-1 4 1": "minecraft:trapped_chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:trapped_chest[facing=south,type=left,waterlogged=false]",
+    "-1 4 1": "minecraft:trapped_chest[facing=south,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:trapped_chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a00005f",
+   "before": {
+    "1 4 1": "minecraft:trapped_chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:trapped_chest[facing=south,type=right,waterlogged=false]",
+    "1 4 1": "minecraft:trapped_chest[facing=south,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:copper_chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a000060",
+   "before": {
+    "-1 4 1": "minecraft:copper_chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:copper_chest[facing=south,type=left,waterlogged=false]",
+    "-1 4 1": "minecraft:copper_chest[facing=south,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:copper_chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a000061",
+   "before": {
+    "1 4 1": "minecraft:copper_chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:copper_chest[facing=south,type=right,waterlogged=false]",
+    "1 4 1": "minecraft:copper_chest[facing=south,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:exposed_copper_chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a000062",
+   "before": {
+    "-1 4 1": "minecraft:copper_chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:copper_chest[facing=south,type=left,waterlogged=false]",
+    "-1 4 1": "minecraft:copper_chest[facing=south,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:exposed_copper_chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a000063",
+   "before": {
+    "1 4 1": "minecraft:copper_chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:copper_chest[facing=south,type=right,waterlogged=false]",
+    "1 4 1": "minecraft:copper_chest[facing=south,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:copper_chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a000064",
+   "before": {
+    "-1 4 1": "minecraft:oxidized_copper_chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:copper_chest[facing=south,type=left,waterlogged=false]",
+    "-1 4 1": "minecraft:copper_chest[facing=south,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:copper_chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a000065",
+   "before": {
+    "1 4 1": "minecraft:oxidized_copper_chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:copper_chest[facing=south,type=right,waterlogged=false]",
+    "1 4 1": "minecraft:copper_chest[facing=south,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:exposed_copper_chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a000066",
+   "before": {
+    "-1 4 1": "minecraft:weathered_copper_chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:exposed_copper_chest[facing=south,type=left,waterlogged=false]",
+    "-1 4 1": "minecraft:exposed_copper_chest[facing=south,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:exposed_copper_chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a000067",
+   "before": {
+    "1 4 1": "minecraft:weathered_copper_chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:exposed_copper_chest[facing=south,type=right,waterlogged=false]",
+    "1 4 1": "minecraft:exposed_copper_chest[facing=south,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:waxed_copper_chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a000068",
+   "before": {
+    "-1 4 1": "minecraft:copper_chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:copper_chest[facing=south,type=left,waterlogged=false]",
+    "-1 4 1": "minecraft:copper_chest[facing=south,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:waxed_copper_chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a000069",
+   "before": {
+    "1 4 1": "minecraft:copper_chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:copper_chest[facing=south,type=right,waterlogged=false]",
+    "1 4 1": "minecraft:copper_chest[facing=south,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:copper_chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a00006a",
+   "before": {
+    "-1 4 1": "minecraft:waxed_copper_chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:copper_chest[facing=south,type=left,waterlogged=false]",
+    "-1 4 1": "minecraft:copper_chest[facing=south,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:copper_chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a00006b",
+   "before": {
+    "1 4 1": "minecraft:waxed_copper_chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:copper_chest[facing=south,type=right,waterlogged=false]",
+    "1 4 1": "minecraft:copper_chest[facing=south,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:waxed_copper_chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a00006c",
+   "before": {
+    "-1 4 1": "minecraft:waxed_exposed_copper_chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:waxed_copper_chest[facing=south,type=left,waterlogged=false]",
+    "-1 4 1": "minecraft:waxed_copper_chest[facing=south,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:waxed_copper_chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a00006d",
+   "before": {
+    "1 4 1": "minecraft:waxed_exposed_copper_chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:waxed_copper_chest[facing=south,type=right,waterlogged=false]",
+    "1 4 1": "minecraft:waxed_copper_chest[facing=south,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a00006e",
+   "before": {
+    "-1 4 1": "minecraft:copper_chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:copper_chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a00006f",
+   "before": {
+    "1 4 1": "minecraft:copper_chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:copper_chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:copper_chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a000070",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:copper_chest[facing=south,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:copper_chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a000071",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:copper_chest[facing=south,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:ender_chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a000072",
+   "before": {
+    "-1 4 1": "minecraft:ender_chest[facing=south,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:ender_chest[facing=south,waterlogged=false]",
+    "-1 4 1": "minecraft:ender_chest[facing=south,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:ender_chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a000073",
+   "before": {
+    "1 4 1": "minecraft:ender_chest[facing=south,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:ender_chest[facing=south,waterlogged=false]",
+    "1 4 1": "minecraft:ender_chest[facing=south,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:barrel",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a000074",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:barrel[facing=up,open=false]",
+    "-1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "kinds",
+   "held": "minecraft:barrel",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a000075",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:barrel[facing=up,open=false]",
+    "1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "between",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a000019",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=left,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=south,type=right,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "between",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a00001a",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=south,type=left,waterlogged=false]",
+    "-2 4 1": "minecraft:chest[facing=south,type=right,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=south,type=left,waterlogged=false]",
+    "-2 4 1": "minecraft:chest[facing=south,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "between",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a00001b",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=south,type=right,waterlogged=false]",
+    "-2 4 1": "minecraft:chest[facing=south,type=left,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=south,type=right,waterlogged=false]",
+    "-2 4 1": "minecraft:chest[facing=south,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "between",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a00001c",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=south,type=left,waterlogged=false]",
+    "2 4 1": "minecraft:chest[facing=south,type=right,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=south,type=left,waterlogged=false]",
+    "2 4 1": "minecraft:chest[facing=south,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "between",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 180.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003f00169a00001d",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=south,type=right,waterlogged=false]",
+    "2 4 1": "minecraft:chest[facing=south,type=left,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=south,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=south,type=right,waterlogged=false]",
+    "2 4 1": "minecraft:chest[facing=south,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "between",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 270.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013effd2cc3f8000003f00000000001e",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=west,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=left,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=west,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "between",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 270.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013effd2cc3f8000003f00000000001f",
+   "before": {
+    "0 4 0": "minecraft:chest[facing=west,type=left,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=west,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "between",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 270.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013effd2cc3f8000003f000000000020",
+   "before": {
+    "0 4 0": "minecraft:chest[facing=west,type=right,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=west,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "between",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 270.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013effd2cc3f8000003f000000000021",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=west,type=left,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=west,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "between",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 270.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013effd2cc3f8000003f000000000022",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=west,type=right,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=west,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=west,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "between",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 0.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003effd2cc000023",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=left,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=north,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "between",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 0.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003effd2cc000024",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=north,type=left,waterlogged=false]",
+    "2 4 1": "minecraft:chest[facing=north,type=right,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=north,type=left,waterlogged=false]",
+    "2 4 1": "minecraft:chest[facing=north,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "between",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 0.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003effd2cc000025",
+   "before": {
+    "1 4 1": "minecraft:chest[facing=north,type=right,waterlogged=false]",
+    "2 4 1": "minecraft:chest[facing=north,type=left,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "1 4 1": "minecraft:chest[facing=north,type=right,waterlogged=false]",
+    "2 4 1": "minecraft:chest[facing=north,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "between",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 0.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003effd2cc000026",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=north,type=left,waterlogged=false]",
+    "-2 4 1": "minecraft:chest[facing=north,type=right,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=north,type=left,waterlogged=false]",
+    "-2 4 1": "minecraft:chest[facing=north,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "between",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 0.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f0000003f8000003effd2cc000027",
+   "before": {
+    "-1 4 1": "minecraft:chest[facing=north,type=right,waterlogged=false]",
+    "-2 4 1": "minecraft:chest[facing=north,type=left,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+    "-1 4 1": "minecraft:chest[facing=north,type=right,waterlogged=false]",
+    "-2 4 1": "minecraft:chest[facing=north,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "between",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 90.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f00169a3f8000003f000000000028",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=left,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=east,type=right,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=east,type=single,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "between",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 90.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f00169a3f8000003f000000000029",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=east,type=left,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=east,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "between",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 90.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f00169a3f8000003f00000000002a",
+   "before": {
+    "0 4 2": "minecraft:chest[facing=east,type=right,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "0 4 2": "minecraft:chest[facing=east,type=right,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "between",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 90.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f00169a3f8000003f00000000002b",
+   "before": {
+    "0 4 0": "minecraft:chest[facing=east,type=left,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=east,type=left,waterlogged=false]"
+   }
+  },
+  {
+   "scene": "between",
+   "held": "minecraft:chest",
+   "sneaking": false,
+   "yaw": 90.0,
+   "pitch": 66.16000366210938,
+   "use": "000000000000001003013f00169a3f8000003f00000000002c",
+   "before": {
+    "0 4 0": "minecraft:chest[facing=east,type=right,waterlogged=false]"
+   },
+   "after": {
+    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]",
+    "0 4 0": "minecraft:chest[facing=east,type=right,waterlogged=false]"
+   }
+  }
+ ],
+ "tops": {
+  "shut": [
+   "stone",
+   "barrier",
+   "slime_block",
+   "soul_sand",
+   "mud",
+   "packed_mud",
+   "shulker_box",
+   "note_block",
+   "jukebox",
+   "crafting_table",
+   "furnace",
+   "dispenser",
+   "melon",
+   "pumpkin",
+   "hay_block",
+   "packed_ice",
+   "blue_ice",
+   "bedrock",
+   "dirt",
+   "grass_block",
+   "podzol",
+   "sand",
+   "gravel",
+   "snow_block",
+   "white_wool",
+   "spawner",
+   "chiseled_bookshelf",
+   "bookshelf",
+   "target",
+   "mangrove_roots",
+   "muddy_mangrove_roots",
+   "moss_block",
+   "budding_amethyst",
+   "amethyst_block",
+   "respawn_anchor",
+   "oak_slab[type=double]",
+   "vault",
+   "trial_spawner",
+   "crafter",
+   "sculk",
+   "sculk_catalyst",
+   "bee_nest",
+   "honeycomb_block",
+   "jack_o_lantern",
+   "carved_pumpkin",
+   "shroomlight",
+   "ochre_froglight",
+   "redstone_lamp",
+   "redstone_lamp[lit=true]",
+   "obsidian",
+   "crying_obsidian",
+   "magma_block",
+   "netherrack",
+   "nether_wart_block",
+   "bone_block",
+   "coal_block",
+   "iron_block",
+   "copper_block",
+   "oak_log",
+   "oak_planks",
+   "bricks",
+   "stone_bricks",
+   "quartz_block",
+   "prismarine",
+   "purpur_block",
+   "end_stone",
+   "brown_mushroom_block",
+   "sponge",
+   "wet_sponge",
+   "coal_ore",
+   "redstone_ore",
+   "clay",
+   "terracotta",
+   "white_glazed_terracotta",
+   "white_concrete",
+   "white_concrete_powder",
+   "dried_kelp_block",
+   "barrel",
+   "smoker",
+   "loom",
+   "cartography_table",
+   "fletching_table",
+   "smithing_table",
+   "command_block",
+   "structure_block",
+   "jigsaw",
+   "lodestone",
+   "creaking_heart",
+   "resin_block",
+   "pale_moss_block",
+   "infested_stone",
+   "suspicious_sand",
+   "reinforced_deepslate",
+   "bamboo_block",
+   "calcite",
+   "tuff"
+  ],
+  "open": [
+   "glass",
+   "oak_slab[type=bottom]",
+   "oak_slab[type=top]",
+   "oak_stairs",
+   "oak_stairs[half=top]",
+   "chest",
+   "oak_leaves",
+   "oak_fence",
+   "torch",
+   "white_carpet",
+   "oak_trapdoor",
+   "oak_trapdoor[half=top]",
+   "hopper",
+   "piston",
+   "sea_lantern",
+   "ice",
+   "snow[layers=8]",
+   "tinted_glass",
+   "redstone_block",
+   "farmland",
+   "water",
+   "cobweb",
+   "oak_sign",
+   "enchanting_table",
+   "glowstone",
+   "dirt_path",
+   "farmland",
+   "honey_block",
+   "observer",
+   "beacon",
+   "tnt[unstable=false]",
+   "end_portal_frame",
+   "frosted_ice",
+   "cauldron",
+   "composter",
+   "scaffolding",
+   "azalea",
+   "copper_grate",
+   "copper_bulb",
+   "lectern",
+   "decorated_pot",
+   "heavy_core",
+   "sculk_sensor",
+   "chorus_flower",
+   "chorus_plant",
+   "cactus",
+   "brewing_stand",
+   "anvil",
+   "bell",
+   "stonecutter",
+   "grindstone",
+   "light",
+   "moving_piston",
+   "piston[extended=true]",
+   "sticky_piston",
+   "white_stained_glass",
+   "dragon_egg",
+   "sculk_shrieker"
+  ]
+ }
+}

@@ -4,6 +4,7 @@ use mako_physics_v774::{Direction, is_full_of_water, one_more, snow_layer_target
 use mako_protocol::v774::play::BlockPos;
 use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState, RegistryLookups};
 
+use super::doubled::{self, is_chest};
 use super::joined::join;
 use super::turned::{another_face, turned};
 use super::world::ServerWorld;
@@ -173,7 +174,7 @@ fn scaffolding_target(
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Horizontal {
+pub(super) enum Horizontal {
     North,
     East,
     South,
@@ -181,7 +182,13 @@ enum Horizontal {
 }
 
 impl Horizontal {
-    fn name(self) -> &'static str {
+    pub(super) const ALL: [Self; 4] = [Self::North, Self::East, Self::South, Self::West];
+
+    pub(super) fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|side| side.name() == name)
+    }
+
+    pub(super) fn name(self) -> &'static str {
         match self {
             Self::North => "north",
             Self::East => "east",
@@ -190,7 +197,7 @@ impl Horizontal {
         }
     }
 
-    fn offset(self) -> (i32, i32) {
+    pub(super) fn offset(self) -> (i32, i32) {
         match self {
             Self::North => (0, -1),
             Self::East => (1, 0),
@@ -199,7 +206,7 @@ impl Horizontal {
         }
     }
 
-    fn opposite(self) -> Self {
+    pub(super) fn opposite(self) -> Self {
         match self {
             Self::North => Self::South,
             Self::East => Self::West,
@@ -208,7 +215,7 @@ impl Horizontal {
         }
     }
 
-    fn left(self) -> Self {
+    pub(super) fn left(self) -> Self {
         match self {
             Self::North => Self::West,
             Self::East => Self::North,
@@ -217,7 +224,7 @@ impl Horizontal {
         }
     }
 
-    fn right(self) -> Self {
+    pub(super) fn right(self) -> Self {
         self.left().opposite()
     }
 
@@ -250,7 +257,7 @@ fn face_offset(face: i32) -> Option<(i32, i32, i32)> {
     }
 }
 
-fn horizontal_face(face: i32) -> Option<Horizontal> {
+pub(super) fn horizontal_face(face: i32) -> Option<Horizontal> {
     match face {
         2 => Some(Horizontal::North),
         3 => Some(Horizontal::South),
@@ -1246,6 +1253,11 @@ fn resolve_family(
         bamboo(registry, world, base, target)
     } else if name == "big_dripleaf" {
         big_dripleaf(registry, world, base, target, yaw)
+    } else if is_chest(name) {
+        let state = turned(registry, tags, world, base, click)?;
+        free(registry, world, target).then(|| Placement {
+            cells: doubled::place(registry, world, state, click),
+        })
     } else {
         let state = turned(registry, tags, world, base, click)?;
         single(registry, world, target, state)

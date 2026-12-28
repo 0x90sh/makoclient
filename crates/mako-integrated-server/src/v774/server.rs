@@ -18,6 +18,7 @@ use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{BlockState, menu_index_to_player_inventory_slot};
 
 mod farm;
+mod lids;
 
 use super::chests::ChestStore;
 use super::items::{ItemDrop, ItemEntities};
@@ -356,6 +357,7 @@ struct State {
     mobs: Mobs,
     physics: mako_physics_v774::BlockPhysicsTable,
     weather: Weather,
+    lids: lids::Lids,
 }
 
 impl State {
@@ -1093,6 +1095,7 @@ impl State {
 
     fn tick(&mut self) {
         self.tick += 1;
+        self.update_lids(true);
         self.world_age += 1;
         self.time_of_day += 1;
         let events: Vec<Vec<u8>> = self
@@ -1248,13 +1251,20 @@ impl State {
                     },
                 );
             }
-            Inbound::Packet(id, payload) => self.packet(id, &payload),
-            Inbound::Close(id) => self.leave(id),
+            Inbound::Packet(id, payload) => {
+                self.packet(id, &payload);
+                self.update_lids(false);
+            }
+            Inbound::Close(id) => {
+                self.leave(id);
+                self.update_lids(false);
+            }
             Inbound::SetBlock(pos, state) => drop(self.set_block(pos, state)),
             Inbound::GetBlock(x, y, z, reply) => {
                 let _ = reply.send(self.world.block(x, y, z));
             }
             Inbound::Shutdown => {
+                self.shut_lids();
                 // Nobody may stay in bed: the saved bed would count as taken for ever.
                 for peer in self.peers.values_mut() {
                     let _ = peer.session.wake(&mut self.world, &mut Output::default());
@@ -1300,6 +1310,7 @@ fn thread_main(
         world_age: 0,
         time_of_day: 0,
         weather: Weather::new(Default::default(), 0),
+        lids: lids::Lids::new(),
     };
     if let Some(target) = &state.save {
         state.mobs.restore(&target.mobs);
@@ -1365,6 +1376,7 @@ mod tests {
             world_age: 0,
             time_of_day: 13_000,
             weather: Weather::new(Default::default(), 0),
+            lids: lids::Lids::new(),
         }
     }
 
