@@ -2404,25 +2404,22 @@ fn load_text_font(
         .and_then(|index| dir.asset_store(&index))
         .ok()
         .map(|store| store.with_packs(packs.to_vec()));
-    let mut json_left = mako_render::mc_font::MAX_FONT_JSON_BYTES;
+    let mut reads = mako_render::mc_font::PackReads::default();
     let mut read = |path: &str| -> Option<Vec<u8>> {
         let name = path.strip_prefix("assets/");
-        let from_store = |name: Option<&str>| store.as_ref()?.read(name?).ok();
+        let from_assets = |reads: &mut mako_render::mc_font::PackReads| {
+            let (store, name) = store.as_ref().zip(name)?;
+            reads.file(|| store.read(name))
+        };
         if path.ends_with(".json") {
-            // A pack may name the same large file again and again.
-            if json_left == 0 {
-                return None;
-            }
             // Every pack's font file adds to the ones below it. Both lists end with the same
             // packs; the asset index comes first when it has the file itself.
             let assets = store
                 .as_ref()
                 .zip(name)
-                .and_then(|(store, name)| store.read_layers(name).ok())
+                .map(|(store, name)| reads.json(|| store.read_layers(name)))
                 .unwrap_or_default();
-            let own = jar.read_layers(path).unwrap_or_default();
-            let read: usize = own.iter().chain(&assets).map(Vec::len).sum();
-            json_left = json_left.saturating_sub(read);
+            let own = reads.json(|| jar.read_layers(path));
             let layers = if own.len() > assets.len() {
                 own
             } else {
@@ -2431,14 +2428,14 @@ fn load_text_font(
             return mako_render::mc_font::merge_layers(&layers);
         }
         if font_file_comes_from_assets(path)
-            && let Some(bytes) = from_store(name)
+            && let Some(bytes) = from_assets(&mut reads)
         {
             return Some(bytes);
         }
-        if let Ok(bytes) = jar.read(path) {
+        if let Some(bytes) = reads.file(|| jar.read(path)) {
             return Some(bytes);
         }
-        from_store(name)
+        from_assets(&mut reads)
     };
     let font = mako_render::McFont::load(&mut read);
     match &font {

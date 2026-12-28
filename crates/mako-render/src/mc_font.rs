@@ -19,7 +19,10 @@ const MAX_HEX_BYTES: u64 = 64 * 1024 * 1024;
 /// The largest font JSON file that is read. The game's own have a few KiB.
 const MAX_JSON_BYTES: usize = 4 * 1024 * 1024;
 /// The most bytes of font JSON files that loading one font may read out of the packs.
-pub const MAX_FONT_JSON_BYTES: usize = 64 * 1024 * 1024;
+const MAX_FONT_JSON_BYTES: usize = 64 * 1024 * 1024;
+/// How many files may fail while they are read before loading one font reads nothing more. A broken
+/// file can cost as much as a whole one, and a pack may name it again and again.
+const MAX_FAILED_READS: usize = 16;
 /// The most font files one font may pull in through references.
 const MAX_FONT_FILES: usize = 1024;
 /// The most bytes the pictures and `.hex` files of one font may take: the files as they are read,
@@ -92,6 +95,53 @@ pub struct Entry {
 
 fn first_char(value: &serde_json::Value) -> Option<char> {
     value.as_str()?.chars().next()
+}
+
+/// What loading one font may still read out of the packs.
+pub struct PackReads {
+    json_left: usize,
+    failures_left: usize,
+}
+
+impl Default for PackReads {
+    fn default() -> Self {
+        Self {
+            json_left: MAX_FONT_JSON_BYTES,
+            failures_left: MAX_FAILED_READS,
+        }
+    }
+}
+
+impl PackReads {
+    /// Runs `read` unless too many files have failed. A missing file is no failure.
+    pub fn file<T>(&mut self, read: impl FnOnce() -> mako_assets::Result<T>) -> Option<T> {
+        if self.failures_left == 0 {
+            return None;
+        }
+        match read() {
+            Ok(file) => Some(file),
+            Err(mako_assets::Error::MissingFile(_)) => None,
+            Err(error) => {
+                self.failures_left -= 1;
+                log::warn!("a font file cannot be read: {error}");
+                None
+            }
+        }
+    }
+
+    /// The same font JSON file out of every pack, bottom to top.
+    pub fn json(
+        &mut self,
+        read: impl FnOnce() -> mako_assets::Result<Vec<Vec<u8>>>,
+    ) -> Vec<Vec<u8>> {
+        if self.json_left == 0 {
+            return Vec::new();
+        }
+        let layers = self.file(read).unwrap_or_default();
+        let bytes = layers.iter().map(Vec::len).sum();
+        self.json_left = self.json_left.saturating_sub(bytes);
+        layers
+    }
 }
 
 /// One font file out of the same file of several resource packs, given bottom to top. The real
@@ -1169,6 +1219,41 @@ mod tests {
         };
         assert!(McFont::load_font("test:default", &mut read, FilterOptions::default()).is_none());
         assert_eq!(reads, MAX_FONT_FILES);
+    }
+
+    #[test]
+    fn a_font_stops_reading_after_many_broken_files() {
+        let broken = || Err::<Vec<u8>, _>(mako_assets::Error::InvalidResourcePack("broken"));
+        let missing = || Err::<Vec<u8>, _>(mako_assets::Error::MissingFile("a".into()));
+        let mut reads = PackReads::default();
+        for _ in 0..100 {
+            assert_eq!(reads.file(missing), None);
+        }
+        assert_eq!(reads.file(|| Ok(1)), Some(1), "missing files are normal");
+        let mut tried = 0;
+        for _ in 0..100 {
+            reads.file(|| {
+                tried += 1;
+                broken()
+            });
+        }
+        assert_eq!(tried, MAX_FAILED_READS);
+        assert_eq!(reads.file(|| Ok(1)), None);
+        assert!(reads.json(|| Ok(vec![vec![b' ']])).is_empty());
+    }
+
+    #[test]
+    fn a_font_reads_a_limited_amount_of_json() {
+        let mut reads = PackReads::default();
+        let mut tried = 0;
+        for _ in 0..100 {
+            reads.json(|| {
+                tried += 1;
+                Ok(vec![vec![b' '; MAX_JSON_BYTES]; 2])
+            });
+        }
+        assert_eq!(tried, MAX_FONT_JSON_BYTES / MAX_JSON_BYTES / 2);
+        assert_eq!(reads.file(|| Ok(1)), Some(1), "other files are not JSON");
     }
 
     #[test]
