@@ -199,7 +199,7 @@ impl Lids {
         mesh: &mut EntityMeshV774,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
-        debug_assert!(usize::from(lid_end()) <= usize::from(SHEET_SLOTS));
+        debug_assert!(usize::from(lid_start()) + CELLS <= usize::from(SHEET_SLOTS));
         let origin = mesh.origin();
         self.cells.frame += 1;
         for (&at, active) in &self.active {
@@ -265,7 +265,7 @@ mod tests {
 
     #[test]
     fn the_cells_fit_in_the_sheet() {
-        assert!(usize::from(lid_end()) <= usize::from(SHEET_SLOTS));
+        assert!(usize::from(lid_start()) + CELLS <= usize::from(SHEET_SLOTS));
     }
 
     #[test]
