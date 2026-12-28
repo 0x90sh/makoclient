@@ -97,6 +97,8 @@ struct Bot {
     use_down: bool,
     ready_ticks: u32,
     chunks: usize,
+    /// Only in routes that act in windows: in the others a window the server opens stops nothing.
+    windows: Option<Windows>,
     /// Ticks since the last Respawn while the column under the player is still missing.
     terrain_wait: Option<u32>,
     trace: bool,
@@ -105,8 +107,6 @@ struct Bot {
     ride_ticks: u32,
     /// The current dimension type's `ultrawarm` flag, given to the player on join.
     ultrawarm: bool,
-    /// Only in routes that act in windows: in the others a window the server opens stops nothing.
-    windows: Option<Windows>,
 }
 
 impl mouse_look::Frame for Bot {
@@ -138,12 +138,12 @@ impl Bot {
             use_down: false,
             ready_ticks: 0,
             chunks: 0,
+            windows: None,
             terrain_wait: None,
             trace: false,
             steering: false,
             ride_ticks: 0,
             ultrawarm: false,
-            windows: None,
         }
     }
 

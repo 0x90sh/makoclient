@@ -14,6 +14,7 @@ use mako_client_v774::v774_containers::{
     ContainerPacket, ContainerScreen, ContainerTextures, PlayerView, swings,
 };
 use mako_client_v774::v774_edit::Mods;
+use mako_client_v774::v774_hud::{inventory_origin, inventory_slot_at};
 use mako_client_v774::v774_menu_keys::BoundInput;
 use mako_protocol::Packet;
 use mako_protocol::v774::configuration::clientbound::UpdateTags;
@@ -37,7 +38,7 @@ use mako_world_v774::machine_rules::{Machine, MachineRules};
 use mako_world_v774::menu_click::{Layout, OFFHAND_BUTTON, OUTSIDE};
 use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, build_click};
 use mako_world_v774::merchant_ui::TradeList;
-use serde_json::Value;
+use serde_json::{Value, json};
 use winit::keyboard::KeyCode;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -276,6 +277,8 @@ struct Replay<'a> {
     language: HashMap<String, String>,
     /// Packets that follow from what the server sent.
     answers: Vec<Sent>,
+    /// The slot under the mouse, for the scenes that move it and press the buttons alone.
+    under_mouse: Option<i16>,
 }
 
 impl<'a> Replay<'a> {
@@ -296,6 +299,7 @@ impl<'a> Replay<'a> {
             textures: ContainerTextures::empty(),
             language: HashMap::from([("item.minecraft.iron_sword".into(), "Iron Sword".into())]),
             answers: Vec::new(),
+            under_mouse: None,
         }
     }
 
@@ -403,6 +407,23 @@ impl<'a> Replay<'a> {
         })
     }
 
+    /// The slot at a place in the own inventory or in a chest of three rows.
+    fn slot_at(&self, ui: &Value) -> Result<Option<i16>> {
+        const SIZE: (f32, f32) = (427.0, 240.0);
+        let (x, y) = (ui["x"].as_f64().ok_or("x")?, ui["y"].as_f64().ok_or("y")?);
+        if self.inventory.open_container.is_none() {
+            let (left, top) = inventory_origin(SIZE.0, SIZE.1);
+            let point = (left + x as f32, top + y as f32);
+            return Ok(inventory_slot_at(point, SIZE.0, SIZE.1));
+        }
+        let (column, row) = ((x - 8.0) / 18.0, (y - 18.0) / 18.0);
+        if (0.0..9.0).contains(&column) && (0.0..3.0).contains(&row) {
+            Ok(Some(row as i16 * 9 + column as i16))
+        } else {
+            Err("only the chest's own slots are known here".into())
+        }
+    }
+
     /// The click packets and close that a scenario action produces.
     fn action(&mut self, ui: &Value) -> Result<Vec<Sent>> {
         let Some(layout) = self.layout() else {
@@ -423,6 +444,16 @@ impl<'a> Replay<'a> {
                 return Ok(vec![Sent::Select(i32::try_from(index)?)]);
             }
             return Ok(Vec::new());
+        }
+        if ui["mouse"].as_str() == Some("move") {
+            self.under_mouse = self.slot_at(ui)?;
+            return Ok(Vec::new());
+        }
+        for (list, mouse) in [("buttons_press", "press"), ("buttons_lift", "release")] {
+            if let Some(button) = ui[list][0].as_i64() {
+                let slot = self.under_mouse;
+                return self.action(&json!({"mouse": mouse, "slot": slot, "button": button}));
+            }
         }
         if ui["x"].is_number() && self.screen.is_open(&self.inventory) {
             return self.press_button(ui);
@@ -497,7 +528,10 @@ impl<'a> Replay<'a> {
             out.push(Sent::Click(click));
         }
         if ui["close"].as_str() == Some(KEY_ESCAPE_CLOSE) {
-            out.push(Sent::Close(self.container_id()));
+            let container_id = self.container_id();
+            out.push(Sent::Close(container_id));
+            self.inventory
+                .close_container(&CloseContainer { container_id });
             self.pointer.reset();
         }
         Ok(out)
@@ -848,6 +882,13 @@ fn clicks_in_every_window_match_the_real_client() -> Result {
 #[test]
 fn results_of_every_window_match_the_real_client() -> Result {
     replay_set("1.21.11-menu-results", 43, &[])
+}
+
+/// A stack that is still on the cursor when a window closes stays with that window, and the own
+/// inventory has its stack again after a window that the server opened over it.
+#[test]
+fn every_window_keeps_its_own_stack_on_the_cursor() -> Result {
+    replay_set("1.21.11-close-held", 3, &[])
 }
 
 /// Every scene of `set` has to match, but for those in `skipped`: windows whose rules are not known.

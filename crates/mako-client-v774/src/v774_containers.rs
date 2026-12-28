@@ -4561,10 +4561,8 @@ mod tests {
     #[test]
     fn the_recipe_book_button_of_the_own_inventory_keeps_the_release_silent() {
         let (mut screen, items) = (ContainerScreen::new(), ItemRegistry::empty());
-        let mut inventory = InventoryState {
-            cursor: stack(4, 5),
-            ..InventoryState::default()
-        };
+        let mut inventory = InventoryState::default();
+        inventory.cursor = stack(4, 5);
         screen.own_inventory_opened();
         for _ in 0..2 {
             screen.own_book_toggled();
