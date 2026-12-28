@@ -193,20 +193,20 @@ impl Breath {
 /// dies.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Growl {
-    waited: u32,
+    /// `None` until its first tick, which does not count.
+    waited: Option<u32>,
     pause: Option<u32>,
 }
 
 impl Growl {
     /// One tick with an even roll: whether it growls.
     pub fn tick(&mut self, sits: bool, roll: f32) -> bool {
-        if sits {
-            return false;
-        }
-        self.waited += 1;
-        let growls = self.waited >= self.pause.unwrap_or(GROWL_FIRST);
+        let counts = self.waited.is_some() && !sits;
+        let waited = self.waited.get_or_insert(0);
+        *waited += u32::from(counts);
+        let growls = counts && *waited >= self.pause.unwrap_or(GROWL_FIRST);
         if growls {
-            self.waited = 0;
+            *waited = 0;
             self.pause = Some(GROWL_LEAST + (roll * GROWL_SPREAD) as u32);
         }
         growls

@@ -319,7 +319,7 @@ fn a_dragon_is_heard_when_and_where_the_real_one_was() -> Result {
         }
     }
     eprintln!("{flaps} flaps, {growls} growls, farthest {farthest}");
-    assert_eq!((flaps, growls), (351, 12));
+    assert_eq!((flaps, growls), (356, 12));
     assert!(farthest < 1e-3, "{farthest}");
     Ok(())
 }
@@ -330,45 +330,43 @@ fn a_dragon_is_heard_when_and_where_the_real_one_was() -> Result {
 fn a_dragon_growls_in_the_ticks_of_the_real_one() -> Result {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("traces/1.21.11-mob-sounds/growls.json");
     let table: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
-    let number = |value: &Value| value.as_u64().ok_or("number");
-    let mut pauses = Vec::new();
+    let numbers =
+        |list: &Value| -> Option<Vec<u64>> { list.as_array()?.iter().map(Value::as_u64).collect() };
+    let (mut growls, mut pauses) = (0, Vec::new());
     for scene in table["scenes"].as_array().ok_or("scenes")? {
-        for dragon in scene["dragons"].as_array().ok_or("dragons")? {
-            let real = dragon["growls"].as_array().ok_or("growls")?;
-            let real = real
-                .iter()
-                .map(number)
-                .collect::<std::result::Result<Vec<_>, _>>()?;
+        let dragons = scene["dragons"].as_array().ok_or("dragons")?;
+        let last = scene["ticks"].as_u64().ok_or("ticks")?;
+        let all: Vec<Vec<u64>> = dragons
+            .iter()
+            .map(|dragon| numbers(&dragon["growls"]).ok_or("growls"))
+            .collect::<std::result::Result<_, _>>()?;
+        for (dragon, real) in dragons.iter().zip(&all) {
             let phases = dragon["phases"].as_array().ok_or("phases")?;
             let sits = |tick: u64| {
-                let before = phases.iter().rev().find(|p| p[0].as_u64() < Some(tick));
-                before.is_none_or(|p| matches!(p[1].as_u64(), Some(5..=7 | 10)))
+                // Packets of a tick come after it, but once a dragon growled in the very tick in
+                // which its phase let it.
+                let early = all.iter().any(|growls| growls.contains(&tick));
+                let until = tick + u64::from(early);
+                let now = phases.iter().rev().find(|p| p[0].as_u64() < Some(until));
+                now.is_none_or(|p| matches!(p[1].as_u64(), Some(5..=7 | 10)))
             };
             let mut growl = Growl::default();
             let mut ours = Vec::new();
-            let born = number(&dragon["born"])?;
-            for tick in born + 1..=number(&scene["ticks"])? {
-                // The roll with which the real client's next pause comes out.
-                let next = real
-                    .iter()
-                    .find(|at| **at > tick)
-                    .copied()
-                    .unwrap_or(u64::MAX - 1);
-                let flown = (tick + 1..=next.min(tick + 2000))
-                    .filter(|t| !sits(*t))
-                    .count();
-                let roll = (flown as f32 - 200.0 + 0.5) / 200.0;
+            for tick in dragon["born"].as_u64().ok_or("born")?..=last {
+                let next = real.iter().find(|at| **at > tick);
+                // The roll with which the pause of the real client comes out.
+                let pause = next.map(|next| (tick + 1..=*next).filter(|t| !sits(*t)).count());
+                let roll = pause.map_or(1e3, |pause| (pause as f32 - 199.5) / 200.0);
                 if growl.tick(sits(tick), roll) {
                     ours.push(tick);
-                    if next < u64::MAX - 1 {
-                        pauses.push(flown);
-                    }
+                    pauses.extend(pause);
                 }
             }
-            assert_eq!(ours, real, "{} {born}", scene["scene"]);
+            assert_eq!(&ours, real, "{} {}", scene["scene"], dragon["born"]);
+            growls += ours.len();
         }
     }
-    assert_eq!(pauses.len(), 355);
+    assert_eq!((growls, pauses.len()), (405, 355));
     assert!(pauses.iter().all(|pause| (200..400).contains(pause)));
     Ok(())
 }
