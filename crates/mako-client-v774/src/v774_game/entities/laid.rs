@@ -3,7 +3,7 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use glam::{IVec3, Mat4, Vec3};
+use glam::{DVec3, IVec3, Mat4, Vec3};
 use mako_protocol::v774::nbt::Nbt;
 use mako_render::v774::EntityMeshV774;
 use mako_world_v774::{BlockRegistry, World};
@@ -133,10 +133,13 @@ impl EntitiesV774Client {
         world: &World,
         registry: &BlockRegistry,
         near: &NearBlocks,
+        center: [f64; 3],
         bake: super::dropped::Baker<'_>,
     ) {
-        each(world, registry, near, |_, name, _, _| {
-            self.dropped.ensure(name, bake);
+        let center = DVec3::from_array(center);
+        each(world, registry, near, |at, name, _, _| {
+            let away = (at.as_dvec3() + 0.5).distance_squared(center);
+            self.dropped.ensure_from(name, away as f32, bake);
         });
     }
 
@@ -168,7 +171,7 @@ impl EntitiesV774Client {
             };
             if let Some(kind) = skull {
                 if let Some(placed) = self.dropped.skull_displayed(name, context, pose) {
-                    self.draw_skull_item(kind, placed, 0, None, light, false, mesh);
+                    self.draw_skull_item(kind, placed, 0, None, light, mesh);
                 }
             } else {
                 self.dropped

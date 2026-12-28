@@ -55,6 +55,8 @@ const BOW: &str = "minecraft:bow";
 const TRIDENT: &str = "minecraft:trident";
 const SHIELD: &str = "minecraft:shield";
 const SHIELD_RAISED: &str = "minecraft:shield_blocking";
+/// How many baked items the hands keep.
+const MAX_BAKED: usize = 128;
 /// The models of a loaded crossbow, which the client names instead of the item.
 const LOADED: [&str; 2] = ["minecraft:crossbow_arrow", "minecraft:crossbow_firework"];
 
@@ -205,6 +207,10 @@ pub fn coloured<'a>(
     stack: &Slot,
     lookups: &mako_world_v774::RegistryLookups,
 ) -> std::borrow::Cow<'a, str> {
+    let mut state = String::new();
+    if crate::v774_special_items::write_state(name, stack, lookups, &mut state) {
+        return format!("{name}{state}").into();
+    }
     let model = state_model(name, stack, |id| lookups.item_name(id)).unwrap_or(name);
     let look = StackLook::of(name, stack, lookups);
     if look.is_plain() {
@@ -375,6 +381,8 @@ pub struct Hand {
     swings: [Swing; 2],
     baked: HashMap<String, Option<HeldSprite>>,
     uploaded: [Option<String>; 2],
+    /// The name of a raised shield with patterns.
+    raised: String,
     heads: WornHeads,
     quads: Vec<MobQuad>,
 }
@@ -508,10 +516,18 @@ impl Hand {
         };
         let light = pose.light(scene.yaw);
         self.quads.clear();
-        let item = item.map(|name| {
-            using
-                .and_then(|using| use_model(name, using))
-                .unwrap_or_else(|| hand_model(name))
+        // A shield with patterns is the raised one with the same patterns.
+        let state = item.and_then(|name| name.strip_prefix(SHIELD));
+        let state = state.filter(|state| state.starts_with('|') && using == Some(HandUse::Block));
+        if let Some(state) = state {
+            self.raised.clear();
+            self.raised.push_str(SHIELD_RAISED);
+            self.raised.push_str(state);
+        }
+        let item = item.map(|name| match (state, using) {
+            (Some(_), _) => self.raised.as_str(),
+            (_, Some(using)) => use_model(name, using).unwrap_or_else(|| hand_model(name)),
+            _ => hand_model(name),
         });
         let (item, colour) = match item.map(split_colour) {
             Some((name, colour)) => (Some(name), colour),
@@ -520,6 +536,10 @@ impl Hand {
         if let Some(name) = item
             && !self.baked.contains_key(name)
         {
+            // A server can give a shield any patterns, each a picture of its own.
+            if self.baked.len() >= MAX_BAKED {
+                self.baked.clear();
+            }
             self.baked.insert(name.to_string(), bake(name));
         }
         let sprite = item

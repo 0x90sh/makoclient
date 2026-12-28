@@ -20,7 +20,7 @@ pub enum Source {
 
 pub fn bake(jar: &mut VersionJar, name: &str, source: &Source) -> Option<HeldSprite> {
     match source {
-        Source::Item => jar.held_item_v774(name),
+        Source::Item => crate::v774_special_items::held_item(jar, name),
         Source::Model(model) => jar.held_model_v774(model),
         Source::State(short, properties, choice) => {
             let pairs: Vec<(&str, &str)> = properties

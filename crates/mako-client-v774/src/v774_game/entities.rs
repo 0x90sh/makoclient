@@ -2714,12 +2714,11 @@ impl EntitiesV774Client {
         owner: u128,
         stack: Option<&Slot>,
         brightness: f32,
-        framed: bool,
         mesh: &mut EntityMeshV774,
     ) {
         if let Some((slot, tex)) = self.skull_cell(kind, owner, stack) {
             self.worn_heads
-                .draw_item(kind, matrix, slot, tex, brightness, framed, mesh);
+                .draw_item(kind, matrix, slot, tex, brightness, mesh);
         }
     }
 
@@ -3130,18 +3129,12 @@ impl EntitiesV774Client {
         };
         if let Some(skull) = self.dropped.skull(item) {
             for copy in 0..5 {
-                let Some(matrix) = self.dropped.skull_ground(item, &look, copy) else {
+                let heads = &self.worn_heads;
+                let lowest = |place: &Mat4| heads.lowest(skull, place);
+                let Some(matrix) = self.dropped.skull_ground(item, &look, copy, lowest) else {
                     break;
                 };
-                self.draw_skull_item(
-                    skull,
-                    matrix,
-                    entity.uuid,
-                    Some(stack),
-                    brightness,
-                    false,
-                    mesh,
-                );
+                self.draw_skull_item(skull, matrix, entity.uuid, Some(stack), brightness, mesh);
             }
         } else {
             self.dropped.draw(item, &look, mesh);
@@ -3411,7 +3404,6 @@ impl EntitiesV774Client {
                                         entity.uuid,
                                         stack,
                                         brightness,
-                                        true,
                                         mesh,
                                     );
                                 }
@@ -3651,7 +3643,6 @@ impl EntitiesV774Client {
                                 entity.uuid,
                                 Some(stack),
                                 brightness,
-                                context == 8,
                                 mesh,
                             );
                         }
@@ -4587,15 +4578,7 @@ impl EntitiesV774Client {
                 if let Some(kind) = self.dropped.skull(item) {
                     if let Some(placed) = self.dropped.skull_held(item, matrix, left) {
                         let stack = entity.equipment.get(&hand);
-                        self.draw_skull_item(
-                            kind,
-                            placed,
-                            entity.uuid,
-                            stack,
-                            brightness,
-                            false,
-                            mesh,
-                        );
+                        self.draw_skull_item(kind, placed, entity.uuid, stack, brightness, mesh);
                     }
                 } else {
                     let glint = entity

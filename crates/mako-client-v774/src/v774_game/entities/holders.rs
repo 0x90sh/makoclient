@@ -207,7 +207,7 @@ impl EntitiesV774Client {
                 };
                 if let Some(placed) = placed {
                     let owner = entity.uuid;
-                    self.draw_skull_item(kind, placed, owner, Some(stack), brightness, false, mesh);
+                    self.draw_skull_item(kind, placed, owner, Some(stack), brightness, mesh);
                 }
             }
         }

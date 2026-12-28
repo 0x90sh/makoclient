@@ -212,6 +212,34 @@ impl Banners {
     }
 }
 
+/// How many colours a dye index can mean.
+pub(crate) const DYES: usize = DYE_CLOTH.len();
+
+/// The index of a dye by its name.
+pub(crate) fn dye_of(name: &str) -> Option<usize> {
+    DYE_NAMES.iter().position(|dye| *dye == name)
+}
+
+/// The texture of a banner of the dye `base` with `layers` (pattern, dye) on it.
+pub(crate) fn texture(
+    base: usize,
+    layers: &[(&str, usize)],
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+) -> Option<Image> {
+    let layers: Vec<Layer<'_>> = layers
+        .iter()
+        .map(|&(pattern, dye)| Layer { pattern, dye })
+        .collect();
+    Banners::default().compose(base, &layers, read)
+}
+
+/// Lays `pattern` in the colour `dye` over the whole of `image`, as shields do.
+pub(crate) fn lay_over(image: &mut Image, pattern: &Image, dye: usize) {
+    if (pattern.width, pattern.height) == (image.width, image.height) {
+        blend_where(image, pattern, DYE_CLOTH[dye], |_, _| true);
+    }
+}
+
 /// The pattern layers of a banner's data: the pattern's short name (letters, digits and
 /// underscores only, so it cannot name another file) and the dye.
 fn layers_of(data: Option<&Nbt>) -> Vec<Layer<'_>> {
@@ -281,13 +309,17 @@ fn with_wood(mut image: Image, wood: &Image) -> Image {
 
 /// Lays `pattern`, multiplied by `color`, over the cloth part of `image` by its alpha.
 fn blend(image: &mut Image, pattern: &Image, color: u32) {
+    blend_where(image, pattern, color, in_cloth);
+}
+
+fn blend_where(image: &mut Image, pattern: &Image, color: u32, inside: fn(u32, u32) -> bool) {
     let tint = channels(color);
-    for y in 0..TEXTURE {
-        for x in 0..TEXTURE {
-            if !in_cloth(x, y) {
+    for y in 0..image.height {
+        for x in 0..image.width {
+            if !inside(x, y) {
                 continue;
             }
-            let at = ((y * TEXTURE + x) * 4) as usize;
+            let at = ((y * image.width + x) * 4) as usize;
             let alpha = u32::from(pattern.rgba[at + 3]);
             if alpha == 0 {
                 continue;
