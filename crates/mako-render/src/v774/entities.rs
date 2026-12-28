@@ -115,14 +115,21 @@ pub(super) fn quad_vertices(
 /// [`BoxRecord`]. A quad that does not look where its normal says, a flame for one, stays as it is.
 #[inline]
 fn light_behind(vertices: &mut [EntityVertex; 4], quad: &MobQuad, shade: impl Fn(Vec3) -> f32) {
-    let [a, b, c, _] = quad.corners;
-    let side = (c - a).cross(b - a);
-    if side.dot(quad.normal) > 0.99 * side.length() {
+    if winding(quad) > 0.99 {
         let behind = behind(shade(quad.normal), shade(-quad.normal));
         for vertex in vertices {
             vertex.behind = behind;
         }
     }
+}
+
+/// 1.0 when the corners of a quad go round it as they do on the outside of a box, -1.0 when they go the
+/// other way, and less when it does not look where its normal says.
+#[inline]
+pub(super) fn winding(quad: &MobQuad) -> f32 {
+    let [a, b, c, _] = quad.corners;
+    let side = (c - a).cross(b - a);
+    side.normalize_or_zero().dot(quad.normal)
 }
 
 /// How much brighter a face lit by `shade` is when it is seen from behind, where the light is `across`.
@@ -1632,7 +1639,8 @@ mod tests {
 
     /// Few boxes are sent as vertices once something else follows them, such as the bow in the hand of a stray.
     /// Their two sides keep the light they have as records, also in a mesh that is added to another one,
-    /// and a box that leaves out faces has it, too.
+    /// and a box that leaves out faces has it, too. A box that a server's display turns inside out
+    /// (a scale below zero) is never a record and has one light on both sides.
     #[test]
     fn a_box_has_the_same_light_on_both_sides_however_it_is_sent() {
         let cubes = |count: usize, mirror: f32| {
@@ -1650,7 +1658,7 @@ mod tests {
         };
         let light = |v: &EntityVertex| (v.color[0], v.color[0] * v.behind);
         let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() + (a.1 - b.1).abs() < 1e-5;
-        for nether in [false, true] {
+        for (nether, mirror) in [(false, -1.0), (true, -1.0), (false, 1.0), (true, 1.0)] {
             let mesh = |quads: &[MobQuad], other: bool| {
                 let mut mesh = EntityMeshV774::default();
                 mesh.set_nether(nether);
@@ -1660,9 +1668,11 @@ mod tests {
                 }
                 mesh
             };
-            let quads = cubes(3, -1.0);
+            let quads = cubes(3, mirror);
+            let inside_out = mirror > 0.0;
             let records = mesh(&quads, false);
-            assert_eq!(records.opaque.boxes().len(), 3);
+            let count = if inside_out { 0 } else { 3 };
+            assert_eq!(records.opaque.boxes().len(), count);
             let sent = mesh(&quads, true);
             assert!(sent.opaque.boxes().is_empty());
             let mut added = EntityMeshV774::default();
@@ -1671,7 +1681,14 @@ mod tests {
             assert!(added.opaque.boxes().is_empty());
             let expected: Vec<_> = quads
                 .iter()
-                .map(|quad| [quad.normal, -quad.normal].map(|n| lamps(n, nether) * 0.7))
+                .map(|quad| {
+                    let back = if inside_out {
+                        quad.normal
+                    } else {
+                        -quad.normal
+                    };
+                    [quad.normal, back].map(|n| lamps(n, nether) * 0.7)
+                })
                 .collect();
             for vertices in [
                 records.opaque.flattened(),

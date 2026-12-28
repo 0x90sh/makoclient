@@ -9,7 +9,7 @@ use glam::Vec3;
 
 use crate::player_model::{FACE_POINTS, entity_lights};
 
-use super::entities::{EntityVertex, SHEET_HEIGHT, SHEET_SIZE, behind, gui_shade, lamps};
+use super::entities::{EntityVertex, SHEET_HEIGHT, SHEET_SIZE, behind, gui_shade, lamps, winding};
 use super::mob_models::MobQuad;
 
 /// A box the vertex shader `vs_box` turns into the 24 vertices of its faces.
@@ -162,7 +162,8 @@ fn shades(quads: &[MobQuad; FACES], shading: Shading) -> [f32; FACES] {
 }
 
 impl BoxRecord {
-    /// `None` when the quads are not the six faces of a box, as `push_cube` makes them.
+    /// `None` when the quads are not the six faces of a box, as `push_cube` makes them, or when the box is
+    /// turned inside out: `vs_box` lights the back of every face from the side across.
     pub(super) fn new(
         quads: &[MobQuad; FACES],
         cell: Cell,
@@ -171,6 +172,9 @@ impl BoxRecord {
         hurt: [u8; 4],
     ) -> Option<Self> {
         let corners = box_corners(quads)?.map(|corner| corner.to_array());
+        if quads.iter().step_by(2).any(|quad| winding(quad) < 0.0) {
+            return None;
+        }
         let mut cuts = [[0; 4]; FACES];
         for (quad, place) in quads.iter().zip(&mut cuts) {
             *place = cut(quad, cell)?;
