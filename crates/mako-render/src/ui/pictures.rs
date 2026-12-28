@@ -536,7 +536,7 @@ mod tests {
         assert!(part.is_finer_than(1) && !part.is_finer_than(2));
         part.halve();
         assert_eq!([part.image.width, part.image.height], [4, 4]);
-        assert_eq!(part.span, [6.0 * 4.0 / 7.0, 4.0]);
+        assert_eq!(part.span, [6.0 * (4.0 / 7.0), 4.0]);
         assert_eq!(part.pixels(), 4 * 4 + 2 * 8 * 4);
     }
 
