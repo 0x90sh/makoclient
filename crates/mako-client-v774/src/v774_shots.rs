@@ -1945,6 +1945,11 @@ impl Shots {
                 if let Some(chunks) = view_distance {
                     text.push_str(&format!("renderDistance:{chunks}\n"));
                 }
+                if json["options"]["cloudRange"].is_null()
+                    && let Some(chunks) = recorder_cloud_distance(recorded.as_deref())
+                {
+                    text.push_str(&format!("cloudRange:{chunks}\n"));
+                }
                 // Only for layer pairing shots: pin one warden spots layer.
                 if let Some(force) = json["harness_spot_force"].as_u64() {
                     crate::v774_game::entities::SPOT_FORCE
@@ -6668,16 +6673,31 @@ impl Shots {
     }
 }
 
-/// The render distance of the real run: the scenario's option, or what `shot-scenarios.yml` found
-/// in the run's log (`<scenario>.view-distance` beside its state). The real client picks 12 or 16
-/// when it starts and keeps it. Without either, the scenario's `harness_view_distance`, which the
+/// What `shot-scenarios.yml` found in the log of the real run (`<scenario>.view-distance` beside its
+/// state): the render distance at the scenario's pictures and the one the client started with.
+fn recorded_distances(recorded: Option<&str>) -> impl Iterator<Item = i32> {
+    let words = recorded.unwrap_or_default().split_whitespace();
+    words
+        .filter_map(|word| word.parse().ok())
+        .filter(|chunks| (2..=32).contains(chunks))
+}
+
+/// The Cloud Distance of the real run, where it is not our default of 64: a client that started with
+/// 12 chunks has 128. Its clouds are gone at 2048 blocks (run 52337471120), those of one that started
+/// with 16 at 1024 (run 52338336332).
+fn recorder_cloud_distance(recorded: Option<&str>) -> Option<i32> {
+    (recorded_distances(recorded).nth(1) == Some(12)).then_some(128)
+}
+
+/// The render distance of the real run: the scenario's option, or the recorded one
+/// ([`recorded_distances`]). The real client picks 12 or 16 when it starts and keeps it. Without either, the scenario's `harness_view_distance`, which the
 /// recorder does not read and which is often wrong.
 fn recorder_view_distance(scenario: &Value, recorded: Option<&str>) -> Option<i32> {
     let option = scenario["options"]["renderDistance"].as_f64();
     let known = option
         .map(|chunks| chunks.round() as i32)
-        .or_else(|| recorded?.trim().parse().ok())
-        .filter(|chunks| (2..=32).contains(chunks));
+        .filter(|chunks| (2..=32).contains(chunks))
+        .or_else(|| recorded_distances(recorded).next());
     if known.is_none() {
         log::warn!(
             "the recording does not tell its render distance: the sky and the fog can differ"
@@ -7496,11 +7516,14 @@ mod tests {
         let named = serde_json::json!({"harness_view_distance": 8});
         let set =
             serde_json::json!({"harness_view_distance": 16, "options": {"renderDistance": 4.0}});
-        assert_eq!(recorder_view_distance(&named, Some("12\n")), Some(12));
+        assert_eq!(recorder_view_distance(&named, Some("12 12\n")), Some(12));
         assert_eq!(recorder_view_distance(&set, Some("12")), Some(4));
         assert_eq!(recorder_view_distance(&named, None), Some(8));
         assert_eq!(recorder_view_distance(&named, Some("900")), Some(8));
         assert_eq!(recorder_view_distance(&serde_json::json!({}), None), None);
+        assert_eq!(recorder_cloud_distance(Some("8 12\n")), Some(128));
+        assert_eq!(recorder_cloud_distance(Some("12 16")), None);
+        assert_eq!(recorder_cloud_distance(None), None);
         let biome = |dimension, normal_world| {
             let id = recorder_biome(dimension, normal_world) as usize;
             mako_integrated_server::v774::BIOME_NAMES[id]
