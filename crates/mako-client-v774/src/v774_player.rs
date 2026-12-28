@@ -3303,6 +3303,7 @@ impl LocalPlayer {
     where
         T: Fn() -> I,
         I: IntoIterator<Item = PickTarget>,
+        I::IntoIter: Clone,
     {
         if !self.positioned
             || self.attack_strength() < 1.0
@@ -3365,12 +3366,13 @@ impl LocalPlayer {
         }
     }
 
-    /// Where the client has an entity: it walks toward the place the server gave it in three
-    /// ticks, and the crosshair and pushing go by that (`1.21.11-pvp-moving`).
+    /// Where the client has an entity: a mob walks toward the place the server gave it in three
+    /// ticks, and the crosshair and pushing go by that (`1.21.11-pvp-moving`). Objects jump there
+    /// (`1.21.11-every-type`).
     fn place_of(&self, entity: &mako_world_v774::Entity) -> [f64; 3] {
         self.others
             .get(entity.id)
-            .map_or(entity.position, |motion| motion.position())
+            .map_or(entity.position, |motion| motion.place(entity))
     }
 
     /// The entities the crosshair may target whose box can come within `reach` of `at`. Not among
@@ -3381,7 +3383,7 @@ impl LocalPlayer {
         world: &'a World,
         at: [f64; 3],
         reach: f64,
-    ) -> impl Iterator<Item = PickTarget> + use<'a> {
+    ) -> impl Iterator<Item = PickTarget> + Clone + use<'a> {
         let scale = self.scale_attribute_id();
         let mount = self.vehicle_id();
         let riders = mount.and_then(|id| world.entities.get(id));
@@ -3393,9 +3395,15 @@ impl LocalPlayer {
                 || Some(entity.id) == mount
                 || riders.contains(&entity.id)
                 || name == "minecraft:player" && is_spectating(world, entity);
-            (!left_out)
-                .then(|| PickTarget::from_entity(name, entity, place, scale))
-                .flatten()
+            if left_out {
+                return None;
+            }
+            let target = PickTarget::from_entity(name, entity, place, scale)?;
+            let order = self.others.get(entity.id).map(|motion| motion.order());
+            Some(PickTarget {
+                order: order.unwrap_or_default(),
+                ..target
+            })
         })
     }
 
@@ -3475,11 +3483,11 @@ impl LocalPlayer {
 
     /// The entity under the crosshair: nearer than the block under it and within the
     /// entity interaction range. The own player is never a target.
-    fn crosshair_entity(
-        &self,
-        block: Option<&BlockHit>,
-        targets: impl IntoIterator<Item = PickTarget>,
-    ) -> Option<EntityHit> {
+    fn crosshair_entity<T>(&self, block: Option<&BlockHit>, targets: T) -> Option<EntityHit>
+    where
+        T: IntoIterator<Item = PickTarget>,
+        T::IntoIter: Clone,
+    {
         let (eye, direction) = self.view_ray();
         let block_distance = block.map(|hit| self.block_distance(hit));
         let own = self.entity_id;
@@ -3491,6 +3499,7 @@ impl LocalPlayer {
         let body = seen.then(|| PickTarget {
             id: own,
             bounds: self.player.aabb(),
+            order: (0, 0, 0),
         });
         pick_entity(
             eye,
@@ -3511,7 +3520,7 @@ impl LocalPlayer {
     pub fn targets_in_reach<'a>(
         &'a self,
         world: &'a World,
-    ) -> impl Iterator<Item = PickTarget> + use<'a> {
+    ) -> impl Iterator<Item = PickTarget> + Clone + use<'a> {
         let hands = self.player.attributes.entity_interaction_range.abs();
         let weapon = self.held_attack.range.map_or(0.0, |range| {
             let [min, max] = self.reach(range).map(f64::from);
