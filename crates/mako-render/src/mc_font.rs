@@ -18,8 +18,8 @@ const MAX_PROVIDERS: usize = 512;
 const MAX_HEX_BYTES: u64 = 64 * 1024 * 1024;
 /// The most font files one font may pull in through references.
 const MAX_FONT_FILES: usize = 1024;
-/// The most memory the pictures and `.hex` files of one font may take: sixteen pictures of
-/// 4096 x 4096.
+/// The most bytes the pictures and `.hex` files of one font may take: the files as they are read,
+/// what a `.hex` file unpacks and one byte a pixel. Enough for fifteen pictures of 4096 x 4096.
 const MAX_FONT_BYTES: usize = 256 * 1024 * 1024;
 /// Height of a line in GUI pixels, and where the baseline sits inside it.
 pub const LINE_HEIGHT: f32 = 9.0;
@@ -369,8 +369,10 @@ fn pack_hex_glyph(digits: &[u8], out: &mut Vec<u8>) -> Option<usize> {
 }
 
 impl Hex {
-    fn from_zip(bytes: &[u8], overrides: Vec<SizeOverride>, most: usize) -> Option<Self> {
-        let most = MAX_HEX_BYTES.min(most as u64);
+    /// Takes what it reads off `font_left`, also when it ends in an error or holds no glyph:
+    /// a pack may name the same file hundreds of times.
+    fn from_zip(bytes: &[u8], overrides: Vec<SizeOverride>, font_left: &mut usize) -> Option<Self> {
+        let most = MAX_HEX_BYTES.min(*font_left as u64);
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
         let mut names: Vec<String> = archive
             .file_names()
@@ -390,10 +392,10 @@ impl Hex {
                 continue;
             };
             text.clear();
-            if file.take(left).read_to_end(&mut text).is_err() {
-                return None;
-            }
+            let whole = file.take(left).read_to_end(&mut text);
             left -= text.len() as u64;
+            *font_left -= text.len();
+            whole.ok()?;
             hex.add_text(&text);
         }
         // The sort is stable, so the first file's line stays first.
@@ -401,6 +403,8 @@ impl Hex {
         hex.index.dedup_by_key(|glyph| glyph.code_point);
         hex.index.shrink_to_fit();
         hex.bits.shrink_to_fit();
+        let read = (most - left) as usize;
+        *font_left = font_left.saturating_sub(hex.memory().saturating_sub(read));
         Some(hex)
     }
 
@@ -524,10 +528,17 @@ impl McFont {
     }
 
     pub fn from_entries(entries: &[Entry], read: &mut ReadFn<'_>) -> Option<Self> {
+        Self::from_entries_within(entries, read, MAX_FONT_BYTES)
+    }
+
+    fn from_entries_within(
+        entries: &[Entry],
+        read: &mut ReadFn<'_>,
+        mut bytes_left: usize,
+    ) -> Option<Self> {
         let mut sheets: Vec<Sheet> = Vec::new();
         let mut layers: Vec<Layer> = Vec::new();
         let mut loaded = false;
-        let mut bytes_left = MAX_FONT_BYTES;
         for entry in entries {
             match &entry.provider {
                 Provider::Space { advances } => {
@@ -543,14 +554,20 @@ impl McFont {
                     ascent,
                     chars,
                 } => {
-                    let Some(image) = read(&texture_path(file))
-                        .and_then(|bytes| mako_assets::decode_png(&bytes).ok())
-                    else {
+                    let bytes = read_counted(read, &texture_path(file), &mut bytes_left);
+                    let size = bytes.as_deref().and_then(mako_assets::png_size);
+                    let (Some(bytes), Some((w, h))) = (bytes, size) else {
                         log::warn!("font bitmap {file} cannot be read");
                         continue;
                     };
-                    let Some(left) = bytes_left.checked_sub(image.rgba.len() / 4) else {
+                    let pixels = (w as usize).saturating_mul(h as usize);
+                    let Some(left) = bytes_left.checked_sub(pixels) else {
                         log::warn!("font bitmap {file} is left out, the font is too large");
+                        continue;
+                    };
+                    bytes_left = left;
+                    let Ok(image) = mako_assets::decode_png(&bytes) else {
+                        log::warn!("font bitmap {file} cannot be read");
                         continue;
                     };
                     let alpha: Vec<u8> =
@@ -584,20 +601,19 @@ impl McFont {
                         }
                     }
                     sheets.push(Sheet { w, alpha });
-                    bytes_left = left;
                     loaded = true;
                 }
                 Provider::Unihex {
                     hex_file,
                     overrides,
                 } => {
-                    let Some(bytes) = read(&file_path(hex_file)) else {
+                    let Some(bytes) = read_counted(read, &file_path(hex_file), &mut bytes_left)
+                    else {
                         log::warn!("unihex file {hex_file} is not available");
                         continue;
                     };
-                    match Hex::from_zip(&bytes, overrides.clone(), bytes_left) {
+                    match Hex::from_zip(&bytes, overrides.clone(), &mut bytes_left) {
                         Some(hex) => {
-                            bytes_left = bytes_left.saturating_sub(hex.memory());
                             layers.push(Layer::Hex(hex));
                             loaded = true;
                         }
@@ -734,6 +750,17 @@ impl McFont {
             }),
         }
     }
+}
+
+/// Reads a file and takes its size off `font_left`, whatever it turns out to hold. Nothing is read
+/// any more once nothing is left.
+fn read_counted(read: &mut ReadFn<'_>, path: &str, font_left: &mut usize) -> Option<Vec<u8>> {
+    if *font_left == 0 {
+        return None;
+    }
+    let bytes = read(path)?;
+    *font_left = font_left.saturating_sub(bytes.len());
+    Some(bytes)
 }
 
 fn map_layer(layers: &mut Vec<Layer>) -> &mut HashMap<char, Source> {
@@ -1000,6 +1027,76 @@ mod tests {
         assert_eq!(bits.len(), 16, "a bad line leaves nothing behind");
     }
 
+    fn unihex(file: &str) -> Provider {
+        Provider::Unihex {
+            hex_file: file.into(),
+            overrides: Vec::new(),
+        }
+    }
+
+    /// Whether the `A` behind `fillers` files `filler` still fits into a font of 3000 bytes.
+    fn found_behind(filler: &[u8], fillers: usize) -> bool {
+        found_behind_provider(&unihex("filler"), filler, fillers)
+    }
+
+    fn found_behind_provider(provider: &Provider, filler: &[u8], fillers: usize) -> bool {
+        let entry = |provider: Provider| Entry {
+            provider,
+            filter: Filter::default(),
+        };
+        let mut entries: Vec<Entry> = (0..fillers).map(|_| entry(provider.clone())).collect();
+        entries.push(entry(unihex("letter")));
+        let letter = hex_zip(&format!("0041:{}", "FF".repeat(16)));
+        let mut read = |path: &str| {
+            Some(if path.contains("filler") {
+                filler.to_vec()
+            } else {
+                letter.clone()
+            })
+        };
+        McFont::from_entries_within(&entries, &mut read, 3000)
+            .is_some_and(|font| font.glyph('A').is_some())
+    }
+
+    #[test]
+    fn hex_text_without_glyphs_counts_towards_the_size_of_a_font() {
+        let blank = hex_zip(&"\n".repeat(1000));
+        assert!(found_behind(&blank, 2));
+        assert!(!found_behind(&blank, 3));
+        let same = hex_zip(&"0:\n".repeat(333));
+        assert!(found_behind(&same, 2));
+        assert!(!found_behind(&same, 4));
+    }
+
+    #[test]
+    fn hex_files_that_break_off_count_towards_the_size_of_a_font() {
+        let mut broken = hex_zip(&"\n".repeat(1000));
+        // The checksum in the directory at the end, 16 bytes behind its signature.
+        let at = broken.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap() + 16;
+        broken[at] ^= 0xFF;
+        assert!(found_behind(&broken, 2));
+        assert!(!found_behind(&broken, 3));
+    }
+
+    #[test]
+    fn files_that_are_no_font_count_towards_the_size_of_a_font() {
+        let no_zip = vec![b'x'; 1000];
+        assert!(found_behind(&no_zip, 2));
+        assert!(!found_behind(&no_zip, 3));
+        let picture = Provider::Bitmap {
+            file: "filler".into(),
+            height: 8.0,
+            ascent: 7.0,
+            chars: vec![vec!['x'; 5]],
+        };
+        assert!(found_behind_provider(&picture, &no_zip, 2));
+        assert!(!found_behind_provider(&picture, &no_zip, 3));
+        // 32 pixels do not fit into five columns, and the third one is too large for what is left.
+        let off_grid = sheet(8, 8, &[]);
+        assert!(found_behind_provider(&picture, &off_grid, 2));
+        assert!(!found_behind_provider(&picture, &off_grid, 60));
+    }
+
     #[test]
     fn hex_glyphs_of_every_width_are_found_after_packing() {
         let line = |code: u32, digits: &str| format!("{code:04X}:{}\r\n", digits.repeat(16));
@@ -1012,7 +1109,7 @@ mod tests {
         let font = McFont {
             sheets: Vec::new(),
             layers: vec![Layer::Hex(
-                Hex::from_zip(&hex_zip(text.trim_end()), Vec::new(), usize::MAX).unwrap(),
+                Hex::from_zip(&hex_zip(text.trim_end()), Vec::new(), &mut { usize::MAX }).unwrap(),
             )],
             same_width: HashMap::new(),
             chars: Vec::new(),
