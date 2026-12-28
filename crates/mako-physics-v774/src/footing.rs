@@ -107,12 +107,14 @@ const LONG_MOVE: f64 = 1.0;
 
 /// What every bubble column block that the box overlaps where its move ended makes of the speed `vy`:
 /// up or down, harder where air is above the block. The body goes up or down first, then sideways.
-/// The cells are taken in the direction it moved.
+/// The cells are taken in the direction it moved, those on the way of a long move only with
+/// `long_moves`.
 pub(crate) fn pushed_by_columns(
     vy: f64,
     now: &Aabb,
     start: &Aabb,
     down: bool,
+    long_moves: bool,
     world: &impl CollisionWorld,
 ) -> f64 {
     if !now.union(start).is_searchable() {
@@ -126,7 +128,8 @@ pub(crate) fn pushed_by_columns(
         floor_double(now.min_y + 1.0e-5),
         floor_double(now.max_y - 1.0e-5),
     );
-    let (min_y, max_y) = if (now.min_y - start.min_y).abs() < LONG_MOVE {
+    let long = long_moves && (now.min_y - start.min_y).abs() >= LONG_MOVE;
+    let (min_y, max_y) = if !long {
         (end_min_y, end_max_y)
     } else {
         (

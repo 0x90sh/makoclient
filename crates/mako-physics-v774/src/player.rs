@@ -1693,7 +1693,7 @@ impl Player {
     fn apply_bubble_columns(&mut self, world: &impl CollisionWorld, start: &Aabb) {
         let down = self.move_dy < 0.0;
         self.velocity[1] =
-            footing::pushed_by_columns(self.velocity[1], &self.aabb(), start, down, world);
+            footing::pushed_by_columns(self.velocity[1], &self.aabb(), start, down, false, world);
     }
 
     /// Whether the box moved on by the leftover velocity and 0.6 above where this tick's move
