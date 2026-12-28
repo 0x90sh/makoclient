@@ -32,6 +32,16 @@ struct VertexOut {
     @location(3) rel: vec3<f32>,
 };
 
+struct BeamOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) color: vec4<f32>,
+    @location(2) light: vec2<f32>,
+    @location(3) rel: vec3<f32>,
+    // How far in front of the camera, along the way it looks.
+    @location(4) depth: f32,
+};
+
 // `VertexOut` without `light`, which only the beams read in their pixels.
 struct LitIn {
     @location(0) uv: vec2<f32>,
@@ -124,6 +134,16 @@ fn fog_at(rel: vec3<f32>) -> f32 {
     return clamp(max(air, far), 0.0, 1.0);
 }
 
+// The beams of 1.21.11 only take the air's fog, by how far ahead they are and not by distance: they
+// stay visible beyond the edge of the loaded world (oracle run 52337471120).
+fn beam_fog(v: BeamOut) -> f32 {
+    if fog.edge.z < 0.5 {
+        return fog_factor(length(v.rel));
+    }
+    let air = (v.depth - fog.eye_start.w) / (fog.color_end.w - fog.eye_start.w);
+    return clamp(air, 0.0, 1.0);
+}
+
 fn apply_fog(rgb: vec3<f32>, rel: vec3<f32>) -> vec3<f32> {
     return mix(rgb, fog.color_end.rgb, fog_at(rel));
 }
@@ -140,13 +160,14 @@ fn vs_main(v: VertexIn) -> VertexOut {
 }
 
 @vertex
-fn vs_beam(v: VertexIn) -> VertexOut {
-    var out: VertexOut;
+fn vs_beam(v: VertexIn) -> BeamOut {
+    var out: BeamOut;
     out.clip = frame.view_proj * vec4<f32>(v.pos - frame.origin.xyz, 1.0);
     out.uv = v.uv;
     out.color = v.color;
     out.light = v.light;
     out.rel = v.pos - frame.origin.xyz - fog.eye_start.xyz;
+    out.depth = out.clip.w;
     return out;
 }
 
@@ -160,10 +181,10 @@ fn fs_main(v: LitIn) -> @location(0) vec4<f32> {
 }
 
 @fragment
-fn fs_beam(v: VertexOut) -> @location(0) vec4<f32> {
+fn fs_beam(v: BeamOut) -> @location(0) vec4<f32> {
     let along = fract(v.uv.y * 0.5 - frame.light.w * 0.25);
     let uv = vec2<f32>(v.uv.x, v.light.x + along * v.light.y);
     let texel = textureSampleLevel(sheet, sheet_sampler, uv, 0.0);
     let alpha = texel.a * v.color.a;
-    return vec4<f32>(apply_fog(texel.rgb * v.color.rgb, v.rel), alpha);
+    return vec4<f32>(mix(texel.rgb * v.color.rgb, fog.color_end.rgb, beam_fog(v)), alpha);
 }

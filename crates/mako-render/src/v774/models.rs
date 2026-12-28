@@ -1400,8 +1400,10 @@ impl Builder {
                 BlockRenderClass::Cutout => PASS_CUTOUT as u8,
                 BlockRenderClass::Translucent | BlockRenderClass::Liquid => PASS_TRANSLUCENT as u8,
             };
-            let occludes =
-                render_class == BlockRenderClass::Opaque && covers_all_faces(&baked_model.quads);
+            // The eye can be in powder snow, and from there every block beside it is seen
+            // (`1.21.11-vision-media/p0_snow`, oracle run 52119217130).
+            let hides = render_class == BlockRenderClass::Opaque && short_name != "powder_snow";
+            let occludes = hides && covers_all_faces(&baked_model.quads);
             let is_leaves = short_name.ends_with("_leaves");
             let enclosed =
                 (occludes || is_leaves) && baked_model.quads.iter().all(|quad| quad.cull.is_some());
@@ -1409,7 +1411,7 @@ impl Builder {
             let index = set.models.len() as u32;
             set.models.push(V774Model {
                 enclosed,
-                covered: if render_class == BlockRenderClass::Opaque && !clear {
+                covered: if hides && !clear {
                     covered_sides(&baked_model.quads)
                 } else {
                     0
@@ -1442,7 +1444,7 @@ impl Builder {
 fn joined(name: &str) -> Joined {
     match name {
         "mangrove_roots" => Joined::Stacked,
-        "glass" => Joined::All,
+        "glass" | "powder_snow" => Joined::All,
         _ if name.ends_with("copper_grate") => Joined::All,
         _ => Joined::None,
     }
@@ -2036,6 +2038,37 @@ mod tests {
         assert_eq!((min_y, max_y), (0.0, 1.0));
 
         assert!(set.boxes(set.model(4).unwrap()).is_empty());
+    }
+
+    #[test]
+    fn powder_snow_hides_only_its_own_kind() {
+        let reg = BlockRegistry::from_blocks_report(
+            br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:stone": {"states": [{"id": 1, "default": true}]},
+            "minecraft:powder_snow": {"states": [{"id": 2, "default": true}]}
+        }"#,
+        )
+        .unwrap();
+        let mut assets = sample_assets();
+        for (path, file) in [
+            (
+                "assets/minecraft/blockstates/powder_snow.json",
+                r#"{"variants": {"": {"model": "minecraft:block/powder_snow"}}}"#,
+            ),
+            (
+                "assets/minecraft/models/block/powder_snow.json",
+                r#"{"parent": "minecraft:block/cube_all", "textures": {"all": "minecraft:block/powder_snow"}}"#,
+            ),
+        ] {
+            assets.insert(path.into(), file.as_bytes().to_vec());
+        }
+        let set = ModelSetV774::build(&reg, &mut |p| assets.get(p).cloned());
+        let stone = set.model(1).unwrap();
+        assert!(stone.occludes && stone.covered == 0b11_1111 && stone.joined == Joined::None);
+        let snow = set.model(2).unwrap();
+        assert!(!snow.occludes && snow.covered == 0 && snow.joined == Joined::All);
+        assert_eq!(set.quads(snow).len(), 6);
     }
 
     #[test]
