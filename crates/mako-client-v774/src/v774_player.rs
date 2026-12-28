@@ -2290,7 +2290,8 @@ impl LocalPlayer {
             let entity = world.entities.get(to.entity_id)?;
             let name = world.registries.entity_type_name(entity.kind)?;
             let [x, y, z] = self.place_of(entity);
-            let height = crate::v774_spectator_view::eye_height(name, entity);
+            let height =
+                crate::v774_spectator_view::eye_height(name, entity, self.scale_attribute_id());
             Some([x, y + eyes(to.anchor, height), z])
         });
         let to = target.unwrap_or(look.position);

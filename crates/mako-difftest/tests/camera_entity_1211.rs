@@ -266,7 +266,8 @@ fn replay(scene: &Value, events: &Value, track: &Value) -> Result<(usize, usize)
                 }
                 "camera" => {
                     let camera: SetCamera = sent_by_server(event)?;
-                    watched = Watched::after(watched.take(), camera.camera_id, OWN_ID, &world);
+                    watched =
+                        Watched::after(watched.take(), camera.camera_id, OWN_ID, &world, None);
                 }
                 "passengers" => {
                     let set: SetPassengers = sent_by_server(event)?;
@@ -346,7 +347,7 @@ fn replay(scene: &Value, events: &Value, track: &Value) -> Result<(usize, usize)
         }
         motions.track(&world.entities);
         if let Some(watched) = &mut watched {
-            watched.follow(&world, &motions);
+            watched.follow(&world, &motions, None);
             // How an entity glides from one place to the next is tested elsewhere (`interp_1211`).
             if let Some(place) = tracked.get(&level_tick).map(|tick| &tick["watched"])
                 && place.is_array()

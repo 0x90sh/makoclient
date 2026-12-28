@@ -2,8 +2,7 @@
 //! 1.21.11 frame.
 
 use glam::{DVec3, IVec3, Vec3};
-use mako_physics_v774::combat::{baby_metadata, entity_box};
-use mako_physics_v774::pose::{is_posed_player, remote_dimensions};
+use mako_physics_v774::combat::entity_box;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_render::{
     boxes::{Boxes, LineView},
@@ -11,9 +10,10 @@ use mako_render::{
 };
 use mako_world_v774::Entity;
 use mako_world_v774::hanging::Hanging;
-use mako_world_v774::sizes::{baby_eye_fraction, eye_fraction, is_living};
+use mako_world_v774::sizes::is_living;
 
 use crate::v774_game::entities::Stance;
+use crate::v774_spectator_view::eye_share;
 
 const YELLOW: u32 = 0xffff00;
 const CYAN: u32 = 0x009b9b;
@@ -167,7 +167,7 @@ pub fn hitboxes<'a>(
         let feet = DVec3::from_array(pose.feet) - origin;
         let extent = extent(kind, entity, boxed.hanging, scale);
         let height = extent.map_or(0.0, |(low, high)| high.y - low.y);
-        let eye = (feet + DVec3::Y * eyes(kind, entity, height)).as_vec3();
+        let eye = (feet + DVec3::Y * (height * eye_share(kind, entity))).as_vec3();
         if let Some((low, high)) = extent {
             let (min, max) = ((feet + low).as_vec3(), (feet + high).as_vec3());
             for level in [min.y, max.y] {
@@ -194,20 +194,6 @@ pub fn hitboxes<'a>(
         );
         arrow(boxes, view, eye, look);
     }
-}
-
-/// How high over the feet the eyes are in a box of this height.
-fn eyes(kind: &str, entity: &Entity, height: f64) -> f64 {
-    if is_posed_player(kind) {
-        let plain = remote_dimensions(entity, 1.0);
-        return height * f64::from(plain.eye_height / plain.height);
-    }
-    let share = if baby_metadata(kind, entity) {
-        baby_eye_fraction(kind)
-    } else {
-        eye_fraction(kind)
-    };
-    height * f64::from(share)
 }
 
 fn square(boxes: &mut Boxes, view: &LineView, min: Vec3, max: Vec3, y: f32, color: u32) {

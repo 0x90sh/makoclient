@@ -2392,8 +2392,8 @@ impl EntitiesV774Client {
     /// (`1.21.11-other-players/bot_moves_eats`, oracle run 52301040892).
     pub fn eyes_shown(&self, entity: &mako_world_v774::Entity) -> ([f64; 3], f32, f32) {
         let ([x, y, z], yaw, pitch) = self.place_shown(entity);
-        let height = crate::v774_spectator_view::eye_height("minecraft:player", entity)
-            * f64::from(self.attribute_scale(entity));
+        let scale = self.scale_attribute;
+        let height = crate::v774_spectator_view::eye_height("minecraft:player", entity, scale);
         ([x, y + height, z], yaw, pitch)
     }
 

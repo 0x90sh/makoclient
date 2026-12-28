@@ -329,7 +329,7 @@ fn dimension_light(data: &DimensionLightData) -> DimensionLight {
 }
 
 /// Waypoints of loaded entities move with them.
-fn follow_waypoints(locator: &mut Locator, world: &World, motions: &Motions) {
+fn follow_waypoints(locator: &mut Locator, world: &World, motions: &Motions, scale: Option<i32>) {
     locator.unfollow();
     if !locator.is_tracking() {
         return;
@@ -344,7 +344,7 @@ fn follow_waypoints(locator: &mut Locator, world: &World, motions: &Motions) {
         let feet = motions
             .sample(entity.id)
             .map_or(entity.position, |pose| pose.position);
-        locator.follow(entity.uuid, feet, eye_height(name, entity));
+        locator.follow(entity.uuid, feet, eye_height(name, entity, scale));
     }
 }
 
@@ -4558,7 +4558,8 @@ impl Game {
             }
             PlayEvent::Camera(id) => {
                 let own = self.local.entity_id();
-                self.watched = Watched::after(self.watched.take(), id, own, &self.world);
+                let scale = self.local.scale_attribute_id();
+                self.watched = Watched::after(self.watched.take(), id, own, &self.world, scale);
             }
             PlayEvent::EntityEvent(p)
                 if matches!(
@@ -5692,7 +5693,8 @@ impl Game {
             input.jump |= self.shot_jump_key;
         }
         if let Some(watched) = &mut self.watched {
-            watched.follow(&self.world, &self.entities.motions);
+            let scale = self.local.scale_attribute_id();
+            watched.follow(&self.world, &self.entities.motions, scale);
         }
         self.local.set_watched(self.watched.clone());
         let own_inventory = self.inventory_open && self.world.inventory.open_container.is_none();
@@ -7077,7 +7079,9 @@ impl Game {
                     .local
                     .crosshair_shown(&self.world, &self.assets.registry, &collider);
             input.mount_health = self.local.mount_health(&self.world);
-            follow_waypoints(&mut self.hud.locator, &self.world, &self.entities.motions);
+            let scale = self.local.scale_attribute_id();
+            let motions = &self.entities.motions;
+            follow_waypoints(&mut self.hud.locator, &self.world, motions, scale);
             let eye = self.view_cam.eye();
             input.view = LocatorView {
                 eye: eye.to_array(),

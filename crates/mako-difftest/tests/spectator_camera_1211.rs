@@ -182,7 +182,7 @@ fn replay(name: &str, entity: (i32, &str, f64), first: i64, last: i64) -> Result
                         continue;
                     }
                     let camera: SetCamera = decode(packet)?;
-                    watched = Watched::after(watched.take(), camera.camera_id, 1, &world);
+                    watched = Watched::after(watched.take(), camera.camera_id, 1, &world, None);
                     local.set_watched(watched.clone());
                 }
             }
@@ -251,7 +251,7 @@ fn a_spectator_clicks_from_inside_the_entity() -> Result {
         .ok_or("no teleport")?;
     let mut out = Vec::new();
     local.apply_position(&decode::<SyncPosition>(into_cow)?, &mut out);
-    local.set_watched(Watched::after(None, COW, 1, &world));
+    local.set_watched(Watched::after(None, COW, 1, &world, None));
     for (tick, key) in CLICKS {
         out.clear();
         local.press(key);

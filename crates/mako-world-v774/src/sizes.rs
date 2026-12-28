@@ -355,6 +355,7 @@ const EYES: &[(&str, f32)] = &[
     ("cod", 0.195),
     ("copper_golem", 0.8125),
     ("cow", 1.3),
+    ("creaking", 2.3),
     ("dark_oak_boat", 0.5625),
     ("dark_oak_chest_boat", 0.5625),
     ("dolphin", 0.3),
