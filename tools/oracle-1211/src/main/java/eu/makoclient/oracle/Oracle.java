@@ -595,6 +595,9 @@ public final class Oracle {
 					state.put("stack_changed", held != lastHeld);
 					lastHeld = held;
 				}
+				if (scenario.borderState) {
+					state.put("border", BorderRecorder.state(mc));
+				}
 				if (scenario.spectatorState) {
 					Map<String, Object> own = new LinkedHashMap<>();
 					own.put("fly_speed", floatBits(mc.player.getAbilities().getFlyingSpeed()));

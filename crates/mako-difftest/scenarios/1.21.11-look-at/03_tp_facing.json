@@ -1,0 +1,26 @@
+{
+ "name": "tp_facing",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 30.0, "pitch": 20.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["summon minecraft:zombie 3.5 4 5.25 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Health:20f,attributes:[{id:\"minecraft:max_health\",base:1000}],Tags:[\"t\"]}"]},
+  {"tick": 10, "commands": ["tp @p 1.5 4 1.5 facing 5 6 7"]},
+  {"tick": 20, "commands": ["tp @p 0.5 4 0.5 facing entity @e[tag=t,limit=1] eyes"]},
+  {"tick": 30, "commands": ["tp @p 0.5 4 0.5 facing entity @e[tag=t,limit=1] feet"]},
+  {"tick": 40, "commands": ["tp @p 0.5 6 0.5 facing 0.5 4 9"]}
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]", "fill -8 4 -8 8 12 40 minecraft:air"],
+ "steps": [
+  {"ticks": 50, "keys": ""}
+ ],
+ "free_look": true
+}

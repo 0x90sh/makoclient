@@ -6,11 +6,18 @@ import net.minecraft.network.protocol.game.ClientboundBlockChangedAckPacket;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundCooldownPacket;
 import net.minecraft.network.protocol.game.ClientboundGameEventPacket;
+import net.minecraft.network.protocol.game.ClientboundInitializeBorderPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerAbilitiesPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerLookAtPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerRotationPacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveMobEffectPacket;
 import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundSetBorderCenterPacket;
+import net.minecraft.network.protocol.game.ClientboundSetBorderLerpSizePacket;
+import net.minecraft.network.protocol.game.ClientboundSetBorderSizePacket;
+import net.minecraft.network.protocol.game.ClientboundSetBorderWarningDelayPacket;
+import net.minecraft.network.protocol.game.ClientboundSetBorderWarningDistancePacket;
 import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
 import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
 import net.minecraft.network.protocol.game.ClientboundUpdateAttributesPacket;
@@ -86,5 +93,40 @@ public abstract class PlayPacketsMixin {
 	@Inject(method = "handleRotatePlayer", at = @At("HEAD"))
 	private void makoOraclePlayRotatePlayer(ClientboundPlayerRotationPacket packet, CallbackInfo ci) {
 		Oracle.get().receivedPlay("player_rotation", packet);
+	}
+
+	@Inject(method = "handleInitializeBorder", at = @At("HEAD"), require = 0)
+	private void makoOraclePlayInitializeBorder(ClientboundInitializeBorderPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedPlay("initialize_border", packet);
+	}
+
+	@Inject(method = "handleSetBorderCenter", at = @At("HEAD"), require = 0)
+	private void makoOraclePlaySetBorderCenter(ClientboundSetBorderCenterPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedPlay("set_border_center", packet);
+	}
+
+	@Inject(method = "handleSetBorderLerpSize", at = @At("HEAD"), require = 0)
+	private void makoOraclePlaySetBorderLerpSize(ClientboundSetBorderLerpSizePacket packet, CallbackInfo ci) {
+		Oracle.get().receivedPlay("set_border_lerp_size", packet);
+	}
+
+	@Inject(method = "handleSetBorderSize", at = @At("HEAD"), require = 0)
+	private void makoOraclePlaySetBorderSize(ClientboundSetBorderSizePacket packet, CallbackInfo ci) {
+		Oracle.get().receivedPlay("set_border_size", packet);
+	}
+
+	@Inject(method = "handleSetBorderWarningDelay", at = @At("HEAD"), require = 0)
+	private void makoOraclePlaySetBorderWarningDelay(ClientboundSetBorderWarningDelayPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedPlay("set_border_warning_delay", packet);
+	}
+
+	@Inject(method = "handleSetBorderWarningDistance", at = @At("HEAD"), require = 0)
+	private void makoOraclePlaySetBorderWarningDistance(ClientboundSetBorderWarningDistancePacket packet, CallbackInfo ci) {
+		Oracle.get().receivedPlay("set_border_warning_distance", packet);
+	}
+
+	@Inject(method = "handleLookAt", at = @At("HEAD"), require = 0)
+	private void makoOraclePlayPlayerLookAt(ClientboundPlayerLookAtPacket packet, CallbackInfo ci) {
+		Oracle.get().receivedPlay("player_look_at", packet);
 	}
 }

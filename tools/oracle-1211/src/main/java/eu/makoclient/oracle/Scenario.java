@@ -181,6 +181,8 @@ final class Scenario {
 	boolean freeStart;
 	boolean combat;
 	/** Records every handled packet that changes the own player or its blocks (`recv_...`, wire bytes). */
+	@SerializedName("border_state")
+	boolean borderState;
 	@SerializedName("play_packets")
 	boolean playPackets;
 	/** Packets for the client arrive this much later than the integrated server sent them. */
