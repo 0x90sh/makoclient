@@ -98,7 +98,11 @@ impl State {
                 item: &|name| self.config.items.index(name).is_some(),
                 block: &|name| self.block_state(name).is_some(),
             };
-            parse(typed, &names, self.config.commands)
+            let allowed = self
+                .peers
+                .get(&id)
+                .is_some_and(|peer| peer.session.may_command());
+            parse(typed, &names, allowed)
         };
         let answer = match parsed {
             Ok(command) => self.execute(id, command, out)?,

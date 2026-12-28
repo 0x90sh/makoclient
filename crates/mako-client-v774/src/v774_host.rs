@@ -4,8 +4,8 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use mako_assets::MinecraftDir;
 use mako_integrated_server::v774::{
-    Distances, FlatBlocks, HostConfig, LocalServer, RecipeBook, SavesV774, ServerConfig,
-    SpawnLists, TcpHost, item_blocks,
+    Distances, FlatBlocks, Guests, HostConfig, LanDoor, LocalServer, PlayerMode, RecipeBook,
+    SavesV774, ServerConfig, SpawnLists, TcpHost, item_blocks,
 };
 use mako_protocol::v774::address::offline_uuid;
 use mako_world_v774::{BlockRegistry, ItemRegistry};
@@ -17,13 +17,34 @@ const ADVANCEMENT_DIR: &str = "data/minecraft/advancement/recipes/";
 const BIOME_DIR: &str = "data/minecraft/worldgen/biome/";
 
 pub struct Hosted {
+    /// Open to the network until the world closes; goes before the host.
+    door: Option<LanDoor>,
     host: TcpHost,
     distances: Arc<Distances>,
+    name: String,
+    owner: Guests,
 }
 
 impl Hosted {
     pub fn address(&self) -> SocketAddr {
         self.host.local_addr()
+    }
+
+    /// What the world lets its owner do.
+    pub fn owner(&self) -> Guests {
+        self.owner
+    }
+
+    /// Lets others from the network in on `port`, where the list of LAN worlds shows this one as
+    /// `<player> - <world>`.
+    pub fn open_to_lan(&mut self, player: &str, guests: Guests, port: u16) -> Result<()> {
+        let motd = format!("{player} - {}", self.name);
+        self.door = Some(
+            self.host
+                .open_to_lan(HostConfig::lan(port), guests, &motd)
+                .with_context(|| format!("cannot listen on port {port}"))?,
+        );
+        Ok(())
     }
 
     /// The player's Render Distance and Simulation Distance, which a running world follows.
@@ -172,13 +193,24 @@ pub fn open_world(
     if let Some(name) = nameless {
         target.hand_over_nameless_player(offline_uuid(name));
     }
+    let name = target.meta.name.clone();
+    let owner = Guests {
+        mode: target.meta.game_mode.into(),
+        commands: target.meta.allows_commands(),
+    };
     let flat = FlatBlocks::from_registry(&blocks);
     let server = LocalServer::spawn_saved(config_with_recipes, flat, target)
         .context("cannot start the server")?;
     let host = TcpHost::start(server, config)
         .with_context(|| format!("cannot listen on {}", config.bind))?;
     log::info!("1.21.11 world {folder} is open on {}", host.local_addr());
-    Ok(Hosted { host, distances })
+    Ok(Hosted {
+        door: None,
+        host,
+        distances,
+        name,
+        owner,
+    })
 }
 
 pub fn start(config: HostConfig) -> Result<Hosted> {
@@ -228,8 +260,14 @@ pub fn start(config: HostConfig) -> Result<Hosted> {
         .with_context(|| format!("cannot listen on {}", config.bind))?;
     log::info!("1.21.11 world is open on {}", host.local_addr());
     Ok(Hosted {
+        door: None,
         host,
         distances: Arc::new(Distances::new(8, 8)),
+        name: String::new(),
+        owner: Guests {
+            mode: PlayerMode::Creative,
+            commands: false,
+        },
     })
 }
 
