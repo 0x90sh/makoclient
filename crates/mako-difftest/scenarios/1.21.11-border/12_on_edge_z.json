@@ -12,7 +12,7 @@
   {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
  ],
  "events": [
-  {"tick": 0, "commands": ["worldborder center 0.5 0.5", "worldborder set 7"]}
+  {"tick": 0, "commands": ["worldborder damage amount 0", "worldborder center 0.5 0.5", "worldborder set 7"]}
  ],
  "cleanup": ["worldborder center 0 0", "worldborder set 59999968", "gamemode survival @p", "kill @e[type=!minecraft:player]", "fill -8 4 -8 8 12 40 minecraft:air", "tp @p 0.5 4 0.5"],
  "steps": [

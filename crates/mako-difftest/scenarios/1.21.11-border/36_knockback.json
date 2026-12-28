@@ -12,7 +12,7 @@
   {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
  ],
  "events": [
-  {"tick": 0, "commands": ["worldborder center 0.5 0.5", "worldborder set 7", "summon minecraft:zombie 0.5 4 0.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Health:20f,attributes:[{id:\"minecraft:max_health\",base:1000}],Tags:[\"t\"]}"]},
+  {"tick": 0, "commands": ["worldborder damage amount 0", "worldborder center 0.5 0.5", "worldborder set 7", "summon minecraft:zombie 0.5 4 0.3 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Health:20f,attributes:[{id:\"minecraft:max_health\",base:1000}],Tags:[\"t\"]}"]},
   {"tick": 20, "commands": ["damage @p 1 minecraft:mob_attack by @e[tag=t,limit=1]"]},
   {"tick": 40, "commands": ["damage @p 1 minecraft:mob_attack by @e[tag=t,limit=1]"]}
  ],

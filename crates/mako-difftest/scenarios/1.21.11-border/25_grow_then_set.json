@@ -12,7 +12,7 @@
   {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
  ],
  "events": [
-  {"tick": 0, "commands": ["worldborder center 0.5 0.5", "worldborder set 7"]},
+  {"tick": 0, "commands": ["worldborder damage amount 0", "worldborder center 0.5 0.5", "worldborder set 7"]},
   {"tick": 30, "commands": ["worldborder set 20 6"]},
   {"tick": 70, "commands": ["worldborder set 24"]},
   {"tick": 90, "commands": ["worldborder add -3 1"]}
