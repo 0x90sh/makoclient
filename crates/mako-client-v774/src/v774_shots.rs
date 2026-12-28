@@ -45,8 +45,7 @@ use mako_protocol::v774::slot::clientbound as slot_cb;
 use mako_protocol::v774::slot::clientbound::{ItemCost, MerchantOffers, TradeOffer};
 use mako_protocol::v774::slot::{
     ArmorTrim, BlockPredicate, DataComponent, DataComponentMatchers, FilterableNbt,
-    FilterableString, HolderSet, PotionContents, RegistryHolder, Slot, TrimMaterialData,
-    TrimPatternData, WrittenBookContent,
+    FilterableString, HolderSet, PotionContents, RegistryHolder, Slot, WrittenBookContent,
 };
 use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, ReportNames, World};
 use serde_json::Value;
