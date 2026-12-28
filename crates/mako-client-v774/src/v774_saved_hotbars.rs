@@ -1,14 +1,17 @@
 //! The nine hotbars a player saves in creative mode (hold C and press a number; X brings one back).
 //! They are kept in Mako's own folder. A stack is stored as the protocol writes it, with the names of
-//! the registry entries it refers to, because every server numbers those itself.
+//! the registry entries it refers to, because every server numbers those itself. Where none was saved
+//! here, the one saved in Minecraft itself shows; its file is only read.
 
 use std::fs;
 use std::io::{Error, ErrorKind, Read, Result, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use mako_assets::MinecraftDir;
+use mako_protocol::v774::nbt::{Nbt, read_network_nbt};
 use mako_protocol::v774::slot::{DataComponent, EitherHolder, RegistryHolder, Slot};
-use mako_world_v774::{InventoryState, RegistryLookups};
+use mako_world_v774::{InventoryState, RegistryLookups, component_read};
 use serde_json::{Value, json};
 
 use crate::v774_creative::Writes;
@@ -18,6 +21,10 @@ const SLOTS: usize = 9;
 const MENU_SLOTS: std::ops::Range<usize> = 36..45;
 const FILE: &str = "saved-hotbars-1.21.11.json";
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
+const GAME_FILE: &str = "hotbar.nbt";
+/// Before 1.21.5 a name was written as JSON in a string (Minecraft Wiki, "Data component format" and
+/// "Data version").
+const OLDEST_GAME_FILE: i32 = 4325;
 /// How often a save looks whether another client is done with the file, and how long in between.
 const LOCK_TRIES: usize = 25;
 const LOCK_WAIT: Duration = Duration::from_millis(10);
@@ -36,6 +43,8 @@ struct Stored {
 }
 
 type Rows = [[Stored; SLOTS]; HOTBARS];
+/// The hotbars of Minecraft's own file: its item names only get numbers on a server.
+type GameRows = [Vec<Nbt>; HOTBARS];
 
 #[derive(Debug, Default, PartialEq)]
 enum Place {
@@ -50,17 +59,32 @@ enum Place {
 pub struct SavedHotbars {
     place: Place,
     rows: Rows,
+    game: GameRows,
 }
 
 impl SavedHotbars {
     pub fn load() -> Self {
-        match mako_mods::config_dir() {
+        let own = match mako_mods::config_dir() {
             Some(dir) => Self::open(dir.join(FILE)),
             None => Self {
                 place: Place::Nowhere,
                 ..Self::default()
             },
+        };
+        let file = MinecraftDir::locate().map(|dir| dir.root().join(GAME_FILE));
+        let game = file.ok().and_then(|file| read_file(&file).ok());
+        Self {
+            game: game.and_then(|bytes| game_rows(&bytes)).unwrap_or_default(),
+            ..own
         }
+    }
+
+    /// The hotbars of a `hotbar.nbt` alone, for replays.
+    pub fn of_the_game(bytes: &[u8]) -> Option<Self> {
+        Some(Self {
+            game: game_rows(bytes)?,
+            ..Self::default()
+        })
     }
 
     fn open(path: PathBuf) -> Self {
@@ -73,16 +97,23 @@ impl SavedHotbars {
         Self {
             place: Place::File(path),
             rows,
+            game: GameRows::default(),
         }
     }
 
     /// Hotbar `row` with this server's numbers. A stack with something it does not have is left out.
     pub fn row(&self, row: usize, lookups: &RegistryLookups) -> [Slot; SLOTS] {
-        let stored = self.rows.get(row);
+        let empty = |stored: &Stored| *stored == Stored::default();
+        let stored = self.rows.get(row).filter(|row| !row.iter().all(empty));
+        let game = self.game.get(row);
         std::array::from_fn(|at| {
-            stored
-                .and_then(|row| resolve(&row[at], lookups))
-                .unwrap_or_default()
+            match stored {
+                Some(row) => resolve(&row[at], lookups),
+                None => game
+                    .and_then(|row| component_read::stack(row.get(at)?, lookups))
+                    .filter(|stack| !stack.is_empty()),
+            }
+            .unwrap_or_default()
         })
     }
 
@@ -294,15 +325,41 @@ fn write(path: &Path, rows: &Rows) -> Result<()> {
         })
 }
 
-/// A file that is none of ours is `InvalidData`.
-fn read(path: &Path) -> Result<Rows> {
+fn damaged(reason: &str) -> Error {
+    Error::new(ErrorKind::InvalidData, reason.to_owned())
+}
+
+fn read_file(path: &Path) -> Result<Vec<u8>> {
     let file = fs::File::open(path)?;
     let mut bytes = Vec::new();
     file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
-    let damaged = |reason: &str| Error::new(ErrorKind::InvalidData, reason.to_owned());
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err(damaged("it is too long"));
     }
+    Ok(bytes)
+}
+
+/// The lists `0` to `8` of a `hotbar.nbt` (Minecraft Wiki, "hotbar.nbt format").
+fn game_rows(bytes: &[u8]) -> Option<GameRows> {
+    // A file gives its first tag a name, which a packet leaves out.
+    let (&kind, rest) = bytes.split_first()?;
+    let (length, rest) = rest.split_first_chunk()?;
+    let rest = rest.get(usize::from(u16::from_be_bytes(*length))..)?;
+    let file = read_network_nbt(&mut [&[kind], rest].concat().as_slice()).ok()?;
+    if !matches!(file.get("DataVersion")?, Nbt::Int(OLDEST_GAME_FILE..)) {
+        return None;
+    }
+    Some(std::array::from_fn(|row| {
+        match file.get(&row.to_string()) {
+            Some(Nbt::List(stacks)) => stacks.iter().take(SLOTS).cloned().collect(),
+            _ => Vec::new(),
+        }
+    }))
+}
+
+/// A file that is none of ours is `InvalidData`.
+fn read(path: &Path) -> Result<Rows> {
+    let bytes = read_file(path)?;
     let file: Value =
         serde_json::from_slice(&bytes).map_err(|error| damaged(&error.to_string()))?;
     let hotbars = file["hotbars"].as_array();
