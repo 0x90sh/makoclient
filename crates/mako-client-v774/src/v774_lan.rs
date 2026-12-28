@@ -1,6 +1,6 @@
 //! The LAN World screen behind Open to LAN: what others may do in the player's own world, and the
 //! port. Places, colours and the order of the modes are from the real 1.21.11 client
-//! (`1.21.11-screens-lan`, run 52335791051).
+//! (`1.21.11-screens-lan`, runs 52335791051 and 52340677582).
 
 use std::net::{Ipv4Addr, TcpListener};
 
@@ -9,9 +9,9 @@ use mako_render::{Ui, rgb};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
-use crate::v774_chat::{FlatSpan, draw_tooltip, wrap_spans};
 use crate::v774_edit::{Field, Mods};
 use crate::v774_focus::{Way, step};
+use crate::v774_option_tips;
 use crate::v774_options::{Lang, draw_button, draw_text_at, shadowed};
 use crate::widgets::Rect;
 
@@ -29,7 +29,6 @@ const PORT_LABEL_Y: f32 = 142.0;
 const PORT_Y: f32 = 160.0;
 const PORTS: std::ops::RangeInclusive<u16> = 1024..=65535;
 const MAX_TEXT: usize = 32;
-const TOOLTIP_W: f32 = 170.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Part {
@@ -243,25 +242,11 @@ impl LanScreen {
             .replacen("%s", &ports[0], 1)
             .replacen("%s", &ports[1], 1);
         let rect = Self::parts(size)[2].1;
-        let x = if rect.contains(cursor) {
-            cursor.0
+        if rect.contains(cursor) {
+            v774_option_tips::draw(ui, &problem, cursor, rect);
         } else if self.focus == Some(Part::Port) {
-            rect.x - 9.0
-        } else {
-            return;
-        };
-        let mut lines = Vec::new();
-        for line in problem.lines() {
-            let span = FlatSpan {
-                events: None,
-                text: line.to_owned(),
-                color: WHITE,
-                bold: false,
-                marks: 0,
-            };
-            lines.extend(wrap_spans(ui, &[span], TOOLTIP_W));
+            v774_option_tips::draw_focused(ui, &problem, rect);
         }
-        draw_tooltip(ui, &lines, (x, rect.y + rect.h + 16.0));
     }
 
     fn draw_port(&self, ui: &mut Ui, rect: Rect) {
