@@ -1004,16 +1004,7 @@ pub(crate) fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
         "decorated_pot" => {
             let folder = "entity/decorated_pot/decorated_pot";
             let base = (POT_BASE_TEXTURE, POT_BASE_TEXTURE);
-            let mut quads = pot_base_quads();
-            // The icon of the real client: the pictures on the neck and on the shoulders run
-            // from the back to the front.
-            for quad in quads.iter_mut().filter(|quad| quad.direction == UP) {
-                let rows = quad.uvs.map(|uv| uv[1]);
-                let sum = rows.into_iter().fold(f32::MAX, f32::min)
-                    + rows.into_iter().fold(f32::MIN, f32::max);
-                quad.uvs = quad.uvs.map(|[u, v]| [u, sum - v]);
-            }
-            let mut elements: Vec<Value> = quads
+            let mut elements: Vec<Value> = pot_base_quads("south")
                 .iter()
                 .filter_map(|quad| quad_element(quad, &format!("{folder}_base"), base))
                 .collect();
