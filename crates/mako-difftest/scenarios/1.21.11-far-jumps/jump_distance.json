@@ -1,0 +1,349 @@
+{
+ "name": "jump_distance",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "settle": 20,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.9,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    5
+   ],
+   "to": [
+    3,
+    7,
+    5
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "summon minecraft:zombie 0.5 4 -28.8 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],attributes:[{id:\"minecraft:max_health\",base:1000}],Health:1000f,Tags:[\"t\"]}"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 44.4000"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 60.4000"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 66.4000"
+   ]
+  },
+  {
+   "tick": 70,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 67.4000"
+   ]
+  },
+  {
+   "tick": 90,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 68.3000"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 68.5000"
+   ]
+  },
+  {
+   "tick": 130,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 69.4000"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 74.4000"
+   ]
+  },
+  {
+   "tick": 170,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 180,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 94.4000"
+   ]
+  },
+  {
+   "tick": 190,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 200,
+   "commands": [
+    "tp @e[tag=t] 0.5000 66.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 210,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 220,
+   "commands": [
+    "tp @e[tag=t] 0.5000 67.9000 4.4000"
+   ]
+  },
+  {
+   "tick": 230,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 240,
+   "commands": [
+    "tp @e[tag=t] 0.5000 68.1000 4.4000"
+   ]
+  },
+  {
+   "tick": 250,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 260,
+   "commands": [
+    "tp @e[tag=t] 0.5000 70.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 270,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 280,
+   "commands": [
+    "tp @e[tag=t] 64.4000 4.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 290,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 300,
+   "commands": [
+    "tp @e[tag=t] 64.6000 4.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 310,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 320,
+   "commands": [
+    "tp @e[tag=t] 45.5000 4.0000 49.4000"
+   ]
+  },
+  {
+   "tick": 330,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 340,
+   "commands": [
+    "tp @e[tag=t] 46.0000 4.0000 49.9000"
+   ]
+  },
+  {
+   "tick": 350,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 360,
+   "commands": [
+    "tp @e[tag=t] 37.3000 40.8000 41.2000"
+   ]
+  },
+  {
+   "tick": 370,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 380,
+   "commands": [
+    "tp @e[tag=t] 37.6000 41.1000 41.5000"
+   ]
+  },
+  {
+   "tick": 390,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 400,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 44.4000"
+   ]
+  },
+  {
+   "tick": 410,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 24.4000"
+   ]
+  },
+  {
+   "tick": 411,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 421,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 84.4000"
+   ]
+  },
+  {
+   "tick": 431,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 60.4000"
+   ]
+  },
+  {
+   "tick": 432,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 4.4000"
+   ]
+  },
+  {
+   "tick": 442,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 84.4000"
+   ]
+  },
+  {
+   "tick": 452,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 60.4000"
+   ]
+  },
+  {
+   "tick": 454,
+   "commands": [
+    "tp @e[tag=t] 0.5000 4.0000 4.4000"
+   ]
+  }
+ ],
+ "cleanup": [
+  "gamemode survival @p",
+  "attribute @p minecraft:entity_interaction_range base reset",
+  "attribute @p minecraft:block_interaction_range base reset",
+  "clear @p",
+  "kill @e[type=!minecraft:player]",
+  "fill -8 4 -8 8 12 40 minecraft:air"
+ ],
+ "steps": [
+  {
+   "ticks": 469,
+   "keys": ""
+  }
+ ]
+}
