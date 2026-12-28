@@ -83,6 +83,9 @@ const VIBRATION_CELL: usize = 386;
 const VIBRATION_FRAMES: usize = 7;
 const GENERIC_CELL: usize = 0;
 const FLAME_CELL: usize = 48;
+/// The colour an end rod's speck turns to, fitted to the recorded ones (`1.21.11-particles`):
+/// 241.97, 221.96 and 200.95 of 255.
+const END_ROD_LAST: [f32; 3] = [242.0 / 255.0, 222.0 / 255.0, 201.0 / 255.0];
 const GLITTER_FRAMES: i32 = 8;
 const SOUL_FRAMES: i32 = 11;
 const GENERIC_FRAMES: i32 = 8;
@@ -364,6 +367,7 @@ fn std(
             friction,
             anim,
             fade: false,
+            turns: None,
         },
     );
     p.gravity = gravity;
@@ -542,6 +546,7 @@ fn born(
                     frames: GLITTER_FRAMES,
                 },
                 fade: true,
+                turns: (!totem).then_some(END_ROD_LAST),
             };
             if totem {
                 // Two palettes were recorded: greens and yellows.
@@ -708,6 +713,7 @@ fn born(
                     frames: SPARK_FRAMES,
                 },
                 fade: true,
+                turns: None,
             };
             p.collides = true;
             p.scale = base_scale(rng) * 0.75;

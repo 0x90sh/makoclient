@@ -3,6 +3,10 @@ use mako_world::World;
 
 use crate::{Particle, Rng, move_by};
 
+/// The share of the way to its last colour that a turning particle goes in a tick, fitted to the
+/// recorded end rod specks (`1.21.11-particles`, 51 ticks, no colour more than 0.0001 off).
+const TURN: f32 = 0.2;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Sprite {
     Sheet { cell: [i32; 2] },
@@ -44,6 +48,8 @@ pub enum Behaviour {
         anim: Anim,
         /// The alpha falls from the middle of the life on (totem, end rod).
         fade: bool,
+        /// The colour nears this one from the middle of the life on (end rod).
+        turns: Option<[f32; 3]>,
     },
     /// Dust that changes colour over its life (dust color transition): the common tick with the
     /// dust sprites and a colour moving from `from` to `to`.
@@ -341,11 +347,17 @@ pub(crate) fn tick(
             friction,
             anim,
             fade,
+            turns,
         } => {
             let dead = aged_out(p);
             animate(p, anim);
             if fade && p.age > p.max_age / 2 {
                 p.alpha = 1.0 - (p.age - p.max_age / 2) as f32 / p.max_age as f32;
+            }
+            if let Some(goal) = turns
+                && p.age > p.max_age / 2
+            {
+                p.colour = std::array::from_fn(|i| p.colour[i] + (goal[i] - p.colour[i]) * TURN);
             }
             p.vel[1] -= 0.04 * f64::from(p.gravity);
             move_by(p, world, boxes);
