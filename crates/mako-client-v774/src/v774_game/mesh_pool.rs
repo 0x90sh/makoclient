@@ -612,9 +612,10 @@ impl Bench {
             }
             let pos = SectionPos { x, y, z };
             let slot = background::slot();
-            let mesh = self
+            let mut mesh = self
                 .mesher
                 .mesh_section(&self.world, &job.registry, &job.models, pos);
+            mesh.digest = mesh.contents();
             drop(slot);
             done(Outcome { pos, ticket, mesh });
         }
@@ -773,7 +774,13 @@ mod tests {
         let mut check = |built: Vec<(SectionPos, SectionMesh)>, count: usize| {
             assert_eq!(built.len(), count);
             for (pos, mesh) in built {
-                let own = mesher.mesh_section(&stage.world, &stage.registry, &stage.models, pos);
+                let mut own =
+                    mesher.mesh_section(&stage.world, &stage.registry, &stage.models, pos);
+                // An empty section never reaches a worker.
+                assert!(mesh.digest != 0 || mesh == SectionMesh::default());
+                if mesh.digest != 0 {
+                    own.digest = own.contents();
+                }
                 assert!(mesh == own, "{pos:?}");
             }
         };

@@ -35,7 +35,7 @@ mod peakstone;
 mod profiles;
 mod shop;
 pub use profiles::ClipboardRequest;
-mod settings_search;
+mod search;
 mod theme_share;
 use theme_share::ThemeHit;
 pub(crate) use theme_share::themes_dir;
@@ -58,6 +58,7 @@ const TAB_H: f32 = 28.0;
 const TAB_PAD: f32 = 12.0;
 const TAB_SECONDS: f32 = 0.18;
 const HELP_DELAY: f32 = 0.35;
+const SPOT_SECONDS: f32 = 2.4;
 const HELP_W: f32 = 176.0;
 const HELP_TEXT: f32 = 5.4;
 const INFO_R: f32 = 3.4;
@@ -725,6 +726,7 @@ enum Hit {
     StoreSection,
     PeakstoneReload,
     PeakstoneFolder,
+    PeakstoneJump(bool),
     PeakstoneToggle(usize),
     PeakstoneRemove(usize),
     PeakstoneInstall(usize),
@@ -743,7 +745,7 @@ enum Hit {
     Filter(usize),
     Search,
     SearchClear,
-    SearchResult(settings_search::Target),
+    SearchResult(search::Target),
     Toggle(usize),
     Gear(usize),
     Favorite(usize),
@@ -898,7 +900,10 @@ fn split_line<'a>(ui: &mut Ui, text: &'a str, size: f32, max: f32) -> (&'a str, 
 impl Hit {
     fn pressable(self) -> bool {
         self.focusable()
-            || matches!(self, Self::Filter(_) | Self::Close | Self::SidebarPin)
+            || matches!(
+                self,
+                Self::Filter(_) | Self::PeakstoneJump(_) | Self::Close | Self::SidebarPin
+            )
             || matches!(self, Self::Card(index) if index < BUILTIN.len())
     }
 
@@ -1154,7 +1159,6 @@ pub struct ModMenu {
     page: Page,
     filter: usize,
     section: usize,
-    search: TextEdit,
     claim: TextEdit,
     claim_text: String,
     store_view: StoreView,
@@ -1174,11 +1178,13 @@ pub struct ModMenu {
     player_name: String,
     player_skin: Option<u16>,
     player_model: mako_world::SkinModel,
-    search_text: String,
-    query: String,
-    settings_search: settings_search::Search,
-    search_target: Option<settings_search::Target>,
-    from_settings_search: bool,
+    search: search::Search,
+    search_target: Option<search::Target>,
+    /// The page the search was on when it led to a mod or the themes, so Back returns to its results.
+    from_search: Option<Page>,
+    /// What the last chosen result pointed at, and for how long it has been lit up.
+    spot: Option<(search::Target, f32)>,
+    options_request: Option<crate::options_menu::Spot>,
     grid_scroll: SmoothScroll,
     grid_view: f32,
     list_scroll: SmoothScroll,
@@ -1295,18 +1301,14 @@ fn query_offset(text: &str, query: &str) -> Option<usize> {
         .position(|window| window.eq_ignore_ascii_case(query.as_bytes()))
 }
 
-fn matches(info: &ModInfo, filter: Filter, query: &str, mods: &Mods) -> bool {
-    let wanted = match filter {
+fn matches(info: &ModInfo, filter: Filter, mods: &Mods) -> bool {
+    match filter {
         Filter::All => true,
         Filter::Category(category) => info.category == category,
         Filter::Favorites => mods.config.favorite(info.id),
         Filter::Enabled => mods.config.enabled(info.id),
         Filter::Server => mods.reason(info.id).is_some(),
-    };
-    wanted
-        && (contains_query(info.name, query)
-            || contains_query(info.description, query)
-            || contains_query(info.category.name(), query))
+    }
 }
 
 /// `text`, or its start with "..." when it is wider than `max`. Advances add up, so one pass finds the cut.
@@ -1984,7 +1986,6 @@ impl ModMenu {
             page: Page::Mods,
             filter: 0,
             section: 0,
-            search: TextEdit::new(MAX_SEARCH_CHARS),
             claim: TextEdit::new(mako_auth::MAX_CODE_CHARS),
             claim_text: String::new(),
             store_view: StoreView::Home,
@@ -2003,11 +2004,11 @@ impl ModMenu {
             player_name: String::new(),
             player_skin: None,
             player_model: mako_world::SkinModel::Classic,
-            search_text: String::new(),
-            query: String::new(),
-            settings_search: settings_search::Search::new(),
+            search: search::Search::new(),
             search_target: None,
-            from_settings_search: false,
+            from_search: None,
+            spot: None,
+            options_request: None,
             grid_scroll: SmoothScroll::default(),
             grid_view: 0.0,
             list_scroll: SmoothScroll::default(),
@@ -2167,42 +2168,29 @@ impl ModMenu {
         Some(center)
     }
 
-    fn refresh_mod_search(&mut self) {
-        self.search_text = self.search.text();
-        self.query = search_query(&self.search_text);
-        self.grid_scroll.reset();
-        self.focus = None;
-    }
-
     fn search_editor(&mut self) -> Option<&mut TextEdit> {
         match self.page {
-            Page::Mods | Page::Peakstone => Some(&mut self.search),
-            Page::Settings if !self.themes_only => Some(&mut self.settings_search.edit),
+            Page::Mods | Page::Peakstone => Some(&mut self.search.edit),
+            Page::Settings if !self.themes_only => Some(&mut self.search.edit),
             _ => None,
         }
     }
 
-    fn refresh_search(&mut self) {
-        if self.page == Page::Settings {
-            self.settings_search.refresh();
-            self.list_scroll.reset();
-            self.picker = None;
-            self.focus = None;
-        } else {
-            self.refresh_mod_search();
-        }
-    }
-
-    pub fn set_settings_query(&mut self, query: &str) {
-        self.settings_search.edit.set(query);
+    pub fn set_search_query(&mut self, query: &str) {
+        self.search.edit.set(query);
         self.refresh_search();
     }
 
-    fn clear_settings_search(&mut self) {
-        self.settings_search.clear();
+    fn clear_search(&mut self) {
+        self.search.clear();
         self.search_target = None;
         self.list_scroll.reset();
         self.focus = None;
+    }
+
+    /// The Minecraft option screen a search result asked for.
+    pub fn take_options_request(&mut self) -> Option<crate::options_menu::Spot> {
+        self.options_request.take()
     }
 
     pub fn show_section(&mut self, label: &str) {
@@ -2566,7 +2554,6 @@ impl ModMenu {
     /// general options these read: no store, locker, theme or import pages.
     pub fn limit_to(&mut self, has: fn(&str) -> bool) {
         self.only = Some(has);
-        self.settings_search.limit_to(has);
     }
 
     fn rows_of(&self, section: Section) -> &'static [Row] {
@@ -2592,8 +2579,7 @@ impl ModMenu {
         self.locker_from_editor = false;
         self.store_from_title = false;
         self.search.clear();
-        self.refresh_mod_search();
-        self.settings_search.clear();
+        self.options_request = None;
         self.filter = 0;
         self.section = 0;
         self.drawer = 0.0;
@@ -2700,6 +2686,10 @@ impl ModMenu {
                 self.locker_anim = approach(self.locker_anim, locker, dt / TAB_SECONDS);
                 self.peakstone_anim = approach(self.peakstone_anim, peakstone, dt / TAB_SECONDS);
                 self.step_menu_clock(dt);
+                if let Some((_, lit)) = &mut self.spot {
+                    *lit += dt;
+                }
+                self.spot = self.spot.filter(|&(_, lit)| lit < SPOT_SECONDS);
                 if self.page == Page::Store && self.store_view == StoreView::Home {
                     self.store_slide_time += dt;
                     if self.store_slide_time >= shop::SLIDE_SECONDS {
@@ -2793,7 +2783,8 @@ impl ModMenu {
         }
         self.page = page;
         self.search_target = None;
-        self.from_settings_search = false;
+        self.from_search = None;
+        self.spot = None;
         self.focus = None;
         self.drag = None;
         self.locker_drag = None;
@@ -3350,12 +3341,18 @@ impl ModMenu {
             }
             return Outcome::default();
         }
+        if self.searching() || (self.page == Page::Mods && !self.search.edit.is_empty()) {
+            self.clear_search();
+            return Outcome::default();
+        }
+        if let Some(page) = self.from_search
+            && (matches!(self.page, Page::Mod(_)) && !self.from_editor || self.themes_only)
+        {
+            self.themes_only = false;
+            self.show(page);
+            return Outcome::default();
+        }
         match self.page {
-            Page::Mods if !self.search.is_empty() => {
-                self.search.clear();
-                self.refresh_search();
-            }
-            Page::Settings if !self.settings_search.edit.is_empty() => self.clear_settings_search(),
             Page::HudEditor | Page::Mods => {
                 self.close();
                 return Outcome {
@@ -3364,7 +3361,6 @@ impl ModMenu {
                 };
             }
             Page::Mod(_) if self.from_editor => self.show(Page::HudEditor),
-            Page::Mod(_) if self.from_settings_search => self.show(Page::Settings),
             Page::Store if self.store_from_title => {
                 self.close();
                 return Outcome {
@@ -3421,6 +3417,25 @@ impl ModMenu {
             let current = focus.map_or(if delta > 0 { -1 } else { 0 }, |f| f as isize);
             Some((current + delta).rem_euclid(len) as usize)
         };
+        if self.searching() {
+            match code {
+                KeyCode::ArrowDown => {
+                    self.select_result(1);
+                    return Outcome::default();
+                }
+                KeyCode::ArrowUp => {
+                    self.select_result(-1);
+                    return Outcome::default();
+                }
+                KeyCode::Enter | KeyCode::NumpadEnter if self.focus.is_none() => {
+                    let Some(target) = self.search.chosen() else {
+                        return Outcome::default();
+                    };
+                    return self.activate(Hit::SearchResult(target), 1, mods);
+                }
+                _ => {}
+            }
+        }
         let wide = if self.page == Page::Mods {
             CARD_FOCUS * self.columns.max(1) as isize
         } else {
@@ -3475,7 +3490,9 @@ impl ModMenu {
                 }
                 return outcome;
             }
-            KeyCode::Backspace if matches!(self.page, Page::Mods | Page::Settings) => {
+            KeyCode::Backspace
+                if matches!(self.page, Page::Mods | Page::Settings | Page::Peakstone) =>
+            {
                 if self
                     .search_editor()
                     .is_some_and(|edit| edit.backspace(false))
@@ -3577,21 +3594,8 @@ impl ModMenu {
             | Hit::Drawer
             | Hit::Help(_)
             | Hit::Slider(_) => outcome.click = false,
-            Hit::SearchClear => self.clear_settings_search(),
-            Hit::SearchResult(target) => match target {
-                settings_search::Target::Section(section)
-                | settings_search::Target::Row(section, _) => {
-                    self.clear_settings_search();
-                    self.select_section(section);
-                    self.search_target = Some(target);
-                }
-                settings_search::Target::Mod(index, _) => {
-                    self.show(Page::Mod(index));
-                    self.crosshair_editor = false;
-                    self.from_settings_search = true;
-                    self.search_target = Some(target);
-                }
-            },
+            Hit::SearchClear => self.clear_search(),
+            Hit::SearchResult(target) => self.go_to(target, mods),
             Hit::SidebarPin => self.drawer_pinned = !self.drawer_pinned,
             Hit::Shop => self.show(Page::Store),
             Hit::Locker => self.open_locker(),
@@ -3599,7 +3603,14 @@ impl ModMenu {
                 self.locker_only = true;
                 self.show(Page::Locker);
             }
-            Hit::TabPeakstone => self.show(Page::Peakstone),
+            Hit::PeakstoneJump(catalog) => {
+                self.clear_search();
+                self.jump_peakstone(catalog);
+            }
+            Hit::TabPeakstone => {
+                self.clear_search();
+                self.show(Page::Peakstone);
+            }
             Hit::PeakstoneReload
             | Hit::PeakstoneFolder
             | Hit::PeakstoneToggle(_)
@@ -3751,7 +3762,7 @@ impl ModMenu {
                 if self.page != Page::Settings {
                     self.show(Page::Settings);
                 }
-                self.clear_settings_search();
+                self.clear_search();
                 self.select_section(n);
             }
             Hit::PerfPreset(preset) => {
@@ -3839,7 +3850,10 @@ impl ModMenu {
                 self.close();
                 outcome.closed = true;
             }
-            Hit::TabMods | Hit::EditorMods => self.show(Page::Mods),
+            Hit::TabMods | Hit::EditorMods => {
+                self.clear_search();
+                self.show(Page::Mods);
+            }
             Hit::EditorBlur | Hit::EditorGuides | Hit::EditorSnap => {
                 let settings = &mut mods.config.hud_editor;
                 let option = match hit {
@@ -3850,7 +3864,10 @@ impl ModMenu {
                 *option = !*option;
                 mods.save();
             }
-            Hit::TabSettings => self.show(Page::Settings),
+            Hit::TabSettings => {
+                self.clear_search();
+                self.show(Page::Settings);
+            }
             Hit::Theme(theme) => {
                 mods.config.menu_theme = theme;
                 // A built-in theme is a choice of look: the launcher's theme and an applied theme file step aside.
@@ -3864,6 +3881,7 @@ impl ModMenu {
                 outcome.closed = back.closed;
             }
             Hit::Filter(i) | Hit::FilterChip(i) => {
+                self.clear_search();
                 self.filter = i;
                 self.grid_scroll.reset();
                 if self.page != Page::Mods {
@@ -4621,6 +4639,7 @@ impl ModMenu {
             Page::Settings => SECTIONS.len(),
             Page::Locker => locker::TABS.len(),
             Page::Store => 1,
+            Page::Peakstone => 2,
             _ => FILTERS.len(),
         };
         for i in 0..items {
@@ -4631,6 +4650,22 @@ impl ModMenu {
                 Page::Settings => {
                     let (_, label, _, glyph) = SECTIONS[i];
                     (Hit::Section(i), label, glyph, self.section == i, None)
+                }
+                Page::Peakstone => {
+                    let catalog = i == 1;
+                    let (label, glyph, count) = if catalog {
+                        ("Catalog", Glyph::Peak, self.peakstone.catalog.len())
+                    } else {
+                        ("Installed", Glyph::Check, self.peakstone.installed.len())
+                    };
+                    let active = self.peakstone.at_catalog == catalog;
+                    (
+                        Hit::PeakstoneJump(catalog),
+                        label,
+                        glyph,
+                        active,
+                        Some(count),
+                    )
                 }
                 Page::Store => (
                     Hit::StoreSection,
@@ -4654,7 +4689,7 @@ impl ModMenu {
                     let (filter, label, glyph) = FILTERS[i];
                     let count = BUILTIN
                         .iter()
-                        .filter(|info| self.offers(info.id) && matches(info, filter, "", mods))
+                        .filter(|info| self.offers(info.id) && matches(info, filter, mods))
                         .count();
                     (Hit::Filter(i), label, glyph, self.filter == i, Some(count))
                 }
@@ -4736,21 +4771,11 @@ impl ModMenu {
     }
 
     fn draw_search(&mut self, ui: &mut Ui, search: Rect) {
-        let settings = self.page == Page::Settings;
-        let (edit, text, hint) = if settings {
-            (
-                &self.settings_search.edit,
-                &self.settings_search.text,
-                "Search settings",
-            )
-        } else {
-            (&self.search, &self.search_text, "Search mods")
-        };
-        let clear = settings && !edit.is_empty();
+        let clear = !self.search.edit.is_empty();
         TextBox {
-            edit,
-            text,
-            hint,
+            edit: &self.search.edit,
+            text: &self.search.text,
+            hint: "Search everything",
             hovered: self.is_hovered(Hit::Search),
             left: 22.0,
             caret: true,
@@ -4794,6 +4819,12 @@ impl ModMenu {
         );
         self.draw_profile_chip(ui, chip, mods);
 
+        if self.searching() {
+            let top = body.y + SEARCH_H + GAP;
+            self.draw_results(ui, Rect::new(body.x, top, body.w, body.y + body.h - top));
+            return;
+        }
+
         let chips_y = body.y + SEARCH_H + 5.0;
         let mut chip_x = body.x;
         for (i, (_, label, _)) in FILTERS.iter().enumerate() {
@@ -4817,7 +4848,7 @@ impl ModMenu {
         self.visible.clear();
         let filter = FILTERS[self.filter.min(FILTERS.len() - 1)].0;
         for (i, info) in BUILTIN.iter().enumerate() {
-            if self.offers(info.id) && matches(info, filter, &self.query, mods) {
+            if self.offers(info.id) && matches(info, filter, mods) {
                 self.visible.push(i);
             }
         }
@@ -4841,7 +4872,7 @@ impl ModMenu {
                 Filter::Server => "No mod is limited by this server.",
                 Filter::Favorites => "Click the heart on a mod to add it here.",
                 Filter::Enabled => "Turn a mod on to see it here.",
-                _ => "No mods match your search.",
+                _ => "No mods here yet.",
             };
             centered_text(ui, grid, text, 6.5, Weight::Regular, self.palette.muted);
             return;
@@ -5176,6 +5207,23 @@ impl ModMenu {
         }
     }
 
+    /// Lights up what a search result led to, then fades.
+    fn draw_spot(&self, ui: &mut Ui, rect: Rect, target: search::Target) {
+        let Some((_, lit)) = self.spot.filter(|&(spot, _)| spot == target) else {
+            return;
+        };
+        let shown = ((SPOT_SECONDS - lit) / 0.6).clamp(0.0, 1.0);
+        ui.rect(
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            alpha(self.palette.accent, 0.16 * shown),
+            5.0,
+        );
+        outline(ui, rect, alpha(self.palette.accent, shown), 5.0);
+    }
+
     fn info_button(&mut self, ui: &mut Ui, (cx, cy): (f32, f32), target: Help) {
         let hit = Hit::Help(target);
         let color = if self.is_hovered(hit) {
@@ -5372,8 +5420,8 @@ impl ModMenu {
             self.set_clip(ui, None);
             body.y += SEARCH_H + GAP;
             body.h -= SEARCH_H + GAP;
-            if self.settings_search.active() {
-                self.draw_settings_results(ui, body);
+            if self.searching() {
+                self.draw_results(ui, body);
                 return;
             }
         }
@@ -5407,6 +5455,8 @@ impl ModMenu {
             ui.cap_middle(column.y - 1.0, 8.4, Weight::SemiBold),
         );
         self.info_button(ui, center, Help::Section(index));
+        let head = Rect::new(column.x - 4.0, column.y - 3.0, title_w + 8.0, 15.0);
+        self.draw_spot(ui, head, search::Target::Section(index));
         let top = column.y + ui.line_height(8.4) + 8.0;
         let notice = if self.themes_only {
             self.theme_notice_height(ui, column.w)
@@ -5417,7 +5467,7 @@ impl ModMenu {
         let step = ROW_H + ROW_GAP;
         let content = (rows.len() as f32 * step - ROW_GAP).max(0.0);
         self.list_scroll.set_max(content - list.h);
-        if let Some(settings_search::Target::Row(_, slot)) = self.search_target.take() {
+        if let Some(search::Target::Row(_, slot)) = self.search_target.take() {
             self.list_scroll.by(slot as f32 * step);
             self.list_scroll.finish();
         }
@@ -5433,7 +5483,9 @@ impl ModMenu {
             if y + ROW_H < list.y || y > list.y + list.h {
                 continue;
             }
-            self.draw_row(ui, Rect::new(list.x, y, width, ROW_H), row, mods);
+            let rect = Rect::new(list.x, y, width, ROW_H);
+            self.draw_row(ui, rect, row, mods);
+            self.draw_spot(ui, rect, search::Target::Row(index, n));
         }
         self.set_clip(ui, None);
         self.scrollbar(
@@ -6045,6 +6097,8 @@ impl ModMenu {
             rgb(TEXT)
         };
         mod_icon(ui, info.id, (body.x + 35.0, body.y + 10.0), 7.0, icon_color);
+        let head = Rect::new(body.x + 24.0, body.y - 2.0, body.w - 100.0, 24.0);
+        self.draw_spot(ui, head, search::Target::Mod(index, None));
         ui.text(
             body.x + 49.0,
             body.y - 1.5,
@@ -6126,7 +6180,7 @@ impl ModMenu {
             .sum::<f32>()
             - ROW_GAP;
         self.list_scroll.set_max(content - list.h);
-        if let Some(settings_search::Target::Mod(_, Some(target))) = self.search_target.take() {
+        if let Some(search::Target::Mod(_, Some(target))) = self.search_target.take() {
             let top = items
                 .iter()
                 .copied()
@@ -6160,6 +6214,7 @@ impl ModMenu {
                     self.slider(ui, track, target, value, &text);
                 }
             }
+            self.draw_spot(ui, row, search::Target::Mod(index, Some(item)));
             row_y += height;
         }
         self.set_clip(ui, None);
@@ -7130,24 +7185,28 @@ mod tests {
             .collect();
         assert_eq!(sections, ["General", "HUD"]);
         assert!(has(&menu, Hit::EditorBlur) && !has(&menu, Hit::EditTheme));
-        for query in ["guides", "vsync", "keystrokes", "motion blur"] {
-            menu.settings_search.edit.set(query);
-            menu.settings_search.refresh();
+        for query in ["guides", "vsync", "keystrokes", "motion blur", "e"] {
+            menu.set_search_query(query);
             draw(&mut menu, &mods, &fixture);
-            for &(_, hit) in &menu.hits {
-                let Hit::SearchResult(target) = hit else {
-                    continue;
-                };
+            for target in menu.search.found() {
                 match target {
-                    settings_search::Target::Section(i) => assert!(menu.offers_section(i)),
-                    settings_search::Target::Row(i, slot) => {
+                    search::Target::Section(i) => assert!(menu.offers_section(i)),
+                    search::Target::Row(i, slot) => {
                         assert!(slot < limited_rows(SECTIONS[i].0).len());
                     }
-                    settings_search::Target::Mod(i, _) => assert!(menu.offers(BUILTIN[i].id)),
+                    search::Target::Mod(i, _) => assert!(menu.offers(BUILTIN[i].id)),
+                    other => panic!("{other:?}"),
                 }
             }
         }
-        menu.settings_search.clear();
+        menu.set_search_query("guides");
+        assert!(
+            menu.search
+                .found()
+                .iter()
+                .any(|target| matches!(target, search::Target::Row(..)))
+        );
+        menu.set_search_query("");
         assert!(!menu.key(KeyCode::Escape, None, false, &mut mods).closed);
         assert!(menu.key(KeyCode::Escape, None, false, &mut mods).closed);
         assert!(!menu.is_open());
@@ -7232,9 +7291,13 @@ mod tests {
             menu.key(KeyCode::KeyA, Some(c), false, &mut mods);
         }
         draw(&mut menu, &mods, &fixture);
-        assert_eq!(menu.visible.len(), 1);
+        let freelook = mod_at(mako_mods::FREELOOK);
+        assert_eq!(
+            menu.search.chosen(),
+            Some(search::Target::Mod(freelook, None))
+        );
         menu.key(KeyCode::Escape, None, false, &mut mods);
-        assert!(menu.search.is_empty() && menu.page == Page::Mods);
+        assert!(menu.search.edit.is_empty() && menu.page == Page::Mods);
         draw(&mut menu, &mods, &fixture);
         click(
             &mut menu,
@@ -8361,16 +8424,16 @@ mod tests {
             .position(|&row| row == Row::Cycle(Cycle::MeshThreads))
             .unwrap();
 
-        menu.set_settings_query("cpu threads");
+        menu.set_search_query("cpu threads");
         draw(&mut menu, &mods, &fixture);
         click(
             &mut menu,
             &mut mods,
             &fixture,
-            Hit::SearchResult(settings_search::Target::Row(section, row)),
+            Hit::SearchResult(search::Target::Row(section, row)),
         );
         assert_eq!(menu.section, section);
-        assert!(menu.settings_search.edit.is_empty());
+        assert!(menu.search.edit.is_empty());
         assert!(
             menu.hits
                 .iter()
@@ -8390,12 +8453,10 @@ mod tests {
             .unwrap();
         let (slot, _) = BUILTIN[index].setting("shadow").unwrap();
 
-        menu.set_settings_query("name tag text");
+        menu.set_search_query("name tag text");
         draw(&mut menu, &mods, &fixture);
-        let result = Hit::SearchResult(settings_search::Target::Mod(
-            index,
-            Some(Item::Setting(slot)),
-        ));
+        let result = Hit::SearchResult(search::Target::Mod(index, Some(Item::Setting(slot))));
+        assert!(reveal(&mut menu, &mods, &fixture, result));
         click(&mut menu, &mut mods, &fixture, result);
         assert_eq!(menu.page, Page::Mod(index));
         assert!(
@@ -8406,10 +8467,10 @@ mod tests {
 
         menu.key(KeyCode::Escape, None, false, &mut mods);
         assert_eq!(menu.page, Page::Settings);
-        assert_eq!(menu.settings_search.text, "name tag text");
+        assert_eq!(menu.search.text, "name tag text");
         draw(&mut menu, &mods, &fixture);
         click(&mut menu, &mut mods, &fixture, Hit::SearchClear);
-        assert!(menu.settings_search.edit.is_empty());
+        assert!(menu.search.edit.is_empty());
     }
 
     #[test]
@@ -8418,7 +8479,7 @@ mod tests {
         let mods = Mods::new(ModConfig::default(), None);
         let mut menu = ModMenu::new();
         menu.open(Page::Settings);
-        menu.set_settings_query("finding bugs");
+        menu.set_search_query("finding bugs");
         draw(&mut menu, &mods, &fixture);
 
         let developer = SECTIONS
@@ -8433,7 +8494,89 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(results, [settings_search::Target::Section(developer)]);
+        assert_eq!(results, [search::Target::Section(developer)]);
+    }
+
+    fn mod_at(id: &str) -> usize {
+        BUILTIN.iter().position(|info| info.id == id).unwrap()
+    }
+
+    #[test]
+    fn one_search_reaches_every_part_of_the_menu() {
+        let mut menu = ModMenu::new();
+        menu.open(Page::Mods);
+        let mut first = |query: &str| {
+            menu.set_search_query(query);
+            menu.search.chosen()
+        };
+        assert_eq!(
+            first("zoom"),
+            Some(search::Target::Mod(mod_at(mako_mods::ZOOM), None))
+        );
+        assert_eq!(
+            first("edit hud"),
+            Some(search::Target::Place(search::Place::EditHud))
+        );
+        assert_eq!(
+            first("mako coins"),
+            Some(search::Target::Place(search::Place::Store(
+                StoreView::Coins
+            )))
+        );
+        for query in ["jump", "master volume", "view bobbing"] {
+            assert!(
+                matches!(first(query), Some(search::Target::Option(_))),
+                "{query}"
+            );
+        }
+        assert_eq!(first("nothing is called this"), None);
+    }
+
+    #[test]
+    fn results_are_listed_once_under_each_heading() {
+        let mut menu = ModMenu::new();
+        menu.open(Page::Mods);
+        menu.set_search_query("s");
+        let mut groups = menu.search.groups();
+        groups.dedup();
+        assert!(groups.len() > 2);
+        for (at, group) in groups.iter().enumerate() {
+            assert!(!groups[at + 1..].contains(group), "{group:?}");
+        }
+    }
+
+    #[test]
+    fn enter_opens_the_chosen_result_and_arrows_move_it() {
+        let fixture = Fixture::new();
+        let mut mods = Mods::new(ModConfig::default(), None);
+        let mut menu = ModMenu::new();
+        menu.open(Page::Mods);
+        menu.key(KeyCode::KeyV, Some("vsync"), false, &mut mods);
+        draw(&mut menu, &mods, &fixture);
+        let found = menu.search.found();
+        assert!(found.len() > 1);
+        menu.key(KeyCode::ArrowDown, None, false, &mut mods);
+        assert_eq!(menu.search.chosen(), Some(found[1]));
+        menu.key(KeyCode::ArrowUp, None, false, &mut mods);
+        menu.key(KeyCode::Enter, None, false, &mut mods);
+        assert_eq!(menu.page, Page::Settings);
+        assert!(!menu.search.active());
+    }
+
+    #[test]
+    fn a_result_is_lit_up_and_then_fades() {
+        let fixture = Fixture::new();
+        let mut mods = Mods::new(ModConfig::default(), None);
+        let mut menu = ModMenu::new();
+        menu.open(Page::Mods);
+        menu.set_search_query("vsync");
+        draw(&mut menu, &mods, &fixture);
+        let target = menu.search.chosen().unwrap();
+        click(&mut menu, &mut mods, &fixture, Hit::SearchResult(target));
+        assert_eq!(menu.page, Page::Settings);
+        assert!(matches!(menu.spot, Some((spot, _)) if spot == target));
+        menu.advance(Some(SPOT_SECONDS));
+        assert_eq!(menu.spot, None);
     }
 
     #[test]
@@ -8445,21 +8588,24 @@ mod tests {
         menu.open(Page::Mods);
         menu.key(KeyCode::KeyA, Some("zoom"), false, &mut mods);
         assert!(menu.edit_search(EditKey::SelectAll, true, false, &mut clip));
-        assert_eq!(menu.search.selection(), Some((0, 4)));
+        assert_eq!(menu.search.edit.selection(), Some((0, 4)));
         assert!(menu.edit_search(EditKey::Copy, true, false, &mut clip));
         assert_eq!(clip.0.as_deref(), Some("zoom"));
         menu.key(KeyCode::KeyF, Some("free"), false, &mut mods);
-        assert_eq!(menu.search_text, "free");
+        assert_eq!(menu.search.text, "free");
         draw(&mut menu, &mods, &fixture);
-        assert_eq!(menu.visible.len(), 1);
+        assert!(matches!(
+            menu.search.found().first(),
+            Some(&search::Target::Mod(..))
+        ));
         menu.edit_search(EditKey::SelectAll, true, false, &mut clip);
         menu.edit_search(EditKey::Cut, true, false, &mut clip);
-        assert!(menu.search.is_empty() && menu.query.is_empty());
+        assert!(menu.search.edit.is_empty() && !menu.search.active());
         menu.edit_search(EditKey::Paste, true, false, &mut clip);
         menu.key(KeyCode::Space, Some(" look"), false, &mut mods);
-        assert_eq!(menu.search_text, "free look");
+        assert_eq!(menu.search.text, "free look");
         menu.edit_search(EditKey::Backspace, true, false, &mut clip);
-        assert_eq!(menu.search_text, "free ");
+        assert_eq!(menu.search.text, "free ");
         assert!(!menu.edit_search(EditKey::Left, false, false, &mut clip));
         menu.open_themes();
         assert!(!menu.edit_search(EditKey::SelectAll, true, false, &mut clip));
@@ -8590,10 +8736,9 @@ mod tests {
         let freelook = mako_mods::find(mako_mods::FREELOOK).unwrap();
         let query = search_query("  FrEe   ");
         assert_eq!(query, "free");
-        assert!(matches(freelook, Filter::All, &query, &mods));
-        assert!(!matches(freelook, Filter::Favorites, &query, &mods));
-        assert!(matches(freelook, Filter::All, "", &mods));
-        assert!(!matches(freelook, Filter::All, "zzz", &mods));
+        assert!(contains_query(freelook.name, &query));
+        assert!(matches(freelook, Filter::All, &mods));
+        assert!(!matches(freelook, Filter::Favorites, &mods));
         assert!(contains_query("Toggle Sprint", "sprint"));
         assert!(!contains_query("abc", "abcd"));
         let mut digits = [0u8; 4];

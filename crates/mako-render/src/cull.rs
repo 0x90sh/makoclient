@@ -137,6 +137,7 @@ struct Hiz {
     sizes: Vec<(u32, u32)>,
     full: wgpu::TextureView,
     steps: Vec<HizStep>,
+    views: Vec<wgpu::TextureView>,
 }
 
 struct HizStep {
@@ -906,42 +907,10 @@ impl GpuCull {
         let views: Vec<wgpu::TextureView> = (0..kept.len() as u32).map(level).collect();
         let steps = hiz_steps(kept.len())
             .into_iter()
-            .map(|(reduce, mip)| {
-                let source = match mip.checked_sub(1) {
-                    None => wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(depth),
-                    },
-                    Some(finer) => wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(&views[finer]),
-                    },
-                };
-                let mut entries = vec![
-                    source,
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::TextureView(&views[mip]),
-                    },
-                ];
-                let last = if reduce >= 2 {
-                    entries.push(wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: wgpu::BindingResource::TextureView(&views[mip + 1]),
-                    });
-                    mip + 1
-                } else {
-                    mip
-                };
-                HizStep {
-                    reduce,
-                    bind_group: self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                        label: Some("hiz"),
-                        layout: &self.reduce_layouts[reduce],
-                        entries: &entries,
-                    }),
-                    size: kept[last],
-                }
+            .map(|(reduce, mip)| HizStep {
+                reduce,
+                bind_group: self.hiz_group(reduce, mip, depth, &views),
+                size: kept[if reduce >= 2 { mip + 1 } else { mip }],
             })
             .collect();
         Hiz {
@@ -950,7 +919,35 @@ impl GpuCull {
             sizes,
             full: texture.create_view(&Default::default()),
             steps,
+            views,
         }
+    }
+
+    /// The step that writes level `mip`, and with some kernels the next one, from the finer level or from `depth`.
+    fn hiz_group(
+        &self,
+        reduce: usize,
+        mip: usize,
+        depth: &wgpu::TextureView,
+        views: &[wgpu::TextureView],
+    ) -> wgpu::BindGroup {
+        let entry = |binding, view| wgpu::BindGroupEntry {
+            binding,
+            resource: wgpu::BindingResource::TextureView(view),
+        };
+        let source = match mip.checked_sub(1) {
+            None => entry(0, depth),
+            Some(finer) => entry(1, &views[finer]),
+        };
+        let mut entries = vec![source, entry(2, &views[mip])];
+        if reduce >= 2 {
+            entries.push(entry(3, &views[mip + 1]));
+        }
+        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("hiz"),
+            layout: &self.reduce_layouts[reduce],
+            entries: &entries,
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1097,21 +1094,29 @@ impl GpuCull {
         self.finish(encoder)
     }
 
-    pub fn cull_late(&mut self, encoder: &mut wgpu::CommandEncoder) -> Option<Readback> {
+    /// `depth` is what the early sections were drawn with, `None` for the buffer of `set_depth`. Another one has to
+    /// be of the same size.
+    pub fn cull_late(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        depth: Option<&wgpu::TextureView>,
+    ) -> Option<Readback> {
         let (Some(_), Some(hiz)) = (&self.bind_group, &self.hiz) else {
             return None;
         };
         if !self.run || !self.occlusion {
             return None;
         }
+        let other = depth.map(|depth| self.hiz_group(hiz.steps[0].reduce, 0, depth, &hiz.views));
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("cull late"),
                 timestamp_writes: None,
             });
-            for step in &hiz.steps {
+            for (at, step) in hiz.steps.iter().enumerate() {
                 pass.set_pipeline(&self.reduce[step.reduce]);
-                pass.set_bind_group(0, &step.bind_group, &[]);
+                let group = other.as_ref().filter(|_| at == 0);
+                pass.set_bind_group(0, group.unwrap_or(&step.bind_group), &[]);
                 pass.dispatch_workgroups(
                     step.size.0.div_ceil(HIZ_GROUP),
                     step.size.1.div_ceil(HIZ_GROUP),

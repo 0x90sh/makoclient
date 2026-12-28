@@ -28,6 +28,7 @@ pub use banner_look::{BannerLook, MAX_BANNER_LAYERS};
 pub use border::{Border, BorderMotion};
 pub use breaks::BlockBreaks;
 use columns::Columns;
+pub use columns::takes_random_ticks;
 pub use dragon::{DragonTrail, MOB_ENDER_DRAGON};
 pub use entities::{
     EQUIPMENT_SLOTS, Entities, Entity, EntityKind, FLAG_BURNING, FixedPos, META_SLOTS, MetaValue,
@@ -312,6 +313,17 @@ impl World {
         self.columns.iter()
     }
 
+    pub fn column_count(&self) -> usize {
+        self.columns.len()
+    }
+
+    /// The column and one bit per section that can hold a block with random ticks.
+    #[inline]
+    pub fn ticking_sections(&self, pos: ColumnPos) -> Option<(&Column, u16)> {
+        let loaded = self.columns.loaded(pos)?;
+        Some((&loaded.column, loaded.ticking))
+    }
+
     #[inline]
     pub fn section(&self, pos: SectionPos) -> Option<&Section> {
         if !(0..SECTIONS_PER_COLUMN as i32).contains(&pos.y) {
@@ -347,6 +359,7 @@ impl World {
         let loaded = self.columns.loaded_mut(pos)?;
         self.revision_clock = next_revision(self.revision_clock);
         loaded.revision = self.revision_clock;
+        loaded.ticking |= u16::from(takes_random_ticks(state)) << (y >> 4);
         let section = loaded.column.sections[(y >> 4) as usize]
             .get_or_insert_with(|| Section::empty_lit(sky));
         let (lx, ly, lz) = ((x & 15) as usize, (y & 15) as usize, (z & 15) as usize);
@@ -407,6 +420,31 @@ mod tests {
         assert_eq!(world.block(-5, 71, 40), BlockState::AIR);
         assert_eq!(world.block(0, 70, 0), BlockState::AIR);
         assert_eq!(world.set_block(0, 300, 0, stone), None);
+    }
+
+    #[test]
+    fn a_section_ticks_from_the_first_block_that_can() {
+        let mut world = World::new();
+        let pos = ColumnPos { x: 0, z: 0 };
+        assert!(world.ticking_sections(pos).is_none());
+        let mut column = Column::empty();
+        let mut section = Section::empty();
+        section.set(3, 4, 5, BlockState::new(1, 0));
+        column.sections[2] = Some(section.clone());
+        section.set(3, 5, 5, BlockState::new(2, 0));
+        column.sections[4] = Some(section);
+        world.insert_column(pos, column);
+        let ticking = |world: &World| world.ticking_sections(pos).unwrap().1;
+        assert_eq!(ticking(&world), 1 << 4);
+        world.set_block(1, 255, 1, BlockState::new(1, 0));
+        assert_eq!(ticking(&world), 1 << 4);
+        world.set_block(1, 255, 1, BlockState::new(18, 0));
+        assert_eq!(ticking(&world), 1 << 4 | 1 << 15);
+        world.insert_column(pos, Column::empty());
+        assert_eq!(ticking(&world), 0);
+        world.insert_column(ColumnPos { x: 7, z: 7 }, Column::empty());
+        assert_eq!(world.column_count(), world.columns().count());
+        assert_eq!(world.column_count(), 2);
     }
 
     #[test]
