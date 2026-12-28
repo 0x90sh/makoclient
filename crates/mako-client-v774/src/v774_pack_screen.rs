@@ -146,26 +146,64 @@ impl Words {
     }
 }
 
-fn dim(ui: &mut Ui) {
-    let (w, h) = ui.size();
-    ui.rect(0.0, 0.0, w, h, rgba(0x000000, 0.7), 0.0);
+/// The left edges of a question's title, message and row of buttons, from the widths of the first
+/// two. The widest of the three makes a column in the middle of the window, and each stands in the
+/// middle of that (18 questions in seven windows, run 52332162985).
+fn question_column(screen: f32, title: f32, message: f32) -> [f32; 3] {
+    let buttons = 2.0 * BUTTON_W + BUTTON_SPACING;
+    let column = title.max(message).max(buttons);
+    let left = ((screen - column) / 2.0).floor();
+    [title, message, buttons].map(|width| left + ((column - width) / 2.0).floor())
 }
 
-fn centered(ui: &mut Ui, y: f32, text: &str, color: u32) {
-    centered_weight(ui, y, text, color, Weight::Regular);
+/// A line of a question with its width.
+struct Line {
+    text: String,
+    width: f32,
+    weight: Weight,
+    color: u32,
 }
 
-fn centered_weight(ui: &mut Ui, y: f32, text: &str, color: u32, weight: Weight) {
-    let (w, _) = ui.size();
-    let width = ui.text_width(text, SIZE, weight);
-    ui.text(
-        (w / 2.0).floor() - (width / 2.0).floor(),
-        y,
-        text,
-        SIZE,
-        weight,
-        rgb(color),
-    );
+impl Line {
+    fn new(ui: &mut Ui, text: String, weight: Weight, color: u32) -> Self {
+        let width = ui.text_width(&text, SIZE, weight);
+        Self {
+            text,
+            width,
+            weight,
+            color,
+        }
+    }
+
+    fn draw(&self, ui: &mut Ui, x: f32, y: f32) {
+        let shadow = (self.color & 0xfcfcfc) >> 2;
+        for (offset, color) in [(1.0, shadow), (0.0, self.color)] {
+            ui.text(
+                x + offset,
+                y + offset,
+                &self.text,
+                SIZE,
+                self.weight,
+                rgb(color),
+            );
+        }
+    }
+}
+
+fn widest(lines: &[Line]) -> f32 {
+    lines
+        .iter()
+        .fold(0.0, |widest, line| widest.max(line.width))
+}
+
+/// Draws a message whose left edge is `x`, every line in the middle of the widest (81 lines of
+/// run 52332162985).
+fn draw_message(ui: &mut Ui, (x, y): (f32, f32), lines: &[Line]) {
+    let middle = x + (widest(lines) / 2.0).floor();
+    for (i, line) in lines.iter().enumerate() {
+        let x = middle - (line.width / 2.0).floor();
+        line.draw(ui, x, y + LINE_H * i as f32);
+    }
 }
 
 /// The text that fits in `width`, with `...` when it was cut.
@@ -220,6 +258,8 @@ pub struct Consent {
     words: Words,
     /// Message lines of the last draw, for the button row (one line until drawn).
     lines: std::cell::Cell<usize>,
+    /// The left edge of that row, which depends on how wide the texts are.
+    row: std::cell::Cell<Option<f32>>,
 }
 
 const LINE_H: f32 = 9.0;
@@ -233,6 +273,7 @@ impl Consent {
             offer,
             words: Words::new(lang),
             lines: std::cell::Cell::new(1),
+            row: std::cell::Cell::new(None),
         }
     }
 
@@ -274,7 +315,8 @@ impl Consent {
             + TITLE_GAP
             + LINE_H * self.lines.get() as f32
             + BUTTON_GAP;
-        let left = ((size.0 - 2.0 * BUTTON_W - BUTTON_SPACING) / 2.0).floor();
+        let left = self.row.get();
+        let left = left.unwrap_or_else(|| question_column(size.0, 0.0, 0.0)[2]);
         [
             Rect::new(left, y, BUTTON_W, BUTTON_H),
             Rect::new(left + BUTTON_W + BUTTON_SPACING, y, BUTTON_W, BUTTON_H),
@@ -294,31 +336,39 @@ impl Consent {
     }
 
     pub fn draw(&self, ui: &mut Ui, cursor: (f32, f32)) {
-        dim(ui);
+        // The same shade as behind the menus; the renderer blurs the world.
+        Pause::draw_shade(ui);
         let (w, h) = ui.size();
         let (title, message) = self.texts();
         let forced = self.offer.forced;
-        let lines = wrap(ui, &message, (w - 50.0).max(100.0), forced);
+        let room = (w - 50.0).max(100.0);
         // Required packs: the warning paragraph is bold yellow (frame `pack_consent_forced`).
         let warning = if forced {
             message
                 .split('\n')
                 .next()
-                .map_or(0, |p| wrap(ui, p, (w - 50.0).max(100.0), true).len())
+                .map_or(0, |p| wrap(ui, p, room, true).len())
         } else {
             0
         };
+        let lines: Vec<Line> = wrap(ui, &message, room, forced)
+            .into_iter()
+            .enumerate()
+            .map(|(i, line)| {
+                if i < warning {
+                    Line::new(ui, line, Weight::SemiBold, 0xffff55)
+                } else {
+                    Line::new(ui, line, Weight::Regular, WHITE)
+                }
+            })
+            .collect();
+        let title = Line::new(ui, title.to_owned(), Weight::Regular, WHITE);
+        let [title_x, message_x, row] = question_column(w, title.width, widest(&lines));
         self.lines.set(lines.len());
+        self.row.set(Some(row));
         let top = Self::top((w, h), lines.len());
-        centered(ui, top, title, WHITE);
-        for (i, line) in lines.iter().enumerate() {
-            let y = top + LINE_H + TITLE_GAP + LINE_H * i as f32;
-            if i < warning {
-                centered_weight(ui, y, line, 0xffff55, Weight::SemiBold);
-            } else {
-                centered(ui, y, line, WHITE);
-            }
-        }
+        title.draw(ui, title_x, top);
+        draw_message(ui, (message_x, top + LINE_H + TITLE_GAP), &lines);
         let labels = if self.offer.forced {
             ["gui.proceed", "menu.disconnect"]
         } else {
@@ -436,8 +486,9 @@ pub struct PackScreen {
     /// The list whose scroll bar is held, and where on the thumb.
     dragging: Option<(usize, f32)>,
     dialog: Option<Dialog>,
-    /// The question's message as the last draw wrapped it, for the button row.
-    lines: std::cell::Cell<usize>,
+    /// The lines of the question's message as the last draw wrapped it and the left edge of the
+    /// button row.
+    asked: std::cell::Cell<(usize, Option<f32>)>,
     folder: PathBuf,
     /// A dropped pack could not be copied and nothing has said so yet.
     copy_failed: bool,
@@ -626,7 +677,7 @@ impl PackScreen {
             scroll: [0.0, 0.0],
             dragging: None,
             dialog: None,
-            lines: std::cell::Cell::new(1),
+            asked: std::cell::Cell::new((1, None)),
             folder: dir.resource_pack_dir(),
             copy_failed: false,
             started_with,
@@ -978,7 +1029,8 @@ impl PackScreen {
         let Some(dialog) = self.dialog.clone() else {
             return;
         };
-        let layout = dialog.layout(size, self.lines.get());
+        let (lines, row) = self.asked.get();
+        let layout = dialog.layout(size, lines, row);
         let pressed = layout.buttons.iter().position(|b| b.0.contains(cursor));
         let Some(pressed) = pressed else {
             return;
@@ -1017,7 +1069,7 @@ impl PackScreen {
         let size = (w, h);
         Pause::draw_shade(ui);
         if let Some(dialog) = &self.dialog {
-            self.lines.set(dialog.draw(ui, cursor, &self.words));
+            self.asked.set(dialog.draw(ui, cursor, &self.words));
             return;
         }
         draw_text_at(ui, 4.0, self.words.get("resourcePack.title"), WHITE);
@@ -1204,21 +1256,25 @@ impl PackScreen {
 
 /// Where a question's lines and buttons sit.
 struct Layout {
-    /// The heights and the keys of the texts.
-    title: (f32, &'static str),
+    /// The heights of the texts.
+    title: f32,
     message: f32,
     buttons: Vec<(Rect, &'static str)>,
 }
 
 impl Dialog {
-    /// Questions are a column centred as a whole, like the consent screen; the notice has its
-    /// title at a fixed height (both measured, run 50995324333).
-    fn layout(&self, size: (f32, f32), lines: usize) -> Layout {
-        let title = match self {
+    /// The key of the title.
+    fn title(&self) -> &'static str {
+        match self {
             Self::Incompatible(..) => "pack.incompatible.confirm.title",
             Self::Drop(_) => "pack.dropConfirm",
             Self::Rejected(_) => "pack.dropRejected.title",
-        };
+        }
+    }
+
+    /// Questions are a column centred as a whole, like the consent screen, with the buttons from
+    /// `row`; the notice has its title at a fixed height (both measured, run 50995324333).
+    fn layout(&self, size: (f32, f32), lines: usize, row: Option<f32>) -> Layout {
         let lines = lines as f32;
         let centre = (size.0 / 2.0).floor();
         if matches!(self, Self::Rejected(_)) {
@@ -1228,7 +1284,7 @@ impl Dialog {
                 .max(90.0 + lines * LINE_H + 8.0)
                 .min(size.1 - BUTTON_H - 2.0);
             return Layout {
-                title: (70.0, title),
+                title: 70.0,
                 message: 90.0,
                 buttons: vec![(Rect::new(centre - 75.0, y, BUTTON_W, BUTTON_H), "gui.back")],
             };
@@ -1237,9 +1293,9 @@ impl Dialog {
         let top = ((size.1 - total) / 2.0).floor();
         let message = top + LINE_H + TITLE_GAP;
         let y = message + LINE_H * lines + BUTTON_GAP;
-        let left = ((size.0 - 2.0 * BUTTON_W - BUTTON_SPACING) / 2.0).floor();
+        let left = row.unwrap_or_else(|| question_column(size.0, 0.0, 0.0)[2]);
         Layout {
-            title: (top, title),
+            title: top,
             message,
             buttons: vec![
                 (Rect::new(left, y, BUTTON_W, BUTTON_H), "gui.yes"),
@@ -1267,27 +1323,25 @@ impl Dialog {
         }
     }
 
-    /// Draws the question and returns how many lines its message took.
-    fn draw(&self, ui: &mut Ui, cursor: (f32, f32), words: &Words) -> usize {
+    /// Draws the question and returns how many lines its message took and where its buttons start.
+    fn draw(&self, ui: &mut Ui, cursor: (f32, f32), words: &Words) -> (usize, Option<f32>) {
         let (w, h) = ui.size();
-        let lines = wrap(ui, &self.message(words), (w - 50.0).max(100.0), false);
-        let layout = self.layout((w, h), lines.len().max(1));
-        let mut widest = 0.0_f32;
-        for (i, line) in lines.iter().enumerate() {
-            let width = ui.text_width(line, SIZE, Weight::Regular);
-            widest = widest.max(width);
-            let x = (w / 2.0).floor() - (width / 2.0).floor();
-            shadowed(ui, x, layout.message + LINE_H * i as f32, line, WHITE);
-        }
-        let (y, title) = layout.title;
-        let title = words.get(title);
-        let width = ui.text_width(title, SIZE, Weight::Regular);
-        let x = if matches!(self, Self::Rejected(_)) {
-            (w / 2.0).floor() - (width / 2.0).floor()
+        let lines: Vec<Line> = wrap(ui, &self.message(words), (w - 50.0).max(100.0), false)
+            .into_iter()
+            .map(|line| Line::new(ui, line, Weight::Regular, WHITE))
+            .collect();
+        let title = words.get(self.title()).to_owned();
+        let title = Line::new(ui, title, Weight::Regular, WHITE);
+        let [title_x, message_x, row] = if matches!(self, Self::Rejected(_)) {
+            let middle = (w / 2.0).floor();
+            [title.width, widest(&lines), 0.0].map(|width| middle - (width / 2.0).floor())
         } else {
-            question_title_x(w, width, widest)
+            question_column(w, title.width, widest(&lines))
         };
-        shadowed(ui, x, y, title, WHITE);
+        let count = lines.len().max(1);
+        let layout = self.layout((w, h), count, Some(row));
+        draw_message(ui, (message_x, layout.message), &lines);
+        title.draw(ui, title_x, layout.title);
         for (rect, label) in layout.buttons {
             draw_button(
                 ui,
@@ -1298,15 +1352,8 @@ impl Dialog {
                 TEXT,
             );
         }
-        lines.len().max(1)
+        (count, Some(row))
     }
-}
-
-/// A question's title is centred in the column its widest part makes, and the column on the
-/// screen, each rounded down (widgets of run 51202287776).
-fn question_title_x(screen: f32, title: f32, message: f32) -> f32 {
-    let column = title.max(message).max(2.0 * BUTTON_W + BUTTON_SPACING);
-    ((screen - column) / 2.0).floor() + ((column - title) / 2.0).floor()
 }
 
 /// Copies a zip pack, or a folder pack without following links.
@@ -1366,7 +1413,7 @@ mod tests {
             scroll: [0.0, 0.0],
             dragging: None,
             dialog: None,
-            lines: std::cell::Cell::new(1),
+            asked: std::cell::Cell::new((1, None)),
             folder: PathBuf::new(),
             copy_failed: false,
             started_with: selected.iter().map(|name| (*name).to_string()).collect(),
@@ -1432,7 +1479,7 @@ mod tests {
             (210.0, 361.0, 108.0),
             (267.0, 166.0, 79.0),
         ] {
-            assert_eq!(question_title_x(SIZE.0, title, message), x);
+            assert_eq!(question_column(SIZE.0, title, message)[0], x);
         }
     }
 
@@ -1498,10 +1545,10 @@ mod tests {
         screen.press((row.x + 5.0, row.y + 5.0), SIZE);
         assert!(!screen.changed());
         // The message takes two lines on the real screen.
-        screen.lines.set(2);
-        let layout = screen.dialog.as_ref().unwrap().layout(SIZE, 2);
+        screen.asked.set((2, None));
+        let layout = screen.dialog.as_ref().unwrap().layout(SIZE, 2, None);
         // The real screen: title at y 80, buttons at y 139, at x 61 and 215.
-        assert_eq!(layout.title.0, 80.0);
+        assert_eq!(layout.title, 80.0);
         let [yes, no] = [layout.buttons[0].0, layout.buttons[1].0];
         assert_eq!((yes.x, yes.y, no.x), (61.0, 139.0, 215.0));
         screen.press((no.x + 1.0, no.y + 1.0), SIZE);
@@ -1527,20 +1574,33 @@ mod tests {
         screen.folder = dir.path().join("resourcepacks");
         screen.dropped(from.join("Folder pack"));
         screen.dropped(from.join("notes.txt"));
-        let yes = screen.dialog.as_ref().unwrap().layout(SIZE, 1).buttons[0].0;
+        let yes = screen
+            .dialog
+            .as_ref()
+            .unwrap()
+            .layout(SIZE, 1, None)
+            .buttons[0]
+            .0;
         screen.press((yes.x + 1.0, yes.y + 1.0), SIZE);
         assert!(screen.folder.join("Folder pack/pack.mcmeta").is_file());
         assert_eq!(screen.shown(0, 0).name, "Folder pack");
-        let layout = screen.dialog.as_ref().unwrap().layout(SIZE, 2);
-        assert_eq!(layout.title.0, 70.0);
-        assert_eq!(screen.words.get(layout.title.1), "Non-pack entries");
+        let dialog = screen.dialog.as_ref().unwrap();
+        let layout = dialog.layout(SIZE, 2, None);
+        assert_eq!(layout.title, 70.0);
+        assert_eq!(screen.words.get(dialog.title()), "Non-pack entries");
         assert_eq!(layout.buttons[0].0.y, 136.0);
         assert!(screen.escape());
         assert!(!screen.escape());
         assert_eq!(screen.take_copy_failure(), None);
         // The same pack again: it is there already.
         screen.dropped(from.join("Folder pack"));
-        let yes = screen.dialog.as_ref().unwrap().layout(SIZE, 1).buttons[0].0;
+        let yes = screen
+            .dialog
+            .as_ref()
+            .unwrap()
+            .layout(SIZE, 1, None)
+            .buttons[0]
+            .0;
         screen.press((yes.x + 1.0, yes.y + 1.0), SIZE);
         assert!(screen.take_copy_failure().is_some());
         assert_eq!(screen.take_copy_failure(), None);
@@ -1591,6 +1651,16 @@ mod tests {
         assert_eq!(consent.press((0.0, 0.0), SIZE), None);
     }
 
+    fn offer(forced: bool, prompt: Option<&str>) -> Offer {
+        Offer {
+            uuid: 1,
+            url: String::new(),
+            hash: String::new(),
+            forced,
+            prompt: prompt.map(str::to_owned),
+        }
+    }
+
     #[test]
     fn consent_layout_is_the_real_screens() {
         // Real 1.21.11 frame, 427 x 240 GUI: Yes at (61, 135) and No at (215, 135), 150 x 20,
@@ -1612,6 +1682,133 @@ mod tests {
         assert_eq!(consent.buttons((427.0, 240.0))[0].y, 148.0);
         consent.lines.set(5);
         assert_eq!(consent.buttons((427.0, 240.0))[0].y, 153.0);
+    }
+
+    #[test]
+    fn a_question_stands_where_the_real_one_does_in_every_window() {
+        // Window in GUI pixels; the message's lines and width; the top and the left edges of title,
+        // message and buttons and the buttons' top, from the widgets of run 52332162985. The title
+        // is 310 wide when the pack is optional and 294 when it is required.
+        for ((w, h), title, lines, message, top, xs, row) in [
+            (
+                (320.0, 240.0),
+                310.0,
+                9,
+                264.0,
+                49.0,
+                [5.0, 28.0, 8.0],
+                171.0,
+            ),
+            (
+                (320.0, 240.0),
+                294.0,
+                9,
+                264.0,
+                49.0,
+                [13.0, 28.0, 8.0],
+                171.0,
+            ),
+            (
+                (427.0, 240.0),
+                310.0,
+                7,
+                370.0,
+                58.0,
+                [58.0, 28.0, 61.0],
+                162.0,
+            ),
+            (
+                (427.0, 240.0),
+                294.0,
+                8,
+                372.0,
+                53.0,
+                [66.0, 27.0, 61.0],
+                166.0,
+            ),
+            (
+                (500.0, 300.0),
+                310.0,
+                6,
+                444.0,
+                92.0,
+                [95.0, 28.0, 98.0],
+                187.0,
+            ),
+            (
+                (500.0, 300.0),
+                294.0,
+                6,
+                449.0,
+                92.0,
+                [102.0, 25.0, 97.0],
+                187.0,
+            ),
+            (
+                (640.0, 360.0),
+                310.0,
+                5,
+                586.0,
+                127.0,
+                [165.0, 27.0, 168.0],
+                213.0,
+            ),
+            (
+                (640.0, 500.0),
+                294.0,
+                5,
+                586.0,
+                197.0,
+                [173.0, 27.0, 168.0],
+                283.0,
+            ),
+            (
+                (500.0, 900.0),
+                294.0,
+                6,
+                449.0,
+                392.0,
+                [102.0, 25.0, 97.0],
+                487.0,
+            ),
+            (
+                (320.0, 240.0),
+                310.0,
+                5,
+                198.0,
+                67.0,
+                [5.0, 61.0, 8.0],
+                153.0,
+            ),
+            (
+                (640.0, 500.0),
+                310.0,
+                4,
+                274.0,
+                201.0,
+                [165.0, 183.0, 168.0],
+                278.0,
+            ),
+            (
+                (500.0, 900.0),
+                310.0,
+                4,
+                274.0,
+                401.0,
+                [95.0, 113.0, 98.0],
+                478.0,
+            ),
+        ] {
+            let name = format!("{w} x {h}, message {message}");
+            assert_eq!(question_column(w, title, message), xs, "{name}");
+            assert_eq!(Consent::top((w, h), lines), top, "{name}");
+            let consent = Consent::new(offer(false, None), &Lang::new());
+            consent.lines.set(lines);
+            consent.row.set(Some(xs[2]));
+            let [first, second] = consent.buttons((w, h));
+            assert_eq!((first.x, first.y), (xs[2], row), "{name}");
+            assert_eq!((second.x, second.y), (xs[2] + 154.0, row), "{name}");
+        }
     }
 
     #[test]
@@ -1690,8 +1887,8 @@ mod tests {
             Dialog::Drop(Vec::new()),
             Dialog::Rejected(String::new()),
         ] {
-            let layout = dialog.layout(SIZE, 1);
-            keys.push(layout.title.1);
+            let layout = dialog.layout(SIZE, 1, None);
+            keys.push(dialog.title());
             keys.extend(layout.buttons.iter().map(|(_, label)| *label));
         }
         for key in keys {

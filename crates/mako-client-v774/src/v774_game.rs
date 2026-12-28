@@ -8419,6 +8419,7 @@ impl Game {
                     && (menu_look.is_some()
                         || screen_look.is_some()
                             && (self.pause.wants_blur()
+                                || self.consent.is_some()
                                 || self.pack_screen.is_some()
                                 || self.debug_options.is_some()
                                 || self.server_screens.wants_blur()
