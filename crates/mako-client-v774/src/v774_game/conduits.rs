@@ -44,7 +44,8 @@ struct Pictures {
 pub struct Conduits {
     known: FxHashMap<[i32; 3], Conduit>,
     ticks: u32,
-    pictures: Option<Pictures>,
+    /// Read on first use. What can't be read stays `Some(None)` until the packs change.
+    pictures: Option<Option<Pictures>>,
 }
 
 /// Where and when a frame is drawn.
@@ -99,10 +100,8 @@ impl Conduits {
         if !conduit.active() {
             return false;
         }
-        if self.pictures.is_none() {
-            self.pictures = Pictures::load(read);
-        }
-        let Some(pictures) = &mut self.pictures else {
+        let pictures = self.pictures.get_or_insert_with(|| Pictures::load(read));
+        let Some(pictures) = pictures else {
             return false;
         };
         uploads.extend(
@@ -289,6 +288,46 @@ mod tests {
         world.set_block(8, 60, 8, 1);
         conduits.tick(&world, &registry);
         assert!(conduits.known.is_empty());
+    }
+
+    #[test]
+    fn a_broken_picture_is_read_once_until_the_packs_change() {
+        let at = [0; 3];
+        let mut conduits = Conduits::default();
+        let awake = Conduit {
+            frame: FRAME_WHOLE,
+            ..Conduit::default()
+        };
+        conduits.known.insert(at, awake);
+        let view = View {
+            camera: [Vec3::X, Vec3::Y],
+            partial: 0.0,
+            game_ticks: 0.0,
+        };
+        let mut reads = 0;
+        for changes in 1..=2 {
+            for _frame in 0..3 {
+                let (mut quads, mut uploads) = (Vec::new(), Vec::new());
+                let mut read = |_: &str| {
+                    reads += 1;
+                    Some(vec![1, 2, 3])
+                };
+                assert!(!conduits.draw(
+                    at,
+                    Vec3::ZERO,
+                    &view,
+                    0,
+                    [15, 0],
+                    &mut quads,
+                    &mut EntityMeshV774::default(),
+                    &mut uploads,
+                    &mut read,
+                ));
+                assert!(uploads.is_empty());
+            }
+            assert_eq!(reads, changes);
+            conduits.forget_pictures();
+        }
     }
 
     #[test]

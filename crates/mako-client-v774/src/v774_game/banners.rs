@@ -47,7 +47,8 @@ pub fn banner_start() -> u16 {
 
 #[derive(Debug, Default)]
 pub struct Banners {
-    base: Option<Image>,
+    /// Read on first use. What can't be read stays `Some(None)` until the packs change.
+    base: Option<Option<Image>>,
     patterns: FxHashMap<String, Option<Image>>,
     /// The texture key of each cell and the frame it was last drawn.
     ring: [Option<(u64, u64)>; RING_SLOTS],
@@ -108,7 +109,8 @@ impl Banners {
             self.quads.extend(quads.iter().map(|q| mob_quad(q, corner)));
             let sky = world.sky_light(pos[0], pos[1], pos[2]).unwrap_or(15);
             let block_light = world.block_light(pos[0], pos[1], pos[2]).unwrap_or(0);
-            let side = self.base.as_ref().map_or(TEXTURE, |base| base.width);
+            let cloth = self.base.as_ref().and_then(Option::as_ref);
+            let side = cloth.map_or(TEXTURE, |cloth| cloth.width);
             mesh.push_in_cell(&self.quads, slot, [side; 2], [sky, block_light]);
         }
     }
@@ -183,19 +185,8 @@ impl Banners {
         layers: &[Layer<'_>],
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) -> Option<Image> {
-        if self.base.is_none() {
-            let (coarse, fine) = picture::load_fine(BASE_PATH, [TEXTURE; 2], read)?;
-            let image = match fine {
-                Some(_) => picture::load(BASE_PATH, [FINE_TEXTURE; 2], read)?,
-                None => coarse,
-            };
-            let wood = picture::load(WOOD_PATH, [image.width; 2], read);
-            self.base = Some(match wood {
-                Some(wood) => with_wood(image, &wood),
-                None => image,
-            });
-        }
-        let mut image = self.base.clone()?;
+        let cloth = self.base.get_or_insert_with(|| load_base(read));
+        let mut image = cloth.clone()?;
         let side = image.width;
         tint(&mut image, DYE_CLOTH[base]);
         for layer in layers {
@@ -217,6 +208,19 @@ impl Banners {
         }
         Some(image)
     }
+}
+
+/// The cloth with its pole, twice as fine if a pack's is finer.
+fn load_base(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<Image> {
+    let (coarse, fine) = picture::load_fine(BASE_PATH, [TEXTURE; 2], read)?;
+    let image = match fine {
+        Some(_) => picture::load(BASE_PATH, [FINE_TEXTURE; 2], read)?,
+        None => coarse,
+    };
+    Some(match picture::load(WOOD_PATH, [image.width; 2], read) {
+        Some(wood) => with_wood(image, &wood),
+        None => image,
+    })
 }
 
 /// The pattern layers of a banner's data: the pattern's short name (letters, digits and
@@ -375,6 +379,27 @@ mod tests {
         assert_eq!(at(46, 20), [98, 78, 48, 255]);
         assert_eq!(at(10, 45), [98, 78, 48, 255]);
         assert_ne!(at(10, 20), [98, 78, 48, 255]);
+    }
+
+    #[test]
+    fn a_broken_picture_is_read_once_until_the_packs_change() {
+        let mut banners = Banners::default();
+        let mut reads = 0;
+        for changes in 1..=2 {
+            for frame in 1..=3 {
+                banners.frame = frame;
+                for base in 0..2 {
+                    let mut read = |_: &str| {
+                        reads += 1;
+                        Some(vec![1, 2, 3])
+                    };
+                    assert!(banners.cell(base as u64, base, &[], &mut read).is_none());
+                }
+            }
+            assert_eq!(reads, changes);
+            // What a change of the packs does with the banners.
+            banners.clear();
+        }
     }
 
     #[test]
