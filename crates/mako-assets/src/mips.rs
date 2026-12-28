@@ -2,7 +2,7 @@
 //!
 //! A texture's `.mcmeta` file names how its copies are made (`mipmap_strategy` and
 //! `alpha_cutoff_bias`, described on the Minecraft Wiki's 1.21.11 page). The formulas are measured
-//! on the real client with a striped test pack of our own (oracle run 52103816001).
+//! on the real client with patterns of our own (oracle runs 52103816001 and 52346044609).
 
 use std::collections::HashMap;
 
@@ -17,18 +17,18 @@ pub const MIP_LEVELS: u32 = 4;
 const GAMMA: f32 = 2.2;
 /// How much of the darkest colour of a leaf texture its clear pixels show.
 const DARK_FILL: f32 = 0.75;
-/// The alpha a pixel needs to be drawn.
+/// The alpha from which a point counts as covered. The alpha of each smaller copy is scaled until it
+/// covers as much as the texture, and the next copy is made from the scaled one. Every number here
+/// was tried against others on 52,052 pixels near the levels of the copies (oracle run 52346044609,
+/// `smaller_copies_1211`).
 const CUTOFF: f32 = 0.5;
-/// The alpha of a smaller copy is scaled until it covers as much as the texture, times this. The
-/// exact rule of the real client is not known. These factors are a fit: the scales are about 5 %
-/// off those of the test pack and of leaves 45 and 90 blocks away.
-const CUTOUT_COVER: f32 = 1.05;
-const STRICT_COVER: f32 = 0.65;
-const DARK_COVER: f32 = 1.1;
-/// Coverage is counted on this many points along each side of a pixel.
+const STRICT_CUTOFF: f32 = 0.3;
+/// Added to the scaled alpha.
+const ALPHA_SHIFT: f32 = 0.025;
+/// Coverage is counted on this many points along each side of a cell between four pixels.
 const COVERAGE_POINTS: usize = 4;
 const LARGEST_SCALE: f32 = 4.0;
-const SCALE_STEPS: u32 = 8;
+const SCALE_STEPS: u32 = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum MipStrategy {
@@ -104,19 +104,14 @@ pub fn finish_texture(rgba: &mut [u8], side: u32, rule: MipRule) -> Vec<Vec<u8>>
     if light.is_empty() {
         light = rgba.as_chunks::<4>().0.iter().map(to_light).collect();
     }
-    let mut alpha: Vec<f32> = rgba
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|p| f32::from(p[3]) / 255.0)
-        .collect();
-    let cover = match strategy {
-        MipStrategy::Cutout => Some(CUTOUT_COVER),
-        MipStrategy::StrictCutout => Some(STRICT_COVER),
-        MipStrategy::DarkCutout => Some(DARK_COVER),
+    let mut alpha: Vec<u8> = rgba.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
+    let mut plain: Vec<f32> = alpha.iter().map(|&a| f32::from(a) / 255.0).collect();
+    let cutoff = match strategy {
+        MipStrategy::Cutout | MipStrategy::DarkCutout => Some(CUTOFF),
+        MipStrategy::StrictCutout => Some(STRICT_CUTOFF),
         MipStrategy::Mean | MipStrategy::Auto => None,
     };
-    let cover = cover.map(|factor| (factor, coverage(&alpha, side, 1.0)));
+    let cover = cutoff.map(|cutoff| (cutoff, coverage(&alpha, side, 1.0, cutoff)));
 
     let mut levels = Vec::new();
     let mut side = side;
@@ -124,20 +119,27 @@ pub fn finish_texture(rgba: &mut [u8], side: u32, rule: MipRule) -> Vec<Vec<u8>>
         light = halve(&light, side, |group| {
             std::array::from_fn(|c| group.iter().map(|p| p[c]).sum::<f32>() / 4.0)
         });
-        alpha = halve(&alpha, side, |group| group.iter().sum::<f32>() / 4.0);
-        side /= 2;
-        let scale = cover.map_or(1.0, |(factor, wanted)| {
-            scale_to_cover(&alpha, side, wanted) * factor
-        });
-        let bias = if cover.is_some() {
-            rule.cutoff_bias
+        if let Some((cutoff, wanted)) = cover {
+            let mean = if strategy == MipStrategy::DarkCutout {
+                mean_as_light
+            } else {
+                mean_cut_off
+            };
+            alpha = halve(&alpha, side, mean);
+            let scale = scale_to_cover(&alpha, side / 2, wanted, cutoff);
+            for alpha in &mut alpha {
+                let scaled = f32::from(*alpha) / 255.0 * scale + ALPHA_SHIFT + rule.cutoff_bias;
+                *alpha = (scaled.clamp(0.0, 1.0) * 255.0) as u8;
+            }
         } else {
-            0.0
-        };
+            plain = halve(&plain, side, |group| group.iter().sum::<f32>() / 4.0);
+            alpha = plain.iter().map(|&a| to_byte(a)).collect();
+        }
+        side /= 2;
         let mut out = Vec::with_capacity(side * side * 4);
         for (light, alpha) in light.iter().zip(&alpha) {
             out.extend(light.map(|l| to_byte(l.powf(1.0 / GAMMA))));
-            out.push(to_byte(alpha * scale + bias));
+            out.push(*alpha);
         }
         levels.push(out);
     }
@@ -150,6 +152,17 @@ fn to_light(pixel: &[u8; 4]) -> [f32; 3] {
 
 fn to_byte(value: f32) -> u8 {
     (value.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+fn mean_cut_off(group: [u8; 4]) -> u8 {
+    (group.iter().map(|&a| u16::from(a)).sum::<u16>() / 4) as u8
+}
+
+/// The mean of the alpha of leaves, taken like that of the colours. How exactly it is curved is not
+/// certain: powers from 1.8 to 2.3 fit equally well.
+fn mean_as_light(group: [u8; 4]) -> u8 {
+    let light = group.iter().map(|&a| (f32::from(a) / 255.0).powf(GAMMA));
+    to_byte((light.sum::<f32>() / 4.0).powf(1.0 / GAMMA))
 }
 
 fn halve<T: Copy>(src: &[T], side: usize, mean: impl Fn([T; 4]) -> T) -> Vec<T> {
@@ -203,22 +216,22 @@ fn fill_dark(rgba: &mut [u8]) {
     }
 }
 
-/// The share of the texture that is drawn when its alpha is scaled, blended between pixels.
-fn coverage(alpha: &[f32], side: usize, scale: f32) -> f32 {
-    let at = |x: usize, y: usize| (alpha[y * side + x] * scale).min(1.0);
+/// The share of the texture that is drawn when its alpha is scaled, blended between pixels. A copy
+/// of one pixel has nothing between pixels and covers nothing.
+fn coverage(alpha: &[u8], side: usize, scale: f32, cutoff: f32) -> f32 {
     if side < 2 {
-        return f32::from(u8::from(at(0, 0) >= CUTOFF));
+        return 0.0;
     }
+    let at = |x: usize, y: usize| (f32::from(alpha[y * side + x]) / 255.0 * scale).min(1.0);
+    let within = |i: usize| (i as f32 + 0.5) / COVERAGE_POINTS as f32;
     let mut covered = 0u32;
     for y in 0..side - 1 {
         for x in 0..side - 1 {
             let [a, b, c, d] = [at(x, y), at(x + 1, y), at(x, y + 1), at(x + 1, y + 1)];
-            for j in 0..COVERAGE_POINTS {
-                let v = j as f32 / COVERAGE_POINTS as f32;
+            for v in (0..COVERAGE_POINTS).map(within) {
                 let (left, right) = (a + (c - a) * v, b + (d - b) * v);
-                for i in 0..COVERAGE_POINTS {
-                    let u = i as f32 / COVERAGE_POINTS as f32;
-                    covered += u32::from(left + (right - left) * u >= CUTOFF);
+                for u in (0..COVERAGE_POINTS).map(within) {
+                    covered += u32::from(left + (right - left) * u >= cutoff);
                 }
             }
         }
@@ -226,18 +239,26 @@ fn coverage(alpha: &[f32], side: usize, scale: f32) -> f32 {
     covered as f32 / ((side - 1) * (side - 1) * COVERAGE_POINTS * COVERAGE_POINTS) as f32
 }
 
-/// How much the alpha of a smaller copy has to grow or shrink to cover as much as the texture.
-fn scale_to_cover(alpha: &[f32], side: usize, wanted: f32) -> f32 {
+/// The scale that lets a smaller copy cover as much as the texture: the best of a few halvings.
+fn scale_to_cover(alpha: &[u8], side: usize, wanted: f32, cutoff: f32) -> f32 {
     let (mut low, mut high, mut scale) = (0.0, LARGEST_SCALE, 1.0);
+    let (mut best, mut least) = (scale, f32::INFINITY);
     for _ in 0..SCALE_STEPS {
-        if coverage(alpha, side, scale) < wanted {
+        let covered = coverage(alpha, side, scale, cutoff);
+        let off = (covered - wanted).abs();
+        if off < least {
+            (best, least) = (scale, off);
+        }
+        if covered < wanted {
             low = scale;
-        } else {
+        } else if covered > wanted {
             high = scale;
+        } else {
+            break;
         }
         scale = (low + high) / 2.0;
     }
-    scale
+    best
 }
 
 /// Makes the smaller copies of every tile of a packed atlas and gives clear pixels their colour.
@@ -397,8 +418,8 @@ mod tests {
     const QUARTER: u64 = 0x0816_8130_2A02_80A1;
     const MOST: u64 = 0xCB66_F9FA_FBFD_DDEF;
 
-    /// How much the alpha of each smaller copy grew over the plain mean.
-    fn scales(drawn: u64, strategy: MipStrategy) -> Vec<f32> {
+    /// Between which growths over the plain mean each smaller copy starts to have holes.
+    fn scales(drawn: u64, strategy: MipStrategy) -> Vec<[f32; 2]> {
         let row: Vec<[u8; 4]> = (0..64)
             .map(|i| [9, 9, 9, if drawn >> (63 - i) & 1 == 1 { 255 } else { 0 }])
             .collect();
@@ -407,12 +428,13 @@ mod tests {
         mean.iter()
             .zip(&copies)
             .map(|(mean, copy)| {
-                alpha(mean)
-                    .into_iter()
-                    .zip(alpha(copy))
-                    .filter(|&(before, after)| before > 0 && after < 255)
-                    .map(|(before, after)| f32::from(after) / f32::from(before))
-                    .fold(0.0, f32::max)
+                let pairs = || alpha(mean).into_iter().zip(alpha(copy));
+                let solid = pairs().filter(|p| p.1 >= 128).map(|p| p.0).min();
+                let holes = pairs().filter(|p| p.1 < 128).map(|p| p.0).max();
+                [holes, solid].map(|mean| match mean {
+                    Some(mean) if mean > 0 => 127.5 / f32::from(mean),
+                    _ => f32::INFINITY,
+                })
             })
             .collect()
     }
@@ -434,14 +456,15 @@ mod tests {
         let (mut sum, mut count) = (0.0, 0.0);
         for (drawn, strategy, real) in real {
             let ours = scales(drawn, strategy);
-            for (ours, real) in ours.iter().zip(real) {
-                let off = (ours / real - 1.0).abs();
-                assert!(off < 0.35, "{strategy:?}: {ours} for {real}");
+            for ([holes, solid], real) in ours.iter().zip(real) {
+                let (low, high) = (holes.min(*solid), holes.max(*solid));
+                let off = (low / real - 1.0).max(1.0 - high / real).max(0.0);
+                assert!(off < 0.12, "{strategy:?}: {low} to {high} for {real}");
                 sum += off;
                 count += 1.0;
             }
         }
-        assert!(sum / count < 0.08, "{}", sum / count);
+        assert!(sum / count < 0.03, "{}", sum / count);
     }
 
     #[test]
