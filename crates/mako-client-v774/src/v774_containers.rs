@@ -2897,11 +2897,14 @@ impl ContainerScreen {
             self.name_focused = inside(local, 59.0, 20.0, 110.0, 16.0)
                 && inventory.menu_slot(0).is_some_and(|slot| !slot.is_empty());
         }
-        if let Some(chosen) = self.press_choice(inventory, items, kind, local) {
+        if let Some(chosen) = self.press_choice(inventory, items, kind, local, player) {
             out.push(chosen);
             return out;
         }
-        if button == 0 && self.press_widget(inventory, textures, kind, local, player, &mut out) {
+        if self.press_bar(kind, local) {
+            return out;
+        }
+        if button == 0 && self.press_widget(inventory, textures, kind, local, &mut out) {
             return out;
         }
         let outside = !inside(local, 0.0, 0.0, frame.width, frame.height);
@@ -2962,16 +2965,28 @@ impl ContainerScreen {
         });
     }
 
-    /// A press on a recipe of the stonecutter or on a pattern of the loom, which every button of the
-    /// mouse chooses (`1.21.11-menu-results`, `s3_same_again` and `l3_loom_again`).
+    /// A press on an offer of the enchanting table, a recipe of the stonecutter or a pattern of the
+    /// loom, which every button of the mouse chooses (`1.21.11-menu-results`, `n1_offer_buttons`,
+    /// `s3_same_again` and `l3_loom_again`).
     fn press_choice(
         &mut self,
         inventory: &mut InventoryState,
         items: &ItemRegistry,
         kind: MenuKind,
         local: (f32, f32),
+        player: PlayerView,
     ) -> Option<ContainerPacket> {
         let index = match kind {
+            MenuKind::Enchantment => {
+                let row = (0..3)
+                    .find(|&row| inside(local, 60.0, 14.0 + 19.0 * row as f32, 108.0, 19.0))?;
+                let cost = Self::property(inventory, row as i16);
+                let lapis = inventory.menu_slot(1).map_or(0, |slot| slot.count);
+                if cost <= 0 || !enchant_usable(cost, row, lapis, player) {
+                    return None;
+                }
+                row
+            }
             MenuKind::Stonecutter => {
                 let cell = (0..STONECUTTER_VISIBLE).find(|&index| {
                     let (x, y) = stonecutter_cell(index);
@@ -3006,46 +3021,45 @@ impl ContainerScreen {
         }))
     }
 
+    /// A press on the scroll bar with the left or the right button. The list moves with the pointer,
+    /// not with the press (`1.21.11-menu-results`, `l4_loom_bar` and `s4_stonecutter_bar`).
+    fn press_bar(&mut self, kind: MenuKind, local: (f32, f32)) -> bool {
+        self.scrolling = match kind {
+            MenuKind::Stonecutter => {
+                self.stonecutter_list.len() > STONECUTTER_VISIBLE
+                    && inside(local, 119.0, 15.0, 12.0, 54.0)
+            }
+            MenuKind::Loom => {
+                self.loom_list.len() > LOOM_VISIBLE && inside(local, 119.0, 13.0, 12.0, 56.0)
+            }
+            _ => false,
+        };
+        self.scrolling
+    }
+
     /// A press of a button past left and right, before its click: the packet of what it chooses.
     pub fn extra_choice(
         &mut self,
         inventory: &mut InventoryState,
         items: &ItemRegistry,
+        player: PlayerView,
     ) -> Option<ContainerPacket> {
         let (kind, frame) = self.frame()?;
         let (left, top) = origin(&frame, self.size);
         let local = (self.mouse.0 - left, self.mouse.1 - top);
-        self.press_choice(inventory, items, kind, local)
+        self.press_choice(inventory, items, kind, local, player)
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn press_widget(
         &mut self,
         inventory: &mut InventoryState,
         textures: &ContainerTextures,
         kind: MenuKind,
         local: (f32, f32),
-        player: PlayerView,
         out: &mut Vec<ContainerPacket>,
     ) -> bool {
         let container_id = self.open.map_or(0, |(id, _)| id);
         match kind {
-            MenuKind::Enchantment => {
-                let lapis = inventory.menu_slot(1).map_or(0, |slot| slot.count);
-                for row in 0..3 {
-                    let cost = Self::property(inventory, row as i16);
-                    if inside(local, 60.0, 14.0 + 19.0 * row as f32, 108.0, 19.0) {
-                        if cost > 0 && enchant_usable(cost, row, lapis, player) {
-                            out.push(ContainerPacket::Button(ContainerButtonClick {
-                                container_id,
-                                button: row as i8,
-                            }));
-                        }
-                        return true;
-                    }
-                }
-                false
-            }
             MenuKind::Lectern => {
                 let point = (local.0 - 96.0, local.1 + LECTERN_TOP);
                 let page = Self::property(inventory, 0).max(0) as usize;
@@ -3071,20 +3085,6 @@ impl ContainerScreen {
                     return true;
                 }
                 false
-            }
-            MenuKind::Stonecutter
-                if self.stonecutter_list.len() > STONECUTTER_VISIBLE
-                    && inside(local, 119.0, 15.0, 12.0, 54.0) =>
-            {
-                self.scrolling = true;
-                true
-            }
-            MenuKind::Loom
-                if self.loom_list.len() > LOOM_VISIBLE
-                    && inside(local, 119.0, 13.0, 12.0, 56.0) =>
-            {
-                self.scrolling = true;
-                true
             }
             MenuKind::Beacon => {
                 self.sync_beacon(inventory);

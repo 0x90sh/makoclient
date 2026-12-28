@@ -3397,11 +3397,11 @@ impl Game {
             self.inventory_hover()
         };
         let button = index as i8;
-        self.container_player();
+        let player = self.container_player();
         if pressed {
-            let chosen = self
-                .containers
-                .extra_choice(&mut self.world.inventory, &self.assets.items);
+            let chosen =
+                self.containers
+                    .extra_choice(&mut self.world.inventory, &self.assets.items, player);
             self.container_packets(Vec::from_iter(chosen));
         }
         let click = if pressed {

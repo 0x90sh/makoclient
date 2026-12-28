@@ -497,15 +497,23 @@ impl<'a> Replay<'a> {
         Ok(out)
     }
 
-    /// A press at a point of the window, for its buttons.
+    /// The mouse at a point of the window, for its buttons and its scroll bar.
     fn press_button(&mut self, ui: &Value) -> Result<Vec<Sent>> {
-        if ui["mouse"].as_str() != Some("press") {
-            return Ok(Vec::new());
-        }
         let point = (
             ui["x"].as_f64().ok_or("x")? as f32,
             ui["y"].as_f64().ok_or("y")? as f32,
         );
+        match ui["mouse"].as_str() {
+            Some("press") => {}
+            Some("drag") => {
+                self.screen.drag(point, WINDOW);
+                return Ok(Vec::new());
+            }
+            _ => {
+                self.screen.release();
+                return Ok(Vec::new());
+            }
+        }
         let player = PlayerView {
             xp_level: self.inventory.xp_level,
             creative: self.inventory.creative,
@@ -830,7 +838,7 @@ fn clicks_in_every_window_match_the_real_client() -> Result {
 /// What the anvil, the grindstone, the loom and the others give, and taking it.
 #[test]
 fn results_of_every_window_match_the_real_client() -> Result {
-    replay_set("1.21.11-menu-results", 31, &[])
+    replay_set("1.21.11-menu-results", 41, &[])
 }
 
 /// Every scene of `set` has to match, but for those in `skipped`: windows whose rules are not known.
