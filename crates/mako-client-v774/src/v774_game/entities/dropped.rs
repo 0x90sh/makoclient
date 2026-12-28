@@ -2299,14 +2299,12 @@ mod tests {
     #[test]
     fn a_crossed_plane_shows_the_side_the_camera_is_on() {
         let camera = mako_render::Camera::new(glam::Vec3::ZERO, 0.0, 0.0);
-        let Some(view) = crate::v774_displays::wide_view(&camera, 1.0) else {
-            return;
-        };
+        let view = crate::v774_displays::wide_view(&camera, 1.0).unwrap();
         let mut plant = boxed([1.0; 3], 0);
-        let mut side = plant.model.quads[0].clone();
+        let mut side = plant.model.quads[0];
         side.corners = [[0.0, 1.0, 0.0], [1.0, 1.0, 1.0], [1.0, 0.0, 1.0], [0.0; 3]];
         side.normal = [0.0, 0.0, -1.0];
-        let mut back = side.clone();
+        let mut back = side;
         back.corners.reverse();
         back.normal = [0.0, 0.0, 1.0];
         plant.model.quads = vec![side, back];
