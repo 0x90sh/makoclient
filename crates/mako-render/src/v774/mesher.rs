@@ -488,6 +488,7 @@ impl MesherV774 {
                             let next = i.wrapping_add_signed(offset);
                             if around.is_solid(next)
                                 || (model.is_translucent && around.states[next] == around.states[i])
+                                || (!model.occludes && models.is_powder_snow(around.states[next]))
                             {
                                 continue;
                             }

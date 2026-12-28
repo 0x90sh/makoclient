@@ -187,6 +187,8 @@ pub const NAME_TAG_SCALE: f32 = 1.6 / 60.0;
 const SNEAK_LABEL_SHIFT: f32 = 9.375;
 const LABEL_BACKGROUND: Color = [0.0, 0.0, 0.0, 0.25];
 const LABEL_FAINT_ALPHA: f32 = 32.0 / 255.0;
+/// The shader leaves a negative alpha without fog.
+const NO_FOG: f32 = -1.0;
 const LABEL_SHADOW_FACTOR: f32 = 0.25;
 const LABEL_BASELINE: f32 = 8.0;
 const LABEL_SCALE_RANGE: (f32, f32) = (0.5, 2.0);
@@ -2209,11 +2211,10 @@ impl EntityMesh {
         } else {
             Layer::SeeThrough
         };
-        // The shader leaves a negative alpha without fog.
         let behind = if sneaking || style.fog_behind_walls {
             1.0
         } else {
-            -1.0
+            NO_FOG
         };
         if style.background {
             let [r, g, b, a] = LABEL_BACKGROUND;
@@ -2298,25 +2299,25 @@ impl EntityMesh {
     }
 
     /// A coloured rectangle of a display entity's text plane: `m` maps text units (x right, y
-    /// down) to the render origin's space. Depth-tested unless `see_through`.
+    /// down) to the render origin's space. Depth-tested and in the fog unless `see_through`.
     pub fn display_rect(
         &mut self,
         m: &Mat4,
         see_through: bool,
         [x0, y0, x1, y1]: [f32; 4],
-        color: Color,
+        [r, g, b, a]: Color,
     ) {
-        let layer = if see_through {
-            Layer::SeeThrough
+        let (layer, sight) = if see_through {
+            (Layer::SeeThrough, NO_FOG)
         } else {
-            Layer::DepthOnly
+            (Layer::DepthOnly, 1.0)
         };
         let at = |x: f32, y: f32| m.transform_point3(Vec3::new(x, -y, 0.0));
         self.quad(
             layer,
             [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)],
             [[0.0; 2]; 4],
-            color,
+            [r, g, b, a * sight],
             [0.0, 0.0],
         );
     }
@@ -2334,10 +2335,10 @@ impl EntityMesh {
             impl Iterator<Item = LabelLine> + Clone,
         ),
     ) {
-        let layer = if see_through {
-            Layer::SeeThrough
+        let (layer, sight) = if see_through {
+            (Layer::SeeThrough, NO_FOG)
         } else {
-            Layer::Label
+            (Layer::Label, 1.0)
         };
         let at = |x: f32, y: f32| m.transform_point3(Vec3::new(x, -y, 0.0));
         let rect = |x0: f32, y0: f32, x1: f32, y1: f32| {
@@ -2363,10 +2364,10 @@ impl EntityMesh {
                     italic,
                 )
             });
-            self.text(layer, &below, left + 1.0, dark, 1.0);
+            self.text(layer, &below, left + 1.0, dark, sight);
         }
-        self.text(layer, &rect, left, glyphs, 1.0);
-        self.lines(layer, &rect, left, lines, 1.0);
+        self.text(layer, &rect, left, glyphs, sight);
+        self.lines(layer, &rect, left, lines, sight);
     }
 
     /// Text lying on a surface in the world (sign text): the glyph sheet
@@ -5339,6 +5340,37 @@ mod tests {
         assert_eq!(alphas(false, false), [vec![-0.25, -0.5], vec![], vec![1.0]]);
         assert_eq!(alphas(false, true), [vec![0.25, 0.5], vec![], vec![1.0]]);
         assert_eq!(alphas(true, false), [vec![], vec![0.25], vec![0.5]]);
+    }
+
+    /// `1.21.11-vision-things/t0_day`, oracle run 52119182535: with Blindness every see-through
+    /// text stays white, however far away.
+    #[test]
+    fn a_see_through_text_display_takes_no_fog() {
+        for see_through in [false, true] {
+            let mut mesh = EntityMesh::default();
+            mesh.display_rect(&Mat4::IDENTITY, see_through, [0.0, 0.0, 6.0, 8.0], [0.5; 4]);
+            mesh.display_line(
+                &Mat4::IDENTITY,
+                see_through,
+                (0.0, 0.0),
+                true,
+                (
+                    [(b'a', 0.0, [1.0; 4], false)].into_iter(),
+                    [LabelLine {
+                        from: 0.0,
+                        to: 6.0,
+                        y: 8.0,
+                        color: [1.0; 4],
+                    }]
+                    .into_iter(),
+                ),
+            );
+            let vertices = mesh.batches.iter().flat_map(|batch| &batch.vertices);
+            let marked = vertices.map(|vertex| vertex.color[3] < 0.0);
+            let marked = marked.collect::<Vec<bool>>();
+            assert_eq!(marked, vec![see_through; marked.len()]);
+            assert!(marked.len() >= 16);
+        }
     }
 
     #[test]

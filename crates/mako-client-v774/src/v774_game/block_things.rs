@@ -765,7 +765,8 @@ fn beam_segments(world: &World, registry: &BlockRegistry, at: [i32; 3]) -> Vec<S
     let mut segments = vec![Segment {
         from: at[1],
         to: top,
-        color: [1.0; 3],
+        // White as the dye is (run 52337471120), not full white.
+        color: dye_color("white").unwrap_or([1.0; 3]),
     }];
     let mut tinted = false;
     for y in at[1] + 1..top {
@@ -845,7 +846,7 @@ impl Column {
         for (radius, angle, alpha) in [(self.core, turn, 1.0), (shell, 45.0, BEAM_SHELL_ALPHA)] {
             quads.clear();
             self.walls(radius, angle, start, quads);
-            mesh.push_flat(quads, slot, [16, 16 * BEAM_STACK], [r, g, b, alpha]);
+            mesh.push_light_column(quads, slot, [16, 16 * BEAM_STACK], [r, g, b, alpha]);
         }
     }
 
