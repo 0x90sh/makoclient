@@ -1,0 +1,57 @@
+{
+ "name": "boom_wind",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "projectiles": true,
+ "items": true,
+ "wire": true,
+ "received_wire": true,
+ "loose": true,
+ "food": 20,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    24
+   ],
+   "state": "minecraft:obsidian"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:item 1.0 4 12.5 {Item:{id:'minecraft:diamond',count:1},Motion:[0d,0d,0d],PickupDelay:2000s,Health:30000s}",
+    "summon minecraft:item -0.5 4 13.0 {Item:{id:'minecraft:stone',count:1},Motion:[0d,0d,0d],PickupDelay:2000s,Health:30000s}"
+   ]
+  },
+  {
+   "tick": 25,
+   "commands": [
+    "summon minecraft:wind_charge 0.5 5.5 12.5 {Motion:[0.0d,-0.8d,0.0d]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "clear @a",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 90,
+   "keys": ""
+  }
+ ],
+ "creative": true
+}

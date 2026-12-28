@@ -1,15 +1,16 @@
 {
- "name": "orbs_death",
+ "name": "boom_orbs",
  "start": {
   "x": 0.5,
   "y": 4.0,
   "z": 0.5,
   "yaw": 0.0,
-  "pitch": 0.0
+  "pitch": 10.0
  },
  "projectiles": true,
  "items": true,
  "wire": true,
+ "received_wire": true,
  "loose": true,
  "food": 20,
  "blocks": [
@@ -22,22 +23,24 @@
    "to": [
     10,
     3,
-    20
+    24
    ],
-   "state": "minecraft:stone"
+   "state": "minecraft:obsidian"
   }
  ],
  "events": [
   {
    "tick": 5,
    "commands": [
-    "summon minecraft:cow 0.5 4 5 {NoAI:1b}"
+    "summon minecraft:experience_orb 1.5 4 12.5 {Value:5s,Health:30000s}",
+    "summon minecraft:experience_orb -1.5 4 14.5 {Value:40s,Health:30000s}",
+    "summon minecraft:experience_orb 0.5 7 13.5 {Value:7s,Health:30000s}"
    ]
   },
   {
-   "tick": 12,
+   "tick": 30,
    "commands": [
-    "damage @e[type=minecraft:cow,limit=1] 100 minecraft:player_attack by @p"
+    "summon minecraft:tnt 0.5 4 12.5 {fuse:10}"
    ]
   }
  ],
@@ -50,5 +53,7 @@
    "ticks": 100,
    "keys": ""
   }
- ]
+ ],
+ "creative": true,
+ "spectator": true
 }

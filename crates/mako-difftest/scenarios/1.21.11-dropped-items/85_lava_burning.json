@@ -1,0 +1,85 @@
+{
+ "name": "lava_burning",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "projectiles": true,
+ "items": true,
+ "wire": true,
+ "received_wire": true,
+ "loose": true,
+ "food": 20,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    24
+   ],
+   "state": "minecraft:obsidian"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    9
+   ],
+   "to": [
+    3,
+    6,
+    15
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    10
+   ],
+   "to": [
+    2,
+    6,
+    14
+   ],
+   "state": "minecraft:lava[level=0]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 25,
+   "commands": [
+    "summon minecraft:item 0.5 8 12 {Item:{id:'minecraft:diamond',count:1},Motion:[0d,0d,0d],PickupDelay:2000s,Health:30000s}",
+    "summon minecraft:item -1 6.5 11.5 {Item:{id:'minecraft:stick',count:1},Motion:[0.1d,0d,0.1d],PickupDelay:2000s,Health:30000s}",
+    "summon minecraft:item 1.2 4.5 13 {Item:{id:'minecraft:apple',count:1},Motion:[0d,0d,0d],PickupDelay:2000s,Health:30000s}"
+   ]
+  },
+  {
+   "tick": 27,
+   "commands": [
+    "summon minecraft:experience_orb 0.5 8 13 {Value:5s,Health:30000s}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "clear @a",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": ""
+  }
+ ],
+ "creative": true,
+ "spectator": true
+}
