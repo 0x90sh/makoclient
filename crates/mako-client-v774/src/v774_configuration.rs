@@ -69,11 +69,18 @@ const LEAVE_AFTER: Duration = Duration::from_secs(30);
 /// The text box leaves this much of the screen's width free.
 const BOX_MARGIN: f32 = 100.0;
 const BOX_PADDING: f32 = 4.0;
+/// The text box of a long code of conduct leaves this much of the screen's height free, and the
+/// wheel, the thumb and its track are those of the real one (`config_keys/conduct_keys`).
+const BOX_FREE: f32 = 100.0;
+const BAR_W: f32 = 6.0;
+const MIN_THUMB: f32 = 32.0;
 
 struct Conduct {
     text: String,
     checked: bool,
-    scroll: Cell<usize>,
+    scroll: Cell<f32>,
+    /// Where the cursor last held the scroll bar.
+    grabbed: Option<f32>,
     /// The wrapped text and the width it was wrapped for.
     lines: RefCell<(f32, Vec<String>)>,
 }
@@ -81,8 +88,8 @@ struct Conduct {
 struct Layout {
     title: f32,
     text: Rect,
-    /// Lines of the text that fit.
-    rows: usize,
+    /// The height of the whole text with its padding.
+    content: f32,
     check: Rect,
     buttons: [Rect; 2],
 }
@@ -90,9 +97,8 @@ struct Layout {
 impl Conduct {
     fn layout(&self, (w, h): (f32, f32), check_width: f32) -> Layout {
         let count = self.lines.borrow().1.len().max(1);
-        let room = ((h - REST - 2.0 * BOX_PADDING) / LINE_H).floor().max(1.0) as usize;
-        let rows = count.min(room);
-        let box_h = rows as f32 * LINE_H + 2.0 * BOX_PADDING;
+        let content = count as f32 * LINE_H + 2.0 * BOX_PADDING;
+        let box_h = content.min((h - BOX_FREE).max(LINE_H + 2.0 * BOX_PADDING));
         let title = ((h - REST - box_h) / 2.0).floor().max(0.0);
         let text_y = title + LINE_H + TITLE_GAP;
         let check_y = text_y + box_h + CHECK_GAP;
@@ -101,7 +107,7 @@ impl Conduct {
         Layout {
             title,
             text: Rect::new((BOX_MARGIN / 2.0).floor(), text_y, w - BOX_MARGIN, box_h),
-            rows,
+            content,
             check: Rect::new(
                 ((w - check_width) / 2.0).floor(),
                 check_y,
@@ -110,6 +116,11 @@ impl Conduct {
             ),
             buttons: [0.0, 158.0].map(|x| Rect::new(left + x, buttons_y, 150.0, BUTTON_H)),
         }
+    }
+
+    fn scroll_to(&self, to: f32, layout: &Layout) {
+        let max = (layout.content - layout.text.h).max(0.0);
+        self.scroll.set(to.clamp(0.0, max));
     }
 
     fn draw(&self, ui: &mut Ui, cursor: (f32, f32), lang: &Lang, check_width: &Cell<f32>) {
@@ -152,13 +163,29 @@ impl Conduct {
             rgb(0x000000),
             0.0,
         );
-        let lines = self.lines.borrow();
-        let last = lines.1.len().saturating_sub(layout.rows);
-        self.scroll.set(self.scroll.get().min(last));
-        let shown = lines.1.iter().skip(self.scroll.get()).take(layout.rows);
-        for (row, line) in shown.enumerate() {
-            let y = area.y + BOX_PADDING + row as f32 * LINE_H;
-            shadowed(ui, area.x + BOX_PADDING, y, line, WHITE);
+        self.scroll_to(self.scroll.get(), &layout);
+        let scroll = self.scroll.get().floor();
+        ui.set_clip(Some((
+            area.x + 1.0,
+            area.y + 1.0,
+            area.w - 2.0,
+            area.h - 2.0,
+        )));
+        for (row, line) in self.lines.borrow().1.iter().enumerate() {
+            let y = area.y + BOX_PADDING + row as f32 * LINE_H - scroll;
+            if y + LINE_H > area.y && y < area.y + area.h {
+                shadowed(ui, area.x + BOX_PADDING, y, line, WHITE);
+            }
+        }
+        ui.set_clip(None);
+        if layout.content > area.h {
+            let x = area.x + area.w;
+            let thumb = layout.thumb_h();
+            let max = layout.content - area.h;
+            let y = area.y + (scroll * (area.h - thumb) / max).floor();
+            ui.rect(x, area.y, BAR_W, area.h, rgb(0x000000), 0.0);
+            ui.rect(x, y, BAR_W, thumb, rgb(0x808080), 0.0);
+            ui.rect(x, y, BAR_W - 1.0, thumb - 1.0, rgb(0xc0c0c0), 0.0);
         }
 
         let check = layout.check;
@@ -179,6 +206,16 @@ impl Conduct {
         for (rect, label) in layout.buttons.into_iter().zip(&labels) {
             draw_button(ui, rect, label, true, rect.contains(cursor), TEXT);
         }
+    }
+}
+
+impl Layout {
+    fn thumb_h(&self) -> f32 {
+        let view = self.text.h;
+        (view * view / self.content)
+            .floor()
+            .max(MIN_THUMB)
+            .min(view - 8.0)
     }
 }
 
@@ -218,7 +255,8 @@ impl Waiting {
         self.conduct = Some(Conduct {
             text,
             checked: false,
-            scroll: Cell::new(0),
+            scroll: Cell::new(0.0),
+            grabbed: None,
             lines: RefCell::new((0.0, Vec::new())),
         });
         false
@@ -277,6 +315,12 @@ impl Waiting {
             return leaves.then_some(Answer::Leave);
         };
         let layout = conduct.layout(size, self.check_width.get());
+        let area = layout.text;
+        let bar = Rect::new(area.x + area.w, area.y, BAR_W, area.h);
+        if layout.content > area.h && bar.contains(cursor) {
+            conduct.grabbed = Some(cursor.1);
+            return None;
+        }
         if layout.check.contains(cursor) {
             conduct.checked = !conduct.checked;
             return None;
@@ -295,15 +339,40 @@ impl Waiting {
         Some(Answer::AcceptConduct)
     }
 
-    pub fn scroll(&mut self, notches: i32) {
+    pub fn scroll(&mut self, notches: i32, size: (f32, f32)) {
         if let Some(conduct) = &self.conduct {
-            let by = notches.unsigned_abs() as usize;
-            let at = conduct.scroll.get();
-            conduct.scroll.set(if notches > 0 {
-                at.saturating_sub(by)
-            } else {
-                at.saturating_add(by)
-            });
+            let layout = conduct.layout(size, self.check_width.get());
+            let to = conduct.scroll.get() - notches as f32 * LINE_H;
+            conduct.scroll_to(to, &layout);
+        }
+    }
+
+    /// The cursor moved while it holds the scroll bar.
+    pub fn drag(&mut self, cursor: (f32, f32), size: (f32, f32)) {
+        let Some(conduct) = &mut self.conduct else {
+            return;
+        };
+        let Some(from) = conduct.grabbed else {
+            return;
+        };
+        conduct.grabbed = Some(cursor.1);
+        let layout = conduct.layout(size, self.check_width.get());
+        let area = layout.text;
+        let max = layout.content - area.h;
+        let to = if cursor.1 < area.y {
+            0.0
+        } else if cursor.1 > area.y + area.h {
+            max
+        } else {
+            let per_pixel = (max / (area.h - layout.thumb_h())).max(1.0);
+            conduct.scroll.get() + (cursor.1 - from) * per_pixel
+        };
+        conduct.scroll_to(to, &layout);
+    }
+
+    pub fn release(&mut self) {
+        if let Some(conduct) = &mut self.conduct {
+            conduct.grabbed = None;
         }
     }
 }
@@ -340,4 +409,29 @@ fn fingerprint(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `config_keys/conduct_keys`, 40 lines at 427 x 240: the box, the wheel and the thumb.
+    #[test]
+    fn a_long_code_of_conduct_scrolls_like_the_real_one() {
+        let text = vec!["a"; 40].join("\n");
+        let conduct = Conduct {
+            text,
+            checked: false,
+            scroll: Cell::new(0.0),
+            grabbed: None,
+            lines: RefCell::new((0.0, vec!["a".into(); 40])),
+        };
+        let layout = conduct.layout((427.0, 240.0), 200.0);
+        assert_eq!((layout.text.y, layout.text.h), (32.0, 140.0));
+        assert_eq!((layout.title, layout.thumb_h()), (3.0, 53.0));
+        conduct.scroll_to(45.0, &layout);
+        assert_eq!(conduct.scroll.get(), 45.0);
+        conduct.scroll_to(900.0, &layout);
+        assert_eq!(conduct.scroll.get(), 228.0);
+    }
 }

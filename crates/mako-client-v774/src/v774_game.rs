@@ -11592,6 +11592,12 @@ impl ApplicationHandler for Game {
                     let (_, cursor) = self.gui_geometry();
                     self.advancements.drag(cursor);
                 }
+                if self.waits_alone() {
+                    let (size, cursor) = self.gui_geometry();
+                    if let Some(waiting) = &mut self.waiting {
+                        waiting.drag(cursor, size);
+                    }
+                }
                 if self.pause.is_open() {
                     let (size, cursor) = self.gui_geometry();
                     let action = self.pause.drag(cursor, size, &mut self.options);
@@ -11628,8 +11634,9 @@ impl ApplicationHandler for Game {
                     }
                 } else if self.consent.is_some() {
                 } else if self.waits_alone() {
+                    let (size, _) = self.gui_geometry();
                     if let Some(waiting) = &mut self.waiting {
-                        waiting.scroll(notches);
+                        waiting.scroll(notches, size);
                     }
                 } else if self.advancements.is_open() {
                     self.advancements.wheel(notches);
@@ -11692,6 +11699,9 @@ impl ApplicationHandler for Game {
                         }
                     }
                     return;
+                }
+                if !pressed && let Some(waiting) = &mut self.waiting {
+                    waiting.release();
                 }
                 if self.waits_alone() {
                     if pressed && button == MouseButton::Left {

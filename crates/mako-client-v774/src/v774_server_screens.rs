@@ -1454,7 +1454,12 @@ impl ServerScreens {
         out
     }
 
+    /// Escape runs the action and closes the dialog, whatever `after_action` says; a button keeps
+    /// to `after_action` (`1.21.11-screens-dialogs6/exit_*`).
     fn run_escape(&mut self, action: Option<Action>, lang: &Lang, now: Instant, out: &mut Outcome) {
+        if let Some(Screen::Dialog(top)) = &mut self.screen {
+            top.dialog.after_action = AfterAction::Close;
+        }
         match action {
             Some(action) => self.run_action(action, lang, now, out, true),
             None => self.leave_dialog(out),
@@ -3427,6 +3432,23 @@ mod tests {
         let out = screens.key(KeyCode::Escape, None, false, false, &lang(), now());
         assert!(out.send.is_empty() && !out.closed);
         assert!(screens.is_open());
+    }
+
+    #[test]
+    fn escape_closes_a_dialog_that_a_button_would_keep() {
+        let mut screens = ServerScreens::new();
+        let action = c(vec![("type", s("custom")), ("id", s("mako:exit"))]);
+        let mut tag = notice(Some(action));
+        if let Nbt::Compound(e) = &mut tag {
+            e.retain(|(key, _)| key != "after_action");
+            e.push(("after_action".into(), s("none")));
+            e.push(("pause".into(), Nbt::Byte(0)));
+        }
+        open(&mut screens, &tag);
+        let out = screens.key(KeyCode::Escape, None, false, false, &lang(), now());
+        assert_eq!(out.send.len(), 1);
+        assert!(out.closed);
+        assert!(!screens.is_open());
     }
 
     /// The real 1.21.11 Server Links screen, 427 x 240 GUI (oracle pack server mode, scenario
