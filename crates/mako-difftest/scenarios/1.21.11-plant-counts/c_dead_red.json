@@ -1,0 +1,87 @@
+{
+ "name": "lp_dead_red",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -20,
+    0,
+    -20
+   ],
+   "to": [
+    20,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -20,
+    4,
+    -20
+   ],
+   "to": [
+    20,
+    18,
+    20
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -9,
+    2,
+    -9
+   ],
+   "to": [
+    9,
+    3,
+    9
+   ],
+   "state": "minecraft:red_sand"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 2000
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamerule random_tick_speed 0",
+    "gamerule fire_spread_radius_around_player 0"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "time set 18000"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "fill -9 4 -9 9 4 9 minecraft:dead_bush"
+   ]
+  }
+ ],
+ "loose": true,
+ "settle": 30,
+ "cleanup": [
+  "gamerule random_tick_speed 3",
+  "gamerule fire_spread_radius_around_player 128",
+  "time set 6000",
+  "kill @e[type=!minecraft:player]",
+  "clear @p"
+ ]
+}
