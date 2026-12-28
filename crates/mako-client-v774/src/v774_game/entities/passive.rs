@@ -492,7 +492,7 @@ fn wounds(world: &World, entity: &Entity) -> f32 {
         .registries
         .id("minecraft:attribute", "minecraft:max_health")
         .and_then(|id| entity.attributes.get(&(id as i32)))
-        .map(|attribute| attribute.value() as f32);
+        .map(|health| mako_physics_v774::attribute_value("max_health", health) as f32);
     match (entity.metadata.get(&9), most) {
         (Some(EntityDataValue::Float(health)), Some(most)) if most > 0.0 && health.is_finite() => {
             (1.0 - health / most).clamp(0.0, 1.0)

@@ -2519,15 +2519,11 @@ impl EntitiesV774Client {
     /// The value of the entity's `minecraft:scale` attribute, 1 when it has none; kept inside
     /// the attribute's range of 0.0625 to 16.
     fn attribute_scale(&self, entity: &mako_world_v774::Entity) -> f32 {
-        let value = self
-            .scale_attribute
+        self.scale_attribute
             .and_then(|id| entity.attributes.get(&id))
-            .map_or(1.0, |attribute| attribute.value());
-        if value.is_finite() {
-            value.clamp(0.0625, 16.0) as f32
-        } else {
-            1.0
-        }
+            .map_or(1.0, |scale| {
+                mako_physics_v774::attribute_value("scale", scale) as f32
+            })
     }
 
     /// The Entity Shadows option and what the Entity Distance option gives.
@@ -5358,7 +5354,7 @@ mod tests {
         assert_eq!(scale(&client, &store), 1.0, "no attribute known");
         client.set_scale_attribute(Some(25));
         assert_eq!(scale(&client, &store), 1.0, "none set on the entity");
-        for (base, wanted) in [(3.0, 3.0), (0.0, 0.0625), (100.0, 16.0), (f64::NAN, 1.0)] {
+        for (base, wanted) in [(3.0, 3.0), (0.0, 0.0625), (100.0, 16.0), (f64::NAN, 0.0625)] {
             store.get_mut(1).unwrap().attributes.insert(
                 25,
                 mako_world_v774::AttributeInstance {

@@ -39,7 +39,7 @@ impl AttackCooldown {
     }
 
     pub fn period_ticks(&self) -> f32 {
-        (1.0 / self.attack_speed.max(0.05) * 20.0) as f32
+        (1.0 / self.attack_speed * 20.0) as f32
     }
 
     pub fn strength_scale(&self, partial_ticks: f32) -> f32 {
@@ -387,8 +387,7 @@ impl PickTarget {
         let baby = baby_metadata(name, entity);
         let scale = scale_attribute
             .and_then(|id| entity.attributes.get(&id))
-            // A scale that is no number is the smallest one.
-            .map_or(1.0, |attribute| (attribute.value() as f32).max(0.0625));
+            .map_or(1.0, |scale| crate::attribute_value("scale", scale) as f32);
         let position = match name {
             "minecraft:wind_charge" | "minecraft:breeze_wind_charge" => {
                 [position[0], position[1] - WIND_CHARGE_DROP, position[2]]
@@ -401,7 +400,7 @@ impl PickTarget {
         };
         if crate::pose::is_posed_player(name) {
             // A player's box follows the pose (entity data index 6) and the scale attribute.
-            let size = crate::pose::remote_dimensions(entity, scale.clamp(0.0625, 16.0));
+            let size = crate::pose::remote_dimensions(entity, scale);
             let [x, y, z] = position;
             Some(Aabb::from_feet(x, y, z, size.width, size.height))
         } else {

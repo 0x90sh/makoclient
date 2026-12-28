@@ -474,6 +474,10 @@ public final class Oracle {
 					state.put("millis", (tickStart - runStart) / 1_000_000L);
 					putFrameView(mc, state);
 				}
+				if (!scenario.attributeValues.isEmpty()) {
+					state.put("attribute_values", attributeValues(mc.player, scenario.attributeValues));
+					state.put("effects", effectsState(mc.player));
+				}
 				if (scenario.fovTrace || scenario.shotAfterFrame) {
 					state.put("fov_modifier", floatField(mc.gameRenderer, "fovModifier"));
 				}
@@ -2950,6 +2954,18 @@ public final class Oracle {
 			e.put("amplifier", effect.getAmplifier());
 			e.put("duration", effect.getDuration());
 			out.add(e);
+		}
+		return out;
+	}
+
+	private static Map<String, Object> attributeValues(LocalPlayer p, List<String> names) {
+		Map<String, Object> out = new LinkedHashMap<>();
+		for (String name : names) {
+			AttributeInstance instance = p.getAttribute(BuiltInRegistries.ATTRIBUTE.getOrThrow(
+					ResourceKey.create(Registries.ATTRIBUTE, Identifier.parse(name))));
+			if (instance != null) {
+				out.put(name, bits(instance.getValue()));
+			}
 		}
 		return out;
 	}
