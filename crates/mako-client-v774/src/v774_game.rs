@@ -9211,6 +9211,7 @@ impl Game {
             return;
         }
         let radius = weather_radius(&self.options);
+        let fewer = self.effects.thinned();
         let effects = &mut self.effects;
         let sound = self.weather.drops(
             &self.world,
@@ -9219,7 +9220,8 @@ impl Game {
             self.camera.eye().to_array(),
             radius,
             rain,
-            |at| effects.rain_drop(at),
+            fewer,
+            |at, drop| effects.rain_drop(at, drop),
         );
         if let Some(sound) = sound {
             self.sounds
