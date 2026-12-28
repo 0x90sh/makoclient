@@ -578,4 +578,81 @@ mod tests {
         assert!(again.row(2, &lookups(&[]))[0].is_empty());
         assert!(again.row(0, &here).iter().all(Slot::is_empty));
     }
+
+    fn compound(entries: &[(&str, Nbt)]) -> Nbt {
+        let entries = entries
+            .iter()
+            .map(|(key, value)| ((*key).into(), value.clone()));
+        Nbt::Compound(entries.collect())
+    }
+
+    fn game_file(version: i32, rows: &[(&str, Vec<Nbt>)]) -> Vec<u8> {
+        let mut file = vec![("DataVersion", Nbt::Int(version))];
+        file.extend(rows.iter().map(|(row, all)| (*row, Nbt::List(all.clone()))));
+        let mut bytes = Vec::new();
+        mako_protocol::v774::nbt::write_network_nbt(&mut bytes, &compound(&file)).unwrap();
+        bytes.splice(1..1, [0, 0]);
+        bytes
+    }
+
+    fn sharp(count: i32, damage: Nbt) -> Nbt {
+        let level = compound(&[("minecraft:smite", Nbt::Int(4))]);
+        let parts = [
+            ("minecraft:damage", damage),
+            ("minecraft:enchantments", level),
+        ];
+        compound(&[
+            ("id", Nbt::String("minecraft:sword".into())),
+            ("count", Nbt::Int(count)),
+            ("components", compound(&parts)),
+        ])
+    }
+
+    fn with_items() -> RegistryLookups {
+        let mut here = lookups(&["minecraft:sharpness", "minecraft:smite"]);
+        let numbered = |at: i32, name: &str| -> Vec<String> {
+            let names = (0..at).map(|other| format!("minecraft:other_{other}"));
+            names.chain([name.to_owned()]).collect()
+        };
+        here.set_names("minecraft:item", &numbered(5, "minecraft:sword"));
+        let mut parts = numbered(3, "minecraft:damage");
+        parts.extend((4..13).map(|other| format!("minecraft:other_{other}")));
+        parts.push("minecraft:enchantments".into());
+        here.set_names("minecraft:data_component_type", &parts);
+        here
+    }
+
+    #[test]
+    fn a_hotbar_of_the_game_shows_until_one_is_saved_here() {
+        let here = with_items();
+        let row = vec![sharp(1, Nbt::Int(3)), sharp(1, Nbt::String("3".into()))];
+        let file = game_file(4671, &[("0", row.clone()), ("2", row)]);
+        let mut saved = SavedHotbars::of_the_game(&file).unwrap();
+        let expected = [sword(1), Slot::empty()];
+        assert_eq!(saved.row(0, &here)[..2], expected);
+        assert!(saved.row(1, &here).iter().all(Slot::is_empty));
+        saved.save(2, &holding(sword(0)), &here).unwrap();
+        assert_eq!(saved.row(2, &here)[0], sword(0));
+        assert_eq!(saved.row(0, &here)[..2], expected);
+        assert!(saved.row(0, &lookups(&[]))[0].is_empty());
+    }
+
+    #[test]
+    fn a_file_of_the_game_that_cannot_be_read_shows_nothing() {
+        let row = vec![sharp(1, Nbt::Int(3))];
+        assert!(SavedHotbars::of_the_game(&game_file(4189, &[("0", row.clone())])).is_none());
+        let whole = game_file(4671, &[("0", row)]);
+        for length in 0..whole.len() {
+            assert!(
+                SavedHotbars::of_the_game(&whole[..length]).is_none(),
+                "{length}"
+            );
+        }
+        let odd = compound(&[("DataVersion", Nbt::Int(4671)), ("0", Nbt::Int(1))]);
+        let mut bytes = Vec::new();
+        mako_protocol::v774::nbt::write_network_nbt(&mut bytes, &odd).unwrap();
+        bytes.splice(1..1, [0, 0]);
+        let saved = SavedHotbars::of_the_game(&bytes).unwrap();
+        assert!(saved.row(0, &with_items()).iter().all(Slot::is_empty));
+    }
 }
