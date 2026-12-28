@@ -176,6 +176,7 @@ mod mesh_pool;
 pub mod mouse_look;
 pub(crate) mod near;
 mod sheet;
+mod sheet_pool;
 mod signs;
 mod skulls;
 use chunks::{ChunkDecoder, GameMessage, PendingChunk};
@@ -6669,7 +6670,7 @@ impl Game {
                 &self.world,
                 [eye.x, eye.y, eye.z],
                 f64::from(self.render_distance) * 16.0 + 16.0,
-                &mut |path| files.read(path),
+                &mut |path| files.packed(|jar| jar.read(path).ok()),
             );
             self.entities.set_lighting(gfx.renderer.world().lighting());
             self.entities
@@ -6852,12 +6853,8 @@ impl Game {
                     &image.rgba,
                 );
             }
-            for (slot, image) in self.entities.drain_passive_uploads() {
-                gfx.renderer.write_entity_v774_texture(
-                    slot,
-                    [image.width, image.height],
-                    &image.rgba,
-                );
+            for (at, image) in self.entities.drain_passive_uploads() {
+                gfx.renderer.write_entity_v774_region(at, &image);
             }
             for (slot, image) in self.entities.drain_hanging_uploads() {
                 gfx.renderer.write_entity_v774_texture(
@@ -8623,6 +8620,7 @@ impl Game {
         self.forget_meshes();
         self.hand.forget_items();
         self.entities.forget_hanging_pictures();
+        self.entities.forget_passive_textures();
         self.sounds.reload(stack);
         let locale = v774_settings::locale(&self.options);
         let lang = if locale == "en_us" {
