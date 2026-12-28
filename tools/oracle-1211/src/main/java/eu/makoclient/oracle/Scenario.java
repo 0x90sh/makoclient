@@ -420,6 +420,9 @@ final class Scenario {
 		Window open;
 		/** The integrated server sets a slot of the open menu (or of the player menu without "container"). */
 		Stack set;
+		/** Mobs with this tag use the item in `hand` (`main`, `off`), or `stop`. */
+		@SerializedName("mob_use")
+		Swing mobUse;
 		@SerializedName("server_close")
 		boolean serverClose;
 		/** A command the integrated server runs with full permission, for example a give with components. */
@@ -485,7 +488,7 @@ final class Scenario {
 		@SerializedName("list_order")
 		Integer listOrder;
 		Boolean sneak;
-		/** With `update`: use the item in this hand (`main` or `off`), as a right click would. */
+		/** With `update`: use the item in this hand (`main` or `off`), as a right click would; `stop` lets go of it, `then_main` and `then_off` let go and use at once. */
 		String use;
 		/** Skin texture hash from textures.minecraft.net (otherwise the default skin of the id). */
 		String skin;
