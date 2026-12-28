@@ -193,10 +193,10 @@ impl Bake {
     }
 }
 
-type Baker<'a> = &'a mut dyn FnMut(&str) -> Bake;
+pub type Baker<'a> = &'a mut dyn FnMut(&str) -> Bake;
 
-/// The display contexts of an item display, 0 (none) to 8 (fixed).
-const CONTEXTS: usize = 9;
+/// The display contexts of an item display, 0 (none) to 9 (on a shelf).
+const CONTEXTS: usize = 10;
 const GROUND: u8 = 7;
 const FIXED: u8 = 8;
 
@@ -633,7 +633,7 @@ impl DroppedItems {
 
     /// Draws an item display's model, centred on `pose`, with the item's transform for the display
     /// `context` (0 none, 1 and 2 third person left and right hand, 3 and 4 first person, 5 head,
-    /// 6 gui, 7 ground, 8 fixed).
+    /// 6 gui, 7 ground, 8 fixed, 9 on a shelf).
     pub fn draw_display_item(
         &mut self,
         name: &str,
@@ -943,6 +943,33 @@ impl DroppedItems {
         self.draw_display_item(name, FIXED, pose, brightness, mesh);
     }
 
+    /// From where to where an item reaches on a shelf, in item models from the slot's middle. An icon
+    /// counts as a whole square. A skull reaches over `skull` blocks of its model.
+    pub fn shelf_reach(&self, name: &str, skull: [f32; 2]) -> [f32; 2] {
+        let (name, _) = split_colour(name);
+        let Some((baked, sprite)) = self
+            .models
+            .named(name)
+            .and_then(|baked| Some((baked, baked.sprite()?)))
+        else {
+            return [0.0; 2];
+        };
+        if let Some(special) = sprite.special.as_ref().filter(|_| baked.skull.is_some()) {
+            let placed = display_matrix(&special.on_shelf);
+            return skull.map(|y| placed.transform_point3(Vec3::new(0.5, y, 0.5)).y);
+        }
+        if !sprite.model.block {
+            return [0.0, 1.0]
+                .map(|y| baked.contexts[9].transform_point3(Vec3::new(0.5, y, 0.5)).y);
+        }
+        let corners = sprite.model.quads.iter().flat_map(|quad| quad.corners);
+        corners
+            .map(|corner| baked.contexts[9].transform_point3(Vec3::from(corner)).y)
+            .map(|y| [y, y])
+            .reduce(|[low, high], [y, _]| [low.min(y), high.max(y)])
+            .unwrap_or([0.0; 2])
+    }
+
     /// The skull a baked item draws, if it is one.
     pub fn skull(&self, name: &str) -> Option<HeadKind> {
         self.models.named(name)?.skull
@@ -993,6 +1020,7 @@ impl DroppedItems {
             6 => &special.gui,
             7 => &special.ground,
             8 => &special.fixed,
+            9 => &special.on_shelf,
             _ => return Some(pose * Mat4::from_translation(Vec3::splat(-0.5))),
         };
         Some(pose * display_matrix(display))
@@ -1195,6 +1223,7 @@ fn context_matrix(sprite: &HeldSprite, context: u8) -> Mat4 {
         6 => display_matrix(&contexts.gui),
         7 => display_matrix(&contexts.ground),
         8 => display_matrix(&contexts.fixed),
+        9 => display_matrix(&contexts.on_shelf),
         _ => Mat4::from_translation(Vec3::splat(-0.5)),
     }
 }

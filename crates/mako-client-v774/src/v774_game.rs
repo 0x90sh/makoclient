@@ -6585,21 +6585,24 @@ impl Game {
                     arrivals += 1;
                 }
                 let baker = &mut self.item_baker;
+                let mut order = |name: &str| match item_source(name, registry) {
+                    None => Bake::done(None),
+                    Some(source) => {
+                        if baker.ask(name, source) {
+                            Bake::Ordered
+                        } else {
+                            Bake::Later
+                        }
+                    }
+                };
                 self.entities.prepare_items(
                     &self.world,
                     [eye.x, eye.y, eye.z],
                     f64::from(self.render_distance) * 16.0 + 16.0,
-                    &mut |name| match item_source(name, registry) {
-                        None => Bake::done(None),
-                        Some(source) => {
-                            if baker.ask(name, source) {
-                                Bake::Ordered
-                            } else {
-                                Bake::Later
-                            }
-                        }
-                    },
+                    &mut order,
                 );
+                self.entities
+                    .prepare_laid(&self.world, registry, &self.near, &mut order);
                 if !wait || self.item_baker.is_idle() {
                     break;
                 }
@@ -6692,6 +6695,12 @@ impl Game {
             );
             let lighting = gfx.renderer.world().lighting();
             gfx.renderer.entities_v774_mut().set_lighting(lighting);
+            self.entities.draw_laid(
+                &self.world,
+                &self.assets.registry,
+                &self.near,
+                gfx.renderer.entities_v774_mut(),
+            );
             self.banners.fill(
                 &self.world,
                 &self.assets.registry,
