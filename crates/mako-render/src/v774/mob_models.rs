@@ -1,7 +1,7 @@
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_4, FRAC_PI_6, FRAC_PI_8, PI, TAU};
 use std::sync::LazyLock;
 
-use glam::{Mat4, Vec3, Vec4};
+use glam::{EulerRot, Mat3, Mat4, Quat, Vec3, Vec4};
 use mako_assets::{Image, VersionJar};
 
 use super::animal_poses::{Line, along};
@@ -73,6 +73,14 @@ pub enum PartAnim {
     VexWing {
         side: f32,
     },
+    /// A vex leans forward until it charges.
+    VexBody,
+    /// A vex's arm hangs out and lifts what it holds when it charges; `side` as for the wings.
+    VexArm {
+        side: f32,
+    },
+    /// A witch's nose wobbles and is lifted over what she holds.
+    WitchNose,
     GolemLeg {
         side: f32,
     },
@@ -563,7 +571,9 @@ const WITCH_NOSE: [Cube; 2] = [
 
 static WITCH_PARTS: [MobPart; 10] = [
     part("head", &VILLAGER_HEAD, [0.0, 0.0, 0.0]).look(),
-    part("nose", &WITCH_NOSE, [0.0, -2.0, 0.0]).of(BIPED_HEAD),
+    part("nose", &WITCH_NOSE, [0.0, -2.0, 0.0])
+        .anim(PartAnim::WitchNose)
+        .of(BIPED_HEAD),
     part("body", &VILLAGER_BODY, [0.0, 0.0, 0.0]),
     part("arms", &VILLAGER_ARMS, [0.0, 3.0, -1.0]).rot(-0.75, 0.0, 0.0),
     part("right_leg", &VILLAGER_LEG_R, [-2.0, 12.0, 0.0]).limb(0.0, LEG_SWING * 0.5),
@@ -665,7 +675,7 @@ static PLAYER_PARTS: [MobPart; 9] = [
 
 // Cape and elytra (a 64x32 texture each, addressed in its own texels): hung on the body, drawn
 // only when `MobPose::accessories` asks for them. Rest angles are fitted to real frames.
-const CAPE_REST: f32 = 0.1;
+const CAPE_REST: f32 = 6.0 * PI / 180.0;
 // The wings hang from the model's root, not from the body: these are their own offsets and turns,
 // read from the real client's elytra model (model recorder, oracle run 51050258324).
 const WING_SNEAK_DROP: f32 = 3.0;
@@ -1089,7 +1099,8 @@ pub const MOB_MODELS: [MobModel; 51] = [
         [32, 32],
         1.0,
         &VEX_PARTS,
-    ),
+    )
+    .with_overlay("assets/minecraft/textures/entity/illager/vex_charging.png"),
     model(
         "minecraft:bogged",
         "assets/minecraft/textures/entity/skeleton/bogged.png",
@@ -1125,7 +1136,8 @@ pub const MOB_MODELS: [MobModel; 51] = [
         [64, 64],
         2.0,
         &WITHER_BOSS_PARTS,
-    ),
+    )
+    .with_overlay("assets/minecraft/textures/entity/wither/wither_armor.png"),
     model(
         "minecraft:warden",
         "assets/minecraft/textures/entity/warden/warden.png",
@@ -1389,6 +1401,8 @@ pub struct MobPose {
     /// The x, y and z turns of the left elytra wing; the right one mirrors them.
     pub wings: [f32; 3],
     pub guardian: GuardianPose,
+    /// How fast a witch's nose wobbles, in radians a tick.
+    pub nose_rate: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1453,6 +1467,7 @@ impl Default for MobPose {
             glide_roll: 0.0,
             wings: WINGS_FOLDED,
             guardian: GuardianPose::default(),
+            nose_rate: 0.0,
         }
     }
 }
@@ -1473,13 +1488,16 @@ pub static VEX_WING_YAW_PIN: std::sync::atomic::AtomicU32 =
     std::sync::atomic::AtomicU32::new(0x7fc0_0000);
 pub static VEX_WING_PIN: std::sync::atomic::AtomicU32 =
     std::sync::atomic::AtomicU32::new(0x7fc0_0000);
-/// Vex wing flap, measured on 24 real frames one tick apart: period 7.85 ticks.
+/// The beat of a vex's wings and the sway of its arms, from its recorded parts
+/// (`1.21.11-mob-items/12_vex`, oracle run 52146212719).
 const VEX_WING_RATE: f32 = 0.8;
-const VEX_WING_BASE: f32 = 0.7;
-const VEX_WING_SWING: f32 = 0.35;
-const VEX_WING_PHASE: f32 = 0.6;
-/// How far the wing plane is turned from the body (fitted at 1.2 against 1.57 and 0.9).
-const VEX_WING_YAW: f32 = 1.2;
+const VEX_WING_YAW: f32 = 0.35 * PI;
+const VEX_WING_SWING: f32 = 0.09 * PI;
+const VEX_WING_LIFT: f32 = 0.15 * PI;
+const VEX_ARM_RATE: f32 = 5.5 * PI / 180.0;
+const VEX_ARM_SPREAD: f32 = 0.2 * PI;
+const VEX_ARM_SWAY: f32 = 0.1;
+const VEX_LEAN: f32 = 0.05 * PI;
 
 fn triangle(p: f32, q: f32) -> f32 {
     ((p % q - q * 0.5).abs() - q * 0.25) / (q * 0.25)
@@ -1735,18 +1753,36 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                 a.y = SPIDER_Y[i] + sign * forward[i / 2];
             }
             PartAnim::VexWing { side } => {
-                let pin = f32::from_bits(VEX_WING_PIN.load(std::sync::atomic::Ordering::Relaxed));
-                let angle = if pin.is_nan() {
-                    VEX_WING_BASE
-                        + VEX_WING_SWING * (pose.age * VEX_WING_RATE + VEX_WING_PHASE).sin()
-                } else {
-                    pin
+                let pin = |of: &std::sync::atomic::AtomicU32| {
+                    let pin = f32::from_bits(of.load(std::sync::atomic::Ordering::Relaxed));
+                    (!pin.is_nan()).then_some(pin)
                 };
-                a.z = side * angle;
-                let yaw =
-                    f32::from_bits(VEX_WING_YAW_PIN.load(std::sync::atomic::Ordering::Relaxed));
-                if !yaw.is_nan() {
-                    a.y = -side * yaw;
+                let beat = VEX_WING_YAW + VEX_WING_SWING * (pose.age * VEX_WING_RATE).cos();
+                let yaw = pin(&VEX_WING_YAW_PIN).unwrap_or(beat);
+                let roll = pin(&VEX_WING_PIN).unwrap_or(VEX_WING_LIFT);
+                *a = Vec3::new(VEX_WING_LIFT, -side * yaw, side * roll);
+            }
+            PartAnim::VexBody => {
+                a.x = if pose.aggressive { 0.0 } else { VEX_LEAN };
+            }
+            PartAnim::VexArm { side } => {
+                let spread = VEX_ARM_SPREAD + VEX_ARM_SWAY * (pose.age * VEX_ARM_RATE).cos();
+                *a = Vec3::Z * side * spread;
+                if pose.aggressive && pose.holding[usize::from(side < 0.0)] {
+                    *a = Vec3::new(
+                        210.0 * PI / 180.0,
+                        side * PI / 12.0,
+                        side * (0.05 * PI - spread),
+                    );
+                }
+            }
+            PartAnim::WitchNose => {
+                let (sin, cos) = (pose.age * pose.nose_rate).sin_cos();
+                a.x = sin * 4.5 * PI / 180.0;
+                a.z = cos * 2.5 * PI / 180.0;
+                if pose.holding[0] || pose.holding[1] {
+                    joints[i].pivot = Vec3::new(0.0, 1.0, -1.5);
+                    joints[i].angles.x = -0.9;
                 }
             }
             PartAnim::Wing { side } => {
@@ -1765,9 +1801,13 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             }
             PartAnim::Accessory { bit, side } => {
                 if bit == 0 {
-                    // Turned half round, so the hem goes back on a negative pitch.
-                    a.x = -(CAPE_REST + pose.cape[0]);
-                    a.z = -pose.cape[1];
+                    let [back, right] = pose.cape;
+                    let aside = -right;
+                    let turn = Mat3::from_rotation_x(CAPE_REST + back)
+                        * Mat3::from_rotation_z(aside)
+                        * Mat3::from_rotation_y(PI - aside);
+                    let (z, y, x) = Quat::from_mat3(&turn).to_euler(EulerRot::ZYX);
+                    *a = Vec3::new(x, y, z);
                 } else {
                     *a = wing_turn(pose, side);
                 }
@@ -2898,16 +2938,18 @@ const VEX_WING_R: [Cube; 2] = [
 ];
 
 static VEX_PARTS: [MobPart; 6] = [
-    part("body", &VEX_BODY, [0.0, 17.8, 0.0]).rot(0.2, 0.0, 0.0),
-    part("head", &VEX_HEAD, [0.0, 17.8, 0.0]).look(),
-    part("right_arm", &VEX_ARM_R, [-1.75, 0.25, 0.0]).of(0),
-    part("left_arm", &VEX_ARM_L, [1.75, 0.25, 0.0]).of(0),
+    part("body", &VEX_BODY, [0.0, 17.5, 0.0]).anim(PartAnim::VexBody),
+    part("head", &VEX_HEAD, [0.0, 17.5, 0.0]).look(),
+    part("right_arm", &VEX_ARM_R, [-1.75, 0.25, 0.0])
+        .anim(PartAnim::VexArm { side: 1.0 })
+        .of(0),
+    part("left_arm", &VEX_ARM_L, [1.75, 0.25, 0.0])
+        .anim(PartAnim::VexArm { side: -1.0 })
+        .of(0),
     part("left_wing", &VEX_WING_L, [0.5, 1.0, 1.0])
-        .rot(0.0, VEX_WING_YAW, -0.8)
         .anim(PartAnim::VexWing { side: -1.0 })
         .of(0),
     part("right_wing", &VEX_WING_R, [-0.5, 1.0, 1.0])
-        .rot(0.0, -VEX_WING_YAW, 0.8)
         .anim(PartAnim::VexWing { side: 1.0 })
         .of(0),
 ];
@@ -4415,6 +4457,51 @@ mod tests {
         assert_eq!(count(0), (0, 0));
         assert!(count(1).0 > 0 && count(1).1 == 0);
         assert!(count(2).0 == 0 && count(2).1 > 0);
+    }
+
+    /// Every cape of `1.21.11-model-cape/02_cape` (oracle run 52167150875) hangs where the real client's
+    /// model has it, for the recorded values it follows.
+    #[test]
+    fn a_cape_turns_like_the_recorded_ones() {
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../mako-difftest/traces/1.21.11-model-cape/moves.json"
+        ))
+        .unwrap();
+        let number = |value: &serde_json::Value| value.as_f64().unwrap() as f32;
+        let ticks = || trace["ticks"].as_array().unwrap().iter();
+        let key = |id: &serde_json::Value, age: f32| (id.as_i64(), (age * 100.0).round() as i32);
+        let mut states = std::collections::HashMap::new();
+        for frame in ticks().flat_map(|tick| tick["models"].as_array().into_iter().flatten()) {
+            let state = &frame["state"];
+            if state["capeLean"].is_f64() {
+                states.insert(key(&frame["id"], number(&state["ageInTicks"])), state);
+            }
+        }
+        let model = mob_model("minecraft:player").unwrap();
+        let cloak = model.part_index("cloak").unwrap();
+        let mut compared = 0;
+        for worn in ticks().flat_map(|tick| tick["submitted"].as_array().into_iter().flatten()) {
+            let Some(state) = states.get(&key(&worn["id"], number(&worn["age"]))) else {
+                continue;
+            };
+            let value = |name: &str| number(&state[name]);
+            let back = value("capeLean") / 2.0 + value("capeFlap");
+            let pose = MobPose {
+                accessories: 1,
+                cape: [back, -value("capeLean2") / 2.0].map(f32::to_radians),
+                ..MobPose::default()
+            };
+            let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+            model.quads_and_parts(&pose, &mut Vec::new(), &mut mats);
+            let body = mats[model.part_index("body").unwrap()];
+            let ours = Mat3::from_mat4(body.inverse() * mats[cloak]);
+            let part = &worn["parts"]["body/cape"];
+            let [x, y, z] = [3, 4, 5].map(|i| number(&part[i]));
+            let real = Mat3::from_quat(Quat::from_euler(EulerRot::ZYX, z, y, x));
+            assert!(ours.abs_diff_eq(real, 1e-3), "{worn}: {ours:?}, {real:?}");
+            compared += 1;
+        }
+        assert!(compared > 800, "{compared}");
     }
 
     #[test]

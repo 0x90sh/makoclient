@@ -1,0 +1,384 @@
+{
+ "name": "dc_items",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @p"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -10,
+    3,
+    8
+   ],
+   "to": [
+    10,
+    9,
+    8
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:item_frame -6 6 7 {Facing:2b,Item:{id:\"minecraft:chest\",count:1}}",
+    "summon minecraft:item -5.5 4 5.5 {Item:{id:\"minecraft:chest\",count:1},PickupDelay:32767,Age:-32768,NoGravity:1b,Motion:[0.0,0.0,0.0]}",
+    "item replace entity @p hotbar.0 with minecraft:chest",
+    "summon minecraft:item_frame -3 6 7 {Facing:2b,Item:{id:\"minecraft:trapped_chest\",count:1}}",
+    "summon minecraft:item -2.5 4 5.5 {Item:{id:\"minecraft:trapped_chest\",count:1},PickupDelay:32767,Age:-32768,NoGravity:1b,Motion:[0.0,0.0,0.0]}",
+    "item replace entity @p hotbar.1 with minecraft:trapped_chest",
+    "summon minecraft:item_frame 0 6 7 {Facing:2b,Item:{id:\"minecraft:ender_chest\",count:1}}",
+    "summon minecraft:item 0.5 4 5.5 {Item:{id:\"minecraft:ender_chest\",count:1},PickupDelay:32767,Age:-32768,NoGravity:1b,Motion:[0.0,0.0,0.0]}",
+    "item replace entity @p hotbar.2 with minecraft:ender_chest",
+    "summon minecraft:item_frame 3 6 7 {Facing:2b,Item:{id:\"minecraft:copper_chest\",count:1}}",
+    "summon minecraft:item 3.5 4 5.5 {Item:{id:\"minecraft:copper_chest\",count:1},PickupDelay:32767,Age:-32768,NoGravity:1b,Motion:[0.0,0.0,0.0]}",
+    "item replace entity @p hotbar.3 with minecraft:copper_chest",
+    "summon minecraft:item_frame 6 6 7 {Facing:2b,Item:{id:\"minecraft:oxidized_copper_chest\",count:1}}",
+    "summon minecraft:item 6.5 4 5.5 {Item:{id:\"minecraft:oxidized_copper_chest\",count:1},PickupDelay:32767,Age:-32768,NoGravity:1b,Motion:[0.0,0.0,0.0]}",
+    "item replace entity @p hotbar.4 with minecraft:oxidized_copper_chest",
+    "summon minecraft:chest_minecart -8.5 4 -4.5 {Rotation:[0f,0f]}",
+    "summon minecraft:oak_chest_boat -4.5 4 -4.5 {Rotation:[0f,0f]}",
+    "summon minecraft:block_display 0 4 -5 {block_state:{Name:\"minecraft:chest\"}}",
+    "summon minecraft:block_display 3 4 -5 {block_state:{Name:\"minecraft:oxidized_copper_chest\"}}",
+    "summon minecraft:item_display 6.5 4.5 -4.5 {item:{id:\"minecraft:chest\",count:1}}"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "tp @p 0.5 4 4.0 0.0 -8.0"
+   ]
+  },
+  {
+   "tick": 105,
+   "commands": [
+    "tp @p -1.0 4 3.6 0.0 35.0"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "tp @p -8.5 4 -6.9 0.0 30.0"
+   ]
+  },
+  {
+   "tick": 115,
+   "commands": [
+    "tp @p -6.4 4 -4.5 90.0 30.0"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "tp @p -10.6 4 -4.5 -90.0 30.0"
+   ]
+  },
+  {
+   "tick": 125,
+   "commands": [
+    "tp @p -4.5 4 -7.2 0.0 30.0"
+   ]
+  },
+  {
+   "tick": 130,
+   "commands": [
+    "tp @p -2.4 4 -4.5 90.0 30.0"
+   ]
+  },
+  {
+   "tick": 135,
+   "commands": [
+    "tp @p 0.5 4 -7.0 0.0 25.0"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp @p 0.5 4 -2.0 180.0 25.0"
+   ]
+  },
+  {
+   "tick": 145,
+   "commands": [
+    "tp @p 3.5 4 -2.0 180.0 25.0"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "tp @p 6.5 4 -7.0 0.0 20.0"
+   ]
+  },
+  {
+   "tick": 155,
+   "commands": [
+    "tp @p 0.5 4 0.5 -90 0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -8.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "frames",
+   "yaw": 0.0,
+   "pitch": -8.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "ground",
+   "yaw": 0.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "cart_front",
+   "yaw": 0.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "cart_side",
+   "yaw": 90.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "cart_other",
+   "yaw": -90.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "boat",
+   "yaw": 0.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "boat_side",
+   "yaw": 90.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "display",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "display_back",
+   "yaw": 180.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "display_copper",
+   "yaw": 180.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "item_display",
+   "yaw": 0.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0,
+   "hotbar_keys": [
+    1
+   ],
+   "f1": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0,
+   "screenshot": "hand_chest"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0,
+   "hotbar_keys": [
+    2
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0,
+   "screenshot": "hand_trapped_chest"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0,
+   "hotbar_keys": [
+    3
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0,
+   "screenshot": "hand_ender_chest"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0,
+   "hotbar_keys": [
+    4
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0,
+   "screenshot": "hand_copper_chest"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0,
+   "hotbar_keys": [
+    5
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0,
+   "screenshot": "hand_oxidized_copper_chest"
+  }
+ ]
+}

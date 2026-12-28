@@ -16,7 +16,10 @@ use mako_protocol::v774::play::serverbound::{CLIENT_COMMAND_RESPAWN, ClientComma
 use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, World};
 
 use crate::bot::route::{Frame, Route};
+use crate::game_options::GameOptions;
 use crate::net::Target;
+use crate::v774_controls::Controls;
+use crate::v774_game::mouse_look::{self, MouseLook};
 use crate::v774_game::{NetMessage, VERSION_ID, spawn_network};
 use crate::v774_join;
 use crate::v774_player::{Key, LocalPlayer, Outgoing};
@@ -24,7 +27,6 @@ use crate::v774_player::{Key, LocalPlayer, Outgoing};
 const TICK: Duration = Duration::from_millis(50);
 const SETTLE_TICKS: u32 = 60;
 const MOUSE_DEGREES_PER_COUNT: f32 = 0.15;
-const SENSITIVITY: f32 = 0.5;
 const ENTITY_PLAYER: &str = "minecraft:player";
 const TARGET_BODY_HEIGHT: f64 = 1.0;
 const CONNECTION_LOST: &str = "the 1.21.11 connection was lost";
@@ -63,13 +65,13 @@ fn wrap_degrees(mut degrees: f32) -> f32 {
 }
 
 /// Whole mouse counts for a turn, like a real mouse at the default sensitivity.
-fn mouse_step() -> f32 {
-    let f = SENSITIVITY * 0.6 + 0.2;
+fn mouse_step(sensitivity: f32) -> f32 {
+    let f = sensitivity * 0.6 + 0.2;
     MOUSE_DEGREES_PER_COUNT * f * f * f * 8.0
 }
 
-fn counts(degrees: f32) -> f32 {
-    (degrees / mouse_step()).round()
+fn counts(degrees: f32, sensitivity: f32) -> f64 {
+    f64::from((degrees / mouse_step(sensitivity)).round())
 }
 
 const RIDE_TRACE_TICKS: u32 = 12;
@@ -77,6 +79,9 @@ const RIDE_TRACE_TICKS: u32 = 12;
 struct Bot {
     world: World,
     local: LocalPlayer,
+    options: GameOptions,
+    controls: Controls,
+    look: MouseLook,
     outgoing: Vec<Outgoing>,
     name: String,
     attack_down: bool,
@@ -93,11 +98,28 @@ struct Bot {
     ultrawarm: bool,
 }
 
+impl mouse_look::Frame for Bot {
+    fn held(&self) -> bool {
+        true
+    }
+
+    fn first_person(&self) -> bool {
+        true
+    }
+
+    fn view(&mut self) -> (&mut MouseLook, &Controls, &mut LocalPlayer) {
+        (&mut self.look, &self.controls, &mut self.local)
+    }
+}
+
 impl Bot {
     fn new(name: String) -> Self {
         Self {
             world: World::new(Dimension::OVERWORLD),
             local: LocalPlayer::new(),
+            options: GameOptions::default(),
+            controls: Controls::new(&GameOptions::default()),
+            look: MouseLook::default(),
             outgoing: Vec::new(),
             name,
             attack_down: false,
@@ -153,7 +175,12 @@ impl Bot {
             })
     }
 
+    /// Moves the mouse. The view follows at the end of the next frame.
     fn steer(&mut self, frame: &Frame) {
+        if let Some(sensitivity) = frame.sensitivity {
+            self.options.sensitivity = sensitivity;
+            self.controls.apply_options(&self.options);
+        }
         let (yaw, pitch) = (self.local.yaw(), self.local.pitch());
         let (mut want_yaw, mut want_pitch) = (None, None);
         if frame.aim {
@@ -177,9 +204,10 @@ impl Bot {
         if yaw_delta == 0.0 && pitch_delta == 0.0 {
             return;
         }
-        let step = mouse_step();
-        self.local
-            .turn(counts(yaw_delta) * step, counts(pitch_delta) * step);
+        // Two reports, as a mouse sends several between two frames.
+        let sensitivity = self.options.sensitivity;
+        self.look.add(counts(yaw_delta, sensitivity), 0.0);
+        self.look.add(0.0, counts(pitch_delta, sensitivity));
     }
 
     /// The server's side of a dig, next to the `dig trace sent` lines.
@@ -395,6 +423,7 @@ fn receive(bot: &mut Bot, message: NetMessage) -> Result<()> {
         | NetMessage::DimensionLight(_)
         | NetMessage::DimensionAir(_)
         | NetMessage::ChatTypes(_)
+        | NetMessage::Server(..)
         | NetMessage::Config(_) => {}
         NetMessage::Registries(lookups) => {
             bot.world.registries = *lookups;
@@ -561,6 +590,11 @@ fn run_tick(
         bot.local.press(Key::Hotbar(i16::from(slot)));
     }
     bot.steer(frame);
+    bot.local.set_charts(frame.tps_chart, frame.ping_chart);
+    if !frame.late {
+        // A frame without a tick, so that the tick has the new look.
+        mouse_look::frame(bot, |_| ());
+    }
     // A click is a press and a release before the tick; a hold keeps the key down.
     if frame.left_held || frame.left_click {
         if !bot.attack_down {
@@ -590,14 +624,16 @@ fn run_tick(
     }
     let input = Bot::input_of(frame);
     bot.local.gather_pushers(&bot.world, &bot.name);
-    let collider = WorldCollider::new(&bot.world, &data.registry).with_table(&data.physics);
     let ride_before = if trace && bot.ride_ticks < RIDE_TRACE_TICKS {
         bot.local.ride_report()
     } else {
         None
     };
-    bot.local
-        .advance(TICK.as_secs_f32(), input, &collider, &mut bot.outgoing);
+    mouse_look::frame(bot, |bot| {
+        let collider = WorldCollider::new(&bot.world, &data.registry).with_table(&data.physics);
+        bot.local
+            .advance(TICK.as_secs_f32(), input, &collider, &mut bot.outgoing);
+    });
     if let Some(before) = ride_before {
         log::info!(
             "ride trace {number} before: {before} after: {}",
@@ -626,6 +662,13 @@ fn run_tick(
             && command.action == mako_physics_v774::mount::COMMAND_START_RIDING_JUMP
         {
             log::info!("mount jump sent {}", command.jump_boost);
+        }
+        match &packet {
+            Outgoing::PingRequest(ping) if trace => {
+                log::info!("ping {} sent in tick {number}", ping.payload);
+            }
+            Outgoing::TickTimes(on) => log::info!("tick times asked {on} in tick {number}"),
+            _ => {}
         }
         if trace && let Outgoing::Interact(InteractionPacket::Action(action)) = &packet {
             let at = action.location;

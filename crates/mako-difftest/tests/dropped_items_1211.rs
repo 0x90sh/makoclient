@@ -373,7 +373,14 @@ fn the_server_moves_an_item_at_once() -> Result {
 
 #[test]
 fn show_new() -> Result {
-    for name in ["boom_tnt", "boom_tnt_two", "boom_orbs", "lava_burning", "lava_running", "column_down"] {
+    for name in [
+        "boom_tnt",
+        "boom_tnt_two",
+        "boom_orbs",
+        "lava_burning",
+        "lava_running",
+        "column_down",
+    ] {
         for (id, ticks, worst, off) in replay(name, usize::MAX)? {
             println!("{name:18} {id:4} ticks {ticks:4} worst {off:.2e} at {worst}");
         }

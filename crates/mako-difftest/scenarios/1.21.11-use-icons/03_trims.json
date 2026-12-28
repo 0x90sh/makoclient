@@ -1,0 +1,106 @@
+{
+ "name": "03_trims",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    5
+   ],
+   "to": [
+    8,
+    10,
+    5
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "item replace entity @p hotbar.0 with minecraft:iron_chestplate[trim={material:\"minecraft:quartz\",pattern:\"minecraft:silence\"}]",
+    "item replace entity @p hotbar.1 with minecraft:iron_chestplate[trim={material:\"minecraft:iron\",pattern:\"minecraft:silence\"}]",
+    "item replace entity @p hotbar.2 with minecraft:iron_chestplate[trim={material:\"minecraft:netherite\",pattern:\"minecraft:silence\"}]",
+    "item replace entity @p hotbar.3 with minecraft:iron_chestplate[trim={material:\"minecraft:redstone\",pattern:\"minecraft:silence\"}]",
+    "item replace entity @p hotbar.4 with minecraft:iron_chestplate[trim={material:\"minecraft:copper\",pattern:\"minecraft:silence\"}]",
+    "item replace entity @p hotbar.5 with minecraft:iron_chestplate[trim={material:\"minecraft:gold\",pattern:\"minecraft:silence\"}]",
+    "item replace entity @p hotbar.6 with minecraft:iron_chestplate[trim={material:\"minecraft:emerald\",pattern:\"minecraft:silence\"}]",
+    "item replace entity @p hotbar.7 with minecraft:iron_chestplate[trim={material:\"minecraft:diamond\",pattern:\"minecraft:silence\"}]",
+    "item replace entity @p hotbar.8 with minecraft:iron_chestplate[trim={material:\"minecraft:lapis\",pattern:\"minecraft:silence\"}]",
+    "item replace entity @p inventory.0 with minecraft:iron_chestplate[trim={material:\"minecraft:amethyst\",pattern:\"minecraft:silence\"}]",
+    "item replace entity @p inventory.1 with minecraft:iron_chestplate[trim={material:\"minecraft:resin\",pattern:\"minecraft:silence\"}]",
+    "item replace entity @p inventory.2 with minecraft:diamond_helmet[trim={material:\"minecraft:gold\",pattern:\"minecraft:silence\"}]",
+    "item replace entity @p inventory.3 with minecraft:diamond_leggings[trim={material:\"minecraft:redstone\",pattern:\"minecraft:silence\"}]",
+    "item replace entity @p inventory.4 with minecraft:diamond_boots[trim={material:\"minecraft:emerald\",pattern:\"minecraft:silence\"}]",
+    "item replace entity @p inventory.5 with minecraft:copper_chestplate[trim={material:\"minecraft:copper\",pattern:\"minecraft:silence\"}]",
+    "item replace entity @p inventory.6 with minecraft:diamond_chestplate[trim={material:\"minecraft:diamond\",pattern:\"minecraft:silence\"}]",
+    "item replace entity @p inventory.7 with minecraft:golden_chestplate[trim={material:\"minecraft:gold\",pattern:\"minecraft:silence\"}]",
+    "item replace entity @p inventory.8 with minecraft:netherite_chestplate[trim={material:\"minecraft:netherite\",pattern:\"minecraft:silence\"}]",
+    "item replace entity @p inventory.9 with minecraft:leather_chestplate[trim={material:\"minecraft:emerald\",pattern:\"minecraft:silence\"}]",
+    "item replace entity @p inventory.10 with minecraft:leather_chestplate[trim={material:\"minecraft:gold\",pattern:\"minecraft:silence\"},dyed_color=255]",
+    "item replace entity @p inventory.11 with minecraft:turtle_helmet[trim={material:\"minecraft:amethyst\",pattern:\"minecraft:silence\"}]",
+    "item replace entity @p inventory.12 with minecraft:chainmail_boots[trim={material:\"minecraft:lapis\",pattern:\"minecraft:silence\"}]",
+    "item replace entity @p inventory.13 with minecraft:leather_boots[dyed_color=255]",
+    "item replace entity @p inventory.14 with minecraft:netherite_helmet[trim={material:\"minecraft:netherite\",pattern:\"minecraft:silence\"}]",
+    "item replace entity @p inventory.15 with minecraft:golden_boots[trim={material:\"minecraft:gold\",pattern:\"minecraft:silence\"}]",
+    "item replace entity @p armor.head with minecraft:iron_helmet[trim={material:\"minecraft:redstone\",pattern:\"minecraft:silence\"}]",
+    "item replace entity @p armor.legs with minecraft:netherite_leggings[trim={material:\"minecraft:gold\",pattern:\"minecraft:silence\"}]"
+   ]
+  },
+  {
+   "tick": 40,
+   "ui": {
+    "open": "inventory"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "hotbar"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "inventory"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "clear @p"
+ ]
+}

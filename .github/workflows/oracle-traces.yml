@@ -132,6 +132,7 @@ jobs:
                 sudo python3 -I tools/fixture-dns.py 127.0.0.53 > "$out/dns.log" 2>&1 &
                 sudo rm -f /etc/resolv.conf
                 echo "nameserver 127.0.0.1" | sudo tee /etc/resolv.conf
+                also+=(--also-host 127.0.0.2 --also-host 127.0.0.3)
                 ;;
             esac
             python3 -I "$server" --scenarios "$PACK_SERVER" --zip crates/mako-difftest/fixtures/mako-test-pack.zip --out "$out/packserver.json" --port 25599 "${also[@]}" > "$out/server.log" 2>&1 &

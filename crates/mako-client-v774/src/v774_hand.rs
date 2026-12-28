@@ -6,13 +6,16 @@ use std::collections::HashMap;
 
 use glam::{Mat3, Mat4};
 use mako_assets::{HELD_ATLAS, HeldSprite, ItemDisplay};
-use mako_protocol::v774::slot::{DataComponent, Slot};
+use mako_protocol::v774::slot::{DataComponent, RegistryHolder, Slot};
 use mako_render::first_person::{BRUSH_STROKE_TICKS, Bobbing, HandPose, HandUse};
 use mako_render::player_model::{ArmPose, PartKind};
 use mako_render::v774::hand::{COLOURED_PART, arm_part_quads, display_matrix, held_quads};
 use mako_render::v774::held_trident_quads;
 use mako_render::v774::{EntityMeshV774, MobQuad};
 use mako_world::SkinModel;
+
+use crate::v774_game::entities::worn_head::{HeadKind, WornHeads};
+use crate::v774_item_use::{loaded_crossbow_model, on_last_point};
 
 const TICK_SECONDS: f32 = 0.05;
 const SWING_SECONDS: f32 = 6.0 * TICK_SECONDS;
@@ -102,10 +105,18 @@ pub fn use_model(item: &str, using: HandUse) -> Option<&'static str> {
     })
 }
 
+/// The icon the slot of an item in use shows instead of the item's own. A raised trident keeps its
+/// flat one, and both shield models lie in the slot in the same way.
+pub fn use_icon(item: &str, using: HandUse) -> Option<&'static str> {
+    use_model(item, using)
+        .filter(|model| *model != SHIELD_RAISED && *model != "minecraft:trident_throwing")
+}
+
 /// The model an item shows in a hand, where that is another than its flat one.
 pub fn hand_model(item: &str) -> &str {
     match item {
         TRIDENT => "minecraft:trident_in_hand",
+        "minecraft:spyglass" => "minecraft:spyglass_in_hand",
         "minecraft:wooden_spear" => "minecraft:wooden_spear_in_hand",
         "minecraft:stone_spear" => "minecraft:stone_spear_in_hand",
         "minecraft:copper_spear" => "minecraft:copper_spear_in_hand",
@@ -117,16 +128,89 @@ pub fn hand_model(item: &str) -> &str {
     }
 }
 
-/// The item's name with the colour its stack gives it, as `minecraft:potion|tint:RRGGBB`: a potion
-/// or tipped arrow with an effect and dyed leather.
+/// The model an item shows because of the state of its stack, in every slot, frame and hand: a loaded
+/// crossbow, wings that are used up and dyed wolf armour (`items/*.json` of the game;
+/// `1.21.11-use-icons`, oracle run 52168178421).
+pub fn state_model<'a>(
+    name: &str,
+    stack: &Slot,
+    item_name: impl Fn(i32) -> Option<&'a str>,
+) -> Option<&'static str> {
+    let dyed = |component: &DataComponent| matches!(component, DataComponent::DyedColor(_));
+    match name {
+        "minecraft:crossbow" => loaded_crossbow_model(name, stack, item_name),
+        "minecraft:elytra" if on_last_point(stack, Some(ELYTRA_DAMAGE)) => {
+            Some("minecraft:elytra_broken")
+        }
+        "minecraft:wolf_armor" if stack.added.iter().any(dyed) => Some("minecraft:wolf_armor_dyed"),
+        _ => None,
+    }
+}
+
+/// `max_damage` of the item, from the game's items report.
+const ELYTRA_DAMAGE: i32 = 432;
+
+/// What sets the picture of a stack apart from others of its model: the material of its trim, which
+/// only armour shows (the item definitions of the game), and a
+/// colour of its own. Written behind the model, `minecraft:leather_boots|trim:minecraft:gold|tint:RRGGBB`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StackLook<'a> {
+    pub trim: Option<&'a str>,
+    pub colour: Option<u32>,
+}
+
+impl<'a> StackLook<'a> {
+    pub fn of(
+        name: &str,
+        stack: &Slot,
+        lookups: &'a mako_world_v774::RegistryLookups,
+    ) -> StackLook<'a> {
+        let armour = ["_helmet", "_chestplate", "_leggings", "_boots"]
+            .iter()
+            .any(|piece| name.ends_with(piece));
+        let trim = stack.added.iter().find_map(|component| match component {
+            DataComponent::Trim(trim) if armour => match trim.material {
+                RegistryHolder::Registry(id) => lookups.name("minecraft:trim_material", id),
+                RegistryHolder::Direct(_) => None,
+            },
+            _ => None,
+        });
+        StackLook {
+            trim,
+            colour: stack_colour(name, stack, lookups),
+        }
+    }
+
+    pub fn is_plain(&self) -> bool {
+        self.trim.is_none() && self.colour.is_none()
+    }
+}
+
+impl std::fmt::Display for StackLook<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(trim) = self.trim {
+            write!(f, "|trim:{trim}")?;
+        }
+        match self.colour {
+            Some(colour) => write!(f, "|tint:{colour:06x}"),
+            None => Ok(()),
+        }
+    }
+}
+
+/// The model of a stack and its look: a potion or tipped arrow with an effect, dyed leather and wolf
+/// armour, armour with a trim.
 pub fn coloured<'a>(
     name: &'a str,
     stack: &Slot,
     lookups: &mako_world_v774::RegistryLookups,
 ) -> std::borrow::Cow<'a, str> {
-    match stack_colour(name, stack, lookups) {
-        Some(colour) => format!("{name}|tint:{colour:06x}").into(),
-        None => name.into(),
+    let model = state_model(name, stack, |id| lookups.item_name(id)).unwrap_or(name);
+    let look = StackLook::of(name, stack, lookups);
+    if look.is_plain() {
+        model.into()
+    } else {
+        format!("{model}{look}").into()
     }
 }
 
@@ -172,11 +256,18 @@ pub fn stack_colour(
         {
             Some(crate::v774_tooltip::potion_color(contents, lookups))
         }
-        DataComponent::DyedColor(rgb) if name.starts_with("minecraft:leather_") => {
+        DataComponent::DyedColor(rgb)
+            if name.starts_with("minecraft:leather_") || name == "minecraft:wolf_armor" =>
+        {
             Some(*rgb as u32 & 0xff_ffff)
         }
         _ => None,
     })
+}
+
+/// Whether [`coloured`] named a loaded crossbow.
+pub fn is_loaded(look: &str) -> bool {
+    LOADED.contains(&look)
 }
 
 /// Whether [`hand_model`] gave the item a spear's model.
@@ -192,6 +283,8 @@ pub struct HandItem<'a> {
     pub lowered: f32,
     /// The item shows the enchantment glint.
     pub glint: bool,
+    /// The texture cell of a head and its size.
+    pub skull: Option<(u16, [u32; 2])>,
 }
 
 /// Whether the own skin is not drawn: the Invisibility effect or spectator mode. Armour and held
@@ -282,6 +375,7 @@ pub struct Hand {
     swings: [Swing; 2],
     baked: HashMap<String, Option<HeldSprite>>,
     uploaded: [Option<String>; 2],
+    heads: WornHeads,
     quads: Vec<MobQuad>,
 }
 
@@ -446,6 +540,14 @@ impl Hand {
             sprite.model.first_person
         };
         let matrix: Mat4 = pose.item_modern() * display_matrix(&display);
+        let special = sprite.special.as_ref();
+        if let Some(kind) = special.and_then(|s| HeadKind::of_special(&s.kind)) {
+            let (slot, tex) = side.skull?;
+            self.heads
+                .hand_quads(kind, matrix, light, tex, &mut self.quads);
+            mesh.push(&self.quads, false, slot, tex, scene.brightness, false);
+            return None;
+        }
         if sprite.special.as_ref().is_some_and(|s| s.kind == "trident") {
             held_trident_quads(matrix, light, HELD_ATLAS as f32, &mut self.quads);
         } else {
@@ -538,6 +640,7 @@ mod tests {
                 name: item,
                 lowered: 0.0,
                 glint: false,
+                skull: None,
             },
             off: HandItem::default(),
             left_handed: false,
@@ -551,6 +654,16 @@ mod tests {
             sway: [0.0; 2],
             using: None,
         }
+    }
+
+    /// The slot of a raised shield looks like that of a lowered one (`1.21.11-model-use/01_shield`,
+    /// oracle run 52156907421), and neither model has an icon under its own name.
+    #[test]
+    fn the_slot_keeps_the_icon_of_a_shield_and_a_trident_in_use() {
+        assert_eq!(use_icon(SHIELD, HandUse::Block), None);
+        assert_eq!(use_icon(TRIDENT, HandUse::Trident { drawn: 5.0 }), None);
+        let drawn = HandUse::Bow { drawn: 20.0 };
+        assert_eq!(use_icon(BOW, drawn), Some("minecraft:bow_pulling_2"));
     }
 
     #[test]
@@ -733,6 +846,7 @@ mod tests {
         let mut scene = scene(None);
         scene.off = HandItem {
             glint: false,
+            skull: None,
             name: Some("minecraft:crossbow_arrow"),
             lowered: 0.0,
         };
@@ -772,6 +886,39 @@ mod tests {
         assert_eq!(mesh.quad_count(), 12);
     }
 
+    /// `special_main` and `special_off`, oracle run 52185731957: a head shows at the lower edge.
+    #[test]
+    fn a_head_is_drawn_from_its_own_model_in_both_hands() {
+        let mut scene = scene(Some("minecraft:player_head"));
+        scene.main.skull = Some((70, [64, 64]));
+        scene.off = HandItem {
+            name: Some("minecraft:zombie_head"),
+            skull: Some((71, [64, 64])),
+            ..HandItem::default()
+        };
+        let bake = |name: &str| {
+            let kind = match name {
+                "minecraft:player_head" => "player_head",
+                _ => "head:zombie",
+            };
+            let mut head = sprite();
+            head.model.quads.clear();
+            head.special = Some(mako_assets::SpecialItem {
+                kind: kind.to_string(),
+                ground: ItemDisplay::default(),
+                fixed: ItemDisplay::default(),
+                gui: ItemDisplay::default(),
+            });
+            Some(head)
+        };
+        let mut hand = Hand::default();
+        let mut mesh = EntityMeshV774::default();
+        let uploads = hand.fill(&scene, [60, 61], bake, &mut mesh);
+        assert!(uploads.iter().all(Option::is_none));
+        // A player's head has its hat around it.
+        assert_eq!(mesh.quad_count(), 12 + 6);
+    }
+
     #[test]
     fn the_off_hand_draws_its_item_in_its_own_slot_and_nothing_when_empty() {
         let mut hand = Hand::default();
@@ -781,6 +928,7 @@ mod tests {
             name: Some("minecraft:torch"),
             lowered: 0.0,
             glint: false,
+            skull: None,
         };
         let [main, off] = hand.fill(&scene, [60, 61], |_| Some(sprite()), &mut mesh);
         assert_eq!(main.map(|u| u.slot), Some(60));
