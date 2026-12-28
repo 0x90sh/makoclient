@@ -14,7 +14,7 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 
-use mako_physics_v774::bobber::{Bobber, hooked};
+use mako_physics_v774::bobber::{Bobber, FLOAT_SHARE, hooked, off_the_surface};
 use mako_physics_v774::{
     Aabb, BlockKind, BlockPhysics, CollisionWorld, FluidState, Shot, ShotKind,
 };
@@ -22,7 +22,7 @@ use mako_protocol::Packet;
 use mako_protocol::v774::debug::clientbound::ProjectilePower;
 use mako_protocol::v774::entities::clientbound as cb;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
-use mako_world_v774::EntityStore;
+use mako_world_v774::{Entity, EntityStore};
 use serde_json::Value;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -385,6 +385,123 @@ fn bobber_gaps(dir: &str, name: &str) -> Result<[Vec<f64>; 2]> {
         }
     }
     Ok(gaps)
+}
+
+/// The surface of the water in the scenes with a bobber.
+const SURFACE: f64 = 3.0 + 8.0 / 9.0;
+
+/// The heights of the real bobber in water, each with the ticks since the server last moved it.
+fn afloat(name: &str) -> Result<Vec<(f64, u32)>> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("traces/1.21.11-shots-thrown")
+        .join(format!("{name}.json"));
+    let trace: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
+    let (mut heights, mut since) = (Vec::new(), 0);
+    for tick in trace["ticks"].as_array().ok_or("ticks")? {
+        let mut packets = tick["packets"].as_array().into_iter().flatten();
+        let moved = packets.any(|packet| {
+            matches!(
+                packet["type"].as_str(),
+                Some("recv_move_entity" | "recv_set_entity_motion" | "recv_entity_position_sync")
+            )
+        });
+        since = if moved { 0 } else { since + 1 };
+        let mut near = tick["remote"].as_array().into_iter().flatten();
+        if let Some(seen) = near.find(|seen| seen["type"] == "minecraft:fishing_bobber") {
+            let y = double(&seen["y"])?;
+            if y < 3.99 {
+                heights.push((y, since));
+            }
+        }
+    }
+    Ok(heights)
+}
+
+/// The last bobber of a scene as the server left it.
+fn bobber_at_the_end(name: &str) -> Result<Entity> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("traces/1.21.11-shots-thrown")
+        .join(format!("{name}.json"));
+    let trace: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
+    let (mut store, mut last) = (EntityStore::new(), None);
+    for tick in trace["ticks"].as_array().ok_or("ticks")? {
+        for packet in tick["packets"].as_array().into_iter().flatten() {
+            receive(&mut store, packet, &HashMap::new())?;
+        }
+        let mut near = tick["remote"].as_array().into_iter().flatten();
+        if let Some(seen) = near.find(|seen| seen["type"] == "minecraft:fishing_bobber") {
+            let id = i32::try_from(seen["id"].as_i64().ok_or("id")?)?;
+            last = store.get(id).cloned();
+        }
+    }
+    Ok(last.ok_or("no bobber")?)
+}
+
+/// What each tick takes from the speed of a floating bobber, as a share of the way it is off the
+/// surface. Only ticks in which the server's place no longer pulls, nor in the one before.
+fn shares(heights: &[(f64, u32)]) -> Vec<f64> {
+    let free = heights.windows(3).skip(2).filter(|w| w[2].1 == 4);
+    free.map(|w| {
+        let speed = (w[1].0 - w[0].0) * 0.92;
+        let taken = speed - (w[2].0 - w[1].0);
+        taken / off_the_surface(w[1].0 + speed - SURFACE)
+    })
+    .collect()
+}
+
+/// The mean of the values and how far they spread around it.
+fn spread(values: &[f64]) -> (f64, f64) {
+    let count = values.len() as f64;
+    let mean = values.iter().sum::<f64>() / count;
+    let square = values.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>();
+    (mean, (square / count).sqrt())
+}
+
+/// The push of a floating bobber is random, so not one tick can be the same. But each of the real
+/// ones is one that ours can draw, they reach from nothing to the most, and ours goes up and down
+/// as far.
+#[test]
+fn a_floating_bobber_is_pushed_as_hard_as_the_real_one() -> Result {
+    let (mut real, mut heights) = (Vec::new(), Vec::new());
+    for name in ["d_water", "f_bot_main", "d_third"] {
+        let seen = afloat(name)?;
+        real.extend(shares(&seen));
+        heights.extend(seen.iter().skip(25).map(|(y, _)| y - SURFACE));
+    }
+    assert!(real.len() >= 70, "{}", real.len());
+    assert!(
+        real.iter().all(|s| (0.0..=FLOAT_SHARE).contains(s)),
+        "{real:?}"
+    );
+    let most = real.iter().copied().fold(0.0, f64::max);
+    let least = real.iter().copied().fold(1.0, f64::min);
+    assert!(least < 0.01 && most > 0.19, "{least} {most}");
+
+    let arena = Arena::load("1.21.11-shots-thrown-bobber", "d_water")?;
+    let mut scratch = Vec::new();
+    let known = bobber_at_the_end("d_water")?;
+    let mut bobber = Bobber::new(&known);
+    let mut ours = Vec::new();
+    for _ in 0..4000 {
+        bobber.tick(&known, &arena, &mut scratch);
+        ours.push((bobber.position()[1], 4));
+    }
+    let ours_heights: Vec<f64> = ours.iter().map(|(y, _)| y - SURFACE).collect();
+    let ours = shares(&ours[25..]);
+    assert!(
+        ours.iter()
+            .all(|s| (-1e-9..=FLOAT_SHARE + 1e-9).contains(s))
+    );
+    let ((real_mean, real_wide), (mean, wide)) = (spread(&heights), spread(&ours_heights));
+    assert!(
+        (real_mean - mean).abs() < 0.005,
+        "{real_mean} and ours {mean}"
+    );
+    assert!(
+        (real_wide - wide).abs() < 0.004,
+        "{real_wide} and ours {wide}"
+    );
+    Ok(())
 }
 
 /// The real bobber gets a random push each tick in water, so there ours only stays near it.
