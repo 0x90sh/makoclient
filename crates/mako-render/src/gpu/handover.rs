@@ -50,6 +50,8 @@ impl Renderer {
             hand_fov_scale,
             hand_offset,
             motion_weight,
+            mob_eyes,
+            mob_view,
             sky_preview,
             hit_colour,
             panorama_active,
@@ -171,6 +173,8 @@ impl Renderer {
         *hand_fov_scale = 1.0;
         *hand_offset = Mat4::IDENTITY;
         *motion_weight = None;
+        *mob_eyes = None;
+        *mob_view = None;
         *sky_preview = None;
         *hit_colour = (VANILLA_HIT_COLOUR, VANILLA_HURT_FLASH);
         *panorama_active = false;
