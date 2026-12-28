@@ -33,7 +33,68 @@ pub fn tint_rgb(kind: TintKind) -> u32 {
         TintKind::Birch => BIRCH_TINT,
         TintKind::Spruce => SPRUCE_TINT,
         TintKind::LilyPad => LILY_PAD_TINT,
+        TintKind::State(colour) => colour,
     }
+}
+
+/// Which of a biome's colours tints this kind, `None` for the ones no biome changes.
+fn source(kind: TintKind) -> Option<Source> {
+    match kind {
+        TintKind::None
+        | TintKind::Birch
+        | TintKind::Spruce
+        | TintKind::LilyPad
+        | TintKind::State(_) => None,
+        TintKind::Grass => Some(Source::Grass),
+        TintKind::Foliage => Some(Source::Foliage),
+        TintKind::DryFoliage => Some(Source::DryFoliage),
+        TintKind::Water => Some(Source::Water),
+    }
+}
+
+/// The colour the tinted faces of a block at `at` have, as `0xRRGGBB`, for what is drawn on its
+/// own: the pieces that fly off it. `blend` is the Biome Blend option.
+pub fn block_tint(world: &World, kind: TintKind, at: [i32; 3], blend: u8) -> u32 {
+    source(kind)
+        .zip(super::biome_tint::installed())
+        .map_or(tint_rgb(kind), |(source, tints)| {
+            blended_at(world, tints, source, at, blend)
+        })
+}
+
+fn blended_at(
+    world: &World,
+    tints: &BiomeTints,
+    source: Source,
+    [x, y, z]: [i32; 3],
+    blend: u8,
+) -> u32 {
+    // As in `Tinter::enter_layer`.
+    let middle = [x, z].map(|v| (v & !15) + 8);
+    let middle = world.biome(middle[0], y, middle[1]).unwrap_or(0);
+    let reach = i32::from(blend).min(MAX_BLEND as i32);
+    let mut sum = [0; 3];
+    let mut last: Option<(BiomeId, &BiomeVisual)> = None;
+    for x in (-reach..=reach).map(|by| x.saturating_add(by)) {
+        for z in (-reach..=reach).map(|by| z.saturating_add(by)) {
+            let id = world.biome(x, y, z).unwrap_or(middle);
+            let visual = match last {
+                Some((known, visual)) if known == id => visual,
+                _ => visual_of(world, tints, id),
+            };
+            last = Some((id, visual));
+            for (sum, channel) in sum.iter_mut().zip(tints.colour(visual, source, x, z)) {
+                *sum += u32::from(channel);
+            }
+        }
+    }
+    let count = (2 * reach as u32 + 1).pow(2);
+    pack_rgb(sum.map(|sum| (sum / count) as u8))
+}
+
+fn visual_of<'a>(world: &World, tints: &'a BiomeTints, id: BiomeId) -> &'a BiomeVisual {
+    let name = world.registries.name(BIOME_REGISTRY_NAME, id as i32);
+    tints.visual(name.unwrap_or("minecraft:plains"))
 }
 
 /// Default Biome Blend option (5x5).
@@ -53,7 +114,6 @@ const CELLS: usize = SECTION_SIZE / CELL + 2 * CELL_BORDER;
 const MIDDLE: usize = CELLS / 2;
 
 const SOURCES: usize = 4;
-const KINDS: usize = TintKind::LilyPad as usize + 1;
 /// No slot of the palette.
 const UNSET: u8 = u8::MAX;
 const _: () = assert!(PALETTE_SIZE <= UNSET as usize);
@@ -172,11 +232,12 @@ impl Blended {
 pub(super) struct Tinter {
     palette: [u32; PALETTE_SIZE],
     len: usize,
+    /// The last colour that no biome changes, and its slot: a birch forest asks for one again and
+    /// again.
+    fixed: (u32, u8),
     blend: usize,
     /// The world position of the section's first column.
     origin: [i32; 2],
-    /// The palette slots of the tints that no biome changes, by `TintKind`.
-    flat: [u8; KINDS],
     /// The section's biomes seen so far.
     visuals: Vec<(BiomeId, &'static BiomeVisual)>,
     blended: Box<[Blended; SOURCES]>,
@@ -187,9 +248,9 @@ impl Tinter {
         Self {
             palette: [WHITE_TINT; PALETTE_SIZE],
             len: 1,
+            fixed: (WHITE_TINT, 0),
             blend: usize::from(DEFAULT_BIOME_BLEND),
             origin: [0; 2],
-            flat: [UNSET; KINDS],
             visuals: Vec::new(),
             blended: Box::new([Blended::EMPTY; SOURCES]),
         }
@@ -207,8 +268,8 @@ impl Tinter {
     pub fn begin(&mut self, pos: SectionPos) {
         self.palette[..self.len].fill(WHITE_TINT);
         self.len = 1;
+        self.fixed = (WHITE_TINT, 0);
         self.origin = [pos.x * 16, pos.z * 16];
-        self.flat = [UNSET; KINDS];
         self.visuals.clear();
         for blended in self.blended.iter_mut() {
             blended.layer = None;
@@ -242,19 +303,15 @@ impl Tinter {
 
     /// The palette index of the tint of `kind` for the block at section-local `x`, `y`, `z`.
     pub fn tint(&mut self, kind: TintKind, ground: &Ground<'_>, [x, y, z]: [usize; 3]) -> u8 {
-        let source = match kind {
-            TintKind::None => return 0,
-            TintKind::Birch | TintKind::Spruce | TintKind::LilyPad => None,
-            TintKind::Grass => Some(Source::Grass),
-            TintKind::Foliage => Some(Source::Foliage),
-            TintKind::DryFoliage => Some(Source::DryFoliage),
-            TintKind::Water => Some(Source::Water),
-        };
-        let Some((source, tints)) = source.zip(ground.tints) else {
-            if self.flat[kind as usize] == UNSET {
-                self.flat[kind as usize] = self.intern(tint_rgb(kind));
+        if kind == TintKind::None {
+            return 0;
+        }
+        let Some((source, tints)) = source(kind).zip(ground.tints) else {
+            let rgb = tint_rgb(kind);
+            if self.fixed.0 != rgb {
+                self.fixed = (rgb, self.intern(rgb));
             }
-            return self.flat[kind as usize];
+            return self.fixed.1;
         };
         let (index, layer) = (source as usize, y / CELL);
         if self.blended[index].layer != Some(layer) {
@@ -277,10 +334,7 @@ impl Tinter {
         if let Some((_, visual)) = self.visuals.iter().find(|(known, _)| *known == id) {
             return visual;
         }
-        let visual = world
-            .registries
-            .name(BIOME_REGISTRY_NAME, id as i32)
-            .map_or(tints.visual("minecraft:plains"), |name| tints.visual(name));
+        let visual = visual_of(world, tints, id);
         self.visuals.push((id, visual));
         visual
     }
@@ -415,6 +469,12 @@ mod tests {
         assert_eq!(tinter.tint(TintKind::None, &ground, [0, 0, 0]), 0);
         // The same colour is one palette entry, and without colour maps the flat colour is used.
         assert_eq!(tinter.tint(TintKind::Grass, &ground, [9, 2, 9]), grass);
+        // Nothing is known about places where no world is.
+        for at in [[i32::MAX; 3], [i32::MIN; 3], [0, 5000, 0]] {
+            let tints = ground.tints.unwrap();
+            let grass = blended_at(&world, tints, Source::Grass, at, u8::MAX);
+            assert_eq!(grass, 0x32_AD07);
+        }
         ground.tints = None;
         let flat = tinter.tint(TintKind::Water, &ground, [0, 0, 0]);
         assert_eq!(tinter.palette[usize::from(flat)], WATER_TINT);
@@ -524,6 +584,9 @@ mod tests {
                         "{kind:?} blend {blend} at {x} {y} {z}"
                     );
                     assert_eq!(tinter.tint(kind, &ground, [x, y, z]), slot);
+                    // The pieces of a block have the colour of its faces.
+                    let at = [pos.x * 16 + x as i32, by, pos.z * 16 + z as i32];
+                    assert_eq!(blended_at(&world, tints, source, at, blend), expected);
                 }
             }
         }
