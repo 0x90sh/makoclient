@@ -1,0 +1,373 @@
+{
+ "name": "v7_switch",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    7
+   ],
+   "to": [
+    -8,
+    7,
+    7
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    7
+   ],
+   "to": [
+    -7,
+    7,
+    7
+   ],
+   "state": "minecraft:orange_concrete"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    7
+   ],
+   "to": [
+    -6,
+    7,
+    7
+   ],
+   "state": "minecraft:magenta_concrete"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    7
+   ],
+   "to": [
+    -5,
+    7,
+    7
+   ],
+   "state": "minecraft:light_blue_concrete"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    7
+   ],
+   "to": [
+    -4,
+    7,
+    7
+   ],
+   "state": "minecraft:yellow_concrete"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    7
+   ],
+   "to": [
+    -3,
+    7,
+    7
+   ],
+   "state": "minecraft:lime_concrete"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    7
+   ],
+   "to": [
+    -2,
+    7,
+    7
+   ],
+   "state": "minecraft:pink_concrete"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    7
+   ],
+   "to": [
+    -1,
+    7,
+    7
+   ],
+   "state": "minecraft:gray_concrete"
+  },
+  {
+   "from": [
+    0,
+    4,
+    7
+   ],
+   "to": [
+    0,
+    7,
+    7
+   ],
+   "state": "minecraft:light_gray_concrete"
+  },
+  {
+   "from": [
+    1,
+    4,
+    7
+   ],
+   "to": [
+    1,
+    7,
+    7
+   ],
+   "state": "minecraft:cyan_concrete"
+  },
+  {
+   "from": [
+    2,
+    4,
+    7
+   ],
+   "to": [
+    2,
+    7,
+    7
+   ],
+   "state": "minecraft:purple_concrete"
+  },
+  {
+   "from": [
+    3,
+    4,
+    7
+   ],
+   "to": [
+    3,
+    7,
+    7
+   ],
+   "state": "minecraft:blue_concrete"
+  },
+  {
+   "from": [
+    4,
+    4,
+    7
+   ],
+   "to": [
+    4,
+    7,
+    7
+   ],
+   "state": "minecraft:brown_concrete"
+  },
+  {
+   "from": [
+    5,
+    4,
+    7
+   ],
+   "to": [
+    5,
+    7,
+    7
+   ],
+   "state": "minecraft:green_concrete"
+  },
+  {
+   "from": [
+    6,
+    4,
+    7
+   ],
+   "to": [
+    6,
+    7,
+    7
+   ],
+   "state": "minecraft:red_concrete"
+  },
+  {
+   "from": [
+    7,
+    4,
+    7
+   ],
+   "to": [
+    7,
+    7,
+    7
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -8,
+    8,
+    7
+   ],
+   "to": [
+    8,
+    9,
+    7
+   ],
+   "state": "minecraft:oak_planks"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    5
+   ],
+   "to": [
+    -3,
+    5,
+    5
+   ],
+   "state": "minecraft:oak_log"
+  },
+  {
+   "from": [
+    3,
+    4,
+    4
+   ],
+   "to": [
+    3,
+    4,
+    4
+   ],
+   "state": "minecraft:crafting_table"
+  }
+ ],
+ "harness_tick_clock": true,
+ "harness_view_distance": 8,
+ "spectator": true,
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "tp @p 0.5 3.0300 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "summon minecraft:spider 0.5 4 0.5 {NoAI:1b,NoGravity:1b,Silent:1b,Tags:[\"a\"],Rotation:[0f,0f]}",
+    "summon minecraft:enderman 0.5 4 0.5 {NoAI:1b,NoGravity:1b,Silent:1b,Tags:[\"b\"],Rotation:[0f,0f]}",
+    "summon minecraft:cow 0.5 4 0.5 {NoAI:1b,NoGravity:1b,Silent:1b,Tags:[\"c\"],Rotation:[0f,0f]}",
+    "summon minecraft:creeper 0.5 4 0.5 {NoAI:1b,NoGravity:1b,Silent:1b,Tags:[\"d\"],Rotation:[0f,0f]}"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "spectate @e[tag=a,limit=1] @p"
+   ]
+  },
+  {
+   "tick": 46,
+   "commands": [
+    "spectate @e[tag=b,limit=1] @p"
+   ]
+  },
+  {
+   "tick": 62,
+   "commands": [
+    "spectate @e[tag=d,limit=1] @p"
+   ]
+  },
+  {
+   "tick": 78,
+   "commands": [
+    "spectate @e[tag=c,limit=1] @p"
+   ]
+  },
+  {
+   "tick": 94,
+   "commands": [
+    "spectate @e[tag=d,limit=1] @p"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "spectate"
+   ]
+  },
+  {
+   "tick": 126,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 44,
+   "keys": "",
+   "screenshot": "spider"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "enderman"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "creeper"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "cow"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "creeper_again"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "own"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
