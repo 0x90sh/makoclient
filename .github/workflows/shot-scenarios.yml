@@ -109,8 +109,12 @@ jobs:
           # The render distance at every picture: the real client picks it when it starts.
           find real -mindepth 2 -name oracle.log -exec awk '
             /Changing view distance to [0-9]+,/ { sub(/.*Changing view distance to /, ""); sub(/,.*/, ""); far = $0 }
-            /\[mako-oracle\] scenario [A-Za-z0-9._-]+$/ { scene = $NF }
-            /\[mako-oracle\] screenshot / && far && scene { seen[scene] = far }
+            /\[mako-oracle\] scenario [A-Za-z0-9._-]+$/ { scenes[$NF] }
+            # The next scene can start before the last picture of this one is saved: go by the name.
+            /\[mako-oracle\] screenshot / && far {
+              sub(/.*\] screenshot /, "")
+              for (scene in scenes) if (index($0, scene "-") == 1) seen[scene] = far
+            }
             END { for (scene in seen) print seen[scene] > ("real/state/" scene ".view-distance") }
           ' {} \;
           [ -n "$(find real/state -name '*.json' -print -quit)" ] || { echo "no state file in run $STATE_RUN"; exit 1; }
