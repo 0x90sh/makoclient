@@ -1,0 +1,111 @@
+{
+ "name": "shadow_reach_strong",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 6.0,
+  "z": -1.5,
+  "yaw": 0.0,
+  "pitch": 35.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    0,
+    3,
+    -2
+   ],
+   "to": [
+    0,
+    5,
+    -2
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:text_display -8.5 4.3 4.5 {text:\"\",shadow_radius:0.25f,shadow_strength:4.0f}",
+    "summon minecraft:text_display -6.5 4.6 4.5 {text:\"\",shadow_radius:0.25f,shadow_strength:4.0f}",
+    "summon minecraft:text_display -4.5 4.9 4.5 {text:\"\",shadow_radius:0.25f,shadow_strength:4.0f}",
+    "summon minecraft:text_display -2.5 5.05 4.5 {text:\"\",shadow_radius:0.25f,shadow_strength:4.0f}",
+    "summon minecraft:text_display -0.5 5.2 4.5 {text:\"\",shadow_radius:0.25f,shadow_strength:4.0f}",
+    "summon minecraft:text_display 1.5 5.4 4.5 {text:\"\",shadow_radius:0.25f,shadow_strength:4.0f}",
+    "summon minecraft:text_display 3.5 5.6 4.5 {text:\"\",shadow_radius:0.25f,shadow_strength:4.0f}",
+    "summon minecraft:text_display 5.5 5.8 4.5 {text:\"\",shadow_radius:0.25f,shadow_strength:4.0f}",
+    "summon minecraft:text_display 7.5 5.95 4.5 {text:\"\",shadow_radius:0.25f,shadow_strength:4.0f}",
+    "summon minecraft:text_display 9.5 6.2 4.5 {text:\"\",shadow_radius:0.25f,shadow_strength:4.0f}",
+    "summon minecraft:text_display -8.5 4.3 7.5 {text:\"\",shadow_radius:0.75f,shadow_strength:4.0f}",
+    "summon minecraft:text_display -6.5 4.6 7.5 {text:\"\",shadow_radius:0.75f,shadow_strength:4.0f}",
+    "summon minecraft:text_display -4.5 4.9 7.5 {text:\"\",shadow_radius:0.75f,shadow_strength:4.0f}",
+    "summon minecraft:text_display -2.5 5.05 7.5 {text:\"\",shadow_radius:0.75f,shadow_strength:4.0f}",
+    "summon minecraft:text_display -0.5 5.2 7.5 {text:\"\",shadow_radius:0.75f,shadow_strength:4.0f}",
+    "summon minecraft:text_display 1.5 5.4 7.5 {text:\"\",shadow_radius:0.75f,shadow_strength:4.0f}",
+    "summon minecraft:text_display 3.5 5.6 7.5 {text:\"\",shadow_radius:0.75f,shadow_strength:4.0f}",
+    "summon minecraft:text_display 5.5 5.8 7.5 {text:\"\",shadow_radius:0.75f,shadow_strength:4.0f}",
+    "summon minecraft:text_display 7.5 5.95 7.5 {text:\"\",shadow_radius:0.75f,shadow_strength:4.0f}",
+    "summon minecraft:text_display 9.5 6.2 7.5 {text:\"\",shadow_radius:0.75f,shadow_strength:4.0f}",
+    "summon minecraft:text_display -8.5 4.3 10.5 {text:\"\",shadow_radius:0.75f,shadow_strength:0.5f}",
+    "summon minecraft:text_display -6.5 4.6 10.5 {text:\"\",shadow_radius:0.75f,shadow_strength:0.5f}",
+    "summon minecraft:text_display -4.5 4.9 10.5 {text:\"\",shadow_radius:0.75f,shadow_strength:0.5f}",
+    "summon minecraft:text_display -2.5 5.05 10.5 {text:\"\",shadow_radius:0.75f,shadow_strength:0.5f}",
+    "summon minecraft:text_display -0.5 5.2 10.5 {text:\"\",shadow_radius:0.75f,shadow_strength:0.5f}",
+    "summon minecraft:text_display 1.5 5.4 10.5 {text:\"\",shadow_radius:0.75f,shadow_strength:0.5f}",
+    "summon minecraft:text_display 3.5 5.6 10.5 {text:\"\",shadow_radius:0.75f,shadow_strength:0.5f}",
+    "summon minecraft:text_display 5.5 5.8 10.5 {text:\"\",shadow_radius:0.75f,shadow_strength:0.5f}",
+    "summon minecraft:text_display 7.5 5.95 10.5 {text:\"\",shadow_radius:0.75f,shadow_strength:0.5f}",
+    "summon minecraft:text_display 9.5 6.2 10.5 {text:\"\",shadow_radius:0.75f,shadow_strength:0.5f}",
+    "summon minecraft:text_display -8.5 4.3 13.5 {text:\"\",shadow_radius:1.0f,shadow_strength:10.0f}",
+    "summon minecraft:text_display -6.5 4.6 13.5 {text:\"\",shadow_radius:1.0f,shadow_strength:10.0f}",
+    "summon minecraft:text_display -4.5 4.9 13.5 {text:\"\",shadow_radius:1.0f,shadow_strength:10.0f}",
+    "summon minecraft:text_display -2.5 5.05 13.5 {text:\"\",shadow_radius:1.0f,shadow_strength:10.0f}",
+    "summon minecraft:text_display -0.5 5.2 13.5 {text:\"\",shadow_radius:1.0f,shadow_strength:10.0f}",
+    "summon minecraft:text_display 1.5 5.4 13.5 {text:\"\",shadow_radius:1.0f,shadow_strength:10.0f}",
+    "summon minecraft:text_display 3.5 5.6 13.5 {text:\"\",shadow_radius:1.0f,shadow_strength:10.0f}",
+    "summon minecraft:text_display 5.5 5.8 13.5 {text:\"\",shadow_radius:1.0f,shadow_strength:10.0f}",
+    "summon minecraft:text_display 7.5 5.95 13.5 {text:\"\",shadow_radius:1.0f,shadow_strength:10.0f}",
+    "summon minecraft:text_display 9.5 6.2 13.5 {text:\"\",shadow_radius:1.0f,shadow_strength:10.0f}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
