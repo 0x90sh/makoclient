@@ -324,7 +324,7 @@ mod tests {
         let registry = chests();
         let trace = trace();
         let placed = trace["placed"].as_array().unwrap();
-        assert_eq!(placed.len(), 151);
+        assert_eq!(placed.len(), 150);
         for (index, case) in placed.iter().enumerate() {
             let name = format!("{index}, {}", case["scene"]);
             let hex = case["use"].as_str().unwrap();

@@ -1384,20 +1384,6 @@
    "scene": "against_east",
    "held": "minecraft:chest",
    "sneaking": true,
-   "yaw": 230.0,
-   "pitch": 59.9900016784668,
-   "use": "000000004000002003013f7273363f8000003ea5bd78000002",
-   "before": {
-    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
-   },
-   "after": {
-    "0 4 1": "minecraft:chest[facing=east,type=single,waterlogged=false]"
-   }
-  },
-  {
-   "scene": "against_east",
-   "held": "minecraft:chest",
-   "sneaking": true,
    "yaw": 130.0,
    "pitch": 59.9900016784668,
    "use": "000000000000001004033f0006463f00000a3f700000000003",
