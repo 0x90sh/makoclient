@@ -301,6 +301,9 @@ impl InventoryState {
             && (p.container_id == 0 || open.id == p.container_id)
         {
             self.open_container = None;
+            // What the window held on the cursor goes with it: the server puts the stack into the
+            // inventory and says nothing about the cursor (`1.21.11-panel-clicks`).
+            self.cursor = Slot::empty();
             self.trades.clear();
             self.selected_trade = None;
             return true;
@@ -1264,11 +1267,14 @@ mod tests {
             kind: 0,
             title: Nbt::String("Hopper".into()),
         });
+        // The next window starts with nothing on the cursor.
+        world.inventory.cursor = item(12, 5);
         assert!(
             world
                 .inventory
                 .close_container(&CloseContainer { container_id: 4 })
         );
+        assert!(world.inventory.cursor.is_empty());
 
         world.inventory.apply_cooldown(&Cooldown {
             cooldown_group: "minecraft:ender_pearl".into(),

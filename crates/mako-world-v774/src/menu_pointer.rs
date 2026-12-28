@@ -186,6 +186,10 @@ impl MenuPointer {
         let on_slot = slot >= 0;
         if self.double && on_slot && button == 0 && layout.can_pick_up_all_from(slot as usize) {
             self.double = false;
+            // With a stack on the cursor the second press began a drag, which ends here: the next
+            // press is one of its own (`1.21.11-panel-clicks/17_after_double_own`).
+            self.dragging = false;
+            self.drag_slots.clear();
             let mut out = Vec::new();
             if shift {
                 if !self.last_quick_moved.is_empty() {
