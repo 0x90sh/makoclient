@@ -16,7 +16,10 @@ use mako_protocol::v774::play::serverbound::{CLIENT_COMMAND_RESPAWN, ClientComma
 use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, World};
 
 use crate::bot::route::{Frame, Route};
+use crate::game_options::GameOptions;
 use crate::net::Target;
+use crate::v774_controls::Controls;
+use crate::v774_game::mouse_look::MouseLook;
 use crate::v774_game::{NetMessage, VERSION_ID, spawn_network};
 use crate::v774_join;
 use crate::v774_player::{Key, LocalPlayer, Outgoing};
@@ -68,8 +71,8 @@ fn mouse_step() -> f32 {
     MOUSE_DEGREES_PER_COUNT * f * f * f * 8.0
 }
 
-fn counts(degrees: f32) -> f32 {
-    (degrees / mouse_step()).round()
+fn counts(degrees: f32) -> f64 {
+    f64::from((degrees / mouse_step()).round())
 }
 
 const RIDE_TRACE_TICKS: u32 = 12;
@@ -77,6 +80,8 @@ const RIDE_TRACE_TICKS: u32 = 12;
 struct Bot {
     world: World,
     local: LocalPlayer,
+    controls: Controls,
+    look: MouseLook,
     outgoing: Vec<Outgoing>,
     name: String,
     attack_down: bool,
@@ -98,6 +103,8 @@ impl Bot {
         Self {
             world: World::new(Dimension::OVERWORLD),
             local: LocalPlayer::new(),
+            controls: Controls::new(&GameOptions::default()),
+            look: MouseLook::default(),
             outgoing: Vec::new(),
             name,
             attack_down: false,
@@ -177,9 +184,11 @@ impl Bot {
         if yaw_delta == 0.0 && pitch_delta == 0.0 {
             return;
         }
-        let step = mouse_step();
-        self.local
-            .turn(counts(yaw_delta) * step, counts(pitch_delta) * step);
+        // Two reports, as a mouse sends several between two frames.
+        let (dx, dy) = (counts(yaw_delta), counts(pitch_delta));
+        self.look.add(dx, 0.0);
+        self.look.add(0.0, dy);
+        self.look.turn(&self.controls, 1.0, &mut self.local);
     }
 
     /// The server's side of a dig, next to the `dig trace sent` lines.

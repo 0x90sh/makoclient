@@ -10,6 +10,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.OptionInstance;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.glfw.GLFWCursorPosCallback;
+import org.lwjgl.glfw.GLFWMouseButtonCallback;
 
 /**
  * Feeds mouse reports between two frames, through the real cursor callback, and writes down where the
@@ -35,7 +36,9 @@ final class LookRecorder {
 		double[][] events = new double[0][];
 		/** A key pressed after them, as a GLFW key code. */
 		Integer key;
-		/** More reports after the key. */
+		/** A mouse button pressed and let go after them, as a GLFW button code. */
+		Integer button;
+		/** More reports after the key or the button. */
 		double[][] after = new double[0][];
 		/** Makes this frame slow. */
 		int stall_ms;
@@ -87,6 +90,9 @@ final class LookRecorder {
 			if (fed.key != null) {
 				Oracle.pressKey(mc, fed.key);
 			}
+			if (fed.button != null) {
+				click(mc, fed.button);
+			}
 			report(mc, fed.after);
 			if (fed.stall_ms > 0) {
 				try {
@@ -128,6 +134,17 @@ final class LookRecorder {
 			callback.invoke(handle, x, y);
 		}
 		GLFW.glfwSetCursorPosCallback(handle, callback);
+	}
+
+	private static void click(Minecraft mc, int button) {
+		long handle = mc.getWindow().handle();
+		GLFWMouseButtonCallback callback = GLFW.glfwSetMouseButtonCallback(handle, null);
+		if (callback == null) {
+			throw new IllegalStateException("no mouse button callback");
+		}
+		callback.invoke(handle, button, GLFW.GLFW_PRESS, 0);
+		callback.invoke(handle, button, GLFW.GLFW_RELEASE, 0);
+		GLFW.glfwSetMouseButtonCallback(handle, callback);
 	}
 
 	private static String bits(float value) {

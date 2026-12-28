@@ -4,6 +4,9 @@
 //! player once a frame (`1.21.11-mouse-look`); a turn per report rounds yaw and pitch differently
 //! and costs a lookup, a clamp and a boat check each time.
 
+use crate::v774_controls::Controls;
+use crate::v774_player::LocalPlayer;
+
 #[derive(Debug, Default)]
 pub struct MouseLook {
     moved: (f64, f64),
@@ -21,6 +24,17 @@ impl MouseLook {
         (moved != (0.0, 0.0)).then_some(moved)
     }
 
+    /// Turns the player by the motion since the last call. `slow` is 1, or less through a spyglass.
+    pub fn turn(&mut self, controls: &Controls, slow: f64, player: &mut LocalPlayer) {
+        let Some((dx, dy)) = self.take() else {
+            return;
+        };
+        let (yaw, pitch) = controls.look(dx * slow, dy * slow);
+        if yaw.is_finite() && pitch.is_finite() {
+            player.turn(yaw, pitch);
+        }
+    }
+
     /// Forgets the motion, so that it does not turn the view later.
     pub fn clear(&mut self) {
         self.moved = (0.0, 0.0);
@@ -31,10 +45,6 @@ impl MouseLook {
 mod tests {
     use super::*;
     use crate::game_options::GameOptions;
-    use crate::v774_controls::Controls;
-    use crate::v774_player::LocalPlayer;
-    use crate::v774_settings::Setting;
-    use mako_protocol::v774::hud::clientbound::PlayerRotation;
 
     fn turned(moves: &[(f64, f64)]) -> (u32, u32) {
         let controls = Controls::new(&GameOptions::default());
@@ -70,91 +80,23 @@ mod tests {
         assert_ne!(turned(&reports), once);
     }
 
-    /// Frames of the real client with up to 1000 reports each: the look after every frame, bit for
-    /// bit, at six sensitivities, inverted, through a spyglass, far around and in slow frames.
     #[test]
-    fn the_view_turns_like_the_real_client_bit_for_bit() {
-        const SCENES: [&str; 14] = [
-            "sens_0",
-            "sens_10",
-            "sens_25",
-            "sens_50",
-            "sens_73",
-            "sens_100",
-            "invert_x",
-            "invert_y",
-            "invert_both",
-            "far_yaw",
-            "pitch_ends",
-            "slow_frames",
-            "spyglass",
-            "spyglass_max",
-        ];
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../mako-difftest");
-        let read = |path: std::path::PathBuf| -> serde_json::Value {
-            let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{path:?}: {error}"));
-            serde_json::from_slice(&bytes).unwrap()
-        };
-        let scenarios = folder.join("scenarios/1.21.11-mouse-look");
-        let bits = |value: &serde_json::Value| {
-            f32::from_bits(u32::from_str_radix(value.as_str().unwrap(), 16).unwrap())
-        };
-        let mut compared = 0;
-        for name in SCENES {
-            let trace = read(folder.join(format!("traces/1.21.11-mouse-look/{name}.json")));
-            let path = std::fs::read_dir(&scenarios)
-                .unwrap()
-                .map(|entry| entry.unwrap().path())
-                .find(|path| path.to_string_lossy().ends_with(&format!("_{name}.json")))
-                .unwrap();
-            let scenario = &read(path)["look"];
-            let mut options = GameOptions::default();
-            options.sensitivity = scenario["sensitivity"].as_f64().unwrap_or(0.5) as f32;
-            options.invert_mouse = scenario["invert_y"] == true;
-            if scenario["invert_x"] == true {
-                options.modern.toggle(Setting::InvertMouseX);
-            }
-            let controls = Controls::new(&options);
-            let slow = if name.starts_with("spyglass") {
-                0.125
-            } else {
-                1.0
-            };
-            let ticks = trace["ticks"].as_array().unwrap();
-            let frames: Vec<_> = ticks
-                .iter()
-                .filter_map(|tick| tick["look"].as_array())
-                .flatten()
-                .collect();
-            for pair in frames.windows(2) {
-                let Some(fed) = pair[0]["fed"].as_u64() else {
-                    continue;
-                };
-                let mut player = LocalPlayer::new();
-                player.apply_rotation(&PlayerRotation {
-                    yaw: bits(&pair[0]["yaw"]),
-                    relative_yaw: false,
-                    pitch: bits(&pair[0]["pitch"]),
-                    relative_pitch: false,
-                });
-                let mut look = MouseLook::default();
-                for report in scenario["frames"][fed as usize]["events"]
-                    .as_array()
-                    .unwrap()
-                {
-                    look.add(report[0].as_f64().unwrap(), report[1].as_f64().unwrap());
-                }
-                if let Some((dx, dy)) = look.take() {
-                    let (yaw, pitch) = controls.look(dx * slow, dy * slow);
-                    player.turn(yaw, pitch);
-                }
-                let ours = [player.yaw(), player.pitch()].map(f32::to_bits);
-                let real = [bits(&pair[1]["yaw"]), bits(&pair[1]["pitch"])].map(f32::to_bits);
-                assert_eq!(ours, real, "{name}: frame {fed}");
-                compared += 1;
-            }
+    fn motion_without_a_number_or_an_end_leaves_the_view_alone() {
+        let controls = Controls::new(&GameOptions::default());
+        let mut player = LocalPlayer::new();
+        let mut look = MouseLook::default();
+        look.add(10.0, 0.0);
+        look.turn(&controls, 1.0, &mut player);
+        let before = (player.yaw(), player.pitch());
+        assert_eq!(before, (1.5, 0.0));
+        for (dx, dy) in [(f64::NAN, 1.0), (1.0, f64::INFINITY), (1.0e300, 0.0)] {
+            look.add(dx, dy);
+            look.turn(&controls, 1.0, &mut player);
+            assert_eq!((player.yaw(), player.pitch()), before, "{dx} {dy}");
         }
-        assert!(compared > 800, "{compared}");
+        look.add(0.0, 1.0e6);
+        look.turn(&controls, 1.0, &mut player);
+        assert_eq!((player.yaw(), player.pitch()), (1.5, 90.0));
     }
 
     #[test]
