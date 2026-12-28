@@ -5135,15 +5135,15 @@ varying vec2 uv; uniform sampler2D colortex5; void main() { gl_FragColor = textu
         });
         let camera = Camera::new(Vec3::new(8.5, 64.6, 12.5), 0.0, 0.0);
         let mut mesh = StaticMesh::default();
-        let mut normals = Vec::new();
-        builder.build_static_with_normals(
+        builder.build_static(
             &world,
-            (&mut mesh, &mut normals),
+            &mut mesh,
             (camera.position.to_array(), glam::IVec3::ZERO),
             (None, |_: mako_assets::SheetRect, _: &Image| false),
             |_, _| None,
         );
-        assert_eq!(mesh.opaque.len(), 36 * 3);
+        assert_eq!(mesh.opaque.len(), 24 * 3);
+        let normals = quad_normals(&mesh.opaque);
         renderer.set_tile_mesh(&mesh);
 
         let vertex = "#version 120

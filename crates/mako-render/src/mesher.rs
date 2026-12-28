@@ -1309,7 +1309,7 @@ mod tests {
         let mut mesher = Mesher::new();
         let stock = mesher.mesh_section(&w, pos);
         assert_eq!(stock.blocks.capacity(), 0);
-        assert!(mesher.blocks.is_none());
+        assert!(mesher.ids.is_none());
         mesher.set_block_ids(true);
         let mut m = mesher.mesh_section(&w, pos);
         assert_eq!(m.blocks.len(), m.quad_count());
@@ -1329,7 +1329,7 @@ mod tests {
         m.blocks.clear();
         assert_eq!(stock, m);
         mesher.set_block_ids(false);
-        assert!(mesher.blocks.is_none());
+        assert!(mesher.ids.is_none());
         assert_eq!(stock, mesher.mesh_section(&w, pos));
     }
 

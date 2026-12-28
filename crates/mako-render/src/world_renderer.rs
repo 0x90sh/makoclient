@@ -2647,10 +2647,6 @@ impl WorldRenderer {
         }
     }
 
-    fn page_buffer(&self, page: u32) -> Option<&wgpu::Buffer> {
-        self.pages.get(page as usize)?.buffer.as_ref()
-    }
-
     fn open_pages(&self) -> usize {
         self.pages.iter().filter(|p| p.buffer.is_some()).count()
     }
