@@ -146,7 +146,7 @@ pub fn grip(using: Option<SpearUse>, stab: Option<f32>, left: bool) -> Mat4 {
         let tilt = Mat4::from_rotation_x((-70.0 * raised * held).to_radians());
         let turn = Mat4::from_rotation_y((side * 90.0 * raised * (1.0 - steady)).to_radians());
         Mat4::from_translation(Vec3::new(0.0, 0.0, -0.38 * shift))
-            * turned_about(Vec3::new(side * 0.031, 0.097, -0.5), tilt * turn)
+            * turned_about(Vec3::new(side / 16.0, 0.097, -0.5), tilt * turn)
     } else if let Some(progress) = stab {
         let [_, forward, rest] = stab_parts(progress);
         let tipped = forward * forward - rest;
@@ -232,7 +232,11 @@ mod tests {
     fn the_fist_turns_a_spear_like_the_recorded_ones() {
         let fist = Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2)
             * Mat4::from_rotation_y(std::f32::consts::PI);
-        let near = |ours: Mat4, real: [f32; 3], what: f32| {
+        let near = |ours: Mat4, real: [f32; 3], left: bool, what: f32| {
+            // The recorded player has slim arms, with the item half a pixel further in.
+            let inward = if left { -0.5 / 16.0 } else { 0.5 / 16.0 };
+            let slim = Mat4::from_translation(Vec3::X * inward);
+            let ours = slim * ours * slim.inverse();
             let ours = (fist.inverse() * ours * fist).w_axis.truncate();
             assert!(
                 ours.distance(Vec3::from_array(real)) < 0.01,
@@ -249,8 +253,13 @@ mod tests {
             (189.8, [0.0, 0.0, 0.0]),
         ] {
             let using = Some(SpearUse { ticks, ..NETHERITE });
-            near(grip(using, None, false), real, ticks);
-            near(grip(using, None, true), [-real[0], real[1], real[2]], ticks);
+            near(grip(using, None, false), real, false, ticks);
+            near(
+                grip(using, None, true),
+                [-real[0], real[1], real[2]],
+                true,
+                ticks,
+            );
         }
         for (progress, real) in [
             (0.124, [0.0, 0.2333, -0.0460]),
@@ -259,7 +268,7 @@ mod tests {
             (0.66, [0.0, 0.5879, -0.4726]),
             (0.753, [0.0, 0.1454, -0.0161]),
         ] {
-            near(grip(None, Some(progress), false), real, progress);
+            near(grip(None, Some(progress), false), real, false, progress);
         }
         let level = fist.inverse()
             * grip(
