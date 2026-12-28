@@ -1924,8 +1924,9 @@ mod tests {
         assert_eq!(sideways, 2, "{turned:?}");
     }
 
+    /// The way a held face looks: its corners go round against it.
     fn cross_of(corners: &[[f32; 3]; 4]) -> [f32; 3] {
-        cross(sub(corners[1], corners[0]), sub(corners[2], corners[0]))
+        cross(sub(corners[2], corners[0]), sub(corners[1], corners[0]))
     }
 
     /// `1.21.11-shots-carried/state_tints` (oracle run 52306416297).
