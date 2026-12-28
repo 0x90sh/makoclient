@@ -130,6 +130,10 @@ fn the_loops_of_the_biomes_come_and_go_as_in_the_real_game() -> Result {
 struct Pool;
 
 impl CollisionWorld for Pool {
+    fn is_loaded(&self, _: i32, _: i32) -> bool {
+        true
+    }
+
     fn block_physics(&self, x: i32, y: i32, z: i32) -> BlockPhysics {
         let kind = match (x, z) {
             (2, 0) if COLUMN.contains(&y) => BlockKind::BubbleColumnUp,
