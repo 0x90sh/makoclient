@@ -52,51 +52,59 @@ chat /setblock 260 67 -160 tripwire
 10
 chat /tp Bot 201.5 67 -159.5 -90 0
 30
-1 slot=0 pitch=33 rclick
+3 slot=0 pitch=33
+1 rclick
 6 forward
 6
-1 slot=1 pitch=17
 chat /tp Bot 201.5 67 -159.5 -90 0
 30
-1 slot=1 pitch=17 rclick
+3 slot=1 pitch=17
+1 rclick
 12 forward sprint pitch=0
 12 forward left
 12 forward right jump
 chat /tp Bot 211.5 67 -159.5 -90 0
 30
-1 slot=2 pitch=33 rclick
+3 slot=2 pitch=33
+1 rclick
 30 forward sprint pitch=0
 5
 chat /tp Bot 221.5 67 -159.5 -90 0
 30
-1 slot=3 pitch=33 rclick
+3 slot=3 pitch=33
+1 rclick
 30 forward sprint pitch=0
 5
 chat /tp Bot 231.5 67 -159.5 -90 0
 30
-1 slot=4 pitch=33 rclick
+3 slot=4 pitch=33
+1 rclick
 15 forward pitch=0
 15 forward jump
 5
 chat /tp Bot 241.5 67 -159.5 -90 0
 30
-1 slot=5 pitch=33 rclick
+3 slot=5 pitch=33
+1 rclick
 15 forward pitch=0
 15 forward sprint jump
 10
 chat /tp Bot 251.5 67 -159.5 -90 0
 30
-1 slot=6 pitch=33 rclick
+3 slot=6 pitch=33
+1 rclick
 25 forward pitch=0
 5
 chat /tp Bot 257.5 67 -159.5 -90 0
 30
-1 slot=7 pitch=33 rclick
+3 slot=7 pitch=33
+1 rclick
 25 forward pitch=0
 5
 chat /tp Bot 265.5 67 -159.5 -90 0
 30
-1 slot=8 pitch=33 rclick
+3 slot=8 pitch=33
+1 rclick
 15 forward pitch=0
 15 forward sprint jump
 10
