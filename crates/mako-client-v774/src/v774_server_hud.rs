@@ -19,7 +19,7 @@ use mako_protocol::v774::hud::NumberFormat;
 use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::nbt::Nbt;
-use mako_render::entities::{LabelLine, NAME_TAG_SCALE, label_lift};
+use mako_render::entities::{NAME_TAG_SCALE, label_lift};
 use mako_render::{Camera, Color, EntityMesh, LabelStyle, TextStyle, Ui, Weight, rgb, rgba};
 use mako_world::SkinModel;
 use mako_world_v774::sizes::{baby_hitbox_scale, baby_metadata_index, entity_size};
@@ -91,6 +91,9 @@ const BOSS_LERP_SECONDS: f32 = 0.1;
 
 const NAME_TAG_RANGE: f64 = 64.0;
 const SNEAKING_NAME_TAG_RANGE: f64 = 32.0;
+/// The letters of a sneaking player and of a name behind a wall are half as strong (measured on
+/// black: 130 of 255, `1.21.11-sneak-names`); 1.8.9 has an eighth.
+const FAINT_NAME: f32 = 128.0 / 255.0;
 const BELOW_NAME_RANGE: f64 = 10.0;
 const NAME_TAG_LIFT: f64 = 0.5;
 // Vanilla 1.21 draws name tags at 0.025 blocks a pixel.
@@ -1583,9 +1586,10 @@ pub struct TagScene<'a> {
     pub lighting: mako_render::Lighting,
 }
 
-/// The colour with the light at an entity's cell multiplied in.
-fn lit([r, g, b, a]: [f32; 4], light: [f32; 3]) -> [f32; 4] {
-    [r * light[0], g * light[1], b * light[2], a]
+/// The block light on a name in view. A standing player's never has less than 2: at night it shows
+/// as (88, 80, 125), a sneaking one's as the place is lit (`1.21.11-sneak-names`).
+fn name_glow(block: u8, sneaking: bool) -> u8 {
+    if sneaking { block } else { block.max(2) }
 }
 
 /// Name tags above players and named mobs, drawn with the jar's
@@ -1728,6 +1732,8 @@ impl NameTags {
         let style = LabelStyle {
             scale: scene.style.scale * TAG_SCALE,
             modern_box: true,
+            faint: FAINT_NAME,
+            fog_behind_walls: false,
             ..scene.style
         };
         let mut shown = 0usize;
@@ -1819,8 +1825,9 @@ impl NameTags {
                 let (x, y, z) = (cell(feet.x, 0.0), cell(feet.y, 1.0), cell(feet.z, 0.0));
                 let sky = world.sky_light(x, y, z).unwrap_or(15);
                 let block = world.block_light(x, y, z).unwrap_or(0);
-                scene.lighting.light(sky, block)
+                scene.lighting.light(sky, name_glow(block, sneaking))
             };
+            let style = LabelStyle { light, ..style };
             let mut line = anchor.as_vec3() - up * label_lift(sneaking, style);
             if let Some((below, width)) = &tag.below
                 && distance < BELOW_NAME_RANGE * BELOW_NAME_RANGE
@@ -1830,12 +1837,8 @@ impl NameTags {
                     (right, up),
                     *width,
                     (
-                        colored_glyphs(&self.font, below)
-                            .map(move |(c, x, color, i)| (c, x, lit(color, light), i)),
-                        span_lines(&self.font, below).map(move |l| LabelLine {
-                            color: lit(l.color, light),
-                            ..l
-                        }),
+                        colored_glyphs(&self.font, below),
+                        span_lines(&self.font, below),
                     ),
                     (sneaking, false),
                     style,
@@ -1847,12 +1850,8 @@ impl NameTags {
                 (right, up),
                 tag.width,
                 (
-                    colored_glyphs(&self.font, &tag.name)
-                        .map(move |(c, x, color, i)| (c, x, lit(color, light), i)),
-                    span_lines(&self.font, &tag.name).map(move |l| LabelLine {
-                        color: lit(l.color, light),
-                        ..l
-                    }),
+                    colored_glyphs(&self.font, &tag.name),
+                    span_lines(&self.font, &tag.name),
                 ),
                 (sneaking, false),
                 style,
@@ -1957,6 +1956,13 @@ mod tests {
             list_order: order,
             show_hat: true,
         }
+    }
+
+    #[test]
+    fn only_a_standing_players_name_glows_in_the_dark() {
+        let glow = |sneaking| [0, 1, 2, 7].map(|block| name_glow(block, sneaking));
+        assert_eq!(glow(false), [2, 2, 2, 7]);
+        assert_eq!(glow(true), [0, 1, 2, 7]);
     }
 
     #[test]

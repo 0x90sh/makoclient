@@ -2059,7 +2059,14 @@ impl EntityMesh {
         } else {
             Layer::SeeThrough
         };
+        // The shader leaves a negative alpha without fog.
+        let behind = if sneaking || style.fog_behind_walls {
+            1.0
+        } else {
+            -1.0
+        };
         if style.background {
+            let [r, g, b, a] = LABEL_BACKGROUND;
             let (x0, x1, y1) = if style.modern_box {
                 (
                     -(width + badge_width) / 2.0 - 1.0,
@@ -2073,52 +2080,70 @@ impl EntityMesh {
                 background,
                 rect(x0, -1.0, x1, y1),
                 [[0.0; 2]; 4],
-                LABEL_BACKGROUND,
+                [r, g, b, a * behind],
                 [0.0, 0.0],
             );
         }
+        let faint_alpha = style.faint * behind;
         let faint = if sneaking {
             Layer::Label
         } else {
             Layer::SeeThrough
         };
         let left = -half + badge_width;
-        let shadowed = glyphs.clone().map(|(code, x, [r, g, b, a], italic)| {
-            (
-                code,
-                x,
-                [
-                    r * LABEL_SHADOW_FACTOR,
-                    g * LABEL_SHADOW_FACTOR,
-                    b * LABEL_SHADOW_FACTOR,
-                    a,
-                ],
-                italic,
-            )
-        });
+        let lit = move |[r, g, b, a]: Color, light: [f32; 3]| {
+            [r * light[0], g * light[1], b * light[2], a]
+        };
+        let faint_light = if sneaking { style.light } else { [1.0; 3] };
+        let glyphs_in = move |light: [f32; 3]| {
+            let glyphs = glyphs.clone();
+            glyphs.map(move |(code, x, color, italic)| (code, x, lit(color, light), italic))
+        };
+        let lines_in = move |light: [f32; 3]| {
+            let lines = lines.clone();
+            lines.map(move |line| LabelLine {
+                color: lit(line.color, light),
+                ..line
+            })
+        };
+        let shadowed = |light: [f32; 3]| {
+            glyphs_in(light).map(|(code, x, [r, g, b, a], italic)| {
+                (
+                    code,
+                    x,
+                    [
+                        r * LABEL_SHADOW_FACTOR,
+                        g * LABEL_SHADOW_FACTOR,
+                        b * LABEL_SHADOW_FACTOR,
+                        a,
+                    ],
+                    italic,
+                )
+            })
+        };
         if badge.is_some() {
-            self.badge(faint, &rect, -half, LABEL_FAINT_ALPHA, badge);
+            self.badge(faint, &rect, -half, faint_alpha, badge);
         }
         if style.shadow {
             self.text(
                 faint,
                 &below,
                 left + 1.0,
-                shadowed.clone(),
-                LABEL_FAINT_ALPHA,
+                shadowed(faint_light),
+                faint_alpha,
             );
         }
-        self.text(faint, &rect, left, glyphs.clone(), LABEL_FAINT_ALPHA);
-        self.lines(faint, &rect, left, lines.clone(), LABEL_FAINT_ALPHA);
+        self.text(faint, &rect, left, glyphs_in(faint_light), faint_alpha);
+        self.lines(faint, &rect, left, lines_in(faint_light), faint_alpha);
         if !sneaking {
             if badge.is_some() {
                 self.badge(Layer::Label, &rect, -half, 1.0, badge);
             }
             if style.shadow {
-                self.text(Layer::Label, &below, left + 1.0, shadowed, 1.0);
+                self.text(Layer::Label, &below, left + 1.0, shadowed(style.light), 1.0);
             }
-            self.text(Layer::Label, &rect, left, glyphs, 1.0);
-            self.lines(Layer::Label, &rect, left, lines, 1.0);
+            self.text(Layer::Label, &rect, left, glyphs_in(style.light), 1.0);
+            self.lines(Layer::Label, &rect, left, lines_in(style.light), 1.0);
         }
     }
 
@@ -2475,6 +2500,12 @@ pub struct LabelStyle {
     /// The 1.21.11 box: one unit of padding either side of the exact text width and one unit
     /// more below (measured on the real client), where 1.8.9 pads the halved width.
     pub modern_box: bool,
+    /// How strong the letters of a sneaking player are, and of a name behind a wall.
+    pub faint: f32,
+    /// The light on what is in view. A name behind a wall is not darkened by it.
+    pub light: [f32; 3],
+    /// Whether fog, also that of Blindness and Darkness, hides a name behind a wall.
+    pub fog_behind_walls: bool,
 }
 
 impl Default for LabelStyle {
@@ -2484,6 +2515,9 @@ impl Default for LabelStyle {
             shadow: false,
             scale: 1.0,
             modern_box: false,
+            faint: LABEL_FAINT_ALPHA,
+            light: [1.0; 3],
+            fog_behind_walls: true,
         }
     }
 }
@@ -4832,6 +4866,72 @@ mod tests {
         assert_eq!(faint.color, [1.0, 0.0, 0.0, LABEL_FAINT_ALPHA]);
         let solid = mesh.batches[Layer::Label as usize].vertices.last().unwrap();
         assert_eq!(solid.color, [1.0, 0.0, 0.0, 1.0]);
+    }
+
+    /// 1.21.11 at night: a name in view takes the light, one behind a wall does not, one of a
+    /// sneaking player does (`1.21.11-sneak-names`, oracle run 52202061926).
+    #[test]
+    fn the_light_falls_on_the_letters_in_view() {
+        let night = [0.2, 0.2, 0.4];
+        let letters = |sneaking: bool, layer: Layer| {
+            let mut mesh = EntityMesh::default();
+            mesh.label_styled(
+                Vec3::ZERO,
+                (Vec3::X, Vec3::Y),
+                8.0,
+                (
+                    [(b'a', 0.0, [1.0, 0.5, 1.0, 1.0], false)].into_iter(),
+                    std::iter::empty(),
+                ),
+                (sneaking, false),
+                LabelStyle {
+                    faint: 0.5,
+                    light: night,
+                    ..LabelStyle::default()
+                },
+            );
+            let vertices = &mesh.batches[layer as usize].vertices;
+            vertices.last().map(|vertex| vertex.color)
+        };
+        assert_eq!(
+            letters(false, Layer::SeeThrough),
+            Some([1.0, 0.5, 1.0, 0.5])
+        );
+        assert_eq!(letters(false, Layer::Label), Some([0.2, 0.1, 0.4, 1.0]));
+        assert_eq!(letters(true, Layer::Label), Some([0.2, 0.1, 0.4, 0.5]));
+        assert_eq!(letters(true, Layer::SeeThrough), None);
+    }
+
+    /// Blindness hides a name in view at 5 blocks, but one behind a wall not even at 20
+    /// (`1.21.11-name-fog`, oracle run 52208598649).
+    #[test]
+    fn only_a_name_behind_a_wall_is_marked_to_take_no_fog() {
+        let alphas = |sneaking: bool, fog_behind_walls: bool| {
+            let mut mesh = EntityMesh::default();
+            mesh.label_styled(
+                Vec3::ZERO,
+                (Vec3::X, Vec3::Y),
+                8.0,
+                (
+                    [(b'a', 0.0, [1.0; 4], false)].into_iter(),
+                    std::iter::empty(),
+                ),
+                (sneaking, false),
+                LabelStyle {
+                    faint: 0.5,
+                    fog_behind_walls,
+                    ..LabelStyle::default()
+                },
+            );
+            [Layer::SeeThrough, Layer::DepthOnly, Layer::Label].map(|layer| {
+                let vertices = &mesh.batches[layer as usize].vertices;
+                let first = vertices.chunks(4).map(|quad| quad[0].color[3]);
+                first.collect::<Vec<f32>>()
+            })
+        };
+        assert_eq!(alphas(false, false), [vec![-0.25, -0.5], vec![], vec![1.0]]);
+        assert_eq!(alphas(false, true), [vec![0.25, 0.5], vec![], vec![1.0]]);
+        assert_eq!(alphas(true, false), [vec![], vec![0.25], vec![0.5]]);
     }
 
     #[test]
