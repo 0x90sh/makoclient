@@ -30,6 +30,7 @@ mod skin_parts;
 pub(super) mod trims;
 mod using;
 pub(super) mod vehicles;
+pub mod villager_hats;
 pub mod visibility;
 pub(crate) mod worn_head;
 
@@ -1651,6 +1652,7 @@ pub struct EntitiesV774Client {
     own_cape_step: f32,
     tremble: enderman::Tremble,
     fine: fine_cells::FineCells,
+    pub villager_hats: villager_hats::VillagerHats,
     passive: passive::Passive,
     pub motions: Motions,
     /// The entity the camera sits in, which is not drawn.
@@ -4350,8 +4352,25 @@ impl EntitiesV774Client {
         if let Some(overlay) = mob_overlay_slot(index).filter(|_| shown || model.name == BREEZE) {
             if model.name == "minecraft:zombie_villager" {
                 let (kind, profession, level) = villager_data(entity);
+                self.armour_quads.clear();
+                let hat = self.villager_hats.biome_shows(true, kind, profession);
+                self.armour_quads.extend(
+                    self.quads
+                        .iter()
+                        .filter(|quad| hat || !quad.is_on_villagers_head()),
+                );
+                let biome = zombie_villager_type_slot(kind);
+                mesh.push(
+                    &self.armour_quads,
+                    true,
+                    biome,
+                    tex_size,
+                    brightness,
+                    pose.hurt,
+                );
+                // The young have no work, but the hat of it takes away that of the biome.
+                let profession = if baby { 0 } else { profession };
                 let layers = [
-                    Some(zombie_villager_type_slot(kind)),
                     zombie_villager_profession_slot(profession),
                     zombie_villager_level_slot(profession, level),
                 ];
@@ -4426,15 +4445,10 @@ impl EntitiesV774Client {
             }
         }
         if model.name == "minecraft:villager" && shown {
-            let (kind, profession, level) = match entity.metadata.get(&18) {
-                Some(EntityDataValue::VillagerData {
-                    kind,
-                    profession,
-                    level,
-                }) => (*kind, *profession, *level),
-                _ => (VILLAGER_PLAINS_INDEX as i32, 0, 1),
-            };
-            villager_layer_quads(&self.part_mats.0, 0.02, &mut self.armour_quads);
+            let (kind, profession, level) = villager_data(entity);
+            let hat = self.villager_hats.biome_shows(false, kind, profession);
+            let profession = if baby { 0 } else { profession };
+            villager_layer_quads(&self.part_mats.0, 0.02, hat, &mut self.armour_quads);
             mesh.push(
                 &self.armour_quads,
                 false,
@@ -4444,7 +4458,7 @@ impl EntitiesV774Client {
                 pose.hurt,
             );
             if let Some(prof_slot) = villager_profession_slot(profession) {
-                villager_layer_quads(&self.part_mats.0, 0.04, &mut self.armour_quads);
+                villager_layer_quads(&self.part_mats.0, 0.04, true, &mut self.armour_quads);
                 mesh.push(
                     &self.armour_quads,
                     false,
@@ -4455,7 +4469,7 @@ impl EntitiesV774Client {
                 );
             }
             if let Some(level_slot) = villager_level_slot(profession, level) {
-                villager_layer_quads(&self.part_mats.0, 0.06, &mut self.armour_quads);
+                villager_layer_quads(&self.part_mats.0, 0.06, true, &mut self.armour_quads);
                 mesh.push(
                     &self.armour_quads,
                     false,

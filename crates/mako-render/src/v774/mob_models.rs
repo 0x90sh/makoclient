@@ -481,9 +481,12 @@ static PIG_PARTS: [MobPart; 6] = [
 
 const VILLAGER_HEAD: [Cube; 1] = [c([0.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0])];
 const VILLAGER_NOSE: [Cube; 1] = [c([24.0, 0.0], [-1.0, -1.0, -6.0], [2.0, 4.0, 2.0])];
+/// The robe of villagers, illagers and witches. Its height and growth are fitted to pictures of ten kinds from
+/// behind (`1.21.11-shots-villagers`, oracle run 52345046681); it ends in the last row of the texture.
+const VILLAGER_ROBE: Cube = c([0.0, 38.0], [-4.0, 0.0, -3.0], [8.0, 20.0, 6.0]);
 const VILLAGER_BODY: [Cube; 2] = [
     c([16.0, 20.0], [-4.0, 0.0, -3.0], [8.0, 12.0, 6.0]),
-    c([0.0, 38.0], [-4.0, 0.0, -3.0], [8.0, 18.0, 6.0]).grow(0.5),
+    VILLAGER_ROBE.grow(0.5),
 ];
 const VILLAGER_ARMS: [Cube; 3] = [
     c([44.0, 22.0], [-8.0, -2.0, -2.0], [4.0, 8.0, 4.0]),
@@ -900,7 +903,7 @@ pub const MOB_MODELS: [MobModel; 47] = [
         "minecraft:zombie_villager",
         "assets/minecraft/textures/entity/zombie_villager/zombie_villager.png",
         [64, 64],
-        0.9375,
+        1.0,
         &ZOMBIE_VILLAGER_PARTS,
     )
     .with_baby(Baby::Biped)
@@ -2082,49 +2085,38 @@ pub(super) fn baby_matrices(style: Baby) -> Option<(Mat4, Mat4)> {
 
 pub const VILLAGER_TEX_SIZE: [u32; 2] = [64, 64];
 
+/// The clothes on the head of a villager and a zombie villager: on its skin, the hat over it and the brim.
+const VILLAGER_HEAD_LAYER: Cube = c([0.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0]);
+const VILLAGER_HAT_LAYER: Cube = c([32.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0]);
+const VILLAGER_BRIM_LAYER: Cube = c([30.0, 47.0], [-8.0, -8.0, -6.0], [16.0, 16.0, 1.0]);
+
 /// Clothing overlay quads (biome type, profession, level badge) on a villager's
-/// part matrices from [`MobModel::quads_and_parts`].
-pub fn villager_layer_quads(mats: &[Mat4; MAX_PARTS], grow: f32, out: &mut Vec<MobQuad>) {
+/// part matrices from [`MobModel::quads_and_parts`]. Without `head` they leave the head bare.
+pub fn villager_layer_quads(
+    mats: &[Mat4; MAX_PARTS],
+    grow: f32,
+    head: bool,
+    out: &mut Vec<MobQuad>,
+) {
     out.clear();
     let inv = [
         1.0 / VILLAGER_TEX_SIZE[0] as f32,
         1.0 / VILLAGER_TEX_SIZE[1] as f32,
     ];
-    let head = mats[0];
-    push_cube(
-        out,
-        head,
-        &c([0.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0]).grow(grow),
-        inv,
-        "head",
-        false,
-        false,
-    );
-    push_cube(
-        out,
-        head,
-        &c([32.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0]).grow(0.5 + grow),
-        inv,
-        "head",
-        false,
-        false,
-    );
-    push_cube(
-        out,
-        head * Mat4::from_rotation_x(-FRAC_PI_2),
-        &c([30.0, 47.0], [-8.0, -8.0, -6.0], [16.0, 16.0, 1.0]).grow(grow),
-        inv,
-        "head",
-        false,
-        false,
-    );
+    if head {
+        let hat = mats[0];
+        let brim = hat * Mat4::from_rotation_x(-FRAC_PI_2);
+        for (mat, cube) in [
+            (hat, VILLAGER_HEAD_LAYER.grow(grow)),
+            (hat, VILLAGER_HAT_LAYER.grow(0.5 + grow)),
+            (brim, VILLAGER_BRIM_LAYER.grow(grow)),
+        ] {
+            push_cube(out, mat, &cube, inv, "head", false, false);
+        }
+    }
     for (part_index, name, cube) in [
         (2usize, "body", VILLAGER_BODY[0].grow(grow)),
-        (
-            2,
-            "body",
-            c([0.0, 38.0], [-4.0, 0.0, -3.0], [8.0, 18.0, 6.0]).grow(0.5 + grow),
-        ),
+        (2, "body", VILLAGER_ROBE.grow(0.5 + grow)),
         (3, "arms", VILLAGER_ARMS[0].grow(grow)),
         (3, "arms", VILLAGER_ARMS[1].grow(grow)),
         (3, "arms", VILLAGER_ARMS[2].grow(grow)),
@@ -2132,6 +2124,13 @@ pub fn villager_layer_quads(mats: &[Mat4; MAX_PARTS], grow: f32, out: &mut Vec<M
         (5, "left_leg", VILLAGER_LEG_L[0].grow(grow)),
     ] {
         push_cube(out, mats[part_index], &cube, inv, name, false, false);
+    }
+}
+
+impl MobQuad {
+    /// Whether it belongs to the clothes on a zombie villager's head.
+    pub fn is_on_villagers_head(&self) -> bool {
+        matches!(self.part, "head_layer" | "hat_layer" | "brim_layer")
     }
 }
 
@@ -2544,18 +2543,21 @@ static ZOMBIFIED_PIGLIN_PARTS: [MobPart; 8] = [
 const ZV_ARM_L: [Cube; 1] = [c([44.0, 22.0], [-1.0, -2.0, -2.0], [4.0, 12.0, 4.0]).flip()];
 const ZV_ARM_R: [Cube; 1] = [c([44.0, 22.0], [-3.0, -2.0, -2.0], [4.0, 12.0, 4.0])];
 
-const ZV_BODY_LAYER: [Cube; 1] = [c([16.0, 22.0], [-4.0, 0.0, -2.0], [8.0, 12.0, 4.0]).grow(0.1)];
-const ZV_JACKET: [Cube; 1] = [c([0.0, 38.0], [-4.0, 0.0, -3.0], [8.0, 18.0, 6.0]).grow(0.5)];
-const ZV_ARM_R_LAYER: [Cube; 1] = [c([44.0, 22.0], [-3.0, -2.0, -2.0], [4.0, 12.0, 4.0]).grow(0.1)];
-const ZV_ARM_L_LAYER: [Cube; 1] = [c([44.0, 22.0], [-1.0, -2.0, -2.0], [4.0, 12.0, 4.0])
-    .grow(0.1)
-    .flip()];
+// The clothes on trunk, arms, head and legs. 0.01 is chosen, not measured, so that two faces don't fight for the
+// same place; the pictures show no gap, and on the trunk they can't tell 0 from 0.04.
+const ZV_BODY_LAYER: [Cube; 1] = [VILLAGER_BODY[0].grow(0.01)];
+/// It lies closer to the body than a living villager's (same pictures).
+const ZV_JACKET: [Cube; 1] = [VILLAGER_ROBE.grow(0.05)];
+const ZV_ARM_R_LAYER: [Cube; 1] = [ZV_ARM_R[0].grow(0.01)];
+const ZV_ARM_L_LAYER: [Cube; 1] = [ZV_ARM_L[0].grow(0.01)];
 
-const ZV_HEAD_LAYER: [Cube; 1] = [c([0.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0]).grow(0.01)];
-const ZV_HAT_LAYER: [Cube; 1] = [c([32.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0]).grow(0.51)];
-const ZV_BRIM_LAYER: [Cube; 1] = [c([30.0, 47.0], [-8.0, -8.0, -6.0], [16.0, 16.0, 1.0])];
+const ZV_HEAD_LAYER: [Cube; 1] = [VILLAGER_HEAD_LAYER.grow(0.01)];
+const ZV_HAT_LAYER: [Cube; 1] = [VILLAGER_HAT_LAYER.grow(0.51)];
+const ZV_BRIM_LAYER: [Cube; 1] = [VILLAGER_BRIM_LAYER];
+const ZV_LEG_R_LAYER: [Cube; 1] = [VILLAGER_LEG_R[0].grow(0.01)];
+const ZV_LEG_L_LAYER: [Cube; 1] = [VILLAGER_LEG_L[0].grow(0.01)];
 
-static ZOMBIE_VILLAGER_PARTS: [MobPart; 14] = [
+static ZOMBIE_VILLAGER_PARTS: [MobPart; 16] = [
     part("head", &VILLAGER_HEAD, [0.0, 0.0, 0.0]).look(),
     part("nose", &VILLAGER_NOSE, [0.0, -2.0, 0.0]).of(BIPED_HEAD),
     part("body", &[VILLAGER_BODY[0]], [0.0, 0.0, 0.0]),
@@ -2574,6 +2576,12 @@ static ZOMBIE_VILLAGER_PARTS: [MobPart; 14] = [
         .over(),
     part("left_arm_layer", &ZV_ARM_L_LAYER, [0.0, 0.0, 0.0])
         .of(4)
+        .over(),
+    part("right_leg_layer", &ZV_LEG_R_LAYER, [0.0, 0.0, 0.0])
+        .of(5)
+        .over(),
+    part("left_leg_layer", &ZV_LEG_L_LAYER, [0.0, 0.0, 0.0])
+        .of(6)
         .over(),
     part("head_layer", &ZV_HEAD_LAYER, [0.0, 0.0, 0.0])
         .of(BIPED_HEAD)
@@ -4181,7 +4189,6 @@ mod tests {
                     // the feet, so its recorded matrix leaves the scale out.
                     let scale = match record["type"].as_str() {
                         Some("minecraft:husk") => 1.0625,
-                        Some("minecraft:zombie_villager") => 0.9375,
                         Some("minecraft:wither_skeleton") => 1.2,
                         _ => 1.0,
                     };
@@ -5019,8 +5026,54 @@ mod tests {
         let mut mats = [Mat4::IDENTITY; MAX_PARTS];
         villager.quads_and_parts(&pose(), &mut quads, &mut mats);
         let mut layer = Vec::new();
-        villager_layer_quads(&mats, 0.02, &mut layer);
+        villager_layer_quads(&mats, 0.02, true, &mut layer);
         assert_eq!(layer.len(), 10 * 6);
+        // Without the head, its box, the hat and the brim are gone.
+        villager_layer_quads(&mats, 0.02, false, &mut layer);
+        assert_eq!(layer.len(), 7 * 6);
+    }
+
+    /// The layer on the trunk once had the net of another box and lay inside the body.
+    #[test]
+    fn a_zombie_villagers_clothes_lie_around_its_body() {
+        let parts = mob_model("minecraft:zombie_villager").unwrap().parts;
+        let mut layers = 0;
+        for layer in parts {
+            let Some(under) = layer.name.strip_suffix("_layer") else {
+                continue;
+            };
+            let Some(under) = parts.iter().find(|part| part.name == under) else {
+                continue;
+            };
+            let (over, under) = (&layer.cubes[0], &under.cubes[0]);
+            assert_eq!(over.uv, under.uv, "{}", layer.name);
+            assert_eq!(over.size, under.size, "{}", layer.name);
+            assert_eq!(over.origin, under.origin, "{}", layer.name);
+            assert!(over.inflate > under.inflate, "{}", layer.name);
+            layers += 1;
+        }
+        assert_eq!(layers, 6);
+    }
+
+    /// 20 pixels from the neck, half a pixel wider all round, on a zombie villager a twentieth
+    /// (`1.21.11-shots-villagers`, oracle run 52345046681).
+    #[test]
+    fn robes_hang_as_far_down_as_in_the_pictures() {
+        for (name, grown) in [
+            ("minecraft:villager", 0.5),
+            ("minecraft:evoker", 0.5),
+            ("minecraft:zombie_villager", 0.05),
+        ] {
+            let model = mob_model(name).unwrap();
+            let robe = model
+                .parts
+                .iter()
+                .flat_map(|part| part.cubes)
+                .find(|cube| cube.uv == [0.0, 38.0])
+                .unwrap();
+            assert_eq!(robe.origin[1] + robe.size[1], 20.0, "{name}");
+            assert_eq!(robe.inflate, grown, "{name}");
+        }
     }
 
     #[test]

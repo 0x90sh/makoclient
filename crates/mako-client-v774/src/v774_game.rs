@@ -375,6 +375,7 @@ pub struct Assets {
     entity_textures: Vec<SheetCell>,
     /// The cells of the entity sheet that the packs have a finer texture for.
     fine_cells: Vec<(u16, entities::fine_cells::FineCell)>,
+    villager_hats: entities::villager_hats::VillagerHats,
     /// The eighteen default skins (index, 64x64 image) for the tab list's faces.
     default_faces: Vec<(usize, mako_assets::Image)>,
     particle_sheet: mako_assets::Image,
@@ -2220,6 +2221,7 @@ fn load_pictures(
     parts: Parts<'_>,
 ) -> Result<Assets> {
     let (mut entity_textures, default_faces) = load_entity_textures(&mut jar);
+    let villager_hats = entities::villager_hats::VillagerHats::read(&mut jar);
     let mut fine_cells = Vec::new();
     if !packs.is_empty() {
         for (slot, path, size, _) in sheet_textures() {
@@ -2374,6 +2376,7 @@ fn load_pictures(
         locale: "en_us".into(),
         entity_textures,
         fine_cells,
+        villager_hats,
         default_faces,
         particle_sheet,
         glint,
@@ -3134,6 +3137,7 @@ impl Game {
         ) {
             log::warn!("the ground shadow texture was rejected");
         }
+        self.entities.villager_hats = self.assets.villager_hats;
         self.entities.forget_fine_cells();
         for (slot, fine) in &self.assets.fine_cells {
             self.entities.set_fine_cell(*slot, Some(fine.clone()));
@@ -13037,6 +13041,7 @@ mod second_game_tests {
             locale: "en_us".into(),
             entity_textures: Vec::new(),
             fine_cells: Vec::new(),
+            villager_hats: Default::default(),
             default_faces: Vec::new(),
             particle_sheet: picture(1),
             glint: None,
