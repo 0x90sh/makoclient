@@ -1,6 +1,7 @@
 //! The arms of pillagers, vindicators, evokers and illusioners. They fold them as one part, or show two
 //! of their own. Every number was fitted to the recorded parts with size, speed and shift left open
-//! (`1.21.11-model-illagers`, oracle run 52334807539, about 4,000 frames, worst 0.0003 radians).
+//! (`1.21.11-model-illagers`, oracle run 52334807539, about 4,000 frames, worst 0.0003 radians, and
+//! `1.21.11-model-poses`, 52347594060, for the look).
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
@@ -47,7 +48,7 @@ impl IllagerArms {
         let follow = ((1.0 - rest * rest) * PI).sin() * 0.4;
         // Its strike and its casting count 0.6662 a tick, like the steps of all.
         let wave = (pose.age * 0.6662).cos();
-        let pitch = pose.head_pitch.to_radians();
+        let (yaw, pitch) = (pose.head_yaw.to_radians(), pose.head_pitch.to_radians());
         Some(match self {
             Self::Crossed | Self::Hanging => return None,
             Self::Attacks if !pose.holding[usize::from(pose.left_handed)] => Vec3::new(
@@ -73,11 +74,11 @@ impl IllagerArms {
                 let out = if side > 0.0 { 2.670_354 } else { PI * 0.75 };
                 Vec3::new(wave * 0.05, 0.0, side * out)
             }
-            Self::Aims if side > 0.0 => Vec3::new(-FRAC_PI_2, -0.1, 0.0),
-            Self::Aims => Vec3::new(-0.942_477_8, -0.4, FRAC_PI_2),
-            // The arms are those of a right-handed one, whichever hand holds the crossbow.
-            Self::HoldsCrossbow if side > 0.0 => Vec3::new(-1.470_796_3 + pitch, -0.3, 0.0),
-            Self::HoldsCrossbow => Vec3::new(-1.5 + pitch, 0.6, 0.0),
+            // These follow the look, and are those of a right-handed one, whichever hand holds the weapon.
+            Self::Aims if side > 0.0 => Vec3::new(-FRAC_PI_2 + pitch, -0.1 + yaw, 0.0),
+            Self::Aims => Vec3::new(-0.942_477_8 + pitch, -0.4 + yaw, FRAC_PI_2),
+            Self::HoldsCrossbow if side > 0.0 => Vec3::new(-1.470_796_3 + pitch, -0.3 + yaw, 0.0),
+            Self::HoldsCrossbow => Vec3::new(-1.5 + pitch, 0.6 + yaw, 0.0),
             Self::LoadsCrossbow if side > 0.0 => Vec3::new(-0.970_796_3, -0.8, 0.0),
             Self::LoadsCrossbow => Vec3::new(-0.970_796_3, 0.4, 0.0),
         })
