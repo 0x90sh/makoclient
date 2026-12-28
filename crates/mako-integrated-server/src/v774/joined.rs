@@ -1,8 +1,10 @@
 //! Fences, panes, bars, walls and strings reach to the blocks beside them as soon as they or their neighbour
-//! are placed, and grass turns white under snow (`placed_joins_1211.rs`, the real client's answers
-//! next to and under every block state).
+//! are placed, grass turns white under snow, and a note block takes the instrument of what is below
+//! or above it (`placed_joins_1211.rs`, the real client's answers next to, over and under every
+//! block state).
 
 use mako_physics_v774::collision::{classify_block, push_block_boxes};
+use mako_physics_v774::instruments::instrument_over;
 use mako_physics_v774::{Aabb, Direction, is_sturdy, is_tagged, outline};
 use mako_protocol::v774::play::BlockPos;
 use mako_world_v774::position::outline_offset;
@@ -175,6 +177,20 @@ fn is_joined(registry: &BlockRegistry, state: BlockState, key: &str) -> bool {
         .is_some_and(|value| !matches!(value, "false" | "none"))
 }
 
+/// What a note block plays: a head on it speaks for itself, else the block below decides.
+fn instrument(registry: &BlockRegistry, below: BlockState, above: BlockState) -> &'static str {
+    match registry.short_name(above) {
+        Some("skeleton_skull") => "skeleton",
+        Some("wither_skeleton_skull") => "wither_skeleton",
+        Some("zombie_head") => "zombie",
+        Some("player_head") => "custom_head",
+        Some("creeper_head") => "creeper",
+        Some("dragon_head") => "dragon",
+        Some("piglin_head") => "piglin",
+        _ => instrument_over(registry.short_name(below).unwrap_or_default()),
+    }
+}
+
 /// The block at `at`, as it is after the changes in `cells`.
 fn known(
     world: &mut dyn PlacementWorld,
@@ -188,8 +204,8 @@ fn known(
         .or_else(|| world.block(at.x, at.y, at.z))
 }
 
-/// `state` at `at` with its arms to the blocks at `sides`. The block above shapes a wall in any
-/// case, and makes grass white.
+/// `state` at `at` after the blocks at `sides` changed: its arms reach to them. The block above
+/// shapes a wall in any case, and makes grass white.
 fn updated(
     registry: &BlockRegistry,
     tags: Option<&RegistryLookups>,
@@ -198,6 +214,10 @@ fn updated(
     (at, state): (BlockPos, BlockState),
     sides: &[Direction],
 ) -> BlockState {
+    let name = registry.short_name(state);
+    if sides == [Direction::Down] && !matches!(name, Some("note_block" | "pointed_dripstone")) {
+        return state;
+    }
     let above = known(world, cells, beside(at, Direction::Up)).unwrap_or(AIR);
     if registry.property(state, "snowy").is_some() {
         let white = matches!(
@@ -209,7 +229,27 @@ fn updated(
             .with_property(state, "snowy", value)
             .unwrap_or(state);
     }
-    let Some(own) = registry.short_name(state).and_then(kind) else {
+    if name == Some("note_block") {
+        if !sides.contains(&Direction::Down) && !sides.contains(&Direction::Up) {
+            return state;
+        }
+        let below = known(world, cells, beside(at, Direction::Down)).unwrap_or(AIR);
+        return registry
+            .with_property(state, "instrument", instrument(registry, below, above))
+            .unwrap_or(state);
+    }
+    // A hanging dripstone ends where something else is put under it.
+    if name == Some("pointed_dripstone")
+        && sides == [Direction::Down]
+        && registry.property(state, "vertical_direction") == Some("down")
+        && known(world, cells, beside(at, Direction::Down))
+            .is_some_and(|below| registry.short_name(below) != name)
+    {
+        return registry
+            .with_property(state, "thickness", "tip")
+            .unwrap_or(state);
+    }
+    let Some(own) = name.and_then(kind) else {
         return state;
     };
     let mut joined = SIDES.map(|(_, key)| is_joined(registry, state, key));
@@ -232,26 +272,29 @@ fn updated(
 }
 
 /// Joins the placed cells to their neighbours and the neighbours to them. What changes shapes the
-/// block below it in turn.
+/// block below it in turn; of those above it only note blocks and dripstones look down.
 pub(super) fn join(
     registry: &BlockRegistry,
     tags: Option<&RegistryLookups>,
     world: &mut dyn PlacementWorld,
     cells: &mut Vec<(BlockPos, BlockState)>,
 ) {
-    const ALL: [Direction; 4] = [
+    const ALL: [Direction; 6] = [
+        Direction::Up,
         Direction::North,
         Direction::East,
         Direction::South,
         Direction::West,
+        Direction::Down,
     ];
     let placed = cells.len();
     let mut index = 0;
     while index < cells.len() {
         let cell = cells[index];
         if index < placed {
+            change(registry, tags, world, cells, (cell.0, Direction::Up));
             cells[index].1 = updated(registry, tags, world, cells, cell, &ALL);
-            for side in ALL {
+            for (side, _) in SIDES {
                 change(registry, tags, world, cells, (cell.0, side));
             }
         }

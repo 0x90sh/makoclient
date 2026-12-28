@@ -19,6 +19,7 @@ type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 const JOINS: &str = include_str!("../traces/1.21.11-block-place-probe/joins.txt");
 const ITEMS: &str = include_str!("../traces/1.21.11-block-place-probe/items.txt");
 const SIDES: &str = include_str!("../traces/1.21.11-block-place-probe/sides.txt");
+const INSTRUMENTS: &str = include_str!("../traces/1.21.11-block-place-probe/instruments.txt");
 const WALLS: &str = include_str!("../traces/1.21.11-block-place-probe/walls.txt");
 const KINDS: [&str; 4] = [
     "oak_fence",
@@ -411,6 +412,109 @@ fn grass_is_white_under_snow_at_once_as_in_1_21_11() -> Result {
     Ok(())
 }
 
+/// Each line `where|instrument|what`: a note block placed on or under the listed states, one that
+/// stands there already (whatever it played) when stone is placed below or above it, and one when the
+/// listed items are placed there. Stone beside it changes nothing.
+#[test]
+fn a_note_block_takes_its_instrument_at_once_as_in_1_21_11() -> Result {
+    let game = game()?;
+    let blocks: HashMap<&str, &str> = ITEMS
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split('|');
+            Some((fields.next()?, fields.next()?))
+        })
+        .collect();
+    let registry = &game.registry;
+    let harp = registry
+        .state_by_name("minecraft:note_block[instrument=harp,note=0,powered=false]")
+        .ok_or("note block")?;
+    let all: Vec<BlockState> = (0..u32::try_from(registry.state_count())?)
+        .filter(|state| registry.short_name(*state) == Some("note_block"))
+        .collect();
+    let air = registry.default_state("minecraft:air").ok_or("air")?;
+    let after = |block: &str, at: BlockPos, before: BlockState, face: i32| -> Result<_> {
+        let blocks = [(at, before)];
+        let mut world = Few {
+            air,
+            blocks: &blocks,
+        };
+        let click = PlacementClick {
+            clicked: at,
+            target: TARGET,
+            face,
+            cursor: [0.5; 3],
+            yaw: 0.0,
+            pitch: if face == 1 { 60.0 } else { -60.0 },
+            sneaking: false,
+        };
+        let base = registry
+            .default_state(&format!("minecraft:{block}"))
+            .ok_or_else(|| block.to_owned())?;
+        let cells = predict_placement(registry, None, &mut world, base, click)
+            .map(|placement| placement.cells)
+            .unwrap_or_default();
+        let now = |cell: BlockPos| cells.iter().find(|(found, _)| *found == cell);
+        Ok((
+            now(TARGET).map_or(air, |(_, state)| *state),
+            now(at).map_or(before, |(_, state)| *state),
+        ))
+    };
+    let (mut wrong, mut seen) = (Vec::new(), 0);
+    let mut check = |ours: BlockState, before: BlockState, real: &str, what: String| {
+        seen += 1;
+        let expected = registry.with_property(before, "instrument", real);
+        if Some(ours) != expected {
+            let ours = registry.state_name(ours).unwrap_or_default();
+            wrong.push(format!("{what}: ours {ours}, real {real}"));
+        }
+    };
+    for line in INSTRUMENTS.lines() {
+        let fields: Vec<&str> = line.split('|').collect();
+        let [place, real, list] = fields[..] else {
+            return Err(line.into());
+        };
+        let (at, face) = match place {
+            "on" | "stone above" | "item above" => (BELOW, 1),
+            _ => (ABOVE, 0),
+        };
+        match place {
+            "on" | "under" => {
+                for other in states(list)? {
+                    let (own, _) = after("note_block", at, other, face)?;
+                    check(own, harp, real, format!("{place} {other}"));
+                }
+            }
+            "stone above" | "stone below" => {
+                for before in &all {
+                    let (_, now) = after("stone", at, *before, face)?;
+                    check(now, *before, real, format!("{place} {before}"));
+                }
+            }
+            _ => {
+                for item in list.split(' ') {
+                    let block = blocks.get(item).copied().unwrap_or(item);
+                    let (_, now) = after(block, at, harp, face)?;
+                    check(now, harp, real, format!("{place} {item}"));
+                }
+            }
+        }
+    }
+    for before in all {
+        let cells = place(&game, "stone", before)?;
+        let now = cells.iter().find(|(at, _)| *at == NORTH);
+        assert!(now.is_none_or(|(_, state)| *state == before));
+    }
+    assert_eq!(seen, 2 * registry.state_count() + 2 * 1150 + 813 + 933);
+    assert!(
+        wrong.is_empty(),
+        "{} wrong, {:?}",
+        wrong.len(),
+        &wrong[..wrong.len().min(20)]
+    );
+    Ok(())
+}
+
 /// Blocks of which the real client says that no state has anything to stand on at the top of its cell
 /// (`ground.txt`, without the bit 2) are not solid up to there in ours either.
 #[test]
@@ -430,7 +534,8 @@ fn nothing_is_a_whole_cube_that_has_no_top_in_1_21_11() -> Result {
         };
         boxes.clear();
         push_block_boxes(classify_block(&game.registry, state), 0, 0, 0, &mut boxes);
-        if open.contains(name) && boxes.iter().any(|b| b.max_y == 1.0) {
+        // A moving piston has the box of the block it carries.
+        if name != "moving_piston" && open.contains(name) && boxes.iter().any(|b| b.max_y == 1.0) {
             wrong.insert(name);
         }
     }

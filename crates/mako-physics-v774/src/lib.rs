@@ -12,6 +12,7 @@ pub mod dropped;
 pub mod entity_use;
 pub mod falling;
 pub mod hurt;
+pub mod instruments;
 pub mod interact;
 pub mod item_use;
 pub mod math;
