@@ -4578,10 +4578,11 @@ mod tests {
                 let dz = player_z - hit.from[2];
                 let kb = hit_knockback([0.0, dz.signum()], hit.knockback, air == 0);
                 velocity = kb[2];
-                air = 7;
+                air = 8;
             }
             player_z += velocity;
-            velocity *= if air > 0 { 0.91 } else { 0.546 };
+            // The ground slows the first tick, seven in the air follow (ticks 40 to 49 there).
+            velocity *= if matches!(air, 1..=7) { 0.91 } else { 0.546 };
             air = air.saturating_sub(1);
             if velocity.abs() < 0.003 {
                 velocity = 0.0;
