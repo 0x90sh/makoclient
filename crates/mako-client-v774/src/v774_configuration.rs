@@ -4,7 +4,7 @@
 //!
 //! Texts and places are those of the real screens (`conduct_accept`, `reconfigure_screen`,
 //! `connect_held` in `scenarios/1.21.11-network`, 854x480 at GUI scale 2). The keys are those of
-//! `conduct_focus` (oracle run 52337432377).
+//! `conduct_focus` and `conduct_arrows` (oracle runs 52337432377 and 52347593007).
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -367,26 +367,39 @@ impl Waiting {
     pub fn key(&mut self, code: KeyCode, shift: bool, size: (f32, f32)) -> Option<Answer> {
         match code {
             KeyCode::Tab => self.tab(shift, size),
-            KeyCode::ArrowUp | KeyCode::ArrowDown if self.focus == Some(Spot::Text) => {
+            KeyCode::ArrowUp | KeyCode::ArrowDown
+                if self.focus == Some(Spot::Text) && self.scrolls(code, size) =>
+            {
                 self.scroll(if code == KeyCode::ArrowUp { 1 } else { -1 }, size);
             }
             KeyCode::ArrowUp | KeyCode::ArrowDown | KeyCode::ArrowLeft | KeyCode::ArrowRight => {
                 let spots = self.spots(size);
-                match spots.iter().find(|(spot, _)| Some(*spot) == self.focus) {
-                    Some(&(_, from)) => {
-                        if let Some((spot, _)) = nearest(&spots, from, code) {
-                            self.focus = Some(spot);
-                        }
+                let next = match spots.iter().find(|(spot, _)| Some(*spot) == self.focus) {
+                    Some(&(_, from)) => nearest(&spots, from, code).map(|(spot, _)| spot),
+                    None if code == KeyCode::ArrowUp && self.conduct.is_some() => {
+                        Some(Spot::Accept)
                     }
-                    None => {
-                        self.tab(matches!(code, KeyCode::ArrowUp | KeyCode::ArrowLeft), size);
-                    }
-                }
+                    None => spots.first().map(|(spot, _)| *spot),
+                };
+                self.focus = next.or(self.focus);
             }
             KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => return self.activate(),
             _ => {}
         }
         None
+    }
+
+    /// Whether the text still goes on where the arrow key points. If not, the key leaves the text.
+    fn scrolls(&self, code: KeyCode, size: (f32, f32)) -> bool {
+        self.conduct.as_ref().is_some_and(|conduct| {
+            let layout = conduct.layout(size, self.check_width.get());
+            let at = conduct.scroll.get();
+            if code == KeyCode::ArrowUp {
+                at > 0.0
+            } else {
+                at < layout.content - layout.text.h
+            }
+        })
     }
 
     /// What can have the focus, in the order of Tab.
@@ -650,7 +663,73 @@ mod tests {
         assert_eq!(waiting.focus, Some(Spot::Text));
     }
 
-    /// `focus_click`, the same run: a click moves the focus, one beside everything leaves it.
+    /// `conduct_arrows`, oracle run 52347593007: the arrow keys at the edges and Tab with shift.
+    #[test]
+    fn the_arrows_leave_the_text_like_the_real_ones() {
+        use KeyCode::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Space, Tab};
+        use Spot::{Accept, Check, Refuse, Text};
+        let size = (427.0, 240.0);
+        let with = |lines: usize| {
+            let mut waiting = Waiting::new(Label::Joining, "");
+            waiting.check_width.set(246.0);
+            waiting.conduct = Some(conduct(lines));
+            waiting
+        };
+        let mut waiting = with(16);
+        for (code, focus) in [
+            (Tab, Text),
+            (ArrowUp, Text),
+            (ArrowDown, Text),
+            (ArrowDown, Text),
+            (ArrowDown, Check),
+            (ArrowDown, Accept),
+        ] {
+            assert_eq!(waiting.key(code, false, size), None);
+            assert_eq!(waiting.focus, Some(focus), "{code:?}");
+        }
+        let mut waiting = with(3);
+        for (code, focus) in [
+            (Tab, Text),
+            (ArrowRight, Text),
+            (ArrowLeft, Text),
+            (Space, Text),
+            (Enter, Text),
+            (ArrowDown, Check),
+            (ArrowLeft, Check),
+            (ArrowRight, Check),
+            (ArrowUp, Text),
+            (ArrowUp, Text),
+            (Tab, Check),
+            (Tab, Accept),
+            (ArrowDown, Accept),
+            (ArrowLeft, Accept),
+            (ArrowRight, Refuse),
+            (ArrowRight, Refuse),
+            (ArrowDown, Refuse),
+            (ArrowUp, Check),
+        ] {
+            assert_eq!(waiting.key(code, false, size), None);
+            assert_eq!(state(&waiting), (Some(focus), 0.0, false), "{code:?}");
+        }
+        let mut waiting = with(3);
+        for focus in [Refuse, Accept, Check, Text, Refuse] {
+            waiting.key(Tab, true, size);
+            assert_eq!(waiting.focus, Some(focus));
+        }
+        assert_eq!(waiting.key(Space, false, size), Some(Answer::RefuseConduct));
+        for (code, focus) in [
+            (ArrowUp, Some(Accept)),
+            (ArrowLeft, Some(Text)),
+            (ArrowRight, Some(Text)),
+            (Enter, None),
+        ] {
+            let mut waiting = with(3);
+            assert_eq!(waiting.key(code, false, size), None);
+            assert_eq!(waiting.focus, focus, "{code:?}");
+        }
+    }
+
+    /// `focus_click`, the same run as the keys: a click moves the focus, one beside everything leaves it.
     #[test]
     fn a_click_moves_the_focus_like_the_real_one() {
         let size = (427.0, 240.0);
@@ -674,13 +753,13 @@ mod tests {
         assert_eq!(state(&waiting), (Some(Spot::Text), 0.0, true));
     }
 
-    /// `focus_join`, the same run, and a "Disconnect" that is still grey.
+    /// `join_enter` and `reconfigure_tab` of `conduct_arrows`: "Disconnect" is still grey there.
     #[test]
     fn the_only_button_can_have_the_focus_once_it_works() {
         let size = (427.0, 240.0);
         let mut waiting = Waiting::new(Label::Joining, "");
-        for _ in 0..2 {
-            waiting.key(KeyCode::Tab, false, size);
+        for code in [KeyCode::Tab, KeyCode::ArrowDown, KeyCode::ArrowUp] {
+            waiting.key(code, false, size);
             assert_eq!(waiting.focus, Some(Spot::Leave));
         }
         assert_eq!(
