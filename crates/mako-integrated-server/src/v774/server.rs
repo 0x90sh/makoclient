@@ -18,8 +18,10 @@ use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{BlockState, menu_index_to_player_inventory_slot};
 
 mod farm;
+mod lids;
 
 use super::chests::ChestStore;
+use super::doubled;
 use super::items::{ItemDrop, ItemEntities};
 use super::maps::MapStore;
 use super::mobs::{Attacker, MobOutput, Mobs, PlayerRef, World as MobWorld, weapon};
@@ -365,6 +367,7 @@ struct State {
     mobs: Mobs,
     physics: mako_physics_v774::BlockPhysicsTable,
     weather: Weather,
+    lids: lids::Lids,
 }
 
 impl State {
@@ -937,6 +940,10 @@ impl State {
         {
             self.broadcast(&[payload]);
         }
+        // Half a chest without the other is a whole one again, whoever took the other away.
+        for (at, single) in doubled::left_alone(&self.config.blocks, &mut self.world, pos) {
+            self.set_block(at, single);
+        }
         let kind =
             |state: Option<u32>| state.and_then(|state| self.config.blocks.short_name(state));
         if kind(before) == kind(Some(state)) {
@@ -1102,6 +1109,7 @@ impl State {
 
     fn tick(&mut self) {
         self.tick += 1;
+        self.update_lids(true);
         self.world_age += 1;
         self.time_of_day += 1;
         let events: Vec<Vec<u8>> = self
@@ -1257,13 +1265,20 @@ impl State {
                     },
                 );
             }
-            Inbound::Packet(id, payload) => self.packet(id, &payload),
-            Inbound::Close(id) => self.leave(id),
+            Inbound::Packet(id, payload) => {
+                self.packet(id, &payload);
+                self.update_lids(false);
+            }
+            Inbound::Close(id) => {
+                self.leave(id);
+                self.update_lids(false);
+            }
             Inbound::SetBlock(pos, state) => drop(self.set_block(pos, state)),
             Inbound::GetBlock(x, y, z, reply) => {
                 let _ = reply.send(self.world.block(x, y, z));
             }
             Inbound::Shutdown => {
+                self.shut_lids();
                 // Nobody may stay in bed: the saved bed would count as taken for ever.
                 for peer in self.peers.values_mut() {
                     let _ = peer.session.wake(&mut self.world, &mut Output::default());
@@ -1309,6 +1324,7 @@ fn thread_main(
         world_age: 0,
         time_of_day: 0,
         weather: Weather::new(Default::default(), 0),
+        lids: lids::Lids::new(),
     };
     if let Some(target) = &state.save {
         state.mobs.restore(&target.mobs);
@@ -1379,6 +1395,7 @@ mod tests {
             world_age: 0,
             time_of_day: 13_000,
             weather: Weather::new(Default::default(), 0),
+            lids: lids::Lids::new(),
         }
     }
 
@@ -1398,6 +1415,36 @@ mod tests {
         });
         assert!(state.config.chests.lock().unwrap().is_empty());
         assert_eq!(state.items.len(), 1);
+    }
+
+    #[test]
+    fn a_blast_beside_half_a_chest_leaves_a_single_one() {
+        let (mut config, world, _, at) = sleeper();
+        let half = |id: u32, half: &str| {
+            serde_json::json!({"id": id, "default": id == 10,
+                "properties": {"facing": "north", "type": half}})
+        };
+        let chest = [half(10, "single"), half(11, "right"), half(12, "left")];
+        let report = serde_json::json!({
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:chest": {"states": chest},
+        });
+        let report = serde_json::to_vec(&report).unwrap();
+        let blocks = mako_world_v774::BlockRegistry::from_blocks_report(&report).unwrap();
+        config.blocks = Arc::new(blocks);
+        let mut state = state_with(config, world);
+        let left = at.x - 1;
+        for (gone, x, other) in [(11, left, 12), (12, at.x, 11)] {
+            assert!(state.world.set_block(at.x, at.y, at.z, 11));
+            assert!(state.world.set_block(left, at.y, at.z, 12));
+            let blown = if gone == 11 { at.x } else { left };
+            assert_eq!(state.world.block(x, at.y, at.z), Some(other));
+            state.apply_mob_output(MobOutput {
+                blocks: vec![([blown, at.y, at.z], 0)],
+                ..MobOutput::default()
+            });
+            assert_eq!(state.world.block(x, at.y, at.z), Some(10));
+        }
     }
 
     /// A saved bed that stayed taken would turn everyone away for ever.

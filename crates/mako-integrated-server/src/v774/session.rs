@@ -54,8 +54,11 @@ use mako_world_v774::{
 };
 use thiserror::Error;
 
-use super::chests::{BlockKey, CHEST_SLOTS, ChestStore, MENU_CHEST, storage_title};
+use super::chests::{
+    CHEST_SLOTS, ChestStore, MENU_CHEST, MENU_DOUBLE_CHEST, Storage, stores_items,
+};
 use super::crafting::{Crafting, MODE_PICKUP, MODE_QUICK_MOVE};
+use super::doubled;
 use super::mob_sounds::{GENERIC_BURN as SOUND_BURN, GENERIC_EXTINGUISH as SOUND_EXTINGUISH};
 use super::placement;
 use super::recipes::{RecipeBook, UnlockEvent};
@@ -378,7 +381,7 @@ pub struct Session {
     had_save: bool,
     /// Hash of the item ids in the inventory, to notice a change.
     inventory_signature: u64,
-    chest: Option<(i32, BlockKey)>,
+    chest: Option<(i32, Storage)>,
     last_chest_id: i32,
     vitals: Vitals,
     sprinting: bool,
@@ -2059,11 +2062,55 @@ impl Session {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Opens the chest at `key` as a 9x3 menu whose lower rows mirror the
-    /// player's storage.
+    fn stored(&self, storage: Storage) -> Vec<Slot> {
+        let chests = self.chests();
+        storage.keys().flat_map(|key| chests.slots(key)).collect()
+    }
+
+    /// The storage whose window the player has open; a spectator does not lift the lid.
+    pub(super) fn open_storage(&self) -> Option<Storage> {
+        let (_, storage) = self.chest?;
+        (!self.is_spectator()).then_some(storage)
+    }
+
+    /// A use click on a chest or barrel. Under a full block a chest does not open.
+    fn use_storage(
+        &mut self,
+        pos: BlockPos,
+        state: u32,
+        world: &mut ServerWorld,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        let blocks = self.config.blocks.clone();
+        let name = blocks.short_name(state).unwrap_or_default();
+        let partner = doubled::partner(&blocks, world, pos, state);
+        let covered = |at: BlockPos| {
+            let above = world.block(at.x, at.y + 1, at.z);
+            above.is_some_and(|above| doubled::keeps_shut(&blocks, above))
+        };
+        if doubled::is_chest(name) && std::iter::once(pos).chain(partner).any(covered) {
+            return Ok(());
+        }
+        let key = |at: BlockPos| (at.x, at.y, at.z);
+        let storage = match partner.map(key) {
+            // The right half comes first.
+            Some(partner) if blocks.property(state, "type") == Some("left") => Storage {
+                first: partner,
+                second: Some(key(pos)),
+            },
+            second => Storage {
+                first: key(pos),
+                second,
+            },
+        };
+        self.open_chest(storage, storage.title(name), out)
+    }
+
+    /// Opens a chest as a menu of three rows, or six for a double one, whose lower rows mirror
+    /// the player's storage.
     fn open_chest(
         &mut self,
-        key: BlockKey,
+        storage: Storage,
         title: &str,
         out: &mut Output,
     ) -> Result<(), SessionError> {
@@ -2072,27 +2119,33 @@ impl Session {
         self.close_chest(out);
         self.last_chest_id = self.last_chest_id % 100 + 1;
         let id = self.last_chest_id;
-        self.chest = Some((id, key));
+        self.chest = Some((id, storage));
+        let kind = if storage.second.is_some() {
+            MENU_DOUBLE_CHEST
+        } else {
+            MENU_CHEST
+        };
+        let title = Nbt::Compound(vec![("translate".into(), Nbt::String(title.into()))]);
         self.inventory.open_container = Some(OpenContainer {
             id,
-            kind: MENU_CHEST,
-            title: Nbt::String(title.into()),
+            kind,
+            title: title.clone(),
             state_id: 0,
             slots: Vec::new(),
             properties: Default::default(),
         });
         out.send(&OpenScreen {
             container_id: id,
-            kind: MENU_CHEST,
-            title: Nbt::String(title.into()),
+            kind,
+            title,
         })?;
-        self.send_chest(key, out)
+        self.send_chest(storage, out)
     }
 
     /// Reloads the chest rows (another player may have changed them) and
     /// sends the whole menu.
-    fn send_chest(&mut self, key: BlockKey, out: &mut Output) -> Result<(), SessionError> {
-        let stored = self.chests().slots(key);
+    fn send_chest(&mut self, storage: Storage, out: &mut Output) -> Result<(), SessionError> {
+        let stored = self.stored(storage);
         let Some(open) = &mut self.inventory.open_container else {
             return Ok(());
         };
@@ -2111,10 +2164,10 @@ impl Session {
     fn click_chest(
         &mut self,
         click: &ContainerClick,
-        key: BlockKey,
+        storage: Storage,
         out: &mut Output,
     ) -> Result<(), SessionError> {
-        let stored = self.chests().slots(key);
+        let stored = self.stored(storage);
         let Some(open) = &mut self.inventory.open_container else {
             return Ok(());
         };
@@ -2149,11 +2202,13 @@ impl Session {
                 }
             }
             if let Some(open) = &self.inventory.open_container {
-                let rows = open.slots[..CHEST_SLOTS].to_vec();
-                self.chests().set(key, &rows);
+                let mut chests = self.chests();
+                for (key, rows) in storage.keys().zip(open.slots.chunks(CHEST_SLOTS)) {
+                    chests.set(key, rows);
+                }
             }
         }
-        self.send_chest(key, out)
+        self.send_chest(storage, out)
     }
 
     /// Leaves the chest menu; the carried stack goes back to the inventory.
@@ -2205,6 +2260,13 @@ impl Session {
                 block_state: state as i32,
             })?;
             out.send_all(&world.light_update(pos.x >> 4, pos.z >> 4))?;
+            for (at, single) in doubled::left_alone(&self.config.blocks, world, pos) {
+                world.set_block(at.x, at.y, at.z, single);
+                out.send_all(&play_cb::BlockUpdate {
+                    location: at,
+                    block_state: single as i32,
+                })?;
+            }
         }
         Ok(())
     }
@@ -2543,14 +2605,17 @@ impl Session {
         out: &mut Output,
     ) -> Result<(), SessionError> {
         let clicked = world.block(action.location.x, action.location.y, action.location.z);
-        let storage = clicked
-            .and_then(|state| self.config.blocks.short_name(state))
-            .and_then(storage_title);
-        if let Some(title) = storage
+        // With sneak, the click is one of the item in the hand, if there is one.
+        let of_the_item = self.sneaking && self.held_ids() != [0, 0];
+        let storage = clicked.filter(|&state| {
+            let name = self.config.blocks.short_name(state);
+            name.is_some_and(stores_items)
+        });
+        if let Some(state) = storage
+            && !of_the_item
             && self.within_reach(action.location)
         {
-            let pos = action.location;
-            self.open_chest((pos.x, pos.y, pos.z), title, out)?;
+            self.use_storage(action.location, state, world, out)?;
             return out.send(&AcknowledgeBlockChange {
                 sequence: action.sequence,
             });

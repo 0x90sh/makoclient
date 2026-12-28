@@ -220,7 +220,10 @@ impl Session {
 
     /// The chest whose window is open is not there any more.
     pub fn chest_gone(&mut self, key: BlockKey, out: &mut Output) -> Result<(), SessionError> {
-        let Some((id, _)) = self.chest.filter(|(_, open)| *open == key) else {
+        let Some((id, _)) = self
+            .chest
+            .filter(|(_, open)| open.keys().any(|open| open == key))
+        else {
             return Ok(());
         };
         self.close_chest(out);
