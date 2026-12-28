@@ -4280,6 +4280,13 @@ impl Game {
                 if let Some(sound) = v774_elder::curse_sound(&event, self.local.feet()) {
                     self.sounds.play(sound);
                 }
+                let (feet, eye) = (self.local.feet(), self.local.eye().to_array());
+                if let Some(sound) = crate::v774_game_events::sound(&event, feet, eye) {
+                    self.sounds.play(sound);
+                }
+                if let Some(line) = crate::v774_game_events::message(&event) {
+                    self.chat.system(&line, false, Instant::now());
+                }
             }
             PlayEvent::SpawnEntity(spawn) => {
                 if Weather::is_lightning(self.world.entity_kind_name(spawn.kind)) {
