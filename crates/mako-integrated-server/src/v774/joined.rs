@@ -3,7 +3,7 @@
 //! next to and under every block state).
 
 use mako_physics_v774::collision::{classify_block, push_block_boxes};
-use mako_physics_v774::{Aabb, Direction, is_sturdy, is_tagged};
+use mako_physics_v774::{Aabb, Direction, is_sturdy, is_tagged, outline};
 use mako_protocol::v774::play::BlockPos;
 use mako_world_v774::{AIR, BlockRegistry, BlockState, RegistryLookups};
 
@@ -81,16 +81,37 @@ fn reaches(registry: &BlockRegistry, own: Kind, other: BlockState, face: Directi
     !never_joins(name) && is_sturdy(registry, other, face)
 }
 
-fn covers(boxes: &[Aabb], [min_x, max_x, min_z, max_z]: [i32; 4]) -> bool {
-    let middle = |at: i32| (f64::from(at) + 0.5) / 16.0;
-    (min_x..max_x).all(|x| {
-        (min_z..max_z).all(|z| {
-            let (x, z) = (middle(x), middle(z));
-            boxes
-                .iter()
-                .any(|b| b.min_x < x && x < b.max_x && b.min_z < z && z < b.max_z)
+/// The boxes of the block above a wall that reach down to it: the ones to bump into, and the
+/// outline, which knows the feet of a bed. Only what both cover counts.
+struct Lid {
+    solid: Vec<Aabb>,
+    outline: &'static [[f64; 6]],
+}
+
+impl Lid {
+    fn of(registry: &BlockRegistry, above: BlockState) -> Self {
+        let mut solid = Vec::new();
+        push_block_boxes(classify_block(registry, above), 0, 0, 0, &mut solid);
+        solid.retain(|b| b.min_y <= 0.0);
+        let outline = outline::of_state(registry, above).map_or(&[][..], outline::boxes);
+        Self { solid, outline }
+    }
+
+    fn covers(&self, [min_x, max_x, min_z, max_z]: [i32; 4]) -> bool {
+        let middle = |at: i32| (f64::from(at) + 0.5) / 16.0;
+        (min_x..max_x).all(|x| {
+            (min_z..max_z).all(|z| {
+                let (x, z) = (middle(x), middle(z));
+                self.solid
+                    .iter()
+                    .any(|b| b.min_x < x && x < b.max_x && b.min_z < z && z < b.max_z)
+                    && self
+                        .outline
+                        .iter()
+                        .any(|b| b[1] <= 0.0 && b[0] < x && x < b[3] && b[2] < z && z < b[5])
+            })
         })
-    })
+    }
 }
 
 /// The wall `state` that reaches to `joined` under `above`.
@@ -101,12 +122,10 @@ fn wall(
     joined: [bool; 4],
     above: BlockState,
 ) -> BlockState {
-    let mut boxes = Vec::new();
-    push_block_boxes(classify_block(registry, above), 0, 0, 0, &mut boxes);
-    boxes.retain(|b| b.min_y <= 0.0);
+    let lid = Lid::of(registry, above);
     let mut tall = [false; 4];
     for (index, arm) in ARMS.into_iter().enumerate() {
-        tall[index] = joined[index] && covers(&boxes, arm);
+        tall[index] = joined[index] && lid.covers(arm);
     }
     let [north, east, south, west] = joined;
     let straight = north == south && east == west && (north || east);
@@ -120,7 +139,7 @@ fn wall(
         tall[0] != tall[2]
             || tall[1] != tall[3]
             || is_tagged(registry, tags, above, "wall_post_override")
-            || covers(&boxes, POST)
+            || lid.covers(POST)
     };
     let mut state = state;
     for (index, (_, key)) in SIDES.into_iter().enumerate() {

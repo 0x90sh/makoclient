@@ -233,9 +233,13 @@ fn a_wall_under_every_state_has_the_shape_of_1_21_11() -> Result {
         }
     }
     assert_eq!(seen, game.registry.state_count() * 16);
+    let above: HashSet<&str> = wrong
+        .iter()
+        .filter_map(|line| line.split(['[', ':']).nth(1))
+        .collect();
     assert!(
         wrong.is_empty(),
-        "{} wrong, {:?}",
+        "{} wrong under {above:?}, {:?}",
         wrong.len(),
         &wrong[..wrong.len().min(20)]
     );
