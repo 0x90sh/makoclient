@@ -23,6 +23,7 @@ use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, ItemRegistry};
 
 mod gear;
 mod husbandry;
+mod jockey;
 mod lightning;
 mod loot;
 
@@ -38,6 +39,7 @@ use super::save::{SavedMobV774, SavedMobsV774};
 use super::server::{MAX_QUANTIZED_DELTA, angle_byte, quantized};
 use super::world::ServerWorld;
 use gear::Gear;
+use jockey::Jockey;
 pub use loot::ENCHANTMENT as LOOTING;
 use mako_physics_v774::collision::push_block_boxes;
 use mako_physics_v774::{Aabb, BlockPhysicsTable};
@@ -942,6 +944,7 @@ pub struct Mob {
     gear: Option<Gear>,
     /// The Looting of the weapon that hits it.
     looting: i32,
+    jockey: Jockey,
     aggressive: bool,
     /// Ticks spent walking at the target since it last stood still or hit.
     chase_ticks: u32,
@@ -1030,6 +1033,7 @@ impl Mob {
             bow: Bow::default(),
             gear: None,
             looting: 0,
+            jockey: Jockey::default(),
             aggressive: false,
             chase_ticks: 0,
             sent_living_flags: 0,
@@ -1684,6 +1688,8 @@ impl Mobs {
                     sheared: mob.farm.sheared,
                     growth: mob.farm.growth,
                     breed_wait: mob.farm.breed_wait(),
+                    rides: mob.jockey.steed.is_some(),
+                    ridden: mob.jockey.ridden,
                     gear: mob
                         .gear
                         .as_ref()
@@ -1711,15 +1717,20 @@ impl Mobs {
                 mob.farm.sheared = entry.sheared;
                 mob.farm.growth = entry.growth.clamp(0, 24_000);
                 mob.farm.set_breed_wait(entry.breed_wait);
+                mob.jockey.steed = entry.rides.then_some(0);
+                mob.jockey.ridden = entry.ridden;
                 let gear = entry.gear.as_ref();
                 mob.gear = gear.map(|gear| Gear::from_saved(gear, items));
             }
         }
+        self.remount();
     }
 
     /// The packets that show everything to a player who just joined.
     pub fn announce(&self) -> Vec<Vec<u8>> {
         let mut payloads: Vec<Vec<u8>> = self.list.iter().flat_map(Mob::spawn_payloads).collect();
+        let ridden = self.list.iter().filter(|mob| mob.jockey.rider.is_some());
+        payloads.extend(ridden.filter_map(Mob::passengers_payload));
         payloads.extend(self.orbs.iter().flat_map(Orb::spawn_payloads));
         payloads.extend(self.arrows.iter().flat_map(Arrow::spawn_payloads));
         payloads
@@ -1770,7 +1781,8 @@ impl Mobs {
             );
             let near = Self::nearest_player(players, mob.position);
             // Animals never leave by distance; their chunks are not populated a second time.
-            let far = mob.kind.hostile()
+            let leaves = mob.kind.hostile() || mob.jockey.ridden;
+            let far = leaves
                 && !mob.persistent
                 && near.is_none_or(|(_, distance)| distance > DESPAWN_FAR);
             let near_distance = near.map_or(f64::MAX, |(_, d)| d);
@@ -1780,7 +1792,7 @@ impl Mobs {
             } else if near_distance <= reach || mob.is_dead() {
                 remove = self.step_mob(&mut mob, ctx, players, time_of_day, out);
             }
-            if !remove && mob.kind.hostile() && !mob.persistent {
+            if !remove && leaves && !mob.persistent {
                 if near_distance <= DESPAWN_NEAR {
                     mob.idle = 0;
                 } else {
@@ -1806,6 +1818,7 @@ impl Mobs {
             self.list[index] = mob;
             index += 1;
         }
+        self.seat_riders(out);
         if !dead_ids.is_empty()
             && let Ok(payload) = (RemoveEntities {
                 entity_ids: dead_ids,
@@ -1844,7 +1857,9 @@ impl Mobs {
         mob.hurt_time = mob.hurt_time.saturating_sub(1);
         if mob.is_dead() {
             mob.death_time += 1;
-            Self::physics(mob, ctx, Intent::default());
+            if mob.jockey.steed.is_none() {
+                Self::physics(mob, ctx, Intent::default());
+            }
             if mob.death_time >= DEATH_TICKS {
                 if let Ok(payload) = (EntityEvent {
                     entity_id: mob.id,
@@ -1913,7 +1928,10 @@ impl Mobs {
         } else {
             self.farm_intent(mob, ctx, players, &mut intent);
         }
-        Self::steer(mob, ctx, &mut intent);
+        let rides = self.lead(mob, &mut intent);
+        if !rides {
+            Self::steer(mob, ctx, &mut intent);
+        }
         let changed = mob.changed_entries();
         if !changed.is_empty() {
             out.broadcast.extend(mob.data_payload(changed));
@@ -1923,7 +1941,11 @@ impl Mobs {
         }
         let before = mob.position;
         let pushing = intent.walk_to.is_some();
-        Self::physics(mob, ctx, intent);
+        if rides {
+            Self::look(mob, intent);
+        } else {
+            Self::physics(mob, ctx, intent);
+        }
         if mob.kind == MobKind::Zombie
             && self.difficulty == Difficulty::Hard
             && mob.id.rem_euclid(10) == 0
@@ -3126,8 +3148,17 @@ impl Mobs {
         if !by_player {
             return;
         }
+        if mob.jockey.steed.is_some() {
+            self.pending_loot.push(PendingLoot {
+                name: jockey::DISC.to_string(),
+                count: 1,
+                position: at,
+            });
+        }
         let mut value = if mob.kind.hostile() && mob.farm.is_baby() {
             BABY_ZOMBIE_EXPERIENCE
+        } else if mob.jockey.ridden {
+            jockey::EXPERIENCE
         } else {
             mob.kind.experience(&mut rng)
         };
@@ -3645,6 +3676,9 @@ impl Mobs {
             let farm = Husbandry::wild(colour, baby);
             out.broadcast
                 .extend(self.spawn_with(kind, at, yaw, farm, false));
+            if kind == MobKind::Zombie && baby {
+                self.maybe_ride(out);
+            }
             spawned += 1;
         }
         spawned
@@ -3813,7 +3847,13 @@ mod tests {
             f64::from(self.world.surface_y())
         }
 
-        fn tick(&mut self, mobs: &mut Mobs, players: &[PlayerRef], time: i64, out: &mut MobOutput) {
+        pub(super) fn tick(
+            &mut self,
+            mobs: &mut Mobs,
+            players: &[PlayerRef],
+            time: i64,
+            out: &mut MobOutput,
+        ) {
             let mut ctx = World {
                 world: &mut self.world,
                 blocks: &self.blocks,
