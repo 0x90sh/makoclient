@@ -2829,7 +2829,7 @@ impl Renderer {
             self.particles.draw(&mut pass, border.is_some());
             self.tiles.draw_beams(&mut pass);
             // The real client draws all of these before the wall and only the rain after it
-            // (`1.21.11-shots-border7`, `rain_on` in `-border2`).
+            // (`1.21.11-shots-border7`, `rain_on` in `-border5`).
             if let Some(border) = border {
                 border.draw(&mut pass);
                 self.weather_renderer.draw_rain(&mut pass);
