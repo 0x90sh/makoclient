@@ -1,0 +1,696 @@
+{
+ "name": "inspect_player",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 30.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -3,
+    3,
+    -3
+   ],
+   "to": [
+    70,
+    3,
+    6
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "all_packets": true,
+ "wire": true,
+ "received_wire": true,
+ "clipboard": true,
+ "cleanup": [
+  "deop MakoOracle",
+  "gamemode survival @a",
+  "kill @e[type=!minecraft:player]",
+  "fill -3 4 -3 70 6 6 air"
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "deop MakoOracle"
+   ]
+  },
+  {
+   "tick": 3,
+   "commands": [
+    "setblock 6 4 2 chest",
+    "setblock 12 4 2 chest[facing=north]{CustomName:\"Box\",Items:[{Slot:3b,id:\"minecraft:stone\",count:5}]}",
+    "setblock 18 4 2 oak_sign[rotation=8]{front_text:{messages:[\"a\",\"b\",\"\",\"\"]}}",
+    "summon pig 24.5 4 2.5 {NoAI:1b,Silent:1b,CustomName:\"Pig\",Tags:[\"m\"]}",
+    "summon armor_stand 30.5 4 2.5 {ShowArms:1b,equipment:{head:{id:\"minecraft:diamond_helmet\"}}}",
+    "setblock 36 5 3 stone",
+    "summon item_frame 36 5 2 {Facing:2b,Item:{id:\"minecraft:apple\",count:1}}",
+    "setblock 42 4 2 water",
+    "setblock 54 4 2 oak_stairs[facing=east,half=top,waterlogged=false]",
+    "setblock 60 4 2 player_head[rotation=3]",
+    "summon item 66.5 4 2.0 {Item:{id:\"minecraft:diamond\",count:2},PickupDelay:32767,Age:-32768}"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "tp @a 0.5 4 0.5 0 30"
+   ]
+  },
+  {
+   "tick": 26,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 32,
+   "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 35,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 38,
+   "ui": {
+    "release_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 42,
+   "commands": [
+    "tp @a 6.5 4 0.5 0 20"
+   ]
+  },
+  {
+   "tick": 48,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 54,
+   "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 57,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 60,
+   "ui": {
+    "release_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 64,
+   "commands": [
+    "tp @a 12.5 4 0.5 0 20"
+   ]
+  },
+  {
+   "tick": 70,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 76,
+   "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 79,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 82,
+   "ui": {
+    "release_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 86,
+   "commands": [
+    "tp @a 18.5 4 0.5 0 20"
+   ]
+  },
+  {
+   "tick": 92,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 98,
+   "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 101,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 104,
+   "ui": {
+    "release_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 108,
+   "commands": [
+    "tp @a 24.5 4 0.5 0 20"
+   ]
+  },
+  {
+   "tick": 114,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 120,
+   "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 123,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 126,
+   "ui": {
+    "release_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 130,
+   "commands": [
+    "tp @a 30.5 4 0.5 0 10"
+   ]
+  },
+  {
+   "tick": 136,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 142,
+   "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 145,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 148,
+   "ui": {
+    "release_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 152,
+   "commands": [
+    "tp @a 36.5 4 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 158,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 164,
+   "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 167,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 170,
+   "ui": {
+    "release_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 174,
+   "commands": [
+    "tp @a 42.5 4 0.5 0 40"
+   ]
+  },
+  {
+   "tick": 180,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 186,
+   "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 189,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 192,
+   "ui": {
+    "release_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 196,
+   "commands": [
+    "tp @a 48.5 4 0.5 0 -60"
+   ]
+  },
+  {
+   "tick": 202,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 208,
+   "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 211,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 214,
+   "ui": {
+    "release_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 218,
+   "commands": [
+    "tp @a 54.5 4 0.5 0 20"
+   ]
+  },
+  {
+   "tick": 224,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 230,
+   "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 233,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 236,
+   "ui": {
+    "release_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 240,
+   "commands": [
+    "tp @a 60.5 4 0.5 0 20"
+   ]
+  },
+  {
+   "tick": 246,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 252,
+   "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 255,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 258,
+   "ui": {
+    "release_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 262,
+   "commands": [
+    "tp @a 66.5 4 0.5 0 35"
+   ]
+  },
+  {
+   "tick": 268,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 274,
+   "ui": {
+    "hold_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 277,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 280,
+   "ui": {
+    "release_keys": [
+     "Shift_L"
+    ]
+   }
+  },
+  {
+   "tick": 284,
+   "commands": [
+    "tp @a 6.5 4 0.5 0 20",
+    "gamemode creative @a"
+   ]
+  },
+  {
+   "tick": 290,
+   "ui": {
+    "press": [
+     292,
+     73
+    ],
+    "lift": [
+     73,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 298,
+   "commands": [
+    "tp @a 0.5 4 0.5 0 30",
+    "gamemode survival @a"
+   ]
+  },
+  {
+   "tick": 302,
+   "ui": {
+    "press": [
+     292,
+     67
+    ],
+    "lift": [
+     67,
+     292
+    ]
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 64,
+   "keys": "",
+   "screenshot": "chat1"
+  },
+  {
+   "ticks": 66,
+   "keys": "",
+   "screenshot": "chat2"
+  },
+  {
+   "ticks": 178,
+   "keys": "",
+   "screenshot": "end"
+  },
+  {
+   "ticks": 12,
+   "keys": ""
+  }
+ ]
+}
