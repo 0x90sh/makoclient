@@ -124,6 +124,7 @@ Same skeleton as oracle-189, with modern block states:
   (slots, health, attributes, entity data, block updates and so on) as `recv_*` with their `wire`
   bytes, in the order the client handled them. `latency_ms` holds every packet of the integrated
   server back that long, so the client acts before an answer arrives.
+- `mob_use`: every mob with `tag` uses the item in `hand` (`main`, `off`), or stops (`stop`).
 - `steps[].attack_clicks` and `use_clicks` add clicks to the first tick of a step, for two clicks
   in one tick. `still_held` says that `L` or `U` was already down in the step before, so the first
   tick has no new click. `click_early` gives the clicks of the first tick before the packets

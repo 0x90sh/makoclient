@@ -420,6 +420,9 @@ final class Scenario {
 		Window open;
 		/** The integrated server sets a slot of the open menu (or of the player menu without "container"). */
 		Stack set;
+		/** Mobs with this tag use the item in `hand` (`main`, `off`), or `stop`. */
+		@SerializedName("mob_use")
+		Swing mobUse;
 		@SerializedName("server_close")
 		boolean serverClose;
 		/** A command the integrated server runs with full permission, for example a give with components. */
