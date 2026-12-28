@@ -43,7 +43,7 @@ fn state_of(entity: &Entity) -> LooseState {
     }
 }
 
-fn eye_height(name: &str, entity: &Entity) -> f32 {
+pub fn eye_height(name: &str, entity: &Entity) -> f32 {
     eye_fraction(name) * entity_height(name, entity) as f32
 }
 
@@ -96,6 +96,16 @@ impl Loose {
                 feet: motion.map_or(entity.position, |motion| motion.position()),
                 eye_height: eye_height(PLAYER, entity),
             });
+        }
+    }
+
+    /// Where the server has just put an item, when it did so since the last tick.
+    pub fn place_now(&self, entity: &Entity) -> Option<[f64; 3]> {
+        match self.things.get(&entity.id)? {
+            (uuid, Thing::Item(item)) if *uuid == entity.uuid => {
+                Some(item.place_after(state_of(entity)))
+            }
+            _ => None,
         }
     }
 

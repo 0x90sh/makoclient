@@ -4415,8 +4415,9 @@ impl Game {
                     .hurt(p.entity_id, self.local.entity_id(), Instant::now());
             }
             PlayEvent::TakeItemEntity(take) => {
-                if let Some(entity) = self.world.entities.get(take.item_entity_id) {
-                    self.sounds.on_item_pickup(entity.position);
+                let (item, collector) = (take.item_entity_id, take.collector_id);
+                if let Some((at, orb)) = self.entities.take(&self.world, item, collector) {
+                    self.sounds.on_pickup(at, orb);
                 }
             }
             PlayEvent::ResourcePackPush(push) => {
