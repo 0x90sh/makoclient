@@ -1,0 +1,108 @@
+{
+ "name": "own_fangs_trident",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 5
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 150
+  },
+  {
+   "ticks": 20,
+   "keys": "U"
+  },
+  {
+   "ticks": 60
+  },
+  {
+   "ticks": 20,
+   "keys": "U"
+  },
+  {
+   "ticks": 80
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "summon minecraft:evoker_fangs -2 4 4 {Warmup:0}"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "summon minecraft:evoker_fangs -1 4 4 {Warmup:3}"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "summon minecraft:evoker_fangs 0 4 4 {Warmup:6}"
+   ]
+  },
+  {
+   "tick": 70,
+   "commands": [
+    "summon minecraft:evoker_fangs 1 4 4 {Warmup:9}"
+   ]
+  },
+  {
+   "tick": 90,
+   "commands": [
+    "summon minecraft:evoker_fangs 2 4 4 {Warmup:12}"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "summon minecraft:cow 0.5 4 8.5 {NoAI:1b,Health:40f}"
+   ]
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:trident",
+   "ench": [
+    {
+     "id": "minecraft:loyalty",
+     "level": 3
+    }
+   ]
+  }
+ ],
+ "received_wire": true,
+ "entity_state": true,
+ "loose": true,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p"
+ ]
+}
