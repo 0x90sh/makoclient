@@ -186,6 +186,7 @@ jobs:
           cd "tools/$ORACLE"
           xvfb-run -a -s "-screen 0 1280x1024x24" timeout 3600 ./gradlew --no-daemon runClient \
             -PoracleScenarios="$root/$SCENARIOS" -PoracleOut="$out" "${extra[@]}" 2>&1 | tee "$out/oracle.log" | tail -n 40
+          cp run/hotbar.nbt "$out/hotbar.nbt" || true
           ls -la "$out"
           if grep -q "FAILED" "$out/oracle.log"; then echo "a scenario failed"; exit 1; fi
           ls "$out"/*.json >/dev/null 2>&1 || { echo "no traces written"; exit 1; }
