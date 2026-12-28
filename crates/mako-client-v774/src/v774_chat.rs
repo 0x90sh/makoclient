@@ -2039,8 +2039,37 @@ impl ChatOverlay {
         Self::draw_piece(ui, TEXT_ORIGIN, bottom + 1.0, label, alpha);
     }
 
+    /// The chat lies over this line where they meet (`keybinds_more`, oracle run 52189755187).
+    fn draw_action_bar(&self, ui: &mut Ui, now: Instant) {
+        let (width, height) = ui.size();
+        if let Some(bar) = &self.action_bar
+            && !self.action_bar_moved
+            && let Some(bar_alpha) = bar.alpha(now)
+        {
+            let total = spans_width(ui, &bar.spans);
+            let mut pen = ((width - total) / 2.0).max(0.0);
+            let y = height - ACTION_BAR_BOTTOM;
+            let backdrop = self.look.backdrop.map(|a| a * bar_alpha);
+            crate::v774_titles::text_backdrop(ui, (pen, y), total, 1.0, backdrop);
+            let left = ACTION_BAR_SHOW.saturating_sub(now.saturating_duration_since(bar.at));
+            let colour = now_playing_color(left.as_secs_f32() * 20.0);
+            for piece in &bar.spans {
+                pen += if bar.colourful && piece.color == WHITE {
+                    let piece = FlatSpan {
+                        color: colour,
+                        ..piece.clone()
+                    };
+                    Self::draw_piece(ui, pen, y, &piece, bar_alpha)
+                } else {
+                    Self::draw_piece(ui, pen, y, piece, bar_alpha)
+                };
+            }
+        }
+    }
+
     pub fn draw(&mut self, ui: &mut Ui, now: Instant, cursor: (f32, f32)) {
         self.wrap(ui, now);
+        self.draw_action_bar(ui, now);
         let mut hovered: Option<Arc<SpanEvents>> = None;
         let (width, height) = ui.size();
         let open = self.input.is_some();
@@ -2134,29 +2163,6 @@ impl ChatOverlay {
             ui.scale_since(first_vertex, (-centre, centre), (scale, scale));
         }
         self.hover = hovered;
-        if let Some(bar) = &self.action_bar
-            && !self.action_bar_moved
-            && let Some(bar_alpha) = bar.alpha(now)
-        {
-            let total = spans_width(ui, &bar.spans);
-            let mut pen = ((width - total) / 2.0).max(0.0);
-            let y = height - ACTION_BAR_BOTTOM;
-            let backdrop = self.look.backdrop.map(|a| a * bar_alpha);
-            crate::v774_titles::text_backdrop(ui, (pen, y), total, 1.0, backdrop);
-            let left = ACTION_BAR_SHOW.saturating_sub(now.saturating_duration_since(bar.at));
-            let colour = now_playing_color(left.as_secs_f32() * 20.0);
-            for piece in &bar.spans {
-                pen += if bar.colourful && piece.color == WHITE {
-                    let piece = FlatSpan {
-                        color: colour,
-                        ..piece.clone()
-                    };
-                    Self::draw_piece(ui, pen, y, &piece, bar_alpha)
-                } else {
-                    Self::draw_piece(ui, pen, y, piece, bar_alpha)
-                };
-            }
-        }
         let Some(input) = &mut self.input else {
             return;
         };
