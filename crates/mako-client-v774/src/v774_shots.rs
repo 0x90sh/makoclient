@@ -740,8 +740,8 @@ pub struct Shots {
     effects_shown: Vec<i32>,
     /// Trades for the villager screen (`harness_offers`; the oracle gets them in its summon command).
     offers: Vec<Value>,
-    /// Pages of the lectern's book (`harness_book`).
-    book: Vec<String>,
+    /// Pages of the lectern's book (`harness_book`), written as JSON text like in a command.
+    book: Vec<Nbt>,
     level: i32,
     xp: i32,
     window_id: i32,
@@ -1963,7 +1963,10 @@ impl Shots {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter_map(|p| p.as_str().map(str::to_string))
+                .filter_map(Value::as_str)
+                .map(|page| {
+                    serde_json::from_str(page).map_or_else(|_| text(page), |json| component(&json))
+                })
                 .collect(),
             level: json["harness_level"].as_i64().unwrap_or(5) as i32,
             xp: json["harness_xp"].as_i64().unwrap_or(0) as i32,
@@ -3475,7 +3478,7 @@ impl Shots {
                                 .book
                                 .iter()
                                 .map(|page| FilterableNbt {
-                                    raw: text(page),
+                                    raw: page.clone(),
                                     filtered: None,
                                 })
                                 .collect(),
@@ -3744,7 +3747,7 @@ impl Shots {
                         .book
                         .iter()
                         .map(|page| FilterableNbt {
-                            raw: text(page),
+                            raw: page.clone(),
                             filtered: None,
                         })
                         .collect(),
