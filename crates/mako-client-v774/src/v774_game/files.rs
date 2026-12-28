@@ -28,19 +28,10 @@ impl GameFiles {
         Arc::clone(&self.packs)
     }
 
-    /// What `work` makes of the jar as the game ships it. It must not ask these files again.
-    pub fn plain<T>(&self, work: impl FnOnce(&mut VersionJar) -> Option<T>) -> Option<T> {
-        self.with(Vec::new(), work)
-    }
-
-    /// Like `plain`, with the resource packs of the assets on top of the jar.
+    /// What `work` makes of the jar with the resource packs of the assets on top. It must not ask
+    /// these files again.
     pub fn packed<T>(&self, work: impl FnOnce(&mut VersionJar) -> Option<T>) -> Option<T> {
         self.with(self.packs.to_vec(), work)
-    }
-
-    /// The file at `path` as the game ships it.
-    pub fn read(&self, path: &str) -> Option<Vec<u8>> {
-        self.plain(|jar| jar.read(path).ok())
     }
 
     fn with<T>(
