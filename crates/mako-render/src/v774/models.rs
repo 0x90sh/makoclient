@@ -200,6 +200,11 @@ impl V774Model {
         self.len == 0
     }
 
+    /// Whether the faces are drawn after everything solid and blend with what is behind them.
+    pub fn is_blended(&self) -> bool {
+        usize::from(self.pass) == PASS_TRANSLUCENT
+    }
+
     /// The bits of [`cell`] a state with this model has.
     fn cell_bits(&self) -> u8 {
         [
@@ -1880,6 +1885,7 @@ mod tests {
                 PASS_CUTOUT
             };
             assert_eq!(usize::from(set.model(id).unwrap().pass), pass, "{id}");
+            assert_eq!(set.model(id).unwrap().is_blended(), id < 6, "{id}");
         }
     }
 
