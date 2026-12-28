@@ -1844,6 +1844,10 @@ impl Renderer {
             DEPTH_FORMAT,
             picture,
         );
+        if self.border.is_some() {
+            self.particles
+                .prepare_hiding(&self.device, self.config.format, DEPTH_FORMAT);
+        }
         self.border.is_some()
     }
 
@@ -2795,21 +2799,23 @@ impl Renderer {
             }
             self.world.draw_translucent(&mut pass);
             timer.mark(&mut pass, Section::Translucent);
-            if let Some(border) = self.border.as_ref().filter(|border| border.is_shown()) {
-                self.clouds.draw(&mut pass);
-                border.draw(&mut pass);
-                timer.mark(&mut pass, Section::Clouds);
+            let border = self.border.as_ref().filter(|border| border.is_shown());
+            if border.is_none() {
                 self.weather_renderer.draw(&mut pass);
                 timer.mark(&mut pass, Section::Weather);
-            } else {
-                self.weather_renderer.draw(&mut pass);
-                timer.mark(&mut pass, Section::Weather);
-                self.clouds.draw(&mut pass);
-                timer.mark(&mut pass, Section::Clouds);
             }
-            self.particles.draw(&mut pass);
+            self.clouds.draw(&mut pass);
+            timer.mark(&mut pass, Section::Clouds);
+            self.particles.draw(&mut pass, border.is_some());
             if !beams_first {
                 self.tiles.draw_beams(&mut pass);
+            }
+            // The real client draws all of these before the wall and only the rain after it
+            // (`1.21.11-shots-border7`, `rain_on` in `-border2`).
+            if let Some(border) = border {
+                border.draw(&mut pass);
+                self.weather_renderer.draw(&mut pass);
+                timer.mark(&mut pass, Section::Weather);
             }
             timer.mark(&mut pass, Section::Particles);
             if self.entity_renderer.has_hand() || self.entities_v774_renderer.has_hand() {

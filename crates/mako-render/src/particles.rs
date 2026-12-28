@@ -180,12 +180,76 @@ struct FrameUniform {
 
 pub struct ParticleRenderer {
     pipeline: Deferred<wgpu::RenderPipeline>,
+    /// The one that hides what is drawn later, once something needs it.
+    hiding: Option<Deferred<wgpu::RenderPipeline>>,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     uniform: wgpu::Buffer,
     instances: [Option<ArenaSlice>; LAYERS],
     groups: [Option<wgpu::BindGroup>; LAYERS],
     counts: [u32; LAYERS],
+}
+
+fn pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    color_format: wgpu::TextureFormat,
+    depth_format: wgpu::TextureFormat,
+    writes_depth: bool,
+) -> Deferred<wgpu::RenderPipeline> {
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("particles"),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    let device = device.clone();
+    Deferred::after_first_frame(move || {
+        let shader = device.create_shader_module(wgpu::include_wgsl!("particles.wgsl"));
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("particles"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: INSTANCE_SIZE,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &wgpu::vertex_attr_array![
+                        0 => Float32x3,
+                        1 => Float32,
+                        2 => Float32x4,
+                        3 => Unorm8x4,
+                        4 => Unorm8x4,
+                    ],
+                })],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: depth_format,
+                depth_write_enabled: Some(writes_depth),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: color_format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    })
 }
 
 const SHEET: usize = 0;
@@ -231,61 +295,7 @@ impl ParticleRenderer {
                 },
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("particles"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
-        let pipeline = {
-            let device = device.clone();
-            Deferred::after_first_frame(move || {
-                let shader = device.create_shader_module(wgpu::include_wgsl!("particles.wgsl"));
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some("particles"),
-                    layout: Some(&pipeline_layout),
-                    vertex: wgpu::VertexState {
-                        module: &shader,
-                        entry_point: Some("vs_main"),
-                        compilation_options: Default::default(),
-                        buffers: &[Some(wgpu::VertexBufferLayout {
-                            array_stride: INSTANCE_SIZE,
-                            step_mode: wgpu::VertexStepMode::Instance,
-                            attributes: &wgpu::vertex_attr_array![
-                                0 => Float32x3,
-                                1 => Float32,
-                                2 => Float32x4,
-                                3 => Unorm8x4,
-                                4 => Unorm8x4,
-                            ],
-                        })],
-                    },
-                    primitive: wgpu::PrimitiveState {
-                        topology: wgpu::PrimitiveTopology::TriangleStrip,
-                        ..Default::default()
-                    },
-                    depth_stencil: Some(wgpu::DepthStencilState {
-                        format: depth_format,
-                        depth_write_enabled: Some(false),
-                        depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                        stencil: Default::default(),
-                        bias: Default::default(),
-                    }),
-                    multisample: Default::default(),
-                    fragment: Some(wgpu::FragmentState {
-                        module: &shader,
-                        entry_point: Some("fs_main"),
-                        compilation_options: Default::default(),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format: color_format,
-                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                    }),
-                    multiview_mask: None,
-                    cache: None,
-                })
-            })
-        };
+        let pipeline = pipeline(device, &layout, color_format, depth_format, false);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("particles"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -296,6 +306,7 @@ impl ParticleRenderer {
         });
         Self {
             pipeline,
+            hiding: None,
             layout,
             sampler,
             uniform: uniforms.buffer().clone(),
@@ -303,6 +314,22 @@ impl ParticleRenderer {
             groups: [None, None, None, None],
             counts: [0; LAYERS],
         }
+    }
+
+    /// Gets ready to hide what `draw` is told comes later.
+    pub fn prepare_hiding(
+        &mut self,
+        device: &wgpu::Device,
+        color_format: wgpu::TextureFormat,
+        depth_format: wgpu::TextureFormat,
+    ) {
+        self.hiding = Some(pipeline(
+            device,
+            &self.layout,
+            color_format,
+            depth_format,
+            true,
+        ));
     }
 
     fn group(&self, device: &wgpu::Device, view: &wgpu::TextureView) -> wgpu::BindGroup {
@@ -435,7 +462,10 @@ impl ParticleRenderer {
         }
     }
 
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+    /// With `hides` the particles cover what is drawn behind them later.
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, hides: bool) {
+        let pipeline = self.hiding.as_ref().filter(|_| hides);
+        let pipeline = pipeline.unwrap_or(&self.pipeline);
         let mut bound = false;
         for ((group, instances), &count) in
             self.groups.iter().zip(&self.instances).zip(&self.counts)
@@ -447,7 +477,7 @@ impl ParticleRenderer {
                 continue;
             }
             if !bound {
-                pass.set_pipeline(&self.pipeline);
+                pass.set_pipeline(pipeline);
                 bound = true;
             }
             pass.set_bind_group(0, group, &[]);
