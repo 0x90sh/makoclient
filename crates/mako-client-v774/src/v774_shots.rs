@@ -882,6 +882,16 @@ fn summon_uuid(line: &str) -> Option<u128> {
 /// The uuid whose default skin (slim ari, index 1) is the oracle player's.
 pub(crate) const ORACLE_OWN_UUID: u128 = 19;
 
+/// The skin and cape of `profile:{properties:[{name:"textures",value:"..."}]}` in a command.
+fn textures_of(line: &str) -> Option<mako_protocol::v774::login::ProfileProperty> {
+    let value = line.split("name:\"textures\",value:\"").nth(1)?;
+    Some(mako_protocol::v774::login::ProfileProperty {
+        name: "textures".into(),
+        value: value.split('"').next()?.into(),
+        signature: None,
+    })
+}
+
 /// Whether a `tp` or `kill` target (a name, or `@a[tag=x]` / `@e[tag=x]`) names this fake player.
 fn fake_selected(fake: &Fake, target: &str) -> bool {
     if target.starts_with('@') {
@@ -5233,7 +5243,7 @@ impl Shots {
                                 profile: mako_protocol::v774::slot::ProfileKind::Partial {
                                     name: None,
                                     uuid: None,
-                                    properties: Vec::new(),
+                                    properties: textures_of(line).into_iter().collect(),
                                 },
                                 skin_patch: patch,
                             },
