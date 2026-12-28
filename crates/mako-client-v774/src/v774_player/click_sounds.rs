@@ -3,7 +3,8 @@
 use mako_physics_v774::{Direction, is_sturdy, raycast_source};
 
 use super::*;
-use crate::v774_click_sounds::{self, ClickSound, ItemSounds, Place};
+use crate::v774_click_sounds::{self, Place};
+pub(super) use crate::v774_click_sounds::{ClickSound, ItemSounds, default_sounds};
 
 const MIDDLE: f64 = 0.5;
 const GOAT_SCREAMS_INDEX: u8 = 17;
