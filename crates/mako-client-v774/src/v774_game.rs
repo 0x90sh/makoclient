@@ -1651,6 +1651,7 @@ impl Game {
             .set_action_bar_moved(game.ui_style.action_bar_moved);
         game.chat
             .set_look(crate::v774_chat::ChatLook::from_options(&game.options));
+        crate::v774_chat::name_keys(&game.options, game.chat.lang());
         game.sounds.set_volumes(&game.options);
         game.debug.entries = Entries::load(Entries::path().as_deref());
         if !game.singleplayer
@@ -4625,7 +4626,8 @@ impl Game {
                     .world
                     .block_entity(packet.pos.x, packet.pos.y, packet.pos.z)
                     .and_then(|entry| entry.data.as_ref());
-                let text = crate::v774_server_screens::sign_text(data, packet.front);
+                let text =
+                    crate::v774_server_screens::sign_text(data, packet.front, self.chat.lang());
                 let name = self
                     .world
                     .block(packet.pos.x, packet.pos.y, packet.pos.z)
@@ -8758,6 +8760,7 @@ impl Game {
         self.mod_hud
             .name_tools(|key| lang.get(key).map(String::as_str));
         self.chat.set_language(lang.clone());
+        crate::v774_chat::name_keys(&self.options, self.chat.lang());
         self.pause.set_language(lang);
     }
 
@@ -10878,6 +10881,7 @@ impl Game {
         self.set_fullscreen(self.options.fullscreen);
         self.chat
             .set_look(crate::v774_chat::ChatLook::from_options(&self.options));
+        crate::v774_chat::name_keys(&self.options, self.chat.lang());
         self.sounds.set_volumes(&self.options);
         let clouds = cloud_settings(self.drawn_quality().clouds);
         if let Some(gfx) = &mut self.gfx {
@@ -10903,6 +10907,7 @@ impl Game {
             self.mod_hud
                 .name_tools(|key| lang.get(key).map(String::as_str));
             self.chat.set_language(lang.clone());
+            crate::v774_chat::name_keys(&self.options, self.chat.lang());
             self.pause.set_language(lang);
             self.loaded_locale.clone_from(&information.locale);
         }
