@@ -269,7 +269,7 @@ pub fn hashed_slot(slot: &Slot, lookups: &crate::registry::RegistryLookups) -> O
         item_id: slot.item_id,
         item_count: slot.count,
         components: crate::component_hash::slot_components(slot, lookups),
-        remove_components: Vec::new(),
+        remove_components: slot.removed.clone(),
     })
 }
 

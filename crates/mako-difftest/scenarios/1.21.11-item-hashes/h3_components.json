@@ -1,0 +1,2571 @@
+{
+ "name": "h3_components",
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -3,
+    3,
+    -3
+   ],
+   "to": [
+    3,
+    3,
+    3
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 582,
+   "keys": ""
+  }
+ ],
+ "inventory": [],
+ "hotbar": [],
+ "cleanup": [
+  "clear @p"
+ ],
+ "events": [
+  {
+   "tick": 8,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 14,
+   "command": "item replace entity @p container.9 with filled_map[map_id=0]"
+  },
+  {
+   "tick": 17,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 18,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 19,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 20,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 22,
+   "command": "item replace entity @p container.9 with filled_map[map_id=5,map_decorations={\"+\":{type:\"minecraft:red_x\",x:1.0d,z:2.0d,rotation:180.0f}}]"
+  },
+  {
+   "tick": 25,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 26,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 27,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 28,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 30,
+   "command": "item replace entity @p container.9 with compass[lodestone_tracker={}]"
+  },
+  {
+   "tick": 33,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 34,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 35,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 36,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 38,
+   "command": "item replace entity @p container.9 with compass[lodestone_tracker={tracked:false}]"
+  },
+  {
+   "tick": 41,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 42,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 43,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 44,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 46,
+   "command": "item replace entity @p container.9 with compass[lodestone_tracker={target:{pos:[1,2,3],dimension:\"minecraft:the_nether\"},tracked:false}]"
+  },
+  {
+   "tick": 49,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 50,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 51,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 52,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 54,
+   "command": "item replace entity @p container.9 with crossbow[charged_projectiles=[]]"
+  },
+  {
+   "tick": 57,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 58,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 59,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 60,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 62,
+   "command": "item replace entity @p container.9 with crossbow[charged_projectiles=[{id:\"minecraft:firework_rocket\",count:1,components:{\"minecraft:fireworks\":{flight_duration:3}}}]]"
+  },
+  {
+   "tick": 65,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 66,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 67,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 68,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 70,
+   "command": "item replace entity @p container.9 with bundle[bundle_contents=[]]"
+  },
+  {
+   "tick": 73,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 74,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 75,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 76,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 78,
+   "command": "item replace entity @p container.9 with bundle[bundle_contents=[{id:\"minecraft:potion\",components:{\"minecraft:potion_contents\":{potion:\"minecraft:water\"}}}]]"
+  },
+  {
+   "tick": 81,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 82,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 83,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 84,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 86,
+   "command": "item replace entity @p container.9 with shulker_box[container=[{slot:2,item:{id:\"minecraft:potion\",count:1,components:{\"minecraft:potion_contents\":{potion:\"minecraft:water\"}}}},{slot:26,item:{id:\"minecraft:stone\",count:64}}]]"
+  },
+  {
+   "tick": 89,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 90,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 91,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 92,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 94,
+   "command": "item replace entity @p container.9 with shulker_box[container=[]]"
+  },
+  {
+   "tick": 97,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 98,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 99,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 100,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 102,
+   "command": "item replace entity @p container.9 with shulker_box[container=[{slot:0,item:{id:\"minecraft:diamond_sword\",components:{\"!minecraft:attribute_modifiers\":{}}}}]]"
+  },
+  {
+   "tick": 105,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 106,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 107,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 108,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 110,
+   "command": "item replace entity @p container.9 with firework_rocket[fireworks={flight_duration:1}] 64"
+  },
+  {
+   "tick": 113,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 114,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 115,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 116,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 118,
+   "command": "item replace entity @p container.9 with firework_rocket[fireworks={}]"
+  },
+  {
+   "tick": 121,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 122,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 123,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 124,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 126,
+   "command": "item replace entity @p container.9 with firework_rocket[fireworks={explosions:[{shape:\"small_ball\"}]}]"
+  },
+  {
+   "tick": 129,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 130,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 131,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 132,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 134,
+   "command": "item replace entity @p container.9 with firework_rocket[fireworks={flight_duration:-3,explosions:[{shape:\"burst\",colors:[1],has_twinkle:true},{shape:\"large_ball\",fade_colors:[2,3],has_trail:true}]}]"
+  },
+  {
+   "tick": 137,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 138,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 139,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 140,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 142,
+   "command": "item replace entity @p container.9 with writable_book[writable_book_content={pages:[{raw:\"a\",filtered:\"b\"},\"c\"]}]"
+  },
+  {
+   "tick": 145,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 146,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 147,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 148,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 150,
+   "command": "item replace entity @p container.9 with writable_book[writable_book_content={}]"
+  },
+  {
+   "tick": 153,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 154,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 155,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 156,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 158,
+   "command": "item replace entity @p container.9 with written_book[written_book_content={title:\"T\",author:\"A\"}]"
+  },
+  {
+   "tick": 161,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 162,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 163,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 164,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 166,
+   "command": "item replace entity @p container.9 with written_book[written_book_content={title:{raw:\"T\",filtered:\"U\"},author:\"A\",pages:[{text:\"p\",bold:true},{raw:\"q\"}],generation:2}]"
+  },
+  {
+   "tick": 169,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 170,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 171,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 172,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 174,
+   "command": "item replace entity @p container.9 with white_banner[banner_patterns=[]]"
+  },
+  {
+   "tick": 177,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 178,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 179,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 180,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 182,
+   "command": "item replace entity @p container.9 with shield[base_color=\"light_blue\"]"
+  },
+  {
+   "tick": 185,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 186,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 187,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 188,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 190,
+   "command": "item replace entity @p container.9 with goat_horn[instrument=\"minecraft:sing_goat_horn\"]"
+  },
+  {
+   "tick": 193,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 194,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 195,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 196,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 198,
+   "command": "item replace entity @p container.9 with suspicious_stew[suspicious_stew_effects=[{id:\"minecraft:blindness\"}]]"
+  },
+  {
+   "tick": 201,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 202,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 203,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 204,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 206,
+   "command": "item replace entity @p container.9 with ominous_bottle[ominous_bottle_amplifier=0]"
+  },
+  {
+   "tick": 209,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 210,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 211,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 212,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 214,
+   "command": "item replace entity @p container.9 with axolotl_bucket[axolotl/variant=\"gold\"]"
+  },
+  {
+   "tick": 217,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 218,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 219,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 220,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 222,
+   "command": "item replace entity @p container.9 with painting[painting/variant=\"minecraft:kebab\"]"
+  },
+  {
+   "tick": 225,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 226,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 227,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 228,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 230,
+   "command": "item replace entity @p container.9 with bee_nest[block_state={honey_level:\"5\"}]"
+  },
+  {
+   "tick": 233,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 234,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 235,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 236,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 238,
+   "command": "item replace entity @p container.9 with spawner[block_entity_data={id:\"minecraft:mob_spawner\",SpawnData:{entity:{id:\"minecraft:pig\"}}}]"
+  },
+  {
+   "tick": 241,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 242,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 243,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 244,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 246,
+   "command": "item replace entity @p container.9 with zombie_spawn_egg[entity_data={id:\"minecraft:zombie\",NoAI:1b,Health:3f}]"
+  },
+  {
+   "tick": 249,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 250,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 251,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 252,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 254,
+   "command": "item replace entity @p container.9 with elytra[glider={},equippable={slot:\"chest\"}]"
+  },
+  {
+   "tick": 257,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 258,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 259,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 260,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 262,
+   "command": "item replace entity @p container.9 with stone[equippable={slot:\"head\",asset_id:\"minecraft:iron\",camera_overlay:\"minecraft:misc/pumpkinblur\",allowed_entities:\"#minecraft:skeletons\",dispensable:false,swappable:false,damage_on_hurt:false,equip_on_interact:true,can_be_sheared:true}]"
+  },
+  {
+   "tick": 265,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 266,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 267,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 268,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 270,
+   "command": "item replace entity @p container.9 with stone[use_cooldown={seconds:1.5}]"
+  },
+  {
+   "tick": 273,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 274,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 275,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 276,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 278,
+   "command": "item replace entity @p container.9 with stone[use_cooldown={seconds:2,cooldown_group:\"a:b\"}]"
+  },
+  {
+   "tick": 281,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 282,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 283,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 284,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 286,
+   "command": "item replace entity @p container.9 with stone[use_remainder={id:\"minecraft:stick\",count:2}]"
+  },
+  {
+   "tick": 289,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 290,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 291,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 292,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 294,
+   "command": "item replace entity @p container.9 with stone[food={nutrition:1,saturation:0}]"
+  },
+  {
+   "tick": 297,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 298,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 299,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 300,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 302,
+   "command": "item replace entity @p container.9 with stone[consumable={}]"
+  },
+  {
+   "tick": 305,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 306,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 307,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 308,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 310,
+   "command": "item replace entity @p container.9 with stone[death_protection={}]"
+  },
+  {
+   "tick": 313,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 314,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 315,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 316,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 318,
+   "command": "item replace entity @p container.9 with stone[death_protection={death_effects:[{type:\"minecraft:clear_all_effects\"},{type:\"minecraft:teleport_randomly\",diameter:3},{type:\"minecraft:play_sound\",sound:\"minecraft:block.note_block.bell\"},{type:\"minecraft:remove_effects\",effects:\"minecraft:speed\"}]}]"
+  },
+  {
+   "tick": 321,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 322,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 323,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 324,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 326,
+   "command": "item replace entity @p container.9 with stone[blocks_attacks={}]"
+  },
+  {
+   "tick": 329,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 330,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 331,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 332,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 334,
+   "command": "item replace entity @p container.9 with stone[blocks_attacks={block_delay_seconds:0.5,disable_cooldown_scale:2,damage_reductions:[{base:1,factor:0.5,horizontal_blocking_angle:90}],item_damage:{threshold:1,base:2,factor:3},bypassed_by:\"#minecraft:bypasses_shield\",block_sound:\"minecraft:item.shield.block\",disabled_sound:\"minecraft:item.shield.break\"}]"
+  },
+  {
+   "tick": 337,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 338,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 339,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 340,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 342,
+   "command": "item replace entity @p container.9 with stone[tool={rules:[]}]"
+  },
+  {
+   "tick": 345,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 346,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 347,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 348,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 350,
+   "command": "item replace entity @p container.9 with stone[tool={rules:[{blocks:\"#minecraft:mineable/axe\",speed:3}],default_mining_speed:2,damage_per_block:0,can_destroy_blocks_in_creative:false}]"
+  },
+  {
+   "tick": 353,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 354,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 355,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 356,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 358,
+   "command": "item replace entity @p container.9 with stone[weapon={}]"
+  },
+  {
+   "tick": 361,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 362,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 363,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 364,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 366,
+   "command": "item replace entity @p container.9 with stone[attack_range={}]"
+  },
+  {
+   "tick": 369,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 370,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 371,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 372,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 374,
+   "command": "item replace entity @p container.9 with stone[use_effects={}]"
+  },
+  {
+   "tick": 377,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 378,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 379,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 380,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 382,
+   "command": "item replace entity @p container.9 with stone[swing_animation={}]"
+  },
+  {
+   "tick": 385,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 386,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 387,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 388,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 390,
+   "command": "item replace entity @p container.9 with stone[kinetic_weapon={}]"
+  },
+  {
+   "tick": 393,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 394,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 395,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 396,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 398,
+   "command": "item replace entity @p container.9 with stone[damage_type=\"minecraft:arrow\"]"
+  },
+  {
+   "tick": 401,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 402,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 403,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 404,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 406,
+   "command": "item replace entity @p container.9 with stone[break_sound=\"minecraft:block.anvil.break\"]"
+  },
+  {
+   "tick": 409,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 410,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 411,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 412,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 414,
+   "command": "item replace entity @p container.9 with stone[provides_banner_patterns=\"#minecraft:pattern_item/creeper\"]"
+  },
+  {
+   "tick": 417,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 418,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 419,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 420,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 422,
+   "command": "item replace entity @p container.9 with stone[provides_trim_material=\"minecraft:gold\"]"
+  },
+  {
+   "tick": 425,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 426,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 427,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 428,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 430,
+   "command": "item replace entity @p container.9 with knowledge_book[recipes=[\"minecraft:stick\"]]"
+  },
+  {
+   "tick": 433,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 434,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 435,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 436,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 438,
+   "command": "item replace entity @p container.9 with debug_stick[debug_stick_state={\"minecraft:oak_fence\":\"east\"}]"
+  },
+  {
+   "tick": 441,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 442,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 443,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 444,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 446,
+   "command": "item replace entity @p container.9 with chicken_spawn_egg[chicken/variant=\"minecraft:cold\"]"
+  },
+  {
+   "tick": 449,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 450,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 451,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 452,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 454,
+   "command": "item replace entity @p container.9 with wolf_spawn_egg[wolf/variant=\"minecraft:ashen\",wolf/collar=\"red\",wolf/sound_variant=\"minecraft:sad\"]"
+  },
+  {
+   "tick": 457,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 458,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 459,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 460,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 462,
+   "command": "item replace entity @p container.9 with horse_spawn_egg[horse/variant=\"black\"]"
+  },
+  {
+   "tick": 465,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 466,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 467,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 468,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 470,
+   "command": "item replace entity @p container.9 with cat_spawn_egg[cat/variant=\"minecraft:red\",cat/collar=\"lime\"]"
+  },
+  {
+   "tick": 473,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 474,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 475,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 476,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 478,
+   "command": "item replace entity @p container.9 with villager_spawn_egg[villager/variant=\"minecraft:snow\"]"
+  },
+  {
+   "tick": 481,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 482,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 483,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 484,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 486,
+   "command": "item replace entity @p container.9 with pig_spawn_egg[pig/variant=\"minecraft:warm\"]"
+  },
+  {
+   "tick": 489,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 490,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 491,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 492,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 494,
+   "command": "item replace entity @p container.9 with cow_spawn_egg[cow/variant=\"minecraft:warm\"]"
+  },
+  {
+   "tick": 497,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 498,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 499,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 500,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 502,
+   "command": "item replace entity @p container.9 with frog_spawn_egg[frog/variant=\"minecraft:cold\"]"
+  },
+  {
+   "tick": 505,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 506,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 507,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 508,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 510,
+   "command": "item replace entity @p container.9 with parrot_spawn_egg[parrot/variant=\"blue\"]"
+  },
+  {
+   "tick": 513,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 514,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 515,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 516,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 518,
+   "command": "item replace entity @p container.9 with rabbit_spawn_egg[rabbit/variant=\"evil\"]"
+  },
+  {
+   "tick": 521,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 522,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 523,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 524,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 526,
+   "command": "item replace entity @p container.9 with llama_spawn_egg[llama/variant=\"gray\"]"
+  },
+  {
+   "tick": 529,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 530,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 531,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 532,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 534,
+   "command": "item replace entity @p container.9 with mooshroom_spawn_egg[mooshroom/variant=\"brown\"]"
+  },
+  {
+   "tick": 537,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 538,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 539,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 540,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 542,
+   "command": "item replace entity @p container.9 with fox_spawn_egg[fox/variant=\"snow\"]"
+  },
+  {
+   "tick": 545,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 546,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 547,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 548,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 550,
+   "command": "item replace entity @p container.9 with salmon_bucket[salmon/size=\"large\"]"
+  },
+  {
+   "tick": 553,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 554,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 555,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 556,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 558,
+   "command": "item replace entity @p container.9 with sheep_spawn_egg[sheep/color=\"pink\"]"
+  },
+  {
+   "tick": 561,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 562,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 563,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 564,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 566,
+   "command": "item replace entity @p container.9 with shulker_spawn_egg[shulker/color=\"cyan\"]"
+  },
+  {
+   "tick": 569,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 570,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 571,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 572,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 578,
+   "ui": {
+    "close": "escape"
+   }
+  }
+ ]
+}
