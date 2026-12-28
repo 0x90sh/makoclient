@@ -30,9 +30,10 @@ use crate::daylight::Lighting;
 
 /// Sheet width in texels.
 pub const SHEET_SIZE: u32 = 2048;
-/// Sheet height in texels: 24 rows of cells, grown from 16 when the zombie villager layers,
-/// the extra default skins and the passive mob region no longer fitted.
+/// Sheet height in texels: 31 rows of cells. There can't be one more: a box has its places on the sheet
+/// in sixteenths of a texel in 16 bits (`entity_boxes`).
 pub const SHEET_HEIGHT: u32 = 3968;
+const _: () = assert!(SHEET_HEIGHT * 16 <= u16::MAX as u32);
 pub const CELL_SIZE: u32 = 128;
 pub const SHEET_SLOTS: u16 = (SHEET_SIZE / CELL_SIZE) as u16 * (SHEET_HEIGHT / CELL_SIZE) as u16;
 
