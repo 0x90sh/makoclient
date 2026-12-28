@@ -6740,7 +6740,9 @@ impl Game {
                     .containers
                     .stand_feet((width as f32 / scale, height as f32 / scale))?;
                 let mesh = gfx.renderer.gui_v774_mut();
-                self.entities.fill_stand(&scene, mesh).then_some(feet)
+                let drawn = self.entities.fill_stand(&scene, mesh);
+                mesh.crop_window(entities::gui_stand::WINDOW);
+                drawn.then_some(feet)
             });
             let partial = (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0);
             let view = glam::Mat3::from_rotation_y(self.view_cam.yaw)

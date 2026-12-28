@@ -16,6 +16,12 @@ use super::worn_head::{HEAD, HeadKind};
 /// and tilt below, 4 of the 2096 pixels of the real stand's outline are off (oracle run
 /// 52209611086, `smithing_template_ticks`).
 pub const FEET: (f32, f32) = (141.0, 75.0);
+/// The real picture ends 161 pixels from the panel's left edge: a shield, a spear and a trident are
+/// cut off there (oracle runs 52323705634 and 52335565772). None of the 26 recorded items reaches
+/// the other three sides.
+const RIGHT: f32 = 161.0;
+/// What is shown around the feet: left, top, right, bottom.
+pub const WINDOW: [f32; 4] = [-1000.0, -1000.0, RIGHT - FEET.0, 1000.0];
 pub const BLOCK: f32 = 25.0;
 /// The stand turned by this much and seen from this far above (degrees).
 const YAW: f32 = 30.0;
