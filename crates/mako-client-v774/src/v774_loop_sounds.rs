@@ -61,6 +61,16 @@ pub fn rolling(speed: f64) -> [f32; 2] {
     [speed.min(0.5) * 0.7, speed.min(1.0) * 0.75].map(|v| v as f32)
 }
 
+/// The pitch of a rolling cart after another tick: it climbs from nothing and starts over once the
+/// cart has stood still.
+pub fn cart_pitch(before: f32, volume: f32) -> f32 {
+    if volume > 0.0 {
+        (before + CART_PITCH_STEP).min(1.0)
+    } else {
+        0.0
+    }
+}
+
 /// A bubble column the player's box is in, taken in by 0.4 blocks at its top and bottom: all 42
 /// entries of the recording fit, the whole box or the feet alone do not.
 pub fn column_at(world: &impl CollisionWorld, feet: [f64; 3], height: f64) -> Option<bool> {
@@ -290,11 +300,7 @@ impl LoopSounds {
             let speed = entity.velocity[0].hypot(entity.velocity[2]);
             let [outside, inside] = rolling(speed);
             let old = pitches.get(&entity.id).copied().unwrap_or(0.0);
-            let pitch = if outside > 0.0 {
-                (old + CART_PITCH_STEP).min(1.0)
-            } else {
-                0.0
-            };
+            let pitch = cart_pitch(old, outside);
             if pitch > 0.0 {
                 self.pitches.insert(entity.id, pitch);
             }
