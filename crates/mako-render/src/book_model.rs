@@ -309,9 +309,8 @@ mod tests {
     #[test]
     fn the_screen_book_covers_what_the_real_frames_show() {
         let bounds = |open: f32| {
-            let mut quads = Vec::new();
-            gui_book_faces((33.0, 31.0), 40.0, &pose(open), &mut quads);
-            let points: Vec<[f32; 2]> = quads.iter().flat_map(|quad| quad.pos).collect();
+            let faces = screen_book(open, 0.0);
+            let points: Vec<[f32; 2]> = faces.iter().flat_map(|face| face.pos).collect();
             let edge = |axis: usize, pick: fn(f32, f32) -> f32| {
                 points.iter().map(|p| p[axis]).reduce(pick).unwrap()
             };
@@ -336,6 +335,7 @@ mod tests {
         }
     }
 
+    /// The book of the screen with its pages at rest, as in the real frames.
     fn screen_book(open: f32, time: f32) -> Vec<ScreenBookFace> {
         let pose = BookPose {
             open,
