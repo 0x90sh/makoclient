@@ -56,6 +56,7 @@ use thiserror::Error;
 
 use super::chests::{BlockKey, CHEST_SLOTS, ChestStore, MENU_CHEST, storage_title};
 use super::crafting::{Crafting, MODE_PICKUP, MODE_QUICK_MOVE};
+use super::item_data;
 use super::mob_sounds::{GENERIC_BURN as SOUND_BURN, GENERIC_EXTINGUISH as SOUND_EXTINGUISH};
 use super::placement;
 use super::recipes::{RecipeBook, UnlockEvent};
@@ -1196,18 +1197,9 @@ impl Session {
             let Some(menu) = player_inventory_slot_to_menu_index(slot_index) else {
                 continue;
             };
-            let Some(item) = save.items.index(&slot.stack.item) else {
-                continue;
-            };
-            let Ok(count) = i32::try_from(slot.stack.count) else {
-                continue;
-            };
-            self.inventory.player_slots[menu] = Slot {
-                count,
-                item_id: i32::from(item),
-                added: Vec::new(),
-                removed: Vec::new(),
-            };
+            if let Some(stack) = item_data::from_saved(&slot.stack, &save.items) {
+                self.inventory.player_slots[menu] = stack;
+            }
         }
         self.inventory.set_held_slot(data.selected as i32);
     }
