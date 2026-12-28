@@ -8,6 +8,7 @@ struct MakoAdapterFrame {
     fog_color_end: vec4<f32>,
     fog_eye_start: vec4<f32>,
     fog_hit: vec4<f32>,
+    fog_edge: vec4<f32>,
     extra: vec4<f32>,
     origin: vec4<f32>,
 };

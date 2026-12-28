@@ -10,6 +10,7 @@ struct MakoAdapterFog {
     color_end: vec4<f32>,
     eye_start: vec4<f32>,
     hit: vec4<f32>,
+    edge: vec4<f32>,
 };
 
 @group(2) @binding(0) var<uniform> mako_adapter_frame: MakoAdapterFrame;
