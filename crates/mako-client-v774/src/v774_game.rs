@@ -311,7 +311,7 @@ pub enum NetMessage {
     /// The other server has let the player in, with this id.
     Transferred(PlaySender, u128),
     /// The transfer to this address failed; the connection is closed.
-    TransferFailed(String, Box<anyhow::Error>),
+    TransferFailed(String, anyhow::Error),
     Closed(String),
 }
 
@@ -366,7 +366,7 @@ pub struct Assets {
     item_definitions: Arc<mako_assets::ItemDefinitions>,
     glint_sprites: Arc<mako_render::v774::GlintSprites>,
     containers: ContainerTextures,
-    language: std::collections::HashMap<String, String>,
+    pub(crate) language: std::collections::HashMap<String, String>,
     /// The language `language` is in.
     locale: String,
     entity_textures: Vec<SheetCell>,
@@ -2746,7 +2746,7 @@ fn follow_transfer(
         Ok(next) => next,
         Err(error) => {
             let reason = v774_join::failure_text(&error, &address, &Default::default());
-            send(NetMessage::TransferFailed(address, Box::new(error)));
+            send(NetMessage::TransferFailed(address, error));
             return Err(failed(reason));
         }
     };
