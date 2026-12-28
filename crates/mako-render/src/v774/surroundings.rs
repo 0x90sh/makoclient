@@ -169,8 +169,6 @@ pub(super) struct Surroundings {
     pub light: Grid<u8>,
     /// Where the blocks of full brightness are.
     emissive: Vec<u16>,
-    /// Scratch of `settle_light`.
-    dark: Vec<(u16, u8)>,
 }
 
 impl Default for Surroundings {
@@ -181,7 +179,6 @@ impl Default for Surroundings {
             cells: [0; PAD_VOLUME],
             light: [OPEN_SKY; PAD_VOLUME],
             emissive: Vec::new(),
-            dark: Vec::new(),
         }
     }
 }
@@ -297,42 +294,8 @@ impl Surroundings {
                 }
             }
         }
-        self.settle_light();
-    }
-
-    /// A dark block that light passes takes the brightest light beside it, and a block of full
-    /// brightness lights its own cell.
-    fn settle_light(&mut self) {
-        const INNER: usize = PAD - 2;
-        let is_dark = |(&near, &light): (&u8, &u8)| {
-            (near & (cell::NOT_AIR | cell::OCCLUDES) == cell::NOT_AIR) & (light == 0)
-        };
-        self.dark.clear();
-        for y in 1..=INNER {
-            for z in 1..=INNER {
-                let start = y * PAD_LAYER + z * PAD + 1;
-                let row = || {
-                    self.cells[start..start + INNER]
-                        .iter()
-                        .zip(&self.light[start..start + INNER])
-                };
-                if !row().fold(false, |any, near| any | is_dark(near)) {
-                    continue;
-                }
-                for (x, _) in row().enumerate().filter(|(_, near)| is_dark(*near)) {
-                    let light = FACE_OFFSETS.iter().fold(0, |light, &offset| {
-                        brighter(light, self.light[(start + x).wrapping_add_signed(offset)])
-                    });
-                    if light != 0 {
-                        self.dark.push(((start + x) as u16, light));
-                    }
-                }
-            }
-        }
-        // Only now: every one of them reads what the server sent.
-        for &(i, light) in &self.dark {
-            self.light[usize::from(i)] = light;
-        }
+        // A block of full brightness lights its own cell. A dark cell stays dark, whatever stands in
+        // it: the floor under tinted glass is (oracle run 52328976424, `02_outline-o8`).
         for &i in &self.emissive {
             self.light[usize::from(i)] = u8::MAX;
         }
@@ -478,16 +441,8 @@ mod tests {
             let [x, y, z] = at(i);
             let state = world.block(x, y, z).unwrap_or(AIR);
             assert_eq!(u32::from(around.states[i]), state, "{x} {y} {z}");
-            let inside = [i % PAD, i / PAD_LAYER, i / PAD % PAD]
-                .iter()
-                .all(|v| (1..PAD - 1).contains(v));
-            let mut light = sent([x, y, z]);
-            if inside && light == 0 && state != AIR && state != 1 {
-                for offset in FACE_OFFSETS {
-                    light = brighter(light, sent(at(i.wrapping_add_signed(offset))));
-                }
-            }
-            assert_eq!(around.light[i], light, "{x} {y} {z}");
+            // Also in a dark cell that holds glass or water.
+            assert_eq!(around.light[i], sent([x, y, z]), "{x} {y} {z}");
         }
     }
 
