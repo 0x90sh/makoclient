@@ -12,6 +12,7 @@ const LEGACY_VERSION: &str = "1.8.9";
 struct DawnProfile {
     id: String,
     version: Option<String>,
+    sync_group: Option<String>,
     modified: Option<SystemTime>,
 }
 
@@ -62,27 +63,48 @@ fn dawn_profiles(profiles: &Path) -> Vec<DawnProfile> {
         let Ok(text) = read_text(&file) else {
             continue;
         };
-        let version = serde_json::from_str::<Value>(&text).ok().and_then(|value| {
-            value
-                .pointer("/profile/minecraftVersion")
-                .or_else(|| value.get("minecraftVersion"))?
-                .as_str()
-                .map(str::to_string)
-        });
+        let value = serde_json::from_str::<Value>(&text).unwrap_or_default();
+        let version = value
+            .pointer("/profile/minecraftVersion")
+            .or_else(|| value.get("minecraftVersion"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
         let modified = std::fs::metadata(&file)
             .and_then(|meta| meta.modified())
             .ok();
         found.push(DawnProfile {
             id,
             version,
+            sync_group: dawn_sync_group(&value),
             modified,
         });
     }
     found
 }
 
+/// The Auto Sync group a Dawn profile belongs to. Its members share one game folder.
+fn dawn_sync_group(profile: &Value) -> Option<String> {
+    let membership = profile.pointer("/profile/settings/autoSyncMembership")?;
+    if membership.get("kind")?.as_str()? != "Member" {
+        return None;
+    }
+    let group = membership.get("groupId")?.as_str()?;
+    valid_name(group).then(|| group.to_string())
+}
+
+/// Auto Sync moves the game folder out of the profile, so `.minecraft` is only used without a group folder.
+fn dawn_game_dir(root: &Path, profile: &DawnProfile) -> PathBuf {
+    profile
+        .sync_group
+        .as_ref()
+        .map(|group| root.join("auto-sync").join("groups").join(group))
+        .filter(|dir| dir.is_dir())
+        .unwrap_or_else(|| root.join("profiles").join(&profile.id).join(".minecraft"))
+}
+
 fn dawn(env: &Env) -> Option<Install> {
-    let profiles = env.config_base()?.join(".dawn").join("profiles");
+    let root = env.config_base()?.join(".dawn");
+    let profiles = root.join("profiles");
     let all = dawn_profiles(&profiles);
     let legacy: Vec<&DawnProfile> = all
         .iter()
@@ -96,7 +118,7 @@ fn dawn(env: &Env) -> Option<Install> {
     let best = pool
         .into_iter()
         .max_by(|a, b| a.modified.cmp(&b.modified).then_with(|| a.id.cmp(&b.id)))?;
-    let mut found = install(Client::Dawn, profiles.join(&best.id).join(".minecraft"));
+    let mut found = install(Client::Dawn, dawn_game_dir(&root, best));
     found.profile = Some(best.id.clone());
     found.minecraft_version = best.version.clone();
     Some(found)
