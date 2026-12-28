@@ -35,6 +35,10 @@ const HORSE_REARS: i8 = 32;
 /// horses in all our recordings, about once in 200.
 const WAG_TICKS: u8 = 7;
 const WAG_CHANCE: f32 = 1.0 / 200.0;
+/// How far a shulker is open, in hundredths, and how much its lid moves in a tick
+/// (`1.21.11-shots-zoo/near_shulker`, oracle run 52192576991).
+const SHULKER_OPEN: u8 = 17;
+const LID_STEP: f32 = 0.05;
 
 const GUARDIAN_MOVES: u8 = 16;
 /// The tail's swing in radians a tick: it sets off at once, then settles for the way it moves.
@@ -77,6 +81,7 @@ pub enum MoodKind {
     Guardian,
     Allay,
     Horse,
+    Shulker,
 }
 
 impl MoodKind {
@@ -94,6 +99,7 @@ impl MoodKind {
             | "minecraft:skeleton_horse"
             | "minecraft:zombie_horse" => Self::Horse,
             "minecraft:guardian" | "minecraft:elder_guardian" => Self::Guardian,
+            "minecraft:shulker" => Self::Shulker,
             _ => return None,
         })
     }
@@ -117,6 +123,7 @@ pub struct Moods {
     rears: Eased,
     grazes: Eased,
     wag: u8,
+    lid: Eased,
     tail: Eased,
     tail_speed: f32,
     spikes: Eased,
@@ -149,6 +156,8 @@ pub struct Mood {
     pub grazes: f32,
     /// Whether a horse wags its tail.
     pub wags: bool,
+    /// How far a shulker is open, 0 to 1.
+    pub lid: f32,
     /// How far a guardian's tail has swung, in radians, and its spikes stand out, 0 to 1.
     pub tail: f32,
     pub spikes: f32,
@@ -176,6 +185,7 @@ impl Moods {
             rears: Eased::default(),
             grazes: Eased::default(),
             wag: 0,
+            lid: Eased::default(),
             tail: Eased {
                 now: start,
                 before: start,
@@ -255,6 +265,18 @@ impl Moods {
                 self.tick_horse(flags & HORSE_REARS != 0, flags & HORSE_GRAZES != 0);
             }
             MoodKind::Guardian => self.tick_guardian(flag(GUARDIAN_MOVES)),
+            MoodKind::Shulker => {
+                let open = match entity.metadata.get(&SHULKER_OPEN) {
+                    Some(EntityDataValue::Byte(open)) => f32::from(*open) * 0.01,
+                    _ => 0.0,
+                };
+                let lid = self.lid.now;
+                self.lid.set(if lid < open {
+                    (lid + LID_STEP).min(open.min(1.0))
+                } else {
+                    (lid - LID_STEP).max(open.max(0.0))
+                });
+            }
         }
     }
 
@@ -325,6 +347,7 @@ impl Moods {
             rears: self.rears.at(t),
             grazes: self.grazes.at(t),
             wags: self.wag > 0,
+            lid: self.lid.at(t),
             tail: self.tail.at(t),
             spikes: self.spikes.at(t),
         }

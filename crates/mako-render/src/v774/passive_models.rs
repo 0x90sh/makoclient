@@ -186,6 +186,8 @@ pub struct Look {
     /// A fox about to pounce or stuck with its nose in the snow: its body follows its pitch.
     pub dives: bool,
     pub stuck: bool,
+    /// How far a shulker is open, 0 to 1.
+    pub lid: f32,
     /// The colour of a sheep's wool.
     pub wool: [f32; 3],
     /// How far a stuck fox has paddled, in radians.
@@ -227,6 +229,7 @@ impl Default for Look {
             tame: false,
             angry: false,
             collar: -1,
+            lid: 0.0,
             wool: super::farm_animals::wool(0),
             body_colour: 0,
             pattern_colour: 0,
