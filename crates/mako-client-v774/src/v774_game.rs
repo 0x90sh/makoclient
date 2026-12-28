@@ -173,6 +173,7 @@ pub(crate) mod maps;
 mod mesh_pool;
 mod mouse_look;
 pub(crate) mod near;
+mod picture;
 mod sheet;
 mod sheet_pool;
 mod signs;
@@ -701,7 +702,7 @@ fn refresh_player_preview(
         .and_then(|stack| world.item_name(stack.item_id));
     if let Some(name) = held {
         entities.item_icon_origin(name, &mut |name| {
-            files.plain(|jar| jar.held_item_v774(name))
+            files.packed(|jar| jar.held_item_v774(name))
         });
     }
     let Some(place) = input.place else {
@@ -822,7 +823,7 @@ fn refresh_smithing_stand(
     *shown = key;
     let load = |path: &str| {
         files
-            .read(path)
+            .packed(|jar| jar.read(path).ok())
             .and_then(|bytes| mako_assets::decode_png(&bytes).ok())
     };
     let Some(wood) = load("assets/minecraft/textures/entity/armorstand/wood.png") else {
@@ -935,7 +936,7 @@ fn refresh_loom_flags(
         return;
     }
     *shown = key;
-    let mut read = |path: &str| files.read(path);
+    let mut read = |path: &str| files.packed(|jar| jar.read(path).ok());
     let cells = crate::v774_containers::LOOM_FLAG_CELLS;
     let (width, height) = (banners::FLAG_WIDTH as usize, banners::FLAG_HEIGHT as usize);
     let mut strip = mako_assets::Image {
@@ -1529,7 +1530,7 @@ impl Game {
             hurt_view: HurtView::default(),
             cursor: (0.0, 0.0),
             entities: EntitiesV774Client::default(),
-            item_baker: Default::default(),
+            item_baker: item_baker::ItemBaker::with_packs(assets.files.packs()),
             highlights_players: false,
             inventory_open: false,
             creative: None,
@@ -4875,7 +4876,7 @@ impl Game {
     fn item_texels(&mut self, name: &str) -> Option<[[f32; 4]; 4]> {
         let (registry, files) = (&self.assets.registry, &self.assets.files);
         let (x, y) = self.entities.item_icon_origin(name, &mut |name| {
-            files.plain(|jar| {
+            files.packed(|jar| {
                 if let Some(model) = name.strip_prefix("model:") {
                     jar.held_model_v774(model)
                 } else if let Some(state) = name.strip_prefix("state:") {
@@ -6455,7 +6456,7 @@ impl Game {
                             brightness: brightness * maps::HELD_LIGHT,
                         },
                         gfx.renderer.hand_v774_mut(),
-                        &mut |path| files.read(path),
+                        &mut |path| files.packed(|jar| jar.read(path).ok()),
                     );
                     [None, off_upload]
                 } else {
@@ -6612,13 +6613,13 @@ impl Game {
                 &self.world,
                 [eye.x, eye.y, eye.z],
                 f64::from(self.render_distance) * 16.0 + 16.0,
-                &mut |path| files.read(path),
+                &mut |path| files.packed(|jar| jar.read(path).ok()),
             );
             self.entities.prepare_trims(
                 &self.world,
                 [eye.x, eye.y, eye.z],
                 f64::from(self.render_distance) * 16.0 + 16.0,
-                &mut |path| files.read(path),
+                &mut |path| files.packed(|jar| jar.read(path).ok()),
             );
             self.entities.prepare_passive(
                 &self.world,
@@ -6684,7 +6685,7 @@ impl Game {
                         brightness: frame_map.brightness,
                     },
                     gfx.renderer.entities_v774_mut(),
-                    &mut |path| files.read(path),
+                    &mut |path| files.packed(|jar| jar.read(path).ok()),
                 );
             }
             self.near.find(
@@ -6701,7 +6702,7 @@ impl Game {
                 &self.near,
                 game_ticks,
                 gfx.renderer.entities_v774_mut(),
-                &mut |path| files.read(path),
+                &mut |path| files.packed(|jar| jar.read(path).ok()),
             );
             self.skulls.fill(
                 &self.world,
@@ -6723,14 +6724,14 @@ impl Game {
                 },
                 Instant::now(),
                 gfx.renderer.entities_v774_mut(),
-                &mut |path| files.read(path),
+                &mut |path| files.packed(|jar| jar.read(path).ok()),
             );
             self.lids.fill(
                 &self.world,
                 [eye.x, eye.y, eye.z],
                 (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0),
                 gfx.renderer.entities_v774_mut(),
-                &mut |path| files.read(path),
+                &mut |path| files.packed(|jar| jar.read(path).ok()),
             );
             for (slot, image) in self.map_draw.drain_uploads() {
                 gfx.renderer.write_entity_v774_texture(
@@ -8529,6 +8530,12 @@ impl Game {
         self.forget_meshes();
         self.hand.forget_items();
         self.entities.forget_passive_textures();
+        self.item_baker = item_baker::ItemBaker::with_packs(self.assets.files.packs());
+        self.lids.forget_pictures();
+        self.block_things.forget_pictures();
+        self.banners.clear();
+        self.map_draw.forget_pictures();
+        self.loom_flags = u64::MAX;
         self.sounds.reload(stack);
         let locale = v774_settings::locale(&self.options);
         let lang = if locale == "en_us" {

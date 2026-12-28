@@ -2,11 +2,13 @@
 //! works the frame of prismarine out by itself, as no packet says it.
 
 use glam::Vec3;
-use mako_assets::{Image, decode_png};
+use mako_assets::Image;
 use mako_render::v774::conduit::{self, PICTURE};
 use mako_render::v774::{EntityMeshV774, MobQuad};
 use mako_world_v774::{BlockRegistry, World};
 use rustc_hash::FxHashMap;
+
+use super::picture;
 
 /// A conduit looks at the blocks around it once in this many ticks.
 const LOOK_EVERY: u32 = 40;
@@ -54,6 +56,11 @@ pub struct View {
 }
 
 impl Conduits {
+    /// The resource packs have changed: the pictures are read again.
+    pub fn forget_pictures(&mut self) {
+        self.pictures = None;
+    }
+
     pub fn tick(&mut self, world: &World, registry: &BlockRegistry) {
         self.ticks = (self.ticks + 1) % LOOK_EVERY;
         let look = self.ticks == 0;
@@ -114,8 +121,7 @@ impl Conduits {
 impl Pictures {
     fn load(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<Self> {
         let mut load = |name: &str, size: [u32; 2]| {
-            let image = decode_png(&read(&format!("{TEXTURES}/{name}.png"))?).ok()?;
-            ([image.width, image.height] == size).then_some(image)
+            picture::load(&format!("{TEXTURES}/{name}.png"), size, read)
         };
         let mut still = Image {
             width: PICTURE,

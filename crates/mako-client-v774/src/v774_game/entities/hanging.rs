@@ -18,6 +18,7 @@ use mako_world_v774::{Entity, World};
 use rustc_hash::FxHashMap;
 
 use super::kinds::ById;
+use crate::v774_game::picture;
 use crate::v774_game::sheet::Area;
 
 pub const PAINTING: &str = "minecraft:painting";
@@ -30,6 +31,7 @@ const ORB_PATH: &str = "assets/minecraft/textures/entity/experience_orb.png";
 const WOOD_PATH: &str = "assets/minecraft/textures/block/birch_planks.png";
 const FRAME_BACK_PATH: &str = "assets/minecraft/textures/block/item_frame.png";
 const GLOW_BACK_PATH: &str = "assets/minecraft/textures/block/glow_item_frame.png";
+const FRAME_TEXTURE: [u32; 2] = [16, 16];
 const FRAME_MODEL_PATH: &str = "assets/minecraft/models/block/template_item_frame.json";
 /// The frame with a map in it: one flat plate and a border all around.
 const FRAME_MAP_MODEL_PATH: &str = "assets/minecraft/models/block/template_item_frame_map.json";
@@ -239,24 +241,18 @@ impl Hanging {
 
     fn load_fixed(&mut self, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) {
         self.loaded = true;
-        let mut image = |path: &str| read(path).and_then(|b| decode_png(&b).ok());
-        if let Some(orb) = image(ORB_PATH)
-            && orb.width == ORB_TEX_SIZE[0]
-            && orb.height == ORB_TEX_SIZE[1]
-        {
+        let mut image = |path: &str, size| picture::load(path, size, read);
+        if let Some(orb) = image(ORB_PATH, ORB_TEX_SIZE) {
             self.uploads.push((cell_slot(ORB_CELL), orb));
         }
-        let wood = image(WOOD_PATH);
+        let wood = image(WOOD_PATH, FRAME_TEXTURE);
         for (cell, path) in [(FRAME_CELL, FRAME_BACK_PATH), (GLOW_CELL, GLOW_BACK_PATH)] {
-            if let (Some(wood), Some(back)) = (&wood, image(path)) {
+            if let (Some(wood), Some(back)) = (&wood, image(path, FRAME_TEXTURE)) {
                 self.uploads
                     .push((cell_slot(cell), side_by_side(wood, &back)));
             }
         }
-        if let Some(back) = image(PAINTING_BACK_PATH)
-            && back.width == PAINTING_BACK_SIZE[0]
-            && back.height == PAINTING_BACK_SIZE[1]
-        {
+        if let Some(back) = image(PAINTING_BACK_PATH, PAINTING_BACK_SIZE) {
             self.uploads.push((cell_slot(BACK_CELL), back));
         }
         if let Some(model) = read(FRAME_MODEL_PATH).and_then(|b| FrameModel::from_json(&b)) {

@@ -8,9 +8,10 @@
 //! the markers come from the jar's `map/decorations/*.png` packed into one cell. Server data
 //! never panics: unknown ids and out of range patches are ignored.
 
+use super::picture;
 use super::sheet::Area;
 use glam::{Mat4, Vec3};
-use mako_assets::{Image, decode_png};
+use mako_assets::Image;
 use mako_protocol::v774::play::clientbound::MapItemData;
 use mako_render::v774::{EntityMeshV774, MobQuad, SHEET_SLOTS};
 use rustc_hash::FxHashMap;
@@ -26,6 +27,7 @@ pub const CELLS: usize = RING_SLOTS + 2;
 const MAX_ICONS: usize = 256;
 const DECORATION_SIZE: u32 = 8;
 const DECORATION_COLUMNS: u32 = 16;
+const BACKGROUND_SIZE: [u32; 2] = [64, 64];
 const BACKGROUND_PATH: &str = "assets/minecraft/textures/map/map_background.png";
 pub const DECORATION_DIR: &str = "assets/minecraft/textures/map/decorations/";
 
@@ -385,6 +387,11 @@ impl MapDraw {
         *self = Self::default();
     }
 
+    /// The resource packs have changed: the paper and the markers are read again.
+    pub fn forget_pictures(&mut self) {
+        self.loaded = false;
+    }
+
     pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
         self.uploads.drain(..)
     }
@@ -395,19 +402,14 @@ impl MapDraw {
 
     fn load_fixed(&mut self, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) {
         self.loaded = true;
-        if let Some(back) = read(BACKGROUND_PATH).and_then(|b| decode_png(&b).ok())
-            && back.width <= 128
-            && back.height <= 128
-        {
+        if let Some(back) = picture::load(BACKGROUND_PATH, BACKGROUND_SIZE, read) {
             self.uploads.push((background_cell(), back));
         }
         let side = (DECORATION_COLUMNS * DECORATION_SIZE) as usize;
         let mut sheet = vec![0u8; side * side * 4];
         for (index, name) in DECORATIONS.iter().enumerate() {
-            let Some(sprite) = read(&format!("{DECORATION_DIR}{name}.png"))
-                .and_then(|b| decode_png(&b).ok())
-                .filter(|s| s.width == DECORATION_SIZE && s.height == DECORATION_SIZE)
-            else {
+            let path = format!("{DECORATION_DIR}{name}.png");
+            let Some(sprite) = picture::load(&path, [DECORATION_SIZE; 2], read) else {
                 continue;
             };
             let (col, row) = (

@@ -5,7 +5,7 @@
 use std::time::Instant;
 
 use glam::{Mat4, Vec3};
-use mako_assets::{Image, decode_png};
+use mako_assets::Image;
 use mako_client_survival::table_books::{TableBooks, nearest_reader};
 use mako_protocol::v774::nbt::Nbt;
 use mako_render::book_model::{BookPose, book_quads, table_book_base};
@@ -20,6 +20,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::conduits::{Conduits, View};
 use super::near::{Kind, NearBlocks};
+use super::picture;
 use super::sheet::Area;
 use crate::v774_player::LocalPlayer;
 
@@ -52,6 +53,8 @@ const PATTERNS: [&str; 23] = [
 ];
 const CELL: u32 = 128;
 const POT_COLUMNS: usize = 6;
+const POT_BASE: [u32; 2] = [32, 32];
+const POT_SIDE: [u32; 2] = [16, 16];
 const BOOK_SIZE: [u32; 2] = [64, 32];
 /// The book on a lectern: its height over the block's floor, its tilt and its shift down the
 /// slope, in blocks and degrees.
@@ -230,6 +233,13 @@ pub struct BlockThings {
 impl BlockThings {
     pub fn clear(&mut self) {
         *self = Self::default();
+    }
+
+    /// The resource packs have changed: all pictures are read again.
+    pub fn forget_pictures(&mut self) {
+        self.loaded = Default::default();
+        self.uploads.clear();
+        self.conduits.forget_pictures();
     }
 
     pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
@@ -568,10 +578,7 @@ impl BlockThings {
             for (age, name) in STATUE_AGES.iter().enumerate() {
                 let path =
                     format!("assets/minecraft/textures/entity/copper_golem/{name}copper_golem.png");
-                let image = decode_png(&read(&path)?).ok()?;
-                if [image.width, image.height] != [golem_statue::TEXTURE; 2] {
-                    return None;
-                }
+                let image = picture::load(&path, [golem_statue::TEXTURE; 2], read)?;
                 let [x, y] = golem_statue::texture_at(age);
                 for (row, line) in image.rgba.chunks_exact(side).enumerate() {
                     let to = (((y as usize + row) * CELL as usize) + x as usize) * 4;
@@ -597,10 +604,7 @@ impl BlockThings {
         let slot = start() + cell;
         if !self.loaded[usize::from(cell)] {
             let path = format!("assets/minecraft/textures/entity/{name}.png");
-            let tile = decode_png(&read(&path)?).ok()?;
-            if tile.width != 16 || tile.height != 16 {
-                return None;
-            }
+            let tile = picture::load(&path, [16; 2], read)?;
             let image = Image {
                 width: 16,
                 height: 16 * BEAM_STACK,
@@ -655,10 +659,7 @@ impl BlockThings {
     ) -> Option<u16> {
         let slot = start() + cell;
         if !self.loaded[usize::from(cell)] {
-            let image = decode_png(&read(path)?).ok()?;
-            if [image.width, image.height] != size {
-                return None;
-            }
+            let image = picture::load(path, size, read)?;
             self.uploads.push((slot, image));
             self.loaded[usize::from(cell)] = true;
         }
@@ -675,13 +676,14 @@ impl BlockThings {
                 rgba: vec![0; (CELL * CELL * 4) as usize],
             };
             let folder = "assets/minecraft/textures/entity/decorated_pot";
-            let base = decode_png(&read(&format!("{folder}/decorated_pot_base.png"))?).ok()?;
-            copy(&mut image, &base, [0, 0]);
-            let side = decode_png(&read(&format!("{folder}/decorated_pot_side.png"))?).ok()?;
+            let base = format!("{folder}/decorated_pot_base.png");
+            copy(&mut image, &picture::load(&base, POT_BASE, read)?, [0, 0]);
+            let side = format!("{folder}/decorated_pot_side.png");
+            let side = picture::load(&side, POT_SIDE, read)?;
             copy(&mut image, &side, tile_origin(0).map(|v| v as u32));
             for (i, name) in PATTERNS.iter().enumerate() {
                 let path = format!("{folder}/{name}_pottery_pattern.png");
-                if let Some(pattern) = read(&path).and_then(|bytes| decode_png(&bytes).ok()) {
+                if let Some(pattern) = picture::load(&path, POT_SIDE, read) {
                     copy(&mut image, &pattern, tile_origin(i + 1).map(|v| v as u32));
                 }
             }

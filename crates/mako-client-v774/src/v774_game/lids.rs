@@ -6,9 +6,10 @@
 //! chest's own jar texture in a fixed cell of the entity sheet. When the lid is shut again the
 //! chunk mesh gets the whole chest back. Chests nobody opened are never touched.
 
+use super::picture;
 use super::sheet::Area;
 use glam::Vec3;
-use mako_assets::{Image, decode_png};
+use mako_assets::Image;
 use mako_render::v774::block_entities::{
     ChestLid, ShapeQuad, ShulkerLid, chest_lid_of, is_chest, is_shulker, lid_quads_into,
     shulker_lid_of, shulker_lid_quads_into,
@@ -53,6 +54,12 @@ struct Cells {
 }
 
 impl Cells {
+    /// The resource packs have changed: the textures are read again.
+    fn forget(&mut self) {
+        self.worn.clear();
+        self.uploads.clear();
+    }
+
     /// The cell with `texture`, loaded if it is new. `None` when every cell is in use this frame.
     fn cell(
         &mut self,
@@ -76,7 +83,7 @@ impl Cells {
                 };
                 self.worn[index].0 = texture.to_string();
                 let path = format!("assets/minecraft/textures/{texture}.png");
-                match read(&path).and_then(|bytes| decode_png(&bytes).ok()) {
+                match picture::load(&path, [TEXTURE as u32; 2], read) {
                     Some(image) => self.uploads.push((lid_start() + index as u16, image)),
                     None => log::warn!("lid texture {path} not readable"),
                 }
@@ -102,6 +109,11 @@ impl Lids {
     pub fn clear(&mut self) {
         self.active.clear();
         self.cells = Cells::default();
+    }
+
+    /// The resource packs have changed: the textures are read again.
+    pub fn forget_pictures(&mut self) {
+        self.cells.forget();
     }
 
     pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {

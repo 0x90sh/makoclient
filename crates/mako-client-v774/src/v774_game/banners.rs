@@ -11,7 +11,7 @@
 use std::hash::{Hash, Hasher};
 
 use glam::Vec3;
-use mako_assets::{Image, decode_png};
+use mako_assets::Image;
 use mako_protocol::v774::nbt::Nbt;
 use mako_render::v774::block_entities::{
     DYE_CLOTH, DYE_NAMES, ShapeQuad, banner_of, banner_quads_waving, banner_wave,
@@ -21,6 +21,7 @@ use mako_world_v774::{BlockRegistry, World};
 use rustc_hash::{FxHashMap, FxHasher};
 
 use super::near::{Kind, NearBlocks};
+use super::picture;
 use super::sheet::Area;
 
 const BASE_PATH: &str = "assets/minecraft/textures/entity/banner/base.png";
@@ -179,10 +180,9 @@ impl Banners {
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) -> Option<Image> {
         if self.base.is_none() {
-            let sized = |image: &Image| image.width == TEXTURE && image.height == TEXTURE;
-            let image = decode_png(&read(BASE_PATH)?).ok()?;
-            let wood = read(WOOD_PATH).and_then(|bytes| decode_png(&bytes).ok());
-            self.base = sized(&image).then(|| match wood.filter(sized) {
+            let image = picture::load(BASE_PATH, [TEXTURE; 2], read)?;
+            let wood = picture::load(WOOD_PATH, [TEXTURE; 2], read);
+            self.base = Some(match wood {
                 Some(wood) => with_wood(image, &wood),
                 None => image,
             });
@@ -200,9 +200,7 @@ impl Banners {
                 .entry(layer.pattern.to_string())
                 .or_insert_with(|| {
                     let path = format!("{PATTERN_DIR}{}.png", layer.pattern);
-                    read(&path)
-                        .and_then(|bytes| decode_png(&bytes).ok())
-                        .filter(|p| p.width == TEXTURE && p.height == TEXTURE)
+                    picture::load(&path, [TEXTURE; 2], read)
                 });
             if let Some(pattern) = pattern {
                 blend(&mut image, pattern, DYE_CLOTH[layer.dye]);
