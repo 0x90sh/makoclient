@@ -441,7 +441,7 @@ impl EntityMeshV774 {
                 .count();
             let texture = texture.map_or(&whole, |index| &textures[index]);
             let place = sprites.place(&texture.name).unwrap_or_default();
-            self.push_glint(&quads[from..from + run], slot, 0, |uv| {
+            self.push_glint(&quads[from..from + run], slot, 0, &|uv| {
                 let point =
                     [0, 1].map(|i| (uv[i] * HELD_ATLAS as f32 - texture.at[i]) / texture.span);
                 clock.item_uv(&place, point)
@@ -453,7 +453,7 @@ impl EntityMeshV774 {
     /// Lays the armour glint over armour `quads`.
     pub fn push_armour_glint(&mut self, quads: &[MobQuad], slot: u16) {
         let clock = self.glint.clock;
-        self.push_glint(quads, slot, GLINT_TEX_SIZE, |uv| {
+        self.push_glint(quads, slot, GLINT_TEX_SIZE, &|uv| {
             clock.uv(uv.map(|c| c * ARMOUR_GLINT_SCALE))
         });
     }
@@ -461,7 +461,7 @@ impl EntityMeshV774 {
     /// Lays the entity glint (a thrown trident's) over `quads`.
     pub fn push_entity_glint(&mut self, quads: &[MobQuad], slot: u16) {
         let clock = self.glint.clock;
-        self.push_glint(quads, slot, 0, |uv| {
+        self.push_glint(quads, slot, 0, &|uv| {
             clock.uv(uv.map(|c| c * ENTITY_GLINT_SCALE))
         });
     }
@@ -472,10 +472,10 @@ impl EntityMeshV774 {
         quads: &[MobQuad],
         slot: u16,
         left: u32,
-        uv: impl Fn([f32; 2]) -> [f32; 2],
+        uv: &dyn Fn([f32; 2]) -> [f32; 2],
     ) {
         if self.glint.strength <= 0.0
-            || self.moved(quads, |mesh, quads| mesh.push_glint(quads, slot, left, &uv))
+            || self.moved(quads, |mesh, quads| mesh.push_glint(quads, slot, left, uv))
         {
             return;
         }
