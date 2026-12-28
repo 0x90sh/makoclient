@@ -1,0 +1,74 @@
+{
+ "name": "pk_03",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:donkey -6.30 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:mule -4.50 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:skeleton_horse -2.70 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:zombie_horse -0.90 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:camel 0.90 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:camel_husk 2.70 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:goat 4.50 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:turtle 6.30 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:polar_bear -9.10 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:iron_golem -6.50 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:snow_golem -3.90 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:sniffer -1.30 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:armadillo 1.30 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:strider 3.90 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:allay 6.50 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}",
+    "summon minecraft:bat 9.10 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[205f,0f],NoGravity:1b}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

@@ -1,0 +1,74 @@
+{
+ "name": "pk_h2",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:horse -6.30 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[205f,0f],Tame:1b,Variant:1,equipment:{saddle:{id:\"minecraft:saddle\",count:1}}}",
+    "summon minecraft:horse -4.50 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[205f,0f],Tame:1b,Variant:515,equipment:{body:{id:\"minecraft:diamond_horse_armor\",count:1}}}",
+    "summon minecraft:wolf -2.70 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[205f,0f],Owner:[I;0,0,0,1],CollarColor:3b,equipment:{body:{id:\"minecraft:wolf_armor\",count:1}}}",
+    "summon minecraft:pig -0.90 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[205f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}}}",
+    "summon minecraft:strider 0.90 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[205f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}}}",
+    "summon minecraft:camel 2.70 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[205f,0f],equipment:{saddle:{id:\"minecraft:saddle\",count:1}}}",
+    "summon minecraft:donkey 4.50 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[205f,0f],Tame:1b,ChestedHorse:1b}",
+    "summon minecraft:llama 6.30 4.0 3.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[205f,0f],Tame:1b,Variant:0,equipment:{body:{id:\"minecraft:red_carpet\",count:1}}}",
+    "summon minecraft:magma_cube -9.10 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[205f,0f],Size:1}",
+    "summon minecraft:phantom -6.50 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[205f,0f]}",
+    "summon minecraft:shulker -3.90 5.2 7.5 {NoAI:1b,Silent:1b,Color:4b}",
+    "summon minecraft:nautilus -1.30 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[205f,0f],equipment:{body:{id:\"minecraft:iron_nautilus_armor\",count:1}}}",
+    "summon minecraft:oak_boat 1.30 5.2 7.5 {Rotation:[205f,0f]}",
+    "summon minecraft:bamboo_chest_raft 3.90 5.2 7.5 {Rotation:[205f,0f]}",
+    "summon minecraft:minecart 6.50 5.2 7.5 {Rotation:[205f,0f]}",
+    "summon minecraft:zombie_horse 9.10 5.2 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[205f,0f]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
