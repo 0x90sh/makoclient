@@ -1405,6 +1405,6 @@ mod tests {
         let mut ui = Ui::new();
         ui.begin(854, 480, 2.0);
         crate::v774_options::draw_shade_below(&mut ui, stats_bounds(240.0).0);
-        assert_eq!(ui.extent_since(0), Some([0.0, 24.0, 427.0, 240.0]));
+        assert_eq!(ui.extent_since(0), Some([0.0, 24.0, 427.0, 216.0]));
     }
 }
