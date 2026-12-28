@@ -192,6 +192,8 @@ pub struct Creative {
     pointer: MenuPointer,
     /// The slots a middle button drag went over, while one is held.
     middle_drag: Option<Vec<usize>>,
+    /// The last press went down beside the window.
+    pressed_outside: bool,
     last_press: Option<(Instant, Target, i8)>,
 }
 
@@ -403,6 +405,7 @@ impl Creative {
             dragging: false,
             pointer: MenuPointer::new(),
             middle_drag: None,
+            pressed_outside: false,
             last_press: None,
         }
     }
@@ -751,6 +754,7 @@ impl Creative {
         if hit == Hit::Bar {
             self.dragging = self.max_scroll() > 0;
         }
+        self.pressed_outside = hit == Hit::Outside;
         let Some(target) = self.target(&hit) else {
             return Vec::new();
         };
@@ -788,13 +792,21 @@ impl Creative {
             shift,
             double && !matches!(target, Target::Grid(_)),
         );
+        // A press beside the window tells what the server was not told yet (oracle run 52301449752).
+        let untold = if self.survival && target == Target::Outside {
+            inventory.creative_changes()
+        } else {
+            Vec::new()
+        };
         if held {
-            return Vec::new();
+            return untold;
         }
-        match target {
+        let mut writes = match target {
             Target::Menu(_) => self.run_all(ops, inventory, items),
             _ => self.click_elsewhere(target, button, shift, inventory, items),
-        }
+        };
+        writes.extend(untold);
+        writes
     }
 
     /// The mouse moved with a button held.
@@ -894,6 +906,8 @@ impl Creative {
         }
         match target {
             Some(Target::Menu(_)) | None => Vec::new(),
+            // Thrown only when the button also went down out there (oracle run 52301449752).
+            Some(Target::Outside) if !self.pressed_outside => Vec::new(),
             Some(target) if held && pressed_with_item => {
                 self.click_elsewhere(target, button, shift, inventory, items)
             }
