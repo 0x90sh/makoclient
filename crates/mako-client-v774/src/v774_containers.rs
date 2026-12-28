@@ -1294,6 +1294,8 @@ pub struct ContainerScreen {
     toggled: Option<ContainerSlotStateChanged>,
     name_focused: bool,
     anvil_input: Option<Slot>,
+    /// The last name this anvil told the server.
+    sent_name: Option<String>,
     anvil_cost: NumberText,
     enchant_costs: [NumberText; 3],
     enchant_names: GalacticNames,
@@ -1437,6 +1439,7 @@ impl ContainerScreen {
             toggled: None,
             name_focused: false,
             anvil_input: None,
+            sent_name: None,
             anvil_cost: NumberText::default(),
             enchant_costs: Default::default(),
             enchant_names: Default::default(),
@@ -1775,6 +1778,9 @@ impl ContainerScreen {
                 if self.anvil_input.as_ref() == Some(&first) {
                     return None;
                 }
+                if self.anvil_input.is_none() {
+                    self.sent_name = None;
+                }
                 self.anvil_input = Some(first.clone());
                 if first.is_empty() {
                     self.name.clear();
@@ -1787,7 +1793,7 @@ impl ContainerScreen {
                     custom_name(&first, language).unwrap_or_else(|| self.default_name.clone());
                 self.name.set(&name);
                 self.name_focused = true;
-                Some(self.rename())
+                self.rename()
             }
             MenuKind::Lectern => {
                 let page = Self::property(inventory, 0).max(0) as usize;
@@ -1850,7 +1856,9 @@ impl ContainerScreen {
         self.play_out(inventory, items, |menu| menu.rename(name));
     }
 
-    fn rename(&self) -> ContainerPacket {
+    /// The packet for a new name. The same name again, also of the next item, is not sent
+    /// (`1.21.11-menu-results`, `a5` to `aa`).
+    fn rename(&mut self) -> Option<ContainerPacket> {
         let renamed = self.anvil_input.as_ref().is_some_and(|slot| {
             slot.added
                 .iter()
@@ -1861,7 +1869,11 @@ impl ContainerScreen {
         } else {
             self.name.text().to_owned()
         };
-        ContainerPacket::Rename(NameItem { name })
+        if self.sent_name.as_ref() == Some(&name) {
+            return None;
+        }
+        self.sent_name = Some(name.clone());
+        Some(ContainerPacket::Rename(NameItem { name }))
     }
 
     fn refresh_stonecutter(&mut self, lookups: &RegistryLookups) {
@@ -3221,7 +3233,7 @@ impl ContainerScreen {
                 return Some(Vec::new());
             }
             self.renamed(inventory, items, language);
-            return Some(vec![self.rename()]);
+            return Some(self.rename().into_iter().collect());
         }
         let slot = self.hovered()?;
         let click = self.menu_key(inventory, items, slot, input, 0, mods.ctrl, creative)?;
@@ -4262,11 +4274,17 @@ mod tests {
         );
         assert_eq!(screen.name.text(), "Stick");
         assert!(screen.typing());
-        assert!(
-            screen
-                .sync(&mut inventory, &lookups, &items, &language)
-                .is_none()
-        );
+        for item in [Slot::empty(), stack(stick, 2)] {
+            if let Some(open) = &mut inventory.open_container {
+                open.slots[0] = item;
+            }
+            assert!(
+                screen
+                    .sync(&mut inventory, &lookups, &items, &language)
+                    .is_none()
+            );
+        }
+        assert!(screen.typing());
         let typed = screen.key(
             &mut inventory,
             &items,

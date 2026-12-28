@@ -445,7 +445,7 @@ pub struct MenuCopy<'a> {
     rules: Rules<'a>,
     /// What the result slot was worked out from.
     seen: Vec<Slot>,
-    /// A stack was put on an input, also if nothing of it fitted.
+    /// A stack was put on an input, also if nothing of it fitted or the slot refuses it.
     touched: bool,
     /// The slots of a crafter that are turned off, as bits.
     disabled: u16,
@@ -664,7 +664,7 @@ impl<'a> MenuCopy<'a> {
                 }
             }
             Layout::Machine(Machine::Cartography) => {
-                if self.slots[0].is_empty() || self.slots[1].is_empty() {
+                if taken || self.slots[0].is_empty() || self.slots[1].is_empty() {
                     self.slots[2] = Slot::empty();
                 }
             }
@@ -852,6 +852,8 @@ impl<'a> MenuCopy<'a> {
         if !self.may_take(menu) {
             return;
         }
+        // Also a stack that the slot refuses has the result worked out again.
+        self.touched |= !self.cursor.is_empty() && self.layout.inputs().contains(&menu);
         let is_result = self.layout.result() == Some(menu);
         if !is_result && self.bundle_click(menu, primary) {
             return;
@@ -1025,7 +1027,9 @@ impl<'a> MenuCopy<'a> {
             Machine::Furnace => {
                 if self.smeltable.binary_search(&stack.item_id).is_ok() {
                     self.move_to(stack, 0..1, false)
-                } else if self.takes(machine, 1, stack) {
+                } else if self.takes(machine, 1, stack)
+                    && !is_named(self.items, stack, "minecraft:bucket")
+                {
                     self.move_to(stack, 1..2, false)
                 } else if menu < hotbar {
                     self.move_to(stack, hotbar..end, false)

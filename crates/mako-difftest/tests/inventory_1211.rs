@@ -643,8 +643,14 @@ fn canonical(list: Vec<Sent>) -> Vec<String> {
             Sent::Click(click) if click.mode == 5 && click.button & 3 == 1 => {
                 group.push(format!("{} {}", click.slot, click.button));
             }
-            Sent::Click(click) => {
+            Sent::Click(mut click) => {
                 flush(&mut group, &mut out);
+                // The order of a stack's components changes with each start of the game.
+                let changed = click.changed_slots.iter_mut().map(|(_, stack)| stack);
+                for stack in changed.chain([&mut click.cursor]).flatten() {
+                    stack.components.sort_unstable();
+                    stack.remove_components.sort_unstable();
+                }
                 out.push(format!("{click:?}"));
             }
             other => {
