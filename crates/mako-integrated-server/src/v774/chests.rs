@@ -8,23 +8,44 @@ use std::collections::HashMap;
 use mako_protocol::v774::slot::Slot;
 use mako_world_v774::ItemRegistry;
 
+use super::doubled::is_chest;
 use super::item_data::{Budget, from_saved, to_saved};
 use super::save::{SavedContainerV774, SavedSlotV774};
 
 pub const CHEST_SLOTS: usize = 27;
 /// `generic_9x3` in the `minecraft:menu` registry.
 pub const MENU_CHEST: i32 = 2;
+/// `generic_9x6`, for two chests that are one.
+pub const MENU_DOUBLE_CHEST: i32 = 5;
 pub const MAX_CONTAINERS: usize = 65_536;
 
 pub type BlockKey = (i32, i32, i32);
 
-/// The menu title of a block that stores items, by its short block name.
-pub fn storage_title(block: &str) -> Option<&'static str> {
-    match block {
-        "chest" | "trapped_chest" => Some("Chest"),
-        "barrel" => Some("Barrel"),
-        _ => None,
+/// What one window shows: a chest, or the right and then the left half of a double one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Storage {
+    pub first: BlockKey,
+    pub second: Option<BlockKey>,
+}
+
+impl Storage {
+    pub fn keys(self) -> impl Iterator<Item = BlockKey> {
+        std::iter::once(self.first).chain(self.second)
     }
+
+    /// The key of the window's title in the language files.
+    pub fn title(self, block: &str) -> &'static str {
+        match block {
+            "barrel" => "container.barrel",
+            _ if self.second.is_some() => "container.chestDouble",
+            _ => "container.chest",
+        }
+    }
+}
+
+/// Whether a click on the block opens its 27 places.
+pub fn stores_items(block: &str) -> bool {
+    block == "barrel" || is_chest(block)
 }
 
 #[derive(Debug, Default)]
@@ -163,9 +184,20 @@ mod tests {
     }
 
     #[test]
-    fn only_storage_blocks_have_titles() {
-        assert_eq!(storage_title("chest"), Some("Chest"));
-        assert_eq!(storage_title("barrel"), Some("Barrel"));
-        assert_eq!(storage_title("furnace"), None);
+    fn storage_blocks_have_their_titles() {
+        let first = (0, 0, 0);
+        let one = Storage {
+            first,
+            second: None,
+        };
+        let two = Storage {
+            second: Some((1, 0, 0)),
+            ..one
+        };
+        assert_eq!(one.title("trapped_chest"), "container.chest");
+        assert_eq!(two.title("copper_chest"), "container.chestDouble");
+        assert_eq!(one.title("barrel"), "container.barrel");
+        assert!(stores_items("waxed_exposed_copper_chest"));
+        assert!(!stores_items("ender_chest") && !stores_items("furnace"));
     }
 }
