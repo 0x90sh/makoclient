@@ -1,0 +1,315 @@
+{
+ "name": "kpo",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:smooth_stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 3,
+   "commands": [
+    "setblock -8 4 5 minecraft:chest[facing=north]",
+    "setblock -4 4 5 minecraft:ender_chest[facing=north]",
+    "setblock 0 4 5 minecraft:oxidized_copper_chest[facing=north]",
+    "setblock 4 4 5 minecraft:red_shulker_box[facing=up]",
+    "setblock 8 4 5 minecraft:trapped_chest[facing=north]"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [],
+   "server_block_event": {
+    "pos": [
+     -8,
+     4,
+     5
+    ],
+    "type": 1,
+    "param": 1,
+    "block": "minecraft:chest"
+   }
+  },
+  {
+   "tick": 100,
+   "commands": [],
+   "server_block_event": {
+    "pos": [
+     -4,
+     4,
+     5
+    ],
+    "type": 1,
+    "param": 1,
+    "block": "minecraft:ender_chest"
+   }
+  },
+  {
+   "tick": 100,
+   "commands": [],
+   "server_block_event": {
+    "pos": [
+     0,
+     4,
+     5
+    ],
+    "type": 1,
+    "param": 1,
+    "block": "minecraft:oxidized_copper_chest"
+   }
+  },
+  {
+   "tick": 100,
+   "commands": [],
+   "server_block_event": {
+    "pos": [
+     4,
+     4,
+     5
+    ],
+    "type": 1,
+    "param": 1,
+    "block": "minecraft:red_shulker_box"
+   }
+  },
+  {
+   "tick": 100,
+   "commands": [],
+   "server_block_event": {
+    "pos": [
+     8,
+     4,
+     5
+    ],
+    "type": 1,
+    "param": 1,
+    "block": "minecraft:trapped_chest"
+   }
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp @p -6.15 4 3.1 42.0 30.0"
+   ]
+  },
+  {
+   "tick": 145,
+   "commands": [
+    "tp @p -8.85 4 7.9 -138.0 30.0"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "tp @p -2.15 4 3.1 42.0 30.0"
+   ]
+  },
+  {
+   "tick": 155,
+   "commands": [
+    "tp @p -4.85 4 7.9 -138.0 30.0"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "tp @p 1.85 4 3.1 42.0 30.0"
+   ]
+  },
+  {
+   "tick": 165,
+   "commands": [
+    "tp @p -0.85 4 7.9 -138.0 30.0"
+   ]
+  },
+  {
+   "tick": 170,
+   "commands": [
+    "tp @p 5.85 4 3.1 42.0 30.0"
+   ]
+  },
+  {
+   "tick": 175,
+   "commands": [
+    "tp @p 3.15 4 7.9 -138.0 30.0"
+   ]
+  },
+  {
+   "tick": 180,
+   "commands": [
+    "tp @p 9.85 4 3.1 42.0 30.0"
+   ]
+  },
+  {
+   "tick": 185,
+   "commands": [
+    "tp @p 7.15 4 7.9 -138.0 30.0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 140,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 42.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "open0a",
+   "yaw": 42.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": -138.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "open0b",
+   "yaw": -138.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 42.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "open1a",
+   "yaw": 42.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": -138.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "open1b",
+   "yaw": -138.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 42.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "open2a",
+   "yaw": 42.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": -138.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "open2b",
+   "yaw": -138.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 42.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "open3a",
+   "yaw": 42.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": -138.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "open3b",
+   "yaw": -138.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 42.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "open4a",
+   "yaw": 42.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": -138.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "open4b",
+   "yaw": -138.0,
+   "pitch": 30.0
+  }
+ ]
+}

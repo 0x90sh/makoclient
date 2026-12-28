@@ -1,0 +1,251 @@
+{
+ "name": "kpr",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -14,
+    3,
+    9
+   ],
+   "to": [
+    14,
+    9,
+    9
+   ],
+   "state": "minecraft:smooth_stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 3,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "setblock -12 4 4 minecraft:enchanting_table",
+    "setblock -9 4 4 minecraft:lectern[facing=north,has_book=true]{Book:{id:\"minecraft:written_book\",count:1,components:{\"minecraft:written_book_content\":{title:\"A\",author:\"B\",pages:[\"x\"]}}}}",
+    "fill -7 3 3 -5 3 5 minecraft:iron_block",
+    "setblock -6 4 4 minecraft:beacon",
+    "fill -3 4 4 -2 4 5 minecraft:end_portal",
+    "setblock 1 5 4 minecraft:end_gateway{Age:300L}",
+    "summon minecraft:item_frame 4 5 8 {Facing:2b,Fixed:1b,Item:{id:\"minecraft:apple\",count:1}}",
+    "summon minecraft:glow_item_frame 6 5 8 {Facing:2b,Fixed:1b,Item:{id:\"minecraft:diamond_sword\",count:1}}",
+    "summon minecraft:item_frame 8 5 8 {Facing:2b,Fixed:1b}",
+    "summon minecraft:experience_orb 10.5 4.2 4.5 {Value:2477,NoGravity:1b,Motion:[0.0,0.0,0.0],Age:-32768s}",
+    "summon minecraft:item 12.5 4 4.5 {Item:{id:\"minecraft:stone\",count:1},PickupDelay:32767,Age:-32768,NoGravity:1b}",
+    "summon minecraft:item_display 13.5 5 6.5 {item:{id:\"minecraft:bookshelf\",count:1}}"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp @p -11.5 4 1.6 0.0 28.0"
+   ]
+  },
+  {
+   "tick": 145,
+   "commands": [
+    "tp @p -8.5 4 1.4 0.0 20.0"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "tp @p -5.5 4 0.5 0.0 5.0"
+   ]
+  },
+  {
+   "tick": 155,
+   "commands": [
+    "tp @p -5.5 4 1.4 0.0 -50.0"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "tp @p -2.0 4 1.5 0.0 32.0"
+   ]
+  },
+  {
+   "tick": 165,
+   "commands": [
+    "tp @p 1.5 4 1.4 0.0 8.0"
+   ]
+  },
+  {
+   "tick": 170,
+   "commands": [
+    "tp @p 6.5 4 4.5 0.0 -8.0"
+   ]
+  },
+  {
+   "tick": 175,
+   "commands": [
+    "tp @p 10.5 4 2.2 0.0 38.0"
+   ]
+  },
+  {
+   "tick": 180,
+   "commands": [
+    "tp @p 12.5 4 2.0 0.0 20.0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 140,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 28.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "table",
+   "yaw": 0.0,
+   "pitch": 28.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "lectern",
+   "yaw": 0.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "beacon",
+   "yaw": 0.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -50.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "beam",
+   "yaw": 0.0,
+   "pitch": -50.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "portal",
+   "yaw": 0.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gateway",
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -8.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "frames",
+   "yaw": 0.0,
+   "pitch": -8.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 38.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "orb",
+   "yaw": 0.0,
+   "pitch": 38.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "item",
+   "yaw": 0.0,
+   "pitch": 20.0
+  }
+ ]
+}
