@@ -783,14 +783,7 @@ mod tests {
                 }
             }
         }
-        for name in [
-            "zombie",
-            "player",
-            "iron_golem",
-            "arrow",
-            "tnt",
-            "chest_minecart",
-        ] {
+        for name in ["zombie", "player", "iron_golem", "armor_stand", "oak_boat"] {
             assert!(drawn.contains(&name), "{name}: {drawn:?}");
         }
     }
