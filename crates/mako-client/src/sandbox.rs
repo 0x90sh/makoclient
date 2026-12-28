@@ -1597,6 +1597,103 @@ mod tests {
         }
     }
 
+    /// Terrain drawn and terrain shown from the kept picture give the same pixels, with culling on
+    /// either side and at a lower render scale. New light shows at once.
+    #[test]
+    #[ignore = "draws with the graphics driver, run with --ignored"]
+    fn kept_terrain_looks_like_drawn_terrain() {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: mako_render::backend_candidates()[0],
+            flags: mako_render::instance_flags(),
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let mut renderer = pollster::block_on(mako_render::Renderer::offscreen(
+            &instance,
+            (854, 480),
+            &mako_render::checker_atlas(),
+        ))
+        .expect("offscreen renderer");
+        renderer.always_keep_terrain();
+        renderer.world_mut().set_render_distance(Some(6));
+        let mut queue = MeshQueue::default();
+        let (mut session, mut world, spawn) = open(Terrain::new(0), ChunkStore::default(), None);
+        session.set_view(6);
+        let eye = glam::Vec3::new(spawn[0] as f32, spawn[1] as f32 + 8.0, spawn[2] as f32);
+        let mut camera = mako_render::Camera::new(eye, 0.3, -0.25);
+        let initial: Vec<_> = world
+            .columns()
+            .flat_map(|(pos, _)| {
+                (0..16).map(move |y| mako_world::SectionPos {
+                    x: pos.x,
+                    y,
+                    z: pos.z,
+                })
+            })
+            .collect();
+        queue.push(&initial);
+        let mut relit = Vec::new();
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_secs(60)
+            && !(session.settled() && queue.is_empty())
+        {
+            session.grow(spawn[0], spawn[2]);
+            session.deliver(|(cx, cz, column)| {
+                world.insert_lit_column(ColumnPos { x: cx, z: cz }, column, &mut relit);
+                queue.push(&relit);
+                relit.clear();
+            });
+            queue.pump(&world, renderer.world_mut(), eye, Duration::from_millis(5));
+            renderer.render(&camera);
+        }
+        renderer.world_mut().set_gamma(0.0);
+        let calm = || std::thread::sleep(Duration::from_millis(260));
+        for (gpu_culling, scale) in [(false, 100), (true, 100), (true, 70), (false, 70)] {
+            let case = format!("culling on the GPU {gpu_culling}, scale {scale}");
+            renderer.world_mut().set_gpu_culling(gpu_culling);
+            renderer.set_render_scale(scale);
+            for _ in 0..4 {
+                camera.yaw += 0.1;
+                renderer.render(&camera);
+            }
+            // A picture can take longer than the view has to stand still, so it moves right before.
+            camera.yaw += 0.1;
+            let before = renderer.kept_terrain();
+            let drawn = renderer.capture(&camera).expect("a picture");
+            assert_eq!(renderer.kept_terrain(), before, "{case}: drawn");
+            calm();
+            // The hidden sections may take a few frames to be known.
+            for _ in 0..50 {
+                if renderer.kept_terrain().0 > before.0 {
+                    break;
+                }
+                renderer.render(&camera);
+            }
+            let kept = renderer.kept_terrain();
+            assert_eq!(kept.0, before.0 + 1, "{case}: kept");
+            let shown = renderer.capture(&camera).expect("a picture");
+            assert_eq!(
+                renderer.kept_terrain(),
+                (kept.0, kept.1 + 1),
+                "{case}: shown"
+            );
+            let differ = |a: &mako_assets::Image, b: &mako_assets::Image| {
+                a.rgba.iter().zip(&b.rgba).filter(|(a, b)| a != b).count()
+            };
+            assert_eq!(differ(&drawn, &shown), 0, "{case}: shown");
+
+            // The light changes while nobody moves.
+            renderer.world_mut().set_gamma(0.8);
+            let bright = renderer.capture(&camera).expect("a picture");
+            assert!(
+                differ(&shown, &bright) > drawn.rgba.len() / 10,
+                "{case}: new light"
+            );
+            renderer.world_mut().set_gamma(0.0);
+            let back = renderer.capture(&camera).expect("a picture");
+            assert_eq!(differ(&drawn, &back), 0, "{case}: old light");
+        }
+    }
+
     #[test]
     #[ignore = "measurement on the GPU without a window, run with --release --ignored --nocapture"]
     fn render_distance_load_and_frames() {

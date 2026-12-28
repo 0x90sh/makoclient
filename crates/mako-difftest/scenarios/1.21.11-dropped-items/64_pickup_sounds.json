@@ -1,0 +1,63 @@
+{
+ "name": "pickup_sounds",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "projectiles": true,
+ "items": true,
+ "wire": true,
+ "loose": true,
+ "food": 20,
+ "record_draws": true,
+ "record_draw_frames": true,
+ "frame_times": true,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 8,
+   "commands": [
+    "summon minecraft:item 0.5 4.2 1.4 {Item:{id:'minecraft:diamond',count:1},Motion:[0d,0d,0d],PickupDelay:0s}"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "summon minecraft:experience_orb 0.5 4.5 1.6 {Value:7s,Motion:[0d,0d,0d]}"
+   ]
+  },
+  {
+   "tick": 45,
+   "commands": [
+    "summon minecraft:item 0.5 4.2 1.4 {Item:{id:'minecraft:stone',count:20},Motion:[0d,0d,0d],PickupDelay:0s}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "clear @a",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": ""
+  }
+ ]
+}
