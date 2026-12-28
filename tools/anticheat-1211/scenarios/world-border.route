@@ -1,0 +1,39 @@
+# Walk, sprint and jump into the world border, along it and into its corner, and let it shrink onto the player.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /worldborder damage amount 0
+3
+chat /worldborder center 212.5 -40.5
+3
+chat /worldborder set 16
+3
+chat /tp Bot 212.5 67 -40.5 -90 0
+30
+60 forward
+20 forward right
+20 forward left sneak
+10
+10 yaw=90
+80 forward sprint
+40 forward sprint jump
+30 forward sprint left
+20 forward sprint left jump
+10 yaw=135
+70 forward sprint
+40 forward sprint jump
+20
+chat /tp Bot 212.5 67 -40.5 -90 0
+20
+chat /worldborder set 5 6s
+50 forward
+60 forward sprint jump
+30 back
+20
+chat /worldborder set 59999968
+3
+chat /worldborder center 0 0
+3
+chat /worldborder damage amount 0.2
+10
