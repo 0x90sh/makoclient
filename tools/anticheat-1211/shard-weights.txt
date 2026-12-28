@@ -77,7 +77,9 @@ ride-camel-dash 25
 ride-horse 25
 ride-horse-gallop 20
 ride-horse-jump 29
+ride-horse-slow-blocks 65
 ride-minecart 18
+ride-nautilus 35
 ride-mount-walking 75
 ride-pig 20
 ride-strider 20
