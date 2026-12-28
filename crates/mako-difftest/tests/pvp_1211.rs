@@ -79,6 +79,7 @@ const SETS: &[&str] = &[
     "1.21.11-current-edge-more",
     "1.21.11-brush",
     "1.21.11-mount-look",
+    "1.21.11-mount-touch",
     "1.21.11-mount-turning",
     "1.21.11-mouse-look",
     "1.21.11-mouse-look-clicks",
