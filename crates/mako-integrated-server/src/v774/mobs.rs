@@ -352,6 +352,14 @@ impl MobKind {
         })
     }
 
+    /// The armour points it has without wearing any.
+    fn armour(self) -> f32 {
+        match self {
+            Self::Zombie => 2.0,
+            _ => 0.0,
+        }
+    }
+
     /// Melee damage on Normal difficulty.
     fn melee_damage(self) -> f32 {
         match self {
@@ -470,12 +478,16 @@ pub fn armour_piece(name: &str) -> (f32, f32) {
     (points, toughness)
 }
 
-/// Whether armour softens this kind of damage: mob blows, arrows, explosions and
-/// lightning do; falls and fire do not.
+/// Whether armour softens this kind of damage: blows, arrows, explosions and lightning do; falls
+/// and fire do not.
 pub fn armour_applies(damage_type: i32) -> bool {
     matches!(
         damage_type,
-        DAMAGE_MOB_ATTACK | DAMAGE_MOB_PROJECTILE | DAMAGE_EXPLOSION | DAMAGE_LIGHTNING
+        DAMAGE_PLAYER_ATTACK
+            | DAMAGE_MOB_ATTACK
+            | DAMAGE_MOB_PROJECTILE
+            | DAMAGE_EXPLOSION
+            | DAMAGE_LIGHTNING
     )
 }
 
@@ -2955,6 +2967,15 @@ impl Mobs {
         } else {
             mob.last_damage = amount;
             mob.hurt_time = HURT_INVULNERABLE;
+        }
+        if damage_type != DAMAGE_GENERIC_KILL {
+            let (worn, toughness, left) = mob.gear.as_ref().map_or((0.0, 0.0, 1.0), |gear| {
+                (gear.armour.0, gear.armour.1, gear.protection())
+            });
+            if armour_applies(damage_type) {
+                dealt = armour_reduction(dealt, mob.kind.armour() + worn, toughness);
+            }
+            dealt *= left;
         }
         mob.health = (mob.health - dealt).max(0.0);
         if !mob.kind.hostile() && damage_type != DAMAGE_FALL {
