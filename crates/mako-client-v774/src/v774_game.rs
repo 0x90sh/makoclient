@@ -5607,6 +5607,8 @@ impl Game {
         self.local.gather_pushers(&self.world, &self.player.name);
         let raining = self.local.holds_riptide() && self.rain_on_player();
         self.local.set_in_rain(raining);
+        self.local
+            .set_left_handed(self.options.modern.int(Setting::MainHand) == 0);
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
         #[cfg(feature = "dev")]
@@ -5657,6 +5659,19 @@ impl Game {
                 self.event_particles(event, 0, used.at);
             }
             self.level_sound(used.at, used.sound, 1.0, 1.0);
+        }
+        let strokes: Vec<_> = self.local.drain_brush_strokes().collect();
+        for stroke in strokes {
+            let [x, y, z] = stroke.hit.pos;
+            let texture = self
+                .world
+                .block(x, y, z)
+                .and_then(|state| self.particle_texture(state));
+            if let Some(texture) = texture {
+                self.ready_effects();
+                self.effects
+                    .brush(&stroke.hit, stroke.yaw, stroke.left_arm, texture);
+            }
         }
         let crumbs: Vec<_> = self.local.drain_eat_crumbs().collect();
         for bite in crumbs {

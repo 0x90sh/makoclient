@@ -134,6 +134,12 @@ const EFFECT_FLAG_PARTICLES: u8 = 0x02;
 const EFFECT_FLAG_BLEND: u8 = 0x08;
 const EFFECT_INFINITE: i32 = -1;
 
+/// A brush throws crumbs in the fifth tick of its use and every ten ticks from then on
+/// (`1.21.11-particles-brush`, oracle run 52174212061). `used` does not count the running tick.
+fn brush_stroke_due(used: u32) -> bool {
+    used % 10 == 4
+}
+
 /// A mob effect on the local player as the Update Mob Effect packet describes it.
 /// A bite of food the local player takes: the pieces it throws are made by the game, which knows
 /// the item's colours.
@@ -144,6 +150,15 @@ pub struct EatCrumbs {
     pub pitch: f32,
     pub count: usize,
     pub item_id: i32,
+}
+
+/// A stroke of the local player's brush over a block, which throws pieces of it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BrushStroke {
+    pub hit: BlockHit,
+    pub yaw: f32,
+    /// The left arm holds the brush: the off hand of somebody right-handed.
+    pub left_arm: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -804,6 +819,8 @@ pub struct LocalPlayer {
     motion_scratch: Vec<MotionKind>,
     motion_sounds: Vec<MotionSound>,
     eat_crumbs: Vec<EatCrumbs>,
+    brush_strokes: Vec<BrushStroke>,
+    left_handed: bool,
     tick_count: u64,
     /// The loading terrain screen is up: ticks send only Client Tick End (see `begin_loading`).
     loading: bool,
@@ -1798,6 +1815,8 @@ impl LocalPlayer {
             motion_scratch: Vec::new(),
             motion_sounds: Vec::new(),
             eat_crumbs: Vec::new(),
+            brush_strokes: Vec::new(),
+            left_handed: false,
             tick_count: 0,
             loading: false,
             view: None,
@@ -4477,6 +4496,16 @@ impl LocalPlayer {
         if self.item_user.is_using() {
             self.hand_motion.allow_shrink();
             let held = self.active_use();
+            if held.tool == Some(HeldTool::Brush)
+                && brush_stroke_due(held_ticks)
+                && let Some(hit) = self.crosshair_hit(world)
+            {
+                self.brush_strokes.push(BrushStroke {
+                    hit,
+                    yaw: self.player.yaw,
+                    left_arm: self.using_offhand != self.left_handed,
+                });
+            }
             if matches!(held.action, UseAction::Consume { .. })
                 && v774_motion_sounds::consume_due(held.consume_ticks, held_ticks)
             {
@@ -4793,6 +4822,10 @@ impl LocalPlayer {
         self.block_predictions.acknowledge(world, sequence)
     }
 
+    pub fn drain_brush_strokes(&mut self) -> std::vec::Drain<'_, BrushStroke> {
+        self.brush_strokes.drain(..)
+    }
+
     pub fn drain_eat_crumbs(&mut self) -> std::vec::Drain<'_, EatCrumbs> {
         self.eat_crumbs.drain(..)
     }
@@ -4824,6 +4857,11 @@ impl LocalPlayer {
 
     /// Whether rain falls on the player now, worked out by the game from the weather, the
     /// biome and the sky above.
+    /// The Main Hand setting.
+    pub fn set_left_handed(&mut self, left: bool) {
+        self.left_handed = left;
+    }
+
     pub fn set_in_rain(&mut self, raining: bool) {
         self.in_rain = raining;
     }
