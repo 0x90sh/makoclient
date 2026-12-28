@@ -4083,7 +4083,10 @@ impl LocalPlayer {
                         self.show_placed(sequence, offhand);
                         return;
                     }
-                    HitUseResult::Fail => return,
+                    HitUseResult::Fail => {
+                        self.sound_of_lighting(world, hit, offhand, bypass_actions);
+                        return;
+                    }
                     HitUseResult::Consume => {
                         if held.action.starts(context) && !self.cooling_down(stack, world) {
                             self.start_use(offhand);
