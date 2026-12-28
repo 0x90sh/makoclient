@@ -2097,17 +2097,24 @@ impl EntitiesV774Client {
                 }
             }
         }
+        self.dropped.refine();
     }
 
-    /// Puts `name` on the sheet now and returns where its icon starts there.
-    pub fn item_icon_origin(
+    /// Puts `name` on the sheet now and returns where its icon starts there and how wide it is.
+    pub fn item_icon_place(
         &mut self,
         name: &str,
         bake: &mut dyn FnMut(&str) -> Option<HeldSprite>,
-    ) -> Option<(u32, u32)> {
+    ) -> Option<([u32; 2], f32)> {
         self.dropped
             .ensure(name, &mut |name| Bake::done(bake(name)));
-        self.dropped.icon_origin(name)
+        let (x, y) = self.dropped.icon_origin(name)?;
+        Some(([x, y], self.dropped.icon_span(name)?))
+    }
+
+    /// Forgets the models of items: the resource packs changed.
+    pub fn forget_items(&mut self) {
+        self.dropped.forget();
     }
 
     /// Bakes the trims of the armour worn near `center`, by the player and in the own

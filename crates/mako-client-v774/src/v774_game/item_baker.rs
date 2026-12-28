@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::Duration;
 
-use mako_assets::{HeldSprite, MinecraftDir, VersionJar};
+use mako_assets::{FINEST, HeldSprite, MinecraftDir, ResourcePack, VersionJar};
 
 use super::VERSION_ID;
 
@@ -18,18 +18,19 @@ pub enum Source {
     State(String, Arc<[(Box<str>, Box<str>)]>, usize),
 }
 
+/// Bakes it for the world: `jar` has the resource packs on top, and textures keep their size.
 pub fn bake(jar: &mut VersionJar, name: &str, source: &Source) -> Option<HeldSprite> {
     match source {
-        Source::Item => jar.held_item_v774(name),
-        Source::Model(model) => jar.held_model_v774(model),
+        Source::Item => jar.held_item_v774(name, FINEST),
+        Source::Model(model) => jar.held_model_v774(model, FINEST),
         Source::State(short, properties, choice) => {
             let pairs: Vec<(&str, &str)> = properties
                 .iter()
                 .map(|(key, value)| (key.as_ref(), value.as_ref()))
                 .collect();
             super::block_entity_sprite(jar, short, properties)
-                .or_else(|| jar.held_choice_v774(short, &pairs, *choice))
-                .or_else(|| jar.held_model_v774(&format!("block/{short}")))
+                .or_else(|| jar.held_choice_v774(short, &pairs, *choice, FINEST))
+                .or_else(|| jar.held_model_v774(&format!("block/{short}"), FINEST))
         }
     }
 }
@@ -45,6 +46,7 @@ struct Worker {
 pub struct ItemBaker {
     worker: Option<Worker>,
     waiting: usize,
+    packs: Arc<[ResourcePack]>,
 }
 
 /// More is asked for later: a server that shows ever new blocks fills no queue.
@@ -54,14 +56,24 @@ const LONGEST_QUEUE: usize = 256;
 const KEEP_OPEN: Duration = Duration::from_secs(5);
 
 impl ItemBaker {
+    /// A baker for the assets with `packs`. What an older one still bakes is lost.
+    pub fn with_packs(packs: Arc<[ResourcePack]>) -> Self {
+        Self {
+            packs,
+            ..Self::default()
+        }
+    }
+
     /// Orders an item; false when that has to wait.
     pub fn ask(&mut self, name: &str, source: Source) -> bool {
         if self.waiting >= LONGEST_QUEUE {
             return false;
         }
         if self.worker.is_none() {
-            self.worker = start(KEEP_OPEN, || {
-                MinecraftDir::locate().ok()?.version(VERSION_ID).ok()
+            let packs = Arc::clone(&self.packs);
+            self.worker = start(KEEP_OPEN, move || {
+                let jar = MinecraftDir::locate().ok()?.version(VERSION_ID).ok()?;
+                Some(jar.with_packs(packs.to_vec()))
             });
         }
         let Some(worker) = &self.worker else {
