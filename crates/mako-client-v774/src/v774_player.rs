@@ -3647,10 +3647,6 @@ impl LocalPlayer {
         let Some(view) = world.dig_world() else {
             return HitUseResult::Pass;
         };
-        // Not even a bucket is used then (`click_bucket_1` in `1.21.11-border`).
-        if !v774_border::holds(&self.border, hit.pos) {
-            return HitUseResult::Fail;
-        }
         let [x, y, z] = hit.pos;
         let Some(state) = self.block_now(&view, [x, y, z]) else {
             return HitUseResult::Pass;
@@ -4005,6 +4001,11 @@ impl LocalPlayer {
                     self.interactor.use_item_on_in(MAIN_HAND, hit),
                 ));
             }
+            return;
+        }
+        // Nothing at all happens on a block beyond the world border, not even with a bucket
+        // (`click_use_1`, `click_bucket_1` in `1.21.11-border`).
+        if hit.is_some_and(|hit| !v774_border::holds(&self.border, hit.pos)) {
             return;
         }
         let context = self.use_context(world);

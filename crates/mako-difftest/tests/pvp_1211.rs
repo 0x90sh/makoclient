@@ -81,7 +81,6 @@ const SETS: &[&str] = &[
 const TICK: f32 = 0.05;
 /// The key as GLFW counts it.
 const ESCAPE: i32 = 256;
-const FIRST_FREE_STATE: usize = 4000;
 const CLICKS: [&str; 5] = ["use_entity", "dig", "use_item", "use ", "swing"];
 const ATTACK_SPEED: i32 = 4;
 const BLOCK_INTERACTION_RANGE: i32 = 6;
@@ -433,6 +432,11 @@ impl Game {
         let creative = scenario["creative"].as_bool().unwrap_or(false);
         let id = int(&initial["entity_id"])?;
         self.local.join(id, i8::from(creative), false);
+        // The packet with the centre came before the first recorded tick.
+        if let Some(x) = ticks[1]["border"].get("getCenterX") {
+            let z = hex64(&ticks[1]["border"]["getCenterZ"])?;
+            self.world.ui.border.center = [hex64(x)?, z].map(f64::from_bits);
+        }
         self.local.replace_physics(build_player(initial)?);
         let mut attributes = vec![(
             ATTACK_SPEED,
@@ -669,6 +673,11 @@ impl Game {
     fn press(&mut self, step: &Value, first: bool) -> Result {
         let keys = step["keys"].as_str().unwrap_or("");
         let has = |key: char| keys.contains(key);
+        if let Some(push) = step["velocity"].as_array().filter(|_| first) {
+            let mut player = self.local.physics().clone();
+            player.velocity = [num(&push[0])?, num(&push[1])?, num(&push[2])?];
+            self.local.replace_physics(player);
+        }
         let down = first && step["still_held"] != true;
         for key in step["hotbar_keys"].as_array().into_iter().flatten() {
             if first {
@@ -875,6 +884,8 @@ fn sent(out: &[Outgoing]) -> Result<Vec<String>> {
                     format!("held_item {}", p.slot)
                 }
                 Outgoing::PlayerCommand(p) => format!("action {}", hex(p)?),
+                Outgoing::MoveVehicle(p) => format!("steer {}", hex(p)?),
+                Outgoing::SteerBoat(p) => format!("paddle {}", hex(p)?),
                 Outgoing::PickBlock(_) => "ServerboundPickItemFromBlockPacket".into(),
                 Outgoing::PickEntity(_) => "ServerboundPickItemFromEntityPacket".into(),
                 Outgoing::ConfirmTeleport(_) => "ServerboundAcceptTeleportationPacket".into(),
@@ -914,7 +925,7 @@ fn recorded(want: &Value) -> Result<Vec<String>> {
             )),
             "look" => list.push(format!("look {} {} {flags}", b32("yaw")?, b32("pitch")?)),
             "ground" => list.push(format!("ground {flags}")),
-            "use_entity" | "dig" | "use_item" | "use" | "action" => {
+            "use_entity" | "dig" | "use_item" | "use" | "action" | "steer" | "paddle" => {
                 list.push(format!("{kind} {}", string(&p["wire"])));
             }
             "swing" => list.push(format!("swing {}", string(&p["hand"]))),
