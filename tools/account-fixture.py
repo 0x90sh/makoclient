@@ -61,13 +61,15 @@ def moment(seconds):
 
 
 class Accounts:
-    """The service. `refuse` maps a path to the [status, body] it answers instead, `heard` gets every request."""
+    """The service. `refuse` maps a path to the [status, body] it answers instead, `heard` gets every request.
+    `lifetime`: after how many seconds a chat key may be renewed and when it ends; every request gets a new key then."""
 
     def __init__(self, port, players=()):
         self.key = Key()
         self.requests = []
         self.heard = self.requests.append
         self.refuse = {}
+        self.lifetime = None
         self.joined = {}
         self.keys = {}
         # Access token -> (name, uuid without dashes), for requests that name only the token.
@@ -81,11 +83,12 @@ class Accounts:
         player = self.players.get(token)
         if player is None:
             return 401, {"path": "/player/certificates", "error": "UNAUTHORIZED"}
-        if token not in self.keys:
+        renew, end = self.lifetime or (36 * 3600, 48 * 3600)
+        if token not in self.keys or self.lifetime:
             self.keys[token] = Key()
         key = self.keys[token]
         now = int(time.time())
-        expires = now + 48 * 3600
+        expires = now + end
         proof = uuid.UUID(player[1]).bytes + struct.pack(">q", expires * 1000) + key.public
         first = f"{expires * 1000}{pem('PUBLIC', key.public)}".encode()
         return 200, {
@@ -93,7 +96,7 @@ class Accounts:
             "publicKeySignature": base64.b64encode(self.key.sign("sha1", first)).decode(),
             "publicKeySignatureV2": base64.b64encode(self.key.sign("sha1", proof)).decode(),
             "expiresAt": moment(expires),
-            "refreshedAfter": moment(now + 36 * 3600),
+            "refreshedAfter": moment(now + renew),
         }
 
     def answer(self, method, path, query, token, body):

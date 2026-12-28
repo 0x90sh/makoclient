@@ -14,6 +14,7 @@ and, in "then", the ones that follow it (after a transfer). Keys of a connection
 version], or null to send none. "registries", "tags", "features": false leaves them out. "no_position",
 "no_wait_event", "no_chunk", "chunks", "floor", "y", "game_mode": the join, as in the pack server; "enforce":
 false says that secure chat is not enforced.
+"key_lifetime": [seconds, seconds] says when the player's chat key may be renewed and when it ends.
 "refuse": {"/path": [status, body]} is what the account services answer instead (with --accounts, see
 tools/account-fixture.py); their requests are logged with "dir": "account". The login event "encrypt" asks for
 encryption, "authenticate": false without a session (the event takes no "at" and no "quiet").
@@ -525,6 +526,7 @@ def connection(sock, port, spec, recorded, extra):
     service = extra.get("accounts")
     if service:
         service.refuse = spec.get("refuse", {})
+        service.lifetime = spec.get("key_lifetime")
         service.heard = conn.account_request
     try:
         log["handshake"] = handshake(conn)
@@ -609,6 +611,7 @@ def main():
         # The game asks for its chat key as soon as it starts, so the first scene decides what it gets.
         service = extra["accounts"] = accounts.Accounts(args.accounts, {PLAYER[0]: PLAYER[1:]})
         service.refuse = scenarios[0].get("refuse", {})
+        service.lifetime = scenarios[0].get("key_lifetime")
     if args.zip:
         with open(args.zip, "rb") as pack:
             zip_bytes = pack.read()

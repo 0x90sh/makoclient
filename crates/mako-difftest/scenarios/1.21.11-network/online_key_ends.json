@@ -1,0 +1,541 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "key_lifetime": [
+   1,
+   3600
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "key_renewed",
+  "stage": "play",
+  "track": true,
+  "end": 95000,
+  "end_ticks": 1500,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "key_lifetime": [
+   15,
+   30
+  ],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "say",
+    "text": "line at 2 s"
+   },
+   {
+    "tick": 140,
+    "do": "say",
+    "text": "line at 7 s"
+   },
+   {
+    "tick": 240,
+    "do": "say",
+    "text": "line at 12 s"
+   },
+   {
+    "tick": 340,
+    "do": "say",
+    "text": "line at 17 s"
+   },
+   {
+    "tick": 440,
+    "do": "say",
+    "text": "line at 22 s"
+   },
+   {
+    "tick": 540,
+    "do": "say",
+    "text": "line at 27 s"
+   },
+   {
+    "tick": 640,
+    "do": "say",
+    "text": "line at 32 s"
+   },
+   {
+    "tick": 740,
+    "do": "say",
+    "text": "line at 37 s"
+   },
+   {
+    "tick": 840,
+    "do": "say",
+    "text": "line at 42 s"
+   },
+   {
+    "tick": 940,
+    "do": "say",
+    "text": "line at 47 s"
+   },
+   {
+    "tick": 1040,
+    "do": "say",
+    "text": "line at 52 s"
+   },
+   {
+    "tick": 1140,
+    "do": "say",
+    "text": "line at 57 s"
+   },
+   {
+    "tick": 1240,
+    "do": "say",
+    "text": "line at 62 s"
+   },
+   {
+    "tick": 1340,
+    "do": "say",
+    "text": "line at 67 s"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "key_over_at_join",
+  "stage": "play",
+  "track": true,
+  "end": 65000,
+  "end_ticks": 900,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "key_lifetime": [
+   3600,
+   7200
+  ],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "say",
+    "text": "line at 2 s"
+   },
+   {
+    "tick": 140,
+    "do": "say",
+    "text": "line at 7 s"
+   },
+   {
+    "tick": 240,
+    "do": "say",
+    "text": "line at 12 s"
+   },
+   {
+    "tick": 340,
+    "do": "say",
+    "text": "line at 17 s"
+   },
+   {
+    "tick": 440,
+    "do": "say",
+    "text": "line at 22 s"
+   },
+   {
+    "tick": 540,
+    "do": "say",
+    "text": "line at 27 s"
+   },
+   {
+    "tick": 640,
+    "do": "say",
+    "text": "line at 32 s"
+   },
+   {
+    "tick": 740,
+    "do": "say",
+    "text": "line at 37 s"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "key_short",
+  "stage": "play",
+  "track": true,
+  "end": 40000,
+  "end_ticks": 400,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "key_lifetime": [
+   5,
+   25
+  ],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "say",
+    "text": "line at 2 s"
+   },
+   {
+    "tick": 140,
+    "do": "say",
+    "text": "line at 7 s"
+   },
+   {
+    "tick": 240,
+    "do": "say",
+    "text": "line at 12 s"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "key_ends",
+  "stage": "play",
+  "track": true,
+  "end": 70000,
+  "end_ticks": 1000,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "key_lifetime": [
+   5,
+   25
+  ],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "say",
+    "text": "line at 2 s"
+   },
+   {
+    "tick": 140,
+    "do": "say",
+    "text": "line at 7 s"
+   },
+   {
+    "tick": 240,
+    "do": "say",
+    "text": "line at 12 s"
+   },
+   {
+    "tick": 340,
+    "do": "say",
+    "text": "line at 17 s"
+   },
+   {
+    "tick": 440,
+    "do": "say",
+    "text": "line at 22 s"
+   },
+   {
+    "tick": 540,
+    "do": "say",
+    "text": "line at 27 s"
+   },
+   {
+    "tick": 640,
+    "do": "say",
+    "text": "line at 32 s"
+   },
+   {
+    "tick": 740,
+    "do": "say",
+    "text": "line at 37 s"
+   },
+   {
+    "tick": 840,
+    "do": "say",
+    "text": "line at 42 s"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "refuse": {
+   "/player/certificates": [
+    503,
+    {
+     "path": "/player/certificates",
+     "error": "SERVICE_UNAVAILABLE"
+    }
+   ]
+  }
+ },
+ {
+  "name": "key_back",
+  "stage": "play",
+  "track": true,
+  "end": 50000,
+  "end_ticks": 600,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "key_lifetime": [
+   3600,
+   7200
+  ],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "say",
+    "text": "line at 2 s"
+   },
+   {
+    "tick": 140,
+    "do": "say",
+    "text": "line at 7 s"
+   },
+   {
+    "tick": 240,
+    "do": "say",
+    "text": "line at 12 s"
+   },
+   {
+    "tick": 340,
+    "do": "say",
+    "text": "line at 17 s"
+   },
+   {
+    "tick": 440,
+    "do": "say",
+    "text": "line at 22 s"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ }
+]
