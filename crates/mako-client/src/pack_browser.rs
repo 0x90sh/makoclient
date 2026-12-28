@@ -149,12 +149,13 @@ impl PackBrowser {
             if tx.send(Event::Page(generation, result)).is_err() {
                 return;
             }
+            let icons = modrinth::Icons::new();
             for (index, url) in urls.into_iter().enumerate() {
                 if cancel.load(Ordering::Relaxed) {
                     return;
                 }
                 let image = url
-                    .and_then(|url| modrinth::fetch_icon(&url))
+                    .and_then(|url| icons.fetch(&url))
                     .and_then(|bytes| catalog_icons::decode(&bytes));
                 if tx.send(Event::Icon(generation, index, image)).is_err() {
                     return;

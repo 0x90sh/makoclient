@@ -547,3 +547,30 @@ fn version_1_21_11_is_ready_only_with_its_reports() {
         let _ = fs::remove_dir_all(dir);
     }
 }
+
+#[test]
+fn a_partial_file_is_replaced_when_the_server_sends_everything() {
+    let body = vec![7u8; RESUME_MIN_BYTES as usize + 10];
+    let sha1 = sha1_hex(&body);
+    let served = body.clone();
+    let server = serve(|_| vec![("/big".into(), route(served))]);
+    let dir = scratch("resume");
+    let dest = dir.join("big");
+    let part = dir.join(format!(".big.{sha1}.part"));
+    fs::write(&part, b"stale start").unwrap();
+    let url = format!("{}/big", server.base);
+    let target = Target {
+        url: &url,
+        dest: &dest,
+        sha1: Some(&sha1),
+        size: Some(body.len() as u64),
+        max_bytes: MAX_OBJECT_BYTES,
+        what: "big",
+    };
+    downloader(&server)
+        .ensure_file(&target, &AtomicBool::new(false))
+        .unwrap();
+    assert_eq!(fs::read(&dest).unwrap(), body);
+    assert!(!part.exists());
+    let _ = fs::remove_dir_all(&dir);
+}

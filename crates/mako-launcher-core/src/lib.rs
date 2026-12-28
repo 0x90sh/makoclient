@@ -1,4 +1,6 @@
 pub mod account;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub mod app_bundle;
 #[cfg(target_os = "linux")]
 pub mod appimage_env;
 pub mod beta;

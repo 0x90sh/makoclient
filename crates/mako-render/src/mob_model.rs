@@ -14,6 +14,8 @@ use crate::player_model::{
     inventory_matrix,
 };
 
+/// Enough parts for all common mobs.
+const FEW_PARTS: usize = 12;
 const LIFT: f32 = 1.507_812_5;
 const LIMB_FREQUENCY: f32 = 0.6662;
 const HURT_TINT: f32 = 0.3;
@@ -455,6 +457,34 @@ impl Rig {
         let a = self.angles(i);
         a.y += p.head_yaw.to_radians();
         a.x += p.head_pitch.to_radians();
+    }
+}
+
+/// A mob's joints and root matrix, worked out once for its body and everything it holds and wears.
+pub(crate) struct Posed {
+    spec: Spec,
+    rig: Rig,
+    root: Mat4,
+}
+
+impl Posed {
+    pub(crate) fn new(p: &MobInstance) -> Self {
+        let mut spec = spec_for(p.kind, &p.look);
+        if p.look.baby && spec.baby == Baby::Whole {
+            spec.scale *= 0.5;
+        }
+        let mut rig = Rig::new(spec.parts);
+        animate(&mut rig, p);
+        let root = root_matrix(p, spec.scale);
+        Self { spec, rig, root }
+    }
+
+    /// Where the body's parts hang; a baby's is smaller than its head.
+    fn body(&self, p: &MobInstance) -> Mat4 {
+        match baby_matrices(self.spec.baby) {
+            Some((_, body)) if p.look.baby => self.root * body,
+            _ => self.root,
+        }
     }
 }
 
@@ -1128,11 +1158,16 @@ fn extra_layers(p: &MobInstance) -> [Option<LayerPass>; 3] {
 
 impl EntityMesh {
     pub fn mob_carried(&mut self, p: &MobInstance, held: &crate::entities::HeldItem<'_>) {
-        let spec = spec_for(p.kind, &p.look);
-        let mut rig = Rig::new(spec.parts);
-        animate(&mut rig, p);
-        let root = root_matrix(p, spec.scale);
-        let body = root * rig.joints[BIPED_BODY].matrix();
+        self.carried_by(p, &Posed::new(p), held);
+    }
+
+    pub(crate) fn carried_by(
+        &mut self,
+        p: &MobInstance,
+        posed: &Posed,
+        held: &crate::entities::HeldItem<'_>,
+    ) {
+        let body = posed.root * posed.rig.joints[BIPED_BODY].matrix();
         let m = body
             * Mat4::from_translation(Vec3::new(0.0, 0.6875, -0.75))
             * Mat4::from_rotation_x(20f32.to_radians())
@@ -1144,34 +1179,35 @@ impl EntityMesh {
     }
 
     pub fn mob_held(&mut self, p: &MobInstance, held: &crate::entities::HeldItem<'_>) {
+        self.held_by(p, &Posed::new(p), held);
+    }
+
+    pub(crate) fn held_by(
+        &mut self,
+        p: &MobInstance,
+        posed: &Posed,
+        held: &crate::entities::HeldItem<'_>,
+    ) {
         if p.kind == MobKind::Witch {
-            self.witch_held(p, held);
+            self.held_by_witch(p, posed, held);
             return;
         }
         if !holds_items(p.kind) {
             return;
         }
-        let spec = spec_for(p.kind, &p.look);
-        let mut rig = Rig::new(spec.parts);
-        animate(&mut rig, p);
-        let mut root = root_matrix(p, spec.scale);
-        if p.look.baby
-            && let Some((_, body)) = baby_matrices(spec.baby)
-        {
-            root *= body;
-        }
-        let arm = root * rig.joints[BIPED_RIGHT_ARM].matrix();
+        let arm = posed.body(p) * posed.rig.joints[BIPED_RIGHT_ARM].matrix();
         let m = hand_from_arm(arm) * display_matrix(&held.model.third_person);
         self.held_lit(m, held, p.light, 0.0);
     }
 
-    fn witch_held(&mut self, p: &MobInstance, held: &crate::entities::HeldItem<'_>) {
-        let spec = spec_for(p.kind, &p.look);
-        let mut rig = Rig::new(spec.parts);
-        animate(&mut rig, p);
-        let root = root_matrix(p, spec.scale);
-        let nose = root
-            * rig.joints[VILLAGER_HEAD].matrix()
+    fn held_by_witch(
+        &mut self,
+        p: &MobInstance,
+        posed: &Posed,
+        held: &crate::entities::HeldItem<'_>,
+    ) {
+        let nose = posed.root
+            * posed.rig.joints[VILLAGER_HEAD].matrix()
             * Mat4::from_translation(Vec3::new(0.0, WITCH_NOSE_Y, 0.0) * PIXEL);
         let m =
             nose * Mat4::from_translation(WITCH_HAND) * display_matrix(&held.model.third_person);
@@ -1179,13 +1215,19 @@ impl EntityMesh {
     }
 
     pub fn mob_rose(&mut self, p: &MobInstance, rose: &crate::entities::HeldItem<'_>) {
+        self.rose_of(p, &Posed::new(p), rose);
+    }
+
+    pub(crate) fn rose_of(
+        &mut self,
+        p: &MobInstance,
+        posed: &Posed,
+        rose: &crate::entities::HeldItem<'_>,
+    ) {
         if p.kind != MobKind::IronGolem || p.rose <= 0.0 {
             return;
         }
-        let spec = spec_for(p.kind, &p.look);
-        let mut rig = Rig::new(spec.parts);
-        animate(&mut rig, p);
-        let arm = root_matrix(p, spec.scale) * rig.joints[GOLEM_RIGHT_ARM].matrix();
+        let arm = posed.root * posed.rig.joints[GOLEM_RIGHT_ARM].matrix();
         let m = arm
             * Mat4::from_translation(Vec3::from(ROSE_HAND) * PIXEL)
             * Mat4::from_scale(Vec3::new(ROSE_SCALE, -ROSE_SCALE, ROSE_SCALE))
@@ -1194,14 +1236,20 @@ impl EntityMesh {
     }
 
     pub fn mob_mushrooms(&mut self, p: &MobInstance, mushroom: &crate::entities::HeldItem<'_>) {
+        self.mushrooms_on(p, &Posed::new(p), mushroom);
+    }
+
+    pub(crate) fn mushrooms_on(
+        &mut self,
+        p: &MobInstance,
+        posed: &Posed,
+        mushroom: &crate::entities::HeldItem<'_>,
+    ) {
         if p.kind != MobKind::Mooshroom || p.look.baby {
             return;
         }
-        let spec = spec_for(p.kind, &p.look);
-        let mut rig = Rig::new(spec.parts);
-        animate(&mut rig, p);
-        let root = root_matrix(p, spec.scale);
-        let head = rig.joints[QUAD_HEAD].matrix();
+        let root = posed.root;
+        let head = posed.rig.joints[QUAD_HEAD].matrix();
         for (joint, at, turn, tilt) in MUSHROOMS {
             let base = if joint == QUAD_HEAD {
                 root * head
@@ -1219,23 +1267,24 @@ impl EntityMesh {
     }
 
     pub fn mob_armour(&mut self, p: &MobInstance, armour: &[Option<Armour>; ARMOUR_SLOTS]) {
+        self.armour_on(p, &Posed::new(p), armour);
+    }
+
+    pub(crate) fn armour_on(
+        &mut self,
+        p: &MobInstance,
+        posed: &Posed,
+        armour: &[Option<Armour>; ARMOUR_SLOTS],
+    ) {
         if !holds_items(p.kind) {
             return;
         }
-        let spec = spec_for(p.kind, &p.look);
-        let mut rig = Rig::new(spec.parts);
-        animate(&mut rig, p);
-        let mut root = root_matrix(p, spec.scale);
-        if p.look.baby
-            && let Some((_, body)) = baby_matrices(spec.baby)
-        {
-            root *= body;
-        }
+        let root = posed.body(p);
+        let parts = std::array::from_fn(|part| root * posed.rig.joints[part].matrix());
         let before = std::mem::replace(&mut self.lamp, p.light);
         self.armour_set(
             armour,
-            |part| rig.joints[part as usize].matrix(),
-            root,
+            &parts,
             Mat3::IDENTITY,
             if p.hurt { ARMOUR_HURT_TINT } else { 0.0 },
         );
@@ -1243,30 +1292,27 @@ impl EntityMesh {
     }
 
     pub fn mob_crown(&mut self, p: &MobInstance, crown: &HeadItem<'_>) {
+        self.crown_on(p, &Posed::new(p), crown);
+    }
+
+    pub(crate) fn crown_on(&mut self, p: &MobInstance, posed: &Posed, crown: &HeadItem<'_>) {
         let head = match p.kind {
             MobKind::Snowman => SNOWMAN_HEAD,
             kind if holds_items(kind) => BIPED_HEAD,
             _ => return,
         };
-        let spec = spec_for(p.kind, &p.look);
-        let mut rig = Rig::new(spec.parts);
-        animate(&mut rig, p);
-        let mut root = root_matrix(p, spec.scale);
-        if p.look.baby
-            && let Some((_, body)) = baby_matrices(spec.baby)
-        {
-            root *= body;
-        }
-        let m = root * rig.joints[head].matrix() * head_item_lifted(crown, crown_lift(p.kind));
+        let m = posed.body(p)
+            * posed.rig.joints[head].matrix()
+            * head_item_lifted(crown, crown_lift(p.kind));
         self.held_lit(m, &crown.held, p.light, 0.0);
     }
 
     pub fn mob(&mut self, p: &MobInstance) {
-        self.mob_transformed(p, None);
+        self.mob_body(p, &Posed::new(p));
     }
 
     pub fn spawner_mob(&mut self, p: &MobInstance, transform: Mat4) {
-        self.mob_transformed(p, Some(transform));
+        self.mob_transformed(p, transform);
     }
 
     pub fn inventory_mob(
@@ -1283,19 +1329,27 @@ impl EntityMesh {
             head_pitch: look.head_pitch,
             ..*mob
         };
-        self.mob_transformed(&mob, Some(inventory_matrix(x, y, scale, look)));
+        self.mob_transformed(&mob, inventory_matrix(x, y, scale, look));
     }
 
-    fn mob_transformed(&mut self, p: &MobInstance, transform: Option<Mat4>) {
-        let mut spec = spec_for(p.kind, &p.look);
-        let whole_baby = p.look.baby && spec.baby == Baby::Whole;
-        if whole_baby {
-            spec.scale *= 0.5;
+    fn mob_transformed(&mut self, p: &MobInstance, transform: Mat4) {
+        let mut posed = Posed::new(p);
+        posed.root = transform * posed.root;
+        self.mob_body(p, &posed);
+    }
+
+    pub(crate) fn mob_body(&mut self, p: &MobInstance, posed: &Posed) {
+        // Only bosses, horses and the like have many parts; the rest need not clear room for them.
+        if posed.spec.parts.len() <= FEW_PARTS {
+            self.mob_parts::<FEW_PARTS>(p, posed);
+        } else {
+            self.mob_parts::<MAX_PARTS>(p, posed);
         }
-        let mut rig = Rig::new(spec.parts);
-        animate(&mut rig, p);
-        let root = root_matrix(p, spec.scale);
-        let root = transform.map_or(root, |transform| transform * root);
+    }
+
+    fn mob_parts<const PARTS: usize>(&mut self, p: &MobInstance, posed: &Posed) {
+        let Posed { spec, rig, root } = posed;
+        let root = *root;
         let babied = if p.look.baby {
             baby_matrices(spec.baby)
         } else {
@@ -1322,8 +1376,8 @@ impl EntityMesh {
             _ => [1.0; 3],
         };
         let hide_overlay = p.kind == MobKind::Sheep && p.look.bits != 0;
-        let mut mats = [Mat4::IDENTITY; MAX_PARTS];
-        for (i, part) in spec.parts.iter().enumerate().take(MAX_PARTS) {
+        let mut mats = [Mat4::IDENTITY; PARTS];
+        for (i, part) in spec.parts.iter().enumerate().take(PARTS) {
             let group = if part.parent == NO_PARENT {
                 match (&babied, part.head) {
                     (Some((head, _)), true) => root * *head,

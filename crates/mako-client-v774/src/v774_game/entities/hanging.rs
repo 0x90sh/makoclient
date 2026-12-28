@@ -17,6 +17,7 @@ use mako_render::v774::{CELL_SIZE, EntityMeshV774, MobQuad, SHEET_SLOTS};
 use mako_world_v774::{Entity, World};
 use rustc_hash::FxHashMap;
 
+use super::kinds::ById;
 use super::projectile_end;
 
 pub const PAINTING: &str = "minecraft:painting";
@@ -140,41 +141,26 @@ pub fn map_matrix(entity: &Entity, position: Vec3) -> Mat4 {
     frame_map_matrix(position, direction_of(entity), frame_rotation(entity))
 }
 
-/// A painting's picture and size in blocks.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Variant {
-    pub name: String,
-    pub width: i32,
-    pub height: i32,
-}
-
 fn short(name: &str) -> &str {
     name.strip_prefix("minecraft:").unwrap_or(name)
 }
 
-/// Reads a painting's variant from its metadata. A registry reference needs
-/// the registry's name for the id; the size then comes from [`Hanging`].
-enum Looked {
-    Direct(Variant),
-    Named(String),
-}
-
-fn look_up(world: &World, entity: &Entity) -> Option<Looked> {
+/// The short name of a painting's picture, and its size in blocks when the
+/// metadata carries it. The size of a named variant comes from [`Hanging`].
+fn look_up<'a>(world: &'a World, entity: &'a Entity) -> Option<(&'a str, Option<(i32, i32)>)> {
     let holder = entity.metadata.values().find_map(|v| match v {
         EntityDataValue::PaintingVariant(holder) => Some(&**holder),
         _ => None,
     });
     match holder {
-        Some(RegistryHolder::Direct(data)) => Some(Looked::Direct(Variant {
-            name: short(&data.asset_id).to_string(),
-            width: data.width,
-            height: data.height,
-        })),
+        Some(RegistryHolder::Direct(data)) => {
+            Some((short(&data.asset_id), Some((data.width, data.height))))
+        }
         Some(RegistryHolder::Registry(id)) => world
             .registries
             .name(PAINTING_VARIANTS, *id)
-            .map(|name| Looked::Named(short(name).to_string())),
-        None => Some(Looked::Named(DEFAULT_VARIANT.to_string())),
+            .map(|name| (short(name), None)),
+        None => Some((DEFAULT_VARIANT, None)),
     }
 }
 
@@ -217,6 +203,7 @@ fn side_by_side(left: &Image, right: &Image) -> Image {
 
 #[derive(Default)]
 pub struct Hanging {
+    kinds: ById<Option<Kind>>,
     /// The fixed assets were tried once (found or not).
     loaded: bool,
     model: FrameModel,
@@ -285,8 +272,10 @@ impl Hanging {
     ) {
         debug_assert!(usize::from(hanging_start() + CELLS) <= usize::from(SHEET_SLOTS));
         self.frame += 1;
+        self.kinds.begin();
         for entity in world.entities.iter() {
-            let Some(kind) = world.entity_name(entity.id).and_then(kind_of) else {
+            let name = || world.entity_kind_name(entity.kind);
+            let Some(Some(kind)) = self.kinds.get(entity.kind, name, kind_of) else {
                 continue;
             };
             let distance: f64 = entity
@@ -313,30 +302,29 @@ impl Hanging {
         entity: &Entity,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
-        let Some(looked) = look_up(world, entity) else {
+        let Some((name, given)) = look_up(world, entity) else {
             return;
         };
-        let name = match looked {
-            Looked::Direct(variant) => {
-                self.sizes
-                    .entry(variant.name.clone())
-                    .or_insert(Some((variant.width, variant.height)));
-                variant.name
-            }
-            Looked::Named(name) => {
-                if !self.sizes.contains_key(&name) {
-                    if self.sizes.len() >= MAX_VARIANTS {
-                        return;
-                    }
-                    let size = read(&format!("data/minecraft/painting_variant/{name}.json"))
+        let size = match self.sizes.get(name).copied() {
+            Some(size) => size,
+            None => {
+                let size = if given.is_some() {
+                    given
+                } else if self.sizes.len() >= MAX_VARIANTS {
+                    return;
+                } else {
+                    read(&format!("data/minecraft/painting_variant/{name}.json"))
                         .and_then(|json| variant_size(&json))
-                        .map(|(w, h, _)| (w, h));
-                    self.sizes.insert(name.clone(), size);
-                }
-                name
+                        .map(|(w, h, _)| (w, h))
+                };
+                self.sizes.insert(name.to_string(), size);
+                size
             }
         };
-        if let Some(&(slot, _)) = self.resident.get(&name) {
+        if size.is_none() {
+            return;
+        }
+        if let Some(&(slot, _)) = self.resident.get(name) {
             if let Some((_, used)) = &mut self.ring[usize::from(slot - cell_slot(RING_CELL))] {
                 *used = self.frame;
             }
@@ -352,7 +340,7 @@ impl Hanging {
         let path = format!("assets/minecraft/textures/painting/{name}.png");
         let Some(image) = read(&path).and_then(|b| decode_png(&b).ok()) else {
             // Remember the miss so a missing texture is not read every frame.
-            self.sizes.insert(name, None);
+            self.sizes.insert(name.to_string(), None);
             return;
         };
         if image.width == 0
@@ -360,26 +348,24 @@ impl Hanging {
             || image.width > CELL_SIZE
             || image.height > CELL_SIZE
         {
-            self.sizes.insert(name, None);
+            self.sizes.insert(name.to_string(), None);
             return;
         }
         if let Some((old, _)) = self.ring[index].take() {
             self.resident.remove(&old);
         }
         let slot = cell_slot(RING_CELL) + index as u16;
-        self.ring[index] = Some((name.clone(), frame));
+        self.ring[index] = Some((name.to_string(), frame));
         self.resident
-            .insert(name, (slot, [image.width, image.height]));
+            .insert(name.to_string(), (slot, [image.width, image.height]));
         self.uploads.push((slot, image));
     }
 
     /// The width and height of a painting in blocks, 1 by 1 until its size is known.
     pub fn painting_size(&self, world: &World, entity: &Entity) -> (i32, i32) {
-        match look_up(world, entity) {
-            Some(Looked::Direct(variant)) => (variant.width, variant.height),
-            Some(Looked::Named(name)) => self.sizes.get(&name).copied().flatten().unwrap_or((1, 1)),
-            None => (1, 1),
-        }
+        look_up(world, entity)
+            .and_then(|(name, given)| given.or_else(|| self.sizes.get(name).copied().flatten()))
+            .unwrap_or((1, 1))
     }
 
     /// Draws a painting centred at `position` (relative to the render origin).
@@ -391,15 +377,11 @@ impl Hanging {
         brightness: f32,
         mesh: &mut EntityMeshV774,
     ) {
-        let Some(name) = (match look_up(world, entity) {
-            Some(Looked::Direct(variant)) => Some(variant.name),
-            Some(Looked::Named(name)) => Some(name),
-            None => None,
-        }) else {
+        let Some((name, _)) = look_up(world, entity) else {
             return;
         };
         let (Some(&(slot, size)), Some(Some((w, h)))) =
-            (self.resident.get(&name), self.sizes.get(&name))
+            (self.resident.get(name), self.sizes.get(name))
         else {
             return;
         };

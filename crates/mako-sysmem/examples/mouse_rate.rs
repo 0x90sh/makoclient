@@ -1,5 +1,6 @@
 //! Sends mouse reports at a chosen rate to a window of its own and counts how many simulated
-//! frames the event loop still gets through: `mouse_rate <winit|batched> <reports a second>`.
+//! frames the event loop still gets through:
+//! `mouse_rate <winit|batched> <reports a second> <frames a second, 0 for no limit>`.
 //! A frame is half a millisecond of busy work, about 2000 frames a second on an idle queue.
 
 #[cfg(not(windows))]
@@ -16,10 +17,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod harness {
     #![allow(unsafe_code)]
 
+    use std::rc::Rc;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::time::{Duration, Instant};
 
+    use mako_sysmem::raw_mouse::{RawMouse, hook};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         INPUT, INPUT_MOUSE, MOUSEEVENTF_MOVE, SendInput,
     };
@@ -27,31 +30,37 @@ mod harness {
     use winit::dpi::PhysicalPosition;
     use winit::event::{DeviceEvent, DeviceId, WindowEvent};
     use winit::event_loop::{ActiveEventLoop, ControlFlow, DeviceEvents, EventLoop};
+    use winit::platform::windows::EventLoopBuilderExtWindows;
     use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
     const FRAME: Duration = Duration::from_micros(500);
     const WARMUP: Duration = Duration::from_secs(1);
     const MEASURE: Duration = Duration::from_secs(4);
+    /// Reports under way when the measurement starts and ends.
+    const TOLERANCE: f64 = 0.02;
 
     #[derive(Default)]
     struct Counts {
         frames: u64,
-        reports: u64,
+        wakes: u64,
         cursor: u64,
-        total: f64,
+        /// Every report moves down by one, so this is also the number of reports.
+        down: f64,
     }
 
     struct App {
         window: Option<Window>,
-        motion: Option<mako_rawinput::Motion>,
+        mouse: Option<Rc<RawMouse>>,
         counts: Counts,
         sent: Arc<AtomicU64>,
         sent_before: u64,
         started: Instant,
         measuring: Option<Instant>,
         stop: Arc<AtomicBool>,
-        mode: String,
         rate: u64,
+        limit: u64,
+        next: Instant,
+        lost: Option<String>,
     }
 
     fn inject(rate: u64, sent: &AtomicU64, stop: &AtomicBool) {
@@ -67,13 +76,57 @@ mod harness {
             // SAFETY: all-zero bytes are a valid `INPUT`.
             let mut input: INPUT = unsafe { std::mem::zeroed() };
             input.r#type = INPUT_MOUSE;
-            let way = if (step / 64).is_multiple_of(2) { 6 } else { -6 };
-            input.Anonymous.mi.dx = way;
-            input.Anonymous.mi.dy = way;
+            input.Anonymous.mi.dx = if (step / 64).is_multiple_of(2) { 6 } else { -6 };
+            input.Anonymous.mi.dy = 1;
             input.Anonymous.mi.dwFlags = MOUSEEVENTF_MOVE;
             // SAFETY: one `INPUT` of the size passed.
             if unsafe { SendInput(1, &input, size_of::<INPUT>() as i32) } == 1 {
                 sent.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+
+    impl App {
+        fn frame(&mut self, event_loop: &ActiveEventLoop) {
+            let frame = Instant::now();
+            if frame < self.next {
+                return;
+            }
+            while frame.elapsed() < FRAME {
+                std::hint::spin_loop();
+            }
+            self.counts.frames += 1;
+            let at = (self.limit > 0).then(|| {
+                self.next = frame + Duration::from_nanos(1_000_000_000 / self.limit);
+                self.next
+            });
+            event_loop.set_control_flow(at.map_or(ControlFlow::Poll, ControlFlow::WaitUntil));
+            if let Some(mouse) = &self.mouse {
+                mouse.next_frame(at);
+            }
+        }
+
+        fn report(&mut self, seconds: f64) {
+            let sent = (self.sent.load(Ordering::Relaxed) - self.sent_before) as f64;
+            let frames = self.counts.frames as f64 / seconds;
+            let name = if self.mouse.is_some() {
+                "batched"
+            } else {
+                "winit"
+            };
+            println!(
+                "| {name} | {} | {} | {:.0} | {:.0} | {:.0} | {:.0} | {:.0} | {} |",
+                self.limit,
+                self.rate,
+                sent / seconds,
+                self.counts.down / seconds,
+                self.counts.cursor as f64 / seconds,
+                self.counts.wakes as f64 / seconds,
+                frames,
+                self.window.as_ref().is_some_and(Window::has_focus),
+            );
+            if self.mouse.is_some() && (self.counts.down - sent).abs() > sent * TOLERANCE {
+                self.lost = Some(format!("{sent} reports sent, {} read", self.counts.down));
             }
         }
     }
@@ -121,47 +174,25 @@ mod harness {
 
         fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
             if let DeviceEvent::MouseMotion { delta } = event {
-                self.counts.reports += 1;
-                self.counts.total += delta.0.abs();
+                self.counts.down += delta.1;
             }
         }
 
         fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-            if let Some(motion) = &self.motion {
-                let counts = &mut self.counts;
-                motion.drain(|delta| {
-                    counts.reports += 1;
-                    counts.total += delta.0.abs();
-                });
+            self.counts.wakes += 1;
+            if let Some((_, down)) = self.mouse.as_ref().and_then(|mouse| mouse.take()) {
+                self.counts.down += down;
             }
-            let frame = Instant::now();
-            while frame.elapsed() < FRAME {
-                std::hint::spin_loop();
-            }
-            self.counts.frames += 1;
+            self.frame(event_loop);
             match self.measuring {
                 None if self.started.elapsed() >= WARMUP => {
                     self.counts = Counts::default();
                     self.sent_before = self.sent.load(Ordering::Relaxed);
                     self.measuring = Some(Instant::now());
                 }
-                Some(from) if from.elapsed() >= MEASURE => {
-                    let seconds = from.elapsed().as_secs_f64();
-                    let sent = self.sent.load(Ordering::Relaxed) - self.sent_before;
-                    let per = |n: u64| n as f64 / seconds;
-                    println!(
-                        "| {} | {} | {:.0} | {:.0} | {:.0} | {:.0} | {:.1} | {} |",
-                        self.mode,
-                        self.rate,
-                        per(sent),
-                        per(self.counts.reports),
-                        per(self.counts.cursor),
-                        per(self.counts.frames),
-                        1e6 / per(self.counts.frames) - FRAME.as_secs_f64() * 1e6,
-                        self.window.as_ref().is_some_and(Window::has_focus),
-                    );
+                Some(from) if from.elapsed() >= MEASURE && !self.stop.load(Ordering::Relaxed) => {
+                    self.report(from.elapsed().as_secs_f64());
                     self.stop.store(true, Ordering::Relaxed);
-                    self.measuring = Some(Instant::now() + Duration::from_secs(3600));
                     event_loop.exit();
                 }
                 _ => {}
@@ -171,28 +202,35 @@ mod harness {
 
     pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         let mut args = std::env::args().skip(1);
-        let mode = args.next().unwrap_or_else(|| "winit".to_owned());
+        let batched = args.next().is_some_and(|mode| mode == "batched");
         let rate: u64 = args.next().map_or(Ok(8000), |rate| rate.parse())?;
-        let (event_loop, motion) = if mode == "batched" {
-            let (event_loop, motion) = mako_rawinput::event_loop()?;
-            (event_loop, Some(motion))
-        } else {
-            (EventLoop::new()?, None)
-        };
+        let limit: u64 = args.next().map_or(Ok(0), |limit| limit.parse())?;
+        let mouse = batched.then(Rc::<RawMouse>::default);
+        let mut builder = EventLoop::builder();
+        if let Some(mouse) = &mouse {
+            builder.with_msg_hook(hook(Rc::clone(mouse)));
+        }
+        let event_loop = builder.build()?;
         event_loop.set_control_flow(ControlFlow::Poll);
         event_loop.listen_device_events(DeviceEvents::Always);
-        event_loop.run_app(&mut App {
+        let mut app = App {
             window: None,
-            motion,
+            mouse,
             counts: Counts::default(),
             sent: Arc::default(),
             sent_before: 0,
             started: Instant::now(),
             measuring: None,
             stop: Arc::default(),
-            mode,
             rate,
-        })?;
-        Ok(())
+            limit,
+            next: Instant::now(),
+            lost: None,
+        };
+        event_loop.run_app(&mut app)?;
+        match app.lost {
+            Some(lost) => Err(lost.into()),
+            None => Ok(()),
+        }
     }
 }

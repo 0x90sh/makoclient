@@ -6821,6 +6821,21 @@ mod tests {
     use mako_world::Inventory;
 
     #[test]
+    fn fit_keeps_the_longest_prefix_that_has_room() {
+        let mut ui = Ui::new();
+        ui.begin(320, 180, 1.0);
+        let text = "Shows the armour you wear and how long it lasts";
+        for max in [0.0, 12.0, 40.0, 90.0] {
+            let longest = text
+                .char_indices()
+                .map(|(at, _)| format!("{}...", text[..at].trim_end()))
+                .rfind(|cut| ui.text_width(cut, 5.0, Weight::Regular) <= max)
+                .unwrap_or_default();
+            assert_eq!(fit(&mut ui, text, 5.0, Weight::Regular, max), longest);
+        }
+    }
+
+    #[test]
     fn every_built_in_mod_has_a_pixel_icon() {
         let mut ui = Ui::new();
         for info in BUILTIN {
