@@ -357,50 +357,6 @@
     "port": 25598
    }
   ],
-  "then": [
-   {
-    "end": 1500,
-    "floor": true,
-    "chunks": [
-     [
-      -1,
-      -1
-     ],
-     [
-      -1,
-      0
-     ],
-     [
-      -1,
-      1
-     ],
-     [
-      0,
-      -1
-     ],
-     [
-      0,
-      0
-     ],
-     [
-      0,
-      1
-     ],
-     [
-      1,
-      -1
-     ],
-     [
-      1,
-      0
-     ],
-     [
-      1,
-      1
-     ]
-    ]
-   }
-  ],
   "address": "127.0.0.1:25599",
   "floor": true,
   "chunks": [
@@ -454,50 +410,6 @@
     "kind": "transfer",
     "host": "nowhere.mako.test",
     "port": 25565
-   }
-  ],
-  "then": [
-   {
-    "end": 1500,
-    "floor": true,
-    "chunks": [
-     [
-      -1,
-      -1
-     ],
-     [
-      -1,
-      0
-     ],
-     [
-      -1,
-      1
-     ],
-     [
-      0,
-      -1
-     ],
-     [
-      0,
-      0
-     ],
-     [
-      0,
-      1
-     ],
-     [
-      1,
-      -1
-     ],
-     [
-      1,
-      0
-     ],
-     [
-      1,
-      1
-     ]
-    ]
    }
   ],
   "address": "127.0.0.1:25599",
@@ -600,6 +512,163 @@
    }
   ],
   "address": "srv.mako.test",
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "transfer_in_configuration_to_nobody",
+  "stage": "play",
+  "track": true,
+  "end": 2000,
+  "end_ticks": 480,
+  "address": "127.0.0.1:25599",
+  "config": [
+   {
+    "kind": "transfer",
+    "host": "127.0.0.1",
+    "port": 25598,
+    "quiet": 3
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "transfer_in_configuration_unknown_name",
+  "stage": "play",
+  "track": true,
+  "end": 2000,
+  "end_ticks": 480,
+  "address": "127.0.0.1:25599",
+  "config": [
+   {
+    "kind": "transfer",
+    "host": "nowhere.mako.test",
+    "port": 25565,
+    "quiet": 3
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "unknown_name",
+  "stage": "play",
+  "track": true,
+  "end": 2000,
+  "end_ticks": 480,
+  "address": "nowhere.mako.test",
   "floor": true,
   "chunks": [
    [
