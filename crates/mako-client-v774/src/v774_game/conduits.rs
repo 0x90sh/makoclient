@@ -89,7 +89,7 @@ impl Conduits {
         light: [u8; 2],
         quads: &mut Vec<MobQuad>,
         mesh: &mut EntityMeshV774,
-        uploads: &mut Vec<(u16, Image)>,
+        uploads: &mut Vec<picture::Upload>,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) -> bool {
         if self.known.len() >= MAX_KNOWN && !self.known.contains_key(&at) {
@@ -105,7 +105,11 @@ impl Conduits {
         let Some(pictures) = &mut self.pictures else {
             return false;
         };
-        uploads.extend(pictures.turn_to(view.game_ticks).map(|image| (cell, image)));
+        uploads.extend(
+            pictures
+                .turn_to(view.game_ticks)
+                .map(|image| (cell, image, None)),
+        );
         let middle = corner + Vec3::splat(0.5);
         let age = conduit.age as f32 + view.partial;
         quads.clear();
