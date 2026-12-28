@@ -1,0 +1,180 @@
+{
+ "name": "o2_name",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "harness_tick_clock": true,
+ "record_model": false,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "item replace entity @p hotbar.1 with stone[custom_name=\"HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH\"] 19",
+    "item replace entity @p hotbar.2 with stone[custom_name=\"HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH\"] 29",
+    "item replace entity @p hotbar.3 with stone[custom_name=\"HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH\"] 39",
+    "item replace entity @p hotbar.4 with stone[custom_name=\"HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH\"] 49",
+    "item replace entity @p hotbar.5 with stone[custom_name=\"HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHH\"] 59",
+    "item replace entity @p armor.chest with diamond_chestplate",
+    "item replace entity @p armor.legs with diamond_leggings",
+    "attribute @p max_health base set 40",
+    "effect give @p instant_health 1 10 true"
+   ]
+  },
+  {
+   "tick": 20,
+   "held_slot": 1
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "attribute @p max_health base set 60",
+    "effect give @p instant_health 1 10 true"
+   ]
+  },
+  {
+   "tick": 50,
+   "held_slot": 2
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "attribute @p max_health base set 40",
+    "effect give @p absorption 1000 4 true"
+   ]
+  },
+  {
+   "tick": 80,
+   "held_slot": 3
+  },
+  {
+   "tick": 90,
+   "commands": [
+    "effect clear @p",
+    "attribute @p max_health base set 20",
+    "summon horse 0.5 4 0.5 {NoAI:1b,Silent:1b,Tags:[\"m\"],Tame:1b,equipment:{saddle:{id:\"minecraft:saddle\",count:1}},attributes:[{id:\"minecraft:max_health\",base:60d}],Health:60f}",
+    "ride @p mount @e[tag=m,limit=1]"
+   ]
+  },
+  {
+   "tick": 115,
+   "held_slot": 4
+  },
+  {
+   "tick": 125,
+   "commands": [
+    "gamemode creative @p"
+   ]
+  },
+  {
+   "tick": 135,
+   "held_slot": 5
+  },
+  {
+   "tick": 145,
+   "commands": [
+    "ride @p dismount",
+    "kill @e[tag=m]",
+    "gamemode survival @p",
+    "clear @p"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "armour"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "three_rows"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "absorption"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 25,
+   "keys": ""
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "mount"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "mount_creative"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  },
+  {
+   "ticks": 15,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "ride @p dismount",
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p",
+  "clear @p",
+  "effect clear @p",
+  "attribute @p max_health base set 20"
+ ]
+}

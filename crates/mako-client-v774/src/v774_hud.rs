@@ -2051,7 +2051,7 @@ impl Hud {
         let y = hotbar_top(height);
         let tint = rgb(self.colors.hotbar_tint.unwrap_or(WHITE));
         ui.sprite(x, y, HOTBAR_WIDTH, HOTBAR_HEIGHT, HOTBAR.src(), tint);
-        // The shadow of a count lies over the frame of the chosen slot.
+        // Below the items: a pack may fill its middle (`hud_basics`, run 52212135877).
         let (sx, sy) = selection_rect(width, height, input.selected_slot);
         ui.sprite(
             sx,
