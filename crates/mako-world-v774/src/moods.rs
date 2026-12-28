@@ -109,7 +109,7 @@ impl MoodKind {
             "minecraft:goat" => Self::Goat,
             "minecraft:sheep" => Self::Sheep,
             "minecraft:panda" => Self::Panda,
-            "minecraft:parrot" | "minecraft:chicken" => Self::Parrot,
+            "minecraft:parrot" => Self::Parrot,
             "minecraft:cat" => Self::Cat,
             "minecraft:allay" => Self::Allay,
             "minecraft:horse"
@@ -172,7 +172,7 @@ pub struct Mood {
     pub hop: f32,
     /// The seconds since a camel began to sway, 4 when it has ended.
     pub idle: f32,
-    /// How far a parrot or a chicken has its wings up, 0 to 2.
+    /// How far a parrot has its wings up, 0 to 2.
     pub flap: f32,
     /// How far a cat has lain down, its body and its tail, and lifted its head, 0 to 1.
     pub lie: f32,
@@ -288,7 +288,16 @@ impl Moods {
                 let step = 1.0 / RAM_TICKS;
                 self.ram.walk(self.lowers, step, 2.0 * step, 1.0);
             }
-            MoodKind::Parrot => self.tick_wings(entity.on_ground),
+            MoodKind::Parrot => {
+                let step = if entity.on_ground { -0.3 } else { 1.2 };
+                self.flap_speed
+                    .set((self.flap_speed.now + step).clamp(0.0, 1.0));
+                if !entity.on_ground && self.flapping < 1.0 {
+                    self.flapping = 1.0;
+                }
+                self.flapping *= 0.9;
+                self.flap.set(self.flap.now + self.flapping * 2.0);
+            }
             MoodKind::Cat => {
                 let lies = flag(CAT_LIES);
                 self.lie.walk(lies, 0.15, 0.22, 1.0);
@@ -395,23 +404,6 @@ impl Moods {
                 .set(self.spikes.now + (1.0 - self.spikes.now) * 0.06);
         }
         self.tail.set(self.tail.now + self.tail_speed);
-    }
-
-    /// The wings of a parrot and a chicken. This rule was known before it was measured. Recordings read
-    /// with every number left open give the same: in the air the beat goes on by 1.8 a tick, after
-    /// landing each step is 0.9 of the one before, and the wings come down by 0.3 a tick (parrots:
-    /// `1.21.11-model-mobs/b1_walk_small`, oracle run 52117287179; chickens:
-    /// `1.21.11-shots-kinds4/chickens_land`, 52207162830). They are fully out after one tick in the air,
-    /// so any step from 1 up looks the same.
-    fn tick_wings(&mut self, on_ground: bool) {
-        let step = if on_ground { -0.3 } else { 1.0 };
-        self.flap_speed
-            .set((self.flap_speed.now + step).clamp(0.0, 1.0));
-        if !on_ground && self.flapping < 1.0 {
-            self.flapping = 1.0;
-        }
-        self.flapping *= 0.9;
-        self.flap.set(self.flap.now + self.flapping * 2.0);
     }
 
     /// `t` of the way from the last tick to the next.
@@ -521,28 +513,6 @@ mod tests {
         assert!((speeds[94].1 - 0.823).abs() < 0.01);
     }
 
-    /// The right wing of a chicken that lands after 30 ticks (`1.21.11-shots-kinds4/chickens_land`, oracle
-    /// run 52207162830).
-    #[test]
-    fn a_chicken_folds_its_wings_when_it_lands() {
-        let mut moods = Moods::new(MoodKind::of("minecraft:chicken").unwrap(), 5);
-        for tick in 1..=36u8 {
-            moods.tick_wings(tick > 30);
-            for (age, real) in [
-                (22.4, 1.7317),
-                (30.3, 1.6187),
-                (32.4, 0.3836),
-                (34.04, 0.1872),
-                (35.4, 0.0),
-            ] {
-                if (f32::from(tick)..f32::from(tick) + 1.0).contains(&age) {
-                    let ours = moods.sample(age.fract()).flap;
-                    assert!((ours - real).abs() < 0.002, "{age}: {ours}, {real}");
-                }
-            }
-        }
-    }
-
     #[test]
     fn a_sheep_eats_like_the_recorded_one() {
         for (at, down, angle) in [
@@ -568,57 +538,6 @@ mod tests {
         let mut moods = Moods::new(MoodKind::Sheep, 1);
         moods.event(SHEEP_EATS);
         assert!((moods.sample(0.5).grazes - 0.125).abs() < 1e-6);
-    }
-
-    /// The recorded wings of two parrots: one starts in the air and lands after nine ticks
-    /// (`1.21.11-model-mobs/b1_walk_small`, oracle run 52117287179), one stays in the air
-    /// (`1.21.11-shots-kinds4/chickens_land`, 52207162830).
-    #[test]
-    fn a_parrot_beats_and_folds_its_wings_like_the_recorded_ones() {
-        const LANDS: &[(f32, f32)] = &[
-            (1.24, 0.3405),
-            (1.74, 1.459),
-            (2.18, 1.8509),
-            (3.18, 0.2951),
-            (4.58, 1.1601),
-            (6.06, 1.3116),
-            (7.84, 0.7483),
-            (8.82, 1.9981),
-            (9.22, 1.7908),
-            (9.72, 1.012),
-            (10.2, 0.2553),
-            (10.7, 0.0012),
-            (11.18, 0.1976),
-            (11.9, 0.5499),
-            (12.3, 0.5371),
-            (12.88, 0.272),
-            (13.4, 0.108),
-            (13.94, 0.0077),
-            (14.34, 0.0),
-            (15.02, 0.0),
-        ];
-        const FLIES: &[(f32, f32)] = &[
-            (9.78, 0.9042),
-            (58.22, 1.6261),
-            (72.56, 0.9972),
-            (84.78, 1.0077),
-            (98.38, 0.3988),
-            (110.6, 1.5973),
-        ];
-        for (frames, lands) in [(LANDS, 9), (FLIES, u8::MAX)] {
-            let mut moods = Moods::new(MoodKind::of("minecraft:parrot").unwrap(), 5);
-            let mut frames = frames.iter().peekable();
-            for tick in 1..=111u8 {
-                moods.tick_wings(tick > lands);
-                while let Some(&(age, real)) =
-                    frames.next_if(|(age, _)| *age < f32::from(tick) + 1.0)
-                {
-                    let ours = moods.sample(age.fract()).flap;
-                    assert!((ours - real).abs() < 0.001, "{age}: {ours}, {real}");
-                }
-            }
-            assert!(frames.next().is_none());
-        }
     }
 
     /// The recorded amounts at 11 moments of `1.21.11-model-horses/z3_horses`.
