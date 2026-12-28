@@ -594,15 +594,17 @@ impl Effects {
     /// (`width` wide, 0.1 above the ground), thrown up and back from the player's `motion`
     /// (numbers fitted to the real client's recorded sprint, scenario `12_sprint`).
     pub fn sprint(&mut self, feet: [f64; 3], motion: [f64; 3], width: f64, texture: Texture) {
-        if !self.system.allowed() {
-            return;
-        }
         let rng = &mut self.system.rng;
         let pos = [
             feet[0] + (rng.unit() - 0.5) * width,
             feet[1] + 0.1,
             feet[2] + (rng.unit() - 0.5) * width,
         ];
+        // Not from more than 32 blocks away, like the other particles.
+        if !self.admit(ID_BLOCK, pos, false, false) {
+            return;
+        }
+        let rng = &mut self.system.rng;
         let sprite = Sprite::Block {
             rect: texture.rect,
             tint: texture.tint,
@@ -1642,6 +1644,37 @@ mod tests {
         assert!((at(1) - 2.0 / l).abs() < 1e-4);
         assert!((at(life / 2 + 5) - 1.0).abs() < 1e-4);
         assert!((at(life - 8) - 80.0 / (3.0 * l)).abs() < 1e-3);
+    }
+
+    /// The numbers of `08_far` in `1.21.11-particles-others`.
+    #[test]
+    fn dust_and_swirls_end_32_blocks_from_the_eye() {
+        let texture = Texture {
+            rect: [0.0, 0.0, 0.1, 0.1],
+            tint: [1.0; 3],
+        };
+        let particles = [mako_protocol::v774::metadata::Particle {
+            id: 21,
+            data: ParticleData::Color(-1),
+        }];
+        let marks = EffectMarks {
+            particles: &particles,
+            ambient: false,
+            invisible: false,
+        };
+        for (away, seen) in [(20.0, true), (31.0, true), (33.0, false), (60.0, false)] {
+            let feet = [away, 4.0, 0.0];
+            let mut effects = Effects::new(3);
+            effects.set_viewer([0.0, 5.62, 0.0]);
+            effects.sprint(feet, [0.0; 3], 0.6, texture);
+            assert_eq!(effects.particles().len(), usize::from(seen), "{away}");
+            effects.clear();
+            effects.set_viewer([0.0, 5.62, 0.0]);
+            for _ in 0..100 {
+                effects.effect_swirl(feet, 0.6, 1.8, marks);
+            }
+            assert_eq!(!effects.particles().is_empty(), seen, "{away}");
+        }
     }
 
     #[test]

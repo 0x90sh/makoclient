@@ -8869,7 +8869,8 @@ impl Game {
                     ))
                 )
             {
-                self.effects.spectral_arrow_trail(entity.position);
+                self.effects
+                    .spectral_arrow_trail(self.entities.shown_at(entity));
             }
             if kind.is_some_and(|name| name.ends_with("firework_rocket"))
                 && let Some(glider) = entities::boosted_by(entity)
@@ -8878,7 +8879,10 @@ impl Game {
                 self.effects.rocket_trail(at, motion);
             }
             let marks = EffectMarks::of(entity);
-            let sprints = entities::kicks_up_dust(entity, &blocks);
+            // Where the body shows, a few ticks behind the server's last word: what flies up at an
+            // invisible player must not tell more than in the real client.
+            let feet = self.entities.shown_at(entity);
+            let sprints = entities::kicks_up_dust(entity, feet, &blocks);
             if marks.particles.is_empty() && !sprints {
                 continue;
             }
@@ -8892,12 +8896,10 @@ impl Game {
                     Some((f64::from(size.width), f64::from(size.height)))
                 })
                 .unwrap_or((0.6, 1.8));
-            if sprints && let Some(texture) = self.sprint_texture(entity.position) {
-                self.effects
-                    .sprint(entity.position, [0.0; 3], width, texture);
+            if sprints && let Some(texture) = self.sprint_texture(feet) {
+                self.effects.sprint(feet, [0.0; 3], width, texture);
             }
-            self.effects
-                .effect_swirl(entity.position, width, height, marks);
+            self.effects.effect_swirl(feet, width, height, marks);
         }
         // The local player is not in the entity list: its own effects swirl around it too.
         let feet = self.local.position();

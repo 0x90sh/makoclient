@@ -1784,9 +1784,10 @@ fn entity_in_water(blocks: &mako_physics_v774::WorldCollider<'_>, feet: [f64; 3]
 /// each; `04_sprint_still` and, for the liquids, `07_wet`, run 52199058448).
 pub fn kicks_up_dust(
     entity: &mako_world_v774::Entity,
+    feet: [f64; 3],
     blocks: &mako_physics_v774::WorldCollider<'_>,
 ) -> bool {
-    let [x, y, z] = entity.position.map(|v| v.floor() as i32);
+    let [x, y, z] = feet.map(|v| v.floor() as i32);
     entity.is_sprinting()
         && blocks.fluid_state(x, y, z).is_empty()
         && blocks.lava_state(x, y, z).is_empty()
@@ -2037,6 +2038,13 @@ impl EntitiesV774Client {
         {
             self.textures.request_face(url);
         }
+    }
+
+    /// The feet of the entity as it is drawn now, on its way to where the server put it.
+    pub fn shown_at(&self, entity: &mako_world_v774::Entity) -> [f64; 3] {
+        self.motions
+            .sample(entity.id)
+            .map_or(entity.position, |pose| pose.position)
     }
 
     /// Gives the dropped items near `center` a texture cell; `bake` loads an
@@ -4061,8 +4069,7 @@ mod tests {
         let blocks = mako_physics_v774::WorldCollider::new(&world, &registry);
         let mut dust = |flags: i8, x: f64| {
             entity.metadata.insert(0, EntityDataValue::Byte(flags));
-            entity.position[0] = x;
-            kicks_up_dust(&entity, &blocks)
+            kicks_up_dust(&entity, [x, 4.0, 0.5], &blocks)
         };
         assert!(dust(8, 0.5));
         assert!(dust(8 + 32, 0.5), "an invisible player");
