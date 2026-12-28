@@ -121,7 +121,7 @@ Same skeleton as oracle-189, with modern block states:
 - `all_packets`: list the class name of every serverbound packet the recorder
   does not classify (as `other`), not only in combat scenarios.
 - `play_packets`: also list the clientbound packets that change the own player or its blocks
-  (slots, health, attributes, entity data, block updates and so on) as `recv_*` with their `wire`
+  (slots, health, experience, attributes, entity data, block updates and so on) as `recv_*` with their `wire`
   bytes, in the order the client handled them. `latency_ms` holds every packet of the integrated
   server back that long, so the client acts before an answer arrives.
 - `send`: stacks the server sends without having them, so with any count: `kind` (`content`, `slot`,
