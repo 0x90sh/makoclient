@@ -476,22 +476,28 @@ fn replay(
 
 #[test]
 fn inventory_and_container_clicks_match_the_real_client() -> Result {
-    replay_set(SET, 58)
+    replay_set(SET, 58, &["059_loom_slot_validity"])
 }
 
 /// Stacks larger than their item allows, sent into every kind of slot.
 #[test]
 fn clicks_on_oversized_stacks_match_the_real_client() -> Result {
-    replay_set("1.21.11-big-stacks", 39)
+    let skipped = [
+        "033_menu_blast_furnace",
+        "034_menu_smoker",
+        "040_menu_cartography",
+    ];
+    replay_set("1.21.11-big-stacks", 39, &skipped)
 }
 
 /// The off-hand key over every kind of slot. Only the player's own menu shows the off hand itself.
 #[test]
 fn the_off_hand_key_matches_the_real_client() -> Result {
-    replay_set("1.21.11-offhand-key", 14)
+    replay_set("1.21.11-offhand-key", 15, &["12_cartography"])
 }
 
-fn replay_set(set: &str, at_least: usize) -> Result {
+/// Every scene of `set` has to match, but for those in `skipped`: windows whose rules are not known.
+fn replay_set(set: &str, matching: usize, skipped: &[&str]) -> Result {
     let traces = dir("traces");
     if !traces.join("items.json").exists() {
         return Err(format!(
@@ -510,19 +516,22 @@ fn replay_set(set: &str, at_least: usize) -> Result {
     names.sort();
     let mut failures = Vec::new();
     let mut matched = 0;
+    let mut left_out = Vec::new();
     for name in &names {
         match replay(set, name, &items, &lookups, &ids) {
             Ok(true) => matched += 1,
-            Ok(false) => println!("skipped (menu rules not modelled): {name}"),
+            Ok(false) => left_out.push(name.as_str()),
             Err(error) => failures.push(error.to_string()),
         }
     }
     println!(
-        "{matched} of {} scenarios replayed packet for packet",
-        names.len()
+        "{matched} of {} scenarios replayed packet for packet, {} skipped (menu rules not known): {}",
+        names.len(),
+        left_out.len(),
+        left_out.join(", ")
     );
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
-    assert!(matched >= at_least, "only {matched} scenarios replayed");
+    assert_eq!((matched, &*left_out), (matching, skipped));
     let _ = to_hex;
     Ok(())
 }

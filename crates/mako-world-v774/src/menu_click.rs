@@ -320,7 +320,10 @@ fn trade_costs(
     let demand =
         ((count as f32 * offer.demand as f32 * offer.price_multiplier).floor() as i32).max(0);
     // Capped at the stack limit of the item, which no trade in practice exceeds.
-    let cost_a = (count + offer.special_price + demand).clamp(1, 64);
+    let cost_a = count
+        .saturating_add(offer.special_price)
+        .saturating_add(demand)
+        .clamp(1, 64);
     [
         Some((offer.cost_a.item_id, cost_a)),
         offer.cost_b.as_ref().map(|cost| (cost.item_id, cost.count)),
@@ -613,7 +616,7 @@ impl<'a> MenuCopy<'a> {
             let amount = if primary || is_result {
                 held.count
             } else {
-                (held.count + 1) / 2
+                held.count - held.count / 2
             };
             self.cursor = with_count(&held, amount);
             self.slots[menu] = with_count(&held, held.count - amount);
@@ -1150,7 +1153,7 @@ impl<'a> MenuCopy<'a> {
             }
             let held = self.slots[menu].count.max(0);
             let limit = self.max_stack(&cursor).min(self.slot_limit(menu, &cursor));
-            let placed = (each + held).min(limit);
+            let placed = each.saturating_add(held).min(limit);
             remaining -= placed - held;
             self.slots[menu] = with_count(&cursor, placed);
         }

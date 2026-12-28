@@ -273,7 +273,7 @@ mod tests {
     #[test]
     fn an_empty_bundle_inside_takes_a_sixteenth() {
         let items = ItemRegistry::from_items_report(
-            br#"{"minecraft:bundle":{"components":{"minecraft:stack_limit":1}}}"#,
+            br#"{"minecraft:bundle":{"components":{"minecraft:max_stack_size":1}}}"#,
         )
         .expect("items");
         let inner = Slot {

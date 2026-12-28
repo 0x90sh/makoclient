@@ -27,6 +27,8 @@ const CLICK_OUTSIDE: i16 = -999;
 pub const CLICK_LEFT: i8 = 0;
 pub const CLICK_RIGHT: i8 = 1;
 pub const DEFAULT_MAX_STACK: i32 = 64;
+/// The largest `max_stack_size` there is (Minecraft Wiki, "Data component format").
+const LARGEST_STACK: i32 = 99;
 
 pub const fn player_inventory_slot_to_menu_index(slot: i32) -> Option<usize> {
     match slot {
@@ -58,7 +60,7 @@ pub fn max_stack_size(items: &ItemRegistry, item_id: i32) -> i32 {
 /// The most of `stack` that lie together: what its own `max_stack_size` says, else its item.
 pub fn stack_limit(items: &ItemRegistry, stack: &Slot) -> i32 {
     let own = stack.added.iter().find_map(|component| match component {
-        DataComponent::MaxStackSize(most) => Some((*most).max(1)),
+        DataComponent::MaxStackSize(most) => Some((*most).clamp(1, LARGEST_STACK)),
         _ => None,
     });
     own.unwrap_or_else(|| max_stack_size(items, stack.item_id))
@@ -113,7 +115,7 @@ pub fn click_right(mut slot: Slot, mut cursor: Slot, items: &ItemRegistry) -> (S
         if slot.is_empty() {
             return (slot, cursor);
         }
-        let taken = (slot.count + 1) / 2;
+        let taken = slot.count - slot.count / 2;
         cursor = slot.clone();
         cursor.count = taken;
         slot.count -= taken;
@@ -804,6 +806,51 @@ mod tests {
             }"#,
         )
         .unwrap()
+    }
+
+    /// A server can send any number as `max_stack_size` and as count.
+    #[test]
+    fn huge_counts_and_limits_neither_overflow_nor_lose_a_stack() {
+        let items = ItemRegistry::empty();
+        let stack = |count: i32, most: i32| Slot {
+            count,
+            item_id: 1,
+            added: vec![DataComponent::MaxStackSize(most)],
+            ..Slot::default()
+        };
+        for (most, limit) in [
+            (i32::MAX, 99),
+            (100, 99),
+            (99, 99),
+            (16, 16),
+            (0, 1),
+            (i32::MIN, 1),
+        ] {
+            assert_eq!(stack_limit(&items, &stack(1, most)), limit);
+        }
+        let huge = || stack(i32::MAX, i32::MAX);
+        for (slot, cursor) in [
+            click_left(huge(), huge(), &items),
+            click_right(huge(), huge(), &items),
+            click_left(stack(3, i32::MAX), huge(), &items),
+            click_right(huge(), Slot::empty(), &items),
+        ] {
+            assert!(slot.count > 0 && cursor.count > 0, "{slot:?} {cursor:?}");
+        }
+        let mut inventory = InventoryState::default();
+        inventory.open_screen(&OpenScreen {
+            container_id: 1,
+            kind: 2,
+            title: Nbt::String(String::new()),
+        });
+        let sent = ContainerSetSlot {
+            container_id: 1,
+            state_id: 1,
+            slot: 0,
+            item: huge(),
+        };
+        assert!(inventory.apply_slot(&sent, &items));
+        assert_eq!(inventory.open_container.unwrap().slots[0].count, 99);
     }
 
     #[test]
