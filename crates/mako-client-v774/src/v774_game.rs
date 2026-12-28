@@ -1198,6 +1198,7 @@ pub struct Game {
     /// Seconds the item glint has scrolled (the oracle's pinned clock in a shot).
     glint_seconds: f32,
     weather: Weather,
+    way_back: crate::v774_end::WayBack,
     server_hud: ServerHud,
     titles: crate::v774_titles::Titles,
     captions: crate::v774_captions::Captions,
@@ -1583,6 +1584,7 @@ impl Game {
             fire_clock: 0.0,
             glint_seconds: 0.0,
             weather: Weather::default(),
+            way_back: Default::default(),
             server_hud: ServerHud::default(),
             titles: crate::v774_titles::Titles::default(),
             captions: Default::default(),
@@ -4063,6 +4065,7 @@ impl Game {
         }
         match event {
             PlayEvent::Joined(login) => {
+                self.way_back.arrived();
                 self.hud.locator.clear();
                 self.world.inventory.new_player();
                 self.chat
@@ -4210,6 +4213,7 @@ impl Game {
                 self.spawn = Some((spawn.global_pos.dimension.clone(), [at.x, at.y, at.z]));
             }
             PlayEvent::Respawn(respawn) => {
+                self.way_back.arrived();
                 // Also into the same dimension (`respawn_*`, oracle run 52137609721).
                 self.watched = None;
                 self.world.inventory.new_player();
@@ -4373,7 +4377,7 @@ impl Game {
                     self.loading.chunks_coming(Instant::now());
                 }
                 self.weather.on_game_event(event.reason, event.value);
-                if let Some(command) = crate::v774_end::way_back(&event) {
+                if let Some(command) = self.way_back.answer(&event) {
                     self.outgoing.push(Outgoing::Command(command));
                 }
                 if v774_elder::is_curse(&event) {
