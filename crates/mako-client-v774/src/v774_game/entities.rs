@@ -7,6 +7,7 @@ mod cages;
 mod custom_armour;
 pub(super) mod dropped;
 mod end_crystal;
+mod enderman;
 pub(crate) mod falling;
 pub mod fine_cells;
 mod fishing;
@@ -912,9 +913,8 @@ fn shadow_radius(name: &str, baby: bool, slime_size: i32) -> f32 {
         return radius;
     }
     let base = match short {
-        "giant" => 3.0,
         "slime" | "magma_cube" => 0.25 * slime_size.max(1) as f32,
-        "armor_stand" | "item" | "item_frame" => 0.0,
+        "item" | "item_frame" => 0.0,
         _ => 0.5,
     };
     if baby { base * 0.5 } else { base }
@@ -1666,6 +1666,7 @@ pub struct EntitiesV774Client {
     custom_armour: custom_armour::CustomArmour,
     /// The swing of the own cape in step with the walk, in degrees.
     own_cape_step: f32,
+    tremble: enderman::Tremble,
     fine: fine_cells::FineCells,
     passive: passive::Passive,
     pub motions: Motions,
@@ -4114,8 +4115,10 @@ impl EntitiesV774Client {
         .flatten()
         .and_then(|blocks| crate::v774_view::bed_facing_yaw(blocks, absolute.to_array()));
         let carried_block = carried_block(name, entity);
+        let raises_head = enderman::is_angry(name, entity);
         let mob_pose = MobPose {
             carries_block: carried_block.is_some(),
+            raises_head,
             lying,
             // Its arm only goes up with a use that was seen to begin.
             spyglass: spyglass.map(|eye| eye && pose.using.is_some()),
@@ -4140,6 +4143,8 @@ impl EntitiesV774Client {
             // A crouching player is drawn an eighth of a block lower.
             position: if sneaking {
                 position - Vec3::Y * 0.125
+            } else if raises_head {
+                position + self.tremble.next()
             } else {
                 position
             },
@@ -4388,7 +4393,12 @@ impl EntitiesV774Client {
                 mesh.push(&self.quads, false, eyes, tex_size, 1.0, false);
                 mesh.set_light_tint(tint);
             } else if model.name != "minecraft:creaking" || awake() {
-                mesh.push_emissive(&self.quads, eyes, tex_size);
+                let mut quads = &self.quads;
+                if enderman::HIDDEN_FROM_BEHIND.contains(&name) {
+                    enderman::outer_sides(quads, camera.eye_offset(), &mut self.accessory_quads);
+                    quads = &self.accessory_quads;
+                }
+                mesh.push_emissive(quads, eyes, tex_size);
             }
         }
         mesh.toggle_worn();
