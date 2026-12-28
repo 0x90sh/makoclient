@@ -143,6 +143,8 @@ fn lerp_angle(from: f32, to: f32, t: f32) -> f32 {
 /// 234 recorded capes of nine mannequins that were moved in all directions: 0.2497; with 0.2 and 0.3
 /// the error is more than ten times as big (`1.21.11-model-cape`, oracle run 52167150875).
 const CAPE_FOLLOW: f64 = 0.25;
+/// Uses kept while nobody asks for them.
+const MOST_USED: usize = 4096;
 /// Past this the cape's point jumps to the entity.
 const CAPE_SNAP: f64 = 10.0;
 
@@ -1621,6 +1623,8 @@ pub struct Motions {
     motions: FxHashMap<i32, Motion>,
     flights: FxHashMap<i32, Flight>,
     moods: FxHashMap<i32, Moods>,
+    /// Who used an item in a tick, and for how many ticks by then; see [`Self::drain_used`].
+    used: Vec<(i32, u32)>,
     /// The item id of the shield, which turns the body of who holds it up.
     shield: Option<i32>,
     /// Scratch for `seat_riders`: who rides what this tick.
@@ -1714,6 +1718,12 @@ impl Motions {
         }
     }
 
+    /// The entities that used an item in the ticks since the last call, once for every tick, with the
+    /// ticks of use at its end. The first tick is 0.
+    pub fn drain_used(&mut self) -> std::vec::Drain<'_, (i32, u32)> {
+        self.used.drain(..)
+    }
+
     pub fn advance(&mut self, dt: f32, entities: &EntityStore) {
         self.advance_with(dt, entities, |_| None);
     }
@@ -1753,6 +1763,11 @@ impl Motions {
                     {
                         motion.pos = position;
                         motion.steps = 0;
+                    }
+                    if let Some(ticks) = motion.using.filter(|_| !motion.exact)
+                        && self.used.len() < MOST_USED
+                    {
+                        self.used.push((*id, ticks));
                     }
                 }
             }

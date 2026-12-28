@@ -14,7 +14,8 @@ use mako_client_base::auto_quality::Quality;
 use mako_client_base::hardware::{FirstStart, Machine};
 use mako_client_base::quality_control::{GameFrame, QualityControl};
 use mako_physics_v774::{
-    BlockHit, BlockPhysicsTable, CollisionWorld, Input, InteractionPacket, WorldCollider,
+    BlockHit, BlockPhysicsTable, CollisionWorld, Input, InteractionPacket, UseAction,
+    WorldCollider, raycast_pick_block, view_vector,
 };
 use mako_protocol::Packet;
 use mako_protocol::v774::dimension_air::{DimensionAir, Skybox};
@@ -104,6 +105,7 @@ use crate::v774_hud_mods::{self, ModHud, ModInput};
 use crate::v774_hurt::HurtView;
 use crate::v774_icons::ItemIcons;
 use crate::v774_item_name;
+use crate::v774_item_use::HeldTool;
 use crate::v774_join;
 use crate::v774_level_events::LevelEvents;
 use crate::v774_loading::{
@@ -121,7 +123,7 @@ use crate::v774_pack_screen::{Consent, PackAction, PackScreen};
 use crate::v774_packs;
 use crate::v774_particles::{self, BlockParticles, Texture};
 use crate::v774_pause::{Pause, PauseAction};
-use crate::v774_player::{Key, LocalPlayer, Outgoing};
+use crate::v774_player::{BrushStroke, EatCrumbs, Key, LocalPlayer, Outgoing, brush_stroke_due};
 use crate::v774_recipe_book::{BookPacket, Press, RecipeBookUi, Screen};
 use crate::v774_reload::{Job as ReloadJob, Overlay as ReloadOverlay};
 use crate::v774_saved_hotbars::{HOTBARS, SavedHotbars};
@@ -5140,15 +5142,70 @@ impl Game {
                 self.local.pitch(),
             )
         } else {
-            let (yaw, pitch) = self
-                .world
-                .entities
-                .get(entity_id)
-                .map_or((0.0, 0.0), |e| (e.yaw, e.pitch));
-            ([feet[0], feet[1] + height * 0.85, feet[2]], yaw, pitch)
+            // Where the body is shown, like the crumbs in `uses_of_others`.
+            let entity = self.world.entities.get(entity_id);
+            let ([x, y, z], yaw, pitch) =
+                entity.map_or((feet, 0.0, 0.0), |entity| self.entities.place_shown(entity));
+            ([x, y + height * 0.85, z], yaw, pitch)
         };
         if let Some(texture) = self.item_particle_texture(item_id) {
             self.effects.eat_crumbs(eye, yaw, pitch, 5, texture);
+        }
+    }
+
+    /// The crumbs of other players who eat or brush: every client makes them itself, no packet brings
+    /// them (`1.21.11-other-players`, oracle runs 52184752026 and 52186080950).
+    fn uses_of_others(&mut self, strokes: &mut Vec<BrushStroke>, crumbs: &mut Vec<EatCrumbs>) {
+        // The block interaction range everybody starts with (Minecraft Wiki, "Attribute").
+        const REACH: f64 = 4.5;
+        const PLAYER: &str = "minecraft:player";
+        let used: Vec<_> = self.entities.drain_used().collect();
+        for (id, ticks) in used {
+            let registries = &self.world.registries;
+            let Some(entity) = self
+                .world
+                .entities
+                .get(id)
+                .filter(|entity| registries.entity_type_name(entity.kind) == Some(PLAYER))
+            else {
+                continue;
+            };
+            let Some(hand) = entities::active_hand(entity) else {
+                continue;
+            };
+            let Some(stack) = entity.equipment.get(&hand).filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            let held = self.local.use_of(stack, registries);
+            let (eye, yaw, pitch) = self.entities.eyes_shown(entity);
+            if !(eye.iter().all(|v| v.is_finite()) && yaw.is_finite() && pitch.is_finite()) {
+                continue;
+            }
+            if held.tool == Some(HeldTool::Brush) {
+                let blocks = WorldCollider::new(&self.world, &self.assets.registry)
+                    .with_table(&self.assets.physics);
+                let look = view_vector(yaw, pitch);
+                if brush_stroke_due(ticks)
+                    && let Some(hit) = raycast_pick_block(&blocks, eye, look, REACH)
+                {
+                    strokes.push(BrushStroke {
+                        hit,
+                        yaw,
+                        left_arm: (hand != 0) != entities::left_handed(entity),
+                    });
+                }
+            } else if !held.drink
+                && matches!(held.action, UseAction::Consume { .. })
+                && v774_motion_sounds::other_bite_due(held.consume_ticks, ticks)
+            {
+                crumbs.push(EatCrumbs {
+                    eye,
+                    yaw,
+                    pitch,
+                    count: 5,
+                    item_id: stack.item_id,
+                });
+            }
         }
     }
 
@@ -5653,7 +5710,9 @@ impl Game {
             }
             self.level_sound(used.at, used.sound, 1.0, 1.0);
         }
-        let strokes: Vec<_> = self.local.drain_brush_strokes().collect();
+        let mut strokes: Vec<_> = self.local.drain_brush_strokes().collect();
+        let mut crumbs: Vec<_> = self.local.drain_eat_crumbs().collect();
+        self.uses_of_others(&mut strokes, &mut crumbs);
         for stroke in strokes {
             let [x, y, z] = stroke.hit.pos;
             let texture = self
@@ -5666,7 +5725,6 @@ impl Game {
                     .brush(&stroke.hit, stroke.yaw, stroke.left_arm, texture);
             }
         }
-        let crumbs: Vec<_> = self.local.drain_eat_crumbs().collect();
         for bite in crumbs {
             if let Some(texture) = self.item_particle_texture(bite.item_id) {
                 self.ready_effects();
