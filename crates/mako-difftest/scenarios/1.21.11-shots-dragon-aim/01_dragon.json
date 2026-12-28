@@ -1,0 +1,90 @@
+{
+ "name": "01_dragon",
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -12
+   ],
+   "to": [
+    12,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond_sword"
+  }
+ ],
+ "options": {
+  "attackIndicator": 1
+ },
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "summon minecraft:ender_dragon 0.5 5 9.75 {Tags:[d],Silent:1b,DragonPhase:7,Rotation:[0f,0f]}"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp @e[tag=d,limit=1] 0.5 5 9.75 0 0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 46,
+   "keys": "",
+   "screenshot": "front"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "pitch": 25.0,
+   "screenshot": "low"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "away"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "back"
+  },
+  {
+   "ticks": 1,
+   "keys": "C",
+   "screenshot": "hit"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "charged"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
