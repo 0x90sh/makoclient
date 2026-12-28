@@ -319,11 +319,12 @@ impl Effects {
         if long || FORCED.contains(&id) {
             return true;
         }
-        let far = self.viewer.is_some_and(|eye| {
+        // A place that is no number is near to nothing.
+        let near = self.viewer.is_none_or(|eye| {
             let distance: f64 = [0, 1, 2].map(|i| (eye[i] - at[i]).powi(2)).iter().sum();
-            distance > NEAR_SQUARED
+            distance <= NEAR_SQUARED
         });
-        if far {
+        if !near {
             return false;
         }
         if always && self.system.setting == Setting::Minimal {
@@ -1439,6 +1440,8 @@ mod tests {
         assert!(seen.iter().all(|s| *s), "every quarter shows up");
     }
 
+    /// In the real client crumbs 30.4 blocks away are there and crumbs 32.4 blocks away are not
+    /// (`1.21.11-other-players/bot_far_31` and `bot_far_33`, oracle run 52301040892).
     #[test]
     fn crumbs_end_32_blocks_from_the_eye() {
         let item = ItemTexture {
@@ -1450,7 +1453,7 @@ mod tests {
             rect: [0.0, 0.0, 0.1, 0.1],
             tint: [1.0; 3],
         };
-        for (away, seen) in [(30.0, true), (33.0, false), (60.0, false)] {
+        for (away, seen) in [(31.0, true), (33.0, false), (60.0, false)] {
             let mut effects = Effects::new(7);
             effects.set_viewer([0.0, 64.0, 0.0]);
             effects.eat_crumbs([0.0, 64.0, away], 180.0, 0.0, 5, item);
@@ -1466,6 +1469,10 @@ mod tests {
             effects.brush(&hit, 180.0, false, block);
             assert_eq!(!effects.particles().is_empty(), seen, "brushes {away} away");
         }
+        let mut effects = Effects::new(7);
+        effects.set_viewer([0.0, 64.0, 0.0]);
+        effects.eat_crumbs([0.0, f64::NAN, 1.0], f32::NAN, 0.0, 5, item);
+        assert!(effects.particles().is_empty());
     }
 
     /// The meal's crumbs on the real client's numbers (`1.21.11-use-particles`, Oracle run

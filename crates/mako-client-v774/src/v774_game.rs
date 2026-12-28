@@ -4668,12 +4668,11 @@ impl Game {
                 self.local.pitch(),
             )
         } else {
-            let (yaw, pitch) = self
-                .world
-                .entities
-                .get(entity_id)
-                .map_or((0.0, 0.0), |e| (e.yaw, e.pitch));
-            ([feet[0], feet[1] + height * 0.85, feet[2]], yaw, pitch)
+            // Where the body is shown, like the crumbs in `uses_of_others`.
+            let entity = self.world.entities.get(entity_id);
+            let ([x, y, z], yaw, pitch) =
+                entity.map_or((feet, 0.0, 0.0), |entity| self.entities.place_shown(entity));
+            ([x, y + height * 0.85, z], yaw, pitch)
         };
         if let Some(texture) = self.item_particle_texture(item_id) {
             self.effects.eat_crumbs(eye, yaw, pitch, 5, texture);

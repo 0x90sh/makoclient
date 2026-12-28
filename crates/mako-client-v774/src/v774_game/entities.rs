@@ -1983,17 +1983,22 @@ impl EntitiesV774Client {
         }
     }
 
-    /// The eyes of a player as its body shows them, a few ticks behind the server's last word, and
-    /// where they look (yaw, pitch): the crumbs of somebody who moves are born there
-    /// (`1.21.11-other-players/bot_moves_eats`).
-    pub fn eyes_shown(&self, entity: &mako_world_v774::Entity) -> ([f64; 3], f32, f32) {
-        let ([x, y, z], yaw, pitch) = self.motions.get(entity.id).map_or(
-            (entity.position, entity.yaw, entity.pitch),
-            |motion| {
+    /// Where an entity's body is shown after the last tick, and where it looks (yaw, pitch). For
+    /// somebody who moves that is a few ticks behind the server's last word.
+    pub fn place_shown(&self, entity: &mako_world_v774::Entity) -> ([f64; 3], f32, f32) {
+        self.motions
+            .get(entity.id)
+            .map_or((entity.position, entity.yaw, entity.pitch), |motion| {
                 let turn = motion.raw();
                 (motion.position(), turn.yaw, turn.pitch)
-            },
-        );
+            })
+    }
+
+    /// The eyes of a player at [`Self::place_shown`]. The crumbs of a player who walks and turns while
+    /// it eats are born there, within 0.001 blocks and 0.02 degrees in six bites
+    /// (`1.21.11-other-players/bot_moves_eats`, oracle run 52301040892).
+    pub fn eyes_shown(&self, entity: &mako_world_v774::Entity) -> ([f64; 3], f32, f32) {
+        let ([x, y, z], yaw, pitch) = self.place_shown(entity);
         let height = crate::v774_spectator_view::eye_height("minecraft:player", entity)
             * f64::from(self.attribute_scale(entity));
         ([x, y + height, z], yaw, pitch)
