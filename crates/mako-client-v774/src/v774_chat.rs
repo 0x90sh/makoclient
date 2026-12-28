@@ -2743,7 +2743,7 @@ fn wrap_spans_with(
             }
         }
     }
-    if let Some(last) = spans.len().checked_sub(1) {
+    if let Some(last) = spans.iter().rposition(|span| !span.text.is_empty()) {
         let end = (last, spans[last].text.len());
         if wrapped && row_start == end {
             lines.pop();
