@@ -384,6 +384,7 @@ struct Game {
     table: BlockPhysicsTable,
     local: LocalPlayer,
     out: Vec<Outgoing>,
+    combat: bool,
 }
 
 impl Game {
@@ -482,6 +483,7 @@ impl Game {
             blocks,
             local,
             out: Vec::new(),
+            combat: scenario["combat"] == true,
         };
         game.start(scenario, ticks)?;
         Ok(game)
@@ -783,17 +785,27 @@ impl Game {
             ("sprinting", player.sprinting),
             ("collided_horizontally", player.horizontal_collision),
             ("destroying", self.local.is_destroying()),
-            ("using", self.local.using_item()),
-            ("blocking", self.local.item_user().blocking()),
         ] {
             check(name, ours.to_string(), want[name].to_string());
         }
         check("pose", pose_name(player.pose).into(), string(&want["pose"]));
-        check(
-            "fall_distance",
-            format!("{:e}", player.fall_distance),
-            format!("{:e}", f64::from_bits(hex64(&want["fall_distance"])?)),
-        );
+        // The recorder writes these three only for a scene with `combat`.
+        let recorded = |name: &str| self.combat || !want[name].is_null();
+        for (name, ours) in [
+            ("using", self.local.using_item()),
+            ("blocking", self.local.item_user().blocking()),
+        ] {
+            if recorded(name) {
+                check(name, ours.to_string(), want[name].to_string());
+            }
+        }
+        if recorded("fall_distance") {
+            check(
+                "fall_distance",
+                format!("{:e}", player.fall_distance),
+                format!("{:e}", f64::from_bits(hex64(&want["fall_distance"])?)),
+            );
+        }
         let progress = self
             .local
             .dig_progress()
