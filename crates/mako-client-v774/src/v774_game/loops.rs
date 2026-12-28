@@ -3,6 +3,7 @@
 use super::*;
 use crate::v774_event_sounds::of_event;
 use crate::v774_loop_sounds::{Around, column_at};
+use crate::v774_mob_sounds::GUARDIAN_ATTACK;
 
 impl Game {
     /// The biome the eyes are in.
@@ -17,6 +18,7 @@ impl Game {
     pub(super) fn tick_loops(&mut self) {
         if !self.local.is_positioned() || self.worlds.is_some() {
             self.loops.clear();
+            self.mob_sounds.clear();
             return;
         }
         let registries = &self.world.registries;
@@ -42,7 +44,9 @@ impl Game {
             vehicle: self.local.vehicle_id(),
             ambience,
         };
+        let eye = around.eye;
         self.loops.tick(&around, &mut self.sounds);
+        self.mob_sounds.tick(&self.world, eye, &self.sounds);
         let burst = self
             .air_bar
             .tick(self.local.air_supply(), self.local.eyes_in_water());
@@ -60,6 +64,9 @@ impl Game {
         let name = kind
             .and_then(|kind| self.world.registries.entity_type_name(kind))
             .map(|name| name.trim_start_matches("minecraft:"));
+        if status == GUARDIAN_ATTACK && name.is_some_and(|name| name.ends_with("guardian")) {
+            self.mob_sounds.attack(entity, at, &self.sounds);
+        }
         let roll = self.sounds.roll();
         if let Some(noise) = of_event(name, status, at, roll) {
             self.sounds.play_noise(&noise);

@@ -114,6 +114,7 @@ use crate::v774_loading::{
 use crate::v774_locator::{Locator, LocatorSprites, LocatorView};
 use crate::v774_loop_sounds::LoopSounds;
 use crate::v774_menu_keys::BoundInput;
+use crate::v774_mob_sounds::MobSounds;
 use crate::v774_mod_menu::{MenuInput, MenuScreen, ModMenuHost};
 use crate::v774_more_particles::{self, ItemTexture};
 use crate::v774_motion_sounds::{self, Chime};
@@ -1171,6 +1172,7 @@ pub struct Game {
     block_noises: Vec<v774_block_noises::Noise>,
     loops: LoopSounds,
     air_bar: AirBar,
+    mob_sounds: MobSounds,
     elder: v774_elder::Curse,
     effect_list: EffectList,
     /// The block under the crosshair with its state, and the outline of that.
@@ -1572,6 +1574,7 @@ impl Game {
             block_noises: Vec::new(),
             loops: LoopSounds::default(),
             air_bar: AirBar::default(),
+            mob_sounds: MobSounds::default(),
             elder: Default::default(),
             effect_list: EffectList::default(),
             outlined: None,
@@ -4243,6 +4246,7 @@ impl Game {
                 self.level_events.clear();
                 self.sounds.stop_all_records();
                 self.loops.clear();
+                self.mob_sounds.clear();
                 self.music.dimension_changed(&self.sounds);
                 self.weather.clear();
                 let entity_id = self.local.entity_id();
@@ -8508,6 +8512,7 @@ impl Game {
         self.level_events.clear();
         self.sounds.stop_all_records();
         self.loops.clear();
+        self.mob_sounds.clear();
         self.titles = Default::default();
         self.elder = Default::default();
         // The recipes and advancements go, the server's links in the pause menu stay
@@ -10303,6 +10308,7 @@ impl Game {
         self.level_events.clear();
         self.sounds.stop_all_records();
         self.loops.clear();
+        self.mob_sounds.clear();
         self.music.world_changed(&self.sounds);
         self.reset_world(Dimension::OVERWORLD);
         self.worlds = Some(WorldScreen::new(crate::v774_host::saves()));
