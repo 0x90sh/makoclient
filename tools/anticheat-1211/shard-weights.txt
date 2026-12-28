@@ -66,6 +66,9 @@ place-around 35
 place-directional 20
 place-door-bed 14
 place-hold-blocked 12
+place-one-before 10
+place-one-same 10
+place-one-slot 10
 place-replaceable 12
 place-slab-side 15
 place-sneak-chest 11

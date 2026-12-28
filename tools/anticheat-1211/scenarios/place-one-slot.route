@@ -1,0 +1,17 @@
+# One stone on the ground, the turn before, the slot in the tick of the click.
+# expect-log: the stone stands
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /fill 200 67 -163 210 70 -157 air
+3
+chat /give Bot stone 8
+3
+chat /tp Bot 201.5 67 -159.5 -90 0
+40
+3 slot=1 pitch=33
+1 slot=0 rclick
+20
+chat /execute if block 203 67 -160 stone run say the stone stands
+10
