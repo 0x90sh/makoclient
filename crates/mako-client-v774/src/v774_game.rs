@@ -43,7 +43,7 @@ use mako_render::v774::biome_tint;
 use mako_render::v774::end_flash::{self, EndFlash};
 use mako_render::v774::fog::{END_COLOR, FogMedium, Sight, rain_range};
 use mako_render::v774::sky_light::{DimensionLight, sky_darkening};
-use mako_render::v774::{GlintClock, MesherV774, ModelSetV774, TintKind, tint_rgb};
+use mako_render::v774::{GlintClock, MesherV774, ModelSetV774, TintKind, block_tint, tint_rgb};
 use mako_render::{
     Camera, CloudSettings, DayClock, EarlyGpu, Renderer, SkyState, TerrainSettings, WeatherView,
 };
@@ -4594,7 +4594,7 @@ impl Game {
                 self.level_event(&packet);
                 if packet.event == LEVEL_EVENT_BLOCK_BREAK
                     && !own
-                    && let Some(texture) = self.particle_texture(packet.data as BlockState)
+                    && let Some(texture) = self.crumb_texture(packet.data as BlockState, at)
                 {
                     self.particles.destroy(at, texture);
                 }
@@ -4732,7 +4732,10 @@ impl Game {
                     {
                         self.dust_texture(state as BlockState)
                     }
-                    ParticleData::BlockState(state) => self.particle_texture(state as BlockState),
+                    ParticleData::BlockState(state) => {
+                        let [x, y, z] = packet.position.map(|v| v.floor() as i32);
+                        self.crumb_texture(state as BlockState, [x, y, z])
+                    }
                     _ => None,
                 };
                 let item = match &packet.particle.data {
@@ -4905,11 +4908,11 @@ impl Game {
                 if let Some(event) = brushed {
                     self.level_sound(at, event, 1.0, 1.0);
                 }
-                if let Some(texture) = self.particle_texture(data as BlockState) {
+                if let Some(texture) = self.crumb_texture(data as BlockState, at) {
                     self.particles.destroy(at, texture);
                 }
             }
-            2013 => target.texture = state.and_then(|state| self.particle_texture(state)),
+            2013 => target.texture = state.and_then(|state| self.crumb_texture(state, at)),
             _ => {}
         }
         let eye = (event == 2003)
@@ -4990,14 +4993,13 @@ impl Game {
     /// What a sprinter at `feet` kicks up: pieces of the block 0.2 below, none of one without a
     /// model (air, a barrier).
     fn sprint_texture(&self, [x, y, z]: [f64; 3]) -> Option<Texture> {
-        let state =
-            self.world
-                .block(x.floor() as i32, (y - 0.2).floor() as i32, z.floor() as i32)?;
+        let [x, y, z] = [x, y - 0.2, z].map(|v| v.floor() as i32);
+        let state = self.world.block(x, y, z)?;
         let model = self.assets.models.model(state)?;
         if model.is_empty() {
             return None;
         }
-        self.particle_texture(state)
+        self.crumb_texture(state, [x, y, z])
     }
 
     /// Readies the effects for particles the client makes: the option and the camera.
@@ -5739,7 +5741,7 @@ impl Game {
             let texture = self
                 .world
                 .block(x, y, z)
-                .and_then(|state| self.particle_texture(state));
+                .and_then(|state| self.crumb_texture(state, stroke.hit.pos));
             if let Some(texture) = texture {
                 self.ready_effects();
                 self.effects
@@ -5847,7 +5849,7 @@ impl Game {
                     .on_block_broken(&self.assets.registry, state, at);
                 self.own_break = Some((at, Instant::now()));
             }
-            if let Some(texture) = state.and_then(|state| self.particle_texture(state)) {
+            if let Some(texture) = state.and_then(|state| self.crumb_texture(state, at)) {
                 self.particles.destroy(at, texture);
             }
         }
@@ -9081,7 +9083,22 @@ impl Game {
         })
     }
 
-    /// The particle texture and tint of a block state, `None` for air,
+    /// The texture of the pieces that fly off a block, in the colour its faces have at `at`.
+    fn crumb_texture(&self, state: BlockState, at: [i32; 3]) -> Option<Texture> {
+        let texture = self.particle_texture(state)?;
+        let kind = self.assets.models.model(state)?.tint_kind;
+        // White stays white: some tinted blocks have pieces without a tint.
+        if kind == TintKind::None || texture.tint == [1.0; 3] {
+            return Some(texture);
+        }
+        let rgb = block_tint(&self.world, kind, at, self.biome_blend);
+        Some(Texture {
+            tint: v774_particles::rgb(rgb),
+            ..texture
+        })
+    }
+
+    /// The particle texture of a block state and its tint without a biome, `None` for air,
     /// liquids and states without a model.
     fn particle_texture(&self, state: BlockState) -> Option<Texture> {
         let assets = &self.assets;
@@ -9377,7 +9394,7 @@ impl Game {
             };
             let [x, y, z] = hit.pos;
             let state = self.world.block(x, y, z);
-            let Some(texture) = state.and_then(|state| self.particle_texture(state)) else {
+            let Some(texture) = state.and_then(|state| self.crumb_texture(state, hit.pos)) else {
                 continue;
             };
             let shape = v774_overlay::shape_boxes(&self.assets.registry, state, hit.pos);

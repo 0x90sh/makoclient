@@ -104,14 +104,16 @@ fn sub_rect(rect: [f32; 4], rng: &mut Rng) -> [f32; 4] {
 
 /// The tint a block's particles take from the colour the mesher paints its
 /// tinted faces (`None` for untinted blocks). A grass block stays white: its
-/// particle texture is dirt.
+/// particle texture is dirt. So do the petals, where only the stems are tinted.
 pub fn tint_of(short_name: &str, mesher_rgb: Option<u32>) -> [f32; 3] {
-    match mesher_rgb {
-        Some(rgb) if short_name != "grass_block" => {
-            [16, 8, 0].map(|shift| ((rgb >> shift) & 0xFF) as f32 / 255.0)
-        }
-        _ => [1.0; 3],
-    }
+    mesher_rgb
+        .filter(|_| !matches!(short_name, "grass_block" | "pink_petals" | "wildflowers"))
+        .map_or([1.0; 3], rgb)
+}
+
+/// The channels of `0xRRGGBB`, from 0 to 1.
+pub fn rgb(packed: u32) -> [f32; 3] {
+    [16, 8, 0].map(|shift| ((packed >> shift) & 0xFF) as f32 / 255.0)
 }
 
 /// How far `aabb` gets along `step`: `collide_swept` without stepping up, into a kept buffer.
@@ -630,7 +632,9 @@ mod tests {
     #[test]
     fn grass_and_leaf_tints_apply_but_a_grass_block_stays_white() {
         assert_eq!(tint_of("stone", None), [1.0; 3]);
-        assert_eq!(tint_of("grass_block", Some(0x7C_BD_6B)), [1.0; 3]);
+        for name in ["grass_block", "pink_petals", "wildflowers"] {
+            assert_eq!(tint_of(name, Some(0x7C_BD_6B)), [1.0; 3], "{name}");
+        }
         let leaves = tint_of("oak_leaves", Some(0x48_B5_18));
         assert!((leaves[0] - 72.0 / 255.0).abs() < 1e-6);
         assert!((leaves[1] - 181.0 / 255.0).abs() < 1e-6);

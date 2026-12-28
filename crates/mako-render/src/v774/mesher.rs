@@ -16,7 +16,7 @@ use super::surroundings::{
     FACE_OFFSETS, PAD, PAD_LAYER, SECTION_ROWS, SECTION_SIZE, Surroundings, brighter, cell_light,
     columns_around, pad_index,
 };
-pub use super::tinter::{DEFAULT_BIOME_BLEND, tint_rgb};
+pub use super::tinter::{DEFAULT_BIOME_BLEND, block_tint, tint_rgb};
 use super::tinter::{Ground, Tinter};
 
 const MODEL_UNITS: u32 = 128;
