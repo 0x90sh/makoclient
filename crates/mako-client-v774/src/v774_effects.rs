@@ -1419,6 +1419,8 @@ fn modern(id: i32, mut particle: Particle, vel: [f64; 3], rng: &mut Rng) -> Part
         }
         SMOKE_LARGE => {
             particle.scale *= 0.75;
+            // The same greys: 834 of blazes from 0.001 to 0.300, middle 0.155 (run 52193580171).
+            particle.colour = [(rng.unit() * 0.3) as f32; 3];
             particle.max_age = (life(rng, 8.0) as f64 * 2.5) as i32;
             particle.vel = born_slowly(vel, rng);
         }
@@ -1712,15 +1714,17 @@ mod tests {
 
     #[test]
     fn smoke_is_black_to_dark_grey() {
-        let mut rng = Rng::new(7);
-        let shades: Vec<f32> = (0..500)
-            .filter_map(|_| {
-                let smoke = make(SMOKE, [0.0; 3], [0.0; 3], None, &mut rng)?;
-                Some(modern(SMOKE, smoke, [0.0; 3], &mut rng).colour[0])
-            })
-            .collect();
-        assert!(shades.iter().all(|shade| (0.0..0.3).contains(shade)));
-        assert!(shades.iter().any(|&shade| shade > 0.28));
+        for kind in [SMOKE, SMOKE_LARGE] {
+            let mut rng = Rng::new(7);
+            let shades: Vec<f32> = (0..500)
+                .filter_map(|_| {
+                    let smoke = make(kind, [0.0; 3], [0.0; 3], None, &mut rng)?;
+                    Some(modern(kind, smoke, [0.0; 3], &mut rng).colour[0])
+                })
+                .collect();
+            assert!(shades.iter().all(|shade| (0.0..0.3).contains(shade)));
+            assert!(shades.iter().any(|&shade| shade > 0.28));
+        }
     }
 
     /// Prints what our particles of each hit and smoke type do, to set beside the real
