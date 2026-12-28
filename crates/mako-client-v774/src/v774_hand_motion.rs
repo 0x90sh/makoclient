@@ -203,6 +203,19 @@ impl HandMotion {
         side.visible = Slot::empty();
     }
 
+    /// The held stack changed without a new one from the server: the hand shows it without a dip
+    /// (`bundle_hold`).
+    pub fn changed(&mut self, offhand: bool, before: &Slot, now: &Slot) {
+        let side = if offhand {
+            &mut self.off
+        } else {
+            &mut self.main
+        };
+        if side.visible == *before {
+            side.visible.clone_from(now);
+        }
+    }
+
     /// A use click may be about to shorten the held stack.
     pub fn allow_shrink(&mut self) {
         self.shrink = SHRINK_TICKS;
