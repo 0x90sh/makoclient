@@ -2,7 +2,7 @@
 //! inside the other, that turn against the spin of the body.
 //!
 //! The box is the net in the player's texture. How large the two are, where they start and how fast
-//! they turn was fitted to ten pictures of an invisible spinner (`1.21.11-mobs28b/r3_invisible`,
+//! they turn was fitted to ten pictures of an invisible spinner (`1.21.11-shots-swirl/r3_invisible`,
 //! oracle run 52301566226), each number open for itself: width and length 1.50 and 0.75 with a
 //! clear best at steps of 0.01, starts 0.0 and -7.2 at steps of 0.1 texels, turns of 55 and 50
 //! degrees a tick at steps of 0.25. Three scenes that the fit never saw (`r1_side`, `r2_up`,
@@ -78,7 +78,7 @@ mod tests {
     }
 
     /// The age of the body and the angles of the inner and the outer box, a quarter turn being the
-    /// same again, in ten pictures of `1.21.11-mobs28b/r3_invisible` (oracle run 52301566226).
+    /// same again, in ten pictures of `1.21.11-shots-swirl/r3_invisible` (oracle run 52301566226).
     #[test]
     fn the_boxes_turn_like_the_pictured_ones() {
         for (age, inner, outer) in [

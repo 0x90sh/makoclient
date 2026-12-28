@@ -3708,7 +3708,7 @@ impl EntitiesV774Client {
             accessories,
             ..mob_pose
         };
-        // Around an invisible player too (`1.21.11-mobs28b/r3_invisible`, oracle run 52301566226).
+        // Around an invisible player too (`1.21.11-shots-swirl/r3_invisible`, oracle run 52301566226).
         if mob_pose.spinning && matches!(name, "minecraft:player" | "minecraft:mannequin") {
             let eye = camera.eye_offset();
             riptide::swirl_quads(model, &mob_pose, eye, &mut self.accessory_quads);
