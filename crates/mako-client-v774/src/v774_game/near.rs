@@ -22,6 +22,8 @@ pub enum Kind {
     Beacon,
     Gateway,
     Sign,
+    /// Items lie in it: a campfire or a shelf.
+    Laid,
 }
 
 impl Kind {
@@ -38,6 +40,8 @@ impl Kind {
             Self::Gateway
         } else if sign_of(name).is_some() {
             Self::Sign
+        } else if name.ends_with("campfire") || name.ends_with("_shelf") {
+            Self::Laid
         } else {
             Self::Other
         }

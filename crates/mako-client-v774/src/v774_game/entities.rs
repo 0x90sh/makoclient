@@ -9,6 +9,7 @@ pub(crate) mod falling;
 mod fishing;
 mod hanging;
 pub(crate) mod kinds;
+mod laid;
 mod leash;
 mod outline;
 mod passive;

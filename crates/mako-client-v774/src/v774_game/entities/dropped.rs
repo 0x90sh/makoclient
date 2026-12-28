@@ -177,8 +177,8 @@ pub struct ItemLook {
     pub brightness: f32,
 }
 
-/// The display contexts of an item display, 0 (none) to 8 (fixed).
-const CONTEXTS: usize = 9;
+/// The display contexts of an item display, 0 (none) to 9 (on a shelf).
+const CONTEXTS: usize = 10;
 
 /// An item or block model, taken from the jar once, with what drawing it needs every frame.
 struct Baked {
@@ -626,7 +626,7 @@ impl DroppedItems {
 
     /// Draws an item display's model, centred on `pose`, with the item's transform for the display
     /// `context` (0 none, 1 and 2 third person left and right hand, 3 and 4 first person, 5 head,
-    /// 6 gui, 7 ground, 8 fixed).
+    /// 6 gui, 7 ground, 8 fixed, 9 on a shelf).
     pub fn draw_display_item(
         &mut self,
         name: &str,
@@ -1014,6 +1014,7 @@ fn context_matrix(sprite: &HeldSprite, context: u8) -> Mat4 {
         6 => display_matrix(&contexts.gui),
         7 => display_matrix(&contexts.ground),
         8 => display_matrix(&contexts.fixed),
+        9 => display_matrix(&contexts.on_shelf),
         _ => Mat4::from_translation(Vec3::splat(-0.5)),
     }
 }

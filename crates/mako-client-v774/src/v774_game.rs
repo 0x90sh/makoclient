@@ -6480,6 +6480,12 @@ impl Game {
                     })
                 },
             );
+            self.entities.prepare_laid(
+                &self.world,
+                &self.assets.registry,
+                &self.near,
+                &mut |name| files.plain(|jar| jar.held_item_v774(name)),
+            );
             self.entities.prepare_hanging(
                 &self.world,
                 [eye.x, eye.y, eye.z],
@@ -6567,6 +6573,12 @@ impl Game {
             );
             let lighting = gfx.renderer.world().lighting();
             gfx.renderer.entities_v774_mut().set_lighting(lighting);
+            self.entities.draw_laid(
+                &self.world,
+                &self.assets.registry,
+                &self.near,
+                gfx.renderer.entities_v774_mut(),
+            );
             self.banners.fill(
                 &self.world,
                 &self.assets.registry,

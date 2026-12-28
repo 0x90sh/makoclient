@@ -1019,12 +1019,14 @@ pub struct HeldTexture {
     pub span: f32,
 }
 
-/// The model's `ground`, `fixed`, `gui` and `thirdperson_lefthand` displays, for item displays.
+/// The model's `ground`, `fixed`, `gui`, `on_shelf` and `thirdperson_lefthand` displays, for item
+/// displays.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ContextDisplays {
     pub ground: ItemDisplay,
     pub fixed: ItemDisplay,
     pub gui: ItemDisplay,
+    pub on_shelf: ItemDisplay,
     pub third_person_left: Option<ItemDisplay>,
 }
 
@@ -1288,6 +1290,7 @@ fn bake_held_trident(
             ground: display("ground"),
             fixed: display("fixed"),
             gui: display("gui"),
+            on_shelf: display("on_shelf"),
             third_person_left: model
                 .get("display")
                 .and_then(|table| table.get("thirdperson_lefthand"))
@@ -1493,6 +1496,7 @@ fn bake_model_v774(
         ground: display(["ground", "ground"]),
         fixed: display(["fixed", "fixed"]),
         gui: display(["gui", "gui"]),
+        on_shelf: display(["on_shelf", "on_shelf"]),
         third_person_left: chain
             .iter()
             .find_map(|m| m.get("display")?.get("thirdperson_lefthand"))
@@ -1715,6 +1719,7 @@ fn bake_shield(
             ground: ItemDisplay::from_json(display("ground")),
             fixed: ItemDisplay::from_json(display("fixed")),
             gui: ItemDisplay::from_json(display("gui")),
+            on_shelf: ItemDisplay::from_json(display("on_shelf")),
             third_person_left: display("thirdperson_lefthand")
                 .map(|v| ItemDisplay::from_json(Some(v))),
         }),
