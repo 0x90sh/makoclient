@@ -6593,7 +6593,7 @@ impl Game {
                 &self.world,
                 [eye.x, eye.y, eye.z],
                 f64::from(self.render_distance) * 16.0 + 16.0,
-                &mut |path| files.read(path),
+                &mut |path| files.packed(|jar| jar.read(path).ok()),
             );
             self.entities.prepare_passive(
                 &self.world,
@@ -8531,6 +8531,7 @@ impl Game {
     /// Puts newly built assets in place, with their sounds and language. The renderer is not
     /// touched.
     fn adopt_assets(&mut self, mut assets: Assets, stack: Vec<mako_assets::ResourcePack>) {
+        self.entities.forget_worn_textures();
         let language = std::mem::take(&mut assets.language);
         assets.tiles = assets.models.tile_table(&assets.atlas, self.terrain.fancy);
         #[cfg(feature = "dev")]
