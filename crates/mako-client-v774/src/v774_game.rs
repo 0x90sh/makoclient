@@ -4704,13 +4704,10 @@ impl Game {
                 continue;
             };
             let held = self.local.use_of(stack, registries);
-            let [x, y, z] = entity.position;
-            let eye = [
-                x,
-                y + crate::v774_spectator_view::eye_height(PLAYER, entity),
-                z,
-            ];
-            let (yaw, pitch) = (entity.yaw, entity.pitch);
+            let (eye, yaw, pitch) = self.entities.eyes_shown(entity);
+            if !(eye.iter().all(|v| v.is_finite()) && yaw.is_finite() && pitch.is_finite()) {
+                continue;
+            }
             if held.tool == Some(HeldTool::Brush) {
                 let blocks = WorldCollider::new(&self.world, &self.assets.registry)
                     .with_table(&self.assets.physics);

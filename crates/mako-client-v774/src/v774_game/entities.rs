@@ -1983,6 +1983,22 @@ impl EntitiesV774Client {
         }
     }
 
+    /// The eyes of a player as its body shows them, a few ticks behind the server's last word, and
+    /// where they look (yaw, pitch): the crumbs of somebody who moves are born there
+    /// (`1.21.11-other-players/bot_moves_eats`).
+    pub fn eyes_shown(&self, entity: &mako_world_v774::Entity) -> ([f64; 3], f32, f32) {
+        let ([x, y, z], yaw, pitch) = self.motions.get(entity.id).map_or(
+            (entity.position, entity.yaw, entity.pitch),
+            |motion| {
+                let turn = motion.raw();
+                (motion.position(), turn.yaw, turn.pitch)
+            },
+        );
+        let height = crate::v774_spectator_view::eye_height("minecraft:player", entity)
+            * f64::from(self.attribute_scale(entity));
+        ([x, y + height, z], yaw, pitch)
+    }
+
     /// Who used an item since the last call ([`Motions::drain_used`]).
     pub fn drain_used(&mut self) -> std::vec::Drain<'_, (i32, u32)> {
         self.motions.drain_used()

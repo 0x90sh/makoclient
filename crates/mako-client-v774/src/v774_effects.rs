@@ -536,9 +536,6 @@ impl Effects {
         item: ItemTexture,
     ) {
         for _ in 0..count {
-            if !self.system.allowed() {
-                continue;
-            }
             let rng = &mut self.system.rng;
             let side = (rng.unit() - 0.5) * 0.3;
             let down = -rng.unit() * 0.6 - 0.3;
@@ -547,6 +544,9 @@ impl Effects {
             let local = look_frame([side, down, 0.6], yaw, pitch);
             let vel = look_frame([vx, vy, 0.0], yaw, pitch);
             let pos = [eye[0] + local[0], eye[1] + local[1], eye[2] + local[2]];
+            if !self.admit(more::ID_ITEM, pos, false, false) {
+                continue;
+            }
             self.spawn_with(
                 Kind::More(More::Item),
                 pos,
@@ -578,7 +578,7 @@ impl Effects {
             tint: texture.tint,
         };
         for _ in 0..7 + self.system.rng.below(5) {
-            if !self.system.allowed() {
+            if !self.admit(ID_BLOCK, hit.hit, false, false) {
                 continue;
             }
             let rng = &mut self.system.rng;
@@ -1437,6 +1437,35 @@ mod tests {
             seen[rects.iter().position(|r| *r == rect).expect("a quarter")] = true;
         }
         assert!(seen.iter().all(|s| *s), "every quarter shows up");
+    }
+
+    #[test]
+    fn crumbs_end_32_blocks_from_the_eye() {
+        let item = ItemTexture {
+            solid: [0.0, 0.0, 1.0, 1.0],
+            quarters: [[0.5; 3]; 4],
+            texels: None,
+        };
+        let block = Texture {
+            rect: [0.0, 0.0, 0.1, 0.1],
+            tint: [1.0; 3],
+        };
+        for (away, seen) in [(30.0, true), (33.0, false), (60.0, false)] {
+            let mut effects = Effects::new(7);
+            effects.set_viewer([0.0, 64.0, 0.0]);
+            effects.eat_crumbs([0.0, 64.0, away], 180.0, 0.0, 5, item);
+            assert_eq!(!effects.particles().is_empty(), seen, "eats {away} away");
+            let mut effects = Effects::new(7);
+            effects.set_viewer([0.0, 64.0, 0.0]);
+            let hit = BlockHit {
+                pos: [0, 62, away as i32],
+                face: Direction::Up,
+                hit: [0.5, 63.0, away],
+                inside: false,
+            };
+            effects.brush(&hit, 180.0, false, block);
+            assert_eq!(!effects.particles().is_empty(), seen, "brushes {away} away");
+        }
     }
 
     /// The meal's crumbs on the real client's numbers (`1.21.11-use-particles`, Oracle run
