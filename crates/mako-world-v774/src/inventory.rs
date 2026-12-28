@@ -373,7 +373,7 @@ impl InventoryState {
         let Some(open) = &mut self.open_container else {
             return;
         };
-        let Some(kind) = MenuKind::from_id(open.kind).filter(|kind| kind.cuts_stacks(index)) else {
+        let Some(kind) = open.menu_kind().filter(|kind| kind.cuts_stacks(index)) else {
             return;
         };
         if let Some(stack) = open.slots.get_mut(index) {

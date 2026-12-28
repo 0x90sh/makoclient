@@ -188,10 +188,12 @@ impl MenuKind {
     /// Whether a slot takes no more of a stack that arrives than the item allows. The grid of a
     /// crafting table, results that are only shown and the player's own slots take any count
     /// (`1.21.11-big-stacks`, oracle run 52201020815). The loom keeps its banner like an input
-    /// (`1.21.11-menu-clicks`, `05_loom`).
+    /// (`1.21.11-menu-clicks`, `05_loom`), and what a mount wears any count
+    /// (`1.21.11-mount-clicks`, `20_big_donkey` and `21_horse_curse`).
     pub fn cuts_stacks(self, slot: usize) -> bool {
         let shown = match self {
             Self::Crafting => return false,
+            Self::Mount { .. } if slot < MOUNT_SLOTS => return false,
             Self::Furnace | Self::BlastFurnace | Self::Smoker | Self::Loom => None,
             _ => self.result_slot(),
         };

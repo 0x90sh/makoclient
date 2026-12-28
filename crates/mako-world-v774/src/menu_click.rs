@@ -626,7 +626,8 @@ impl<'a> MenuCopy<'a> {
         self.layout.slot_limit(self.items, menu, stack)
     }
 
-    /// Armour with the Curse of Binding stays on (`1.21.11-offhand-key`, `17_own_curse`).
+    /// Armour with the Curse of Binding stays on (`1.21.11-offhand-key`, `17_own_curse`), and so do
+    /// a mount's armour and saddle (`1.21.11-mount-clicks`, `21_horse_curse`).
     fn may_take(&self, menu: usize) -> bool {
         if self.layout == Layout::Crafter && menu == CRAFTER_RESULT {
             return false;
@@ -641,9 +642,12 @@ impl<'a> MenuCopy<'a> {
             }
             _ => false,
         };
-        self.layout != Layout::Player
-            || !PLAYER_ARMOR.contains(&menu)
-            || !self.slots[menu].added.iter().any(cursed)
+        let worn = match self.layout {
+            Layout::Player => PLAYER_ARMOR.contains(&menu),
+            Layout::Mount { .. } => menu < MOUNT_SLOTS,
+            _ => false,
+        };
+        !worn || !self.slots[menu].added.iter().any(cursed)
     }
 
     fn may_place(&self, menu: usize, stack: &Slot) -> bool {
