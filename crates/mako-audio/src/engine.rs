@@ -298,11 +298,21 @@ pub fn output_devices() -> Vec<String> {
     outputs.map(|(name, _)| name).collect()
 }
 
-/// The output devices, each under a name of its own. Elsewhere than on Windows a system lists one
-/// device several times, so there the first of a name stands for all.
+/// The output devices, each under a name of its own. On Windows the default one comes first, as in
+/// the list of the real client's sound library there. Elsewhere a system lists one device several
+/// times, so there the first of a name stands for all.
 fn named_outputs(host: &cpal::Host) -> Vec<(String, cpal::Device)> {
+    let mut devices: Vec<cpal::Device> = host.output_devices().into_iter().flatten().collect();
+    if cfg!(windows)
+        && let Some(default) = host.default_output_device().and_then(|it| it.id().ok())
+        && let Some(at) = devices
+            .iter()
+            .position(|device| device.id().is_ok_and(|id| id == default))
+    {
+        devices[..=at].rotate_right(1);
+    }
     let mut outputs: Vec<(String, cpal::Device)> = Vec::new();
-    for device in host.output_devices().into_iter().flatten() {
+    for device in devices {
         let Ok(description) = device.description() else {
             continue;
         };
