@@ -7,6 +7,7 @@ use crossbeam_queue::ArrayQueue;
 use crate::catalog::Catalog;
 use crate::category::{Category, Volumes};
 use crate::decode::{OggStream, Sample, decode};
+use crate::live::Live;
 use crate::mixer::{STREAM_QUEUE_FRAMES, Spatial, StreamBuffer, Voice, clamp_pitch};
 use crate::music::{MusicContext, Scheduler};
 
@@ -58,6 +59,16 @@ pub struct PlayRequest {
     pub category: Option<Category>,
     pub seed: Option<i64>,
     pub range: Option<f32>,
+}
+
+/// A sound its owner steers while it plays, see [`crate::LiveSound`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct LiveRequest {
+    pub event: String,
+    pub category: Category,
+    /// Heard at its place; without one it is as loud everywhere.
+    pub placed: bool,
+    pub looping: bool,
 }
 
 pub enum Command {
@@ -112,6 +123,16 @@ struct Record {
     pending: Pending,
 }
 
+/// A followed sound that is read from its file while it plays.
+struct LiveStream {
+    /// The file again, for the next round of a loop.
+    again: Option<Vec<u8>>,
+    buffer: Arc<StreamBuffer>,
+    stream: OggStream,
+    pending: Pending,
+    live: Arc<Live>,
+}
+
 pub const MAX_RECORDS: usize = 8;
 pub const RECORD_VOLUME: f32 = 4.0;
 
@@ -164,6 +185,8 @@ pub struct Core<F: SoundFiles> {
     music: Option<Playing>,
     track: Option<Track>,
     records: Vec<Record>,
+    live_streams: Vec<LiveStream>,
+    retired_lives: Vec<Arc<Live>>,
     /// Shared with voices in the mixer: freed here once it let go, never on the audio thread.
     retired_samples: Vec<Arc<Sample>>,
     retired_streams: Vec<Arc<StreamBuffer>>,
@@ -199,6 +222,8 @@ impl<F: SoundFiles> Core<F> {
             music: None,
             track: None,
             records: Vec::new(),
+            live_streams: Vec::new(),
+            retired_lives: Vec::new(),
             retired_samples: Vec::new(),
             retired_streams: Vec::new(),
             names: HashSet::new(),
@@ -281,6 +306,102 @@ impl<F: SoundFiles> Core<F> {
             .retain(|sample| Arc::strong_count(sample) > 1);
         self.retired_streams
             .retain(|buffer| Arc::strong_count(buffer) > 1);
+        self.retired_lives
+            .retain(|live| Arc::strong_count(live) > 1);
+    }
+
+    /// Starts a sound that `live` steers. It ends at once when it cannot play.
+    pub(crate) fn play_live(&mut self, request: &LiveRequest, live: Arc<Live>) {
+        self.retired_lives.push(live.clone());
+        if self.start_live(request, &live).is_none() {
+            live.end();
+        }
+    }
+
+    fn start_live(&mut self, request: &LiveRequest, live: &Arc<Live>) -> Option<()> {
+        let roll = self.rng.next_f32();
+        let picked = self.catalog.pick(&request.event, roll)?;
+        if self.volumes.get(Category::Master) <= 0.0 || self.volumes.get(request.category) <= 0.0 {
+            return None;
+        }
+        let state = live.state();
+        let volume = picked.volume.clamp(0.0, 1.0);
+        let spatial = request
+            .placed
+            .then(|| Spatial::with_distance(state.at, 1.0, picked.attenuation));
+        let name = self.name(&request.event);
+        if !picked.stream {
+            let sample = self.sample(&picked.file)?;
+            let voice = Voice::sample(
+                sample,
+                self.out_rate,
+                state.pitch,
+                volume,
+                request.category,
+                spatial,
+            )
+            .named_shared(name)
+            .followed(live.clone(), request.looping, picked.pitch);
+            return self.commands.push(Command::Play(voice)).ok();
+        }
+        let path = format!("{SOUND_PREFIX}{}.ogg", picked.file);
+        let Some(bytes) = self.files.read(&path) else {
+            log::warn!("sound {}: missing file", picked.file);
+            return None;
+        };
+        let again = request.looping.then(|| bytes.clone());
+        let stream = match OggStream::open(bytes) {
+            Ok(stream) => stream,
+            Err(error) => {
+                log::warn!("sound {}: {error}", picked.file);
+                return None;
+            }
+        };
+        let buffer = StreamBuffer::new();
+        let voice = Voice::stream_at(
+            buffer.clone(),
+            stream.rate,
+            self.out_rate,
+            volume,
+            request.category,
+            spatial,
+        )
+        .named_shared(name)
+        .followed(live.clone(), false, picked.pitch);
+        self.commands.push(Command::Play(voice)).ok()?;
+        self.live_streams.push(LiveStream {
+            again,
+            buffer,
+            stream,
+            pending: Pending::default(),
+            live: live.clone(),
+        });
+        Some(())
+    }
+
+    fn pump_live(&mut self) {
+        self.live_streams.retain_mut(|playing| {
+            if playing.live.stopped() || playing.live.ended() {
+                playing.buffer.stopped.store(true, Ordering::Release);
+                self.retired_streams.push(playing.buffer.clone());
+                return false;
+            }
+            if !refill(&playing.buffer, &mut playing.stream, &mut playing.pending) {
+                return true;
+            }
+            let next = playing
+                .again
+                .as_ref()
+                .and_then(|bytes| OggStream::open(bytes.clone()).ok());
+            if let Some(stream) = next {
+                playing.stream = stream;
+                playing.pending = Pending::default();
+                return true;
+            }
+            playing.buffer.finished.store(true, Ordering::Release);
+            self.retired_streams.push(playing.buffer.clone());
+            false
+        });
     }
 
     pub fn play(&mut self, request: &PlayRequest) {
@@ -339,6 +460,7 @@ impl<F: SoundFiles> Core<F> {
         self.sweep();
         self.pump_track();
         self.pump_records();
+        self.pump_live();
         self.tick_music(now);
     }
 
@@ -557,7 +679,10 @@ impl<F: SoundFiles> Core<F> {
     }
 
     pub(crate) fn streaming(&self) -> bool {
-        self.music.is_some() || self.track.is_some() || !self.records.is_empty()
+        self.music.is_some()
+            || self.track.is_some()
+            || !self.records.is_empty()
+            || !self.live_streams.is_empty()
     }
 
     pub fn records_playing(&self) -> usize {
@@ -580,6 +705,7 @@ impl<F: SoundFiles> Core<F> {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use crate::live::{LiveSound, LiveState};
     use crate::mixer::Mixer;
 
     const MONO: &[u8] = include_bytes!("../tests/fixtures/sine-mono.ogg");
@@ -705,6 +831,112 @@ mod tests {
         core.play(&request("t.mono", None, 1.0, 1.0));
         assert_eq!(core.cache.len(), 1);
         assert_eq!(queue.len(), 2);
+    }
+
+    const HERE: LiveState = LiveState {
+        volume: 1.0,
+        pitch: 1.0,
+        at: [0.0; 3],
+    };
+
+    fn followed(event: &str, placed: bool, looping: bool) -> LiveRequest {
+        LiveRequest {
+            event: event.to_string(),
+            category: Category::Block,
+            placed,
+            looping,
+        }
+    }
+
+    #[test]
+    fn a_followed_sound_loops_and_takes_its_owners_volume_and_place() {
+        for event in ["t.mono", "records.t"] {
+            let (mut core, volumes, queue) = core();
+            let mut mixer = Mixer::new(48_000, volumes);
+            let (sound, live) = LiveSound::new(HERE);
+            core.play_live(&followed(event, true, true), live);
+            let round = |core: &mut Core<Files>, mixer: &mut Mixer| {
+                core.tick(0.0);
+                drain(&queue, mixer);
+                loudest(mixer, 4_000)
+            };
+            for _ in 0..200 {
+                round(&mut core, &mut mixer);
+            }
+            assert!(!sound.ended() && mixer.active() == 1, "{event}");
+            let near = round(&mut core, &mut mixer);
+            sound.set(LiveState {
+                volume: 0.25,
+                ..HERE
+            });
+            round(&mut core, &mut mixer);
+            let quiet = round(&mut core, &mut mixer);
+            assert!(
+                near > 0.05 && (quiet / near - 0.25).abs() < 0.03,
+                "{event} {near} {quiet}"
+            );
+            sound.set(LiveState {
+                at: [40.0, 0.0, 0.0],
+                ..HERE
+            });
+            round(&mut core, &mut mixer);
+            assert_eq!(round(&mut core, &mut mixer), 0.0, "{event}");
+            assert_eq!(mixer.active(), 1, "{event}");
+            sound.set(HERE);
+            round(&mut core, &mut mixer);
+            assert!(round(&mut core, &mut mixer) > 0.05, "{event}");
+            drop(sound);
+            round(&mut core, &mut mixer);
+            core.tick(0.0);
+            assert_eq!(mixer.active(), 0, "{event}");
+            assert!(core.live_streams.is_empty() && core.retired_lives.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_followed_sound_that_cannot_play_or_runs_out_has_ended() {
+        for event in ["nope", "t.missing", "t.broken"] {
+            let (mut core, _, _) = core();
+            let (sound, live) = LiveSound::new(HERE);
+            core.play_live(&followed(event, false, true), live);
+            assert!(sound.ended(), "{event}");
+        }
+        for event in ["t.mono", "records.t"] {
+            let (mut core, volumes, queue) = core();
+            let mut mixer = Mixer::new(48_000, volumes);
+            let (sound, live) = LiveSound::new(HERE);
+            core.play_live(&followed(event, false, false), live);
+            assert!(!sound.ended());
+            for _ in 0..200 {
+                core.tick(0.0);
+                drain(&queue, &mut mixer);
+                loudest(&mut mixer, 4_000);
+            }
+            assert!(sound.ended(), "{event}");
+        }
+    }
+
+    #[test]
+    fn a_stop_and_a_full_mixer_end_followed_sounds() {
+        let (mut core, volumes, queue) = core();
+        let mut mixer = Mixer::new(48_000, volumes);
+        for _ in 0..crate::mixer::MAX_VOICES + 4 {
+            core.play(&request("t.mono", None, 1.0, 1.0));
+            drain(&queue, &mut mixer);
+        }
+        assert_eq!(mixer.active(), crate::mixer::MAX_VOICES);
+        let sounds: Vec<LiveSound> = (0..12)
+            .map(|_| {
+                let (sound, live) = LiveSound::new(HERE);
+                core.play_live(&followed("t.mono", false, true), live);
+                drain(&queue, &mut mixer);
+                sound
+            })
+            .collect();
+        assert_eq!(sounds.iter().filter(|s| !s.ended()).count(), 8);
+        core.stop_sound(None, Some("t.mono"));
+        drain(&queue, &mut mixer);
+        assert!(sounds.iter().all(LiveSound::ended));
     }
 
     fn alone(event: &str, at: Option<[f64; 3]>, volume: f32, pitch: f32) -> (f32, usize) {
