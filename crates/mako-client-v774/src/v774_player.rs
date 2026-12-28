@@ -3904,7 +3904,7 @@ impl LocalPlayer {
             let plan = std::mem::take(&mut *self.placed_plan.borrow_mut());
             for (cell, at) in plan {
                 self.predicted_placements.push((cell, at, sequence));
-                self.predicted_cells.push(at);
+                self.predicted_cells.push((cell, at));
             }
             self.motion_sounds.push(MotionSound {
                 kind: MotionKind::Place { state },
@@ -4811,18 +4811,21 @@ fn spectator_opens_entity(name: &str) -> bool {
         || name.ends_with("_chest_raft")
 }
 
-/// The cells of the placements the owner of the world has not committed yet.
+/// A block and the place it was put in this tick.
+type PlacedCell = (mako_world_v774::BlockState, [i32; 3]);
+
+/// The placements the owner of the world has not committed yet.
 #[derive(Debug, Default)]
 struct PlacedCells {
     /// Whether `cells` holds any, so that looking into the usual empty list takes no lock.
     any: AtomicBool,
-    cells: Mutex<Vec<[i32; 3]>>,
+    cells: Mutex<Vec<PlacedCell>>,
 }
 
 impl PlacedCells {
-    fn push(&self, at: [i32; 3]) {
+    fn push(&self, cell: PlacedCell) {
         if let Ok(mut cells) = self.cells.lock() {
-            cells.push(at);
+            cells.push(cell);
             self.any.store(true, Ordering::Relaxed);
         }
     }
@@ -4834,13 +4837,19 @@ impl PlacedCells {
         }
     }
 
-    fn contains(&self, at: [i32; 3]) -> bool {
-        self.any.load(Ordering::Relaxed) && self.cells.lock().is_ok_and(|cells| cells.contains(&at))
+    fn at(&self, place: [i32; 3]) -> Option<mako_world_v774::BlockState> {
+        if !self.any.load(Ordering::Relaxed) {
+            return None;
+        }
+        let cells = self.cells.lock().ok()?;
+        let last = cells.iter().rev().find(|(_, at)| *at == place)?;
+        Some(last.0)
     }
 }
 
-/// `world` with plain full cubes at `cells`: placements the player made that the owner of the
-/// world has not committed yet.
+/// `world` with the blocks in `cells`: placements the player made that the owner of the world has
+/// not committed yet. They have their own shape for the move of the same tick
+/// (`1.21.11-place-tick`).
 struct PredictedCells<'a, W> {
     world: &'a W,
     cells: &'a PlacedCells,
@@ -4862,26 +4871,31 @@ enum ChunkAck {
     WaitingForPing(u8),
 }
 
-impl<W> PredictedCells<'_, W> {
-    fn has_cell(&self, x: i32, y: i32, z: i32) -> bool {
-        self.cells.contains([x, y, z])
+impl<W: CollisionWorld> PredictedCells<'_, W> {
+    /// The block placed at this place in the tick and the world that knows its shape.
+    fn placed(
+        &self,
+        x: i32,
+        y: i32,
+        z: i32,
+    ) -> Option<(mako_world_v774::BlockState, WorldCollider<'_>)> {
+        let state = self.cells.at([x, y, z])?;
+        Some((state, self.world.dig_world()?))
     }
 }
 
 impl<W: CollisionWorld> CollisionWorld for PredictedCells<'_, W> {
     fn block_physics(&self, x: i32, y: i32, z: i32) -> mako_physics_v774::BlockPhysics {
-        if self.has_cell(x, y, z) {
-            mako_physics_v774::BlockPhysics::SOLID
-        } else {
-            self.world.block_physics(x, y, z)
+        match self.placed(x, y, z) {
+            Some((state, view)) => view.physics_of(state),
+            None => self.world.block_physics(x, y, z),
         }
     }
 
     fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
-        if self.has_cell(x, y, z) {
-            push_block_boxes(mako_physics_v774::BlockPhysics::SOLID, x, y, z, out);
-        } else {
-            self.world.block_boxes(x, y, z, out);
+        match self.placed(x, y, z) {
+            Some((state, view)) => push_block_boxes(view.physics_of(state), x, y, z, out),
+            None => self.world.block_boxes(x, y, z, out),
         }
     }
 
@@ -4893,24 +4907,24 @@ impl<W: CollisionWorld> CollisionWorld for PredictedCells<'_, W> {
         z: i32,
         out: &mut Vec<Aabb>,
     ) {
-        if self.has_cell(x, y, z) {
-            push_block_boxes(mako_physics_v774::BlockPhysics::SOLID, x, y, z, out);
-        } else {
-            self.world.boxes_of(physics, x, y, z, out);
+        match self.placed(x, y, z) {
+            Some((state, view)) => push_block_boxes(view.physics_of(state), x, y, z, out),
+            None => self.world.boxes_of(physics, x, y, z, out),
         }
     }
 
     fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
-        if self.has_cell(x, y, z) {
-            push_block_boxes(mako_physics_v774::BlockPhysics::SOLID, x, y, z, out);
-        } else {
-            self.world.pick_boxes(x, y, z, out);
+        match self.placed(x, y, z) {
+            Some((state, view)) => view.push_outline_of(state, [x, y, z], out),
+            None => self.world.pick_boxes(x, y, z, out),
         }
     }
 
     fn suffocates(&self, x: i32, y: i32, z: i32) -> bool {
-        // A block that would hold the player cannot be placed into them.
-        !self.has_cell(x, y, z) && self.world.suffocates(x, y, z)
+        match self.placed(x, y, z) {
+            Some((state, view)) => view.state_suffocates(state),
+            None => self.world.suffocates(x, y, z),
+        }
     }
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
@@ -4918,18 +4932,16 @@ impl<W: CollisionWorld> CollisionWorld for PredictedCells<'_, W> {
     }
 
     fn fluid_state(&self, x: i32, y: i32, z: i32) -> mako_physics_v774::collision::FluidState {
-        if self.has_cell(x, y, z) {
-            mako_physics_v774::collision::FluidState::NONE
-        } else {
-            self.world.fluid_state(x, y, z)
+        match self.placed(x, y, z) {
+            Some((state, view)) => view.fluid_of(state),
+            None => self.world.fluid_state(x, y, z),
         }
     }
 
     fn lava_state(&self, x: i32, y: i32, z: i32) -> mako_physics_v774::collision::FluidState {
-        if self.has_cell(x, y, z) {
-            mako_physics_v774::collision::FluidState::NONE
-        } else {
-            self.world.lava_state(x, y, z)
+        match self.placed(x, y, z) {
+            Some(_) => mako_physics_v774::collision::FluidState::NONE,
+            None => self.world.lava_state(x, y, z),
         }
     }
 

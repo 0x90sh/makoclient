@@ -988,10 +988,37 @@ impl<'a> WorldCollider<'a> {
         }
     }
 
-    fn physics_of(&self, state: BlockState) -> BlockPhysics {
+    pub fn physics_of(&self, state: BlockState) -> BlockPhysics {
         match self.table {
             Some(table) => table.get(self.registry, state),
             None => classify_block(self.registry, state),
+        }
+    }
+
+    pub fn push_outline_of(&self, state: BlockState, [x, y, z]: [i32; 3], out: &mut Vec<Aabb>) {
+        let shape = match self.table {
+            Some(table) => table.outline(self.registry, state),
+            None => outline::of_state(self.registry, state),
+        };
+        let Some(shape) = shape else {
+            push_block_boxes(self.physics_of(state), x, y, z, out);
+            return;
+        };
+        let name = self.registry.short_name(state).unwrap_or_default();
+        outline::push(shape, outline_offset(name, x, z), [x, y, z], out);
+    }
+
+    pub fn state_suffocates(&self, state: BlockState) -> bool {
+        match self.table {
+            Some(table) => table.suffocates(self.registry, state),
+            None => outline::suffocates(self.registry, state),
+        }
+    }
+
+    pub fn fluid_of(&self, state: BlockState) -> FluidState {
+        match self.table {
+            Some(table) => table.fluid(self.registry, state),
+            None => classify_fluid(self.registry, state),
         }
     }
 }
@@ -1012,28 +1039,15 @@ impl CollisionWorld for WorldCollider<'_> {
     }
 
     fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
-        let Some(state) = self.world.block(x, y, z) else {
-            return;
-        };
-        let shape = match self.table {
-            Some(table) => table.outline(self.registry, state),
-            None => outline::of_state(self.registry, state),
-        };
-        let Some(shape) = shape else {
-            push_block_boxes(self.physics_of(state), x, y, z, out);
-            return;
-        };
-        let name = self.registry.short_name(state).unwrap_or_default();
-        outline::push(shape, outline_offset(name, x, z), [x, y, z], out);
+        if let Some(state) = self.world.block(x, y, z) {
+            self.push_outline_of(state, [x, y, z], out);
+        }
     }
 
     fn suffocates(&self, x: i32, y: i32, z: i32) -> bool {
         self.world
             .block(x, y, z)
-            .is_some_and(|state| match self.table {
-                Some(table) => table.suffocates(self.registry, state),
-                None => outline::suffocates(self.registry, state),
-            })
+            .is_some_and(|state| self.state_suffocates(state))
     }
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
@@ -1043,10 +1057,7 @@ impl CollisionWorld for WorldCollider<'_> {
     fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
         self.world
             .block(x, y, z)
-            .map_or(FluidState::NONE, |state| match self.table {
-                Some(table) => table.fluid(self.registry, state),
-                None => classify_fluid(self.registry, state),
-            })
+            .map_or(FluidState::NONE, |state| self.fluid_of(state))
     }
 
     fn lava_state(&self, x: i32, y: i32, z: i32) -> FluidState {
