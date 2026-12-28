@@ -1,3 +1,4 @@
+pub mod awake;
 mod consent;
 mod import;
 mod listing;

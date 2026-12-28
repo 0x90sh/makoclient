@@ -1,20 +1,13 @@
-#[cfg(windows)]
+/// Whether the machine runs on its own battery now. Some laptops take milliseconds to answer, so
+/// ask on a background thread.
 pub fn on_battery() -> bool {
-    crate::windows::on_battery()
+    crate::os::on_battery()
 }
 
-#[cfg(target_os = "linux")]
-pub fn on_battery() -> bool {
-    linux_on_battery(std::path::Path::new("/sys/class/power_supply"))
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub fn on_battery() -> bool {
-    false
-}
-
+/// A mouse, headset or controller also shows up as a discharging battery, with the scope `Device`; it
+/// says nothing about the computer.
 #[cfg(any(target_os = "linux", test))]
-fn linux_on_battery(root: &std::path::Path) -> bool {
+pub(crate) fn linux_on_battery(root: &std::path::Path) -> bool {
     let Ok(entries) = std::fs::read_dir(root) else {
         return false;
     };
@@ -24,7 +17,12 @@ fn linux_on_battery(root: &std::path::Path) -> bool {
         let path = entry.path();
         match read(path.join("type")).trim() {
             "Mains" if read(path.join("online")).trim() == "1" => return false,
-            "Battery" if read(path.join("status")).trim() == "Discharging" => discharging = true,
+            "Battery"
+                if read(path.join("status")).trim() == "Discharging"
+                    && read(path.join("scope")).trim() != "Device" =>
+            {
+                discharging = true;
+            }
             _ => {}
         }
     }
@@ -60,6 +58,26 @@ mod tests {
         supply(&root, "AC", &[("online", "0\n")]);
         supply(&root, "BAT0", &[("status", "Full\n")]);
         assert!(!linux_on_battery(&root));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_battery_of_a_mouse_is_not_battery_power() {
+        let root = std::env::temp_dir().join(format!("mako-mouse-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mouse = [
+            ("type", "Battery\n"),
+            ("status", "Discharging\n"),
+            ("scope", "Device\n"),
+        ];
+        supply(&root, "hidpp_battery_0", &mouse);
+        assert!(!linux_on_battery(&root));
+        supply(
+            &root,
+            "BAT0",
+            &[("type", "Battery\n"), ("status", "Discharging\n")],
+        );
+        assert!(linux_on_battery(&root));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

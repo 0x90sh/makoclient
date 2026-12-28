@@ -1,0 +1,144 @@
+name: macOS release
+
+# Universal (Apple silicon and Intel) "Mako Client.app" in a .dmg, built on GitHub's macOS runners, free for public
+# repositories. Without Apple secrets it is signed ad-hoc only.
+# Self-update needs the macOS update key: the secret MAKO_MACOS_UPDATE_KEY and its public half in
+# tools/macos-update.key.pub. With both, the app updates itself from the newest release's latest-macos.json.
+# Without either, only the .dmg is built and players install new versions by hand.
+# Manual only: nothing untested may attach itself to a public release. The `release: published` trigger comes back
+# once someone has tested the app on a real Mac.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to attach the disk image to, for example v0.1.36 (run with --ref set to that tag). Empty keeps it as a workflow artifact only.
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: macos-release-${{ inputs.tag || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  dmg:
+    runs-on: macos-15
+    timeout-minutes: 180
+    # Optional secrets, best kept in this environment and limited to v* tags:
+    # MACOS_CERTIFICATE (Developer ID Application .p12, base64), MACOS_CERTIFICATE_PASSWORD,
+    # MACOS_NOTARY_APPLE_ID, MACOS_NOTARY_TEAM_ID, MACOS_NOTARY_PASSWORD (app-specific password),
+    # MAKO_MACOS_UPDATE_KEY (update signing key without a password).
+    environment: macos-release
+    env:
+      TAG: ${{ inputs.tag }}
+      CARGO_INCREMENTAL: '0'
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-release
+      - name: Developer ID certificate, if there is one
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CERTIFICATE" ]; then
+            echo "No MACOS_CERTIFICATE secret: signing ad-hoc."
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(uuidgen)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          identity="$(security find-identity -v -p codesigning "$keychain" | grep 'Developer ID Application' | head -n1 | awk '{print $2}')"
+          [ -n "$identity" ] || { echo "MACOS_CERTIFICATE holds no Developer ID Application identity." >&2; exit 1; }
+          echo "MACOS_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+      - name: Self-update, if there is a key pair
+        env:
+          UPDATE_KEY: ${{ secrets.MAKO_MACOS_UPDATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ ! -f tools/macos-update.key.pub ] || [ -z "$UPDATE_KEY" ]; then
+            echo "No self-update: tools/macos-update.key.pub or the MAKO_MACOS_UPDATE_KEY secret is missing. Skipping the update payload, its signature and latest-macos.json."
+            exit 0
+          fi
+          echo "MAKO_UPDATE_PUBKEY=$(tr -d '\r\n' < tools/macos-update.key.pub)" >> "$GITHUB_ENV"
+          echo "MAKO_UPDATE_ENDPOINT=https://github.com/$REPO/releases/latest/download/latest-macos.json" >> "$GITHUB_ENV"
+      - uses: taiki-e/install-action@v2
+        if: env.MAKO_UPDATE_PUBKEY != ''
+        with:
+          tool: tauri-cli@2
+      - name: Build the app and disk image
+        env:
+          MACOS_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+          MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
+          MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          version="$(python3 -c 'import json; print(json.load(open("crates/mako-launcher/tauri.conf.json"))["version"])')"
+          [ "v$version" = "${TAG:-v$version}" ] || { echo "Tag $TAG does not match version $version in tauri.conf.json." >&2; exit 1; }
+          bash tools/package-launcher-macos.sh
+      - name: Sign the update payload and write the update manifest
+        if: env.MAKO_UPDATE_PUBKEY != ''
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.MAKO_MACOS_UPDATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+        run: |
+          set -euo pipefail
+          dir="$(ls -d .local/release/*/ | head -n1)"
+          version="$(basename "$dir")"
+          name="MakoClient-$version-macos-universal.app.tar.gz"
+          cargo tauri signer sign --app-version "$version" "$dir$name"
+          python3 tools/release-manifest.py --version "$version" \
+            --endpoint "$MAKO_UPDATE_ENDPOINT" \
+            --out "$dir" --artifact "$dir$name" --name latest-macos.json \
+            --url "https://github.com/$REPO/releases/download/v$version/$name" \
+            --platform darwin-aarch64-app --platform darwin-aarch64 \
+            --platform darwin-x86_64-app --platform darwin-x86_64
+      - name: Keep as a workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-universal
+          path: |
+            .local/release/*/*.dmg
+            .local/release/*/*.app.tar.gz
+            .local/release/*/*.app.tar.gz.sig
+            .local/release/*/latest-macos.json
+            .local/release/*/SHA256SUMS-macos
+          retention-days: 14
+      - name: Attach to the release
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dir="$(ls -d .local/release/*/ | head -n1)"
+          files=("$dir"/*.dmg "$dir/SHA256SUMS-macos")
+          if [ -f "$dir/latest-macos.json" ]; then
+            files+=("$dir"/*.app.tar.gz "$dir"/*.app.tar.gz.sig)
+          fi
+          gh release upload "$TAG" "${files[@]}" --clobber
+          # The manifest goes up last, so no launcher sees it before the payload it points to.
+          if [ -f "$dir/latest-macos.json" ]; then
+            gh release upload "$TAG" "$dir/latest-macos.json" --clobber
+          fi
+      - name: Remove the signing keychain
+        if: always()
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          if [ -f "$keychain" ]; then security delete-keychain "$keychain"; fi

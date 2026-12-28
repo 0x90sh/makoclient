@@ -1,7 +1,8 @@
 //! The system's own "Open file" window (`rfd`) for the fields that take a path: a mod, a theme and a background
-//! picture. The window runs on its own thread so the launcher keeps drawing; the chosen path is handed to the same
-//! code a typed path goes through, so the text fields stay as the fallback when no file chooser is available (for
-//! example a Linux desktop without the file chooser portal).
+//! picture. The window runs on its own thread so the launcher keeps drawing; on macOS, where that would still stop
+//! the main thread, it is a sheet on the launcher window. The chosen path is handed to the same code a typed path
+//! goes through, so the text fields stay as the fallback when no file chooser is available (for example a Linux
+//! desktop without the file chooser portal).
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -60,7 +61,8 @@ impl Kind {
 static OPEN: AtomicBool = AtomicBool::new(false);
 
 /// Opens the file window and, when a file is chosen, calls `chosen` on the UI thread with its path. Nothing happens
-/// when the window is closed without a choice, or the path is not valid UTF-8 (the fields only take text).
+/// when the window is closed without a choice, or the path is not valid UTF-8 (the fields only take text). Call it
+/// on the UI thread.
 pub fn pick(
     window: Weak<AppWindow>,
     kind: Kind,
@@ -69,7 +71,22 @@ pub fn pick(
     if OPEN.swap(true, Ordering::AcqRel) {
         return;
     }
-    let spawned = std::thread::Builder::new()
+    if !open(window, kind, chosen) {
+        OPEN.store(false, Ordering::Release);
+    }
+}
+
+fn text(path: PathBuf) -> Option<String> {
+    path.into_os_string().into_string().ok()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn open(
+    window: Weak<AppWindow>,
+    kind: Kind,
+    chosen: impl FnOnce(&AppWindow, String) + Send + 'static,
+) -> bool {
+    std::thread::Builder::new()
         .name("file-pick".into())
         .spawn(move || {
             let (name, extensions) = kind.filter();
@@ -81,12 +98,43 @@ pub fn pick(
             }
             let path = dialog.pick_file();
             OPEN.store(false, Ordering::Release);
-            let Some(path) = path.and_then(|path| path.into_os_string().into_string().ok()) else {
-                return;
-            };
-            let _ = window.upgrade_in_event_loop(move |app| chosen(&app, path));
-        });
-    if spawned.is_err() {
-        OPEN.store(false, Ordering::Release);
+            if let Some(path) = path.and_then(text) {
+                let _ = window.upgrade_in_event_loop(move |app| chosen(&app, path));
+            }
+        })
+        .is_ok()
+}
+
+#[cfg(target_os = "macos")]
+fn open(
+    window: Weak<AppWindow>,
+    kind: Kind,
+    chosen: impl FnOnce(&AppWindow, String) + Send + 'static,
+) -> bool {
+    use slint::ComponentHandle;
+    use slint::winit_030::WinitWindowAccessor;
+
+    let Some(app) = window.upgrade() else {
+        return false;
+    };
+    let (name, extensions) = kind.filter();
+    let mut dialog = rfd::AsyncFileDialog::new()
+        .set_title(kind.title())
+        .add_filter(name, extensions);
+    if let Some(dir) = kind.start_dir() {
+        dialog = dialog.set_directory(dir);
     }
+    let sheet = app
+        .window()
+        .with_winit_window(|window| dialog.clone().set_parent(window));
+    let picking = sheet.unwrap_or(dialog).pick_file();
+    slint::spawn_local(async move {
+        let file = picking.await;
+        OPEN.store(false, Ordering::Release);
+        let path = file.and_then(|file| text(file.path().to_path_buf()));
+        if let (Some(app), Some(path)) = (window.upgrade(), path) {
+            chosen(&app, path);
+        }
+    })
+    .is_ok()
 }

@@ -9,6 +9,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 use glam::{Mat4, Vec3};
 
+use super::mob_models::joint_matrix;
 use super::passive_models::{Layer, Layers, Look, PModel, PPart, SADDLE, model, pp};
 use crate::mob_parts::{Cube, MAX_PARTS, c};
 use crate::player_model::Joint;
@@ -337,7 +338,7 @@ pub fn pose_vehicle(model: &PModel, pose: &VehiclePose, mats: &mut [Mat4; MAX_PA
             let left = part.name == "left_paddle";
             joint.angles = Vec3::from(paddle_angles(pose.rowing[usize::from(!left)], left));
         }
-        mats[i] = root * joint.matrix();
+        mats[i] = root * joint_matrix(&joint);
     }
 }
 

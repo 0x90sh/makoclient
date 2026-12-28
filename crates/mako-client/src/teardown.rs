@@ -1,10 +1,22 @@
+/// Drops a large value, such as a world that was left, on a thread of its own and gives its memory back.
 pub fn drop_later<T: Send + 'static>(value: T) {
     let spawned = std::thread::Builder::new()
         .name("mako-teardown".into())
-        .spawn(move || drop(value));
+        .spawn(move || {
+            drop(value);
+            give_back();
+        });
     if let Err(error) = spawned {
         log::warn!("cannot start a teardown thread, dropping in place: {error}");
     }
+}
+
+/// Returns freed memory to the system now. The allocator does it by itself only while it is busy, so without this what
+/// a start or a world freed at its end stays with the game. Takes a few milliseconds: not for the main thread.
+pub fn give_back() {
+    // The allocator ignores the request on a thread that has not allocated anything yet.
+    drop(std::hint::black_box(Box::new(0_u8)));
+    mako_sysmem::release_freed_memory();
 }
 
 #[cfg(test)]
