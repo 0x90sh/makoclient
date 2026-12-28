@@ -6,6 +6,7 @@ pub(super) mod armour;
 pub(super) mod dropped;
 mod end_crystal;
 pub(crate) mod falling;
+pub mod fine_cells;
 mod fishing;
 pub(super) mod hanging;
 pub mod head_icons;
@@ -13,6 +14,7 @@ mod holders;
 pub(super) mod item_cells;
 pub(crate) mod kinds;
 mod leash;
+mod mob_textures;
 mod outline;
 pub(super) mod passive;
 pub(crate) mod projectiles;
@@ -945,18 +947,23 @@ pub fn upside_down(world: &World, entity: &mako_world_v774::Entity, kind: &str) 
                 Some(EntityDataValue::Byte(parts)) if parts & SKIN_PART_CAPE != 0
             );
     }
+    plain_name(entity).is_some_and(is_upside_down_name)
+}
+
+/// The name an entity was given, when it is a plain text.
+pub fn plain_name(entity: &mako_world_v774::Entity) -> Option<&str> {
     let Some(EntityDataValue::OptionalComponent(Some(name))) =
         entity.metadata.get(&META_CUSTOM_NAME)
     else {
-        return false;
+        return None;
     };
     match name.as_ref() {
-        Nbt::String(text) => is_upside_down_name(text),
-        Nbt::Compound(_) => {
-            matches!(name.get("text"), Some(Nbt::String(text)) if is_upside_down_name(text))
-                && name.get("extra").is_none()
-        }
-        _ => false,
+        Nbt::String(text) => Some(text),
+        Nbt::Compound(_) if name.get("extra").is_none() => match name.get("text") {
+            Some(Nbt::String(text)) => Some(text),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -1540,6 +1547,7 @@ pub struct EntitiesV774Client {
     kinds: ById<Kind>,
     extents: ById<Extent>,
     own: OwnPlayer,
+    fine: fine_cells::FineCells,
     passive: passive::Passive,
     pub motions: Motions,
     /// The entity the camera sits in, which is not drawn.
@@ -1851,7 +1859,7 @@ impl EntitiesV774Client {
 
     /// The resource packs changed.
     pub fn forget_hanging_pictures(&mut self) {
-        self.hanging.clear(self.passive.pool());
+        self.hanging.clear();
     }
 
     pub fn clear(&mut self) {
@@ -1860,7 +1868,7 @@ impl EntitiesV774Client {
         self.shot_objects.clear();
         self.bobbers.clear();
         self.falling.clear();
-        self.hanging.clear(self.passive.pool());
+        self.hanging.clear();
         self.known_maps.clear();
     }
 
@@ -2172,8 +2180,8 @@ impl EntitiesV774Client {
     }
 
     /// Loads what the paintings, item frames and orbs near `center` need; `read` returns a file of
-    /// the player's jar. It comes before [`Self::prepare_passive`], and [`Self::load_paintings`]
-    /// after it: all that a frame shows holds its place on the sheet before anything new is put
+    /// the player's jar. [`Self::prepare_passive`] comes after it and loads the pictures of the
+    /// paintings: all that a frame shows holds its place on the sheet before anything new is put
     /// there.
     pub fn prepare_hanging(
         &mut self,
@@ -2182,14 +2190,9 @@ impl EntitiesV774Client {
         range: f64,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
-        let pool = self.passive.pool();
-        pool.begin();
-        self.hanging.prepare(world, center, range, pool, read);
-    }
-
-    /// Reads the pictures of paintings that are not on the sheet yet.
-    pub fn load_paintings(&mut self, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) {
-        self.hanging.load_missing(self.passive.pool(), read);
+        let textures = self.passive.textures();
+        textures.begin();
+        self.hanging.prepare(world, center, range, textures, read);
     }
 
     pub fn drain_hanging_uploads(&mut self) -> std::vec::Drain<'_, ([u32; 2], Image)> {
@@ -2750,6 +2753,8 @@ impl EntitiesV774Client {
                 continue;
             };
             mesh.set_light_tint(None);
+            let away = DVec3::from_array(entity.position).distance_squared(viewpoint);
+            mesh.set_near(away as u32);
             let range = self.draw_range;
             let extent = self
                 .extents
@@ -2908,9 +2913,9 @@ impl EntitiesV774Client {
                             let sky = world.sky_light(x, y, z).unwrap_or(15);
                             lighting.levels(sky, world.block_light(x, y, z).unwrap_or(0))
                         };
-                        let pool = self.passive.pool();
+                        let textures = self.passive.textures();
                         self.hanging
-                            .draw_painting(world, entity, position, pool, light, mesh);
+                            .draw_painting(world, entity, position, textures, light, mesh);
                     }
                     hanging::Kind::ItemFrame | hanging::Kind::GlowItemFrame => {
                         let stack = hanging::frame_stack(entity);
@@ -3802,11 +3807,8 @@ impl EntitiesV774Client {
         }
         if body != Body::Shown && !outline::leaves_out_body(entity, name) {
             mesh.push_outline_only(&self.quads, false, slot, tex_size);
-            // The wool of an invisible sheep has its part in the outline, the clothes of a stray,
-            // bogged or drowned have not (`1.21.11-shots-glow/18_hidden_layers`).
-            if let Some(wool) = mob_overlay_slot(index).filter(|_| name == "minecraft:sheep") {
-                mesh.push_outline_only(&self.quads, true, wool, tex_size);
-            }
+            // The clothes of a stray, bogged or drowned have no part in it
+            // (`1.21.11-shots-glow/18_hidden_layers`).
         }
         match body {
             Body::Shown if outline::leaves_out_body(entity, name) => {

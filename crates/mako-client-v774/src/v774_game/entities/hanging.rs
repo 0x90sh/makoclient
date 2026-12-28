@@ -16,11 +16,11 @@ use mako_render::v774::hanging::{
 use mako_render::v774::{CELL_SIZE, EntityMeshV774, MobQuad, SHEET_SLOTS, cell_origin};
 use mako_world_v774::hanging::{facing, painting};
 use mako_world_v774::{Entity, World};
-use rustc_hash::FxHashMap;
 
 use super::kinds::ById;
+use super::mob_textures::{Placement, Textures};
 use crate::v774_game::sheet::Area;
-use crate::v774_game::sheet_pool::{DECORATION, Place, SheetPool, Upload};
+use crate::v774_game::sheet_pool::{DECORATION, Upload};
 
 pub const PAINTING: &str = "minecraft:painting";
 pub const ITEM_FRAME: &str = "minecraft:item_frame";
@@ -37,13 +37,10 @@ const FRAME_MAP_MODEL_PATH: &str = "assets/minecraft/models/block/template_item_
 const PAINTING_BACK_PATH: &str = "assets/minecraft/textures/painting/back.png";
 /// Metadata indices below this belong to the base entity (air supply, name, ...).
 const FIRST_OWN_INDEX: u8 = 8;
-/// How many pictures of paintings are read in a frame, near ones first, so that a gallery that comes
-/// into view does not stop the game.
-const LOADS: usize = 16;
-/// Paintings with a longer side are drawn at a half, a third and so on of their size.
-const LARGEST_PAINTING: u32 = 256;
-/// Sizes of pictures that are remembered: a server can name any number of them.
-const MAX_KNOWN: usize = 1024;
+/// Texels a block of a painting has in the game's own files.
+const PER_BLOCK: u32 = 16;
+/// Stands for every name that no file can have.
+const NO_PICTURE: &str = ":";
 /// The two colours of the picture for what is missing.
 const MISSING_BRIGHT: [u8; 4] = [248, 0, 248, 255];
 const MISSING_DARK: [u8; 4] = [0, 0, 0, 255];
@@ -138,8 +135,8 @@ pub fn map_matrix(entity: &Entity, position: Vec3) -> Mat4 {
     )
 }
 
-/// The file with the picture of a painting, `None` for a name that is no name of a file.
-fn picture_path(asset: &str) -> Option<String> {
+/// The namespace and the name of a painting's picture, `None` for a name that no file can have.
+fn picture_name(asset: &str) -> Option<(&str, &str)> {
     let (space, name) = asset.split_once(':').unwrap_or(("minecraft", asset));
     let plain = |part: &str, extra: &[u8]| {
         !part.is_empty()
@@ -151,8 +148,22 @@ fn picture_path(asset: &str) -> Option<String> {
                     || extra.contains(&b)
             })
     };
-    (plain(space, b"") && plain(name, b"/"))
-        .then(|| format!("assets/{space}/textures/painting/{name}.png"))
+    (plain(space, b"") && plain(name, b"/")).then_some((space, name))
+}
+
+/// Under which name a painting's picture lies on the sheet: never the path of a mob's texture.
+fn picture_key(asset: &str) -> &str {
+    let is_picture = picture_name(asset).is_some() && !asset.starts_with("assets/");
+    if is_picture { asset } else { NO_PICTURE }
+}
+
+/// The picture with this [`picture_key`], or what stands for one that is not there.
+pub fn picture(key: &str, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Image {
+    picture_name(key)
+        .and_then(|(space, name)| read(&format!("assets/{space}/textures/painting/{name}.png")))
+        .and_then(|bytes| decode_png(&bytes).ok())
+        .filter(|image| image.width > 0 && image.height > 0)
+        .unwrap_or_else(missing_picture)
 }
 
 /// The upper left `part` of a picture in another size, each texel the nearest one.
@@ -230,22 +241,14 @@ pub struct Hanging {
     fixed: [[u32; 2]; CELLS as usize],
     model: FrameModel,
     map_model: FrameModel,
-    /// The size every picture of a painting met so far takes on the sheet.
-    sizes: FxHashMap<String, [u32; 2]>,
-    /// The pictures this frame shows and that are not on the sheet, with how near they are.
-    missing: FxHashMap<String, u32>,
     uploads: Vec<Upload>,
     front: Vec<MobQuad>,
     back: Vec<MobQuad>,
 }
 
 impl Hanging {
-    /// Forgets all pictures, which are then read again.
-    pub fn clear(&mut self, pool: &mut SheetPool) {
-        for (asset, _) in self.sizes.drain() {
-            pool.remove(&asset);
-        }
-        self.missing.clear();
+    /// Forgets the pictures in its cells, which are then read again.
+    pub fn clear(&mut self) {
         self.uploads.clear();
         self.loaded = false;
     }
@@ -282,18 +285,17 @@ impl Hanging {
         }
     }
 
-    /// Loads what the hanging entities within `range` of `center` need, and keeps the paintings that
-    /// are on the sheet there. [`Self::load_missing`] reads the others.
+    /// Loads what the hanging entities within `range` of `center` need, and asks `textures` for the
+    /// pictures of the paintings.
     pub fn prepare(
         &mut self,
         world: &World,
         center: [f64; 3],
         range: f64,
-        pool: &mut SheetPool,
+        textures: &mut Textures,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
         debug_assert!(usize::from(hanging_start() + CELLS) <= usize::from(SHEET_SLOTS));
-        self.missing.clear();
         self.kinds.begin();
         for entity in world.entities.iter() {
             let name = || world.entity_kind_name(entity.kind);
@@ -313,61 +315,11 @@ impl Hanging {
                 self.load_fixed(read);
             }
             if kind == Kind::Painting {
-                let (_, asset) = painting(&world.registries, entity);
+                let ((width, height), asset) = painting(&world.registries, entity);
+                let own = [width, height].map(|blocks| blocks as u32 * PER_BLOCK);
                 let rank = DECORATION.saturating_add(distance as u32);
-                if pool.touch(asset, rank) {
-                    continue;
-                }
-                match self.missing.get_mut(asset) {
-                    Some(nearest) => *nearest = rank.min(*nearest),
-                    None => {
-                        self.missing.insert(asset.to_string(), rank);
-                    }
-                }
+                textures.want(picture_key(asset), own, rank);
             }
-        }
-    }
-
-    /// Reads the pictures that are missing, as far as there is room beside what this frame shows.
-    /// Everything it shows must have been touched before.
-    pub fn load_missing(
-        &mut self,
-        pool: &mut SheetPool,
-        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
-    ) {
-        if self.missing.is_empty() {
-            return;
-        }
-        let mut missing: Vec<_> = self.missing.drain().collect();
-        missing.sort_unstable_by(|a, b| (a.1, &a.0).cmp(&(b.1, &b.0)));
-        let mut loads = 0;
-        for (asset, rank) in missing {
-            if loads == LOADS {
-                break;
-            }
-            // Without room a picture is not read again in every frame.
-            let known = self.sizes.get(&asset).copied();
-            let mut at = known.and_then(|size| pool.insert(&asset, size, rank));
-            if known.is_some() && at.is_none() {
-                continue;
-            }
-            loads += 1;
-            let image = picture_path(&asset)
-                .and_then(|path| read(&path))
-                .and_then(|bytes| decode_png(&bytes).ok())
-                .and_then(|image| fitting(image, LARGEST_PAINTING))
-                .unwrap_or_else(missing_picture);
-            let size = [image.width, image.height];
-            if known != Some(size) {
-                at = pool.insert(&asset, size, rank);
-            }
-            if let Some(at) = at {
-                self.uploads.push((at, image));
-            }
-            if self.sizes.len() >= MAX_KNOWN {
-                self.sizes.retain(|asset, _| pool.get(asset).is_some());
-            }
-            self.sizes.insert(asset, size);
         }
     }
 
@@ -378,12 +330,13 @@ impl Hanging {
         world: &World,
         entity: &Entity,
         position: Vec3,
-        pool: &SheetPool,
+        textures: &Textures,
         light: impl Fn(Vec3) -> (f32, [f32; 3]),
         mesh: &mut EntityMeshV774,
     ) {
         let ((width, height), asset) = painting(&world.registries, entity);
-        let Some(Place { slot, shift, size }) = pool.get(asset) else {
+        let place = textures.get(picture_key(asset));
+        let Some(Placement { slot, shift, size }) = place else {
             return;
         };
         painting_quads(
@@ -488,7 +441,6 @@ pub fn camera_axes(forward: Vec3) -> (Vec3, Vec3) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::v774_game::sheet_pool::POOL_CELLS;
 
     #[test]
     fn names_map_to_kinds() {
@@ -512,16 +464,35 @@ mod tests {
 
     #[test]
     fn a_picture_comes_from_its_namespace_and_never_from_outside() {
-        assert_eq!(
-            picture_path("minecraft:kebab").as_deref(),
-            Some("assets/minecraft/textures/painting/kebab.png")
-        );
-        assert_eq!(
-            picture_path("shop:signs/front").as_deref(),
-            Some("assets/shop/textures/painting/signs/front.png")
-        );
-        for bad in ["a:../../x", "..:x", "a:b:c", "A:b", "a:", ":b", "a:b\\c"] {
-            assert_eq!(picture_path(bad), None, "{bad}");
+        let path = |asset: &str| {
+            let mut path = None;
+            let missing = picture(picture_key(asset), &mut |file| {
+                path = Some(file.to_string());
+                None
+            });
+            assert_eq!(missing.width, 16);
+            path
+        };
+        for (asset, file) in [
+            ("minecraft:kebab", "minecraft/textures/painting/kebab"),
+            ("kebab", "minecraft/textures/painting/kebab"),
+            ("shop:signs/front", "shop/textures/painting/signs/front"),
+        ] {
+            assert_eq!(path(asset), Some(format!("assets/{file}.png")));
+        }
+        for bad in [
+            "a:../../x",
+            "..:x",
+            "a:b:c",
+            "A:b",
+            "a:",
+            ":b",
+            "a:b\\c",
+            "assets/minecraft/textures/entity/cow/temperate_cow.png",
+            super::super::mob_textures::DISSOLVED,
+        ] {
+            assert_eq!(path(bad), None, "{bad}");
+            assert_eq!(picture_key(bad), NO_PICTURE);
         }
     }
 
@@ -595,76 +566,6 @@ mod tests {
             );
             assert_eq!(hanging.fixed[usize::from(BACK_CELL)], [16 * scale; 2]);
         }
-    }
-
-    fn image(side: u32) -> Vec<u8> {
-        let rgba = vec![255; (side * side * 4) as usize];
-        let (width, height) = (side, side);
-        mako_assets::encode_png(&Image {
-            width,
-            height,
-            rgba,
-        })
-        .unwrap()
-    }
-
-    /// A gallery with all of the game's own paintings and as many of a server's.
-    #[test]
-    fn a_hundred_different_paintings_hang_at_once_and_stay() {
-        let mut pool = SheetPool::new(Area::Pool.start(), POOL_CELLS);
-        let mut hanging = Hanging::default();
-        let assets: Vec<String> = (0..102).map(|n| format!("shop:picture_{n}")).collect();
-        let mut reads = 0;
-        for frame in 0..20 {
-            pool.begin();
-            for (n, asset) in assets.iter().enumerate() {
-                if !pool.touch(asset, DECORATION + n as u32) {
-                    hanging.missing.insert(asset.clone(), DECORATION + n as u32);
-                }
-            }
-            let before = reads;
-            hanging.load_missing(&mut pool, &mut |_| {
-                reads += 1;
-                Some(image(64))
-            });
-            assert!(reads - before <= LOADS, "frame {frame}");
-        }
-        assert_eq!(reads, assets.len(), "each picture is read once");
-        let places: std::collections::HashSet<_> = assets
-            .iter()
-            .map(|asset| pool.get(asset).unwrap())
-            .map(|place| (place.slot, place.shift))
-            .collect();
-        assert_eq!(places.len(), assets.len());
-        hanging.clear(&mut pool);
-        assert!(assets.iter().all(|asset| pool.get(asset).is_none()));
-    }
-
-    /// A server's endless large pictures leave the mobs alone, and what has no room is not read again.
-    #[test]
-    fn paintings_never_take_the_place_of_a_mob() {
-        let mut pool = SheetPool::new(Area::Pool.start(), POOL_CELLS);
-        let mut hanging = Hanging::default();
-        let mut reads = 0;
-        for frame in 0..60 {
-            pool.begin();
-            if !pool.touch("a pig", 5000) {
-                assert_eq!(frame, 0);
-                pool.insert("a pig", [64, 32], 5000).unwrap();
-            }
-            for n in 0..200 {
-                let (asset, rank) = (format!("shop:large_{n}"), DECORATION + n);
-                if !pool.touch(&asset, rank) {
-                    hanging.missing.insert(asset, rank);
-                }
-            }
-            hanging.load_missing(&mut pool, &mut |_| {
-                reads += 1;
-                Some(image(256))
-            });
-            assert!(pool.get("a pig").is_some());
-        }
-        assert_eq!(reads, 200);
     }
 
     #[test]
