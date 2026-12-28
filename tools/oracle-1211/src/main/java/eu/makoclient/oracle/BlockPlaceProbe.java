@@ -20,6 +20,8 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.AttachFace;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -247,6 +249,12 @@ final class BlockPlaceProbe {
 						false, T.relative(side).relative(beyond), all, cellName(side), stone);
 			}
 		}
+		BlockPos over = T.north().above();
+		mc.level.setBlock(over, Blocks.LEVER.defaultBlockState()
+				.setValue(BlockStateProperties.ATTACH_FACE, AttachFace.FLOOR)
+				.setValue(BlockStateProperties.POWERED, true), 18);
+		sweep(sweeps, "lamp_conductor", Items.REDSTONE_LAMP, Direction.UP, false, T.north(), all);
+		mc.level.setBlock(over, air, 18);
 		Item[] powered = {Items.OAK_DOOR, Items.OAK_TRAPDOOR, Items.OAK_FENCE_GATE, Items.NOTE_BLOCK, Items.HOPPER};
 		for (Item item : powered) {
 			sweep(sweeps, "powered_" + name(item), item, Direction.UP, false, T.north(), all, "d", stone);
