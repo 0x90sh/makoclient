@@ -22,7 +22,8 @@ seconds there ("keepalive": true sends configuration keep alives meanwhile), the
 An event is {"kind": "payload", "channel", "data" (hex)},
 {"kind": "links", "links": [{"known": id | "label": text, "url"}]},
 {"kind": "pack", "id", "url", "hash", "forced", "prompt"} ("waves": "entity/end_portal" or
-"environment/end_sky" pushes a pack that turns this texture into cosine waves), {"kind": "pop", "id": N | null}, {"kind": "raw", "id", "hex"} (a play packet) or
+"environment/end_sky" pushes a pack that turns this texture into cosine waves; "broken": "text" a file
+that is no archive, "empty" an archive without a pack.mcmeta), {"kind": "pop", "id": N | null}, {"kind": "raw", "id", "hex"} (a play packet) or
 {"kind": "disconnect", "text"}, {"kind": "chunk", "chunks", "floor"} (by default the empty chunk at 0,0) or
 {"kind": "respawn", "keep": mask}. "no_chunk", "no_wait_event", "y", "game_mode" change the join, and
 "all_frames" keeps the client's movement and tick packets. The same file drives the oracle (PackSession), whose "steps"
@@ -179,12 +180,24 @@ def wave_pack(texture):
     return out.getvalue()
 
 
+def broken_pack(kind):
+    """A file that downloads as it should and is no pack."""
+    if kind == "text":
+        return b"This is not an archive.\n"
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        archive.writestr("readme.txt", "No pack.mcmeta here.\n")
+    return out.getvalue()
+
+
 def serve_http(zip_bytes, port):
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             texture = self.path.removeprefix("/waves/").removesuffix(".zip")
             if texture in WAVE_TEXTURES:
                 return self.whole(wave_pack(texture))
+            if self.path in ("/broken/text.zip", "/broken/empty.zip"):
+                return self.whole(broken_pack(self.path.removeprefix("/broken/").removesuffix(".zip")))
             if self.path in ("/big.zip", "/nolength.zip"):
                 return self.slowly(self.path == "/big.zip")
             if self.path != "/pack.zip":
@@ -322,6 +335,8 @@ def event_frame(event, play, url, sha1):
         ]
         if "waves" in event:
             pack_url, pack_hash = url.replace("pack.zip", f"waves/{event['waves']}.zip"), ""
+        if "broken" in event:
+            pack_url, pack_hash = url.replace("pack.zip", f"broken/{event['broken']}.zip"), ""
         body = uuid_of(event.get("id", 1)) + string(pack_url) + string(pack_hash)
         body += bytes([1 if event.get("forced") else 0])
         prompt = event.get("prompt")
