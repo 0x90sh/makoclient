@@ -37,7 +37,7 @@ use mako_protocol::v774::play::clientbound::{
     SectionBlocksUpdate, SetExperience, SetHealth, SyncPosition,
 };
 use mako_protocol::v774::play::serverbound::{
-    ClientCommand, ClientTickEnd, ConfirmTeleport, MovePlayerPosRot, MoveVehicle,
+    ClientCommand, ClientTickEnd, ConfirmTeleport, MovePlayerPosRot, MovePlayerRot, MoveVehicle,
     PickItemFromBlock, PickItemFromEntity, PlayerAbilities, PlayerInput, PlayerLoaded, Pong,
     SetHeldSlot, SteerBoat,
 };
