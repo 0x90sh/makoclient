@@ -2369,6 +2369,12 @@ pub enum HostileAnim {
     BreezeHead,
     BreezeRods,
     Creaking(&'static WalkLines),
+    /// A hoglin's leg with its phase. It takes longer steps than others.
+    HoglinLeg(f32),
+    /// A hoglin's ear, 1 for the left one: it flaps with the steps.
+    HoglinEar(f32),
+    /// The ring of a silverfish or an endermite with this number, and how far it turns and moves aside.
+    Wiggle(u8, f32, f32),
 }
 
 fn hostile_anim(kind: HostileAnim, joint: &mut Joint, pose: &MobPose) {
@@ -2404,7 +2410,35 @@ fn hostile_anim(kind: HostileAnim, joint: &mut Joint, pose: &MobPose) {
             }
             creaking_walk(walk, joint, pose);
         }
+        // Fitted with everything open to 139 frames of grown ones and 144 of young ones, worst 0.0002
+        // radians (`1.21.11-model-mobs`, oracle run 52117287179).
+        HostileAnim::HoglinLeg(phase) => {
+            joint.angles.x = (pose.limb_swing + phase).cos() * 1.2 * pose.limb_amount;
+        }
+        HostileAnim::HoglinEar(side) => {
+            joint.angles.z = side * (HOGLIN_EAR + pose.limb_amount * pose.limb_swing.sin());
+        }
+        // From the same run: every ring of 73 frames within 0.0001 radians and pixels.
+        HostileAnim::Wiggle(ring, turn, aside) => {
+            let from_third = (f32::from(ring) - 2.0).abs();
+            let (sin, cos) = (pose.age * 0.9 + f32::from(ring) * 0.15 * PI).sin_cos();
+            joint.angles.y = cos * PI * turn * (1.0 + from_third);
+            joint.pivot.x += sin * PI * aside * from_third;
+        }
     }
+}
+
+const fn wiggle(name: &'static str, cubes: &'static [Cube], at: [f32; 3], ring: u8) -> MobPart {
+    part(name, cubes, at).anim(PartAnim::Hostile(HostileAnim::Wiggle(ring, 0.05, 0.2)))
+}
+
+const fn small_wiggle(
+    name: &'static str,
+    cubes: &'static [Cube],
+    at: [f32; 3],
+    ring: u8,
+) -> MobPart {
+    part(name, cubes, at).anim(PartAnim::Hostile(HostileAnim::Wiggle(ring, 0.01, 0.1)))
 }
 
 /// Seconds into the two seconds a breeze hovers; they began at its first tick
@@ -2544,6 +2578,17 @@ const HOGLIN_LEG_FL: [Cube; 1] = [c([41.0, 42.0], [-3.0, 0.0, -3.0], [6.0, 14.0,
 const HOGLIN_LEG_HR: [Cube; 1] = [c([21.0, 45.0], [-2.5, 0.0, -2.5], [5.0, 11.0, 5.0])];
 const HOGLIN_LEG_HL: [Cube; 1] = [c([0.0, 45.0], [-2.5, 0.0, -2.5], [5.0, 11.0, 5.0])];
 
+const HOGLIN_EAR: f32 = 0.698_131_7;
+
+const fn hoglin_leg(
+    name: &'static str,
+    cubes: &'static [Cube],
+    at: [f32; 3],
+    phase: f32,
+) -> MobPart {
+    part(name, cubes, at).anim(PartAnim::Hostile(HostileAnim::HoglinLeg(phase)))
+}
+
 static HOGLIN_PARTS: [MobPart; 11] = [
     part("body", &HOGLIN_BODY, [0.0, 7.0, 0.0]),
     part("mane", &HOGLIN_MANE, [0.0, -14.0, -7.0]).of(0),
@@ -2552,17 +2597,17 @@ static HOGLIN_PARTS: [MobPart; 11] = [
         .anim(PartAnim::Hostile(HostileAnim::LookFrom(0.872_664_6)))
         .head(),
     part("right_ear", &HOGLIN_EAR_R, [-6.0, -2.0, -3.0])
-        .rot(0.0, 0.0, -0.698_131_7)
+        .anim(PartAnim::Hostile(HostileAnim::HoglinEar(-1.0)))
         .of(2),
     part("left_ear", &HOGLIN_EAR_L, [6.0, -2.0, -3.0])
-        .rot(0.0, 0.0, 0.698_131_7)
+        .anim(PartAnim::Hostile(HostileAnim::HoglinEar(1.0)))
         .of(2),
     part("right_horn", &HOGLIN_HORN_R, [-7.0, 2.0, -12.0]).of(2),
     part("left_horn", &HOGLIN_HORN_L, [7.0, 2.0, -12.0]).of(2),
-    part("right_front_leg", &HOGLIN_LEG_FR, [-4.0, 10.0, -8.5]).limb(0.0, 1.2),
-    part("left_front_leg", &HOGLIN_LEG_FL, [4.0, 10.0, -8.5]).limb(PI, 1.2),
-    part("right_hind_leg", &HOGLIN_LEG_HR, [-5.0, 13.0, 10.0]).limb(PI, 1.2),
-    part("left_hind_leg", &HOGLIN_LEG_HL, [5.0, 13.0, 10.0]).limb(0.0, 1.2),
+    hoglin_leg("right_front_leg", &HOGLIN_LEG_FR, [-4.0, 10.0, -8.5], 0.0),
+    hoglin_leg("left_front_leg", &HOGLIN_LEG_FL, [4.0, 10.0, -8.5], PI),
+    hoglin_leg("right_hind_leg", &HOGLIN_LEG_HR, [-5.0, 13.0, 10.0], PI),
+    hoglin_leg("left_hind_leg", &HOGLIN_LEG_HL, [5.0, 13.0, 10.0], 0.0),
 ];
 
 // ---- Silverfish and endermite: stacked segments --------------------------------------------
@@ -2592,16 +2637,16 @@ const SF_LAYER1: [Cube; 1] = [c([20.0, 11.0], [-3.0, 0.0, -1.5], [6.0, 4.0, 3.0]
 const SF_LAYER2: [Cube; 1] = [c([20.0, 18.0], [-3.0, 0.0, -1.0], [6.0, 5.0, 2.0])];
 
 static SILVERFISH_PARTS: [MobPart; 10] = [
-    part("seg0", &SF0, [0.0, 22.0, -3.5]),
-    part("seg1", &SF1, [0.0, 21.0, -1.5]),
-    part("seg2", &SF2, [0.0, 20.0, 1.0]),
-    part("seg3", &SF3, [0.0, 21.0, 4.0]),
-    part("seg4", &SF4, [0.0, 22.0, 7.0]),
-    part("seg5", &SF5, [0.0, 23.0, 9.5]),
-    part("seg6", &SF6, [0.0, 23.0, 11.5]),
-    part("layer0", &SF_LAYER0, [0.0, 16.0, 1.0]),
-    part("layer1", &SF_LAYER1, [0.0, 20.0, 7.0]),
-    part("layer2", &SF_LAYER2, [0.0, 19.0, -1.5]),
+    wiggle("segment0", &SF0, [0.0, 22.0, -3.5], 0),
+    wiggle("segment1", &SF1, [0.0, 21.0, -1.5], 1),
+    wiggle("segment2", &SF2, [0.0, 20.0, 1.0], 2),
+    wiggle("segment3", &SF3, [0.0, 21.0, 4.0], 3),
+    wiggle("segment4", &SF4, [0.0, 22.0, 7.0], 4),
+    wiggle("segment5", &SF5, [0.0, 23.0, 9.5], 5),
+    wiggle("segment6", &SF6, [0.0, 23.0, 11.5], 6),
+    wiggle("layer0", &SF_LAYER0, [0.0, 16.0, 1.0], 2),
+    wiggle("layer1", &SF_LAYER1, [0.0, 20.0, 7.0], 4),
+    wiggle("layer2", &SF_LAYER2, [0.0, 19.0, -1.5], 1),
 ];
 
 const ENDERMITE_0: [Cube; 1] = [c([0.0, 0.0], [-2.0, 0.0, -1.0], [4.0, 3.0, 2.0])];
@@ -2610,10 +2655,10 @@ const ENDERMITE_2: [Cube; 1] = [c([0.0, 14.0], [-1.5, 0.0, -0.5], [3.0, 3.0, 1.0
 const ENDERMITE_3: [Cube; 1] = [c([0.0, 18.0], [-0.5, 0.0, -0.5], [1.0, 2.0, 1.0])];
 
 static ENDERMITE_PARTS: [MobPart; 4] = [
-    part("seg0", &ENDERMITE_0, [0.0, 21.0, -3.5]),
-    part("seg1", &ENDERMITE_1, [0.0, 20.0, 0.0]),
-    part("seg2", &ENDERMITE_2, [0.0, 21.0, 3.0]),
-    part("seg3", &ENDERMITE_3, [0.0, 22.0, 4.0]),
+    small_wiggle("segment0", &ENDERMITE_0, [0.0, 21.0, -3.5], 0),
+    small_wiggle("segment1", &ENDERMITE_1, [0.0, 20.0, 0.0], 1),
+    small_wiggle("segment2", &ENDERMITE_2, [0.0, 21.0, 3.0], 2),
+    small_wiggle("segment3", &ENDERMITE_3, [0.0, 22.0, 4.0], 3),
 ];
 
 // ---- Phantom -------------------------------------------------------------------------------
@@ -2958,10 +3003,10 @@ static RAVAGER_PARTS: [MobPart; 10] = [
         .rot(1.099_557_4, 0.0, 0.0)
         .of(2),
     part("mouth", &RAVAGER_MOUTH, [0.0, -1.0, 2.0]).of(2),
-    part("right_hind", &RAVAGER_LEG_R, [-8.0, -13.0, 9.0]).limb(0.0, LEG_SWING),
-    part("left_hind", &RAVAGER_LEG_L, [8.0, -13.0, 9.0]).limb(PI, LEG_SWING),
-    part("right_front", &RAVAGER_LEG_R, [-8.0, -13.0, -5.0]).limb(PI, LEG_SWING),
-    part("left_front", &RAVAGER_LEG_L, [8.0, -13.0, -5.0]).limb(0.0, LEG_SWING),
+    part("right_hind_leg", &RAVAGER_LEG_R, [-8.0, -13.0, 18.0]).limb(0.0, 0.4),
+    part("left_hind_leg", &RAVAGER_LEG_L, [8.0, -13.0, 18.0]).limb(PI, 0.4),
+    part("right_front_leg", &RAVAGER_LEG_R, [-8.0, -13.0, -5.0]).limb(PI, 0.4),
+    part("left_front_leg", &RAVAGER_LEG_L, [8.0, -13.0, -5.0]).limb(0.0, 0.4),
 ];
 
 // ---- Wither (texture 64x64; every box 100 % on the texture) ----------------------------------

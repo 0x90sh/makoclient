@@ -352,6 +352,13 @@ fn animals_sit_and_sleep_like_the_real_ones() -> Result {
     check("02_sit.json")
 }
 
+/// Hoglins and zoglins take long steps and flap their ears, a ravager takes short ones, silverfish and
+/// endermites wiggle.
+#[test]
+fn hoglins_ravagers_and_vermin_move_like_the_real_ones() -> Result {
+    check("11_hoglins_ravagers_vermin.json")
+}
+
 /// The camel, the sniffer and the armadillo walk in circles, grown up and as babies.
 #[test]
 fn the_heavy_ones_walk_like_the_real_ones() -> Result {
