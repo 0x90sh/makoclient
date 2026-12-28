@@ -72,6 +72,7 @@ use crate::limiter::{FrameLimiter, Pace, WindowActivity, lower_cap, vanilla_inac
 use crate::net_types::{Target, parse_uuid};
 use crate::startup::mark;
 use crate::v774_ambient::{self, Ambient};
+use crate::v774_block_noises;
 use crate::v774_chat::{
     ChatFormat, ChatOrder, ChatOverlay, ClickOutcome, ORDER_ERROR, chat_formats,
 };
@@ -116,6 +117,7 @@ use crate::v774_loading::{
     Label, LoadingBackdrop, LoadingScreen, neighbours_loaded, terrain_ready,
 };
 use crate::v774_locator::{Locator, LocatorSprites, LocatorView};
+use crate::v774_loop_sounds::LoopSounds;
 use crate::v774_menu_keys::BoundInput;
 use crate::v774_mod_menu::{MenuInput, MenuScreen, ModMenuHost};
 use crate::v774_more_particles::{self, ItemTexture};
@@ -177,6 +179,7 @@ pub(crate) mod files;
 mod handover;
 mod item_baker;
 mod lids;
+mod loops;
 pub(crate) mod maps;
 mod mesh_pool;
 pub mod mouse_look;
@@ -1158,6 +1161,9 @@ pub struct Game {
     debug: DebugScreen,
     hand: Hand,
     effects: Effects,
+    /// The noises of this tick, on their way to the sound engine.
+    block_noises: Vec<v774_block_noises::Noise>,
+    loops: LoopSounds,
     elder: v774_elder::Curse,
     effect_list: EffectList,
     /// The block under the crosshair with its state, and the outline of that.
@@ -1556,6 +1562,8 @@ impl Game {
             debug: DebugScreen::default(),
             hand: Hand::default(),
             effects: Effects::new(particle_seed()),
+            block_noises: Vec::new(),
+            loops: LoopSounds::default(),
             elder: Default::default(),
             effect_list: EffectList::default(),
             outlined: None,
@@ -4266,6 +4274,7 @@ impl Game {
                 self.effects.clear();
                 self.level_events.clear();
                 self.sounds.stop_all_records();
+                self.loops.clear();
                 self.music.stop_for_now(&self.sounds);
                 self.weather.clear();
                 let entity_id = self.local.entity_id();
@@ -6822,8 +6831,6 @@ impl Game {
                 f64::from(self.render_distance) * 16.0 + 16.0,
                 &mut |path| files.packed(|jar| jar.read(path).ok()),
             );
-            self.entities
-                .load_paintings(&mut |path| files.packed(|jar| jar.read(path).ok()));
             mesh.set_fine_cells(self.entities.fine_cells());
             self.entities.set_lighting(gfx.renderer.world().lighting());
             self.entities
@@ -8583,18 +8590,7 @@ impl Game {
             return;
         }
         let positioned = self.local.is_positioned() && self.worlds.is_none();
-        let eye = self.local.eye();
-        let [x, y, z] = eye.to_array().map(|v| v.floor() as i32);
-        let biome = positioned
-            .then(|| {
-                let dimension = self.world.dimension;
-                let y = y.clamp(
-                    dimension.min_y,
-                    dimension.min_y + dimension.height as i32 - 1,
-                );
-                self.world.biome(x, y, z).map(|id| id as i32)
-            })
-            .flatten();
+        let biome = positioned.then(|| self.eye_biome()).flatten();
         let name = biome.and_then(|id| self.world.registries.name("minecraft:worldgen/biome", id));
         let in_end = self.dimension_name == "minecraft:the_end";
         let place = self
@@ -8708,6 +8704,7 @@ impl Game {
         self.effects.clear();
         self.level_events.clear();
         self.sounds.stop_all_records();
+        self.loops.clear();
         self.titles = Default::default();
         self.elder = Default::default();
         // The recipes and advancements go, the server's links in the pause menu stay
@@ -9117,6 +9114,10 @@ impl Game {
     /// else the tint of its pieces. Blocks without a model drop none.
     fn dust_texture(&self, state: BlockState) -> Option<Texture> {
         let texture = self.particle_texture(state)?;
+        let model = self.assets.models.model(state)?;
+        if matches!(model.tint_kind, TintKind::State(_)) {
+            return Some(texture);
+        }
         let name = self
             .assets
             .registry
@@ -9262,7 +9263,7 @@ impl Game {
         }
     }
 
-    /// The particles blocks make by themselves (bubble columns, firefly bushes).
+    /// The particles and noises blocks make by themselves (bubble columns, firefly bushes, fire).
     fn tick_ambient(&mut self) {
         if !self.in_world_view() {
             return;
@@ -9292,7 +9293,16 @@ impl Game {
             biome_name: &biome_name,
         };
         let (ambient, registry) = (&self.assets.ambient, &self.assets.registry);
-        ambient.tick(world, registry, &mut self.effects, &sample);
+        ambient.tick(
+            world,
+            registry,
+            &mut self.effects,
+            &sample,
+            &mut self.block_noises,
+        );
+        for noise in self.block_noises.drain(..) {
+            self.sounds.play_noise(&noise);
+        }
     }
 
     /// What entities leave behind them: trails of arrows and rockets, the dust of a sprint and the
@@ -9390,6 +9400,7 @@ impl Game {
             self.sprint_particle();
             self.tick_effect_swirls();
             self.tick_ambient();
+            self.tick_loops();
         }
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
@@ -10474,6 +10485,7 @@ impl Game {
         self.outgoing.clear();
         self.level_events.clear();
         self.sounds.stop_all_records();
+        self.loops.clear();
         self.music.world_changed(&self.sounds);
         self.reset_world(Dimension::OVERWORLD);
         self.worlds = Some(WorldScreen::new(crate::v774_host::saves()));

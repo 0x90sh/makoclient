@@ -10,7 +10,8 @@ use crossbeam_queue::ArrayQueue;
 
 use crate::catalog::{Caption, Catalog, bare};
 use crate::category::{Category, Volumes};
-use crate::core::{Command, Core, PlayRequest, SoundFiles};
+use crate::core::{Command, Core, LiveRequest, PlayRequest, SoundFiles};
+use crate::live::{Live, LiveSound, LiveState};
 use crate::mixer::{Listener, MAX_VOICES, Mixer};
 use crate::music::MusicContext;
 
@@ -22,6 +23,7 @@ const SCRATCH_VALUES: usize = 16_384;
 
 enum Request {
     Play(PlayRequest),
+    PlayLive(LiveRequest, Arc<Live>),
     Music(Option<MusicContext>),
     PlayTrack(String),
     StopTrack,
@@ -91,16 +93,28 @@ impl Audio {
     }
 
     pub fn start<F: SoundFiles>(files: F, volumes: Arc<Volumes>) -> Self {
+        Self::start_with_voices(files, volumes, MAX_VOICES)
+    }
+
+    /// Like [`Audio::start`], for `voices` sounds at once instead of [`MAX_VOICES`].
+    pub fn start_with_voices<F: SoundFiles>(
+        files: F,
+        volumes: Arc<Volumes>,
+        voices: usize,
+    ) -> Self {
         let captions: Arc<OnceLock<HashMap<String, Caption>>> = Arc::default();
         let worker_captions = captions.clone();
         let listener = Arc::new(SharedListener::default());
         let active = Arc::new(AtomicBool::new(false));
         let (tx, rx) = channel();
-        let worker_volumes = volumes.clone();
-        let worker_listener = listener.clone();
-        let worker_active = active.clone();
         let track = Arc::new(TrackState::default());
-        let worker_track = track.clone();
+        let ends = WorkerEnds {
+            volumes: volumes.clone(),
+            listener: listener.clone(),
+            active: active.clone(),
+            track: track.clone(),
+            requests: rx,
+        };
         let spawned = std::thread::Builder::new()
             .name("mako-audio".into())
             .spawn(move || {
@@ -110,15 +124,7 @@ impl Audio {
                     return;
                 };
                 let _ = worker_captions.set(catalog.captions());
-                worker(
-                    files,
-                    catalog,
-                    worker_volumes,
-                    worker_listener,
-                    worker_active,
-                    worker_track,
-                    rx,
-                );
+                worker(files, catalog, ends, voices);
             });
         if let Err(error) = spawned {
             log::warn!("audio disabled: {error}");
@@ -171,6 +177,22 @@ impl Audio {
 
     pub fn play_request(&self, request: PlayRequest) {
         self.send(Request::Play(request));
+    }
+
+    /// Plays a sound that can still change; it stops when the returned handle is dropped.
+    pub fn play_live(&self, request: LiveRequest, state: LiveState) -> LiveSound {
+        let (sound, live) = LiveSound::new(state);
+        match &self.requests {
+            Some(tx) => {
+                if let Err(error) = tx.send(Request::PlayLive(request, live))
+                    && let Request::PlayLive(_, live) = error.0
+                {
+                    live.end();
+                }
+            }
+            None => live.end(),
+        }
+        sound
     }
 
     pub fn stop_sound(&self, category: Option<Category>, name: Option<&str>) {
@@ -318,6 +340,7 @@ pub(crate) fn open_output(
     volumes: Arc<Volumes>,
     listener: Arc<SharedListener>,
     name: Option<&str>,
+    limit: usize,
 ) -> Result<Output, String> {
     let host = cpal::default_host();
     let named = name.and_then(|name| named_device(&host, name));
@@ -340,6 +363,7 @@ pub(crate) fn open_output(
         listener,
         lost: on_error,
         voices: voices.clone(),
+        limit,
     };
     let stream = match format {
         SampleFormat::F32 => build::<f32>(&device, config, shared),
@@ -364,6 +388,7 @@ struct Shared {
     listener: Arc<SharedListener>,
     lost: Arc<AtomicBool>,
     voices: Arc<AtomicUsize>,
+    limit: usize,
 }
 
 fn build<T>(device: &cpal::Device, config: StreamConfig, shared: Shared) -> Result<Stream, String>
@@ -376,9 +401,10 @@ where
         listener,
         lost,
         voices,
+        limit,
     } = shared;
     let channels = usize::from(config.channels);
-    let mut mixer = Mixer::new(config.sample_rate, volumes);
+    let mut mixer = Mixer::with_limit(config.sample_rate, volumes, limit);
     // Whole frames only, or a device with 6 channels would be cut inside one.
     let mut scratch = vec![0.0f32; SCRATCH_VALUES - SCRATCH_VALUES % channels.max(1)];
     device
@@ -429,17 +455,31 @@ fn try_now(needed: bool, since_last_try: Option<Duration>) -> bool {
     needed && since_last_try.is_none_or(|since| since >= REOPEN_PAUSE)
 }
 
-fn worker<F: SoundFiles>(
-    files: F,
-    catalog: Catalog,
+/// The worker's side of what it shares with [`Audio`].
+struct WorkerEnds {
     volumes: Arc<Volumes>,
     listener: Arc<SharedListener>,
     active: Arc<AtomicBool>,
     track: Arc<TrackState>,
     requests: Receiver<Request>,
-) {
-    let commands = Arc::new(ArrayQueue::new(MAX_VOICES * 2));
-    let mut output = match open_output(commands.clone(), volumes.clone(), listener.clone(), None) {
+}
+
+fn worker<F: SoundFiles>(files: F, catalog: Catalog, ends: WorkerEnds, voices: usize) {
+    let WorkerEnds {
+        volumes,
+        listener,
+        active,
+        track,
+        requests,
+    } = ends;
+    let commands = Arc::new(ArrayQueue::new(voices * 2));
+    let mut output = match open_output(
+        commands.clone(),
+        volumes.clone(),
+        listener.clone(),
+        None,
+        voices,
+    ) {
         Ok(output) => output,
         Err(error) => {
             log::warn!("audio disabled: {error}");
@@ -490,6 +530,7 @@ fn worker<F: SoundFiles>(
                 }
             }
             Ok(Request::Play(request)) => core.play(&request),
+            Ok(Request::PlayLive(request, live)) => core.play_live(&request, live),
             Ok(Request::Music(context)) => {
                 core.set_music(context, started.elapsed().as_secs_f64());
             }
@@ -517,6 +558,7 @@ fn worker<F: SoundFiles>(
                 volumes.clone(),
                 listener.clone(),
                 device.as_deref(),
+                voices,
             ) {
                 Ok(opened) => {
                     core.stop_sound(None, None);
