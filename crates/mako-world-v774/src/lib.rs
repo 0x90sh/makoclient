@@ -63,7 +63,7 @@ pub use rider::rider_body_yaw;
 pub use section::{PackedCells, Section};
 pub use tool::{BlockSet, Tool, ToolRule};
 pub use ui_state::{
-    BossBar, DISPLAY_SLOT_BELOW_NAME, DISPLAY_SLOT_LIST, DISPLAY_SLOT_SIDEBAR,
+    BorderMove, BossBar, DISPLAY_SLOT_BELOW_NAME, DISPLAY_SLOT_LIST, DISPLAY_SLOT_SIDEBAR,
     DISPLAY_SLOT_TEAM_FIRST, Objective, ScoreEntry, Scoreboard, Team, TickingState, TitleState,
     UiState, WorldBorder,
 };
