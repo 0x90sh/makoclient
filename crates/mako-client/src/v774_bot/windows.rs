@@ -53,25 +53,27 @@ pub struct Hands<'a> {
     pub shift: bool,
 }
 
-/// The slots a packet can change.
+/// Where the pointer is when a window opens: nowhere the words for windows lead to.
+const AWAY: (f32, f32) = (-1.0, -1.0);
+
+/// The slots a packet can change: the cursor, the player's and those of the open window.
 #[derive(PartialEq)]
-struct Contents {
-    cursor: Slot,
-    player: Vec<Slot>,
-    window: Vec<Slot>,
-}
+struct Contents(Vec<Slot>);
 
 impl Contents {
     fn of(inventory: &InventoryState) -> Self {
-        Self {
-            cursor: inventory.cursor.clone(),
-            player: inventory.player_slots.clone(),
-            window: inventory
-                .open_container
-                .as_ref()
-                .map(|open| open.slots.clone())
-                .unwrap_or_default(),
-        }
+        let window = inventory.open_container.iter();
+        let window = window.flat_map(|open| &open.slots);
+        let own = std::iter::once(&inventory.cursor).chain(&inventory.player_slots);
+        Self(own.chain(window).cloned().collect())
+    }
+
+    /// The first stack that is another one in `after`: how it was and how it is.
+    fn first_change(&self, after: &Self) -> Option<String> {
+        let mut stacks = self.0.iter().zip(&after.0);
+        let (was, is) = stacks.find(|(was, is)| was != is)?;
+        let text = |stack: &Slot| format!("{} of item {}", stack.count, stack.item_id);
+        Some(format!("{}, not {}", text(is), text(was)))
     }
 }
 
@@ -98,7 +100,7 @@ impl Windows {
             textures: ContainerTextures::empty(),
             language: HashMap::new(),
             open: false,
-            pointer: (0.0, 0.0),
+            pointer: AWAY,
             clicked: false,
             clicks: 0,
             corrected: 0,
@@ -148,7 +150,7 @@ impl Windows {
                 world.inventory.open_screen(screen);
                 let handled = self.screen.open(&world.inventory, &self.language);
                 self.open = handled || table_open(&world.inventory);
-                self.clicked = false;
+                self.opened();
                 self.say(format!("window opened: kind {}", screen.kind));
                 return true;
             }
@@ -190,15 +192,17 @@ impl Windows {
             _ => return false,
         };
         if let Some(before) = before {
-            let changed = before != Contents::of(&world.inventory);
-            let how = if changed {
-                self.corrected += 1;
-                "corrected"
-            } else {
+            let after = Contents::of(&world.inventory);
+            if before == after {
                 self.repeated += 1;
-                "repeated"
-            };
-            self.say(format!("window answer: the server {how} {what}"));
+                self.say(format!("window answer: the server repeated {what}"));
+            } else {
+                self.corrected += 1;
+                let change = before.first_change(&after).unwrap_or_default();
+                self.say(format!(
+                    "window answer: the server corrected {what}: {change}"
+                ));
+            }
         }
         true
     }
@@ -227,22 +231,22 @@ impl Windows {
                     bail!("the bot has no creative window");
                 }
                 self.open = true;
-                self.clicked = false;
+                self.opened();
                 self.screen.own_inventory_opened();
                 self.say("window opened: own inventory".into());
                 Vec::new()
             }
             WindowAction::Inventory | WindowAction::Close => vec![self.close(inventory)],
             WindowAction::Over(spot) => {
-                self.point_at(spot, inventory, hands.items)?;
+                self.point_at(spot, true, inventory, hands.items)?;
                 Vec::new()
             }
             WindowAction::Down(spot) => {
-                self.point_at(spot, inventory, hands.items)?;
+                self.point_at(spot, false, inventory, hands.items)?;
                 self.press(inventory, hands)
             }
             WindowAction::Up(spot) => {
-                self.point_at(spot, inventory, hands.items)?;
+                self.point_at(spot, false, inventory, hands.items)?;
                 self.release(inventory, hands)
             }
             WindowAction::Key(key) => self.key(key, inventory, hands),
@@ -262,6 +266,11 @@ impl Windows {
             self.outgoing.push(WindowPacket::Container(packet));
         }
         Ok(())
+    }
+
+    fn opened(&mut self) {
+        self.clicked = false;
+        self.pointer = AWAY;
     }
 
     fn count(&mut self, click: &ContainerClick) {
@@ -285,10 +294,12 @@ impl Windows {
         ContainerPacket::Close(CloseContainer { container_id })
     }
 
-    /// Moves the pointer, which spreads a stack over the slots it passes with a button held.
+    /// Moves the pointer, which spreads a stack over the slots it passes with a button held. A press
+    /// or a release where the pointer already is moves nothing.
     fn point_at(
         &mut self,
         spot: Spot,
+        moved: bool,
         inventory: &InventoryState,
         items: &ItemRegistry,
     ) -> Result<()> {
@@ -313,7 +324,11 @@ impl Windows {
             Spot::At(x, y) => Some((x, y)),
         }
         .with_context(|| format!("the window has no {spot:?}"))?;
-        self.pointer = (corner.0 + x, corner.1 + y);
+        let pointer = (corner.0 + x, corner.1 + y);
+        if !moved && pointer == self.pointer {
+            return Ok(());
+        }
+        self.pointer = pointer;
         self.screen.drag(self.pointer, SIZE);
         if served {
             self.screen.drag_over(inventory, items);
@@ -566,7 +581,7 @@ mod tests {
                 if let Some(open) = &self.world.inventory.open_container {
                     self.chest.clone_from_slice(&open.slots[..CHEST_SLOTS]);
                 }
-                if sent.iter().any(|packet| is_close(packet)) {
+                if sent.iter().any(is_close) {
                     let cursor = std::mem::take(&mut self.world.inventory.cursor);
                     self.world.inventory.insert_stack(cursor, &self.items);
                 }
@@ -629,7 +644,7 @@ mod tests {
             ]
         );
         assert!(!game.windows.is_open());
-        game.play("1 inventory\n1 click=37\n1 down=9 over=10 up=11 button=1")
+        game.play("1 inventory\n1 click=37\n1 down=9 over=9 over=10 up=11 button=1")
             .unwrap();
         let slots = &game.world.inventory.player_slots;
         assert!((9..12).all(|slot| slots[slot] == stack("cobblestone", 1)));

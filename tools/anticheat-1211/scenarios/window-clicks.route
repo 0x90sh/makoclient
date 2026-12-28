@@ -48,7 +48,7 @@ chat /tp Bot 201.5 67 -9.5 -90 40
 6
 1 click=panel button=2
 6
-1 down=9 over=10 over=11 up=11
+1 down=9 over=9 over=10 over=11 up=11
 6
 1 click=12
 6
@@ -58,7 +58,7 @@ chat /tp Bot 201.5 67 -9.5 -90 40
 6
 1 click=4 button=1
 6
-1 down=13 over=14 over=15 up=15 button=1
+1 down=13 over=13 over=14 over=15 up=15 button=1
 6
 1 click=beside button=1
 6
@@ -81,7 +81,7 @@ chat /kill @e[type=item]
 6
 1 click=38
 6
-1 down=9 over=10 over=11 over=12 up=12
+1 down=9 over=9 over=10 over=11 over=12 up=12
 6
 1 click=panel
 6
