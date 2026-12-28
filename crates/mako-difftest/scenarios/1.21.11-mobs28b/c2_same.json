@@ -1,0 +1,102 @@
+{
+ "name": "c2_same",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 6.0,
+  "z": -1.0,
+  "yaw": 0.0,
+  "pitch": 25.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    0,
+    3,
+    -1
+   ],
+   "to": [
+    0,
+    5,
+    -1
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "clear @p",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:item -5.5 4 3.5 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:stone\",count:2}}",
+    "summon minecraft:item -4.5 4 3.5 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:stone\",count:2}}",
+    "summon minecraft:item -3.5 4 3.5 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:stone\",count:16}}",
+    "summon minecraft:item -2.5 4 3.5 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:stone\",count:17}}",
+    "summon minecraft:item -1.5 4 3.5 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:stone\",count:32}}",
+    "summon minecraft:item -0.5 4 3.5 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:stone\",count:33}}",
+    "summon minecraft:item 0.5 4 3.5 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:stone\",count:48}}",
+    "summon minecraft:item 1.5 4 3.5 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:stone\",count:49}}",
+    "summon minecraft:item 2.5 4 3.5 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:stone\",count:64}}",
+    "summon minecraft:item 3.5 4 3.5 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:stone\",count:64}}",
+    "summon minecraft:item 4.5 4 3.5 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:stone\",count:5}}",
+    "summon minecraft:item 5.5 4 3.5 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:stone\",count:1}}",
+    "summon minecraft:item -5.5 4 5.1 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:diamond\",count:2}}",
+    "summon minecraft:item -4.5 4 5.1 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:diamond\",count:2}}",
+    "summon minecraft:item -3.5 4 5.1 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:diamond\",count:16}}",
+    "summon minecraft:item -2.5 4 5.1 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:diamond\",count:17}}",
+    "summon minecraft:item -1.5 4 5.1 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:diamond\",count:32}}",
+    "summon minecraft:item -0.5 4 5.1 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:diamond\",count:33}}",
+    "summon minecraft:item 0.5 4 5.1 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:diamond\",count:48}}",
+    "summon minecraft:item 1.5 4 5.1 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:diamond\",count:49}}",
+    "summon minecraft:item 2.5 4 5.1 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:diamond\",count:64}}",
+    "summon minecraft:item 3.5 4 5.1 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:diamond\",count:64}}",
+    "summon minecraft:item 4.5 4 5.1 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:diamond\",count:5}}",
+    "summon minecraft:item 5.5 4 5.1 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:diamond\",count:1}}",
+    "summon minecraft:item -5.5 4 6.7 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:diamond\",count:64,components:{\"minecraft:custom_name\":\"n0\"}}}",
+    "summon minecraft:item -4.5 4 6.7 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:diamond\",count:64,components:{\"minecraft:custom_name\":\"n1\"}}}",
+    "summon minecraft:item -3.5 4 6.7 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:diamond\",count:64,components:{\"minecraft:custom_name\":\"n2\"}}}",
+    "summon minecraft:item -2.5 4 6.7 {NoGravity:1b,PickupDelay:32767s,Age:-32768s,Tags:[\"i\"],Item:{id:\"minecraft:diamond\",count:64,components:{\"minecraft:custom_name\":\"n3\"}}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "b"
+  }
+ ],
+ "cleanup": [
+  "clear @p",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "record_model": true
+}
