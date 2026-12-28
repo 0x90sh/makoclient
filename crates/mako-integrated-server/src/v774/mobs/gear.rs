@@ -217,7 +217,7 @@ impl Gear {
         if !matches!(kind, MobKind::Zombie | MobKind::Skeleton) {
             return Self::default();
         }
-        let mut dress = |name: &str, on: u8, enchantability: u32, chance: f64, rng: &mut Rng| {
+        let dress = |name: &str, on: u8, enchantability: u32, chance: f64, rng: &mut Rng| {
             let mut piece = Slot {
                 count: 1,
                 item_id: i32::from(items.index(name)?),
