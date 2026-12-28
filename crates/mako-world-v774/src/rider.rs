@@ -34,6 +34,25 @@ pub(crate) fn camel_rest(entity: &Entity, now: f64) -> (bool, f32) {
     }
 }
 
+/// How many blocks lower the front or the back seat is than on a standing camel, so many ticks after it began
+/// to sit down or get up. Straight ways between points that were fitted with times and heights open to the
+/// riders of a camel and a camel husk, worst 0.0001 blocks (`1.21.11-model-camel-sit`, oracle run 52350082307).
+pub(crate) fn camel_sinks(behind: bool, sits: bool, since: f32) -> f64 {
+    const SAT: f32 = 1.23;
+    let (from, knee, height, end, to) = match (sits, behind) {
+        (true, false) => (0.0, 28.0, 0.615, 40.0, SAT),
+        (true, true) => (0.0, 28.0, 0.123, 40.0, SAT),
+        (false, false) => (SAT, 24.0, 0.492, 52.0, 0.0),
+        (false, true) => (SAT, 32.0, 0.799, 52.0, 0.0),
+    };
+    let since = since.clamp(0.0, end);
+    f64::from(if since < knee {
+        from + (height - from) * since / knee
+    } else {
+        height + (to - height) * (since - knee) / (end - knee)
+    })
+}
+
 impl EntityPose {
     /// Turns the body of a rider whose living mount's body faces `mount`; the head keeps its look.
     pub fn turn_on_mount(&mut self, mount: f32) {

@@ -400,6 +400,8 @@ pub struct Seat {
     pub villager_extra: f64,
     /// A baby's scale of the sideways and forward places (its height is measured, not scaled).
     pub scale: f64,
+    /// It goes down with the vehicle that sits down (a camel).
+    pub kneels: bool,
 }
 
 fn seat(y: f64, z: f64, turn: RiderTurn) -> Option<Seat> {
@@ -411,6 +413,7 @@ fn seat(y: f64, z: f64, turn: RiderTurn) -> Option<Seat> {
         seats: &[],
         villager_extra: 0.0,
         scale: 1.0,
+        kneels: false,
     })
 }
 
@@ -751,6 +754,7 @@ pub fn vehicle_seat(name: &str) -> Option<Seat> {
                     },
                     villager_extra: 0.0,
                     scale: 1.0,
+                    kneels: matches!(name, "minecraft:camel" | "minecraft:camel_husk"),
                 }
             }),
     }
@@ -1794,6 +1798,8 @@ impl Motions {
     /// After every entity stepped, seats each passenger of a measured vehicle at its seat.
     fn seat_riders(&mut self, entities: &EntityStore) {
         self.rides.clear();
+        // A rider is where the tick puts it, so it follows the body a tick behind.
+        let now = self.game_time.floor();
         for (id, motion) in &self.motions {
             if motion.seat.is_some()
                 && let Some(entity) = entities.get(*id)
@@ -1830,6 +1836,13 @@ impl Motions {
                 let [x, z] = seat.seats[index.min(seat.seats.len() - 1)];
                 seat.x = x * seat.scale;
                 seat.z = z * seat.scale;
+            }
+            if seat.kneels
+                && let Some(camel) = entities.get(vehicle)
+            {
+                let behind = place.is_some_and(|index| index > 0);
+                let (sits, since) = crate::rider::camel_rest(camel, now);
+                seat.y -= crate::rider::camel_sinks(behind, sits, since) * seat.scale;
             }
             if let Some(rider) = self.motions.get_mut(&passenger) {
                 if place.is_some()
@@ -2091,6 +2104,62 @@ mod tests {
         advance_ticks(&mut motions, &store, 2);
         // The recorded client keeps the angle in 0..360 after the lerp (`1.21.11-interp`).
         assert!((motions.get(7).unwrap().yaw - 191.25).abs() < 1e-4);
+    }
+
+    /// A zombie in front and a villager behind on a camel that sits down and gets up again: their heights
+    /// over its feet at whole ticks (`1.21.11-model-camel-sit/cs_ride`, oracle run 52350082307). The recorded
+    /// camel kept the size of a sitting one while it got up, so 1.43 blocks are added there.
+    #[test]
+    fn riders_go_down_and_up_with_their_camel() {
+        const TALLER: f64 = 1.43;
+        let recorded = [
+            (38, 1.19, 1.978),
+            (45, 1.036, 1.947),
+            (56, 0.794, 1.899),
+            (60, 0.707, 1.881),
+            (63, 0.582, 1.692),
+            (72, 0.121, 0.862),
+            (76, 0.07, 0.77),
+            (97, 0.07, 0.77),
+            (107, TALLER - 1.238, TALLER - 0.607),
+            (112, TALLER - 1.083, TALLER - 0.539),
+            (125, TALLER - 0.683, TALLER - 0.364),
+            (131, TALLER - 0.552, TALLER - 0.283),
+            (144, TALLER - 0.323, TALLER + 0.131),
+            (148, TALLER - 0.253, TALLER + 0.29),
+            (160, TALLER - 0.13, TALLER + 0.57),
+        ];
+        let mut store = EntityStore::new();
+        for id in 1..4 {
+            store.spawn(&spawn(id, id as u128, 0.0, 64.0, 0.0, 0));
+        }
+        store.get_mut(1).unwrap().passengers = vec![2, 3];
+        let mut motions = Motions::default();
+        motions.track_rules(&store, |entity| {
+            motion_rules(match entity.id {
+                1 => "minecraft:camel",
+                2 => "minecraft:zombie",
+                _ => "minecraft:villager",
+            })
+        });
+        // It began at 32 and at 102, by the ticks of the recording.
+        for tick in 20..=160 {
+            let change = match tick {
+                ..32 => 1,
+                32..102 => -32,
+                _ => 102,
+            };
+            let data = &mut store.get_mut(1).unwrap().metadata;
+            data.insert(19, EntityDataValue::Long(change));
+            motions.set_game_time(f64::from(tick - 1));
+            advance_ticks(&mut motions, &store, 1);
+            let height = |id: i32| motions.motions[&id].pos[1] - 64.0;
+            let now = recorded.iter().find(|(at, ..)| *at == tick);
+            if let Some((_, front, back)) = now {
+                assert!((height(2) - front).abs() < 0.002, "{tick}: {}", height(2));
+                assert!((height(3) - back).abs() < 0.002, "{tick}: {}", height(3));
+            }
+        }
     }
 
     /// The recorded swing of the legs at an even pace, and how far they walk in a tick.
