@@ -4,7 +4,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use mako_auth::{Auth, AuthError, Endpoints, GameSession, PlayerCertificates};
+use mako_auth::{Auth, AuthError, Endpoints, GameSession, JoinRefusal, PlayerCertificates};
 use mako_protocol::v774::{self, ChatKeys, ConnectOptions, PlayEvent, PlaySession, address};
 
 use crate::connect_error::ConnectionEnded;
@@ -202,14 +202,20 @@ const REFUSALS: [(&str, &str); 3] = [
     ),
 ];
 
-/// Why the session service did not let the player join: a key of [`REFUSALS`], or our own words.
-fn refusal(error: &AuthError) -> String {
-    let known = match error {
-        AuthError::InvalidSession => 0,
-        AuthError::MultiplayerDisabled => 1,
-        AuthError::Offline => 2,
-        AuthError::Status { status, .. } if *status >= 500 => 2,
-        other => return other.to_string(),
+/// Why the session service did not let the player join: a key of [`REFUSALS`] or its own words
+/// (`online_session_*` in `online.json` and `online_no_certificate.json`).
+fn refusal(answer: JoinRefusal) -> String {
+    let known = match (answer.status, answer.error.as_str()) {
+        (500.., _) => 2,
+        (401, _) | (_, "ForbiddenOperationException") => 0,
+        (_, "InsufficientPrivilegesException") => 1,
+        _ => {
+            let words = answer.message.unwrap_or(answer.error);
+            return match words.is_empty() {
+                true => format!("Status: {}", answer.status),
+                false => words,
+            };
+        }
     };
     REFUSALS[known].0.to_owned()
 }
@@ -261,9 +267,11 @@ pub fn log_in_at(
     let session = match &target.session {
         Some(session) => {
             let auth = Auth::new(accounts)?;
-            let join = |server_hash: &str| {
-                auth.join_server(session, server_hash)
-                    .map_err(|error| refusal(&error))
+            let join = |server_hash: &str| match auth.ask_to_join(session, server_hash) {
+                Ok(None) => Ok(()),
+                Ok(Some(answer)) => Err(refusal(answer)),
+                Err(AuthError::Offline) => Err(REFUSALS[2].0.to_owned()),
+                Err(error) => Err(error.to_string()),
             };
             let uuid = parse_uuid(&session.uuid).context("the session has an invalid UUID")?;
             v774::log_in(
@@ -442,31 +450,75 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 0);
     }
 
-    /// The texts of the real client's screens: `online_session_*` (run 52334062956) and
-    /// `transfer_unknown_name`.
+    /// The answers of the session service in `online_session_*` and the texts of the real client's
+    /// screens (runs 52334062956 and 52336594055), and `transfer_unknown_name`.
     #[test]
     fn a_failed_join_says_what_the_real_client_says() {
+        const INVALID: &str = "Invalid session (Try restarting your game and the launcher)";
+        const DISABLED: &str =
+            "Multiplayer is disabled. Please check your Microsoft account settings.";
+        const DOWN: &str =
+            "The authentication servers are currently not reachable. Please try again.";
         let none = HashMap::new();
         let text = |error: mako_protocol::Error, language: &HashMap<String, String>| {
             failure_text(&anyhow::Error::new(error).context("x"), "h:1", language)
         };
-        let refused = |error: AuthError| mako_protocol::Error::SessionJoin(refusal(&error));
-        assert_eq!(
-            text(refused(AuthError::InvalidSession), &none),
-            "Failed to log in: Invalid session (Try restarting your game and the launcher)"
-        );
-        assert_eq!(
-            text(refused(AuthError::MultiplayerDisabled), &none),
-            "Failed to log in: Multiplayer is disabled. Please check your Microsoft account settings."
-        );
-        let down = AuthError::Status {
-            service: "the session server",
-            status: 503,
+        let refused = |status: u16, body: &str| {
+            mako_protocol::Error::SessionJoin(refusal(JoinRefusal::new(status, body.as_bytes())))
         };
-        assert_eq!(
-            text(refused(down), &none),
-            "Failed to log in: The authentication servers are currently not reachable. Please try again."
-        );
+        for (status, body, real) in [
+            (403, r#"{"error":"ForbiddenOperationException"}"#, INVALID),
+            (
+                403,
+                r#"{"error":"InsufficientPrivilegesException"}"#,
+                DISABLED,
+            ),
+            (
+                403,
+                r#"{"error":"UserBannedException"}"#,
+                "UserBannedException",
+            ),
+            (401, r#"{"error":"UNAUTHORIZED"}"#, INVALID),
+            (503, r#"{"error":"SERVICE_UNAVAILABLE"}"#, DOWN),
+            (
+                429,
+                r#"{"error":"TooManyRequestsException"}"#,
+                "TooManyRequestsException",
+            ),
+            (
+                403,
+                r#"{"error":"ForbiddenOperationException","errorMessage":"UserBannedException"}"#,
+                INVALID,
+            ),
+            (
+                403,
+                r#"{"error":"UserBannedException","errorMessage":"The user is banned"}"#,
+                "The user is banned",
+            ),
+            (
+                403,
+                r#"{"error":"ForbiddenOperationException","errorMessage":"Invalid token"}"#,
+                INVALID,
+            ),
+            (
+                403,
+                r#"{"error":"InsufficientPrivilegesException","errorMessage":"Insufficient privileges"}"#,
+                DISABLED,
+            ),
+            (403, "null", "Status: 403"),
+            (
+                429,
+                r#"{"error":"TooManyRequestsException","errorMessage":"The client has sent too many requests within a certain amount of time"}"#,
+                "The client has sent too many requests within a certain amount of time",
+            ),
+            (429, "null", "Status: 429"),
+            (500, r#"{"error":"INTERNAL_SERVER_ERROR"}"#, DOWN),
+            (500, "null", DOWN),
+            (404, r#"{"error":"NOT_FOUND"}"#, "NOT_FOUND"),
+        ] {
+            let ours = text(refused(status, body), &none);
+            assert_eq!(ours, format!("Failed to log in: {real}"), "{status} {body}");
+        }
         let unknown = || mako_protocol::Error::Connect("nowhere.mako.test:25565".into());
         assert_eq!(text(unknown(), &none), "Unknown host");
         let language = HashMap::from([
@@ -474,10 +526,7 @@ mod tests {
             ("disconnect.loginFailedInfo".into(), "Fehler: %s".into()),
         ]);
         assert_eq!(text(unknown(), &language), "Unbekannter Host");
-        assert_eq!(
-            text(refused(AuthError::RateLimited), &language),
-            format!("Fehler: {}", AuthError::RateLimited)
-        );
+        assert_eq!(text(refused(429, "null"), &language), "Fehler: Status: 429");
     }
 
     #[test]

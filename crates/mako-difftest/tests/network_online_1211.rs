@@ -1,7 +1,8 @@
 //! Chat of a signed-in player on 1.21.11 against the real client: when it announces a chat
 //! session, and every byte of its messages and commands, signed again with the recorded key.
-//! Recorded by Oracle traces run 52334062956 from `scenarios/1.21.11-network/online.json`, with
-//! account services of our own (`tools/account-fixture.py`): the player and the key exist only
+//! Recorded by Oracle traces runs 52334062956 and 52336594055 from
+//! `scenarios/1.21.11-network/online.json` and `online_no_certificate.json`, with account services
+//! of our own (`tools/account-fixture.py`): the player and the key exist only
 //! there.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -42,10 +43,18 @@ struct Count {
 }
 
 /// Plays one connection: the server's packets as they came, and in place of each chat packet the
-/// one our code makes from the same words, time and salt.
-fn replay(name: &str, connection: &Value, account: &Account, ids: &mut HashSet<u128>) -> Count {
+/// one our code makes from the same words, time and salt. `certified` is whether the account
+/// services gave the player a key.
+fn replay(
+    name: &str,
+    connection: &Value,
+    account: &Account,
+    certified: bool,
+    ids: &mut HashSet<u128>,
+) -> Count {
     let events = connection["events"].as_array().unwrap();
     let encrypted = events.iter().any(|event| event["kind"] == "encryption");
+    let announces = encrypted && certified;
     let mut count = Count::default();
     let mut seen = SeenChat::default();
     let mut tree = SignTree::default();
@@ -74,7 +83,7 @@ fn replay(name: &str, connection: &Value, account: &Account, ids: &mut HashSet<u
         };
         match event["id"].as_i64().unwrap() as i32 {
             // The answer to the teleport that each scene sends with the join.
-            ConfirmTeleport::ID if joining => (joining, due) = (false, encrypted),
+            ConfirmTeleport::ID if joining => (joining, due) = (false, announces),
             ClientTickEnd::ID => assert!(!due, "{name}: a tick without the chat session"),
             ChatSessionUpdate::ID => {
                 let real: ChatSessionUpdate = decode(&body);
@@ -155,21 +164,41 @@ fn replay(name: &str, connection: &Value, account: &Account, ids: &mut HashSet<u
     count
 }
 
-#[test]
-fn sessions_signatures_and_signed_commands_have_the_bytes_of_the_real_client() {
-    let recorded = json("traces/1.21.11-network/online.json");
+fn account(recorded: &Value) -> Account {
     let account = &recorded["accounts"];
-    let account = Account {
+    Account {
         uuid: u128::from_str_radix(account["uuid"].as_str().unwrap(), 16).unwrap(),
         private: unhex(account["key"]["private"].as_str().unwrap()),
         public: unhex(account["key"]["public"].as_str().unwrap()),
-    };
+    }
+}
+
+/// The account services had no key for the player: chat goes out unsigned, also to a server that
+/// wants it signed.
+#[test]
+fn without_a_certificate_nothing_is_announced_or_signed() {
+    let recorded = json("traces/1.21.11-network/online_no_certificate.json");
+    let account = account(&recorded);
+    let scenarios = recorded["scenarios"].as_array().unwrap();
+    assert_eq!(scenarios.len(), 2);
+    for scenario in scenarios {
+        let name = scenario["name"].as_str().unwrap();
+        let connection = &scenario["connections"][0];
+        let count = replay(name, connection, &account, false, &mut HashSet::new());
+        assert_eq!((count.sessions, count.signed, count.unsigned), (0, 0, 3));
+    }
+}
+
+#[test]
+fn sessions_signatures_and_signed_commands_have_the_bytes_of_the_real_client() {
+    let recorded = json("traces/1.21.11-network/online.json");
+    let account = account(&recorded);
     let mut ids = HashSet::new();
     let mut all = Count::default();
     for scenario in recorded["scenarios"].as_array().unwrap() {
         let name = scenario["name"].as_str().unwrap();
         for connection in scenario["connections"].as_array().unwrap() {
-            let count = replay(name, connection, &account, &mut ids);
+            let count = replay(name, connection, &account, true, &mut ids);
             if name == "online_no_encryption" {
                 assert_eq!((count.sessions, count.signed), (0, 0));
                 assert_eq!(count.unsigned, 4);
