@@ -1,0 +1,85 @@
+{
+ "name": "ds_dying",
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 12,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -1,
+    11,
+    -1
+   ],
+   "to": [
+    1,
+    15,
+    1
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    0,
+    12,
+    0
+   ],
+   "to": [
+    0,
+    14,
+    0
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 500
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamemode creative @p",
+    "gamerule mob_griefing false",
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:ender_dragon -22.5 20 14.5 {DragonPhase:0,Rotation:[180f,0f],NoAI:1b}",
+    "summon minecraft:ender_dragon -11.5 20 14.5 {DragonPhase:0,Rotation:[180f,0f],NoAI:1b}",
+    "summon minecraft:ender_dragon -0.5 20 14.5 {DragonPhase:0,Rotation:[180f,0f],NoAI:1b}",
+    "summon minecraft:ender_dragon 10.5 20 14.5 {DragonPhase:0,Rotation:[180f,0f],NoAI:1b}",
+    "summon minecraft:ender_dragon 21.5 20 14.5 {DragonPhase:0,Rotation:[180f,0f],NoAI:1b}",
+    "summon minecraft:ender_dragon -22.5 20 28.5 {DragonPhase:0,Rotation:[180f,0f],NoAI:1b}",
+    "summon minecraft:ender_dragon -11.5 20 28.5 {DragonPhase:0,Rotation:[180f,0f],NoAI:1b}",
+    "summon minecraft:ender_dragon -0.5 20 28.5 {DragonPhase:0,Rotation:[180f,0f],NoAI:1b}",
+    "summon minecraft:ender_dragon 10.5 20 28.5 {DragonPhase:0,Rotation:[180f,0f],NoAI:1b}",
+    "summon minecraft:ender_dragon 21.5 20 28.5 {DragonPhase:0,Rotation:[180f,0f],NoAI:1b}"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "execute as @e[type=minecraft:ender_dragon] run data merge entity @s {Health:0f}"
+   ]
+  }
+ ],
+ "loose": true,
+ "settle": 30,
+ "received_wire": true,
+ "play_packets": true,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "gamerule mob_griefing true",
+  "gamemode survival @p"
+ ]
+}
