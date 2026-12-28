@@ -1755,10 +1755,12 @@ impl NameTags {
                     continue;
                 }
             }
+            let place = world.place_of(entity);
             let feet = scene
                 .motions
                 .sample(entity.id)
-                .map_or(entity.position, |pose| pose.position);
+                .filter(|_| place == entity.position)
+                .map_or(place, |pose| pose.position);
             let feet = DVec3::from_array(feet);
             let range = if sneaking {
                 SNEAKING_NAME_TAG_RANGE
@@ -1770,7 +1772,7 @@ impl NameTags {
                 continue;
             }
             let reach = (scene.reach)(entity, kind);
-            if DVec3::from_array(entity.position).distance_squared(eye) >= reach * reach {
+            if DVec3::from_array(place).distance_squared(eye) >= reach * reach {
                 continue;
             }
             let person = matches!(kind, PLAYER | MANNEQUIN);

@@ -9,6 +9,7 @@ use mako_render::{
     rgba,
 };
 use mako_world_v774::Entity;
+use mako_world_v774::hanging::Hanging;
 use mako_world_v774::sizes::{entity_size, eye_fraction, is_living};
 
 use crate::v774_server_hud::entity_height;
@@ -104,7 +105,11 @@ pub fn box_shown(entity: &Entity, spectator: bool, distance: f64, range: f64) ->
 
 /// The box of `entity` from its feet, `None` for one without a size (a display, a marker stand),
 /// of which only the arrow shows.
-fn extent(kind: &str, entity: &Entity, painting: (f32, f32)) -> Option<(DVec3, DVec3)> {
+fn extent(kind: &str, entity: &Entity, hanging: Option<Hanging>) -> Option<(DVec3, DVec3)> {
+    if let Some(Hanging { place, min, max }) = hanging {
+        let place = DVec3::from(place);
+        return Some((DVec3::from(min) - place, DVec3::from(max) - place));
+    }
     let short = kind.strip_prefix("minecraft:").unwrap_or(kind);
     let around = |width: f64, height: f64| {
         let half = DVec3::new(width / 2.0, 0.0, width / 2.0);
@@ -112,26 +117,13 @@ fn extent(kind: &str, entity: &Entity, painting: (f32, f32)) -> Option<(DVec3, D
     };
     match short {
         "block_display" | "item_display" | "text_display" => None,
-        "interaction" | "item_frame" | "glow_item_frame" => {
+        "interaction" => {
             let target = PickTarget::from_entity(kind, entity, [0.0; 3], None)?;
             let b = target.bounds;
             Some((
                 DVec3::new(b.min_x, b.min_y, b.min_z),
                 DVec3::new(b.max_x, b.max_y, b.max_z),
             ))
-        }
-        "painting" => {
-            let (width, height) = (f64::from(painting.0), f64::from(painting.1));
-            let sideways = matches!(
-                entity.metadata.get(&8),
-                Some(EntityDataValue::Direction(4 | 5))
-            );
-            let half = if sideways {
-                DVec3::new(0.0625, height, width) / 2.0
-            } else {
-                DVec3::new(width, height, 0.0625) / 2.0
-            };
-            Some((-half, half))
         }
         "area_effect_cloud" => {
             let radius = match entity.metadata.get(&8) {
@@ -155,8 +147,8 @@ pub struct Boxed<'a> {
     pub kind: &'a str,
     pub entity: &'a Entity,
     pub feet: [f64; 3],
-    /// Width and height of a painting.
-    pub painting: (f32, f32),
+    /// The box of a frame, painting or knot.
+    pub hanging: Option<Hanging>,
 }
 
 pub fn hitboxes<'a>(boxes: &mut Boxes, view: &LineView, shown: impl Iterator<Item = Boxed<'a>>) {
@@ -164,7 +156,7 @@ pub fn hitboxes<'a>(boxes: &mut Boxes, view: &LineView, shown: impl Iterator<Ite
     for boxed in shown {
         let Boxed { kind, entity, .. } = boxed;
         let feet = DVec3::from_array(boxed.feet) - origin;
-        let extent = extent(kind, entity, boxed.painting);
+        let extent = extent(kind, entity, boxed.hanging);
         let height = extent.map_or(0.0, |(low, high)| high.y - low.y);
         let eye = (feet + DVec3::Y * eyes(kind, height)).as_vec3();
         if let Some((low, high)) = extent {
@@ -239,6 +231,7 @@ pub fn begin(boxes: &mut Boxes, origin: IVec3) {
 #[cfg(test)]
 mod tests {
     use mako_protocol::v774::entities::{LpVec3, clientbound::SpawnEntity};
+    use mako_world_v774::RegistryLookups;
     use mako_world_v774::entities::EntityStore;
 
     use super::*;
@@ -290,7 +283,7 @@ mod tests {
 
     #[test]
     fn only_the_arrow_shows_of_things_without_a_size() {
-        let none = (0.0, 0.0);
+        let none = None;
         let plain = entity(vec![]);
         for kind in ["text_display", "item_display", "block_display"] {
             assert!(extent(&format!("minecraft:{kind}"), &plain, none).is_none());
@@ -306,13 +299,14 @@ mod tests {
             (8, EntityDataValue::Float(1.0)),
             (9, EntityDataValue::Float(1.5)),
         ];
-        let (low, high) = extent("minecraft:interaction", &entity(sides), (0.0, 0.0)).unwrap();
+        let (low, high) = extent("minecraft:interaction", &entity(sides), None).unwrap();
         assert_eq!(
             (low, high),
             (DVec3::new(-0.5, 0.0, -0.5), DVec3::new(0.5, 1.5, 0.5))
         );
         let west = entity(vec![(8, EntityDataValue::Direction(4))]);
-        let (low, high) = extent("minecraft:painting", &west, (2.0, 1.0)).unwrap();
-        assert_eq!(high - low, DVec3::new(0.0625, 1.0, 2.0));
+        let hanging = Hanging::of("minecraft:painting", &RegistryLookups::empty(), &west);
+        let (low, high) = extent("minecraft:painting", &west, hanging).unwrap();
+        assert_eq!(high - low, DVec3::new(0.0625, 1.0, 1.0));
     }
 }

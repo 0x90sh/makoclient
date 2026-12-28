@@ -47,6 +47,7 @@ use mako_render::{
     Camera, CloudSettings, DayClock, EarlyGpu, Renderer, SkyState, TerrainSettings, WeatherView,
 };
 use mako_world::SectionPos;
+use mako_world_v774::hanging::Hanging;
 use mako_world_v774::registry::REGISTRY_DIALOG;
 use mako_world_v774::{
     BlockRegistry, BlockState, Dimension, InventoryState, ItemRegistry, MenuKind, MotionEvent,
@@ -3716,6 +3717,7 @@ impl Game {
                         self.world
                             .registries
                             .set_names("minecraft:entity_type", &shots.entity_type_names());
+                        self.world.registries.set_paintings(&shots.paintings());
                         for (registry, names) in [
                             (
                                 "minecraft:cat_variant",
@@ -5170,7 +5172,7 @@ impl Game {
         self.world
             .entities
             .get(entity_id)
-            .map(|entity| entity.position)
+            .map(|entity| self.world.place_of(entity))
     }
 
     fn before_correction(&self) -> ([f64; 3], Correction) {
@@ -6217,12 +6219,14 @@ impl Game {
                         kind: "minecraft:player",
                         entity,
                         feet: self.local.feet(),
-                        painting: (0.0, 0.0),
+                        hanging: None,
                     });
                 let own_id = self.local.entity_id();
                 let others = self.world.entities.iter().filter_map(|entity| {
                     let kind = self.world.entity_name(entity.id)?;
-                    let away = DVec3::from_array(entity.position).distance(eye);
+                    let hanging = Hanging::of(kind, &self.world.registries, entity);
+                    let feet = hanging.map_or(entity.position, |hanging| hanging.place);
+                    let away = DVec3::from_array(feet).distance(eye);
                     let drawn = entity.id != own_id && self.entities.watched != Some(entity.id);
                     let range = self.entities.draw_reach(&self.world, entity, kind);
                     let info = self.world.players.get(entity.uuid);
@@ -6231,8 +6235,8 @@ impl Game {
                         || v774_debug_world::Boxed {
                             kind,
                             entity,
-                            feet: entity.position,
-                            painting: self.entities.painting_size(&self.world, entity),
+                            feet,
+                            hanging,
                         },
                     )
                 });
@@ -6611,7 +6615,7 @@ impl Game {
                 &self.world,
                 [eye.x, eye.y, eye.z],
                 f64::from(self.render_distance) * 16.0 + 16.0,
-                &mut |path| files.read(path),
+                &mut |path| files.packed(|jar| jar.read(path).ok()),
             );
             self.entities.prepare_trims(
                 &self.world,
@@ -8531,6 +8535,7 @@ impl Game {
         // The workers still build from the old models. The caller marks the world again.
         self.forget_meshes();
         self.hand.forget_items();
+        self.entities.forget_hanging_pictures();
         self.sounds.reload(stack);
         let locale = v774_settings::locale(&self.options);
         let lang = if locale == "en_us" {
