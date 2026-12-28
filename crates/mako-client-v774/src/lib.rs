@@ -107,6 +107,7 @@ mod v774_shots_items;
 mod v774_shots_snbt;
 pub mod v774_sight;
 pub mod v774_sign_text;
+pub mod v774_social;
 pub mod v774_sounds;
 pub mod v774_special_items;
 pub mod v774_spectator_menu;

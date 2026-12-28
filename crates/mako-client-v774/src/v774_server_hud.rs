@@ -547,11 +547,23 @@ impl TabHeads {
         (x, y): (f32, f32),
         alpha: f32,
     ) -> bool {
+        self.draw_sized(ui, uuid, properties, (x, y, 12.0), alpha)
+    }
+
+    /// The same face, `size` across.
+    pub fn draw_sized(
+        &self,
+        ui: &mut Ui,
+        uuid: u128,
+        properties: &[ProfileProperty],
+        (x, y, size): (f32, f32, f32),
+        alpha: f32,
+    ) -> bool {
         let (missing, head) = self.head(uuid, properties, true);
         let tint = [1.0, 1.0, 1.0, alpha];
-        ui.sprite(x, y, 12.0, 12.0, head.face, tint);
+        ui.sprite(x, y, size, size, head.face, tint);
         if let Some(hat) = head.hat {
-            ui.sprite(x, y, 12.0, 12.0, hat, tint);
+            ui.sprite(x, y, size, size, hat, tint);
         }
         missing.is_some()
     }

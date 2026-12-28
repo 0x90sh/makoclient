@@ -465,9 +465,16 @@ pub enum Sprite {
     WidgetTabSelected,
     GameModeSlot,
     GameModeSelection,
+    SocialPanel,
+    MuteButton,
+    MuteButtonHighlighted,
+    UnmuteButton,
+    UnmuteButtonHighlighted,
+    ReportButtonDisabled,
+    SearchIcon,
 }
 
-const SPRITES: [(&str, u32, u32); 231] = [
+const SPRITES: [(&str, u32, u32); 238] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -735,6 +742,13 @@ const SPRITES: [(&str, u32, u32); 231] = [
     ("widget/tab_selected", 130, 24),
     ("gamemode_switcher/slot", 26, 26),
     ("gamemode_switcher/selection", 26, 26),
+    ("social_interactions/background", 236, 34),
+    ("social_interactions/mute_button", 20, 20),
+    ("social_interactions/mute_button_highlighted", 20, 20),
+    ("social_interactions/unmute_button", 20, 20),
+    ("social_interactions/unmute_button_highlighted", 20, 20),
+    ("social_interactions/report_button_disabled", 20, 20),
+    ("icon/search", 12, 12),
 ];
 
 const TEXTURES: &str = "assets/minecraft/textures/";

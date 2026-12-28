@@ -34,10 +34,15 @@ impl Hosted {
         self.owner
     }
 
+    /// What this world is called in the list of LAN worlds and over its player list.
+    pub fn motd(&self, player: &str) -> String {
+        format!("{player} - {}", self.name)
+    }
+
     /// Lets others from the network in on `port`, where the list of LAN worlds shows this one as
     /// `<player> - <world>`.
     pub fn open_to_lan(&mut self, player: &str, guests: Guests, port: u16) -> Result<()> {
-        let motd = format!("{player} - {}", self.name);
+        let motd = self.motd(player);
         self.door = Some(
             self.host
                 .open_to_lan(HostConfig::lan(port), guests, &motd)

@@ -136,6 +136,7 @@ use crate::v774_settings::{self, ModernBind, Setting};
 use crate::v774_shots::GameInput;
 use crate::v774_sight::medium_at;
 use crate::v774_sign_text::{SignScene, SignTexts};
+use crate::v774_social::{Person, SocialAction, SocialScreen};
 use crate::v774_sounds::Sounds;
 use crate::v774_spectator_menu::SpectatorMenu;
 use crate::v774_spectator_view::{Watched, eye_height};
@@ -1141,6 +1142,9 @@ pub struct Game {
     recipe_book: RecipeBookUi,
     server_screens: crate::v774_server_screens::ServerScreens,
     advancements: crate::v774_advancements::Advancements,
+    social: Option<SocialScreen>,
+    /// The player list the Social Interactions screen shows.
+    social_players: u64,
     sounds: Sounds,
     saved_hotbars: SavedHotbars,
     chime: Chime,
@@ -1541,6 +1545,8 @@ impl Game {
             recipe_book: RecipeBookUi::new(),
             server_screens: crate::v774_server_screens::ServerScreens::new(),
             advancements: crate::v774_advancements::Advancements::default(),
+            social: None,
+            social_players: 0,
             sounds: Sounds::start_with(v774_packs::current_stack()),
             saved_hotbars: SavedHotbars::load(),
             chime: Chime::default(),
@@ -5996,6 +6002,7 @@ impl Game {
                 self.death.screen_open(),
                 self.server_screens.is_open(),
                 self.advancements.is_open(),
+                self.social.is_some(),
                 self.consent.is_some(),
                 self.pack_screen.is_some(),
                 self.debug_options.is_some(),
@@ -7358,6 +7365,9 @@ impl Game {
                 &self.assets.items,
                 &mut resolve,
             );
+            if self.social.is_some() && self.social_players != self.world.players.generation() {
+                self.fill_social();
+            }
             if self.advancements.needs_icons() {
                 let lookups = &self.world.registries;
                 let items = &self.assets.items;
@@ -8244,6 +8254,22 @@ impl Game {
                 .draw(ui, self.local.hardcore(), cursor, self.chat.lang());
             self.advancements
                 .draw(ui, cursor, self.chat.lang(), &self.assets.containers);
+            if let Some(social) = &self.social {
+                let heads = &self.server_hud.heads;
+                let entities = &mut self.entities;
+                social.draw(
+                    ui,
+                    cursor,
+                    self.chat.lang(),
+                    &self.assets.containers,
+                    &mut |ui, person, at| {
+                        let place = (at.x, at.y, at.w);
+                        if heads.draw_sized(ui, person.uuid, &person.properties, place, 1.0) {
+                            entities.request_skin(person.uuid, &person.properties);
+                        }
+                    },
+                );
+            }
             self.server_screens
                 .draw(ui, cursor, self.chat.lang(), now, &self.assets.containers);
             if let Some(item) = self.server_screens.hovered_item(cursor) {
@@ -8456,7 +8482,8 @@ impl Game {
                                 || self.pack_screen.is_some()
                                 || self.debug_options.is_some()
                                 || self.server_screens.wants_blur()
-                                || self.advancements.wants_blur())),
+                                || self.advancements.wants_blur()
+                                || self.social.is_some())),
             );
             if let Some(look) = menu_look.or(screen_look) {
                 gfx.renderer.set_background_look(look);
@@ -10552,6 +10579,7 @@ impl Game {
             || self.inventory_open
             || self.death.screen_open()
             || self.advancements.is_open()
+            || self.social.is_some()
             || self.server_screens.is_open()
             || self.worlds.is_some()
             || self.consent.is_some()
@@ -10739,6 +10767,7 @@ impl Game {
 
     fn make_room(&mut self) {
         self.close_advancements();
+        self.social = None;
         self.close_mod_menu();
         self.close_inventory();
         if self.pause.is_open() {
@@ -10791,6 +10820,48 @@ impl Game {
         // A dialog the chat opened leads back to it (`1.21.11-chat-clicks`).
         if out.closed && !self.chat.is_open() && !self.pause.come_back() {
             self.set_grab(true);
+        }
+    }
+
+    fn open_social(&mut self, from_pause: bool) {
+        self.screen_opened();
+        self.social = Some(SocialScreen::new(from_pause));
+        self.fill_social();
+    }
+
+    /// Who is on the server, for the Social Interactions screen.
+    fn fill_social(&mut self) {
+        let Some(social) = &mut self.social else {
+            return;
+        };
+        self.social_players = self.world.players.generation();
+        let own = self.net.as_ref().map(|net| net.uuid);
+        let people = self.world.players.iter().map(|player| Person {
+            uuid: player.uuid,
+            name: player.name.clone(),
+            properties: player.properties.clone(),
+            own: own == Some(player.uuid),
+            hidden: self.chat.hides(player.uuid),
+        });
+        let here = match &self.hosted {
+            Some(world) => world.motd(&self.player.name),
+            None => self.target_name.clone(),
+        };
+        social.set_people(people.collect(), &here, self.chat.lang());
+    }
+
+    fn social_action(&mut self, action: SocialAction) {
+        match action {
+            SocialAction::None => {}
+            SocialAction::Hide(uuid, hidden) => self.chat.hide_player(uuid, hidden),
+            SocialAction::Close => {
+                let from_pause = self.social.take().is_some_and(|social| social.from_pause());
+                if from_pause {
+                    self.pause.open();
+                } else {
+                    self.set_grab(true);
+                }
+            }
         }
     }
 
@@ -11116,6 +11187,7 @@ impl Game {
             PauseAction::None => {}
             PauseAction::Resume => self.set_grab(true),
             PauseAction::Advancements => self.open_advancements(true),
+            PauseAction::PlayerReporting => self.open_social(true),
             PauseAction::ServerLinks => {
                 self.server_screens
                     .open_links(self.chat.lang(), Instant::now());
@@ -11663,6 +11735,12 @@ impl ApplicationHandler for Game {
                     let (_, cursor) = self.gui_geometry();
                     self.advancements.drag(cursor);
                 }
+                if self.social.is_some() {
+                    let (size, cursor) = self.gui_geometry();
+                    if let Some(social) = &mut self.social {
+                        social.drag(cursor, size);
+                    }
+                }
                 if self.pause.is_open() {
                     let (size, cursor) = self.gui_geometry();
                     let action = self.pause.drag(cursor, size, &mut self.options);
@@ -11704,6 +11782,11 @@ impl ApplicationHandler for Game {
                     }
                 } else if self.advancements.is_open() {
                     self.advancements.wheel(notches);
+                } else if self.social.is_some() {
+                    let (size, _) = self.gui_geometry();
+                    if let Some(social) = &mut self.social {
+                        social.wheel(notches, size);
+                    }
                 } else if self.server_screens.wants_blur() || self.server_screens.takes_wheel() {
                     let (size, _) = self.gui_geometry();
                     self.server_screens.scroll(notches, size);
@@ -11819,6 +11902,19 @@ impl ApplicationHandler for Game {
                     } else {
                         self.advancements.release();
                     }
+                    return;
+                }
+                if self.social.is_some() {
+                    let (size, cursor) = self.gui_geometry();
+                    let action = match &mut self.social {
+                        Some(social) if pressed => social.press(button, cursor, size),
+                        Some(social) => {
+                            social.release();
+                            SocialAction::None
+                        }
+                        None => SocialAction::None,
+                    };
+                    self.social_action(action);
                     return;
                 }
                 if self.server_screens.is_open() {
@@ -12012,6 +12108,22 @@ impl ApplicationHandler for Game {
                     }
                     return;
                 }
+                if let Some(social) = &mut self.social {
+                    if pressed {
+                        let bound = self.options.modern.bind(ModernBind::SocialInteractions);
+                        let action = if bound == Bind::Key(code) && !social.writes(code) {
+                            SocialAction::Close
+                        } else {
+                            let mods = Mods {
+                                shift: self.shift,
+                                ctrl: self.ctrl,
+                            };
+                            social.key(code, event.text.as_deref(), mods, size)
+                        };
+                        self.social_action(action);
+                    }
+                    return;
+                }
                 if self.server_screens.is_open() {
                     if pressed {
                         let out = self.server_screens.key(
@@ -12140,6 +12252,16 @@ impl ApplicationHandler for Game {
                 {
                     self.look.screen_key();
                     self.open_advancements(false);
+                    return;
+                }
+                if pressed
+                    && !event.repeat
+                    && self.options.modern.bind(ModernBind::SocialInteractions) == Bind::Key(code)
+                    && self.grabbed
+                    && self.net.is_some()
+                {
+                    self.look.screen_key();
+                    self.open_social(false);
                     return;
                 }
                 if pressed

@@ -1283,6 +1283,8 @@ pub struct ChatOverlay {
     /// Players with a chat session (a profile key): only their signatures can be verified, so
     /// only their messages can be deleted by signature.
     sessions: std::collections::HashSet<u128>,
+    /// Whose messages the Social Interactions screen hides.
+    hidden: std::collections::HashSet<u128>,
     messages: VecDeque<Message>,
     /// Player and disguised messages waiting for Chat Delay.
     delayed: VecDeque<Message>,
@@ -1324,6 +1326,7 @@ impl ChatOverlay {
             formats: Vec::new(),
             enforce_secure_chat: false,
             sessions: std::collections::HashSet::new(),
+            hidden: std::collections::HashSet::new(),
             messages: VecDeque::new(),
             delayed: VecDeque::new(),
             last_delayed_shown: None,
@@ -1564,8 +1567,21 @@ impl ChatOverlay {
         self.clipboard.set(text);
     }
 
+    pub fn hides(&self, player: u128) -> bool {
+        self.hidden.contains(&player)
+    }
+
+    pub fn hide_player(&mut self, player: u128, hide: bool) {
+        if hide {
+            self.hidden.insert(player);
+        } else {
+            self.hidden.remove(&player);
+        }
+    }
+
     pub fn player_chat(&mut self, chat: &PlayerChat, now: Instant) {
-        if chat.filter_mask == FilterMask::FullyFiltered
+        if self.hides(chat.sender)
+            || chat.filter_mask == FilterMask::FullyFiltered
             || self.look.visibility != ChatVisibility::Shown
         {
             return;
@@ -3701,6 +3717,18 @@ mod tests {
         overlay.player_chat(&filtered, now);
         draw(&mut overlay, &mut ui, now);
         assert_eq!(overlay.lines.len(), count);
+    }
+
+    #[test]
+    fn who_is_hidden_writes_nothing_into_the_chat() {
+        let mut overlay = ChatOverlay::new(lang());
+        let now = Instant::now();
+        overlay.hide_player(0, true);
+        overlay.player_chat(&player_chat("not for me"), now);
+        overlay.hide_player(0, false);
+        overlay.player_chat(&player_chat("back again"), now);
+        draw(&mut overlay, &mut Ui::new(), now);
+        assert_eq!(line_texts(&overlay), vec!["<Steve> back again".to_string()]);
     }
 
     #[test]

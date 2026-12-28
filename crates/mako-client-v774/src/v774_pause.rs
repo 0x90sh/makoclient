@@ -72,12 +72,6 @@ enum Widget {
     Quit,
 }
 
-impl Widget {
-    fn works(self) -> bool {
-        self != Self::PlayerReporting
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PauseAction {
     None,
@@ -85,6 +79,8 @@ pub enum PauseAction {
     Quit,
     /// The Advancements button.
     Advancements,
+    /// The Player Reporting button, which leads to the Social Interactions screen.
+    PlayerReporting,
     /// The Statistics button: send the request for the numbers.
     Statistics,
     /// Give Feedback or Report Bugs: open this page in the browser.
@@ -639,8 +635,7 @@ impl Pause {
             }
             Page::Main => {
                 if let Some(way) = Way::of(code, mods.shift) {
-                    let mut widgets = self.widgets(self.size);
-                    widgets.retain(|(widget, _)| widget.works());
+                    let widgets = self.widgets(self.size);
                     self.focus = step(&widgets, self.focus, way).or(self.focus);
                 } else if matches!(code, KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space)
                     && let Some(widget) = self.focus
@@ -789,9 +784,7 @@ impl Pause {
                 else {
                     return PauseAction::None;
                 };
-                if widget.works() {
-                    self.focus = Some(widget);
-                }
+                self.focus = Some(widget);
                 self.activate(widget, options)
             }
         }
@@ -812,6 +805,10 @@ impl Pause {
             Widget::Advancements => {
                 self.close();
                 PauseAction::Advancements
+            }
+            Widget::PlayerReporting => {
+                self.close();
+                PauseAction::PlayerReporting
             }
             Widget::ServerLinks => {
                 self.step_aside();
@@ -843,9 +840,7 @@ impl Pause {
                     commands: true,
                 })));
                 PauseAction::None
-            }
-            // Drawn greyed out: there is no reporting yet.
-            Widget::PlayerReporting => PauseAction::None,
+            } // Drawn greyed out: there is no reporting yet.
         }
     }
 
@@ -965,14 +960,7 @@ impl Pause {
                     .tr("menu.returnToMenu", "Save and Quit to Title"),
                 Widget::Quit => self.options.tr("menu.disconnect", "Disconnect"),
             };
-            draw_button(
-                ui,
-                rect,
-                label,
-                widget.works(),
-                widget.works() && hover,
-                TEXT,
-            );
+            draw_button(ui, rect, label, true, hover, TEXT);
         }
     }
 }

@@ -4,21 +4,22 @@
 
 use mako_protocol::v774::hud::clientbound::ProfileProperty;
 use mako_render::{Ui, Weight, rgb};
-use rustc_hash::FxHashSet;
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
+use crate::v774_chat::{FlatSpan, MARK_ITALIC};
 use crate::v774_containers::{ContainerTextures, Sprite};
 use crate::v774_edit::{Field, Mods};
 use crate::v774_focus::{Way, step};
 use crate::v774_options::{Lang, compose, draw_button, draw_text_at, shadowed};
+use crate::v774_server_hud::draw_spans;
 use crate::widgets::Rect;
 
 const WHITE: u32 = 0xffffff;
-const TEXT: u32 = 0xe0e0e0;
 const EDGE: u32 = 0xa0a0a0;
 const GRAY: u32 = 0xa8a8a8;
 const ROW: u32 = 0x4a4a4a;
+const HINT: u32 = 0xa8a8a8;
 const TEXT_SIZE: f32 = 8.0;
 const MAX_SEARCH: usize = 16;
 
@@ -38,6 +39,11 @@ const ROW_H: f32 = 32.0;
 const ROW_STEP: f32 = 36.0;
 const ROW_W: f32 = 216.0;
 const FACE: f32 = 24.0;
+
+/// The list under the search box, measured at a window 240 high.
+fn list_height(height: f32) -> f32 {
+    height - 160.0
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -72,8 +78,6 @@ pub enum SocialAction {
     Close,
     /// The chat hides or shows this player's messages from now on.
     Hide(u128, bool),
-    /// Manage with Microsoft account.
-    Account,
 }
 
 #[derive(Debug)]
@@ -140,7 +144,10 @@ impl SocialScreen {
         people.sort_by_cached_key(|person| (!person.own, person.name.to_lowercase()));
         let count = people.len().to_string();
         let (key, english) = if people.len() == 1 {
-            ("gui.socialInteractions.server_label.single", "%s - %s player")
+            (
+                "gui.socialInteractions.server_label.single",
+                "%s - %s player",
+            )
         } else {
             (
                 "gui.socialInteractions.server_label.multiple",
@@ -210,7 +217,10 @@ impl SocialScreen {
     fn spots(&self, size: (f32, f32)) -> Vec<(Spot, Rect)> {
         let centre = (size.0 / 2.0).floor();
         let mut spots = Vec::with_capacity(self.shown.len() + 6);
-        for (index, tab) in [Tab::All, Tab::Hidden, Tab::Blocked].into_iter().enumerate() {
+        for (index, tab) in [Tab::All, Tab::Hidden, Tab::Blocked]
+            .into_iter()
+            .enumerate()
+        {
             let x = centre - 110.0 + index as f32 * TAB_STEP;
             spots.push((Spot::Tab(tab), Rect::new(x, TABS_Y, TAB_W, BUTTON_H)));
         }
@@ -287,9 +297,9 @@ impl SocialScreen {
                 self.sift();
                 return action;
             }
-            Spot::Account => return SocialAction::Account,
             Spot::Done => return SocialAction::Close,
-            Spot::Search => {}
+            // The real button opens a web page; which one is not measured.
+            Spot::Search | Spot::Account => {}
         }
         SocialAction::None
     }
@@ -347,6 +357,84 @@ impl SocialScreen {
         (track.h * track.h / (track.h + most)).floor().max(32.0)
     }
 
+    fn draw_search(&self, ui: &mut Ui, textures: &ContainerTextures, hint: &str) {
+        let field = Self::search_box(ui.size());
+        if let Some(src) = textures.sprite(Sprite::SearchIcon) {
+            ui.sprite(field.x - 14.0, field.y + 2.0, 12.0, 12.0, src, rgb(WHITE));
+        }
+        let focused = self.focus == Some(Spot::Search);
+        let edge = if focused { WHITE } else { EDGE };
+        ui.rect(field.x, field.y, field.w, field.h, rgb(edge), 0.0);
+        let (x, y) = (field.x + 1.0, field.y + 1.0);
+        ui.rect(x, y, field.w - 2.0, field.h - 2.0, rgb(0), 0.0);
+        let text = (field.x + 4.0, field.y + 3.0);
+        if self.search.text().is_empty() && !focused {
+            let span = FlatSpan {
+                events: None,
+                text: hint.into(),
+                color: HINT,
+                bold: false,
+                marks: MARK_ITALIC,
+            };
+            draw_spans(ui, text, &[span], 1.0, true);
+        } else {
+            let place = (text.0, text.1, field.w - 8.0, 11.0);
+            self.search.draw(ui, place, WHITE, 0, focused);
+        }
+    }
+
+    fn draw_rows(
+        &self,
+        ui: &mut Ui,
+        cursor: (f32, f32),
+        textures: &ContainerTextures,
+        face: &mut dyn FnMut(&mut Ui, &Person, Rect),
+    ) {
+        let size = ui.size();
+        let list = Self::list(size);
+        let clip = ui.narrow_clip((list.x, list.y, list.w, list.h));
+        for (index, person) in self.shown.iter().enumerate() {
+            let person = &self.people[*person];
+            let row = self.row(size, index);
+            if row.y + row.h <= list.y || row.y >= list.y + list.h {
+                continue;
+            }
+            ui.rect(row.x, row.y, row.w, row.h, rgb(ROW), 0.0);
+            face(ui, person, Rect::new(row.x + 4.0, row.y + 4.0, FACE, FACE));
+            shadowed(ui, row.x + 32.0, row.y + 11.0, &person.name, WHITE);
+            if person.own {
+                continue;
+            }
+            let hide = Self::hide_button(row);
+            let lit = list.contains(cursor) && hide.contains(cursor)
+                || self.focus == Some(Spot::Hide(index));
+            let sprite = match (person.hidden, lit) {
+                (false, false) => Sprite::MuteButton,
+                (false, true) => Sprite::MuteButtonHighlighted,
+                (true, false) => Sprite::UnmuteButton,
+                (true, true) => Sprite::UnmuteButtonHighlighted,
+            };
+            for (rect, sprite) in [
+                (hide, sprite),
+                (Self::report_button(row), Sprite::ReportButtonDisabled),
+            ] {
+                if let Some(src) = textures.sprite(sprite) {
+                    ui.sprite(rect.x, rect.y, rect.w, rect.h, src, rgb(WHITE));
+                }
+            }
+        }
+        ui.restore_clip(clip);
+        let most = self.most_scroll(size);
+        if most > 0.0 {
+            let track = Self::track(size);
+            let thumb = Self::thumb(track, most);
+            let top = track.y + (self.scroll / most * (track.h - thumb)).floor();
+            ui.rect(track.x, track.y, track.w, track.h, rgb(0), 0.0);
+            ui.rect(track.x, top, track.w, thumb, rgb(0x808080), 0.0);
+            ui.rect(track.x, top, track.w - 1.0, thumb - 1.0, rgb(0xc0c0c0), 0.0);
+        }
+    }
+
     pub fn draw(
         &self,
         ui: &mut Ui,
@@ -359,15 +447,21 @@ impl SocialScreen {
         let tr = |key: &str, english: &'static str| {
             lang.get(key).map_or(english, String::as_str).to_owned()
         };
-        draw_text_at(ui, TITLE_Y, &tr("gui.socialInteractions.title", "Social Interactions"), WHITE);
+        draw_text_at(
+            ui,
+            TITLE_Y,
+            &tr("gui.socialInteractions.title", "Social Interactions"),
+            WHITE,
+        );
         let list = Self::list(size);
         shadowed(ui, list.x - 3.0, LABEL_Y, &self.label, WHITE);
         let panel = Rect::new(list.x - 8.0, PANEL_Y, PANEL.0, list.h + 32.0);
         if let Some(src) = textures.sprite(Sprite::SocialPanel) {
             draw_panel(ui, src, panel);
         }
-        self.draw_search(ui, size, textures, &tr("gui.socialInteractions.search_hint", "Search..."));
-        self.draw_rows(ui, cursor, size, textures, face);
+        let hint = tr("gui.socialInteractions.search_hint", "Search...");
+        self.draw_search(ui, textures, &hint);
+        self.draw_rows(ui, cursor, textures, face);
         for (spot, rect) in self.spots(size) {
             let lit = rect.contains(cursor) || self.focus == Some(spot);
             let (key, english) = match spot {
@@ -382,7 +476,7 @@ impl SocialScreen {
                 Spot::Search | Spot::Hide(_) => continue,
             };
             let label = tr(key, english);
-            draw_button(ui, rect, &label, true, lit, TEXT);
+            draw_button(ui, rect, &label, true, lit, WHITE);
             if spot == Spot::Tab(self.tab) {
                 let width = ui.text_width(&label, TEXT_SIZE, Weight::Regular);
                 let x = rect.x + (rect.w / 2.0).floor() - (width / 2.0).floor();
@@ -396,11 +490,117 @@ impl SocialScreen {
                     "Couldn't find any players with that name",
                 )
             } else if self.tab == Tab::Hidden {
-                ("gui.socialInteractions.empty_hidden", "No players hidden in chat")
+                (
+                    "gui.socialInteractions.empty_hidden",
+                    "No players hidden in chat",
+                )
             } else {
-                ("gui.socialInteractions.empty_blocked", "No blocked players in chat")
+                (
+                    "gui.socialInteractions.empty_blocked",
+                    "No blocked players in chat",
+                )
             };
-            draw_text_at(ui, list.y + (list.h / 2.0).floor() - 8.0, &tr(key, english), GRAY);
+            draw_text_at(
+                ui,
+                list.y + (list.h / 2.0).floor() - 8.0,
+                &tr(key, english),
+                GRAY,
+            );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The window of the recording, in GUI pixels.
+    const SIZE: (f32, f32) = (427.0, 240.0);
+    const LEFT: MouseButton = MouseButton::Left;
+
+    fn person(uuid: u128, name: &str) -> Person {
+        Person {
+            uuid,
+            name: name.into(),
+            properties: Vec::new(),
+            own: uuid == 1,
+            hidden: false,
+        }
+    }
+
+    fn screen(names: &[&str]) -> SocialScreen {
+        let mut screen = SocialScreen::new(false);
+        let people = names.iter().zip(1..).map(|(name, id)| person(id, name));
+        screen.set_people(people.collect(), "A server", &Lang::new());
+        screen
+    }
+
+    fn names(screen: &SocialScreen) -> Vec<&str> {
+        let name = |index: &usize| screen.people[*index].name.as_str();
+        screen.shown.iter().map(name).collect()
+    }
+
+    fn write(screen: &mut SocialScreen, text: &str) {
+        for letter in text.chars() {
+            let typed = letter.to_string();
+            screen.key(KeyCode::KeyA, Some(&typed), Mods::default(), SIZE);
+        }
+    }
+
+    #[test]
+    fn the_own_player_comes_first_and_the_line_counts_everybody() {
+        let screen = screen(&["MakoOracle", "Steve", "Alex"]);
+        assert_eq!(names(&screen), ["MakoOracle", "Alex", "Steve"]);
+        assert_eq!(screen.label, "A server - 3 players");
+        assert_eq!(self::screen(&["MakoOracle"]).label, "A server - 1 player");
+    }
+
+    #[test]
+    fn the_search_box_has_the_focus_and_sifts_the_list() {
+        let mut screen = screen(&["MakoOracle", "Steve", "Alex"]);
+        write(&mut screen, "aLE");
+        assert_eq!(names(&screen), ["Alex"]);
+        write(&mut screen, "z");
+        assert!(names(&screen).is_empty());
+    }
+
+    #[test]
+    fn a_hidden_player_moves_to_the_second_tab() {
+        let mut screen = screen(&["MakoOracle", "Steve", "Alex"]);
+        // Recorded: the button of the second row at 273..293 x 134..154, the first row has none.
+        assert_eq!(screen.press(LEFT, (283.0, 108.0), SIZE), SocialAction::None);
+        let hide = screen.press(LEFT, (283.0, 144.0), SIZE);
+        assert_eq!(hide, SocialAction::Hide(3, true));
+        assert_eq!(screen.press(LEFT, (213.0, 55.0), SIZE), SocialAction::None);
+        assert_eq!(names(&screen), ["Alex"]);
+        let show = screen.press(LEFT, (283.0, 108.0), SIZE);
+        assert_eq!(show, SocialAction::Hide(3, false));
+        assert!(names(&screen).is_empty());
+    }
+
+    #[test]
+    fn the_list_scrolls_only_as_far_as_it_goes() {
+        let mut screen = screen(&["MakoOracle", "Steve", "Alex"]);
+        let track = SocialScreen::track(SIZE);
+        assert_eq!((track.x, track.y, track.h), (331.0, 88.0, 80.0));
+        let most = screen.most_scroll(SIZE);
+        assert_eq!(SocialScreen::thumb(track, most), 57.0);
+        screen.wheel(-100, SIZE);
+        assert_eq!(screen.scroll, most);
+        screen.wheel(100, SIZE);
+        assert_eq!(screen.scroll, 0.0);
+        // What the list cuts off can't be clicked: the third row starts at 164, its button at 170.
+        assert_eq!(screen.press(LEFT, (283.0, 172.0), SIZE), SocialAction::None);
+    }
+
+    #[test]
+    fn escape_and_done_close_it() {
+        let mut screen = screen(&["MakoOracle"]);
+        let escape = screen.key(KeyCode::Escape, None, Mods::default(), SIZE);
+        assert_eq!(escape, SocialAction::Close);
+        assert_eq!(
+            screen.press(LEFT, (213.0, 224.0), SIZE),
+            SocialAction::Close
+        );
     }
 }
