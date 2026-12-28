@@ -8,15 +8,17 @@
 
 use glam::{Mat4, Vec3};
 use mako_assets::Image;
+use mako_render::v774::entities::gui_shade;
 use mako_render::v774::mob_models::{ArmourPiece, MAX_PARTS, MobPose, MobQuad, mob_model};
 
 /// The GUI pixels the picture covers, and the picture's pixels per GUI pixel.
 pub const WIDTH: u32 = 56;
 pub const HEIGHT: u32 = 80;
 pub const DETAIL: u32 = 4;
-/// The stand's feet in the picture (GUI pixels) and the size of a block (GUI pixels), measured
-/// on the real frame (the stand is about 44 pixels tall on screen at GUI scale 2).
-const FEET: (f32, f32) = (28.0, 68.0);
+/// The stand's feet in the picture (GUI pixels) and the size of a block (GUI pixels). With the
+/// turn and tilt below and the stand's default pose, 4 of the 2096 pixels of the real stand's
+/// outline are off (oracle run 52209611086, `smithing_template_ticks`).
+const FEET: (f32, f32) = (29.0, 67.0);
 const BLOCK: f32 = 25.0;
 /// The stand turned by this much and seen from this far above (degrees).
 const YAW: f32 = 30.0;
@@ -114,11 +116,7 @@ pub fn render_with(
     let Some(model) = mob_model("minecraft:armor_stand") else {
         return canvas.into_image();
     };
-    // The preview's arms hang with no forward swing, only the outward turn of the stand's default
-    // pose: fitted on the real smithing frame (3.36 / 7.14 with the default pose, 3.06 / 6.20 here).
     let mut poses = mako_render::v774::mob_models::DEFAULT_STAND_POSES;
-    poses[3] = [0.0, 0.0, 10.0];
-    poses[2] = [0.0, 0.0, -10.0];
     if let Some(a) = ARMS.lock().ok().and_then(|arms| *arms) {
         poses[3] = [a[0], a[1], a[2]];
         poses[2] = [a[3], a[4], a[5]];
@@ -143,7 +141,7 @@ pub fn render_with(
         if quad.part == "base_plate" {
             continue;
         }
-        canvas.draw(quad, stand, [64.0, 64.0], &place, &tilt);
+        canvas.draw(quad, stand, [64.0, 64.0], &place, &tilt, false);
     }
     let mut armour = Vec::new();
     for (layer, item) in worn.iter().enumerate() {
@@ -151,7 +149,7 @@ pub fn render_with(
         // further layer (leather overlay, trim) sits a hair above the one below.
         if model.armour_quads(&mats, item.piece, layer as f32 * 0.002, &mut armour) {
             for quad in &armour {
-                canvas.draw(quad, item.texture, [64.0, 32.0], &place, &tilt);
+                canvas.draw(quad, item.texture, [64.0, 32.0], &place, &tilt, true);
             }
         }
     }
@@ -181,13 +179,16 @@ impl Canvas {
         tex_size: [f32; 2],
         place: &Mat4,
         tilt: &Mat4,
+        both_sides: bool,
     ) {
         let normal = tilt.transform_vector3(quad.normal);
-        // Faces turned away from the viewer (who looks along -z) are not drawn.
-        if normal.z <= 0.0 {
+        // Of a face turned away from the viewer (who looks along -z) only armour shows the inside:
+        // behind the neck (oracle run 52309525330).
+        if normal.z <= 0.0 && !both_sides {
             return;
         }
-        let shade = shade(normal);
+        // The screen's y runs down.
+        let shade = gui_shade(Vec3::new(normal.x, -normal.y, normal.z));
         let p: [Vec3; 4] = std::array::from_fn(|i| place.transform_point3(quad.corners[i]));
         for tri in [[0, 1, 2], [0, 2, 3]] {
             self.triangle(
@@ -273,14 +274,6 @@ impl Canvas {
     }
 }
 
-/// The light of a face in the GUI: two lights from above and the front, over a dim ambient.
-fn shade(normal: Vec3) -> f32 {
-    let first = Vec3::new(0.2, 1.0, 0.7).normalize();
-    let second = Vec3::new(-0.2, 1.0, 0.7).normalize();
-    let light = normal.dot(first).max(0.0).max(normal.dot(second).max(0.0));
-    (0.4 + 0.6 * light).min(1.0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -330,6 +323,54 @@ mod tests {
         let opaque = picture.rgba.chunks(4).filter(|px| px[3] == 255).count();
         assert!(opaque > 500, "{opaque}");
         assert!(opaque < (WIDTH * HEIGHT * DETAIL * DETAIL) as usize / 2);
+    }
+
+    /// The edges of the real stand (oracle run 52209611086, `smithing_template_ticks`), in GUI
+    /// pixels of the picture; a window pixel there is half of one.
+    #[test]
+    fn the_bare_stand_fills_the_recorded_place() {
+        let wood = Image {
+            width: 64,
+            height: 64,
+            rgba: [200, 160, 90, 255].repeat(64 * 64),
+        };
+        let picture = render(&wood, &[]);
+        let texels = picture.rgba.chunks(4).enumerate();
+        let (mut low, mut high) = ([f32::MAX; 2], [f32::MIN; 2]);
+        for (at, _) in texels.filter(|(_, texel)| texel[3] == 255) {
+            let at = at as u32;
+            for (axis, texel) in [at % picture.width, at / picture.width]
+                .into_iter()
+                .enumerate()
+            {
+                low[axis] = low[axis].min(texel as f32 / DETAIL as f32);
+                high[axis] = high[axis].max((texel + 1) as f32 / DETAIL as f32);
+            }
+        }
+        for (ours, real) in low.into_iter().chain(high).zip([14.5, 23.5, 40.0, 67.0]) {
+            assert!((ours - real).abs() <= 0.5, "{low:?} {high:?}");
+        }
+    }
+
+    /// Behind the neck the inside of a chestplate's back is seen (oracle run 52309525330).
+    #[test]
+    fn a_chestplate_shows_its_inside_behind_the_neck() {
+        let plain = |rgba: [u8; 4], height: u32| Image {
+            width: 64,
+            height,
+            rgba: rgba.repeat(64 * height as usize),
+        };
+        let metal = plain([0, 0, 255, 255], 32);
+        let chest = Worn {
+            piece: ArmourPiece::Chest,
+            texture: &metal,
+        };
+        let picture = render(&plain([255, 0, 0, 255], 64), &[chest]);
+        // Right of the post, above the front edge of the shoulders.
+        let (x, y) = (34 * DETAIL, 30 * DETAIL + 2);
+        let at = ((y * picture.width + x) * 4) as usize;
+        assert_eq!(picture.rgba[at + 3], 255, "nothing there");
+        assert!(picture.rgba[at + 2] > 0 && picture.rgba[at] == 0);
     }
 
     /// Prints bare stands for several turns (raw RGBA in base64) to fit the view offline.
