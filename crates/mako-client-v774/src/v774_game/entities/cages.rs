@@ -231,7 +231,7 @@ fn spawn(
         name == "minecraft:item",
         data.and_then(|data| stack(data.get("Item")?, registries)),
     ) {
-        let value = EntityDataValue::ItemStack(item);
+        let value = EntityDataValue::ItemStack(Box::new(item));
         entries.push(EntityDataEntry { index: 8, value });
     }
     mobs.apply_metadata(&SetEntityData {

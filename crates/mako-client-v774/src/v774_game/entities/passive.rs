@@ -784,6 +784,7 @@ impl EntitiesV774Client {
             return;
         }
         let world = scene.world;
+        let eye = self.eye(scene);
         let mut look = look_of(name, world, entity);
         let swimming_water = scene
             .water
@@ -927,7 +928,6 @@ impl EntitiesV774Client {
                 layer.tex_size,
                 &mut self.passive.quads,
             );
-            let eye = self.eye(scene);
             if model.two_sided {
                 drop_lower_lip(&mut self.passive.quads, eye);
             }

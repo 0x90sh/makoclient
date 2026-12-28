@@ -3192,6 +3192,7 @@ impl EntitiesV774Client {
     ) {
         let world = scene.world;
         let camera = scene.camera;
+        let viewer = self.eye(scene);
         let burning = self.flames
             && !matches!(kind.role, Role::Item)
             && matches!(entity.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 1 != 0)
@@ -3599,7 +3600,7 @@ impl EntitiesV774Client {
                 GuardianPose {
                     tail: mood.tail,
                     spikes: mood.spikes,
-                    eye: guardian_pupil(self.eye(scene) - eye, pose.body_yaw + pose.head_yaw),
+                    eye: guardian_pupil(viewer - eye, pose.body_yaw + pose.head_yaw),
                 }
             } else {
                 GuardianPose::default()
@@ -3660,7 +3661,7 @@ impl EntitiesV774Client {
             // shades that face as if it looked at the camera (dark under a crouching wing,
             // `1.21.11-shots-shadows/rest_side`).
             if accessories & 2 != 0 {
-                let eye = self.eye(scene);
+                let eye = viewer;
                 for quad in &mut self.accessory_quads {
                     if quad.normal.dot(eye - quad.corners[0]) < 0.0 {
                         quad.normal = -quad.normal;
@@ -3697,7 +3698,7 @@ impl EntitiesV774Client {
             }
         }
         if model.name == "minecraft:creaking" {
-            mako_render::v774::passive_models::PModel::face_eye(&mut self.quads, self.eye(scene));
+            mako_render::v774::passive_models::PModel::face_eye(&mut self.quads, viewer);
         }
         if only_head && body == Body::SeeThrough {
             self.quads.retain(|quad| quad.part == "head");
@@ -3895,7 +3896,7 @@ impl EntitiesV774Client {
             self.draw_worn_head(world, entity, part, brightness, mesh);
         }
         if humanoid {
-            self.draw_stuck(entity, model, self.eye(scene), brightness, mesh);
+            self.draw_stuck(entity, model, viewer, brightness, mesh);
         }
         if !entity.is_invisible() {
             let shadow = Shadow {
