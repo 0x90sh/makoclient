@@ -70,6 +70,20 @@ impl MenuPointer {
         self.double = false;
     }
 
+    /// A window opened: the button that goes up next does nothing there, unless it went down on a
+    /// slot, on the bare panel or beside the window before. A press that a button of the window
+    /// takes does not count (oracle run 52306636740).
+    pub fn window_opened(&mut self) {
+        self.reset();
+        self.skip_next_release();
+    }
+
+    /// The button that goes up next does nothing, see [`Self::window_opened`]. The recipe book does
+    /// this too when it opens or closes beside the player's own inventory.
+    pub fn skip_next_release(&mut self) {
+        self.skip_release = true;
+    }
+
     pub fn dragging(&self) -> bool {
         self.dragging
     }

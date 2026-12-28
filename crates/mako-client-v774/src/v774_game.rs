@@ -3232,10 +3232,14 @@ impl Game {
                 items: &self.assets.items,
                 language: self.chat.lang(),
             };
+            let was_open = self.recipe_book.is_open();
             let pressed =
                 self.recipe_book
                     .press(logical, size, screen, container_id, self.shift, &ctx);
             self.send_book_packets();
+            if !table && self.recipe_book.is_open() != was_open {
+                self.containers.own_book_toggled();
+            }
             if pressed == Press::Handled {
                 return;
             }
@@ -9226,6 +9230,7 @@ impl Game {
 
     fn open_inventory_screen(&mut self) {
         self.inventory_open = true;
+        self.containers.own_inventory_opened();
         self.recipe_book.screen_opened(Screen::Inventory);
         self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE).then(|| {
             let mut creative = Creative::new(&self.assets.items, self.chat.lang());

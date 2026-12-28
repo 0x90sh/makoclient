@@ -788,13 +788,21 @@ impl Creative {
             shift,
             double && !matches!(target, Target::Grid(_)),
         );
+        // A press beside the window tells what the server was not told yet (oracle run 52301449752).
+        let untold = if self.survival && target == Target::Outside {
+            inventory.creative_changes()
+        } else {
+            Vec::new()
+        };
         if held {
-            return Vec::new();
+            return untold;
         }
-        match target {
+        let mut writes = match target {
             Target::Menu(_) => self.run_all(ops, inventory, items),
             _ => self.click_elsewhere(target, button, shift, inventory, items),
-        }
+        };
+        writes.extend(untold);
+        writes
     }
 
     /// The mouse moved with a button held.

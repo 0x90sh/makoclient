@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use mako_client_v774::keybinds::{Action, Bind, KeyBinds};
 use mako_client_v774::v774_containers::{ContainerScreen, swings};
@@ -326,6 +327,7 @@ struct Player<'a> {
     survival: Option<ContainerScreen>,
     /// The menu slot under the mouse, which only a move changes.
     pointer: Option<i16>,
+    last_press: Option<(i16, i8)>,
     /// What the real client sends a tick after the move that caused it.
     later: Vec<Sent>,
     is_creative: bool,
@@ -339,6 +341,7 @@ impl Player<'_> {
         let mut out = Vec::new();
         if ui["open"].as_str() == Some("inventory") && !self.is_creative {
             let mut screen = ContainerScreen::new();
+            screen.own_inventory_opened();
             screen.set_lookups(self.lookups);
             self.survival = Some(screen);
             return Ok(out);
@@ -506,7 +509,15 @@ impl Player<'_> {
                     _ => Vec::new(),
                 }
             }
-            Some("press") => screen.menu_press(inventory, self.items, hover, button, shift),
+            Some("press") => {
+                // Ours tells a double click by the clock, the recording says what one is.
+                let again = self.last_press == Some((hover, button));
+                if again && !ui["double"].as_bool().unwrap_or(false) {
+                    std::thread::sleep(Duration::from_millis(300));
+                }
+                self.last_press = Some((hover, button));
+                screen.menu_press(inventory, self.items, hover, button, shift)
+            }
             Some("release") => screen.menu_release(inventory, self.items, hover, button, shift),
             Some(_) => {
                 screen.menu_drag(inventory, self.items, hover);
@@ -617,6 +628,7 @@ fn replay(set: &str) -> Result<(usize, usize)> {
         screen: None,
         survival: None,
         pointer: None,
+        last_press: None,
         later: Vec::new(),
         is_creative: true,
         operator: false,
@@ -734,6 +746,7 @@ fn stacks_of_the_operator_tab_carry_their_state() -> Result {
         screen: None,
         survival: None,
         pointer: None,
+        last_press: None,
         later: Vec::new(),
         is_creative: true,
         operator: true,
