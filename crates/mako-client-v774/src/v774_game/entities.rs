@@ -4055,7 +4055,7 @@ impl EntitiesV774Client {
                     entity.metadata.get(&AVATAR_MAIN_HAND),
                     Some(EntityDataValue::HumanoidArm(0))
                 );
-        let [main_item, off_item] = hands.map(|item| item.is_some());
+        let [main_item, off_item] = hands.map(|item| using::lifts_arm(name, item));
         // The arms that hold a spyglass to the eye, in model order: right, left.
         let spyglass = match entity.metadata.get(&LIVING_FLAGS) {
             Some(EntityDataValue::Byte(flags)) if humanoid && flags & 1 != 0 => {

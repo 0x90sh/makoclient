@@ -36,6 +36,12 @@ pub fn holds_crossbow(world: &World, entity: &Entity) -> bool {
     })
 }
 
+/// Whether `item` (the name of its model) in a hand moves the arm. A pillager only does it for a crossbow and lets
+/// both arms hang with anything else (`1.21.11-shots-mob-spears/ms_others`, oracle run 52307558600).
+pub fn lifts_arm(name: &str, item: Option<&str>) -> bool {
+    item.is_some_and(|item| name != "minecraft:pillager" || item.starts_with("minecraft:crossbow"))
+}
+
 /// The spear in `hand` while it is used.
 pub fn spear_in_use(
     world: &World,
@@ -137,5 +143,18 @@ fn of_item(world: &World, stack: &Slot, name: &str, ticks: f32) -> (ArmUse, Hand
             (ArmUse::Brush, HandUse::Brush { remaining })
         }
         _ => (ArmUse::None, HandUse::None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lifts_arm;
+
+    #[test]
+    fn a_pillager_lifts_its_arms_only_for_a_crossbow() {
+        let pillager = |item| lifts_arm("minecraft:pillager", item);
+        assert!(pillager(Some("minecraft:crossbow")) && pillager(Some("minecraft:crossbow_arrow")));
+        assert!(!pillager(Some("minecraft:iron_spear")) && !pillager(None));
+        assert!(lifts_arm("minecraft:zombie", Some("minecraft:iron_spear")));
     }
 }
