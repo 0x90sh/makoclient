@@ -1,0 +1,1720 @@
+acacia_button hand 3d888889 3e088889 3e4cccce
+acacia_door hand 3c360b61 3cb60b61 3d088889
+acacia_fence hand 3c888889 3d088889 3d4cccce
+acacia_fence_gate hand 3c888889 3d088889 3d4cccce
+acacia_hanging_sign hand 3d088889 3d888889 3dccccce
+acacia_leaves hand 3e2aaaab 3eaaaaab 3f000000
+acacia_log hand 3c888889 3d088889 3d4cccce
+acacia_planks hand 3c888889 3d088889 3d4cccce
+acacia_pressure_plate hand 3d888889 3e088889 3e4cccce
+acacia_sapling hand broken
+acacia_shelf hand 3c888889 3d088889 3d4cccce
+acacia_sign hand 3d088889 3d888889 3dccccce
+acacia_slab hand 3c888889 3d088889 3d4cccce
+acacia_stairs hand 3c888889 3d088889 3d4cccce
+acacia_trapdoor hand 3c360b61 3cb60b61 3d088889
+acacia_wall_hanging_sign hand 3d088889 3d888889 3dccccce
+acacia_wall_sign hand 3d088889 3d888889 3dccccce
+acacia_wood hand 3c888889 3d088889 3d4cccce
+activator_rail hand 3d430c31 3dc30c31 3e124925
+activator_rail wooden_pickaxe 3dc30c31 3e430c31 3e924925
+allium hand broken
+amethyst_block hand 3bda740e 3c5a740e 3ca3d70a
+amethyst_block wooden_pickaxe 3d360b61 3db60b61 3e088889
+amethyst_cluster hand 3cb60b61 3d360b61 3d888889
+amethyst_cluster wooden_pickaxe 3d360b61 3db60b61 3e088889
+ancient_debris diamond_pickaxe 3c11a2b4 3c91a2b4 3cda740e
+ancient_debris hand 39aec33f 3a2ec33f 3a83126f
+ancient_debris iron_pickaxe 3b03126f 3b83126f 3bc49ba6
+andesite hand 3bda740e 3c5a740e 3ca3d70a
+andesite wooden_pickaxe 3d360b61 3db60b61 3e088889
+andesite_slab hand 3bda740e 3c5a740e 3ca3d70a
+andesite_slab wooden_pickaxe 3d360b61 3db60b61 3e088889
+andesite_stairs hand 3bda740e 3c5a740e 3ca3d70a
+andesite_stairs wooden_pickaxe 3d360b61 3db60b61 3e088889
+andesite_wall hand 3bda740e 3c5a740e 3ca3d70a
+andesite_wall wooden_pickaxe 3d360b61 3db60b61 3e088889
+anvil hand 3b03126f 3b83126f 3bc49ba6
+anvil wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+attached_melon_stem hand broken
+attached_pumpkin_stem hand broken
+azalea hand broken
+azalea_leaves hand 3e2aaaab 3eaaaaab 3f000000
+azure_bluet hand broken
+bamboo hand 3d088889 3d888889 3dccccce
+bamboo_block hand 3c888889 3d088889 3d4cccce
+bamboo_button hand 3d888889 3e088889 3e4cccce
+bamboo_door hand 3c360b61 3cb60b61 3d088889
+bamboo_fence hand 3c888889 3d088889 3d4cccce
+bamboo_fence_gate hand 3c888889 3d088889 3d4cccce
+bamboo_hanging_sign hand 3d088889 3d888889 3dccccce
+bamboo_mosaic hand 3c888889 3d088889 3d4cccce
+bamboo_mosaic_slab hand 3c888889 3d088889 3d4cccce
+bamboo_mosaic_stairs hand 3c888889 3d088889 3d4cccce
+bamboo_planks hand 3c888889 3d088889 3d4cccce
+bamboo_pressure_plate hand 3d888889 3e088889 3e4cccce
+bamboo_sapling hand 3d088889 3d888889 3dccccce
+bamboo_shelf hand 3c888889 3d088889 3d4cccce
+bamboo_sign hand 3d088889 3d888889 3dccccce
+bamboo_slab hand 3c888889 3d088889 3d4cccce
+bamboo_stairs hand 3c888889 3d088889 3d4cccce
+bamboo_trapdoor hand 3c360b61 3cb60b61 3d088889
+bamboo_wall_hanging_sign hand 3d088889 3d888889 3dccccce
+bamboo_wall_sign hand 3d088889 3d888889 3dccccce
+barrel hand 3c5a740e 3cda740e 3d23d70a
+barrier hand 0 0 0
+basalt hand 3c03126f 3c83126f 3cc49ba6
+basalt wooden_pickaxe 3d5a740e 3dda740e 3e23d70a
+beacon hand 3c360b61 3cb60b61 3d088889
+bedrock hand 0 0 0
+bee_nest hand 3de38e39 3e638e39 3eaaaaab
+beehive hand 3d638e39 3de38e39 3e2aaaab
+beetroots hand broken
+bell hand 3bda740e 3c5a740e 3ca3d70a
+bell wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+big_dripleaf hand 3eaaaaab 3f2aaaab
+big_dripleaf_stem hand 3eaaaaab 3f2aaaab
+birch_button hand 3d888889
+birch_door hand 3c360b61 3cb60b61 3d088889
+birch_fence hand 3c888889 3d088889 3d4cccce
+birch_fence_gate hand 3c888889 3d088889 3d4cccce
+birch_hanging_sign hand 3d088889 3d888889 3dccccce
+birch_leaves hand 3e2aaaab 3eaaaaab 3f000000
+birch_log hand 3c888889 3d088889 3d4cccce
+birch_planks hand 3c888889 3d088889 3d4cccce
+birch_pressure_plate hand 3d888889 3e088889 3e4cccce
+birch_sapling hand broken
+birch_shelf hand 3c888889 3d088889 3d4cccce
+birch_sign hand 3d088889 3d888889 3dccccce
+birch_slab hand 3c888889 3d088889 3d4cccce
+birch_stairs hand 3c888889 3d088889 3d4cccce
+birch_trapdoor hand 3c360b61 3cb60b61 3d088889
+birch_wall_hanging_sign hand 3d088889 3d888889 3dccccce
+birch_wall_sign hand 3d088889 3d888889 3dccccce
+birch_wood hand 3c888889 3d088889 3d4cccce
+black_banner hand 3d088889 3d888889 3dccccce
+black_bed hand 3e2aaaab 3eaaaaab 3f000000
+black_candle hand 3eaaaaab 3f2aaaab
+black_candle_cake hand 3d888889 3e088889 3e4cccce
+black_carpet hand 3eaaaaab
+black_concrete hand 3bb60b61 3c360b61 3c888889
+black_concrete wooden_pickaxe 3d17b426 3d97b426 3de38e39
+black_concrete_powder hand 3d888889 3e088889 3e4cccce
+black_glazed_terracotta hand 3bea0ea1 3c6a0ea1 3caf8af9
+black_glazed_terracotta wooden_pickaxe 3d430c31 3dc30c31 3e124925
+black_shulker_box hand 3c888889 3d088889 3d4cccce
+black_shulker_box wooden_pickaxe 3d088889 3d888889 3dccccce
+black_stained_glass hand 3de38e39 3e638e39 3eaaaaab
+black_stained_glass_pane hand 3de38e39 3e638e39 3eaaaaab
+black_terracotta hand 3c03126f 3c83126f 3cc49ba6
+black_terracotta wooden_pickaxe 3d5a740e 3dda740e 3e23d70a
+black_wall_banner hand 3d088889 3d888889 3dccccce
+black_wool hand 3d2aaaab 3daaaaab 3e000000
+blackstone hand 3bda740e 3c5a740e 3ca3d70a
+blackstone wooden_pickaxe 3d360b61 3db60b61 3e088889
+blackstone_slab hand 3ba3d70a 3c23d70a 3c75c28f
+blackstone_slab wooden_pickaxe 3d088889 3d888889 3dccccce
+blackstone_stairs hand 3bda740e 3c5a740e 3ca3d70a
+blackstone_stairs wooden_pickaxe 3d360b61 3db60b61 3e088889
+blackstone_wall hand 3bda740e 3c5a740e 3ca3d70a
+blackstone_wall wooden_pickaxe 3d360b61 3db60b61 3e088889
+blast_furnace hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+blast_furnace wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+blue_banner hand 3d088889 3d888889 3dccccce
+blue_bed hand 3e2aaaab 3eaaaaab 3f000000
+blue_candle hand 3eaaaaab 3f2aaaab
+blue_candle_cake hand 3d888889 3e088889 3e4cccce
+blue_carpet hand 3eaaaaab
+blue_concrete hand 3bb60b61 3c360b61 3c888889
+blue_concrete wooden_pickaxe 3d17b426 3d97b426 3de38e39
+blue_concrete_powder hand 3d888889 3e088889 3e4cccce
+blue_glazed_terracotta hand 3bea0ea1 3c6a0ea1 3caf8af9
+blue_glazed_terracotta wooden_pickaxe 3d430c31 3dc30c31 3e124925
+blue_ice hand 3c430c31 3cc30c31 3d124925
+blue_ice wooden_pickaxe 3cc30c31 3d430c31 3d924925
+blue_orchid hand broken
+blue_shulker_box hand 3c888889 3d088889 3d4cccce
+blue_shulker_box wooden_pickaxe 3d088889 3d888889 3dccccce
+blue_stained_glass hand 3de38e39 3e638e39 3eaaaaab
+blue_stained_glass_pane hand 3de38e39 3e638e39 3eaaaaab
+blue_terracotta hand 3c03126f 3c83126f 3cc49ba6
+blue_terracotta wooden_pickaxe 3d5a740e 3dda740e 3e23d70a
+blue_wall_banner hand 3d088889 3d888889 3dccccce
+blue_wool hand 3d2aaaab 3daaaaab 3e000000
+bone_block hand 3ba3d70a 3c23d70a 3c75c28f
+bone_block wooden_pickaxe 3d088889 3d888889 3dccccce
+bookshelf hand 3cb60b61 3d360b61 3d888889
+brain_coral hand broken
+brain_coral_block hand 3bda740e 3c5a740e 3ca3d70a
+brain_coral_block wooden_pickaxe 3d360b61 3db60b61 3e088889
+brain_coral_fan hand broken
+brain_coral_wall_fan hand broken
+brewing_stand hand 3d888889 3e088889 3e4cccce
+brewing_stand wooden_pickaxe 3e088889 3e888889 3eccccce
+brick_slab hand 3ba3d70a 3c23d70a 3c75c28f
+brick_slab wooden_pickaxe 3d088889 3d888889 3dccccce
+brick_stairs hand 3ba3d70a 3c23d70a 3c75c28f
+brick_stairs wooden_pickaxe 3d088889 3d888889 3dccccce
+brick_wall hand 3ba3d70a 3c23d70a 3c75c28f
+brick_wall wooden_pickaxe 3d088889 3d888889 3dccccce
+bricks hand 3ba3d70a 3c23d70a 3c75c28f
+bricks wooden_pickaxe 3d088889 3d888889 3dccccce
+brown_banner hand 3d088889 3d888889 3dccccce
+brown_bed hand 3e2aaaab 3eaaaaab 3f000000
+brown_candle hand 3eaaaaab 3f2aaaab
+brown_candle_cake hand 3d888889 3e088889 3e4cccce
+brown_carpet hand 3eaaaaab
+brown_concrete hand 3bb60b61 3c360b61 3c888889
+brown_concrete wooden_pickaxe 3d17b426 3d97b426 3de38e39
+brown_concrete_powder hand 3d888889 3e088889 3e4cccce
+brown_glazed_terracotta hand 3bea0ea1 3c6a0ea1 3caf8af9
+brown_glazed_terracotta wooden_pickaxe 3d430c31 3dc30c31 3e124925
+brown_mushroom hand broken
+brown_mushroom_block hand 3e2aaaab 3eaaaaab 3f000000
+brown_shulker_box hand 3c888889 3d088889 3d4cccce
+brown_shulker_box wooden_pickaxe 3d088889 3d888889 3dccccce
+brown_stained_glass hand 3de38e39 3e638e39 3eaaaaab
+brown_stained_glass_pane hand 3de38e39 3e638e39 3eaaaaab
+brown_terracotta hand 3c03126f 3c83126f 3cc49ba6
+brown_terracotta wooden_pickaxe 3d5a740e 3dda740e 3e23d70a
+brown_wall_banner hand 3d088889 3d888889 3dccccce
+brown_wool hand 3d2aaaab 3daaaaab 3e000000
+bubble_coral hand broken
+bubble_coral_block hand 3bda740e 3c5a740e 3ca3d70a
+bubble_coral_block wooden_pickaxe 3d360b61 3db60b61 3e088889
+bubble_coral_fan hand broken
+bubble_coral_wall_fan hand broken
+budding_amethyst hand 3bda740e 3c5a740e 3ca3d70a
+budding_amethyst wooden_pickaxe 3d360b61 3db60b61 3e088889
+bush hand broken
+cactus hand 3daaaaab 3e2aaaab 3e800000
+cactus_flower hand broken
+cake hand 3d888889 3e088889 3e4cccce
+calcite hand 3c5a740e 3cda740e 3d23d70a
+calcite wooden_pickaxe 3db60b61 3e360b61 3e888889
+calibrated_sculk_sensor hand 3cb60b61 3d360b61 3d888889
+campfire hand 3c888889 3d088889 3d4cccce
+candle hand 3eaaaaab 3f2aaaab
+candle_cake hand 3d888889 3e088889 3e4cccce
+carrots hand broken
+cartography_table hand 3c5a740e 3cda740e 3d23d70a
+carved_pumpkin hand 3d088889 3d888889 3dccccce
+cauldron hand 3ba3d70a 3c23d70a 3c75c28f
+cauldron wooden_pickaxe 3d088889 3d888889 3dccccce
+cave_vines hand broken
+cave_vines_plant hand broken
+chain_command_block hand 0 0 0
+cherry_button hand 3d888889 3e088889 3e4cccce
+cherry_door hand 3c360b61 3cb60b61 3d088889
+cherry_fence hand 3c888889 3d088889 3d4cccce
+cherry_fence_gate hand 3c888889 3d088889 3d4cccce
+cherry_hanging_sign hand 3d088889 3d888889 3dccccce
+cherry_leaves hand 3e2aaaab 3eaaaaab 3f000000
+cherry_log hand 3c888889 3d088889 3d4cccce
+cherry_planks hand 3c888889 3d088889 3d4cccce
+cherry_pressure_plate hand 3d888889 3e088889 3e4cccce
+cherry_sapling hand broken
+cherry_shelf hand 3c888889 3d088889 3d4cccce
+cherry_sign hand 3d088889 3d888889 3dccccce
+cherry_slab hand 3c888889 3d088889 3d4cccce
+cherry_stairs hand 3c888889 3d088889 3d4cccce
+cherry_trapdoor hand 3c360b61 3cb60b61 3d088889
+cherry_wall_hanging_sign hand 3d088889 3d888889 3dccccce
+cherry_wall_sign hand 3d088889 3d888889 3dccccce
+cherry_wood hand 3c888889 3d088889 3d4cccce
+chest hand 3c5a740e 3cda740e 3d23d70a
+chipped_anvil hand 3b03126f 3b83126f 3bc49ba6
+chipped_anvil wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+chiseled_bookshelf hand 3cb60b61 3d360b61 3d888889
+chiseled_copper hand 3b5a740e 3bda740e 3c23d70a
+chiseled_copper stone_pickaxe 3d360b61 3db60b61 3e088889
+chiseled_copper wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+chiseled_deepslate hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+chiseled_deepslate wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+chiseled_nether_bricks hand 3ba3d70a 3c23d70a 3c75c28f
+chiseled_nether_bricks wooden_pickaxe 3d088889 3d888889 3dccccce
+chiseled_polished_blackstone hand 3bda740e 3c5a740e 3ca3d70a
+chiseled_polished_blackstone wooden_pickaxe 3d360b61 3db60b61 3e088889
+chiseled_quartz_block hand 3c4ccccd 3ccccccd 3d19999a
+chiseled_quartz_block wooden_pickaxe 3daaaaab 3e2aaaab 3e800000
+chiseled_red_sandstone hand 3c4ccccd 3ccccccd 3d19999a
+chiseled_red_sandstone wooden_pickaxe 3daaaaab 3e2aaaab 3e800000
+chiseled_resin_bricks hand 3bda740e 3c5a740e 3ca3d70a
+chiseled_resin_bricks wooden_pickaxe 3d360b61 3db60b61 3e088889
+chiseled_sandstone hand 3c4ccccd 3ccccccd 3d19999a
+chiseled_sandstone wooden_pickaxe 3daaaaab 3e2aaaab 3e800000
+chiseled_stone_bricks hand 3bda740e 3c5a740e 3ca3d70a
+chiseled_stone_bricks wooden_pickaxe 3d360b61 3db60b61 3e088889
+chiseled_tuff hand 3bda740e 3c5a740e 3ca3d70a
+chiseled_tuff wooden_pickaxe 3d360b61 3db60b61 3e088889
+chiseled_tuff_bricks hand 3bda740e 3c5a740e 3ca3d70a
+chiseled_tuff_bricks wooden_pickaxe 3d360b61 3db60b61 3e088889
+chorus_flower hand 3daaaaab 3e2aaaab 3e800000
+chorus_plant hand 3daaaaab 3e2aaaab 3e800000
+clay hand 3d638e39 3de38e39 3e2aaaab
+closed_eyeblossom hand broken
+coal_block hand 3b03126f 3b83126f 3bc49ba6
+coal_block wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+coal_ore hand 3b5a740e 3bda740e 3c23d70a
+coal_ore wooden_pickaxe 3cb60b61 3d360b61 3d888889
+coarse_dirt hand 3d888889 3e088889 3e4cccce
+cobbled_deepslate hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+cobbled_deepslate wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+cobbled_deepslate_slab hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+cobbled_deepslate_slab wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+cobbled_deepslate_stairs hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+cobbled_deepslate_stairs wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+cobbled_deepslate_wall hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+cobbled_deepslate_wall wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+cobblestone hand 3ba3d70a 3c23d70a 3c75c28f
+cobblestone wooden_pickaxe 3d088889 3d888889 3dccccce
+cobblestone_slab hand 3ba3d70a 3c23d70a 3c75c28f
+cobblestone_slab wooden_pickaxe 3d088889 3d888889 3dccccce
+cobblestone_stairs hand 3ba3d70a 3c23d70a 3c75c28f
+cobblestone_stairs wooden_pickaxe 3d088889 3d888889 3dccccce
+cobblestone_wall hand 3ba3d70a 3c23d70a 3c75c28f
+cobblestone_wall wooden_pickaxe 3d088889 3d888889 3dccccce
+cobweb hand 3b23d70a 3ba3d70a 3bf5c28f
+cocoa hand 3e2aaaab 3eaaaaab 3f000000
+command_block hand 0 0 0
+comparator hand broken
+composter hand 3d638e39 3de38e39 3e2aaaab
+conduit hand 3c360b61 3cb60b61 3d088889
+conduit wooden_pickaxe 3cb60b61 3d360b61 3d888889
+copper_bars hand 3b03126f 3b83126f 3bc49ba6
+copper_bars wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+copper_block hand 3b5a740e 3bda740e 3c23d70a
+copper_block stone_pickaxe 3d360b61 3db60b61 3e088889
+copper_block wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+copper_bulb hand 3b5a740e 3bda740e 3c23d70a
+copper_bulb stone_pickaxe 3d360b61 3db60b61 3e088889
+copper_bulb wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+copper_chain hand 3b03126f 3b83126f 3bc49ba6
+copper_chain wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+copper_chest hand 3b5a740e 3bda740e 3c23d70a
+copper_chest stone_pickaxe 3d360b61 3db60b61 3e088889
+copper_chest wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+copper_door hand 3c360b61 3cb60b61 3d088889
+copper_door wooden_pickaxe 3cb60b61 3d360b61 3d888889
+copper_golem_statue hand 3c360b61 3cb60b61 3d088889
+copper_golem_statue wooden_pickaxe 3cb60b61 3d360b61 3d888889
+copper_grate hand 3b5a740e 3bda740e 3c23d70a
+copper_grate stone_pickaxe 3d360b61 3db60b61 3e088889
+copper_grate wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+copper_lantern hand 3c1c09c1 3c9c09c1 3cea0ea2
+copper_lantern wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+copper_ore hand 3b5a740e 3bda740e 3c23d70a
+copper_ore stone_pickaxe 3d360b61 3db60b61 3e088889
+copper_ore wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+copper_torch hand broken
+copper_trapdoor hand 3b5a740e 3bda740e 3c23d70a
+copper_trapdoor stone_pickaxe 3d360b61 3db60b61 3e088889
+copper_trapdoor wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+copper_wall_torch hand broken
+cornflower hand broken
+cracked_deepslate_bricks hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+cracked_deepslate_bricks wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+cracked_deepslate_tiles hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+cracked_deepslate_tiles wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+cracked_nether_bricks hand 3ba3d70a 3c23d70a 3c75c28f
+cracked_nether_bricks wooden_pickaxe 3d088889 3d888889 3dccccce
+cracked_polished_blackstone_bricks hand 3bda740e 3c5a740e 3ca3d70a
+cracked_polished_blackstone_bricks wooden_pickaxe 3d360b61 3db60b61 3e088889
+cracked_stone_bricks hand 3bda740e 3c5a740e 3ca3d70a
+cracked_stone_bricks wooden_pickaxe 3d360b61 3db60b61 3e088889
+crafter hand 3cb60b61 3d360b61 3d888889
+crafter wooden_pickaxe 3d360b61 3db60b61 3e088889
+crafting_table hand 3c5a740e 3cda740e 3d23d70a
+creaking_heart hand 3b5a740e 3bda740e 3c23d70a
+creeper_head hand 3d088889 3d888889 3dccccce
+creeper_wall_head hand 3d088889 3d888889 3dccccce
+crimson_button hand 3d888889 3e088889 3e4cccce
+crimson_door hand 3c360b61 3cb60b61 3d088889
+crimson_fence hand 3c888889 3d088889 3d4cccce
+crimson_fence_gate hand 3c888889 3d088889 3d4cccce
+crimson_fungus hand broken
+crimson_hanging_sign hand 3d088889 3d888889 3dccccce
+crimson_hyphae hand 3c888889 3d088889 3d4cccce
+crimson_nylium hand 3ccccccd 3d4ccccd 3d99999a
+crimson_nylium wooden_pickaxe 3e2aaaab 3eaaaaab 3f000000
+crimson_planks hand 3c888889 3d088889 3d4cccce
+crimson_pressure_plate hand 3d888889 3e088889 3e4cccce
+crimson_roots hand broken
+crimson_shelf hand 3c888889 3d088889 3d4cccce
+crimson_sign hand 3d088889 3d888889 3dccccce
+crimson_slab hand 3c888889 3d088889 3d4cccce
+crimson_stairs hand 3c888889 3d088889 3d4cccce
+crimson_stem hand 3c888889 3d088889 3d4cccce
+crimson_trapdoor hand 3c360b61 3cb60b61 3d088889
+crimson_wall_hanging_sign hand 3d088889 3d888889 3dccccce
+crimson_wall_sign hand 3d088889 3d888889 3dccccce
+crying_obsidian diamond_pickaxe 3baec33e 3c2ec33e 3c83126e
+crying_obsidian hand 3951b717 39d1b717 3a1d4951
+crying_obsidian iron_pickaxe 3a9d4951 3b1d4951 3b6bedfa
+cut_copper hand 3b5a740e 3bda740e 3c23d70a
+cut_copper stone_pickaxe 3d360b61 3db60b61 3e088889
+cut_copper wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+cut_copper_slab hand 3b5a740e 3bda740e 3c23d70a
+cut_copper_slab stone_pickaxe 3d360b61 3db60b61 3e088889
+cut_copper_slab wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+cut_copper_stairs hand 3b5a740e 3bda740e 3c23d70a
+cut_copper_stairs stone_pickaxe 3d360b61 3db60b61 3e088889
+cut_copper_stairs wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+cut_red_sandstone hand 3c4ccccd 3ccccccd 3d19999a
+cut_red_sandstone wooden_pickaxe 3daaaaab 3e2aaaab 3e800000
+cut_red_sandstone_slab hand 3ba3d70a 3c23d70a 3c75c28f
+cut_red_sandstone_slab wooden_pickaxe 3d088889 3d888889 3dccccce
+cut_sandstone hand 3c4ccccd 3ccccccd 3d19999a
+cut_sandstone wooden_pickaxe 3daaaaab 3e2aaaab 3e800000
+cut_sandstone_slab hand 3ba3d70a 3c23d70a 3c75c28f
+cut_sandstone_slab wooden_pickaxe 3d088889 3d888889 3dccccce
+cyan_banner hand 3d088889 3d888889 3dccccce
+cyan_bed hand 3e2aaaab 3eaaaaab 3f000000
+cyan_candle hand 3eaaaaab 3f2aaaab
+cyan_candle_cake hand 3d888889 3e088889 3e4cccce
+cyan_carpet hand 3eaaaaab 3f2aaaab
+cyan_concrete hand 3bb60b61 3c360b61 3c888889
+cyan_concrete wooden_pickaxe 3d17b426 3d97b426 3de38e39
+cyan_concrete_powder hand 3d888889 3e088889 3e4cccce
+cyan_glazed_terracotta hand 3bea0ea1 3c6a0ea1 3caf8af9
+cyan_glazed_terracotta wooden_pickaxe 3d430c31 3dc30c31 3e124925
+cyan_shulker_box hand 3c888889 3d088889 3d4cccce
+cyan_shulker_box wooden_pickaxe 3d088889 3d888889 3dccccce
+cyan_stained_glass hand 3de38e39 3e638e39 3eaaaaab
+cyan_stained_glass_pane hand 3de38e39 3e638e39 3eaaaaab
+cyan_terracotta hand 3c03126f 3c83126f 3cc49ba6
+cyan_terracotta wooden_pickaxe 3d5a740e 3dda740e 3e23d70a
+cyan_wall_banner hand 3d088889 3d888889 3dccccce
+cyan_wool hand 3d2aaaab 3daaaaab 3e000000
+damaged_anvil hand 3b03126f 3b83126f 3bc49ba6
+damaged_anvil wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+dandelion hand broken
+dark_oak_button hand 3d888889 3e088889 3e4cccce
+dark_oak_door hand 3c360b61 3cb60b61 3d088889
+dark_oak_fence hand 3c888889 3d088889 3d4cccce
+dark_oak_fence_gate hand 3c888889 3d088889 3d4cccce
+dark_oak_hanging_sign hand 3d088889 3d888889 3dccccce
+dark_oak_leaves hand 3e2aaaab 3eaaaaab 3f000000
+dark_oak_log hand 3c888889 3d088889 3d4cccce
+dark_oak_planks hand 3c888889 3d088889 3d4cccce
+dark_oak_pressure_plate hand 3d888889 3e088889 3e4cccce
+dark_oak_sapling hand broken
+dark_oak_shelf hand 3c888889 3d088889 3d4cccce
+dark_oak_sign hand 3d088889 3d888889 3dccccce
+dark_oak_slab hand 3c888889 3d088889 3d4cccce
+dark_oak_stairs hand 3c888889 3d088889 3d4cccce
+dark_oak_trapdoor hand 3c360b61 3cb60b61 3d088889
+dark_oak_wall_hanging_sign hand 3d088889 3d888889 3dccccce
+dark_oak_wall_sign hand 3d088889 3d888889 3dccccce
+dark_oak_wood hand 3c888889 3d088889 3d4cccce
+dark_prismarine hand 3bda740e 3c5a740e 3ca3d70a
+dark_prismarine wooden_pickaxe 3d360b61 3db60b61 3e088889
+dark_prismarine_slab hand 3bda740e 3c5a740e 3ca3d70a
+dark_prismarine_slab wooden_pickaxe 3d360b61 3db60b61 3e088889
+dark_prismarine_stairs hand 3bda740e 3c5a740e 3ca3d70a
+dark_prismarine_stairs wooden_pickaxe 3d360b61 3db60b61 3e088889
+daylight_detector hand 3e2aaaab 3eaaaaab 3f000000
+dead_brain_coral hand broken
+dead_brain_coral_block hand 3bda740e 3c5a740e 3ca3d70a
+dead_brain_coral_block wooden_pickaxe 3d360b61 3db60b61 3e088889
+dead_brain_coral_fan hand broken
+dead_brain_coral_wall_fan hand broken
+dead_bubble_coral hand broken
+dead_bubble_coral_block hand 3bda740e 3c5a740e 3ca3d70a
+dead_bubble_coral_block wooden_pickaxe 3d360b61 3db60b61 3e088889
+dead_bubble_coral_fan hand broken
+dead_bubble_coral_wall_fan hand broken
+dead_bush hand broken
+dead_fire_coral hand broken
+dead_fire_coral_block hand 3bda740e 3c5a740e 3ca3d70a
+dead_fire_coral_block wooden_pickaxe 3d360b61 3db60b61 3e088889
+dead_fire_coral_fan hand broken
+dead_fire_coral_wall_fan hand broken
+dead_horn_coral hand broken
+dead_horn_coral_block hand 3bda740e 3c5a740e 3ca3d70a
+dead_horn_coral_block wooden_pickaxe 3d360b61 3db60b61 3e088889
+dead_horn_coral_fan hand broken
+dead_horn_coral_wall_fan hand broken
+dead_tube_coral hand broken
+dead_tube_coral_block hand 3bda740e 3c5a740e 3ca3d70a
+dead_tube_coral_block wooden_pickaxe 3d360b61 3db60b61 3e088889
+dead_tube_coral_fan hand broken
+dead_tube_coral_wall_fan hand broken
+decorated_pot hand broken
+deepslate hand 3b5a740e 3bda740e 3c23d70a
+deepslate wooden_pickaxe 3cb60b61 3d360b61 3d888889
+deepslate_brick_slab hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+deepslate_brick_slab wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+deepslate_brick_stairs hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+deepslate_brick_stairs wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+deepslate_brick_wall hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+deepslate_brick_wall wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+deepslate_bricks hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+deepslate_bricks wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+deepslate_coal_ore hand 3b11a2b4 3b91a2b4 3bda740e
+deepslate_coal_ore wooden_pickaxe 3c72b9d6 3cf2b9d6 3d360b60
+deepslate_copper_ore hand 3b11a2b4 3b91a2b4 3bda740e
+deepslate_copper_ore stone_pickaxe 3cf2b9d6 3d72b9d6 3db60b60
+deepslate_copper_ore wooden_pickaxe 3b91a2b4 3c11a2b4 3c5a740e
+deepslate_diamond_ore hand 3b11a2b4 3b91a2b4 3bda740e
+deepslate_diamond_ore iron_pickaxe 3d360b61 3db60b61 3e088889
+deepslate_diamond_ore stone_pickaxe 3c11a2b4 3c91a2b4 3cda740e
+deepslate_emerald_ore hand 3b11a2b4 3b91a2b4 3bda740e
+deepslate_emerald_ore iron_pickaxe 3d360b61 3db60b61 3e088889
+deepslate_emerald_ore stone_pickaxe 3c11a2b4 3c91a2b4 3cda740e
+deepslate_gold_ore hand 3b11a2b4 3b91a2b4 3bda740e
+deepslate_gold_ore iron_pickaxe 3d360b61 3db60b61 3e088889
+deepslate_gold_ore stone_pickaxe 3c11a2b4 3c91a2b4 3cda740e
+deepslate_iron_ore hand 3b11a2b4 3b91a2b4 3bda740e
+deepslate_iron_ore stone_pickaxe 3cf2b9d6 3d72b9d6 3db60b60
+deepslate_iron_ore wooden_pickaxe 3b91a2b4 3c11a2b4 3c5a740e
+deepslate_lapis_ore hand 3b11a2b4 3b91a2b4 3bda740e
+deepslate_lapis_ore stone_pickaxe 3cf2b9d6 3d72b9d6 3db60b60
+deepslate_lapis_ore wooden_pickaxe 3b91a2b4 3c11a2b4 3c5a740e
+deepslate_redstone_ore hand 3b11a2b4 3b91a2b4 3bda740e
+deepslate_redstone_ore iron_pickaxe 3d360b61 3db60b61 3e088889
+deepslate_redstone_ore stone_pickaxe 3c11a2b4 3c91a2b4 3cda740e
+deepslate_tile_slab hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+deepslate_tile_slab wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+deepslate_tile_stairs hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+deepslate_tile_stairs wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+deepslate_tile_wall hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+deepslate_tile_wall wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+deepslate_tiles hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+deepslate_tiles wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+detector_rail hand 3d430c31 3dc30c31 3e124925
+detector_rail wooden_pickaxe 3dc30c31 3e430c31 3e924925
+diamond_block hand 3b03126f 3b83126f 3bc49ba6
+diamond_block iron_pickaxe 3d23d70b 3da3d70b 3df5c290
+diamond_block stone_pickaxe 3c03126f 3c83126f 3cc49ba6
+diamond_ore hand 3b5a740e 3bda740e 3c23d70a
+diamond_ore iron_pickaxe 3d888889 3e088889 3e4cccce
+diamond_ore stone_pickaxe 3c5a740e 3cda740e 3d23d70a
+diorite hand 3bda740e 3c5a740e 3ca3d70a
+diorite wooden_pickaxe 3d360b61 3db60b61 3e088889
+diorite_slab hand 3bda740e 3c5a740e 3ca3d70a
+diorite_slab wooden_pickaxe 3d360b61 3db60b61 3e088889
+diorite_stairs hand 3bda740e 3c5a740e 3ca3d70a
+diorite_stairs wooden_pickaxe 3d360b61 3db60b61 3e088889
+diorite_wall hand 3bda740e 3c5a740e 3ca3d70a
+diorite_wall wooden_pickaxe 3d360b61 3db60b61 3e088889
+dirt hand 3d888889 3e088889 3e4cccce
+dirt_path hand 3d520d21 3dd20d21 3e1d89d9
+dispenser hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+dispenser wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+dragon_egg hand 3c360b61
+dragon_head hand 3d088889 3d888889 3dccccce
+dragon_wall_head hand 3d088889 3d888889 3dccccce
+dried_ghast hand broken
+dried_kelp_block hand 3d888889 3e088889 3e4cccce
+dripstone_block hand 3bda740e 3c5a740e 3ca3d70a
+dripstone_block wooden_pickaxe 3d360b61 3db60b61 3e088889
+dropper hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+dropper wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+emerald_block hand 3b03126f 3b83126f 3bc49ba6
+emerald_block iron_pickaxe 3d23d70b 3da3d70b 3df5c290
+emerald_block stone_pickaxe 3c03126f 3c83126f 3cc49ba6
+emerald_ore hand 3b5a740e 3bda740e 3c23d70a
+emerald_ore iron_pickaxe 3d888889 3e088889 3e4cccce
+emerald_ore stone_pickaxe 3c5a740e 3cda740e 3d23d70a
+enchanting_table hand 3b03126f 3b83126f 3bc49ba6
+enchanting_table wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+end_portal_frame hand 0 0 0
+end_rod hand broken
+end_stone hand 3b5a740e 3bda740e 3c23d70a
+end_stone wooden_pickaxe 3cb60b61 3d360b61 3d888889
+end_stone_brick_slab hand 3b5a740e 3bda740e 3c23d70a
+end_stone_brick_slab wooden_pickaxe 3cb60b61 3d360b61 3d888889
+end_stone_brick_stairs hand 3b5a740e 3bda740e 3c23d70a
+end_stone_brick_stairs wooden_pickaxe 3cb60b61 3d360b61 3d888889
+end_stone_brick_wall hand 3b5a740e 3bda740e 3c23d70a
+end_stone_brick_wall wooden_pickaxe 3cb60b61 3d360b61 3d888889
+end_stone_bricks hand 3b5a740e 3bda740e 3c23d70a
+end_stone_bricks wooden_pickaxe 3cb60b61 3d360b61 3d888889
+ender_chest hand 3ac22e45 3b422e45 3b91a2b4
+ender_chest wooden_pickaxe 3b422e45 3bc22e45 3c11a2b4
+exposed_chiseled_copper hand 3b5a740e 3bda740e 3c23d70a
+exposed_chiseled_copper stone_pickaxe 3d360b61 3db60b61 3e088889
+exposed_chiseled_copper wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+exposed_copper hand 3b5a740e 3bda740e 3c23d70a
+exposed_copper stone_pickaxe 3d360b61 3db60b61 3e088889
+exposed_copper wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+exposed_copper_bars hand 3b03126f 3b83126f 3bc49ba6
+exposed_copper_bars wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+exposed_copper_bulb hand 3b5a740e 3bda740e 3c23d70a
+exposed_copper_bulb stone_pickaxe 3d360b61 3db60b61 3e088889
+exposed_copper_bulb wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+exposed_copper_chain hand 3b03126f 3b83126f 3bc49ba6
+exposed_copper_chain wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+exposed_copper_chest hand 3b5a740e 3bda740e 3c23d70a
+exposed_copper_chest stone_pickaxe 3d360b61 3db60b61 3e088889
+exposed_copper_chest wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+exposed_copper_door hand 3c360b61 3cb60b61 3d088889
+exposed_copper_door wooden_pickaxe 3cb60b61 3d360b61 3d888889
+exposed_copper_golem_statue hand 3c360b61 3cb60b61 3d088889
+exposed_copper_golem_statue wooden_pickaxe 3cb60b61 3d360b61 3d888889
+exposed_copper_grate hand 3b5a740e 3bda740e 3c23d70a
+exposed_copper_grate stone_pickaxe 3d360b61 3db60b61 3e088889
+exposed_copper_grate wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+exposed_copper_lantern hand 3c1c09c1 3c9c09c1 3cea0ea2
+exposed_copper_lantern wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+exposed_copper_trapdoor hand 3b5a740e 3bda740e 3c23d70a
+exposed_copper_trapdoor stone_pickaxe 3d360b61 3db60b61 3e088889
+exposed_copper_trapdoor wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+exposed_cut_copper hand 3b5a740e 3bda740e 3c23d70a
+exposed_cut_copper stone_pickaxe 3d360b61 3db60b61 3e088889
+exposed_cut_copper wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+exposed_cut_copper_slab hand 3b5a740e 3bda740e 3c23d70a
+exposed_cut_copper_slab stone_pickaxe 3d360b61 3db60b61 3e088889
+exposed_cut_copper_slab wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+exposed_cut_copper_stairs hand 3b5a740e 3bda740e 3c23d70a
+exposed_cut_copper_stairs stone_pickaxe 3d360b61 3db60b61 3e088889
+exposed_cut_copper_stairs wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+exposed_lightning_rod hand 3b5a740e 3bda740e 3c23d70a
+exposed_lightning_rod stone_pickaxe 3d360b61 3db60b61 3e088889
+exposed_lightning_rod wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+farmland hand 3d638e39 3de38e39 3e2aaaab
+fern hand broken
+fire_coral hand broken
+fire_coral_block hand 3bda740e 3c5a740e 3ca3d70a
+fire_coral_block wooden_pickaxe 3d360b61 3db60b61 3e088889
+fire_coral_fan hand broken
+fire_coral_wall_fan hand broken
+firefly_bush hand broken
+fletching_table hand 3c5a740e 3cda740e 3d23d70a
+flower_pot hand broken
+flowering_azalea hand broken
+flowering_azalea_leaves hand 3e2aaaab 3eaaaaab 3f000000
+frogspawn hand broken
+frosted_ice hand 3d888889 3e088889 3e4cccce
+furnace hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+furnace wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+gilded_blackstone hand 3bda740e 3c5a740e 3ca3d70a
+gilded_blackstone wooden_pickaxe 3d360b61 3db60b61 3e088889
+glass hand 3de38e39 3e638e39 3eaaaaab
+glass_pane hand 3de38e39 3e638e39 3eaaaaab
+glow_lichen hand 3e2aaaab 3eaaaaab 3f000000
+glowstone hand 3de38e39 3e638e39 3eaaaaab
+gold_block hand 3b5a740e 3bda740e 3c23d70a
+gold_block iron_pickaxe 3d888889 3e088889 3e4cccce
+gold_block stone_pickaxe 3c5a740e 3cda740e 3d23d70a
+gold_ore hand 3b5a740e 3bda740e 3c23d70a
+gold_ore iron_pickaxe 3d888889 3e088889 3e4cccce
+gold_ore stone_pickaxe 3c5a740e 3cda740e 3d23d70a
+granite hand 3bda740e 3c5a740e 3ca3d70a
+granite wooden_pickaxe 3d360b61 3db60b61 3e088889
+granite_slab hand 3bda740e 3c5a740e 3ca3d70a
+granite_slab wooden_pickaxe 3d360b61 3db60b61 3e088889
+granite_stairs hand 3bda740e 3c5a740e 3ca3d70a
+granite_stairs wooden_pickaxe 3d360b61 3db60b61 3e088889
+granite_wall hand 3bda740e 3c5a740e 3ca3d70a
+granite_wall wooden_pickaxe 3d360b61 3db60b61 3e088889
+grass_block hand 3d638e39 3de38e39 3e2aaaab
+gravel hand 3d638e39 3de38e39 3e2aaaab
+gray_banner hand 3d088889 3d888889 3dccccce
+gray_bed hand 3e2aaaab 3eaaaaab 3f000000
+gray_candle hand 3eaaaaab 3f2aaaab
+gray_candle_cake hand 3d888889 3e088889 3e4cccce
+gray_carpet hand 3eaaaaab
+gray_concrete hand 3bb60b61 3c360b61 3c888889
+gray_concrete wooden_pickaxe 3d17b426 3d97b426 3de38e39
+gray_concrete_powder hand 3d888889 3e088889 3e4cccce
+gray_glazed_terracotta hand 3bea0ea1 3c6a0ea1 3caf8af9
+gray_glazed_terracotta wooden_pickaxe 3d430c31 3dc30c31 3e124925
+gray_shulker_box hand 3c888889 3d088889 3d4cccce
+gray_shulker_box wooden_pickaxe 3d088889 3d888889 3dccccce
+gray_stained_glass hand 3de38e39 3e638e39 3eaaaaab
+gray_stained_glass_pane hand 3de38e39 3e638e39 3eaaaaab
+gray_terracotta hand 3c03126f 3c83126f 3cc49ba6
+gray_terracotta wooden_pickaxe 3d5a740e 3dda740e 3e23d70a
+gray_wall_banner hand 3d088889 3d888889 3dccccce
+gray_wool hand 3d2aaaab 3daaaaab 3e000000
+green_banner hand 3d088889 3d888889 3dccccce
+green_bed hand 3e2aaaab 3eaaaaab 3f000000
+green_candle hand 3eaaaaab 3f2aaaab
+green_candle_cake hand 3d888889 3e088889 3e4cccce
+green_carpet hand 3eaaaaab 3f2aaaab
+green_concrete hand 3bb60b61 3c360b61 3c888889
+green_concrete wooden_pickaxe 3d17b426 3d97b426 3de38e39
+green_concrete_powder hand 3d888889 3e088889 3e4cccce
+green_glazed_terracotta hand 3bea0ea1 3c6a0ea1 3caf8af9
+green_glazed_terracotta wooden_pickaxe 3d430c31 3dc30c31 3e124925
+green_shulker_box hand 3c888889 3d088889 3d4cccce
+green_shulker_box wooden_pickaxe 3d088889 3d888889 3dccccce
+green_stained_glass hand 3de38e39 3e638e39 3eaaaaab
+green_stained_glass_pane hand 3de38e39 3e638e39 3eaaaaab
+green_terracotta hand 3c03126f 3c83126f 3cc49ba6
+green_terracotta wooden_pickaxe 3d5a740e 3dda740e 3e23d70a
+green_wall_banner hand 3d088889 3d888889 3dccccce
+green_wool hand 3d2aaaab 3daaaaab 3e000000
+grindstone hand 3ba3d70a 3c23d70a 3c75c28f
+grindstone wooden_pickaxe 3d088889 3d888889 3dccccce
+hanging_roots hand broken
+hay_block hand 3d888889 3e088889 3e4cccce
+heavy_core hand 3b5a740e 3bda740e 3c23d70a
+heavy_core wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+heavy_weighted_pressure_plate hand 3d888889 3e088889 3e4cccce
+heavy_weighted_pressure_plate wooden_pickaxe 3e088889 3e888889 3eccccce
+honey_block hand broken
+honeycomb_block hand 3d638e39 3de38e39 3e2aaaab
+hopper hand 3b5a740e 3bda740e 3c23d70a
+hopper wooden_pickaxe 3cb60b61 3d360b61 3d888889
+horn_coral hand broken
+horn_coral_block hand 3bda740e 3c5a740e 3ca3d70a
+horn_coral_block wooden_pickaxe 3d360b61 3db60b61 3e088889
+horn_coral_fan hand broken
+horn_coral_wall_fan hand broken
+ice hand 3d888889 3e088889 3e4cccce
+ice wooden_pickaxe 3e088889 3e888889 3eccccce
+infested_chiseled_stone_bricks hand 3d360b61 3db60b61 3e088889
+infested_chiseled_stone_bricks wooden_pickaxe 3db60b61 3e360b61 3e888889
+infested_cobblestone hand 3d088889 3d888889 3dccccce
+infested_cobblestone wooden_pickaxe 3d888889 3e088889 3e4cccce
+infested_cracked_stone_bricks hand 3d360b61 3db60b61 3e088889
+infested_cracked_stone_bricks wooden_pickaxe 3db60b61 3e360b61 3e888889
+infested_deepslate hand 3cb60b61 3d360b61 3d888889
+infested_deepslate wooden_pickaxe 3d360b61 3db60b61 3e088889
+infested_mossy_stone_bricks hand 3d360b61 3db60b61 3e088889
+infested_mossy_stone_bricks wooden_pickaxe 3db60b61 3e360b61 3e888889
+infested_stone hand 3d360b61 3db60b61 3e088889
+infested_stone wooden_pickaxe 3db60b61 3e360b61 3e888889
+infested_stone_bricks hand 3d360b61 3db60b61 3e088889
+infested_stone_bricks wooden_pickaxe 3db60b61 3e360b61 3e888889
+iron_bars hand 3b03126f 3b83126f 3bc49ba6
+iron_bars wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+iron_block hand 3b03126f 3b83126f 3bc49ba6
+iron_block stone_pickaxe 3cda740e 3d5a740e 3da3d70a
+iron_block wooden_pickaxe 3b83126f 3c03126f 3c449ba6
+iron_chain hand 3b03126f 3b83126f 3bc49ba6
+iron_chain wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+iron_door hand 3bda740e 3c5a740e 3ca3d70a
+iron_door wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+iron_ore hand 3b5a740e 3bda740e 3c23d70a
+iron_ore stone_pickaxe 3d360b61 3db60b61 3e088889
+iron_ore wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+iron_trapdoor hand 3b03126f 3b83126f 3bc49ba6
+iron_trapdoor wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+jack_o_lantern hand 3d088889 3d888889 3dccccce
+jigsaw hand 0 0 0
+jukebox hand 3c888889 3d088889 3d4cccce
+jungle_button hand 3d888889 3e088889 3e4cccce
+jungle_door hand 3c360b61 3cb60b61 3d088889
+jungle_fence hand 3c888889 3d088889 3d4cccce
+jungle_fence_gate hand 3c888889 3d088889 3d4cccce
+jungle_hanging_sign hand 3d088889 3d888889 3dccccce
+jungle_leaves hand 3e2aaaab 3eaaaaab 3f000000
+jungle_log hand 3c888889 3d088889 3d4cccce
+jungle_planks hand 3c888889 3d088889 3d4cccce
+jungle_pressure_plate hand 3d888889 3e088889 3e4cccce
+jungle_sapling hand broken
+jungle_shelf hand 3c888889 3d088889 3d4cccce
+jungle_sign hand 3d088889 3d888889 3dccccce
+jungle_slab hand 3c888889 3d088889 3d4cccce
+jungle_stairs hand 3c888889 3d088889 3d4cccce
+jungle_trapdoor hand 3c360b61 3cb60b61 3d088889
+jungle_wall_hanging_sign hand 3d088889 3d888889 3dccccce
+jungle_wall_sign hand 3d088889 3d888889 3dccccce
+jungle_wood hand 3c888889 3d088889 3d4cccce
+ladder hand 3daaaaab 3e2aaaab 3e800000
+lantern hand 3c1c09c1 3c9c09c1 3cea0ea2
+lantern wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+lapis_block hand 3b5a740e 3bda740e 3c23d70a
+lapis_block stone_pickaxe 3d360b61 3db60b61 3e088889
+lapis_block wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+lapis_ore hand 3b5a740e 3bda740e 3c23d70a
+lapis_ore stone_pickaxe 3d360b61 3db60b61 3e088889
+lapis_ore wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+large_amethyst_bud hand 3cb60b61 3d360b61 3d888889
+large_amethyst_bud wooden_pickaxe 3d360b61 3db60b61 3e088889
+large_fern hand broken
+lava_cauldron hand 3ba3d70a 3c23d70a 3c75c28f
+lava_cauldron wooden_pickaxe 3d088889 3d888889 3dccccce
+leaf_litter hand broken
+lectern hand 3c5a740e 3cda740e 3d23d70a
+lever hand 3d888889 3e088889 3e4cccce
+light_blue_banner hand 3d088889 3d888889 3dccccce
+light_blue_bed hand 3e2aaaab 3eaaaaab 3f000000
+light_blue_candle hand 3eaaaaab 3f2aaaab
+light_blue_candle_cake hand 3d888889 3e088889 3e4cccce
+light_blue_carpet hand 3eaaaaab
+light_blue_concrete hand 3bb60b61 3c360b61 3c888889
+light_blue_concrete wooden_pickaxe 3d17b426 3d97b426 3de38e39
+light_blue_concrete_powder hand 3d888889 3e088889 3e4cccce
+light_blue_glazed_terracotta hand 3bea0ea1 3c6a0ea1 3caf8af9
+light_blue_glazed_terracotta wooden_pickaxe 3d430c31 3dc30c31 3e124925
+light_blue_shulker_box hand 3c888889 3d088889 3d4cccce
+light_blue_shulker_box wooden_pickaxe 3d088889 3d888889 3dccccce
+light_blue_stained_glass hand 3de38e39 3e638e39 3eaaaaab
+light_blue_stained_glass_pane hand 3de38e39 3e638e39 3eaaaaab
+light_blue_terracotta hand 3c03126f 3c83126f 3cc49ba6
+light_blue_terracotta wooden_pickaxe 3d5a740e 3dda740e 3e23d70a
+light_blue_wall_banner hand 3d088889 3d888889 3dccccce
+light_blue_wool hand 3d2aaaab 3daaaaab 3e000000
+light_gray_banner hand 3d088889 3d888889 3dccccce
+light_gray_bed hand 3e2aaaab 3eaaaaab 3f000000
+light_gray_candle hand 3eaaaaab 3f2aaaab
+light_gray_candle_cake hand 3d888889 3e088889 3e4cccce
+light_gray_carpet hand 3eaaaaab 3f2aaaab
+light_gray_concrete hand 3bb60b61 3c360b61 3c888889
+light_gray_concrete wooden_pickaxe 3d17b426 3d97b426 3de38e39
+light_gray_concrete_powder hand 3d888889 3e088889 3e4cccce
+light_gray_glazed_terracotta hand 3bea0ea1 3c6a0ea1 3caf8af9
+light_gray_glazed_terracotta wooden_pickaxe 3d430c31 3dc30c31 3e124925
+light_gray_shulker_box hand 3c888889 3d088889 3d4cccce
+light_gray_shulker_box wooden_pickaxe 3d088889 3d888889 3dccccce
+light_gray_stained_glass hand 3de38e39 3e638e39 3eaaaaab
+light_gray_stained_glass_pane hand 3de38e39 3e638e39 3eaaaaab
+light_gray_terracotta hand 3c03126f 3c83126f 3cc49ba6
+light_gray_terracotta wooden_pickaxe 3d5a740e 3dda740e 3e23d70a
+light_gray_wall_banner hand 3d088889 3d888889 3dccccce
+light_gray_wool hand 3d2aaaab 3daaaaab 3e000000
+light_weighted_pressure_plate hand 3d888889 3e088889 3e4cccce
+light_weighted_pressure_plate wooden_pickaxe 3e088889 3e888889 3eccccce
+lightning_rod hand 3b5a740e 3bda740e 3c23d70a
+lightning_rod stone_pickaxe 3d360b61 3db60b61 3e088889
+lightning_rod wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+lilac hand broken
+lily_of_the_valley hand broken
+lily_pad hand broken
+lime_banner hand 3d088889 3d888889 3dccccce
+lime_bed hand 3e2aaaab 3eaaaaab 3f000000
+lime_candle hand 3eaaaaab 3f2aaaab
+lime_candle_cake hand 3d888889 3e088889 3e4cccce
+lime_carpet hand 3eaaaaab
+lime_concrete hand 3bb60b61 3c360b61 3c888889
+lime_concrete wooden_pickaxe 3d17b426 3d97b426 3de38e39
+lime_concrete_powder hand 3d888889 3e088889 3e4cccce
+lime_glazed_terracotta hand 3bea0ea1 3c6a0ea1 3caf8af9
+lime_glazed_terracotta wooden_pickaxe 3d430c31 3dc30c31 3e124925
+lime_shulker_box hand 3c888889 3d088889 3d4cccce
+lime_shulker_box wooden_pickaxe 3d088889 3d888889 3dccccce
+lime_stained_glass hand 3de38e39 3e638e39 3eaaaaab
+lime_stained_glass_pane hand 3de38e39 3e638e39 3eaaaaab
+lime_terracotta hand 3c03126f 3c83126f 3cc49ba6
+lime_terracotta wooden_pickaxe 3d5a740e 3dda740e 3e23d70a
+lime_wall_banner hand 3d088889 3d888889 3dccccce
+lime_wool hand 3d2aaaab 3daaaaab 3e000000
+lodestone hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+lodestone wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+loom hand 3c5a740e 3cda740e 3d23d70a
+magenta_banner hand 3d088889 3d888889 3dccccce
+magenta_bed hand 3e2aaaab 3eaaaaab 3f000000
+magenta_candle hand 3eaaaaab 3f2aaaab
+magenta_candle_cake hand 3d888889 3e088889 3e4cccce
+magenta_carpet hand 3eaaaaab
+magenta_concrete hand 3bb60b61 3c360b61 3c888889
+magenta_concrete wooden_pickaxe 3d17b426 3d97b426 3de38e39
+magenta_concrete_powder hand 3d888889 3e088889 3e4cccce
+magenta_glazed_terracotta hand 3bea0ea1 3c6a0ea1 3caf8af9
+magenta_glazed_terracotta wooden_pickaxe 3d430c31 3dc30c31 3e124925
+magenta_shulker_box hand 3c888889 3d088889 3d4cccce
+magenta_shulker_box wooden_pickaxe 3d088889 3d888889 3dccccce
+magenta_stained_glass hand 3de38e39 3e638e39 3eaaaaab
+magenta_stained_glass_pane hand 3de38e39 3e638e39 3eaaaaab
+magenta_terracotta hand 3c03126f 3c83126f 3cc49ba6
+magenta_terracotta wooden_pickaxe 3d5a740e 3dda740e 3e23d70a
+magenta_wall_banner hand 3d088889 3d888889 3dccccce
+magenta_wool hand 3d2aaaab 3daaaaab 3e000000
+magma_block hand 3ca3d70a 3d23d70a 3d75c28f
+magma_block wooden_pickaxe 3e088889 3e888889 3eccccce
+mangrove_button hand 3d888889 3e088889 3e4cccce
+mangrove_door hand 3c360b61 3cb60b61 3d088889
+mangrove_fence hand 3c888889 3d088889 3d4cccce
+mangrove_fence_gate hand 3c888889 3d088889 3d4cccce
+mangrove_hanging_sign hand 3d088889 3d888889 3dccccce
+mangrove_leaves hand 3e2aaaab 3eaaaaab 3f000000
+mangrove_log hand 3c888889 3d088889 3d4cccce
+mangrove_planks hand 3c888889 3d088889 3d4cccce
+mangrove_pressure_plate hand 3d888889 3e088889 3e4cccce
+mangrove_roots hand 3d430c31 3dc30c31 3e124925
+mangrove_shelf hand 3c888889 3d088889 3d4cccce
+mangrove_sign hand 3d088889 3d888889 3dccccce
+mangrove_slab hand 3c888889 3d088889 3d4cccce
+mangrove_stairs hand 3c888889 3d088889 3d4cccce
+mangrove_trapdoor hand 3c360b61 3cb60b61 3d088889
+mangrove_wall_hanging_sign hand 3d088889 3d888889 3dccccce
+mangrove_wall_sign hand 3d088889 3d888889 3dccccce
+mangrove_wood hand 3c888889 3d088889 3d4cccce
+medium_amethyst_bud hand 3cb60b61 3d360b61 3d888889
+medium_amethyst_bud wooden_pickaxe 3d360b61 3db60b61 3e088889
+melon hand 3d088889 3d888889 3dccccce
+melon_stem hand broken
+moss_block hand 3eaaaaab 3f2aaaab
+moss_carpet hand 3eaaaaab 3f2aaaab
+mossy_cobblestone hand 3ba3d70a
+mossy_cobblestone wooden_pickaxe 3d088889 3d888889 3dccccce
+mossy_cobblestone_slab hand 3ba3d70a 3c23d70a 3c75c28f
+mossy_cobblestone_slab wooden_pickaxe 3d088889 3d888889 3dccccce
+mossy_cobblestone_stairs hand 3ba3d70a 3c23d70a 3c75c28f
+mossy_cobblestone_stairs wooden_pickaxe 3d088889 3d888889 3dccccce
+mossy_cobblestone_wall hand 3ba3d70a 3c23d70a 3c75c28f
+mossy_cobblestone_wall wooden_pickaxe 3d088889 3d888889 3dccccce
+mossy_stone_brick_slab hand 3bda740e 3c5a740e 3ca3d70a
+mossy_stone_brick_slab wooden_pickaxe 3d360b61 3db60b61 3e088889
+mossy_stone_brick_stairs hand 3bda740e 3c5a740e 3ca3d70a
+mossy_stone_brick_stairs wooden_pickaxe 3d360b61 3db60b61 3e088889
+mossy_stone_brick_wall hand 3bda740e 3c5a740e 3ca3d70a
+mossy_stone_brick_wall wooden_pickaxe 3d360b61 3db60b61 3e088889
+mossy_stone_bricks hand 3bda740e 3c5a740e 3ca3d70a
+mossy_stone_bricks wooden_pickaxe 3d360b61 3db60b61 3e088889
+mud hand 3d888889 3e088889 3e4cccce
+mud_brick_slab hand 3bda740e 3c5a740e 3ca3d70a
+mud_brick_slab wooden_pickaxe 3d360b61 3db60b61 3e088889
+mud_brick_stairs hand 3bda740e 3c5a740e 3ca3d70a
+mud_brick_stairs wooden_pickaxe 3d360b61 3db60b61 3e088889
+mud_brick_wall hand 3bda740e 3c5a740e 3ca3d70a
+mud_brick_wall wooden_pickaxe 3d360b61 3db60b61 3e088889
+mud_bricks hand 3bda740e 3c5a740e 3ca3d70a
+mud_bricks wooden_pickaxe 3d360b61 3db60b61 3e088889
+muddy_mangrove_roots hand 3d430c31 3dc30c31 3e124925
+mushroom_stem hand 3e2aaaab 3eaaaaab 3f000000
+mycelium hand 3d638e39 3de38e39 3e2aaaab
+nether_brick_fence hand 3ba3d70a 3c23d70a 3c75c28f
+nether_brick_fence wooden_pickaxe 3d088889 3d888889 3dccccce
+nether_brick_slab hand 3ba3d70a 3c23d70a 3c75c28f
+nether_brick_slab wooden_pickaxe 3d088889 3d888889 3dccccce
+nether_brick_stairs hand 3ba3d70a 3c23d70a 3c75c28f
+nether_brick_stairs wooden_pickaxe 3d088889 3d888889 3dccccce
+nether_brick_wall hand 3ba3d70a 3c23d70a 3c75c28f
+nether_brick_wall wooden_pickaxe 3d088889 3d888889 3dccccce
+nether_bricks hand 3ba3d70a 3c23d70a 3c75c28f
+nether_bricks wooden_pickaxe 3d088889 3d888889 3dccccce
+nether_gold_ore hand 3b5a740e 3bda740e 3c23d70a
+nether_gold_ore wooden_pickaxe 3cb60b61 3d360b61 3d888889
+nether_quartz_ore hand 3b5a740e 3bda740e 3c23d70a
+nether_quartz_ore wooden_pickaxe 3cb60b61 3d360b61 3d888889
+nether_sprouts hand broken
+nether_wart hand broken
+nether_wart_block hand 3d088889 3d888889 3dccccce
+netherite_block diamond_pickaxe 3baec33e 3c2ec33e 3c83126e
+netherite_block hand 3951b717 39d1b717 3a1d4951
+netherite_block iron_pickaxe 3a9d4951 3b1d4951 3b6bedfa
+netherrack hand 3ccccccd 3d4ccccd 3d99999a
+netherrack wooden_pickaxe 3e2aaaab 3eaaaaab 3f000000
+note_block hand 3d2aaaab 3daaaaab 3e000000
+oak_button hand 3d888889 3e088889 3e4cccce
+oak_door hand 3c360b61 3cb60b61 3d088889
+oak_fence hand 3c888889 3d088889 3d4cccce
+oak_fence_gate hand 3c888889 3d088889 3d4cccce
+oak_hanging_sign hand 3d088889 3d888889 3dccccce
+oak_leaves hand 3e2aaaab 3eaaaaab 3f000000
+oak_log hand 3c888889 3d088889 3d4cccce
+oak_planks hand 3c888889 3d088889 3d4cccce
+oak_pressure_plate hand 3d888889 3e088889 3e4cccce
+oak_sapling hand broken
+oak_shelf hand 3c888889 3d088889 3d4cccce
+oak_sign hand 3d088889 3d888889 3dccccce
+oak_slab hand 3c888889 3d088889 3d4cccce
+oak_stairs hand 3c888889 3d088889 3d4cccce
+oak_trapdoor hand 3c360b61 3cb60b61 3d088889
+oak_wall_hanging_sign hand 3d088889 3d888889 3dccccce
+oak_wall_sign hand 3d088889 3d888889 3dccccce
+oak_wood hand 3c888889 3d088889 3d4cccce
+observer hand 3b5a740e 3bda740e 3c23d70a
+observer wooden_pickaxe 3cb60b61 3d360b61 3d888889
+obsidian diamond_pickaxe 3baec33e 3c2ec33e 3c83126e
+obsidian hand 3951b717 39d1b717 3a1d4951
+obsidian iron_pickaxe 3a9d4951 3b1d4951 3b6bedfa
+ochre_froglight hand 3de38e39 3e638e39 3eaaaaab
+open_eyeblossom hand broken
+orange_banner hand 3d088889 3d888889 3dccccce
+orange_bed hand 3e2aaaab 3eaaaaab 3f000000
+orange_candle hand 3eaaaaab 3f2aaaab
+orange_candle_cake hand 3d888889 3e088889 3e4cccce
+orange_carpet hand 3eaaaaab 3f2aaaab
+orange_concrete hand 3bb60b61 3c360b61 3c888889
+orange_concrete wooden_pickaxe 3d17b426 3d97b426 3de38e39
+orange_concrete_powder hand 3d888889 3e088889 3e4cccce
+orange_glazed_terracotta hand 3bea0ea1 3c6a0ea1 3caf8af9
+orange_glazed_terracotta wooden_pickaxe 3d430c31 3dc30c31 3e124925
+orange_shulker_box hand 3c888889 3d088889 3d4cccce
+orange_shulker_box wooden_pickaxe 3d088889 3d888889 3dccccce
+orange_stained_glass hand 3de38e39 3e638e39 3eaaaaab
+orange_stained_glass_pane hand 3de38e39 3e638e39 3eaaaaab
+orange_terracotta hand 3c03126f 3c83126f 3cc49ba6
+orange_terracotta wooden_pickaxe 3d5a740e 3dda740e 3e23d70a
+orange_tulip hand broken
+orange_wall_banner hand 3d088889 3d888889 3dccccce
+orange_wool hand 3d2aaaab 3daaaaab 3e000000
+oxeye_daisy hand broken
+oxidized_chiseled_copper hand 3b5a740e 3bda740e 3c23d70a
+oxidized_chiseled_copper stone_pickaxe 3d360b61 3db60b61 3e088889
+oxidized_chiseled_copper wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+oxidized_copper hand 3b5a740e 3bda740e 3c23d70a
+oxidized_copper stone_pickaxe 3d360b61 3db60b61 3e088889
+oxidized_copper wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+oxidized_copper_bars hand 3b03126f 3b83126f 3bc49ba6
+oxidized_copper_bars wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+oxidized_copper_bulb hand 3b5a740e 3bda740e 3c23d70a
+oxidized_copper_bulb stone_pickaxe 3d360b61 3db60b61 3e088889
+oxidized_copper_bulb wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+oxidized_copper_chain hand 3b03126f 3b83126f 3bc49ba6
+oxidized_copper_chain wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+oxidized_copper_chest hand 3b5a740e 3bda740e 3c23d70a
+oxidized_copper_chest stone_pickaxe 3d360b61 3db60b61 3e088889
+oxidized_copper_chest wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+oxidized_copper_door hand 3c360b61 3cb60b61 3d088889
+oxidized_copper_door wooden_pickaxe 3cb60b61 3d360b61 3d888889
+oxidized_copper_golem_statue hand 3c360b61 3cb60b61 3d088889
+oxidized_copper_golem_statue wooden_pickaxe 3cb60b61 3d360b61 3d888889
+oxidized_copper_grate hand 3b5a740e 3bda740e 3c23d70a
+oxidized_copper_grate stone_pickaxe 3d360b61 3db60b61 3e088889
+oxidized_copper_grate wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+oxidized_copper_lantern hand 3c1c09c1 3c9c09c1 3cea0ea2
+oxidized_copper_lantern wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+oxidized_copper_trapdoor hand 3b5a740e 3bda740e 3c23d70a
+oxidized_copper_trapdoor stone_pickaxe 3d360b61 3db60b61 3e088889
+oxidized_copper_trapdoor wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+oxidized_cut_copper hand 3b5a740e 3bda740e 3c23d70a
+oxidized_cut_copper stone_pickaxe 3d360b61 3db60b61 3e088889
+oxidized_cut_copper wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+oxidized_cut_copper_slab hand 3b5a740e 3bda740e 3c23d70a
+oxidized_cut_copper_slab stone_pickaxe 3d360b61 3db60b61 3e088889
+oxidized_cut_copper_slab wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+oxidized_cut_copper_stairs hand 3b5a740e 3bda740e 3c23d70a
+oxidized_cut_copper_stairs stone_pickaxe 3d360b61 3db60b61 3e088889
+oxidized_cut_copper_stairs wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+oxidized_lightning_rod hand 3b5a740e 3bda740e 3c23d70a
+oxidized_lightning_rod stone_pickaxe 3d360b61 3db60b61 3e088889
+oxidized_lightning_rod wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+packed_ice hand 3d888889 3e088889 3e4cccce
+packed_ice wooden_pickaxe 3e088889 3e888889 3eccccce
+packed_mud hand 3d088889 3d888889 3dccccce
+packed_mud wooden_pickaxe 3d888889 3e088889 3e4cccce
+pale_hanging_moss hand broken
+pale_moss_block hand 3eaaaaab 3f2aaaab
+pale_moss_carpet hand 3eaaaaab 3f2aaaab
+pale_oak_button hand 3d888889
+pale_oak_door hand 3c360b61 3cb60b61 3d088889
+pale_oak_fence hand 3c888889 3d088889 3d4cccce
+pale_oak_fence_gate hand 3c888889 3d088889 3d4cccce
+pale_oak_hanging_sign hand 3d088889 3d888889 3dccccce
+pale_oak_leaves hand 3e2aaaab 3eaaaaab 3f000000
+pale_oak_log hand 3c888889 3d088889 3d4cccce
+pale_oak_planks hand 3c888889 3d088889 3d4cccce
+pale_oak_pressure_plate hand 3d888889 3e088889 3e4cccce
+pale_oak_sapling hand broken
+pale_oak_shelf hand 3c888889 3d088889 3d4cccce
+pale_oak_sign hand 3d088889 3d888889 3dccccce
+pale_oak_slab hand 3c888889 3d088889 3d4cccce
+pale_oak_stairs hand 3c888889 3d088889 3d4cccce
+pale_oak_trapdoor hand 3c360b61 3cb60b61 3d088889
+pale_oak_wall_hanging_sign hand 3d088889 3d888889 3dccccce
+pale_oak_wall_sign hand 3d088889 3d888889 3dccccce
+pale_oak_wood hand 3c888889 3d088889 3d4cccce
+pearlescent_froglight hand 3de38e39 3e638e39 3eaaaaab
+peony hand broken
+petrified_oak_slab hand 3ba3d70a 3c23d70a 3c75c28f
+petrified_oak_slab wooden_pickaxe 3d088889 3d888889 3dccccce
+piglin_head hand 3d088889 3d888889 3dccccce
+piglin_wall_head hand 3d088889 3d888889 3dccccce
+pink_banner hand 3d088889 3d888889 3dccccce
+pink_bed hand 3e2aaaab 3eaaaaab 3f000000
+pink_candle hand 3eaaaaab 3f2aaaab
+pink_candle_cake hand 3d888889 3e088889 3e4cccce
+pink_carpet hand 3eaaaaab
+pink_concrete hand 3bb60b61 3c360b61 3c888889
+pink_concrete wooden_pickaxe 3d17b426 3d97b426 3de38e39
+pink_concrete_powder hand 3d888889 3e088889 3e4cccce
+pink_glazed_terracotta hand 3bea0ea1 3c6a0ea1 3caf8af9
+pink_glazed_terracotta wooden_pickaxe 3d430c31 3dc30c31 3e124925
+pink_petals hand broken
+pink_shulker_box hand 3c888889 3d088889 3d4cccce
+pink_shulker_box wooden_pickaxe 3d088889 3d888889 3dccccce
+pink_stained_glass hand 3de38e39 3e638e39 3eaaaaab
+pink_stained_glass_pane hand 3de38e39 3e638e39 3eaaaaab
+pink_terracotta hand 3c03126f 3c83126f 3cc49ba6
+pink_terracotta wooden_pickaxe 3d5a740e 3dda740e 3e23d70a
+pink_tulip hand broken
+pink_wall_banner hand 3d088889 3d888889 3dccccce
+pink_wool hand 3d2aaaab 3daaaaab 3e000000
+piston hand 3cb60b61 3d360b61 3d888889
+piston wooden_pickaxe 3d360b61 3db60b61 3e088889
+pitcher_crop hand broken
+pitcher_plant hand broken
+player_head hand 3d088889 3d888889 3dccccce
+player_wall_head hand 3d088889 3d888889 3dccccce
+podzol hand 3d888889 3e088889 3e4cccce
+pointed_dripstone hand 3cb60b61 3d360b61 3d888889
+pointed_dripstone wooden_pickaxe 3d360b61 3db60b61 3e088889
+polished_andesite hand 3bda740e 3c5a740e 3ca3d70a
+polished_andesite wooden_pickaxe 3d360b61 3db60b61 3e088889
+polished_andesite_slab hand 3bda740e 3c5a740e 3ca3d70a
+polished_andesite_slab wooden_pickaxe 3d360b61 3db60b61 3e088889
+polished_andesite_stairs hand 3bda740e 3c5a740e 3ca3d70a
+polished_andesite_stairs wooden_pickaxe 3d360b61 3db60b61 3e088889
+polished_basalt hand 3c03126f 3c83126f 3cc49ba6
+polished_basalt wooden_pickaxe 3d5a740e 3dda740e 3e23d70a
+polished_blackstone hand 3ba3d70a 3c23d70a 3c75c28f
+polished_blackstone wooden_pickaxe 3d088889 3d888889 3dccccce
+polished_blackstone_brick_slab hand 3ba3d70a 3c23d70a 3c75c28f
+polished_blackstone_brick_slab wooden_pickaxe 3d088889 3d888889 3dccccce
+polished_blackstone_brick_stairs hand 3bda740e 3c5a740e 3ca3d70a
+polished_blackstone_brick_stairs wooden_pickaxe 3d360b61 3db60b61 3e088889
+polished_blackstone_brick_wall hand 3bda740e 3c5a740e 3ca3d70a
+polished_blackstone_brick_wall wooden_pickaxe 3d360b61 3db60b61 3e088889
+polished_blackstone_bricks hand 3bda740e 3c5a740e 3ca3d70a
+polished_blackstone_bricks wooden_pickaxe 3d360b61 3db60b61 3e088889
+polished_blackstone_button hand 3d888889 3e088889 3e4cccce
+polished_blackstone_button wooden_pickaxe 3e088889 3e888889 3eccccce
+polished_blackstone_pressure_plate hand 3d888889 3e088889 3e4cccce
+polished_blackstone_pressure_plate wooden_pickaxe 3e088889 3e888889 3eccccce
+polished_blackstone_slab hand 3ba3d70a 3c23d70a 3c75c28f
+polished_blackstone_slab wooden_pickaxe 3d088889 3d888889 3dccccce
+polished_blackstone_stairs hand 3ba3d70a 3c23d70a 3c75c28f
+polished_blackstone_stairs wooden_pickaxe 3d088889 3d888889 3dccccce
+polished_blackstone_wall hand 3ba3d70a 3c23d70a 3c75c28f
+polished_blackstone_wall wooden_pickaxe 3d088889 3d888889 3dccccce
+polished_deepslate hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+polished_deepslate wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+polished_deepslate_slab hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+polished_deepslate_slab wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+polished_deepslate_stairs hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+polished_deepslate_stairs wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+polished_deepslate_wall hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+polished_deepslate_wall wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+polished_diorite hand 3bda740e 3c5a740e 3ca3d70a
+polished_diorite wooden_pickaxe 3d360b61 3db60b61 3e088889
+polished_diorite_slab hand 3bda740e 3c5a740e 3ca3d70a
+polished_diorite_slab wooden_pickaxe 3d360b61 3db60b61 3e088889
+polished_diorite_stairs hand 3bda740e 3c5a740e 3ca3d70a
+polished_diorite_stairs wooden_pickaxe 3d360b61 3db60b61 3e088889
+polished_granite hand 3bda740e 3c5a740e 3ca3d70a
+polished_granite wooden_pickaxe 3d360b61 3db60b61 3e088889
+polished_granite_slab hand 3bda740e 3c5a740e 3ca3d70a
+polished_granite_slab wooden_pickaxe 3d360b61 3db60b61 3e088889
+polished_granite_stairs hand 3bda740e 3c5a740e 3ca3d70a
+polished_granite_stairs wooden_pickaxe 3d360b61 3db60b61 3e088889
+polished_tuff hand 3bda740e 3c5a740e 3ca3d70a
+polished_tuff wooden_pickaxe 3d360b61 3db60b61 3e088889
+polished_tuff_slab hand 3bda740e 3c5a740e 3ca3d70a
+polished_tuff_slab wooden_pickaxe 3d360b61 3db60b61 3e088889
+polished_tuff_stairs hand 3bda740e 3c5a740e 3ca3d70a
+polished_tuff_stairs wooden_pickaxe 3d360b61 3db60b61 3e088889
+polished_tuff_wall hand 3bda740e 3c5a740e 3ca3d70a
+polished_tuff_wall wooden_pickaxe 3d360b61 3db60b61 3e088889
+poppy hand broken
+potatoes hand broken
+potted_acacia_sapling hand broken
+potted_allium hand broken
+potted_azalea_bush hand broken
+potted_azure_bluet hand broken
+potted_bamboo hand broken
+potted_birch_sapling hand broken
+potted_blue_orchid hand broken
+potted_brown_mushroom hand broken
+potted_cactus hand broken
+potted_cherry_sapling hand broken
+potted_closed_eyeblossom hand broken
+potted_cornflower hand broken
+potted_crimson_fungus hand broken
+potted_crimson_roots hand broken
+potted_dandelion hand broken
+potted_dark_oak_sapling hand broken
+potted_dead_bush hand broken
+potted_fern hand broken
+potted_flowering_azalea_bush hand broken
+potted_jungle_sapling hand broken
+potted_lily_of_the_valley hand broken
+potted_mangrove_propagule hand broken
+potted_oak_sapling hand broken
+potted_open_eyeblossom hand broken
+potted_orange_tulip hand broken
+potted_oxeye_daisy hand broken
+potted_pale_oak_sapling hand broken
+potted_pink_tulip hand broken
+potted_poppy hand broken
+potted_red_mushroom hand broken
+potted_red_tulip hand broken
+potted_spruce_sapling hand broken
+potted_torchflower hand broken
+potted_warped_fungus hand broken
+potted_warped_roots hand broken
+potted_white_tulip hand broken
+potted_wither_rose hand broken
+powder_snow hand 3e088889 3e888889 3eccccce
+powder_snow_cauldron hand 3ba3d70a 3c23d70a 3c75c28f
+powder_snow_cauldron wooden_pickaxe 3d088889 3d888889 3dccccce
+powered_rail hand 3d430c31 3dc30c31 3e124925
+powered_rail wooden_pickaxe 3dc30c31 3e430c31 3e924925
+prismarine hand 3bda740e 3c5a740e 3ca3d70a
+prismarine wooden_pickaxe 3d360b61 3db60b61 3e088889
+prismarine_brick_slab hand 3bda740e 3c5a740e 3ca3d70a
+prismarine_brick_slab wooden_pickaxe 3d360b61 3db60b61 3e088889
+prismarine_brick_stairs hand 3bda740e 3c5a740e 3ca3d70a
+prismarine_brick_stairs wooden_pickaxe 3d360b61 3db60b61 3e088889
+prismarine_bricks hand 3bda740e 3c5a740e 3ca3d70a
+prismarine_bricks wooden_pickaxe 3d360b61 3db60b61 3e088889
+prismarine_slab hand 3bda740e 3c5a740e 3ca3d70a
+prismarine_slab wooden_pickaxe 3d360b61 3db60b61 3e088889
+prismarine_stairs hand 3bda740e 3c5a740e 3ca3d70a
+prismarine_stairs wooden_pickaxe 3d360b61 3db60b61 3e088889
+prismarine_wall hand 3bda740e 3c5a740e 3ca3d70a
+prismarine_wall wooden_pickaxe 3d360b61 3db60b61 3e088889
+pumpkin hand 3d088889 3d888889 3dccccce
+pumpkin_stem hand broken
+purple_banner hand 3d088889 3d888889 3dccccce
+purple_bed hand 3e2aaaab 3eaaaaab 3f000000
+purple_candle hand 3eaaaaab 3f2aaaab
+purple_candle_cake hand 3d888889 3e088889 3e4cccce
+purple_carpet hand 3eaaaaab
+purple_concrete hand 3bb60b61 3c360b61 3c888889
+purple_concrete wooden_pickaxe 3d17b426 3d97b426 3de38e39
+purple_concrete_powder hand 3d888889 3e088889 3e4cccce
+purple_glazed_terracotta hand 3bea0ea1 3c6a0ea1 3caf8af9
+purple_glazed_terracotta wooden_pickaxe 3d430c31 3dc30c31 3e124925
+purple_shulker_box hand 3c888889 3d088889 3d4cccce
+purple_shulker_box wooden_pickaxe 3d088889 3d888889 3dccccce
+purple_stained_glass hand 3de38e39 3e638e39 3eaaaaab
+purple_stained_glass_pane hand 3de38e39 3e638e39 3eaaaaab
+purple_terracotta hand 3c03126f 3c83126f 3cc49ba6
+purple_terracotta wooden_pickaxe 3d5a740e 3dda740e 3e23d70a
+purple_wall_banner hand 3d088889 3d888889 3dccccce
+purple_wool hand 3d2aaaab 3daaaaab 3e000000
+purpur_block hand 3bda740e 3c5a740e 3ca3d70a
+purpur_block wooden_pickaxe 3d360b61 3db60b61 3e088889
+purpur_pillar hand 3bda740e 3c5a740e 3ca3d70a
+purpur_pillar wooden_pickaxe 3d360b61 3db60b61 3e088889
+purpur_slab hand 3ba3d70a 3c23d70a 3c75c28f
+purpur_slab wooden_pickaxe 3d088889 3d888889 3dccccce
+purpur_stairs hand 3bda740e 3c5a740e 3ca3d70a
+purpur_stairs wooden_pickaxe 3d360b61 3db60b61 3e088889
+quartz_block hand 3c4ccccd 3ccccccd 3d19999a
+quartz_block wooden_pickaxe 3daaaaab 3e2aaaab 3e800000
+quartz_bricks hand 3c4ccccd 3ccccccd 3d19999a
+quartz_bricks wooden_pickaxe 3daaaaab 3e2aaaab 3e800000
+quartz_pillar hand 3c4ccccd 3ccccccd 3d19999a
+quartz_pillar wooden_pickaxe 3daaaaab 3e2aaaab 3e800000
+quartz_slab hand 3ba3d70a 3c23d70a 3c75c28f
+quartz_slab wooden_pickaxe 3d088889 3d888889 3dccccce
+quartz_stairs hand 3c4ccccd 3ccccccd 3d19999a
+quartz_stairs wooden_pickaxe 3daaaaab 3e2aaaab 3e800000
+rail hand 3d430c31 3dc30c31 3e124925
+rail wooden_pickaxe 3dc30c31 3e430c31 3e924925
+raw_copper_block hand 3b03126f 3b83126f 3bc49ba6
+raw_copper_block stone_pickaxe 3cda740e 3d5a740e 3da3d70a
+raw_copper_block wooden_pickaxe 3b83126f 3c03126f 3c449ba6
+raw_gold_block hand 3b03126f 3b83126f 3bc49ba6
+raw_gold_block iron_pickaxe 3d23d70b 3da3d70b 3df5c290
+raw_gold_block stone_pickaxe 3c03126f 3c83126f 3cc49ba6
+raw_iron_block hand 3b03126f 3b83126f 3bc49ba6
+raw_iron_block stone_pickaxe 3cda740e 3d5a740e 3da3d70a
+raw_iron_block wooden_pickaxe 3b83126f 3c03126f 3c449ba6
+red_banner hand 3d088889 3d888889 3dccccce
+red_bed hand 3e2aaaab 3eaaaaab 3f000000
+red_candle hand 3eaaaaab 3f2aaaab
+red_candle_cake hand 3d888889 3e088889 3e4cccce
+red_carpet hand 3eaaaaab
+red_concrete hand 3bb60b61 3c360b61 3c888889
+red_concrete wooden_pickaxe 3d17b426 3d97b426 3de38e39
+red_concrete_powder hand 3d888889 3e088889 3e4cccce
+red_glazed_terracotta hand 3bea0ea1 3c6a0ea1 3caf8af9
+red_glazed_terracotta wooden_pickaxe 3d430c31 3dc30c31 3e124925
+red_mushroom hand broken
+red_mushroom_block hand 3e2aaaab 3eaaaaab 3f000000
+red_nether_brick_slab hand 3ba3d70a 3c23d70a 3c75c28f
+red_nether_brick_slab wooden_pickaxe 3d088889 3d888889 3dccccce
+red_nether_brick_stairs hand 3ba3d70a 3c23d70a 3c75c28f
+red_nether_brick_stairs wooden_pickaxe 3d088889 3d888889 3dccccce
+red_nether_brick_wall hand 3ba3d70a 3c23d70a 3c75c28f
+red_nether_brick_wall wooden_pickaxe 3d088889 3d888889 3dccccce
+red_nether_bricks hand 3ba3d70a 3c23d70a 3c75c28f
+red_nether_bricks wooden_pickaxe 3d088889 3d888889 3dccccce
+red_sand hand 3d888889 3e088889 3e4cccce
+red_sandstone hand 3c4ccccd 3ccccccd 3d19999a
+red_sandstone wooden_pickaxe 3daaaaab 3e2aaaab 3e800000
+red_sandstone_slab hand 3ba3d70a 3c23d70a 3c75c28f
+red_sandstone_slab wooden_pickaxe 3d088889 3d888889 3dccccce
+red_sandstone_stairs hand 3c4ccccd 3ccccccd 3d19999a
+red_sandstone_stairs wooden_pickaxe 3daaaaab 3e2aaaab 3e800000
+red_sandstone_wall hand 3c4ccccd 3ccccccd 3d19999a
+red_sandstone_wall wooden_pickaxe 3daaaaab 3e2aaaab 3e800000
+red_shulker_box hand 3c888889 3d088889 3d4cccce
+red_shulker_box wooden_pickaxe 3d088889 3d888889 3dccccce
+red_stained_glass hand 3de38e39 3e638e39 3eaaaaab
+red_stained_glass_pane hand 3de38e39 3e638e39 3eaaaaab
+red_terracotta hand 3c03126f 3c83126f 3cc49ba6
+red_terracotta wooden_pickaxe 3d5a740e 3dda740e 3e23d70a
+red_tulip hand broken
+red_wall_banner hand 3d088889 3d888889 3dccccce
+red_wool hand 3d2aaaab 3daaaaab 3e000000
+redstone_block hand 3b03126f 3b83126f 3bc49ba6
+redstone_block wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+redstone_lamp hand 3de38e39 3e638e39 3eaaaaab
+redstone_ore hand 3b5a740e 3bda740e 3c23d70a
+redstone_ore iron_pickaxe 3d888889 3e088889 3e4cccce
+redstone_ore stone_pickaxe 3c5a740e 3cda740e 3d23d70a
+redstone_torch hand broken
+redstone_wall_torch hand broken
+redstone_wire hand broken
+reinforced_deepslate hand 3a1ee00a 3a9ee00a 3aee500f
+repeater hand broken
+repeating_command_block hand 0 0 0
+resin_block hand broken
+resin_brick_slab hand 3bda740e 3c5a740e 3ca3d70a
+resin_brick_slab wooden_pickaxe 3d360b61 3db60b61 3e088889
+resin_brick_stairs hand 3bda740e 3c5a740e 3ca3d70a
+resin_brick_stairs wooden_pickaxe 3d360b61 3db60b61 3e088889
+resin_brick_wall hand 3bda740e 3c5a740e 3ca3d70a
+resin_brick_wall wooden_pickaxe 3d360b61 3db60b61 3e088889
+resin_bricks hand 3bda740e 3c5a740e 3ca3d70a
+resin_bricks wooden_pickaxe 3d360b61 3db60b61 3e088889
+resin_clump hand broken
+respawn_anchor diamond_pickaxe 3baec33e 3c2ec33e 3c83126e
+respawn_anchor hand 3951b717 39d1b717 3a1d4951
+respawn_anchor iron_pickaxe 3a9d4951 3b1d4951 3b6bedfa
+rooted_dirt hand 3d888889 3e088889 3e4cccce
+rose_bush hand broken
+sand hand 3d888889 3e088889 3e4cccce
+sandstone hand 3c4ccccd 3ccccccd 3d19999a
+sandstone wooden_pickaxe 3daaaaab 3e2aaaab 3e800000
+sandstone_slab hand 3ba3d70a 3c23d70a 3c75c28f
+sandstone_slab wooden_pickaxe 3d088889 3d888889 3dccccce
+sandstone_stairs hand 3c4ccccd 3ccccccd 3d19999a
+sandstone_stairs wooden_pickaxe 3daaaaab 3e2aaaab 3e800000
+sandstone_wall hand 3c4ccccd 3ccccccd 3d19999a
+sandstone_wall wooden_pickaxe 3daaaaab 3e2aaaab 3e800000
+scaffolding hand broken
+sculk hand 3e2aaaab 3eaaaaab 3f000000
+sculk_catalyst hand 3c360b61 3cb60b61 3d088889
+sculk_sensor hand 3cb60b61 3d360b61 3d888889
+sculk_shrieker hand 3c360b61 3cb60b61 3d088889
+sculk_vein hand 3e2aaaab 3eaaaaab 3f000000
+sea_lantern hand 3de38e39 3e638e39 3eaaaaab
+sea_pickle hand broken
+short_dry_grass hand broken
+short_grass hand broken
+shroomlight hand 3d088889 3d888889 3dccccce
+shulker_box hand 3c888889 3d088889 3d4cccce
+shulker_box wooden_pickaxe 3d088889 3d888889 3dccccce
+skeleton_skull hand 3d088889 3d888889 3dccccce
+skeleton_wall_skull hand 3d088889 3d888889 3dccccce
+slime_block hand broken
+small_amethyst_bud hand 3cb60b61 3d360b61 3d888889
+small_amethyst_bud wooden_pickaxe 3d360b61 3db60b61 3e088889
+small_dripleaf hand broken
+smithing_table hand 3c5a740e 3cda740e 3d23d70a
+smoker hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+smoker wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+smooth_basalt hand 3c03126f 3c83126f 3cc49ba6
+smooth_basalt wooden_pickaxe 3d5a740e 3dda740e 3e23d70a
+smooth_quartz hand 3ba3d70a 3c23d70a 3c75c28f
+smooth_quartz wooden_pickaxe 3d088889 3d888889 3dccccce
+smooth_quartz_slab hand 3ba3d70a 3c23d70a 3c75c28f
+smooth_quartz_slab wooden_pickaxe 3d088889 3d888889 3dccccce
+smooth_quartz_stairs hand 3ba3d70a 3c23d70a 3c75c28f
+smooth_quartz_stairs wooden_pickaxe 3d088889 3d888889 3dccccce
+smooth_red_sandstone hand 3ba3d70a 3c23d70a 3c75c28f
+smooth_red_sandstone wooden_pickaxe 3d088889 3d888889 3dccccce
+smooth_red_sandstone_slab hand 3ba3d70a 3c23d70a 3c75c28f
+smooth_red_sandstone_slab wooden_pickaxe 3d088889 3d888889 3dccccce
+smooth_red_sandstone_stairs hand 3ba3d70a 3c23d70a 3c75c28f
+smooth_red_sandstone_stairs wooden_pickaxe 3d088889 3d888889 3dccccce
+smooth_sandstone hand 3ba3d70a 3c23d70a 3c75c28f
+smooth_sandstone wooden_pickaxe 3d088889 3d888889 3dccccce
+smooth_sandstone_slab hand 3ba3d70a 3c23d70a 3c75c28f
+smooth_sandstone_slab wooden_pickaxe 3d088889 3d888889 3dccccce
+smooth_sandstone_stairs hand 3ba3d70a 3c23d70a 3c75c28f
+smooth_sandstone_stairs wooden_pickaxe 3d088889 3d888889 3dccccce
+smooth_stone hand 3ba3d70a 3c23d70a 3c75c28f
+smooth_stone wooden_pickaxe 3d088889 3d888889 3dccccce
+smooth_stone_slab hand 3ba3d70a 3c23d70a 3c75c28f
+smooth_stone_slab wooden_pickaxe 3d088889 3d888889 3dccccce
+sniffer_egg hand 3d888889 3e088889 3e4cccce
+snow hand 3dcccccd 3e4ccccd 3e99999a
+snow wooden_shovel 3f2aaaab
+snow_block hand 3d4ccccd 3dcccccd 3e19999a
+snow_block wooden_shovel 3eaaaaab 3f2aaaab
+soul_campfire hand 3c888889 3d088889 3d4cccce
+soul_lantern hand 3c1c09c1 3c9c09c1 3cea0ea2
+soul_lantern wooden_pickaxe 3c9c09c1 3d1c09c1
+soul_sand hand 3d888889 3e088889 3e4cccce
+soul_soil hand 3d888889 3e088889 3e4cccce
+soul_torch hand broken
+soul_wall_torch hand broken
+spawner hand 3b03126f 3b83126f 3bc49ba6
+spawner wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+sponge hand 3d638e39 3de38e39 3e2aaaab
+spore_blossom hand broken
+spruce_button hand 3d888889 3e088889 3e4cccce
+spruce_door hand 3c360b61 3cb60b61 3d088889
+spruce_fence hand 3c888889 3d088889 3d4cccce
+spruce_fence_gate hand 3c888889 3d088889 3d4cccce
+spruce_hanging_sign hand 3d088889 3d888889 3dccccce
+spruce_leaves hand 3e2aaaab 3eaaaaab 3f000000
+spruce_log hand 3c888889 3d088889 3d4cccce
+spruce_planks hand 3c888889 3d088889 3d4cccce
+spruce_pressure_plate hand 3d888889 3e088889 3e4cccce
+spruce_sapling hand broken
+spruce_shelf hand 3c888889 3d088889 3d4cccce
+spruce_sign hand 3d088889 3d888889 3dccccce
+spruce_slab hand 3c888889 3d088889 3d4cccce
+spruce_stairs hand 3c888889 3d088889 3d4cccce
+spruce_trapdoor hand 3c360b61 3cb60b61 3d088889
+spruce_wall_hanging_sign hand 3d088889 3d888889 3dccccce
+spruce_wall_sign hand 3d088889 3d888889 3dccccce
+spruce_wood hand 3c888889 3d088889 3d4cccce
+sticky_piston hand 3cb60b61 3d360b61 3d888889
+sticky_piston wooden_pickaxe 3d360b61 3db60b61 3e088889
+stone hand 3bda740e 3c5a740e 3ca3d70a
+stone wooden_pickaxe 3d360b61 3db60b61 3e088889
+stone_brick_slab hand 3ba3d70a 3c23d70a 3c75c28f
+stone_brick_slab wooden_pickaxe 3d088889 3d888889 3dccccce
+stone_brick_stairs hand 3bda740e 3c5a740e 3ca3d70a
+stone_brick_stairs wooden_pickaxe 3d360b61 3db60b61 3e088889
+stone_brick_wall hand 3bda740e 3c5a740e 3ca3d70a
+stone_brick_wall wooden_pickaxe 3d360b61 3db60b61 3e088889
+stone_bricks hand 3bda740e 3c5a740e 3ca3d70a
+stone_bricks wooden_pickaxe 3d360b61 3db60b61 3e088889
+stone_button hand 3d888889 3e088889 3e4cccce
+stone_button wooden_pickaxe 3e088889 3e888889 3eccccce
+stone_pressure_plate hand 3d888889 3e088889 3e4cccce
+stone_pressure_plate wooden_pickaxe 3e088889 3e888889 3eccccce
+stone_slab hand 3ba3d70a 3c23d70a 3c75c28f
+stone_slab wooden_pickaxe 3d088889 3d888889 3dccccce
+stone_stairs hand 3bda740e 3c5a740e 3ca3d70a
+stone_stairs wooden_pickaxe 3d360b61 3db60b61 3e088889
+stonecutter hand 3b3b3ee8 3bbb3ee8 3c0c6f2e
+stonecutter wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+stripped_acacia_log hand 3c888889 3d088889 3d4cccce
+stripped_acacia_wood hand 3c888889 3d088889 3d4cccce
+stripped_bamboo_block hand 3c888889 3d088889 3d4cccce
+stripped_birch_log hand 3c888889 3d088889 3d4cccce
+stripped_birch_wood hand 3c888889 3d088889 3d4cccce
+stripped_cherry_log hand 3c888889 3d088889 3d4cccce
+stripped_cherry_wood hand 3c888889 3d088889 3d4cccce
+stripped_crimson_hyphae hand 3c888889 3d088889 3d4cccce
+stripped_crimson_stem hand 3c888889 3d088889 3d4cccce
+stripped_dark_oak_log hand 3c888889 3d088889 3d4cccce
+stripped_dark_oak_wood hand 3c888889 3d088889 3d4cccce
+stripped_jungle_log hand 3c888889 3d088889 3d4cccce
+stripped_jungle_wood hand 3c888889 3d088889 3d4cccce
+stripped_mangrove_log hand 3c888889 3d088889 3d4cccce
+stripped_mangrove_wood hand 3c888889 3d088889 3d4cccce
+stripped_oak_log hand 3c888889 3d088889 3d4cccce
+stripped_oak_wood hand 3c888889 3d088889 3d4cccce
+stripped_pale_oak_log hand 3c888889 3d088889 3d4cccce
+stripped_pale_oak_wood hand 3c888889 3d088889 3d4cccce
+stripped_spruce_log hand 3c888889 3d088889 3d4cccce
+stripped_spruce_wood hand 3c888889 3d088889 3d4cccce
+stripped_warped_hyphae hand 3c888889 3d088889 3d4cccce
+stripped_warped_stem hand 3c888889 3d088889 3d4cccce
+structure_block hand 0 0 0
+sugar_cane hand broken
+sunflower hand broken
+suspicious_gravel hand 3e088889 3e888889 3eccccce
+suspicious_sand hand 3e088889 3e888889 3eccccce
+sweet_berry_bush hand broken
+tall_dry_grass hand broken
+tall_grass hand broken
+target hand 3d888889 3e088889 3e4cccce
+terracotta hand 3c03126f 3c83126f 3cc49ba6
+terracotta wooden_pickaxe 3d5a740e 3dda740e 3e23d70a
+test_block hand 0 0 0
+tinted_glass hand 3de38e39 3e638e39 3eaaaaab
+tnt hand broken
+torch hand broken
+torchflower hand broken
+torchflower_crop hand broken
+trapped_chest hand 3c5a740e 3cda740e 3d23d70a
+trial_spawner hand 3a2ec33e 3aaec33e 3b03126e
+tripwire hand broken
+tripwire_hook hand broken
+tube_coral hand broken
+tube_coral_block hand 3bda740e 3c5a740e 3ca3d70a
+tube_coral_block wooden_pickaxe 3d360b61 3db60b61 3e088889
+tube_coral_fan hand broken
+tube_coral_wall_fan hand broken
+tuff hand 3bda740e 3c5a740e 3ca3d70a
+tuff wooden_pickaxe 3d360b61 3db60b61 3e088889
+tuff_brick_slab hand 3bda740e 3c5a740e 3ca3d70a
+tuff_brick_slab wooden_pickaxe 3d360b61 3db60b61 3e088889
+tuff_brick_stairs hand 3bda740e 3c5a740e 3ca3d70a
+tuff_brick_stairs wooden_pickaxe 3d360b61 3db60b61 3e088889
+tuff_brick_wall hand 3bda740e 3c5a740e 3ca3d70a
+tuff_brick_wall wooden_pickaxe 3d360b61 3db60b61 3e088889
+tuff_bricks hand 3bda740e 3c5a740e 3ca3d70a
+tuff_bricks wooden_pickaxe 3d360b61 3db60b61 3e088889
+tuff_slab hand 3bda740e 3c5a740e 3ca3d70a
+tuff_slab wooden_pickaxe 3d360b61 3db60b61 3e088889
+tuff_stairs hand 3bda740e 3c5a740e 3ca3d70a
+tuff_stairs wooden_pickaxe 3d360b61 3db60b61 3e088889
+tuff_wall hand 3bda740e 3c5a740e 3ca3d70a
+tuff_wall wooden_pickaxe 3d360b61 3db60b61 3e088889
+turtle_egg hand 3d888889 3e088889 3e4cccce
+twisting_vines hand broken
+twisting_vines_plant hand broken
+vault hand 3a2ec33e 3aaec33e 3b03126e
+verdant_froglight hand 3de38e39 3e638e39 3eaaaaab
+vine hand 3e2aaaab 3eaaaaab 3f000000
+wall_torch hand broken
+warped_button hand 3d888889 3e088889 3e4cccce
+warped_door hand 3c360b61 3cb60b61 3d088889
+warped_fence hand 3c888889 3d088889 3d4cccce
+warped_fence_gate hand 3c888889 3d088889 3d4cccce
+warped_fungus hand broken
+warped_hanging_sign hand 3d088889 3d888889 3dccccce
+warped_hyphae hand 3c888889 3d088889 3d4cccce
+warped_nylium hand 3ccccccd 3d4ccccd 3d99999a
+warped_nylium wooden_pickaxe 3e2aaaab 3eaaaaab 3f000000
+warped_planks hand 3c888889 3d088889 3d4cccce
+warped_pressure_plate hand 3d888889 3e088889 3e4cccce
+warped_roots hand broken
+warped_shelf hand 3c888889 3d088889 3d4cccce
+warped_sign hand 3d088889 3d888889 3dccccce
+warped_slab hand 3c888889 3d088889 3d4cccce
+warped_stairs hand 3c888889 3d088889 3d4cccce
+warped_stem hand 3c888889 3d088889 3d4cccce
+warped_trapdoor hand 3c360b61 3cb60b61 3d088889
+warped_wall_hanging_sign hand 3d088889 3d888889 3dccccce
+warped_wall_sign hand 3d088889 3d888889 3dccccce
+warped_wart_block hand 3d088889 3d888889 3dccccce
+water_cauldron hand 3ba3d70a 3c23d70a 3c75c28f
+water_cauldron wooden_pickaxe 3d088889 3d888889 3dccccce
+waxed_chiseled_copper hand 3b5a740e 3bda740e 3c23d70a
+waxed_chiseled_copper stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_chiseled_copper wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_copper_bars hand 3b03126f 3b83126f 3bc49ba6
+waxed_copper_bars wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+waxed_copper_block hand 3b5a740e 3bda740e 3c23d70a
+waxed_copper_block stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_copper_block wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_copper_bulb hand 3b5a740e 3bda740e 3c23d70a
+waxed_copper_bulb stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_copper_bulb wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_copper_chain hand 3b03126f 3b83126f 3bc49ba6
+waxed_copper_chain wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+waxed_copper_chest hand 3b5a740e 3bda740e 3c23d70a
+waxed_copper_chest stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_copper_chest wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_copper_door hand 3c360b61 3cb60b61 3d088889
+waxed_copper_door wooden_pickaxe 3cb60b61 3d360b61 3d888889
+waxed_copper_golem_statue hand 3c360b61 3cb60b61 3d088889
+waxed_copper_golem_statue wooden_pickaxe 3cb60b61 3d360b61 3d888889
+waxed_copper_grate hand 3b5a740e 3bda740e 3c23d70a
+waxed_copper_grate stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_copper_grate wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_copper_lantern hand 3c1c09c1 3c9c09c1 3cea0ea2
+waxed_copper_lantern wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+waxed_copper_trapdoor hand 3b5a740e 3bda740e 3c23d70a
+waxed_copper_trapdoor stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_copper_trapdoor wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_cut_copper hand 3b5a740e 3bda740e 3c23d70a
+waxed_cut_copper stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_cut_copper wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_cut_copper_slab hand 3b5a740e 3bda740e 3c23d70a
+waxed_cut_copper_slab stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_cut_copper_slab wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_cut_copper_stairs hand 3b5a740e 3bda740e 3c23d70a
+waxed_cut_copper_stairs stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_cut_copper_stairs wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_exposed_chiseled_copper hand 3b5a740e 3bda740e 3c23d70a
+waxed_exposed_chiseled_copper stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_exposed_chiseled_copper wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_exposed_copper hand 3b5a740e 3bda740e 3c23d70a
+waxed_exposed_copper stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_exposed_copper wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_exposed_copper_bars hand 3b03126f 3b83126f 3bc49ba6
+waxed_exposed_copper_bars wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+waxed_exposed_copper_bulb hand 3b5a740e 3bda740e 3c23d70a
+waxed_exposed_copper_bulb stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_exposed_copper_bulb wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_exposed_copper_chain hand 3b03126f 3b83126f 3bc49ba6
+waxed_exposed_copper_chain wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+waxed_exposed_copper_chest hand 3b5a740e 3bda740e 3c23d70a
+waxed_exposed_copper_chest stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_exposed_copper_chest wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_exposed_copper_door hand 3c360b61 3cb60b61 3d088889
+waxed_exposed_copper_door wooden_pickaxe 3cb60b61 3d360b61 3d888889
+waxed_exposed_copper_golem_statue hand 3c360b61 3cb60b61 3d088889
+waxed_exposed_copper_golem_statue wooden_pickaxe 3cb60b61 3d360b61 3d888889
+waxed_exposed_copper_grate hand 3b5a740e 3bda740e 3c23d70a
+waxed_exposed_copper_grate stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_exposed_copper_grate wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_exposed_copper_lantern hand 3c1c09c1 3c9c09c1 3cea0ea2
+waxed_exposed_copper_lantern wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+waxed_exposed_copper_trapdoor hand 3b5a740e 3bda740e 3c23d70a
+waxed_exposed_copper_trapdoor stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_exposed_copper_trapdoor wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_exposed_cut_copper hand 3b5a740e 3bda740e 3c23d70a
+waxed_exposed_cut_copper stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_exposed_cut_copper wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_exposed_cut_copper_slab hand 3b5a740e 3bda740e 3c23d70a
+waxed_exposed_cut_copper_slab stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_exposed_cut_copper_slab wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_exposed_cut_copper_stairs hand 3b5a740e 3bda740e 3c23d70a
+waxed_exposed_cut_copper_stairs stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_exposed_cut_copper_stairs wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_exposed_lightning_rod hand 3b5a740e 3bda740e 3c23d70a
+waxed_exposed_lightning_rod stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_exposed_lightning_rod wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_lightning_rod hand 3b5a740e 3bda740e 3c23d70a
+waxed_lightning_rod stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_lightning_rod wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_oxidized_chiseled_copper hand 3b5a740e 3bda740e 3c23d70a
+waxed_oxidized_chiseled_copper stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_oxidized_chiseled_copper wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_oxidized_copper hand 3b5a740e 3bda740e 3c23d70a
+waxed_oxidized_copper stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_oxidized_copper wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_oxidized_copper_bars hand 3b03126f 3b83126f 3bc49ba6
+waxed_oxidized_copper_bars wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+waxed_oxidized_copper_bulb hand 3b5a740e 3bda740e 3c23d70a
+waxed_oxidized_copper_bulb stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_oxidized_copper_bulb wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_oxidized_copper_chain hand 3b03126f 3b83126f 3bc49ba6
+waxed_oxidized_copper_chain wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+waxed_oxidized_copper_chest hand 3b5a740e 3bda740e 3c23d70a
+waxed_oxidized_copper_chest stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_oxidized_copper_chest wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_oxidized_copper_door hand 3c360b61 3cb60b61 3d088889
+waxed_oxidized_copper_door wooden_pickaxe 3cb60b61 3d360b61 3d888889
+waxed_oxidized_copper_golem_statue hand 3c360b61 3cb60b61 3d088889
+waxed_oxidized_copper_golem_statue wooden_pickaxe 3cb60b61 3d360b61 3d888889
+waxed_oxidized_copper_grate hand 3b5a740e 3bda740e 3c23d70a
+waxed_oxidized_copper_grate stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_oxidized_copper_grate wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_oxidized_copper_lantern hand 3c1c09c1 3c9c09c1 3cea0ea2
+waxed_oxidized_copper_lantern wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+waxed_oxidized_copper_trapdoor hand 3b5a740e 3bda740e 3c23d70a
+waxed_oxidized_copper_trapdoor stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_oxidized_copper_trapdoor wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_oxidized_cut_copper hand 3b5a740e 3bda740e 3c23d70a
+waxed_oxidized_cut_copper stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_oxidized_cut_copper wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_oxidized_cut_copper_slab hand 3b5a740e 3bda740e 3c23d70a
+waxed_oxidized_cut_copper_slab stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_oxidized_cut_copper_slab wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_oxidized_cut_copper_stairs hand 3b5a740e 3bda740e 3c23d70a
+waxed_oxidized_cut_copper_stairs stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_oxidized_cut_copper_stairs wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_oxidized_lightning_rod hand 3b5a740e 3bda740e 3c23d70a
+waxed_oxidized_lightning_rod stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_oxidized_lightning_rod wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_weathered_chiseled_copper hand 3b5a740e 3bda740e 3c23d70a
+waxed_weathered_chiseled_copper stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_weathered_chiseled_copper wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_weathered_copper hand 3b5a740e 3bda740e 3c23d70a
+waxed_weathered_copper stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_weathered_copper wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_weathered_copper_bars hand 3b03126f 3b83126f 3bc49ba6
+waxed_weathered_copper_bars wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+waxed_weathered_copper_bulb hand 3b5a740e 3bda740e 3c23d70a
+waxed_weathered_copper_bulb stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_weathered_copper_bulb wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_weathered_copper_chain hand 3b03126f 3b83126f 3bc49ba6
+waxed_weathered_copper_chain wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+waxed_weathered_copper_chest hand 3b5a740e 3bda740e 3c23d70a
+waxed_weathered_copper_chest stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_weathered_copper_chest wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_weathered_copper_door hand 3c360b61 3cb60b61 3d088889
+waxed_weathered_copper_door wooden_pickaxe 3cb60b61 3d360b61 3d888889
+waxed_weathered_copper_golem_statue hand 3c360b61 3cb60b61 3d088889
+waxed_weathered_copper_golem_statue wooden_pickaxe 3cb60b61 3d360b61 3d888889
+waxed_weathered_copper_grate hand 3b5a740e 3bda740e 3c23d70a
+waxed_weathered_copper_grate stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_weathered_copper_grate wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_weathered_copper_lantern hand 3c1c09c1 3c9c09c1 3cea0ea2
+waxed_weathered_copper_lantern wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+waxed_weathered_copper_trapdoor hand 3b5a740e 3bda740e 3c23d70a
+waxed_weathered_copper_trapdoor stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_weathered_copper_trapdoor wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_weathered_cut_copper hand 3b5a740e 3bda740e 3c23d70a
+waxed_weathered_cut_copper stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_weathered_cut_copper wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_weathered_cut_copper_slab hand 3b5a740e 3bda740e 3c23d70a
+waxed_weathered_cut_copper_slab stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_weathered_cut_copper_slab wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_weathered_cut_copper_stairs hand 3b5a740e 3bda740e 3c23d70a
+waxed_weathered_cut_copper_stairs stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_weathered_cut_copper_stairs wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+waxed_weathered_lightning_rod hand 3b5a740e 3bda740e 3c23d70a
+waxed_weathered_lightning_rod stone_pickaxe 3d360b61 3db60b61 3e088889
+waxed_weathered_lightning_rod wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+weathered_chiseled_copper hand 3b5a740e 3bda740e 3c23d70a
+weathered_chiseled_copper stone_pickaxe 3d360b61 3db60b61 3e088889
+weathered_chiseled_copper wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+weathered_copper hand 3b5a740e 3bda740e 3c23d70a
+weathered_copper stone_pickaxe 3d360b61 3db60b61 3e088889
+weathered_copper wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+weathered_copper_bars hand 3b03126f 3b83126f 3bc49ba6
+weathered_copper_bars wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+weathered_copper_bulb hand 3b5a740e 3bda740e 3c23d70a
+weathered_copper_bulb stone_pickaxe 3d360b61 3db60b61 3e088889
+weathered_copper_bulb wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+weathered_copper_chain hand 3b03126f 3b83126f 3bc49ba6
+weathered_copper_chain wooden_pickaxe 3c5a740e 3cda740e 3d23d70a
+weathered_copper_chest hand 3b5a740e 3bda740e 3c23d70a
+weathered_copper_chest stone_pickaxe 3d360b61 3db60b61 3e088889
+weathered_copper_chest wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+weathered_copper_door hand 3c360b61 3cb60b61 3d088889
+weathered_copper_door wooden_pickaxe 3cb60b61 3d360b61 3d888889
+weathered_copper_golem_statue hand 3c360b61 3cb60b61 3d088889
+weathered_copper_golem_statue wooden_pickaxe 3cb60b61 3d360b61 3d888889
+weathered_copper_grate hand 3b5a740e 3bda740e 3c23d70a
+weathered_copper_grate stone_pickaxe 3d360b61 3db60b61 3e088889
+weathered_copper_grate wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+weathered_copper_lantern hand 3c1c09c1 3c9c09c1 3cea0ea2
+weathered_copper_lantern wooden_pickaxe 3c9c09c1 3d1c09c1 3d6a0ea2
+weathered_copper_trapdoor hand 3b5a740e 3bda740e 3c23d70a
+weathered_copper_trapdoor stone_pickaxe 3d360b61 3db60b61 3e088889
+weathered_copper_trapdoor wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+weathered_cut_copper hand 3b5a740e 3bda740e 3c23d70a
+weathered_cut_copper stone_pickaxe 3d360b61 3db60b61 3e088889
+weathered_cut_copper wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+weathered_cut_copper_slab hand 3b5a740e 3bda740e 3c23d70a
+weathered_cut_copper_slab stone_pickaxe 3d360b61 3db60b61 3e088889
+weathered_cut_copper_slab wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+weathered_cut_copper_stairs hand 3b5a740e 3bda740e 3c23d70a
+weathered_cut_copper_stairs stone_pickaxe 3d360b61 3db60b61 3e088889
+weathered_cut_copper_stairs wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+weathered_lightning_rod hand 3b5a740e 3bda740e 3c23d70a
+weathered_lightning_rod stone_pickaxe 3d360b61 3db60b61 3e088889
+weathered_lightning_rod wooden_pickaxe 3bda740e 3c5a740e 3ca3d70a
+weeping_vines hand broken
+weeping_vines_plant hand broken
+wet_sponge hand 3d638e39 3de38e39 3e2aaaab
+wheat hand broken
+white_banner hand 3d088889 3d888889 3dccccce
+white_bed hand 3e2aaaab 3eaaaaab 3f000000
+white_candle hand 3eaaaaab 3f2aaaab
+white_candle_cake hand 3d888889 3e088889 3e4cccce
+white_carpet hand 3eaaaaab
+white_concrete hand 3bb60b61 3c360b61 3c888889
+white_concrete wooden_pickaxe 3d17b426 3d97b426 3de38e39
+white_concrete_powder hand 3d888889 3e088889 3e4cccce
+white_glazed_terracotta hand 3bea0ea1 3c6a0ea1 3caf8af9
+white_glazed_terracotta wooden_pickaxe 3d430c31 3dc30c31 3e124925
+white_shulker_box hand 3c888889 3d088889 3d4cccce
+white_shulker_box wooden_pickaxe 3d088889 3d888889 3dccccce
+white_stained_glass hand 3de38e39 3e638e39 3eaaaaab
+white_stained_glass_pane hand 3de38e39 3e638e39 3eaaaaab
+white_terracotta hand 3c03126f 3c83126f 3cc49ba6
+white_terracotta wooden_pickaxe 3d5a740e 3dda740e 3e23d70a
+white_tulip hand broken
+white_wall_banner hand 3d088889 3d888889 3dccccce
+white_wool hand 3d2aaaab 3daaaaab 3e000000
+wildflowers hand broken
+wither_rose hand broken
+wither_skeleton_skull hand 3d088889 3d888889 3dccccce
+wither_skeleton_wall_skull hand 3d088889 3d888889 3dccccce
+yellow_banner hand 3d088889 3d888889 3dccccce
+yellow_bed hand 3e2aaaab 3eaaaaab 3f000000
+yellow_candle hand 3eaaaaab 3f2aaaab
+yellow_candle_cake hand 3d888889 3e088889 3e4cccce
+yellow_carpet hand 3eaaaaab
+yellow_concrete hand 3bb60b61 3c360b61 3c888889
+yellow_concrete wooden_pickaxe 3d17b426 3d97b426 3de38e39
+yellow_concrete_powder hand 3d888889 3e088889 3e4cccce
+yellow_glazed_terracotta hand 3bea0ea1 3c6a0ea1 3caf8af9
+yellow_glazed_terracotta wooden_pickaxe 3d430c31 3dc30c31 3e124925
+yellow_shulker_box hand 3c888889 3d088889 3d4cccce
+yellow_shulker_box wooden_pickaxe 3d088889 3d888889 3dccccce
+yellow_stained_glass hand 3de38e39 3e638e39 3eaaaaab
+yellow_stained_glass_pane hand 3de38e39 3e638e39 3eaaaaab
+yellow_terracotta hand 3c03126f 3c83126f 3cc49ba6
+yellow_terracotta wooden_pickaxe 3d5a740e 3dda740e 3e23d70a
+yellow_wall_banner hand 3d088889 3d888889 3dccccce
+yellow_wool hand 3d2aaaab 3daaaaab 3e000000
+zombie_head hand 3d088889 3d888889 3dccccce
+zombie_wall_head hand 3d088889 3d888889 3dccccce

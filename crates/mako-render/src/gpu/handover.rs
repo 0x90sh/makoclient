@@ -172,6 +172,7 @@ impl Renderer {
         self.set_camera_overlay_texture(None);
         self.set_rain_columns(&[], 0);
         self.set_bolts(&[]);
+        self.set_modern_crumbs(false);
         self.set_weather(WeatherView::default());
         self.set_sky_state(SkyState::default());
     }
