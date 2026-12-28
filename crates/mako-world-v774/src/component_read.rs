@@ -25,6 +25,9 @@ const COMPONENTS: &str = "minecraft:data_component_type";
 /// How deep stacks lie in one another at most.
 const MAX_DEPTH: usize = 8;
 const MAX_SLOTS: usize = 256;
+/// How many items a stack may have, and what may be set as its limit (Minecraft Wiki, "Item format" and
+/// "Data component format").
+const COUNTS: std::ops::RangeInclusive<i32> = 1..=99;
 
 /// The stack `value` describes. `None` if a part of it is not known here: a stack is right or left
 /// out, never half of what was saved.
@@ -82,6 +85,10 @@ fn int(value: &Nbt) -> Option<i32> {
         Nbt::Int(v) => Some(*v),
         _ => None,
     }
+}
+
+fn count(value: &Nbt) -> Option<i32> {
+    int(value).filter(|count| COUNTS.contains(count))
 }
 
 fn list(value: &Nbt) -> Option<&[Nbt]> {
@@ -245,7 +252,7 @@ impl Reader<'_> {
             }
         }
         Some(Slot {
-            count: field(value, "count", 1, int)?,
+            count: field(value, "count", 1, count)?,
             item_id: self.named("minecraft:item", value.get("id")?)?,
             added,
             removed,
@@ -403,7 +410,7 @@ impl Reader<'_> {
         let registered = |registry: &str| self.named(registry, value);
         Some(match name.strip_prefix("minecraft:")? {
             "custom_data" => C::CustomData(value.clone()),
-            "max_stack_size" => C::MaxStackSize(int(value)?),
+            "max_stack_size" => C::MaxStackSize(count(value)?),
             "max_damage" => C::MaxDamage(int(value)?),
             "damage" => C::Damage(int(value)?),
             "repair_cost" => C::RepairCost(int(value)?),
