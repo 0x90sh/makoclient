@@ -568,6 +568,8 @@ final class Scenario {
 		int mode;
 		boolean hardcore;
 		boolean cheats;
+		/** Width and height of the world's picture; empty for a file that is none. */
+		int[] icon;
 	}
 
 	static final class Ui {

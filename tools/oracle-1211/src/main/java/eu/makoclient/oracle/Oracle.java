@@ -3939,6 +3939,7 @@ public final class Oracle {
 				java.nio.file.Path folder = saves.resolve(world.folder);
 				java.nio.file.Files.createDirectories(folder);
 				net.minecraft.nbt.NbtIo.writeCompressed(tag, folder.resolve("level.dat"));
+				WorldPicture.put(folder.resolve("icon.png"), world.icon);
 			}
 		} catch (java.io.IOException e) {
 			throw new IllegalStateException("cannot write the world fixtures", e);
