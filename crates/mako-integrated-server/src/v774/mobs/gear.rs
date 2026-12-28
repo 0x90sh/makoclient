@@ -473,49 +473,44 @@ mod tests {
         let table: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
         let items = items();
         let mut rng = Rng::new(9);
+        // Scenes of the same settings count as one.
+        let mut settings: BTreeMap<_, (i64, BTreeMap<String, f64>)> = BTreeMap::new();
         for scene in table["scenes"].as_array().ok_or("scenes")? {
             let text = |key: &str| scene[key].as_str().ok_or("text");
-            let kind = MobKind::from_name(text("kind")?).ok_or("kind")?;
-            let difficulty = Difficulty::from_name(text("difficulty")?).ok_or("difficulty")?;
             let time = scene["time"].as_i64().ok_or("time")?;
-            let monsters = scene["monsters"].as_i64().ok_or("monsters")?;
+            let (monsters, counts) = settings
+                .entry((text("kind")?, text("difficulty")?, time))
+                .or_default();
+            *monsters += scene["monsters"].as_i64().ok_or("monsters")?;
+            for (key, count) in scene["counts"].as_object().ok_or("counts")? {
+                *counts.entry(key.clone()).or_default() += count.as_f64().ok_or("count")?;
+            }
+        }
+        for (setting, (monsters, real)) in &settings {
+            let (kind, difficulty, time) = *setting;
+            let kind = MobKind::from_name(kind).ok_or("kind")?;
+            let difficulty = Difficulty::from_name(difficulty).ok_or("difficulty")?;
             let mut ours = BTreeMap::new();
             for _ in 0..monsters * 10 {
                 let gear = Gear::roll(kind, difficulty, time, &items, &mut rng);
                 count(&gear, &items, &mut ours);
             }
-            let real = scene["counts"].as_object().ok_or("counts")?;
             let (mut chi, mut cells) = (0.0, 0.0);
             let keys: BTreeSet<&String> = ours.keys().chain(real.keys()).collect();
             for key in keys {
                 let expected = ours.get(key).copied().unwrap_or(0.0) / 10.0;
-                let found = real
-                    .get(key)
-                    .map_or(Some(0.0), |v| v.as_f64())
-                    .ok_or("count")?;
+                let found = real.get(key).copied().unwrap_or(0.0);
                 if expected < 5.0 {
-                    assert!(
-                        found < 20.0,
-                        "{} {key}: {found}, ours {expected}",
-                        scene["scene"]
-                    );
+                    assert!(found < 20.0, "{setting:?} {key}: {found}, ours {expected}");
                     continue;
                 }
                 let off = (found - expected).powi(2) / (expected * 1.1);
-                assert!(
-                    off < 16.0,
-                    "{} {key}: {found}, ours {expected}",
-                    scene["scene"]
-                );
+                assert!(off < 16.0, "{setting:?} {key}: {found}, ours {expected}");
                 chi += off;
                 cells += 1.0;
             }
-            println!("{}: chi square {chi:.0} for {cells} cells", scene["scene"]);
-            assert!(
-                chi < cells * 1.5 + 10.0,
-                "{}: {chi} for {cells}",
-                scene["scene"]
-            );
+            println!("{setting:?}: chi square {chi:.0} for {cells} cells");
+            assert!(chi < cells * 1.5 + 10.0, "{setting:?}: {chi} for {cells}");
         }
         Ok(())
     }
