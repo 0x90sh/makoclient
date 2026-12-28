@@ -70,6 +70,7 @@ use crate::limiter::{FrameLimiter, Pace, WindowActivity, lower_cap, vanilla_inac
 use crate::net_types::{Target, parse_uuid};
 use crate::startup::mark;
 use crate::v774_ambient::{self, Ambient};
+use crate::v774_block_noises;
 use crate::v774_chat::{
     ChatFormat, ChatOrder, ChatOverlay, ClickOutcome, ORDER_ERROR, chat_formats,
 };
@@ -81,12 +82,13 @@ use crate::v774_containers::{
 };
 use crate::v774_controls::{Controls, Toolbar};
 use crate::v774_corrections::{Correction, Corrections};
-use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
+use crate::v774_crafting::{draw_table, menu_slot_under, table_icons, table_open};
 use crate::v774_creative::Creative;
 use crate::v774_death::{Death, DeathClick};
 use crate::v774_debug::{self, DebugAction, DebugScreen};
 use crate::v774_debug_options::{DebugOptionsScreen, Entries, Entry as DebugEntry, OptionsAction};
 use crate::v774_debug_world;
+use crate::v774_demo;
 use crate::v774_dialog::Dialogs;
 use crate::v774_displays::{DisplayScene, Displays};
 use crate::v774_edit::Mods;
@@ -99,7 +101,7 @@ use crate::v774_hand::{self, Hand, HandItem, HandScene};
 use crate::v774_hud::bundle_tooltip::{self, BundleView};
 use crate::v774_hud::{
     AttackIndicator, Backdrop, Hud, HudInput, IconSource, MENU_HOTBAR_END, MENU_HOTBAR_FIRST,
-    SlotIcon, SpriteSheet, draw_inventory, inventory_slot_at, item_icon, menu_icons, slot_icon,
+    SlotIcon, SpriteSheet, draw_inventory, item_icon, menu_icons, slot_icon,
 };
 use crate::v774_hud_mods::{self, ModHud, ModInput};
 use crate::v774_hurt::HurtView;
@@ -192,7 +194,6 @@ use mouse_look::{Frame as _, MouseLook};
 use near::{Kinds, NearBlocks};
 
 pub const VERSION_ID: &str = "1.21.11";
-const OUTSIDE_WINDOW: i16 = -999;
 const WRITABLE_BOOK: &str = "minecraft:writable_book";
 const OFF_HAND_MENU_INDEX: usize = 45;
 const DAY_TICKS: u64 = 24_000;
@@ -1152,6 +1153,8 @@ pub struct Game {
     debug: DebugScreen,
     hand: Hand,
     effects: Effects,
+    /// The noises of this tick, on their way to the sound engine.
+    block_noises: Vec<v774_block_noises::Noise>,
     elder: v774_elder::Curse,
     effect_list: EffectList,
     /// The block under the crosshair with its state, and the outline of that.
@@ -1550,6 +1553,7 @@ impl Game {
             debug: DebugScreen::default(),
             hand: Hand::default(),
             effects: Effects::new(particle_seed()),
+            block_noises: Vec::new(),
             elder: Default::default(),
             effect_list: EffectList::default(),
             outlined: None,
@@ -3036,6 +3040,7 @@ impl Game {
 
     /// Uploads everything the 1.21.11 world, HUD and screens draw with.
     fn install(&mut self, renderer: &mut Renderer) {
+        renderer.set_v774(true);
         renderer.set_low_latency(self.options.low_latency);
         renderer.set_modern_crumbs(true);
         renderer.set_cloud_settings(cloud_settings(self.drawn_quality().clouds));
@@ -3333,15 +3338,19 @@ impl Game {
                 items: &self.assets.items,
                 language: self.chat.lang(),
             };
+            let was_open = self.recipe_book.is_open();
             let pressed =
                 self.recipe_book
                     .press(logical, size, screen, container_id, self.shift, &ctx);
             self.send_book_packets();
+            if !table && self.recipe_book.is_open() != was_open {
+                self.containers.own_book_toggled();
+            }
             if pressed == Press::Handled {
                 return;
             }
         }
-        let menu = Self::menu_slot_under(logical, size, layout, table);
+        let menu = menu_slot_under(logical, size, layout, table);
         let packets = self.containers.menu_press(
             &mut self.world.inventory,
             &self.assets.items,
@@ -3352,25 +3361,6 @@ impl Game {
         for packet in packets {
             self.send_click(&packet);
         }
-    }
-
-    /// The menu slot of the player inventory or crafting table screen under
-    /// `logical`: a menu index, `OUTSIDE_WINDOW` beside the panel, -1 on bare panel.
-    fn menu_slot_under(logical: (f32, f32), size: (f32, f32), layout: f32, table: bool) -> i16 {
-        let slot = if table {
-            table_slot_at(logical, layout, size.1)
-        } else {
-            inventory_slot_at(logical, layout, size.1)
-        };
-        if let Some(slot) = slot {
-            return slot;
-        }
-        let (left, top) = crate::v774_hud::inventory_origin(layout, size.1);
-        let inside = logical.0 >= left
-            && logical.0 < left + crate::v774_hud::INV_PANEL_WIDTH
-            && logical.1 >= top
-            && logical.1 < top + crate::v774_hud::INV_PANEL_HEIGHT;
-        if inside { -1 } else { OUTSIDE_WINDOW }
     }
 
     /// A mouse button went up on the inventory or crafting screen.
@@ -3399,7 +3389,7 @@ impl Game {
         }
         let table = table_open(&self.world.inventory);
         let layout = self.recipe_book.layout(size.0);
-        let slot = Self::menu_slot_under(logical, size, layout, table);
+        let slot = menu_slot_under(logical, size, layout, table);
         let packets = self.containers.menu_release(
             &mut self.world.inventory,
             &self.assets.items,
@@ -3428,7 +3418,7 @@ impl Game {
         }
         let table = table_open(&self.world.inventory);
         let layout = self.recipe_book.layout(size.0);
-        let slot = Self::menu_slot_under(logical, size, layout, table);
+        let slot = menu_slot_under(logical, size, layout, table);
         self.containers
             .menu_drag(&self.world.inventory, &self.assets.items, slot);
     }
@@ -3449,7 +3439,7 @@ impl Game {
         let (size, cursor) = self.gui_geometry();
         let table = table_open(&self.world.inventory);
         let layout = self.recipe_book.layout(size.0);
-        Self::menu_slot_under(cursor, size, layout, table)
+        menu_slot_under(cursor, size, layout, table)
     }
 
     fn menu_input(&self, bind: Bind) -> BoundInput {
@@ -3566,9 +3556,8 @@ impl Game {
     fn container_packets(&mut self, packets: Vec<ContainerPacket>) {
         for packet in packets {
             if let ContainerPacket::Click(click) = &packet {
-                self.bundle_before_click(click);
-            }
-            if let ContainerPacket::Close(_) = packet {
+                self.send_click(click);
+            } else if let ContainerPacket::Close(_) = packet {
                 self.close_inventory();
                 self.set_grab(true);
             } else if let Some(net) = &self.net
@@ -4342,7 +4331,13 @@ impl Game {
             PlayEvent::ContainerSetData(data) => {
                 self.world.inventory.apply_data(&data);
             }
-            PlayEvent::SetCursorItem(item) => self.world.inventory.apply_cursor(&item),
+            // The creative window keeps its own stack on the cursor, whatever the server says
+            // (oracle runs 52301449752 and 52313357947).
+            PlayEvent::SetCursorItem(item) => {
+                if self.creative.is_none() {
+                    self.world.inventory.apply_cursor(&item);
+                }
+            }
             PlayEvent::SetPlayerInventory(slot) => {
                 self.world.inventory.apply_player_inventory(&slot);
             }
@@ -4416,6 +4411,29 @@ impl Game {
                 }
                 if let Some(sound) = v774_elder::curse_sound(&event, self.local.feet()) {
                     self.sounds.play(sound);
+                }
+                let (feet, eye) = (self.local.feet(), self.local.eye().to_array());
+                if let Some(sound) = crate::v774_game_events::sound(&event, feet, eye) {
+                    self.sounds.play(sound);
+                }
+                if let Some(line) = crate::v774_game_events::message(&event) {
+                    self.chat.system(&line, false, Instant::now());
+                }
+                if let Some(line) = v774_demo::hint(&event, self.chat.lang(), &self.options.keys) {
+                    self.chat.system(&Nbt::String(line), false, Instant::now());
+                }
+                if v774_demo::opens(&event) {
+                    let picture = self.assets.files.packed(|jar| {
+                        let path = "assets/minecraft/textures/gui/demo_background.png";
+                        mako_assets::decode_png(&jar.read(path).ok()?).ok()
+                    });
+                    let screen = v774_demo::DemoScreen::new(
+                        self.chat.lang(),
+                        &self.options.keys,
+                        picture.as_ref(),
+                    );
+                    self.server_screens.open_demo(screen);
+                    self.dialog_opened();
                 }
             }
             PlayEvent::SpawnEntity(spawn) => {
@@ -6793,8 +6811,6 @@ impl Game {
                 f64::from(self.render_distance) * 16.0 + 16.0,
                 &mut |path| files.packed(|jar| jar.read(path).ok()),
             );
-            self.entities
-                .load_paintings(&mut |path| files.packed(|jar| jar.read(path).ok()));
             mesh.set_fine_cells(self.entities.fine_cells());
             self.entities.set_lighting(gfx.renderer.world().lighting());
             self.entities
@@ -7180,6 +7196,14 @@ impl Game {
                 let mut upload =
                     |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
                 worlds.resolve_icons(&mut |key, image| {
+                    icons.slot_with(key, &mut upload, |_| Some(image.clone()))
+                });
+            }
+            if let Some(demo) = self.server_screens.demo() {
+                let icons = &mut self.assets.icons;
+                let mut upload =
+                    |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
+                demo.resolve_icons(&mut |key, image| {
                     icons.slot_with(key, &mut upload, |_| Some(image.clone()))
                 });
             }
@@ -8000,7 +8024,7 @@ impl Game {
                 } else {
                     let layout = self.recipe_book.layout(ui.size().0);
                     let table = table_open(&self.world.inventory);
-                    let menu = Self::menu_slot_under(logical, ui.size(), layout, table);
+                    let menu = menu_slot_under(logical, ui.size(), layout, table);
                     (menu >= 0).then_some(menu)
                 };
                 let stack = hovered
@@ -9066,6 +9090,10 @@ impl Game {
     /// else the tint of its pieces. Blocks without a model drop none.
     fn dust_texture(&self, state: BlockState) -> Option<Texture> {
         let texture = self.particle_texture(state)?;
+        let model = self.assets.models.model(state)?;
+        if matches!(model.tint_kind, TintKind::State(_)) {
+            return Some(texture);
+        }
         let name = self
             .assets
             .registry
@@ -9211,7 +9239,7 @@ impl Game {
         }
     }
 
-    /// The particles blocks make by themselves (bubble columns, firefly bushes).
+    /// The particles and noises blocks make by themselves (bubble columns, firefly bushes, fire).
     fn tick_ambient(&mut self) {
         if !self.in_world_view() {
             return;
@@ -9241,7 +9269,16 @@ impl Game {
             biome_name: &biome_name,
         };
         let (ambient, registry) = (&self.assets.ambient, &self.assets.registry);
-        ambient.tick(world, registry, &mut self.effects, &sample);
+        ambient.tick(
+            world,
+            registry,
+            &mut self.effects,
+            &sample,
+            &mut self.block_noises,
+        );
+        for noise in self.block_noises.drain(..) {
+            self.sounds.play_noise(&noise);
+        }
     }
 
     /// What entities leave behind them: trails of arrows and rockets, the dust of a sprint and the
@@ -9694,6 +9731,7 @@ impl Game {
 
     fn open_inventory_screen(&mut self) {
         self.inventory_open = true;
+        self.containers.own_inventory_opened();
         self.recipe_book.screen_opened(Screen::Inventory);
         self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE).then(|| {
             let mut creative = Creative::new(&self.assets.items, self.chat.lang());
@@ -10387,6 +10425,7 @@ impl Game {
                  window,
                  mut renderer,
              }| {
+                renderer.set_v774(false);
                 renderer.leave_game();
                 (window, renderer)
             },

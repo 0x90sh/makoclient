@@ -5,14 +5,17 @@
 //! ones the real client sends. The route format is the one of the 1.8.9 bot
 //! (`bot::route`); `chat` lines starting with `/` are sent as commands.
 
+mod windows;
+
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use mako_assets::MinecraftDir;
+use mako_client_v774::v774_containers::PlayerView;
 use mako_physics_v774::{BlockPhysicsTable, Input, InteractionPacket, WorldCollider};
 use mako_protocol::v774::PlayEvent;
-use mako_protocol::v774::play::serverbound::{CLIENT_COMMAND_RESPAWN, ClientCommand};
+use mako_protocol::v774::play::serverbound::{CLIENT_COMMAND_RESPAWN, ClientCommand, SwingArm};
 use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, World};
 
 use crate::bot::route::{Frame, Route};
@@ -23,12 +26,14 @@ use crate::v774_game::mouse_look::{self, MouseLook};
 use crate::v774_game::{NetMessage, VERSION_ID, spawn_network};
 use crate::v774_join;
 use crate::v774_player::{Key, LocalPlayer, Outgoing};
+use windows::{Hands, WindowPacket, Windows};
 
 const TICK: Duration = Duration::from_millis(50);
 const SETTLE_TICKS: u32 = 60;
 const MOUSE_DEGREES_PER_COUNT: f32 = 0.15;
 const ENTITY_PLAYER: &str = "minecraft:player";
 const TARGET_BODY_HEIGHT: f64 = 1.0;
+const GAME_MODE_CREATIVE: i8 = 1;
 const CONNECTION_LOST: &str = "the 1.21.11 connection was lost";
 
 struct Data {
@@ -92,6 +97,8 @@ struct Bot {
     use_down: bool,
     ready_ticks: u32,
     chunks: usize,
+    /// Only in routes that act in windows: in the others a window the server opens stops nothing.
+    windows: Option<Windows>,
     /// Ticks since the last Respawn while the column under the player is still missing.
     terrain_wait: Option<u32>,
     trace: bool,
@@ -131,6 +138,7 @@ impl Bot {
             use_down: false,
             ready_ticks: 0,
             chunks: 0,
+            windows: None,
             terrain_wait: None,
             trace: false,
             steering: false,
@@ -262,6 +270,11 @@ impl Bot {
         let consumed = self.local.apply_event(&event, &mut self.outgoing);
         self.local.commit_spent(&mut self.world);
         if consumed {
+            return;
+        }
+        if let Some(windows) = &mut self.windows
+            && windows.apply(&event, &mut self.world, &self.items)
+        {
             return;
         }
         match event {
@@ -405,6 +418,28 @@ impl Bot {
         }
     }
 
+    /// What the route does in windows before this tick. Returns whether a window is open now, which
+    /// takes the keys and the mouse away from the player.
+    fn act_in_windows(&mut self, frame: &Frame) -> Result<bool> {
+        let Some(windows) = &mut self.windows else {
+            return Ok(false);
+        };
+        let hands = Hands {
+            items: &self.items,
+            options: &self.options,
+            player: PlayerView {
+                xp_level: self.local.xp_level(),
+                creative: self.local.game_mode() == GAME_MODE_CREATIVE,
+            },
+            button: frame.button,
+            shift: frame.shift,
+        };
+        for action in &frame.window {
+            windows.act(*action, &mut self.world, &hands)?;
+        }
+        Ok(windows.is_open())
+    }
+
     fn input_of(frame: &Frame) -> Input {
         Input {
             forward: frame.input.forward,
@@ -433,6 +468,9 @@ fn receive(bot: &mut Bot, message: NetMessage) -> Result<()> {
         | NetMessage::Config(_) => {}
         NetMessage::Registries(lookups) => {
             bot.world.registries = *lookups;
+            if let Some(windows) = &mut bot.windows {
+                windows.set_lookups(&bot.world.registries);
+            }
             // Only the local player's mount lookup gets the names: the rest of the bot keeps
             // treating unnamed entities as before (Grim runs stay as they were).
             bot.local
@@ -474,6 +512,9 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
     spawn_network(play, target, options, signing, tx, None)?;
 
     let mut bot = Bot::new(target.name.clone(), std::mem::take(&mut data.items));
+    bot.windows = route
+        .filter(|route| route.uses_windows())
+        .map(|_| Windows::new());
     let trace = std::env::var_os("MAKO_BOT_TICKS").is_some();
     bot.trace = trace;
     let deadline = Instant::now() + Duration::from_secs(seconds);
@@ -567,6 +608,9 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
             break;
         }
     }
+    if let Some(windows) = &mut bot.windows {
+        windows.report();
+    }
     log::info!(
         "route actions: ticks {route_tick} of {}, chunks {}, bot {label}",
         route.map_or(0, Route::len),
@@ -581,6 +625,13 @@ fn flush(bot: &mut Bot, sender: &mako_protocol::v774::PlaySender) -> Result<()> 
             .send(sender)
             .map_err(|error| anyhow!("cannot send a packet: {error}"))?;
     }
+    for packet in bot.windows.iter_mut().flat_map(Windows::outgoing) {
+        match packet {
+            WindowPacket::Swing => sender.send(&SwingArm { hand: 0 }),
+            WindowPacket::Container(packet) => packet.send(sender),
+        }
+        .map_err(|error| anyhow!("cannot send a packet: {error}"))?;
+    }
     Ok(())
 }
 
@@ -592,6 +643,13 @@ fn run_tick(
     trace: bool,
     number: u64,
 ) -> Result<()> {
+    let released = Frame::default();
+    let frame = if bot.act_in_windows(frame)? {
+        &released
+    } else {
+        frame
+    };
+    flush(bot, sender)?;
     if let Some(slot) = frame.slot {
         bot.local.press(Key::Hotbar(i16::from(slot)));
     }
