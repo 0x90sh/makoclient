@@ -1,0 +1,337 @@
+{
+ "name": "hand_pages",
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "give @a minecraft:written_book[written_book_content={title:\"Title\",author:\"Author\",pages:[{\"raw\": [{\"text\": \"black\\n\"}, {\"text\": \"red\\n\", \"color\": \"red\"}, {\"text\": \"bold\\n\", \"bold\": true}, {\"text\": \"italic\\n\", \"italic\": true}, {\"text\": \"underlined\\n\", \"underlined\": true}, {\"text\": \"strikethrough\\n\", \"strikethrough\": true}, {\"text\": \"magic\", \"obfuscated\": true}, {\"text\": \" magic\\n\"}, {\"text\": \"hex\\n\", \"color\": \"#3366ff\"}, {\"text\": \"gold bold italic line that is long enough to wrap\\n\", \"color\": \"gold\", \"bold\": true, \"italic\": true}, {\"text\": \"white\", \"color\": \"white\"}, {\"text\": \" shadow\", \"shadow_color\": -65536}]},{\"raw\": [\"\", {\"translate\": \"item.minecraft.diamond_sword\"}, \"\\n\", {\"translate\": \"chat.type.text\", \"with\": [{\"text\": \"a\", \"color\": \"blue\"}, \"b\"]}, \"\\n\", {\"keybind\": \"key.jump\"}, \"\\n\", {\"translate\": \"no.such.key\", \"fallback\": \"the fallback\"}, \"\\n\", {\"translate\": \"no.such.key\"}]},{\"raw\": [{\"text\": \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\"}, {\"text\": \" and then some words, some of them \"}, {\"text\": \"underlined over a break of the line\", \"underlined\": true, \"color\": \"dark_green\"}, {\"text\": \" iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii\"}]},{\"raw\": \"line 1\\nline 2\\nline 3\\nline 4\\nline 5\\nline 6\\nline 7\\nline 8\\nline 9\\nline 10\\nline 11\\nline 12\\nline 13\\nline 14\\nline 15\\nline 16\\nline 17\\nline 18\"},{\"raw\": \"\"},{\"raw\": \"a plain \\\"string\\\" §cwith §lsection §rsigns and  two spaces\"},{\"raw\": {\"text\": \"a component\", \"color\": \"dark_purple\", \"extra\": [{\"text\": \" with a child\"}, {\"text\": \" in red\", \"color\": \"red\"}]}}],generation:0,resolved:true}]"
+   ]
+  },
+  {
+   "tick": 18,
+   "ui": {
+    "mouse": "move",
+    "centered": true,
+    "x": -200,
+    "y": 5
+   }
+  },
+  {
+   "tick": 30,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 20,
+    "y": 165,
+    "button": 0
+   }
+  },
+  {
+   "tick": 31,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 20,
+    "y": 165,
+    "button": 0
+   }
+  },
+  {
+   "tick": 44,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 20,
+    "y": 165,
+    "button": 0
+   }
+  },
+  {
+   "tick": 45,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 20,
+    "y": 165,
+    "button": 0
+   }
+  },
+  {
+   "tick": 58,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 20,
+    "y": 165,
+    "button": 0
+   }
+  },
+  {
+   "tick": 59,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 20,
+    "y": 165,
+    "button": 0
+   }
+  },
+  {
+   "tick": 72,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 20,
+    "y": 165,
+    "button": 0
+   }
+  },
+  {
+   "tick": 73,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 20,
+    "y": 165,
+    "button": 0
+   }
+  },
+  {
+   "tick": 86,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 20,
+    "y": 165,
+    "button": 0
+   }
+  },
+  {
+   "tick": 87,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 20,
+    "y": 165,
+    "button": 0
+   }
+  },
+  {
+   "tick": 100,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 20,
+    "y": 165,
+    "button": 0
+   }
+  },
+  {
+   "tick": 101,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 20,
+    "y": 165,
+    "button": 0
+   }
+  },
+  {
+   "tick": 114,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 20,
+    "y": 165,
+    "button": 0
+   }
+  },
+  {
+   "tick": 115,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 20,
+    "y": 165,
+    "button": 0
+   }
+  },
+  {
+   "tick": 118,
+   "ui": {
+    "key": 266
+   }
+  },
+  {
+   "tick": 124,
+   "ui": {
+    "key": 266
+   }
+  },
+  {
+   "tick": 130,
+   "ui": {
+    "key": 267
+   }
+  },
+  {
+   "tick": 136,
+   "ui": {
+    "key": 268
+   }
+  },
+  {
+   "tick": 142,
+   "ui": {
+    "key": 269
+   }
+  },
+  {
+   "tick": 148,
+   "ui": {
+    "key": 256
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "V"
+  },
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "p1"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "p2"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "p3"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "p4"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "p5"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "p6"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "p7"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "key17_266"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "key18_266"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "key19_267"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "key20_268"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "key21_269"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "key22_256"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "gamemode survival @a",
+  "clear @a"
+ ],
+ "wire": true,
+ "received_wire": true,
+ "all_packets": true
+}

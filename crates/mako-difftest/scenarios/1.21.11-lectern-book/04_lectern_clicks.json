@@ -1,0 +1,806 @@
+{
+ "name": "lectern_clicks",
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "give @a minecraft:written_book[written_book_content={title:\"Title\",author:\"Author\",pages:[{\"raw\": [{\"text\": \"\"}, {\"text\": \"hover_text\\n\", \"hover_event\": {\"action\": \"show_text\", \"value\": {\"text\": \"A hover text\", \"color\": \"yellow\"}}}, {\"text\": \"hover_item\\n\", \"hover_event\": {\"action\": \"show_item\", \"id\": \"minecraft:diamond_sword\", \"count\": 1}}, {\"text\": \"url\\n\", \"click_event\": {\"action\": \"open_url\", \"url\": \"https://example.com/a\"}}, {\"text\": \"page3\\n\", \"click_event\": {\"action\": \"change_page\", \"page\": 3}}, {\"text\": \"page1\\n\", \"click_event\": {\"action\": \"change_page\", \"page\": 1}}, {\"text\": \"page99\\n\", \"click_event\": {\"action\": \"change_page\", \"page\": 99}}, {\"text\": \"me\\n\", \"click_event\": {\"action\": \"run_command\", \"command\": \"me hi\"}, \"hover_event\": {\"action\": \"show_text\", \"value\": \"runs /me\"}}, {\"text\": \"slash_me\\n\", \"click_event\": {\"action\": \"run_command\", \"command\": \"/me hi\"}}, {\"text\": \"gamemode\\n\", \"click_event\": {\"action\": \"run_command\", \"command\": \"gamemode creative\"}}, {\"text\": \"nothing\\n\", \"click_event\": {\"action\": \"run_command\", \"command\": \"nothing here\"}}, {\"text\": \"suggest\\n\", \"click_event\": {\"action\": \"suggest_command\", \"command\": \"/me suggested\"}}, {\"text\": \"copy\\n\", \"click_event\": {\"action\": \"copy_to_clipboard\", \"value\": \"copied\"}}, {\"text\": \"dialog\\n\", \"click_event\": {\"action\": \"show_dialog\", \"dialog\": {\"type\": \"minecraft:notice\", \"title\": \"Hello\", \"body\": {\"type\": \"minecraft:plain_message\", \"contents\": \"Body text\"}}}}, {\"text\": \"custom\", \"click_event\": {\"action\": \"custom\", \"id\": \"mako:test\", \"payload\": \"x\"}, \"insertion\": \"inserted\"}]},{\"raw\": \"second page\"},{\"raw\": [{\"text\": \"third page\\n\"}, {\"text\": \"to page 2\", \"click_event\": {\"action\": \"change_page\", \"page\": 2}}]}],generation:0,resolved:true}]"
+   ]
+  },
+  {
+   "tick": 10,
+   "open": {
+    "kind": "lectern",
+    "rows": 1,
+    "title": "Lectern",
+    "items": [],
+    "held_item": true
+   }
+  },
+  {
+   "tick": 20,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -52,
+    "y": 36,
+    "button": 0
+   }
+  },
+  {
+   "tick": 21,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -52,
+    "y": 36,
+    "button": 0
+   }
+  },
+  {
+   "tick": 30,
+   "ui": {
+    "close": "any"
+   }
+  },
+  {
+   "tick": 36,
+   "open": {
+    "kind": "lectern",
+    "rows": 1,
+    "title": "Lectern",
+    "items": [],
+    "held_item": true
+   }
+  },
+  {
+   "tick": 46,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -52,
+    "y": 45,
+    "button": 0
+   }
+  },
+  {
+   "tick": 47,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -52,
+    "y": 45,
+    "button": 0
+   }
+  },
+  {
+   "tick": 56,
+   "ui": {
+    "close": "any"
+   }
+  },
+  {
+   "tick": 62,
+   "open": {
+    "kind": "lectern",
+    "rows": 1,
+    "title": "Lectern",
+    "items": [],
+    "held_item": true
+   }
+  },
+  {
+   "tick": 72,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -52,
+    "y": 54,
+    "button": 0
+   }
+  },
+  {
+   "tick": 73,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -52,
+    "y": 54,
+    "button": 0
+   }
+  },
+  {
+   "tick": 82,
+   "ui": {
+    "key": 256
+   }
+  },
+  {
+   "tick": 92,
+   "ui": {
+    "close": "any"
+   }
+  },
+  {
+   "tick": 98,
+   "open": {
+    "kind": "lectern",
+    "rows": 1,
+    "title": "Lectern",
+    "items": [],
+    "held_item": true
+   }
+  },
+  {
+   "tick": 108,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -52,
+    "y": 63,
+    "button": 0
+   }
+  },
+  {
+   "tick": 109,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -52,
+    "y": 63,
+    "button": 0
+   }
+  },
+  {
+   "tick": 118,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -52,
+    "y": 45,
+    "button": 0
+   }
+  },
+  {
+   "tick": 119,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -52,
+    "y": 45,
+    "button": 0
+   }
+  },
+  {
+   "tick": 128,
+   "ui": {
+    "close": "any"
+   }
+  },
+  {
+   "tick": 134,
+   "open": {
+    "kind": "lectern",
+    "rows": 1,
+    "title": "Lectern",
+    "items": [],
+    "held_item": true
+   }
+  },
+  {
+   "tick": 144,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -52,
+    "y": 72,
+    "button": 0
+   }
+  },
+  {
+   "tick": 145,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -52,
+    "y": 72,
+    "button": 0
+   }
+  },
+  {
+   "tick": 154,
+   "ui": {
+    "close": "any"
+   }
+  },
+  {
+   "tick": 160,
+   "open": {
+    "kind": "lectern",
+    "rows": 1,
+    "title": "Lectern",
+    "items": [],
+    "held_item": true
+   }
+  },
+  {
+   "tick": 170,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -52,
+    "y": 81,
+    "button": 0
+   }
+  },
+  {
+   "tick": 171,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -52,
+    "y": 81,
+    "button": 0
+   }
+  },
+  {
+   "tick": 180,
+   "ui": {
+    "close": "any"
+   }
+  },
+  {
+   "tick": 186,
+   "open": {
+    "kind": "lectern",
+    "rows": 1,
+    "title": "Lectern",
+    "items": [],
+    "held_item": true
+   }
+  },
+  {
+   "tick": 196,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -52,
+    "y": 90,
+    "button": 0
+   }
+  },
+  {
+   "tick": 197,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -52,
+    "y": 90,
+    "button": 0
+   }
+  },
+  {
+   "tick": 206,
+   "ui": {
+    "close": "any"
+   }
+  },
+  {
+   "tick": 212,
+   "open": {
+    "kind": "lectern",
+    "rows": 1,
+    "title": "Lectern",
+    "items": [],
+    "held_item": true
+   }
+  },
+  {
+   "tick": 222,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -52,
+    "y": 99,
+    "button": 0
+   }
+  },
+  {
+   "tick": 223,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -52,
+    "y": 99,
+    "button": 0
+   }
+  },
+  {
+   "tick": 232,
+   "ui": {
+    "close": "any"
+   }
+  },
+  {
+   "tick": 238,
+   "open": {
+    "kind": "lectern",
+    "rows": 1,
+    "title": "Lectern",
+    "items": [],
+    "held_item": true
+   }
+  },
+  {
+   "tick": 248,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -52,
+    "y": 108,
+    "button": 0
+   }
+  },
+  {
+   "tick": 249,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -52,
+    "y": 108,
+    "button": 0
+   }
+  },
+  {
+   "tick": 258,
+   "ui": {
+    "key": 256
+   }
+  },
+  {
+   "tick": 268,
+   "ui": {
+    "close": "any"
+   }
+  },
+  {
+   "tick": 274,
+   "open": {
+    "kind": "lectern",
+    "rows": 1,
+    "title": "Lectern",
+    "items": [],
+    "held_item": true
+   }
+  },
+  {
+   "tick": 284,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -52,
+    "y": 117,
+    "button": 0
+   }
+  },
+  {
+   "tick": 285,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -52,
+    "y": 117,
+    "button": 0
+   }
+  },
+  {
+   "tick": 294,
+   "ui": {
+    "key": 256
+   }
+  },
+  {
+   "tick": 304,
+   "ui": {
+    "close": "any"
+   }
+  },
+  {
+   "tick": 310,
+   "open": {
+    "kind": "lectern",
+    "rows": 1,
+    "title": "Lectern",
+    "items": [],
+    "held_item": true
+   }
+  },
+  {
+   "tick": 320,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -52,
+    "y": 126,
+    "button": 0
+   }
+  },
+  {
+   "tick": 321,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -52,
+    "y": 126,
+    "button": 0
+   }
+  },
+  {
+   "tick": 330,
+   "ui": {
+    "close": "any"
+   }
+  },
+  {
+   "tick": 336,
+   "open": {
+    "kind": "lectern",
+    "rows": 1,
+    "title": "Lectern",
+    "items": [],
+    "held_item": true
+   }
+  },
+  {
+   "tick": 346,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -52,
+    "y": 135,
+    "button": 0
+   }
+  },
+  {
+   "tick": 347,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -52,
+    "y": 135,
+    "button": 0
+   }
+  },
+  {
+   "tick": 356,
+   "ui": {
+    "close": "any"
+   }
+  },
+  {
+   "tick": 362,
+   "open": {
+    "kind": "lectern",
+    "rows": 1,
+    "title": "Lectern",
+    "items": [],
+    "held_item": true
+   }
+  },
+  {
+   "tick": 372,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -52,
+    "y": 144,
+    "button": 0
+   }
+  },
+  {
+   "tick": 373,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -52,
+    "y": 144,
+    "button": 0
+   }
+  },
+  {
+   "tick": 382,
+   "ui": {
+    "key": 256
+   }
+  },
+  {
+   "tick": 392,
+   "ui": {
+    "close": "any"
+   }
+  },
+  {
+   "tick": 398,
+   "open": {
+    "kind": "lectern",
+    "rows": 1,
+    "title": "Lectern",
+    "items": [],
+    "held_item": true
+   }
+  },
+  {
+   "tick": 408,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": -52,
+    "y": 153,
+    "button": 0
+   }
+  },
+  {
+   "tick": 409,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": -52,
+    "y": 153,
+    "button": 0
+   }
+  },
+  {
+   "tick": 418,
+   "ui": {
+    "close": "any"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "hover_text"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "hover_item"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "url"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "url_esc"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "page3"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "page3_on"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "page1"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "page99"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "me"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "slash_me"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gamemode"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "gamemode_esc"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "nothing"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "nothing_esc"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "suggest"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "copy"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "dialog"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "dialog_esc"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "custom"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "gamemode survival @a",
+  "clear @a"
+ ],
+ "wire": true,
+ "received_wire": true,
+ "all_packets": true
+}

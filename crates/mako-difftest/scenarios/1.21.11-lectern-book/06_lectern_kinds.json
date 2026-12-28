@@ -1,0 +1,287 @@
+{
+ "name": "lectern_kinds",
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "give @a minecraft:writable_book[writable_book_content={pages:[\"first page of a quill \\u00a7cwith \\u00a7lsigns\",\"second page\",\"third page\"]}]"
+   ]
+  },
+  {
+   "tick": 10,
+   "open": {
+    "kind": "lectern",
+    "rows": 1,
+    "title": "Lectern",
+    "items": [],
+    "held_item": true
+   }
+  },
+  {
+   "tick": 30,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 20,
+    "y": 165,
+    "button": 0
+   }
+  },
+  {
+   "tick": 31,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 20,
+    "y": 165,
+    "button": 0
+   }
+  },
+  {
+   "tick": 40,
+   "ui": {
+    "close": "any"
+   }
+  },
+  {
+   "tick": 42,
+   "commands": [
+    "clear @a",
+    "gamemode adventure @a",
+    "give @a minecraft:written_book[written_book_content={title:\"Title\",author:\"Author\",pages:[{\"raw\": [{\"text\": \"\"}, {\"text\": \"hover_text\\n\", \"hover_event\": {\"action\": \"show_text\", \"value\": {\"text\": \"A hover text\", \"color\": \"yellow\"}}}, {\"text\": \"hover_item\\n\", \"hover_event\": {\"action\": \"show_item\", \"id\": \"minecraft:diamond_sword\", \"count\": 1}}, {\"text\": \"url\\n\", \"click_event\": {\"action\": \"open_url\", \"url\": \"https://example.com/a\"}}, {\"text\": \"page3\\n\", \"click_event\": {\"action\": \"change_page\", \"page\": 3}}, {\"text\": \"page1\\n\", \"click_event\": {\"action\": \"change_page\", \"page\": 1}}, {\"text\": \"page99\\n\", \"click_event\": {\"action\": \"change_page\", \"page\": 99}}, {\"text\": \"me\\n\", \"click_event\": {\"action\": \"run_command\", \"command\": \"me hi\"}, \"hover_event\": {\"action\": \"show_text\", \"value\": \"runs /me\"}}, {\"text\": \"slash_me\\n\", \"click_event\": {\"action\": \"run_command\", \"command\": \"/me hi\"}}, {\"text\": \"gamemode\\n\", \"click_event\": {\"action\": \"run_command\", \"command\": \"gamemode creative\"}}, {\"text\": \"nothing\\n\", \"click_event\": {\"action\": \"run_command\", \"command\": \"nothing here\"}}, {\"text\": \"suggest\\n\", \"click_event\": {\"action\": \"suggest_command\", \"command\": \"/me suggested\"}}, {\"text\": \"copy\\n\", \"click_event\": {\"action\": \"copy_to_clipboard\", \"value\": \"copied\"}}, {\"text\": \"dialog\\n\", \"click_event\": {\"action\": \"show_dialog\", \"dialog\": {\"type\": \"minecraft:notice\", \"title\": \"Hello\", \"body\": {\"type\": \"minecraft:plain_message\", \"contents\": \"Body text\"}}}}, {\"text\": \"custom\", \"click_event\": {\"action\": \"custom\", \"id\": \"mako:test\", \"payload\": \"x\"}, \"insertion\": \"inserted\"}]},{\"raw\": \"second page\"},{\"raw\": [{\"text\": \"third page\\n\"}, {\"text\": \"to page 2\", \"click_event\": {\"action\": \"change_page\", \"page\": 2}}]}],generation:0,resolved:true}]"
+   ]
+  },
+  {
+   "tick": 50,
+   "open": {
+    "kind": "lectern",
+    "rows": 1,
+    "title": "Lectern",
+    "items": [],
+    "held_item": true
+   }
+  },
+  {
+   "tick": 70,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 50,
+    "y": 206,
+    "button": 0
+   }
+  },
+  {
+   "tick": 71,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 50,
+    "y": 206,
+    "button": 0
+   }
+  },
+  {
+   "tick": 80,
+   "ui": {
+    "close": "any"
+   }
+  },
+  {
+   "tick": 82,
+   "commands": [
+    "clear @a",
+    "gamemode spectator @a",
+    "give @a minecraft:written_book[written_book_content={title:\"Title\",author:\"Author\",pages:[{\"raw\": [{\"text\": \"\"}, {\"text\": \"hover_text\\n\", \"hover_event\": {\"action\": \"show_text\", \"value\": {\"text\": \"A hover text\", \"color\": \"yellow\"}}}, {\"text\": \"hover_item\\n\", \"hover_event\": {\"action\": \"show_item\", \"id\": \"minecraft:diamond_sword\", \"count\": 1}}, {\"text\": \"url\\n\", \"click_event\": {\"action\": \"open_url\", \"url\": \"https://example.com/a\"}}, {\"text\": \"page3\\n\", \"click_event\": {\"action\": \"change_page\", \"page\": 3}}, {\"text\": \"page1\\n\", \"click_event\": {\"action\": \"change_page\", \"page\": 1}}, {\"text\": \"page99\\n\", \"click_event\": {\"action\": \"change_page\", \"page\": 99}}, {\"text\": \"me\\n\", \"click_event\": {\"action\": \"run_command\", \"command\": \"me hi\"}, \"hover_event\": {\"action\": \"show_text\", \"value\": \"runs /me\"}}, {\"text\": \"slash_me\\n\", \"click_event\": {\"action\": \"run_command\", \"command\": \"/me hi\"}}, {\"text\": \"gamemode\\n\", \"click_event\": {\"action\": \"run_command\", \"command\": \"gamemode creative\"}}, {\"text\": \"nothing\\n\", \"click_event\": {\"action\": \"run_command\", \"command\": \"nothing here\"}}, {\"text\": \"suggest\\n\", \"click_event\": {\"action\": \"suggest_command\", \"command\": \"/me suggested\"}}, {\"text\": \"copy\\n\", \"click_event\": {\"action\": \"copy_to_clipboard\", \"value\": \"copied\"}}, {\"text\": \"dialog\\n\", \"click_event\": {\"action\": \"show_dialog\", \"dialog\": {\"type\": \"minecraft:notice\", \"title\": \"Hello\", \"body\": {\"type\": \"minecraft:plain_message\", \"contents\": \"Body text\"}}}}, {\"text\": \"custom\", \"click_event\": {\"action\": \"custom\", \"id\": \"mako:test\", \"payload\": \"x\"}, \"insertion\": \"inserted\"}]},{\"raw\": \"second page\"},{\"raw\": [{\"text\": \"third page\\n\"}, {\"text\": \"to page 2\", \"click_event\": {\"action\": \"change_page\", \"page\": 2}}]}],generation:0,resolved:true}]"
+   ]
+  },
+  {
+   "tick": 90,
+   "open": {
+    "kind": "lectern",
+    "rows": 1,
+    "title": "Lectern",
+    "items": [],
+    "held_item": true
+   }
+  },
+  {
+   "tick": 110,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 50,
+    "y": 206,
+    "button": 0
+   }
+  },
+  {
+   "tick": 111,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 50,
+    "y": 206,
+    "button": 0
+   }
+  },
+  {
+   "tick": 120,
+   "ui": {
+    "close": "any"
+   }
+  },
+  {
+   "tick": 122,
+   "commands": [
+    "clear @a",
+    "gamemode creative @a",
+    "give @a minecraft:written_book[written_book_content={title:\"Title\",author:\"Author\",pages:[{\"raw\": [{\"text\": \"\"}, {\"text\": \"hover_text\\n\", \"hover_event\": {\"action\": \"show_text\", \"value\": {\"text\": \"A hover text\", \"color\": \"yellow\"}}}, {\"text\": \"hover_item\\n\", \"hover_event\": {\"action\": \"show_item\", \"id\": \"minecraft:diamond_sword\", \"count\": 1}}, {\"text\": \"url\\n\", \"click_event\": {\"action\": \"open_url\", \"url\": \"https://example.com/a\"}}, {\"text\": \"page3\\n\", \"click_event\": {\"action\": \"change_page\", \"page\": 3}}, {\"text\": \"page1\\n\", \"click_event\": {\"action\": \"change_page\", \"page\": 1}}, {\"text\": \"page99\\n\", \"click_event\": {\"action\": \"change_page\", \"page\": 99}}, {\"text\": \"me\\n\", \"click_event\": {\"action\": \"run_command\", \"command\": \"me hi\"}, \"hover_event\": {\"action\": \"show_text\", \"value\": \"runs /me\"}}, {\"text\": \"slash_me\\n\", \"click_event\": {\"action\": \"run_command\", \"command\": \"/me hi\"}}, {\"text\": \"gamemode\\n\", \"click_event\": {\"action\": \"run_command\", \"command\": \"gamemode creative\"}}, {\"text\": \"nothing\\n\", \"click_event\": {\"action\": \"run_command\", \"command\": \"nothing here\"}}, {\"text\": \"suggest\\n\", \"click_event\": {\"action\": \"suggest_command\", \"command\": \"/me suggested\"}}, {\"text\": \"copy\\n\", \"click_event\": {\"action\": \"copy_to_clipboard\", \"value\": \"copied\"}}, {\"text\": \"dialog\\n\", \"click_event\": {\"action\": \"show_dialog\", \"dialog\": {\"type\": \"minecraft:notice\", \"title\": \"Hello\", \"body\": {\"type\": \"minecraft:plain_message\", \"contents\": \"Body text\"}}}}, {\"text\": \"custom\", \"click_event\": {\"action\": \"custom\", \"id\": \"mako:test\", \"payload\": \"x\"}, \"insertion\": \"inserted\"}]},{\"raw\": \"second page\"},{\"raw\": [{\"text\": \"third page\\n\"}, {\"text\": \"to page 2\", \"click_event\": {\"action\": \"change_page\", \"page\": 2}}]}],generation:0,resolved:true}]"
+   ]
+  },
+  {
+   "tick": 130,
+   "open": {
+    "kind": "lectern",
+    "rows": 1,
+    "title": "Lectern",
+    "items": [],
+    "held_item": true
+   }
+  },
+  {
+   "tick": 150,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 50,
+    "y": 206,
+    "button": 0
+   }
+  },
+  {
+   "tick": 151,
+   "ui": {
+    "mouse": "release",
+    "centered": true,
+    "x": 50,
+    "y": 206,
+    "button": 0
+   }
+  },
+  {
+   "tick": 160,
+   "ui": {
+    "close": "any"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "quill1"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "quill2"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "adventure"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "adventure_take"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "spectator"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "spectator_take"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "creative"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "creative_take"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "gamemode survival @a",
+  "clear @a"
+ ],
+ "wire": true,
+ "received_wire": true,
+ "all_packets": true
+}
