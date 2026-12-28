@@ -1,0 +1,24 @@
+{
+ "name": "slots_a",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 8,
+ "harness_tick_clock": true,
+ "creative": false,
+ "options": {"cloudStatus": 0, "particles": 2},
+ "start": {"x": 0.5, "y": 4, "z": 0.5, "yaw": 0, "pitch": 0},
+ "blocks": [
+  {"from": [-20, 3, -20], "to": [20, 3, 20], "state": "minecraft:white_concrete"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["time set 6000", "kill @e[type=!minecraft:player]", "clear @p"]},
+  {"tick": 2, "commands": ["item replace entity @p hotbar.0 with minecraft:stick[item_model=\"mako:plain\"]", "item replace entity @p hotbar.1 with minecraft:stick[item_model=\"mako:missing\"]", "item replace entity @p hotbar.2 with minecraft:stick[item_model=\"mako:no_model\"]", "item replace entity @p hotbar.3 with minecraft:stick[item_model=\"mako:no_texture\"]", "item replace entity @p hotbar.4 with minecraft:stick[item_model=\"mako:other_folder\"]", "item replace entity @p hotbar.5 with minecraft:stick[item_model=\"mako:broken\"]", "item replace entity @p hotbar.6 with minecraft:stick[item_model=\"mako:loop\"]", "item replace entity @p hotbar.7 with minecraft:stick[item_model=\"mako:empty\"]", "item replace entity @p hotbar.8 with minecraft:stick[item_model=\"mako:bad_type\"]", "item replace entity @p inventory.0 with minecraft:stick[item_model=\"minecraft:diamond_sword\"]", "item replace entity @p inventory.1 with minecraft:stick[item_model=\"minecraft:stone\"]", "item replace entity @p inventory.2 with minecraft:diamond_sword[item_model=\"minecraft:stick\"]", "item replace entity @p inventory.3 with minecraft:stick[item_model=\"mako:post\"]", "item replace entity @p inventory.4 with minecraft:stick[item_model=\"mako:bare\"]", "item replace entity @p inventory.5 with minecraft:stick[item_model=\"mako:shown\"]", "item replace entity @p inventory.6 with minecraft:stick[item_model=\"mako:shown_flat\"]", "item replace entity @p inventory.7 with minecraft:stick[item_model=\"mako:huge\"]", "item replace entity @p inventory.8 with minecraft:stick[item_model=\"mako:oversized\"]", "item replace entity @p inventory.9 with minecraft:stick[item_model=\"mako:size_8\"]", "item replace entity @p inventory.10 with minecraft:stick[item_model=\"mako:size_32\"]", "item replace entity @p inventory.11 with minecraft:stick[item_model=\"mako:size_64\"]", "item replace entity @p inventory.12 with minecraft:stick[item_model=\"mako:size_128\"]", "item replace entity @p inventory.13 with minecraft:stick[item_model=\"mako:moving\"]", "item replace entity @p inventory.14 with minecraft:stick[item_model=\"mako:tint_two\"]", "item replace entity @p inventory.15 with minecraft:stick[item_model=\"mako:tint_one\"]", "item replace entity @p inventory.16 with minecraft:stick[item_model=\"mako:composite\"]", "item replace entity @p inventory.17 with minecraft:stick[item_model=\"mako:place\"]", "item replace entity @p inventory.18 with minecraft:stick[item_model=\"mako:special\"]", "item replace entity @p inventory.19 with minecraft:stick[item_model=\"mako:skull\"]", "item replace entity @p inventory.20 with minecraft:stick[item_model=\"mako:tint_data\"]", "item replace entity @p inventory.21 with minecraft:stick[item_model=\"mako:tint_data\",custom_model_data={colors:[16711680]}]", "item replace entity @p inventory.22 with minecraft:stick[item_model=\"mako:tint_data\",custom_model_data={colors:[16711680,255]}]", "item replace entity @p inventory.23 with minecraft:stick[item_model=\"mako:tint_dye\"]", "item replace entity @p inventory.24 with minecraft:stick[item_model=\"mako:tint_dye\",dyed_color=65280]", "item replace entity @p inventory.25 with minecraft:stick[item_model=\"minecraft:compass\"]", "item replace entity @p inventory.26 with minecraft:stick[item_model=\"minecraft:bow\"]"]},
+  {"tick": 40, "ui": {"open": "inventory"}}
+ ],
+ "steps": [
+  {"ticks": 30, "keys": "", "screenshot": "hotbar"},
+  {"ticks": 20, "keys": ""},
+  {"ticks": 10, "keys": "", "screenshot": "open"},
+  {"ticks": 10, "keys": "", "screenshot": "later"}
+ ]
+}
