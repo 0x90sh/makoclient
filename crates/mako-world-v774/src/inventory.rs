@@ -29,6 +29,8 @@ pub const CLICK_RIGHT: i8 = 1;
 pub const DEFAULT_MAX_STACK: i32 = 64;
 /// The largest `max_stack_size` there is (Minecraft Wiki, "Data component format").
 const LARGEST_STACK: i32 = 99;
+/// The number of the `max_stack_size` component, as in [`DataComponent`].
+const MAX_STACK_SIZE_ID: i32 = 1;
 
 pub const fn player_inventory_slot_to_menu_index(slot: i32) -> Option<usize> {
     match slot {
@@ -58,7 +60,11 @@ pub fn max_stack_size(items: &ItemRegistry, item_id: i32) -> i32 {
 }
 
 /// The most of `stack` that lie together: what its own `max_stack_size` says, else its item.
+/// Without the component it is 1 (Minecraft Wiki, "Data component format").
 pub fn stack_limit(items: &ItemRegistry, stack: &Slot) -> i32 {
+    if stack.removed.contains(&MAX_STACK_SIZE_ID) {
+        return 1;
+    }
     let own = stack.added.iter().find_map(|component| match component {
         DataComponent::MaxStackSize(most) => Some((*most).clamp(1, LARGEST_STACK)),
         _ => None,
@@ -834,6 +840,30 @@ mod tests {
             }"#,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn a_stack_without_max_stack_size_is_a_single_item() {
+        let items = ItemRegistry::empty();
+        let bare = |count: i32| Slot {
+            count,
+            item_id: 1,
+            removed: vec![MAX_STACK_SIZE_ID],
+            ..Slot::default()
+        };
+        assert_eq!(
+            stack_limit(
+                &items,
+                &Slot {
+                    removed: Vec::new(),
+                    ..bare(1)
+                }
+            ),
+            64
+        );
+        assert_eq!(stack_limit(&items, &bare(1)), 1);
+        let (slot, cursor) = click_left(bare(1), bare(1), &items);
+        assert_eq!((slot.count, cursor.count), (1, 1));
     }
 
     /// A server can send any number as `max_stack_size` and as count.
