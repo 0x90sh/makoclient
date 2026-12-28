@@ -726,6 +726,7 @@ enum Hit {
     StoreSection,
     PeakstoneReload,
     PeakstoneFolder,
+    PeakstoneJump(bool),
     PeakstoneToggle(usize),
     PeakstoneRemove(usize),
     PeakstoneInstall(usize),
@@ -899,7 +900,10 @@ fn split_line<'a>(ui: &mut Ui, text: &'a str, size: f32, max: f32) -> (&'a str, 
 impl Hit {
     fn pressable(self) -> bool {
         self.focusable()
-            || matches!(self, Self::Filter(_) | Self::Close | Self::SidebarPin)
+            || matches!(
+                self,
+                Self::Filter(_) | Self::PeakstoneJump(_) | Self::Close | Self::SidebarPin
+            )
             || matches!(self, Self::Card(index) if index < BUILTIN.len())
     }
 
@@ -3599,6 +3603,10 @@ impl ModMenu {
                 self.locker_only = true;
                 self.show(Page::Locker);
             }
+            Hit::PeakstoneJump(catalog) => {
+                self.clear_search();
+                self.jump_peakstone(catalog);
+            }
             Hit::TabPeakstone => {
                 self.clear_search();
                 self.show(Page::Peakstone);
@@ -4631,6 +4639,7 @@ impl ModMenu {
             Page::Settings => SECTIONS.len(),
             Page::Locker => locker::TABS.len(),
             Page::Store => 1,
+            Page::Peakstone => 2,
             _ => FILTERS.len(),
         };
         for i in 0..items {
@@ -4641,6 +4650,22 @@ impl ModMenu {
                 Page::Settings => {
                     let (_, label, _, glyph) = SECTIONS[i];
                     (Hit::Section(i), label, glyph, self.section == i, None)
+                }
+                Page::Peakstone => {
+                    let catalog = i == 1;
+                    let (label, glyph, count) = if catalog {
+                        ("Catalog", Glyph::Peak, self.peakstone.catalog.len())
+                    } else {
+                        ("Installed", Glyph::Check, self.peakstone.installed.len())
+                    };
+                    let active = self.peakstone.at_catalog == catalog;
+                    (
+                        Hit::PeakstoneJump(catalog),
+                        label,
+                        glyph,
+                        active,
+                        Some(count),
+                    )
                 }
                 Page::Store => (
                     Hit::StoreSection,
