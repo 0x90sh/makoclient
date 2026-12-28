@@ -4703,6 +4703,7 @@ dependencies = [
  "mako-inventory",
  "mako-mods",
  "mako-particles",
+ "mako-physics",
  "mako-physics-v774",
  "mako-protocol",
  "mako-render",
@@ -4761,6 +4762,7 @@ dependencies = [
 name = "mako-integrated-server"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "crossbeam-channel",
  "divan",
  "log",

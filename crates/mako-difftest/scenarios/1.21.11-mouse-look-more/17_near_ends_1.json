@@ -1,0 +1,21 @@
+{
+ "name": "near_ends_1",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
+ ],
+ "events": [],
+ "cleanup": ["kill @e[type=!minecraft:player]", "fill -8 4 -8 8 12 40 minecraft:air"],
+ "steps": [
+  {"ticks": 120, "keys": ""}
+ ],
+ "free_look": true,
+ "look": {"frames": [{"events": [[3, 40000]]}, {"events": [[1, -1]]}, {"events": [[0, 0]]}, {"events": [[2, 1], [0, -2]]}, {"events": [[0, -80000]]}, {"events": [[-1, 1]]}, {"events": [[0, 0]]}, {"events": [[2, -1], [0, 2]]}, {"events": [[3, 40000]]}, {"events": [[1, -2]]}, {"events": [[0, 1]]}, {"events": [[2, 1], [0, -2]]}, {"events": [[0, -80000]]}, {"events": [[-1, 2]]}, {"events": [[0, -1]]}, {"events": [[2, -1], [0, 2]]}, {"events": [[3, 40000]]}, {"events": [[1, -3]]}, {"events": [[0, 2]]}, {"events": [[2, 1], [0, -2]]}, {"events": [[0, -80000]]}, {"events": [[-1, 3]]}, {"events": [[0, -2]]}, {"events": [[2, -1], [0, 2]]}, {"events": [[3, 40000]]}, {"events": [[1, -4]]}, {"events": [[0, 3]]}, {"events": [[2, 1], [0, -2]]}, {"events": [[0, -80000]]}, {"events": [[-1, 4]]}, {"events": [[0, -3]]}, {"events": [[2, -1], [0, 2]]}, {"events": [[3, 40000]]}, {"events": [[1, -5]]}, {"events": [[0, 4]]}, {"events": [[2, 1], [0, -2]]}, {"events": [[0, -80000]]}, {"events": [[-1, 5]]}, {"events": [[0, -4]]}, {"events": [[2, -1], [0, 2]]}, {"events": [[3, 40000]]}, {"events": [[1, -6]]}, {"events": [[0, 5]]}, {"events": [[2, 1], [0, -2]]}, {"events": [[0, -80000]]}, {"events": [[-1, 6]]}, {"events": [[0, -5]]}, {"events": [[2, -1], [0, 2]]}, {"events": [[3, 40000]]}, {"events": [[1, -7]]}, {"events": [[0, 6]]}, {"events": [[2, 1], [0, -2]]}, {"events": [[0, -80000]]}, {"events": [[-1, 7]]}, {"events": [[0, -6]]}, {"events": [[2, -1], [0, 2]]}, {"events": [[3, 40000]]}, {"events": [[1, -8]]}, {"events": [[0, 7]]}, {"events": [[2, 1], [0, -2]]}, {"events": [[0, -80000]]}, {"events": [[-1, 8]]}, {"events": [[0, -7]]}, {"events": [[2, -1], [0, 2]]}, {"events": [[3, 40000]]}, {"events": [[1, -9]]}, {"events": [[0, 8]]}, {"events": [[2, 1], [0, -2]]}, {"events": [[0, -80000]]}, {"events": [[-1, 9]]}, {"events": [[0, -8]]}, {"events": [[2, -1], [0, 2]]}, {"events": [[3, 40000]]}, {"events": [[1, -10]]}, {"events": [[0, 9]]}, {"events": [[2, 1], [0, -2]]}, {"events": [[0, -80000]]}, {"events": [[-1, 10]]}, {"events": [[0, -9]]}, {"events": [[2, -1], [0, 2]]}, {"events": [[3, 40000]]}, {"events": [[1, -11]]}, {"events": [[0, 10]]}, {"events": [[2, 1], [0, -2]]}, {"events": [[0, -80000]]}, {"events": [[-1, 11]]}, {"events": [[0, -10]]}, {"events": [[2, -1], [0, 2]]}, {"events": [[3, 40000]]}, {"events": [[1, -12]]}, {"events": [[0, 11]]}, {"events": [[2, 1], [0, -2]]}, {"events": [[0, -80000]]}, {"events": [[-1, 12]]}, {"events": [[0, -11]]}, {"events": [[2, -1], [0, 2]]}], "sensitivity": 0.1234567}
+}

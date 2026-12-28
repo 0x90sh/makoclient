@@ -1,7 +1,7 @@
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_4, FRAC_PI_6, FRAC_PI_8, PI, TAU};
 use std::sync::LazyLock;
 
-use glam::{Mat4, Vec3, Vec4};
+use glam::{EulerRot, Mat3, Mat4, Quat, Vec3, Vec4};
 use mako_assets::{Image, VersionJar};
 
 use super::animal_poses::{Line, along};
@@ -27,7 +27,6 @@ pub enum Baby {
     /// A quadruped whose baby head shrinks less than its body (polar bear).
     Bear,
     Hoglin,
-    Chicken,
     Whole,
 }
 
@@ -65,9 +64,6 @@ pub enum PartAnim {
     SpiderLeg {
         index: u8,
     },
-    Wing {
-        side: f32,
-    },
     /// A vex's wing: flaps all the time (also when the server says on ground), `side` is +1
     /// for the right wing and -1 for the left.
     VexWing {
@@ -104,6 +100,8 @@ pub struct MobPart {
     pub head: bool,
     pub overlay: bool,
     pub translucent: bool,
+    /// The far sides of its boxes show through the near ones.
+    pub hollow: bool,
     pub anim: PartAnim,
 }
 
@@ -117,6 +115,7 @@ const fn part(name: &'static str, cubes: &'static [Cube], pivot: [f32; 3]) -> Mo
         head: false,
         overlay: false,
         translucent: false,
+        hollow: false,
         anim: PartAnim::Static,
     }
 }
@@ -145,6 +144,11 @@ impl MobPart {
     pub const fn translucent(mut self) -> Self {
         self.translucent = true;
         self
+    }
+
+    const fn hollow(mut self) -> Self {
+        self.hollow = true;
+        self.translucent()
     }
 
     pub const fn anim(mut self, anim: PartAnim) -> Self {
@@ -446,7 +450,6 @@ static ENDERMAN_PARTS: [MobPart; 7] = [
 ];
 
 const QUAD_LEG_SHORT: [Cube; 1] = [c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 6.0, 4.0])];
-const QUAD_LEG_LONG: [Cube; 1] = [c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0])];
 
 const PIG_HEAD: [Cube; 2] = [
     c([0.0, 0.0], [-4.0, -4.0, -8.0], [8.0, 8.0, 8.0]),
@@ -461,79 +464,6 @@ static PIG_PARTS: [MobPart; 6] = [
     part("leg_back_left", &QUAD_LEG_SHORT, [3.0, 18.0, 7.0]).limb(PI, LEG_SWING),
     part("leg_front_right", &QUAD_LEG_SHORT, [-3.0, 18.0, -5.0]).limb(PI, LEG_SWING),
     part("leg_front_left", &QUAD_LEG_SHORT, [3.0, 18.0, -5.0]).limb(0.0, LEG_SWING),
-];
-
-const COW_HEAD: [Cube; 4] = [
-    c([0.0, 0.0], [-4.0, -4.0, -6.0], [8.0, 8.0, 6.0]),
-    c([22.0, 0.0], [-5.0, -5.0, -4.0], [1.0, 3.0, 1.0]),
-    c([22.0, 0.0], [4.0, -5.0, -4.0], [1.0, 3.0, 1.0]),
-    c([0.0, 32.0], [-3.0, -1.0, -7.0], [6.0, 3.0, 2.0]),
-];
-const COW_BODY: [Cube; 2] = [
-    c([18.0, 4.0], [-6.0, -10.0, -7.0], [12.0, 18.0, 10.0]),
-    c([52.0, 0.0], [-2.0, 2.0, -8.0], [4.0, 6.0, 1.0]),
-];
-
-static COW_PARTS: [MobPart; 6] = [
-    part("head", &COW_HEAD, [0.0, 4.0, -8.0]).look(),
-    part("body", &COW_BODY, [0.0, 5.0, 2.0]).rot(HALF_PI, 0.0, 0.0),
-    part("leg_back_right", &QUAD_LEG_LONG, [-4.0, 12.0, 7.0]).limb(0.0, LEG_SWING),
-    part("leg_back_left", &QUAD_LEG_LONG, [4.0, 12.0, 7.0]).limb(PI, LEG_SWING),
-    part("leg_front_right", &QUAD_LEG_LONG, [-4.0, 12.0, -6.0]).limb(PI, LEG_SWING),
-    part("leg_front_left", &QUAD_LEG_LONG, [4.0, 12.0, -6.0]).limb(0.0, LEG_SWING),
-];
-
-const SHEEP_HEAD: [Cube; 1] = [c([0.0, 0.0], [-3.0, -4.0, -6.0], [6.0, 6.0, 8.0])];
-const SHEEP_BODY: [Cube; 1] = [c([28.0, 8.0], [-4.0, -10.0, -7.0], [8.0, 16.0, 6.0])];
-const SHEEP_WOOL_HEAD: [Cube; 1] = [c([0.0, 0.0], [-3.0, -4.0, -4.0], [6.0, 6.0, 6.0]).grow(0.6)];
-const SHEEP_WOOL_BODY: [Cube; 1] =
-    [c([28.0, 8.0], [-4.0, -10.0, -7.0], [8.0, 16.0, 6.0]).grow(1.75)];
-const SHEEP_WOOL_LEG: [Cube; 1] = [c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 6.0, 4.0]).grow(0.5)];
-
-static SHEEP_PARTS: [MobPart; 12] = [
-    part("head", &SHEEP_HEAD, [0.0, 6.0, -8.0]).look(),
-    part("body", &SHEEP_BODY, [0.0, 5.0, 2.0]).rot(HALF_PI, 0.0, 0.0),
-    part("leg_back_right", &QUAD_LEG_LONG, [-3.0, 12.0, 7.0]).limb(0.0, LEG_SWING),
-    part("leg_back_left", &QUAD_LEG_LONG, [3.0, 12.0, 7.0]).limb(PI, LEG_SWING),
-    part("leg_front_right", &QUAD_LEG_LONG, [-3.0, 12.0, -5.0]).limb(PI, LEG_SWING),
-    part("leg_front_left", &QUAD_LEG_LONG, [3.0, 12.0, -5.0]).limb(0.0, LEG_SWING),
-    part("wool_head", &SHEEP_WOOL_HEAD, [0.0, 6.0, -8.0])
-        .look()
-        .over(),
-    part("wool_body", &SHEEP_WOOL_BODY, [0.0, 5.0, 2.0])
-        .rot(HALF_PI, 0.0, 0.0)
-        .over(),
-    part("wool_leg_back_right", &SHEEP_WOOL_LEG, [-3.0, 12.0, 7.0])
-        .limb(0.0, LEG_SWING)
-        .over(),
-    part("wool_leg_back_left", &SHEEP_WOOL_LEG, [3.0, 12.0, 7.0])
-        .limb(PI, LEG_SWING)
-        .over(),
-    part("wool_leg_front_right", &SHEEP_WOOL_LEG, [-3.0, 12.0, -5.0])
-        .limb(PI, LEG_SWING)
-        .over(),
-    part("wool_leg_front_left", &SHEEP_WOOL_LEG, [3.0, 12.0, -5.0])
-        .limb(0.0, LEG_SWING)
-        .over(),
-];
-
-const CHICKEN_HEAD: [Cube; 1] = [c([0.0, 0.0], [-2.0, -6.0, -2.0], [4.0, 6.0, 3.0])];
-const CHICKEN_BEAK: [Cube; 1] = [c([14.0, 0.0], [-2.0, -4.0, -4.0], [4.0, 2.0, 2.0])];
-const CHICKEN_WATTLE: [Cube; 1] = [c([14.0, 4.0], [-1.0, -2.0, -3.0], [2.0, 2.0, 2.0])];
-const CHICKEN_BODY: [Cube; 1] = [c([0.0, 9.0], [-3.0, -4.0, -3.0], [6.0, 8.0, 6.0])];
-const CHICKEN_LEG: [Cube; 1] = [c([26.0, 0.0], [-1.0, 0.0, -3.0], [3.0, 5.0, 3.0])];
-const CHICKEN_WING_R: [Cube; 1] = [c([24.0, 13.0], [0.0, 0.0, -3.0], [1.0, 4.0, 6.0])];
-const CHICKEN_WING_L: [Cube; 1] = [c([24.0, 13.0], [-1.0, 0.0, -3.0], [1.0, 4.0, 6.0])];
-
-static CHICKEN_PARTS: [MobPart; 8] = [
-    part("head", &CHICKEN_HEAD, [0.0, 15.0, -4.0]).look(),
-    part("beak", &CHICKEN_BEAK, [0.0, 15.0, -4.0]).look(),
-    part("wattle", &CHICKEN_WATTLE, [0.0, 15.0, -4.0]).look(),
-    part("body", &CHICKEN_BODY, [0.0, 16.0, 0.0]).rot(HALF_PI, 0.0, 0.0),
-    part("right_leg", &CHICKEN_LEG, [-2.0, 19.0, 1.0]).limb(0.0, LEG_SWING),
-    part("left_leg", &CHICKEN_LEG, [1.0, 19.0, 1.0]).limb(PI, LEG_SWING),
-    part("right_wing", &CHICKEN_WING_R, [-4.0, 13.0, 0.0]).anim(PartAnim::Wing { side: 1.0 }),
-    part("left_wing", &CHICKEN_WING_L, [4.0, 13.0, 0.0]).anim(PartAnim::Wing { side: -1.0 }),
 ];
 
 const VILLAGER_HEAD: [Cube; 1] = [c([0.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0])];
@@ -675,7 +605,7 @@ static PLAYER_PARTS: [MobPart; 9] = [
 
 // Cape and elytra (a 64x32 texture each, addressed in its own texels): hung on the body, drawn
 // only when `MobPose::accessories` asks for them. Rest angles are fitted to real frames.
-const CAPE_REST: f32 = 0.1;
+const CAPE_REST: f32 = 6.0 * PI / 180.0;
 // The wings hang from the model's root, not from the body: these are their own offsets and turns,
 // read from the real client's elytra model (model recorder, oracle run 51050258324).
 const WING_SNEAK_DROP: f32 = 3.0;
@@ -737,7 +667,7 @@ static SLIME_PARTS: [MobPart; 5] = [
     part("right_eye", &SLIME_EYE_R, [0.0, 0.0, 0.0]),
     part("left_eye", &SLIME_EYE_L, [0.0, 0.0, 0.0]),
     part("mouth", &SLIME_MOUTH, [0.0, 0.0, 0.0]),
-    part("outer", &SLIME_OUTER, [0.0, 0.0, 0.0]).translucent(),
+    part("outer", &SLIME_OUTER, [0.0, 0.0, 0.0]).hollow(),
 ];
 
 const STAND_HEAD: [Cube; 1] = [c([0.0, 0.0], [-1.0, -7.0, -1.0], [2.0, 7.0, 2.0])];
@@ -773,7 +703,7 @@ pub const DEFAULT_STAND_POSES: [[f32; 3]; 6] = [
     [1.0, 0.0, 1.0],
 ];
 
-pub const MOB_MODELS: [MobModel; 51] = [
+pub const MOB_MODELS: [MobModel; 47] = [
     model(
         "minecraft:zombie",
         "assets/minecraft/textures/entity/zombie/zombie.png",
@@ -836,33 +766,6 @@ pub const MOB_MODELS: [MobModel; 51] = [
         &PIG_PARTS,
     )
     .with_baby(Baby::Quad),
-    model(
-        "minecraft:cow",
-        "assets/minecraft/textures/entity/cow/temperate_cow.png",
-        [64, 64],
-        1.0,
-        &COW_PARTS,
-    )
-    .with_baby(Baby::Quad),
-    MobModel {
-        name: "minecraft:sheep",
-        texture: "assets/minecraft/textures/entity/sheep/sheep.png",
-        tex_size: [64, 32],
-        overlay_texture: Some("assets/minecraft/textures/entity/sheep/sheep_wool.png"),
-        eyes_texture: None,
-        glow: &[],
-        scale: 1.0,
-        baby: Baby::Quad,
-        parts: &SHEEP_PARTS,
-    },
-    model(
-        "minecraft:chicken",
-        "assets/minecraft/textures/entity/chicken/temperate_chicken.png",
-        [64, 32],
-        1.0,
-        &CHICKEN_PARTS,
-    )
-    .with_baby(Baby::Chicken),
     model(
         "minecraft:wolf",
         "assets/minecraft/textures/entity/wolf/wolf.png",
@@ -1087,13 +990,6 @@ pub const MOB_MODELS: [MobModel; 51] = [
         &GUARDIAN_PARTS,
     ),
     model(
-        "minecraft:shulker",
-        "assets/minecraft/textures/entity/shulker/shulker.png",
-        [64, 64],
-        1.0,
-        &SHULKER_PARTS,
-    ),
-    model(
         "minecraft:vex",
         "assets/minecraft/textures/entity/illager/vex.png",
         [32, 32],
@@ -1136,7 +1032,8 @@ pub const MOB_MODELS: [MobModel; 51] = [
         [64, 64],
         2.0,
         &WITHER_BOSS_PARTS,
-    ),
+    )
+    .with_overlay("assets/minecraft/textures/entity/wither/wither_armor.png"),
     model(
         "minecraft:warden",
         "assets/minecraft/textures/entity/warden/warden.png",
@@ -1784,14 +1681,6 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     joints[i].angles.x = -0.9;
                 }
             }
-            PartAnim::Wing { side } => {
-                let flap = if pose.on_ground {
-                    0.0
-                } else {
-                    (pose.age * 0.9).sin() + 1.0
-                };
-                a.z = side * flap;
-            }
             PartAnim::GolemLeg { side } => {
                 a.x = side * 1.5 * triangle(pose.limb_swing, 13.0) * amount;
             }
@@ -1800,9 +1689,13 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             }
             PartAnim::Accessory { bit, side } => {
                 if bit == 0 {
-                    // Turned half round, so the hem goes back on a negative pitch.
-                    a.x = -(CAPE_REST + pose.cape[0]);
-                    a.z = -pose.cape[1];
+                    let [back, right] = pose.cape;
+                    let aside = -right;
+                    let turn = Mat3::from_rotation_x(CAPE_REST + back)
+                        * Mat3::from_rotation_z(aside)
+                        * Mat3::from_rotation_y(PI - aside);
+                    let (z, y, x) = Quat::from_mat3(&turn).to_euler(EulerRot::ZYX);
+                    *a = Vec3::new(x, y, z);
                 } else {
                     *a = wing_turn(pose, side);
                 }
@@ -2134,10 +2027,6 @@ pub(super) fn baby_matrices(style: Baby) -> Option<(Mat4, Mat4)> {
             Mat4::from_scale(Vec3::splat(1.5 / 2.25)) * shift(0.0, 16.0, 4.0),
             Mat4::from_scale(Vec3::splat(0.5)) * shift(0.0, 24.0, 0.0),
         )),
-        Baby::Chicken => Some((
-            shift(0.0, 5.0, 2.0),
-            Mat4::from_scale(Vec3::splat(0.5)) * shift(0.0, 24.0, 0.0),
-        )),
         // The recorded parts of a baby (`1.21.11-model-mobs/a4_baby`).
         Baby::Hoglin => Some((
             Mat4::from_scale(Vec3::splat(0.7895)) * shift(0.0, 8.0, 6.0),
@@ -2381,7 +2270,7 @@ impl MobModel {
             if skip {
                 continue;
             }
-            for cube in part.cubes {
+            let emit = |out: &mut Vec<MobQuad>, cube: &Cube| {
                 push_cube(
                     out,
                     m,
@@ -2391,6 +2280,19 @@ impl MobModel {
                     part.overlay,
                     part.translucent,
                 );
+            };
+            for cube in part.cubes {
+                if part.hollow {
+                    // The insides first: only faces seen from the front are drawn, and what is drawn
+                    // later covers them.
+                    let first = out.len();
+                    emit(out, cube);
+                    for quad in &mut out[first..] {
+                        quad.corners.reverse();
+                        quad.uvs.reverse();
+                    }
+                }
+                emit(out, cube);
             }
         }
     }
@@ -2899,18 +2801,6 @@ fn spike_reach(index: u8, pose: &MobPose) -> f32 {
     let tremble = (pose.age * 1.5 + f32::from(index)).cos();
     3.6 + 4.4 * pose.guardian.spikes + 0.08 * tremble
 }
-
-// ---- Shulker -------------------------------------------------------------------------------
-
-const SHULKER_LID: [Cube; 1] = [c([0.0, 0.0], [-8.0, -16.0, -8.0], [16.0, 12.0, 16.0])];
-const SHULKER_BASE: [Cube; 1] = [c([0.0, 28.0], [-8.0, -8.0, -8.0], [16.0, 8.0, 16.0])];
-const SHULKER_HEAD: [Cube; 1] = [c([0.0, 52.0], [-3.0, 0.0, -3.0], [6.0, 6.0, 6.0])];
-
-static SHULKER_PARTS: [MobPart; 3] = [
-    part("base", &SHULKER_BASE, [0.0, 24.0, 0.0]),
-    part("lid", &SHULKER_LID, [0.0, 24.0, 0.0]),
-    part("head", &SHULKER_HEAD, [0.0, 12.0, 0.0]).look(),
-];
 
 // ---- Vex -----------------------------------------------------------------------------------
 
@@ -4454,6 +4344,51 @@ mod tests {
         assert!(count(2).0 == 0 && count(2).1 > 0);
     }
 
+    /// Every cape of `1.21.11-model-cape/02_cape` (oracle run 52167150875) hangs where the real client's
+    /// model has it, for the recorded values it follows.
+    #[test]
+    fn a_cape_turns_like_the_recorded_ones() {
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../mako-difftest/traces/1.21.11-model-cape/moves.json"
+        ))
+        .unwrap();
+        let number = |value: &serde_json::Value| value.as_f64().unwrap() as f32;
+        let ticks = || trace["ticks"].as_array().unwrap().iter();
+        let key = |id: &serde_json::Value, age: f32| (id.as_i64(), (age * 100.0).round() as i32);
+        let mut states = std::collections::HashMap::new();
+        for frame in ticks().flat_map(|tick| tick["models"].as_array().into_iter().flatten()) {
+            let state = &frame["state"];
+            if state["capeLean"].is_f64() {
+                states.insert(key(&frame["id"], number(&state["ageInTicks"])), state);
+            }
+        }
+        let model = mob_model("minecraft:player").unwrap();
+        let cloak = model.part_index("cloak").unwrap();
+        let mut compared = 0;
+        for worn in ticks().flat_map(|tick| tick["submitted"].as_array().into_iter().flatten()) {
+            let Some(state) = states.get(&key(&worn["id"], number(&worn["age"]))) else {
+                continue;
+            };
+            let value = |name: &str| number(&state[name]);
+            let back = value("capeLean") / 2.0 + value("capeFlap");
+            let pose = MobPose {
+                accessories: 1,
+                cape: [back, -value("capeLean2") / 2.0].map(f32::to_radians),
+                ..MobPose::default()
+            };
+            let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+            model.quads_and_parts(&pose, &mut Vec::new(), &mut mats);
+            let body = mats[model.part_index("body").unwrap()];
+            let ours = Mat3::from_mat4(body.inverse() * mats[cloak]);
+            let part = &worn["parts"]["body/cape"];
+            let [x, y, z] = [3, 4, 5].map(|i| number(&part[i]));
+            let real = Mat3::from_quat(Quat::from_euler(EulerRot::ZYX, z, y, x));
+            assert!(ours.abs_diff_eq(real, 1e-3), "{worn}: {ours:?}, {real:?}");
+            compared += 1;
+        }
+        assert!(compared > 800, "{compared}");
+    }
+
     #[test]
     fn a_cape_swung_for_a_step_to_the_right_trails_to_the_left() {
         let pose = MobPose {
@@ -4725,16 +4660,9 @@ mod tests {
         assert_eq!(m.tex_size, [64, 64]);
         let pig = mob_model("minecraft:pig").unwrap();
         assert!(pig.texture.ends_with("entity/pig/temperate_pig.png"));
-        let cow = mob_model("minecraft:cow").unwrap();
-        assert!(cow.texture.ends_with("entity/cow/temperate_cow.png"));
         let golem = mob_model("minecraft:iron_golem").unwrap();
         assert!(golem.texture.ends_with("entity/iron_golem/iron_golem.png"));
         assert_eq!(golem.tex_size, [128, 128]);
-        let sheep = mob_model("minecraft:sheep").unwrap();
-        assert_eq!(
-            sheep.overlay_texture,
-            Some("assets/minecraft/textures/entity/sheep/sheep_wool.png")
-        );
     }
 
     #[test]
@@ -4766,15 +4694,6 @@ mod tests {
             42
         );
         assert_eq!(mob_model("minecraft:pig").unwrap().quads(&pose()).len(), 42);
-        assert_eq!(mob_model("minecraft:cow").unwrap().quads(&pose()).len(), 60);
-        assert_eq!(
-            mob_model("minecraft:sheep").unwrap().quads(&pose()).len(),
-            72
-        );
-        assert_eq!(
-            mob_model("minecraft:chicken").unwrap().quads(&pose()).len(),
-            48
-        );
         assert_eq!(
             mob_model("minecraft:wolf").unwrap().quads(&pose()).len(),
             66
@@ -4810,7 +4729,7 @@ mod tests {
         );
         assert_eq!(
             mob_model("minecraft:slime").unwrap().quads(&pose()).len(),
-            30
+            36
         );
         assert_eq!(
             mob_model("minecraft:armor_stand")
@@ -4838,7 +4757,8 @@ mod tests {
         let opaque = small.iter().filter(|q| !q.translucent).count();
         let outer = small.iter().filter(|q| q.translucent).count();
         assert_eq!(opaque, 24);
-        assert_eq!(outer, 6);
+        // The skin from outside and from inside.
+        assert_eq!(outer, 12);
         let mut big_pose = pose();
         big_pose.scale = 2.0;
         let big = slime.quads(&big_pose);
@@ -4932,19 +4852,6 @@ mod tests {
         assert!((front.normal - Vec3::Z).length() < 1e-4);
         assert_eq!(front.uvs[0], [8.0 / 64.0, 8.0 / 64.0]);
         assert_eq!(front.uvs[2], [16.0 / 64.0, 16.0 / 64.0]);
-    }
-
-    #[test]
-    fn cow_muzzle_and_udder() {
-        let m = mob_model("minecraft:cow").unwrap();
-        let head = &m.parts[0];
-        // The net in the texture is 16 texels wide: twice the width of 6 and twice the depth.
-        assert_eq!(head.cubes[3].size, [6.0, 3.0, 2.0]);
-        assert_eq!(head.cubes[3].uv, [0.0, 32.0]);
-        let body = &m.parts[1];
-        assert_eq!(body.cubes[0].size, [12.0, 18.0, 10.0]);
-        assert_eq!(body.cubes[0].uv, [18.0, 4.0]);
-        assert_eq!(body.cubes[1].uv, [52.0, 0.0]);
     }
 
     #[test]
@@ -5064,7 +4971,6 @@ mod tests {
             "ghast",
             "guardian",
             "elder_guardian",
-            "shulker",
             "warden",
             "breeze",
             "creaking",

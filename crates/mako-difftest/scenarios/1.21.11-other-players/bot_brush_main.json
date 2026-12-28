@@ -1,0 +1,94 @@
+{
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": -45.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    2,
+    -10
+   ],
+   "to": [
+    14,
+    2,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    14,
+    3,
+    20
+   ],
+   "state": "minecraft:sand"
+  }
+ ],
+ "record_particles": true,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:brush"
+  }
+ ],
+ "name": "bot_brush_main",
+ "record_model": true,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "clear @p"
+   ],
+   "server_fake_player": {
+    "name": "Bot",
+    "tag": "bot"
+   }
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "gamemode survival Bot",
+    "item replace entity Bot weapon.mainhand with minecraft:brush",
+    "tp Bot 3.5 4 3.5 0 60"
+   ]
+  },
+  {
+   "tick": 28,
+   "commands": [
+    "particle minecraft:flame 2 5 4 0 0 0 0 3 force"
+   ]
+  },
+  {
+   "tick": 30,
+   "server_fake_player": {
+    "name": "Bot",
+    "update": true,
+    "use": "main"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 60,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "clear @p"
+ ]
+}

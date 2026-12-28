@@ -1,34 +1,61 @@
 use mako_world_v774::AttributeInstance;
 use rustc_hash::FxHashMap;
 
-/// The lowest and highest value of an attribute the player's physics uses (minecraft.wiki,
-/// Attribute). The server sends base values and modifiers, so the total can be anything.
-const RANGES: &[(&str, f64, f64)] = &[
-    ("movement_speed", 0.0, 1024.0),
+/// The lowest and highest value of every attribute of 1.21.11 (Minecraft Wiki, page "Attribute";
+/// minecraft-data `pc/1.21.11/attributes.json`; read off the real client in
+/// `1.21.11-attribute-values`). The server sends base values and modifiers, so the total can be
+/// anything.
+pub const RANGES: &[(&str, f64, f64)] = &[
+    ("armor", 0.0, 30.0),
+    ("armor_toughness", 0.0, 20.0),
+    ("attack_damage", 0.0, 2048.0),
+    ("attack_knockback", 0.0, 5.0),
+    ("attack_speed", 0.0, 1024.0),
+    ("block_break_speed", 0.0, 1024.0),
+    ("block_interaction_range", 0.0, 64.0),
+    ("burning_time", 0.0, 1024.0),
+    ("camera_distance", 0.0, 32.0),
+    ("entity_interaction_range", 0.0, 64.0),
+    ("explosion_knockback_resistance", 0.0, 1.0),
+    ("fall_damage_multiplier", 0.0, 100.0),
+    ("flying_speed", 0.0, 1024.0),
+    ("follow_range", 0.0, 2048.0),
     ("gravity", -1.0, 1.0),
     ("jump_strength", 0.0, 32.0),
-    ("step_height", 0.0, 10.0),
-    ("sneaking_speed", 0.0, 1.0),
-    ("water_movement_efficiency", 0.0, 1.0),
+    ("knockback_resistance", 0.0, 1.0),
+    ("luck", -1024.0, 1024.0),
+    ("max_absorption", 0.0, 2048.0),
+    ("max_health", 1.0, 1024.0),
+    ("mining_efficiency", 0.0, 1024.0),
     ("movement_efficiency", 0.0, 1.0),
-    ("entity_interaction_range", 0.0, 64.0),
-    ("block_interaction_range", 0.0, 64.0),
+    ("movement_speed", 0.0, 1024.0),
+    ("oxygen_bonus", 0.0, 1024.0),
+    ("safe_fall_distance", -1024.0, 1024.0),
     ("scale", 0.0625, 16.0),
+    ("sneaking_speed", 0.0, 1.0),
+    ("spawn_reinforcements", 0.0, 1.0),
+    ("step_height", 0.0, 10.0),
+    ("submerged_mining_speed", 0.0, 20.0),
+    ("sweeping_damage_ratio", 0.0, 1.0),
+    ("tempt_range", 0.0, 2048.0),
+    ("water_movement_efficiency", 0.0, 1.0),
+    ("waypoint_receive_range", 0.0, 60_000_000.0),
+    ("waypoint_transmit_range", 0.0, 60_000_000.0),
 ];
 
-/// `value` inside the range of the attribute `name` (with or without `minecraft:`); `None` when
-/// it is not a number.
-pub fn in_range(name: &str, value: f64) -> Option<f64> {
+/// What an attribute comes to: base value and modifiers, inside its range. A total that is not a
+/// number is the lowest value (`modifiers` in `1.21.11-attribute-values`).
+pub fn attribute_value(name: &str, instance: &AttributeInstance) -> f64 {
+    in_range(name, instance.value())
+}
+
+/// `total` inside the range of the attribute `name`.
+pub(crate) fn in_range(name: &str, total: f64) -> f64 {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
-    if value.is_nan() {
-        return None;
-    }
-    Some(
-        RANGES
-            .iter()
-            .find(|(known, ..)| *known == short)
-            .map_or(value, |&(_, low, high)| value.clamp(low, high)),
-    )
+    RANGES
+        .iter()
+        .find(|(known, ..)| *known == short)
+        .map_or(total, |&(_, low, high)| total.max(low).min(high))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -89,9 +116,7 @@ impl PlayerAttributes {
                 .strip_prefix("generic.")
                 .or_else(|| base.strip_prefix("player."))
                 .unwrap_or(base);
-            let Some(value) = in_range(stripped, instance.value()) else {
-                continue;
-            };
+            let value = attribute_value(stripped, instance);
             match stripped {
                 "movement_speed" => self.movement_speed = value,
                 "gravity" => self.gravity = value,
@@ -115,18 +140,19 @@ impl PlayerAttributes {
     }
 }
 
+/// The level of each effect, its amplifier and one: 1 to 256, 0 without it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PlayerEffects {
-    pub speed: u8,
-    pub slowness: u8,
-    pub jump_boost: u8,
-    pub levitation: u8,
-    pub slow_falling: u8,
-    pub dolphins_grace: u8,
-    pub blindness: u8,
-    pub darkness: u8,
-    pub strength: u8,
-    pub weakness: u8,
+    pub speed: u16,
+    pub slowness: u16,
+    pub jump_boost: u16,
+    pub levitation: u16,
+    pub slow_falling: u16,
+    pub dolphins_grace: u16,
+    pub blindness: u16,
+    pub darkness: u16,
+    pub strength: u16,
+    pub weakness: u16,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

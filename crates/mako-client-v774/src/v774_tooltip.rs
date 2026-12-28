@@ -391,7 +391,7 @@ const BANNER_PATTERN_REGISTRY: &str = "minecraft:banner_pattern";
 const INSTRUMENT_REGISTRY: &str = "minecraft:instrument";
 
 /// `DyeColor` ids in the order the protocol numbers them.
-const DYES: [&str; 16] = [
+pub(crate) const DYES: [&str; 16] = [
     "white",
     "orange",
     "magenta",
