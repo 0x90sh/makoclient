@@ -4,7 +4,8 @@ use mako_physics_v774::{lit_fire, raycast_source};
 use mako_protocol::v774::slot::PotionContents;
 
 use super::*;
-use crate::v774_click_sounds::{self, ClickSound, ItemSounds, Place};
+use crate::v774_click_sounds::{self, Place};
+pub(super) use crate::v774_click_sounds::{ClickSound, ItemSounds, default_sounds};
 
 const MIDDLE: f64 = 0.5;
 const GOAT_SCREAMS_INDEX: u8 = 17;

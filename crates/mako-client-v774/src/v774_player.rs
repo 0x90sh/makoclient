@@ -58,7 +58,6 @@ use crate::ride_ready::{WALK_STEPS, Waiting, camel_pose, horse_standing};
 use crate::v774_adventure;
 use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_border;
-use crate::v774_click_sounds::{self, ClickSound, ItemSounds};
 use crate::v774_effects::{EffectMarks, METADATA_EFFECT_PARTICLES, METADATA_EFFECTS_AMBIENT};
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
 use crate::v774_item_attack::{self, HeldAttack};
@@ -68,6 +67,7 @@ use crate::v774_particles;
 mod click_sounds;
 mod keys;
 
+use click_sounds::{ClickSound, ItemSounds, default_sounds};
 pub use keys::Key;
 use keys::{Aim, Clicks, Screen, same_item};
 
@@ -430,7 +430,7 @@ impl DigData {
             if held_use != HeldUse::default() {
                 uses.insert(item.name.as_str().into(), held_use);
             }
-            let heard = v774_click_sounds::default_sounds(&item.components);
+            let heard = default_sounds(&item.components);
             if heard != ItemSounds::default() {
                 sounds.insert(item.name.as_str().into(), heard);
             }
