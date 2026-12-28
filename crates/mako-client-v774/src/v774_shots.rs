@@ -816,7 +816,7 @@ pub struct Shots {
     /// player goes ahead (`sent_ahead`) and the scene's blocks follow after them.
     normal_world: bool,
     sent_ahead: bool,
-    /// `harness_view_distance`: the real run's render distance in chunks.
+    /// The real run's render distance in chunks (`recorder_view_distance`).
     view_distance: Option<i32>,
     player_name: String,
     /// `harness_death`: the death message and score the real server would send.
@@ -833,8 +833,10 @@ pub struct Shots {
     /// The team each named member joined, for `team leave`.
     team_of: HashMap<String, String>,
     /// The biome of every 4x4x4 cell of the chunks `fillbiome` changed (24 sections of 64
-    /// cells, ids of the hosted server's biome registry); chunks not here are all plains.
+    /// cells, ids of the hosted server's biome registry); the others are all `biome`.
     biome_cells: HashMap<(i32, i32), Vec<[i32; BIOME_CELLS]>>,
+    /// The biome of the recorder's world.
+    biome: i32,
 }
 
 /// The yellow system line a vanilla server broadcasts when a player joins or leaves.
@@ -1757,7 +1759,10 @@ impl Shots {
             })
             .collect();
         let normal_world = json["harness_normal_world"].as_bool().unwrap_or(false);
-        let view_distance = json["harness_view_distance"].as_i64().map(|n| n as i32);
+        let recorded = state_dir.as_ref().and_then(|dir| {
+            std::fs::read_to_string(dir.join(format!("{scenario}.view-distance"))).ok()
+        });
+        let view_distance = recorder_view_distance(&json, recorded.as_deref());
         // Models are picked by position: pick them as at the oracle's height.
         mako_render::v774::models::PICK_Y_OFFSET
             .store(-Y_SHIFT, std::sync::atomic::Ordering::Relaxed);
@@ -1940,6 +1945,11 @@ impl Shots {
                 if let Some(chunks) = view_distance {
                     text.push_str(&format!("renderDistance:{chunks}\n"));
                 }
+                if json["options"]["cloudRange"].is_null()
+                    && let Some(chunks) = recorder_cloud_distance(recorded.as_deref())
+                {
+                    text.push_str(&format!("cloudRange:{chunks}\n"));
+                }
                 // Only for layer pairing shots: pin one warden spots layer.
                 if let Some(force) = json["harness_spot_force"].as_u64() {
                     crate::v774_game::entities::SPOT_FORCE
@@ -2046,6 +2056,7 @@ impl Shots {
             highlights: false,
             team_of: HashMap::new(),
             biome_cells: HashMap::new(),
+            biome: recorder_biome(json["dimension"].as_str(), normal_world),
         })
     }
 
@@ -6667,6 +6678,54 @@ impl Shots {
     }
 }
 
+/// What `shot-scenarios.yml` found in the log of the real run (`<scenario>.view-distance` beside its
+/// state): the render distance at the scenario's pictures and the one the client started with.
+fn recorded_distances(recorded: Option<&str>) -> impl Iterator<Item = i32> {
+    let words = recorded.unwrap_or_default().split_whitespace();
+    words
+        .filter_map(|word| word.parse().ok())
+        .filter(|chunks| (2..=32).contains(chunks))
+}
+
+/// The Cloud Distance of the real run, where it is not our default of 64: a client that started with
+/// 12 chunks has 128. Its clouds are gone at 2048 blocks (run 52337471120), those of one that started
+/// with 16 at 1024 (run 52338336332).
+fn recorder_cloud_distance(recorded: Option<&str>) -> Option<i32> {
+    (recorded_distances(recorded).nth(1) == Some(12)).then_some(128)
+}
+
+/// The render distance of the real run: the scenario's option, or the recorded one
+/// ([`recorded_distances`]). The real client picks 12 or 16 when it starts and keeps it. Without either, the scenario's `harness_view_distance`, which the
+/// recorder does not read and which is often wrong.
+fn recorder_view_distance(scenario: &Value, recorded: Option<&str>) -> Option<i32> {
+    let option = scenario["options"]["renderDistance"].as_f64();
+    let known = option
+        .map(|chunks| chunks.round() as i32)
+        .filter(|chunks| (2..=32).contains(chunks))
+        .or_else(|| recorded_distances(recorded).next());
+    if known.is_none() {
+        log::warn!(
+            "the recording does not tell its render distance: the sky and the fog can differ"
+        );
+    }
+    known.or_else(|| Some(scenario["harness_view_distance"].as_i64()? as i32))
+}
+
+/// The biome of the recorder's world, an index of the hosted server's biome registry: the game's
+/// flat preset "The Void" has the biome of that name. Its other worlds and dimensions stay plains.
+fn recorder_biome(dimension: Option<&str>, normal_world: bool) -> i32 {
+    let flat = !normal_world && dimension.is_none_or(|name| name == "minecraft:overworld");
+    let name = if flat {
+        "minecraft:the_void"
+    } else {
+        "minecraft:plains"
+    };
+    mako_integrated_server::v774::BIOME_NAMES
+        .iter()
+        .position(|known| *known == name)
+        .unwrap_or(0) as i32
+}
+
 /// A biome section as the Chunk Biomes packet carries it: 8 bits per cell, no palette.
 fn biome_container(
     ids: &[i32; BIOME_CELLS],
@@ -6684,6 +6743,18 @@ fn biome_container(
 }
 
 impl Shots {
+    /// The biomes of a chunk as the recorder's world has them; our hosted server says plains.
+    pub fn chunk_biomes(&self, x: i32, z: i32) -> Result<mako_protocol::v774::chunk::ChunkBiomes> {
+        let biomes = match self.biome_cells.get(&(x, z)) {
+            Some(sections) => sections.iter().map(biome_container).collect(),
+            None => {
+                biome_container(&[self.biome; BIOME_CELLS]).map(|section| vec![section; SECTIONS])
+            }
+        }?;
+        let chunks = vec![mako_protocol::v774::chunk::ChunkBiomeData { x, z, biomes }];
+        Ok(mako_protocol::v774::chunk::ChunkBiomes { chunks })
+    }
+
     /// `fillbiome x1 y1 z1 x2 y2 z2 <biome>`: the cells from the corner's cell to the other
     /// corner's cell get the biome, and the changed chunks go out as a Chunk Biomes packet, as a
     /// vanilla server does.
@@ -6710,7 +6781,7 @@ impl Shots {
                 let sections = self
                     .biome_cells
                     .entry(chunk)
-                    .or_insert_with(|| vec![[0; BIOME_CELLS]; SECTIONS]);
+                    .or_insert_with(|| vec![[self.biome; BIOME_CELLS]; SECTIONS]);
                 for qy in ((y1 - MIN_Y) >> 2)..=((y2 - MIN_Y) >> 2) {
                     let Some(section) = usize::try_from(qy >> 2)
                         .ok()
@@ -6728,11 +6799,7 @@ impl Shots {
         }
         let mut chunks = Vec::new();
         for (x, z) in touched {
-            let biomes = self.biome_cells[&(x, z)]
-                .iter()
-                .map(biome_container)
-                .collect::<Result<Vec<_>>>()?;
-            chunks.push(mako_protocol::v774::chunk::ChunkBiomeData { x, z, biomes });
+            chunks.extend(self.chunk_biomes(x, z)?.chunks);
         }
         Ok(Some(PlayEvent::ChunkBiomes(Box::new(
             mako_protocol::v774::chunk::ChunkBiomes { chunks },
@@ -7448,6 +7515,31 @@ fn harness_statistic_entries(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scene_has_the_distance_and_the_biome_of_the_recorder() {
+        let named = serde_json::json!({"harness_view_distance": 8});
+        let set =
+            serde_json::json!({"harness_view_distance": 16, "options": {"renderDistance": 4.0}});
+        assert_eq!(recorder_view_distance(&named, Some("12 12\n")), Some(12));
+        assert_eq!(recorder_view_distance(&set, Some("12")), Some(4));
+        assert_eq!(recorder_view_distance(&named, None), Some(8));
+        assert_eq!(recorder_view_distance(&named, Some("900")), Some(8));
+        assert_eq!(recorder_view_distance(&serde_json::json!({}), None), None);
+        assert_eq!(recorder_cloud_distance(Some("8 12\n")), Some(128));
+        assert_eq!(recorder_cloud_distance(Some("12 16")), None);
+        assert_eq!(recorder_cloud_distance(None), None);
+        let biome = |dimension, normal_world| {
+            let id = recorder_biome(dimension, normal_world) as usize;
+            mako_integrated_server::v774::BIOME_NAMES[id]
+        };
+        assert_eq!(biome(None, false), "minecraft:the_void");
+        assert_eq!(biome(None, true), "minecraft:plains");
+        assert_eq!(
+            biome(Some("minecraft:the_nether"), false),
+            "minecraft:plains"
+        );
+    }
 
     #[test]
     fn listed_entities_become_summons_and_levels_have_their_points() {
