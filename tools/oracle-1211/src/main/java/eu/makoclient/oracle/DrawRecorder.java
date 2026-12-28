@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.WeakHashMap;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.state.CameraRenderState;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -19,14 +20,19 @@ import net.minecraft.world.entity.LivingEntity;
 public final class DrawRecorder {
 	private static final Map<EntityRenderState, Integer> IDS = new WeakHashMap<>();
 	private static final Map<Integer, Map<String, Object>> FRAMES = new TreeMap<>();
+	/** Every frame since the last tick, when asked for: which entity, how far into the tick, where from the camera. */
+	private static final List<Map<String, Object>> EVERY = new ArrayList<>();
 	private static boolean on;
+	private static boolean everyFrame;
 	private static List<Map<String, Object>> calls;
 
 	private DrawRecorder() {
 	}
 
-	static void start(boolean record) {
-		on = record;
+	static void start(boolean record, boolean every) {
+		on = record || every;
+		everyFrame = every;
+		EVERY.clear();
 		FRAMES.clear();
 		calls = null;
 	}
@@ -41,6 +47,13 @@ public final class DrawRecorder {
 		Integer id = on ? IDS.get(state) : null;
 		if (id == null) {
 			return;
+		}
+		if (everyFrame) {
+			Map<String, Object> place = new TreeMap<>();
+			place.put("id", id);
+			place.put("partial_tick", round(Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false)));
+			place.put("from_camera", List.of(round(x), round(y), round(z)));
+			EVERY.add(place);
 		}
 		calls = new ArrayList<>();
 		Map<String, Object> frame = new TreeMap<>();
@@ -82,6 +95,12 @@ public final class DrawRecorder {
 		call.put("tint", Integer.toHexString(tint));
 		call.put("matrix", matrix(pose));
 		calls.add(call);
+	}
+
+	static List<Map<String, Object>> takeFrames() {
+		List<Map<String, Object>> taken = new ArrayList<>(EVERY);
+		EVERY.clear();
+		return taken;
 	}
 
 	static List<Map<String, Object>> take() {

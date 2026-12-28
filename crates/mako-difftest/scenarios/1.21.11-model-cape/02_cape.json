@@ -1,0 +1,376 @@
+{
+ "name": "02_cape",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    22
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:mannequin -5 4 6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Tags:[\"f1\"],Rotation:[0f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"}}",
+    "summon minecraft:mannequin -3 4 6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Tags:[\"f2\"],Rotation:[0f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"}}",
+    "summon minecraft:mannequin -1 4 3 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Tags:[\"f3\"],Rotation:[0f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"}}",
+    "summon minecraft:mannequin -6 4 12 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Tags:[\"s1\"],Rotation:[180f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"}}",
+    "summon minecraft:mannequin 5 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Tags:[\"u1\"],Rotation:[180f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"}}",
+    "summon minecraft:mannequin 7 10 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Tags:[\"d1\"],Rotation:[180f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"}}",
+    "summon minecraft:mannequin 0 4 12 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Tags:[\"x1\"],Rotation:[180f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"}}",
+    "summon minecraft:mannequin 3 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Tags:[\"b1\"],Rotation:[180f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"}}",
+    "summon minecraft:mannequin 6 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Tags:[\"c1\"],Rotation:[150f,0f],hide_description:1b,profile:{model:\"wide\",texture:\"minecraft:entity/player/wide/kai\",cape:\"minecraft:entity/equipment/wings/elytra\"},pose:\"crouching\"}"
+   ]
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "execute as @e[tag=f1] at @s run tp @s ~ ~ ~0.1",
+    "execute as @e[tag=f2] at @s run tp @s ~ ~ ~0.25",
+    "execute as @e[tag=f3] at @s run tp @s ~ ~ ~0.45",
+    "execute as @e[tag=s1] at @s run tp @s ~0.2 ~ ~",
+    "execute as @e[tag=u1] at @s run tp @s ~ ~0.2 ~",
+    "execute as @e[tag=d1] at @s run tp @s ~ ~-0.3 ~",
+    "execute as @e[tag=x1] at @s run tp @s ~0.12 ~ ~-0.16",
+    "execute as @e[tag=b1] at @s run tp @s ~ ~ ~0.2",
+    "execute as @e[tag=c1] at @s run tp @s ~ ~ ~-0.1"
+   ]
+  },
+  {
+   "tick": 25,
+   "commands": [
+    "execute as @e[tag=f1] at @s run tp @s ~ ~ ~0.1",
+    "execute as @e[tag=f2] at @s run tp @s ~ ~ ~0.25",
+    "execute as @e[tag=f3] at @s run tp @s ~ ~ ~0.45",
+    "execute as @e[tag=s1] at @s run tp @s ~0.2 ~ ~",
+    "execute as @e[tag=u1] at @s run tp @s ~ ~0.2 ~",
+    "execute as @e[tag=d1] at @s run tp @s ~ ~-0.3 ~",
+    "execute as @e[tag=x1] at @s run tp @s ~0.12 ~ ~-0.16",
+    "execute as @e[tag=b1] at @s run tp @s ~ ~ ~0.2",
+    "execute as @e[tag=c1] at @s run tp @s ~ ~ ~-0.1"
+   ]
+  },
+  {
+   "tick": 26,
+   "commands": [
+    "execute as @e[tag=f1] at @s run tp @s ~ ~ ~0.1",
+    "execute as @e[tag=f2] at @s run tp @s ~ ~ ~0.25",
+    "execute as @e[tag=f3] at @s run tp @s ~ ~ ~0.45",
+    "execute as @e[tag=s1] at @s run tp @s ~0.2 ~ ~",
+    "execute as @e[tag=u1] at @s run tp @s ~ ~0.2 ~",
+    "execute as @e[tag=d1] at @s run tp @s ~ ~-0.3 ~",
+    "execute as @e[tag=x1] at @s run tp @s ~0.12 ~ ~-0.16",
+    "execute as @e[tag=b1] at @s run tp @s ~ ~ ~0.2",
+    "execute as @e[tag=c1] at @s run tp @s ~ ~ ~-0.1"
+   ]
+  },
+  {
+   "tick": 27,
+   "commands": [
+    "execute as @e[tag=f1] at @s run tp @s ~ ~ ~0.1",
+    "execute as @e[tag=f2] at @s run tp @s ~ ~ ~0.25",
+    "execute as @e[tag=f3] at @s run tp @s ~ ~ ~0.45",
+    "execute as @e[tag=s1] at @s run tp @s ~0.2 ~ ~",
+    "execute as @e[tag=u1] at @s run tp @s ~ ~0.2 ~",
+    "execute as @e[tag=d1] at @s run tp @s ~ ~-0.3 ~",
+    "execute as @e[tag=x1] at @s run tp @s ~0.12 ~ ~-0.16",
+    "execute as @e[tag=b1] at @s run tp @s ~ ~ ~0.2",
+    "execute as @e[tag=c1] at @s run tp @s ~ ~ ~-0.1"
+   ]
+  },
+  {
+   "tick": 28,
+   "commands": [
+    "execute as @e[tag=f1] at @s run tp @s ~ ~ ~0.1",
+    "execute as @e[tag=f2] at @s run tp @s ~ ~ ~0.25",
+    "execute as @e[tag=f3] at @s run tp @s ~ ~ ~0.45",
+    "execute as @e[tag=s1] at @s run tp @s ~0.2 ~ ~",
+    "execute as @e[tag=u1] at @s run tp @s ~ ~0.2 ~",
+    "execute as @e[tag=d1] at @s run tp @s ~ ~-0.3 ~",
+    "execute as @e[tag=x1] at @s run tp @s ~0.12 ~ ~-0.16",
+    "execute as @e[tag=b1] at @s run tp @s ~ ~ ~0.2",
+    "execute as @e[tag=c1] at @s run tp @s ~ ~ ~-0.1"
+   ]
+  },
+  {
+   "tick": 29,
+   "commands": [
+    "execute as @e[tag=f1] at @s run tp @s ~ ~ ~0.1",
+    "execute as @e[tag=f2] at @s run tp @s ~ ~ ~0.25",
+    "execute as @e[tag=f3] at @s run tp @s ~ ~ ~0.45",
+    "execute as @e[tag=s1] at @s run tp @s ~0.2 ~ ~",
+    "execute as @e[tag=u1] at @s run tp @s ~ ~0.2 ~",
+    "execute as @e[tag=d1] at @s run tp @s ~ ~-0.3 ~",
+    "execute as @e[tag=x1] at @s run tp @s ~0.12 ~ ~-0.16",
+    "execute as @e[tag=b1] at @s run tp @s ~ ~ ~0.2",
+    "execute as @e[tag=c1] at @s run tp @s ~ ~ ~-0.1"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "execute as @e[tag=f1] at @s run tp @s ~ ~ ~0.1",
+    "execute as @e[tag=f2] at @s run tp @s ~ ~ ~0.25",
+    "execute as @e[tag=f3] at @s run tp @s ~ ~ ~0.45",
+    "execute as @e[tag=s1] at @s run tp @s ~0.2 ~ ~",
+    "execute as @e[tag=u1] at @s run tp @s ~ ~0.2 ~",
+    "execute as @e[tag=d1] at @s run tp @s ~ ~-0.3 ~",
+    "execute as @e[tag=x1] at @s run tp @s ~0.12 ~ ~-0.16",
+    "execute as @e[tag=b1] at @s run tp @s ~ ~ ~0.2",
+    "execute as @e[tag=c1] at @s run tp @s ~ ~ ~-0.1"
+   ]
+  },
+  {
+   "tick": 31,
+   "commands": [
+    "execute as @e[tag=f1] at @s run tp @s ~ ~ ~0.1",
+    "execute as @e[tag=f2] at @s run tp @s ~ ~ ~0.25",
+    "execute as @e[tag=f3] at @s run tp @s ~ ~ ~0.45",
+    "execute as @e[tag=s1] at @s run tp @s ~0.2 ~ ~",
+    "execute as @e[tag=u1] at @s run tp @s ~ ~0.2 ~",
+    "execute as @e[tag=d1] at @s run tp @s ~ ~-0.3 ~",
+    "execute as @e[tag=x1] at @s run tp @s ~0.12 ~ ~-0.16",
+    "execute as @e[tag=b1] at @s run tp @s ~ ~ ~0.2",
+    "execute as @e[tag=c1] at @s run tp @s ~ ~ ~-0.1"
+   ]
+  },
+  {
+   "tick": 32,
+   "commands": [
+    "execute as @e[tag=f1] at @s run tp @s ~ ~ ~0.1",
+    "execute as @e[tag=f2] at @s run tp @s ~ ~ ~0.25",
+    "execute as @e[tag=f3] at @s run tp @s ~ ~ ~0.45",
+    "execute as @e[tag=s1] at @s run tp @s ~0.2 ~ ~",
+    "execute as @e[tag=u1] at @s run tp @s ~ ~0.2 ~",
+    "execute as @e[tag=d1] at @s run tp @s ~ ~-0.3 ~",
+    "execute as @e[tag=x1] at @s run tp @s ~0.12 ~ ~-0.16",
+    "execute as @e[tag=b1] at @s run tp @s ~ ~ ~0.2",
+    "execute as @e[tag=c1] at @s run tp @s ~ ~ ~-0.1"
+   ]
+  },
+  {
+   "tick": 33,
+   "commands": [
+    "execute as @e[tag=f1] at @s run tp @s ~ ~ ~0.1",
+    "execute as @e[tag=f2] at @s run tp @s ~ ~ ~0.25",
+    "execute as @e[tag=f3] at @s run tp @s ~ ~ ~0.45",
+    "execute as @e[tag=s1] at @s run tp @s ~0.2 ~ ~",
+    "execute as @e[tag=u1] at @s run tp @s ~ ~0.2 ~",
+    "execute as @e[tag=d1] at @s run tp @s ~ ~-0.3 ~",
+    "execute as @e[tag=x1] at @s run tp @s ~0.12 ~ ~-0.16",
+    "execute as @e[tag=b1] at @s run tp @s ~ ~ ~0.2",
+    "execute as @e[tag=c1] at @s run tp @s ~ ~ ~-0.1"
+   ]
+  },
+  {
+   "tick": 34,
+   "commands": [
+    "execute as @e[tag=f1] at @s run tp @s ~ ~ ~0.1",
+    "execute as @e[tag=f2] at @s run tp @s ~ ~ ~0.25",
+    "execute as @e[tag=f3] at @s run tp @s ~ ~ ~0.45",
+    "execute as @e[tag=s1] at @s run tp @s ~0.2 ~ ~",
+    "execute as @e[tag=u1] at @s run tp @s ~ ~0.2 ~",
+    "execute as @e[tag=d1] at @s run tp @s ~ ~-0.3 ~",
+    "execute as @e[tag=x1] at @s run tp @s ~0.12 ~ ~-0.16",
+    "execute as @e[tag=b1] at @s run tp @s ~ ~ ~0.2",
+    "execute as @e[tag=c1] at @s run tp @s ~ ~ ~-0.1"
+   ]
+  },
+  {
+   "tick": 35,
+   "commands": [
+    "execute as @e[tag=f1] at @s run tp @s ~ ~ ~0.1",
+    "execute as @e[tag=f2] at @s run tp @s ~ ~ ~0.25",
+    "execute as @e[tag=f3] at @s run tp @s ~ ~ ~0.45",
+    "execute as @e[tag=s1] at @s run tp @s ~0.2 ~ ~",
+    "execute as @e[tag=u1] at @s run tp @s ~ ~0.2 ~",
+    "execute as @e[tag=d1] at @s run tp @s ~ ~-0.3 ~",
+    "execute as @e[tag=x1] at @s run tp @s ~0.12 ~ ~-0.16",
+    "execute as @e[tag=b1] at @s run tp @s ~ ~ ~0.2",
+    "execute as @e[tag=c1] at @s run tp @s ~ ~ ~-0.1"
+   ]
+  },
+  {
+   "tick": 36,
+   "commands": [
+    "execute as @e[tag=f1] at @s run tp @s ~ ~ ~0.1",
+    "execute as @e[tag=f2] at @s run tp @s ~ ~ ~0.25",
+    "execute as @e[tag=f3] at @s run tp @s ~ ~ ~0.45",
+    "execute as @e[tag=s1] at @s run tp @s ~0.2 ~ ~",
+    "execute as @e[tag=u1] at @s run tp @s ~ ~0.2 ~",
+    "execute as @e[tag=d1] at @s run tp @s ~ ~-0.3 ~",
+    "execute as @e[tag=x1] at @s run tp @s ~0.12 ~ ~-0.16",
+    "execute as @e[tag=b1] at @s run tp @s ~ ~ ~0.2",
+    "execute as @e[tag=c1] at @s run tp @s ~ ~ ~-0.1"
+   ]
+  },
+  {
+   "tick": 37,
+   "commands": [
+    "execute as @e[tag=f1] at @s run tp @s ~ ~ ~0.1",
+    "execute as @e[tag=f2] at @s run tp @s ~ ~ ~0.25",
+    "execute as @e[tag=f3] at @s run tp @s ~ ~ ~0.45",
+    "execute as @e[tag=s1] at @s run tp @s ~0.2 ~ ~",
+    "execute as @e[tag=u1] at @s run tp @s ~ ~0.2 ~",
+    "execute as @e[tag=d1] at @s run tp @s ~ ~-0.3 ~",
+    "execute as @e[tag=x1] at @s run tp @s ~0.12 ~ ~-0.16",
+    "execute as @e[tag=b1] at @s run tp @s ~ ~ ~0.2",
+    "execute as @e[tag=c1] at @s run tp @s ~ ~ ~-0.1"
+   ]
+  },
+  {
+   "tick": 38,
+   "commands": [
+    "execute as @e[tag=f1] at @s run tp @s ~ ~ ~0.1",
+    "execute as @e[tag=f2] at @s run tp @s ~ ~ ~0.25",
+    "execute as @e[tag=f3] at @s run tp @s ~ ~ ~0.45",
+    "execute as @e[tag=s1] at @s run tp @s ~0.2 ~ ~",
+    "execute as @e[tag=u1] at @s run tp @s ~ ~0.2 ~",
+    "execute as @e[tag=d1] at @s run tp @s ~ ~-0.3 ~",
+    "execute as @e[tag=x1] at @s run tp @s ~0.12 ~ ~-0.16",
+    "execute as @e[tag=b1] at @s run tp @s ~ ~ ~0.2",
+    "execute as @e[tag=c1] at @s run tp @s ~ ~ ~-0.1"
+   ]
+  },
+  {
+   "tick": 39,
+   "commands": [
+    "execute as @e[tag=f1] at @s run tp @s ~ ~ ~0.1",
+    "execute as @e[tag=f2] at @s run tp @s ~ ~ ~0.25",
+    "execute as @e[tag=f3] at @s run tp @s ~ ~ ~0.45",
+    "execute as @e[tag=s1] at @s run tp @s ~0.2 ~ ~",
+    "execute as @e[tag=u1] at @s run tp @s ~ ~0.2 ~",
+    "execute as @e[tag=d1] at @s run tp @s ~ ~-0.3 ~",
+    "execute as @e[tag=x1] at @s run tp @s ~0.12 ~ ~-0.16",
+    "execute as @e[tag=b1] at @s run tp @s ~ ~ ~0.2",
+    "execute as @e[tag=c1] at @s run tp @s ~ ~ ~-0.1"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "execute as @e[tag=f1] at @s run tp @s ~ ~ ~0.1",
+    "execute as @e[tag=f2] at @s run tp @s ~ ~ ~0.25",
+    "execute as @e[tag=f3] at @s run tp @s ~ ~ ~0.45",
+    "execute as @e[tag=s1] at @s run tp @s ~0.2 ~ ~",
+    "execute as @e[tag=u1] at @s run tp @s ~ ~0.2 ~",
+    "execute as @e[tag=d1] at @s run tp @s ~ ~-0.3 ~",
+    "execute as @e[tag=x1] at @s run tp @s ~0.12 ~ ~-0.16",
+    "execute as @e[tag=b1] at @s run tp @s ~ ~ ~0.2",
+    "execute as @e[tag=c1] at @s run tp @s ~ ~ ~-0.1"
+   ]
+  },
+  {
+   "tick": 41,
+   "commands": [
+    "execute as @e[tag=f1] at @s run tp @s ~ ~ ~0.1",
+    "execute as @e[tag=f2] at @s run tp @s ~ ~ ~0.25",
+    "execute as @e[tag=f3] at @s run tp @s ~ ~ ~0.45",
+    "execute as @e[tag=s1] at @s run tp @s ~0.2 ~ ~",
+    "execute as @e[tag=u1] at @s run tp @s ~ ~0.2 ~",
+    "execute as @e[tag=d1] at @s run tp @s ~ ~-0.3 ~",
+    "execute as @e[tag=x1] at @s run tp @s ~0.12 ~ ~-0.16",
+    "execute as @e[tag=b1] at @s run tp @s ~ ~ ~0.2",
+    "execute as @e[tag=c1] at @s run tp @s ~ ~ ~-0.1"
+   ]
+  },
+  {
+   "tick": 42,
+   "commands": [
+    "execute as @e[tag=f1] at @s run tp @s ~ ~ ~0.1",
+    "execute as @e[tag=f2] at @s run tp @s ~ ~ ~0.25",
+    "execute as @e[tag=f3] at @s run tp @s ~ ~ ~0.45",
+    "execute as @e[tag=s1] at @s run tp @s ~0.2 ~ ~",
+    "execute as @e[tag=u1] at @s run tp @s ~ ~0.2 ~",
+    "execute as @e[tag=d1] at @s run tp @s ~ ~-0.3 ~",
+    "execute as @e[tag=x1] at @s run tp @s ~0.12 ~ ~-0.16",
+    "execute as @e[tag=b1] at @s run tp @s ~ ~ ~0.2",
+    "execute as @e[tag=c1] at @s run tp @s ~ ~ ~-0.1"
+   ]
+  },
+  {
+   "tick": 43,
+   "commands": [
+    "execute as @e[tag=f1] at @s run tp @s ~ ~ ~0.1",
+    "execute as @e[tag=f2] at @s run tp @s ~ ~ ~0.25",
+    "execute as @e[tag=f3] at @s run tp @s ~ ~ ~0.45",
+    "execute as @e[tag=s1] at @s run tp @s ~0.2 ~ ~",
+    "execute as @e[tag=u1] at @s run tp @s ~ ~0.2 ~",
+    "execute as @e[tag=d1] at @s run tp @s ~ ~-0.3 ~",
+    "execute as @e[tag=x1] at @s run tp @s ~0.12 ~ ~-0.16",
+    "execute as @e[tag=b1] at @s run tp @s ~ ~ ~0.2",
+    "execute as @e[tag=c1] at @s run tp @s ~ ~ ~-0.1"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "rest"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "t30"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "t38"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "t46"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "t66"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

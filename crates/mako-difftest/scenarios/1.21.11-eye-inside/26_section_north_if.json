@@ -1,0 +1,28 @@
+{
+ "name": "section_north_if",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 1.0, "yaw": 180.0, "pitch": 0.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 1, "commands": ["summon minecraft:interaction 0.5 4 1.0 {width:1.0f,height:3f,Tags:[\"i\"]}"]},
+  {"tick": 3, "commands": ["summon minecraft:zombie 0.5 4 -1.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Health:20f,attributes:[{id:\"minecraft:max_health\",base:1000}],Tags:[\"f\"]}"]}
+ ],
+ "cleanup": ["effect clear @p", "kill @e[type=!minecraft:player]", "fill -8 4 -8 8 12 40 minecraft:air", "tp @p 0.5 4 0.5"],
+ "steps": [
+  {"ticks": 16, "keys": ""},
+  {"ticks": 1, "keys": "C"},
+  {"ticks": 8, "keys": ""},
+  {"ticks": 1, "keys": "V"},
+  {"ticks": 8, "keys": ""},
+  {"ticks": 6, "keys": "L"},
+  {"ticks": 4, "keys": ""}
+ ]
+}
