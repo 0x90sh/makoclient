@@ -1434,17 +1434,20 @@ fn collide_stepping(
         let base_y = if landed { ry } else { 0.0 };
         let start = aabb.offset(0.0, base_y, 0.0);
         let step_expanded = start.expand_towards(dx, step_height, dz);
-        // All of them: every box here is a ledge to try, even one out of the way.
+        // All of them: a box out of the way can still end the rest of a move (`collide_move`).
         collect_around(&step_expanded, world, boxes);
 
         let base_dist = rx * rx + rz * rz;
         // The lowest ledge that gets the player further wins, not the highest in reach
-        // (`lantern_chain`: the lantern's body before its cap).
+        // (`lantern_chain`: the lantern's body before its cap). Ground as high as the feet is one
+        // too: who loses the floor and is pushed stays level with the rim (`vanish_walk_11`).
+        // What the move does not reach is none, like the ground behind him (`soul_sand_blast`).
         let mut tried = None;
         let mut step = None;
         while step.is_none()
             && let Some(ledge) = boxes
                 .iter()
+                .filter(|b| step_expanded.is_above_or_below(b))
                 .map(|b| b.max_y - start.min_y)
                 .filter(|&height| height >= 0.0 && height <= step_height)
                 .filter(|&height| tried.is_none_or(|tried| height > tried))
