@@ -533,7 +533,8 @@ final class Scenario {
 	static final class Window {
 		String kind = "chest";
 		int rows = 3;
-		String title = "Container";
+		/** Plain, or a text component with colours and styles. */
+		com.google.gson.JsonElement title;
 		List<Stack> items = new ArrayList<>();
 		/** Synced menu numbers in packet property order: furnace (lit, lit total, cook, cook total), brewing (time, fuel), anvil (cost), enchanting (3 costs, seed, 3 clues, 3 levels). */
 		List<Integer> data = new ArrayList<>();

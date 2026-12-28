@@ -1,0 +1,15 @@
+{
+ "name": "colours",
+ "loose": true,
+ "harness_cursor": [213.5, 120],
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [
+  {"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 4, "open": {"kind": "chest", "title": ["", {"text": "Ag", "color": "black"}, {"text": "Ag", "color": "dark_blue"}, {"text": "Ag", "color": "dark_green"}, {"text": "Ag", "color": "dark_aqua"}, {"text": "Ag", "color": "dark_red"}, {"text": "Ag", "color": "dark_purple"}, {"text": "Ag", "color": "gold"}, {"text": "Ag", "color": "gray"}, {"text": "Ag", "color": "dark_gray"}, {"text": "Ag", "color": "blue"}, {"text": "Ag", "color": "green"}, {"text": "Ag", "color": "aqua"}, {"text": "Ag", "color": "red"}, {"text": "Ag", "color": "light_purple"}, {"text": "Ag", "color": "yellow"}, {"text": "Ag", "color": "white"}]}}
+ ],
+ "steps": [
+  {"ticks": 30, "keys": "", "screenshot": "open"}
+ ]
+}

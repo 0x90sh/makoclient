@@ -1,0 +1,15 @@
+{
+ "name": "legacy",
+ "loose": true,
+ "harness_cursor": [213.5, 120],
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [
+  {"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 4, "open": {"kind": "chest", "title": "\u00a71Old \u00a7lcodes \u00a7rplain \u00a7#x \u00a7cred"}}
+ ],
+ "steps": [
+  {"ticks": 30, "keys": "", "screenshot": "open"}
+ ]
+}

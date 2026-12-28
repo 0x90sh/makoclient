@@ -662,7 +662,7 @@ pub struct Backdrop<'a> {
     pub textures: Option<&'a ContainerTextures>,
     pub language: Option<&'a HashMap<String, String>>,
     /// The title the server gave the open crafting table.
-    pub title: Option<&'a str>,
+    pub title: Option<&'a [FlatSpan]>,
 }
 
 impl Backdrop<'_> {
