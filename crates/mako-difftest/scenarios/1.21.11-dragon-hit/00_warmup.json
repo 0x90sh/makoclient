@@ -1,5 +1,5 @@
 {
- "name": "00_warmup",
+ "name": "warmup",
  "combat": true,
  "wire": true,
  "all_packets": true,
