@@ -351,11 +351,29 @@ pub(super) fn entity_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) 
     quads
 }
 
+/// A box of the chest model: [`model_box`] turned over its x axis, so its front looks north and
+/// its pictures stand on their heads (the latch's mark is right under the lid on real frames,
+/// `1.21.11-shots-double-chest`).
+fn chest_box(min: [f32; 3], w: f32, h: f32, d: f32, v: f32) -> Vec<ShapeQuad> {
+    let mut quads = model_box(min, 0.0, v, w, h, d);
+    for quad in &mut quads {
+        quad.corners = quad
+            .corners
+            .map(|[x, y, z]| [x, 2.0 * min[1] + h - y, 2.0 * min[2] + d - z]);
+        quad.direction = match quad.direction {
+            UP => DOWN,
+            DOWN => UP,
+            SOUTH => NORTH,
+            NORTH => SOUTH,
+            side => side,
+        };
+    }
+    quads
+}
+
 /// The chest: a body 10 high, a lid 5 high resting on it and a latch on the
 /// front. A double chest half is 15 wide with no side face where it joins
-/// its other half (the right half's east side, the left half's west side),
-/// and its texture lays the sides out mirrored, so the side faces swap
-/// their texture squares.
+/// its other half (the right half's east side, the left half's west side).
 fn chest(part: ChestPart) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
     let (mut quads, lid, boxes) = chest_parts(part);
     quads.extend(lid);
@@ -370,27 +388,17 @@ fn chest_parts(part: ChestPart) -> (Vec<ShapeQuad>, Vec<ShapeQuad>, Vec<[[f32; 3
         ChestPart::Left => (0.0, 15.0, 0.0, 1.0),
         ChestPart::Right => (1.0, 15.0, 15.0, 1.0),
     };
-    let mut body = entity_box([x, 0.0, 1.0], 0.0, 19.0, w, 10.0, 14.0);
-    let mut lid = entity_box([x, 9.0, 1.0], 0.0, 0.0, w, 5.0, 14.0);
-    // The entity model is turned over, so the texture square with the latch's mark, the front,
-    // is the one `model_box` would put on the back.
+    let mut body = chest_box([x, 0.0, 1.0], w, 10.0, 14.0, 19.0);
+    let mut lid = chest_box([x, 9.0, 1.0], w, 5.0, 14.0, 0.0);
+    let joined = match part {
+        ChestPart::Single => None,
+        ChestPart::Left => Some(WEST),
+        ChestPart::Right => Some(EAST),
+    };
     for boxed in [&mut body, &mut lid] {
-        let (south, north) = (boxed[2].uvs, boxed[3].uvs);
-        boxed[2].uvs = north;
-        boxed[3].uvs = south;
+        boxed.retain(|quad| Some(quad.direction) != joined);
     }
-    if part != ChestPart::Single {
-        // Faces run up, down, south, north, west, east: swap the side squares,
-        // then drop the joined side.
-        let joined = if part == ChestPart::Right { 5 } else { 4 };
-        for boxed in [&mut body, &mut lid] {
-            let (west, east) = (boxed[4].uvs, boxed[5].uvs);
-            boxed[4].uvs = east;
-            boxed[5].uvs = west;
-            boxed.remove(joined);
-        }
-    }
-    lid.extend(entity_box([lock_x, 7.0, 15.0], 0.0, 0.0, lock_w, 4.0, 1.0));
+    lid.extend(chest_box([lock_x, 7.0, 15.0], lock_w, 4.0, 1.0, 0.0));
     (body, lid, vec![[[x, 0.0, 1.0], [x + w, 14.0, 15.0]]])
 }
 
@@ -409,55 +417,54 @@ pub fn is_chest(short_name: &str) -> bool {
     chest_texture(short_name, ChestPart::Single).is_some()
 }
 
-/// The textures of every chest: single, then the halves. The files are named as the player sees
-/// them from the front, so `_left` holds the chest's own right half.
+/// The textures of every chest: single, left half, right half.
 const CHESTS: [(&str, [&str; 3]); 7] = [
     (
         "chest",
         [
             "entity/chest/normal",
-            "entity/chest/normal_right",
             "entity/chest/normal_left",
+            "entity/chest/normal_right",
         ],
     ),
     (
         "trapped_chest",
         [
             "entity/chest/trapped",
-            "entity/chest/trapped_right",
             "entity/chest/trapped_left",
+            "entity/chest/trapped_right",
         ],
     ),
     (
         "copper_chest",
         [
             "entity/chest/copper",
-            "entity/chest/copper_right",
             "entity/chest/copper_left",
+            "entity/chest/copper_right",
         ],
     ),
     (
         "exposed_copper_chest",
         [
             "entity/chest/copper_exposed",
-            "entity/chest/copper_exposed_right",
             "entity/chest/copper_exposed_left",
+            "entity/chest/copper_exposed_right",
         ],
     ),
     (
         "weathered_copper_chest",
         [
             "entity/chest/copper_weathered",
-            "entity/chest/copper_weathered_right",
             "entity/chest/copper_weathered_left",
+            "entity/chest/copper_weathered_right",
         ],
     ),
     (
         "oxidized_copper_chest",
         [
             "entity/chest/copper_oxidized",
-            "entity/chest/copper_oxidized_right",
             "entity/chest/copper_oxidized_left",
+            "entity/chest/copper_oxidized_right",
         ],
     ),
     (
@@ -1527,17 +1534,17 @@ mod tests {
     fn the_chest_front_uses_the_front_strip_of_the_texture() {
         let shape = shape_of("chest", &props(&[("facing", "south")])).unwrap();
         // The body's front is the last 14 by 10 rectangle of the side row, the one with the
-        // latch's mark (the real client shows the back plain,
-        // `1.21.11-shots-displays3/block_entities`).
+        // latch's mark, upside down: the mark is under the lid (`1.21.11-shots-double-chest`).
         let front = shape
             .quads
             .iter()
-            .find(|q| q.direction == SOUTH && q.corners[0][1] == 10.0 && q.corners[0][0] == 1.0)
+            .find(|q| {
+                q.direction == SOUTH && q.corners.iter().all(|c| c[1] <= 10.0 && c[2] == 15.0)
+            })
             .unwrap();
-        assert_eq!(front.uvs[0], [42.0, 33.0], "top-left");
-        assert_eq!(front.uvs[2], [56.0, 43.0], "bottom-right");
-        assert_eq!(front.uvs[1], [42.0, 43.0]);
-        assert_eq!(front.uvs[3], [56.0, 33.0]);
+        for (corner, uv) in front.corners.iter().zip(front.uvs) {
+            assert_eq!(uv, [42.0 + 15.0 - corner[0], 33.0 + corner[1]]);
+        }
     }
 
     #[test]
@@ -1548,7 +1555,7 @@ mod tests {
             assert_eq!(a.uvs, b.uvs);
             assert_ne!(a.corners, b.corners);
         }
-        assert_eq!(east.quads[2].direction, EAST);
+        assert_eq!(east.quads[3].direction, EAST);
     }
 
     #[test]
@@ -1639,7 +1646,7 @@ mod tests {
                 |half| shape_of(name, &props(&[("facing", "south"), ("type", half)])).unwrap();
             // Facing south, the right half is the western one.
             let (right, left) = (half("right"), half("left"));
-            assert!(right.texture.ends_with("_left") && left.texture.ends_with("_right"));
+            assert!(right.texture.ends_with("_right") && left.texture.ends_with("_left"));
             let (lo, hi) = bounds(&right.quads);
             assert_eq!((lo[0], hi[0]), (1.0, 16.0));
             let (lo, hi) = bounds(&left.quads);
