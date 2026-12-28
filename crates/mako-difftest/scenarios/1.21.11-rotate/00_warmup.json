@@ -1,0 +1,36 @@
+{
+ "name": "warmup",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "all_packets": true,
+ "received_wire": true,
+ "play_packets": true,
+ "wire": true,
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -20
+   ],
+   "to": [
+    20,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": ""
+  }
+ ]
+}

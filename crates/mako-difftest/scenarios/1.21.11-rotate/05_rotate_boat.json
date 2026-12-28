@@ -1,0 +1,108 @@
+{
+ "name": "rotate_boat",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "all_packets": true,
+ "received_wire": true,
+ "play_packets": true,
+ "wire": true,
+ "blocks": [
+  {
+   "from": [
+    -19,
+    2,
+    -19
+   ],
+   "to": [
+    19,
+    2,
+    39
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -19,
+    3,
+    -19
+   ],
+   "to": [
+    19,
+    3,
+    39
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -18,
+    3,
+    -18
+   ],
+   "to": [
+    18,
+    3,
+    38
+   ],
+   "state": "minecraft:water[level=0]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 10,
+   "commands": [
+    "execute as @a run rotate @s 90 -20"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "execute as @a run rotate @s 90 -20"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "execute as @a run rotate @s ~10 ~5"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "execute as @a run rotate @s -30 10",
+    "execute as @a run rotate @s 60 20"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "execute as @a run rotate @s 500 100"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "execute as @a run rotate @s -190 -100"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": "W"
+  }
+ ],
+ "settle": 40,
+ "mount": {
+  "type": "object",
+  "name": "minecraft:oak_boat",
+  "x": 0.5,
+  "y": 3.8,
+  "z": 0.5
+ }
+}
