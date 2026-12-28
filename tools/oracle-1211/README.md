@@ -90,6 +90,8 @@ Same skeleton as oracle-189, with modern block states:
   `hand` (per tick `hand`: both first-person hand heights and their previous
   values, the drawn items, the held items with a component fingerprint
   without durability, and the lagging view angles).
+- `attribute_values` (a list of attribute names): each tick the value the client itself works out for
+  them, and the effects it has with their amplifiers (`1.21.11-attribute-values`).
 - `frame_times` (per tick `frame`, the number of the drawn frame it ran in, `millis` since the
   run began, and `partial_tick`); with the event field `stall_ms`, which holds the client thread
   that long, it records how the client catches up after a slow frame

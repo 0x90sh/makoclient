@@ -7,6 +7,7 @@
 //! compass frames (`range_dispatch` on `time` and `compass`).
 
 use std::f64::consts::{PI, TAU};
+use std::sync::LazyLock;
 
 /// Frames of `item/clock_NN`.
 pub const CLOCK_FRAMES: usize = 64;
@@ -100,11 +101,208 @@ pub fn parse_lodestone_key(key: &str) -> Option<(&str, i32, i32)> {
     Some((dimension, x.parse().ok()?, z.parse().ok()?))
 }
 
-/// The texture of frame `frame` of `item` (`minecraft:clock` or `minecraft:compass`), as the
-/// icon key and texture id.
-pub fn frame_texture(item: &str, frame: usize) -> Option<String> {
-    let name = item.strip_prefix("minecraft:")?;
-    matches!(name, "clock" | "compass").then(|| format!("item/{name}_{frame:02}"))
+/// Lodestone compasses followed at a time; one not looked at for a while makes room.
+const MAX_LODESTONES: usize = 64;
+/// Ticks a lodestone's needle is kept without being drawn.
+const LODESTONE_TICKS: f64 = 100.0;
+
+/// Where the player stands and what the dials follow there.
+#[derive(Debug, Clone, Copy)]
+pub struct DialView<'a> {
+    pub dimension: &'a str,
+    /// x and z.
+    pub player: (f64, f64),
+    pub yaw: f32,
+    pub day_time: f64,
+    /// The world spawn and the place of the last death, by dimension and block column.
+    pub spawn: Option<(&'a str, i32, i32)>,
+    pub death: Option<(&'a str, i32, i32)>,
+}
+
+impl DialView<'_> {
+    fn towards(&self, target: Option<(&str, i32, i32)>) -> Option<f64> {
+        target
+            .filter(|(dimension, ..)| *dimension == self.dimension)
+            .map(|(_, x, z)| compass_angle(self.player, self.yaw, (x, z)))
+    }
+}
+
+struct Lodestone {
+    dimension: String,
+    at: (i32, i32),
+    needle: Needle,
+    idle: f64,
+}
+
+/// A dial's item and the frame it shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Dial {
+    item: &'static str,
+    frame: usize,
+}
+
+impl Dial {
+    /// The texture, as the icon key and texture id.
+    pub fn texture(self) -> String {
+        format!("item/{}_{:02}", self.item, self.frame)
+    }
+
+    /// The item model of the frame, for the hand.
+    pub fn model(self) -> &'static str {
+        static NAMES: LazyLock<[Vec<String>; 3]> = LazyLock::new(|| {
+            [
+                (CLOCK, CLOCK_FRAMES),
+                (COMPASS, COMPASS_FRAMES),
+                (RECOVERY, COMPASS_FRAMES),
+            ]
+            .map(|(item, frames)| {
+                (0..frames)
+                    .map(|frame| format!("minecraft:{item}_{frame:02}"))
+                    .collect()
+            })
+        });
+        let names = &NAMES[match self.item {
+            CLOCK => 0,
+            COMPASS => 1,
+            _ => 2,
+        }];
+        &names[self.frame % names.len()]
+    }
+}
+
+const CLOCK: &str = "clock";
+const COMPASS: &str = "compass";
+const RECOVERY: &str = "recovery_compass";
+
+/// The needles of the clock and of every compass, moved once a frame.
+#[derive(Default)]
+pub struct Dials {
+    clock: Needle,
+    compass: Needle,
+    recovery: Needle,
+    /// A compass with nothing to point at: its needle swings after a new random direction every
+    /// tick (60 frames of a recovery compass without a death, oracle run 52136582654).
+    lost: Needle,
+    lost_ticks: f64,
+    seed: u64,
+    shown: [Option<usize>; 3],
+    lodestones: Vec<Lodestone>,
+    now: Option<f32>,
+}
+
+/// The model file of a [`Dial::model`], `None` for any other item.
+pub fn frame_model(name: &str) -> Option<String> {
+    let name = name.strip_prefix("minecraft:")?;
+    let (item, frame) = name.rsplit_once('_')?;
+    ([CLOCK, COMPASS, RECOVERY].contains(&item) && frame.parse::<usize>().is_ok())
+        .then(|| format!("item/{name}"))
+}
+
+impl Dials {
+    /// The dials as of `now`, in the player's ticks.
+    pub fn advance_to(&mut self, now: f32, view: &DialView<'_>) {
+        let before = self.now.replace(now).unwrap_or(now);
+        self.advance(f64::from(now - before), view);
+    }
+
+    pub fn advance(&mut self, ticks: f64, view: &DialView<'_>) {
+        let ticks = ticks.clamp(0.0, 20.0);
+        self.shown[0] = Some(if view.dimension == "minecraft:overworld" {
+            let target = clock_angle(view.day_time.rem_euclid(24000.0));
+            clock_frame(self.clock.advance(ticks, target, CLOCK_SPRING))
+        } else {
+            // Measured (run 50613421111, 80 ticks in the Nether and the End): frame 0.
+            self.clock.reset();
+            0
+        });
+        self.shown[1] = Some(match view.towards(view.spawn) {
+            Some(target) => compass_frame(self.compass.advance(ticks, target, COMPASS_SPRING)),
+            None => {
+                // No spawn in this dimension: measured at frame 8 for 80 ticks (same run).
+                self.compass.reset();
+                8
+            }
+        });
+        self.lost_ticks += ticks;
+        while self.lost_ticks >= 1.0 {
+            self.lost_ticks -= 1.0;
+            let target = self.random();
+            self.lost.advance(1.0, target, COMPASS_SPRING);
+        }
+        self.shown[2] = Some(match view.towards(view.death) {
+            Some(target) => compass_frame(self.recovery.advance(ticks, target, COMPASS_SPRING)),
+            None => {
+                self.recovery.reset();
+                compass_frame(self.lost.angle)
+            }
+        });
+        for lodestone in &mut self.lodestones {
+            lodestone.idle += ticks;
+            let (x, z) = lodestone.at;
+            if let Some(target) = view.towards(Some((&lodestone.dimension, x, z))) {
+                lodestone.needle.advance(ticks, target, COMPASS_SPRING);
+            }
+        }
+        self.lodestones
+            .retain(|lodestone| lodestone.idle < LODESTONE_TICKS);
+    }
+
+    fn random(&mut self) -> f64 {
+        // Xorshift; the needle only has to look aimless.
+        let mut x = self.seed | 1;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.seed = x;
+        (x >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    /// What `item` shows, or `None` when it is no dial.
+    pub fn dial(&self, item: &str) -> Option<Dial> {
+        let (item, slot) = match item.strip_prefix("minecraft:")? {
+            CLOCK => (CLOCK, 0),
+            COMPASS => (COMPASS, 1),
+            RECOVERY => (RECOVERY, 2),
+            _ => return None,
+        };
+        let frame = self.shown[slot]?;
+        Some(Dial { item, frame })
+    }
+
+    /// What a compass bound to the block column `at` of `dimension` shows. In another dimension
+    /// its needle is lost.
+    pub fn lodestone(&mut self, view: &DialView<'_>, dimension: &str, at: (i32, i32)) -> Dial {
+        let Some(target) = view.towards(Some((dimension, at.0, at.1))) else {
+            return Dial {
+                item: COMPASS,
+                frame: compass_frame(self.lost.angle),
+            };
+        };
+        let known = self
+            .lodestones
+            .iter_mut()
+            .find(|known| known.at == at && known.dimension == dimension);
+        let angle = if let Some(known) = known {
+            known.idle = 0.0;
+            known.needle.advance(0.0, target, COMPASS_SPRING)
+        } else {
+            if self.lodestones.len() < MAX_LODESTONES {
+                let mut needle = Needle::default();
+                needle.advance(0.0, target, COMPASS_SPRING);
+                self.lodestones.push(Lodestone {
+                    dimension: dimension.to_string(),
+                    at,
+                    needle,
+                    idle: 0.0,
+                });
+            }
+            target
+        };
+        Dial {
+            item: COMPASS,
+            frame: compass_frame(angle),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -211,12 +409,155 @@ mod tests {
         assert_eq!(parse_lodestone_key("minecraft:compass"), None);
     }
 
+    fn view<'a>(yaw: f32, death: Option<(&'a str, i32, i32)>) -> DialView<'a> {
+        DialView {
+            dimension: "minecraft:overworld",
+            player: (0.5, 8.5),
+            yaw,
+            day_time: 6000.0,
+            spawn: Some(("minecraft:overworld", 0, 8)),
+            death,
+        }
+    }
+
     #[test]
-    fn frames_name_their_textures() {
+    fn dials_name_their_textures_and_models() {
+        let mut dials = Dials::default();
+        assert_eq!(dials.dial("minecraft:clock"), None);
+        dials.advance(1.0, &view(0.0, None));
+        let clock = dials.dial("minecraft:clock").unwrap();
+        assert_eq!(clock.texture(), "item/clock_00");
+        assert_eq!(clock.model(), "minecraft:clock_00");
+        assert_eq!(dials.dial("minecraft:stone"), None);
+        assert_eq!(dials.dial("clock"), None);
+    }
+
+    /// Oracle run 52136582654: the player died at 0.5, 0.5, stood 8 blocks south of it facing
+    /// south (frame 0), then 3 blocks further east (frame 30).
+    #[test]
+    fn the_recovery_compass_points_at_the_last_death() {
+        let death = Some(("minecraft:overworld", 0, 0));
+        let shown = |player| {
+            let mut dials = Dials::default();
+            let view = DialView {
+                player,
+                ..view(0.0, death)
+            };
+            dials.advance(1.0, &view);
+            dials.dial("minecraft:recovery_compass").unwrap().frame
+        };
+        assert_eq!(shown((0.5, 8.5)), 0);
+        assert_eq!(shown((3.5, 8.5)), 30);
+    }
+
+    /// The same run: without a death the needle wandered over 24 of the 32 frames in 60 ticks and
+    /// moved at most two frames a tick.
+    #[test]
+    fn a_lost_needle_wanders() {
+        let mut dials = Dials::default();
+        let mut frames = Vec::new();
+        for _ in 0..2000 {
+            dials.advance(1.0, &view(0.0, Some(("minecraft:the_nether", 0, 0))));
+            frames.push(dials.dial("minecraft:recovery_compass").unwrap().frame);
+        }
+        let step = |pair: &[usize]| {
+            let moved = pair[0].abs_diff(pair[1]);
+            moved.min(COMPASS_FRAMES - moved)
+        };
+        let largest = frames.windows(2).map(step).max().unwrap();
+        assert!((2..=5).contains(&largest), "{largest}");
+        assert!((0..COMPASS_FRAMES).all(|frame| frames.contains(&frame)));
+    }
+
+    #[test]
+    fn the_hand_loads_the_frames_of_the_dials() {
+        let model = Dial {
+            item: RECOVERY,
+            frame: 7,
+        }
+        .model();
         assert_eq!(
-            frame_texture("minecraft:clock", 5).as_deref(),
-            Some("item/clock_05")
+            frame_model(model).as_deref(),
+            Some("item/recovery_compass_07")
         );
-        assert_eq!(frame_texture("minecraft:stone", 5), None);
+        assert_eq!(frame_model("minecraft:bow_pulling_0"), None);
+        assert_eq!(frame_model("minecraft:clock"), None);
+    }
+
+    /// The frames of every tick after a turn from yaw 0 to 90 and to 135 in the real client (oracle
+    /// run 52139258582, `lodestone_turn` and `recovery_turn`; one picture there was taken twice).
+    #[test]
+    fn the_needles_swing_like_the_real_ones() {
+        let place = |yaw, player, death| DialView {
+            player,
+            ..view(yaw, death)
+        };
+        let world = "minecraft:overworld";
+        let at = (20, 0);
+        let mut dials = Dials::default();
+        let start = place(0.0, (0.5, 0.5), None);
+        dials.advance(1.0, &start);
+        assert_eq!(dials.lodestone(&start, world, at).frame, 8);
+        let turned = place(90.0, (0.5, 0.5), None);
+        let lodestone: Vec<usize> = (0..25)
+            .map(|_| {
+                dials.advance(1.0, &turned);
+                dials.lodestone(&turned, world, at).frame
+            })
+            .collect();
+        assert_eq!(
+            lodestone,
+            [
+                7, 6, 5, 3, 2, 1, 31, 31, 30, 30, 30, 30, 30, 30, 31, 31, 0, 0, 0, 1, 1, 1, 1, 1, 0
+            ]
+        );
+        let death = Some((world, 0, 0));
+        let mut dials = Dials::default();
+        dials.advance(1.0, &place(0.0, (0.5, 8.5), death));
+        let recovery: Vec<usize> = (0..23)
+            .map(|_| {
+                dials.advance(1.0, &place(135.0, (0.5, 8.5), death));
+                dials.dial("minecraft:recovery_compass").unwrap().frame
+            })
+            .collect();
+        assert_eq!(
+            recovery,
+            [
+                31, 29, 27, 25, 23, 21, 19, 18, 17, 17, 17, 17, 17, 18, 18, 19, 20, 20, 20, 21, 21,
+                21, 21
+            ]
+        );
+    }
+
+    #[test]
+    fn a_lodestone_compass_swings_to_its_block_and_is_lost_elsewhere() {
+        let mut dials = Dials::default();
+        let south = view(0.0, None);
+        let at = (20, 8);
+        dials.advance(1.0, &south);
+        let first = dials.lodestone(&south, "minecraft:overworld", at);
+        assert_eq!(first.texture(), "item/compass_08");
+        let turned = view(-90.0, None);
+        dials.advance(1.0, &turned);
+        let moving = dials.lodestone(&turned, "minecraft:overworld", at).frame;
+        assert!(moving > 8 && moving < 16, "{moving}");
+        for _ in 0..200 {
+            dials.advance(1.0, &turned);
+            dials.lodestone(&turned, "minecraft:overworld", at);
+        }
+        assert_eq!(
+            dials.lodestone(&turned, "minecraft:overworld", at).frame,
+            16
+        );
+        dials.lodestone(&turned, "minecraft:the_nether", at);
+        assert_eq!(dials.lodestones.len(), 1);
+        for x in 0..200 {
+            dials.lodestone(&turned, "minecraft:overworld", (x, 0));
+        }
+        assert_eq!(dials.lodestones.len(), MAX_LODESTONES);
+        for _ in 0..200 {
+            dials.advance(1.0, &turned);
+        }
+        assert!(dials.lodestones.is_empty());
     }
 }

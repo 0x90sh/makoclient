@@ -56,7 +56,7 @@ pub use end_crystal::{
 pub(crate) use entities::glow::GlowOutline;
 pub use entities::{
     CELL_SIZE, EntitiesV774, EntityMeshV774, EntityVertex, GLINT_TEX_SIZE, GlintClock,
-    SHEET_HEIGHT, SHEET_SIZE, SHEET_SLOTS, SOLID_ALPHA, sheet_uv,
+    SHEET_HEIGHT, SHEET_SIZE, SHEET_SLOTS, SOLID_ALPHA, cell_origin, sheet_uv,
 };
 pub use flames::{FLAME_TEX_SIZE, fire_immune, flame_quads, layer_count};
 pub use ghast_nautilus::{drop_lower_lip, state_model};

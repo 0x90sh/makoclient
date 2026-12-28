@@ -456,6 +456,18 @@ impl ModMenu {
         Some(name)
     }
 
+    /// Takes the settings and profiles from their files again, after a game that has its own copy
+    /// of both.
+    pub fn reload(&mut self, mods: &mut Mods) {
+        let Some(path) = mods.path().map(PathBuf::from) else {
+            return;
+        };
+        *mods = Mods::load(Some(path));
+        self.profiles.store = None;
+        self.profiles.reset();
+        self.reset_hud_history();
+    }
+
     pub fn profile_server_left(&mut self) {
         self.profiles.server = None;
     }
@@ -744,6 +756,57 @@ mod tests {
                 .as_ref()
                 .is_some_and(|(_, danger)| *danger)
         );
+    }
+
+    /// The title screen and a 1.21.11 game share the two files, each with its own copy in memory.
+    #[test]
+    fn a_game_and_the_title_screen_keep_each_others_profiles() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mods").join("player.json");
+        let load = || (ModMenu::new(), Mods::load(Some(path.clone())));
+        let (mut title, mut title_mods) = load();
+        title_mods.config.set_enabled(mako_mods::KEYSTROKES, true);
+        title_mods.changed();
+        title.profile_action(ProfileHit::New, &mut title_mods);
+        type_name(&mut title, &mut title_mods, "PvP");
+        title_mods.config.set_enabled(mako_mods::COMPASS, true);
+        title_mods.changed();
+        title
+            .profiles
+            .store
+            .as_mut()
+            .unwrap()
+            .toggle_server("mc.example.net");
+        title.profiles.save();
+        title.profile_action(ProfileHit::Chip, &mut title_mods);
+        title.profile_action(ProfileHit::Pick(0), &mut title_mods);
+        assert!(!title_mods.config.enabled(mako_mods::COMPASS));
+
+        // What the title screen changed is there in the game, which picks the server's profile.
+        let (mut game, mut game_mods) = load();
+        assert!(game_mods.config.enabled(mako_mods::KEYSTROKES));
+        let joined = game.profile_server_joined("mc.example.net", &mut game_mods);
+        assert_eq!(joined.as_deref(), Some("PvP"));
+        assert!(game_mods.config.enabled(mako_mods::COMPASS));
+        game_mods.config.set_enabled(mako_mods::FPS, true);
+        game_mods.changed();
+        game.profile_action(ProfileHit::New, &mut game_mods);
+        type_name(&mut game, &mut game_mods, "Fresh");
+        game.profile_action(ProfileHit::Chip, &mut game_mods);
+        game.profile_action(ProfileHit::Pick(2), &mut game_mods);
+
+        // Back at the title screen: the game's settings and profiles count.
+        title.reload(&mut title_mods);
+        assert!(title_mods.config == game_mods.config);
+        title.profile_action(ProfileHit::Chip, &mut title_mods);
+        assert_eq!(names(&title), ["Default", "Low-end", "PvP", "Fresh"]);
+        title.profile_action(ProfileHit::Pick(0), &mut title_mods);
+        assert!(!title_mods.config.enabled(mako_mods::COMPASS));
+        title.profile_action(ProfileHit::Chip, &mut title_mods);
+        title.profile_action(ProfileHit::Pick(2), &mut title_mods);
+        for id in [mako_mods::KEYSTROKES, mako_mods::COMPASS, mako_mods::FPS] {
+            assert!(title_mods.config.enabled(id), "{id}");
+        }
     }
 
     #[test]

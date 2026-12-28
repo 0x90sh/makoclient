@@ -8,6 +8,7 @@ pub mod collision;
 pub mod combat;
 pub mod command;
 pub mod dig;
+mod dig_table;
 pub mod entity_use;
 pub mod falling;
 pub mod hurt;
@@ -27,7 +28,7 @@ mod support;
 pub mod vehicle;
 
 pub use aabb::Aabb;
-pub use attributes::{Abilities, PlayerAttributes, PlayerEffects, in_range as attribute_in_range};
+pub use attributes::{Abilities, PlayerAttributes, PlayerEffects, attribute_value};
 pub use border::WithBorder;
 pub use clicks::{Click, click, click_on};
 pub use collision::{

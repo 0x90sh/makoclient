@@ -14,7 +14,8 @@ use mako_client_v774::v774_game::mouse_look::{self, Frame, MouseLook};
 use mako_client_v774::v774_player::{Key, LocalPlayer, Outgoing};
 use mako_client_v774::v774_settings::Setting;
 use mako_physics_v774::{
-    Input, InteractionPacket, Interactor, MovePacket, Player, Pose, SentState, WorldCollider,
+    BlockPhysicsTable, Input, InteractionPacket, Interactor, MovePacket, Player, Pose, SentState,
+    WorldCollider,
 };
 use mako_protocol::Packet;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
@@ -61,6 +62,9 @@ const SETS: &[&str] = &[
     "1.21.11-pvp-interaction",
     "1.21.11-targets",
     "1.21.11-every-type",
+    "1.21.11-eye-inside",
+    "1.21.11-pick-edge",
+    "1.21.11-pick-edge-fine",
     "1.21.11-place-into",
     "1.21.11-pvp-answers",
     "1.21.11-pvp-screens",
@@ -68,6 +72,11 @@ const SETS: &[&str] = &[
     "1.21.11-border-more",
     "1.21.11-border-rule",
     "1.21.11-look-at",
+    "1.21.11-adventure",
+    "1.21.11-place-tick",
+    "1.21.11-current-edge",
+    "1.21.11-current-edge-more",
+    "1.21.11-brush",
     "1.21.11-mount-look",
     "1.21.11-mount-turning",
     "1.21.11-mouse-look",
@@ -76,9 +85,9 @@ const SETS: &[&str] = &[
     "1.21.11-mouse-look-respawn",
     "1.21.11-mouse-look-server",
     "1.21.11-mouse-look-slow",
-    "1.21.11-adventure",
     "1.21.11-spectator-more",
     "1.21.11-spectator-switch",
+    "1.21.11-attribute-limits",
 ];
 const TICK: f32 = 0.05;
 /// The key as GLFW counts it.
@@ -173,6 +182,7 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (1242, "minecraft:firework_rocket", json!({})),
         (1282, "minecraft:end_crystal", json!({})),
         (1295, "minecraft:shield", shield),
+        (1425, "minecraft:brush", json!({"minecraft:max_damage": 64})),
         (1299, "minecraft:iron_spear", spear),
         (1303, "minecraft:totem_of_undying", json!({})),
         (1120, "minecraft:glass_bottle", json!({})),
@@ -185,6 +195,61 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (1013, "minecraft:water_bucket", json!({})),
         (1082, "minecraft:bone_meal", json!({})),
         (1331, "minecraft:trident", no_creative()),
+        (
+            322,
+            "minecraft:torch",
+            json!({"translation": "block.minecraft.torch"}),
+        ),
+        (
+            270,
+            "minecraft:oak_slab",
+            json!({"translation": "block.minecraft.oak_slab"}),
+        ),
+        (
+            441,
+            "minecraft:oak_stairs",
+            json!({"translation": "block.minecraft.oak_stairs"}),
+        ),
+        (
+            505,
+            "minecraft:white_carpet",
+            json!({"translation": "block.minecraft.white_carpet"}),
+        ),
+        (
+            344,
+            "minecraft:oak_fence",
+            json!({"translation": "block.minecraft.oak_fence"}),
+        ),
+        (
+            456,
+            "minecraft:cobblestone_wall",
+            json!({"translation": "block.minecraft.cobblestone_wall"}),
+        ),
+        (
+            337,
+            "minecraft:snow",
+            json!({"translation": "block.minecraft.snow"}),
+        ),
+        (
+            801,
+            "minecraft:oak_trapdoor",
+            json!({"translation": "block.minecraft.oak_trapdoor"}),
+        ),
+        (
+            408,
+            "minecraft:glass_pane",
+            json!({"translation": "block.minecraft.glass_pane"}),
+        ),
+        (
+            423,
+            "minecraft:lily_pad",
+            json!({"translation": "block.minecraft.lily_pad"}),
+        ),
+        (
+            335,
+            "minecraft:ladder",
+            json!({"translation": "block.minecraft.ladder"}),
+        ),
     ]
 }
 
@@ -325,6 +390,8 @@ fn state_of(blocks: &BlockRegistry, text: &str) -> Result<mako_world_v774::Block
 struct Game {
     world: World,
     blocks: BlockRegistry,
+    /// The game reads the blocks through this table as well.
+    table: BlockPhysicsTable,
     local: LocalPlayer,
     out: Vec<Outgoing>,
 }
@@ -421,6 +488,7 @@ impl Game {
         );
         let mut game = Self {
             world,
+            table: BlockPhysicsTable::new(&blocks),
             blocks,
             local,
             out: Vec::new(),
@@ -669,7 +737,7 @@ impl Game {
 
     fn tick(&mut self, input: Input) {
         self.local.gather_pushers(&self.world, "oracle");
-        let collider = WorldCollider::new(&self.world, &self.blocks);
+        let collider = WorldCollider::new(&self.world, &self.blocks).with_table(&self.table);
         self.local.advance(TICK, input, &collider, &mut self.out);
         self.local.commit_predicted_placements(&mut self.world);
         self.world.ui.border.tick();
@@ -689,6 +757,9 @@ impl Game {
             if first {
                 self.local.press(Key::Hotbar(i16::try_from(int(key)? - 1)?));
             }
+        }
+        if first && let Some(slot) = step["slot"].as_i64() {
+            self.local.select_slot(i16::try_from(slot)?);
         }
         let extra = |key: &str| {
             if first {
@@ -763,6 +834,18 @@ impl Game {
             format!("{:e}", player.fall_distance),
             format!("{:e}", f64::from_bits(hex64(&want["fall_distance"])?)),
         );
+        let progress = self
+            .local
+            .dig_progress()
+            .map_or(0.0, |(_, progress)| progress);
+        // The real client keeps the number of the last dig until the next one.
+        if want["destroying"] == true {
+            check(
+                "destroy_progress",
+                progress.to_string(),
+                f32::from_bits(hex32(&want["destroy_progress"])?).to_string(),
+            );
+        }
         check(
             "attack_progress",
             self.local.interactor().attack_strength(0.5).to_string(),

@@ -424,6 +424,7 @@ fn receive(bot: &mut Bot, message: NetMessage) -> Result<()> {
         | NetMessage::DimensionLight(_)
         | NetMessage::DimensionAir(_)
         | NetMessage::ChatTypes(_)
+        | NetMessage::Server(..)
         | NetMessage::Config(_) => {}
         NetMessage::Registries(lookups) => {
             bot.world.registries = *lookups;
@@ -590,6 +591,7 @@ fn run_tick(
         bot.local.press(Key::Hotbar(i16::from(slot)));
     }
     bot.steer(frame);
+    bot.local.set_charts(frame.tps_chart, frame.ping_chart);
     if !frame.late {
         // A frame without a tick, so that the tick has the new look.
         mouse_look::frame(bot, |_| ());
@@ -661,6 +663,13 @@ fn run_tick(
             && command.action == mako_physics_v774::mount::COMMAND_START_RIDING_JUMP
         {
             log::info!("mount jump sent {}", command.jump_boost);
+        }
+        match &packet {
+            Outgoing::PingRequest(ping) if trace => {
+                log::info!("ping {} sent in tick {number}", ping.payload);
+            }
+            Outgoing::TickTimes(on) => log::info!("tick times asked {on} in tick {number}"),
+            _ => {}
         }
         if trace && let Outgoing::Interact(InteractionPacket::Action(action)) = &packet {
             let at = action.location;

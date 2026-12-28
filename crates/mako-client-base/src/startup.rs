@@ -1,10 +1,15 @@
 use std::sync::OnceLock;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 static START: OnceLock<Instant> = OnceLock::new();
 
 pub fn begin() {
     let _ = START.set(Instant::now());
+}
+
+/// How long the program runs already.
+pub fn elapsed() -> Duration {
+    START.get_or_init(Instant::now).elapsed()
 }
 
 pub fn mark(stage: &str) {

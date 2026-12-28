@@ -140,6 +140,9 @@ final class Scenario {
 	 */
 	@SerializedName("entity_state")
 	boolean entityState;
+	/** Attributes whose value, as the client works it out, is recorded each tick, with the effects it has. */
+	@SerializedName("attribute_values")
+	List<String> attributeValues = new ArrayList<>();
 	/** Records the field of view modifier each tick. */
 	@SerializedName("fov_trace")
 	boolean fovTrace;
@@ -426,6 +429,9 @@ final class Scenario {
 		boolean serverClose;
 		/** A command the integrated server runs with full permission, for example a give with components. */
 		String command;
+		/** Lines the client reads as its options.txt, as at a start. */
+		@SerializedName("load_options")
+		List<String> loadOptions = new ArrayList<>();
 		/** The player right-clicks the nearest villager, which opens its trading screen. */
 		Boolean trade;
 		/** Waypoint packet bodies (hex) the client handles as if the server had sent them. */

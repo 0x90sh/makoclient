@@ -141,9 +141,10 @@ fn lerp_angle(from: f32, to: f32, t: f32) -> f32 {
     from + wrap_degrees(to - from) * t
 }
 
-/// The share of the way the cape's point closes a tick (fitted on real frames of mannequins moved
-/// at 0.1, 0.2 and 0.4 blocks a tick, `1.21.11-shots-cape`).
-const CAPE_FOLLOW: f64 = 0.16;
+/// The share of the way the cape's point closes a tick. Fitted together with the turn for a block to
+/// 234 recorded capes of nine mannequins that were moved in all directions: 0.2497; with 0.2 and 0.3
+/// the error is more than ten times as big (`1.21.11-model-cape`, oracle run 52167150875).
+const CAPE_FOLLOW: f64 = 0.25;
 /// Past this the cape's point jumps to the entity.
 const CAPE_SNAP: f64 = 10.0;
 
@@ -174,6 +175,13 @@ pub struct EntityPose {
     pub wings: [f32; 3],
     /// How far the entity is ahead of the point its cape hangs toward, in blocks.
     pub cape_lag: [f32; 3],
+}
+
+impl EntityPose {
+    /// How far the legs have walked, for a baby or a grown-up.
+    pub fn steps(&self, baby: bool) -> f32 {
+        self.limb_swing * if baby { BABY_STEPS } else { 1.0 }
+    }
 }
 
 /// The tick values behind a pose, with the previous tick's: the entity's own rotation, head and body
@@ -290,7 +298,53 @@ pub struct MotionRules {
     pub flight: bool,
     /// It counts how far it has crept, hopped, flapped or lain down ([`crate::moods`]).
     pub mood: Option<MoodKind>,
+    /// It is where the server says at once and does not walk there ([`crate::sizes::jumps`]).
+    pub jumps: bool,
+    pub stride: Stride,
 }
+
+/// How much its legs swing for a block a tick, the most they do, and the share of the way to that they
+/// go in a tick. Past 1 they only step faster.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Stride {
+    pub rate: f32,
+    pub most: f32,
+    pub ease: f32,
+}
+
+impl Stride {
+    const DEFAULT: Self = Self {
+        rate: 4.0,
+        most: 1.0,
+        ease: 0.4,
+    };
+
+    /// 4 for 54 kinds of mob, measured at an even pace; the legs of a camel, a frog and a
+    /// creaking swing more, and a creaking steps up to three times as fast (`1.21.11-model-mobs` and
+    /// `1.21.11-model-walks`, oracle runs 52117287179, 52176242891 and 52181683457).
+    fn of(name: &str) -> Self {
+        match name {
+            "minecraft:camel" | "minecraft:camel_husk" => Self {
+                rate: 6.0,
+                ease: 0.2,
+                ..Self::DEFAULT
+            },
+            "minecraft:frog" => Self {
+                rate: 25.0,
+                ..Self::DEFAULT
+            },
+            "minecraft:creaking" => Self {
+                rate: 25.0,
+                most: 3.0,
+                ..Self::DEFAULT
+            },
+            _ => Self::DEFAULT,
+        }
+    }
+}
+
+/// A baby takes three steps for one of its parents, in all 32 kinds recorded (the same scenes).
+const BABY_STEPS: f32 = 3.0;
 
 impl MotionRules {
     pub const DEFAULT: Self = Self {
@@ -307,6 +361,8 @@ impl MotionRules {
         exact: false,
         flight: false,
         mood: None,
+        jumps: false,
+        stride: Stride::DEFAULT,
     };
 }
 
@@ -833,6 +889,8 @@ pub fn motion_rules_aged(name: &str, baby: bool) -> MotionRules {
         exact: false,
         flight: name == "minecraft:ender_dragon",
         mood: MoodKind::of(name),
+        jumps: crate::sizes::jumps(name),
+        stride: Stride::of(name),
     }
 }
 
@@ -970,8 +1028,13 @@ pub struct Motion {
     body_locked: bool,
     exact: bool,
     flight: bool,
+    stride: Stride,
     /// The last tick ended in a swimming pose.
     swam: bool,
+    /// The section it is in, and when it came there: the tick and its place among the arrivals.
+    section: i64,
+    entered: (u64, u64),
+    jumps: bool,
     /// Seated in a vehicle this tick (and the tick before).
     riding: bool,
     was_riding: bool,
@@ -982,6 +1045,10 @@ pub struct Motion {
 
 impl Motion {
     pub fn new(entity: &Entity) -> Self {
+        // The cape of somebody new hangs toward the middle of the world (the same recording).
+        let cape_lag = entity
+            .position
+            .map(|p| if p.abs() > CAPE_SNAP { 0.0 } else { p });
         Self {
             uuid: entity.uuid,
             seen: (entity.position, entity.yaw, entity.pitch),
@@ -1030,9 +1097,9 @@ impl Motion {
             shield: false,
             wings: [0.0; 3],
             prev_wings: [0.0; 3],
-            cape_chase: entity.position,
-            prev_cape_lag: [0.0; 3],
-            cape_lag: [0.0; 3],
+            cape_chase: std::array::from_fn(|i| entity.position[i] - cape_lag[i]),
+            prev_cape_lag: cape_lag,
+            cape_lag,
             seat: None,
             rider: 0,
             rider_drop: 0.0,
@@ -1045,6 +1112,10 @@ impl Motion {
             body_locked: false,
             exact: false,
             flight: false,
+            section: section_number(entity.position),
+            entered: (0, 0),
+            jumps: false,
+            stride: Stride::DEFAULT,
             riding: false,
             was_riding: false,
             carrying: false,
@@ -1068,6 +1139,8 @@ impl Motion {
             self.prev_body_yaw = 0.0;
         }
         self.exact = rules.exact;
+        self.jumps = rules.jumps;
+        self.stride = rules.stride;
         self.flight = rules.flight;
     }
 
@@ -1145,6 +1218,29 @@ impl Motion {
     /// Where the entity is after the last tick.
     pub fn position(&self) -> [f64; 3] {
         self.pos
+    }
+
+    /// Where the entity is for the crosshair and for pushing.
+    pub fn place(&self, entity: &Entity) -> [f64; 3] {
+        if self.jumps {
+            entity.position
+        } else {
+            self.pos
+        }
+    }
+
+    /// Its place in the order in which the real client goes through its entities: section by
+    /// section, and in one section who came there first (`1.21.11-eye-inside`).
+    pub fn order(&self) -> (i64, u64, u64) {
+        (self.section, self.entered.0, self.entered.1)
+    }
+
+    fn change_section(&mut self, tick: u64, arrival: u64) {
+        let section = section_number(self.pos);
+        if section != self.section {
+            self.section = section;
+            self.entered = (tick, arrival);
+        }
     }
 
     pub fn event(&mut self, event: MotionEvent) {
@@ -1323,8 +1419,9 @@ impl Motion {
         self.prev_wings = self.wings;
         self.wings = blend(self.wings, wings, WING_EASE);
 
-        let speed = ((moved_sq.sqrt() * 4.0) as f32).min(1.0);
-        self.limb_amount += (speed - self.limb_amount) * 0.4;
+        let speed = (moved_sq.sqrt() * f64::from(self.stride.rate)) as f32;
+        let speed = speed.min(self.stride.most);
+        self.limb_amount += (speed - self.limb_amount) * self.stride.ease;
         self.limb_swing += self.limb_amount;
         // The legs of the dead stop where they started (`hurt` trace).
         let dead = is_dead(entity);
@@ -1492,9 +1589,17 @@ impl Motion {
     }
 }
 
+/// The number of the 16-block section around a place, as the protocol packs it into a long
+/// (Minecraft Wiki, Update Section Blocks): x above z above y.
+fn section_number(position: [f64; 3]) -> i64 {
+    let [x, y, z] = position.map(|v| (v.floor() as i64) >> 4);
+    (x & 0x3F_FFFF) << 42 | (z & 0x3F_FFFF) << 20 | y & 0xF_FFFF
+}
+
 #[derive(Debug, Default)]
 pub struct Motions {
     accumulator: f64,
+    ticks: u64,
     motions: FxHashMap<i32, Motion>,
     flights: FxHashMap<i32, Flight>,
     moods: FxHashMap<i32, Moods>,
@@ -1553,6 +1658,7 @@ impl Motions {
             let rules = rules(entity);
             let mut motion = Motion::new(entity);
             motion.apply_rules(rules);
+            motion.entered = (self.ticks, entities.arrival(entity.id));
             self.motions.insert(entity.id, motion);
             if rules.flight {
                 self.flights.insert(entity.id, Flight::default());
@@ -1600,6 +1706,7 @@ impl Motions {
                 self.accumulator = 0.0;
                 break;
             }
+            self.ticks += 1;
             for (id, motion) in &mut self.motions {
                 if let Some(entity) = entities.get(*id) {
                     motion.shield = self.shield.is_some() && item_in_use(entity) == self.shield;
@@ -1617,8 +1724,9 @@ impl Motions {
                     moods.tick(entity);
                 }
             }
-            for motion in self.motions.values_mut() {
+            for (id, motion) in &mut self.motions {
                 motion.follow_cape();
+                motion.change_section(self.ticks, entities.arrival(*id));
             }
         }
     }
@@ -1876,6 +1984,43 @@ mod tests {
         advance_ticks(&mut motions, &store, 2);
         // The recorded client keeps the angle in 0..360 after the lerp (`1.21.11-interp`).
         assert!((motions.get(7).unwrap().yaw - 191.25).abs() < 1e-4);
+    }
+
+    /// The recorded swing of the legs at an even pace, and how far they walk in a tick.
+    #[test]
+    fn every_kind_has_its_own_stride() {
+        for (name, pace, swing, steps) in [
+            ("minecraft:camel", 0.06, 0.36, 0.36),
+            ("minecraft:camel_husk", 0.13, 0.78, 0.78),
+            ("minecraft:sniffer", 0.13, 0.52, 0.52),
+            ("minecraft:sniffer", 0.26, 1.0, 1.0),
+            ("minecraft:frog", 0.01, 0.25, 0.25),
+            ("minecraft:frog", 0.03, 0.75, 0.75),
+            ("minecraft:frog", 0.05, 1.0, 1.0),
+            ("minecraft:creaking", 0.02, 0.5, 0.5),
+            ("minecraft:creaking", 0.05, 1.0, 1.25),
+            ("minecraft:creaking", 0.2, 1.0, 3.0),
+        ] {
+            let mut store = EntityStore::new();
+            store.spawn(&spawn(7, 1, 0.0, 64.0, 0.0, 0));
+            let mut motions = Motions::default();
+            motions.track_rules(&store, |_| MotionRules {
+                exact: true,
+                ..motion_rules(name)
+            });
+            let mut before = 0.0;
+            for tick in 1..80 {
+                store.get_mut(7).unwrap().position[0] = pace * f64::from(tick);
+                before = motions.get(7).unwrap().sample(1.0).limb_swing;
+                motions.advance(0.05, &store);
+            }
+            let pose = motions.get(7).unwrap().sample(1.0);
+            assert!((pose.limb_amount - swing).abs() < 0.001, "{name}: {pose:?}");
+            let taken = pose.limb_swing - before;
+            assert!((taken - steps).abs() < 0.001, "{name}: {taken}");
+            assert_eq!(pose.steps(false), pose.limb_swing);
+            assert_eq!(pose.steps(true), pose.limb_swing * 3.0);
+        }
     }
 
     #[test]

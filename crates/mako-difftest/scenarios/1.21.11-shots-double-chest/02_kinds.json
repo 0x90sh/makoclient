@@ -1,0 +1,507 @@
+{
+ "name": "dc_kinds",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    4
+   ],
+   "to": [
+    -10,
+    4,
+    4
+   ],
+   "state": "minecraft:trapped_chest[facing=north,type=right]"
+  },
+  {
+   "from": [
+    -11,
+    4,
+    4
+   ],
+   "to": [
+    -11,
+    4,
+    4
+   ],
+   "state": "minecraft:trapped_chest[facing=north,type=left]"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    -6
+   ],
+   "to": [
+    -10,
+    4,
+    -6
+   ],
+   "state": "minecraft:trapped_chest[facing=south]"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    4
+   ],
+   "to": [
+    -6,
+    4,
+    4
+   ],
+   "state": "minecraft:copper_chest[facing=north,type=right]"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    4
+   ],
+   "to": [
+    -7,
+    4,
+    4
+   ],
+   "state": "minecraft:copper_chest[facing=north,type=left]"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    -6,
+    4,
+    -6
+   ],
+   "state": "minecraft:copper_chest[facing=south]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    4
+   ],
+   "to": [
+    -2,
+    4,
+    4
+   ],
+   "state": "minecraft:exposed_copper_chest[facing=north,type=right]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    4
+   ],
+   "to": [
+    -3,
+    4,
+    4
+   ],
+   "state": "minecraft:exposed_copper_chest[facing=north,type=left]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    -6
+   ],
+   "to": [
+    -2,
+    4,
+    -6
+   ],
+   "state": "minecraft:exposed_copper_chest[facing=south]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    4
+   ],
+   "to": [
+    2,
+    4,
+    4
+   ],
+   "state": "minecraft:weathered_copper_chest[facing=north,type=right]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    4
+   ],
+   "to": [
+    1,
+    4,
+    4
+   ],
+   "state": "minecraft:weathered_copper_chest[facing=north,type=left]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    -6
+   ],
+   "to": [
+    2,
+    4,
+    -6
+   ],
+   "state": "minecraft:weathered_copper_chest[facing=south]"
+  },
+  {
+   "from": [
+    6,
+    4,
+    4
+   ],
+   "to": [
+    6,
+    4,
+    4
+   ],
+   "state": "minecraft:oxidized_copper_chest[facing=north,type=right]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    4
+   ],
+   "to": [
+    5,
+    4,
+    4
+   ],
+   "state": "minecraft:oxidized_copper_chest[facing=north,type=left]"
+  },
+  {
+   "from": [
+    6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    4,
+    -6
+   ],
+   "state": "minecraft:oxidized_copper_chest[facing=south]"
+  },
+  {
+   "from": [
+    10,
+    4,
+    4
+   ],
+   "to": [
+    10,
+    4,
+    4
+   ],
+   "state": "minecraft:waxed_oxidized_copper_chest[facing=north,type=right]"
+  },
+  {
+   "from": [
+    9,
+    4,
+    4
+   ],
+   "to": [
+    9,
+    4,
+    4
+   ],
+   "state": "minecraft:waxed_oxidized_copper_chest[facing=north,type=left]"
+  },
+  {
+   "from": [
+    10,
+    4,
+    -6
+   ],
+   "to": [
+    10,
+    4,
+    -6
+   ],
+   "state": "minecraft:waxed_oxidized_copper_chest[facing=south]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "tp @p -10.0 4 1.9 0.0 32.0"
+   ]
+  },
+  {
+   "tick": 105,
+   "commands": [
+    "tp @p -9.5 4 -3.4 180.0 32.0"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "tp @p -6.0 4 1.9 0.0 32.0"
+   ]
+  },
+  {
+   "tick": 115,
+   "commands": [
+    "tp @p -5.5 4 -3.4 180.0 32.0"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "tp @p -2.0 4 1.9 0.0 32.0"
+   ]
+  },
+  {
+   "tick": 125,
+   "commands": [
+    "tp @p -1.5 4 -3.4 180.0 32.0"
+   ]
+  },
+  {
+   "tick": 130,
+   "commands": [
+    "tp @p 2.0 4 1.9 0.0 32.0"
+   ]
+  },
+  {
+   "tick": 135,
+   "commands": [
+    "tp @p 2.5 4 -3.4 180.0 32.0"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp @p 6.0 4 1.9 0.0 32.0"
+   ]
+  },
+  {
+   "tick": 145,
+   "commands": [
+    "tp @p 6.5 4 -3.4 180.0 32.0"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "tp @p 10.0 4 1.9 0.0 32.0"
+   ]
+  },
+  {
+   "tick": 155,
+   "commands": [
+    "tp @p 10.5 4 -3.4 180.0 32.0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "trapped_chest",
+   "yaw": 0.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "trapped_chest_single",
+   "yaw": 180.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "copper_chest",
+   "yaw": 0.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "copper_chest_single",
+   "yaw": 180.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "exposed_copper_chest",
+   "yaw": 0.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "exposed_copper_chest_single",
+   "yaw": 180.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "weathered_copper_chest",
+   "yaw": 0.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "weathered_copper_chest_single",
+   "yaw": 180.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "oxidized_copper_chest",
+   "yaw": 0.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "oxidized_copper_chest_single",
+   "yaw": 180.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "waxed_oxidized_copper_chest",
+   "yaw": 0.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 32.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "waxed_oxidized_copper_chest_single",
+   "yaw": 180.0,
+   "pitch": 32.0
+  }
+ ]
+}

@@ -47,24 +47,27 @@ fn byte_angle(b: i8) -> f32 {
 #[derive(Debug, Clone, PartialEq)]
 pub struct AttributeInstance {
     pub base: f64,
-    pub modifiers: FxHashMap<String, (f64, i8)>,
+    /// Id, amount and operation in the order the packet lists them. With up to four of them the real
+    /// client adds them up in that order (`order` in `1.21.11-attribute-values`), which shows in the
+    /// last bit.
+    pub modifiers: Vec<(String, (f64, i8))>,
 }
 
 impl AttributeInstance {
     pub fn value(&self) -> f64 {
         let mut d0 = self.base;
-        for &(amount, op) in self.modifiers.values() {
+        for &(_, (amount, op)) in &self.modifiers {
             if op == 0 {
                 d0 += amount;
             }
         }
         let mut d1 = d0;
-        for &(amount, op) in self.modifiers.values() {
+        for &(_, (amount, op)) in &self.modifiers {
             if op == 1 {
                 d1 += d0 * amount;
             }
         }
-        for &(amount, op) in self.modifiers.values() {
+        for &(_, (amount, op)) in &self.modifiers {
             if op == 2 {
                 d1 *= 1.0 + amount;
             }
@@ -147,6 +150,9 @@ fn angle(degrees: f32) -> f32 {
 #[derive(Debug, Clone, Default)]
 pub struct EntityStore {
     entities: FxHashMap<i32, Entity>,
+    /// Numbers the entities in the order the server added them.
+    arrivals: FxHashMap<i32, u64>,
+    arrived: u64,
 }
 
 impl EntityStore {
@@ -154,7 +160,14 @@ impl EntityStore {
         Self::default()
     }
 
+    /// The place of an entity in the order the server added them.
+    pub fn arrival(&self, id: i32) -> u64 {
+        self.arrivals.get(&id).copied().unwrap_or(0)
+    }
+
     pub fn spawn(&mut self, p: &SpawnEntity) {
+        self.arrived += 1;
+        self.arrivals.insert(p.entity_id, self.arrived);
         self.entities.insert(
             p.entity_id,
             Entity {
@@ -187,6 +200,7 @@ impl EntityStore {
     pub fn remove(&mut self, p: &RemoveEntities) -> usize {
         let mut removed = 0;
         for id in &p.entity_ids {
+            self.arrivals.remove(id);
             if self.entities.remove(id).is_some() {
                 removed += 1;
             }
@@ -359,10 +373,11 @@ impl EntityStore {
             return false;
         };
         for attr in &p.attributes {
-            let mut modifiers = FxHashMap::default();
-            for m in &attr.modifiers {
-                modifiers.insert(m.id.clone(), (m.amount, m.operation));
-            }
+            let modifiers = attr
+                .modifiers
+                .iter()
+                .map(|m| (m.id.clone(), (m.amount, m.operation)))
+                .collect();
             e.attributes.insert(
                 attr.id,
                 AttributeInstance {
@@ -428,7 +443,7 @@ impl EntityStore {
         lookups.entity_type_name(self.entities.get(&id)?.kind)
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = &Entity> {
+    pub fn iter(&self) -> impl Iterator<Item = &Entity> + Clone {
         self.entities.values()
     }
 

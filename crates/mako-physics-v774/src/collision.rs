@@ -255,6 +255,9 @@ pub struct BlockPhysics {
     pub friction: f32,
     pub speed_factor: f32,
     pub jump_factor: f32,
+    /// Whether water beside a drop is held back here, where that differs from what
+    /// [`Self::is_solid_support`] says.
+    pub water_wall: Option<bool>,
 }
 
 impl Default for BlockPhysics {
@@ -286,6 +289,7 @@ impl BlockPhysics {
         friction: 0.6,
         speed_factor: 1.0,
         jump_factor: 1.0,
+        water_wall: None,
     };
 
     pub const SOLID: Self = Self {
@@ -293,6 +297,7 @@ impl BlockPhysics {
         friction: 0.6,
         speed_factor: 1.0,
         jump_factor: 1.0,
+        water_wall: None,
     };
 
     pub fn is_liquid(self) -> bool {
@@ -303,6 +308,11 @@ impl BlockPhysics {
                 | BlockKind::BubbleColumnUp
                 | BlockKind::BubbleColumnDown
         )
+    }
+
+    /// Whether the block is a wall for water that runs off beside it.
+    pub fn stops_water(self) -> bool {
+        self.water_wall.unwrap_or_else(|| self.is_solid_support())
     }
 
     pub fn is_solid_support(self) -> bool {
@@ -367,6 +377,35 @@ fn has_solid_cutout_shape(short_name: &str) -> bool {
     .any(|suffix| short_name.ends_with(suffix))
 }
 
+/// Blocks whose answer to water is another than to a player (`1.21.11-current-edge`,
+/// `1.21.11-current-edge-more`): `Some(false)` lets it run off over them, `Some(true)` holds it.
+fn water_wall(short_name: &str) -> Option<bool> {
+    let ends = |suffixes: &[&str]| suffixes.iter().any(|suffix| short_name.ends_with(suffix));
+    if matches!(
+        short_name,
+        "candle"
+            | "sea_pickle"
+            | "heavy_core"
+            | "azalea"
+            | "flowering_azalea"
+            | "snow"
+            | "repeater"
+            | "comparator"
+            | "flower_pot"
+            | "cocoa"
+            | "end_rod"
+    ) || short_name.starts_with("potted_")
+        || ends(&["_candle", "_golem_statue", "_skull", "_head"]) && short_name != "piston_head"
+    {
+        return Some(false);
+    }
+    let dead_coral = short_name.starts_with("dead_") && ends(&["_coral", "_fan"]);
+    (dead_coral
+        || matches!(short_name, "pointed_dripstone" | "amethyst_cluster")
+        || ends(&["_amethyst_bud"]))
+    .then_some(true)
+}
+
 pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysics {
     if state == AIR || registry.is_air(state) {
         return BlockPhysics::AIR;
@@ -379,6 +418,16 @@ pub fn classify_block(registry: &BlockRegistry, state: BlockState) -> BlockPhysi
 
 /// The physics of a state of `entry` whose properties `property` answers.
 fn classify_entry<'a>(
+    entry: &BlockEntry,
+    property: impl Fn(&str) -> Option<&'a str>,
+) -> BlockPhysics {
+    BlockPhysics {
+        water_wall: water_wall(&entry.short_name),
+        ..solid_physics(entry, property)
+    }
+}
+
+fn solid_physics<'a>(
     entry: &BlockEntry,
     property: impl Fn(&str) -> Option<&'a str>,
 ) -> BlockPhysics {
@@ -417,36 +466,42 @@ fn classify_entry<'a>(
             friction: 0.6,
             speed_factor: 0.4,
             jump_factor: 0.5,
+            ..BlockPhysics::SOLID
         },
         "slime_block" => BlockPhysics {
             kind: BlockKind::Slime,
             friction: 0.8,
             speed_factor: 1.0,
             jump_factor: 1.0,
+            ..BlockPhysics::SOLID
         },
         "ice" | "frosted_ice" => BlockPhysics {
             kind: BlockKind::Ice,
             friction: 0.98,
             speed_factor: 1.0,
             jump_factor: 1.0,
+            ..BlockPhysics::SOLID
         },
         "packed_ice" => BlockPhysics {
             kind: BlockKind::PackedIce,
             friction: 0.98,
             speed_factor: 1.0,
             jump_factor: 1.0,
+            ..BlockPhysics::SOLID
         },
         "blue_ice" => BlockPhysics {
             kind: BlockKind::BlueIce,
             friction: 0.989,
             speed_factor: 1.0,
             jump_factor: 1.0,
+            ..BlockPhysics::SOLID
         },
         "soul_sand" => BlockPhysics {
             kind: BlockKind::SoulSand,
             friction: 0.6,
             speed_factor: 0.4,
             jump_factor: 1.0,
+            ..BlockPhysics::SOLID
         },
         "soul_soil" => BlockPhysics {
             kind: BlockKind::SoulSoil,
@@ -606,6 +661,7 @@ struct StatePhysics {
 type StateKey = (
     BlockKind,
     [u32; 3],
+    Option<bool>,
     Option<Outline>,
     FluidState,
     FluidState,
@@ -645,10 +701,12 @@ impl StatePhysics {
             friction,
             speed_factor,
             jump_factor,
+            water_wall,
         } = self.physics;
         (
             kind,
             [friction, speed_factor, jump_factor].map(f32::to_bits),
+            water_wall,
             self.outline,
             self.water,
             self.lava,
@@ -992,10 +1050,37 @@ impl<'a> WorldCollider<'a> {
         }
     }
 
-    fn physics_of(&self, state: BlockState) -> BlockPhysics {
+    pub fn physics_of(&self, state: BlockState) -> BlockPhysics {
         match self.table {
             Some(table) => table.get(self.registry, state),
             None => classify_block(self.registry, state),
+        }
+    }
+
+    pub fn push_outline_of(&self, state: BlockState, [x, y, z]: [i32; 3], out: &mut Vec<Aabb>) {
+        let shape = match self.table {
+            Some(table) => table.outline(self.registry, state),
+            None => outline::of_state(self.registry, state),
+        };
+        let Some(shape) = shape else {
+            push_block_boxes(self.physics_of(state), x, y, z, out);
+            return;
+        };
+        let name = self.registry.short_name(state).unwrap_or_default();
+        outline::push(shape, outline_offset(name, x, z), [x, y, z], out);
+    }
+
+    pub fn state_suffocates(&self, state: BlockState) -> bool {
+        match self.table {
+            Some(table) => table.suffocates(self.registry, state),
+            None => outline::suffocates(self.registry, state),
+        }
+    }
+
+    pub fn fluid_of(&self, state: BlockState) -> FluidState {
+        match self.table {
+            Some(table) => table.fluid(self.registry, state),
+            None => classify_fluid(self.registry, state),
         }
     }
 }
@@ -1016,28 +1101,15 @@ impl CollisionWorld for WorldCollider<'_> {
     }
 
     fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
-        let Some(state) = self.world.block(x, y, z) else {
-            return;
-        };
-        let shape = match self.table {
-            Some(table) => table.outline(self.registry, state),
-            None => outline::of_state(self.registry, state),
-        };
-        let Some(shape) = shape else {
-            push_block_boxes(self.physics_of(state), x, y, z, out);
-            return;
-        };
-        let name = self.registry.short_name(state).unwrap_or_default();
-        outline::push(shape, outline_offset(name, x, z), [x, y, z], out);
+        if let Some(state) = self.world.block(x, y, z) {
+            self.push_outline_of(state, [x, y, z], out);
+        }
     }
 
     fn suffocates(&self, x: i32, y: i32, z: i32) -> bool {
         self.world
             .block(x, y, z)
-            .is_some_and(|state| match self.table {
-                Some(table) => table.suffocates(self.registry, state),
-                None => outline::suffocates(self.registry, state),
-            })
+            .is_some_and(|state| self.state_suffocates(state))
     }
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
@@ -1047,10 +1119,7 @@ impl CollisionWorld for WorldCollider<'_> {
     fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
         self.world
             .block(x, y, z)
-            .map_or(FluidState::NONE, |state| match self.table {
-                Some(table) => table.fluid(self.registry, state),
-                None => classify_fluid(self.registry, state),
-            })
+            .map_or(FluidState::NONE, |state| self.fluid_of(state))
     }
 
     fn lava_state(&self, x: i32, y: i32, z: i32) -> FluidState {
@@ -1763,6 +1832,46 @@ mod tests {
             &Aabb::from_feet(0.5, 1.0, 0.5, 0.6, 1.8),
             &world
         ));
+    }
+
+    /// The game reads the table, the replays do not.
+    #[test]
+    fn the_table_knows_which_blocks_hold_water_back() {
+        let blocks = [
+            ("stone", true),
+            ("azalea", false),
+            ("snow", false),
+            ("skeleton_skull", false),
+            ("pointed_dripstone", true),
+            ("amethyst_cluster", true),
+            ("dead_tube_coral", true),
+        ];
+        let report: serde_json::Map<String, serde_json::Value> = blocks
+            .iter()
+            .enumerate()
+            .map(|(at, (name, _))| {
+                let states = serde_json::json!({"states": [{"id": at + 1, "default": true}]});
+                (format!("minecraft:{name}"), states)
+            })
+            .chain([(
+                "minecraft:air".to_string(),
+                serde_json::json!({"states": [{"id": 0, "default": true}]}),
+            )])
+            .collect();
+        let report = serde_json::Value::Object(report).to_string();
+        let registry = BlockRegistry::from_blocks_report(report.as_bytes()).unwrap();
+        let table = BlockPhysicsTable::new(&registry);
+        for (name, stops) in blocks {
+            let state = registry
+                .default_state(&format!("minecraft:{name}"))
+                .unwrap();
+            assert_eq!(
+                classify_block(&registry, state).stops_water(),
+                stops,
+                "{name}"
+            );
+            assert_eq!(table.get(&registry, state).stops_water(), stops, "{name}");
+        }
     }
 
     #[test]

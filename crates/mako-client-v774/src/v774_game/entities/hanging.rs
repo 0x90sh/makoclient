@@ -8,24 +8,24 @@
 use glam::{Mat4, Vec3};
 use mako_assets::{Image, decode_png};
 use mako_protocol::v774::metadata::EntityDataValue;
-use mako_protocol::v774::slot::{RegistryHolder, Slot};
+use mako_protocol::v774::slot::Slot;
 use mako_render::v774::hanging::{
-    FRAME_TEX_SIZE, FrameModel, ORB_ALPHA, ORB_LIFT, ORB_SIZE, ORB_TEX_SIZE, PAINTING_BACK_SIZE,
-    frame_item_matrix, frame_map_matrix, orb_quad, orb_tint, painting_quads,
+    FrameModel, ORB_ALPHA, ORB_LIFT, ORB_SIZE, frame_item_matrix, frame_map_matrix, orb_quad,
+    orb_tint, painting_quads,
 };
 use mako_render::v774::{CELL_SIZE, EntityMeshV774, MobQuad, SHEET_SLOTS};
+use mako_world_v774::hanging::{facing, painting};
 use mako_world_v774::{Entity, World};
 use rustc_hash::FxHashMap;
 
 use super::kinds::ById;
-use super::projectile_end;
+use crate::v774_game::sheet::Area;
 
 pub const PAINTING: &str = "minecraft:painting";
 pub const ITEM_FRAME: &str = "minecraft:item_frame";
 pub const GLOW_ITEM_FRAME: &str = "minecraft:glow_item_frame";
 pub const EXPERIENCE_ORB: &str = "minecraft:experience_orb";
 
-const PAINTING_VARIANTS: &str = "minecraft:painting_variant";
 const ORB_PATH: &str = "assets/minecraft/textures/entity/experience_orb.png";
 const WOOD_PATH: &str = "assets/minecraft/textures/block/birch_planks.png";
 const FRAME_BACK_PATH: &str = "assets/minecraft/textures/block/item_frame.png";
@@ -38,11 +38,11 @@ const PAINTING_BACK_PATH: &str = "assets/minecraft/textures/painting/back.png";
 const FIRST_OWN_INDEX: u8 = 8;
 /// Painting variants in view at once.
 pub const PAINTING_RING_SLOTS: usize = 16;
-const MAX_VARIANTS: usize = 256;
+/// The two colours of the picture for what is missing.
+const MISSING_BRIGHT: [u8; 4] = [248, 0, 248, 255];
+const MISSING_DARK: [u8; 4] = [0, 0, 0, 255];
 /// Experience orbs hover a little above their position.
 const ORB_CENTRE: f32 = ORB_LIFT + ORB_SIZE * 0.25;
-/// What a painting without a variant shows (the protocol's default).
-const DEFAULT_VARIANT: &str = "kebab";
 
 const ORB_CELL: u16 = 0;
 const FRAME_CELL: u16 = 1;
@@ -50,9 +50,9 @@ const GLOW_CELL: u16 = 2;
 const BACK_CELL: u16 = 3;
 const RING_CELL: u16 = 4;
 
-/// The first texture cell of the hanging entities, after the armour, projectile and fire cells.
+/// The first texture cell of the hanging entities.
 pub fn hanging_start() -> u16 {
-    projectile_end()
+    Area::Hanging.start()
 }
 
 /// How many cells the hanging entities use.
@@ -75,19 +75,6 @@ pub fn kind_of(name: &str) -> Option<Kind> {
         EXPERIENCE_ORB => Some(Kind::Orb),
         _ => None,
     }
-}
-
-/// The facing of a frame or painting: the Direction metadata when the server
-/// sends one, else the spawn packet's data.
-pub fn direction_of(entity: &Entity) -> i32 {
-    entity
-        .metadata
-        .values()
-        .find_map(|v| match v {
-            EntityDataValue::Direction(d) => Some(*d),
-            _ => None,
-        })
-        .unwrap_or(entity.data)
 }
 
 /// The first VarInt of the entity's own metadata (a frame's rotation, an
@@ -138,66 +125,94 @@ pub fn map_id_of(stack: &Slot) -> Option<i32> {
 
 /// The matrix of a map in this frame, from the map's pixel space.
 pub fn map_matrix(entity: &Entity, position: Vec3) -> Mat4 {
-    frame_map_matrix(position, direction_of(entity), frame_rotation(entity))
+    frame_map_matrix(
+        position,
+        facing(entity),
+        frame_rotation(entity),
+        !entity.is_invisible(),
+    )
 }
 
-fn short(name: &str) -> &str {
-    name.strip_prefix("minecraft:").unwrap_or(name)
+/// The file with the picture of a painting, `None` for a name that is no name of a file.
+fn picture_path(asset: &str) -> Option<String> {
+    let (space, name) = asset.split_once(':').unwrap_or(("minecraft", asset));
+    let plain = |part: &str, extra: &[u8]| {
+        !part.is_empty()
+            && !part.contains("..")
+            && part.bytes().all(|b| {
+                b.is_ascii_lowercase()
+                    || b.is_ascii_digit()
+                    || matches!(b, b'_' | b'-' | b'.')
+                    || extra.contains(&b)
+            })
+    };
+    (plain(space, b"") && plain(name, b"/"))
+        .then(|| format!("assets/{space}/textures/painting/{name}.png"))
 }
 
-/// The short name of a painting's picture, and its size in blocks when the
-/// metadata carries it. The size of a named variant comes from [`Hanging`].
-fn look_up<'a>(world: &'a World, entity: &'a Entity) -> Option<(&'a str, Option<(i32, i32)>)> {
-    let holder = entity.metadata.values().find_map(|v| match v {
-        EntityDataValue::PaintingVariant(holder) => Some(&**holder),
-        _ => None,
-    });
-    match holder {
-        Some(RegistryHolder::Direct(data)) => {
-            Some((short(&data.asset_id), Some((data.width, data.height))))
-        }
-        Some(RegistryHolder::Registry(id)) => world
-            .registries
-            .name(PAINTING_VARIANTS, *id)
-            .map(|name| (short(name), None)),
-        None => Some((DEFAULT_VARIANT, None)),
+/// The upper left `part` of a picture in another size, each texel the nearest one.
+fn resized(image: &Image, part: [u32; 2], [width, height]: [u32; 2]) -> Image {
+    let texel = |x: u32, y: u32| {
+        let (from_x, from_y) = (x * part[0] / width, y * part[1] / height);
+        let at = (from_y as usize * image.width as usize + from_x as usize) * 4;
+        let texel = image.rgba.get(at..at + 4);
+        texel.and_then(|t| t.try_into().ok()).unwrap_or([0; 4])
+    };
+    Image {
+        width,
+        height,
+        rgba: (0..height)
+            .flat_map(|y| (0..width).flat_map(move |x| texel(x, y)))
+            .collect(),
     }
 }
 
-fn variant_size(json: &[u8]) -> Option<(i32, i32, Option<String>)> {
-    let value: serde_json::Value = serde_json::from_slice(json).ok()?;
-    let number = |key: &str| value.get(key)?.as_i64().and_then(|n| i32::try_from(n).ok());
-    let asset = value
-        .get("asset_id")
-        .and_then(|a| a.as_str())
-        .map(|a| short(a).to_string());
-    Some((number("width")?, number("height")?, asset))
+/// The picture as large as a cell can hold: resource packs have larger ones than the game.
+fn fitting(image: Image) -> Option<Image> {
+    let size = [image.width, image.height];
+    if size.contains(&0) || image.rgba.len() != size[0] as usize * size[1] as usize * 4 {
+        return None;
+    }
+    let step = size[0].max(size[1]).div_ceil(CELL_SIZE);
+    if step == 1 {
+        return Some(image);
+    }
+    let part = size.map(|side| (side / step).max(1) * step.min(side));
+    Some(resized(&image, part, size.map(|side| (side / step).max(1))))
+}
+
+/// What stands for a picture that is not there.
+fn missing_picture() -> Image {
+    const SIDE: u32 = 16;
+    let texel = |at: u32| {
+        let (x, y) = (at % SIDE < SIDE / 2, at / SIDE < SIDE / 2);
+        if x == y { MISSING_DARK } else { MISSING_BRIGHT }
+    };
+    Image {
+        width: SIDE,
+        height: SIDE,
+        rgba: (0..SIDE * SIDE).flat_map(texel).collect(),
+    }
 }
 
 fn cell_slot(cell: u16) -> u16 {
     hanging_start() + cell
 }
 
+/// Two square pictures beside each other, in the size of the larger one. Of an animated one the first
+/// frame counts.
 fn side_by_side(left: &Image, right: &Image) -> Image {
-    let (w, h) = (16u32, 16u32);
-    let mut rgba = vec![0u8; (w * 2 * h * 4) as usize];
-    for (half, image) in [left, right].into_iter().enumerate() {
-        for y in 0..h.min(image.height) {
-            for x in 0..w.min(image.width) {
-                let from = ((y * image.width + x) * 4) as usize;
-                let to = ((y * w * 2 + half as u32 * w + x) * 4) as usize;
-                if let (Some(src), Some(dst)) =
-                    (image.rgba.get(from..from + 4), rgba.get_mut(to..to + 4))
-                {
-                    dst.copy_from_slice(src);
-                }
-            }
-        }
-    }
+    let side = left.width.max(right.width).clamp(1, CELL_SIZE / 2);
+    let halves = [left, right].map(|image| resized(image, [image.width; 2], [side; 2]));
+    let row = side as usize * 4;
+    let rows = halves[0]
+        .rgba
+        .chunks_exact(row)
+        .zip(halves[1].rgba.chunks_exact(row));
     Image {
-        width: w * 2,
-        height: h,
-        rgba,
+        width: 2 * side,
+        height: side,
+        rgba: rows.flat_map(|(l, r)| [l, r]).flatten().copied().collect(),
     }
 }
 
@@ -206,11 +221,11 @@ pub struct Hanging {
     kinds: ById<Option<Kind>>,
     /// The fixed assets were tried once (found or not).
     loaded: bool,
+    /// The sizes of the pictures in the fixed cells.
+    fixed: [[u32; 2]; RING_CELL as usize],
     model: FrameModel,
     map_model: FrameModel,
-    /// Variant name (the short asset id) to its size in blocks, once known.
-    sizes: FxHashMap<String, Option<(i32, i32)>>,
-    /// Painting picture name to its cell and the image size in texels.
+    /// A painting's picture to its cell and the image size in texels.
     resident: FxHashMap<String, (u16, [u32; 2])>,
     ring: [Option<(String, u64)>; PAINTING_RING_SLOTS],
     frame: u64,
@@ -220,8 +235,8 @@ pub struct Hanging {
 }
 
 impl Hanging {
+    /// Forgets all pictures, which are then read again.
     pub fn clear(&mut self) {
-        self.sizes.clear();
         self.resident.clear();
         self.ring = Default::default();
         self.uploads.clear();
@@ -234,25 +249,23 @@ impl Hanging {
 
     fn load_fixed(&mut self, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) {
         self.loaded = true;
-        let mut image = |path: &str| read(path).and_then(|b| decode_png(&b).ok());
-        if let Some(orb) = image(ORB_PATH)
-            && orb.width == ORB_TEX_SIZE[0]
-            && orb.height == ORB_TEX_SIZE[1]
-        {
-            self.uploads.push((cell_slot(ORB_CELL), orb));
-        }
+        let mut image = |path: &str| {
+            let image = read(path).and_then(|bytes| decode_png(&bytes).ok());
+            image.and_then(fitting)
+        };
         let wood = image(WOOD_PATH);
-        for (cell, path) in [(FRAME_CELL, FRAME_BACK_PATH), (GLOW_CELL, GLOW_BACK_PATH)] {
-            if let (Some(wood), Some(back)) = (&wood, image(path)) {
-                self.uploads
-                    .push((cell_slot(cell), side_by_side(wood, &back)));
+        let mut framed = |path: &str| Some(side_by_side(wood.as_ref()?, &image(path)?));
+        let pictures = [
+            (FRAME_CELL, framed(FRAME_BACK_PATH)),
+            (GLOW_CELL, framed(GLOW_BACK_PATH)),
+            (ORB_CELL, image(ORB_PATH)),
+            (BACK_CELL, image(PAINTING_BACK_PATH)),
+        ];
+        for (cell, picture) in pictures {
+            if let Some(picture) = picture {
+                self.fixed[usize::from(cell)] = [picture.width, picture.height];
+                self.uploads.push((cell_slot(cell), picture));
             }
-        }
-        if let Some(back) = image(PAINTING_BACK_PATH)
-            && back.width == PAINTING_BACK_SIZE[0]
-            && back.height == PAINTING_BACK_SIZE[1]
-        {
-            self.uploads.push((cell_slot(BACK_CELL), back));
         }
         if let Some(model) = read(FRAME_MODEL_PATH).and_then(|b| FrameModel::from_json(&b)) {
             self.model = model;
@@ -291,40 +304,13 @@ impl Hanging {
                 self.load_fixed(read);
             }
             if kind == Kind::Painting {
-                self.ensure_painting(world, entity, read);
+                self.ensure_painting(painting(&world.registries, entity).1, read);
             }
         }
     }
 
-    fn ensure_painting(
-        &mut self,
-        world: &World,
-        entity: &Entity,
-        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
-    ) {
-        let Some((name, given)) = look_up(world, entity) else {
-            return;
-        };
-        let size = match self.sizes.get(name).copied() {
-            Some(size) => size,
-            None => {
-                let size = if given.is_some() {
-                    given
-                } else if self.sizes.len() >= MAX_VARIANTS {
-                    return;
-                } else {
-                    read(&format!("data/minecraft/painting_variant/{name}.json"))
-                        .and_then(|json| variant_size(&json))
-                        .map(|(w, h, _)| (w, h))
-                };
-                self.sizes.insert(name.to_string(), size);
-                size
-            }
-        };
-        if size.is_none() {
-            return;
-        }
-        if let Some(&(slot, _)) = self.resident.get(name) {
+    fn ensure_painting(&mut self, asset: &str, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) {
+        if let Some(&(slot, _)) = self.resident.get(asset) {
             if let Some((_, used)) = &mut self.ring[usize::from(slot - cell_slot(RING_CELL))] {
                 *used = self.frame;
             }
@@ -332,76 +318,65 @@ impl Hanging {
         }
         let frame = self.frame;
         let Some(index) = (0..PAINTING_RING_SLOTS)
-            .filter(|&i| self.ring[i].as_ref().is_none_or(|(_, used)| *used < frame))
+            .filter(|&i| {
+                self.ring[i]
+                    .as_ref()
+                    .is_none_or(|(_, used)| *used + 1 < frame)
+            })
             .min_by_key(|&i| self.ring[i].as_ref().map_or(0, |(_, used)| *used))
         else {
             return;
         };
-        let path = format!("assets/minecraft/textures/painting/{name}.png");
-        let Some(image) = read(&path).and_then(|b| decode_png(&b).ok()) else {
-            // Remember the miss so a missing texture is not read every frame.
-            self.sizes.insert(name.to_string(), None);
-            return;
-        };
-        if image.width == 0
-            || image.height == 0
-            || image.width > CELL_SIZE
-            || image.height > CELL_SIZE
-        {
-            self.sizes.insert(name.to_string(), None);
-            return;
-        }
+        let image = picture_path(asset)
+            .and_then(|path| read(&path))
+            .and_then(|bytes| decode_png(&bytes).ok())
+            .and_then(fitting)
+            .unwrap_or_else(missing_picture);
         if let Some((old, _)) = self.ring[index].take() {
             self.resident.remove(&old);
         }
         let slot = cell_slot(RING_CELL) + index as u16;
-        self.ring[index] = Some((name.to_string(), frame));
+        self.ring[index] = Some((asset.to_string(), frame));
         self.resident
-            .insert(name.to_string(), (slot, [image.width, image.height]));
+            .insert(asset.to_string(), (slot, [image.width, image.height]));
         self.uploads.push((slot, image));
     }
 
-    /// The width and height of a painting in blocks, 1 by 1 until its size is known.
-    pub fn painting_size(&self, world: &World, entity: &Entity) -> (i32, i32) {
-        look_up(world, entity)
-            .and_then(|(name, given)| given.or_else(|| self.sizes.get(name).copied().flatten()))
-            .unwrap_or((1, 1))
-    }
-
-    /// Draws a painting centred at `position` (relative to the render origin).
+    /// Draws a painting centred at `position` (relative to the render origin). `light` is the light
+    /// at such a place: each block of the picture has its own (`1.21.11-shots-hanging-pack`).
     pub fn draw_painting(
         &mut self,
         world: &World,
         entity: &Entity,
         position: Vec3,
-        brightness: f32,
+        light: impl Fn(Vec3) -> (f32, [f32; 3]),
         mesh: &mut EntityMeshV774,
     ) {
-        let Some((name, _)) = look_up(world, entity) else {
-            return;
-        };
-        let (Some(&(slot, size)), Some(Some((w, h)))) =
-            (self.resident.get(name), self.sizes.get(name))
-        else {
+        let ((width, height), asset) = painting(&world.registries, entity);
+        let Some(&(slot, size)) = self.resident.get(asset) else {
             return;
         };
         painting_quads(
             position,
-            direction_of(entity),
-            *w as f32,
-            *h as f32,
+            facing(entity),
+            width as f32,
+            height as f32,
             &mut self.front,
             &mut self.back,
         );
-        mesh.push(&self.front, false, slot, size, brightness, false);
-        mesh.push(
-            &self.back,
-            false,
-            cell_slot(BACK_CELL),
-            PAINTING_BACK_SIZE,
-            brightness,
-            false,
-        );
+        let wood = (cell_slot(BACK_CELL), self.fixed[usize::from(BACK_CELL)]);
+        for (quads, (slot, size)) in [(&self.front, (slot, size)), (&self.back, wood)] {
+            // Just inside the painting, so that no edge is lit by the block next to it.
+            let lit = |quad: &MobQuad| {
+                light(quad.corners.iter().sum::<Vec3>() / 4.0 - quad.normal * 0.01)
+            };
+            for run in quads.chunk_by(|a, b| lit(a) == lit(b)) {
+                let (brightness, tint) = lit(&run[0]);
+                mesh.set_light_tint(Some(tint));
+                mesh.push(run, false, slot, size, brightness, false);
+            }
+        }
+        mesh.set_light_tint(None);
     }
 
     /// Draws the frame itself; returns the matrix of its item, if there is one.
@@ -414,23 +389,26 @@ impl Hanging {
         holds_map: bool,
         mesh: &mut EntityMeshV774,
     ) -> Mat4 {
-        let direction = direction_of(entity);
+        let direction = facing(entity);
+        let framed = !entity.is_invisible();
         let model = if holds_map && !self.map_model.is_empty() {
             &self.map_model
         } else {
             &self.model
         };
-        model.quads(position, direction, &mut self.front);
-        let cell = if glow { GLOW_CELL } else { FRAME_CELL };
-        mesh.push(
-            &self.front,
-            false,
-            cell_slot(cell),
-            FRAME_TEX_SIZE,
-            brightness,
-            false,
-        );
-        frame_item_matrix(position, direction, frame_rotation(entity), 0.5)
+        if framed {
+            model.quads(position, direction, &mut self.front);
+            let cell = if glow { GLOW_CELL } else { FRAME_CELL };
+            mesh.push(
+                &self.front,
+                false,
+                cell_slot(cell),
+                self.fixed[usize::from(cell)],
+                brightness,
+                false,
+            );
+        }
+        frame_item_matrix(position, direction, frame_rotation(entity), 0.5, framed)
     }
 
     /// Draws an orb as a sprite facing the camera.
@@ -453,7 +431,7 @@ impl Hanging {
             &self.front,
             false,
             cell_slot(ORB_CELL),
-            ORB_TEX_SIZE,
+            self.fixed[usize::from(ORB_CELL)],
             1.0,
             false,
             orb_tint(age),
@@ -498,30 +476,89 @@ mod tests {
     }
 
     #[test]
-    fn variant_json_gives_size_and_asset() {
-        let json = br#"{"asset_id":"minecraft:pigscene","height":4,"width":4,"title":{}}"#;
-        assert_eq!(variant_size(json), Some((4, 4, Some("pigscene".into()))));
-        assert_eq!(variant_size(b"{}"), None);
-        assert_eq!(variant_size(b"x"), None);
+    fn a_picture_comes_from_its_namespace_and_never_from_outside() {
+        assert_eq!(
+            picture_path("minecraft:kebab").as_deref(),
+            Some("assets/minecraft/textures/painting/kebab.png")
+        );
+        assert_eq!(
+            picture_path("shop:signs/front").as_deref(),
+            Some("assets/shop/textures/painting/signs/front.png")
+        );
+        for bad in ["a:../../x", "..:x", "a:b:c", "A:b", "a:", ":b", "a:b\\c"] {
+            assert_eq!(picture_path(bad), None, "{bad}");
+        }
     }
 
     #[test]
-    fn wood_and_back_share_one_cell() {
-        let flat = |v: u8| Image {
-            width: 16,
-            height: 16,
-            rgba: vec![v; 16 * 16 * 4],
+    fn a_large_picture_shrinks_into_a_cell() {
+        let image = |width: u32, height: u32| Image {
+            width,
+            height,
+            rgba: (0..width * height)
+                .flat_map(|i| [(i % width) as u8, 0, 0, 255])
+                .collect(),
         };
-        let cell = side_by_side(&flat(10), &flat(200));
+        let small = fitting(image(256, 128)).unwrap();
+        assert_eq!((small.width, small.height), (128, 64));
+        assert_eq!(small.rgba.len(), 128 * 64 * 4);
+        assert_eq!(small.rgba[4], 2);
+        assert_eq!(fitting(image(64, 64)).unwrap().width, 64);
+        assert_eq!(fitting(image(4000, 1)).unwrap().height, 1);
+        assert!(fitting(image(0, 4)).is_none());
+    }
+
+    #[test]
+    fn wood_and_back_share_one_cell_in_the_size_of_the_larger() {
+        let flat = |side: u32, v: u8| Image {
+            width: side,
+            height: side,
+            rgba: vec![v; (side * side * 4) as usize],
+        };
+        let cell = side_by_side(&flat(16, 10), &flat(16, 200));
         assert_eq!((cell.width, cell.height), (32, 16));
-        assert_eq!(cell.rgba[0], 10);
-        assert_eq!(cell.rgba[(16 * 4) as usize], 200);
-        let small = Image {
-            width: 2,
-            height: 2,
-            rgba: vec![9; 16],
-        };
-        assert_eq!(side_by_side(&small, &small).rgba.len(), 32 * 16 * 4);
+        assert_eq!((cell.rgba[0], cell.rgba[16 * 4]), (10, 200));
+        let cell = side_by_side(&flat(16, 10), &flat(32, 200));
+        assert_eq!((cell.width, cell.height), (64, 32));
+        assert_eq!((cell.rgba[31 * 4], cell.rgba[32 * 4]), (10, 200));
+        let cell = side_by_side(&flat(256, 1), &flat(2, 9));
+        assert_eq!((cell.width, cell.height), (128, 64));
+        assert_eq!(cell.rgba.len(), 128 * 64 * 4);
+    }
+
+    /// A pack of doubled resolution once left the cells of the orbs and the backs empty.
+    #[test]
+    fn a_pack_with_larger_pictures_fills_the_same_cells() {
+        for scale in [1, 2, 4] {
+            let mut hanging = Hanging::default();
+            hanging.load_fixed(&mut |path| {
+                let side = match path {
+                    ORB_PATH => 64 * scale,
+                    WOOD_PATH | FRAME_BACK_PATH | GLOW_BACK_PATH | PAINTING_BACK_PATH => 16 * scale,
+                    _ => return None,
+                };
+                mako_assets::encode_png(&Image {
+                    width: side,
+                    height: side,
+                    rgba: vec![255; (side * side * 4) as usize],
+                })
+                .ok()
+            });
+            let mut cells: Vec<u16> = hanging
+                .drain_uploads()
+                .map(|(slot, image)| {
+                    assert!(image.width <= CELL_SIZE && image.height <= CELL_SIZE);
+                    slot - hanging_start()
+                })
+                .collect();
+            cells.sort_unstable();
+            assert_eq!(cells, [ORB_CELL, FRAME_CELL, GLOW_CELL, BACK_CELL]);
+            assert_eq!(
+                hanging.fixed[usize::from(ORB_CELL)],
+                [(64 * scale).min(128); 2]
+            );
+            assert_eq!(hanging.fixed[usize::from(BACK_CELL)], [16 * scale; 2]);
+        }
     }
 
     #[test]
