@@ -466,14 +466,13 @@ impl WorldBorder {
     }
 
     /// How red the edge of the screen gets for a player at a place: nothing from the warning
-    /// distance on, 1 at the border and outside. It counts from half a block north-west of the
-    /// player, so it comes later at the east and south side (`1.21.11-shots-border8`). A moving
-    /// border also warns that many ticks ahead, but not of more than it still has to go.
-    pub fn warning(&self, [x, z]: [f64; 2]) -> f32 {
+    /// distance on, 1 at the border and outside. A moving border also warns that many ticks ahead,
+    /// but not of more than it still has to go (`1.21.11-shots-border2`, `-border4`, `-border8`).
+    pub fn warning(&self, at: [f64; 2]) -> f32 {
         let ahead =
             (self.speed() * f64::from(self.warning_time)).min((self.target - self.size(1.0)).abs());
         let within = ahead.max(f64::from(self.warning_blocks));
-        let distance = self.distance_to([x - 0.5, z - 0.5], 1.0);
+        let distance = self.distance_to(at, 1.0);
         if distance < within {
             (1.0 - distance.max(0.0) / within) as f32
         } else {
@@ -928,8 +927,8 @@ mod tests {
         let border = |warning_blocks, warning_time, from: f64, target: f64, lerp_time, ticks| {
             let mut border = WorldBorder::default();
             border.apply_initialize(&InitializeBorder {
-                center_x: -460.0,
-                center_z: 0.0,
+                center_x: -459.5,
+                center_z: 0.5,
                 old_diameter: from,
                 new_diameter: target,
                 lerp_time,
@@ -963,16 +962,16 @@ mod tests {
                 "{blocks} {size} {x}: {ours}"
             );
         }
-        // At the other sides, and with the edge at half a block (oracle run 52302224061).
+        // At the other sides (oracle run 52302224061).
         for (center, size, at, recorded) in [
-            ([496.0, 0.0], 1000.0, [0.1, 0.5], 0.639),
-            ([496.0, 0.0], 1000.0, [0.9, 0.5], 0.557),
-            ([496.0, 0.0], 1000.0, [-0.9, 0.5], 0.735),
-            ([0.0, 496.0], 1000.0, [0.5, 0.1], 0.639),
-            ([0.0, 496.0], 1000.0, [0.5, -0.9], 0.737),
-            ([0.0, -496.0], 1000.0, [0.5, 0.1], 0.555),
-            ([0.0, -496.0], 1000.0, [0.5, -0.9], 0.457),
-            ([496.0, 0.0], 1001.0, [0.9, 0.5], 0.509),
+            ([496.5, 0.5], 1000.0, [0.1, 0.5], 0.639),
+            ([496.5, 0.5], 1000.0, [0.9, 0.5], 0.557),
+            ([496.5, 0.5], 1000.0, [-0.9, 0.5], 0.735),
+            ([0.5, 496.5], 1000.0, [0.5, 0.1], 0.639),
+            ([0.5, 496.5], 1000.0, [0.5, -0.9], 0.737),
+            ([0.5, -495.5], 1000.0, [0.5, 0.1], 0.555),
+            ([0.5, -495.5], 1000.0, [0.5, -0.9], 0.457),
+            ([496.5, 0.5], 1001.0, [0.9, 0.5], 0.509),
         ] {
             let mut side = border(10, 0, size, size, 0, 0);
             side.center = center;
@@ -1006,7 +1005,7 @@ mod tests {
             (940.0, 1040.0, 300, 0.0),
         ] {
             let mut moving = border(0, 1_000_000, from, target, 400, ticks);
-            moving.center[0] = -465.0;
+            moving.center[0] = -464.5;
             let ours = moving.warning([0.5, 0.5]);
             assert!(
                 (ours - recorded).abs() < 0.01,
