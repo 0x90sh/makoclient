@@ -67,6 +67,9 @@ final class Scenario {
 	/** Writes every packet the client received and sent since the last scenario, with its payload. */
 	@SerializedName("received_wire")
 	boolean receivedWire;
+	/** Writes when the picture of the world for the world list was written, from joining on. */
+	@SerializedName("world_icon")
+	boolean worldIcon;
 	/** Records what the open chat offers for the typed line and the lines above its box, when they change. */
 	@SerializedName("chat_line")
 	boolean chatLine;
@@ -433,6 +436,9 @@ final class Scenario {
 		String serverGlide;
 		@SerializedName("server_tab_list")
 		TabText serverTabList;
+		/** Deletes the picture the world list shows of this world. */
+		@SerializedName("delete_world_icon")
+		boolean deleteWorldIcon;
 		/** Vanilla commands run on the integrated server at this tick, such as "effect give @p minecraft:poison 1000". */
 		List<String> commands = new ArrayList<>();
 		/** A real screen action: open the inventory, press, drag or release a mouse button on a slot, press a key. */

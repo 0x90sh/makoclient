@@ -305,6 +305,9 @@ public final class Oracle {
 		if (!enabled) {
 			return;
 		}
+		if (mc.getSingleplayerServer() != null) {
+			WorldIcon.tick(mc, WORLD, outDir);
+		}
 		switch (phase) {
 			case BOOT:
 				boot(mc);
@@ -1524,6 +1527,9 @@ public final class Oracle {
 				continue;
 			}
 			IntegratedServer server = mc.getSingleplayerServer();
+			if (event.deleteWorldIcon) {
+				WorldIcon.delete(mc, WORLD);
+			}
 			if (!event.commands.isEmpty()) {
 				runCommands(mc, event.commands);
 			}
@@ -3687,6 +3693,7 @@ public final class Oracle {
 		writeExtra("eye-heights.json", scenario.dumpEyes ? Capture.eyeHeights() : null);
 		writeExtra("registry-biomes.json", scenario.dumpBiomes ? Capture.biomeRegistry() : null);
 		writeExtra("net-fixtures.json", scenario.netFixtures ? Capture.netFixtures() : null);
+		writeExtra("world-icon.json", scenario.worldIcon ? WorldIcon.changes() : null);
 		writeExtra("debug-fixtures.json", scenario.debugFixtures ? DebugFixtures.all() : null);
 		File file = new File(outDir, scenario.name + ".json");
 		try (Writer writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {

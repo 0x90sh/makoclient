@@ -1,0 +1,1 @@
+{"name": "icon_first", "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0}, "blocks": [{"from": [-8, 3, -8], "to": [8, 3, 8], "state": "minecraft:stone"}], "events": [], "steps": [{"ticks": 20, "keys": ""}, {"ticks": 20, "keys": "", "screenshot": "view"}, {"ticks": 100, "keys": ""}], "world_icon": true}

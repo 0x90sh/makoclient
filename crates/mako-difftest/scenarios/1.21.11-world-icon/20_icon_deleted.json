@@ -1,0 +1,1 @@
+{"name": "icon_deleted", "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 90.0, "pitch": 20.0}, "blocks": [{"from": [-8, 3, -8], "to": [8, 3, 8], "state": "minecraft:stone"}], "events": [{"tick": 5, "delete_world_icon": true}], "steps": [{"ticks": 40, "keys": "", "screenshot": "view_two"}, {"ticks": 400, "keys": ""}], "world_icon": true}
