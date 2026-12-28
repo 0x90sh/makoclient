@@ -10,14 +10,17 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use mako_physics_v774::{
-    Aabb, BlockKind, BlockPhysics, CollisionWorld, Input, JumpCharge, Mount, MountKind, MountStats,
-    MovePacket, PLAYER_RIDING_OFFSET, Player, SentState, TickOutput, movement_flags, rider_keys,
+    Aabb, BlockPhysics, CollisionWorld, FluidState, Input, JumpCharge, Mount, MountKind,
+    MountStats, MovePacket, PLAYER_RIDING_OFFSET, Player, SentState, TickOutput, movement_flags,
+    rider_keys,
 };
 use mako_protocol::Packet;
 use mako_protocol::v774::play::clientbound::SyncPosition;
 use mako_protocol::v774::play::serverbound::MovePlayerPosRot;
 use mako_world_v774::Walk;
 use serde_json::Value;
+
+mod scene_blocks;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
@@ -59,41 +62,13 @@ fn f32_at(v: &Value, key: &str) -> Result<f32> {
     Ok(f32::from_bits(hex32(&v[key])?))
 }
 
-fn physics_of(state: &str) -> Result<BlockPhysics> {
-    let name = state.split('[').next().unwrap_or(state);
-    let short = name
-        .strip_prefix("minecraft:")
-        .ok_or("state needs minecraft:")?;
-    let kind = |kind| BlockPhysics {
-        kind,
-        ..BlockPhysics::AIR
-    };
-    Ok(match short {
-        "air" => BlockPhysics::AIR,
-        "stone" => BlockPhysics::SOLID,
-        "water" => kind(BlockKind::Water),
-        "lava" => kind(BlockKind::Lava),
-        "rail" => kind(BlockKind::Passable),
-        "obsidian" => BlockPhysics::SOLID,
-        "ice" => BlockPhysics {
-            kind: BlockKind::Ice,
-            friction: 0.98,
-            ..BlockPhysics::SOLID
-        },
-        other => return Err(format!("unsupported block state {other}").into()),
-    })
-}
-
 struct GridWorld {
-    blocks: HashMap<(i32, i32, i32), BlockPhysics>,
-    /// The `level` of water blocks that are not sources.
-    levels: HashMap<(i32, i32, i32), u8>,
+    blocks: HashMap<(i32, i32, i32), (BlockPhysics, FluidState)>,
 }
 
 impl GridWorld {
     fn from_scenario(scenario: &Value) -> Result<Self> {
         let mut blocks = HashMap::new();
-        let mut levels = HashMap::new();
         for b in scenario["blocks"].as_array().ok_or("blocks")? {
             let corner = |key: &str| -> Result<[i32; 3]> {
                 let list = b[key].as_array().ok_or("corner")?;
@@ -101,28 +76,16 @@ impl GridWorld {
             };
             let (from, to) = (corner("from")?, corner("to")?);
             let state = b["state"].as_str().ok_or("state")?;
-            let physics = physics_of(state)?;
-            let level = state
-                .split("level=")
-                .nth(1)
-                .and_then(|rest| rest.trim_end_matches(']').parse::<u8>().ok());
+            let seen = scene_blocks::seen(state)?;
             for x in from[0].min(to[0])..=from[0].max(to[0]) {
                 for y in from[1].min(to[1])..=from[1].max(to[1]) {
                     for z in from[2].min(to[2])..=from[2].max(to[2]) {
-                        blocks.insert((x, y, z), physics);
-                        match level {
-                            Some(level) if physics.kind == BlockKind::Water => {
-                                levels.insert((x, y, z), level);
-                            }
-                            _ => {
-                                levels.remove(&(x, y, z));
-                            }
-                        }
+                        blocks.insert((x, y, z), seen);
                     }
                 }
             }
         }
-        Ok(Self { blocks, levels })
+        Ok(Self { blocks })
     }
 }
 
@@ -130,8 +93,7 @@ impl CollisionWorld for GridWorld {
     fn block_physics(&self, x: i32, y: i32, z: i32) -> BlockPhysics {
         self.blocks
             .get(&(x, y, z))
-            .copied()
-            .unwrap_or(BlockPhysics::AIR)
+            .map_or(BlockPhysics::AIR, |(physics, _)| *physics)
     }
 
     fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
@@ -142,14 +104,10 @@ impl CollisionWorld for GridWorld {
         (-8..=8).contains(&chunk_x) && (-8..=8).contains(&chunk_z)
     }
 
-    fn fluid_state(&self, x: i32, y: i32, z: i32) -> mako_physics_v774::FluidState {
-        use mako_physics_v774::FluidState;
-        if self.block_physics(x, y, z).kind != BlockKind::Water {
-            return FluidState::NONE;
-        }
-        self.levels
+    fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
+        self.blocks
             .get(&(x, y, z))
-            .map_or(FluidState::SOURCE, |level| FluidState::from_level(*level))
+            .map_or(FluidState::NONE, |(_, fluid)| *fluid)
     }
 }
 

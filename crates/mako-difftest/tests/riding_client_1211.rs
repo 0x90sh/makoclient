@@ -2,15 +2,13 @@
 //! entity store, `LocalPlayer` runs every tick, and what it sends is compared with what the real
 //! client sent. Traces come from `tools/oracle-1211`.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use mako_client_v774::v774_player::{LocalPlayer, Outgoing};
-use mako_physics_v774::{
-    Aabb, BlockKind, BlockPhysics, CollisionWorld, FluidState, Input, MovePacket,
-};
+use mako_physics_v774::{Aabb, BlockPhysics, CollisionWorld, FluidState, Input, MovePacket};
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::clientbound::{
     MoveEntityPos, MoveEntityPosRot, MoveEntityRot, RotateHead, SetEntityMotion, SetPassengers,
@@ -22,6 +20,8 @@ use mako_protocol::v774::play::clientbound::SyncPosition;
 use mako_protocol::v774::slot::clientbound::SetEquipment;
 use mako_world_v774::{Dimension, World};
 use serde_json::Value;
+
+mod scene_blocks;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
@@ -76,49 +76,14 @@ fn unhex(text: &str) -> Result<Vec<u8>> {
         .collect()
 }
 
-fn physics_of(state: &str) -> Result<BlockPhysics> {
-    let name = state.split('[').next().unwrap_or(state);
-    let short = name
-        .strip_prefix("minecraft:")
-        .ok_or("state needs minecraft:")?;
-    let kind = |kind| BlockPhysics {
-        kind,
-        ..BlockPhysics::AIR
-    };
-    let solid = |kind, friction, speed_factor, jump_factor| BlockPhysics {
-        kind,
-        friction,
-        speed_factor,
-        jump_factor,
-        ..BlockPhysics::SOLID
-    };
-    Ok(match short {
-        "air" => BlockPhysics::AIR,
-        "stone" => BlockPhysics::SOLID,
-        "water" => kind(BlockKind::Water),
-        "lava" => kind(BlockKind::Lava),
-        "cobweb" => kind(BlockKind::Cobweb),
-        "soul_sand" => solid(BlockKind::SoulSand, 0.6, 0.4, 1.0),
-        "honey_block" => solid(BlockKind::Honey, 0.6, 0.4, 0.5),
-        "slime_block" => solid(BlockKind::Slime, 0.8, 1.0, 1.0),
-        "blue_ice" => solid(BlockKind::BlueIce, 0.989, 1.0, 1.0),
-        "magma_block" => BlockPhysics::SOLID,
-        "bubble_column" if state.contains("drag=true") => kind(BlockKind::BubbleColumnDown),
-        "bubble_column" => kind(BlockKind::BubbleColumnUp),
-        other => return Err(format!("unsupported block state {other}").into()),
-    })
-}
-
 struct Grid {
-    blocks: std::collections::HashMap<(i32, i32, i32), BlockPhysics>,
-    levels: std::collections::HashMap<(i32, i32, i32), u8>,
+    blocks: HashMap<(i32, i32, i32), (BlockPhysics, FluidState)>,
 }
 
 impl Grid {
     fn from_scenario(scenario: &Value) -> Result<Self> {
         let mut grid = Self {
-            blocks: std::collections::HashMap::new(),
-            levels: std::collections::HashMap::new(),
+            blocks: HashMap::new(),
         };
         for b in scenario["blocks"].as_array().ok_or("blocks")? {
             let corner = |key: &str| -> Result<[i32; 3]> {
@@ -127,19 +92,11 @@ impl Grid {
             };
             let (from, to) = (corner("from")?, corner("to")?);
             let state = b["state"].as_str().ok_or("state")?;
-            let physics = physics_of(state)?;
-            let level = state
-                .split("level=")
-                .nth(1)
-                .and_then(|rest| rest.trim_end_matches(']').parse::<u8>().ok());
+            let seen = scene_blocks::seen(state)?;
             for x in from[0]..=to[0] {
                 for y in from[1]..=to[1] {
                     for z in from[2]..=to[2] {
-                        grid.blocks.insert((x, y, z), physics);
-                        match level {
-                            Some(level) => grid.levels.insert((x, y, z), level),
-                            None => grid.levels.remove(&(x, y, z)),
-                        };
+                        grid.blocks.insert((x, y, z), seen);
                     }
                 }
             }
@@ -152,8 +109,7 @@ impl CollisionWorld for Grid {
     fn block_physics(&self, x: i32, y: i32, z: i32) -> BlockPhysics {
         self.blocks
             .get(&(x, y, z))
-            .copied()
-            .unwrap_or(BlockPhysics::AIR)
+            .map_or(BlockPhysics::AIR, |(physics, _)| *physics)
     }
 
     fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
@@ -161,13 +117,9 @@ impl CollisionWorld for Grid {
     }
 
     fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
-        match self.block_physics(x, y, z).kind {
-            BlockKind::Water | BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown => self
-                .levels
-                .get(&(x, y, z))
-                .map_or(FluidState::SOURCE, |level| FluidState::from_level(*level)),
-            _ => FluidState::NONE,
-        }
+        self.blocks
+            .get(&(x, y, z))
+            .map_or(FluidState::NONE, |(_, fluid)| *fluid)
     }
 
     fn is_loaded(&self, _: i32, _: i32) -> bool {
