@@ -1839,6 +1839,16 @@ impl Shots {
         self.hold_player && !self.started
     }
 
+    /// How long this frame is for what eases over seconds in the scene, of `dt` seconds: until the
+    /// first step long enough to settle, and nothing while a picture is saved.
+    pub fn easing_time(&self, dt: f32) -> f32 {
+        match (self.started, self.waiting_for_shot) {
+            (false, _) => 60.0,
+            (true, true) => 0.0,
+            (true, false) => dt,
+        }
+    }
+
     /// The join happened: the countdown to the first tick starts.
     pub fn joined(&mut self, name: &str) {
         self.joined_at.get_or_insert_with(Instant::now);
