@@ -1853,6 +1853,7 @@ impl Mobs {
             mob.gear = Some(gear);
             out.broadcast.extend(mob.equipment_payload());
         }
+        self.take_seat(mob);
         mob.age += 1;
         mob.hurt_time = mob.hurt_time.saturating_sub(1);
         if mob.is_dead() {

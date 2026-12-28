@@ -3,7 +3,7 @@
 //! How often, the experience and the disc are from the Wiki (Chicken Jockey) and fit the real
 //! server: of 2,171 baby zombies 115 brought a chicken along, and all 23 that a player killed left
 //! the disc. Seat, speed and the order of the packets are from `1.21.11-mob-gear-2` (Oracle run
-//! 52342336122).
+//! 52342336122), the fall and the reach from `1.21.11-mob-gear-3` (52352841633).
 
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::clientbound::SetPassengers;
@@ -63,6 +63,13 @@ impl Mobs {
     }
 
     pub(super) fn mount(&mut self, rider: i32, steed: i32, out: &mut MobOutput) {
+        // The chicken steps first, its rider hits from where that brought it.
+        let place = |id| self.list.iter().position(|mob| mob.id == id);
+        if let (Some(above), Some(below)) = (place(rider), place(steed))
+            && above < below
+        {
+            self.list.swap(above, below);
+        }
         for mob in &mut self.list {
             if mob.id == rider {
                 mob.jockey.steed = Some(steed);
@@ -87,10 +94,20 @@ impl Mobs {
         let Some(steed) = mob.jockey.steed else {
             return false;
         };
-        if let Some(chicken) = self.list.iter_mut().find(|other| other.id == steed) {
+        // In the air it does not set out (`1.21.11-mob-gear-3/d_jockey`, dropped from 12 blocks).
+        if let Some(chicken) = self.list.iter_mut().find(|other| other.id == steed)
+            && chicken.on_ground
+        {
             chicken.jockey.towards = intent.walk_to.map(|(to, _)| to);
         }
         true
+    }
+
+    pub(super) fn take_seat(&self, mob: &mut Mob) {
+        let steed = mob.jockey.steed;
+        if let Some(steed) = steed.and_then(|id| self.list.iter().find(|other| other.id == id)) {
+            mob.position = steed.seat();
+        }
     }
 
     /// After all have moved: riders go along, and whoever lost the other is on its own again.
@@ -212,11 +229,44 @@ mod tests {
             }
             before = chicken[2];
             if !out.hits.is_empty() {
-                assert!(tick > 90, "{tick}");
+                // The packets of the three real first blows leave the chicken 1.22, 1.23 and 1.30
+                // blocks from the player, one step after 1.36 to 1.43.
+                let distance = chicken[2] - 0.5;
+                assert!((1.19..1.33).contains(&distance), "tick {tick}: {distance}");
                 return;
             }
         }
         panic!("never hit");
+    }
+
+    /// `1.21.11-mob-gear-3/d_jockey`, ticks 311 to 419 (Oracle run 52352841633): 12 blocks down in 108
+    /// ticks, at last 0.1142 a tick, straight down and without harm.
+    #[test]
+    fn a_jockey_flutters_straight_down() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        let (rider, steed) = jockey(&mut mobs, [0.5, ground + 12.0, 12.5]);
+        let players = [player([0.5, ground, 0.5])];
+        let mut height = 12.0;
+        for tick in 1..200 {
+            fx.tick(&mut mobs, &players, 18_000, &mut MobOutput::default());
+            let [x, y, z] = mobs.get(steed).unwrap().position;
+            let above = y - ground;
+            if above > 0.0 {
+                assert_eq!((x, z), (0.5, 12.5), "tick {tick}");
+            }
+            if (60..90).contains(&tick) {
+                assert!((height - above - 0.1142).abs() < 1e-3, "{}", height - above);
+            }
+            if above <= 0.0 {
+                assert!((106..=111).contains(&tick), "{tick}");
+                assert_eq!(mobs.get(rider).unwrap().health, 20.0);
+                return;
+            }
+            height = above;
+        }
+        panic!("never lands");
     }
 
     #[test]
@@ -262,7 +312,7 @@ mod tests {
             let baby = Husbandry::wild(0, true);
             mobs.spawn_with(MobKind::Zombie, [0.5, 64.0, 0.5], 0.0, baby, false);
             mobs.maybe_ride(&mut MobOutput::default());
-            ridden += usize::from(mobs.list[0].jockey.steed.is_some());
+            ridden += usize::from(mobs.list.len() == 2);
             mobs.list.clear();
         }
         let ours = ridden as f64 / BABIES as f64 * 2171.0;
@@ -299,6 +349,7 @@ mod tests {
         let saved: SavedMobsV774 = mobs.to_saved(&items);
         let mut back = quiet();
         back.restore(&saved, &items);
+        assert_eq!(back.list[0].kind, MobKind::Chicken);
         let chicken = &back.list[0].jockey;
         assert_eq!(chicken.rider, Some(back.list[1].id));
         assert_eq!(back.list[1].jockey.steed, Some(back.list[0].id));
