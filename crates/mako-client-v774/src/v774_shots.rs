@@ -4269,10 +4269,17 @@ impl Shots {
                 for (id, _, kind, tags) in &self.summoned {
                     if tags.iter().any(|t| t == tag) {
                         let value = match &value {
-                            // A horse's own flags.
+                            // Until when a bee or a wolf is angry.
+                            EntityDataValue::Int(end)
+                                if index == 18 && kind.ends_with("bee")
+                                    || index == 21 && kind.ends_with("wolf") =>
+                            {
+                                EntityDataValue::Long(i64::from(*end))
+                            }
+                            // The own flags of a horse and of a bee.
                             EntityDataValue::Int(flags)
                                 if index == 17
-                                    && ["horse", "donkey", "mule"]
+                                    && ["horse", "donkey", "mule", "bee"]
                                         .iter()
                                         .any(|name| kind.ends_with(name)) =>
                             {
@@ -7205,7 +7212,7 @@ fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
                 out.push(entry(20, EntityDataValue::Int(collar.unwrap_or(14))));
             }
             if line.contains("AngerTime:") {
-                out.push(entry(21, EntityDataValue::Long(600)));
+                out.push(entry(21, EntityDataValue::Long(i64::MAX)));
             }
         }
         "minecraft:fox" => {
