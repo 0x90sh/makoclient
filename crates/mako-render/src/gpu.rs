@@ -2064,6 +2064,12 @@ impl Renderer {
         true
     }
 
+    /// Writes a glint map of the icon in `slot` ([`crate::v774::IconGlint::Faces`]).
+    pub fn set_glint_map(&self, slot: u16, map: usize, image: &Image) -> bool {
+        self.ui_renderer
+            .set_glint_map(&self.queue, slot, map, &image.rgba)
+    }
+
     pub fn set_server_icon(&self, slot: u16, image: &Image) -> bool {
         image.width == image.height
             && (image.width == ICON_SIZE || image.width == 2 * ICON_SIZE)

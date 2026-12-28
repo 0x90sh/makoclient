@@ -63,7 +63,7 @@ pub use entities::{
 };
 pub use flames::{FLAME_TEX_SIZE, fire_immune, flame_quads, layer_count};
 pub use ghast_nautilus::{drop_lower_lip, state_model};
-pub use glint_sprites::{GlintSprites, SpritePlace};
+pub use glint_sprites::{GlintSprites, IconGlint, SpritePlace};
 pub use mesher::{
     CornerLight, DEFAULT_BIOME_BLEND, LoneBlockLight, MesherV774, SideLights, mesh_column, tint_rgb,
 };

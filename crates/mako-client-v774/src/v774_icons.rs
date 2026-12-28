@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use mako_assets::{
     Image, MISSING_MODEL, decode_png, is_model_texture, look_parts, missing_texture,
 };
-use mako_render::ui::{ICON_SIZE, ICON_SLOTS};
+use mako_render::ui::{GLINT_MAPS, ICON_SIZE, ICON_SLOTS};
 use mako_render::v774::block_entities::{
     DOWN, DRAGON_TEXTURE, EAST, NORTH, SOUTH, ShapeQuad, UP, WEST, banner_item_quads, shape_of,
     skull_of, worn_dragon_quads, worn_skull_quads,
@@ -21,7 +21,7 @@ use mako_render::v774::block_entities::{
 use mako_render::v774::block_things::{
     POT_FACING, POT_OPPOSITE, POT_TILE, pot_base_quads, pot_wall_quad,
 };
-use mako_render::v774::{GlintSprites, MobQuad, SpritePlace, golem_statue};
+use mako_render::v774::{GlintSprites, IconGlint, MobQuad, SpritePlace, golem_statue};
 use serde_json::Value;
 
 use crate::v774_special_items::{CLOTH, Special};
@@ -457,6 +457,8 @@ struct Patch {
     uv: [f32; 4],
     /// Clockwise quarter turns of the texture on the face (the face's `rotation` / 90).
     turns: u8,
+    /// The texture's name.
+    texture: String,
     image: Image,
     tint: u32,
     shade: f32,
@@ -474,52 +476,87 @@ fn turn_st(turns: u8, s: f32, t: f32) -> (f32, f32) {
     }
 }
 
-fn fill_patch(canvas: &mut Canvas, depth: &mut [f32], patch: &Patch) {
-    let det = patch.u[0] * patch.v[1] - patch.u[1] * patch.v[0];
-    if det.abs() < 1e-4 {
-        return;
-    }
-    let min_x = [0.0, patch.u[0], patch.v[0], patch.u[0] + patch.v[0]]
-        .iter()
-        .fold(f32::MAX, |m, d| m.min(patch.origin[0] + d));
-    let max_x = [0.0, patch.u[0], patch.v[0], patch.u[0] + patch.v[0]]
-        .iter()
-        .fold(f32::MIN, |m, d| m.max(patch.origin[0] + d));
-    let min_y = [0.0, patch.u[1], patch.v[1], patch.u[1] + patch.v[1]]
-        .iter()
-        .fold(f32::MAX, |m, d| m.min(patch.origin[1] + d));
-    let max_y = [0.0, patch.u[1], patch.v[1], patch.u[1] + patch.v[1]]
-        .iter()
-        .fold(f32::MIN, |m, d| m.max(patch.origin[1] + d));
-    for y in (min_y.floor().max(0.0) as usize)..=(max_y.ceil().min(SIZE as f32 - 1.0) as usize) {
-        for x in (min_x.floor().max(0.0) as usize)..=(max_x.ceil().min(SIZE as f32 - 1.0) as usize)
-        {
-            let px = x as f32 + 0.5 - patch.origin[0];
-            let py = y as f32 + 0.5 - patch.origin[1];
-            let s = (px * patch.v[1] - py * patch.v[0]) / det;
-            let t = (patch.u[0] * py - patch.u[1] * px) / det;
-            if !(0.0..1.0).contains(&s) || !(0.0..1.0).contains(&t) {
-                continue;
+impl Patch {
+    /// The icon's pixels whose middle lies on the face: their index, the depth there and what the
+    /// texture shows there, 0 to 1 over it.
+    fn pixels(&self, mut each: impl FnMut(usize, f32, [f32; 2])) {
+        let ([ox, oy, oz], u, v) = (self.origin, self.u, self.v);
+        let det = u[0] * v[1] - u[1] * v[0];
+        if det.abs() < 1e-4 {
+            return;
+        }
+        let reach = |axis: usize| {
+            let ends = [0.0, u[axis], v[axis], u[axis] + v[axis]].map(|d| self.origin[axis] + d);
+            let first = ends.into_iter().fold(f32::MAX, f32::min).floor().max(0.0);
+            let last = ends.into_iter().fold(f32::MIN, f32::max).ceil();
+            first as usize..=last.min(SIZE as f32 - 1.0) as usize
+        };
+        for y in reach(1) {
+            for x in reach(0) {
+                let (px, py) = (x as f32 + 0.5 - ox, y as f32 + 0.5 - oy);
+                let s = (px * v[1] - py * v[0]) / det;
+                let t = (u[0] * py - u[1] * px) / det;
+                if !(0.0..1.0).contains(&s) || !(0.0..1.0).contains(&t) {
+                    continue;
+                }
+                let (ts, tt) = turn_st(self.turns, s, t);
+                let [u0, v0, u1, v1] = self.uv;
+                let at = [(u0 + ts * (u1 - u0)) / 16.0, (v0 + tt * (v1 - v0)) / 16.0];
+                let z = oz + s * u[2] + t * v[2];
+                each(y * SIZE + x, z, at.map(|c| c.clamp(0.0, 0.999)));
             }
-            let z = patch.origin[2] + s * patch.u[2] + t * patch.v[2];
-            let at = y * SIZE + x;
-            if z < depth[at] {
-                continue;
-            }
-            let (ts, tt) = turn_st(patch.turns, s, t);
-            let u = (patch.uv[0] + ts * (patch.uv[2] - patch.uv[0])) / 16.0;
-            let v = (patch.uv[1] + tt * (patch.uv[3] - patch.uv[1])) / 16.0;
-            let pixel = sample(&patch.image, u.clamp(0.0, 0.999), v.clamp(0.0, 0.999));
-            if pixel[3] < 26 {
-                continue;
-            }
-            depth[at] = z;
-            if pixel[3] == 255 {
-                canvas.rgba[at * 4..at * 4 + 4].fill(0);
-            }
-            canvas.over(x, y, modulate(pixel, patch.tint, patch.shade));
         }
     }
+}
+
+fn fill_patch(canvas: &mut Canvas, depth: &mut [f32], patch: &Patch) {
+    patch.pixels(|at, z, [u, v]| {
+        if z < depth[at] {
+            return;
+        }
+        let pixel = sample(&patch.image, u, v);
+        if pixel[3] < 26 {
+            return;
+        }
+        depth[at] = z;
+        if pixel[3] == 255 {
+            canvas.rgba[at * 4..at * 4 + 4].fill(0);
+        }
+        let shown = modulate(pixel, patch.tint, patch.shade);
+        canvas.over(at % SIZE, at / SIZE, shown);
+    });
+}
+
+/// How far two faces may lie apart, in blocks, and still both show their glint.
+const SAME_DEPTH: f32 = 1e-4;
+
+/// Where the glint lies on each pixel of a block model's icon ([`IconGlint::Faces`]). It follows the
+/// face's texture in the block atlas. Clear pixels show none, but where a face is drawn, every other
+/// face at the same depth adds its own, even with a clear pixel: the side of a grass block shows the
+/// glint of the dirt and of the green on it (oracle run 52348848430).
+fn glint_maps(patches: &[Patch], place: impl Fn(&str) -> Option<SpritePlace>) -> Vec<Image> {
+    let (mut canvas, mut depth) = (Canvas::new(), vec![f32::MIN; SIZE * SIZE]);
+    for patch in patches {
+        fill_patch(&mut canvas, &mut depth, patch);
+    }
+    let mut maps: Vec<Canvas> = Vec::new();
+    let mut shown = vec![0; SIZE * SIZE];
+    for patch in patches {
+        let Some(place) = place(&patch.texture) else {
+            continue;
+        };
+        patch.pixels(|at, z, point| {
+            if (z - depth[at]).abs() > SAME_DEPTH || shown[at] == GLINT_MAPS {
+                return;
+            }
+            if maps.len() == shown[at] {
+                maps.push(Canvas::new());
+            }
+            maps[shown[at]].rgba[at * 4..at * 4 + 4].copy_from_slice(&place.map_texel(point));
+            shown[at] += 1;
+        });
+    }
+    maps.into_iter().map(Canvas::into_image).collect()
 }
 
 /// Draws the model's elements the way the GUI does: the `display.gui` turn, an orthographic
@@ -529,12 +566,24 @@ fn draw_elements(
     read: &mut Reader,
     model: &Model,
     tints: &[Value],
-    // Takes the place of every texture: a head's own skin, the cloth of a banner or shield.
     skin: Option<&Image>,
 ) -> Option<()> {
-    if model.elements.is_empty() {
-        return None;
+    let patches = faces(read, model, tints, skin);
+    let mut depth = vec![f32::MIN; SIZE * SIZE];
+    for patch in &patches {
+        fill_patch(canvas, &mut depth, patch);
     }
+    (!patches.is_empty()).then_some(())
+}
+
+/// The faces that [`draw_elements`] draws, in their order.
+fn faces(
+    read: &mut Reader,
+    model: &Model,
+    tints: &[Value],
+    // Takes the place of every texture: a head's own skin, the cloth of a banner or shield.
+    skin: Option<&Image>,
+) -> Vec<Patch> {
     let gui = model.gui.unwrap_or(BLOCK_GUI);
     let to_view = |p: Vec3| -> Vec3 {
         // Model units to blocks around the middle, then the display transform.
@@ -557,7 +606,6 @@ fn draw_elements(
         let v = rotate_y(v, gui.rotation[1]);
         rotate_x(v, gui.rotation[0])
     };
-    let mut depth = vec![f32::MIN; SIZE * SIZE];
     let mut patches = Vec::new();
     for element in &model.elements {
         let corner = |key: &str| -> Option<Vec3> {
@@ -670,6 +718,7 @@ fn draw_elements(
                 v: [sc[0] - sa[0], sc[1] - sa[1], sc[2] - sa[2]],
                 uv,
                 turns,
+                texture: named(texture),
                 image,
                 tint,
                 shade,
@@ -689,10 +738,7 @@ fn draw_elements(
         let middle = |patch: &Patch| patch.origin[2] + (patch.u[2] + patch.v[2]) / 2.0;
         patches.sort_by(|a, b| middle(a).total_cmp(&middle(b)));
     }
-    for patch in &patches {
-        fill_patch(canvas, &mut depth, patch);
-    }
-    (!patches.is_empty()).then_some(())
+    patches
 }
 
 fn draw_layers(
@@ -1165,23 +1211,34 @@ fn build_state_icon(read: &mut Reader, item: &str, (key, value): (&str, &str)) -
     draw_model(read, &model, &tints)
 }
 
-/// The textures (`minecraft:item/apple`) a flat icon is made of, bottom one first; none for the
-/// icon of a block model. `item` may be the key of an icon drawn in another way: a texture of its
-/// own (`item/clock_05`) or an item with something after a `|`.
-fn flat_layers(read: &mut Reader, item: &str) -> Vec<String> {
+/// What the icon `item` is made of. `item` may be the key of an icon drawn in another way: a texture
+/// of its own (`item/clock_05`) or an item with something after a `|`.
+fn parts_of(read: &mut Reader, item: &str) -> Parts {
     if item.starts_with("item/") {
-        return vec![format!("minecraft:{item}")];
+        return Parts::Flat(vec![format!("minecraft:{item}")]);
     }
-    if let Some(parts) = look_parts(item) {
-        return parts
-            .flat_map(|(model, _)| layers_of(read, model))
-            .collect();
+    let models = match look_parts(item) {
+        Some(parts) => parts.map(|(model, _)| model.to_string()).collect(),
+        None => match model_of(read, item) {
+            Some(model) => vec![model],
+            None => return Parts::Special,
+        },
+    };
+    let layers: Vec<_> = models.iter().flat_map(|id| layers_of(read, id)).collect();
+    if layers.is_empty() {
+        Parts::Models(models)
+    } else {
+        Parts::Flat(layers)
     }
+}
+
+/// The model of an item, `None` for one that is drawn like a block entity.
+fn model_of(read: &mut Reader, item: &str) -> Option<String> {
     let item = item.split('|').next().unwrap_or(item);
     let definition = read_json(read, &asset_path(item, "items", "json"));
     let node = definition.as_ref().and_then(|json| json.get("model"));
     if crate::v774_special_items::special(&mut |path| read(path), item).is_some() {
-        return Vec::new();
+        return None;
     }
     let id = node.and_then(pick_model).map_or_else(
         || {
@@ -1192,7 +1249,16 @@ fn flat_layers(read: &mut Reader, item: &str) -> Vec<String> {
         },
         |(id, _)| id,
     );
-    layers_of(read, &id)
+    Some(id)
+}
+
+/// A texture's name with its namespace, as the atlases list it.
+fn named(texture: &str) -> String {
+    if texture.contains(':') {
+        texture.to_string()
+    } else {
+        format!("minecraft:{texture}")
+    }
 }
 
 /// The textures of a flat model, bottom one first; none for another one.
@@ -1202,13 +1268,7 @@ fn layers_of(read: &mut Reader, model: &str) -> Vec<String> {
     };
     (0..)
         .map_while(|index| model.texture(model.textures.get(&format!("layer{index}"))?))
-        .map(|name| {
-            if name.contains(':') {
-                name.to_string()
-            } else {
-                format!("minecraft:{name}")
-            }
-        })
+        .map(named)
         .collect()
 }
 
@@ -1218,7 +1278,7 @@ fn with_layers(
     make: impl FnOnce(&mut Reader) -> Option<Image>,
 ) -> Option<Built> {
     let image = make(read)?;
-    Some((image, flat_layers(read, item)))
+    Some((image, parts_of(read, item)))
 }
 
 /// [`build_icon`] with the first tint replaced by `tint` (a potion's liquid colour).
@@ -1338,8 +1398,18 @@ const MAX_PENDING: usize = 256;
 /// Plain icons a frame paints for looks that wait, whatever it has spent.
 const STAND_INS: usize = 8;
 
-/// An icon and the textures it is made of ([`flat_layers`]).
-type Built = (Image, Vec<String>);
+/// What an icon is made of, for its glint.
+enum Parts {
+    /// The textures (`minecraft:item/apple`) of a flat icon, bottom one first.
+    Flat(Vec<String>),
+    /// Block models.
+    Models(Vec<String>),
+    /// A chest, a bed, a head: something the game draws like a block entity.
+    Special,
+}
+
+/// An icon and what it is made of ([`parts_of`]).
+type Built = (Image, Parts);
 
 /// Paints an icon from the game's files, on the thread or in the frame.
 pub type Painter = Box<dyn FnOnce(&mut Reader) -> Option<Image> + Send>;
@@ -1431,9 +1501,8 @@ pub struct ItemIcons {
     /// The look each place showed last, and when.
     shown: HashMap<Place, (String, u64)>,
     glint: Arc<GlintSprites>,
-    /// Atlas slots filled since the last frame, with where each layer of the icon lies in the
-    /// game's atlas.
-    pub placed: Vec<(u16, Vec<SpritePlace>)>,
+    /// Atlas slots filled since the last frame, with what their icon shows of the glint.
+    pub placed: Vec<(u16, IconGlint)>,
 }
 
 impl ItemIcons {
@@ -1712,7 +1781,7 @@ impl ItemIcons {
         if let (Some(start), Some(spread)) = (start, &mut self.spread) {
             spread.spent += start.elapsed();
         }
-        let Some((image, layers)) = made else {
+        let Some((image, parts)) = made else {
             self.entries.insert(item.to_string(), Entry::Missing);
             return None;
         };
@@ -1721,12 +1790,36 @@ impl ItemIcons {
             self.entries.insert(item.to_string(), Entry::Missing);
             return None;
         }
-        let places = layers.iter().filter_map(|name| self.glint.place(name));
-        self.placed.push((slot, places.collect()));
+        let glint = match parts {
+            Parts::Flat(layers) => {
+                let places = layers.iter().filter_map(|name| self.glint.place(name));
+                IconGlint::Flat(places.collect())
+            }
+            Parts::Models(_) => IconGlint::Faces(0),
+            Parts::Special => IconGlint::None,
+        };
+        self.placed.push((slot, glint));
         self.owners[usize::from(slot)] = Some(item.to_string());
         self.last_used[usize::from(slot)] = self.frame;
         self.entries.insert(item.to_string(), Entry::Slot(slot));
         Some(slot)
+    }
+
+    /// The glint maps of the block model whose icon is in `slot` ([`IconGlint::Faces`]).
+    pub fn glint_maps(&mut self, slot: u16) -> Vec<Image> {
+        let Some(Some(item)) = self.owners.get(usize::from(slot)) else {
+            return Vec::new();
+        };
+        let Parts::Models(models) = parts_of(&mut self.read, item) else {
+            return Vec::new();
+        };
+        let mut patches = Vec::new();
+        for id in &models {
+            if let Some(model) = resolve_model(&mut self.read, id, 0) {
+                patches.extend(faces(&mut self.read, &model, &[], None));
+            }
+        }
+        glint_maps(&patches, |texture| self.glint.place(texture))
     }
 
     fn claim(&mut self) -> Option<u16> {

@@ -23,6 +23,7 @@ struct Screen {
 @group(0) @binding(10) var capes: texture_2d<f32>;
 @group(0) @binding(11) var cells: texture_2d<f32>;
 @group(0) @binding(12) var large_icons: texture_2d<f32>;
+@group(0) @binding(13) var glint_maps: texture_2d<f32>;
 
 // The same as in `ui/quad.rs`.
 const FLAT: u32 = 0u;
@@ -37,6 +38,7 @@ const BLUR: u32 = 8u;
 const SOFT: u32 = 9u;
 const GLINT: u32 = 10u;
 const ICON_GLINT: u32 = 11u;
+const MAP_GLINT: u32 = 12u;
 const KIND: u32 = 255u;
 const ROUND: u32 = 256u;
 const FREE: u32 = 512u;
@@ -269,6 +271,18 @@ fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
             return vec4<f32>(0.0, 0.0, 0.0, 0.0);
         }
         return vec4<f32>(glint_color(v.uv_local.zw, v.shape.rgb), 0.0);
+    }
+    if (kind == MAP_GLINT) {
+        // A texel holds where its pixel of the icon lies in the glint picture: two bytes across, two down.
+        let bytes = round(textureLoad(glint_maps, vec2<i32>(v.uv_local.xy), 0) * 255.0);
+        let steps = bytes.xz + bytes.yw * 256.0;
+        if (all(steps == vec2<f32>(0.0, 0.0))) {
+            return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+        }
+        let tiles = steps / GLINT_STEPS;
+        let place = screen.item_glint + screen.item_glint_sides.xy * tiles.x + screen.item_glint_sides.zw * tiles.y;
+        let shine = textureSampleLevel(glint, repeat_sampler, place, 0.0).rgb * v.color.rgb;
+        return vec4<f32>(shine * shine, 0.0);
     }
     // The glint over a 1.21.11 icon, masked by the icon's own alpha: the quad's colour is the Glint Strength, and the
     // product of the texel with itself is added to the icon.

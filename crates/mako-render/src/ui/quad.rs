@@ -27,6 +27,8 @@ pub(super) const SOFT: u32 = 9;
 pub(super) const GLINT: u32 = 10;
 /// The 1.21.11 glint over an icon.
 pub(super) const ICON_GLINT: u32 = 11;
+/// The 1.21.11 glint over an icon that has a glint map.
+pub(super) const MAP_GLINT: u32 = 12;
 const KIND: u32 = 0xff;
 
 /// A picture with rounded corners, their radius in `extra`.
@@ -46,7 +48,7 @@ pub(super) const SHAPE_PAD: f32 = 1.0;
 const MASK_STEPS: f32 = 8.0;
 const COLOR_STEPS: f32 = 65535.0;
 /// Parts of a tile that an icon's place under the glint is stored in. Every texel of an atlas is a whole number of them.
-const GLINT_STEPS: f32 = 8192.0;
+pub(crate) const GLINT_STEPS: f32 = 8192.0;
 
 pub(super) type PackedColor = [u16; 4];
 
@@ -220,7 +222,7 @@ impl Quad {
     pub(super) fn sample(&self, index: usize) -> [f32; 2] {
         if !matches!(
             self.kind(),
-            TEXT | SPRITE | ICON | SMOOTH_TEXT | THEME | CAPE | ICON_GLINT
+            TEXT | SPRITE | ICON | SMOOTH_TEXT | THEME | CAPE | ICON_GLINT | MAP_GLINT
         ) {
             return [0.0; 2];
         }
@@ -327,6 +329,7 @@ mod tests {
             ("SOFT", SOFT),
             ("GLINT", GLINT),
             ("ICON_GLINT", ICON_GLINT),
+            ("MAP_GLINT", MAP_GLINT),
             ("KIND", KIND),
             ("ROUND", ROUND),
             ("FREE", FREE),

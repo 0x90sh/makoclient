@@ -43,7 +43,7 @@ use mako_render::v774::biome_tint;
 use mako_render::v774::end_flash::{self, EndFlash};
 use mako_render::v774::fog::{END_COLOR, FogMedium, Sight, rain_range};
 use mako_render::v774::sky_light::{DimensionLight, sky_darkening};
-use mako_render::v774::{GlintClock, MesherV774, ModelSetV774, TintKind, tint_rgb};
+use mako_render::v774::{GlintClock, IconGlint, MesherV774, ModelSetV774, TintKind, tint_rgb};
 use mako_render::{
     Camera, CloudSettings, DayClock, EarlyGpu, Renderer, SkyState, TerrainSettings, WeatherView,
 };
@@ -216,6 +216,8 @@ const SIDES: [[i32; 3]; 6] = [
     [0, 0, 1],
 ];
 const MAX_EVENTS_PER_FRAME: usize = 512;
+/// Block icons that get the places of their glint in one frame.
+const GLINTS_PER_FRAME: usize = 4;
 // A hair under 90: `90f32.to_radians()` is past a quarter turn, which would point the flat part of
 // `Camera::forward` backwards for everything that takes a right hand side from it.
 const MAX_PITCH_DEGREES: f32 = 89.999;
@@ -7652,14 +7654,25 @@ impl Game {
                 menu_open,
             );
             let starfield = gfx.renderer.has_starfield() && self.loading.shows_starfield();
+            for (slot, glint) in self.assets.icons.placed.drain(..) {
+                gfx.renderer.ui_mut().set_icon_glint(slot, glint);
+            }
+            for slot in gfx.renderer.ui_mut().take_wanted_glints(GLINTS_PER_FRAME) {
+                let maps = self.assets.icons.glint_maps(slot);
+                for (index, map) in maps.iter().enumerate() {
+                    gfx.renderer.set_glint_map(slot, index, map);
+                }
+                let glint = match maps.len() {
+                    0 => IconGlint::None,
+                    count => IconGlint::Faces(count as u8),
+                };
+                gfx.renderer.ui_mut().set_icon_glint(slot, glint);
+            }
             let ui = gfx.renderer.ui_mut();
             ui.begin(width, height, scale);
             ui.set_icon_nudge(ICON_NUDGE);
             ui.set_glint_time(self.glint_seconds);
             ui.set_item_glint(glint, glint_strength);
-            for (slot, layers) in self.assets.icons.placed.drain(..) {
-                ui.set_icon_glint(slot, layers);
-            }
             if let Some(worlds) = &self.worlds {
                 let cursor = (
                     self.cursor.0 / scale.max(1.0),

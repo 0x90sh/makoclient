@@ -82,6 +82,14 @@ const CAPE_FACE: (u32, u32) = crate::entities::HD_CAPE_FRONT;
 const CAPE_SLOTS: u32 = crate::entities::HD_CAPES as u32;
 const GLINT_SIZE: u32 = mako_assets::GLINT_SIZE;
 const ICON_SHEET: (u32, u32) = (ICON_COLS * ICON_CELL, ICON_ROWS * ICON_CELL);
+/// Glint maps an icon can have: a pixel shows the glint of every face that lies there, like the two on
+/// the side of a grass block.
+pub const GLINT_MAPS: usize = 2;
+const GLINT_MAP_COLS: u32 = 16;
+const GLINT_MAP_SHEET: (u32, u32) = (
+    GLINT_MAP_COLS * ICON_SIZE,
+    (ICON_COLS * ICON_ROWS * GLINT_MAPS as u32).div_ceil(GLINT_MAP_COLS) * ICON_SIZE,
+);
 const GLYPH_PADDING: u32 = 1;
 const GLYPH_COLUMNS: u32 = GUI_WIDTH / mako_assets::GLYPH_CELL;
 const GLYPH_SLOTS: u32 = GLYPH_COLUMNS * mako_assets::GUI_GLYPH_ROWS;
@@ -97,6 +105,9 @@ mod lazy_texture;
 mod mc_text;
 mod quad;
 mod retained;
+pub(crate) use quad::GLINT_STEPS;
+
+use crate::v774::IconGlint;
 use glyph_table::GlyphTable;
 use glyph_uploads::GlyphUploads;
 pub use kept::Kept;
@@ -183,8 +194,10 @@ pub struct Ui {
     glint_tint: Color,
     /// The 1.21.11 item glint's clock and Glint Strength.
     item_glint: (crate::v774::GlintClock, f32),
-    /// Where the texture of each layer of the icon in an atlas slot lies in the game's atlas.
-    icon_glints: HashMap<u16, Vec<crate::v774::SpritePlace>>,
+    /// What the icon in an atlas slot shows of the glint.
+    icon_glints: HashMap<u16, IconGlint>,
+    /// Icons that showed the glint and have no glint maps yet.
+    wanted_glints: Vec<u16>,
     cells: HashMap<u64, u32>,
     cells_full: bool,
     cell_uploads: Vec<GlyphCell>,
@@ -232,6 +245,7 @@ impl Ui {
             glint_tint: VANILLA_GLINT_TINT,
             item_glint: (crate::v774::GlintClock::new(0.0, 0.5), 0.75),
             icon_glints: HashMap::new(),
+            wanted_glints: Vec::new(),
             cells: HashMap::new(),
             cells_full: false,
             cell_uploads: Vec::new(),
@@ -257,9 +271,17 @@ impl Ui {
         self.item_glint = (clock, strength);
     }
 
-    /// Where the layers of the icon in `slot` lie in the game's atlas, for its glint.
-    pub fn set_icon_glint(&mut self, slot: u16, layers: Vec<crate::v774::SpritePlace>) {
-        self.icon_glints.insert(slot, layers);
+    /// What the icon in `slot` shows of the glint.
+    pub fn set_icon_glint(&mut self, slot: u16, glint: IconGlint) {
+        self.icon_glints.insert(slot, glint);
+    }
+
+    /// The icons that need glint maps ([`IconGlint::Faces`]), at most `most`. The others ask again when
+    /// they are drawn next.
+    pub fn take_wanted_glints(&mut self, most: usize) -> impl Iterator<Item = u16> + use<> {
+        let mut wanted = std::mem::take(&mut self.wanted_glints);
+        wanted.truncate(most);
+        wanted.into_iter()
     }
 
     pub fn set_glint_time(&mut self, seconds: f32) {
@@ -842,7 +864,8 @@ impl Ui {
 
     /// The glint over a 1.21.11 icon-sheet item: the icon's alpha masks it, and the Glint Strength
     /// option scales the glint picture ([`Self::set_item_glint`]). An icon of several layers shows
-    /// the glint of each of them on all its pixels (`1.21.11-shots-glint-atlas`, `layers`).
+    /// the glint of each of them on all its pixels (`1.21.11-shots-glint-atlas`, `layers`). On the icon of
+    /// a block model it lies on each face by the face's own texture (oracle run 52348848430).
     pub fn glint_icon(&mut self, x: f32, y: f32, w: f32, h: f32, slot: u16) {
         let (_, strength) = self.item_glint;
         if w <= 0.0 || h <= 0.0 || slot >= ICON_SLOTS || strength.is_nan() || strength <= 0.0 {
@@ -850,13 +873,37 @@ impl Ui {
         }
         let s = self.scale;
         let rect = [x * s, y * s, (x + w) * s, (y + h) * s];
-        let part = Self::icon_part(slot, 0.0);
         let tint = [strength, strength, strength, 1.0];
+        let maps = match self.icon_glints.get(&slot) {
+            Some(IconGlint::None) => return,
+            Some(IconGlint::Faces(0)) => {
+                if !self.wanted_glints.contains(&slot) {
+                    self.wanted_glints.push(slot);
+                }
+                // A part of the interface that is kept must not be kept without it.
+                self.unfinished = true;
+                return;
+            }
+            Some(IconGlint::Faces(maps)) => usize::from(*maps),
+            _ => 0,
+        };
+        for map in 0..maps.min(GLINT_MAPS) {
+            let [x, y] = glint_map_at(slot, map).map(|at| at as f32);
+            let part = [x, y, x + ICON_SIZE as f32, y + ICON_SIZE as f32];
+            let glint = self.quad_of(quad::MAP_GLINT, rect, tint).picture(part);
+            self.quads.push(glint);
+        }
+        if maps > 0 {
+            return;
+        }
+        let part = Self::icon_part(slot, 0.0);
         let glint = self.quad_of(quad::ICON_GLINT, rect, tint).picture(part);
         let unknown = [crate::v774::SpritePlace::default()];
-        let known = self.icon_glints.get(&slot);
-        let layers = known.filter(|layers| !layers.is_empty());
-        for place in layers.map_or(&unknown[..], Vec::as_slice) {
+        let layers = match self.icon_glints.get(&slot) {
+            Some(IconGlint::Flat(layers)) if !layers.is_empty() => &layers[..],
+            _ => &unknown[..],
+        };
+        for place in layers {
             self.quads.push(glint.under_glint(place));
         }
     }
@@ -1365,6 +1412,8 @@ pub struct UiRenderer {
     theme: wgpu::TextureView,
     icons: LazyTexture,
     capes: LazyTexture,
+    /// Where the pixels of the icons of block models lie under the glint, [`GLINT_MAPS`] for each icon.
+    glint_maps: LazyTexture,
     /// A clear texel, for the textures that hold nothing yet.
     empty: wgpu::TextureView,
     glint: wgpu::Texture,
@@ -1402,7 +1451,7 @@ fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
 
 /// The bindings of the samplers and textures, in the order [`UiRenderer::make_bind_group`] takes them.
 const SAMPLER_BINDINGS: [u32; 3] = [2, 5, 9];
-const TEXTURE_BINDINGS: [u32; 9] = [1, 3, 4, 6, 7, 8, 10, 11, 12];
+const TEXTURE_BINDINGS: [u32; 10] = [1, 3, 4, 6, 7, 8, 10, 11, 12, 13];
 
 impl UiRenderer {
     pub fn new(
@@ -1452,6 +1501,7 @@ impl UiRenderer {
             "ui cape faces",
             (CAPE_FACE.0, CAPE_FACE.1 * CAPE_SLOTS),
         );
+        let glint_maps = LazyTexture::new(device, "ui glint maps", GLINT_MAP_SHEET);
         let glint = device.create_texture_with_data(
             queue,
             &wgpu::TextureDescriptor {
@@ -1530,6 +1580,7 @@ impl UiRenderer {
                 texture_entry(10),
                 texture_entry(11),
                 texture_entry(12),
+                texture_entry(13),
             ],
         });
         let bind_group = Self::make_bind_group(
@@ -1544,6 +1595,7 @@ impl UiRenderer {
                 &theme,
                 &empty,
                 &glint_view,
+                &empty,
                 &empty,
                 &empty,
                 &empty,
@@ -1637,6 +1689,7 @@ impl UiRenderer {
             theme,
             icons,
             capes,
+            glint_maps,
             empty,
             glint,
             glint_view,
@@ -1727,6 +1780,7 @@ impl UiRenderer {
         let view = |texture: &LazyTexture| texture.view().unwrap_or_else(|| self.empty.clone());
         let [gui, cells, large_icons] = self.gui.each_ref().map(view);
         let (icons, capes) = (view(&self.icons), view(&self.capes));
+        let glint_maps = view(&self.glint_maps);
         self.bind_group = Self::make_bind_group(
             device,
             &self.layout,
@@ -1742,6 +1796,7 @@ impl UiRenderer {
                 &capes,
                 &cells,
                 &large_icons,
+                &glint_maps,
             ],
         );
     }
@@ -1873,6 +1928,18 @@ impl UiRenderer {
         true
     }
 
+    /// Writes one of the glint maps of the icon in `slot`.
+    pub fn set_glint_map(&self, queue: &GatedQueue, slot: u16, map: usize, rgba: &[u8]) -> bool {
+        let whole = rgba.len() == (ICON_SIZE * ICON_SIZE * 4) as usize;
+        if slot >= ICON_SLOTS || map >= GLINT_MAPS || !whole {
+            return false;
+        }
+        let [x, y] = glint_map_at(slot, map);
+        self.glint_maps
+            .write(queue, [x, y, ICON_SIZE, ICON_SIZE], rgba);
+        true
+    }
+
     pub fn set_icon(&self, queue: &GatedQueue, slot: u16, rgba: &[u8]) -> bool {
         let doubled;
         let rgba = if rgba.len() == (ICON_SIZE * ICON_SIZE * 4) as usize {
@@ -1931,10 +1998,10 @@ impl UiRenderer {
         ui.uploads.send(queue, &self.atlas);
         self.send_cells(queue, &mut ui.cell_uploads);
         let mut changed = false;
-        for texture in self
-            .gui
-            .iter_mut()
-            .chain([&mut self.icons, &mut self.capes])
+        for texture in
+            self.gui
+                .iter_mut()
+                .chain([&mut self.icons, &mut self.capes, &mut self.glint_maps])
         {
             changed |= texture.take_changed();
         }
@@ -2030,6 +2097,12 @@ impl UiRenderer {
             }
         }
     }
+}
+
+/// The first texel of a glint map in their texture.
+fn glint_map_at(slot: u16, map: usize) -> [u32; 2] {
+    let cell = u32::from(slot) * GLINT_MAPS as u32 + map as u32;
+    [cell % GLINT_MAP_COLS, cell / GLINT_MAP_COLS].map(|at| at * ICON_SIZE)
 }
 
 /// A 64x64 picture as 128x128, every texel four times.
@@ -2236,7 +2309,7 @@ mod tests {
             at: [19.0, 1.0],
             ..place
         };
-        ui.set_icon_glint(5, vec![place, second]);
+        ui.set_icon_glint(5, IconGlint::Flat(vec![place, second]));
         ui.glint_icon(3.0, 4.0, 16.0, 16.0, 5);
         assert_eq!(ui.quads.len(), 2);
         assert!(shown(&ui.quads[0], &place) && shown(&ui.quads[1], &second));
@@ -2248,6 +2321,34 @@ mod tests {
         ui.set_item_glint(clock, f32::NAN);
         ui.glint_icon(0.0, 0.0, 16.0, 16.0, 5);
         assert!(ui.quads.is_empty());
+    }
+
+    /// Oracle run 52348848430: a block's faces have places of their own, a chest has no glint.
+    #[test]
+    fn a_block_icon_asks_for_its_glint_maps_and_a_chest_shows_no_glint() {
+        let mut ui = Ui::new();
+        ui.begin(100, 100, 2.0);
+        ui.set_icon_glint(5, IconGlint::Faces(0));
+        ui.set_icon_glint(6, IconGlint::None);
+        for slot in [5, 6, 5] {
+            ui.glint_icon(3.0, 4.0, 16.0, 16.0, slot);
+        }
+        assert!(ui.quads.is_empty() && ui.unfinished);
+        assert_eq!(ui.take_wanted_glints(4).collect::<Vec<_>>(), [5]);
+        assert_eq!(ui.take_wanted_glints(4).count(), 0);
+        ui.set_icon_glint(5, IconGlint::Faces(2));
+        ui.glint_icon(3.0, 4.0, 16.0, 16.0, 5);
+        let parts: Vec<_> = ui
+            .quads
+            .iter()
+            .map(|q| [q.sample(0), q.sample(2)])
+            .collect();
+        assert_eq!(
+            parts,
+            [[[640.0, 0.0], [704.0, 64.0]], [[704.0, 0.0], [768.0, 64.0]]]
+        );
+        let last = glint_map_at(ICON_SLOTS - 1, GLINT_MAPS - 1).map(|at| at + ICON_SIZE);
+        assert_eq!(last, [GLINT_MAP_SHEET.0, GLINT_MAP_SHEET.1]);
     }
 
     #[test]
