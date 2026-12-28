@@ -1,0 +1,123 @@
+{
+ "name": "cs_bundle_full",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 240
+  }
+ ],
+ "events": [
+  {
+   "tick": 202,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 210,
+   "ui": {
+    "mouse": "move",
+    "x": 16,
+    "y": 92
+   }
+  },
+  {
+   "tick": 214,
+   "ui": {
+    "mouse": "press",
+    "x": 34,
+    "y": 92,
+    "button": 0
+   }
+  },
+  {
+   "tick": 216,
+   "ui": {
+    "mouse": "release",
+    "x": 34,
+    "y": 92,
+    "button": 0
+   }
+  },
+  {
+   "tick": 222,
+   "ui": {
+    "mouse": "press",
+    "x": 16,
+    "y": 92,
+    "button": 0
+   }
+  },
+  {
+   "tick": 224,
+   "ui": {
+    "mouse": "release",
+    "x": 16,
+    "y": 92,
+    "button": 0
+   }
+  },
+  {
+   "tick": 232,
+   "ui": {
+    "mouse": "press",
+    "x": 52,
+    "y": 92,
+    "button": 0
+   }
+  },
+  {
+   "tick": 234,
+   "ui": {
+    "mouse": "release",
+    "x": 52,
+    "y": 92,
+    "button": 0
+   }
+  }
+ ],
+ "loose": true,
+ "received_wire": true,
+ "wire": true,
+ "inventory": [
+  {
+   "slot": 0,
+   "item": "minecraft:bundle",
+   "count": 1,
+   "bundle": [
+    {
+     "slot": 0,
+     "item": "minecraft:stone",
+     "count": 64
+    }
+   ]
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:cobblestone",
+   "count": 40
+  }
+ ]
+}
