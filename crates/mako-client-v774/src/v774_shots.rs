@@ -5137,7 +5137,7 @@ impl Shots {
                         v.next().unwrap_or(0.0),
                     ]
                 });
-                let angle = |degrees: f32| (degrees / 360.0 * 256.0).round() as i32 as i8;
+                let angle = |degrees: f32| (degrees / 360.0 * 256.0).floor() as i32 as i8;
                 let entity_id = self.next_entity_id;
                 self.next_entity_id += 1;
                 self.spawned.push(entity_id);
