@@ -1298,6 +1298,13 @@ fn clash(which: BindRef, other: BindRef, options: &GameOptions) -> bool {
         && (changed(which) || changed(other))
 }
 
+/// The name of a bound key in the player's language, as the controls list shows it.
+pub fn bind_name(bind: Bind, lang: &Lang) -> String {
+    let mut name = String::new();
+    write_bind(bind, lang, &mut name, &mut String::new());
+    name
+}
+
 fn write_bind(bind: Bind, lang: &Lang, out: &mut String, number: &mut String) {
     match bind {
         Bind::None => out.push_str(tr(lang, "key.keyboard.unknown", "Not Bound")),
