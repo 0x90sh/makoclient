@@ -786,6 +786,7 @@ impl EntitiesV774Client {
         let mood = self.motions.mood(entity.id);
         (look.creep, look.ask, look.ram, look.hop) = (mood.creep, mood.ask, mood.ram, mood.hop);
         look.flap = mood.flap;
+        (look.arms, look.tilt, look.roll) = (mood.arms, mood.tilt, mood.roll);
         (look.rears, look.grazes, look.wags) = (mood.rears, mood.grazes, mood.wags);
         look.holds = mood.holds;
         if name == "minecraft:copper_golem" {
@@ -799,7 +800,11 @@ impl EntitiesV774Client {
         let upside_down = super::upside_down(world, entity, name);
         let pose = MobPose {
             position,
-            body_yaw: motion.body_yaw,
+            body_yaw: if matches!(name, "minecraft:squid" | "minecraft:glow_squid") {
+                mood.yaw
+            } else {
+                motion.body_yaw
+            },
             // The head turns the other way on an upside-down body.
             head_yaw: if upside_down {
                 -motion.head_yaw

@@ -186,6 +186,10 @@ pub struct Look {
     /// A fox about to pounce or stuck with its nose in the snow: its body follows its pitch.
     pub dives: bool,
     pub stuck: bool,
+    /// How far a squid spreads its arms, in radians, and how it lies in the water, in degrees.
+    pub arms: f32,
+    pub tilt: f32,
+    pub roll: f32,
     /// How far a stuck fox has paddled, in radians.
     pub paddle: f32,
     /// How far a fox has crept down (0 to 3 pixels) and tilts its head (0 to 1).
@@ -225,6 +229,9 @@ impl Default for Look {
             tame: false,
             angry: false,
             collar: -1,
+            arms: 0.0,
+            tilt: 0.0,
+            roll: 0.0,
             body_colour: 0,
             pattern_colour: 0,
             body_item: 0,
@@ -1265,31 +1272,15 @@ const SQUID_BODY: [Cube; 1] = [c([0.0, 0.0], [-6.0, -8.0, -6.0], [12.0, 16.0, 12
 const SQUID_TENTACLE: [Cube; 1] = [c([48.0, 0.0], [-1.0, 0.0, -1.0], [2.0, 18.0, 2.0])];
 
 static SQUID_PARTS: [PPart; 9] = [
-    pp("body", &SQUID_BODY, [0.0, 16.0, 0.0]),
-    pp("tentacle0", &SQUID_TENTACLE, [5.000, 23.0, 0.000])
-        .rot(0.0, FRAC_PI_2, 0.0)
-        .sine(0, 0.15, 0.2, 0.0),
-    pp("tentacle1", &SQUID_TENTACLE, [3.536, 23.0, 3.536])
-        .rot(0.0, FRAC_PI_4, 0.0)
-        .sine(0, 0.15, 0.2, 1.0),
-    pp("tentacle2", &SQUID_TENTACLE, [0.000, 23.0, 5.000])
-        .rot(0.0, 0.0000, 0.0)
-        .sine(0, 0.15, 0.2, 2.0),
-    pp("tentacle3", &SQUID_TENTACLE, [-3.536, 23.0, 3.536])
-        .rot(0.0, -FRAC_PI_4, 0.0)
-        .sine(0, 0.15, 0.2, 3.0),
-    pp("tentacle4", &SQUID_TENTACLE, [-5.000, 23.0, 0.000])
-        .rot(0.0, -FRAC_PI_2, 0.0)
-        .sine(0, 0.15, 0.2, 4.0),
-    pp("tentacle5", &SQUID_TENTACLE, [-3.536, 23.0, -3.536])
-        .rot(0.0, -2.3562, 0.0)
-        .sine(0, 0.15, 0.2, 5.0),
-    pp("tentacle6", &SQUID_TENTACLE, [-0.000, 23.0, -5.000])
-        .rot(0.0, -PI, 0.0)
-        .sine(0, 0.15, 0.2, 6.0),
-    pp("tentacle7", &SQUID_TENTACLE, [3.536, 23.0, -3.536])
-        .rot(0.0, -3.9270, 0.0)
-        .sine(0, 0.15, 0.2, 7.0),
+    pp("body", &SQUID_BODY, [0.0, 8.0, 0.0]),
+    pp("tentacle0", &SQUID_TENTACLE, [5.000, 15.0, 0.000]).rot(0.0, FRAC_PI_2, 0.0),
+    pp("tentacle1", &SQUID_TENTACLE, [3.536, 15.0, 3.536]).rot(0.0, FRAC_PI_4, 0.0),
+    pp("tentacle2", &SQUID_TENTACLE, [0.000, 15.0, 5.000]).rot(0.0, 0.0000, 0.0),
+    pp("tentacle3", &SQUID_TENTACLE, [-3.536, 15.0, 3.536]).rot(0.0, -FRAC_PI_4, 0.0),
+    pp("tentacle4", &SQUID_TENTACLE, [-5.000, 15.0, 0.000]).rot(0.0, -FRAC_PI_2, 0.0),
+    pp("tentacle5", &SQUID_TENTACLE, [-3.536, 15.0, -3.536]).rot(0.0, -2.3562, 0.0),
+    pp("tentacle6", &SQUID_TENTACLE, [-0.000, 15.0, -5.000]).rot(0.0, -PI, 0.0),
+    pp("tentacle7", &SQUID_TENTACLE, [3.536, 15.0, -3.536]).rot(0.0, -3.9270, 0.0),
 ];
 
 fn squid_layers(_: &Look, out: &mut Layers) {
@@ -1436,7 +1427,9 @@ pub static PASSIVE_MODELS: [PModel; 18] = [
         0.5,
     )
     .acting(animal_poses::snow_golem),
-    model("minecraft:squid", 1.0, &SQUID_PARTS, squid_layers, 0.0).with_baby(Baby::Whole),
+    model("minecraft:squid", 1.0, &SQUID_PARTS, squid_layers, 0.0)
+        .with_baby(Baby::Whole)
+        .acting(animal_poses::squid),
     model(
         "minecraft:glow_squid",
         1.0,
@@ -1444,7 +1437,8 @@ pub static PASSIVE_MODELS: [PModel; 18] = [
         glow_squid_layers,
         0.0,
     )
-    .with_baby(Baby::Whole),
+    .with_baby(Baby::Whole)
+    .acting(animal_poses::squid),
 ];
 
 fn models() -> impl Iterator<Item = &'static PModel> {
