@@ -313,8 +313,12 @@ mod tests {
     }
 
     fn write(screen: &mut LanScreen, text: &str) -> Port {
-        screen.text.clear();
-        screen.key(KeyCode::KeyA, Some(text), Mods::default(), SIZE);
+        screen.focus = Some(Part::Port);
+        screen.text.select_all();
+        screen.key(KeyCode::Backspace, None, Mods::default(), SIZE);
+        if !text.is_empty() {
+            screen.key(KeyCode::KeyA, Some(text), Mods::default(), SIZE);
+        }
         screen.port
     }
 
@@ -371,7 +375,6 @@ mod tests {
 
         let taken = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
         let port = taken.local_addr().unwrap().port();
-        screen.focus = Some(Part::Port);
         assert_eq!(write(&mut screen, &port.to_string()), Port::Taken);
         drop(taken);
         assert_eq!(write(&mut screen, &port.to_string()), Port::Good(port));
