@@ -162,6 +162,8 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (1, "minecraft:stone", block("stone")),
         (28, "minecraft:dirt", block("dirt")),
         (321, "minecraft:obsidian", block("obsidian")),
+        (859, "minecraft:carrot_on_a_stick", json!({})),
+        (860, "minecraft:warped_fungus_on_a_stick", json!({})),
         (862, "minecraft:elytra", elytra),
         (894, "minecraft:bow", json!({})),
         (895, "minecraft:arrow", json!({})),
