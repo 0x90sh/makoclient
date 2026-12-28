@@ -481,6 +481,9 @@ public final class Oracle {
 				if (!played.isEmpty()) {
 					state.put("sounds", played);
 				}
+				if (scenario.soundState) {
+					state.put("sound_state", Capture.soundState());
+				}
 				if (mc.screen instanceof AbstractSignEditScreen) {
 					state.put("sign_editor", true);
 				}

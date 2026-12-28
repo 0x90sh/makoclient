@@ -81,7 +81,74 @@ public final class Capture {
 		}
 	}
 
+	/** A looping or ticking sound the client started, followed until the sound engine let go of it. */
+	private static final class Followed {
+		final SoundInstance sound;
+		final int number;
+		int waited;
+		boolean started;
+
+		Followed(SoundInstance sound, int number) {
+			this.sound = sound;
+			this.number = number;
+		}
+	}
+
+	private static final List<Followed> FOLLOWED = Collections.synchronizedList(new ArrayList<>());
+	private static int followedCount;
+	/** Ticks a queued sound may take to reach the engine before it counts as never played. */
+	private static final int FOLLOW_WAIT = 5;
+
+	/** The volume, pitch and place of every ticking or looping sound that plays now, and the engine's own count line. */
+	public static Map<String, Object> soundState() {
+		var manager = Minecraft.getInstance().getSoundManager();
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("count", manager.getDebugString());
+		out.put("mood", bits(Minecraft.getInstance().player.getCurrentMood()));
+		List<Map<String, Object>> live = new ArrayList<>();
+		synchronized (FOLLOWED) {
+			var each = FOLLOWED.iterator();
+			while (each.hasNext()) {
+				Followed f = each.next();
+				boolean active = manager.isActive(f.sound);
+				f.started |= active;
+				Map<String, Object> s = new LinkedHashMap<>();
+				s.put("n", f.number);
+				s.put("id", String.valueOf(call(f.sound, "getIdentifier", "getLocation")));
+				s.put("active", active);
+				s.put("volume", bits(rawFloat(f.sound, "volume")));
+				s.put("pitch", bits(rawFloat(f.sound, "pitch")));
+				s.put("x", Long.toHexString(Double.doubleToRawLongBits(f.sound.getX())));
+				s.put("y", Long.toHexString(Double.doubleToRawLongBits(f.sound.getY())));
+				s.put("z", Long.toHexString(Double.doubleToRawLongBits(f.sound.getZ())));
+				live.add(s);
+				if (!active && (f.started || ++f.waited > FOLLOW_WAIT)) {
+					each.remove();
+				}
+			}
+		}
+		if (!live.isEmpty()) {
+			out.put("live", live);
+		}
+		return out;
+	}
+
+	/** A sound the client hands to the engine for its next tick, past the usual call (a bee's buzz). */
+	public static void soundTicking(SoundInstance sound) {
+		sound(sound);
+		Map<String, Object> s = LAST.get();
+		LAST.remove();
+		if (s != null) {
+			s.put("ticking", true);
+		}
+	}
+
 	public static void sound(SoundInstance sound) {
+		if (sound.isLooping() || sound instanceof net.minecraft.client.resources.sounds.TickableSoundInstance) {
+			FOLLOWED.add(new Followed(sound, followedCount++));
+		}
+		SoundTap.heard(String.valueOf(call(sound, "getIdentifier", "getLocation")), sound.getSource().getName(),
+				rawFloat(sound, "volume"), rawFloat(sound, "pitch"), sound.getX(), sound.getY(), sound.getZ());
 		if (!recordingSounds) {
 			return;
 		}
@@ -365,7 +432,7 @@ public final class Capture {
 		throw new IllegalStateException("none of " + String.join(", ", names) + " on " + target.getClass());
 	}
 
-	private static String soundId(Object event) {
+	static String soundId(Object event) {
 		return String.valueOf(call(event, "location", "getLocation", "identifier", "getIdentifier"));
 	}
 
