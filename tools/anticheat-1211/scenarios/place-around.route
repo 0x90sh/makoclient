@@ -15,6 +15,8 @@ chat /clear Bot
 3
 chat /gamemode survival Bot
 3
+chat /tp Bot 235.5 67 -159.5 -90 0
+40
 chat /fill 200 67 -163 270 70 -157 air
 3
 chat /give Bot cobblestone_wall 8
@@ -108,21 +110,21 @@ chat /tp Bot 265.5 67 -159.5 -90 0
 15 forward pitch=0
 15 forward sprint jump
 10
-chat /execute if block 203 67 -160 cobblestone_wall[north=tall] run say the wall joins and is tall
+chat /execute if block 203 67 -160 cobblestone_wall[north=tall] run tellraw Bot "the wall joins and is tall"
 3
-chat /execute if block 213 67 -160 oak_door[open=true,powered=true] run say the door is open
+chat /execute if block 213 67 -160 oak_door[open=true,powered=true] run tellraw Bot "the door is open"
 3
-chat /execute if block 223 67 -160 oak_fence_gate[open=true,powered=true] run say the gate is open
+chat /execute if block 223 67 -160 oak_fence_gate[open=true,powered=true] run tellraw Bot "the gate is open"
 3
-chat /execute if block 233 67 -160 oak_trapdoor[open=true,powered=true] run say the trapdoor is open
+chat /execute if block 233 67 -160 oak_trapdoor[open=true,powered=true] run tellraw Bot "the trapdoor is open"
 3
-chat /execute if block 243 67 -160 chest unless block 243 67 -160 chest[type=single] run say the chest is double
+chat /execute if block 243 67 -160 chest unless block 243 67 -160 chest[type=single] run tellraw Bot "the chest is double"
 3
-chat /execute if block 253 66 -160 grass_block[snowy=true] run say the grass is snowy
+chat /execute if block 253 66 -160 grass_block[snowy=true] run tellraw Bot "the grass is snowy"
 3
-chat /execute if block 259 67 -160 tripwire[east=true] run say the string is joined
+chat /execute if block 259 67 -160 tripwire[east=true] run tellraw Bot "the string is joined"
 3
-chat /execute if block 267 67 -160 redstone_lamp[lit=true] run say the lamp is lit
+chat /execute if block 267 67 -160 redstone_lamp[lit=true] run tellraw Bot "the lamp is lit"
 3
 5
 chat /fill 200 67 -163 270 70 -157 air
