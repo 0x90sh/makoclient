@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use mako_client_v774::v774_hud::inventory_origin;
-use mako_client_v774::v774_recipe_book::{BookPacket, Ctx, RecipeBookUi, Screen};
+use mako_client_v774::v774_recipe_book::{BookPacket, Ctx, RecipeBookUi, Screen, ghost_fuels};
 use mako_protocol::Packet;
 use mako_protocol::v774::configuration::clientbound::UpdateTags;
 use mako_protocol::v774::play::serverbound::PlaceRecipe;
@@ -239,6 +239,54 @@ fn replay_book(name: &str) -> Result<Outcome> {
         }
     }
     Ok(outcome)
+}
+
+/// The fuel a furnace's ghost shows from its 150th turn on, read off 181 pictures of the real client
+/// (`z_fuels_after_banners`, oracle run 52340249219).
+const FUELS_IN_TURN: &str = "\
+    black_banner bow fishing_rod ladder oak_sign spruce_sign birch_sign acacia_sign \
+    jungle_sign dark_oak_sign pale_oak_sign mangrove_sign bamboo_sign cherry_sign \
+    oak_hanging_sign spruce_hanging_sign birch_hanging_sign acacia_hanging_sign \
+    cherry_hanging_sign jungle_hanging_sign dark_oak_hanging_sign pale_oak_hanging_sign \
+    mangrove_hanging_sign bamboo_hanging_sign wooden_shovel wooden_sword wooden_spear \
+    wooden_hoe wooden_axe wooden_pickaxe oak_door spruce_door birch_door jungle_door \
+    acacia_door dark_oak_door pale_oak_door mangrove_door bamboo_door cherry_door oak_boat \
+    spruce_boat birch_boat jungle_boat acacia_boat dark_oak_boat pale_oak_boat mangrove_boat \
+    bamboo_raft cherry_boat oak_chest_boat spruce_chest_boat birch_chest_boat \
+    jungle_chest_boat acacia_chest_boat dark_oak_chest_boat pale_oak_chest_boat \
+    mangrove_chest_boat bamboo_chest_raft cherry_chest_boat white_wool orange_wool \
+    magenta_wool light_blue_wool yellow_wool lime_wool pink_wool gray_wool light_gray_wool \
+    cyan_wool purple_wool blue_wool brown_wool green_wool red_wool black_wool oak_button \
+    spruce_button birch_button jungle_button acacia_button dark_oak_button pale_oak_button \
+    mangrove_button bamboo_button cherry_button stick oak_sapling spruce_sapling \
+    birch_sapling jungle_sapling acacia_sapling dark_oak_sapling pale_oak_sapling azalea \
+    flowering_azalea mangrove_propagule cherry_sapling bowl white_carpet orange_carpet \
+    magenta_carpet light_blue_carpet yellow_carpet lime_carpet pink_carpet gray_carpet \
+    light_gray_carpet cyan_carpet purple_carpet blue_carpet brown_carpet green_carpet \
+    red_carpet black_carpet dried_kelp_block crossbow bamboo dead_bush short_dry_grass \
+    tall_dry_grass scaffolding loom barrel cartography_table fletching_table smithing_table \
+    composter mangrove_roots leaf_litter lava_bucket coal_block blaze_rod coal charcoal \
+    dark_oak_log dark_oak_wood stripped_dark_oak_log stripped_dark_oak_wood pale_oak_log \
+    pale_oak_wood stripped_pale_oak_log stripped_pale_oak_wood oak_log oak_wood \
+    stripped_oak_log stripped_oak_wood acacia_log acacia_wood stripped_acacia_log \
+    stripped_acacia_wood birch_log birch_wood stripped_birch_log stripped_birch_wood \
+    jungle_log jungle_wood stripped_jungle_log stripped_jungle_wood spruce_log spruce_wood \
+    stripped_spruce_log stripped_spruce_wood mangrove_log mangrove_wood \
+    stripped_mangrove_log stripped_mangrove_wood cherry_log cherry_wood stripped_cherry_log \
+    stripped_cherry_wood bamboo_block stripped_bamboo_block oak_planks spruce_planks \
+    birch_planks jungle_planks acacia_planks dark_oak_planks pale_oak_planks mangrove_planks";
+
+#[test]
+fn a_furnace_ghost_shows_the_fuels_in_the_order_of_the_real_client() -> Result {
+    let (_, ids) = items()?;
+    let mut fuels = Vec::new();
+    ghost_fuels(&lookups()?, &mut fuels);
+    let first = 150;
+    for (turn, name) in FUELS_IN_TURN.split_whitespace().enumerate() {
+        let real = ids[&format!("minecraft:{name}")];
+        assert_eq!(fuels[(first + turn) % fuels.len()], real, "{turn} {name}");
+    }
+    Ok(())
 }
 
 #[test]
