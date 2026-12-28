@@ -1613,6 +1613,7 @@ mod tests {
             &mako_render::checker_atlas(),
         ))
         .expect("offscreen renderer");
+        renderer.always_keep_terrain();
         renderer.world_mut().set_render_distance(Some(6));
         let mut queue = MeshQueue::default();
         let (mut session, mut world, spawn) = open(Terrain::new(0), ChunkStore::default(), None);

@@ -1177,7 +1177,13 @@ impl Renderer {
         let mut lod = LodRenderer::new(config.format, DEPTH_FORMAT, multi_draw);
         lod.set_palette(Some(Arc::new(LodPalette::from_atlas(atlas))));
         let glow_outline = crate::v774::GlowOutline::new(format, DEPTH_FORMAT);
-        let still = StillTerrain::new(&device, adapter_info.backend, format, DEPTH_FORMAT);
+        let still = StillTerrain::new(
+            &device,
+            queue.get_timestamp_period(),
+            adapter_info.backend,
+            format,
+            DEPTH_FORMAT,
+        );
         let tile_depth = depth_stays_in_tiles(
             std::env::var_os("MAKO_TILE_DEPTH"),
             adapter_info.backend,
@@ -2272,6 +2278,7 @@ impl Renderer {
             crate::deferred::first_frame_drawn();
         }
         let readback = self.gpu_timer.finish(&mut encoder);
+        let readback = Readback::join(readback, self.still.finish_timing(&mut encoder));
         (encoder, Readback::join(self.cull_readback.take(), readback))
     }
 
@@ -2665,6 +2672,7 @@ impl Renderer {
             });
             self.still.step(&self.device, key, t_prepare)
         };
+        self.still.start_timing(&mut encoder);
         let gpu_culled = self.world.culls_on_gpu() && still != Step::Show;
         let split = gpu_culled && self.world.culls_this_frame() && self.world.cull_splits();
         if self.world.culls_this_frame() && !panorama_only && still != Step::Show {
@@ -2837,6 +2845,7 @@ impl Renderer {
                 timer.mark(&mut pass, Section::Hud);
             }
         }
+        self.still.end_timing(&mut encoder);
         if merge_overlay {
             return encoder;
         }
@@ -3214,6 +3223,11 @@ impl Renderer {
             });
             self.last_timings.wait = t3.elapsed();
         }
+    }
+
+    /// Keeps the solid terrain of every view that stands still, without a trial that asks whether that is faster.
+    pub fn always_keep_terrain(&mut self) {
+        self.still.use_always();
     }
 
     /// How many frames kept the solid terrain, and how many showed the kept one instead of drawing it.
