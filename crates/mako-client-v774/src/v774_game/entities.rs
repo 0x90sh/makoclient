@@ -700,7 +700,12 @@ struct Shadow {
     feet: DVec3,
     radius: f32,
     strength: f32,
+    /// The body stands on it: the part right under the feet does not show.
+    covered: bool,
 }
+
+/// How near the feet a surface is for the body to stand on it.
+const STANDS_ON: f64 = 0.05;
 
 /// How much nearer to the eye than its block a shadow is drawn, as a part of its distance: enough
 /// to win against the block, too little to reach the soles of a creaking a thousandth of a block
@@ -793,6 +798,7 @@ fn push_shadow(
         feet,
         radius,
         strength,
+        covered,
     } = shadow;
     if radius <= 0.0 {
         return 0;
@@ -807,7 +813,7 @@ fn push_shadow(
     let [x1, z1] = [feet.x + radius, feet.z + radius];
     let mut part = |[xa, xb]: [f64; 2], [za, zb]: [f64; 2], surface: f64, light: f32| {
         let alpha = shadow_alpha(weight, (feet.y - surface).max(0.0) as f32) * light;
-        if alpha <= 0.0 {
+        if alpha <= 0.0 || covered && feet.y - surface < STANDS_ON {
             return;
         }
         // On the block's face, a hair nearer to the eye: what stands on the block covers it.
@@ -1964,6 +1970,7 @@ impl EntitiesV774Client {
                 feet: absolute,
                 radius: shadow_radius(END_CRYSTAL, false, 0),
                 strength: 1.0,
+                covered: false,
             };
             push_shadow(
                 shadow,
@@ -3329,6 +3336,7 @@ impl EntitiesV774Client {
             feet: absolute,
             radius: FALLING_SHADOW,
             strength: 1.0,
+            covered: false,
         };
         push_shadow(
             shadow,
@@ -3379,6 +3387,7 @@ impl EntitiesV774Client {
             feet: absolute,
             radius: base.shadow_radius,
             strength: base.shadow_strength,
+            covered: false,
         };
         push_shadow(
             shadow,
@@ -3608,6 +3617,7 @@ impl EntitiesV774Client {
                     feet: absolute,
                     radius: dropped::shadow_radius(stack.count),
                     strength: 1.0,
+                    covered: false,
                 };
                 push_shadow(
                     shadow,
@@ -4317,6 +4327,8 @@ impl EntitiesV774Client {
                         1.0
                     },
                 strength: 1.0,
+                // The skin of a slime hides what is behind it.
+                covered: model.name == "minecraft:slime",
             };
             push_shadow(
                 shadow,
@@ -4876,6 +4888,7 @@ mod tests {
             feet: DVec3::new(8.5, 4.0 + height, 8.5),
             radius: f32::MAX,
             strength: f32::MAX,
+            covered: false,
         };
         let columns = 65 * 65;
         assert_eq!(shadow_cost(1, true, widest(0.0)), (columns, columns));
@@ -4886,6 +4899,7 @@ mod tests {
             feet: DVec3::new(8.5, 4.0 + height, 8.5),
             radius: 0.5,
             strength: 1.0,
+            covered: false,
         };
         assert_eq!(shadow_cost(1, true, mob(0.0)), (1, 1));
         assert_eq!(shadow_cost(1, true, mob(1.2)), (2, 1));
@@ -4906,6 +4920,7 @@ mod tests {
                     feet: DVec3::new(8.0, 4.0 + height, 8.0),
                     radius,
                     strength,
+                    covered: false,
                 };
                 shadow_cost(1, true, shadow).1
             };
@@ -4949,6 +4964,7 @@ mod tests {
                 feet: DVec3::new(x + 0.5, 5.0, 5.5),
                 radius: 0.4,
                 strength: 1.0,
+                covered: false,
             };
             let ground = Ground {
                 blocks: Some(&blocks),
@@ -4979,6 +4995,7 @@ mod tests {
                     feet,
                     radius: 0.5,
                     strength: 1.0,
+                    covered: false,
                 };
                 let ground = Ground {
                     blocks: Some(&blocks),
@@ -4996,6 +5013,7 @@ mod tests {
                 feet: DVec3::new(8.5, 4.0, 8.5),
                 radius: 32.0,
                 strength: 100.0,
+                covered: false,
             };
             let ground = Ground {
                 blocks: Some(&blocks),
@@ -6757,10 +6775,10 @@ mod tests {
             },
             &mut mesh,
         );
-        // Existing zombie(36+1) + player(72+1) + slime(30+1) + stand(48+0) + mannequin(72+1) + villager(54 + 3*60 + 1)
+        // Existing zombie(36+1) + player(72+1) + slime(36, its skin from both sides, which hides the shadow) + stand(48+0) + mannequin(72+1) + villager(54 + 3*60 + 1)
         assert_eq!(
             mesh.quad_count(),
-            (36 + 1) + (72 + 1) + (30 + 1) + 48 + (72 + 1) + (54 + 180 + 1)
+            (36 + 1) + (72 + 1) + 36 + 48 + (72 + 1) + (54 + 180 + 1)
         );
         assert_eq!(shadow_radius("minecraft:slime", false, 2), 0.5);
         assert_eq!(shadow_radius("minecraft:husk", true, 1), 0.25);

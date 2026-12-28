@@ -100,6 +100,8 @@ pub struct MobPart {
     pub head: bool,
     pub overlay: bool,
     pub translucent: bool,
+    /// The far sides of its boxes show through the near ones.
+    pub hollow: bool,
     pub anim: PartAnim,
 }
 
@@ -113,6 +115,7 @@ const fn part(name: &'static str, cubes: &'static [Cube], pivot: [f32; 3]) -> Mo
         head: false,
         overlay: false,
         translucent: false,
+        hollow: false,
         anim: PartAnim::Static,
     }
 }
@@ -141,6 +144,11 @@ impl MobPart {
     pub const fn translucent(mut self) -> Self {
         self.translucent = true;
         self
+    }
+
+    const fn hollow(mut self) -> Self {
+        self.hollow = true;
+        self.translucent()
     }
 
     pub const fn anim(mut self, anim: PartAnim) -> Self {
@@ -659,7 +667,7 @@ static SLIME_PARTS: [MobPart; 5] = [
     part("right_eye", &SLIME_EYE_R, [0.0, 0.0, 0.0]),
     part("left_eye", &SLIME_EYE_L, [0.0, 0.0, 0.0]),
     part("mouth", &SLIME_MOUTH, [0.0, 0.0, 0.0]),
-    part("outer", &SLIME_OUTER, [0.0, 0.0, 0.0]).translucent(),
+    part("outer", &SLIME_OUTER, [0.0, 0.0, 0.0]).hollow(),
 ];
 
 const STAND_HEAD: [Cube; 1] = [c([0.0, 0.0], [-1.0, -7.0, -1.0], [2.0, 7.0, 2.0])];
@@ -2262,7 +2270,7 @@ impl MobModel {
             if skip {
                 continue;
             }
-            for cube in part.cubes {
+            let emit = |out: &mut Vec<MobQuad>, cube: &Cube| {
                 push_cube(
                     out,
                     m,
@@ -2272,6 +2280,19 @@ impl MobModel {
                     part.overlay,
                     part.translucent,
                 );
+            };
+            for cube in part.cubes {
+                if part.hollow {
+                    // The insides first: only faces seen from the front are drawn, and what is drawn
+                    // later covers them.
+                    let first = out.len();
+                    emit(out, cube);
+                    for quad in &mut out[first..] {
+                        quad.corners.reverse();
+                        quad.uvs.reverse();
+                    }
+                }
+                emit(out, cube);
             }
         }
     }
@@ -4708,7 +4729,7 @@ mod tests {
         );
         assert_eq!(
             mob_model("minecraft:slime").unwrap().quads(&pose()).len(),
-            30
+            36
         );
         assert_eq!(
             mob_model("minecraft:armor_stand")
@@ -4736,7 +4757,8 @@ mod tests {
         let opaque = small.iter().filter(|q| !q.translucent).count();
         let outer = small.iter().filter(|q| q.translucent).count();
         assert_eq!(opaque, 24);
-        assert_eq!(outer, 6);
+        // The skin from outside and from inside.
+        assert_eq!(outer, 12);
         let mut big_pose = pose();
         big_pose.scale = 2.0;
         let big = slime.quads(&big_pose);

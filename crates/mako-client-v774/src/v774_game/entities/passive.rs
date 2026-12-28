@@ -773,6 +773,7 @@ impl EntitiesV774Client {
                     radius
                 },
                 strength: 1.0,
+                covered: false,
             };
             super::push_shadow(
                 shadow,
