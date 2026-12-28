@@ -1,0 +1,36 @@
+"""Writes a resource pack whose end poem and credits are words of our own: text_pack.py FILE.zip
+
+The pictures of the end of the game show these instead of the game's texts. The form is the same: colour codes, the
+place for the player's name, scrambled words, blank lines, lines that have to be wrapped.
+"""
+
+import json
+import os
+import sys
+import zipfile
+
+SCRAMBLED = "§f§k§a§b§3"
+POEM = [
+    "§3First voice, line one.", "",
+    "§2PLAYERNAME?", "",
+    "§3Second line of the first voice. It is long enough that no window can hold it in a single row, so the client has to break it somewhere, and we want to know where that is.", "",
+    "§2A word that nobody can read: " + SCRAMBLED + " and then the line goes on.", "",
+    *[line for i in range(1, 9) for line in (f"{'§3' if i % 2 else '§2'}Numbered line {i}.", "")],
+    "§3The last line of the poem.",
+]
+CREDITS = [
+    {"section": f"Section {s}", "disciplines": [
+        {"discipline": "" if d == 0 else f"Discipline {s}.{d}", "titles": [
+            {"title": f"Title {s}.{d}.{t}", "names": [f"Name {s}.{d}.{t}.{n}" for n in range(1, 4)]} for t in (1, 2)]}
+        for d in (0, 1)]}
+    for s in (1, 2, 3)
+]
+AFTER = ["", "", "§fA sentence after everything, long enough to be broken into two or three rows in every window that we use for this. §7- Nobody", ""]
+
+META = {"pack": {"description": "Our own words", "min_format": 1, "max_format": 999, "pack_format": 75, "supported_formats": [1, 999]}}
+os.makedirs(os.path.dirname(os.path.abspath(sys.argv[1])), exist_ok=True)
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as pack:
+    pack.writestr("pack.mcmeta", json.dumps(META))
+    pack.writestr("assets/minecraft/texts/end.txt", "\n".join(POEM))
+    pack.writestr("assets/minecraft/texts/credits.json", json.dumps(CREDITS))
+    pack.writestr("assets/minecraft/texts/postcredits.txt", "\n".join(AFTER))

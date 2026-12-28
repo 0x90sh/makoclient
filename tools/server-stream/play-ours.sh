@@ -10,6 +10,11 @@ export MAKO_HW_DEFAULTS=0 MAKO_AUTO_QUALITY=0
 failed=0
 for set in "$@"; do
   cp "$here/options.txt" "$MAKO_CONFIG_DIR/options.txt"
+  case "$set" in
+    end*)
+      python3 "$here/text_pack.py" "$MAKO_MINECRAFT_DIR/resourcepacks/words.zip"
+      echo 'resourcePacks:["vanilla","file/words.zip"]' >> "$MAKO_CONFIG_DIR/options.txt" ;;
+  esac
   python3 "$here/server-stream.py" replay --stream "$streams/$set.json.gz" --shots "$out" > "$out/$set-replay.txt" 2>&1 &
   replay=$!
   sleep 1

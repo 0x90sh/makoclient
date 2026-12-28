@@ -6,9 +6,16 @@ here="$(cd "$(dirname "$0")" && pwd)"; root="$(cd "$here/../.." && pwd)"
 out="$(realpath -m "$1")"; shift
 mkdir -p "$out" "$root/tools/oracle-1211/run"
 
+# Words of our own in place of the end poem and the credits: own_words GAME_FOLDER OPTIONS
+own_words() {
+  python3 "$here/text_pack.py" "$1/resourcepacks/words.zip"
+  echo 'resourcePacks:["vanilla","file/words.zip"]' >> "$2"
+}
+
 # Without CI in its environment Loom takes our screen instead of one of its own.
 real() {
   cp "$here/options.txt" "$root/tools/oracle-1211/run/options.txt"
+  case "$1" in end*) own_words "$root/tools/oracle-1211/run" "$root/tools/oracle-1211/run/options.txt" ;; esac
   printf '[{"name":"stream","stage":"play","end_ticks":12000}]' > "$out/scene.json"
   (cd "$root/tools/oracle-1211" && env -u CI timeout 900 ./gradlew --no-daemon runClient \
     -PoracleScenarios="$root/crates/mako-difftest/scenarios/1.21.11-packserver" -PoracleOut="$out" \

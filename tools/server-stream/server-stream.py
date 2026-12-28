@@ -252,11 +252,15 @@ def record(args):
             due.append((view.click, "press", ("click", "3")))
         if view.keys:
             due.append((min(view.at) - KEY_LEAD, "hold", view.keys))
+        due += [(at, "act", action) for at, *action in view.acts]
         for at, what, value in sorted(due, key=lambda entry: entry[0]):
             time.sleep(max(0, began + at - time.monotonic()))
             if what == "run":
                 run(value)
             elif what == "press":
+                camera.press(*value)
+            elif what == "act":
+                marks.append({"act": value, "ms": now()})
                 camera.press(*value)
             elif what == "hold":
                 marks.append({"hold": value, "ms": now()})
@@ -329,6 +333,9 @@ def replay(args):
 
     def take(mark):
         time.sleep(max(0, play + (mark["ms"] - first) / 1000 - time.monotonic()))
+        if "act" in mark:
+            camera.press(*mark["act"])
+            return
         if "hold" in mark:
             camera.press("keydown", mark["hold"])
             return

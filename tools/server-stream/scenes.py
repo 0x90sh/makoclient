@@ -19,12 +19,13 @@ DYES = "white orange magenta light_blue yellow lime pink gray light_gray cyan pu
 
 
 class View:
-    """`keys` are held while the picture is taken, `click` is a right click while recording."""
+    """`keys` are held while the picture is taken, `click` is a right click while recording,
+    `acts` are (seconds, "keydown", "keyup" or "key", name) and happen in every client."""
 
-    def __init__(self, name, build, *, eye=(0.5, 0, -2.5), look=(0, 0), then=(), at=(3.0,), stay=STAY, world="minecraft:overworld", wall=True, before=(), keys=None, click=None):
+    def __init__(self, name, build, *, eye=(0.5, 0, -2.5), look=(0, 0), then=(), at=(3.0,), stay=STAY, world="minecraft:overworld", wall=True, before=(), keys=None, click=None, acts=()):
         self.name, self.build, self.eye, self.look, self.then = name, build, eye, look, then
         self.at, self.stay, self.world, self.wall, self.before = at, stay, world, wall, before
-        self.keys, self.click = keys, click
+        self.keys, self.click, self.acts = keys, click, acts
 
 
 def row(kinds, step=2.0, z=4.0, y=0, extra=""):
@@ -345,7 +346,19 @@ PLAYERS = [
     View("bare_night", [], before=["time set 18000"], world="mako:bare", look=(40, -15), wall=False, stay=6.0, at=(5.5,)),
 ]
 
-SETS = {"world": VIEWS, "players": PLAYERS}
+# The way out of the End. Both clients wear a pack with words of our own (text_pack.py). The block is set where the
+# player stands. A new server's player sees the credits once.
+PORTAL = (3.0, "setblock ~0 ~ ~-3 end_portal")
+HOLD = lambda at, seconds, *keys: [(at, "keydown", key) for key in keys] + [(at + seconds, "keyup", key) for key in keys]
+END = [
+    View("end_first", [], world="minecraft:the_end", then=[PORTAL], at=(3.4, 4.0, 6.0, 8.0, 9.5, 10.5, 12.0, 13.5, 14.5, 16.0, 17.5, 18.5, 20.3, 21.5), stay=26.0,
+         acts=[*HOLD(9.0, 2.0, "space"), *HOLD(13.0, 2.0, "Control_L", "space"), *HOLD(17.0, 2.0, "Up"), (20.0, "key", "Escape")]),
+    View("end_again", [], world="minecraft:the_end", then=[PORTAL], at=(3.2, 4.0, 6.0), stay=8.0),
+    View("end_bed", [], world="minecraft:the_end", before=["execute in minecraft:overworld run spawnpoint {player} 40 -60 40"], then=[PORTAL], at=(4.0, 6.0), stay=8.0),
+]
+END_ROLL = [View("end_roll", [], world="minecraft:the_end", then=[PORTAL], at=tuple(range(4, 160, 6)), stay=162.0)]
+
+SETS = {"world": VIEWS, "players": PLAYERS, "end": END, "end_roll": END_ROLL}
 
 FLOOR = {"minecraft:overworld": -60, "mako:strange": -28, "mako:cave": 4, "mako:bare": 4, "minecraft:the_nether": 40, "minecraft:the_end": 70}
 SETUP = [
