@@ -4080,8 +4080,9 @@ impl LocalPlayer {
             }
             return true;
         }
+        // A brush works on blocks only (`air`, `wall_far`).
         let context = self.use_context(world);
-        if held.action.starts(context) {
+        if held.action.starts(context) && held.tool != Some(HeldTool::Brush) {
             self.start_use(offhand);
             return true;
         }
@@ -4389,6 +4390,7 @@ impl LocalPlayer {
         self.named_slot = self.sent_slot;
         self.handle_keys(world, moving, out);
         self.stop_changed_use();
+        self.stop_brushing(world);
         let held_ticks = self.item_user.use_ticks();
         if self.item_user.is_using() {
             self.hand_motion.allow_shrink();
