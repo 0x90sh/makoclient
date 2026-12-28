@@ -1,7 +1,8 @@
 //! Saved items keep what makes them more than their kind: enchantments, wear, names, the design of
 //! a banner, the profile of a head, the pages of a book.
 //!
-//! The data is kept as the bytes of protocol 774, in which everything of 1.21.11 has a fixed number.
+//! The data is kept as the bytes of protocol 774, in which every item and component of 1.21.11 has a
+//! fixed number.
 //! An older Mako reads the item without it and loses it when it saves.
 
 use base64::Engine;
@@ -15,7 +16,7 @@ use super::save::{ItemPatch, SavedItemV774};
 /// reader would not open any more, also not in an older Mako.
 pub struct Budget {
     left: usize,
-    /// What the block may still take whose items come now.
+    /// What the block may still take whose items come now; no limit for other items.
     block: usize,
     lost: usize,
 }
@@ -38,7 +39,7 @@ impl Budget {
     fn of(left: usize) -> Self {
         Self {
             left,
-            block: MAX_BLOCK_DATA,
+            block: usize::MAX,
             lost: 0,
         }
     }
@@ -209,5 +210,18 @@ mod tests {
                 .count()
         };
         assert_eq!([fitted(), fitted()], [6, 6]);
+    }
+
+    #[test]
+    fn a_player_and_the_ground_have_more_than_one_chest() {
+        let items = items();
+        let huge = "n".repeat(60_000);
+        let fitted = |mut budget: Budget| {
+            (0..100)
+                .map(|_| to_saved(&bow(&huge), &items, &mut budget).unwrap())
+                .filter(|saved| saved.patch.data.is_some())
+                .count()
+        };
+        assert_eq!([fitted(Budget::player()), fitted(Budget::world())], [9, 65]);
     }
 }
