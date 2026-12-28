@@ -85,8 +85,18 @@ impl GridWorld {
                 }
             }
         }
-        // The server lets a bubble column rise from soul sand before the mount is there.
+        // Before the mount is there, the server lets bubble columns rise from soul sand, and
+        // turns those over stone to water (`horse_bubble_up` and `_down` move as in water).
         let rising = scene_blocks::seen("minecraft:bubble_column[drag=false]")?;
+        let still = scene_blocks::seen("minecraft:water[level=0]")?;
+        for cell in blocks.values_mut() {
+            if matches!(
+                cell.0.kind,
+                BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
+            ) {
+                *cell = still;
+            }
+        }
         let mut springs: Vec<_> = blocks
             .iter()
             .filter(|(_, (physics, _))| physics.kind == BlockKind::SoulSand)
@@ -326,14 +336,6 @@ fn server_mount(scenario: &Value) -> Result<Option<(String, [f64; 3], f32)>> {
     Ok(None)
 }
 
-fn compare_within(what: &str, ours: f64, theirs: f64, slack: f64, diffs: &mut Vec<String>) {
-    if slack == 0.0 {
-        compare(what, ours.to_bits(), theirs.to_bits(), diffs);
-    } else if (ours - theirs).abs() > slack {
-        diffs.push(format!("{what}: ours {ours:e} vs vanilla {theirs:e}"));
-    }
-}
-
 fn compare(what: &str, ours: u64, theirs: u64, diffs: &mut Vec<String>) {
     let both_zero = ours << 1 == 0 && theirs << 1 == 0;
     if ours != theirs && !both_zero {
@@ -384,22 +386,19 @@ fn mount_from_trace(v: &Value, yaw: f32, pitch: f32) -> Result<(Mount, String)> 
     Ok((mount, name))
 }
 
-/// The boost of a pig or strider is only fitted to 1e-6 (see the checklist row's gap).
-fn compare_mount(mount: &Mount, v: &Value, slack: f64, diffs: &mut Vec<String>) -> Result {
+fn compare_mount(mount: &Mount, v: &Value, diffs: &mut Vec<String>) -> Result {
     for (i, axis) in ["x", "y", "z"].iter().enumerate() {
-        compare_within(
+        compare(
             &format!("vehicle {axis}"),
-            mount.position[i],
-            f64::from_bits(hex64(&v[*axis])?),
-            slack,
+            mount.position[i].to_bits(),
+            hex64(&v[*axis])?,
             diffs,
         );
         let key = format!("motion_{axis}");
-        compare_within(
+        compare(
             &format!("vehicle {key}"),
-            mount.velocity[i],
-            f64::from_bits(hex64(&v[key.as_str()])?),
-            slack,
+            mount.velocity[i].to_bits(),
+            hex64(&v[key.as_str()])?,
             diffs,
         );
     }
@@ -634,12 +633,7 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
                     hex(&m.move_packet().encode_body_vec()?)
                 ));
                 m.set_keys(rider_keys(step.input));
-                compare_mount(
-                    m,
-                    v,
-                    if name.contains("boost") { 1.0e-6 } else { 0.0 },
-                    &mut diffs,
-                )?;
+                compare_mount(m, v, &mut diffs)?;
             }
             // The rider's own box walks from where it sat; only its height and flags are
             // compared (the sideways rearing of a jumping horse is not drawn here).
@@ -659,11 +653,6 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             theirs.retain(|p| {
                 p != "ServerboundChunkBatchReceivedPacket" && p != "recv_container_set_content"
             });
-            if name.contains("boost") {
-                // The mob's state is compared above with the boost's slack.
-                ours.retain(|p| !p.starts_with("steer"));
-                theirs.retain(|p| !p.starts_with("steer"));
-            }
             if ours != theirs {
                 diffs.push(format!("packets: ours {ours:?} vs vanilla {theirs:?}"));
             }

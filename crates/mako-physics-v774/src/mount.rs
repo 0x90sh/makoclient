@@ -51,8 +51,9 @@ pub const NAUTILUS_DASH_TICKS: u32 = 40;
 /// The share of the way to the rider's yaw that it turns in a tick.
 const NAUTILUS_TURN: f32 = 0.5;
 const PIG_SPEED_FACTOR: f64 = 0.225;
-const STRIDER_SPEED_FACTOR: f64 = 0.55;
-const STRIDER_COLD_SPEED_FACTOR: f64 = 0.35;
+/// A float, unlike the pig's: only so all 89 boosted ticks of `server_strider_boost` come out.
+const STRIDER_SPEED_FACTOR: f64 = 0.55f32 as f64;
+const STRIDER_COLD_SPEED_FACTOR: f64 = 0.35f32 as f64;
 /// How far above its feet a lava cell holds a strider up.
 const LAVA_FLOOR: f64 = 0.5;
 const MIN_MOTION: f64 = 0.003;
@@ -468,31 +469,27 @@ impl Mount {
     }
 
     /// The speed the mob walks with: its attribute for horses, scaled for the item-steered ones.
-    fn ridden_speed(&self) -> f64 {
+    fn ridden_speed(&self) -> f32 {
         let speed = self.stats.speed;
         let factor = match self.kind {
             MountKind::Camel if self.sprinting && self.dash_cooldown == 0 => {
-                return f64::from((speed + f64::from(0.1f32)) as f32);
+                return (speed + f64::from(0.1f32)) as f32;
             }
             MountKind::Horse | MountKind::Camel | MountKind::HappyGhast => {
-                return f64::from(speed as f32);
+                return speed as f32;
             }
             MountKind::Pig => PIG_SPEED_FACTOR,
             MountKind::Strider if self.cold => STRIDER_COLD_SPEED_FACTOR,
             MountKind::Strider => STRIDER_SPEED_FACTOR,
-            MountKind::Nautilus => return f64::from(NAUTILUS_LAND * speed as f32),
+            MountKind::Nautilus => return NAUTILUS_LAND * speed as f32,
         };
-        match self.boost_factor() {
-            // Without a boost the speed is a single precision product; with one it is
-            // computed in double precision (`server_pig_boost`, `ride_pig_stick`).
-            None => f64::from(speed as f32 * factor as f32),
-            Some(boost) => speed * factor * f64::from(boost),
-        }
+        (speed * factor * f64::from(self.boost_factor())) as f32
     }
 
-    fn boost_factor(&self) -> Option<f32> {
-        self.boost.map(|Boost { time, total }| {
-            (1.0 + 1.15 * f64::from(sin(time as f32 / total as f32 * std::f32::consts::PI))) as f32
+    /// All in single precision (every tick of `server_pig_boost` and `server_strider_boost`).
+    fn boost_factor(&self) -> f32 {
+        self.boost.map_or(1.0, |Boost { time, total }| {
+            1.0 + 1.15 * sin(time as f32 / total as f32 * std::f32::consts::PI)
         })
     }
 
@@ -862,20 +859,12 @@ impl Mount {
             1.0
         };
         let drag = f64::from(friction * AIR_DRAG);
-        // Single precision products unless the speed carries a boost (double precision).
-        let scaled = |factor: f32| {
-            let single = speed as f32;
-            if f64::from(single) == speed {
-                f64::from(single * factor)
-            } else {
-                speed * f64::from(factor)
-            }
-        };
-        let accel = if self.on_ground {
-            scaled(FRICTION_CUBE_BASE / (friction * friction * friction))
+        let factor = if self.on_ground {
+            FRICTION_CUBE_BASE / (friction * friction * friction)
         } else {
-            scaled(FLYING_SPEED_FACTOR)
+            FLYING_SPEED_FACTOR
         };
+        let accel = f64::from(speed * factor);
         if self.kind == MountKind::Nautilus {
             self.move_looking(accel, input.map(f64::from));
         } else {

@@ -101,8 +101,13 @@ pub(crate) fn block_below(
     [x, y, z]
 }
 
+/// From this length on, a move up or down touches what lies on its way and not only what it ends in.
+/// Measured between 0.745 (`horse_soul_wet`, tick 31: not touched) and 1.021 (tick 51: touched).
+const LONG_MOVE: f64 = 1.0;
+
 /// What every bubble column block that the box overlaps where its move ended makes of the speed `vy`:
-/// up or down, harder where air is above the block. The cells are taken in the direction it moved.
+/// up or down, harder where air is above the block. The body goes up or down first, then sideways.
+/// The cells are taken in the direction it moved.
 pub(crate) fn pushed_by_columns(
     vy: f64,
     now: &Aabb,
@@ -117,10 +122,25 @@ pub(crate) fn pushed_by_columns(
         floor_double(now.min_x.min(start.min_x) + 1.0e-5),
         floor_double(now.max_x.max(start.max_x) - 1.0e-5),
     );
-    let (min_y, max_y) = (
+    let (end_min_y, end_max_y) = (
         floor_double(now.min_y + 1.0e-5),
         floor_double(now.max_y - 1.0e-5),
     );
+    let (min_y, max_y) = if (now.min_y - start.min_y).abs() < LONG_MOVE {
+        (end_min_y, end_max_y)
+    } else {
+        (
+            end_min_y.min(floor_double(start.min_y + 1.0e-5)),
+            end_max_y.max(floor_double(start.max_y - 1.0e-5)),
+        )
+    };
+    let on_the_way = |x: i32, z: i32| {
+        let (x, z) = (f64::from(x), f64::from(z));
+        start.min_x + 1.0e-5 < x + 1.0
+            && x < start.max_x - 1.0e-5
+            && start.min_z + 1.0e-5 < z + 1.0
+            && z < start.max_z - 1.0e-5
+    };
     let (min_z, max_z) = (
         floor_double(now.min_z.min(start.min_z) + 1.0e-5),
         floor_double(now.max_z.max(start.max_z) - 1.0e-5),
@@ -130,6 +150,9 @@ pub(crate) fn pushed_by_columns(
         for step in 0..=(max_y - min_y) {
             let y = if down { max_y - step } else { min_y + step };
             for x in min_x..=max_x {
+                if !(end_min_y..=end_max_y).contains(&y) && !on_the_way(x, z) {
+                    continue;
+                }
                 let kind = world.block_physics(x, y, z).kind;
                 if !matches!(
                     kind,
