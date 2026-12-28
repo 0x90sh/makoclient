@@ -1900,7 +1900,9 @@ fn click_action(click: ClickEvent) -> Option<Action> {
 }
 
 /// The screen a dialog leaves while the server has not answered: its Back button shows up after
-/// a second and works after five (`1.21.11-screens-dialogs3/20_wait`).
+/// a second and works after five (`1.21.11-screens-dialogs3/20_wait`). The title stands 12 below
+/// the top (`1.21.11-screens-dialogs6/wait_escape`, run 52325434788).
+const WAIT_TITLE: f32 = 12.0;
 const WAIT_SHOWN: f32 = 1.0;
 const WAIT_OVER: f32 = 5.0;
 
@@ -1920,7 +1922,7 @@ fn draw_waiting(
     let cx = (w / 2.0).floor();
     let title = translate(lang, "gui.waitingForResponse.title", "Waiting for Server");
     let title_w = ui.text_width(title, TEXT_SIZE, Weight::Regular);
-    shadowed(ui, cx - (title_w / 2.0).floor(), 13.0, title, WHITE);
+    shadowed(ui, cx - (title_w / 2.0).floor(), WAIT_TITLE, title, WHITE);
     top.back = Rect::new(cx - 100.0, FIT_TOP, 200.0, BUTTON_H);
     let waited = now.saturating_duration_since(since).as_secs_f32();
     if waited < WAIT_SHOWN {
