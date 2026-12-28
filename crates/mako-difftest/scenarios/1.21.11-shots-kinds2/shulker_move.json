@@ -1,0 +1,77 @@
+{
+ "name": "shulker_move",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -1.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:shulker 0 4 3 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],Color:4b,Tags:[\"s\"]}"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "data modify entity @e[tag=s,limit=1] Peek set value 30b"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "data modify entity @e[tag=s,limit=1] Peek set value 100b"
+   ]
+  },
+  {
+   "tick": 101,
+   "commands": [
+    "data modify entity @e[tag=s,limit=1] Peek set value 0b"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 60,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

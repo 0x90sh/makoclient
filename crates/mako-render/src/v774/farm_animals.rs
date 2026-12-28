@@ -5,6 +5,8 @@
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+use glam::{Mat3, Mat4, Vec3};
+
 use super::animal_poses::Rig;
 use super::mob_models::MobPose;
 use super::passive_models::{
@@ -222,8 +224,16 @@ fn shulker_layers(look: &Look, out: &mut Layers) {
 
 /// The lid of a shulker that is `look.lid` open: it rises in half a wave, makes one turn and floats up and
 /// down when more than half open. Within 0.001 pixels and 0.001 radians of 67 recorded frames
-/// (`1.21.11-shots-zoo/near_shulker`, oracle run 52192576991).
+/// (`1.21.11-shots-zoo/near_shulker`, oracle run 52192576991). Where it sits is read off the recorded
+/// matrices of all six sides (`1.21.11-shots-kinds2/shulker_faces_*`, oracle run 52197354986).
 fn shulker(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
+    let middle = Vec3::Y * 0.5;
+    rig.lean = Mat4::from_rotation_y(PI)
+        * Mat4::from_translation(middle)
+        * Mat4::from_mat3(shulker_turn(look.side))
+        * Mat4::from_translation(-middle);
+    // Its head looks where it did before the body was turned round.
+    rig.with("head", |j| j.angles.y -= PI);
     let open = (1.0 - (look.lid * PI).cos()) / 2.0;
     let float = if look.lid > 0.5 {
         (pose.age * 0.1).sin() * 0.7
@@ -238,6 +248,19 @@ fn shulker(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
             0.0
         };
     });
+}
+
+/// Turns a shulker about the middle of its block, away from the side it sits on.
+fn shulker_turn(side: u8) -> Mat3 {
+    let turn = |right: Vec3, up: Vec3| Mat3::from_cols(right, up, right.cross(up));
+    match side {
+        1 => turn(Vec3::X, -Vec3::Y),
+        2 => turn(Vec3::X, Vec3::Z),
+        3 => turn(-Vec3::X, -Vec3::Z),
+        4 => turn(-Vec3::Z, Vec3::X),
+        5 => turn(Vec3::Z, -Vec3::X),
+        _ => Mat3::IDENTITY,
+    }
 }
 
 pub static FARM_MODELS: &[PModel] = &[
@@ -264,8 +287,6 @@ pub static FARM_MODELS: &[PModel] = &[
 
 #[cfg(test)]
 mod tests {
-    use glam::{Mat4, Vec3};
-
     use super::*;
     use crate::mob_parts::MAX_PARTS;
 
@@ -300,6 +321,34 @@ mod tests {
                 (angle - (turn % TAU)).abs() < 1e-2 || turn == TAU,
                 "{open}: {angle}"
             );
+        }
+    }
+
+    /// Where the lid of an open shulker goes, seen from the middle of its block.
+    #[test]
+    fn a_shulker_opens_away_from_the_side_it_sits_on() {
+        let model = super::super::passive_models::passive_model("minecraft:shulker").unwrap();
+        let lid = model.part_index("lid").unwrap();
+        for (side, away) in [
+            (0, Vec3::Y),
+            (1, -Vec3::Y),
+            (2, Vec3::Z),
+            (3, -Vec3::Z),
+            (4, Vec3::X),
+            (5, -Vec3::X),
+        ] {
+            let place = |lid_open: f32| {
+                let look = Look {
+                    lid: lid_open,
+                    side,
+                    ..Look::default()
+                };
+                let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+                model.pose_parts(&MobPose::default(), &look, &mut mats);
+                mats[lid].transform_point3(Vec3::ZERO) - Vec3::Y * 0.5
+            };
+            assert!((place(0.0) + away * 0.5).length() < 2e-3, "{side}");
+            assert!((place(1.0) - away * 0.5).length() < 2e-3, "{side}");
         }
     }
 
