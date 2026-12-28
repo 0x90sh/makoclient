@@ -10,6 +10,7 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use mako_client_v774::v774_hud::{inventory_origin, inventory_slot_at};
 use mako_protocol::Packet;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::containers::clientbound::DeclareRecipes;
@@ -31,7 +32,7 @@ use mako_world_v774::menu_click::{Layout, MODE_CLONE, MODE_PICKUP, OFFHAND_BUTTO
 use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, NO_SLOT, build_click, hashed_slot};
 use mako_world_v774::menus::{MOUNT_SLOTS, mount_menu};
 use mako_world_v774::merchant_ui::TradeList;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
@@ -183,6 +184,10 @@ struct Replay<'a> {
     trade_list: TradeList,
     /// The mob the scene puts the player on.
     mount: Option<String>,
+    /// The slot under the mouse, for the scenes that move it and press the buttons alone.
+    under_mouse: Option<i16>,
+    /// The own inventory opens in this tick.
+    opening: bool,
 }
 
 impl Replay<'_> {
@@ -237,13 +242,14 @@ impl Replay<'_> {
                 );
                 self.pointer.reset();
             }
-            // The trader or mount of a scene, which no slot depends on.
+            // The trader or mount of a scene and a recipe learnt, which no slot depends on.
             "recv_add_entity"
             | "recv_set_entity_data"
             | "recv_move_entity"
             | "recv_entity_position_sync"
             | "recv_set_passengers"
-            | "recv_sound" => {}
+            | "recv_sound"
+            | "recv_recipe_book_add" => {}
             other => return Err(format!("unhandled {other}").into()),
         }
         Ok(())
@@ -258,6 +264,29 @@ impl Replay<'_> {
             None | Some(-1) => OUTSIDE,
             Some(slot) => i16::try_from(slot)?,
         })
+    }
+
+    /// The slot at a place in the own inventory or in a chest of three rows.
+    fn slot_at(&self, ui: &Value) -> Result<Option<i16>> {
+        // The recorder moved the mouse here before the screen it just opened had its place: every
+        // click after such a move names this slot, not the one at `x` and `y`.
+        const BEFORE_LAYOUT: i16 = 13;
+        if self.opening {
+            return Ok(Some(BEFORE_LAYOUT));
+        }
+        const SIZE: (f32, f32) = (427.0, 240.0);
+        let (x, y) = (ui["x"].as_f64().ok_or("x")?, ui["y"].as_f64().ok_or("y")?);
+        if self.inventory.open_container.is_none() {
+            let (left, top) = inventory_origin(SIZE.0, SIZE.1);
+            let point = (left + x as f32, top + y as f32);
+            return Ok(inventory_slot_at(point, SIZE.0, SIZE.1));
+        }
+        let (column, row) = ((x - 8.0) / 18.0, (y - 18.0) / 18.0);
+        if (0.0..9.0).contains(&column) && (0.0..3.0).contains(&row) {
+            Ok(Some(row as i16 * 9 + column as i16))
+        } else {
+            Err("only the chest's own slots are known here".into())
+        }
     }
 
     /// The click packets and close that a scenario action produces.
@@ -280,6 +309,16 @@ impl Replay<'_> {
                 return Ok(vec![Sent::Select(i32::try_from(index)?)]);
             }
             return Ok(Vec::new());
+        }
+        if ui["mouse"].as_str() == Some("move") {
+            self.under_mouse = self.slot_at(ui)?;
+            return Ok(Vec::new());
+        }
+        for (list, mouse) in [("buttons_press", "press"), ("buttons_lift", "release")] {
+            if let Some(button) = ui[list][0].as_i64() {
+                let slot = self.under_mouse;
+                return self.action(&json!({"mouse": mouse, "slot": slot, "button": button}));
+            }
         }
         let mut ops: Vec<ClickOp> = Vec::new();
         let shift = ui["shift"].as_bool().unwrap_or(false);
@@ -355,7 +394,10 @@ impl Replay<'_> {
             sent.push(Sent::Click(click));
         }
         if ui["close"].as_str() == Some(KEY_ESCAPE_CLOSE) {
-            sent.push(Sent::Close(self.container_id()));
+            let container_id = self.container_id();
+            sent.push(Sent::Close(container_id));
+            self.inventory
+                .close_container(&CloseContainer { container_id });
             self.pointer.reset();
         }
         Ok(sent)
@@ -468,6 +510,8 @@ fn replay(
         extra_held: None,
         trade_list: TradeList::default(),
         mount: summoned(&scenario),
+        under_mouse: None,
+        opening: false,
     };
     let curse = lookups.id("minecraft:enchantment", "minecraft:binding_curse");
     replay.inventory.binding_curse = curse.map(|id| id as i32);
@@ -489,7 +533,9 @@ fn replay(
             }
         }
         let mut ours = Vec::new();
-        for event in events.iter().filter(|e| e["tick"].as_i64() == Some(number)) {
+        let now = || events.iter().filter(|e| e["tick"].as_i64() == Some(number));
+        replay.opening = now().any(|e| e["ui"]["open"].is_string());
+        for event in now() {
             if replay.layout().is_none() && replay.inventory.open_container.is_some() {
                 replayed = false;
             }
@@ -548,6 +594,13 @@ fn clicks_in_the_window_of_a_mount_match_the_real_client() -> Result {
 #[test]
 fn the_off_hand_key_matches_the_real_client() -> Result {
     replay_set("1.21.11-offhand-key", 15, &["12_cartography"])
+}
+
+/// A stack that is still on the cursor when a window closes stays with that window, and the own
+/// inventory has its stack again after a window that the server opened over it.
+#[test]
+fn every_window_keeps_its_own_stack_on_the_cursor() -> Result {
+    replay_set("1.21.11-close-held", 3, &[])
 }
 
 /// Every scene of `set` has to match, but for those in `skipped`: windows whose rules are not known.
@@ -807,6 +860,8 @@ fn lectern_buttons_match_the_real_client() -> Result {
         extra_held: None,
         trade_list: TradeList::default(),
         mount: None,
+        under_mouse: None,
+        opening: false,
     };
     let events = scenario["events"].as_array().ok_or("events")?;
     let mut pressed = 0;
