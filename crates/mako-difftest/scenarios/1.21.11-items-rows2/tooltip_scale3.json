@@ -1,0 +1,118 @@
+{
+ "name": "tooltip_scale3",
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "commands": [
+    "clear @p",
+    "time set 6000",
+    "item replace entity @p container.9 with minecraft:stick",
+    "item replace entity @p container.10 with minecraft:diamond_sword[enchantments={\"sharpness\":5,\"unbreaking\":3}]",
+    "item replace entity @p container.11 with minecraft:stick[tooltip_style=\"mako:nine\",lore=[{text:\"one more line\"},{text:\"and a longer one below it\"}]]",
+    "item replace entity @p container.12 with minecraft:bundle[bundle_contents=[{id:\"stone\",count:3},{id:\"stick\",count:2}]]"
+   ]
+  },
+  {
+   "tick": 20,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 25,
+   "ui": {
+    "mouse": "move",
+    "x": 16,
+    "y": 92
+   }
+  },
+  {
+   "tick": 35,
+   "ui": {
+    "mouse": "move",
+    "x": 34,
+    "y": 92
+   }
+  },
+  {
+   "tick": 45,
+   "ui": {
+    "mouse": "move",
+    "x": 52,
+    "y": 92
+   }
+  },
+  {
+   "tick": 55,
+   "ui": {
+    "mouse": "move",
+    "x": 70,
+    "y": 92
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 24,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "t00"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "t01"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "t02"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "t03"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "clear @p"
+ ],
+ "window": [
+  1280,
+  960
+ ],
+ "options": {
+  "guiScale": 3
+ }
+}
