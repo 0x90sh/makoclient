@@ -91,7 +91,10 @@ impl Shell {
                 std::mem::replace(&mut self.assets, AssetState::Lent)
         {
             self.assets = match handle.join() {
-                Ok(Ok(assets)) => AssetState::Ready(Box::new(assets)),
+                Ok(Ok(assets)) => {
+                    log::info!("speed: files loaded, {} frames", SPEED_FRAMES.load(std::sync::atomic::Ordering::Relaxed));
+                    AssetState::Ready(Box::new(assets))
+                }
                 Ok(Err(error)) => AssetState::Failed(format!("{error:#}")),
                 Err(_) => AssetState::Failed("loading the 1.21.11 files stopped".into()),
             };
@@ -142,3 +145,5 @@ impl Shell {
         }
     }
 }
+
+pub static SPEED_FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
