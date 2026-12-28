@@ -32,6 +32,7 @@ pub(crate) mod worn_head;
 
 use crate::v774_displays::{Billboards, Placement, Reach, wide_view};
 use crate::v774_draw_range::DrawRange;
+use crate::v774_dynamic_icons::{DialView, Dials, WorldDials};
 use crate::v774_hand::{coloured, hand_model, is_spear};
 use mako_assets::Place;
 use std::cell::Cell;
@@ -1677,6 +1678,7 @@ pub struct EntitiesV774Client {
     scale_attribute: Option<i32>,
     own_profile: OwnProfile,
     dropped: DroppedItems,
+    dials: WorldDials,
     projectiles: Projectiles,
     shot_objects: shot_objects::ShotObjects,
     bobbers: fishing::Bobbers,
@@ -1883,6 +1885,55 @@ fn item_look<'a>(
     }
     let name = world.item_name(stack.item_id)?;
     Some(coloured(name, stack, &world.registries))
+}
+
+/// From where one reads the dial of an entity's item: x and z, and the yaw one looks along.
+type Reader = ((f64, f64), f32);
+
+/// [`item_look`], where a clock or a compass shows the frame that is seen from `reader`.
+fn read_look<'a>(
+    dials: &WorldDials,
+    world: &'a World,
+    stack: &Slot,
+    place: Place,
+    reader: Reader,
+) -> Option<std::borrow::Cow<'a, str>> {
+    let look = item_look(world, stack, place)?;
+    let bound = || {
+        stack.added.iter().find_map(|component| match component {
+            DataComponent::LodestoneTracker(tracker) => {
+                Some(tracker.target.as_ref().map(|target| {
+                    let at = target.block_pos();
+                    (target.dimension.as_str(), at.x, at.z)
+                }))
+            }
+            _ => None,
+        })
+    };
+    Some(match dials.model(&look, bound, reader) {
+        Some(model) => model.into(),
+        None => look,
+    })
+}
+
+fn reader_of(
+    world: &World,
+    motions: &Motions,
+    entity: &mako_world_v774::Entity,
+    role: &Role,
+) -> Reader {
+    if let Role::Hanging(_) = role {
+        let [x, _, z] = world.place_of(entity);
+        return ((x, z), hanging::reading_yaw(entity));
+    }
+    let Some(pose) = motions.sample(entity.id) else {
+        return ((entity.position[0], entity.position[2]), 0.0);
+    };
+    let yaw = match role {
+        Role::Item => dropped::reading_yaw(entity.uuid, pose.age),
+        _ => pose.body_yaw,
+    };
+    ((pose.position[0], pose.position[2]), yaw)
 }
 
 pub struct EntityScene<'a> {
@@ -2299,9 +2350,18 @@ impl EntitiesV774Client {
         let shield = shield.map(|id| id as i32);
         self.motions.set_shield(shield);
         self.own.motions.set_shield(shield);
-        let falling = &self.falling;
-        self.dropped
-            .prepare(world, center, range, &|id| falling.variant(id), bake);
+        let (falling, dials, motions) = (&self.falling, &self.dials, &self.motions);
+        self.dropped.prepare(
+            world,
+            center,
+            range,
+            &|id| falling.variant(id),
+            &|entity, role, stack, place| {
+                let reader = reader_of(world, motions, entity, role);
+                read_look(dials, world, stack, place, reader)
+            },
+            bake,
+        );
         // The model an item shows while it is used has a texture of its own.
         for entity in world.entities.iter() {
             let near = |axis: usize| (entity.position[axis] - center[axis]).abs() <= range;
@@ -2360,6 +2420,11 @@ impl EntitiesV774Client {
             .ensure(name, &mut |name| Bake::done(bake(name)));
         let (x, y) = self.dropped.icon_origin(name)?;
         Some(([x, y], self.dropped.icon_span(name)?))
+    }
+
+    /// What the clocks and compasses of the world show from now on.
+    pub fn set_dials(&mut self, dials: &Dials, view: &DialView<'_>) {
+        self.dials.update(dials, view);
     }
 
     /// Forgets the models of items: the resource packs changed.
@@ -3227,7 +3292,8 @@ impl EntitiesV774Client {
         mesh: &mut EntityMeshV774,
     ) -> Option<i32> {
         let stack = stack_of(entity)?;
-        let item = item_look(world, stack, Place::Ground)?;
+        let reader = reader_of(world, &self.motions, entity, &Role::Item);
+        let item = read_look(&self.dials, world, stack, Place::Ground, reader)?;
         let item = item.as_ref();
         let look = ItemLook {
             count: stack.count,
@@ -3504,9 +3570,10 @@ impl EntitiesV774Client {
                                 id,
                                 brightness,
                             });
-                        } else if let Some(item) =
-                            stack.and_then(|stack| item_look(world, stack, Place::Fixed))
-                        {
+                        } else if let Some(item) = stack.and_then(|stack| {
+                            let reader = reader_of(world, &self.motions, entity, &kind.role);
+                            read_look(&self.dials, world, stack, Place::Fixed, reader)
+                        }) {
                             let item = item.as_ref();
                             if let Some(skull) = self.dropped.skull(item) {
                                 if let Some(placed) = self.dropped.skull_framed(item, matrix) {

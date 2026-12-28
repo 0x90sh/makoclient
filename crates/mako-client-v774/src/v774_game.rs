@@ -6732,6 +6732,14 @@ impl Game {
                 water: Some(blocks),
             };
             let eye = self.camera.eye();
+            let view = dial_view(
+                &self.dimension_name,
+                &self.local,
+                self.day.time(),
+                [&self.spawn, &self.last_death],
+            );
+            self.dials.advance_to(self.local.screen_time(), &view);
+            self.entities.set_dials(&self.dials, &view);
             let registry = &self.assets.registry;
             // Pictures of a scene wait for their items, the game does not.
             #[cfg(feature = "dev")]
@@ -12206,6 +12214,9 @@ fn item_source(name: &str, registry: &BlockRegistry) -> Option<item_baker::Sourc
     use item_baker::Source;
     if let Some(model) = name.strip_prefix("model:") {
         return Some(Source::Model(model.to_string()));
+    }
+    if let Some(model) = crate::v774_dynamic_icons::frame_model(name) {
+        return Some(Source::Model(model));
     }
     let Some(state) = name.strip_prefix("state:") else {
         return Some(Source::Item);

@@ -117,6 +117,19 @@ pub fn frame_rotation(entity: &Entity) -> i32 {
     }
 }
 
+/// The yaw one looks along who reads the item of a frame: at the wall, and an eighth of a turn more for
+/// each one the item is turned. All 52 compasses of `dials_frames` point like that (oracle run
+/// 52340442486).
+pub fn reading_yaw(entity: &Entity) -> f32 {
+    let wall = match facing(entity) {
+        3 => 180.0,
+        4 => -90.0,
+        5 => 90.0,
+        _ => 0.0,
+    };
+    wall + 45.0 * frame_rotation(entity) as f32
+}
+
 /// The map id of a filled map stack.
 pub fn map_id_of(stack: &Slot) -> Option<i32> {
     stack.added.iter().find_map(|component| match component {
