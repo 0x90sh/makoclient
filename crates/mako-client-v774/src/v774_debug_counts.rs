@@ -6,7 +6,7 @@
 //! ("Debug screen").
 
 use mako_audio::MAX_VOICES;
-use mako_physics_v774::BlockPhysicsTable;
+use mako_physics_v774::{BlockKind, BlockPhysicsTable};
 use mako_world_v774::{BlockRegistry, Section, World};
 
 use crate::v774_weather::stops_rain;
@@ -188,13 +188,21 @@ pub struct Counted {
 }
 
 impl Counted {
+    /// Water and lava are no floor, leaves with water in them are (`l02_heights`, oracle run
+    /// 52340086864).
     pub fn of(registry: &BlockRegistry, table: &BlockPhysicsTable, state: u32) -> Self {
-        let motion = stops_rain(table.get(registry, state).kind);
-        let wet = !table.fluid(registry, state).is_empty()
-            || registry.block_name(state) == Some("minecraft:lava");
+        let kind = table.get(registry, state).kind;
+        let motion = stops_rain(kind);
+        let fluid = matches!(
+            kind,
+            BlockKind::Water
+                | BlockKind::Lava
+                | BlockKind::BubbleColumnUp
+                | BlockKind::BubbleColumnDown
+        );
         Self {
             surface: !registry.is_air(state),
-            floor: motion && !wet,
+            floor: motion && !fluid,
             motion,
             leaves: registry
                 .block_name(state)

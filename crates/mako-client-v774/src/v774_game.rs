@@ -9732,7 +9732,7 @@ impl Game {
             }
         });
         let entities = on(DebugEntry::EntityRenderStats).then(|| EntityCounts {
-            all: self.world.entities.len(),
+            all: self.world.entities.len() + 1,
             simulation: self.simulation_distance,
         });
         // Only the server knows how long players were in a chunk; our own does not count it.
