@@ -708,7 +708,7 @@ fn compare_tick(
 }
 
 /// An effect level (amplifier + 1, 0 = none) on the physics player, as the client keeps it.
-fn set_effect(player: &mut Player, id: &str, level: u8) {
+fn set_effect(player: &mut Player, id: &str, level: u16) {
     let effects = &mut player.effects;
     match id.strip_prefix("minecraft:").unwrap_or(id) {
         "speed" => effects.speed = level,
@@ -746,7 +746,7 @@ fn apply_effect_events(scenario: &Value, tick: usize, player: &mut Player) -> Re
         if let Some(effect) = event.get("effect") {
             let id = effect["effect"].as_str().ok_or("effect")?;
             let level =
-                u8::try_from(effect.get("amplifier").map(int).transpose()?.unwrap_or(0) + 1)?;
+                u16::try_from(effect.get("amplifier").map(int).transpose()?.unwrap_or(0) + 1)?;
             set_effect(player, id, level);
         }
         if let Some(id) = event.get("remove_effect").and_then(Value::as_str) {
@@ -806,7 +806,7 @@ fn build_player(initial: &Value) -> Result<Player> {
     }
     for effect in initial["effects"].as_array().into_iter().flatten() {
         let id = effect["id"].as_str().ok_or("effect id")?;
-        let level = u8::try_from(int(&effect["amplifier"])? + 1)?;
+        let level = u16::try_from(int(&effect["amplifier"])? + 1)?;
         set_effect(&mut player, id, level);
     }
     let last = &initial["last_sent"];
