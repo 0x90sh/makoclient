@@ -319,7 +319,9 @@ pub enum RiderTurn {
     Body,
     /// The rider's yaw and body take the vehicle's yaw (horses, camels, llamas).
     Yaw,
-    /// Like `Body`, and an animal rider's body and head sit a quarter turn off (chest boats).
+    /// Like `Body`, and an animal rider's body and head sit a quarter turn off: in a boat that is full, a
+    /// chest boat with one rider and any other with two (`1.21.11-shots-kinds2/boat_two`, oracle run
+    /// 52197354986).
     BodyQuarter,
 }
 
@@ -1079,7 +1081,9 @@ impl Motion {
 
     /// Sits this entity in `vehicle`'s seat for the tick: the position follows the vehicle's, the
     /// interpolation toward packet positions stops, and the vehicle may turn the rider.
-    fn ride(&mut self, vehicle: &Motion, seat: Seat) {
+    fn ride(&mut self, id: i32, vehicle: &Motion, seat: Seat) {
+        // Those with an even id look to one side, the others to the other.
+        let quarter = if id % 2 == 0 { 90.0 } else { 270.0 };
         let angle = -vehicle.yaw * (std::f32::consts::PI / 180.0);
         let (sin, cos) = (f64::from(table_sin(angle)), f64::from(table_cos(angle)));
         let (x, z) = (seat.x, seat.z);
@@ -1108,9 +1112,12 @@ impl Motion {
                         [self.prev_head_yaw, self.prev_body_yaw] = self.free_look;
                         self.quartered = true;
                     }
-                    self.body_yaw = vehicle.yaw + 90.0;
-                    self.head_yaw =
-                        rotate_if_necessary(self.yaw + 90.0, self.body_yaw, self.chest_head_limit);
+                    self.body_yaw = vehicle.yaw + quarter;
+                    self.head_yaw = rotate_if_necessary(
+                        self.yaw + quarter,
+                        self.body_yaw,
+                        self.chest_head_limit,
+                    );
                 } else if seat.turn == RiderTurn::BodyQuarter && self.follows_boat {
                     self.yaw = vehicle.yaw;
                     self.head_yaw = vehicle.yaw;
@@ -1572,10 +1579,10 @@ impl Motions {
         }
     }
 
-    /// Tells the guardians whether they are out of the water.
-    pub fn dry_guardians(&mut self, entities: &EntityStore, dry: impl Fn(&Entity) -> bool) {
+    /// Tells the guardians and squids whether they are out of the water.
+    pub fn set_dry(&mut self, entities: &EntityStore, dry: impl Fn(&Entity) -> bool) {
         for (id, moods) in &mut self.moods {
-            if moods.is_guardian()
+            if moods.minds_water()
                 && let Some(entity) = entities.get(*id)
             {
                 moods.set_dry(dry(entity));
@@ -1664,7 +1671,14 @@ impl Motions {
                 seat.z = z * seat.scale;
             }
             if let Some(rider) = self.motions.get_mut(&passenger) {
-                rider.ride(&driver, seat);
+                if place.is_some()
+                    && !seat.seats.is_empty()
+                    && seat.turn == RiderTurn::Body
+                    && rider.animal
+                {
+                    seat.turn = RiderTurn::BodyQuarter;
+                }
+                rider.ride(passenger, &driver, seat);
             }
             if let Some(carrier) = self.motions.get_mut(&vehicle) {
                 carrier.carrying = true;
@@ -2046,6 +2060,36 @@ mod tests {
                 "{cart}"
             );
         }
+    }
+
+    /// Two animals in a boat turn to its sides by their ids, one alone or a mob that is no animal looks
+    /// ahead (`1.21.11-shots-kinds2/boat_two` and `boat_sideways`, oracle run 52197354986).
+    #[test]
+    fn two_animals_in_a_boat_sit_across_it() {
+        const BOAT: i32 = 1;
+        let turned = |riders: &[(i32, &str)]| {
+            let mut store = EntityStore::new();
+            store.spawn(&spawn(BOAT, 1, 0.0, 64.0, 0.0, 0));
+            for &(id, _) in riders {
+                store.spawn(&spawn(id, id as u128, 0.0, 64.0, 0.0, 0));
+            }
+            store.get_mut(BOAT).unwrap().passengers = riders.iter().map(|rider| rider.0).collect();
+            let mut motions = Motions::default();
+            motions.track_rules(&store, |entity| {
+                let rider = riders.iter().find(|rider| rider.0 == entity.id);
+                motion_rules(rider.map_or("minecraft:oak_boat", |rider| rider.1))
+            });
+            advance_ticks(&mut motions, &store, 5);
+            riders
+                .iter()
+                .map(|rider| motions.sample(rider.0).unwrap().body_yaw.rem_euclid(360.0))
+                .collect::<Vec<_>>()
+        };
+        let (cow, pig, zombie) = ("minecraft:cow", "minecraft:pig", "minecraft:zombie");
+        assert_eq!(turned(&[(80, cow), (81, pig)]), [90.0, 270.0]);
+        assert_eq!(turned(&[(83, cow), (84, pig)]), [270.0, 90.0]);
+        assert_eq!(turned(&[(80, cow)]), [0.0]);
+        assert_eq!(turned(&[(80, cow), (81, zombie)]), [90.0, 0.0]);
     }
 
     #[test]
