@@ -434,8 +434,10 @@ impl<'a> Replay<'a> {
         let (column, row) = ((x - 8.0) / 18.0, (y - 18.0) / 18.0);
         if (0.0..9.0).contains(&column) && (0.0..3.0).contains(&row) {
             Ok(Some(row as i16 * 9 + column as i16))
+        } else if (0.0..9.0).contains(&column) && (85.0..139.0).contains(&y) {
+            Ok(Some(27 + ((y - 85.0) / 18.0) as i16 * 9 + column as i16))
         } else {
-            Err("only the chest's own slots are known here".into())
+            Err("only the slots of the chest and the rows below it are known here".into())
         }
     }
 

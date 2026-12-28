@@ -755,11 +755,13 @@ fn replay(set: &str) -> Result<(usize, usize)> {
             player.inventory.tick_creative_throws();
             if dropped.contains(&number) {
                 let held = &mut player.inventory.player_slots[36];
-                held.count -= 1;
-                if held.count <= 0 {
-                    *held = Slot::empty();
+                if !held.is_empty() {
+                    held.count -= 1;
+                    if held.count <= 0 {
+                        *held = Slot::empty();
+                    }
+                    player.later.push(Sent::Swing);
                 }
-                player.later.push(Sent::Swing);
             }
             let mut ours = std::mem::take(&mut player.later);
             for p in tick["packets"].as_array().ok_or("packets")? {
