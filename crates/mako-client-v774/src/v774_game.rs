@@ -2763,7 +2763,7 @@ fn run_network(
                 if matches!(&event, PlayEvent::Joined(_) | PlayEvent::Reconfigured) {
                     let brand = play.configured().server_brand.clone();
                     let server = NetMessage::Server(brand, play.received());
-                    if tx.send(server).is_err() {
+                    if !send(server) {
                         break "window closed".to_string();
                     }
                     match RegistryLookups::from_session(play.configured()) {
