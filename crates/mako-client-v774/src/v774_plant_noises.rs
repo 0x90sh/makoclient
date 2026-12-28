@@ -2,8 +2,8 @@
 //! of `v774_block_noises` they ask what is around them.
 //!
 //! How often, where and beside what was counted in recordings of the real client (Oracle runs
-//! 52302009700, 52314875852, 52315083880 and 52321871563); the grounds are the game's own block
-//! tags `triggers_ambient_*`.
+//! 52302009700, 52314875852, 52315083880, 52321871563 and 52323012591); the grounds are the game's
+//! own block tags `triggers_ambient_*`.
 
 use mako_audio::Category;
 use mako_world_v774::BlockRegistry;
@@ -121,7 +121,7 @@ const DRY_GRASS: Plant = Plant {
 const EYEBLOSSOM: Plant = Plant {
     kind: Kind {
         event: "block.eyeblossom.idle",
-        chance: 1.0 / 600.0,
+        chance: 1.0 / 700.0,
         ..IDLE
     },
     grows: |site, _| (site.near)([0, -1, 0]) == Ground::PaleMoss,
@@ -252,26 +252,26 @@ mod tests {
             (
                 &DEAD_BUSH,
                 picks_each(&DEAD_BUSH, &layers(-1, &[Sand, Sand])),
-                133.0,
-                34.0,
+                127.5,
+                14.0,
             ),
             (
                 &DEAD_BUSH,
                 picks_each(&DEAD_BUSH, &layers(-1, &[RedSand, Terracotta])),
-                394.0,
-                136.0,
+                422.0,
+                60.0,
             ),
             (
                 &DRY_GRASS,
                 picks_each(&DRY_GRASS, &layers(-1, &[Terracotta, Sand])),
-                188.0,
-                14.0,
+                194.5,
+                11.0,
             ),
             (
                 &EYEBLOSSOM,
                 picks_each(&EYEBLOSSOM, &layers(-1, &[PaleMoss])),
-                595.0,
-                100.0,
+                675.0,
+                76.0,
             ),
             (
                 &HANGING_MOSS,
