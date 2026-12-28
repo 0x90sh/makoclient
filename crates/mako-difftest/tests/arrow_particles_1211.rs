@@ -10,6 +10,7 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 
+use mako_client_v774::v774_effects::Effects;
 use serde_json::Value;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -120,5 +121,66 @@ fn tipped_and_critical_arrows_leave_the_recorded_particles() -> Result {
     }
     assert_eq!(rings, 8);
     assert!(tipped_ticks > 30 && stuck_particles > 10 && crit_ticks > 10);
+    Ok(())
+}
+
+/// How far four crits in a row lie beside the even line through them, on each axis: the arrow's
+/// own way is even, so only their random speed is left. Two of the four places are free, hence the
+/// root of two.
+fn beside_the_line(mut four: [[f64; 3]; 4]) -> [[f64; 4]; 3] {
+    four.sort_by(|a, b| a[2].total_cmp(&b[2]));
+    [0, 1, 2].map(|axis| {
+        let at = four.map(|p| p[axis]);
+        let mean = at.iter().sum::<f64>() / 4.0;
+        let slope = (3.0 * (at[3] - at[0]) + at[2] - at[1]) / 10.0;
+        [0, 1, 2, 3].map(|i| (at[i] - mean - slope * (i as f64 - 1.5)) * f64::sqrt(2.0))
+    })
+}
+
+#[test]
+fn the_crits_of_an_arrow_spread_like_the_recorded_ones() -> Result {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("traces/1.21.11-arrow-particles");
+    let mut real: [Vec<f64>; 3] = Default::default();
+    for file in fs::read_dir(dir)? {
+        let trace: Value = serde_json::from_str(&fs::read_to_string(file?.path())?)?;
+        for tick in trace["ticks"].as_array().ok_or("ticks")? {
+            let crits = tick["particles"].as_array().ok_or("particles")?.iter();
+            let crits = crits.filter(|p| {
+                let class = p["class"].as_str().unwrap_or_default();
+                p["age"] == 1 && class.ends_with("CritParticle")
+            });
+            let places = crits
+                .map(|p| Some([p["x"].as_f64()?, p["y"].as_f64()?, p["z"].as_f64()?]))
+                .collect::<Option<Vec<_>>>()
+                .ok_or("place")?;
+            // Four a tick are one arrow's; a hit makes more.
+            if let Ok(four) = <[_; 4]>::try_from(places) {
+                for (all, new) in real.iter_mut().zip(beside_the_line(four)) {
+                    all.extend(new);
+                }
+            }
+        }
+    }
+    assert!(real[0].len() > 200, "{}", real[0].len());
+
+    let mut ours: [Vec<f64>; 3] = Default::default();
+    for seed in 0..500 {
+        let mut effects = Effects::new(seed);
+        effects.arrow_crit_trail([0.5, 5.6, 0.0], [0.0, 0.0, 2.9]);
+        let places: Vec<[f64; 3]> = effects.particles().iter().map(|p| p.pos).collect();
+        let four = <[_; 4]>::try_from(places).map_err(|all| format!("{} crits", all.len()))?;
+        for (all, new) in ours.iter_mut().zip(beside_the_line(four)) {
+            all.extend(new);
+        }
+    }
+    let spread = |all: &[f64]| (all.iter().map(|d| d * d).sum::<f64>() / all.len() as f64).sqrt();
+    let furthest = |all: &[f64]| all.iter().fold(0.0f64, |most, d| most.max(d.abs()));
+    for axis in 0..3 {
+        let (real, ours) = (&real[axis], &ours[axis]);
+        println!("{axis}: {:.5} {:.5}", spread(real), spread(ours));
+        let share = spread(ours) / spread(real);
+        assert!((0.85..1.15).contains(&share), "axis {axis}: {share}");
+        assert!((furthest(real) - furthest(ours)).abs() < 0.008);
+    }
     Ok(())
 }
