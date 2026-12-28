@@ -1,0 +1,202 @@
+{
+ "name": "01_hall",
+ "loose": true,
+ "shot_after_frame": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -16 0 -16 16 36 16 minecraft:plains",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -8,
+    9,
+    -8
+   ],
+   "to": [
+    8,
+    9,
+    8
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    8,
+    4,
+    -8
+   ],
+   "to": [
+    8,
+    8,
+    8
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    8
+   ],
+   "to": [
+    8,
+    8,
+    8
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    -8
+   ],
+   "to": [
+    8,
+    8,
+    -8
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    7
+   ],
+   "to": [
+    7,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=15]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -16 0 -16 16 36 16 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "tp @p 6.5 4 -6.5 45 25"
+   ]
+  },
+  {
+   "tick": 130,
+   "commands": [
+    "tp @p 3000.5 200 0.5"
+   ]
+  },
+  {
+   "tick": 180,
+   "commands": [
+    "tp @p 6.5 4 -6.5 45 25"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "f1": true
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 25.0,
+   "screenshot": "near"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 160,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 25.0,
+   "screenshot": "back"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ],
+ "light_boxes": [
+  [
+   -18,
+   3,
+   -9,
+   -1,
+   12,
+   8
+  ],
+  [
+   0,
+   3,
+   -9,
+   9,
+   12,
+   8
+  ]
+ ]
+}
