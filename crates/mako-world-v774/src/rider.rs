@@ -36,7 +36,8 @@ pub(crate) fn camel_rest(entity: &Entity, now: f64) -> (bool, f32) {
 
 /// How many blocks lower the front or the back seat is than on a standing camel, so many ticks after it began
 /// to sit down or get up. Straight ways between points that were fitted with times and heights open to the
-/// riders of a camel and a camel husk, worst 0.0001 blocks (`1.21.11-model-camel-sit`, oracle run 52350082307).
+/// riders of a camel and a camel husk, worst 0.0005 blocks (`1.21.11-model-camel-sit`, oracle runs
+/// 52350082307 and 52363545821).
 pub(crate) fn camel_sinks(behind: bool, sits: bool, since: f32) -> f64 {
     const SAT: f32 = 1.23;
     let (from, knee, height, end, to) = match (sits, behind) {

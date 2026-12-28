@@ -2152,28 +2152,26 @@ mod tests {
         assert!((motions.get(7).unwrap().yaw - 191.25).abs() < 1e-4);
     }
 
-    /// A zombie in front and a villager behind on a camel that sits down and gets up again: their heights
-    /// over its feet at whole ticks (`1.21.11-model-camel-sit/cs_ride`, oracle run 52350082307). The recorded
-    /// camel kept the size of a sitting one while it got up, so 1.43 blocks are added there.
+    /// A husk in front and a villager behind on a camel that sits down and gets up again: their heights over
+    /// its feet at whole ticks (`1.21.11-model-camel-sit/cs_up`, oracle run 52363545821). Between the ticks 115
+    /// and 133 the recorded client's clock was a tick behind; none of those is here.
     #[test]
     fn riders_go_down_and_up_with_their_camel() {
-        const TALLER: f64 = 1.43;
         let recorded = [
-            (38, 1.19, 1.978),
-            (45, 1.036, 1.947),
-            (56, 0.794, 1.899),
-            (60, 0.707, 1.881),
-            (63, 0.582, 1.692),
-            (72, 0.121, 0.862),
-            (76, 0.07, 0.77),
+            (38, 1.1463, 1.9692),
+            (45, 0.9925, 1.9385),
+            (56, 0.7509, 1.8902),
+            (60, 0.6338, 1.7847),
+            (63, 0.48, 1.508),
+            (72, 0.07, 0.77),
             (97, 0.07, 0.77),
-            (107, TALLER - 1.238, TALLER - 0.607),
-            (112, TALLER - 1.083, TALLER - 0.539),
-            (125, TALLER - 0.683, TALLER - 0.364),
-            (131, TALLER - 0.552, TALLER - 0.283),
-            (144, TALLER - 0.323, TALLER + 0.131),
-            (148, TALLER - 0.253, TALLER + 0.29),
-            (160, TALLER - 0.13, TALLER + 0.57),
+            (105, 0.193, 0.8238),
+            (107, 0.2545, 0.8507),
+            (112, 0.4083, 0.918),
+            (137, 1.0189, 1.3604),
+            (144, 1.1419, 1.6402),
+            (148, 1.2121, 1.8001),
+            (160, 1.3, 2.0),
         ];
         let mut store = EntityStore::new();
         for id in 1..4 {
@@ -2184,16 +2182,16 @@ mod tests {
         motions.track_rules(&store, |entity| {
             motion_rules(match entity.id {
                 1 => "minecraft:camel",
-                2 => "minecraft:zombie",
+                2 => "minecraft:husk",
                 _ => "minecraft:villager",
             })
         });
-        // It began at 32 and at 102, by the ticks of the recording.
+        // The commands came at 30 and at 100, by the ticks of the recording.
         for tick in 20..=160 {
             let change = match tick {
-                ..32 => 1,
-                32..102 => -32,
-                _ => 102,
+                ..30 => 1,
+                30..100 => -30,
+                _ => 100,
             };
             let data = &mut store.get_mut(1).unwrap().metadata;
             data.insert(19, EntityDataValue::Long(change));
@@ -2202,8 +2200,8 @@ mod tests {
             let height = |id: i32| motions.motions[&id].pos[1] - 64.0;
             let now = recorded.iter().find(|(at, ..)| *at == tick);
             if let Some((_, front, back)) = now {
-                assert!((height(2) - front).abs() < 0.002, "{tick}: {}", height(2));
-                assert!((height(3) - back).abs() < 0.002, "{tick}: {}", height(3));
+                assert!((height(2) - front).abs() < 0.001, "{tick}: {}", height(2));
+                assert!((height(3) - back).abs() < 0.001, "{tick}: {}", height(3));
             }
         }
     }
