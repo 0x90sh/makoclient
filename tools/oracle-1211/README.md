@@ -84,7 +84,8 @@ Same skeleton as oracle-189, with modern block states:
 - Flags: `creative`, `adventure`, `spectator`, `fall` (record fall distance
   and health, reset it on setup), `wire` (add `wire` hex to packet entries),
   `loose` (skip setup block verification), `projectiles` (each tick, every arrow and trident in the
-  client world as `projectiles[]`: id, type, position, motion and synced data like the vehicle state), `elytra`, `riptide`, `swim`
+  client world as `projectiles[]`: id, type, position, motion and synced data like the vehicle state), `items` (with
+  `projectiles`: dropped items and experience orbs too), `elytra`, `riptide`, `swim`
   (movement-mode markers understood by the replay side), `held_state`,
   `probe` ([x, y, z] positions whose block states are recorded per tick),
   `hand` (per tick `hand`: both first-person hand heights and their previous
@@ -126,6 +127,9 @@ Same skeleton as oracle-189, with modern block states:
   (slots, health, attributes, entity data, block updates and so on) as `recv_*` with their `wire`
   bytes, in the order the client handled them. `latency_ms` holds every packet of the integrated
   server back that long, so the client acts before an answer arrives.
+- `send`: stacks the server sends without having them, so with any count: `kind` (`content`, `slot`,
+  `inventory`, `cursor`), `container` (the open menu instead of the player's own) and `items`.
+- `mob_use`: every mob with `tag` uses the item in `hand` (`main`, `off`), or stops (`stop`).
 - `steps[].attack_clicks` and `use_clicks` add clicks to the first tick of a step, for two clicks
   in one tick. `still_held` says that `L` or `U` was already down in the step before, so the first
   tick has no new click. `click_early` gives the clicks of the first tick before the packets
@@ -185,6 +189,9 @@ renderer made (model, model part, custom geometry, item, flame) with the render 
 tint and pose matrix. It records no vertices or texture coordinates: sizes are measured from frames and
 texture files. Scenarios: `crates/mako-difftest/scenarios/1.21.11-shots-thrown` and the
 `1.21.11-shots-thrown-*` folders next to it.
+
+`"record_draw_frames": true` records `draw_frames`: for every frame and not only the last one of a tick,
+where each of those entities was from the camera and how far into the tick (`partial_tick`).
 
 `"fov": 50` sets the field of view of a screenshot run (70 without it). A fake player's
 `"use": "main"|"off"` in an `update` makes it use the item in that hand once, for example to cast a

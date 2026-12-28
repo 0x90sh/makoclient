@@ -1,0 +1,154 @@
+{
+ "name": "po_own",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "record_particles": true,
+ "cleanup": [
+  "effect clear @p",
+  "setblock -2 3 -2 minecraft:stone",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 180.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -20
+   ],
+   "to": [
+    20,
+    3,
+    20
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -6,
+    -1,
+    -6
+   ],
+   "to": [
+    2,
+    -1,
+    2
+   ],
+   "state": "minecraft:iron_block"
+  },
+  {
+   "from": [
+    -5,
+    0,
+    -5
+   ],
+   "to": [
+    1,
+    0,
+    1
+   ],
+   "state": "minecraft:iron_block"
+  },
+  {
+   "from": [
+    -4,
+    1,
+    -4
+   ],
+   "to": [
+    0,
+    1,
+    0
+   ],
+   "state": "minecraft:iron_block"
+  },
+  {
+   "from": [
+    -3,
+    2,
+    -3
+   ],
+   "to": [
+    -1,
+    2,
+    -1
+   ],
+   "state": "minecraft:iron_block"
+  },
+  {
+   "from": [
+    -2,
+    3,
+    -2
+   ],
+   "to": [
+    -2,
+    3,
+    -2
+   ],
+   "state": "minecraft:beacon"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "effect clear @p"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "effect give @p minecraft:speed infinite 0"
+   ]
+  },
+  {
+   "tick": 405,
+   "commands": [
+    "effect give @p minecraft:invisibility infinite 0 true"
+   ]
+  },
+  {
+   "tick": 805,
+   "commands": [
+    "effect clear @p",
+    "data merge block -2 3 -2 {primary_effect:\"minecraft:strength\"}"
+   ]
+  },
+  {
+   "tick": 1205,
+   "commands": [
+    "effect give @p minecraft:speed infinite 0"
+   ]
+  },
+  {
+   "tick": 1605,
+   "commands": [
+    "effect clear @p",
+    "data merge block -2 3 -2 {primary_effect:\"\"}",
+    "setblock -2 3 -2 minecraft:stone"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 1700,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 0.0
+  }
+ ]
+}

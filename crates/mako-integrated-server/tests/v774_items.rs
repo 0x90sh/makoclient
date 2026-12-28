@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 
 use mako_integrated_server::v774::{
     FlatBlocks, ItemPatch, LocalConnection, LocalServer, PlayerDataV774, SavedItemV774,
-    SavedSlotV774, SavesV774, ServerConfig, WorldTypeV774, read_item_entities, write_player,
+    SavedSlotV774, SavesV774, ServerConfig, WorldTypeV774, read_item_entities, read_player,
+    write_player,
 };
 use mako_integrated_server::{GameMode, now_ms};
 use mako_protocol::packet::{Handshake, NextState, Packet, packet_id};
@@ -445,5 +446,58 @@ fn a_thrown_item_moves_and_comes_to_rest() {
     });
     assert!(moves > 3, "the item flies and falls: {moves} moves");
     assert!(landed, "and lands on the ground");
+    server.shutdown().unwrap();
+}
+
+/// Protocol status "drop the whole stack".
+const DROP_STACK: i32 = 3;
+
+#[test]
+fn a_named_item_keeps_its_name_in_the_hand_on_the_ground_and_in_the_file() {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD_NO_PAD;
+    use mako_protocol::v774::nbt::Nbt;
+    use mako_protocol::v774::slot::{DataComponent, Slot};
+
+    let name = vec![DataComponent::CustomName(Nbt::String("Mine".into()))];
+    let mut bytes = Vec::new();
+    let named = Slot {
+        count: 1,
+        item_id: 0,
+        added: name.clone(),
+        removed: Vec::new(),
+    };
+    named.write(&mut bytes).unwrap();
+    let mut saved = stack("minecraft:stone", 5);
+    saved.patch.data = Some(STANDARD_NO_PAD.encode(bytes));
+    let world = World::new();
+    world.give(7, vec![(0, saved.clone()), (20, saved.clone())]);
+
+    let shown = |client: &Client| {
+        let (_, data) = spawned_stack(client, WAIT);
+        let EntityDataValue::ItemStack(slot) = &data.entries[0].value else {
+            panic!("not an item stack: {:?}", data.entries[0].value);
+        };
+        (slot.count, slot.added.clone())
+    };
+    let server = world.serve();
+    let client = Client::connect(&server, 7);
+    client.act(DROP_STACK, TARGET, 1);
+    assert_eq!(shown(&client), (5, name.clone()));
+    drop(client);
+    server.shutdown().unwrap();
+
+    let ground = read_item_entities(&world.dir()).unwrap();
+    assert_eq!(ground.len(), 1);
+    assert!(ground[0].stack.patch.data.is_some());
+    let player = read_player(&world.dir(), 7).unwrap().unwrap();
+    let kept: Vec<_> = player.inventory.iter().map(|slot| slot.slot).collect();
+    assert_eq!(kept, [20]);
+    assert!(player.inventory[0].stack.patch.data.is_some());
+
+    let server = world.serve();
+    let client = Client::connect(&server, 8);
+    assert_eq!(shown(&client), (5, name));
+    drop(client);
     server.shutdown().unwrap();
 }
