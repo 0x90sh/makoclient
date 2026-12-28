@@ -172,5 +172,8 @@
    "keys": "",
    "screenshot": "s9"
   }
- ]
+ ],
+ "options": {
+  "soundDevice": "OpenAL Soft on FirstSink"
+ }
 }

@@ -1905,6 +1905,8 @@ impl Shots {
                             }
                             _ => text.push_str(&format!("{key}:{number}\n")),
                         }
+                    } else if let Some(words) = value.as_str() {
+                        text.push_str(&format!("{key}:{words}\n"));
                     }
                 }
                 if let Some(yaw) = json["harness_vex_wing_yaw"].as_f64() {

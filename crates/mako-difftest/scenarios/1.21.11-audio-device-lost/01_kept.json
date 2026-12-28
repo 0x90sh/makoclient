@@ -51,5 +51,8 @@
    "keys": "",
    "screenshot": "s1"
   }
- ]
+ ],
+ "options": {
+  "soundDevice": "SecondSink"
+ }
 }

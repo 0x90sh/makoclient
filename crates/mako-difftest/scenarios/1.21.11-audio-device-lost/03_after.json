@@ -94,5 +94,8 @@
    "keys": "",
    "screenshot": "s6"
   }
- ]
+ ],
+ "options": {
+  "soundDevice": "SecondSink"
+ }
 }
