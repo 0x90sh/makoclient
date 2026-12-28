@@ -162,6 +162,8 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                     sulks: flag("isUnhappy"),
                 },
                 wags: flag("animateTail"),
+                dash: camel.then(|| dashes(frame)).transpose()?.flatten(),
+                tired: number_of("jumpCooldown") / 55.0,
                 holds: if kind == "minecraft:copper_golem" {
                     f32::from(u8::from(holds_out(frame)))
                 } else {
@@ -323,6 +325,14 @@ fn lies(frame: &Value) -> Result<bool> {
     Ok(number(&frame["parts"]["body"][1])? > 20.0)
 }
 
+/// Nor for how many seconds it has dashed: it lays its ears back then, and its legs began a tick after
+/// the count of 55.
+fn dashes(frame: &Value) -> Result<Option<f32>> {
+    let back = number(&frame["parts"]["body/head/left_ear"][4])? < -1.0;
+    let left = number(&frame["state"]["jumpCooldown"])?;
+    Ok(back.then_some((54.0 - left) / 20.0))
+}
+
 /// Nor does it say that a parrot flies; its legs hang back then.
 fn flies(frame: &Value) -> Result<bool> {
     Ok(number(&frame["parts"]["left_leg"][3])? > 0.6)
@@ -376,6 +386,12 @@ fn animals_creep_hop_ram_and_lie_like_the_real_ones() -> Result {
 #[test]
 fn pandas_sheep_and_chickens_move_like_the_real_ones() -> Result {
     check("07_pandas_sheep_chickens.json")
+}
+
+/// A camel and a camel husk that dash under a rider, until their heads are up again.
+#[test]
+fn camels_dash_like_the_real_ones() -> Result {
+    check("09_camel_dash.json")
 }
 
 #[test]

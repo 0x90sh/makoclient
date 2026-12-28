@@ -211,6 +211,9 @@ pub struct Look {
     pub hop: f32,
     /// The seconds since a camel began to sway, 4 when it has ended.
     pub idle: f32,
+    /// The seconds since a camel began to dash, and how far its head hangs down after that, 0 to 1.
+    pub dash: Option<f32>,
+    pub tired: f32,
     /// How far a parrot has its wings up, 0 to 2.
     pub flap: f32,
     /// How far a cat has lain down, its body and its tail, and lifted its head, 0 to 1.
@@ -284,6 +287,8 @@ impl Default for Look {
             ram: 0.0,
             hop: 0.0,
             idle: 0.0,
+            dash: None,
+            tired: 0.0,
             flap: 0.0,
             lie: 0.0,
             lie_tail: 0.0,

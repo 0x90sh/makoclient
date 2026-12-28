@@ -95,6 +95,12 @@ pub(super) fn camel(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
         * Mat4::from_rotation_z(roll)
         * Mat4::from_translation(-middle);
     play(rig, &CAMEL_IDLE, look.idle, 1.0);
+    if let Some(seconds) = look.dash {
+        play(rig, &CAMEL_DASH, seconds.rem_euclid(DASH), 1.0);
+    }
+    rig.with("head", |head| {
+        head.angles.x += (TIRED * look.tired).to_radians()
+    });
 }
 
 /// 2 seconds over 4.4 units; it lifts its feet all the way however slowly it goes.
@@ -280,6 +286,30 @@ const CAMEL_IDLE: [Turn; 5] = [
         ],
     ),
 ];
+
+/// A camel's dash: a quarter of a second, over and over until it ends. The keys go through the recorded
+/// frames of `1.21.11-model-dash` (oracle run 52334807539).
+const DASH: f32 = 0.25;
+const fn there_and_back(rest: f32, middle: f32) -> [Key; 3] {
+    [smooth(0.0, rest), smooth(0.125, middle), smooth(DASH, rest)]
+}
+const CAMEL_DASH: [Turn; 13] = [
+    ("body", PITCH, &[line(0.0, 5.0)]),
+    ("head", PITCH, &there_and_back(10.0, 0.0)),
+    ("left_ear", YAW, &[line(0.0, -67.5)]),
+    ("right_ear", YAW, &[line(0.0, 67.5)]),
+    ("tail", PITCH, &there_and_back(67.5, 112.5)),
+    ("left_front_leg", PITCH, &there_and_back(-90.0, 45.0)),
+    ("left_front_leg", YAW, &there_and_back(0.0, -1.78)),
+    ("left_front_leg", ROLL, &there_and_back(0.0, 1.78)),
+    ("right_front_leg", PITCH, &there_and_back(45.0, -90.0)),
+    ("right_front_leg", YAW, &there_and_back(1.78, 0.0)),
+    ("right_front_leg", ROLL, &there_and_back(-1.78, 0.0)),
+    ("left_hind_leg", PITCH, &there_and_back(90.0, -45.0)),
+    ("right_hind_leg", PITCH, &there_and_back(-45.0, 90.0)),
+];
+/// How far the head hangs down right after the dash began, in degrees.
+const TIRED: f32 = 45.0;
 
 const SNIFFER: [Turn; 24] = [
     (

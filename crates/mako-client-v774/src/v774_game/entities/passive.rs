@@ -528,7 +528,7 @@ impl EntitiesV774Client {
         (look.creep, look.ask, look.ram, look.hop) = (mood.creep, mood.ask, mood.ram, mood.hop);
         look.flap = mood.flap;
         (look.arms, look.tilt, look.roll) = (mood.arms, mood.tilt, mood.roll);
-        look.idle = mood.idle;
+        (look.idle, look.dash, look.tired) = (mood.idle, mood.dash, mood.tired);
         (look.rears, look.grazes, look.wags) = (mood.rears, mood.grazes, mood.wags);
         look.chews = mood.chews;
         let panda = mood.panda;
