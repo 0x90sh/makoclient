@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use glam::{Mat3, Mat4};
-use mako_assets::{HELD_ATLAS, HeldSprite, ItemDisplay};
+use mako_assets::{Displays, HELD_ATLAS, HeldSprite, ItemDisplay};
 use mako_protocol::v774::slot::{DataComponent, RegistryHolder, Slot};
 use mako_render::first_person::{BRUSH_STROKE_TICKS, Bobbing, HandPose, HandUse};
 use mako_render::player_model::{ArmPose, PartKind};
@@ -364,14 +364,11 @@ pub struct HandUpload {
 
 /// The display of a left-hand item: the same numbers mirrored (the left hand's own entry in the
 /// model, or the right hand's when it has none).
-fn left_display(sprite: &HeldSprite) -> ItemDisplay {
-    let mut display = sprite
+fn left_display(displays: &Displays) -> ItemDisplay {
+    displays
         .first_person_left
-        .unwrap_or(sprite.model.first_person);
-    display.translation[0] = -display.translation[0];
-    display.rotation[1] = -display.rotation[1];
-    display.rotation[2] = -display.rotation[2];
-    display
+        .unwrap_or(displays.first_person)
+        .mirrored()
 }
 
 fn bare_arm(pose: &HandPose, model: SkinModel, light: Mat3, out: &mut Vec<MobQuad>) {
@@ -561,12 +558,16 @@ impl Hand {
             }
             return None;
         };
-        let display = if left {
-            left_display(sprite)
-        } else {
-            sprite.model.first_person
+        let held = pose.item_modern();
+        let placed = |displays: &Displays| -> Mat4 {
+            let display = if left {
+                left_display(displays)
+            } else {
+                displays.first_person
+            };
+            held * display_matrix(&display)
         };
-        let matrix: Mat4 = pose.item_modern() * display_matrix(&display);
+        let matrix = placed(&sprite.displays());
         let special = sprite.special.as_ref();
         if let Some(kind) = special.and_then(|s| HeadKind::of_special(&s.kind)) {
             let (slot, tex) = side.skull?;
@@ -578,21 +579,22 @@ impl Hand {
         if sprite.special.as_ref().is_some_and(|s| s.kind == "trident") {
             held_trident_quads(matrix, light, HELD_ATLAS as f32, &mut self.quads);
         } else {
-            held_quads(
-                matrix,
-                &sprite.model,
-                HELD_ATLAS as f32,
-                light,
-                &mut self.quads,
-            );
-            // The real client leaves out the sides turned away, which show through leaves
-            // (`1.21.11-shots-held-tints/01_hand`, oracle run 52131077166).
-            let mirrored = matrix.determinant() < 0.0;
-            self.quads.retain(|quad| {
-                let [corner, right, _, down] = quad.corners;
-                let away = (right - corner).cross(down - corner).dot(corner) > 0.0;
-                away != mirrored
-            });
+            // Every model of a composite has its own place in the hand.
+            for (displays, quads) in sprite.parts() {
+                let matrix = placed(&displays);
+                let before = self.quads.len();
+                held_quads(matrix, quads, HELD_ATLAS as f32, light, &mut self.quads);
+                // The real client leaves out the sides turned away, which show through leaves
+                // (`1.21.11-shots-held-tints/01_hand`, oracle run 52131077166).
+                let mirrored = matrix.determinant() < 0.0;
+                let mut index = 0;
+                self.quads.retain(|quad| {
+                    index += 1;
+                    let [corner, right, _, down] = quad.corners;
+                    let away = (right - corner).cross(down - corner).dot(corner) > 0.0;
+                    index <= before || away != mirrored
+                });
+            }
         }
         push_item(
             &self.quads,
@@ -653,6 +655,7 @@ mod tests {
             first_person_left: None,
             contexts: Box::default(),
             stack_colour: 0xff_ffff,
+            more: Vec::new(),
             atlas: Image {
                 width: HELD_ATLAS,
                 height: HELD_ATLAS,

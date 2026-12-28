@@ -5653,6 +5653,7 @@ mod tests {
             first_person_left: None,
             contexts: Box::default(),
             stack_colour: 0xff_ffff,
+            more: Vec::new(),
             atlas: Image {
                 width: mako_assets::HELD_ATLAS,
                 height: mako_assets::HELD_ATLAS,
@@ -6530,6 +6531,7 @@ mod tests {
                 first_person_left: None,
                 contexts: Box::default(),
                 stack_colour: 0xff_ffff,
+                more: Vec::new(),
                 atlas: Image {
                     width: HELD_ATLAS,
                     height: HELD_ATLAS,
