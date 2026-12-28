@@ -1748,7 +1748,7 @@ impl ContainerScreen {
         input: BoundInput,
         button: i8,
     ) -> Option<ContainerClick> {
-        if self.extra_held.take() != Some(button) || hover == NO_SLOT {
+        if self.extra_held.take() != Some(button) {
             return None;
         }
         let op = ClickOp {
@@ -1811,6 +1811,7 @@ impl ContainerScreen {
     /// another screen draws.
     pub fn open(&mut self, inventory: &InventoryState, language: &HashMap<String, String>) -> bool {
         self.close();
+        self.pointer.window_opened();
         let Some(open) = &inventory.open_container else {
             return false;
         };
@@ -1830,6 +1831,16 @@ impl ContainerScreen {
             "Secondary Power",
         );
         true
+    }
+
+    /// The player opened the own inventory.
+    pub fn own_inventory_opened(&mut self) {
+        self.pointer.window_opened();
+    }
+
+    /// The recipe book opened or closed beside the own inventory.
+    pub fn own_book_toggled(&mut self) {
+        self.pointer.skip_next_release();
     }
 
     /// The title of the window the server opened last.
@@ -3067,6 +3078,9 @@ impl ContainerScreen {
         if kind == MenuKind::Anvil {
             self.name_focused = inside(local, 59.0, 20.0, 110.0, 16.0)
                 && inventory.menu_slot(0).is_some_and(|slot| !slot.is_empty());
+            if button == 0 && self.name_focused {
+                return out;
+            }
         }
         if let Some(chosen) = self.press_choice(inventory, items, kind, local, player) {
             out.push(chosen);
@@ -3082,7 +3096,7 @@ impl ContainerScreen {
         let slot = match slot_at(kind, &frame, local) {
             Some(menu) => menu as i16,
             None if outside => OUTSIDE,
-            None => return out,
+            None => NO_SLOT,
         };
         let clicks = self.menu_press(inventory, items, slot, button, shift);
         out.extend(self.take_toggled());
@@ -3335,6 +3349,19 @@ impl ContainerScreen {
             None if !inside(local, 0.0, 0.0, frame.width, frame.height) => OUTSIDE,
             None => NO_SLOT,
         }
+    }
+
+    /// The upper left corner of the open window's panel at a GUI size.
+    pub fn corner(&self, size: (f32, f32)) -> Option<(f32, f32)> {
+        let (_, frame) = self.frame()?;
+        Some(origin(&frame, self.layout_size(size)))
+    }
+
+    /// The middle of a slot of the open window, from the panel's corner.
+    pub fn slot_middle(&self, menu: usize) -> Option<(f32, f32)> {
+        let (kind, frame) = self.frame()?;
+        let (x, y) = slot_pos(kind, &frame, menu)?;
+        Some((x + 8.0, y + 8.0))
     }
 
     /// The pointer moved with a button held: adds the slot under it to a drag.
@@ -4486,6 +4513,67 @@ mod tests {
         toggled(&press(&mut screen, &mut inventory, point, 1, false), true);
         let packets = press(&mut screen, &mut inventory, point, 0, true);
         assert!(matches!(&packets[..], [ContainerPacket::Click(_)]));
+    }
+
+    /// Oracle run 52306636740: a stack on the cursor, the left button pressed and released on a
+    /// button of the window that just opened, and once more.
+    #[test]
+    fn only_the_first_press_on_a_button_of_a_window_keeps_the_release_silent() {
+        // The menu, the pressed point, and the clicks that the first and second release send.
+        let cases = [
+            (8, MenuKind::Anvil, (80.0, 26.0), [0, 1]),
+            (13, MenuKind::Enchantment, (80.0, 22.0), [1, 1]),
+        ];
+        let items = ItemRegistry::empty();
+        let bare = |packets: &[ContainerPacket]| {
+            packets.iter().all(|packet| {
+                matches!(packet, ContainerPacket::Click(click)
+                    if (click.slot, click.button, click.mode) == (NO_SLOT, 0, MODE_PICKUP))
+            })
+        };
+        for (id, kind, (x, y), sent) in cases {
+            let (mut screen, mut inventory) = opened(id);
+            if let Some(open) = &mut inventory.open_container {
+                open.slots = vec![Slot::empty(); 39];
+                open.slots[0] = stack(1, 1);
+            }
+            inventory.cursor = stack(4, 5);
+            for clicks in sent {
+                let pressed = press(
+                    &mut screen,
+                    &mut inventory,
+                    widget_point(kind, x, y),
+                    0,
+                    false,
+                );
+                assert!(
+                    !matches!(pressed[..], [ContainerPacket::Click(_), ..]),
+                    "{kind:?}"
+                );
+                let released = screen.release_click(&mut inventory, &items, 0, false);
+                assert_eq!(released.len(), clicks, "{kind:?}");
+                assert!(bare(&released), "{kind:?} {released:?}");
+            }
+        }
+    }
+
+    /// The same run: the recipe book's button beside the own inventory keeps every release silent.
+    #[test]
+    fn the_recipe_book_button_of_the_own_inventory_keeps_the_release_silent() {
+        let (mut screen, items) = (ContainerScreen::new(), ItemRegistry::empty());
+        let mut inventory = InventoryState {
+            cursor: stack(4, 5),
+            ..InventoryState::default()
+        };
+        screen.own_inventory_opened();
+        for _ in 0..2 {
+            screen.own_book_toggled();
+            let sent = screen.menu_release(&mut inventory, &items, NO_SLOT, 0, false);
+            assert!(sent.is_empty(), "{sent:?}");
+            screen.menu_press(&mut inventory, &items, NO_SLOT, 0, false);
+            let sent = screen.menu_release(&mut inventory, &items, NO_SLOT, 0, false);
+            assert!(matches!(&sent[..], [click] if click.slot == NO_SLOT));
+        }
     }
 
     #[test]

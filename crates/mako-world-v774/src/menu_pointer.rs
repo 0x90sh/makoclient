@@ -70,6 +70,20 @@ impl MenuPointer {
         self.double = false;
     }
 
+    /// A window opened: the button that goes up next does nothing there, unless it went down on a
+    /// slot, on the bare panel or beside the window before. A press that a button of the window
+    /// takes does not count (oracle run 52306636740).
+    pub fn window_opened(&mut self) {
+        self.reset();
+        self.skip_next_release();
+    }
+
+    /// The button that goes up next does nothing, see [`Self::window_opened`]. The recipe book does
+    /// this too when it opens or closes beside the player's own inventory.
+    pub fn skip_next_release(&mut self) {
+        self.skip_release = true;
+    }
+
     pub fn dragging(&self) -> bool {
         self.dragging
     }
@@ -222,7 +236,9 @@ impl MenuPointer {
                 mode: MODE_QUICK_CRAFT,
                 drag: Some(self.drag_slots.clone()),
             });
-        } else if !inventory.cursor.is_empty() && slot != NO_SLOT {
+        } else if !inventory.cursor.is_empty() {
+            // On the bare panel too, where the click names [`NO_SLOT`] and changes nothing
+            // (`1.21.11-panel-clicks`).
             let quick = slot != OUTSIDE && shift;
             if quick {
                 self.remember_quick_moved(inventory, layout, slot);

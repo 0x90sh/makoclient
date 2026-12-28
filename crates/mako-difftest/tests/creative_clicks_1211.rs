@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use mako_client_v774::keybinds::{Action, Bind, KeyBinds};
 use mako_client_v774::v774_containers::{ContainerScreen, swings};
@@ -41,9 +42,16 @@ const KEYS_SET: &str = "1.21.11-menu-keys";
 /// Bundle tooltips, the wheel over a bundle and clicks that fill and empty one.
 /// Recorded in a game session of its own, where the client first tells the server every slot.
 const ALONE: &str = "110_right_outside_every_tab";
+/// Recorded in one game session with the scene before it, so the client still knows what it told the
+/// server there.
+const SAME_SESSION: &str = "16_outside_list";
 const BUNDLE_SET: &str = "1.21.11-bundle-tooltip";
 /// Stacks with a `max_stack_size` of their own.
 const BIG_SET: &str = "1.21.11-creative-big-stacks";
+
+/// Presses and releases on the bare panel between the slots and beside the window, with every mouse
+/// button, in the player's own inventory and in creative.
+const PANEL_SET: &str = "1.21.11-panel-clicks";
 const GLFW_E: i64 = 69;
 
 fn dir(kind: &str, set: &str) -> PathBuf {
@@ -325,6 +333,7 @@ struct Player<'a> {
     survival: Option<ContainerScreen>,
     /// The menu slot under the mouse, which only a move changes.
     pointer: Option<i16>,
+    last_press: Option<(i16, i8)>,
     /// What the real client sends a tick after the move that caused it.
     later: Vec<Sent>,
     is_creative: bool,
@@ -338,6 +347,7 @@ impl Player<'_> {
         let mut out = Vec::new();
         if ui["open"].as_str() == Some("inventory") && !self.is_creative {
             let mut screen = ContainerScreen::new();
+            screen.own_inventory_opened();
             screen.set_lookups(self.lookups);
             self.survival = Some(screen);
             return Ok(out);
@@ -459,10 +469,13 @@ impl Player<'_> {
             return Ok(out);
         }
         let (left, top) = inventory_origin(SIZE.0, SIZE.1);
-        let point = (
-            left + ui["x"].as_f64().ok_or("x")? as f32,
-            top + ui["y"].as_f64().ok_or("y")? as f32,
-        );
+        let point = match ui["slot"].as_i64() {
+            Some(slot) => slot_point(slot).ok_or("no such slot")?,
+            None => (
+                left + ui["x"].as_f64().ok_or("x")? as f32,
+                top + ui["y"].as_f64().ok_or("y")? as f32,
+            ),
+        };
         let hover = inventory_slot_at(point, SIZE.0, SIZE.1).unwrap_or_else(|| {
             let inside = point.0 >= left && point.0 < left + 176.0 && point.1 >= top;
             if inside && point.1 < top + 166.0 {
@@ -502,7 +515,15 @@ impl Player<'_> {
                     _ => Vec::new(),
                 }
             }
-            Some("press") => screen.menu_press(inventory, self.items, hover, button, shift),
+            Some("press") => {
+                // Ours tells a double click by the clock, the recording says what one is.
+                let again = self.last_press == Some((hover, button));
+                if again && !ui["double"].as_bool().unwrap_or(false) {
+                    std::thread::sleep(Duration::from_millis(300));
+                }
+                self.last_press = Some((hover, button));
+                screen.menu_press(inventory, self.items, hover, button, shift)
+            }
             Some("release") => screen.menu_release(inventory, self.items, hover, button, shift),
             Some(_) => {
                 screen.menu_drag(inventory, self.items, hover);
@@ -538,6 +559,15 @@ impl Player<'_> {
     }
 }
 
+/// A point on a slot of the player's own menu.
+fn slot_point(slot: i64) -> Option<(f32, f32)> {
+    let (left, top) = inventory_origin(SIZE.0, SIZE.1);
+    let points = (0..166).flat_map(|y| (0..176).map(move |x| (left + x as f32, top + y as f32)));
+    points
+        .into_iter()
+        .find(|&point| inventory_slot_at(point, SIZE.0, SIZE.1).map(i64::from) == Some(slot))
+}
+
 #[test]
 fn creative_clicks_and_keys_match_the_real_client() -> Result {
     let (scenarios, packets) = replay(SET)?;
@@ -556,6 +586,13 @@ fn bundle_selection_and_clicks_match_the_real_client() -> Result {
 fn stacks_with_a_limit_of_their_own_match_the_real_client() -> Result {
     let (scenarios, packets) = replay(BIG_SET)?;
     assert!(scenarios == 10 && packets > 200, "{scenarios} {packets}");
+    Ok(())
+}
+
+#[test]
+fn clicks_on_bare_panel_match_the_real_client() -> Result {
+    let (scenarios, packets) = replay(PANEL_SET)?;
+    assert!(scenarios == 5 && packets > 60, "{scenarios} {packets}");
     Ok(())
 }
 
@@ -597,6 +634,7 @@ fn replay(set: &str) -> Result<(usize, usize)> {
         screen: None,
         survival: None,
         pointer: None,
+        last_press: None,
         later: Vec::new(),
         is_creative: true,
         operator: false,
@@ -615,8 +653,13 @@ fn replay(set: &str) -> Result<(usize, usize)> {
             let stack = bundle::bundle_at(&player.inventory, &items, menu)?;
             Some((menu, index, stack.clone()))
         });
-        if set == BUNDLE_SET || name == ALONE {
+        let own_menu = matches!(set, BUNDLE_SET | PANEL_SET);
+        if own_menu || name == ALONE {
+            let told = std::mem::take(&mut player.inventory.creative_sent);
             player.inventory = InventoryState::default();
+            if name == SAME_SESSION {
+                player.inventory.creative_sent = told;
+            }
         }
         set_inventory(
             &mut player.inventory,
@@ -634,7 +677,7 @@ fn replay(set: &str) -> Result<(usize, usize)> {
         player.survival = None;
         player.pointer = None;
         player.later.clear();
-        player.is_creative = scenario["creative"].as_bool().unwrap_or(set != BUNDLE_SET);
+        player.is_creative = scenario["creative"].as_bool().unwrap_or(!own_menu);
         player.binds = Binds::of(&scenario)?;
         let events = scenario["events"].as_array().ok_or("events")?;
         for tick in trace["ticks"].as_array().ok_or("ticks")?.iter().skip(1) {
@@ -650,7 +693,7 @@ fn replay(set: &str) -> Result<(usize, usize)> {
                             push(&mut ours, writes);
                         }
                     }
-                    "recv_container_set_content" if set == BIG_SET => {
+                    "recv_container_set_content" if set == BIG_SET || set == PANEL_SET => {
                         let packet =
                             body::<ContainerSetContent>(p["wire"].as_str().ok_or("wire")?)?;
                         player.inventory.apply_content(&packet, player.items);
@@ -661,7 +704,9 @@ fn replay(set: &str) -> Result<(usize, usize)> {
                     }
                     "recv_set_cursor_item" => {
                         let packet = body::<SetCursorItem>(p["wire"].as_str().ok_or("wire")?)?;
-                        player.inventory.apply_cursor(&packet);
+                        if player.screen.is_none() {
+                            player.inventory.apply_cursor(&packet);
+                        }
                     }
                     _ => {}
                 }
@@ -713,6 +758,7 @@ fn stacks_of_the_operator_tab_carry_their_state() -> Result {
         screen: None,
         survival: None,
         pointer: None,
+        last_press: None,
         later: Vec::new(),
         is_creative: true,
         operator: true,
