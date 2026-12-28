@@ -1,0 +1,284 @@
+{
+ "name": "vl_baby",
+ "record_model": false,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 4.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -6
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    5
+   ],
+   "to": [
+    6,
+    4,
+    7
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    10,
+    -4
+   ],
+   "to": [
+    10,
+    10,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    8
+   ],
+   "to": [
+    10,
+    9,
+    8
+   ],
+   "state": "minecraft:light_blue_concrete"
+  },
+  {
+   "from": [
+    -5,
+    9,
+    1
+   ],
+   "to": [
+    6,
+    9,
+    1
+   ],
+   "state": "minecraft:light[level=15]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:villager -3.52 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:none\",level:1},Age:-24000}",
+    "summon minecraft:villager -2.38 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:armorer\",level:2},Age:-24000}",
+    "summon minecraft:villager -1.22 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:butcher\",level:3},Age:-24000}",
+    "summon minecraft:villager -0.07 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:cartographer\",level:4},Age:-24000}",
+    "summon minecraft:villager 1.07 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:cleric\",level:5},Age:-24000}",
+    "summon minecraft:villager 2.22 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:farmer\",level:1},Age:-24000}",
+    "summon minecraft:villager 3.38 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:fisherman\",level:2},Age:-24000}",
+    "summon minecraft:villager 4.52 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:fletcher\",level:3},Age:-24000}",
+    "summon minecraft:villager -2.95 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:leatherworker\",level:4},Age:-24000}",
+    "summon minecraft:villager -1.80 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:librarian\",level:5},Age:-24000}",
+    "summon minecraft:villager -0.65 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:mason\",level:1},Age:-24000}",
+    "summon minecraft:villager 0.50 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:nitwit\",level:2},Age:-24000}",
+    "summon minecraft:villager 1.65 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:shepherd\",level:3},Age:-24000}",
+    "summon minecraft:villager 2.80 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:toolsmith\",level:4},Age:-24000}",
+    "summon minecraft:villager 3.95 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:weaponsmith\",level:5},Age:-24000}"
+   ]
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:villager -3.52 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:jungle\",profession:\"minecraft:none\",level:2},Age:-24000}",
+    "summon minecraft:villager -2.38 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:jungle\",profession:\"minecraft:armorer\",level:3},Age:-24000}",
+    "summon minecraft:villager -1.22 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:jungle\",profession:\"minecraft:butcher\",level:4},Age:-24000}",
+    "summon minecraft:villager -0.07 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:jungle\",profession:\"minecraft:cartographer\",level:5},Age:-24000}",
+    "summon minecraft:villager 1.07 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:jungle\",profession:\"minecraft:cleric\",level:1},Age:-24000}",
+    "summon minecraft:villager 2.22 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:jungle\",profession:\"minecraft:farmer\",level:2},Age:-24000}",
+    "summon minecraft:villager 3.38 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:jungle\",profession:\"minecraft:fisherman\",level:3},Age:-24000}",
+    "summon minecraft:villager 4.52 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:jungle\",profession:\"minecraft:fletcher\",level:4},Age:-24000}",
+    "summon minecraft:villager -2.95 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:jungle\",profession:\"minecraft:leatherworker\",level:5},Age:-24000}",
+    "summon minecraft:villager -1.80 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:jungle\",profession:\"minecraft:librarian\",level:1},Age:-24000}",
+    "summon minecraft:villager -0.65 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:jungle\",profession:\"minecraft:mason\",level:2},Age:-24000}",
+    "summon minecraft:villager 0.50 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:jungle\",profession:\"minecraft:nitwit\",level:3},Age:-24000}",
+    "summon minecraft:villager 1.65 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:jungle\",profession:\"minecraft:shepherd\",level:4},Age:-24000}",
+    "summon minecraft:villager 2.80 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:jungle\",profession:\"minecraft:toolsmith\",level:5},Age:-24000}",
+    "summon minecraft:villager 3.95 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:jungle\",profession:\"minecraft:weaponsmith\",level:1},Age:-24000}"
+   ]
+  },
+  {
+   "tick": 44,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:villager -3.52 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:plains\",profession:\"minecraft:none\",level:3},Age:-24000}",
+    "summon minecraft:villager -2.38 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:plains\",profession:\"minecraft:armorer\",level:4},Age:-24000}",
+    "summon minecraft:villager -1.22 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:plains\",profession:\"minecraft:butcher\",level:5},Age:-24000}",
+    "summon minecraft:villager -0.07 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:plains\",profession:\"minecraft:cartographer\",level:1},Age:-24000}",
+    "summon minecraft:villager 1.07 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:plains\",profession:\"minecraft:cleric\",level:2},Age:-24000}",
+    "summon minecraft:villager 2.22 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:plains\",profession:\"minecraft:farmer\",level:3},Age:-24000}",
+    "summon minecraft:villager 3.38 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:plains\",profession:\"minecraft:fisherman\",level:4},Age:-24000}",
+    "summon minecraft:villager 4.52 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:plains\",profession:\"minecraft:fletcher\",level:5},Age:-24000}",
+    "summon minecraft:villager -2.95 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:plains\",profession:\"minecraft:leatherworker\",level:1},Age:-24000}",
+    "summon minecraft:villager -1.80 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:plains\",profession:\"minecraft:librarian\",level:2},Age:-24000}",
+    "summon minecraft:villager -0.65 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:plains\",profession:\"minecraft:mason\",level:3},Age:-24000}",
+    "summon minecraft:villager 0.50 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:plains\",profession:\"minecraft:nitwit\",level:4},Age:-24000}",
+    "summon minecraft:villager 1.65 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:plains\",profession:\"minecraft:shepherd\",level:5},Age:-24000}",
+    "summon minecraft:villager 2.80 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:plains\",profession:\"minecraft:toolsmith\",level:1},Age:-24000}",
+    "summon minecraft:villager 3.95 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:plains\",profession:\"minecraft:weaponsmith\",level:2},Age:-24000}"
+   ]
+  },
+  {
+   "tick": 64,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:villager -3.52 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:savanna\",profession:\"minecraft:none\",level:4},Age:-24000}",
+    "summon minecraft:villager -2.38 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:savanna\",profession:\"minecraft:armorer\",level:5},Age:-24000}",
+    "summon minecraft:villager -1.22 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:savanna\",profession:\"minecraft:butcher\",level:1},Age:-24000}",
+    "summon minecraft:villager -0.07 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:savanna\",profession:\"minecraft:cartographer\",level:2},Age:-24000}",
+    "summon minecraft:villager 1.07 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:savanna\",profession:\"minecraft:cleric\",level:3},Age:-24000}",
+    "summon minecraft:villager 2.22 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:savanna\",profession:\"minecraft:farmer\",level:4},Age:-24000}",
+    "summon minecraft:villager 3.38 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:savanna\",profession:\"minecraft:fisherman\",level:5},Age:-24000}",
+    "summon minecraft:villager 4.52 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:savanna\",profession:\"minecraft:fletcher\",level:1},Age:-24000}",
+    "summon minecraft:villager -2.95 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:savanna\",profession:\"minecraft:leatherworker\",level:2},Age:-24000}",
+    "summon minecraft:villager -1.80 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:savanna\",profession:\"minecraft:librarian\",level:3},Age:-24000}",
+    "summon minecraft:villager -0.65 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:savanna\",profession:\"minecraft:mason\",level:4},Age:-24000}",
+    "summon minecraft:villager 0.50 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:savanna\",profession:\"minecraft:nitwit\",level:5},Age:-24000}",
+    "summon minecraft:villager 1.65 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:savanna\",profession:\"minecraft:shepherd\",level:1},Age:-24000}",
+    "summon minecraft:villager 2.80 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:savanna\",profession:\"minecraft:toolsmith\",level:2},Age:-24000}",
+    "summon minecraft:villager 3.95 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:savanna\",profession:\"minecraft:weaponsmith\",level:3},Age:-24000}"
+   ]
+  },
+  {
+   "tick": 84,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:villager -3.52 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:none\",level:5},Age:-24000}",
+    "summon minecraft:villager -2.38 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:armorer\",level:1},Age:-24000}",
+    "summon minecraft:villager -1.22 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:butcher\",level:2},Age:-24000}",
+    "summon minecraft:villager -0.07 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:cartographer\",level:3},Age:-24000}",
+    "summon minecraft:villager 1.07 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:cleric\",level:4},Age:-24000}",
+    "summon minecraft:villager 2.22 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:farmer\",level:5},Age:-24000}",
+    "summon minecraft:villager 3.38 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:fisherman\",level:1},Age:-24000}",
+    "summon minecraft:villager 4.52 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:fletcher\",level:2},Age:-24000}",
+    "summon minecraft:villager -2.95 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:leatherworker\",level:3},Age:-24000}",
+    "summon minecraft:villager -1.80 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:librarian\",level:4},Age:-24000}",
+    "summon minecraft:villager -0.65 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:mason\",level:5},Age:-24000}",
+    "summon minecraft:villager 0.50 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:nitwit\",level:1},Age:-24000}",
+    "summon minecraft:villager 1.65 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:shepherd\",level:2},Age:-24000}",
+    "summon minecraft:villager 2.80 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:toolsmith\",level:3},Age:-24000}",
+    "summon minecraft:villager 3.95 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:weaponsmith\",level:4},Age:-24000}"
+   ]
+  },
+  {
+   "tick": 104,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:villager -3.52 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:swamp\",profession:\"minecraft:none\",level:1},Age:-24000}",
+    "summon minecraft:villager -2.38 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:swamp\",profession:\"minecraft:armorer\",level:2},Age:-24000}",
+    "summon minecraft:villager -1.22 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:swamp\",profession:\"minecraft:butcher\",level:3},Age:-24000}",
+    "summon minecraft:villager -0.07 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:swamp\",profession:\"minecraft:cartographer\",level:4},Age:-24000}",
+    "summon minecraft:villager 1.07 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:swamp\",profession:\"minecraft:cleric\",level:5},Age:-24000}",
+    "summon minecraft:villager 2.22 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:swamp\",profession:\"minecraft:farmer\",level:1},Age:-24000}",
+    "summon minecraft:villager 3.38 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:swamp\",profession:\"minecraft:fisherman\",level:2},Age:-24000}",
+    "summon minecraft:villager 4.52 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:swamp\",profession:\"minecraft:fletcher\",level:3},Age:-24000}",
+    "summon minecraft:villager -2.95 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:swamp\",profession:\"minecraft:leatherworker\",level:4},Age:-24000}",
+    "summon minecraft:villager -1.80 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:swamp\",profession:\"minecraft:librarian\",level:5},Age:-24000}",
+    "summon minecraft:villager -0.65 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:swamp\",profession:\"minecraft:mason\",level:1},Age:-24000}",
+    "summon minecraft:villager 0.50 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:swamp\",profession:\"minecraft:nitwit\",level:2},Age:-24000}",
+    "summon minecraft:villager 1.65 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:swamp\",profession:\"minecraft:shepherd\",level:3},Age:-24000}",
+    "summon minecraft:villager 2.80 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:swamp\",profession:\"minecraft:toolsmith\",level:4},Age:-24000}",
+    "summon minecraft:villager 3.95 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:swamp\",profession:\"minecraft:weaponsmith\",level:5},Age:-24000}"
+   ]
+  },
+  {
+   "tick": 124,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:villager -3.52 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:taiga\",profession:\"minecraft:none\",level:2},Age:-24000}",
+    "summon minecraft:villager -2.38 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:taiga\",profession:\"minecraft:armorer\",level:3},Age:-24000}",
+    "summon minecraft:villager -1.22 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:taiga\",profession:\"minecraft:butcher\",level:4},Age:-24000}",
+    "summon minecraft:villager -0.07 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:taiga\",profession:\"minecraft:cartographer\",level:5},Age:-24000}",
+    "summon minecraft:villager 1.07 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:taiga\",profession:\"minecraft:cleric\",level:1},Age:-24000}",
+    "summon minecraft:villager 2.22 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:taiga\",profession:\"minecraft:farmer\",level:2},Age:-24000}",
+    "summon minecraft:villager 3.38 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:taiga\",profession:\"minecraft:fisherman\",level:3},Age:-24000}",
+    "summon minecraft:villager 4.52 4 4.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:taiga\",profession:\"minecraft:fletcher\",level:4},Age:-24000}",
+    "summon minecraft:villager -2.95 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:taiga\",profession:\"minecraft:leatherworker\",level:5},Age:-24000}",
+    "summon minecraft:villager -1.80 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:taiga\",profession:\"minecraft:librarian\",level:1},Age:-24000}",
+    "summon minecraft:villager -0.65 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:taiga\",profession:\"minecraft:mason\",level:2},Age:-24000}",
+    "summon minecraft:villager 0.50 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:taiga\",profession:\"minecraft:nitwit\",level:3},Age:-24000}",
+    "summon minecraft:villager 1.65 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:taiga\",profession:\"minecraft:shepherd\",level:4},Age:-24000}",
+    "summon minecraft:villager 2.80 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:taiga\",profession:\"minecraft:toolsmith\",level:5},Age:-24000}",
+    "summon minecraft:villager 3.95 5 5.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:taiga\",profession:\"minecraft:weaponsmith\",level:1},Age:-24000}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 22,
+   "keys": "",
+   "screenshot": "desert"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "jungle"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "plains"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "savanna"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "snow"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "swamp"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "taiga"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @p"
+ ]
+}

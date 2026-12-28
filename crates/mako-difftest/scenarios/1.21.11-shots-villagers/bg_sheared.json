@@ -1,0 +1,141 @@
+{
+ "name": "bg_sheared",
+ "record_model": false,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 6.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -6
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    5
+   ],
+   "to": [
+    6,
+    4,
+    7
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    10,
+    -4
+   ],
+   "to": [
+    10,
+    10,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    8
+   ],
+   "to": [
+    10,
+    9,
+    8
+   ],
+   "state": "minecraft:light_blue_concrete"
+  },
+  {
+   "from": [
+    -5,
+    9,
+    1
+   ],
+   "to": [
+    6,
+    9,
+    1
+   ],
+   "state": "minecraft:light[level=15]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:bogged 1.4 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],sheared:0b}",
+    "summon minecraft:bogged -0.4 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],sheared:1b}"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:bogged 1.4 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],sheared:0b}",
+    "summon minecraft:bogged -0.4 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],sheared:1b}"
+   ]
+  },
+  {
+   "tick": 36,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:bogged 1.4 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],sheared:0b}",
+    "summon minecraft:bogged -0.4 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],sheared:1b}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 18,
+   "keys": "",
+   "screenshot": "y180"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "y90"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "y0"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @p"
+ ]
+}

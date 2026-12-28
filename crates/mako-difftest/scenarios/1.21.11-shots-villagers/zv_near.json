@@ -1,0 +1,246 @@
+{
+ "name": "zv_near",
+ "record_model": false,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 6.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -6
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    5
+   ],
+   "to": [
+    6,
+    4,
+    7
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    10,
+    -4
+   ],
+   "to": [
+    10,
+    10,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    8
+   ],
+   "to": [
+    10,
+    9,
+    8
+   ],
+   "state": "minecraft:light_blue_concrete"
+  },
+  {
+   "from": [
+    -5,
+    9,
+    1
+   ],
+   "to": [
+    6,
+    9,
+    1
+   ],
+   "state": "minecraft:light[level=15]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:zombie_villager -1.60 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:none\",level:1}}",
+    "summon minecraft:zombie_villager -0.55 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:butcher\",level:1}}",
+    "summon minecraft:zombie_villager 0.50 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:swamp\",profession:\"minecraft:farmer\",level:1}}",
+    "summon minecraft:zombie_villager 1.55 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:butcher\",level:1}}",
+    "summon minecraft:zombie_villager 2.60 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:farmer\",level:1}}"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:zombie_villager -1.60 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:librarian\",level:1}}",
+    "summon minecraft:zombie_villager -0.55 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:shepherd\",level:1}}",
+    "summon minecraft:zombie_villager 0.50 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:swamp\",profession:\"minecraft:fletcher\",level:1}}",
+    "summon minecraft:zombie_villager 1.55 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:shepherd\",level:1}}",
+    "summon minecraft:zombie_villager 2.60 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:fletcher\",level:1}}"
+   ]
+  },
+  {
+   "tick": 36,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:zombie_villager -1.60 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:fisherman\",level:1}}",
+    "summon minecraft:zombie_villager -0.55 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:butcher\",level:1}}",
+    "summon minecraft:zombie_villager 0.50 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:swamp\",profession:\"minecraft:armorer\",level:1}}",
+    "summon minecraft:zombie_villager 1.55 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:butcher\",level:1}}",
+    "summon minecraft:zombie_villager 2.60 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:armorer\",level:1}}"
+   ]
+  },
+  {
+   "tick": 52,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:zombie_villager -1.60 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[125f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:none\",level:1}}",
+    "summon minecraft:zombie_villager -0.55 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[125f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:butcher\",level:1}}",
+    "summon minecraft:zombie_villager 0.50 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[125f,0f],VillagerData:{type:\"minecraft:swamp\",profession:\"minecraft:farmer\",level:1}}",
+    "summon minecraft:zombie_villager 1.55 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[125f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:butcher\",level:1}}",
+    "summon minecraft:zombie_villager 2.60 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[125f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:farmer\",level:1}}"
+   ]
+  },
+  {
+   "tick": 68,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:zombie_villager -1.60 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[125f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:librarian\",level:1}}",
+    "summon minecraft:zombie_villager -0.55 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[125f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:shepherd\",level:1}}",
+    "summon minecraft:zombie_villager 0.50 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[125f,0f],VillagerData:{type:\"minecraft:swamp\",profession:\"minecraft:fletcher\",level:1}}",
+    "summon minecraft:zombie_villager 1.55 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[125f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:shepherd\",level:1}}",
+    "summon minecraft:zombie_villager 2.60 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[125f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:fletcher\",level:1}}"
+   ]
+  },
+  {
+   "tick": 84,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:zombie_villager -1.60 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[125f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:fisherman\",level:1}}",
+    "summon minecraft:zombie_villager -0.55 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[125f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:butcher\",level:1}}",
+    "summon minecraft:zombie_villager 0.50 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[125f,0f],VillagerData:{type:\"minecraft:swamp\",profession:\"minecraft:armorer\",level:1}}",
+    "summon minecraft:zombie_villager 1.55 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[125f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:butcher\",level:1}}",
+    "summon minecraft:zombie_villager 2.60 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[125f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:armorer\",level:1}}"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:zombie_villager -1.60 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:none\",level:1}}",
+    "summon minecraft:zombie_villager -0.55 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:butcher\",level:1}}",
+    "summon minecraft:zombie_villager 0.50 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],VillagerData:{type:\"minecraft:swamp\",profession:\"minecraft:farmer\",level:1}}",
+    "summon minecraft:zombie_villager 1.55 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:butcher\",level:1}}",
+    "summon minecraft:zombie_villager 2.60 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:farmer\",level:1}}"
+   ]
+  },
+  {
+   "tick": 116,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:zombie_villager -1.60 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:librarian\",level:1}}",
+    "summon minecraft:zombie_villager -0.55 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:shepherd\",level:1}}",
+    "summon minecraft:zombie_villager 0.50 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],VillagerData:{type:\"minecraft:swamp\",profession:\"minecraft:fletcher\",level:1}}",
+    "summon minecraft:zombie_villager 1.55 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:shepherd\",level:1}}",
+    "summon minecraft:zombie_villager 2.60 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:fletcher\",level:1}}"
+   ]
+  },
+  {
+   "tick": 132,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:zombie_villager -1.60 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:fisherman\",level:1}}",
+    "summon minecraft:zombie_villager -0.55 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:butcher\",level:1}}",
+    "summon minecraft:zombie_villager 0.50 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],VillagerData:{type:\"minecraft:swamp\",profession:\"minecraft:armorer\",level:1}}",
+    "summon minecraft:zombie_villager 1.55 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],VillagerData:{type:\"minecraft:desert\",profession:\"minecraft:butcher\",level:1}}",
+    "summon minecraft:zombie_villager 2.60 4 2.9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],VillagerData:{type:\"minecraft:snow\",profession:\"minecraft:armorer\",level:1}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 18,
+   "keys": "",
+   "screenshot": "y180_none"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "y180_librarian"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "y180_fisherman"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "y125_none"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "y125_librarian"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "y125_fisherman"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "y0_none"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "y0_librarian"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "y0_fisherman"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @p"
+ ]
+}
