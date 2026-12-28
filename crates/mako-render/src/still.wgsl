@@ -13,12 +13,7 @@ struct Picture {
 };
 
 @fragment
-fn fs_show(@builtin(position) at: vec4<f32>) -> Picture {
+fn fs_main(@builtin(position) at: vec4<f32>) -> Picture {
     let place = vec2<i32>(at.xy);
     return Picture(textureLoad(color, place, 0), textureLoad(depth, place, 0));
-}
-
-@fragment
-fn fs_depth(@builtin(position) at: vec4<f32>) -> @builtin(frag_depth) f32 {
-    return textureLoad(depth, vec2<i32>(at.xy), 0);
 }

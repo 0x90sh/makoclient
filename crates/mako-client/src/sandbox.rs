@@ -1670,7 +1670,11 @@ mod tests {
             let kept = renderer.kept_terrain();
             assert_eq!(kept.0, before.0 + 1, "{case}: kept");
             let shown = renderer.capture(&camera).expect("a picture");
-            assert_eq!(renderer.kept_terrain(), (kept.0, kept.1 + 1), "{case}: shown");
+            assert_eq!(
+                renderer.kept_terrain(),
+                (kept.0, kept.1 + 1),
+                "{case}: shown"
+            );
             let differ = |a: &mako_assets::Image, b: &mako_assets::Image| {
                 a.rgba.iter().zip(&b.rgba).filter(|(a, b)| a != b).count()
             };
@@ -1679,7 +1683,10 @@ mod tests {
             // The light changes while nobody moves.
             renderer.world_mut().set_gamma(0.8);
             let bright = renderer.capture(&camera).expect("a picture");
-            assert!(differ(&shown, &bright) > drawn.rgba.len() / 10, "{case}: new light");
+            assert!(
+                differ(&shown, &bright) > drawn.rgba.len() / 10,
+                "{case}: new light"
+            );
             renderer.world_mut().set_gamma(0.0);
             let back = renderer.capture(&camera).expect("a picture");
             assert_eq!(differ(&drawn, &back), 0, "{case}: old light");

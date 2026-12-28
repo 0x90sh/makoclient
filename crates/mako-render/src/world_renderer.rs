@@ -340,7 +340,6 @@ struct DrawGroup {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct TerrainKey {
     frame: FrameUniform,
-    generation: u64,
     looks: u64,
     /// `false` while the terrain changes on its own: new sections fade in, or the hidden ones are not known yet.
     pub settled: bool,
@@ -359,7 +358,6 @@ impl TerrainKey {
                 view_proj: [[view; 4]; 4],
                 ..FrameUniform::zeroed()
             },
-            generation: 0,
             looks,
             settled: true,
         }
@@ -461,6 +459,8 @@ struct GpuSection {
     stamp: u8,
     /// Has cutout faces that show from both sides.
     two_sided: bool,
+    /// See `SectionMesh::digest`.
+    digest: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -1420,14 +1420,26 @@ impl WorldRenderer {
     /// Gives the section its place. Returns where its vertices have to be written.
     fn place_section(&mut self, pos: SectionPos, mesh: &SectionMesh) -> Option<VertexPlace> {
         profiling::scope!("update_section");
+        let opened = self.occlusion.record(pos, mesh.connectivity);
+        let there = self.lookup.get(&pos).copied();
+        let same = match there.and_then(|slot| self.slots[slot as usize].as_ref()) {
+            Some(section) => mesh.digest != 0 && section.digest == mesh.digest,
+            None => mesh.is_empty(),
+        };
+        if same && !opened {
+            return None;
+        }
         self.generation += 1;
-        self.occlusion.record(pos, mesh.connectivity);
+        self.looks_changed_at(pos);
+        if same {
+            return None;
+        }
         if mesh.is_empty() || mesh.quad_count() > MAX_QUADS_PER_SECTION as usize {
             self.drop_resident(pos);
             return None;
         }
         let len = mesh.vertices.len() as u32;
-        let slot = match self.lookup.get(&pos).copied() {
+        let slot = match there {
             Some(slot) => {
                 self.release_allocation(slot);
                 slot
@@ -1481,6 +1493,7 @@ impl WorldRenderer {
             face_counts: mesh.face_counts,
             stamp: self.fading.get(&pos).map_or(0, |&from| fade_stamp(from)),
             two_sided,
+            digest: mesh.digest,
         });
         self.dirty_slots.mark(slot, 1);
         self.track_section(slot);
@@ -1539,9 +1552,6 @@ impl WorldRenderer {
         {
             cull.grow_slots(slots);
             self.dirty_slots.mark_all(slots);
-        }
-        if !(self.dirty_tints.is_empty() && self.dirty_slots.is_empty()) {
-            self.looks += 1;
         }
         self.dirty_tints.drain(TINT_WRITE_GAP, |range| {
             self.queue.write_buffer(
@@ -1655,6 +1665,7 @@ impl WorldRenderer {
         if self.eye_in_solid != solid {
             self.eye_in_solid = solid;
             self.generation += 1;
+            self.looks += 1;
         }
     }
 
@@ -1662,6 +1673,7 @@ impl WorldRenderer {
         if self.occlusion_enabled != enabled {
             self.occlusion_enabled = enabled;
             self.generation += 1;
+            self.looks += 1;
         }
     }
 
@@ -1683,6 +1695,7 @@ impl WorldRenderer {
             self.render_distance = chunks;
             self.occlusion.set_view_chunks(chunks);
             self.generation += 1;
+            self.looks += 1;
         }
     }
 
@@ -1961,6 +1974,7 @@ impl WorldRenderer {
 
     pub fn clear(&mut self) {
         self.generation += 1;
+        self.looks += 1;
         self.occlusion.clear();
         let resident: Vec<SectionPos> = self.resident_positions().collect();
         for pos in resident {
@@ -1968,8 +1982,21 @@ impl WorldRenderer {
         }
     }
 
+    /// Notes a change of the picture, if the section can be in it. That is asked for the view of the last frame:
+    /// another view asks for a new picture anyway.
+    fn looks_changed_at(&mut self, pos: SectionPos) {
+        // Models and the wide faces of the 1.21.11 terrain can reach out of their section.
+        let around = Vec3::splat(SECTION_EXTENT);
+        let hidden = self.view.is_some_and(|(frustum, shift)| {
+            let min = section_min(pos) - shift;
+            !frustum.intersects_aabb(min - around, min + around * 2.0)
+        });
+        self.looks += u64::from(!hidden);
+    }
+
     pub fn remove_section(&mut self, pos: SectionPos) {
         self.generation += 1;
+        self.looks_changed_at(pos);
         self.occlusion.forget(pos);
         self.drop_resident(pos);
     }
@@ -2072,9 +2099,14 @@ impl WorldRenderer {
         }
     }
 
-    pub fn cull_late(&mut self, encoder: &mut wgpu::CommandEncoder) -> Option<Readback> {
+    /// `depth` as in `GpuCull::cull_late`.
+    pub fn cull_late(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        depth: Option<&wgpu::TextureView>,
+    ) -> Option<Readback> {
         match (self.culling_now, &mut self.cull) {
-            (true, Some(cull)) => cull.cull_late(encoder),
+            (true, Some(cull)) => cull.cull_late(encoder, depth),
             _ => None,
         }
     }
@@ -2724,7 +2756,6 @@ impl WorldRenderer {
                 fade: [0.0; 4],
                 ..self.frame
             },
-            generation: self.generation,
             looks: self.looks,
             settled: self.prepared.is_some() && self.fading.is_empty(),
         }
@@ -2962,6 +2993,58 @@ mod tests {
     }
 
     #[test]
+    fn a_section_that_was_rebuilt_without_a_change_is_not_written_again() {
+        let named = |mut mesh: SectionMesh| {
+            mesh.digest = mesh.contents();
+            mesh
+        };
+        let mut r = renderer();
+        let mut uniforms = FrameUniforms::new(&r.device);
+        r.update_section(pos(0), named(quad()));
+        r.update_section(pos(5), empty(Connectivity::OPEN));
+        r.prepare(&mut uniforms, &Mat4::IDENTITY, eye(0));
+        let before = (r.generation, r.looks);
+        r.update_section(pos(0), named(quad()));
+        r.update_section(pos(5), empty(Connectivity::OPEN));
+        assert_eq!((r.generation, r.looks), before);
+        assert!(r.dirty_slots.is_empty());
+        // Other faces, a way through that closed, and a mesh that nobody named.
+        let mut moved = quad();
+        moved.vertices[0].w0 ^= 1;
+        r.update_section(pos(0), named(moved.clone()));
+        assert!(!r.dirty_slots.is_empty());
+        assert_eq!(r.generation, before.0 + 1);
+        moved.connectivity = Connectivity::CLOSED;
+        r.update_section(pos(0), named(moved.clone()));
+        assert_eq!(r.generation, before.0 + 2);
+        assert_eq!(r.section_count(), 1);
+        r.update_section(pos(0), moved.clone());
+        r.update_section(pos(0), moved);
+        assert_eq!(r.generation, before.0 + 4);
+        r.update_section(pos(0), empty(Connectivity::CLOSED));
+        assert_eq!(r.section_count(), 0);
+    }
+
+    #[test]
+    fn only_what_the_view_can_see_changes_the_picture() {
+        let mut r = renderer();
+        let mut uniforms = FrameUniforms::new(&r.device);
+        let view = Mat4::perspective_rh(1.2, 1.0, 0.05, 512.0)
+            * Mat4::look_to_rh(eye(0), Vec3::X, Vec3::Y);
+        r.prepare(&mut uniforms, &view, eye(0));
+        let before = r.looks;
+        r.update_section(pos(-4), quad());
+        r.remove_section(pos(-4));
+        assert_eq!(r.looks, before, "it is behind the camera");
+        r.update_section(pos(4), quad());
+        assert_eq!(r.looks, before + 1);
+        r.remove_section(pos(4));
+        assert_eq!(r.looks, before + 2);
+        r.clear();
+        assert!(r.looks > before + 2);
+    }
+
+    #[test]
     fn overlapping_see_through_faces_are_uploaded_far_to_near() {
         let mut r = renderer();
         let pane = |x: u32| {
@@ -3091,6 +3174,7 @@ mod tests {
                 tints: [0xFF_FFFF; crate::mesher::PALETTE_SIZE],
                 bounds: crate::mesher::SECTION_BOUNDS,
                 sorted: false,
+                digest: 0,
             },
         );
         assert_eq!(r.section_count(), 1);
@@ -3115,6 +3199,7 @@ mod tests {
             tints: [0xFF_FFFF; crate::mesher::PALETTE_SIZE],
             bounds: crate::mesher::SECTION_BOUNDS,
             sorted: false,
+            digest: 0,
         }
     }
 
@@ -3260,7 +3345,7 @@ mod tests {
         assert!(r.culls_on_gpu());
         let mut encoder = r.device.create_command_encoder(&Default::default());
         let _ = r.cull_early(&mut encoder);
-        let _ = r.cull_late(&mut encoder);
+        let _ = r.cull_late(&mut encoder, None);
         r.queue.raw().submit([encoder.finish()]);
         r.prepare(&mut uniforms, &view, eye);
         assert!(r.culls_on_gpu());

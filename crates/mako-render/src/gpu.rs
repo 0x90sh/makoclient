@@ -2674,22 +2674,16 @@ impl Renderer {
         if still == Step::Keep
             && let Some((color, depth)) = self.still.target()
         {
-            // Culling on the GPU reads the depth of the scene, so the terrain is drawn with that one first.
-            let drawn_depth = if gpu_culled { world_depth } else { depth };
             let readback = draw_still_terrain(
                 &mut self.world,
                 &mut encoder,
                 timer,
-                (color, drawn_depth),
+                (color, depth),
                 clear,
                 (gpu_culled, split),
             );
             if split {
                 self.cull_readback = readback;
-            }
-            if gpu_culled {
-                self.still
-                    .take_depth(&self.device, &mut encoder, world_depth);
             }
         }
         let show = still != Step::Draw;
@@ -2747,7 +2741,7 @@ impl Renderer {
             }
             if split {
                 drop(pass);
-                self.cull_readback = self.world.cull_late(&mut encoder);
+                self.cull_readback = self.world.cull_late(&mut encoder, None);
                 timer.mark_encoder(&mut encoder, Section::Cull);
                 pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("world late"),
@@ -3478,7 +3472,7 @@ fn draw_still_terrain(
     if split {
         timer.mark(&mut pass, Section::TerrainCutout);
         drop(pass);
-        readback = world.cull_late(encoder);
+        readback = world.cull_late(encoder, Some(depth));
         timer.mark_encoder(encoder, Section::Cull);
         pass = begin(encoder, false);
     }

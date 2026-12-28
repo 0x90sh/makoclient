@@ -45,10 +45,6 @@ struct Watch {
     last: Option<StillKey>,
     calm_since: Option<Instant>,
     kept: Option<StillKey>,
-    /// How many frames used the kept picture.
-    shows: u32,
-    /// The picture before that was used at all. When every frame looks different, keeping is only extra work.
-    paid: bool,
 }
 
 impl Watch {
@@ -56,35 +52,30 @@ impl Watch {
     fn step(&mut self, key: Option<StillKey>, now: Instant) -> Step {
         let last = std::mem::replace(&mut self.last, key);
         let Some(key) = key else {
-            self.calm_since = None;
+            (self.calm_since, self.kept) = (None, None);
             return Step::Draw;
         };
+        // The world only tells of changes that this view sees, so a picture is not taken up again from another one.
         if !last.is_some_and(|last| last.same_view(&key)) {
-            self.calm_since = Some(now);
+            (self.calm_since, self.kept) = (Some(now), None);
         }
         if !key.terrain.settled {
             return Step::Draw;
         }
         if self.kept == Some(key) {
-            self.shows += 1;
             return Step::Show;
         }
         let calm = self
             .calm_since
             .is_some_and(|since| now.saturating_duration_since(since) >= CALM);
-        if !calm || (last != Some(key) && !self.paid) {
+        // The frame that changed something has the work of the tick already, so the one after it does the keeping.
+        // And when every frame looks different, nothing is kept.
+        if !calm || last != Some(key) {
             return Step::Draw;
         }
-        self.paid = self.shows > 0;
-        self.shows = 0;
         self.kept = Some(key);
         Step::Keep
     }
-}
-
-struct Pipelines {
-    show: wgpu::RenderPipeline,
-    depth: wgpu::RenderPipeline,
 }
 
 struct Kept {
@@ -99,7 +90,7 @@ pub(crate) struct StillTerrain {
     watch: Watch,
     kept: Option<Kept>,
     layout: wgpu::BindGroupLayout,
-    pipelines: Deferred<Pipelines>,
+    pipeline: Deferred<wgpu::RenderPipeline>,
     formats: (wgpu::TextureFormat, wgpu::TextureFormat),
     on: bool,
     /// Frames that drew into the kept picture, and frames that showed it again.
@@ -138,15 +129,15 @@ impl StillTerrain {
         // OpenGL cannot read single texels of a depth picture.
         let on = backend != wgpu::Backend::Gl
             && std::env::var_os("MAKO_STILL_TERRAIN").is_none_or(|value| value != "0");
-        let pipelines = {
+        let pipeline = {
             let device = device.clone();
-            Deferred::after_first_frame(move || pipelines(&device, &pipeline_layout, color, depth))
+            Deferred::after_first_frame(move || pipeline(&device, &pipeline_layout, color, depth))
         };
         Self {
             watch: Watch::default(),
             kept: None,
             layout,
-            pipelines,
+            pipeline,
             formats: (color, depth),
             on,
             counts: (0, 0),
@@ -258,85 +249,51 @@ impl StillTerrain {
         self.kept.as_ref().map(|kept| (&kept.color, &kept.depth))
     }
 
-    /// Takes the depth over from the buffer the terrain was drawn with.
-    pub fn take_depth(
-        &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        from: &wgpu::TextureView,
-    ) {
-        let Some(kept) = &self.kept else {
-            return;
-        };
-        let group = self.group(device, &kept.color, from);
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("still terrain depth"),
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &kept.depth,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.0),
-                    store: wgpu::StoreOp::Store,
-                }),
-                stencil_ops: None,
-            }),
-            ..Default::default()
-        });
-        pass.set_pipeline(&self.pipelines.depth);
-        pass.set_bind_group(0, &group, &[]);
-        pass.draw(0..3, 0..1);
-    }
-
     /// Puts the kept terrain and its depth into the pass.
     pub fn show(&self, pass: &mut wgpu::RenderPass<'_>) {
         let Some(kept) = &self.kept else {
             return;
         };
-        pass.set_pipeline(&self.pipelines.show);
+        pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &kept.group, &[]);
         pass.draw(0..3, 0..1);
     }
 }
 
-fn pipelines(
+fn pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     color: wgpu::TextureFormat,
     depth: wgpu::TextureFormat,
-) -> Pipelines {
+) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::include_wgsl!("still.wgsl"));
-    let make = |entry, targets: &[Option<wgpu::ColorTargetState>]| {
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("still terrain"),
-            layout: Some(layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: depth,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                targets,
-            }),
-            multiview_mask: None,
-            cache: None,
-        })
-    };
-    Pipelines {
-        show: make("fs_show", &[Some(color.into())]),
-        depth: make("fs_depth", &[]),
-    }
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("still terrain"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_main"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: Default::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: depth,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Always),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_main"),
+            compilation_options: Default::default(),
+            targets: &[Some(color.into())],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 #[cfg(test)]
@@ -379,13 +336,20 @@ mod tests {
         watch.step(key(1.0, 1), clock.at(0));
         assert_eq!(watch.step(key(1.0, 1), clock.at(300)), Step::Keep);
         assert_eq!(watch.step(key(1.0, 1), clock.at(301)), Step::Show);
-        // The first picture was the first of all, so the next one waits for a second equal frame.
         assert_eq!(watch.step(key(1.0, 2), clock.at(302)), Step::Draw);
         assert_eq!(watch.step(key(1.0, 2), clock.at(303)), Step::Keep);
         assert_eq!(watch.step(key(1.0, 2), clock.at(304)), Step::Show);
-        // From here on every picture was worth it, and a change goes straight into a new one.
-        assert_eq!(watch.step(key(1.0, 3), clock.at(305)), Step::Keep);
-        assert_eq!(watch.step(key(1.0, 3), clock.at(306)), Step::Show);
+    }
+
+    #[test]
+    fn a_picture_is_not_taken_up_again_after_another_view() {
+        let (mut watch, clock) = (Watch::default(), Clock(Instant::now()));
+        watch.step(key(1.0, 1), clock.at(0));
+        assert_eq!(watch.step(key(1.0, 1), clock.at(300)), Step::Keep);
+        assert_eq!(watch.step(key(1.0, 1), clock.at(301)), Step::Show);
+        assert_eq!(watch.step(key(2.0, 1), clock.at(302)), Step::Draw);
+        assert_eq!(watch.step(key(1.0, 1), clock.at(303)), Step::Draw);
+        assert_eq!(watch.step(key(1.0, 1), clock.at(553)), Step::Keep);
     }
 
     #[test]
@@ -398,15 +362,6 @@ mod tests {
             kept += u32::from(step == Step::Keep);
         }
         assert_eq!(kept, 0);
-        // After a while with a use, it stops again after one picture too many.
-        watch.step(key(1.0, 2000), clock.at(2000));
-        assert_eq!(watch.step(key(1.0, 2000), clock.at(2001)), Step::Keep);
-        assert_eq!(watch.step(key(1.0, 2000), clock.at(2002)), Step::Show);
-        let steps: Vec<Step> = (0..20)
-            .map(|frame| watch.step(key(1.0, 3000 + frame), clock.at(3000 + frame)))
-            .collect();
-        assert!(steps.iter().filter(|step| **step == Step::Keep).count() <= 2);
-        assert!(steps[2..].iter().all(|step| *step == Step::Draw));
     }
 
     #[test]
