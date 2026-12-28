@@ -116,8 +116,8 @@ fn step_angle(from: f32, to: f32, steps: u32) -> f32 {
 
 /// Turns `value` just far enough that it is within `max` degrees of `reference`.
 fn rotate_if_necessary(value: f32, reference: f32, max: f32) -> f32 {
-    let diff = wrap_degrees(value - reference);
-    value - (diff - diff.clamp(-max, max))
+    let diff = wrap_degrees(reference - value);
+    reference - diff.clamp(-max, max)
 }
 
 fn nearest_turn(mut previous: f32, now: f32) -> f32 {
