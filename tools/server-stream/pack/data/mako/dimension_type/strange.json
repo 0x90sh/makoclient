@@ -1,0 +1,24 @@
+{
+ "ambient_light": 0.35,
+ "attributes": {
+  "minecraft:visual/fog_color": "#e07820",
+  "minecraft:visual/sky_color": "#30c060",
+  "minecraft:visual/cloud_color": "#ccff80ff",
+  "minecraft:visual/cloud_height": 40.0,
+  "minecraft:visual/fog_start_distance": 8.0,
+  "minecraft:visual/fog_end_distance": 60.0,
+  "minecraft:visual/sky_light_color": "#ff80a0",
+  "minecraft:visual/sky_light_factor": 0.6
+ },
+ "coordinate_scale": 1.0,
+ "has_ceiling": false,
+ "has_fixed_time": true,
+ "has_skylight": true,
+ "height": 128,
+ "infiniburn": "#minecraft:infiniburn_overworld",
+ "logical_height": 128,
+ "min_y": -32,
+ "monster_spawn_block_light_limit": 0,
+ "monster_spawn_light_level": 0,
+ "skybox": "overworld"
+}
