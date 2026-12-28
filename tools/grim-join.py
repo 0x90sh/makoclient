@@ -26,6 +26,13 @@ HOPS = [(400.5, 67.0, 400.5), (-100.5, 67.0, -100.5), (400.5, 67.0, 400.5), (-60
         (-100.5, 75.0, -100.5), (-96.5, 67.0, -100.5), (900.5, 67.0, -700.5), (900.5, 67.0, -540.5),
         (900.5, 67.0, -700.5), (-900.5, 130.0, -900.5), (-100.5, 67.0, -100.5)]
 LONGEST = 80
+# A blast beside and above a player who stands on one weak block (--blasts): "hole" has solid blocks around that
+# block, "open" has nothing around it, "stays" has a floor that no blast breaks. Each with the wire as it is, and
+# with everything after the Explode packet held back for a moment, so that it reaches the client in one tick.
+KINDS = ("hole", "open", "stays")
+HOLDS = (0, 0.07)
+EXPLODE = 0x24
+FEET = (-100.5, 100, -100.5)
 
 
 def varint_at(data, at):
@@ -59,6 +66,7 @@ class Join:
         self.events = []
         self.state = {"in": "handshake", "out": "handshake"}
         self.moved = threading.Event()
+        self.hold = 0
         self.over = threading.Event()
         self.name = None
 
@@ -72,7 +80,7 @@ class Join:
         while True:
             try:
                 data = source.recv(65536)
-                if data:
+                if data and way == "out":
                     target.sendall(data)
             except OSError:
                 data = b""
@@ -84,6 +92,14 @@ class Join:
                 size, body = varint_at(buffer, 0)
                 if size is None or len(buffer) < body + size:
                     break
+                if way == "in":
+                    if self.state["in"] == "play" and buffer[body] == EXPLODE and self.hold:
+                        time.sleep(self.hold)
+                    try:
+                        target.sendall(buffer[:body + size])
+                    except OSError:
+                        break
+                    at = round((time.monotonic() - self.start) * 1000, 1)
                 self.note(at, way, buffer[body:body + size])
                 buffer = buffer[body + size:]
         self.over.set()
@@ -121,6 +137,39 @@ def flags(since):
     return [line for line in lines[since:] if "Grim" in line or "failed" in line], len(lines)
 
 
+def blasts(join, rounds):
+    """What Grim says to each blast, and where in the events it is."""
+    def ask(*commands):
+        return rcon(args.rcon, args.password, commands)
+    x, y, z = FEET
+    print(ask("forceload add -112 -112 -90 -90", f"effect give {join.name} minecraft:resistance 1000 4",
+              f"tp {join.name} {x} {y + 20} {z} 0 0"))
+    if join.over.wait(2):
+        return []
+    answers = []
+    for number in range(rounds):
+        for kind in KINDS:
+            for hold in HOLDS:
+                floor = {"open": "air"}.get(kind, "obsidian")
+                block = {"stays": "obsidian"}.get(kind, "glass")
+                made = ask("fill -108 94 -108 -94 118 -94 air", "fill -108 93 -108 -94 93 -94 obsidian",
+                           f"fill -108 99 -108 -94 99 -94 {floor}", f"setblock -101 99 -101 {block}",
+                           f"tp {join.name} {x} {y} {z} 0 0")
+                if join.over.wait(1.3):
+                    return answers
+                before, _ = flags(0)
+                join.hold = hold
+                first = len(join.events)
+                made += ask(f"summon minecraft:tnt {x} {y + 3} {z + 2} {{fuse:1}}")
+                if join.over.wait(1.5):
+                    return answers
+                after, _ = flags(0)
+                answers.append({"kind": kind, "hold": hold, "first": first, "last": len(join.events),
+                                "said": made, "flags": after[len(before):]})
+                print(args.client, number, kind, hold, after[len(before):], flush=True)
+    return answers
+
+
 parser = argparse.ArgumentParser()
 for name in ("--listen", "--server", "--rcon"):
     parser.add_argument(name, type=int, required=True)
@@ -128,6 +177,7 @@ for name in ("--out", "--password", "--log", "--client"):
     parser.add_argument(name, required=True)
 parser.add_argument("--command")
 parser.add_argument("--hops", type=int, default=0, help="join this often and teleport between HOPS instead")
+parser.add_argument("--blasts", type=int, default=0, help="this many rounds of blasts in each of the --hops joins")
 args = parser.parse_args()
 
 listener = socket.create_server(("127.0.0.1", args.listen))
@@ -145,7 +195,10 @@ for number, place in enumerate([None] * args.hops or [None, *PLACES]):
     join.run()
     join.moved.wait(60)
     join.over.wait(STAY)
-    if args.hops:
+    if args.blasts:
+        answers = blasts(join, args.blasts)
+        rcon(args.rcon, args.password, [f"kick {join.name} done"])
+    elif args.hops:
         answers = []
         for hop in HOPS:
             join.events.append([round((time.monotonic() - join.start) * 1000, 1), "hop", 0, 0, str(hop)])
