@@ -50,6 +50,11 @@ const fn target(width: f32, height: f32) -> EntitySize {
     }
 }
 
+/// Every type of entity there is.
+pub fn names() -> impl Iterator<Item = &'static str> {
+    SIZES.iter().map(|(name, _)| *name)
+}
+
 /// Sorted by name for a binary search.
 const SIZES: &[(&str, EntitySize)] = &[
     ("acacia_boat", size(1.375, 0.5625, true)),
