@@ -11,7 +11,7 @@ use super::{Color, Ui};
 use crate::mc_font::{GlyphInfo, McFont};
 
 const UNDERLINE_Y: f32 = 8.0;
-const STRIKE_Y: f32 = 3.0;
+const STRIKE_Y: f32 = 4.0;
 const SHADOW_SHADE: f32 = 0.25;
 const SCRAMBLE_SEED: u32 = 0x2545_f491;
 
@@ -183,8 +183,24 @@ impl Ui {
             if let Some(mc) = &mut self.mc {
                 mc.rng = rng;
             }
+            let width = self.mc_pass(x, y, text, f, color, style);
+            self.mc_lines(x + f, y + f, width, f, dark, style);
+            self.mc_lines(x, y, width, f, color, style);
+            return width;
         }
-        self.mc_pass(x, y, text, f, color, style)
+        let width = self.mc_pass(x, y, text, f, color, style);
+        self.mc_lines(x, y, width, f, color, style);
+        width
+    }
+
+    /// The lines through and under a text start one pixel before it and lie over its letters, with
+    /// their shadows (`1.21.11-shots-long-words/hover4`, oracle run 52343289559).
+    fn mc_lines(&mut self, x: f32, y: f32, width: f32, f: f32, color: Color, style: TextStyle) {
+        for (on, row) in [(style.strike, STRIKE_Y), (style.underline, UNDERLINE_Y)] {
+            if on {
+                self.rect(x - f, y + row * f, width + f, f, color, 0.0);
+            }
+        }
     }
 
     fn mc_pass(
@@ -212,12 +228,6 @@ impl Ui {
                 }
             }
             pen += (glyph.advance + extra) * f;
-        }
-        if style.strike {
-            self.rect(x, y + STRIKE_Y * f, pen - x, f, color, 0.0);
-        }
-        if style.underline {
-            self.rect(x - f, y + UNDERLINE_Y * f, pen - x + f, f, color, 0.0);
         }
         pen - x
     }
