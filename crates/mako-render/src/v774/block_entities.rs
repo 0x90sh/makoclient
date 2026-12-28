@@ -1034,8 +1034,9 @@ pub const DRAGON_TEXTURE: f32 = 256.0;
 const DRAGON_SCALE: f32 = 0.75;
 /// The height of the model's origin above the floor of the head frame, in block pixels.
 const DRAGON_LIFT: f32 = 7.3;
-/// As a block the head stands on the floor: of all heights the outlines of the real frames fit one of
-/// 5.9 to 6.0 best (run 52208216984, `vfd-k6v0` to `vfd-k6v3`).
+/// As a block the head stands on the floor: of all heights the outlines of the real frames fit 6.0
+/// best (run 52208216984, `vfd-k6`; four turns in run 52301616949, `07_dragon_heads`). On a wall it
+/// is 4 pixels higher and 4 nearer to the wall, like every skull (the same run, `w0` to `w5`).
 const DRAGON_BLOCK_LIFT: f32 = 6.0;
 
 /// The tile of the default player head, Steve.
@@ -1182,15 +1183,16 @@ pub fn dragon_head_quads(
     jaw: f32,
 ) -> Vec<ShapeQuad> {
     let quads = worn_dragon_quads(jaw);
+    let down = DRAGON_BLOCK_LIFT - DRAGON_LIFT;
     if skull.wall {
         let turns = facing_turns(properties);
-        place(quads, 1.0, [0.0, 4.0, -4.0])
+        place(quads, 1.0, [0.0, 4.0 + down, -4.0])
             .into_iter()
             .map(|q| turn(q, turns))
             .collect()
     } else {
         let angle = rotation_degrees(properties) + 180.0;
-        place(quads, 1.0, [0.0, DRAGON_BLOCK_LIFT - DRAGON_LIFT, 0.0])
+        place(quads, 1.0, [0.0, down, 0.0])
             .into_iter()
             .map(|q| rotate(q, angle))
             .collect()
@@ -2007,6 +2009,19 @@ mod tests {
         let tongue = quads[36..].iter().find(|q| q.direction == UP).unwrap();
         let back = |i: usize| tongue.corners[i][2] < 8.0 + 12.0;
         assert!((0..4).all(|i| tongue.uvs[i][1] == if back(i) { 65.0 } else { 81.0 }));
+    }
+
+    /// Fitted outlines of the real client, run 52301616949, `07_dragon_heads`.
+    #[test]
+    fn a_dragon_head_on_a_wall_is_four_pixels_above_a_standing_one() {
+        let head = |name: &str, properties: &[(&str, &str)]| {
+            let skull = skull_of(name).unwrap();
+            bounds(&dragon_head_quads(skull, &props(properties), 0.0))
+        };
+        let (stands, _) = head("dragon_head", &[("rotation", "8")]);
+        let (hangs, _) = head("dragon_wall_head", &[("facing", "south")]);
+        assert!((hangs[1] - stands[1] - 4.0).abs() < 1e-3);
+        assert!((stands[1] - (DRAGON_BLOCK_LIFT - 8.0 * DRAGON_SCALE)).abs() < 1e-3);
     }
 
     #[test]
