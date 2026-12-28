@@ -1391,11 +1391,23 @@ impl Creative {
         }
     }
 
-    /// The player menu slot of the survival tab under `point`.
-    pub fn survival_menu_at(&self, point: (f32, f32), size: (f32, f32)) -> Option<usize> {
+    /// The player menu slot under `point` that a bundle can be picked in: any of the survival
+    /// tab's, and the hotbar of an item tab.
+    pub fn bundle_menu_at(&self, point: (f32, f32), size: (f32, f32)) -> Option<usize> {
         match self.hit(point, size) {
             Hit::Menu(menu) if self.survival => Some(menu),
+            Hit::Hotbar(column) => Some(MENU_HOTBAR_FIRST + column),
             _ => None,
+        }
+    }
+
+    /// The slot number a bundle selection names: 0 in the survival tab, and in an item tab the
+    /// hotbar's place after the 45 cells of the list (`1.21.11-shots-bundle-picks`).
+    pub fn bundle_slot_id(&self, menu: usize) -> i32 {
+        if self.survival {
+            0
+        } else {
+            (menu + COLUMNS * ROWS - MENU_HOTBAR_FIRST) as i32
         }
     }
 
@@ -2124,6 +2136,13 @@ mod tests {
         assert_eq!(creative.hit((x - 1.0, hotbar - 1.0), SIZE), Hit::Hotbar(0));
         assert!(slot_hovered((x + 16.9, y - 1.0), x, y));
         assert!(!slot_hovered((x + 17.0, y), x, y));
+    }
+
+    #[test]
+    fn a_bundle_in_the_hotbar_of_an_item_tab_is_slot_45_on() {
+        let (creative, _) = creative(1);
+        assert_eq!(creative.bundle_menu_at((130.0, 169.0), SIZE), Some(36));
+        assert_eq!(creative.bundle_slot_id(36), 45);
     }
 
     #[test]

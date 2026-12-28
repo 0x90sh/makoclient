@@ -5010,8 +5010,12 @@ impl Shots {
                     saturation: 5.0,
                 }));
             }
-            // The death screen never shows with an immediate respawn.
-            ("gamerule", "minecraft:immediate_respawn") => {}
+            ("gamerule", "minecraft:immediate_respawn") => {
+                out.push(PlayEvent::GameEvent(play_cb::GameEvent {
+                    reason: 11,
+                    value: if word(2) == "true" { 1.0 } else { 0.0 },
+                }));
+            }
             ("gamerule", "reduced_debug_info") => {
                 out.push(PlayEvent::EntityEvent(entity_cb::EntityEvent {
                     entity_id,
