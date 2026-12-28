@@ -8,10 +8,10 @@
 //! gets rain, snow or nothing comes from the name of its biome.
 
 use mako_physics_v774::collision::push_block_boxes;
-use mako_physics_v774::{Aabb, BlockKind, BlockPhysicsTable};
+use mako_physics_v774::{Aabb, BlockKind, BlockPhysicsTable, is_wet};
 use mako_render::v774::fog::rain_haze;
 use mako_render::{RainColumn, WeatherState, WeatherView};
-use mako_world_v774::{BlockRegistry, Section, World};
+use mako_world_v774::{BlockRegistry, BlockState, Section, World};
 
 use crate::v774_lightning::Lightning;
 
@@ -114,9 +114,45 @@ fn registry_climate(world: &World, id: i32) -> Climate {
         .map_or(climate(0.8), biome_climate)
 }
 
-/// Whether a block of this kind stops falling rain: it blocks movement or
-/// holds fluid.
-fn stops_rain(kind: BlockKind) -> bool {
+/// Whether the block stops falling rain. Read off drops on 1198 blocks (`rain_blocks_1211`): most
+/// blocks that stop a mob or hold a fluid do, and the ones named here differ from that.
+fn stops_rain(registry: &BlockRegistry, physics: &BlockPhysicsTable, state: BlockState) -> bool {
+    let kind = physics.get(registry, state).kind;
+    if matches!(kind, BlockKind::Air | BlockKind::Solid) {
+        return kind == BlockKind::Solid;
+    }
+    if is_wet(registry, state) {
+        return true;
+    }
+    let name = registry.short_name(state).unwrap_or_default();
+    let ends = |suffixes: &[&str]| suffixes.iter().any(|suffix| name.ends_with(suffix));
+    if matches!(
+        name,
+        "amethyst_cluster" | "pointed_dripstone" | "sculk_vein"
+    ) || ends(&["_amethyst_bud"])
+    {
+        return true;
+    }
+    if matches!(
+        name,
+        "azalea"
+            | "flowering_azalea"
+            | "candle"
+            | "chorus_flower"
+            | "cocoa"
+            | "comparator"
+            | "end_rod"
+            | "flower_pot"
+            | "heavy_core"
+            | "pitcher_plant"
+            | "repeater"
+            | "sea_pickle"
+            | "snow"
+    ) || ends(&["_candle", "_skull", "copper_golem_statue"])
+        || (name != "piston_head" && ends(&["_head"]))
+    {
+        return false;
+    }
     !matches!(
         kind,
         BlockKind::Air
@@ -180,7 +216,7 @@ pub fn precipitation_height(
     let column = world.column(x >> 4, z >> 4)?;
     let min_y = world.dimension.min_y;
     let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
-    let stops = |state| stops_rain(physics.get(registry, state).kind);
+    let stops = |state| stops_rain(registry, physics, state);
     for (index, section) in column.sections.iter().enumerate().rev() {
         let base = min_y + index as i32 * 16;
         if let Section::Uniform(state) = section {
@@ -911,7 +947,7 @@ mod tests {
             }
         }
         // Rain falls past a carpet: the drops land on what it lies on.
-        assert!(!stops_rain(physics.get(&registry, 13).kind));
+        assert!(!stops_rain(&registry, &physics, 13));
     }
 
     /// Under a roof rain on it is quieter and lower (`weather.rain.above`, same run).

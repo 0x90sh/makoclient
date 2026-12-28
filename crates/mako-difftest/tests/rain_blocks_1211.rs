@@ -9,7 +9,8 @@ use mako_client_v774::v774_weather::precipitation_height;
 use mako_physics_v774::BlockPhysicsTable;
 use mako_world_v774::{BiomeSection, BlockRegistry, Column, Dimension, Section, World};
 
-/// A line for each state: its name, the drops that landed in its cell and those on the floor.
+/// A line for each state: its name, the drops that landed in its cell and those on the floor. Magma
+/// blocks and lit soul campfires are left out: rain smokes on them, so no drop was seen.
 const LANDS: &str = include_str!("../traces/1.21.11-rain-blocks/lands.txt");
 
 /// The id of `oak_door[open=true]`: the default state but for what the brackets say.
@@ -60,7 +61,7 @@ fn rain_stops_at_the_blocks_it_stops_at_in_the_real_client() -> Result<(), Box<d
         }
         seen += 1;
     }
-    assert_eq!(seen, 1200);
+    assert_eq!(seen, 1198);
     assert!(
         wrong.is_empty(),
         "{} wrong:\n{}",

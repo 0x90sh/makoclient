@@ -567,7 +567,6 @@ magenta_stained_glass_pane 27 0
 magenta_terracotta 20 0
 magenta_wall_banner 33 0
 magenta_wool 26 1
-magma_block 0 1
 mangrove_button 0 24
 mangrove_door 25 0
 mangrove_fence 24 1
@@ -917,7 +916,6 @@ smooth_stone_slab 35 1
 sniffer_egg 28 0
 snow 0 27
 snow_block 25 0
-soul_campfire 0 1
 soul_fire 0 23
 soul_lantern 43 0
 soul_sand 31 0
