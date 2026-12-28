@@ -1,0 +1,195 @@
+{
+ "name": "l_torch_room",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -3
+   ],
+   "to": [
+    6,
+    10,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -2
+   ],
+   "to": [
+    5,
+    8,
+    13
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    0,
+    4,
+    7
+   ],
+   "to": [
+    0,
+    4,
+    7
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    3,
+    4,
+    11
+   ],
+   "to": [
+    3,
+    4,
+    11
+   ],
+   "state": "minecraft:smooth_quartz_stairs[facing=north,half=bottom,shape=straight]"
+  },
+  {
+   "from": [
+    4,
+    4,
+    11
+   ],
+   "to": [
+    4,
+    4,
+    12
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    3,
+    4,
+    12
+   ],
+   "to": [
+    3,
+    4,
+    12
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    11
+   ],
+   "to": [
+    -3,
+    4,
+    11
+   ],
+   "state": "minecraft:smooth_quartz_slab[type=bottom]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    11
+   ],
+   "to": [
+    -4,
+    5,
+    11
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -4,
+    6,
+    4
+   ],
+   "to": [
+    -2,
+    6,
+    6
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    2,
+    4,
+    3
+   ],
+   "to": [
+    2,
+    5,
+    3
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -16 0 -12 16 12 34 minecraft:plains",
+    "time set 18000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 300,
+   "keys": "",
+   "screenshot": "view"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "right",
+   "yaw": 40.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "left",
+   "yaw": -40.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "down",
+   "yaw": 0.0,
+   "pitch": 60.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "back",
+   "yaw": 180.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "up",
+   "yaw": 0.0,
+   "pitch": -50.0
+  }
+ ]
+}

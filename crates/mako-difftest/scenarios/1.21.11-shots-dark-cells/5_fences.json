@@ -1,0 +1,517 @@
+{
+ "name": "5_fences",
+ "loose": true,
+ "creative": true,
+ "shot_after_frame": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 8,
+ "cleanup": [
+  "time set 6000",
+  "fill -8 13 22 8 26 38 minecraft:air",
+  "fill -6 3 -6 6 3 6 minecraft:air"
+ ],
+ "options": {
+  "cloudStatus": 0,
+  "textureFiltering": 0
+ },
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    6
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -4,
+    20,
+    28
+   ],
+   "to": [
+    -4,
+    20,
+    28
+   ],
+   "state": "minecraft:oak_fence_gate[facing=west,open=false,in_wall=true]"
+  },
+  {
+   "from": [
+    -2,
+    20,
+    28
+   ],
+   "to": [
+    -2,
+    20,
+    28
+   ],
+   "state": "minecraft:oak_fence[north=true]"
+  },
+  {
+   "from": [
+    0,
+    20,
+    28
+   ],
+   "to": [
+    0,
+    20,
+    28
+   ],
+   "state": "minecraft:oak_fence[east=true]"
+  },
+  {
+   "from": [
+    2,
+    20,
+    28
+   ],
+   "to": [
+    2,
+    20,
+    28
+   ],
+   "state": "minecraft:oak_fence[south=true]"
+  },
+  {
+   "from": [
+    4,
+    20,
+    28
+   ],
+   "to": [
+    4,
+    20,
+    28
+   ],
+   "state": "minecraft:oak_fence[west=true]"
+  },
+  {
+   "from": [
+    -4,
+    20,
+    30
+   ],
+   "to": [
+    -4,
+    20,
+    30
+   ],
+   "state": "minecraft:oak_fence[north=true,east=true,south=true,west=true]"
+  },
+  {
+   "from": [
+    -2,
+    20,
+    30
+   ],
+   "to": [
+    -2,
+    20,
+    30
+   ],
+   "state": "minecraft:oak_fence[north=true,south=true]"
+  },
+  {
+   "from": [
+    0,
+    19,
+    30
+   ],
+   "to": [
+    0,
+    19,
+    30
+   ],
+   "state": "minecraft:white_stained_glass"
+  },
+  {
+   "from": [
+    0,
+    20,
+    30
+   ],
+   "to": [
+    0,
+    20,
+    30
+   ],
+   "state": "minecraft:oak_button[face=floor,facing=north,powered=true]"
+  },
+  {
+   "from": [
+    2,
+    19,
+    30
+   ],
+   "to": [
+    2,
+    19,
+    30
+   ],
+   "state": "minecraft:white_stained_glass"
+  },
+  {
+   "from": [
+    2,
+    20,
+    30
+   ],
+   "to": [
+    2,
+    20,
+    30
+   ],
+   "state": "minecraft:oak_button[face=floor,facing=east,powered=true]"
+  },
+  {
+   "from": [
+    4,
+    19,
+    30
+   ],
+   "to": [
+    4,
+    19,
+    30
+   ],
+   "state": "minecraft:white_stained_glass"
+  },
+  {
+   "from": [
+    4,
+    20,
+    30
+   ],
+   "to": [
+    4,
+    20,
+    30
+   ],
+   "state": "minecraft:oak_button[face=floor,facing=south,powered=true]"
+  },
+  {
+   "from": [
+    -4,
+    19,
+    32
+   ],
+   "to": [
+    -4,
+    19,
+    32
+   ],
+   "state": "minecraft:white_stained_glass"
+  },
+  {
+   "from": [
+    -4,
+    20,
+    32
+   ],
+   "to": [
+    -4,
+    20,
+    32
+   ],
+   "state": "minecraft:oak_button[face=floor,facing=west,powered=true]"
+  },
+  {
+   "from": [
+    -2,
+    20,
+    33
+   ],
+   "to": [
+    -2,
+    20,
+    33
+   ],
+   "state": "minecraft:white_stained_glass"
+  },
+  {
+   "from": [
+    -2,
+    20,
+    32
+   ],
+   "to": [
+    -2,
+    20,
+    32
+   ],
+   "state": "minecraft:oak_button[face=wall,facing=north,powered=true]"
+  },
+  {
+   "from": [
+    -1,
+    20,
+    32
+   ],
+   "to": [
+    -1,
+    20,
+    32
+   ],
+   "state": "minecraft:white_stained_glass"
+  },
+  {
+   "from": [
+    0,
+    20,
+    32
+   ],
+   "to": [
+    0,
+    20,
+    32
+   ],
+   "state": "minecraft:oak_button[face=wall,facing=east,powered=true]"
+  },
+  {
+   "from": [
+    2,
+    20,
+    31
+   ],
+   "to": [
+    2,
+    20,
+    31
+   ],
+   "state": "minecraft:white_stained_glass"
+  },
+  {
+   "from": [
+    2,
+    20,
+    32
+   ],
+   "to": [
+    2,
+    20,
+    32
+   ],
+   "state": "minecraft:oak_button[face=wall,facing=south,powered=true]"
+  },
+  {
+   "from": [
+    5,
+    20,
+    32
+   ],
+   "to": [
+    5,
+    20,
+    32
+   ],
+   "state": "minecraft:white_stained_glass"
+  },
+  {
+   "from": [
+    4,
+    20,
+    32
+   ],
+   "to": [
+    4,
+    20,
+    32
+   ],
+   "state": "minecraft:oak_button[face=wall,facing=west,powered=true]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000",
+    "gamerule random_tick_speed 0"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "fill -1 23 23 1 23 25 minecraft:barrier",
+    "tp @p 0.50 24 24.50 0 40.5"
+   ]
+  },
+  {
+   "tick": 52,
+   "commands": [
+    "fill 5 23 29 7 23 31 minecraft:barrier",
+    "tp @p 6.50 24 30.50 90 40.5"
+   ]
+  },
+  {
+   "tick": 64,
+   "commands": [
+    "fill -1 23 35 1 23 37 minecraft:barrier",
+    "tp @p 0.50 24 36.50 180 40.5"
+   ]
+  },
+  {
+   "tick": 76,
+   "commands": [
+    "fill -7 23 29 -5 23 31 minecraft:barrier",
+    "tp @p -5.50 24 30.50 270 40.5"
+   ]
+  },
+  {
+   "tick": 88,
+   "commands": [
+    "fill -1 12 23 1 12 25 minecraft:barrier",
+    "tp @p 0.50 13 24.50 0 -44.4"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "fill 5 12 29 7 12 31 minecraft:barrier",
+    "tp @p 6.50 13 30.50 90 -44.4"
+   ]
+  },
+  {
+   "tick": 112,
+   "commands": [
+    "fill -1 12 35 1 12 37 minecraft:barrier",
+    "tp @p 0.50 13 36.50 180 -44.4"
+   ]
+  },
+  {
+   "tick": 124,
+   "commands": [
+    "fill -7 12 29 -5 12 31 minecraft:barrier",
+    "tp @p -5.50 13 30.50 270 -44.4"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "f1": true
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 40.5
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 40.5,
+   "screenshot": "o0"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 40.5
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 40.5,
+   "screenshot": "o90"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 40.5
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 40.5,
+   "screenshot": "o180"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 270.0,
+   "pitch": 40.5
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 270.0,
+   "pitch": 40.5,
+   "screenshot": "o270"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -44.4
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -44.4,
+   "screenshot": "u0"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": -44.4
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": -44.4,
+   "screenshot": "u90"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -44.4
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -44.4,
+   "screenshot": "u180"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 270.0,
+   "pitch": -44.4
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 270.0,
+   "pitch": -44.4,
+   "screenshot": "u270"
+  }
+ ]
+}
