@@ -1222,7 +1222,6 @@ impl<'a> MenuCopy<'a> {
             }
             // Oracle run 52212888706.
             Layout::Mount { container, .. } => {
-                let hotbar = container + 27;
                 let free = |slot: usize| {
                     self.slots[slot].is_empty() && self.layout.may_place(items, slot, &stack)
                 };
@@ -1232,10 +1231,13 @@ impl<'a> MenuCopy<'a> {
                     self.move_to(&mut stack, slot..slot + 1, false)
                 } else if self.move_to(&mut stack, MOUNT_SLOTS..container, false) {
                     true
-                } else if menu < hotbar {
-                    self.move_to(&mut stack, hotbar..end, false)
                 } else {
-                    self.move_to(&mut stack, container..hotbar, false)
+                    // Of a stack that is too big for one slot the rest stays: this move is not
+                    // repeated (`20_big_donkey` and `21_horse_curse`, oracle run 52358811106).
+                    if self.move_between_rows(menu, &mut stack) {
+                        self.slots[menu] = stack;
+                    }
+                    return Slot::empty();
                 }
             }
             Layout::Table => {
