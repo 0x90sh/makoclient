@@ -2178,10 +2178,15 @@ impl Mobs {
             mob.head_yaw = approach(mob.head_yaw, mob.yaw, 10.0);
             mob.pitch = approach(mob.pitch, 0.0, 10.0);
         }
-        // The head may not turn more than 75 degrees from the body.
+        // The head may not turn more than 75 degrees from the body. The body points where a mob walks
+        // (`1.21.11-mobs-ai`, `1.21.11-mobs-sun`), and follows the head of one that stands.
         let off = wrap_degrees(mob.head_yaw - mob.yaw);
         if off.abs() > 75.0 {
-            mob.yaw = mob.head_yaw - off.signum() * 75.0;
+            if intent.walk_to.is_some() {
+                mob.head_yaw = mob.yaw + off.signum() * 75.0;
+            } else {
+                mob.yaw = mob.head_yaw - off.signum() * 75.0;
+            }
         }
     }
 

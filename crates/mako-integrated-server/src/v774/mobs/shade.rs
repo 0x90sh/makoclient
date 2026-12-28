@@ -28,7 +28,7 @@ const ARRIVED: f64 = 0.5;
 const GIVES_UP: u32 = 200;
 
 /// The shade a skeleton runs to, and for how long it still tries.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub(super) struct Refuge {
     column: [f64; 2],
     ticks: u32,
@@ -175,7 +175,6 @@ mod tests {
         let mut mobs = quiet();
         mobs.set_sky(sky);
         let mut seen = Vec::new();
-        let mut trail = std::collections::HashMap::<i32, Vec<String>>::new();
         for _ in 0..40 {
             let ids: Vec<i32> = starts
                 .iter()
@@ -200,35 +199,12 @@ mod tests {
                     let Some(mob) = mobs.get(*id) else {
                         continue;
                     };
-                    let states = trail.entry(*id).or_default();
-                    if states.len() > 8 {
-                        states.remove(0);
-                    }
-                    states.push(format!(
-                        "{:?} yaw {:.0} head {:.0} {:.2} {:.2} {:.3} {:.3} {:?} {:?} path {:?} blocked {} shade {} hold {}",
-                        mob.kind,
-                        mob.yaw,
-                        mob.head_yaw,
-                        mob.position[0],
-                        mob.position[2],
-                        mob.velocity[0],
-                        mob.velocity[2],
-                        mob.goal,
-                        mob.refuge,
-                        mob.path,
-                        mob.blocked,
-                        Mobs::in_shade(&mut fx.ctx(), mob.position),
-                        mob.target.is_some()
-                    ));
                     if mob.burning > 0 {
                         seen.lit.get_or_insert(tick);
                     }
                     if under_roof(mob.position) {
                         seen.shade.get_or_insert(tick);
                     } else if seen.shade.is_some() {
-                        if !seen.left {
-                            println!("DEBUG {id} {tick} {seen:?} {:#?}", trail[id]);
-                        }
                         seen.left = true;
                     }
                 }
@@ -271,22 +247,12 @@ mod tests {
             mob.look_ticks = 200;
             let (sin, cos) = angle.to_radians().sin_cos();
             mob.look_target = Some([0.5 - sin * 500.0, ground + 1.74, 0.5 + cos * 500.0]);
-            for tick in 1..=30 {
+            for _ in 1..=30 {
                 fx.tick(
                     &mut mobs,
                     &[player([0.5, ground, -60.5])],
                     18_000,
                     &mut MobOutput::default(),
-                );
-                let mob = mobs.get(id).unwrap();
-                println!(
-                    "DEBUG2 {angle} {tick} at {:.2} {:.2} v {:.3} {:.3} yaw {:.1} head {:.1}",
-                    mob.position[0],
-                    mob.position[2],
-                    mob.velocity[0],
-                    mob.velocity[2],
-                    mob.yaw,
-                    mob.head_yaw
                 );
             }
             let mob = mobs.get(id).unwrap();
