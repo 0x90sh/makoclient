@@ -22,7 +22,7 @@ use mako_protocol::v774::play::serverbound::{
 use mako_protocol::v774::slot::clientbound::MerchantOffers;
 use mako_protocol::v774::slot::{DataComponent, HolderSet, Slot};
 use mako_render::{BookAnim, Renderer, ScreenBookFace, Ui, Weight, gui_book_faces, rgb, rgba};
-use mako_world_v774::inventory::max_stack_size;
+use mako_world_v774::inventory::stack_limit;
 use mako_world_v774::lectern_ui;
 use mako_world_v774::menu_click::{Layout, MODE_CLONE, MODE_THROW};
 use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, NO_SLOT, build_click, hashed_slot};
@@ -1484,6 +1484,8 @@ impl ContainerScreen {
     ) -> Vec<ContainerClick> {
         let layout = Layout::of(inventory);
         let lookups = &self.lookups;
+        let curse = lookups.id("minecraft:enchantment", "minecraft:binding_curse");
+        inventory.binding_curse = curse.and_then(|id| i32::try_from(id).ok());
         ops.iter()
             .map(|op| {
                 build_click(inventory, items, layout, op, &|slot| {
@@ -1646,7 +1648,7 @@ impl ContainerScreen {
         let cloned = op.mode == MODE_CLONE && creative && inventory.cursor.is_empty();
         let mut packet = self.click_packets(inventory, items, vec![op]).pop()?;
         if let Some(mut stack) = filled.filter(|_| cloned) {
-            stack.count = max_stack_size(items, stack.item_id);
+            stack.count = stack_limit(items, &stack);
             inventory.cursor = stack;
             packet.cursor = hashed_slot(&inventory.cursor, &self.lookups);
         }

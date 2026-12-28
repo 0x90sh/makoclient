@@ -1,0 +1,46 @@
+{
+ "name": "036_menu_enchanting",
+ "wire": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [
+  {"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 1, "send": {"kind": "content", "items": []}},
+  {"tick": 2, "open": {"kind": "enchanting", "title": "Test", "items": []}},
+  {"tick": 8, "send": {"kind": "content", "container": true, "items": [{"slot": 0, "item": "minecraft:stone", "count": 99}]}},
+  {"tick": 12, "ui": {"mouse": "press", "slot": 0, "button": 0, "shift": false}},
+  {"tick": 13, "ui": {"mouse": "release", "slot": 0, "button": 0, "shift": false}},
+  {"tick": 14, "ui": {"mouse": "press", "slot": 32, "button": 0, "shift": false}},
+  {"tick": 15, "ui": {"mouse": "release", "slot": 32, "button": 0, "shift": false}},
+  {"tick": 22, "send": {"kind": "content", "container": true, "items": [{"slot": 1, "item": "minecraft:stone", "count": 99}]}},
+  {"tick": 26, "ui": {"mouse": "press", "slot": 1, "button": 0, "shift": false}},
+  {"tick": 27, "ui": {"mouse": "release", "slot": 1, "button": 0, "shift": false}},
+  {"tick": 28, "ui": {"mouse": "press", "slot": 32, "button": 0, "shift": false}},
+  {"tick": 29, "ui": {"mouse": "release", "slot": 32, "button": 0, "shift": false}},
+  {"tick": 36, "send": {"kind": "content", "container": true, "items": [{"slot": 0, "item": "minecraft:red_bed", "count": 16}]}},
+  {"tick": 40, "ui": {"mouse": "press", "slot": 0, "button": 0, "shift": false}},
+  {"tick": 41, "ui": {"mouse": "release", "slot": 0, "button": 0, "shift": false}},
+  {"tick": 42, "ui": {"mouse": "press", "slot": 32, "button": 0, "shift": false}},
+  {"tick": 43, "ui": {"mouse": "release", "slot": 32, "button": 0, "shift": false}},
+  {"tick": 50, "send": {"kind": "content", "container": true, "items": [{"slot": 1, "item": "minecraft:red_bed", "count": 16}]}},
+  {"tick": 54, "ui": {"mouse": "press", "slot": 1, "button": 0, "shift": false}},
+  {"tick": 55, "ui": {"mouse": "release", "slot": 1, "button": 0, "shift": false}},
+  {"tick": 56, "ui": {"mouse": "press", "slot": 32, "button": 0, "shift": false}},
+  {"tick": 57, "ui": {"mouse": "release", "slot": 32, "button": 0, "shift": false}},
+  {"tick": 64, "send": {"kind": "content", "container": true, "items": [{"slot": 0, "item": "minecraft:cobblestone", "count": 5, "max_stack": 1}]}},
+  {"tick": 68, "ui": {"mouse": "press", "slot": 0, "button": 0, "shift": false}},
+  {"tick": 69, "ui": {"mouse": "release", "slot": 0, "button": 0, "shift": false}},
+  {"tick": 70, "ui": {"mouse": "press", "slot": 32, "button": 0, "shift": false}},
+  {"tick": 71, "ui": {"mouse": "release", "slot": 32, "button": 0, "shift": false}},
+  {"tick": 78, "send": {"kind": "content", "container": true, "items": [{"slot": 1, "item": "minecraft:cobblestone", "count": 5, "max_stack": 1}]}},
+  {"tick": 82, "ui": {"mouse": "press", "slot": 1, "button": 0, "shift": false}},
+  {"tick": 83, "ui": {"mouse": "release", "slot": 1, "button": 0, "shift": false}},
+  {"tick": 84, "ui": {"mouse": "press", "slot": 32, "button": 0, "shift": false}},
+  {"tick": 85, "ui": {"mouse": "release", "slot": 32, "button": 0, "shift": false}},
+  {"tick": 94, "ui": {"close": "escape"}}
+ ],
+ "steps": [
+  {"ticks": 104, "keys": ""}
+ ]
+}

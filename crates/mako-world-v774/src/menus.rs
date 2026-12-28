@@ -127,6 +127,18 @@ impl MenuKind {
         }
     }
 
+    /// Whether a slot takes no more of a stack that arrives than the item allows. The grid of a
+    /// crafting table, results that are only shown and the player's own slots take any count
+    /// (`1.21.11-big-stacks`, oracle run 52201020815).
+    pub fn cuts_stacks(self, slot: usize) -> bool {
+        let shown = match self {
+            Self::Crafting => return false,
+            Self::Furnace | Self::BlastFurnace | Self::Smoker => None,
+            _ => self.result_slot(),
+        };
+        slot < self.container_slots() && shown != Some(slot)
+    }
+
     pub fn result_slot(self) -> Option<usize> {
         match self {
             Self::Crafter => Some(9 + PLAYER_STORAGE_SLOTS),

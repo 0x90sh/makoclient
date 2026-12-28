@@ -8,7 +8,7 @@
 
 use mako_protocol::v774::slot::{DataComponent, Slot};
 
-use crate::inventory::{InventoryState, max_stack_size, same_kind};
+use crate::inventory::{InventoryState, same_kind, stack_limit};
 use crate::registry::ItemRegistry;
 
 /// A bundle's room, in units that 64, 16, 1 and the largest stack size of 99
@@ -55,10 +55,9 @@ fn unit_weight(items: &ItemRegistry, stack: &Slot, depth: u8) -> u64 {
     if is_bundle(items, stack) && depth < MAX_NESTING {
         return UNITS / 16 + weight_at(items, contents(stack), depth + 1);
     }
-    let mut max = max_stack_size(items, stack.item_id);
+    let max = stack_limit(items, stack);
     for component in &stack.added {
         match component {
-            DataComponent::MaxStackSize(value) => max = *value,
             DataComponent::Bees(bees) if !bees.is_empty() => return UNITS,
             _ => {}
         }
@@ -127,7 +126,7 @@ pub fn insert(items: &ItemRegistry, bundle: &mut Slot, from: &mut Slot) {
     }
     let mut stack = from.clone();
     stack.count = moved;
-    if max_stack_size(items, from.item_id) > 1
+    if stack_limit(items, from) > 1
         && let Some(at) = held.iter().position(|other| same_kind(other, from))
     {
         stack.count += held.remove(at).count;
