@@ -29,9 +29,11 @@ use winit::keyboard::KeyCode;
 use crate::v774_containers::{Background, ContainerTextures, Sprite, draw_item, item_label};
 use crate::v774_crafting::table_slot_rect;
 use crate::v774_edit::{Field, Mods};
+use crate::v774_frames;
 use crate::v774_hud::{
     IconResolver, SlotIcon, inventory_origin, inventory_slot_rect, item_icon, layout_width,
 };
+use crate::widgets::Rect;
 
 const BOOK_WIDTH: f32 = 147.0;
 const BOOK_HEIGHT: f32 = 166.0;
@@ -76,7 +78,6 @@ const TEXT_SIZE: f32 = 10.0;
 const WHITE: u32 = 0xffffff;
 pub(crate) const HINT: u32 = 0xa8a8a8;
 pub(crate) const HINT_SHADOW: u32 = 0x2a2a2a;
-const SEARCH_BORDER: u32 = 0xa0a0a0;
 const MAX_SEARCH_CHARS: usize = 50;
 const GRID_PLAYER: usize = 2;
 const GRID_TABLE: usize = 3;
@@ -1626,16 +1627,8 @@ impl RecipeBookUi {
 
     fn draw_search(&self, ui: &mut Ui, book: (f32, f32)) {
         let (x, y) = (book.0 + SEARCH_X, book.1 + SEARCH_Y);
-        let border = if self.typing() { WHITE } else { SEARCH_BORDER };
-        ui.rect(x, y, SEARCH_WIDTH, SEARCH_HEIGHT, rgb(border), 0.0);
-        ui.rect(
-            x + 1.0,
-            y + 1.0,
-            SEARCH_WIDTH - 2.0,
-            SEARCH_HEIGHT - 2.0,
-            rgb(0x000000),
-            0.0,
-        );
+        let field = Rect::new(x, y, SEARCH_WIDTH, SEARCH_HEIGHT);
+        v774_frames::field(ui, field, self.typing());
         if self.search.text().is_empty() {
             let top = y + 3.0;
             for (offset, color) in [(1.0, HINT_SHADOW), (0.0, HINT)] {
