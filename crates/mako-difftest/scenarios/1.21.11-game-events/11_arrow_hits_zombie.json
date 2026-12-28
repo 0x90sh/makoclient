@@ -1,0 +1,71 @@
+{
+ "name": "arrow_hits_zombie",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "received_wire": true,
+ "wire": true,
+ "all_packets": true,
+ "loose": true,
+ "chat_line": false,
+ "events": [
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:zombie 0.5 4 8.5 {NoAI:1b,Silent:1b}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "pitch": 0
+  },
+  {
+   "ticks": 25,
+   "keys": "U",
+   "pitch": -2
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "pitch": -2
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @a"
+ ],
+ "food": 20,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:bow"
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:arrow",
+   "count": 17
+  }
+ ]
+}

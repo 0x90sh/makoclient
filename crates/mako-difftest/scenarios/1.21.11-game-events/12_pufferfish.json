@@ -1,0 +1,55 @@
+{
+ "name": "pufferfish",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "received_wire": true,
+ "wire": true,
+ "all_packets": true,
+ "loose": true,
+ "chat_line": false,
+ "events": [
+  {
+   "tick": 10,
+   "commands": [
+    "summon minecraft:pufferfish 0.5 4 1.6"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "kill @e[type=minecraft:pufferfish]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @a"
+ ],
+ "food": 20
+}

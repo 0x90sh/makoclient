@@ -1,0 +1,49 @@
+{
+ "name": "wind_and_hit",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "received_wire": true,
+ "wire": true,
+ "all_packets": true,
+ "loose": true,
+ "chat_line": false,
+ "events": [
+  {
+   "tick": 10,
+   "commands": [
+    "damage @a[name=!Bot] 1 minecraft:arrow"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @a"
+ ],
+ "food": 20
+}

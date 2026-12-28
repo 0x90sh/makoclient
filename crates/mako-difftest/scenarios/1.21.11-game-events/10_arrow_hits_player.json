@@ -1,0 +1,86 @@
+{
+ "name": "arrow_hits_player",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "received_wire": true,
+ "wire": true,
+ "all_packets": true,
+ "loose": true,
+ "chat_line": false,
+ "events": [
+  {
+   "tick": 2,
+   "server_fake_player": {
+    "name": "Bot",
+    "tag": "b"
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Bot 0.5 4 8.5 180 0",
+    "gamemode survival Bot"
+   ]
+  },
+  {
+   "tick": 95,
+   "server_fake_player": {
+    "name": "Bot",
+    "remove": true
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "pitch": 0
+  },
+  {
+   "ticks": 25,
+   "keys": "U",
+   "pitch": -2
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "pitch": -2
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @a"
+ ],
+ "food": 20,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:bow"
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:arrow",
+   "count": 16
+  }
+ ]
+}
