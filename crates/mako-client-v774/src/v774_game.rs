@@ -6419,10 +6419,14 @@ impl Game {
             self.effects.fill(batch, f64::from(world_partial));
             self.particles.fill(batch, f64::from(world_partial));
             let (outlined, shape) = &self.outline;
+            let model = self
+                .outlined
+                .and_then(|(_, state)| self.assets.models.model(state?));
             gfx.renderer.set_outline_shape(
                 *outlined,
                 shape,
                 self.options.modern.on(Setting::HighContrastBlockOutline),
+                model.is_some_and(|model| model.is_blended()),
             );
             let changed = self.cracks.update(
                 dig,
