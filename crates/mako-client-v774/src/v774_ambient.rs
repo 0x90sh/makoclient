@@ -13,6 +13,7 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_world_v774::registry::BlockRegistry;
 use mako_world_v774::{BiomeId, World};
 
+use crate::v774_block_noises::{self, Kind, Noise};
 use crate::v774_effects::Effects;
 use crate::v774_game::near;
 use crate::v774_more_particles;
@@ -176,6 +177,7 @@ struct State {
     glass: bool,
     /// Its block entity makes particles, see `Ambient::block_entities`.
     entity: bool,
+    noise: Option<&'static Kind>,
 }
 
 /// What the sampler needs to know besides the world.
@@ -394,6 +396,7 @@ impl Ambient {
                         name,
                         "campfire" | "soul_campfire" | "spawner" | "trial_spawner" | "vault"
                     ),
+                    noise: v774_block_noises::of_state(registry, id),
                 }
             })
             .collect();
@@ -412,6 +415,7 @@ impl Ambient {
         registry: &BlockRegistry,
         effects: &mut Effects,
         sample: &Sample<'_>,
+        noises: &mut Vec<Noise>,
     ) {
         let mut airs = Airs::new();
         let centre = sample.feet.map(|v| v.floor() as i32);
@@ -421,7 +425,7 @@ impl Ambient {
                     let range = f64::from(reach);
                     c + (effects.unit() * range) as i32 - (effects.unit() * range) as i32
                 });
-                self.pick(world, effects, sample, &mut airs, at);
+                self.pick(world, effects, sample, &mut airs, at, noises);
             }
         }
         self.block_entities(world, registry, effects, sample);
@@ -434,12 +438,16 @@ impl Ambient {
         sample: &Sample<'_>,
         airs: &mut Airs,
         at: [i32; 3],
+        noises: &mut Vec<Noise>,
     ) {
         let Some(state) = self.state(world, at) else {
             return;
         };
+        if let Some(noise) = state.noise {
+            noise.pick(effects, at, noises);
+        }
         if state.class != Class::None {
-            self.block_effect(world, effects, sample, at, state.class);
+            self.block_effect(world, effects, sample, at, state.class, noises);
         }
         match state.liquid {
             Liquid::None => {}
@@ -453,10 +461,14 @@ impl Ambient {
             Liquid::FlowingWater => self.drip(world, effects, at, false),
             Liquid::Lava => {
                 let above = self.state(world, [at[0], at[1] + 1, at[2]]);
-                if above.is_some_and(|s| s.air) && effects.roll(0.01) {
-                    let [x, y, z] = at.map(f64::from);
-                    let pos = [x + effects.unit(), y + 1.0, z + effects.unit()];
-                    effects.spawn_id(ID_LAVA, pos, [0.0; 3]);
+                if above.is_some_and(|s| s.air) {
+                    if effects.roll(0.01) {
+                        let [x, y, z] = at.map(f64::from);
+                        let pos = [x + effects.unit(), y + 1.0, z + effects.unit()];
+                        effects.spawn_id(ID_LAVA, pos, [0.0; 3]);
+                        v774_block_noises::LAVA_POP.pick_at(effects, pos, noises);
+                    }
+                    v774_block_noises::LAVA.pick(effects, at, noises);
                 }
                 self.drip(world, effects, at, true);
             }
@@ -506,6 +518,7 @@ impl Ambient {
         sample: &Sample<'_>,
         at: [i32; 3],
         class: Class,
+        noises: &mut Vec<Noise>,
     ) {
         let [x, y, z] = at.map(f64::from);
         let middle = [x + 0.5, y + 0.5, z + 0.5];
@@ -643,6 +656,7 @@ impl Ambient {
                         effects.spawn_id(ID_SMOKE, pos, still);
                     }
                     effects.spawn_id(ID_SMALL_FLAME, pos, still);
+                    v774_block_noises::pick_wick(effects, pos, noises);
                 }
             }
             Class::BrewingStand => {
@@ -1205,7 +1219,7 @@ mod tests {
             biome_name: &|_| None,
         };
         for _ in 0..ticks {
-            ambient.tick(world, registry, &mut effects, &sample);
+            ambient.tick(world, registry, &mut effects, &sample, &mut Vec::new());
         }
         effects.block_spawns() as f64 / f64::from(ticks)
     }

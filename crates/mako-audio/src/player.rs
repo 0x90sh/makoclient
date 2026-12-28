@@ -34,6 +34,7 @@ impl Player {
                     thread_volumes,
                     Arc::new(SharedListener::default()),
                     None,
+                    MAX_VOICES,
                 ) {
                     Ok(output) => output,
                     Err(error) => {

@@ -257,6 +257,7 @@ impl Source {
 
 pub struct Mixer {
     voices: Vec<Voice>,
+    limit: usize,
     out_rate: u32,
     volumes: Arc<Volumes>,
     listener: Listener,
@@ -264,8 +265,14 @@ pub struct Mixer {
 
 impl Mixer {
     pub fn new(out_rate: u32, volumes: Arc<Volumes>) -> Self {
+        Self::with_limit(out_rate, volumes, MAX_VOICES)
+    }
+
+    /// A mixer that plays at most `limit` sounds at once.
+    pub fn with_limit(out_rate: u32, volumes: Arc<Volumes>, limit: usize) -> Self {
         Self {
-            voices: Vec::with_capacity(MAX_VOICES),
+            voices: Vec::with_capacity(limit),
+            limit,
             out_rate,
             volumes,
             listener: Listener::default(),
@@ -285,7 +292,7 @@ impl Mixer {
     }
 
     pub fn add(&mut self, voice: Voice) -> bool {
-        if self.voices.len() >= MAX_VOICES {
+        if self.voices.len() >= self.limit {
             return false;
         }
         self.voices.push(voice);
@@ -571,6 +578,23 @@ mod tests {
             assert!(m.add(plain(sample.clone(), 1.0, Category::Block)));
         }
         assert!(!m.add(plain(sample, 1.0, Category::Block)));
+    }
+
+    #[test]
+    fn a_mixer_with_its_own_limit_sounds_the_same_up_to_the_usual_one() {
+        let sample = constant(48_000, 1, 1_000, 300);
+        let mut usual = mixer();
+        let mut larger = Mixer::with_limit(48_000, Arc::new(Volumes::default()), 100);
+        for n in 0..100 {
+            let voice = plain(sample.clone(), 1.0, Category::Block);
+            let same = plain(sample.clone(), 1.0, Category::Block);
+            assert_eq!(usual.add(voice), n < MAX_VOICES);
+            assert!(larger.add(same));
+            if n + 1 == MAX_VOICES {
+                assert_eq!(run(&mut usual, 64), run(&mut larger, 64));
+            }
+        }
+        assert!(!larger.add(plain(sample, 1.0, Category::Block)));
     }
 
     #[test]

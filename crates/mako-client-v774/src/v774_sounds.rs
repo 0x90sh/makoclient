@@ -9,8 +9,12 @@ use mako_protocol::v774::play::clientbound::Explosion;
 use mako_world_v774::block_sounds::{self, BlockSound, Role};
 use mako_world_v774::{BlockRegistry, BlockState, SoundEventRegistry};
 
+use crate::v774_block_noises::Noise;
 use crate::v774_game::VERSION_ID;
 
+/// Sounds playing at once, as the real client counts them on its debug screen (`180/247`, run
+/// 52216157639). A hall of candles alone needs more than a hundred.
+const MAX_VOICES: usize = 247;
 const EXPLOSION_VOLUME: f32 = 4.0;
 const LEVEL_EVENT_BLOCK_BREAK: i32 = 2001;
 const SOURCE_VOICE: i32 = 9;
@@ -145,7 +149,11 @@ impl Sounds {
             .asset_index_for_version(VERSION_ID)
             .and_then(|index| dir.asset_store(&index))
         {
-            Ok(store) => Audio::start(PackSounds(store.with_packs(packs)), volumes.clone()),
+            Ok(store) => Audio::start_with_voices(
+                PackSounds(store.with_packs(packs)),
+                volumes.clone(),
+                MAX_VOICES,
+            ),
             Err(error) => {
                 log::warn!("1.21.11 sound is off: {error:#}");
                 Audio::silent(volumes.clone())
@@ -407,6 +415,17 @@ impl Sounds {
     /// The tap of continued mining.
     pub fn on_block_hit(&self, registry: &BlockRegistry, state: BlockState, at: [i32; 3]) {
         self.block_role(registry, state, Role::Hit, at);
+    }
+
+    /// A sound a block near the player makes by itself.
+    pub fn play_noise(&self, noise: &Noise) {
+        self.play_event(
+            noise.event,
+            Some(noise.at),
+            noise.volume,
+            noise.pitch,
+            noise.category,
+        );
     }
 
     /// A sound of any category; `at` of `None` plays it without a position.
