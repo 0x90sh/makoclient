@@ -362,7 +362,8 @@ pub(super) fn entity_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) 
 
 /// A box of the chest model: [`model_box`] turned over its x axis, so its front looks north and
 /// its pictures stand on their heads (the latch's mark is right under the lid on real frames,
-/// `1.21.11-shots-double-chest`).
+/// `1.21.11-shots-double-chest`). Top and bottom have the strip's upper edge at the chest's front,
+/// where an open trapped chest shows its red mark on the rim.
 fn chest_box(min: [f32; 3], w: f32, h: f32, d: f32, v: f32) -> Vec<ShapeQuad> {
     let mut quads = model_box(min, 0.0, v, w, h, d);
     for quad in &mut quads {
@@ -376,6 +377,9 @@ fn chest_box(min: [f32; 3], w: f32, h: f32, d: f32, v: f32) -> Vec<ShapeQuad> {
             NORTH => SOUTH,
             side => side,
         };
+        if matches!(quad.direction, UP | DOWN) {
+            quad.uvs = quad.uvs.map(|[u, down]| [u, 2.0 * v + d - down]);
+        }
     }
     quads
 }
@@ -1621,6 +1625,14 @@ mod tests {
             .unwrap();
         for (corner, uv) in front.corners.iter().zip(front.uvs) {
             assert_eq!(uv, [42.0 + 15.0 - corner[0], 33.0 + corner[1]]);
+        }
+        let rim = shape
+            .quads
+            .iter()
+            .find(|q| q.direction == UP && q.corners.iter().all(|c| c[1] == 10.0))
+            .unwrap();
+        for (corner, uv) in rim.corners.iter().zip(rim.uvs) {
+            assert_eq!(uv[1], 19.0 + 15.0 - corner[2], "the upper edge is in front");
         }
     }
 
