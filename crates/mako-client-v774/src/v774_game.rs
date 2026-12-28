@@ -3114,6 +3114,7 @@ impl Game {
                 self.cursor_look = cursor_look;
                 gfx.window.set_cursor_visible(false);
                 self.grabbed = true;
+                self.look.hold();
             }
         } else {
             // The mouse starts in the middle of the window, as in the real client. Wayland moves
@@ -11574,9 +11575,9 @@ impl ApplicationHandler for Game {
             && self.grabbed
         {
             self.input_seen = true;
-            if !self.cursor_look
-                && let Some((dx, dy)) = self.platform.motion(delta)
-            {
+            if !self.cursor_look {
+                // A report the platform leaves out counts as one that did not move.
+                let (dx, dy) = self.platform.motion(delta).unwrap_or_default();
                 self.look.add(dx, dy);
             }
         }

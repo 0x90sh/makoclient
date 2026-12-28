@@ -10,10 +10,21 @@ use crate::v774_player::LocalPlayer;
 #[derive(Debug, Default)]
 pub struct MouseLook {
     moved: (f64, f64),
+    just_held: bool,
 }
 
 impl MouseLook {
+    /// The mouse is held again. The real client only learns from the first report after that where
+    /// the pointer is and does not turn by it (`close_inventory` in `1.21.11-mouse-look`).
+    pub fn hold(&mut self) {
+        self.clear();
+        self.just_held = true;
+    }
+
     pub fn add(&mut self, dx: f64, dy: f64) {
+        if std::mem::take(&mut self.just_held) {
+            return;
+        }
         self.moved.0 += dx;
         self.moved.1 += dy;
     }
@@ -97,6 +108,17 @@ mod tests {
         look.add(0.0, 1.0e6);
         look.turn(&controls, 1.0, &mut player);
         assert_eq!((player.yaw(), player.pitch()), (1.5, 90.0));
+    }
+
+    #[test]
+    fn the_first_report_after_the_mouse_is_held_does_not_turn() {
+        let mut look = MouseLook::default();
+        look.add(5.0, 5.0);
+        look.hold();
+        look.add(60.0, 6.0);
+        assert_eq!(look.take(), None);
+        look.add(60.0, 6.0);
+        assert_eq!(look.take(), Some((60.0, 6.0)));
     }
 
     #[test]

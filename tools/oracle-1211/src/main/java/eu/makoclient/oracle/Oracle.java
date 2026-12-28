@@ -852,7 +852,7 @@ public final class Oracle {
 				look = new LookRecorder(mc, scenario.look);
 				look.start(mc);
 			}
-			look.frame(mc, tick);
+			look.frame(mc, tick, packets.size());
 		}
 		if (lateShots.isEmpty() || mc.player == null) {
 			return;
