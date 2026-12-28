@@ -849,6 +849,9 @@ public final class Oracle {
 		if (scenario.blockPlaceProbe) {
 			writeExtra("block-place-probe.json", BlockPlaceProbe.run(mc, scenario.blockPlaceItems));
 		}
+		if (scenario.blockPlaceAround) {
+			writeExtra("block-place-around.json", BlockPlaceProbe.around(mc));
+		}
 		removeTargets(mc);
 		removeMount(mc);
 		serverMobs.clear();

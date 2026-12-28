@@ -168,6 +168,147 @@ final class BlockPlaceProbe {
 		return out;
 	}
 
+	/** A block that takes its state from what stands around it, and the cell that takes every block state. */
+	private void sweep(Map<String, String> out, String name, Item item, Direction face, boolean sneak, BlockPos vary,
+			List<BlockState> all, Object... around) {
+		preset(around);
+		sneak(sneak);
+		look(name.startsWith("chest") ? 180.0F : 0.0F, 20.0F);
+		ItemStack stack = new ItemStack(item);
+		int cell = java.util.Arrays.asList(CELLS).indexOf(vary);
+		int[] answers = new int[all.size()];
+		for (int i = 0; i < answers.length; i++) {
+			if (cell >= 0) {
+				scene[cell] = all.get(i);
+			} else {
+				mc.level.setBlock(vary, all.get(i), 18);
+			}
+			answers[i] = code(click(stack, Block.byItem(item), face, 0.5, 0.5, 0.5));
+		}
+		if (cell < 0) {
+			mc.level.setBlock(vary, air, 18);
+		}
+		sneak(false);
+		out.put(name, packed(answers));
+	}
+
+	/** Pairs of a cell letter and the state in it. */
+	private void preset(Object... around) {
+		java.util.Arrays.fill(scene, air);
+		for (int i = 0; i < around.length; i += 2) {
+			scene[NAMES.indexOf((String) around[i])] = (BlockState) around[i + 1];
+		}
+	}
+
+	static Map<String, Object> around(Minecraft mc) {
+		return new BlockPlaceProbe(mc).probeAround();
+	}
+
+	private Map<String, Object> probeAround() {
+		ItemStack held = player.getMainHandItem().copy();
+		ItemStack off = player.getOffhandItem().copy();
+		float yaw = player.getYRot();
+		float pitch = player.getXRot();
+		player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+		List<BlockState> all = new ArrayList<>();
+		for (BlockState state : Block.BLOCK_STATE_REGISTRY) {
+			all.add(state);
+		}
+		BlockState stone = Blocks.STONE.defaultBlockState();
+		Map<String, String> sweeps = new LinkedHashMap<>();
+
+		String[] arms = {"", "ns", "n", "nsew", "ne"};
+		for (String sides : arms) {
+			List<Object> around = new ArrayList<>(List.of("d", stone));
+			for (char side : sides.toCharArray()) {
+				around.add(String.valueOf(side));
+				around.add(stone);
+			}
+			sweep(sweeps, "wall_under_" + sides, Items.COBBLESTONE_WALL, Direction.UP, false, T.above(), all,
+					around.toArray());
+		}
+		sweep(sweeps, "wall_north", Items.COBBLESTONE_WALL, Direction.UP, false, T.north(), all, "d", stone);
+		for (Direction side : Direction.Plane.HORIZONTAL) {
+			for (boolean sneak : new boolean[] {false, true}) {
+				sweep(sweeps, "chest_" + side.getName() + (sneak ? "_sneak" : ""), Items.CHEST, side.getOpposite(), sneak,
+						T.relative(side), all);
+			}
+		}
+		sweep(sweeps, "note_block_above", Items.NOTE_BLOCK, Direction.UP, false, T.above(), all, "d", stone);
+		sweep(sweeps, "note_block_below", Items.NOTE_BLOCK, Direction.UP, false, T.below(), all);
+		sweep(sweeps, "grass_block_above", Items.GRASS_BLOCK, Direction.UP, false, T.above(), all, "d", stone);
+		for (Direction side : Direction.values()) {
+			sweep(sweeps, "lamp_" + side.getName(), Items.REDSTONE_LAMP, Direction.UP, false, T.relative(side), all);
+			for (Direction beyond : Direction.values()) {
+				if (beyond == side.getOpposite()) {
+					continue;
+				}
+				sweep(sweeps, "lamp_through_" + side.getName() + "_" + beyond.getName(), Items.REDSTONE_LAMP, Direction.UP,
+						false, T.relative(side).relative(beyond), all, cellName(side), stone);
+			}
+		}
+		Item[] powered = {Items.OAK_DOOR, Items.OAK_TRAPDOOR, Items.OAK_FENCE_GATE, Items.NOTE_BLOCK, Items.HOPPER};
+		for (Item item : powered) {
+			sweep(sweeps, "powered_" + name(item), item, Direction.UP, false, T.north(), all, "d", stone);
+		}
+		for (Item item : new Item[] {Items.STRING, Items.PALE_MOSS_CARPET}) {
+			for (Direction side : new Direction[] {Direction.NORTH, Direction.EAST, Direction.UP}) {
+				sweep(sweeps, name(item) + "_" + side.getName(), item, Direction.UP, false, T.relative(side), all, "d",
+						stone);
+			}
+		}
+
+		List<Item> items = new ArrayList<>();
+		for (Item item : BuiltInRegistries.ITEM) {
+			if (Block.byItem(item) != Blocks.AIR) {
+				items.add(item);
+			}
+		}
+		BlockState wall = Blocks.COBBLESTONE_WALL.defaultBlockState();
+		Object[][] kept = {
+				{"wall_beside", "n", wall},
+				{"wall_under", "d", wall},
+				{"tripwire_beside", "n", Blocks.TRIPWIRE.defaultBlockState()},
+				{"pale_moss_carpet_beside", "n", Blocks.PALE_MOSS_CARPET.defaultBlockState()},
+				{"note_block_under", "d", Blocks.NOTE_BLOCK.defaultBlockState()},
+				{"grass_block_under", "d", Blocks.GRASS_BLOCK.defaultBlockState()},
+				{"podzol_under", "d", Blocks.PODZOL.defaultBlockState()},
+				{"mycelium_under", "d", Blocks.MYCELIUM.defaultBlockState()},
+		};
+		Map<String, String> beside = new LinkedHashMap<>();
+		for (Object[] setup : kept) {
+			preset(setup[1], setup[2]);
+			look(0.0F, 20.0F);
+			int[] answers = new int[items.size()];
+			for (int i = 0; i < answers.length; i++) {
+				Item item = items.get(i);
+				answers[i] = code(click(new ItemStack(item), Block.byItem(item), Direction.UP, 0.5, 0.5, 0.5));
+			}
+			beside.put((String) setup[0], packed(answers));
+		}
+
+		Map<String, Object> out = new LinkedHashMap<>();
+		List<String> names = new ArrayList<>();
+		for (Item item : items) {
+			names.add(name(item) + " " + name(Block.byItem(item)));
+		}
+		out.put("items", names);
+		List<String> states = new ArrayList<>();
+		for (BlockState state : all) {
+			states.add(text(state));
+		}
+		out.put("states", states);
+		out.put("sweeps", sweeps);
+		out.put("kept", beside);
+		out.put("codes", new ArrayList<>(codes.keySet()));
+
+		clear();
+		player.setItemInHand(InteractionHand.MAIN_HAND, held);
+		player.setItemInHand(InteractionHand.OFF_HAND, off);
+		look(yaw, pitch);
+		return out;
+	}
+
 	private static void log(String what, int count) {
 		System.out.println("[mako-oracle] block place probe: " + what + " " + count);
 	}
