@@ -3,7 +3,8 @@
 // that blend over one screen pixel, smaller copies blend smoothly, and holes start at one half.
 //
 // The tile table holds the outer texel edges of each tile here. The last entry holds, as powers of
-// two, the side of the atlas (x) and the smallest copy there is (y).
+// two, the side of the atlas (x) and the smallest copy there is (y), then the Texture Filtering
+// option (z): 0 None, 1 RGSS, 2 to 4 Anisotropic with 2, 4 or 8 samples.
 //
 // Far terrain is made of tiny faces, where every value handed to the pixel shader costs more than
 // the texture reads. So the tint is part of the light, and the tile travels in two integers.
@@ -13,8 +14,8 @@ struct TerrainOutput {
     @location(0) texel: vec2<f32>,
     @location(1) light: vec3<f32>,
     @location(2) rel: vec3<f32>,
-    // The corner of the tile, then its side (16 bits), its smallest copy (4), the atlas side (4)
-    // and how far a new section has come out of the fog (8).
+    // The corner of the tile, then its side (14 bits), the filter (3), its smallest copy (3), the
+    // atlas side (4) and how far a new section has come out of the fog (8).
     @location(3) @interpolate(flat) tile: vec2<u32>,
 };
 
@@ -31,8 +32,8 @@ fn vs_v774(in: VertexInput) -> TerrainOutput {
     out.texel = base.uv0;
     out.light = base.shade * base.tint;
     out.rel = base.rel;
-    out.tile = vec2<u32>(tile.x | (tile.y << 16u), side | (last << 16u) | (info.x << 20u)
-        | (u32(round(base.shown * 255.0)) << 24u));
+    out.tile = vec2<u32>(tile.x | (tile.y << 16u), side | (info.z << 14u) | (last << 17u)
+        | (info.x << 20u) | (u32(round(base.shown * 255.0)) << 24u));
     return out;
 }
 
@@ -40,37 +41,110 @@ fn shown(packed: vec2<u32>) -> f32 {
     return f32(packed.y >> 24u) / 255.0;
 }
 
+struct Tile {
+    first: vec2<f32>,
+    end: vec2<f32>,
+    // One texel of the atlas.
+    size: f32,
+};
+
+// Reads a tile at a level between two of its copies, and never past its border.
+fn tile_texel(tile: Tile, texel: vec2<f32>, level: f32) -> vec4<f32> {
+    let far = ceil(level);
+    let far_edge = 0.5 * exp2(far);
+    let at = clamp(texel, tile.first + far_edge, tile.end - far_edge);
+    // Away from the tile's border the sampler blends both copies in one read.
+    if all(at == texel) || level == far {
+        return textureSampleLevel(atlas, atlas_sampler, at * tile.size, level);
+    }
+    let near_edge = 0.5 * far_edge;
+    let near_at = clamp(texel, tile.first + near_edge, tile.end - near_edge);
+    return mix(
+        textureSampleLevel(atlas, atlas_sampler, near_at * tile.size, far - 1.0),
+        textureSampleLevel(atlas, atlas_sampler, at * tile.size, far),
+        level - far + 1.0,
+    );
+}
+
+// Texture Filtering "RGSS", fitted to the real client (oracle run 52304325572): four smooth reads
+// at fixed places in the texture, not on the screen, from the copy between those that the two
+// directions of the screen ask for.
+fn four_texels(tile: Tile, texel: vec2<f32>, level: f32) -> vec4<f32> {
+    return 0.25 * (tile_texel(tile, texel + vec2<f32>(0.125, 0.375), level)
+        + tile_texel(tile, texel + vec2<f32>(-0.125, -0.375), level)
+        + tile_texel(tile, texel + vec2<f32>(0.375, -0.125), level)
+        + tile_texel(tile, texel + vec2<f32>(-0.375, 0.125), level));
+}
+
+// Texture Filtering "Anisotropic": reads along the longer axis of what a pixel covers, from the
+// copy that fits the shorter one. The atlas has no room between its tiles, so the reads are done
+// here and not by the sampler, which would mix the neighbours in.
+// The places of the reads are those of the public text of EXT_texture_filter_anisotropic; they fit
+// the real client (the same run) better than reads over the whole axis.
+fn stretched_texel(
+    tile: Tile,
+    texel: vec2<f32>,
+    dx: vec2<f32>,
+    dy: vec2<f32>,
+    most: f32,
+    last: f32,
+) -> vec4<f32> {
+    let a = dot(dx, dx);
+    let b = dot(dy, dy);
+    let c = dot(dx, dy);
+    let root = sqrt((a - b) * (a - b) + 4.0 * c * c);
+    let long = max(0.5 * (a + b + root), 1e-12);
+    let short = max(0.5 * (a + b - root), 1e-12);
+    // The turn of the ellipse that a circle on the screen makes in the texture.
+    var along = select(vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), a >= b);
+    if abs(c) > 1e-9 * long {
+        along = normalize(vec2<f32>(c, long - a));
+    }
+    let axis = (dx * along.x + dy * along.y);
+    let count = clamp(ceil(sqrt(long / short) - 1e-3), 1.0, most);
+    let level = clamp(0.5 * log2(long) - log2(count), 0.0, last);
+    var sum = vec4<f32>(0.0);
+    for (var i = 1.0; i <= count; i += 1.0) {
+        sum += tile_texel(tile, texel + axis * (i / (count + 1.0) - 0.5), level);
+    }
+    return sum / count;
+}
+
 fn block_texel(texel: vec2<f32>, packed: vec2<u32>) -> vec4<f32> {
     let first = vec2<f32>(vec2<u32>(packed.x & 0xFFFFu, packed.x >> 16u));
-    let end = first + f32(packed.y & 0xFFFFu);
     let size = 1.0 / f32(1u << ((packed.y >> 20u) & 0xFu));
+    let tile = Tile(first, first + f32(packed.y & 0x3FFFu), size);
+    let filter_mode = (packed.y >> 14u) & 7u;
     let dx = dpdx(texel);
     let dy = dpdy(texel);
     let width = sqrt(max(dx * dx + dy * dy, vec2<f32>(1e-12)));
     let border = floor(texel + 0.5);
     let sharp = border + clamp((texel - border) / width, vec2<f32>(-0.5), vec2<f32>(0.5));
-    let steps = max(dot(dx, dx), dot(dy, dy));
+    let steps = vec2<f32>(dot(dx, dx), dot(dy, dy));
+    let last = f32((packed.y >> 17u) & 7u);
+    if filter_mode > 1u {
+        return stretched_texel(tile, sharp, dx, dy, f32(1u << (filter_mode - 1u)), last);
+    }
     // Near faces, most of the picture, read the texture itself.
-    if steps <= 1.0 {
-        let at = clamp(sharp, first + 0.5, end - 0.5);
+    let longest = max(steps.x, steps.y);
+    let extent = max(width.x, width.y);
+    // From here to twice as far RGSS goes from the one read to the four: a pixel over one to two
+    // texels, half of that when there are no smaller copies (runs 52304325572 and 52321877514).
+    let start = select(1.0, 0.5, last == 0.0);
+    if longest <= 1.0 && (filter_mode == 0u || extent <= start) {
+        let at = clamp(sharp, tile.first + 0.5, tile.end - 0.5);
         return textureSampleLevel(atlas, atlas_sampler, at * size, 0.0);
     }
-    let last = f32((packed.y >> 16u) & 0xFu);
-    let level = min(0.5 * log2(steps), last);
-    let far = ceil(level);
-    let far_edge = 0.5 * exp2(far);
-    let at = clamp(sharp, first + far_edge, end - far_edge);
-    // Away from the tile's border the sampler blends both copies in one read.
-    if all(at == sharp) || level == far {
-        return textureSampleLevel(atlas, atlas_sampler, at * size, level);
+    let level = clamp(0.5 * log2(longest), 0.0, last);
+    if filter_mode == 0u || extent <= start {
+        return tile_texel(tile, sharp, level);
     }
-    let near_edge = 0.5 * far_edge;
-    let near_at = clamp(sharp, first + near_edge, end - near_edge);
-    return mix(
-        textureSampleLevel(atlas, atlas_sampler, near_at * size, far - 1.0),
-        textureSampleLevel(atlas, atlas_sampler, at * size, far),
-        level - far + 1.0,
-    );
+    let middle = clamp(0.25 * log2(max(steps.x * steps.y, 1e-12)), 0.0, last);
+    let four = four_texels(tile, texel, middle);
+    if extent >= 2.0 * start {
+        return four;
+    }
+    return mix(tile_texel(tile, sharp, level), four, smoothstep(start, 2.0 * start, extent));
 }
 
 @fragment
