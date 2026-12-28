@@ -1036,7 +1036,9 @@ pub static MORE_MODELS: &[PModel] = &[
         0.3,
     )
     .acting(animal_poses::pufferfish),
-    model("minecraft:panda", 1.0, &PANDA_PARTS, panda_layers, 0.9).with_young(&young::PANDA),
+    model("minecraft:panda", 1.0, &PANDA_PARTS, panda_layers, 0.9)
+        .with_young(&young::PANDA)
+        .acting(animal_poses::panda),
     model("minecraft:camel", 1.0, &CAMEL_PARTS, camel_layers, 0.7)
         .with_young(&young::CAMEL)
         .acting(animal_poses::camel),

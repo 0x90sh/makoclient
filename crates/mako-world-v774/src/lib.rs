@@ -18,6 +18,7 @@ pub mod menus;
 pub mod merchant_ui;
 pub mod moods;
 pub mod motion;
+pub mod panda;
 pub mod position;
 pub mod registry;
 mod rider;

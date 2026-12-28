@@ -8,6 +8,7 @@ use std::f32::consts::PI;
 use mako_protocol::v774::metadata::EntityDataValue;
 
 use crate::entities::Entity;
+use crate::panda::{Panda, PandaMood};
 use crate::squid::{STROKES, Swim};
 
 const FOX_FLAGS: u8 = 18;
@@ -83,6 +84,7 @@ pub enum MoodKind {
     Rabbit,
     Goat,
     Sheep,
+    Panda,
     Parrot,
     Cat,
     Guardian,
@@ -99,6 +101,7 @@ impl MoodKind {
             "minecraft:rabbit" => Self::Rabbit,
             "minecraft:goat" => Self::Goat,
             "minecraft:sheep" => Self::Sheep,
+            "minecraft:panda" => Self::Panda,
             "minecraft:parrot" | "minecraft:chicken" => Self::Parrot,
             "minecraft:cat" => Self::Cat,
             "minecraft:allay" => Self::Allay,
@@ -141,6 +144,7 @@ pub struct Moods {
     /// A guardian out of the water flaps its tail and shakes its spikes, a squid lies down.
     dry: bool,
     swim: Option<Box<Swim>>,
+    panda: Option<Box<Panda>>,
     noise: u32,
 }
 
@@ -180,6 +184,7 @@ pub struct Mood {
     pub tilt: f32,
     pub roll: f32,
     pub yaw: f32,
+    pub panda: PandaMood,
 }
 
 impl Moods {
@@ -214,6 +219,7 @@ impl Moods {
             spikes: Eased::default(),
             dry: false,
             swim: (kind == MoodKind::Squid).then(|| Box::new(Swim::new(seed))),
+            panda: (kind == MoodKind::Panda).then(Box::default),
             noise,
         }
     }
@@ -254,6 +260,11 @@ impl Moods {
             }
             MoodKind::Sheep => {
                 self.eats = self.eats.map(|t| t + 1).filter(|&t| t < EATING_TICKS);
+            }
+            MoodKind::Panda => {
+                if let Some(panda) = &mut self.panda {
+                    panda.tick(entity);
+                }
             }
             MoodKind::Rabbit => {
                 self.hop = self.hop.filter(|&t| t < HOP_TICKS).map(|t| t + 1);
@@ -379,6 +390,11 @@ impl Moods {
             tilt: swim.tilt,
             roll: swim.roll,
             yaw: swim.yaw,
+            panda: self
+                .panda
+                .as_ref()
+                .map(|panda| panda.at(t))
+                .unwrap_or_default(),
             creep: self.creep.at(t),
             ask: self.ask.at(t),
             ram: self.ram.at(t),

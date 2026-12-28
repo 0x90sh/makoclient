@@ -8,7 +8,9 @@ use std::fs;
 use std::path::Path;
 
 use glam::{DMat4, DVec3, EulerRot, Mat4, Quat, Vec3};
-use mako_render::v774::{GuardianPose, Look, MAX_PARTS, MobPose, mob_model, passive_model};
+use mako_render::v774::{
+    GuardianPose, Look, MAX_PARTS, MobPose, PandaLook, mob_model, passive_model,
+};
 use serde_json::Value;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -136,12 +138,30 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                 ask: number_of("headRollAngle") / (0.11 * PI),
                 hop: number_of("jumpCompletion"),
                 ram: number_of("rammingXHeadRot") / FRAC_PI_6,
-                flap: number_of("flapAngle"),
+                flap: if kind == "minecraft:chicken" {
+                    (number_of("flap").sin() + 1.0) * number_of("flapSpeed")
+                } else {
+                    number_of("flapAngle")
+                },
                 lie: number_of("lieDownAmount"),
                 lie_tail: number_of("lieDownAmountTail"),
                 relax: number_of("relaxStateOneAmount"),
                 rears: number_of("standAnimation"),
-                grazes: number_of("eatAnimation"),
+                grazes: number_of("eatAnimation").max(number_of("headEatPositionScale")),
+                chews: number_of("headEatAngleScale"),
+                panda: PandaLook {
+                    sits: number_of("sitAmount"),
+                    lies: number_of("lieOnBackAmount"),
+                    curls: number_of("rollAmount"),
+                    roll: number_of("rollTime"),
+                    sneeze: if flag("isSneezing") {
+                        number_of("sneezeTime") as u8
+                    } else {
+                        0
+                    },
+                    eats: flag("isEating"),
+                    sulks: flag("isUnhappy"),
+                },
                 wags: flag("animateTail"),
                 holds: if kind == "minecraft:copper_golem" {
                     f32::from(u8::from(holds_out(frame)))
@@ -342,6 +362,11 @@ fn mobs_move_like_the_real_ones() -> Result {
 #[test]
 fn animals_creep_hop_ram_and_lie_like_the_real_ones() -> Result {
     check("05_moods.json")
+}
+
+#[test]
+fn pandas_sheep_and_chickens_move_like_the_real_ones() -> Result {
+    check("07_pandas_sheep_chickens.json")
 }
 
 #[test]

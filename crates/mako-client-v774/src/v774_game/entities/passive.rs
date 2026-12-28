@@ -6,8 +6,8 @@ use glam::{Mat4, Vec3};
 use mako_render::v774::farm_animals;
 use mako_render::v774::passive_models::{BASE, CAT_NAMES, PModel, WOLF_NAMES};
 use mako_render::v774::{
-    DragonPose, EntityMeshV774, Look, MAX_PARTS, MobPose, MobQuad, drop_lower_lip, is_dragon,
-    keep_dragon_eyes, pose_dragon, state_model,
+    DragonPose, EntityMeshV774, Look, MAX_PARTS, MobPose, MobQuad, PandaLook, drop_lower_lip,
+    is_dragon, keep_dragon_eyes, pose_dragon, state_model,
 };
 use mako_world_v774::Entity;
 use mako_world_v774::World;
@@ -519,6 +519,16 @@ impl EntitiesV774Client {
         (look.arms, look.tilt, look.roll) = (mood.arms, mood.tilt, mood.roll);
         (look.rears, look.grazes, look.wags) = (mood.rears, mood.grazes, mood.wags);
         look.chews = mood.chews;
+        let panda = mood.panda;
+        look.panda = PandaLook {
+            sits: panda.sits,
+            lies: panda.lies,
+            curls: panda.curls,
+            roll: panda.roll,
+            sneeze: panda.sneeze,
+            eats: panda.eats,
+            sulks: panda.sulks,
+        };
         look.holds = mood.holds;
         if name == "minecraft:copper_golem" {
             let item = entity.equipment.get(&super::dropped::MAIN_HAND);
