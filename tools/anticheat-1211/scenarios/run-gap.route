@@ -45,5 +45,8 @@ chat /tp Bot 201.672 67 -69.5 -90 0
 20
 28 forward
 10
+# Out of the gap before it is filled, or the next route starts with a buried player.
+chat /tp Bot 201.5 67 -69.5 -90 0
+20
 chat /fill 207 64 -74 207 66 -66 dirt
 5
