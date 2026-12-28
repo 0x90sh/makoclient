@@ -1,7 +1,7 @@
 //! What a click packet of 1.21.11 says about a stack: the hash of every component the item does not
-//! have by itself, and the names of those it lacks. The real client took 150 stacks with a component
-//! of every kind out of a slot and put them back (`1.21.11-item-hashes`, run 52303175174); each of
-//! them, as the server sent it, must get the same hashes from us.
+//! have by itself, and the names of those it lacks. The real client took 269 stacks out of a slot and
+//! put them back (`1.21.11-item-hashes`, runs 52303175174 and 52309773949), with 102 of the 104 kinds
+//! of components; each of them, as the server sent it, must get the same hashes from us.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -111,7 +111,13 @@ fn received(kind: &str, wire: &str) -> Result<Option<Slot>> {
 fn stacks_get_the_hashes_of_the_real_client() -> Result {
     let lookups = lookups()?;
     let (mut stacks, mut components, mut wrong) = (0, 0, Vec::new());
-    for scene in ["h1_component_kinds", "h2_components", "h3_components"] {
+    let scenes = [
+        "h1_component_kinds",
+        "h2_components",
+        "h3_components",
+        "h4_more_components",
+    ];
+    for scene in scenes {
         let trace = read(&format!("traces/1.21.11-item-hashes/{scene}.json"))?;
         let mut slot = Slot::empty();
         for tick in trace["ticks"].as_array().ok_or("ticks")? {
@@ -168,6 +174,6 @@ fn stacks_get_the_hashes_of_the_real_client() -> Result {
         }
     }
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
-    assert_eq!((stacks, components), (150, 0));
+    assert_eq!((stacks, components), (269, 281));
     Ok(())
 }

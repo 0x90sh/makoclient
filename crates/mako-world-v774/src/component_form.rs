@@ -1,14 +1,14 @@
 //! The written form of the values of data components, as commands and data files give them
 //! (Minecraft Wiki, "Data component format"). A click packet names a stack's components by hashes of
 //! this form ([`crate::component_hash`]). Which fields the real client leaves out, and which numbers
-//! are whole, is from its clicks on 150 stacks (`mako-difftest`, `1.21.11-item-hashes`).
+//! are whole, is from its clicks on 269 stacks (`mako-difftest`, `1.21.11-item-hashes`).
 
+use mako_protocol::v774::hud::SoundHolder;
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::slot::{
     AttributeModifierEntry, BlockPredicate, ConsumeEffect, DataComponent, EffectDetails,
     EitherHolder, FireworkExplosion, HolderSet, KineticCondition, ModifierDisplay, PotionEffect,
-    ProfileKind, PropertyValue, RegistryHolder, ResolvableProfile, Slot, SoundHolder,
-    TypedEntityData,
+    ProfileKind, PropertyValue, RegistryHolder, ResolvableProfile, Slot, TypedEntityData,
 };
 
 use crate::registry::RegistryLookups;
@@ -871,7 +871,7 @@ pub fn form(component: &DataComponent, lookups: &RegistryLookups) -> Option<Form
         })?,
         DataComponent::LodestoneTracker(tracker) => {
             let target = tracker.target.as_ref().map(|target| {
-                let pos = target.pos;
+                let pos = target.block_pos();
                 fields()
                     .with("dimension", &target.dimension)
                     .with("pos", Form::Ints(vec![pos.x, pos.y, pos.z]))

@@ -2544,7 +2544,7 @@ pub fn report_entity_types() -> Vec<String> {
 
 /// The registries the game looks names up in that a server never sends. Without the items nobody
 /// wears armour or holds anything in third person, and a writable book does not open.
-const NAMED: [&str; 11] = [
+const NAMED: [&str; 12] = [
     "minecraft:item",
     "minecraft:mob_effect",
     "minecraft:potion",
@@ -2556,6 +2556,7 @@ const NAMED: [&str; 11] = [
     "minecraft:custom_stat",
     "minecraft:point_of_interest_type",
     "minecraft:block_entity_type",
+    "minecraft:villager_type",
 ];
 
 /// Names the registries a server never sends (items, effects, potions, attributes, blocks) from

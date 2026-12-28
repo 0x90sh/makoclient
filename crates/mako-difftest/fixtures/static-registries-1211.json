@@ -178,5 +178,35 @@
  },
  "minecraft:villager_type": {
   "minecraft:snow": 4
+ },
+ "minecraft:damage_type": {
+  "minecraft:arrow": 0
+ },
+ "minecraft:painting_variant": {
+  "minecraft:kebab": 25
+ },
+ "minecraft:wolf_variant": {
+  "minecraft:ashen": 0
+ },
+ "minecraft:wolf_sound_variant": {
+  "minecraft:sad": 6
+ },
+ "minecraft:cat_variant": {
+  "minecraft:red": 7
+ },
+ "minecraft:pig_variant": {
+  "minecraft:warm": 2
+ },
+ "minecraft:cow_variant": {
+  "minecraft:warm": 2
+ },
+ "minecraft:chicken_variant": {
+  "minecraft:cold": 0
+ },
+ "minecraft:frog_variant": {
+  "minecraft:cold": 0
+ },
+ "minecraft:zombie_nautilus_variant": {
+  "minecraft:warm": 1
  }
 }
