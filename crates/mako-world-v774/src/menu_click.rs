@@ -671,15 +671,15 @@ impl<'a> MenuCopy<'a> {
             }
             Layout::Machine(Machine::Loom) => self.weave(&before),
             Layout::Machine(Machine::Smithing) => self.slots[3] = Slot::empty(),
-            Layout::Machine(Machine::Stonecutter) => {
-                if taken || before[0].item_id != self.slots[0].item_id {
-                    self.slots[1] = Slot::empty();
-                }
+            Layout::Machine(Machine::Stonecutter)
+                if taken || before[0].item_id != self.slots[0].item_id =>
+            {
+                self.slots[1] = Slot::empty();
             }
-            Layout::Machine(Machine::Cartography) => {
-                if taken || self.slots[0].is_empty() || self.slots[1].is_empty() {
-                    self.slots[2] = Slot::empty();
-                }
+            Layout::Machine(Machine::Cartography)
+                if taken || self.slots[0].is_empty() || self.slots[1].is_empty() =>
+            {
+                self.slots[2] = Slot::empty();
             }
             _ => {}
         }

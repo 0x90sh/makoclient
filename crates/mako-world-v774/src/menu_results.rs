@@ -387,10 +387,11 @@ impl Rules<'_> {
         let book = self.is(stack, "minecraft:enchanted_book");
         let mut all = enchantments(stack, book);
         all.retain(|&(id, _)| self.is_curse(id));
-        if book && all.is_empty() {
-            if let Some(plain) = self.items.index("minecraft:book") {
-                out.item_id = i32::from(plain);
-            }
+        if book
+            && all.is_empty()
+            && let Some(plain) = self.items.index("minecraft:book")
+        {
+            out.item_id = i32::from(plain);
         }
         let next = all
             .iter()
