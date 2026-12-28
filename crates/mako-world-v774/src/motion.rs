@@ -6,7 +6,7 @@ use mako_protocol::v774::metadata::EntityDataValue;
 use rustc_hash::FxHashMap;
 use std::f32::consts::PI;
 
-use crate::entities::{Entity, EntityStore};
+use crate::entities::{Entity, EntityStore, flagged_item};
 use crate::flight::Flight;
 use crate::moods::{Mood, MoodKind, Moods};
 
@@ -41,8 +41,6 @@ const POSE_FALL_FLYING: i32 = 1;
 /// The shared flags entry and its gliding bit.
 const FLAGS_INDEX: u8 = 0;
 const FLAG_GLIDING: u8 = 0x80;
-/// The living flags entry: bit 1 says the entity uses its item.
-const LIVING_FLAGS: u8 = 8;
 const POSE_CROUCHING: i32 = 5;
 /// The part of the way the elytra wings turn toward their pose in a tick, from hanging straight
 /// down when the entity appears.
@@ -145,8 +143,18 @@ fn lerp_angle(from: f32, to: f32, t: f32) -> f32 {
 /// 234 recorded capes of nine mannequins that were moved in all directions: 0.2497; with 0.2 and 0.3
 /// the error is more than ten times as big (`1.21.11-model-cape`, oracle run 52167150875).
 const CAPE_FOLLOW: f64 = 0.25;
+/// Uses kept while nobody asks for them.
+const MOST_USED: usize = 4096;
 /// Past this the cape's point jumps to the entity.
 const CAPE_SNAP: f64 = 10.0;
+
+/// The farthest a relative move packet can take an entity, 32768 steps of 1/4096 block: what goes
+/// farther is a new place, not a walk.
+const RELATIVE_MOVE: f64 = 8.0;
+
+fn column([x, _, z]: [f64; 3]) -> [f64; 2] {
+    [x.floor(), z.floor()]
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EntityPose {
@@ -252,16 +260,6 @@ fn table_sin(angle: f32) -> f32 {
 
 fn table_cos(angle: f32) -> f32 {
     sine_table()[((f64::from(angle) * TABLE_PER_RADIAN + 16384.0) as i64 & 65535) as usize]
-}
-
-/// The item in the hand that the living flags say is in use.
-fn item_in_use(entity: &Entity) -> Option<i32> {
-    let hand = match entity.metadata.get(&LIVING_FLAGS) {
-        Some(EntityDataValue::Byte(flags)) if flags & 1 != 0 => u8::from(flags & 2 != 0),
-        _ => return None,
-    };
-    let stack = entity.equipment.get(&hand)?;
-    (stack.count > 0).then_some(stack.item_id)
 }
 
 /// What differs between entity types in how the real client moves them.
@@ -379,7 +377,9 @@ pub enum RiderTurn {
     Body,
     /// The rider's yaw and body take the vehicle's yaw (horses, camels, llamas).
     Yaw,
-    /// Like `Body`, and an animal rider's body and head sit a quarter turn off (chest boats).
+    /// Like `Body`, and an animal rider's body and head sit a quarter turn off: in a boat that is full, a
+    /// chest boat with one rider and any other with two (`1.21.11-shots-kinds2/boat_two`, oracle run
+    /// 52197354986).
     BodyQuarter,
 }
 
@@ -976,6 +976,9 @@ pub struct Motion {
     steps: u32,
     /// The teleports of the entity seen so far, and the ticks left of the walk a new one skips.
     seen_teleports: u32,
+    /// The move packets seen so far, and the block column the body was in at the newest one.
+    seen_places: u32,
+    column: [f64; 2],
     jump_ticks: u32,
     seen_head: f32,
     target_head: f32,
@@ -1033,8 +1036,8 @@ pub struct Motion {
     body_locked: bool,
     exact: bool,
     flight: bool,
-    loose: bool,
     stride: Stride,
+    loose: bool,
     /// The last tick ended in a swimming pose.
     swam: bool,
     /// The section it is in, and when it came there: the tick and its place among the arrivals.
@@ -1059,6 +1062,8 @@ impl Motion {
             uuid: entity.uuid,
             seen: (entity.position, entity.yaw, entity.pitch),
             seen_teleports: entity.teleports,
+            seen_places: entity.places,
+            column: column(entity.position),
             jump_ticks: 0,
             target: entity.position,
             target_yaw: entity.yaw,
@@ -1118,11 +1123,11 @@ impl Motion {
             body_locked: false,
             exact: false,
             flight: false,
-            loose: false,
             section: section_number(entity.position),
             entered: (0, 0),
             jumps: false,
             stride: Stride::DEFAULT,
+            loose: false,
             riding: false,
             was_riding: false,
             carrying: false,
@@ -1160,7 +1165,9 @@ impl Motion {
 
     /// Sits this entity in `vehicle`'s seat for the tick: the position follows the vehicle's, the
     /// interpolation toward packet positions stops, and the vehicle may turn the rider.
-    fn ride(&mut self, vehicle: &Motion, seat: Seat) {
+    fn ride(&mut self, id: i32, vehicle: &Motion, seat: Seat) {
+        // Those with an even id look to one side, the others to the other.
+        let quarter = if id % 2 == 0 { 90.0 } else { 270.0 };
         let angle = -vehicle.yaw * (std::f32::consts::PI / 180.0);
         let (sin, cos) = (f64::from(table_sin(angle)), f64::from(table_cos(angle)));
         let (x, z) = (seat.x, seat.z);
@@ -1189,9 +1196,12 @@ impl Motion {
                         [self.prev_head_yaw, self.prev_body_yaw] = self.free_look;
                         self.quartered = true;
                     }
-                    self.body_yaw = vehicle.yaw + 90.0;
-                    self.head_yaw =
-                        rotate_if_necessary(self.yaw + 90.0, self.body_yaw, self.chest_head_limit);
+                    self.body_yaw = vehicle.yaw + quarter;
+                    self.head_yaw = rotate_if_necessary(
+                        self.yaw + quarter,
+                        self.body_yaw,
+                        self.chest_head_limit,
+                    );
                 } else if seat.turn == RiderTurn::BodyQuarter && self.follows_boat {
                     self.yaw = vehicle.yaw;
                     self.head_yaw = vehicle.yaw;
@@ -1268,7 +1278,7 @@ impl Motion {
         }
     }
 
-    pub fn tick(&mut self, entity: &Entity) {
+    pub fn tick(&mut self, entity: &Entity, using: bool) {
         let seen = (entity.position, entity.yaw, entity.pitch);
         if entity.teleports != self.seen_teleports {
             // The real client turns no body toward a teleport (measured: a player moved 6.5 blocks
@@ -1276,6 +1286,11 @@ impl Motion {
             // as walking.
             self.seen_teleports = entity.teleports;
             self.jump_ticks = LERP_STEPS;
+        }
+        if entity.places != self.seen_places {
+            self.seen_places = entity.places;
+            let far = (0..3).any(|i| (entity.position[i] - self.pos[i]).abs() > RELATIVE_MOVE);
+            self.column = column(if far { entity.position } else { self.pos });
         }
         if seen != self.seen {
             self.seen = seen;
@@ -1311,10 +1326,6 @@ impl Motion {
             Some(EntityDataValue::Byte(flags)) if *flags as u8 & FLAG_GLIDING != 0
         );
         self.gliding = flying.then(|| self.gliding.map_or(0, |ticks| ticks.saturating_add(1)));
-        let using = matches!(
-            entity.metadata.get(&LIVING_FLAGS),
-            Some(EntityDataValue::Byte(flags)) if flags & 1 != 0
-        );
         // The own client counts the tick of the click, for others the first tick is 0
         // (`1.21.11-model-use`, `1.21.11-mobs3/13_use`).
         let first = u32::from(self.exact);
@@ -1612,6 +1623,8 @@ pub struct Motions {
     motions: FxHashMap<i32, Motion>,
     flights: FxHashMap<i32, Flight>,
     moods: FxHashMap<i32, Moods>,
+    /// Who used an item in a tick, and for how many ticks by then; see [`Self::drain_used`].
+    used: Vec<(i32, u32)>,
     /// The item id of the shield, which turns the body of who holds it up.
     shield: Option<i32>,
     /// Scratch for `seat_riders`: who rides what this tick.
@@ -1687,10 +1700,10 @@ impl Motions {
         }
     }
 
-    /// Tells the guardians whether they are out of the water.
-    pub fn dry_guardians(&mut self, entities: &EntityStore, dry: impl Fn(&Entity) -> bool) {
+    /// Tells the guardians and squids whether they are out of the water.
+    pub fn set_dry(&mut self, entities: &EntityStore, dry: impl Fn(&Entity) -> bool) {
         for (id, moods) in &mut self.moods {
-            if moods.is_guardian()
+            if moods.minds_water()
                 && let Some(entity) = entities.get(*id)
             {
                 moods.set_dry(dry(entity));
@@ -1703,6 +1716,12 @@ impl Motions {
         if let Some(moods) = self.moods.get_mut(&id) {
             moods.event(status);
         }
+    }
+
+    /// The entities that used an item in the ticks since the last call, once for every tick, with the
+    /// ticks of use at its end. The first tick is 0.
+    pub fn drain_used(&mut self) -> std::vec::Drain<'_, (i32, u32)> {
+        self.used.drain(..)
     }
 
     pub fn advance(&mut self, dt: f32, entities: &EntityStore) {
@@ -1729,8 +1748,14 @@ impl Motions {
             self.ticks += 1;
             for (id, motion) in &mut self.motions {
                 if let Some(entity) = entities.get(*id) {
-                    motion.shield = self.shield.is_some() && item_in_use(entity) == self.shield;
-                    motion.tick(entity);
+                    // Nobody sends the own model's data, its hand and its flags change together.
+                    let item = if motion.exact {
+                        flagged_item(entity)
+                    } else {
+                        entities.item_in_use(*id)
+                    };
+                    motion.shield = self.shield.is_some() && item == self.shield;
+                    motion.tick(entity, item.is_some());
                     // What sits on something goes where that goes.
                     if motion.loose
                         && !motion.was_riding
@@ -1739,9 +1764,13 @@ impl Motions {
                         motion.pos = position;
                         motion.steps = 0;
                     }
+                    if let Some(ticks) = motion.using.filter(|_| !motion.exact)
+                        && self.used.len() < MOST_USED
+                    {
+                        self.used.push((*id, ticks));
+                    }
                 }
             }
-            self.ticks += 1;
             self.seat_riders(entities);
             for (id, flight) in &mut self.flights {
                 if let (Some(entity), Some(motion)) = (entities.get(*id), self.motions.get(id)) {
@@ -1801,7 +1830,14 @@ impl Motions {
                 seat.z = z * seat.scale;
             }
             if let Some(rider) = self.motions.get_mut(&passenger) {
-                rider.ride(&driver, seat);
+                if place.is_some()
+                    && !seat.seats.is_empty()
+                    && seat.turn == RiderTurn::Body
+                    && rider.animal
+                {
+                    seat.turn = RiderTurn::BodyQuarter;
+                }
+                rider.ride(passenger, &driver, seat);
             }
             if let Some(carrier) = self.motions.get_mut(&vehicle) {
                 carrier.carrying = true;
@@ -1821,8 +1857,28 @@ impl Motions {
         self.motions.get(&id)
     }
 
+    /// The motion of this very entity, not of an older one with the same number.
+    pub fn of(&self, entity: &Entity) -> Option<&Motion> {
+        self.get(entity.id)
+            .filter(|motion| motion.uuid == entity.uuid)
+    }
+
     pub fn sample(&self, id: i32) -> Option<EntityPose> {
         self.motions.get(&id).map(|m| m.sample(self.partial()))
+    }
+
+    /// The dust of a sprint does not leave the block the body was in at the last move packet while the
+    /// body has gone on into the next: that block's lower edge along x and z, `None` where the body is
+    /// still in it (`05_sprint_players` in `1.21.11-particles-others`, run 52197928228).
+    pub fn dust_edge(&self, id: i32) -> [Option<f64>; 2] {
+        let Some(motion) = self.motions.get(&id) else {
+            return [None; 2];
+        };
+        let now = column(motion.sample(self.partial()).position);
+        std::array::from_fn(|i| {
+            let edge = motion.column[i];
+            (now[i] != edge && edge.is_finite()).then_some(edge)
+        })
     }
 
     /// How many ticks the entity has been dying, `None` while it lives.
@@ -1864,6 +1920,7 @@ mod tests {
     use mako_protocol::v774::slot::Slot;
 
     use super::*;
+    use crate::entities::LIVING_FLAGS;
 
     fn spawn(id: i32, uuid: u128, x: f64, y: f64, z: f64, yaw: i8) -> SpawnEntity {
         SpawnEntity {
@@ -1893,6 +1950,18 @@ mod tests {
         assert_eq!(nearest_turn(20.0, 360_000.0), 360_020.0);
         for now in [f32::INFINITY, f32::NEG_INFINITY, 1.0e30, -1.0e12] {
             assert_eq!(nearest_turn(0.0, now), now);
+        }
+    }
+
+    #[test]
+    fn a_place_that_is_no_number_is_no_edge_for_dust() {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut store = EntityStore::new();
+            store.spawn(&spawn(1, 1, bad, 64.0, bad, 0));
+            let mut motions = Motions::default();
+            motions.track(&store);
+            advance_ticks(&mut motions, &store, 3);
+            assert_eq!(motions.dust_edge(1), [None; 2], "{bad}");
         }
     }
 
@@ -2224,6 +2293,36 @@ mod tests {
                 "{cart}"
             );
         }
+    }
+
+    /// Two animals in a boat turn to its sides by their ids, one alone or a mob that is no animal looks
+    /// ahead (`1.21.11-shots-kinds2/boat_two` and `boat_sideways`, oracle run 52197354986).
+    #[test]
+    fn two_animals_in_a_boat_sit_across_it() {
+        const BOAT: i32 = 1;
+        let turned = |riders: &[(i32, &str)]| {
+            let mut store = EntityStore::new();
+            store.spawn(&spawn(BOAT, 1, 0.0, 64.0, 0.0, 0));
+            for &(id, _) in riders {
+                store.spawn(&spawn(id, id as u128, 0.0, 64.0, 0.0, 0));
+            }
+            store.get_mut(BOAT).unwrap().passengers = riders.iter().map(|rider| rider.0).collect();
+            let mut motions = Motions::default();
+            motions.track_rules(&store, |entity| {
+                let rider = riders.iter().find(|rider| rider.0 == entity.id);
+                motion_rules(rider.map_or("minecraft:oak_boat", |rider| rider.1))
+            });
+            advance_ticks(&mut motions, &store, 5);
+            riders
+                .iter()
+                .map(|rider| motions.sample(rider.0).unwrap().body_yaw.rem_euclid(360.0))
+                .collect::<Vec<_>>()
+        };
+        let (cow, pig, zombie) = ("minecraft:cow", "minecraft:pig", "minecraft:zombie");
+        assert_eq!(turned(&[(80, cow), (81, pig)]), [90.0, 270.0]);
+        assert_eq!(turned(&[(83, cow), (84, pig)]), [270.0, 90.0]);
+        assert_eq!(turned(&[(80, cow)]), [0.0]);
+        assert_eq!(turned(&[(80, cow), (81, zombie)]), [90.0, 0.0]);
     }
 
     #[test]

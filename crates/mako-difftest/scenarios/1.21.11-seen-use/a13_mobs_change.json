@@ -1,0 +1,34 @@
+{
+ "name": "a13_mobs_change",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 8,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "record_model": true,
+ "blocks": [
+  {"from": [-14, 3, -14], "to": [14, 3, 40], "state": "minecraft:white_concrete"},
+  {"from": [-14, 4, 10], "to": [14, 12, 10], "state": "minecraft:light_blue_concrete"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["time set 6000", "kill @e[type=!minecraft:player]", "clear @p"]},
+  {"tick": 1, "commands": ["forceload add 40 170 56 170"]},
+  {"tick": 6, "commands": ["fill 38 3 168 58 3 172 stone", "summon minecraft:skeleton 6.5 4 6.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"u0\",\"m\"],IsImmuneToZombification:1b,equipment:{mainhand:{id:\"minecraft:bow\",count:1},head:{id:\"minecraft:stone_button\",count:1}}}", "summon minecraft:drowned 3.5 4 6.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"u1\",\"m\"],IsImmuneToZombification:1b,equipment:{mainhand:{id:\"minecraft:trident\",count:1},head:{id:\"minecraft:stone_button\",count:1}}}", "summon minecraft:pillager 0.5 4 6.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"u2\",\"m\"],IsImmuneToZombification:1b,equipment:{mainhand:{id:\"minecraft:crossbow\",count:1},head:{id:\"minecraft:stone_button\",count:1}}}", "summon minecraft:piglin -2.5 4 6.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"u3\",\"m\"],IsImmuneToZombification:1b,equipment:{mainhand:{id:\"minecraft:crossbow\",count:1},head:{id:\"minecraft:stone_button\",count:1}}}", "summon minecraft:husk -5.5 4 6.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"u4\",\"m\"],IsImmuneToZombification:1b,equipment:{mainhand:{id:\"minecraft:shield\",count:1},head:{id:\"minecraft:stone_button\",count:1}}}"]},
+  {"tick": 20, "ui": {"open": "hide_gui"}},
+  {"tick": 30, "mob_use": {"tag": "m", "hand": "main"}},
+  {"tick": 60, "commands": ["item replace entity @e[tag=u0,limit=1] weapon.mainhand with minecraft:bow[minecraft:custom_name=\"other\"]", "item replace entity @e[tag=u1,limit=1] weapon.mainhand with minecraft:diamond_sword", "item replace entity @e[tag=u2,limit=1] weapon.mainhand with minecraft:crossbow[minecraft:custom_name=\"other\"]", "item replace entity @e[tag=u3,limit=1] weapon.mainhand with minecraft:air", "item replace entity @e[tag=u4,limit=1] weapon.mainhand with minecraft:shield[minecraft:base_color=\"red\"]"]},
+  {"tick": 100, "mob_use": {"tag": "m", "hand": "stop"}},
+  {"tick": 112, "mob_use": {"tag": "m", "hand": "main"}},
+  {"tick": 140, "commands": ["forceload remove all"]}
+ ],
+ "steps": [
+  {"ticks": 56, "keys": "", "screenshot": "before"},
+  {"ticks": 8, "keys": "", "screenshot": "t4"},
+  {"ticks": 8, "keys": "", "screenshot": "t12"},
+  {"ticks": 24, "keys": "", "screenshot": "t36"},
+  {"ticks": 14, "keys": "", "screenshot": "stopped"},
+  {"ticks": 20, "keys": "", "screenshot": "again"},
+  {"ticks": 14, "keys": ""}
+ ],
+ "cleanup": ["clear @p", "team remove red", "team remove blue"]
+}

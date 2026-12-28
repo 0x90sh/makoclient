@@ -1,0 +1,134 @@
+{
+ "name": "sheep_graze",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 5.5,
+  "z": -1.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    0,
+    3,
+    -2
+   ],
+   "to": [
+    0,
+    4,
+    -2
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -9,
+    3,
+    3
+   ],
+   "to": [
+    9,
+    3,
+    11
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    3
+   ],
+   "to": [
+    9,
+    5,
+    11
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    4
+   ],
+   "to": [
+    8,
+    5,
+    10
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:sheep -7.5 4 5.5 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Color:0b,Age:0}",
+    "summon minecraft:sheep -5.5 4 7.5 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Color:1b,Age:-24000}",
+    "summon minecraft:sheep -3.5 4 9.5 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Color:2b,Age:-24000}",
+    "summon minecraft:sheep -1.5 4 5.5 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Color:3b,Age:-24000}",
+    "summon minecraft:sheep 1.5 4 7.5 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Color:4b,Age:0}",
+    "summon minecraft:sheep 3.5 4 9.5 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Color:5b,Age:-24000}",
+    "summon minecraft:sheep 5.5 4 5.5 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Color:6b,Age:-24000}",
+    "summon minecraft:sheep 7.5 4 7.5 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Color:7b,Age:-24000}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "s0"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "s1"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "s2"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "s3"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "s4"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

@@ -4,13 +4,14 @@
 use mako_physics_v774::{Collector, Pickup, ProjectileKind, ProjectilePose};
 use mako_world_v774::{Entity, Motions, World};
 
+use super::Light;
 use super::loose::eye_height;
 
 #[derive(Debug)]
 pub struct Flight {
     pub entity: Entity,
     pub age: f32,
-    pub brightness: f32,
+    pub light: Light,
     /// The pose of an arrow or a trident.
     pub shot: Option<(ProjectileKind, ProjectilePose)>,
     path: Pickup,
@@ -78,7 +79,7 @@ impl Pickups {
         entity: &Entity,
         from: [f64; 3],
         collector: i32,
-        brightness: f32,
+        light: Light,
         shot: Option<(ProjectileKind, ProjectilePose)>,
     ) {
         // A server can name the same thing over and over, and it stays in the world as long as the
@@ -91,7 +92,7 @@ impl Pickups {
             self.flights.push(Flight {
                 entity: entity.clone(),
                 age: motions.get(entity.id).map_or(0.0, |m| m.sample(1.0).age),
-                brightness,
+                light,
                 shot,
                 path: Pickup::new(from, to),
                 collector,
@@ -130,6 +131,8 @@ mod tests {
         eye_height: 1.62,
     };
 
+    const LIGHT: Light = (1.0, [1.0; 3]);
+
     fn world(items: i32) -> World {
         let mut world = World::new(Dimension::OVERWORLD);
         for id in 10..10 + items {
@@ -151,7 +154,7 @@ mod tests {
     fn take(pickups: &mut Pickups, world: &World, motions: &Motions, id: i32) {
         let entity = world.entities.get(id).expect("spawned");
         let from = entity.position;
-        pickups.take(world, motions, Some(OWN), entity, from, OWN.id, 1.0, None);
+        pickups.take(world, motions, Some(OWN), entity, from, OWN.id, LIGHT, None);
     }
 
     #[test]
