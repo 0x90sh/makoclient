@@ -199,7 +199,7 @@ mod tests {
     #[test]
     fn page_values_stay_in_range() {
         for i in -40..40 {
-            let value = page(i as f32 * 0.137);
+            let value = page(i as f32 * 0.137, f32::trunc);
             assert!((0.0..=1.0).contains(&value));
         }
     }
