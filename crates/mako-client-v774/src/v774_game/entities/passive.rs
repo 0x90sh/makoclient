@@ -7,8 +7,8 @@ use mako_assets::{Image, decode_png};
 use mako_render::v774::passive_models::{BASE, CAT_NAMES, PModel, WOLF_NAMES};
 use mako_render::v774::{
     DRAGON_DISSOLVE, DRAGON_EYES, DRAGON_EYES_AT, DRAGON_TEX_SIZE, DRAGON_TEXTURE, DragonPose,
-    EntityMeshV774, Look, MAX_PARTS, MobPose, MobQuad, SHEET_SLOTS, drop_lower_lip, is_dragon,
-    keep_dragon_eyes, pose_dragon, state_model,
+    EntityMeshV774, Look, MAX_PARTS, MobPose, MobQuad, drop_lower_lip, is_dragon, keep_dragon_eyes,
+    pose_dragon, state_model,
 };
 use mako_world_v774::Entity;
 use mako_world_v774::World;
