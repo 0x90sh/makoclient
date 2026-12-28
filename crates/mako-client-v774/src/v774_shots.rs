@@ -5238,7 +5238,11 @@ impl Shots {
                         value: EntityDataValue::Boolean(true),
                     });
                 }
-                if let Some(at) = line.find("Size:") {
+                // A phantom saves it in small letters.
+                if let Some(at) = line
+                    .find("Size:")
+                    .or_else(|| line.find(",size:").map(|at| at + 1))
+                {
                     let rest_nbt = &line[at + 5..];
                     let digits: String = rest_nbt
                         .chars()
