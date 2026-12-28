@@ -12,10 +12,10 @@
 //! pattern, which is not modelled, so [`Layout::of`] returns `None` for it and
 //! the other menus, and their clicks wait for the server.
 
-use mako_protocol::v774::slot::Slot;
+use mako_protocol::v774::slot::{DataComponent, Slot};
 
 use crate::bundle;
-use crate::inventory::{InventoryState, max_stack_size, same_kind};
+use crate::inventory::{InventoryState, same_kind, stack_limit};
 use crate::machine_rules::{Machine, MachineRules};
 use crate::menus::MenuKind;
 use crate::registry::ItemRegistry;
@@ -135,10 +135,15 @@ impl Layout {
 
     /// The most a slot takes of `stack`.
     pub fn slot_limit(self, items: &ItemRegistry, menu: usize, stack: &Slot) -> i32 {
-        let max = max_stack_size(items, stack.item_id);
+        let max = stack_limit(items, stack);
         if let Self::Machine(machine) = self
             && let Some(rule) = MachineRules::vanilla().rule(machine, menu)
         {
+            // The slot for fuel takes one bucket at a time.
+            let bucket = || is_named(items, stack, "minecraft:bucket");
+            if machine == Machine::Furnace && menu == 1 && bucket() {
+                return 1;
+            }
             return max.min(rule.limit);
         }
         if self == Self::Player && PLAYER_ARMOR.contains(&menu) {
@@ -187,7 +192,7 @@ impl Layout {
         !cursor.is_empty()
             && cursor.count > already as i32
             && (held.is_empty()
-                || same_kind(held, cursor) && held.count <= max_stack_size(items, cursor.item_id))
+                || same_kind(held, cursor) && held.count <= stack_limit(items, cursor))
             && self.may_place(items, menu, cursor)
     }
 
@@ -302,6 +307,11 @@ fn empty_when_zero(slot: &mut Slot) {
     }
 }
 
+fn is_named(items: &ItemRegistry, stack: &Slot, name: &str) -> bool {
+    let id = u16::try_from(stack.item_id).ok();
+    id.and_then(|id| items.name(id)) == Some(name)
+}
+
 /// What the trade asks for after demand and special price: (item id, count) per payment slot.
 fn trade_costs(
     offer: &mako_protocol::v774::slot::clientbound::TradeOffer,
@@ -310,7 +320,10 @@ fn trade_costs(
     let demand =
         ((count as f32 * offer.demand as f32 * offer.price_multiplier).floor() as i32).max(0);
     // Capped at the stack limit of the item, which no trade in practice exceeds.
-    let cost_a = (count + offer.special_price + demand).clamp(1, 64);
+    let cost_a = count
+        .saturating_add(offer.special_price)
+        .saturating_add(demand)
+        .clamp(1, 64);
     [
         Some((offer.cost_a.item_id, cost_a)),
         offer.cost_b.as_ref().map(|cost| (cost.item_id, cost.count)),
@@ -333,6 +346,9 @@ pub struct MenuCopy<'a> {
     pub layout: Layout,
     pub slots: Vec<Slot>,
     pub cursor: Slot,
+    /// The off hand, which only the player's own menu shows among its slots.
+    offhand: Slot,
+    binding_curse: Option<i32>,
     items: &'a ItemRegistry,
     smeltable: Vec<i32>,
     /// What the selected trade costs: (item id, count) for each payment slot.
@@ -350,10 +366,12 @@ impl<'a> MenuCopy<'a> {
                 _ => inventory.menu_slot(menu).cloned().unwrap_or_default(),
             })
             .collect();
-        Self {
+        let mut menu = Self {
             layout,
             slots,
             cursor: inventory.cursor.clone(),
+            offhand: inventory.player_slots[PLAYER_OFFHAND].clone(),
+            binding_curse: inventory.binding_curse,
             items,
             smeltable: inventory.furnace_inputs.clone(),
             trades: if layout == Layout::Merchant {
@@ -371,7 +389,10 @@ impl<'a> MenuCopy<'a> {
             },
             hint: inventory.selected_trade,
             bundle_selected: inventory.bundle_selected,
-        }
+        };
+        // The real client works out itself what a trade gives.
+        menu.update_sell_item();
+        menu
     }
 
     /// Writes the slots that differ from `before`, and the cursor, back into
@@ -393,16 +414,32 @@ impl<'a> MenuCopy<'a> {
             }
             changed.push(menu as i16);
         }
+        if self.layout != Layout::Player {
+            inventory.player_slots[PLAYER_OFFHAND] = self.offhand.clone();
+        }
         inventory.cursor = self.cursor.clone();
         changed
     }
 
     fn max_stack(&self, stack: &Slot) -> i32 {
-        max_stack_size(self.items, stack.item_id)
+        stack_limit(self.items, stack)
     }
 
     fn slot_limit(&self, menu: usize, stack: &Slot) -> i32 {
         self.layout.slot_limit(self.items, menu, stack)
+    }
+
+    /// Armour with the Curse of Binding stays on (`1.21.11-offhand-key`, `17_own_curse`).
+    fn may_take(&self, menu: usize) -> bool {
+        let cursed = |component: &DataComponent| match component {
+            DataComponent::Enchantments(all) => {
+                all.iter().any(|(id, _)| Some(*id) == self.binding_curse)
+            }
+            _ => false,
+        };
+        self.layout != Layout::Player
+            || !PLAYER_ARMOR.contains(&menu)
+            || !self.slots[menu].added.iter().any(cursed)
     }
 
     fn may_place(&self, menu: usize, stack: &Slot) -> bool {
@@ -559,6 +596,9 @@ impl<'a> MenuCopy<'a> {
         if menu >= self.slots.len() {
             return;
         }
+        if !self.may_take(menu) {
+            return;
+        }
         let is_result = self.layout.result() == Some(menu);
         if !is_result && self.bundle_click(menu, primary) {
             return;
@@ -576,7 +616,7 @@ impl<'a> MenuCopy<'a> {
             let amount = if primary || is_result {
                 held.count
             } else {
-                (held.count + 1) / 2
+                held.count - held.count / 2
             };
             self.cursor = with_count(&held, amount);
             self.slots[menu] = with_count(&held, held.count - amount);
@@ -800,7 +840,7 @@ impl<'a> MenuCopy<'a> {
     /// One shift-click move of `menu`; returns the stack that moved (empty if nothing did).
     fn quick_move(&mut self, menu: usize) -> Slot {
         let original = self.slots[menu].clone();
-        if original.is_empty() {
+        if original.is_empty() || !self.may_take(menu) {
             return Slot::empty();
         }
         let mut stack = original.clone();
@@ -899,17 +939,17 @@ impl<'a> MenuCopy<'a> {
             OFFHAND_BUTTON => self.offhand_menu(),
             _ => return,
         };
-        let Some(target) = target else {
-            return;
-        };
         let source = self.slots[menu].clone();
-        let other = self.slots[target].clone();
-        if source.is_empty() && other.is_empty() {
+        let other = match target {
+            Some(target) => self.slots[target].clone(),
+            None => self.offhand.clone(),
+        };
+        if source.is_empty() && other.is_empty() || !self.may_take(menu) {
             return;
         }
         let result = self.layout.result() == Some(menu);
         if other.is_empty() {
-            self.slots[target] = source;
+            self.put_aside(target, source);
             self.slots[menu] = Slot::empty();
             if result {
                 self.took_result();
@@ -919,17 +959,17 @@ impl<'a> MenuCopy<'a> {
                 let limit = self.slot_limit(menu, &other);
                 if other.count > limit {
                     self.slots[menu] = with_count(&other, limit);
-                    self.slots[target] = with_count(&other, other.count - limit);
+                    self.put_aside(target, with_count(&other, other.count - limit));
                 } else {
                     self.slots[menu] = other;
-                    self.slots[target] = Slot::empty();
+                    self.put_aside(target, Slot::empty());
                 }
             }
         } else if self.may_place(menu, &other) {
             let limit = self.slot_limit(menu, &other);
             if other.count > limit {
                 self.slots[menu] = with_count(&other, limit);
-                self.slots[target] = with_count(&other, other.count - limit);
+                self.put_aside(target, with_count(&other, other.count - limit));
                 // The displaced stack goes to the first free inventory slot.
                 let mut rest = source;
                 if !self.add_to_inventory(&mut rest) {
@@ -937,8 +977,17 @@ impl<'a> MenuCopy<'a> {
                 }
             } else {
                 self.slots[menu] = other;
-                self.slots[target] = source;
+                self.put_aside(target, source);
             }
+        }
+    }
+
+    /// Puts what a swap takes out of a slot into the slot `target`, or into the off hand of a menu
+    /// that does not show it.
+    fn put_aside(&mut self, target: Option<usize>, stack: Slot) {
+        match target {
+            Some(target) => self.slots[target] = stack,
+            None => self.offhand = stack,
         }
     }
 
@@ -986,7 +1035,7 @@ impl<'a> MenuCopy<'a> {
             return;
         }
         let held = self.slots[menu].clone();
-        if held.is_empty() {
+        if held.is_empty() || !self.may_take(menu) {
             return;
         }
         let result = self.layout.result() == Some(menu);
@@ -1104,7 +1153,7 @@ impl<'a> MenuCopy<'a> {
             }
             let held = self.slots[menu].count.max(0);
             let limit = self.max_stack(&cursor).min(self.slot_limit(menu, &cursor));
-            let placed = (each + held).min(limit);
+            let placed = each.saturating_add(held).min(limit);
             remaining -= placed - held;
             self.slots[menu] = with_count(&cursor, placed);
         }

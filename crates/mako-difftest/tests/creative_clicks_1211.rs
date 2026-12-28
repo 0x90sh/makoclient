@@ -20,7 +20,9 @@ use mako_client_v774::v774_settings::{ModernBind, ModernOptions};
 use mako_protocol::Packet;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::entities::serverbound::ContainerClick;
-use mako_protocol::v774::slot::clientbound::{ContainerSetSlot, SetCursorItem, SetPlayerInventory};
+use mako_protocol::v774::slot::clientbound::{
+    ContainerSetContent, ContainerSetSlot, SetCursorItem, SetPlayerInventory,
+};
 use mako_protocol::v774::slot::serverbound::{SelectBundleItem, SetCreativeModeSlot};
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::{InventoryState, ItemRegistry, RegistryLookups, bundle};
@@ -40,6 +42,8 @@ const KEYS_SET: &str = "1.21.11-menu-keys";
 /// Recorded in a game session of its own, where the client first tells the server every slot.
 const ALONE: &str = "110_right_outside_every_tab";
 const BUNDLE_SET: &str = "1.21.11-bundle-tooltip";
+/// Stacks with a `max_stack_size` of their own.
+const BIG_SET: &str = "1.21.11-creative-big-stacks";
 const GLFW_E: i64 = 69;
 
 fn dir(kind: &str, set: &str) -> PathBuf {
@@ -546,6 +550,13 @@ fn bundle_selection_and_clicks_match_the_real_client() -> Result {
 }
 
 #[test]
+fn stacks_with_a_limit_of_their_own_match_the_real_client() -> Result {
+    let (scenarios, packets) = replay(BIG_SET)?;
+    assert!(scenarios == 10 && packets > 200, "{scenarios} {packets}");
+    Ok(())
+}
+
+#[test]
 fn rebound_menu_keys_and_mouse_buttons_match_the_real_client() -> Result {
     let (scenarios, packets) = replay(KEYS_SET)?;
     assert!(scenarios == 12 && packets > 120, "{scenarios} {packets}");
@@ -630,11 +641,16 @@ fn replay(set: &str) -> Result<(usize, usize)> {
                 match p["type"].as_str().ok_or("type")? {
                     "recv_container_set_slot" => {
                         let packet = body::<ContainerSetSlot>(p["wire"].as_str().ok_or("wire")?)?;
-                        player.inventory.apply_slot(&packet);
+                        player.inventory.apply_slot(&packet, player.items);
                         if player.screen.is_some() {
                             let writes = player.inventory.creative_changes();
                             push(&mut ours, writes);
                         }
+                    }
+                    "recv_container_set_content" if set == BIG_SET => {
+                        let packet =
+                            body::<ContainerSetContent>(p["wire"].as_str().ok_or("wire")?)?;
+                        player.inventory.apply_content(&packet, player.items);
                     }
                     "recv_set_player_inventory" => {
                         let packet = body::<SetPlayerInventory>(p["wire"].as_str().ok_or("wire")?)?;

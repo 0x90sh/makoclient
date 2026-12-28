@@ -574,10 +574,12 @@ impl Game {
             }
             PlayEvent::OpenScreen(p) => self.world.inventory.open_screen(&p),
             PlayEvent::ContainerSetSlot(p) => {
-                self.world.inventory.apply_slot(&p);
+                self.world.inventory.apply_slot(&p, &ItemRegistry::empty());
             }
             PlayEvent::ContainerSetContent(p) => {
-                self.world.inventory.apply_content(&p);
+                self.world
+                    .inventory
+                    .apply_content(&p, &ItemRegistry::empty());
             }
             PlayEvent::SetPlayerInventory(p) => {
                 self.world.inventory.apply_player_inventory(&p);

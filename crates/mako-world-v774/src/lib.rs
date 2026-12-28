@@ -46,6 +46,7 @@ pub use entities::{AttributeInstance, Entity, EntityStore, MobEffect, PlayerInfo
 pub use inventory::{
     CLICK_LEFT, CLICK_RIGHT, DEFAULT_MAX_STACK, InventoryState, OpenContainer, PLAYER_MENU_SLOTS,
     max_stack_size, menu_index_to_player_inventory_slot, player_inventory_slot_to_menu_index,
+    stack_limit,
 };
 pub use light_section::{LightLayers, LightSection};
 pub use menus::{MenuKind, PLAYER_STORAGE_SLOTS};

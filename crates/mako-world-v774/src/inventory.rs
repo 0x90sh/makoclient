@@ -4,7 +4,7 @@ use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetData, ContainerSetSlot, Cooldown, SetCursorItem,
     SetPlayerInventory,
 };
-use mako_protocol::v774::slot::{MAX_CONTAINER_SLOTS, Slot};
+use mako_protocol::v774::slot::{DataComponent, MAX_CONTAINER_SLOTS, Slot};
 use rustc_hash::FxHashMap;
 
 use crate::menus::MenuKind;
@@ -27,6 +27,8 @@ const CLICK_OUTSIDE: i16 = -999;
 pub const CLICK_LEFT: i8 = 0;
 pub const CLICK_RIGHT: i8 = 1;
 pub const DEFAULT_MAX_STACK: i32 = 64;
+/// The largest `max_stack_size` there is (Minecraft Wiki, "Data component format").
+const LARGEST_STACK: i32 = 99;
 
 pub const fn player_inventory_slot_to_menu_index(slot: i32) -> Option<usize> {
     match slot {
@@ -53,6 +55,15 @@ pub fn max_stack_size(items: &ItemRegistry, item_id: i32) -> i32 {
         Some(entry) => entry.max_stack_size,
         None => DEFAULT_MAX_STACK,
     }
+}
+
+/// The most of `stack` that lie together: what its own `max_stack_size` says, else its item.
+pub fn stack_limit(items: &ItemRegistry, stack: &Slot) -> i32 {
+    let own = stack.added.iter().find_map(|component| match component {
+        DataComponent::MaxStackSize(most) => Some((*most).clamp(1, LARGEST_STACK)),
+        _ => None,
+    });
+    own.unwrap_or_else(|| max_stack_size(items, stack.item_id))
 }
 
 fn player_fill_order() -> impl Iterator<Item = usize> {
@@ -87,7 +98,7 @@ pub fn click_left(mut slot: Slot, mut cursor: Slot, items: &ItemRegistry) -> (Sl
         return (cursor, Slot::empty());
     }
     if same_kind(&slot, &cursor) {
-        let max = max_stack_size(items, slot.item_id);
+        let max = stack_limit(items, &slot);
         if slot.count < max {
             let moved = cursor.count.min(max - slot.count);
             slot.count += moved;
@@ -104,7 +115,7 @@ pub fn click_right(mut slot: Slot, mut cursor: Slot, items: &ItemRegistry) -> (S
         if slot.is_empty() {
             return (slot, cursor);
         }
-        let taken = (slot.count + 1) / 2;
+        let taken = slot.count - slot.count / 2;
         cursor = slot.clone();
         cursor.count = taken;
         slot.count -= taken;
@@ -118,7 +129,7 @@ pub fn click_right(mut slot: Slot, mut cursor: Slot, items: &ItemRegistry) -> (S
         empty_when_zero(&mut cursor);
         return (slot, cursor);
     }
-    if same_kind(&slot, &cursor) && slot.count < max_stack_size(items, slot.item_id) {
+    if same_kind(&slot, &cursor) && slot.count < stack_limit(items, &slot) {
         slot.count += 1;
         cursor.count -= 1;
         empty_when_zero(&mut cursor);
@@ -163,6 +174,8 @@ pub struct InventoryState {
     pub cooldowns: FxHashMap<String, i32>,
     /// Item ids the furnace smelts (the server's `furnace_input` property set), sorted.
     pub furnace_inputs: Vec<i32>,
+    /// The number of the Curse of Binding, which keeps armour on.
+    pub binding_curse: Option<i32>,
     /// The trades of the open villager or trader screen and the one selected.
     pub trades: Vec<mako_protocol::v774::slot::clientbound::TradeOffer>,
     pub selected_trade: Option<usize>,
@@ -184,6 +197,7 @@ impl Default for InventoryState {
             open_container: None,
             cooldowns: FxHashMap::default(),
             furnace_inputs: Vec::new(),
+            binding_curse: None,
             trades: Vec::new(),
             selected_trade: None,
             bundle_selected: None,
@@ -288,7 +302,20 @@ impl InventoryState {
         false
     }
 
-    pub fn apply_content(&mut self, p: &ContainerSetContent) -> bool {
+    /// Most slots of a window hold no more of a stack than the item allows, whatever the server sent;
+    /// the player's slots hold it all.
+    fn cut(&mut self, index: usize, items: &ItemRegistry) {
+        let Some(open) = &mut self.open_container else {
+            return;
+        };
+        if MenuKind::from_id(open.kind).is_some_and(|kind| kind.cuts_stacks(index))
+            && let Some(stack) = open.slots.get_mut(index)
+        {
+            stack.count = stack.count.min(stack_limit(items, stack));
+        }
+    }
+
+    pub fn apply_content(&mut self, p: &ContainerSetContent, items: &ItemRegistry) -> bool {
         self.bundle_selected = None;
         if p.container_id == 0 {
             self.player_state_id = p.state_id;
@@ -307,6 +334,9 @@ impl InventoryState {
             open.state_id = p.state_id;
             open.slots = p.items.clone();
             self.cursor = p.carried_item.clone();
+            for index in 0..p.items.len() {
+                self.cut(index, items);
+            }
             if let Some(storage) = self.open_storage() {
                 for index in storage {
                     self.mirror_player_slot(index);
@@ -317,7 +347,7 @@ impl InventoryState {
         false
     }
 
-    pub fn apply_slot(&mut self, p: &ContainerSetSlot) -> bool {
+    pub fn apply_slot(&mut self, p: &ContainerSetSlot, items: &ItemRegistry) -> bool {
         if p.container_id >= 0 {
             self.unpick(p.slot);
         }
@@ -357,6 +387,7 @@ impl InventoryState {
             }
             open.state_id = p.state_id;
             open.slots[idx] = p.item.clone();
+            self.cut(idx, items);
             self.mirror_player_slot(idx);
             return true;
         }
@@ -534,7 +565,7 @@ impl InventoryState {
         if stack.is_empty() {
             return (changed, Slot::empty());
         }
-        let max = max_stack_size(items, stack.item_id);
+        let max = stack_limit(items, &stack);
         for idx in player_fill_order() {
             if stack.is_empty() {
                 break;
@@ -703,7 +734,7 @@ impl InventoryState {
         items: &ItemRegistry,
         changed: &mut Vec<i16>,
     ) -> Slot {
-        let max = max_stack_size(items, stack.item_id);
+        let max = stack_limit(items, &stack);
         let order = |range: std::ops::Range<usize>| -> Box<dyn Iterator<Item = usize>> {
             if reverse {
                 Box::new(range.rev())
@@ -803,6 +834,51 @@ mod tests {
             }"#,
         )
         .unwrap()
+    }
+
+    /// A server can send any number as `max_stack_size` and as count.
+    #[test]
+    fn huge_counts_and_limits_neither_overflow_nor_lose_a_stack() {
+        let items = ItemRegistry::empty();
+        let stack = |count: i32, most: i32| Slot {
+            count,
+            item_id: 1,
+            added: vec![DataComponent::MaxStackSize(most)],
+            ..Slot::default()
+        };
+        for (most, limit) in [
+            (i32::MAX, 99),
+            (100, 99),
+            (99, 99),
+            (16, 16),
+            (0, 1),
+            (i32::MIN, 1),
+        ] {
+            assert_eq!(stack_limit(&items, &stack(1, most)), limit);
+        }
+        let huge = || stack(i32::MAX, i32::MAX);
+        for (slot, cursor) in [
+            click_left(huge(), huge(), &items),
+            click_right(huge(), huge(), &items),
+            click_left(stack(3, i32::MAX), huge(), &items),
+            click_right(huge(), Slot::empty(), &items),
+        ] {
+            assert!(slot.count > 0 && cursor.count > 0, "{slot:?} {cursor:?}");
+        }
+        let mut inventory = InventoryState::default();
+        inventory.open_screen(&OpenScreen {
+            container_id: 1,
+            kind: 2,
+            title: Nbt::String(String::new()),
+        });
+        let sent = ContainerSetSlot {
+            container_id: 1,
+            state_id: 1,
+            slot: 0,
+            item: huge(),
+        };
+        assert!(inventory.apply_slot(&sent, &items));
+        assert_eq!(inventory.open_container.unwrap().slots[0].count, 99);
     }
 
     #[test]
@@ -1052,30 +1128,39 @@ mod tests {
         assert_eq!(inv.offhand_item().item_id, 200);
         assert_eq!(inv.player_slots[5].item_id, 300);
 
-        assert!(inv.apply_slot(&ContainerSetSlot {
-            container_id: -1,
-            state_id: 99,
-            slot: -1,
-            item: item(400, 16),
-        }));
+        assert!(inv.apply_slot(
+            &ContainerSetSlot {
+                container_id: -1,
+                state_id: 99,
+                slot: -1,
+                item: item(400, 16),
+            },
+            &ItemRegistry::empty()
+        ));
         assert_eq!(inv.cursor.item_id, 400);
         assert_eq!(inv.player_state_id, 0);
 
-        assert!(inv.apply_slot(&ContainerSetSlot {
-            container_id: -2,
-            state_id: 77,
-            slot: 36,
-            item: item(500, 1),
-        }));
+        assert!(inv.apply_slot(
+            &ContainerSetSlot {
+                container_id: -2,
+                state_id: 77,
+                slot: 36,
+                item: item(500, 1),
+            },
+            &ItemRegistry::empty()
+        ));
         assert_eq!(inv.player_slots[8].item_id, 500);
         assert_eq!(inv.player_state_id, 0);
 
-        assert!(inv.apply_slot(&ContainerSetSlot {
-            container_id: 0,
-            state_id: 4,
-            slot: 10,
-            item: item(600, 32),
-        }));
+        assert!(inv.apply_slot(
+            &ContainerSetSlot {
+                container_id: 0,
+                state_id: 4,
+                slot: 10,
+                item: item(600, 32),
+            },
+            &ItemRegistry::empty()
+        ));
         assert_eq!(inv.player_slots[10].item_id, 600);
         assert_eq!(inv.player_state_id, 4);
 
@@ -1086,12 +1171,15 @@ mod tests {
 
         let mut items = vec![Slot::empty(); PLAYER_MENU_SLOTS];
         items[38] = item(700, 5);
-        assert!(inv.apply_content(&ContainerSetContent {
-            container_id: 0,
-            state_id: 8,
-            items,
-            carried_item: item(800, 2),
-        }));
+        assert!(inv.apply_content(
+            &ContainerSetContent {
+                container_id: 0,
+                state_id: 8,
+                items,
+                carried_item: item(800, 2),
+            },
+            &ItemRegistry::empty()
+        ));
         assert_eq!(inv.player_state_id, 8);
         assert_eq!(inv.held_item().item_id, 700);
         assert_eq!(inv.cursor.item_id, 800);
@@ -1105,18 +1193,24 @@ mod tests {
             kind: 2,
             title: Nbt::String("Chest".into()),
         });
-        assert!(world.inventory.apply_content(&ContainerSetContent {
-            container_id: 3,
-            state_id: 1,
-            items: vec![item(10, 64), item(11, 12)],
-            carried_item: Slot::empty(),
-        }));
-        assert!(world.inventory.apply_slot(&ContainerSetSlot {
-            container_id: 3,
-            state_id: 2,
-            slot: 5,
-            item: item(12, 1),
-        }));
+        assert!(world.inventory.apply_content(
+            &ContainerSetContent {
+                container_id: 3,
+                state_id: 1,
+                items: vec![item(10, 64), item(11, 12)],
+                carried_item: Slot::empty(),
+            },
+            &ItemRegistry::empty()
+        ));
+        assert!(world.inventory.apply_slot(
+            &ContainerSetSlot {
+                container_id: 3,
+                state_id: 2,
+                slot: 5,
+                item: item(12, 1),
+            },
+            &ItemRegistry::empty()
+        ));
         assert!(world.inventory.apply_data(&ContainerSetData {
             container_id: 3,
             property: 0,
@@ -1169,12 +1263,15 @@ mod tests {
         items[0] = item(4, 2);
         items[10] = item(7, 3);
         items[45] = item(8, 64);
-        assert!(inventory.apply_content(&ContainerSetContent {
-            container_id: 5,
-            state_id: 6,
-            items,
-            carried_item: item(9, 1),
-        }));
+        assert!(inventory.apply_content(
+            &ContainerSetContent {
+                container_id: 5,
+                state_id: 6,
+                items,
+                carried_item: item(9, 1),
+            },
+            &ItemRegistry::empty()
+        ));
         assert_eq!(inventory.player_slots[9], item(7, 3));
         assert_eq!(inventory.player_slots[44], item(8, 64));
         assert_eq!(
@@ -1184,19 +1281,25 @@ mod tests {
         );
         assert_eq!(inventory.cursor, item(9, 1));
 
-        assert!(inventory.apply_slot(&ContainerSetSlot {
-            container_id: 5,
-            state_id: 7,
-            slot: 37,
-            item: item(2, 5),
-        }));
+        assert!(inventory.apply_slot(
+            &ContainerSetSlot {
+                container_id: 5,
+                state_id: 7,
+                slot: 37,
+                item: item(2, 5),
+            },
+            &ItemRegistry::empty()
+        ));
         assert_eq!(inventory.player_slots[36], item(2, 5));
-        assert!(inventory.apply_slot(&ContainerSetSlot {
-            container_id: 5,
-            state_id: 8,
-            slot: 3,
-            item: item(1, 1),
-        }));
+        assert!(inventory.apply_slot(
+            &ContainerSetSlot {
+                container_id: 5,
+                state_id: 8,
+                slot: 3,
+                item: item(1, 1),
+            },
+            &ItemRegistry::empty()
+        ));
         assert_eq!(
             inventory.player_slots[2],
             Slot::empty(),
@@ -1225,21 +1328,27 @@ mod tests {
         items[0] = item(1, 1);
         items[27] = item(7, 3);
         items[62] = item(8, 64);
-        assert!(inventory.apply_content(&ContainerSetContent {
-            container_id: 4,
-            state_id: 1,
-            items,
-            carried_item: Slot::empty(),
-        }));
+        assert!(inventory.apply_content(
+            &ContainerSetContent {
+                container_id: 4,
+                state_id: 1,
+                items,
+                carried_item: Slot::empty(),
+            },
+            &ItemRegistry::empty()
+        ));
         assert_eq!(inventory.player_slots[9], item(7, 3));
         assert_eq!(inventory.player_slots[44], item(8, 64));
         assert!(inventory.player_slots[0].is_empty());
-        assert!(inventory.apply_slot(&ContainerSetSlot {
-            container_id: 4,
-            state_id: 2,
-            slot: 54,
-            item: item(2, 5),
-        }));
+        assert!(inventory.apply_slot(
+            &ContainerSetSlot {
+                container_id: 4,
+                state_id: 2,
+                slot: 54,
+                item: item(2, 5),
+            },
+            &ItemRegistry::empty()
+        ));
         assert_eq!(inventory.player_slots[36], item(2, 5));
         assert_eq!(inventory.menu_slot(54), Some(&item(2, 5)));
         assert_eq!(inventory.menu_slot(0), Some(&item(1, 1)));

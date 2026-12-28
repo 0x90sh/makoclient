@@ -287,10 +287,21 @@ final class Scenario {
 		@SerializedName("custom_name")
 		String customName;
 		boolean unbreakable;
+		/** The max_stack_size component. */
+		@SerializedName("max_stack")
+		Integer maxStack;
 		/** A potion's type (minecraft:swiftness). */
 		String potion;
 		/** A bundle's contents. */
 		List<Stack> bundle;
+	}
+
+	/** Set Container Content (`content`), Set Container Slot (`slot`), Set Player Inventory Slot (`inventory`) or Set Cursor Item (`cursor`). */
+	static final class Send {
+		String kind = "content";
+		/** The open menu instead of the player's own. */
+		boolean container;
+		List<Stack> items = new ArrayList<>();
 	}
 
 	static final class Cooldown {
@@ -420,6 +431,8 @@ final class Scenario {
 		Window open;
 		/** The integrated server sets a slot of the open menu (or of the player menu without "container"). */
 		Stack set;
+		/** Stacks the server sends as they are, without having them: `Send`. */
+		Send send;
 		@SerializedName("server_close")
 		boolean serverClose;
 		/** A command the integrated server runs with full permission, for example a give with components. */
@@ -841,7 +854,7 @@ final class Scenario {
 
 	boolean hasUi() {
 		for (Event event : events) {
-			if (event.ui != null || event.open != null || event.set != null || event.serverClose || event.command != null || event.trade != null) {
+			if (event.ui != null || event.open != null || event.set != null || event.send != null || event.serverClose || event.command != null || event.trade != null) {
 				return true;
 			}
 		}

@@ -4266,11 +4266,13 @@ impl Game {
                 self.chat.player_chat(chat.as_ref(), Instant::now());
             }
             PlayEvent::ContainerSetContent(content) => {
-                self.world.inventory.apply_content(&content);
+                self.world
+                    .inventory
+                    .apply_content(&content, &self.assets.items);
                 self.container_changed();
             }
             PlayEvent::ContainerSetSlot(slot) => {
-                self.world.inventory.apply_slot(&slot);
+                self.world.inventory.apply_slot(&slot, &self.assets.items);
                 self.container_changed();
                 // The real creative screen answers a slot from the server with what it has not told it.
                 if self.creative.is_some() {
