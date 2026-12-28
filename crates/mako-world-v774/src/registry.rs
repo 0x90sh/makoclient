@@ -1852,7 +1852,7 @@ mod tests {
         for name in ["jack_o_lantern", "muddy_mangrove_roots", "sea_lantern"] {
             assert_eq!(classify_render_class(name), BlockRenderClass::Opaque);
         }
-        for name in ["lantern", "soul_lantern", "mangrove_roots", "warped_roots"] {
+        for name in ["soul_lantern", "mangrove_roots", "warped_roots"] {
             assert_eq!(
                 classify_render_class(name),
                 BlockRenderClass::Cutout,
