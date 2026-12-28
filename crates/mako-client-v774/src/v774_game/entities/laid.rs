@@ -79,18 +79,22 @@ fn lift([low, high]: [f32; 2], bottom: bool) -> f32 {
     }
 }
 
-/// The filled slots of a block entity: slot and item.
+/// The filled slots of a block entity, 0 to 3: slot and item. A server may list a slot as often as it
+/// likes; the first one counts.
 fn items(data: Option<&Nbt>) -> impl Iterator<Item = (u8, &str)> {
     let list = match data.and_then(|data| data.get("Items")) {
         Some(Nbt::List(list)) => list.as_slice(),
         _ => &[],
     };
-    list.iter().filter_map(|item| {
+    let mut filled = [false; 4];
+    list.iter().filter_map(move |item| {
         let slot = match item.get("Slot")? {
             Nbt::Byte(slot) => u8::try_from(*slot).ok()?,
             _ => return None,
         };
-        Some((slot, item.get("id")?.as_str()?))
+        let name = item.get("id")?.as_str()?;
+        let taken = filled.get_mut(usize::from(slot))?;
+        (!std::mem::replace(taken, true)).then_some((slot, name))
     })
 }
 
@@ -248,6 +252,9 @@ mod tests {
         let list = Nbt::List(vec![
             item(Nbt::Byte(1)),
             item(Nbt::Byte(-1)),
+            item(Nbt::Byte(1)),
+            item(Nbt::Byte(1)),
+            item(Nbt::Byte(4)),
             item(Nbt::Int(2)),
             Nbt::Byte(3),
         ]);
