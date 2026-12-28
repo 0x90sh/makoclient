@@ -4,6 +4,7 @@
 
 use glam::{Mat4, Vec3};
 use mako_assets::{Image, decode_png};
+use mako_render::v774::farm_animals;
 use mako_render::v774::passive_models::{BASE, CAT_NAMES, PModel, WOLF_NAMES};
 use mako_render::v774::{
     DRAGON_DISSOLVE, DRAGON_EYES, DRAGON_EYES_AT, DRAGON_TEX_SIZE, DRAGON_TEXTURE, DragonPose,
@@ -230,6 +231,9 @@ fn crop(image: &Image, x: u32, y: u32, w: u32, h: u32) -> Image {
     }
 }
 
+/// The name that lets the wool of a sheep go through all colours.
+const RAINBOW: &str = "jeb_";
+
 /// The passive or vehicle model of the entity type `name`.
 pub fn model_of(name: &str) -> Option<&'static PModel> {
     mako_render::v774::passive_model(name)
@@ -410,6 +414,8 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
                 | V::WolfVariant(id)
                 | V::FrogVariant(id)
                 | V::PigVariant(id)
+                | V::CowVariant(id)
+                | V::ChickenVariant(id)
                 | V::ZombieNautilusVariant(id),
             ) => *id,
             _ => return None,
@@ -543,6 +549,31 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
             look.marking = ((v >> 8) & 0xff).clamp(0, 5) as u8;
             look.body_colour = ((v >> 16) & 0xff).clamp(0, 15) as u8;
             look.pattern_colour = ((v >> 24) & 0xff).clamp(0, 15) as u8;
+        }
+        // The kinds are entries of a registry; one this client does not know looks like the common one.
+        "cow" | "chicken" => {
+            let kind = registry_name(&format!("{name}_variant"), 17);
+            look.variant = match kind {
+                Some(kind) if kind.ends_with("cold") => 0,
+                Some(kind) if kind.ends_with("warm") => 2,
+                _ => 1,
+            };
+        }
+        "sheep" => {
+            let wool = byte(17);
+            look.variant = wool as u8 & 0x0f;
+            look.flag = wool & 0x10 != 0;
+            // In motion its colours follow its age (`draw_passive`).
+            look.wool = match super::plain_name(entity) {
+                Some(RAINBOW) => farm_animals::rainbow_wool(1.0),
+                _ => farm_animals::wool(look.variant),
+            };
+        }
+        "shulker" => {
+            look.variant = match meta(18) {
+                Some(V::Byte(colour @ 0..=15)) => *colour as u8,
+                _ => 16,
+            };
         }
         "mooshroom" => look.variant = u8::from(int(17).unwrap_or(0) != 0),
         "panda" => {
@@ -681,6 +712,9 @@ impl EntitiesV774Client {
         }
         look.paddle = self.pictures as f32 * 0.937;
         (look.lie, look.lie_tail, look.relax) = (mood.lie, mood.lie_tail, mood.relax);
+        if name == "minecraft:sheep" && super::plain_name(entity) == Some(RAINBOW) {
+            look.wool = farm_animals::rainbow_wool(motion.age);
+        }
         let baby = is_baby(name, entity);
         let model = state_model(model, &look, baby);
         let upside_down = super::upside_down(world, entity, name);
