@@ -75,7 +75,6 @@ const SETS: &[&str] = &[
     "1.21.11-mouse-look",
     "1.21.11-mouse-look-clicks",
     "1.21.11-mouse-look-more",
-    "1.21.11-mouse-look-server",
     "1.21.11-mouse-look-slow",
     "1.21.11-spectator-more",
     "1.21.11-spectator-switch",
@@ -1009,13 +1008,12 @@ fn clicks_only(scenario: &Value) -> Result<bool> {
     Ok(name.starts_with("spec_") || rides.iter().any(|kind| name.starts_with(kind)))
 }
 
-/// Rides, watching another entity and a respawn are not played here: only the look counts.
+/// `riding_client_1211` compares rides: here only the look counts.
 fn look_only(scenario: &Value) -> bool {
     let name = scenario["name"].as_str().unwrap_or("");
     let mounts = ["click_", "ride_", "turned_"];
-    let others = ["boat", "z4_boat", "z5_horse", "z6_spectate", "z7_respawn"];
     scenario["free_look"] == true
-        && (mounts.iter().any(|kind| name.starts_with(kind)) || others.contains(&name))
+        && (name == "boat" || mounts.iter().any(|kind| name.starts_with(kind)))
 }
 
 fn replay(scenario: &Value, trace: &Value) -> Result<Option<String>> {

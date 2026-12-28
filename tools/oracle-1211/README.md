@@ -133,6 +133,14 @@ Same skeleton as oracle-189, with modern block states:
 - `inventory` slots are 0..26, the three main inventory rows (the recorder
   writes them into `Inventory` slots 9..35, matching the player menu order);
   `hotbar` slots are 0..8, `armor` slots are 0..3 (feet, legs, chest, head).
+- `look` feeds the mouse frame by frame, through the window's own callbacks, and records where the
+  player looks after every frame. It needs `free_look`, or the recorder sets the look on every tick.
+  Fields: `sensitivity` (0 to 1), `invert_x`, `invert_y`, `smooth`, `from` (the first tick) and
+  `frames`. A frame has `events` (reports of `[dx, dy]`), then a `key` or a mouse `button`, then
+  `after` (more reports); `stall_ms` makes it slow, `after_tick` waits for the frame after a tick.
+  In the trace, `look` of a tick lists the frames before it: `yaw` and `pitch` as bits, `fed` (the
+  number of the frame fed after it), `grabbed`, `screen`, and how many `packets` of the tick came
+  first.
 
 ## Trace format
 

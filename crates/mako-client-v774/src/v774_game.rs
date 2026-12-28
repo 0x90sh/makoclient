@@ -8128,7 +8128,8 @@ impl Game {
             if let Some(gfx) = &mut self.gfx {
                 gfx.renderer.mark_input(at);
             }
-            self.look.add(MOUSE_COUNTS_PER_EVENT, 0.0);
+            let (yaw, pitch) = self.controls.look(MOUSE_COUNTS_PER_EVENT, 0.0);
+            self.local.turn(yaw, pitch);
         }
         if let Some(s) = &mut self.frame_stats {
             s.begin(now);
