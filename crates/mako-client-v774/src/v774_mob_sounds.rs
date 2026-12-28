@@ -281,6 +281,8 @@ pub struct Scene<'a> {
     pub world: &'a World,
     pub motions: &'a Motions,
     pub registry: &'a BlockRegistry,
+    /// The ticks the server counts for its world.
+    pub world_age: i64,
     pub ear: [f64; 3],
     pub seat: Option<Seat>,
 }
@@ -294,8 +296,9 @@ pub struct MobSounds {
     ride: Option<(i32, Drift, LiveSound)>,
 }
 
-fn is_angry(entity: &Entity) -> bool {
-    matches!(entity.metadata.get(&BEE_ANGER_INDEX), Some(EntityDataValue::Long(until)) if *until > 0)
+/// The server says until when a bee is angry.
+fn is_angry(entity: &Entity, world_age: i64) -> bool {
+    matches!(entity.metadata.get(&BEE_ANGER_INDEX), Some(EntityDataValue::Long(until)) if *until > world_age)
 }
 
 fn is_silent(entity: &Entity) -> bool {
@@ -453,7 +456,7 @@ impl MobSounds {
             }
             self.lives.insert(entity.id, life);
         }
-        self.tick_bees(bees, sounds);
+        self.tick_bees(bees, scene.world_age, sounds);
     }
 
     fn noises(
@@ -623,13 +626,18 @@ impl MobSounds {
         self.bound.push((entity, sound));
     }
 
-    fn tick_bees(&mut self, mut near: Vec<(f64, &Entity, LiveState)>, sounds: &Sounds) {
+    fn tick_bees(
+        &mut self,
+        mut near: Vec<(f64, &Entity, LiveState)>,
+        world_age: i64,
+        sounds: &Sounds,
+    ) {
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
         near.truncate(MAX_BEES);
         self.bees
             .retain(|id, _| near.iter().any(|(_, entity, _)| entity.id == *id));
         for (_, entity, now) in near {
-            let angry = is_angry(entity);
+            let angry = is_angry(entity, world_age);
             match self.bees.get(&entity.id) {
                 Some(bee) if bee.angry == angry => bee.sound.set(now),
                 _ => {
@@ -649,7 +657,50 @@ impl MobSounds {
 
 #[cfg(test)]
 mod tests {
+    use mako_protocol::v774::entities::{LpVec3, clientbound::SpawnEntity};
+    use mako_protocol::v774::metadata::EntityDataEntry;
+    use mako_protocol::v774::metadata::clientbound::SetEntityData;
+
     use super::*;
+
+    /// The ends the server named and the world's age when the bee was seen, calm or angry
+    /// (`1.21.11-shots-anger`, Oracle run 52362720135).
+    #[test]
+    fn a_bee_is_angry_until_the_time_the_server_names() {
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        world.entities.spawn(&SpawnEntity {
+            entity_id: 1,
+            uuid: 1,
+            kind: 0,
+            position: [0.0; 3],
+            velocity: LpVec3([0.0; 3]),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        for (until, age, angry) in [
+            (-1, 62, false),
+            (5, 96, false),
+            (110, 96, true),
+            (110, 116, false),
+            (1_000_000_000, 186, true),
+        ] {
+            world.entities.apply_metadata(&SetEntityData {
+                entity_id: 1,
+                entries: vec![EntityDataEntry {
+                    index: BEE_ANGER_INDEX,
+                    value: EntityDataValue::Long(until),
+                }],
+            });
+            let bee = world.entities.get(1);
+            assert_eq!(
+                bee.map(|bee| is_angry(bee, age)),
+                Some(angry),
+                "{until} at {age}"
+            );
+        }
+    }
 
     /// Ticks 72 and 75 of `own_mobs` (run 52216255206): three ticks after its last move the bee's
     /// speed starts to fade, until the server sends another.
