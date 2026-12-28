@@ -4586,7 +4586,10 @@ impl EntitiesV774Client {
         }
         if let (Some(state), Some(body)) = (carried_block, model.part_index("body")) {
             let matrix = mako_render::v774::mob_models::carried_block(self.part_mats.0[body]);
-            self.dropped.draw_state(state, matrix, brightness, mesh);
+            // Only the fronts of its sides (`1.21.11-shots-carried/ender_flowers`, oracle run
+            // 52306416297).
+            self.dropped
+                .draw_displayed_state(state, matrix, brightness, mesh);
         }
         for (item, used) in hands.iter_mut().zip(used) {
             // Its texture may still be on the way.

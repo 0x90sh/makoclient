@@ -1357,6 +1357,16 @@ fn push_quads(
     }
 }
 
+/// Where the front of a side looks. The normal of a crossed plane is only the one it is lit by.
+fn front_of(quad: &HeldQuad) -> Vec3 {
+    let [a, b, c, _] = quad.corners.map(Vec3::from);
+    let (across, lit) = ((c - a).cross(b - a), Vec3::from(quad.normal));
+    if across.length_squared() < 1e-12 {
+        return lit;
+    }
+    across * across.dot(lit).signum()
+}
+
 /// [`held_quads`] of the sides that `eye` is not further behind than `sway`, or in front of with a
 /// `facing` of -1.
 fn push_seen_quads(
@@ -1370,7 +1380,8 @@ fn push_seen_quads(
     for quad in &model.quads {
         let normal = (normals * Vec3::from(quad.normal)).normalize_or_zero();
         let corner = matrix.transform_point3(Vec3::from(quad.corners[0]));
-        if normal.dot(eye - corner) * facing < -sway {
+        let front = (normals * front_of(quad)).normalize_or_zero();
+        if front.dot(eye - corner) * facing < -sway {
             continue;
         }
         out.push(MobQuad {
@@ -2281,6 +2292,38 @@ mod tests {
             let mirrored = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
             let seen = normals(mirrored, outside);
             assert_eq!(seen, [Vec3::NEG_X, Vec3::NEG_Y, Vec3::NEG_Z]);
+        }
+    }
+
+    /// A plane of a poppy looks between two sides of the block, but is lit from one along z.
+    #[test]
+    fn a_crossed_plane_shows_the_side_the_camera_is_on() {
+        let camera = mako_render::Camera::new(glam::Vec3::ZERO, 0.0, 0.0);
+        let Some(view) = crate::v774_displays::wide_view(&camera, 1.0) else {
+            return;
+        };
+        let mut plant = boxed([1.0; 3], 0);
+        let mut side = plant.model.quads[0].clone();
+        side.corners = [[0.0, 1.0, 0.0], [1.0, 1.0, 1.0], [1.0, 0.0, 1.0], [0.0; 3]];
+        side.normal = [0.0, 0.0, -1.0];
+        let mut back = side.clone();
+        back.corners.reverse();
+        back.normal = [0.0, 0.0, 1.0];
+        plant.model.quads = vec![side, back];
+        let baked = Baked::new("minecraft:poppy", Some(plant));
+        for (eye, lit) in [
+            (Vec3::new(5.0, 0.5, 1.0), Vec3::NEG_Z),
+            (Vec3::new(1.0, 0.5, 5.0), Vec3::Z),
+            (Vec3::new(-1.0, 0.5, -5.0), Vec3::NEG_Z),
+            (Vec3::new(-5.0, 0.5, -1.0), Vec3::Z),
+        ] {
+            let mut quads = Vec::new();
+            let viewer = Some(Onlooker { eye, view });
+            let item = baked.item.as_ref().unwrap();
+            let sides = Sides::Front;
+            push_quads(&baked, item, Mat4::IDENTITY, sides, viewer, &mut quads);
+            let seen: Vec<_> = quads.iter().map(|quad| quad.normal).collect();
+            assert_eq!(seen, [lit], "{eye}");
         }
     }
 
