@@ -30,7 +30,8 @@ const FIRST_LINE: f32 = 20.0;
 const LINE: f32 = 12.0;
 const LAST_TEXT: f32 = 88.0;
 const LAST_LINE: f32 = 9.0;
-/// Between 214, the longest line in the picture, and 238, where its next word would have fitted.
+/// 109 letters i, each 2 wide, stand in one row, 110 don't, and neither do 73 letters l of 3 (server
+/// stream run 52332569687).
 const WRAP: f32 = 218.0;
 const BUTTON: (f32, f32) = (114.0, 20.0);
 const BUTTON_ROW: f32 = 46.0;
