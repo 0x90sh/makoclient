@@ -66,7 +66,7 @@ impl Queue {
     }
 
     /// The next packet, unless this guest had its share of the tick.
-    pub(super) fn next(&mut self) -> Option<Vec<u8>> {
+    pub(super) fn take_next(&mut self) -> Option<Vec<u8>> {
         if self.spent >= TIME_IN_A_TICK {
             return None;
         }
@@ -148,7 +148,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(50));
         assert!(!sender.is_finished());
         assert_eq!(queue.places.len(), PLACES, "no more than 4 MiB wait");
-        assert!(queue.next().is_some());
+        assert!(queue.take_next().is_some());
         queue.push(vec![0; large]);
         std::thread::sleep(Duration::from_millis(50));
         assert!(!sender.is_finished());
@@ -163,12 +163,12 @@ mod tests {
             entrance.wait(1).unwrap();
             queue.push(vec![0]);
         }
-        assert!(queue.next().is_some());
+        assert!(queue.take_next().is_some());
         queue.spend(TIME_IN_A_TICK);
-        assert!(queue.next().is_none());
+        assert!(queue.take_next().is_none());
         queue.next_tick();
-        assert!(queue.next().is_some() && queue.next().is_some());
-        assert!(queue.next().is_none() && queue.places.is_empty());
+        assert!(queue.take_next().is_some() && queue.take_next().is_some());
+        assert!(queue.take_next().is_none() && queue.places.is_empty());
     }
 
     #[test]

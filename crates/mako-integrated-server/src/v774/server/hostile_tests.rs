@@ -153,8 +153,12 @@ impl Server {
     }
 
     fn guest(&mut self, id: u64, mode: PlayerMode, commands: bool) -> Guest {
+        self.guest_called("Guest", id, mode, commands)
+    }
+
+    fn guest_called(&mut self, name: &str, id: u64, mode: PlayerMode, commands: bool) -> Guest {
         let guest = self.open(id, Guests { mode, commands });
-        self.join(id, "Guest");
+        self.join(id, name);
         assert!(self.playing(id));
         guest
     }
@@ -241,7 +245,7 @@ fn only_a_guest_with_commands_sets_the_difficulty_and_the_mode() {
         let told = server
             .owner
             .try_iter()
-            .any(|payload| packet_id(&payload) == Ok(ChangeDifficulty::ID));
+            .any(|payload| packet_id(&payload).is_ok_and(|id| id == ChangeDifficulty::ID));
         assert_eq!(told, commands);
         let (difficulty, mode) = if commands {
             (Difficulty::Peaceful, PlayerMode::Creative)
@@ -271,7 +275,7 @@ fn a_guest_who_dies_or_looks_on_does_not_end_a_hardcore_world() {
         ..config()
     });
     let _guest = server.guest(GUEST, PlayerMode::Survival, true);
-    let _other = server.guest(3, PlayerMode::Spectator, false);
+    let _other = server.guest_called("Other", 3, PlayerMode::Spectator, false);
     server.send(GUEST, &command("kill"));
     assert!(server.session(GUEST).vitals().dead);
     assert!(!server.state.peers.values().any(Peer::lost));
@@ -305,7 +309,7 @@ fn a_guest_in_adventure_places_nothing() {
 fn one_sleeper_does_not_end_the_night_for_everybody() {
     let mut server = Server::new(config());
     let _guest = server.guest(GUEST, PlayerMode::Survival, false);
-    let _other = server.guest(3, PlayerMode::Spectator, false);
+    let _other = server.guest_called("Other", 3, PlayerMode::Spectator, false);
     let y = server.y;
     server
         .state
@@ -356,7 +360,7 @@ fn a_guest_with_a_broken_packet_leaves() {
     let mut server = Server::new(config());
     let _guest = server.guest(GUEST, PlayerMode::Survival, false);
     server.owner.try_iter().for_each(drop);
-    server.give(GUEST, vec![0x1d, 1, 2, 3]);
+    server.give(GUEST, vec![play_sb::MovePlayerPos::ID as u8, 1, 2, 3]);
     assert!(!server.state.peers.contains_key(&GUEST));
     let told: Vec<i32> = server
         .owner
@@ -465,10 +469,9 @@ impl Hostile {
             2 => "\u{1f600}".repeat(limit / 2),
             3 => {
                 let any = |rng: &mut Rng| char::from_u32(rng.seed() as u32 % 0x11_0000);
-                let chars: String = (0..limit / 2)
+                (0..limit / 2)
                     .map(|_| any(&mut self.rng).unwrap_or('\0'))
-                    .collect();
-                chars
+                    .collect()
             }
             _ => "x\n\0\u{202e}y".chars().cycle().take(limit).collect(),
         }
@@ -844,7 +847,6 @@ fn storm(server: &mut Server, seed: u64, packets: usize) {
         if packet % 200 == 0 {
             assert!(server.answers_the_owner(packet as i64), "packet {packet}");
         }
-        // The owner is killed and sent away by guests with commands, which is theirs to do.
         assert!(server.playing(OWNER));
     }
     assert!(server.answers_the_owner(-1));

@@ -927,7 +927,7 @@ impl State {
         loop {
             let begun = Instant::now();
             let queue = self.peers.get_mut(&id).and_then(|peer| peer.queue.as_mut());
-            let Some(payload) = queue.and_then(Queue::next) else {
+            let Some(payload) = queue.and_then(Queue::take_next) else {
                 return;
             };
             self.packet(id, &payload);
