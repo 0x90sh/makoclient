@@ -940,6 +940,7 @@ fn shades_though_clear(name: &str) -> bool {
             | "trial_spawner"
             | "vault"
             | "chiseled_bookshelf"
+            | "mangrove_roots"
     )
 }
 
