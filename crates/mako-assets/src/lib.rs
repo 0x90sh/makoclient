@@ -6,6 +6,7 @@ mod block_models;
 mod block_tints;
 mod font_glyphs;
 mod install;
+mod item_definitions;
 mod items;
 mod jar_file;
 mod lang;
@@ -43,12 +44,17 @@ pub use font_glyphs::{
     glyph_widths, sheet_code,
 };
 pub use install::{ASSET_INDEX, GAME_VERSION, MISSING_FILES_EXIT_CODE};
+pub use item_definitions::{
+    Facts, ItemDefinitions, Look, MISSING_MODEL, MODEL_LOOK, Place, full_id, is_model_texture,
+    look_parts, missing_texture,
+};
 pub use trim_textures::{dyed_case, paint_trim, read_with_trims, trimmed_case};
 
 pub use block_tints::state_tint;
 pub use items::{
-    ContextDisplays, GuiQuad, HELD_ATLAS, HeldModel, HeldQuad, HeldSprite, HeldTexture, ICON,
-    ItemDisplay, ItemModel, ItemModels, Layer, SpecialItem, TINT_NONE, TINT_STACK, frame_key,
+    ContextDisplays, FINEST, GuiQuad, HELD_ATLAS, HeldModel, HeldQuad, HeldSprite, HeldTexture,
+    ICON, ItemDisplay, ItemModel, ItemModels, Layer, SpecialItem, TINT_NONE, TINT_STACK, fitted,
+    frame_key,
 };
 pub use lang::{LanguageInfo, languages, read_language, read_language_json};
 pub use mips::{MIP_LEVELS, MipRule, MipStrategy, finish_texture};
@@ -354,6 +360,15 @@ fn default_dir(env: &impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
 }
 
 impl VersionJar {
+    /// Leaves the jar as the game ships it until [`Self::put_packs`].
+    pub fn take_packs(&mut self) -> Vec<ResourcePack> {
+        std::mem::take(&mut self.packs)
+    }
+
+    pub fn put_packs(&mut self, packs: Vec<ResourcePack>) {
+        self.packs = packs;
+    }
+
     pub fn with_packs(mut self, packs: Vec<ResourcePack>) -> Self {
         self.packs = packs;
         self

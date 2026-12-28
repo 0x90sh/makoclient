@@ -1,0 +1,35 @@
+{
+ "name": "01_small",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "spectator": true,
+ "cleanup": ["effect clear @p", "time set 6000", "weather clear 1000000", "fillbiome -12 0 -12 12 36 12 minecraft:plains", "kill @e[type=!minecraft:player]"],
+ "start": {"x": 0.5, "y": 4.5, "z": -1.5, "yaw": 0.0, "pitch": -3.0},
+ "blocks": [
+  {"from": [-9, 3, -3], "to": [9, 3, 8], "state": "minecraft:black_concrete"},
+  {"from": [-9, 9, -3], "to": [9, 9, 8], "state": "minecraft:black_concrete"},
+  {"from": [-9, 4, 8], "to": [9, 8, 8], "state": "minecraft:black_concrete"},
+  {"from": [-9, 4, -3], "to": [9, 8, -3], "state": "minecraft:black_concrete"},
+  {"from": [9, 4, -3], "to": [9, 8, 8], "state": "minecraft:black_concrete"},
+  {"from": [-9, 4, -3], "to": [-9, 8, 8], "state": "minecraft:black_concrete"},
+  {"from": [-8, 4, -2], "to": [-8, 8, 7], "state": "minecraft:light[level=15]"},
+  {"from": [-4, 4, 5], "to": [-4, 4, 5], "state": "minecraft:oak_fence"},
+  {"from": [4, 4, 5], "to": [4, 4, 5], "state": "minecraft:oak_fence"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["fillbiome -12 0 -12 12 36 12 minecraft:plains", "time set 6000", "weather clear 1000000"]},
+  {"tick": 100, "commands": ["summon minecraft:item -7.5 4 6.5 {Item:{id:\"minecraft:white_concrete\",count:1},PickupDelay:32767s,Age:-32768s,Tags:[\"phase=0\"]}", "summon minecraft:armor_stand -8.5 4 7.2 {Rotation:[180f,0f]}", "summon minecraft:arrow -7.2 6.5 7.0 {NoGravity:1b,Rotation:[90f,0f]}", "summon minecraft:snowball -7.9 7.4 7.0 {NoGravity:1b,Item:{id:\"minecraft:snowball\",count:1}}", "summon minecraft:item -4.5 4 6.5 {Item:{id:\"minecraft:white_concrete\",count:1},PickupDelay:32767s,Age:-32768s,Tags:[\"phase=0\"]}", "summon minecraft:armor_stand -5.5 4 7.2 {Rotation:[180f,0f]}", "summon minecraft:arrow -4.2 6.5 7.0 {NoGravity:1b,Rotation:[90f,0f]}", "summon minecraft:snowball -4.9 7.4 7.0 {NoGravity:1b,Item:{id:\"minecraft:snowball\",count:1}}", "summon minecraft:item -1.5 4 6.5 {Item:{id:\"minecraft:white_concrete\",count:1},PickupDelay:32767s,Age:-32768s,Tags:[\"phase=0\"]}", "summon minecraft:armor_stand -2.5 4 7.2 {Rotation:[180f,0f]}", "summon minecraft:arrow -1.2 6.5 7.0 {NoGravity:1b,Rotation:[90f,0f]}", "summon minecraft:snowball -1.9 7.4 7.0 {NoGravity:1b,Item:{id:\"minecraft:snowball\",count:1}}", "summon minecraft:item 2.5 4 6.5 {Item:{id:\"minecraft:white_concrete\",count:1},PickupDelay:32767s,Age:-32768s,Tags:[\"phase=0\"]}", "summon minecraft:armor_stand 1.5 4 7.2 {Rotation:[180f,0f]}", "summon minecraft:arrow 2.2 6.5 7.0 {NoGravity:1b,Rotation:[90f,0f]}", "summon minecraft:snowball 2.9 7.4 7.0 {NoGravity:1b,Item:{id:\"minecraft:snowball\",count:1}}", "summon minecraft:item 5.5 4 6.5 {Item:{id:\"minecraft:white_concrete\",count:1},PickupDelay:32767s,Age:-32768s,Tags:[\"phase=0\"]}", "summon minecraft:armor_stand 4.5 4 7.2 {Rotation:[180f,0f]}", "summon minecraft:arrow 5.2 6.5 7.0 {NoGravity:1b,Rotation:[90f,0f]}", "summon minecraft:snowball 5.9 7.4 7.0 {NoGravity:1b,Item:{id:\"minecraft:snowball\",count:1}}", "summon minecraft:item 8.5 4 6.5 {Item:{id:\"minecraft:white_concrete\",count:1},PickupDelay:32767s,Age:-32768s,Tags:[\"phase=0\"]}", "summon minecraft:armor_stand 7.5 4 7.2 {Rotation:[180f,0f]}", "summon minecraft:arrow 8.2 6.5 7.0 {NoGravity:1b,Rotation:[90f,0f]}", "summon minecraft:snowball 8.9 7.4 7.0 {NoGravity:1b,Item:{id:\"minecraft:snowball\",count:1}}", "summon minecraft:pig -7.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],leash:[I;-4,4,5]}", "summon minecraft:pig 1.5 4 4.5 {NoAI:1b,Silent:1b,Rotation:[90f,0f],leash:[I;4,4,5]}"]},
+  {"tick": 120, "commands": ["particle minecraft:item{item:\"minecraft:white_concrete\"} -7.5 7.6 6.5 0.05 0.05 0 0 20 force", "particle minecraft:item{item:\"minecraft:white_concrete\"} -4.5 7.6 6.5 0.05 0.05 0 0 20 force", "particle minecraft:item{item:\"minecraft:white_concrete\"} -1.5 7.6 6.5 0.05 0.05 0 0 20 force", "particle minecraft:item{item:\"minecraft:white_concrete\"} 2.5 7.6 6.5 0.05 0.05 0 0 20 force", "particle minecraft:item{item:\"minecraft:white_concrete\"} 5.5 7.6 6.5 0.05 0.05 0 0 20 force", "particle minecraft:item{item:\"minecraft:white_concrete\"} 8.5 7.6 6.5 0.05 0.05 0 0 20 force", "particle minecraft:block{block_state:\"minecraft:white_concrete\"} -7.5 6.0 6.5 0.05 0.05 0 0 20 force", "particle minecraft:block{block_state:\"minecraft:white_concrete\"} -4.5 6.0 6.5 0.05 0.05 0 0 20 force", "particle minecraft:block{block_state:\"minecraft:white_concrete\"} -1.5 6.0 6.5 0.05 0.05 0 0 20 force", "particle minecraft:block{block_state:\"minecraft:white_concrete\"} 2.5 6.0 6.5 0.05 0.05 0 0 20 force", "particle minecraft:block{block_state:\"minecraft:white_concrete\"} 5.5 6.0 6.5 0.05 0.05 0 0 20 force", "particle minecraft:block{block_state:\"minecraft:white_concrete\"} 8.5 6.0 6.5 0.05 0.05 0 0 20 force"]},
+  {"tick": 123, "commands": ["kill @e[type=!minecraft:player]"]}
+ ],
+ "steps": [
+  {"ticks": 100, "keys": "", "f1": true, "yaw": 0.0, "pitch": -3.0},
+  {"ticks": 20, "keys": "", "yaw": 0.0, "pitch": -3.0, "screenshot": "a"},
+  {"ticks": 3, "keys": "", "yaw": 0.0, "pitch": -3.0, "screenshot": "b"},
+  {"ticks": 4, "keys": "", "yaw": 0.0, "pitch": -3.0}
+ ]
+}
