@@ -30,15 +30,15 @@
     "keys": "WRJ"
    },
    {
-    "tick": 330,
+    "tick": 380,
     "keys": ""
    },
    {
-    "tick": 360,
+    "tick": 410,
     "keys": "W"
    },
    {
-    "tick": 400,
+    "tick": 450,
     "keys": ""
    }
   ]
@@ -74,15 +74,103 @@
     "keys": "WRJ"
    },
    {
-    "tick": 330,
+    "tick": 380,
     "keys": ""
    },
    {
-    "tick": 360,
+    "tick": 410,
     "keys": "W"
    },
    {
-    "tick": 400,
+    "tick": 450,
+    "keys": ""
+   }
+  ]
+ },
+ {
+  "name": "rotate_2",
+  "stage": "play",
+  "end_ticks": 3000,
+  "track": true,
+  "input": [
+   {
+    "tick": 1,
+    "keys": ""
+   },
+   {
+    "tick": 120,
+    "keys": "W"
+   },
+   {
+    "tick": 170,
+    "keys": ""
+   },
+   {
+    "tick": 200,
+    "keys": "WR"
+   },
+   {
+    "tick": 250,
+    "keys": ""
+   },
+   {
+    "tick": 280,
+    "keys": "WRJ"
+   },
+   {
+    "tick": 380,
+    "keys": ""
+   },
+   {
+    "tick": 410,
+    "keys": "W"
+   },
+   {
+    "tick": 450,
+    "keys": ""
+   }
+  ]
+ },
+ {
+  "name": "rotate_3",
+  "stage": "play",
+  "end_ticks": 3000,
+  "track": true,
+  "input": [
+   {
+    "tick": 1,
+    "keys": ""
+   },
+   {
+    "tick": 120,
+    "keys": "W"
+   },
+   {
+    "tick": 170,
+    "keys": ""
+   },
+   {
+    "tick": 200,
+    "keys": "WR"
+   },
+   {
+    "tick": 250,
+    "keys": ""
+   },
+   {
+    "tick": 280,
+    "keys": "WRJ"
+   },
+   {
+    "tick": 380,
+    "keys": ""
+   },
+   {
+    "tick": 410,
+    "keys": "W"
+   },
+   {
+    "tick": 450,
     "keys": ""
    }
   ]

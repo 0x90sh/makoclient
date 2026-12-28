@@ -19,28 +19,37 @@ import threading
 import time
 
 START = "tp {name} -100.5 67.0 -100.5 90 0"
-# Seconds after the first move of the client. The keys: standing to 6 s, walking 6 to 8.5, sprinting 10 to 12.5,
-# sprinting and jumping 14 to 16.5, and walking without any turn from 18 to 20 as a control.
+# When, by what the client itself sends: seconds after its first move, or after it pressed or released the key forward
+# for the nth time (walking, sprinting, sprinting and jumping, and walking without any turn as a control).
 TIMELINE = [
-    (1.0, "start", START),
-    (3.0, "stand", "rotate {name} 90 -20"),
-    (3.7, "stand", "rotate {name} ~30 ~10"),
-    (4.4, "stand", "rotate {name} -30 10"),
-    (5.2, "start", START),
-    (7.0, "walk", "rotate {name} 0 15"),
-    (7.5, "walk", "rotate {name} ~-45 ~5"),
-    (8.0, "walk", "rotate {name} 100 -5"),
-    (9.2, "start", START),
-    (11.0, "sprint", "rotate {name} 45 10"),
-    (11.5, "sprint", "rotate {name} ~20 ~-15"),
-    (12.0, "sprint", "rotate {name} 135 5"),
-    (13.2, "start", START),
-    (15.0, "jump", "rotate {name} 30 0"),
-    (15.5, "jump", "rotate {name} ~60 ~25"),
-    (16.0, "jump", "rotate {name} -90 -30"),
-    (17.2, "start", START),
-    (21.0, "control", "time query daytime"),
+    ("move", 0, 1.0, "start", START),
+    ("move", 0, 3.0, "stand", "rotate {name} 90 -20"),
+    ("move", 0, 3.7, "stand", "rotate {name} ~30 ~10"),
+    ("move", 0, 4.4, "stand", "rotate {name} -30 10"),
+    ("move", 0, 5.1, "start", START),
+    ("press", 1, 1.0, "walk", "rotate {name} 0 15"),
+    ("press", 1, 1.5, "walk", "rotate {name} ~-45 ~5"),
+    ("press", 1, 2.0, "walk", "rotate {name} 100 -5"),
+    ("release", 1, 0.7, "start", START),
+    ("press", 2, 1.0, "sprint", "rotate {name} 45 10"),
+    ("press", 2, 1.5, "sprint", "rotate {name} ~20 ~-15"),
+    ("press", 2, 2.0, "sprint", "rotate {name} 135 5"),
+    ("release", 2, 0.7, "start", START),
+    ("press", 3, 1.0, "jump", "rotate {name} 30 0"),
+    ("press", 3, 1.45, "jump", "rotate {name} ~60 ~25"),
+    ("press", 3, 1.9, "jump", "rotate {name} -90 -30"),
+    ("press", 3, 2.35, "jump", "rotate {name} 0 0"),
+    ("press", 3, 2.8, "jump", "rotate {name} ~90 ~10"),
+    ("press", 3, 3.25, "jump", "rotate {name} 180 0"),
+    ("press", 3, 3.7, "jump", "rotate {name} ~-45 ~0"),
+    ("press", 3, 4.15, "jump", "rotate {name} 90 0"),
+    ("release", 3, 0.7, "start", START),
+    ("press", 4, 3.0, "control", "time query daytime"),
 ]
+FORWARD = 0x01
+LOOK, INPUT, TICK_END = 0x1F, 0x2A, 0x0C
+# As far apart as our client's two looks of one tick were in the first comparison.
+APART = 0.035
 LONGEST = 80
 
 
@@ -68,8 +77,12 @@ def rcon(port, password, commands):
 
 
 class Join:
-    def __init__(self, client):
+    def __init__(self, client, mode):
         self.client = client
+        self.mode = mode
+        self.held = b""
+        self.edges = {"press": [], "release": []}
+        self.forward = False
         self.server = socket.create_connection(("127.0.0.1", args.server))
         self.start = time.monotonic()
         self.events = []
@@ -88,7 +101,7 @@ class Join:
         while True:
             try:
                 data = source.recv(65536)
-                if data:
+                if data and (way == "in" or self.mode == "plain"):
                     target.sendall(data)
             except OSError:
                 data = b""
@@ -100,7 +113,11 @@ class Join:
                 size, body = varint_at(buffer, 0)
                 if size is None or len(buffer) < body + size:
                     break
-                self.note(at, way, buffer[body:body + size])
+                packet = buffer[body:body + size]
+                if way == "out" and self.mode != "plain":
+                    self.shape(target, buffer[:body + size], packet)
+                    at = round((time.monotonic() - self.start) * 1000, 1)
+                self.note(at, way, packet)
                 buffer = buffer[body + size:]
         self.over.set()
         for sock in (source, target):
@@ -108,6 +125,27 @@ class Join:
                 sock.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
+
+    def shape(self, target, whole, packet):
+        """`burst` sends everything of a tick at once, `spread` waits after a look that is off the ground."""
+        playing = self.state["out"] == "play"
+        self.held += whole
+        if self.mode == "burst" and playing and packet[0] != TICK_END:
+            return
+        try:
+            target.sendall(self.held)
+        except OSError:
+            pass
+        self.held = b""
+        if self.mode == "spread" and playing and packet[0] == LOOK and not packet[-1] & 1:
+            time.sleep(APART)
+
+    def after(self, event, count):
+        """The time of the event; None when the client is gone first."""
+        while event != "move" and len(self.edges[event]) < count:
+            if self.over.wait(0.005):
+                return None
+        return self.begin if event == "move" else self.edges[event][count - 1]
 
     def note(self, at, way, packet):
         kind, body = varint_at(packet, 0)
@@ -127,6 +165,9 @@ class Join:
         if state != "play":
             return
         self.events.append([at, way, kind, len(data), data[:LONGEST].hex()])
+        if way == "out" and kind == INPUT and bool(data[0] & FORWARD) != self.forward:
+            self.forward = not self.forward
+            self.edges["press" if self.forward else "release"].append(time.monotonic())
         if way == "out" and kind in (0x1D, 0x1E, 0x1F, 0x20):
             self.moved.set()
 
@@ -143,13 +184,13 @@ for name in ("--listen", "--server", "--rcon"):
 for name in ("--out", "--password", "--log", "--client"):
     parser.add_argument(name, required=True)
 parser.add_argument("--command")
-parser.add_argument("--rounds", type=int, default=2)
+parser.add_argument("--modes", default="plain,plain")
 args = parser.parse_args()
 
 listener = socket.create_server(("127.0.0.1", args.listen))
 listener.settimeout(900)
 joins, seen = [], flags(0)[1]
-for number in range(args.rounds):
+for number, mode in enumerate(args.modes.split(",")):
     process = subprocess.Popen(shlex.split(args.command)) if args.command else None
     try:
         client, _ = listener.accept()
@@ -157,14 +198,15 @@ for number in range(args.rounds):
         print("nobody came")
         break
     listener.settimeout(240)
-    join = Join(client)
+    join = Join(client, mode)
     join.run()
     join.moved.wait(60)
-    begin = time.monotonic()
+    join.begin = time.monotonic()
     answers = []
     before = 0
-    for at, phase, command in TIMELINE:
-        if join.over.wait(max(0.0, begin + at - time.monotonic())):
+    for event, count, at, phase, command in TIMELINE:
+        begin = join.after(event, count)
+        if begin is None or join.over.wait(max(0.0, begin + at - time.monotonic())):
             break
         lines, _ = flags(seen)
         if answers:
@@ -184,8 +226,8 @@ for number in range(args.rounds):
     lines, seen = flags(seen)
     if answers:
         answers[-1]["flags"] = lines[before:]
-    joins.append({"client": args.client, "name": join.name, "answers": answers, "flags": lines, "events": join.events})
-    print("==", args.client, "round", number, "flags", len(lines), flush=True)
+    joins.append({"client": args.client, "mode": mode, "name": join.name, "answers": answers, "flags": lines, "events": join.events})
+    print("==", args.client, mode, "round", number, "flags", len(lines), flush=True)
     for answer in answers:
         print("  ", answer["phase"], "|", answer["command"], "|", answer["answer"], "|", len(answer["flags"]), flush=True)
         for line in answer["flags"]:
