@@ -614,38 +614,33 @@ impl ShulkerTurn<'_> {
         let (x, y, z) = (p[0] - 8.0, p[1] - 8.0, p[2] - 8.0);
         let (x, y, z) = match self.0 {
             "down" => (x, -y, -z),
-            "north" => (x, z, -y),
+            "north" => (-x, -z, -y),
             "south" => (x, -z, y),
-            "east" => (y, -x, z),
-            "west" => (-y, x, z),
+            "east" => (y, -z, -x),
+            "west" => (-y, -z, x),
             _ => (x, y, z),
         };
         [x + 8.0, y + 8.0, z + 8.0]
     }
 
     fn direction(&self, d: u8) -> u8 {
-        match (self.0, d) {
-            ("down", UP) => DOWN,
-            ("down", DOWN) => UP,
-            ("down", NORTH) => SOUTH,
-            ("down", SOUTH) => NORTH,
-            ("north", UP) => NORTH,
-            ("north", DOWN) => SOUTH,
-            ("north", NORTH) => DOWN,
-            ("north", SOUTH) => UP,
-            ("south", UP) => SOUTH,
-            ("south", DOWN) => NORTH,
-            ("south", NORTH) => UP,
-            ("south", SOUTH) => DOWN,
-            ("east", UP) => EAST,
-            ("east", DOWN) => WEST,
-            ("east", EAST) => DOWN,
-            ("east", WEST) => UP,
-            ("west", UP) => WEST,
-            ("west", DOWN) => EAST,
-            ("west", EAST) => UP,
-            ("west", WEST) => DOWN,
-            _ => d,
+        let mut toward = [8.0; 3];
+        let (axis, step) = match d {
+            UP => (1, 1.0),
+            DOWN => (1, -1.0),
+            SOUTH => (2, 1.0),
+            NORTH => (2, -1.0),
+            EAST => (0, 1.0),
+            _ => (0, -1.0),
+        };
+        toward[axis] += step;
+        match self.point(toward).map(|v| v as i32 - 8) {
+            [_, 1, _] => UP,
+            [_, -1, _] => DOWN,
+            [_, _, 1] => SOUTH,
+            [_, _, -1] => NORTH,
+            [1, ..] => EAST,
+            _ => WEST,
         }
     }
 }
@@ -1435,7 +1430,7 @@ fn bed(head: bool) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
             min,
             max,
             UP,
-            map([u + d, v + d, u + d + w, v + d + 16.0], X, false, Z, true),
+            map([u + d, v + d, u + d + w, v + d + 16.0], X, true, Z, true),
         ),
         face(
             min,
@@ -1463,7 +1458,7 @@ fn bed(head: bool) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
                     [u + d + w, v, u + d + 2.0 * w, v + d]
                 },
                 X,
-                !head,
+                true,
                 Y,
                 false,
             ),
@@ -1472,12 +1467,6 @@ fn bed(head: bool) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
             min,
             max,
             WEST,
-            map([u, v + d, u + d, v + d + 16.0], Y, false, Z, true),
-        ),
-        face(
-            min,
-            max,
-            EAST,
             map(
                 [u + d + w, v + d, u + 2.0 * d + w, v + d + 16.0],
                 Y,
@@ -1486,20 +1475,23 @@ fn bed(head: bool) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
                 true,
             ),
         ),
+        face(
+            min,
+            max,
+            EAST,
+            map([u, v + d, u + d, v + d + 16.0], Y, false, Z, true),
+        ),
     ];
-    // The two legs at the outer corners.
-    let (leg_u, leg_v) = if head { (50.0, 6.0) } else { (50.0, 0.0) };
-    let leg_z = if head { 13.0 } else { 0.0 };
-    for (index, x) in [0.0, 13.0].into_iter().enumerate() {
-        let leg_v = if index == 0 { leg_v } else { leg_v + 12.0 };
-        quads.extend(model_box(
-            [x, 0.0, leg_z],
-            leg_u,
-            leg_v,
-            BED_LEG,
-            BED_LEG,
-            BED_LEG,
-        ));
+    // The two legs at the outer corners. Each has its own part of the texture and its front turned
+    // with the corner it stands in, from the south-west one round the bed.
+    let legs = if head {
+        [(18.0, 0), (6.0, 3)]
+    } else {
+        [(0.0, 2), (12.0, 1)]
+    };
+    for (leg_v, turns) in legs {
+        let leg = model_box([0.0, 0.0, 13.0], 50.0, leg_v, BED_LEG, BED_LEG, BED_LEG);
+        quads.extend(leg.into_iter().map(|quad| turn(quad, turns)));
     }
     (quads, vec![[[0.0, 0.0, 0.0], [16.0, BED_TOP, 16.0]]])
 }
@@ -1712,6 +1704,33 @@ mod tests {
             let shape = shape_of(name, &props(&[("facing", facing), ("type", half)])).unwrap();
             let [x, z, far_x, far_z] = outline;
             assert_eq!(shape.boxes, vec![[[x, 0.0, z], [far_x, 14.0, far_z]]]);
+        }
+    }
+
+    /// Which way the lid's picture lies in the real client: its right and its lower edge in the world, for
+    /// each facing (`02_boxes` in `1.21.11-shots-block-pack`, run 52210774408).
+    #[test]
+    fn a_shulker_box_is_turned_like_the_real_one() {
+        for (facing, right, down) in [
+            ("up", [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+            ("down", [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]),
+            ("north", [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0]),
+            ("south", [1.0, 0.0, 0.0], [0.0, -1.0, 0.0]),
+            ("east", [0.0, 0.0, -1.0], [0.0, -1.0, 0.0]),
+            ("west", [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]),
+        ] {
+            let turn = ShulkerTurn(facing);
+            let middle = turn.point([8.0; 3]);
+            let along = |p: [f32; 3]| {
+                let to = turn.point(p);
+                [0, 1, 2].map(|axis| to[axis] - middle[axis])
+            };
+            assert_eq!(along([9.0, 8.0, 8.0]), right, "{facing}");
+            assert_eq!(along([8.0, 8.0, 9.0]), down, "{facing}");
+            let named = [DOWN, UP, NORTH, SOUTH, WEST, EAST];
+            let faces = ["down", "up", "north", "south", "west", "east"];
+            let at = faces.iter().position(|face| *face == facing).unwrap();
+            assert_eq!(turn.direction(UP), named[at], "{facing}");
         }
     }
 
