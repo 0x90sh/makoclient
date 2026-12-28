@@ -1200,7 +1200,8 @@ pub struct Game {
     cracks: v774_overlay::Cracks,
     /// Game ticks since the window opened, which the fire overlay animates by.
     fire_clock: f32,
-    /// Seconds the item glint has scrolled (the oracle's pinned clock in a shot).
+    /// Seconds the item glint and the wall of the world border have scrolled (the oracle's pinned
+    /// clock in a shot).
     glint_seconds: f32,
     weather: Weather,
     server_hud: ServerHud,
@@ -1716,6 +1717,10 @@ fn vignette_next(current: f32, eye_light: u8, dt: f32) -> f32 {
     let follow = 1.0 - 0.99f32.powf(dt * 20.0);
     current + (target - current) * follow
 }
+
+/// Shot harness value (scenario key `harness_border_seconds`), the bits of a float: how far the clock
+/// of the border's texture is ahead of the glint's, which the real client starts at another time.
+pub static SHOT_BORDER_SECONDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// The world border as it is drawn `partial` of a tick after the last one.
 fn border_view(
@@ -8320,7 +8325,10 @@ impl Game {
                 &self.world.ui.border,
                 partial,
                 self.render_distance,
-                self.opened.elapsed().as_secs_f64(),
+                f64::from(self.glint_seconds)
+                    + f64::from(f32::from_bits(
+                        SHOT_BORDER_SECONDS.load(std::sync::atomic::Ordering::Relaxed),
+                    )),
             )));
             // The panorama blurs itself; the scene blur would draw the world over it.
             let screen_look =

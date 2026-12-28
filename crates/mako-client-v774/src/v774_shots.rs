@@ -1857,6 +1857,12 @@ impl Shots {
                     crate::v774_game::entities::SHOT_TICK_CLOCK
                         .store(true, std::sync::atomic::Ordering::Relaxed);
                 }
+                if let Some(seconds) = json["harness_border_seconds"].as_f64() {
+                    crate::v774_game::SHOT_BORDER_SECONDS.store(
+                        (seconds as f32).to_bits(),
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
+                }
                 if normal_world {
                     crate::v774_game::entities::SHOT_SKY_LIFT
                         .store(-Y_SHIFT, std::sync::atomic::Ordering::Relaxed);

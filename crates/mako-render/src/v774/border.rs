@@ -18,6 +18,9 @@ pub const GROWS: [u8; 3] = [64, 255, 128];
 /// Blocks a tile of the texture covers, and the seconds in which it moves by one.
 const TILE: f64 = 2.0;
 const SCROLL_SECONDS: f64 = 3.0;
+/// How many tiles the texture lies further down than sideways: 0.69 in 72 pictures of two runs, with
+/// the eye at -108 to -88, at 8, 12 and 16 chunks.
+const DOWN: f64 = 0.692;
 /// How far the wall goes up and down from the eye. In the real client it goes on for more than
 /// 1700 blocks.
 const HEIGHT: f64 = 2048.0;
@@ -74,7 +77,7 @@ impl BorderView {
         let origin = origin.as_dvec3();
         let moved = (self.seconds / SCROLL_SECONDS).rem_euclid(1.0);
         let [low, high] = [eye.y - HEIGHT, eye.y + HEIGHT];
-        let bottom = (moved - low / TILE).rem_euclid(1.0);
+        let bottom = (moved + DOWN - low / TILE).rem_euclid(1.0);
         let top = bottom - (high - low) / TILE;
         sides.map(|(along_z, at, distance, back)| {
             let (eye, first, last) = if along_z {
