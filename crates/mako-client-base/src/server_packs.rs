@@ -422,7 +422,11 @@ impl Flow {
                 steps.push(Step::Reply(id, LOADED));
             } else {
                 let offer = self.entries.remove(i).offer;
-                self.refuse(&offer, FAILED_RELOAD, &mut steps);
+                steps.push(Step::Reply(id, FAILED_RELOAD));
+                // Not recorded: what the real client does without a required pack it cannot load.
+                if offer.forced {
+                    steps.push(Step::Disconnect(REQUIRED_DISCONNECT.into()));
+                }
             }
         }
         steps
