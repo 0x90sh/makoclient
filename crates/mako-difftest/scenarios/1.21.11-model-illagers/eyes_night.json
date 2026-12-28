@@ -1,0 +1,86 @@
+{
+ "name": "eyes_night",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -6
+   ],
+   "to": [
+    24,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 18000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:spider -6.0 4 6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],Tags:[\"m\",\"k0\"],active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],NoGravity:1b}",
+    "summon minecraft:spider -6.0 6.5 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"m\",\"k0\"],active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],NoGravity:1b}",
+    "summon minecraft:cave_spider -3.8 4 6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],Tags:[\"m\",\"k1\"],active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],NoGravity:1b}",
+    "summon minecraft:cave_spider -3.8 6.5 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"m\",\"k1\"],active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],NoGravity:1b}",
+    "summon minecraft:enderman -1.5999999999999996 4 6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],Tags:[\"m\",\"k2\"],active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],NoGravity:1b}",
+    "summon minecraft:enderman -1.5999999999999996 6.5 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"m\",\"k2\"],active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],NoGravity:1b}",
+    "summon minecraft:phantom 0.6000000000000005 4 6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],Tags:[\"m\",\"k3\"],active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],NoGravity:1b}",
+    "summon minecraft:phantom 0.6000000000000005 6.5 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"m\",\"k3\"],active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],NoGravity:1b}",
+    "summon minecraft:creaking 2.8000000000000007 4 6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],Tags:[\"m\",\"k4\"],active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],NoGravity:1b}",
+    "summon minecraft:creaking 2.8000000000000007 6.5 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"m\",\"k4\"],active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],NoGravity:1b}",
+    "summon minecraft:breeze 5.0 4 6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],Tags:[\"m\",\"k5\"],active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],NoGravity:1b}",
+    "summon minecraft:breeze 5.0 6.5 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"m\",\"k5\"],active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 12,
+   "entity_data": [
+    {
+     "tag": "k4",
+     "index": 17,
+     "value": "true"
+    }
+   ]
+  },
+  {
+   "tick": 20,
+   "entity_data": [
+    {
+     "tag": "k4",
+     "index": 17,
+     "value": "true"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

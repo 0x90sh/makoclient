@@ -1,0 +1,109 @@
+{
+ "name": "cd_ride_husk",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -6
+   ],
+   "to": [
+    24,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "server_mount": {
+    "name": "minecraft:camel_husk",
+    "x": 0.5,
+    "y": 4.0,
+    "z": 0.5,
+    "yaw": 0.0,
+    "saddled": true,
+    "tamed": true
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "f5": 1,
+   "screenshot": "idle"
+  },
+  {
+   "ticks": 10,
+   "keys": "J"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "d4"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "d10"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "d20"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "d30"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "d40"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "d64"
+  },
+  {
+   "ticks": 10,
+   "keys": "J"
+  },
+  {
+   "ticks": 3,
+   "keys": "F"
+  },
+  {
+   "ticks": 50,
+   "keys": "F",
+   "screenshot": "walk"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
