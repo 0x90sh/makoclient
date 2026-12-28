@@ -16,6 +16,10 @@ pub type ReadFn<'a> = dyn FnMut(&str) -> Option<Vec<u8>> + 'a;
 const MAX_DEPTH: u32 = 8;
 const MAX_PROVIDERS: usize = 512;
 const MAX_HEX_BYTES: u64 = 64 * 1024 * 1024;
+/// The largest font JSON file that is read. The game's own have a few KiB.
+const MAX_JSON_BYTES: usize = 4 * 1024 * 1024;
+/// The most bytes of font JSON files that loading one font may read out of the packs.
+pub const MAX_FONT_JSON_BYTES: usize = 64 * 1024 * 1024;
 /// The most font files one font may pull in through references.
 const MAX_FONT_FILES: usize = 1024;
 /// The most bytes the pictures and `.hex` files of one font may take: the files as they are read,
@@ -93,8 +97,13 @@ fn first_char(value: &serde_json::Value) -> Option<char> {
 /// One font file out of the same file of several resource packs, given bottom to top. The real
 /// client looks for a character in the top pack's providers first and keeps the ones below
 /// (`1.21.11-pack-screen`, frame `words_pause`: a pack with two letters changes only those).
+/// A file that is too large is left out.
 pub fn merge_layers(layers: &[Vec<u8>]) -> Option<Vec<u8>> {
-    if let [only] = layers {
+    let layers: Vec<&Vec<u8>> = layers
+        .iter()
+        .filter(|layer| layer.len() <= MAX_JSON_BYTES)
+        .collect();
+    if let [only] = layers[..] {
         return Some(only.clone());
     }
     let mut providers = Vec::new();
@@ -1160,6 +1169,14 @@ mod tests {
         };
         assert!(McFont::load_font("test:default", &mut read, FilterOptions::default()).is_none());
         assert_eq!(reads, MAX_FONT_FILES);
+    }
+
+    #[test]
+    fn a_font_file_that_is_too_large_is_left_out() {
+        let game = br#"{"providers":[{"type":"space","advances":{"a":4}}]}"#.to_vec();
+        let huge = vec![b' '; MAX_JSON_BYTES + 1];
+        assert_eq!(merge_layers(&[game.clone(), huge.clone()]), Some(game));
+        assert_eq!(merge_layers(&[huge]), None);
     }
 
     #[test]

@@ -2404,10 +2404,15 @@ fn load_text_font(
         .and_then(|index| dir.asset_store(&index))
         .ok()
         .map(|store| store.with_packs(packs.to_vec()));
+    let mut json_left = mako_render::mc_font::MAX_FONT_JSON_BYTES;
     let mut read = |path: &str| -> Option<Vec<u8>> {
         let name = path.strip_prefix("assets/");
         let from_store = |name: Option<&str>| store.as_ref()?.read(name?).ok();
         if path.ends_with(".json") {
+            // A pack may name the same large file again and again.
+            if json_left == 0 {
+                return None;
+            }
             // Every pack's font file adds to the ones below it. Both lists end with the same
             // packs; the asset index comes first when it has the file itself.
             let assets = store
@@ -2416,6 +2421,8 @@ fn load_text_font(
                 .and_then(|(store, name)| store.read_layers(name).ok())
                 .unwrap_or_default();
             let own = jar.read_layers(path).unwrap_or_default();
+            let read: usize = own.iter().chain(&assets).map(Vec::len).sum();
+            json_left = json_left.saturating_sub(read);
             let layers = if own.len() > assets.len() {
                 own
             } else {
