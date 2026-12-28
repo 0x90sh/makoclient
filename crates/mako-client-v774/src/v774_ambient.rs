@@ -1281,16 +1281,21 @@ mod tests {
     #[test]
     fn lava_pops_and_bubbles_only_under_air() {
         let (mut world, registry) = world();
-        world.set_block(8, 64, 8, 4);
+        let cells = || (-2..=2).flat_map(|x| (-2..=2).map(move |z| [x, 0, z]));
+        for [x, _, z] in cells() {
+            world.set_block(8 + x, 64, 8 + z, 4);
+        }
         let ticks = 40_000;
         let (_, noises) = sampled(&world, &registry, [8.5, 64.0, 8.5], ticks);
         let count = |event| noises.iter().filter(|noise| noise.event == event).count() as f64;
-        let all = picks([0; 3]) * f64::from(ticks);
+        let all = cells().map(picks).sum::<f64>() * f64::from(ticks);
         for (event, share) in [("block.lava.pop", 0.01), ("block.lava.ambient", 0.005)] {
             let got = count(event) / all;
-            assert!((got - share).abs() < share * 0.15, "{event}: {got}");
+            assert!((got - share).abs() < share * 0.1, "{event}: {got}");
         }
-        world.set_block(8, 65, 8, 3);
+        for [x, _, z] in cells() {
+            world.set_block(8 + x, 65, 8 + z, 3);
+        }
         let (_, noises) = sampled(&world, &registry, [8.5, 64.0, 8.5], ticks);
         assert!(noises.is_empty(), "{noises:?}");
     }
