@@ -428,6 +428,20 @@ pub fn eye_fraction(name: &str) -> f32 {
     }
 }
 
+/// The same for a baby, or a small armour stand, measured at the look arrows of F3+B, which start at
+/// the eyes. Twenty more kinds have the grown-up's share (oracle runs 52183482172 and 52184276685,
+/// `1.21.11-shots-hitbox-moving/eyes_*`).
+pub fn baby_eye_fraction(name: &str) -> f32 {
+    match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "armor_stand" => 1.0,
+        "zombie" | "zombie_villager" | "husk" | "drowned" => 0.93 / 0.975,
+        "piglin" | "zombified_piglin" => 0.97 / 0.975,
+        "cow" | "mooshroom" => 0.665 / 0.7,
+        "chicken" | "fox" => 0.85,
+        _ => eye_fraction(name),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

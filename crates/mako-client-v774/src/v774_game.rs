@@ -6210,48 +6210,12 @@ impl Game {
                 forward: self.view_cam.forward(),
                 per_pixel: 2.0 * (self.view_cam.fov_y / 2.0).tan() / height,
             };
-            // Reduced Debug Info hides both at once and gives them back when it ends.
-            let hitboxes = self.debug.hitboxes && !reduced_debug;
+            // Reduced Debug Info hides these and the hitboxes at once and gives them back when it ends.
             if self.debug.chunk_borders && !reduced_debug {
                 let dimension = &self.world.dimension;
                 let ceiling = dimension.min_y.saturating_add_unsigned(dimension.height);
                 let feet = self.local.position();
                 v774_debug_world::chunk_borders(boxes, &lines, feet, dimension.min_y, ceiling);
-            }
-            if hitboxes {
-                let eye = self.view_cam.eye();
-                let own = self
-                    .entities
-                    .own_shown()
-                    .map(|entity| v774_debug_world::Boxed {
-                        kind: "minecraft:player",
-                        entity,
-                        feet: self.local.feet(),
-                        hanging: None,
-                    });
-                let own_id = self.local.entity_id();
-                let others = self.world.entities.iter().filter_map(|entity| {
-                    let kind = self.world.entity_name(entity.id)?;
-                    let hanging = Hanging::of(kind, &self.world.registries, entity);
-                    let feet = hanging.map_or(entity.position, |hanging| hanging.place);
-                    let away = DVec3::from_array(feet).distance(eye);
-                    let drawn = entity.id != own_id && self.entities.watched != Some(entity.id);
-                    let range = self.entities.draw_reach(&self.world, entity, kind);
-                    let info = self.world.players.get(entity.uuid);
-                    let spectator = info.is_some_and(|info| info.game_mode == 3);
-                    (drawn && v774_debug_world::box_shown(entity, spectator, away, range)).then(
-                        || v774_debug_world::Boxed {
-                            kind,
-                            entity,
-                            feet,
-                            hanging,
-                        },
-                    )
-                });
-                // A spectator is invisible to everybody, the own body too.
-                let spectator = self.local.game_mode() == 3;
-                let own = own.filter(|own| !own.entity.is_invisible() && !spectator);
-                v774_debug_world::hitboxes(boxes, &lines, own.into_iter().chain(others));
             }
             for (slot, image) in self.entities.drain_uploads() {
                 gfx.renderer.write_entity_v774_texture(
@@ -6648,6 +6612,43 @@ impl Game {
                 swing: self.hand.swing_progress(left != left_handed),
             });
             self.entities.fill(&scene, gfx.renderer.entities_v774_mut());
+            if self.debug.hitboxes && !reduced_debug {
+                let scale = self.local.scale_attribute_id();
+                let own_id = self.local.entity_id();
+                let others = self.world.entities.iter().filter_map(|entity| {
+                    let kind = self.world.entity_name(entity.id)?;
+                    let drawn = entity.id != own_id && self.entities.watched != Some(entity.id);
+                    let hanging = Hanging::of(kind, &self.world.registries, entity);
+                    let mut pose = self.entities.stance(kind, entity);
+                    if let Some(hanging) = hanging {
+                        pose.feet = hanging.place;
+                    }
+                    let near = self.entities.in_reach(&scene, entity, kind, pose.feet);
+                    let info = self.world.players.get(entity.uuid);
+                    let spectator = info.is_some_and(|info| info.game_mode == 3);
+                    let shown = near && v774_debug_world::box_shown(entity, spectator);
+                    (drawn && shown).then(|| v774_debug_world::Boxed {
+                        kind,
+                        entity,
+                        pose,
+                        hanging,
+                    })
+                });
+                // A spectator is invisible to everybody, the own body too.
+                let spectator = self.local.game_mode() == 3;
+                let own = self
+                    .entities
+                    .own_shown()
+                    .filter(|(own, _)| !own.is_invisible() && !spectator)
+                    .map(|(entity, pose)| v774_debug_world::Boxed {
+                        kind: "minecraft:player",
+                        entity,
+                        pose,
+                        hanging: None,
+                    });
+                let shown = own.into_iter().chain(others);
+                v774_debug_world::hitboxes(gfx.renderer.boxes_mut(), &lines, scale, shown);
+            }
             let partial = (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0);
             let view = glam::Mat3::from_rotation_y(self.view_cam.yaw)
                 * glam::Mat3::from_rotation_x(self.view_cam.pitch);

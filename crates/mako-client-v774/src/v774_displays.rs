@@ -192,6 +192,11 @@ impl Interpolator {
         glide.at(clock)
     }
 
+    /// Where display `id` is this frame, `None` for one that was not drawn.
+    pub fn drawn_at(&self, id: i32) -> Option<Placement> {
+        self.glides.get(&id).map(|glide| glide.at(self.clock))
+    }
+
     /// The transformation display `id` is drawn with this frame.
     pub fn current(&mut self, id: i32, base: &display::DisplayBase) -> Transformation {
         let (state, clock) = self.aim(id, base);

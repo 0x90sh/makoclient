@@ -1567,6 +1567,24 @@ impl OwnPlayer {
     }
 }
 
+/// Where an entity is drawn this frame and where it looks.
+#[derive(Debug, Clone, Copy)]
+pub struct Stance {
+    pub feet: [f64; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+}
+
+impl From<mako_world_v774::EntityPose> for Stance {
+    fn from(pose: mako_world_v774::EntityPose) -> Self {
+        Self {
+            feet: pose.position,
+            yaw: pose.body_yaw + pose.head_yaw,
+            pitch: pose.pitch,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct EntitiesV774Client {
     kinds: ById<Kind>,
@@ -1734,9 +1752,14 @@ pub struct EntityScene<'a> {
 }
 
 impl EntityScene<'_> {
+    /// How far entities are drawn.
+    fn reach(&self) -> f32 {
+        self.render_distance as f32 * 16.0 + DISTANCE_MARGIN
+    }
+
     /// What the camera sees, and how far entities are drawn.
     fn view(&self) -> (Frustum, f32) {
-        let max_distance = self.render_distance as f32 * 16.0 + DISTANCE_MARGIN;
+        let max_distance = self.reach();
         let view_proj =
             self.camera
                 .relative_view_proj_reaching(self.aspect, Mat4::IDENTITY, max_distance);
@@ -2627,9 +2650,68 @@ impl EntitiesV774Client {
     }
 
     /// The own body while it is drawn (third person).
-    pub fn own_shown(&self) -> Option<&mako_world_v774::Entity> {
+    pub fn own_shown(&self) -> Option<(&mako_world_v774::Entity, Stance)> {
         let shown = self.own.active && self.own.shown;
-        shown.then(|| self.own.store.get(self.own.id)).flatten()
+        let entity = shown.then(|| self.own.store.get(self.own.id)).flatten()?;
+        Some((entity, self.own.pose()?.into()))
+    }
+
+    /// Where `entity` was drawn by the last [`Self::fill`] and where it looked. An interaction has no
+    /// body and stands at once where the server puts it (`others`, oracle run 52182350751).
+    pub fn stance(&self, kind: &str, entity: &mako_world_v774::Entity) -> Stance {
+        let id = entity.id;
+        // Only what lives has a head; the server turns the others by their own yaw.
+        let living = mako_world_v774::sizes::is_living(kind);
+        let still = Stance {
+            feet: entity.position,
+            yaw: if living { entity.head_yaw } else { entity.yaw },
+            pitch: entity.pitch,
+        };
+        if kind == "minecraft:interaction" {
+            return still;
+        }
+        if let Some((_, pose)) = self.projectiles.sample(id) {
+            return Stance {
+                feet: pose.position,
+                yaw: pose.yaw,
+                pitch: pose.pitch,
+            };
+        }
+        if let Some(feet) = self.shot_objects.place(id) {
+            return Stance { feet, ..still };
+        }
+        if let Some((feet, _)) = self.falling.sample(entity) {
+            return Stance { feet, ..still };
+        }
+        if let Some(at) = self.display_motion.drawn_at(id) {
+            return Stance {
+                feet: at.position.to_array(),
+                yaw: at.yaw,
+                pitch: at.pitch,
+            };
+        }
+        let Some(pose) = self.motions.sample(id) else {
+            return still;
+        };
+        let own = self.motions.sample_yaw(id).filter(|_| !living);
+        Stance {
+            yaw: own.unwrap_or(pose.body_yaw + pose.head_yaw),
+            ..pose.into()
+        }
+    }
+
+    /// Whether the body of `entity` with its feet at `feet` is near enough to be drawn.
+    pub fn in_reach(
+        &self,
+        scene: &EntityScene<'_>,
+        entity: &mako_world_v774::Entity,
+        name: &str,
+        feet: [f64; 3],
+    ) -> bool {
+        let eye = scene.camera.eye();
+        let away = |at: [f64; 3]| DVec3::from_array(at).distance(eye);
+        away(scene.world.place_of(entity)) < self.draw_reach(scene.world, entity, name)
+            && away(feet) <= f64::from(scene.reach())
     }
 
     /// How far away the real client still draws this entity.
@@ -4675,6 +4757,34 @@ mod tests {
         assert!(r > 0.0 && g == 0.0 && b == 0.0, "{:?}", red[0].color);
     }
 
+    /// A box ends where its body ends: at the range of the entity's size and at the render distance.
+    #[test]
+    fn a_box_is_in_reach_only_with_its_body() {
+        let world = world_with_entities();
+        let client = EntitiesV774Client::default();
+        let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), 0.0, 0.0);
+        let mut zombie = world.entities.get(1).unwrap().clone();
+        let mut near = |server: f64, drawn: f64, render_distance| {
+            let scene = EntityScene {
+                world: &world,
+                camera: &camera,
+                aspect: 16.0 / 9.0,
+                dt: 0.05,
+                local_id: 99,
+                viewer: Viewer::default(),
+                render_distance,
+                water: None,
+            };
+            zombie.position = [server, 64.0, 0.0];
+            client.in_reach(&scene, &zombie, "minecraft:zombie", [drawn, 64.0, 0.0])
+        };
+        assert!(near(40.0, 40.0, 2));
+        assert!(!near(55.0, 55.0, 2), "beyond two chunks and the margin");
+        assert!(near(55.0, 55.0, 8));
+        assert!(!near(80.0, 80.0, 8), "beyond the range of its size");
+        assert!(!near(80.0, 60.0, 8) && !near(40.0, 50.0, 2), "either place");
+    }
+
     #[test]
     fn the_entity_distance_option_draws_fewer_or_more_entities() {
         let mut world = world_with_entities();
@@ -4953,6 +5063,57 @@ mod tests {
             mesh.quad_count(),
             mob_model("minecraft:zombie").unwrap().quad_count(),
         )
+    }
+
+    /// A player walks 0.2 blocks a tick (`walk`, oracle run 52181329928): the box goes with the
+    /// body, not ahead to the place the server gave last.
+    #[test]
+    fn the_box_stands_where_the_body_is_drawn() {
+        let mut store = mako_world_v774::entities::EntityStore::new();
+        store.spawn(&mako_protocol::v774::entities::clientbound::SpawnEntity {
+            entity_id: 1,
+            uuid: 1,
+            kind: 0,
+            position: [0.0; 3],
+            velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        let mut client = EntitiesV774Client::default();
+        for tick in 1..=6 {
+            store.place(1, [0.2 * f64::from(tick), 0.0, 0.0], 0.0);
+            client.motions.track_rules(&store, |_| {
+                mako_world_v774::motion_rules("minecraft:player")
+            });
+            client.motions.advance(0.05, &store);
+        }
+        client.motions.advance(0.0125, &store);
+        let entity = store.get(1).unwrap();
+        let (server, shown) = (
+            entity.position[0],
+            client.stance("minecraft:player", entity).feet[0],
+        );
+        assert_eq!(shown, client.motions.sample(1).unwrap().position[0]);
+        assert!(server - shown > 0.2, "{server} {shown}");
+        client.motions.advance(0.0125, &store);
+        assert!(client.stance("minecraft:player", entity).feet[0] > shown);
+        assert_eq!(
+            client.stance("minecraft:interaction", entity).feet[0],
+            server
+        );
+
+        // A boat has no head: its arrow goes with its own yaw (`vehicles`, `others`).
+        for _ in 0..8 {
+            store.place(1, [1.2, 0.0, 0.0], 90.0);
+            client.motions.advance(0.05, &store);
+        }
+        let entity = store.get(1).unwrap();
+        for kind in ["minecraft:oak_boat", "minecraft:interaction"] {
+            assert_eq!(client.stance(kind, entity).yaw.rem_euclid(360.0), 90.0);
+        }
+        assert_eq!(client.stance("minecraft:player", entity).yaw, 0.0);
     }
 
     #[test]
