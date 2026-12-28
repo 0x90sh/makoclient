@@ -76,7 +76,7 @@ fn rail_lean(view: Option<&mako_physics_v774::WorldCollider<'_>>, at: [f64; 3], 
 #[derive(Default)]
 pub struct Passive {
     rowing: FxHashMap<i32, Rowing>,
-    textures: Textures,
+    pub(super) textures: Textures,
     models: ById<Option<&'static PModel>>,
     /// The mount of each rider this frame.
     riders: FxHashMap<i32, i32>,
@@ -486,7 +486,8 @@ impl EntitiesV774Client {
                 textures.want_dissolved(age, rank);
             }
         }
-        textures.load(read);
+        self.want_fine_cells();
+        self.passive.textures.load(read);
     }
 
     /// Loads the textures of the mobs again, from the packs the game has now.
@@ -997,6 +998,51 @@ mod tests {
                 textures.get(path).unwrap().size,
                 file.map(|side| side / shrunk)
             );
+        }
+    }
+
+    /// The finer copies for the mobs with cells of their own get what room is left, and no more.
+    #[test]
+    fn finer_copies_take_no_mob_its_body() {
+        let all = all_textures();
+        let copies: Vec<String> = (0..150).map(|n| format!("zombie {n}")).collect();
+        let sizes: FxHashMap<&str, [u32; 2]> =
+            all.iter().map(|&(path, size)| (path, size)).collect();
+        let mut textures = Textures::default();
+        let mut last = 0;
+        // Everything is in view, then only the copies are, then all of it again.
+        for frame in 0..2400 {
+            textures.begin();
+            let bodies = !(900..1500).contains(&frame);
+            if bodies {
+                for (i, &(path, size)) in all.iter().enumerate() {
+                    textures.want(path, size, (i * i) as u32);
+                }
+            }
+            for (i, path) in copies.iter().enumerate() {
+                textures.want_copy(path, [64, 64], (i * i) as u32);
+            }
+            textures.load(&mut |path| {
+                last = frame;
+                Some(match sizes.get(path) {
+                    Some(size) => flat(size.map(|side| side * 2)),
+                    None => flat([256, 256]),
+                })
+            });
+            if bodies && (frame == 899 || frame > 1520) {
+                let lost = all.iter().filter(|(path, _)| textures.get(path).is_none());
+                assert_eq!(lost.count(), 0, "frame {frame}");
+            }
+            if frame == 899 || frame == 2399 {
+                assert!(last < frame - 50, "still reading in frame {last}");
+            }
+            if frame == 1499 {
+                let there = copies.iter().filter(|path| textures.copy(path).is_some());
+                // 28 have room in the pack's size, 112 in half of it. The near ones get the first.
+                let there = there.count();
+                assert!((29..=112).contains(&there), "{there}");
+                assert_eq!(textures.copy(&copies[0]).unwrap().scale, [4.0, 4.0]);
+            }
         }
     }
 }

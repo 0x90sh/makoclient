@@ -7,6 +7,7 @@ mod custom_armour;
 pub(super) mod dropped;
 mod end_crystal;
 pub(crate) mod falling;
+pub mod fine_cells;
 mod fishing;
 pub(super) mod hanging;
 pub mod head_icons;
@@ -1640,6 +1641,7 @@ pub struct EntitiesV774Client {
     custom_armour: custom_armour::CustomArmour,
     /// The swing of the own cape in step with the walk, in degrees.
     own_cape_step: f32,
+    fine: fine_cells::FineCells,
     passive: passive::Passive,
     pub motions: Motions,
     /// The entity the camera sits in, which is not drawn.
@@ -2996,6 +2998,8 @@ impl EntitiesV774Client {
                 continue;
             };
             mesh.set_light_tint(None);
+            let away = DVec3::from_array(entity.position).distance_squared(viewpoint);
+            mesh.set_near(away as u32);
             let range = self.draw_range;
             let extent = self
                 .extents
