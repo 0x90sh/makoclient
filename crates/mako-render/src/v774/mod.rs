@@ -24,6 +24,7 @@ pub mod hanging;
 pub mod leash;
 pub mod mesher;
 pub mod mob_models;
+pub mod mob_view;
 pub mod models;
 pub mod outline_edges;
 pub mod passing_elder;

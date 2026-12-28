@@ -39,6 +39,7 @@ use crate::particles::{ParticleBatch, ParticleRenderer};
 use crate::queue_gate::{Gate, GatedQueue, SpinWait, Writes};
 use crate::render_scale::{self, ScaledScene, UpscalePipeline};
 use crate::v774::end_flash::{EndFlash, FlashRenderer};
+use crate::v774::mob_view::{MobEyes, MobView};
 
 mod handover;
 
@@ -178,6 +179,8 @@ pub struct Renderer {
     motion_pipeline: Deferred<MotionPipeline>,
     /// The history holds the frame before this one, not one from before a menu.
     motion_running: bool,
+    mob_eyes: Option<MobEyes>,
+    mob_view: Option<MobView>,
     v774: bool,
     shader_frame: Option<ShaderFrame>,
     shaders: Option<ShaderPipeline>,
@@ -1249,6 +1252,8 @@ impl Renderer {
             motion_blur: None,
             motion_pipeline,
             motion_running: false,
+            mob_eyes: None,
+            mob_view: None,
             v774: false,
             shader_frame: None,
             shaders: None,
@@ -1611,6 +1616,11 @@ impl Renderer {
             && self
                 .entity_renderer
                 .set_gui_region(&self.queue, x, y, image)
+    }
+
+    /// The mob through whose eyes the world is seen (1.21.11), if its view is not the usual one.
+    pub fn set_mob_eyes(&mut self, eyes: Option<MobEyes>) {
+        self.mob_eyes = eyes;
     }
 
     pub fn set_motion_blur(&mut self, weight: Option<f32>) {
@@ -2691,9 +2701,20 @@ impl Renderer {
             }
             None
         };
+        let mob_eyes = self.mob_eyes.filter(|_| !self.backdrop_active());
+        let size = self.size();
+        if self
+            .mob_view
+            .as_ref()
+            .map(|view| view.is_for(mob_eyes, size))
+            != Some(true)
+        {
+            self.mob_view =
+                mob_eyes.map(|eyes| MobView::new(&self.device, self.config.format, size, eyes));
+        }
         let motion = self
             .motion_weight
-            .filter(|_| blur.is_none() && !self.backdrop_active());
+            .filter(|_| blur.is_none() && mob_eyes.is_none() && !self.backdrop_active());
         // A menu only pauses it: building its pipeline again made the frame after the menu late.
         let paused = self.motion_weight.is_some() && !self.backdrop_active();
         match motion {
@@ -2715,11 +2736,13 @@ impl Renderer {
             None => self.motion_blur = None,
         }
         let motion_target = self.motion_blur.as_ref().filter(|_| motion.is_some());
-        let scene_view = match (motion_target, blur) {
+        let shown_view = match (motion_target, blur) {
             (Some(motion), _) => motion.scene.as_ref().unwrap_or(view),
             (None, Some(blur)) => &blur.scene,
             (None, None) => view,
         };
+        let mob_view = self.mob_view.as_ref();
+        let scene_view = mob_view.map_or(shown_view, |mob| &mob.scene);
         let scaled = self.scaled.as_ref();
         let scene_size = scaled.map_or((self.config.width, self.config.height), ScaledScene::size);
         let (unshaded_view, world_depth) = match scaled {
@@ -3075,6 +3098,7 @@ impl Renderer {
         let preview_target = (self.config.width, self.config.height);
         let merge_overlay = blur.is_none()
             && motion.is_none()
+            && mob_eyes.is_none()
             && scaled.is_none()
             && !glowing
             && shader_scene.is_none()
@@ -3401,6 +3425,7 @@ impl Renderer {
             .upscaler
             .as_ref()
             .filter(|_| scaled.is_some() && motion.is_none() && blur.is_none())
+            .filter(|_| mob_eyes.is_none())
             .filter(|_| !self.backdrop_active());
         if let Some(scaled) = scaled
             && !motion_reads_scaled
@@ -3409,6 +3434,9 @@ impl Renderer {
         {
             scaled.draw(&mut encoder, scene_view);
         }
+        if let Some(mob) = &self.mob_view {
+            mob.draw(&mut encoder, shown_view);
+        }
         // The HUD under a menu is part of what the full screen blur blurs.
         let hud_under_blur =
             full_blur && blur.is_some() && !gui_layer && self.ui_renderer.has_blur_split();
@@ -3416,7 +3444,7 @@ impl Renderer {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("hud under blur"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: scene_view,
+                    view: shown_view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -3428,7 +3456,11 @@ impl Renderer {
             });
             self.ui_renderer.draw_under_blur(&mut pass);
         }
-        let post = shaded || motion.is_some() || self.backdrop_active() || blur.is_some();
+        let post = shaded
+            || motion.is_some()
+            || mob_eyes.is_some()
+            || self.backdrop_active()
+            || blur.is_some();
 
         if let (Some(motion), Some(weight)) = (&mut self.motion_blur, motion) {
             let weight = if self.motion_running { weight } else { 0.0 };
@@ -4545,6 +4577,70 @@ mod tests {
         renderer.set_shaders(None);
         assert!(renderer.shaders.is_none());
         assert!(renderer.capture(&camera).is_ok());
+    }
+
+    #[test]
+    fn the_eyes_of_a_mob_see_with_every_other_post_pass() {
+        let Some(mut renderer) = test_renderer(wgpu::Backends::NOOP) else {
+            panic!("no noop renderer");
+        };
+        let camera = Camera::new(Vec3::new(0.0, 65.6, 0.0), 0.3, 0.1);
+        for eyes in [MobEyes::Creeper, MobEyes::Spider, MobEyes::Enderman] {
+            for (scale, motion, blur) in [
+                (100, false, false),
+                (100, true, false),
+                (100, false, true),
+                (50, true, false),
+                (50, false, true),
+            ] {
+                renderer.set_mob_eyes(Some(eyes));
+                renderer.set_render_scale(scale);
+                renderer.set_motion_blur(motion.then_some(0.5));
+                renderer.set_background_blur(blur);
+                assert!(renderer.capture(&camera).is_ok());
+                assert!(renderer.mob_view.is_some());
+            }
+        }
+        renderer.resize(80, 40);
+        assert!(renderer.capture(&camera).is_ok());
+        renderer.set_mob_eyes(None);
+        assert!(renderer.capture(&camera).is_ok());
+        assert!(renderer.mob_view.is_none());
+    }
+
+    #[test]
+    #[ignore = "needs a graphics adapter"]
+    fn the_eyes_of_a_mob_show_the_recorded_colours() {
+        let Some(mut renderer) = test_renderer(wgpu::Backends::VULKAN) else {
+            panic!("no Vulkan adapter");
+        };
+        let camera = Camera::new(Vec3::new(0.0, 65.6, 0.0), 0.3, 0.1);
+        let mut shot = |eyes| {
+            renderer.set_mob_eyes(eyes);
+            match renderer.capture(&camera) {
+                Ok(image) => image.rgba,
+                Err(error) => panic!("{error}"),
+            }
+        };
+        let plain = shot(None);
+        let turned = shot(Some(MobEyes::Enderman));
+        for (plain, turned) in plain.chunks(4).zip(turned.chunks(4)) {
+            for (plain, turned) in plain.iter().zip(turned).take(3) {
+                let real = 204.0 - 0.6 * f32::from(*plain);
+                assert!((real - f32::from(*turned)).abs() <= 1.0, "{plain} {turned}");
+            }
+        }
+        let green = shot(Some(MobEyes::Creeper));
+        for pixel in green.chunks(4) {
+            let step = f32::from(pixel[1]) / 19.2;
+            assert_eq!((pixel[0], pixel[2]), (0, 0));
+            assert!(
+                pixel[1] == 255 || (step - step.round()).abs() < 0.03,
+                "{pixel:?}"
+            );
+        }
+        assert_ne!(shot(Some(MobEyes::Spider)), plain);
+        assert_eq!(shot(None), plain);
     }
 
     #[test]

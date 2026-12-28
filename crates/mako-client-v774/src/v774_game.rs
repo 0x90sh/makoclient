@@ -42,6 +42,7 @@ use mako_render::screen_overlay::{
 use mako_render::v774::biome_tint;
 use mako_render::v774::end_flash::{self, EndFlash};
 use mako_render::v774::fog::{END_COLOR, FogMedium, Sight, rain_range};
+use mako_render::v774::mob_view::MobEyes;
 use mako_render::v774::sky_light::{DimensionLight, sky_darkening};
 use mako_render::v774::{GlintClock, MesherV774, ModelSetV774, TintKind, tint_rgb};
 use mako_render::{
@@ -6447,6 +6448,12 @@ impl Game {
             );
             gfx.renderer
                 .set_view_warp(self.hurt_view.eye(tilt) * distorted);
+            let watched = self.watched.as_ref().filter(|_| first_person);
+            let eyes = watched
+                .and_then(Watched::entity)
+                .and_then(|id| self.world.entity_name(id))
+                .and_then(MobEyes::of);
+            gfx.renderer.set_mob_eyes(eyes);
             let glow = if portal > 0.0 {
                 0.0
             } else {

@@ -4658,6 +4658,21 @@ impl Shots {
                     passengers: vec![rider],
                 }));
             }
+            // `spectate @e[tag=x,limit=1] @p` puts the camera into the entity, `spectate` takes it out.
+            ("spectate", target) => {
+                let tag = target
+                    .split("tag=")
+                    .nth(1)
+                    .and_then(|t| t.split([',', ']']).next());
+                let seen = tag.map(|tag| {
+                    self.summoned
+                        .iter()
+                        .find(|(.., tags)| tags.iter().any(|t| t == tag))
+                        .map(|(id, ..)| *id)
+                        .context("spectate: no summoned entity with that tag")
+                });
+                out.push(PlayEvent::Camera(seen.transpose()?.unwrap_or(player_id)));
+            }
             // Back to the start: the player fell while the world loaded, before it could hover.
             ("harness_start", _) => {
                 let [x, y, z] = self.start.position;
