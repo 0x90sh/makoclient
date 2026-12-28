@@ -1,0 +1,74 @@
+{
+ "name": "cx_sand_thin",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -20,
+    0,
+    -20
+   ],
+   "to": [
+    20,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -20,
+    4,
+    -20
+   ],
+   "to": [
+    20,
+    18,
+    20
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -19,
+    3,
+    -19
+   ],
+   "to": [
+    19,
+    3,
+    19
+   ],
+   "state": "minecraft:sand"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 1500
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamerule random_tick_speed 0",
+    "gamerule fire_spread_radius_around_player 0"
+   ]
+  }
+ ],
+ "loose": true,
+ "settle": 30,
+ "cleanup": [
+  "gamerule random_tick_speed 3",
+  "gamerule fire_spread_radius_around_player 128",
+  "time set 6000",
+  "kill @e[type=!minecraft:player]"
+ ]
+}

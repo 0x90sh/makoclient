@@ -1,0 +1,165 @@
+{
+ "name": "cx_moss",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -20
+   ],
+   "to": [
+    20,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -20,
+    4,
+    -20
+   ],
+   "to": [
+    20,
+    18,
+    20
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -10,
+    1,
+    -10
+   ],
+   "to": [
+    10,
+    2,
+    10
+   ],
+   "state": "minecraft:pale_oak_wood"
+  },
+  {
+   "from": [
+    -10,
+    0,
+    -10
+   ],
+   "to": [
+    10,
+    0,
+    0
+   ],
+   "state": "minecraft:pale_hanging_moss[tip=false]"
+  },
+  {
+   "from": [
+    -10,
+    0,
+    1
+   ],
+   "to": [
+    10,
+    0,
+    10
+   ],
+   "state": "minecraft:pale_hanging_moss[tip=true]"
+  },
+  {
+   "from": [
+    -10,
+    -1,
+    -10
+   ],
+   "to": [
+    10,
+    -1,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    -3,
+    -10
+   ],
+   "to": [
+    10,
+    -2,
+    0
+   ],
+   "state": "minecraft:pale_oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -10,
+    -3,
+    1
+   ],
+   "to": [
+    10,
+    -2,
+    10
+   ],
+   "state": "minecraft:pale_moss_block"
+  },
+  {
+   "from": [
+    -10,
+    -4,
+    -10
+   ],
+   "to": [
+    10,
+    -4,
+    10
+   ],
+   "state": "minecraft:pale_hanging_moss[tip=true]"
+  },
+  {
+   "from": [
+    -10,
+    -6,
+    -10
+   ],
+   "to": [
+    10,
+    -5,
+    10
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 3000
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamerule random_tick_speed 0",
+    "gamerule fire_spread_radius_around_player 0"
+   ]
+  }
+ ],
+ "loose": true,
+ "settle": 30,
+ "cleanup": [
+  "gamerule random_tick_speed 3",
+  "gamerule fire_spread_radius_around_player 128",
+  "time set 6000",
+  "kill @e[type=!minecraft:player]"
+ ]
+}

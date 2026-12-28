@@ -1,0 +1,119 @@
+{
+ "name": "cx_fireflies",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -20,
+    0,
+    -20
+   ],
+   "to": [
+    20,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -20,
+    4,
+    -20
+   ],
+   "to": [
+    20,
+    18,
+    20
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -9,
+    3,
+    -9
+   ],
+   "to": [
+    9,
+    3,
+    9
+   ],
+   "state": "minecraft:grass_block"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    -9
+   ],
+   "to": [
+    9,
+    4,
+    9
+   ],
+   "state": "minecraft:firefly_bush"
+  },
+  {
+   "from": [
+    -9,
+    8,
+    -9
+   ],
+   "to": [
+    -1,
+    8,
+    9
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    1,
+    8,
+    -9
+   ],
+   "to": [
+    9,
+    8,
+    9
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 900
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamerule random_tick_speed 0",
+    "gamerule fire_spread_radius_around_player 0"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "time set 18000"
+   ]
+  }
+ ],
+ "loose": true,
+ "settle": 30,
+ "cleanup": [
+  "gamerule random_tick_speed 3",
+  "gamerule fire_spread_radius_around_player 128",
+  "time set 6000",
+  "kill @e[type=!minecraft:player]"
+ ]
+}
