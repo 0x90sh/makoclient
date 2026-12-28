@@ -1,0 +1,55 @@
+{
+ "name": "screen_sign",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 90.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:oak_sign"
+  }
+ ],
+ "events": [
+  {
+   "tick": 8,
+   "harness_sign": {
+    "pos": [
+     0,
+     4,
+     0
+    ],
+    "front": true
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": "V"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "sign"
+  }
+ ]
+}
