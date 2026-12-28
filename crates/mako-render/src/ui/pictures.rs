@@ -15,6 +15,10 @@ const FINE_WIDTH: u32 = 4096;
 /// 256 MiB. What is too much for that is made smaller, all pictures alike.
 const MAX_FINE_ROWS: u32 = 16_384;
 
+/// The most pieces one sprite may be drawn in. Our own limit, against packs whose tiles are next to
+/// nothing: a sprite that would need more has its middle stretched.
+const MOST_PIECES: f32 = 4096.0;
+
 /// How a sprite fills a place that is not of its own size (`gui.scaling` in its `.mcmeta`).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum Scaling {
@@ -373,6 +377,14 @@ impl Pictures {
     }
 }
 
+/// How many pieces one side has when what is between the borders is repeated.
+fn piece_count(length: f32, nominal: f32, borders: [f32; 2]) -> f32 {
+    let [first, last] = borders.map(|border| border.min(length / 2.0));
+    let (room, inner) = (length - first - last, nominal - first - last);
+    let repeated = room > 0.0 && inner > 0.0;
+    2.0 + if repeated { (room / inner).ceil() } else { 0.0 }
+}
+
 /// The pieces of one side: where each starts and how long it is, on the screen and in the sprite.
 fn pieces(length: f32, nominal: f32, [first, last]: [f32; 2], stretch: bool) -> Vec<[f32; 4]> {
     // Borders that do not fit take half of the place each.
@@ -446,8 +458,11 @@ impl Ui {
         if [w, h] == nominal {
             return self.sprite_part(x, y, w, h, src, tint);
         }
-        let columns = pieces(w, nominal[0], [borders[0], borders[2]], stretch);
-        let rows = pieces(h, nominal[1], [borders[1], borders[3]], stretch);
+        let (across, down) = ([borders[0], borders[2]], [borders[1], borders[3]]);
+        let count = piece_count(w, nominal[0], across) * piece_count(h, nominal[1], down);
+        let stretch = stretch || count > MOST_PIECES;
+        let columns = pieces(w, nominal[0], across, stretch);
+        let rows = pieces(h, nominal[1], down, stretch);
         let (wide, high) = (src[2] / nominal[0], src[3] / nominal[1]);
         for [dy, dh, sv, sh] in rows {
             for &[dx, dw, su, sw] in &columns {
@@ -611,6 +626,39 @@ mod tests {
             assert_eq!(length, taken);
             assert_eq!(from, if to < 28.0 { to } else { to + 32.0 });
         }
+    }
+
+    /// Without a limit the first never ends: its middle is 0.00000095 wide, and adding that to the
+    /// 2.9 that are filled after three million pieces changes nothing. The second is a tile of one
+    /// pixel over a 4K screen, 8.3 million pieces in every frame.
+    #[test]
+    fn tiles_that_are_next_to_nothing_are_stretched() {
+        let white = [1.0; 4];
+        let sprite = [0.0, 0.0, 10.0, 10.0];
+        let draw = |scaling: Scaling, w: f32, h: f32| {
+            let mut ui = Ui::new();
+            ui.begin(3840, 2160, 1.0);
+            ui.fitted_sprite((0.0, 0.0, w, h), sprite, scaling, white);
+            ui.quads.len()
+        };
+        let slices = |width: f32, height: f32, border: [f32; 4]| Scaling::NineSlice {
+            width,
+            height,
+            border,
+            stretch_inner: false,
+        };
+        let thin = slices(10.0, 10.0, [5.0, 0.0, 4.999_999, 0.0]);
+        assert_eq!(draw(thin, 200.0, 10.0), 3, "two borders and the middle");
+        let flat = slices(10.0, 10.0, [0.0, 5.0, 0.0, 4.999_999]);
+        assert_eq!(draw(flat, 10.0, 200.0), 3);
+        let tile = Scaling::Tile {
+            width: 1.0,
+            height: 1.0,
+        };
+        assert_eq!(draw(tile, 3840.0, 2160.0), 1);
+        // As many as may be, and one row more.
+        assert_eq!(draw(tile, 62.0, 62.0), 62 * 62);
+        assert_eq!(draw(tile, 62.0, 63.0), 1);
     }
 
     #[test]

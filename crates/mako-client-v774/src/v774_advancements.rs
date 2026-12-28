@@ -623,16 +623,6 @@ impl Advancements {
             self.draw_tiles(ui, textures, area, root, scroll);
             self.draw_tree(ui, textures, area, base, root, cursor);
             self.step_fade();
-            if self.fade > 0.0 {
-                ui.rect(
-                    area.x,
-                    area.y,
-                    area.w,
-                    area.h,
-                    rgba(0x000000, self.fade),
-                    0.0,
-                );
-            }
         } else {
             ui.rect(area.x, area.y, area.w, area.h, rgb(0), 0.0);
             let cx = area.x + area.w / 2.0;
@@ -688,6 +678,12 @@ impl Advancements {
             done.contains(cursor),
             0xffffff,
         );
+        // Over the window: a pack's picture of it may fill the area, and gets darker there too
+        // (`advancements_tabs-adv` with pack c, run 52212135877).
+        if scroll.is_some() && self.fade > 0.0 {
+            let shade = rgba(0x000000, self.fade);
+            ui.rect(area.x, area.y, area.w, area.h, shade, 0.0);
+        }
         if let (Some(i), Some(scroll)) = (self.hover_node, scroll) {
             if self.hover.as_ref().map(|h| h.node) != Some(i) {
                 self.hover = Some(self.tooltip(ui, i, lang));
