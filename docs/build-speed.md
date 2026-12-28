@@ -144,3 +144,62 @@ crate. `cape_catalog` and `catalog_icons` stay in the shell because they need `m
 `mako-sysmem`'s `lower()` skip a thread that is already nicer than the target: the test
 `a_thread_can_lower_itself` failed only under `nice -n 10` (pve-cargo) because raising a priority needs
 `CAP_SYS_NICE`; it was never flaky and passes on CI.
+
+# Release codegen: speed of the shipped builds
+
+Everything above is about how long a build takes. This part is about how fast the result is.
+
+## State (2026-12-27)
+
+- Release profile: fat LTO, one codegen unit, `panic = "abort"`.
+- AVX2 (`mako-client-v3`, `-C target-cpu=x86-64-v3`) and PGO exist in `tools/build-client-fast.py`. The `Dev build`
+  workflow built both on Linux and Windows (run 47020219298). Releases use the repository variables
+  `MAKO_RELEASE_V3`, `MAKO_RELEASE_PGO` and, for Linux ARM64, `MAKO_RELEASE_PGO_ARM64`; all unset means off. Neither
+  switch has been measured on real hardware.
+- The normal x86-64 binary stays baseline, so it starts on CPUs without AVX2. The launcher takes the v3 file only
+  when the CPU has every v3 feature.
+
+**Before turning PGO on for releases:** training is `--benchmark` only, which is 1.8.9 rendering and the integrated
+server. The 1.21.11 game and network decode are not in the profile, so LLVM treats them as cold. The build passes
+`-pgso=false` so that cold code is not optimised for size, but calls that never ran are still inlined less than
+without PGO. Measure 1.21.11 with and without PGO first, or add a 1.21.11 run to `TRAINING_RUNS`.
+`--benchmark --game-version 1.21.11` exists, but two things are missing for that:
+
+- Files: the PGO jobs fetch only the 1.8.9 game. The run needs the 1.21.11 client jar
+  (`MAKO_GAME_VERSION=1.21.11 tools/fetch-minecraft-files.sh`) and `blocks.json`, `items.json` and `registries.json`
+  in `versions/1.21.11/reports`, which Mojang's data generator makes with Java 21 from the server jar. Only
+  `shot-scenarios.yml` does that today.
+- A result: the 1.21.11 run prints its frame times and writes no `--result` file, which `train()` waits for.
+
+## Float maths
+
+Game logic must give the same bits in every build. rustc never fuses `a * b + c` by itself, also when the target has
+FMA (v3, ARM64). Never add `-C llvm-args=-fp-contract=fast` or similar. glam fuses inside its matrix code only with its
+`fast-math` feature, which `deny.toml` forbids. Run `mako-difftest` on a v3 build before the first release.
+
+## Targets
+
+| Target | CPU baseline | Why not higher |
+|---|---|---|
+| x86-64 Linux, Windows | x86-64 (plus the optional v3 binary) | old CPUs must start |
+| ARM64 Linux | ARMv8.0 (rustc default, atomics pick LSE at run time) | Raspberry Pi 4 (Cortex-A72) is ARMv8.0 |
+| ARM64 Windows | rustc default | first-generation Windows ARM chips are ARMv8.0 |
+| Apple Silicon | `apple-m1` (rustc default for `aarch64-apple-darwin`) | already the oldest Apple Silicon Mac |
+| Intel Mac | rustc default (`penryn`) | old Macs; a v3 file is possible later but not worth a third build of the universal app |
+
+## BOLT: not now
+
+BOLT reorders the finished Linux binary from a second profile. It helps programs that are limited by instruction
+fetch; a game frame here spends much of its time in the driver and in data loops, and PGO with fat LTO already lays
+out hot code. It would need `-C link-arg=-Wl,--emit-relocs`, an `llvm-bolt` on the Ubuntu 22.04 runners, a second
+training run, checking that the Tauri bundler and crash backtraces survive, and it does nothing for Windows or macOS.
+Look again when PGO is on, training covers both game versions, and a profile (`perf stat`, front-end stalls) shows
+instruction fetch as a real cost.
+
+## Binary size
+
+- `env_logger` is built without `regex` (a developer's `RUST_LOG=.../text` now matches plain text).
+- Symbol names are kept on purpose: crash reports carry a backtrace, and `strip = "symbols"` would turn Linux and
+  macOS ones into bare addresses.
+- Windows delta updates are skipped when a program file is over 25 MiB; PGO, `-pgso=false` and v3 change the size, so
+  look at the sizes the build prints.
