@@ -1,0 +1,961 @@
+{
+ "name": "mg_gear3",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -22,
+    3,
+    -3
+   ],
+   "to": [
+    22,
+    3,
+    28
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 18,
+   "keys": "",
+   "screenshot": "f3"
+  },
+  {
+   "ticks": 172,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamemode creative @p",
+    "gamerule mob_drops true",
+    "time set 1554000",
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:marker -17.5 4 8.5",
+    "summon minecraft:marker -17.5 4 12.5",
+    "summon minecraft:marker -17.5 4 16.5",
+    "summon minecraft:marker -17.5 4 20.5",
+    "summon minecraft:marker -17.5 4 24.5",
+    "summon minecraft:marker -13.5 4 8.5",
+    "summon minecraft:marker -13.5 4 12.5",
+    "summon minecraft:marker -13.5 4 16.5",
+    "summon minecraft:marker -13.5 4 20.5",
+    "summon minecraft:marker -13.5 4 24.5",
+    "summon minecraft:marker -9.5 4 8.5",
+    "summon minecraft:marker -9.5 4 12.5",
+    "summon minecraft:marker -9.5 4 16.5",
+    "summon minecraft:marker -9.5 4 20.5",
+    "summon minecraft:marker -9.5 4 24.5",
+    "summon minecraft:marker -5.5 4 8.5",
+    "summon minecraft:marker -5.5 4 12.5",
+    "summon minecraft:marker -5.5 4 16.5",
+    "summon minecraft:marker -5.5 4 20.5",
+    "summon minecraft:marker -5.5 4 24.5",
+    "summon minecraft:marker -1.5 4 8.5",
+    "summon minecraft:marker -1.5 4 12.5",
+    "summon minecraft:marker -1.5 4 16.5",
+    "summon minecraft:marker -1.5 4 20.5",
+    "summon minecraft:marker -1.5 4 24.5",
+    "summon minecraft:marker 2.5 4 8.5",
+    "summon minecraft:marker 2.5 4 12.5",
+    "summon minecraft:marker 2.5 4 16.5",
+    "summon minecraft:marker 2.5 4 20.5",
+    "summon minecraft:marker 2.5 4 24.5",
+    "summon minecraft:marker 6.5 4 8.5",
+    "summon minecraft:marker 6.5 4 12.5",
+    "summon minecraft:marker 6.5 4 16.5",
+    "summon minecraft:marker 6.5 4 20.5",
+    "summon minecraft:marker 6.5 4 24.5",
+    "summon minecraft:marker 10.5 4 8.5",
+    "summon minecraft:marker 10.5 4 12.5",
+    "summon minecraft:marker 10.5 4 16.5",
+    "summon minecraft:marker 10.5 4 20.5",
+    "summon minecraft:marker 10.5 4 24.5",
+    "summon minecraft:marker 14.5 4 8.5",
+    "summon minecraft:marker 14.5 4 12.5",
+    "summon minecraft:marker 14.5 4 16.5",
+    "summon minecraft:marker 14.5 4 20.5",
+    "summon minecraft:marker 14.5 4 24.5",
+    "summon minecraft:marker 18.5 4 8.5",
+    "summon minecraft:marker 18.5 4 12.5",
+    "summon minecraft:marker 18.5 4 16.5",
+    "summon minecraft:marker 18.5 4 20.5",
+    "summon minecraft:marker 18.5 4 24.5"
+   ]
+  },
+  {
+   "tick": 14,
+   "ui": {
+    "press": [
+     292
+    ],
+    "lift": [
+     292
+    ]
+   }
+  },
+  {
+   "tick": 22,
+   "ui": {
+    "press": [
+     292
+    ],
+    "lift": [
+     292
+    ]
+   }
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "difficulty hard",
+    "item replace entity @p weapon.mainhand with minecraft:diamond_sword[minecraft:enchantments={\"minecraft:looting\":3}]"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 31,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 32,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 34,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 35,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 36,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 38,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 39,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 42,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 43,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 44,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 46,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 47,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 48,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 51,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 52,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 54,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 55,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 56,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 58,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 59,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 62,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 63,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 64,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 66,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 67,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 68,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 70,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 71,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 72,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 74,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 75,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 76,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 78,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 79,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 82,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 83,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 84,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 86,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 87,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 88,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 90,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 91,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 92,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 94,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 95,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 96,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 98,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 99,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 102,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 103,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 104,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 106,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 107,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 108,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 111,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 112,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 114,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 115,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 116,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 118,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 119,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 122,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 123,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 124,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 126,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 127,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 128,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 130,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 131,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 132,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 134,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 135,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 136,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 138,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 139,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 142,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 143,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 144,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 146,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 147,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 148,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 151,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 152,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 154,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 155,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 156,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 158,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 159,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 162,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 163,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 164,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 166,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 167,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 168,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 170,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 171,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 172,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 174,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 175,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 176,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 178,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 179,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 180,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  },
+  {
+   "tick": 182,
+   "commands": [
+    "difficulty hard",
+    "execute as @e[type=minecraft:marker] at @s run summon minecraft:zombie ~ ~ ~ {NoAI:1b,equipment:{head:{id:\"minecraft:iron_helmet\"},chest:{id:\"minecraft:iron_chestplate\"},legs:{id:\"minecraft:iron_leggings\"},feet:{id:\"minecraft:iron_boots\"},mainhand:{id:\"minecraft:iron_sword\"}}}"
+   ]
+  },
+  {
+   "tick": 183,
+   "commands": [
+    "execute as @e[type=minecraft:zombie] run damage @s 1000 minecraft:player_attack by @p"
+   ]
+  },
+  {
+   "tick": 184,
+   "commands": [
+    "difficulty peaceful",
+    "kill @e[type=minecraft:item]",
+    "kill @e[type=minecraft:experience_orb]"
+   ]
+  }
+ ],
+ "loose": true,
+ "settle": 30,
+ "received_wire": true,
+ "play_packets": true,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "difficulty normal",
+  "time set 6000",
+  "clear @p",
+  "gamemode survival @p"
+ ]
+}
