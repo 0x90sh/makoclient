@@ -2038,42 +2038,35 @@ pub(super) fn baby_matrices(style: Baby) -> Option<(Mat4, Mat4)> {
 
 pub const VILLAGER_TEX_SIZE: [u32; 2] = [64, 64];
 
+/// The clothes on the head of a villager and a zombie villager: on its skin, the hat over it and the brim.
+const VILLAGER_HEAD_LAYER: Cube = c([0.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0]);
+const VILLAGER_HAT_LAYER: Cube = c([32.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0]);
+const VILLAGER_BRIM_LAYER: Cube = c([30.0, 47.0], [-8.0, -8.0, -6.0], [16.0, 16.0, 1.0]);
+
 /// Clothing overlay quads (biome type, profession, level badge) on a villager's
-/// part matrices from [`MobModel::quads_and_parts`].
-pub fn villager_layer_quads(mats: &[Mat4; MAX_PARTS], grow: f32, out: &mut Vec<MobQuad>) {
+/// part matrices from [`MobModel::quads_and_parts`]. Without `head` they leave the head bare.
+pub fn villager_layer_quads(
+    mats: &[Mat4; MAX_PARTS],
+    grow: f32,
+    head: bool,
+    out: &mut Vec<MobQuad>,
+) {
     out.clear();
     let inv = [
         1.0 / VILLAGER_TEX_SIZE[0] as f32,
         1.0 / VILLAGER_TEX_SIZE[1] as f32,
     ];
-    let head = mats[0];
-    push_cube(
-        out,
-        head,
-        &c([0.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0]).grow(grow),
-        inv,
-        "head",
-        false,
-        false,
-    );
-    push_cube(
-        out,
-        head,
-        &c([32.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0]).grow(0.5 + grow),
-        inv,
-        "head",
-        false,
-        false,
-    );
-    push_cube(
-        out,
-        head * Mat4::from_rotation_x(-FRAC_PI_2),
-        &c([30.0, 47.0], [-8.0, -8.0, -6.0], [16.0, 16.0, 1.0]).grow(grow),
-        inv,
-        "head",
-        false,
-        false,
-    );
+    if head {
+        let hat = mats[0];
+        let brim = hat * Mat4::from_rotation_x(-FRAC_PI_2);
+        for (mat, cube) in [
+            (hat, VILLAGER_HEAD_LAYER.grow(grow)),
+            (hat, VILLAGER_HAT_LAYER.grow(0.5 + grow)),
+            (brim, VILLAGER_BRIM_LAYER.grow(grow)),
+        ] {
+            push_cube(out, mat, &cube, inv, "head", false, false);
+        }
+    }
     for (part_index, name, cube) in [
         (2usize, "body", VILLAGER_BODY[0].grow(grow)),
         (
@@ -2088,6 +2081,13 @@ pub fn villager_layer_quads(mats: &[Mat4; MAX_PARTS], grow: f32, out: &mut Vec<M
         (5, "left_leg", VILLAGER_LEG_L[0].grow(grow)),
     ] {
         push_cube(out, mats[part_index], &cube, inv, name, false, false);
+    }
+}
+
+impl MobQuad {
+    /// Whether it belongs to the clothes on a zombie villager's head.
+    pub fn is_on_villagers_head(&self) -> bool {
+        matches!(self.part, "head_layer" | "hat_layer" | "brim_layer")
     }
 }
 
@@ -2470,11 +2470,13 @@ const ZV_ARM_L_LAYER: [Cube; 1] = [c([44.0, 22.0], [-1.0, -2.0, -2.0], [4.0, 12.
     .grow(0.1)
     .flip()];
 
-const ZV_HEAD_LAYER: [Cube; 1] = [c([0.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0]).grow(0.01)];
-const ZV_HAT_LAYER: [Cube; 1] = [c([32.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0]).grow(0.51)];
-const ZV_BRIM_LAYER: [Cube; 1] = [c([30.0, 47.0], [-8.0, -8.0, -6.0], [16.0, 16.0, 1.0])];
+const ZV_HEAD_LAYER: [Cube; 1] = [VILLAGER_HEAD_LAYER.grow(0.01)];
+const ZV_HAT_LAYER: [Cube; 1] = [VILLAGER_HAT_LAYER.grow(0.51)];
+const ZV_BRIM_LAYER: [Cube; 1] = [VILLAGER_BRIM_LAYER];
+const ZV_LEG_R_LAYER: [Cube; 1] = [VILLAGER_LEG_R[0].grow(0.01)];
+const ZV_LEG_L_LAYER: [Cube; 1] = [VILLAGER_LEG_L[0].grow(0.01)];
 
-static ZOMBIE_VILLAGER_PARTS: [MobPart; 14] = [
+static ZOMBIE_VILLAGER_PARTS: [MobPart; 16] = [
     part("head", &VILLAGER_HEAD, [0.0, 0.0, 0.0]).look(),
     part("nose", &VILLAGER_NOSE, [0.0, -2.0, 0.0]).of(BIPED_HEAD),
     part("body", &[VILLAGER_BODY[0]], [0.0, 0.0, 0.0]),
@@ -2493,6 +2495,12 @@ static ZOMBIE_VILLAGER_PARTS: [MobPart; 14] = [
         .over(),
     part("left_arm_layer", &ZV_ARM_L_LAYER, [0.0, 0.0, 0.0])
         .of(4)
+        .over(),
+    part("right_leg_layer", &ZV_LEG_R_LAYER, [0.0, 0.0, 0.0])
+        .of(5)
+        .over(),
+    part("left_leg_layer", &ZV_LEG_L_LAYER, [0.0, 0.0, 0.0])
+        .of(6)
         .over(),
     part("head_layer", &ZV_HEAD_LAYER, [0.0, 0.0, 0.0])
         .of(BIPED_HEAD)
