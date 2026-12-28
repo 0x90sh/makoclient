@@ -3993,7 +3993,7 @@ impl EntitiesV774Client {
         } else {
             1
         };
-        let (stand_scale, show_arms, show_base_plate, stand_poses) =
+        let (small_stand, show_arms, show_base_plate, stand_poses) =
             if model.name == "minecraft:armor_stand" {
                 let flags = match entity.metadata.get(&15) {
                     Some(EntityDataValue::Byte(b)) => *b,
@@ -4008,18 +4008,18 @@ impl EntitiesV774Client {
                     }
                 }
                 (
-                    if flags & 0x01 != 0 { 0.5 } else { 1.0 },
+                    flags & 0x01 != 0,
                     flags & 0x04 != 0,
                     flags & 0x08 == 0,
                     Some(poses),
                 )
             } else {
-                (1.0, false, true, None)
+                (false, false, true, None)
             };
         let scale = match model.name {
             "minecraft:slime" => SLIME_SCALE * grown_factor(name, entity),
             "minecraft:magma_cube" | "minecraft:phantom" => grown_factor(name, entity),
-            _ => stand_scale,
+            _ => 1.0,
         };
         // The `minecraft:scale` attribute grows or shrinks every living entity (the server's
         // `/attribute ... minecraft:scale`), a plain model scale about its feet.
@@ -4152,7 +4152,8 @@ impl EntitiesV774Client {
             swim: if humanoid { pose.swim } else { 0.0 },
             swimming,
             swim_in_water,
-            baby,
+            // A small armour stand has the head and the body of a young one.
+            baby: baby || small_stand,
             scale,
             show_arms,
             show_base_plate,

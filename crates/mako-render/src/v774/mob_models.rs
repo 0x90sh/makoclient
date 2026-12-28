@@ -840,7 +840,9 @@ pub const MOB_MODELS: [MobModel; 47] = [
         [64, 64],
         1.0,
         &ARMOR_STAND_PARTS,
-    ),
+    )
+    // Small ones (`1.21.11-shots-stands/al_small`, oracle run 52356430427).
+    .with_baby(Baby::Biped),
     model(
         "minecraft:mannequin",
         "assets/minecraft/textures/entity/player/slim/alex.png",
@@ -4848,38 +4850,69 @@ mod tests {
     #[test]
     fn the_plate_of_an_armour_stand_stays_with_the_world() {
         let stand = mob_model("minecraft:armor_stand").unwrap();
-        let ends = |quads: &[MobQuad], part: &str| {
-            let corners = quads.iter().filter(|quad| quad.part == part);
-            let mut corners: Vec<Vec3> = corners.flat_map(|quad| quad.corners).collect();
-            corners.sort_by(|a, b| (a.x, a.y, a.z).partial_cmp(&(b.x, b.y, b.z)).unwrap());
-            corners
-        };
         let mut quads = Vec::new();
         let mut mats = [Mat4::IDENTITY; MAX_PARTS];
-        let mut plates = Vec::new();
-        for yaw in [0.0, 90.0, 180.0, -135.0] {
+        let mut plate: Vec<Vec3> = Vec::new();
+        for yaw in [0.0, 90.0, 180.0, -135.0, 30.0] {
             let mut turned = pose();
             turned.body_yaw = yaw;
             turned.stand_poses = Some([[0.0; 3]; 6]);
             stand.quads_and_parts(&turned, &mut quads, &mut mats);
-            plates.push(ends(&quads, "base_plate"));
+            let corners = quads.iter().filter(|quad| quad.part == "base_plate");
+            let corners: Vec<Vec3> = corners.flat_map(|quad| quad.corners).collect();
+            if plate.is_empty() {
+                plate.clone_from(&corners);
+            }
+            assert_eq!(corners.len(), 24);
+            for (corner, first) in corners.iter().zip(&plate) {
+                assert!(corner.distance(*first) < 1e-4, "{yaw}: {corner} {first}");
+            }
             let lowest = |quads: &[MobQuad]| {
                 let heights = quads.iter().flat_map(|quad| quad.corners.map(|c| c.y));
                 heights.fold(f32::MAX, f32::min)
             };
             let mut boots = Vec::new();
             stand.armour_quads(&mats, ArmourPiece::Feet, 0.0, &mut boots);
-            let plate = lowest(&quads);
             // The plate ends where 12 pixels of leg would; the boots are 12 long and grown by 0.9.
-            let above = (lowest(&boots) - plate) / PIXEL;
+            let above = (lowest(&boots) - lowest(&quads)) / PIXEL;
             assert!((above - 0.1).abs() < 1e-3, "{above}");
         }
-        for plate in &plates[1..] {
-            for (a, b) in plates[0].iter().zip(plate) {
-                // A corner is as far out as before, and the square stands along the same axes.
-                assert!((a.y - b.y).abs() < 1e-4);
-                assert!(((a.x.abs() - b.x.abs()).abs() + (a.z.abs() - b.z.abs()).abs()) < 1e-4);
-            }
+    }
+
+    /// The parts of a small armour stand recorded in the real client (`1.21.11-shots-stands/al_small`, oracle
+    /// run 52356430427): where they hang and how large they are.
+    #[test]
+    fn a_small_armour_stand_has_the_recorded_parts() {
+        let stand = mob_model("minecraft:armor_stand").unwrap();
+        let mut small = pose();
+        small.baby = true;
+        small.show_arms = true;
+        small.body_yaw = 180.0;
+        small.stand_poses = Some([[0.0; 3]; 6]);
+        let mut quads = Vec::new();
+        let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+        stand.quads_and_parts(&small, &mut quads, &mut mats);
+        let feet = mats[stand.part_index("body").unwrap()].w_axis.truncate();
+        for (part, [x, y], size) in [
+            ("head", [0.0, 12.75], 0.75),
+            ("body", [0.0, 12.0], 0.5),
+            ("right_arm", [-2.5, 13.0], 0.5),
+            ("left_arm", [2.5, 13.0], 0.5),
+            ("right_leg", [-0.95, 18.0], 0.5),
+            ("left_leg", [0.95, 18.0], 0.5),
+            ("base_plate", [0.0, 18.0], 0.5),
+        ] {
+            let matrix = mats[stand.part_index(part).unwrap()];
+            let from_body = (matrix.w_axis.truncate() - feet) / PIXEL;
+            let recorded = Vec3::new(-x, 12.0 - y, 0.0);
+            assert!(
+                from_body.distance(recorded) < 1e-3,
+                "{part}: {from_body} {recorded}"
+            );
+            assert!(
+                (matrix.y_axis.truncate().length() - size).abs() < 1e-5,
+                "{part}"
+            );
         }
     }
 
