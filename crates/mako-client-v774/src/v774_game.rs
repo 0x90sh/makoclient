@@ -5465,6 +5465,9 @@ impl Game {
             input.shift |= self.shot_sneak;
             input.jump |= self.shot_jump_key;
         }
+        if let Some(watched) = &mut self.watched {
+            watched.follow(&self.world, &self.entities.motions);
+        }
         self.local.set_watched(self.watched.clone());
         let own_inventory = self.inventory_open && self.world.inventory.open_container.is_none();
         // Our own menu takes the keys like a screen the player opened.
@@ -5643,13 +5646,12 @@ impl Game {
                 .to_radians();
         }
         self.entities.watched = self.watched.as_ref().and_then(Watched::entity);
-        if let Some(watched) = &mut self.watched {
-            watched.follow(&self.world, &self.entities.motions);
-            let [x, y, z] = watched.feet;
+        if let Some(watched) = &self.watched {
+            let ([x, y, z], yaw, pitch) = watched.view(&self.entities.motions);
             let height = f64::from(self.local.camera_height());
             self.camera.set_eye(DVec3::new(x, y + height, z));
-            self.camera.yaw = (180.0 - watched.yaw).to_radians();
-            self.camera.pitch = (-watched.pitch).to_radians();
+            self.camera.yaw = (180.0 - yaw).to_radians();
+            self.camera.pitch = (-pitch).to_radians();
         }
     }
 
