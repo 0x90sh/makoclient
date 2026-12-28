@@ -635,9 +635,12 @@ struct PreviewInput {
 
 const OFF_HAND_MENU: usize = 45;
 /// How large a mob stands in the window of its inventory, in GUI pixels to the block, and how much
-/// lower than its middle in the middle of the frame, in blocks. The outlines of 13 mobs (oracle runs
-/// 52211941181 and 52213236892) are off by 1.7 % of their pixels, and by 5 % and more when the mobs
-/// are 2 % larger or smaller or half a GUI pixel higher or lower.
+/// lower than its middle in the middle of the frame, in blocks. Both were in the code before they
+/// were measured, so they were looked for again from another start: our pictures at 13 pixels and 0
+/// blocks (shot run 52358727970), every size from 10 to 25 and every height, against the outlines of
+/// 13 mobs (oracle runs 52211941181 and 52213236892). All together give 17.0 and 0.25 with 4.7 % of
+/// the pixels off, 2 % larger or smaller 6.7 %, half a GUI pixel higher or lower 7.5 %. Each mob
+/// alone gives 16.85 to 17.1 and 0.24 to 0.25.
 const MOUNT_SCALE: f32 = 17.0;
 const MOUNT_LOWER: f32 = 0.25;
 
