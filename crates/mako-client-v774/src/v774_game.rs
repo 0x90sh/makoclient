@@ -6233,9 +6233,6 @@ impl Game {
         let target = hit.map(|hit| hit.pos);
         self.tick_particles(dt, hit);
         self.tick_music(dt);
-        if self.end_roll.as_mut().is_some_and(|roll| roll.advance(dt)) {
-            self.close_end_roll();
-        }
         let outlined = hit.filter(|hit| {
             !self.hud_hidden
                 && self
@@ -6243,6 +6240,9 @@ impl Game {
                     .outline_shown(&self.world, &self.assets.registry, hit)
         });
         self.update_outline(outlined.map(|hit| hit.pos));
+        if self.end_roll.as_mut().is_some_and(|roll| roll.advance(dt)) {
+            self.close_end_roll();
+        }
         let dig = self
             .local
             .dig_progress()
