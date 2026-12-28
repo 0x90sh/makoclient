@@ -21,6 +21,7 @@ use crate::bot::route::{Frame, Route};
 use crate::game_options::GameOptions;
 use crate::net::Target;
 use crate::v774_controls::Controls;
+use crate::v774_end_roll;
 use crate::v774_game::mouse_look::{self, MouseLook};
 use crate::v774_game::{NetMessage, VERSION_ID, fill_entity_types, spawn_network};
 use crate::v774_join;
@@ -104,6 +105,9 @@ struct Bot {
     ride_ticks: u32,
     /// The current dimension type's `ultrawarm` flag, given to the player on join.
     ultrawarm: bool,
+    /// How many ticks an end poem stays open, and how many are left of the one that is.
+    poem_length: u32,
+    poem: Option<u32>,
 }
 
 impl mouse_look::Frame for Bot {
@@ -140,6 +144,8 @@ impl Bot {
             steering: false,
             ride_ticks: 0,
             ultrawarm: false,
+            poem_length: 0,
+            poem: None,
         }
     }
 
@@ -330,6 +336,7 @@ impl Bot {
                     respawn.copy_metadata,
                     respawn.spawn.flat
                 );
+                self.poem = None;
                 self.terrain_wait = Some(0);
                 let entity_id = self.local.entity_id();
                 let hardcore = self.local.hardcore();
@@ -341,6 +348,10 @@ impl Bot {
                 );
                 self.local.set_ultrawarm(self.ultrawarm);
                 self.local.begin_loading();
+            }
+            PlayEvent::GameEvent(event) if v774_end_roll::starts(&event) => {
+                log::info!("the end poem opens for {} ticks", self.poem_length);
+                self.poem = Some(self.poem_length);
             }
             PlayEvent::Chunk(chunk) => {
                 if self.world.load_chunk(&chunk).is_ok() {
@@ -590,9 +601,23 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
             _ => None,
         };
         let default = Frame::default();
-        let used = frame.unwrap_or(&default);
+        let mut used = frame.unwrap_or(&default);
         if frame.is_some() {
             route_tick += 1;
+        }
+        if let Some(length) = used.poem {
+            bot.poem_length = length;
+        }
+        // The end poem takes the keys, and the server hears that it is over when it closes.
+        if let Some(left) = bot.poem {
+            used = &default;
+            bot.poem = left.checked_sub(1);
+            if bot.poem.is_none() {
+                log::info!("the end poem closes after {} ticks", bot.poem_length);
+                bot.outgoing.push(Outgoing::Command(ClientCommand {
+                    action: CLIENT_COMMAND_RESPAWN,
+                }));
+            }
         }
         if let Some(chat) = &used.chat {
             let sent = match chat.strip_prefix('/') {
