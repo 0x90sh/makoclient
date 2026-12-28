@@ -47,6 +47,7 @@ use mako_render::{
     Camera, CloudSettings, DayClock, EarlyGpu, Renderer, SkyState, TerrainSettings, WeatherView,
 };
 use mako_world::SectionPos;
+use mako_world_v774::hanging::Hanging;
 use mako_world_v774::registry::REGISTRY_DIALOG;
 use mako_world_v774::{
     BlockRegistry, BlockState, Dimension, InventoryState, ItemRegistry, MenuKind, MotionEvent,
@@ -6219,7 +6220,7 @@ impl Game {
                         kind: "minecraft:player",
                         entity,
                         feet: self.local.feet(),
-                        painting: (0.0, 0.0),
+                        hanging: None,
                     });
                 let own_id = self.local.entity_id();
                 let others = self.world.entities.iter().filter_map(|entity| {
@@ -6233,8 +6234,8 @@ impl Game {
                         || v774_debug_world::Boxed {
                             kind,
                             entity,
-                            feet: entity.position,
-                            painting: self.entities.painting_size(&self.world, entity),
+                            feet: self.world.place_of(entity),
+                            hanging: Hanging::of(kind, &self.world.registries, entity),
                         },
                     )
                 });
