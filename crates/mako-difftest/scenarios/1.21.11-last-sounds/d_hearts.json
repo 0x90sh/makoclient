@@ -1,0 +1,718 @@
+{
+ "name": "ls_hearts",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -20,
+    0,
+    -20
+   ],
+   "to": [
+    20,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -20,
+    4,
+    -20
+   ],
+   "to": [
+    20,
+    18,
+    20
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -10,
+    -7,
+    -10
+   ],
+   "to": [
+    10,
+    -1,
+    10
+   ],
+   "state": "minecraft:pale_oak_log[axis=y]"
+  },
+  {
+   "from": [
+    -9,
+    -4,
+    -9
+   ],
+   "to": [
+    -9,
+    -4,
+    -9
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  },
+  {
+   "from": [
+    -9,
+    -4,
+    -6
+   ],
+   "to": [
+    -9,
+    -4,
+    -6
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=true]"
+  },
+  {
+   "from": [
+    -9,
+    -4,
+    -3
+   ],
+   "to": [
+    -9,
+    -4,
+    -3
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  },
+  {
+   "from": [
+    -9,
+    -4,
+    0
+   ],
+   "to": [
+    -9,
+    -4,
+    0
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=true]"
+  },
+  {
+   "from": [
+    -9,
+    -4,
+    3
+   ],
+   "to": [
+    -9,
+    -4,
+    3
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  },
+  {
+   "from": [
+    -9,
+    -4,
+    6
+   ],
+   "to": [
+    -9,
+    -4,
+    6
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=true]"
+  },
+  {
+   "from": [
+    -9,
+    -4,
+    9
+   ],
+   "to": [
+    -9,
+    -4,
+    9
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  },
+  {
+   "from": [
+    -6,
+    -4,
+    -9
+   ],
+   "to": [
+    -6,
+    -4,
+    -9
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=true]"
+  },
+  {
+   "from": [
+    -6,
+    -4,
+    -6
+   ],
+   "to": [
+    -6,
+    -4,
+    -6
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  },
+  {
+   "from": [
+    -6,
+    -4,
+    -3
+   ],
+   "to": [
+    -6,
+    -4,
+    -3
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=true]"
+  },
+  {
+   "from": [
+    -6,
+    -4,
+    0
+   ],
+   "to": [
+    -6,
+    -4,
+    0
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  },
+  {
+   "from": [
+    -6,
+    -4,
+    3
+   ],
+   "to": [
+    -6,
+    -4,
+    3
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=true]"
+  },
+  {
+   "from": [
+    -6,
+    -4,
+    6
+   ],
+   "to": [
+    -6,
+    -4,
+    6
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  },
+  {
+   "from": [
+    -6,
+    -4,
+    9
+   ],
+   "to": [
+    -6,
+    -4,
+    9
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=true]"
+  },
+  {
+   "from": [
+    -3,
+    -4,
+    -9
+   ],
+   "to": [
+    -3,
+    -4,
+    -9
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  },
+  {
+   "from": [
+    -3,
+    -4,
+    -6
+   ],
+   "to": [
+    -3,
+    -4,
+    -6
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=true]"
+  },
+  {
+   "from": [
+    -3,
+    -4,
+    -3
+   ],
+   "to": [
+    -3,
+    -4,
+    -3
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  },
+  {
+   "from": [
+    -3,
+    -4,
+    0
+   ],
+   "to": [
+    -3,
+    -4,
+    0
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=true]"
+  },
+  {
+   "from": [
+    -3,
+    -4,
+    3
+   ],
+   "to": [
+    -3,
+    -4,
+    3
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  },
+  {
+   "from": [
+    -3,
+    -4,
+    6
+   ],
+   "to": [
+    -3,
+    -4,
+    6
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=true]"
+  },
+  {
+   "from": [
+    -3,
+    -4,
+    9
+   ],
+   "to": [
+    -3,
+    -4,
+    9
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  },
+  {
+   "from": [
+    0,
+    -4,
+    -9
+   ],
+   "to": [
+    0,
+    -4,
+    -9
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=true]"
+  },
+  {
+   "from": [
+    0,
+    -4,
+    -6
+   ],
+   "to": [
+    0,
+    -4,
+    -6
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  },
+  {
+   "from": [
+    0,
+    -4,
+    -3
+   ],
+   "to": [
+    0,
+    -4,
+    -3
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=true]"
+  },
+  {
+   "from": [
+    0,
+    -4,
+    0
+   ],
+   "to": [
+    0,
+    -4,
+    0
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  },
+  {
+   "from": [
+    0,
+    -4,
+    3
+   ],
+   "to": [
+    0,
+    -4,
+    3
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=true]"
+  },
+  {
+   "from": [
+    0,
+    -4,
+    6
+   ],
+   "to": [
+    0,
+    -4,
+    6
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  },
+  {
+   "from": [
+    0,
+    -4,
+    9
+   ],
+   "to": [
+    0,
+    -4,
+    9
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=true]"
+  },
+  {
+   "from": [
+    3,
+    -4,
+    -9
+   ],
+   "to": [
+    3,
+    -4,
+    -9
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  },
+  {
+   "from": [
+    3,
+    -4,
+    -6
+   ],
+   "to": [
+    3,
+    -4,
+    -6
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=true]"
+  },
+  {
+   "from": [
+    3,
+    -4,
+    -3
+   ],
+   "to": [
+    3,
+    -4,
+    -3
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  },
+  {
+   "from": [
+    3,
+    -4,
+    0
+   ],
+   "to": [
+    3,
+    -4,
+    0
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=true]"
+  },
+  {
+   "from": [
+    3,
+    -4,
+    3
+   ],
+   "to": [
+    3,
+    -4,
+    3
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  },
+  {
+   "from": [
+    3,
+    -4,
+    6
+   ],
+   "to": [
+    3,
+    -4,
+    6
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=true]"
+  },
+  {
+   "from": [
+    3,
+    -4,
+    9
+   ],
+   "to": [
+    3,
+    -4,
+    9
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  },
+  {
+   "from": [
+    6,
+    -4,
+    -9
+   ],
+   "to": [
+    6,
+    -4,
+    -9
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=true]"
+  },
+  {
+   "from": [
+    6,
+    -4,
+    -6
+   ],
+   "to": [
+    6,
+    -4,
+    -6
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  },
+  {
+   "from": [
+    6,
+    -4,
+    -3
+   ],
+   "to": [
+    6,
+    -4,
+    -3
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=true]"
+  },
+  {
+   "from": [
+    6,
+    -4,
+    0
+   ],
+   "to": [
+    6,
+    -4,
+    0
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  },
+  {
+   "from": [
+    6,
+    -4,
+    3
+   ],
+   "to": [
+    6,
+    -4,
+    3
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=true]"
+  },
+  {
+   "from": [
+    6,
+    -4,
+    6
+   ],
+   "to": [
+    6,
+    -4,
+    6
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  },
+  {
+   "from": [
+    6,
+    -4,
+    9
+   ],
+   "to": [
+    6,
+    -4,
+    9
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=true]"
+  },
+  {
+   "from": [
+    9,
+    -4,
+    -9
+   ],
+   "to": [
+    9,
+    -4,
+    -9
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  },
+  {
+   "from": [
+    9,
+    -4,
+    -6
+   ],
+   "to": [
+    9,
+    -4,
+    -6
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=true]"
+  },
+  {
+   "from": [
+    9,
+    -4,
+    -3
+   ],
+   "to": [
+    9,
+    -4,
+    -3
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  },
+  {
+   "from": [
+    9,
+    -4,
+    0
+   ],
+   "to": [
+    9,
+    -4,
+    0
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=true]"
+  },
+  {
+   "from": [
+    9,
+    -4,
+    3
+   ],
+   "to": [
+    9,
+    -4,
+    3
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  },
+  {
+   "from": [
+    9,
+    -4,
+    6
+   ],
+   "to": [
+    9,
+    -4,
+    6
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=true]"
+  },
+  {
+   "from": [
+    9,
+    -4,
+    9
+   ],
+   "to": [
+    9,
+    -4,
+    9
+   ],
+   "state": "minecraft:creaking_heart[axis=y,creaking_heart_state=awake,natural=false]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 900
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamerule random_tick_speed 0",
+    "gamerule fire_spread_radius_around_player 0"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "time set 18000"
+   ]
+  }
+ ],
+ "loose": true,
+ "settle": 30,
+ "cleanup": [
+  "gamerule random_tick_speed 3",
+  "gamerule fire_spread_radius_around_player 128",
+  "time set 6000",
+  "kill @e[type=!minecraft:player]",
+  "clear @p"
+ ]
+}

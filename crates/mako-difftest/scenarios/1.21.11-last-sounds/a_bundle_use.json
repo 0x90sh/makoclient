@@ -1,0 +1,101 @@
+{
+ "name": "ls_bundle_use",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": -30
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -20,
+    0,
+    -20
+   ],
+   "to": [
+    20,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -20,
+    4,
+    -20
+   ],
+   "to": [
+    20,
+    18,
+    20
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 60,
+   "keys": "U"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 3,
+   "keys": "U"
+  },
+  {
+   "ticks": 12,
+   "keys": ""
+  },
+  {
+   "ticks": 30,
+   "keys": "U"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamerule random_tick_speed 0",
+    "gamerule fire_spread_radius_around_player 0"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "item replace entity @p weapon.mainhand with minecraft:bundle[bundle_contents=[{id:\"minecraft:stone\",count:2},{id:\"minecraft:dirt\",count:2},{id:\"minecraft:sand\",count:2},{id:\"minecraft:gravel\",count:2},{id:\"minecraft:cobblestone\",count:2},{id:\"minecraft:oak_planks\",count:2},{id:\"minecraft:glass\",count:2},{id:\"minecraft:clay\",count:2},{id:\"minecraft:bricks\",count:2},{id:\"minecraft:ice\",count:2},{id:\"minecraft:obsidian\",count:2},{id:\"minecraft:sandstone\",count:2}]]"
+   ]
+  },
+  {
+   "tick": 90,
+   "commands": [
+    "item replace entity @p weapon.mainhand with minecraft:bundle[bundle_contents=[{id:\"minecraft:stone\",count:2},{id:\"minecraft:dirt\",count:2},{id:\"minecraft:sand\",count:2},{id:\"minecraft:gravel\",count:2},{id:\"minecraft:cobblestone\",count:2},{id:\"minecraft:oak_planks\",count:2},{id:\"minecraft:glass\",count:2},{id:\"minecraft:clay\",count:2},{id:\"minecraft:bricks\",count:2},{id:\"minecraft:ice\",count:2},{id:\"minecraft:obsidian\",count:2},{id:\"minecraft:sandstone\",count:2}]]"
+   ]
+  }
+ ],
+ "loose": true,
+ "settle": 30,
+ "cleanup": [
+  "gamerule random_tick_speed 3",
+  "gamerule fire_spread_radius_around_player 128",
+  "time set 6000",
+  "kill @e[type=!minecraft:player]",
+  "clear @p"
+ ],
+ "received_wire": true,
+ "play_packets": true
+}
