@@ -33,6 +33,26 @@ pub fn holds_crossbow(world: &World, entity: &Entity) -> bool {
     })
 }
 
+/// The spear in `hand` while it is used.
+pub fn spear_in_use(
+    world: &World,
+    entity: &Entity,
+    hand: u8,
+    using: Option<f32>,
+) -> Option<SpearUse> {
+    let ticks = using.filter(|_| active_hand(entity) == Some(hand))?;
+    let stack = entity.equipment.get(&hand)?;
+    let windows = spear_windows(world.item_name(stack.item_id)?, stack)?;
+    let after = |window: i32| windows[0].saturating_add(window) as f32;
+    Some(SpearUse {
+        ticks,
+        delay: windows[0] as f32,
+        dismount: after(windows[1]),
+        knockback: after(windows[2]),
+        damage: after(windows[3]),
+    })
+}
+
 /// The arm of `hand` and the model its item shows instead of its own while it is used. `using` is
 /// how long the active hand is in use.
 pub fn hand_use<'a>(
@@ -50,16 +70,10 @@ pub fn hand_use<'a>(
         return Some((ArmUse::Loaded, Some(loaded)));
     }
     let ticks = using.filter(|_| active_hand(entity) == Some(hand));
-    if let Some([delay, dismount, knockback, damage]) = spear_windows(name, stack) {
+    if spear_windows(name, stack).is_some() {
         // The arms of a left-handed player stay at rest, whichever hand holds the spear.
-        let using = ticks.filter(|_| !super::left_handed(entity));
-        let using = using.map(|ticks| SpearUse {
-            ticks,
-            delay: delay as f32,
-            dismount: (delay + dismount) as f32,
-            knockback: (delay + knockback) as f32,
-            damage: (delay + damage) as f32,
-        });
+        let using =
+            spear_in_use(world, entity, hand, using).filter(|_| !super::left_handed(entity));
         return Some((ArmUse::Spear(using), None));
     }
     let (arm, using) = match ticks {

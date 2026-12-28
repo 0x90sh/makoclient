@@ -5,8 +5,8 @@
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_6, PI};
 
-pub use super::spear_arm::SpearUse;
 use super::spear_arm::spear_arm;
+pub use super::spear_arm::{SpearUse, grip};
 
 /// What an arm is busy with.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]

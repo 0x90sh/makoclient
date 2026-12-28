@@ -46,7 +46,7 @@ use mako_protocol::v774::slot::DataComponent;
 use mako_protocol::v774::slot::ProfileKind;
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::stuck::{STING_TEX_SIZE, Stuck, stuck_matrices, stuck_quads};
-use mako_render::v774::use_arms::{ArmUse, settled};
+use mako_render::v774::use_arms::{ArmUse, grip, settled};
 use mako_render::v774::{
     ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, GlowKind,
     GuardianPose, MAX_PARTS, MOB_MODELS, MobModel, MobPose, PROJECTILE_TEX_SIZE, PartAnim,
@@ -4044,6 +4044,12 @@ impl EntitiesV774Client {
                 matrix *= Mat4::from_translation(Vec3::X * if left { -inward } else { inward });
                 if name == "minecraft:vex" {
                     matrix = holders::vex_fist(matrix, left);
+                }
+                if humanoid {
+                    let stab = (mob_pose.stabs && mob_pose.swing_off_hand == left)
+                        .then_some(mob_pose.swing.min(1.0));
+                    let using = using::spear_in_use(world, entity, hand, pose.using);
+                    matrix *= grip(using, stab, left);
                 }
                 if let Some(kind) = self.dropped.skull(item) {
                     if let Some(placed) = self.dropped.skull_held(item, matrix, left) {

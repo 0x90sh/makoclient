@@ -2,6 +2,8 @@
 //! down, and stabbing. Read off the parts of the real client's player with all seven spears
 //! (`1.21.11-spear-pose`, oracle runs 52168188984 and 52185235259).
 
+use glam::{Mat4, Vec3};
+
 /// When the parts of a use end, in ticks from its start: the delay and the three windows of the item's
 /// `kinetic_weapon` component, each with the delay on top.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -91,21 +93,73 @@ fn levelled(using: SpearUse) -> [f32; 3] {
     [pitch, INWARDS + 4.0 * fast, -2.0 * slow]
 }
 
-/// How far a stab turns the arm at `progress`, in degrees: back, forward, held, and slowly back to rest.
-pub(super) fn stab(progress: f32) -> f32 {
-    let share = |from: f32, to: f32| ((progress - from) / (to - from)).clamp(0.0, 1.0);
-    let back = share(0.0, 0.05);
-    let forward = share(0.05, 0.2);
-    let rest = share(0.4, 1.0);
+fn share(at: f32, from: f32, to: f32) -> f32 {
+    ((at - from) / (to - from).max(f32::EPSILON)).clamp(0.0, 1.0)
+}
+
+/// The back swing of a stab, its thrust, and its way back to rest at `progress`, 0 to 1 each.
+fn stab_parts(progress: f32) -> [f32; 3] {
+    let back = share(progress, 0.0, 0.05);
+    let rest = share(progress, 0.4, 1.0);
     let eased = if rest <= 0.0 {
         0.0
     } else if rest < 0.5 {
         (20.0 * rest - 10.0).exp2() / 2.0
-    } else {
+    } else if rest < 1.0 {
         1.0 - (10.0 - 20.0 * rest).exp2() / 2.0
+    } else {
+        1.0
     };
-    90.0 * (0.5 - (back * std::f32::consts::PI).cos() / 2.0) - 120.0 * forward * forward
-        + 30.0 * eased
+    [
+        0.5 - (back * std::f32::consts::PI).cos() / 2.0,
+        share(progress, 0.05, 0.2),
+        eased,
+    ]
+}
+
+/// How far a stab turns the arm at `progress`, in degrees: back, forward, held, and slowly back to rest.
+pub(super) fn stab(progress: f32) -> f32 {
+    let [back, forward, rest] = stab_parts(progress);
+    90.0 * back - 120.0 * forward * forward + 30.0 * rest
+}
+
+fn turned_about(at: Vec3, turn: Mat4) -> Mat4 {
+    Mat4::from_translation(at) * turn * Mat4::from_translation(-at)
+}
+
+/// How far a movement goes back before it starts.
+const BACK: f32 = 1.701_58;
+
+/// How the fist turns a spear that is in use, or at `stab` of a stab, seen from outside: a move of the
+/// arm's own space. From the recorded matrices of all seven spears against those of the arm.
+pub fn grip(using: Option<SpearUse>, stab: Option<f32>, left: bool) -> Mat4 {
+    let side = if left { -1.0 } else { 1.0 };
+    let turned = if let Some(using) = using {
+        let t = using.ticks;
+        if t >= using.damage {
+            return Mat4::IDENTITY;
+        }
+        let raised = share(t, 0.0, using.delay);
+        let steady = share(t, using.dismount - 20.0, using.knockback - 40.0);
+        let held = 1.0 - share(t, using.damage - LOWER, using.damage);
+        let shift = raised * raised * ((BACK + 1.0) * raised - BACK) * held;
+        let tilt = Mat4::from_rotation_x((-70.0 * raised * held).to_radians());
+        let turn = Mat4::from_rotation_y((side * 90.0 * raised * (1.0 - steady)).to_radians());
+        Mat4::from_translation(Vec3::new(0.0, 0.0, -0.38 * shift))
+            * turned_about(Vec3::new(side * 0.031, 0.097, -0.5), tilt * turn)
+    } else if let Some(progress) = stab {
+        let [_, forward, rest] = stab_parts(progress);
+        let tipped = forward * forward - rest;
+        turned_about(
+            Vec3::new(0.0, 0.008, -0.492),
+            Mat4::from_rotation_x((-70.0 * tipped).to_radians()),
+        ) * Mat4::from_translation(Vec3::new(0.0, 0.39 * tipped, 0.0))
+    } else {
+        return Mat4::IDENTITY;
+    };
+    let fist = Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2)
+        * Mat4::from_rotation_y(std::f32::consts::PI);
+    fist * turned * fist.inverse()
 }
 
 #[cfg(test)]
@@ -170,6 +224,56 @@ mod tests {
         };
         assert!((spear_arm(Some(using), 80.0)[0] - 0.0).abs() < 0.01);
         assert!((spear_arm(Some(using), 0.0)[0] - LEVELLED).abs() < 0.01);
+    }
+
+    /// Where the recorded spears were in the space of the fist, against their place at rest: netherite in
+    /// use, and stabs with four of them (oracle run 52168188984).
+    #[test]
+    fn the_fist_turns_a_spear_like_the_recorded_ones() {
+        let fist = Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2)
+            * Mat4::from_rotation_y(std::f32::consts::PI);
+        let near = |ours: Mat4, real: [f32; 3], what: f32| {
+            let ours = (fist.inverse() * ours * fist).w_axis.truncate();
+            assert!(
+                ours.distance(Vec3::from_array(real)) < 0.01,
+                "{what}: {ours}, {real:?}"
+            );
+        };
+        for (ticks, real) in [
+            (4.44, [0.3949, 0.2386, -0.1481]),
+            (6.46, [0.5006, 0.1936, -0.4402]),
+            (12.48, [0.5327, 0.0940, -0.7801]),
+            (52.62, [0.4353, 0.3436, -0.6902]),
+            (99.46, [0.0003, 0.5352, -0.6217]),
+            (179.76, [0.0, 0.3853, -0.3263]),
+            (189.8, [0.0, 0.0, 0.0]),
+        ] {
+            let using = Some(SpearUse { ticks, ..NETHERITE });
+            near(grip(using, None, false), real, ticks);
+            near(grip(using, None, true), [-real[0], real[1], real[2]], ticks);
+        }
+        for (progress, real) in [
+            (0.124, [0.0, 0.2333, -0.0460]),
+            (0.18, [0.0, 0.5711, -0.4198]),
+            (0.2, [0.0, 0.6041, -0.6842]),
+            (0.66, [0.0, 0.5879, -0.4726]),
+            (0.753, [0.0, 0.1454, -0.0161]),
+        ] {
+            near(grip(None, Some(progress), false), real, progress);
+        }
+        let level = fist.inverse()
+            * grip(
+                Some(SpearUse {
+                    ticks: 20.0,
+                    ..NETHERITE
+                }),
+                None,
+                false,
+            )
+            * fist;
+        let real =
+            Mat4::from_rotation_x(-70f32.to_radians()) * Mat4::from_rotation_y(90f32.to_radians());
+        assert!((0..3).all(|axis| (level.col(axis) - real.col(axis)).length() < 0.001));
     }
 
     /// How far the recorded arm was turned at a share of the stab.
