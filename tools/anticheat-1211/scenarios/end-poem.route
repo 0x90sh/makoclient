@@ -7,6 +7,8 @@
 # expect-log: respawn: dimension minecraft:overworld type 0 game mode 0 kept 0x03
 chat /effect clear Bot
 3
+chat /clear Bot
+3
 chat /gamemode survival Bot
 3
 chat /execute in minecraft:the_end run forceload add 0 0 32 32
