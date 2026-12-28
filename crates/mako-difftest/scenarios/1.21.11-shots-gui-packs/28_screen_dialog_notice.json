@@ -1,0 +1,51 @@
+{
+ "name": "screen_dialog_notice",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "harness_dialog": {
+    "type": "minecraft:notice",
+    "title": "Server Notice",
+    "body": {
+     "type": "minecraft:plain_message",
+     "contents": "Welcome to the server. Please read the rules."
+    },
+    "action": {
+     "label": "Got it"
+    }
+   },
+   "commands": [
+    "dialog show @a {type:\"minecraft:notice\",title:\"Server Notice\",body:{type:\"minecraft:plain_message\",contents:\"Welcome to the server. Please read the rules.\"},action:{label:\"Got it\"}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "notice"
+  }
+ ]
+}

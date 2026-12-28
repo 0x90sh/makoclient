@@ -1,0 +1,52 @@
+{
+ "name": "screen_book",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "give @a minecraft:written_book[written_book_content={title:\"Title\",author:\"Author\",pages:['\"page one\"','\"page two\"'],generation:0,resolved:true}]"
+   ]
+  },
+  {
+   "tick": 10,
+   "harness_open_book": true
+  }
+ ],
+ "harness_book": [
+  "page one",
+  "page two"
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": "V"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "book"
+  }
+ ]
+}

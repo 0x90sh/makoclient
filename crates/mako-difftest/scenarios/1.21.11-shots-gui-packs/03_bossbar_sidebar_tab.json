@@ -1,0 +1,42 @@
+{
+ "name": "bossbar_sidebar_tab",
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 10.0},
+ "blocks": [{"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"}],
+ "events": [
+  {"tick": 0, "commands": [
+   "bossbar add mako:one {\"text\":\"Boss Bar\",\"color\":\"red\"}",
+   "bossbar set mako:one color pink",
+   "bossbar set mako:one style notched_10",
+   "bossbar set mako:one max 100",
+   "bossbar set mako:one value 60",
+   "bossbar set mako:one players @a",
+   "bossbar add mako:two {\"text\":\"Second bar\",\"color\":\"green\"}",
+   "bossbar set mako:two color green",
+   "bossbar set mako:two max 20",
+   "bossbar set mako:two value 20",
+   "bossbar set mako:two players @a",
+   "scoreboard objectives add side dummy {\"text\":\"Sidebar\",\"color\":\"gold\",\"bold\":true}",
+   "scoreboard objectives setdisplay sidebar side",
+   "scoreboard players set Alpha side 5",
+   "scoreboard players set Bravo side 3",
+   "scoreboard players set Charlie side 1",
+   "scoreboard players set Delta side 8",
+   "scoreboard objectives add hp health {\"text\":\"hp\"}",
+   "scoreboard objectives modify hp rendertype hearts",
+   "scoreboard objectives setdisplay list hp",
+   "team add vip",
+   "team modify vip color gold",
+   "team modify vip prefix {\"text\":\"[VIP] \",\"color\":\"gold\"}",
+   "team join vip @p"
+  ]}
+ ],
+ "cleanup": [
+  "bossbar remove mako:one", "bossbar remove mako:two",
+  "scoreboard objectives remove side", "scoreboard objectives remove hp",
+  "team remove vip"
+ ],
+ "steps": [
+  {"ticks": 40, "keys": "", "screenshot": "boss-sidebar"},
+  {"ticks": 20, "keys": "", "tab": true, "screenshot": "tab"}
+ ]
+}
