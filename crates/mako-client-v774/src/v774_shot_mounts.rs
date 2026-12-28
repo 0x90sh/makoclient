@@ -39,7 +39,10 @@ impl MountWindow {
         // Items:[{Slot:0b,id:"minecraft:apple",count:5},...]
         let chest = nbt.split("Items:[").nth(1).unwrap_or("");
         for entry in chest.split("{Slot:").skip(1) {
-            let slot = entry.split('b').next().and_then(|n| n.parse::<usize>().ok());
+            let slot = entry
+                .split('b')
+                .next()
+                .and_then(|n| n.parse::<usize>().ok());
             let name = entry.split("id:\"").nth(1).map(id).unwrap_or_default();
             let count = entry.split("count:").nth(1).and_then(|rest| {
                 let end = rest.find(|c: char| !c.is_ascii_digit())?;
