@@ -95,7 +95,7 @@ final class PackSession {
 			mc.options.pauseOnLostFocus = false;
 			if (Boolean.getBoolean("mako.oracle.shots")) {
 				// Fixed look for screenshots: GUI scale 2, like the integrated-world shots.
-				mc.options.guiScale().set(2);
+				mc.options.guiScale().set(Integer.parseInt(System.getenv().getOrDefault("MAKO_GUI_SCALE", "2")));
 			}
 		}
 		collectShot(mc);
