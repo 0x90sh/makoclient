@@ -76,6 +76,11 @@ impl Contents {
 
     /// The first stack that is another one in `after`: how it was and how it is.
     fn first_change(&self, after: &Self) -> Option<String> {
+        for (at, (was, is)) in self.0.iter().zip(&after.0).enumerate() {
+            if was != is {
+                log::info!("window slot {at}: was {was:?} is {is:?}");
+            }
+        }
         let mut stacks = self.0.iter().zip(&after.0);
         let (was, is) = stacks.find(|(was, is)| was != is)?;
         let text = |stack: &Slot| format!("{} of item {}", stack.count, stack.item_id);
@@ -126,7 +131,9 @@ impl Windows {
 
     /// The packets to send, in order.
     pub fn outgoing(&mut self) -> impl Iterator<Item = WindowPacket> + '_ {
-        self.outgoing.drain(..)
+        self.outgoing
+            .drain(..)
+            .inspect(|packet| log::info!("window sends {packet:?}"))
     }
 
     pub fn set_kinds(&mut self, kinds: Vec<String>) {
