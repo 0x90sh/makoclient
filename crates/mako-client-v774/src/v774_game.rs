@@ -97,7 +97,7 @@ use crate::v774_effects::{self, EffectMarks, Effects};
 use crate::v774_elder;
 use crate::v774_entity_events::{self, Body};
 use crate::v774_event_particles::{self, BoneMeal, EventBlock};
-use crate::v774_event_sounds::AirBar;
+use crate::v774_event_sounds::{AirBar, category_of};
 use crate::v774_hand::{self, Hand, HandItem, HandScene};
 use crate::v774_hud::bundle_tooltip::{self, BundleView};
 use crate::v774_hud::{
@@ -5191,13 +5191,20 @@ impl Game {
         else {
             return;
         };
+        let category = if own {
+            mako_audio::Category::Player
+        } else {
+            let entity = self.world.entities.get(entity_id);
+            let name = entity.and_then(|e| self.world.registries.entity_type_name(e.kind));
+            category_of(name.map(|name| name.trim_start_matches("minecraft:")))
+        };
         let pitch = 0.8 + self.sounds.roll() * 0.4;
         self.sounds.play_event(
             "minecraft:entity.item.break",
             Some(feet),
             0.8,
             pitch,
-            mako_audio::Category::Player,
+            category,
         );
         let (eye, yaw, pitch) = if own {
             (

@@ -49,7 +49,9 @@ const HOSTILE: [&str; 38] = [
     "zombified_piglin",
 ];
 
-fn category_of(entity: Option<&str>) -> Category {
+/// Where the sounds of an entity belong. 28 helmets of zombies broke among the hostile mobs
+/// (`1.21.11-mob-gear-3/b_hats`, Oracle run 52352841633).
+pub fn category_of(entity: Option<&str>) -> Category {
     match entity {
         Some("player") => Category::Player,
         Some(name) if HOSTILE.contains(&name) => Category::Hostile,
