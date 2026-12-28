@@ -139,9 +139,11 @@ fn server_state(entity: &Entity) -> ServerState {
 
 /// The particles one tick of this arrow leaves: crit particles while a critical arrow flies (from
 /// where the tick began, along its motion), and for a tipped arrow two effect particles a tick in
-/// the air or one on every fifth tick it sits stuck, from the first. A spectral arrow has its own trail.
+/// the air or one on every fifth tick it sits stuck, from the first. A spectral arrow leaves one ring
+/// a tick in the air, where it has come to (`09_spectral`: 8 rings in 8 ticks, none once it is stuck).
 fn arrow_trails(
     entity: &Entity,
+    spectral: bool,
     projectile: &Projectile,
     stuck_ticks: u32,
     before: ([f64; 3], [f64; 3]),
@@ -157,6 +159,9 @@ fn arrow_trails(
             from: before.0,
             motion: before.1,
         });
+    }
+    if spectral && !stuck {
+        out.push(Trail::Spectral(projectile.position()));
     }
     if let Some(EntityDataValue::Int(colour)) = entity.metadata.get(&ARROW_COLOR_INDEX)
         && *colour != -1
@@ -193,6 +198,8 @@ fn arrow_cell(name: &str, entity: &Entity) -> u16 {
 struct Flight {
     uuid: u128,
     projectile: Projectile,
+    /// How often the server had named its place.
+    places: u32,
     ticks: u32,
     /// Ticks the arrow has sat in the ground (0 on the first), which a stuck arrow's trail runs on.
     stuck_ticks: u32,
@@ -209,6 +216,8 @@ pub enum Trail {
         colour: i32,
         count: u8,
     },
+    /// A spectral arrow's white ring.
+    Spectral([f64; 3]),
 }
 
 #[derive(Default)]
@@ -254,6 +263,7 @@ impl Projectiles {
                 Flight {
                     uuid: entity.uuid,
                     projectile,
+                    places: entity.places,
                     ticks: 0,
                     stuck_ticks: 0,
                 },
@@ -286,6 +296,9 @@ impl Projectiles {
                 };
                 flight.ticks = flight.ticks.saturating_add(1);
                 flight.projectile.sync(server_state(entity));
+                if std::mem::replace(&mut flight.places, entity.places) != entity.places {
+                    flight.projectile.turn(entity.yaw, entity.pitch);
+                }
                 let owner = entity.data;
                 let owner_eye = if owner == local.0 {
                     Some(local.1)
@@ -298,8 +311,10 @@ impl Projectiles {
                 let before = (flight.projectile.position(), flight.projectile.velocity());
                 flight.projectile.tick(blocks, owner_eye, &mut self.scratch);
                 if flight.projectile.kind() == ProjectileKind::Arrow && self.trails.len() < 64 {
+                    let name = world.registries.entity_type_name(entity.kind);
                     arrow_trails(
                         entity,
+                        name.is_some_and(|name| name.ends_with("spectral_arrow")),
                         &flight.projectile,
                         flight.stuck_ticks,
                         before,
@@ -339,6 +354,11 @@ impl Projectiles {
             flight.projectile.kind(),
             flight.projectile.sample(self.partial()),
         ))
+    }
+
+    #[cfg(test)]
+    pub fn flight_position(&self, id: i32) -> Option<[f64; 3]> {
+        Some(self.flights.get(&id)?.projectile.position())
     }
 
     /// Ticks a tracked projectile has lived.

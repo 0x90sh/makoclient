@@ -1863,6 +1863,10 @@ impl App {
                 if options.modern {
                     menu.set_version(mako_protocol::ProtocolVersion::V1_21_11);
                 }
+                // 1.21.11 is only in Dev builds, like in the launcher.
+                if crate::OFFLINE_ALLOWED && !options.checker && options.benchmark.is_none() {
+                    menu.set_versions(crate::version_chip::choices());
+                }
                 menu
             },
             modern: options.modern.then(crate::v774_shell::Shell::default),
@@ -2382,6 +2386,40 @@ impl App {
                 };
             }
         }
+    }
+
+    /// Plays the other version from this title screen on, without a restart.
+    fn switch_version(&mut self, version: mako_protocol::ProtocolVersion) {
+        let modern = version == mako_protocol::ProtocolVersion::V1_21_11;
+        if modern == self.modern.is_some() || self.in_game || self.hosted.is_some() {
+            return;
+        }
+        let options = std::mem::take(&mut self.game_options);
+        self.game_options = if modern {
+            if !self.options.smoke && !crate::safe_mode::active() {
+                GameOptions::take_over_video(options_path().as_deref());
+            }
+            options.for_modern()
+        } else {
+            options.for_classic()
+        };
+        if crate::safe_mode::active() {
+            self.game_options.reset_graphics();
+        }
+        self.modern = modern.then(|| {
+            let mut shell = crate::v774_shell::Shell::default();
+            shell.load();
+            shell
+        });
+        if !modern {
+            mako_sysmem::release_freed_memory();
+        }
+        self.menu.set_version(version);
+        if !self.options.smoke {
+            crate::telemetry::set_game(version.game_version());
+        }
+        self.apply_options();
+        log::info!("the title screen now plays {version}");
     }
 
     fn return_assets(&mut self, game: Box<crate::v774_game::Game>) {
@@ -3321,6 +3359,7 @@ impl App {
                 }
             }
             MenuEvent::Accounts => self.request_accounts(),
+            MenuEvent::SwitchVersion(version) => self.switch_version(version),
             MenuEvent::SwitchAccount(account) => {
                 let sent = match &mut self.launcher {
                     Some(link) => link.switch(&account),
@@ -4105,7 +4144,7 @@ impl App {
                 }
             }
         }
-        if self.mod_menu.peakstone_visible() {
+        if self.mod_menu.peakstone_visible() || self.mod_menu.searching_peakstone() {
             self.mod_menu.peakstone_view().installed = self.peakstone.statuses();
         }
     }
@@ -6564,6 +6603,7 @@ impl App {
                     Handled::Done => return true,
                     Handled::Changed => {
                         self.apply_mod_menu_options();
+                        self.follow_mod_menu_search();
                         return true;
                     }
                     Handled::Outcome(outcome) => outcome,
@@ -6590,6 +6630,7 @@ impl App {
             None => {}
         }
         self.apply_mod_menu_options();
+        self.follow_mod_menu_search();
         if outcome.save_settings {
             self.save_settings();
         }
@@ -6597,6 +6638,29 @@ impl App {
             self.set_grab(true);
         }
         true
+    }
+
+    /// A search result for a Minecraft option leaves the mod menu for that option's screen.
+    fn follow_mod_menu_search(&mut self) {
+        let Some(spot) = self.mod_menu.take_options_request() else {
+            return;
+        };
+        let Some(gfx) = &self.gfx else {
+            return;
+        };
+        let (width, height) = gfx.renderer.size();
+        let scale = self.gui_scale(width, height);
+        let size = (width as f32 / scale, height as f32 / scale);
+        self.mod_menu.finish_edit(&self.mods);
+        self.mod_menu.close();
+        if self.in_game && self.hud.screen == Screen::Playing {
+            self.open_screen(Screen::Paused);
+        }
+        self.options_menu.open(self.in_game, self.difficulty);
+        if self.survival.is_some() && self.world_save.is_some() {
+            self.options_menu.allow_difficulty_change();
+        }
+        self.options_menu.reveal(spot, size, &self.game_options);
     }
 
     fn apply_mod_menu_options(&mut self) {
@@ -8964,7 +9028,7 @@ impl App {
             reduced_debug: self.reduced_debug(),
             yaw: player.yaw,
             pitch: player.pitch,
-            chunks: self.world.columns().count(),
+            chunks: self.world.column_count(),
             entities: self.world.entities.len(),
             health: self.has_vitals().then_some(self.health).flatten(),
             max_health: Some(self.max_health),
@@ -11938,6 +12002,24 @@ mod tests {
         app.sim.spawn(SPAWN.0, SPAWN.1, SPAWN.2, SPAWN.3, SPAWN.4);
         app.sim.sync_camera(&mut app.camera);
         app
+    }
+
+    #[test]
+    fn the_title_screen_switches_the_version_and_back() {
+        use mako_protocol::ProtocolVersion::{V1_8_9, V1_21_11};
+        let mut app = zoom_app();
+        app.switch_version(V1_21_11);
+        assert!(app.modern.is_none(), "not while playing");
+        app.in_game = false;
+        app.game_options.render_distance = 7;
+        app.switch_version(V1_21_11);
+        assert!(app.modern.is_some());
+        app.game_options.render_distance = 20;
+        app.switch_version(V1_8_9);
+        assert!(app.modern.is_none());
+        assert_eq!(app.game_options.render_distance, 7);
+        app.switch_version(V1_21_11);
+        assert_eq!(app.game_options.render_distance, 20);
     }
 
     #[test]
