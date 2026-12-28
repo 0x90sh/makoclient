@@ -445,14 +445,18 @@ const ENDERMAN_LIMB_L: [Cube; 1] = [c([56.0, 0.0], [-1.0, -2.0, -1.0], [2.0, 30.
 const ENDERMAN_LEG: [Cube; 1] = [c([56.0, 0.0], [-1.0, 0.0, -1.0], [2.0, 30.0, 2.0])];
 const ENDERMAN_LEG_L: [Cube; 1] = [c([56.0, 0.0], [-1.0, 0.0, -1.0], [2.0, 30.0, 2.0]).flip()];
 
+/// How far an angry enderman's head goes up, in pixels (oracle runs 52324079553 and 52324085794).
+const HEAD_RAISE: f32 = 5.0;
+
+// The joints are the recorded ones of both runs, the boxes fit their pictures.
 static ENDERMAN_PARTS: [MobPart; 7] = [
-    part("head", &ZOMBIE_HEAD, [0.0, -14.0, 0.0]).look(),
+    part("head", &ZOMBIE_HEAD, [0.0, -13.0, 0.0]).look(),
     part("hat", &ENDERMAN_HAT, [0.0, 0.0, 0.0]).of(BIPED_HEAD),
     part("body", &ENDERMAN_BODY, [0.0, -14.0, 0.0]),
     part("right_arm", &ENDERMAN_LIMB, [-5.0, -12.0, 0.0]).clamped_limb(PI, 0.5, 0.4),
     part("left_arm", &ENDERMAN_LIMB_L, [5.0, -12.0, 0.0]).clamped_limb(0.0, 0.5, 0.4),
-    part("right_leg", &ENDERMAN_LEG, [-2.0, -6.0, 0.0]).clamped_limb(0.0, LEG_SWING * 0.5, 0.4),
-    part("left_leg", &ENDERMAN_LEG_L, [2.0, -6.0, 0.0]).clamped_limb(PI, LEG_SWING * 0.5, 0.4),
+    part("right_leg", &ENDERMAN_LEG, [-2.0, -5.0, 0.0]).clamped_limb(0.0, LEG_SWING * 0.5, 0.4),
+    part("left_leg", &ENDERMAN_LEG_L, [2.0, -5.0, 0.0]).clamped_limb(PI, LEG_SWING * 0.5, 0.4),
 ];
 
 const QUAD_LEG_SHORT: [Cube; 1] = [c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 6.0, 4.0])];
@@ -1255,6 +1259,8 @@ pub struct MobPose {
     pub spear: [bool; 2],
     /// An enderman holds a block before it, its arms still ([`carried_block`]).
     pub carries_block: bool,
+    /// An enderman that has been looked at: the head goes up, its jaw (the hat) stays.
+    pub raises_head: bool,
     /// What a player uses the items in the right and the left arm for.
     pub uses: [ArmUse; 2],
     /// A player's arm that holds a spyglass to the eye: right, left.
@@ -1350,6 +1356,7 @@ impl Default for MobPose {
             holding: [false; 2],
             spear: [false; 2],
             carries_block: false,
+            raises_head: false,
             uses: [ArmUse::None; 2],
             spyglass: [false; 2],
             sneaking: false,
@@ -1887,6 +1894,15 @@ fn pose_joints(joints: &mut [Joint], parts: &[MobPart], walk: &MobPose, pose: &M
     swim_limbs(joints, parts, pose);
     if pose.carries_block {
         carrying_arms(joints, parts);
+    }
+    if pose.raises_head {
+        for (joint, part) in joints.iter_mut().zip(parts) {
+            match part.name {
+                "head" => joint.pivot.y -= HEAD_RAISE,
+                "hat" => joint.pivot.y += HEAD_RAISE,
+                _ => {}
+            }
+        }
     }
 }
 
@@ -4667,6 +4683,38 @@ mod tests {
                 * Mat4::from_rotation_z(0.05 * side)
                 * Mat4::from_rotation_x(-0.5);
             assert!((root * arm).abs_diff_eq(part(name), 1e-3), "{name}");
+        }
+    }
+
+    /// The joints the real client gave calm and angry endermen, some looking 40 degrees down
+    /// (`1.21.11-shots-angry-enderman`, oracle runs 52324079553 and 52324085794).
+    #[test]
+    fn an_angry_enderman_raises_its_head_over_its_jaw() {
+        let model = mob_model("minecraft:enderman").unwrap();
+        let root = Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0))
+            * Mat4::from_translation(Vec3::new(0.0, -MODEL_LIFT, 0.0));
+        let at = |x: f32, y: f32| Mat4::from_translation(Vec3::new(x, y, 0.0) / 16.0);
+        for (raises_head, head, jaw) in [(false, -13.0, 0.0), (true, -18.0, 5.0)] {
+            for pitch in [0.0, 40.0f32] {
+                let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+                let pose = MobPose {
+                    raises_head,
+                    head_pitch: pitch,
+                    body_yaw: 180.0,
+                    ..MobPose::default()
+                };
+                model.quads_and_parts(&pose, &mut Vec::new(), &mut mats);
+                let part = |name: &str| mats[model.part_index(name).unwrap()];
+                let look = root * at(0.0, head) * Mat4::from_rotation_x(pitch.to_radians());
+                assert!(look.abs_diff_eq(part("head"), 1e-4), "{pitch}");
+                assert!((look * at(0.0, jaw)).abs_diff_eq(part("hat"), 1e-4));
+                assert!((root * at(0.0, -14.0)).abs_diff_eq(part("body"), 1e-4));
+                for (leg, side) in [("right_leg", 1.0), ("left_leg", -1.0)] {
+                    let turn = Quat::from_euler(EulerRot::ZYX, 0.005 * side, 0.005 * side, 0.0);
+                    let hip = root * at(-2.0 * side, -5.0) * Mat4::from_quat(turn);
+                    assert!(hip.abs_diff_eq(part(leg), 1e-4), "{leg}");
+                }
+            }
         }
     }
 
