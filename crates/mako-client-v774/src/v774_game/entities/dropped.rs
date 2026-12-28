@@ -215,6 +215,8 @@ struct Baked {
     bounds: Option<(Vec3, Vec3)>,
     /// See [`closed`].
     closed: bool,
+    /// See [`inward`].
+    inward: Vec<bool>,
 }
 
 impl Baked {
@@ -237,6 +239,7 @@ impl Baked {
             }),
             bounds: known.and_then(bounds),
             closed: known.is_some_and(closed),
+            inward: known.map(inward).unwrap_or_default(),
             item: sprite.map(Item::new),
         }
     }
@@ -313,6 +316,24 @@ fn closed(sprite: &HeldSprite) -> bool {
     quads
         .iter()
         .all(|quad| alphas(&sprite.atlas, quad.uv).all(|alpha| alpha.is_some_and(fine)))
+}
+
+/// Which quads of a block model look into it, empty when none do: a spawner or a vault has a second box
+/// written from its far corner to its near one, so that its sides show from inside. Their corners go
+/// round the other way than their normal says.
+fn inward(sprite: &HeldSprite) -> Vec<bool> {
+    let turned = |quad: &HeldQuad| {
+        let [a, b, c, _] = quad.corners.map(Vec3::from);
+        (b - a).cross(c - a).dot(Vec3::from(quad.normal)) > 0.0
+    };
+    let quads = &sprite.model.quads;
+    let found: Vec<bool> = quads.iter().map(turned).collect();
+    let mixed = found.iter().any(|&t| t) && found.iter().any(|&t| !t);
+    if sprite.model.block && mixed {
+        found
+    } else {
+        Vec::new()
+    }
 }
 
 /// Whether the quad is the whole side of the box around `middle` that its normal points out of.
@@ -1113,28 +1134,34 @@ fn push_quads(
     } else if let Some(viewer) = viewer.filter(|_| sides == Sides::Front) {
         // Mirroring turns every side over.
         let facing = matrix.determinant().signum();
-        push_seen_quads(model, matrix, size, (viewer.eye, 0.0, facing), out);
+        let seen = (viewer.eye, 0.0, facing);
+        push_seen_quads(model, matrix, size, seen, &baked.inward, out);
     } else if let Some(viewer) =
         viewer.filter(|viewer| baked.closed && !baked.surrounds(&matrix, viewer.eye))
     {
-        push_seen_quads(model, matrix, size, (viewer.eye, SIDE_SWAY, 1.0), out);
+        push_seen_quads(model, matrix, size, (viewer.eye, SIDE_SWAY, 1.0), &[], out);
     } else {
         held_quads(matrix, model, size, Mat3::IDENTITY, out);
     }
 }
 
 /// [`held_quads`] of the sides that `eye` is not further behind than `sway`, or in front of with a
-/// `facing` of -1.
+/// `facing` of -1 and for the `inward` ones.
 fn push_seen_quads(
     model: &HeldModel,
     matrix: Mat4,
     size: f32,
     (eye, sway, facing): (Vec3, f32, f32),
+    inward: &[bool],
     out: &mut Vec<MobQuad>,
 ) {
     let normals = Mat3::from_mat4(matrix).inverse().transpose();
-    for quad in &model.quads {
+    for (index, quad) in model.quads.iter().enumerate() {
         let normal = (normals * Vec3::from(quad.normal)).normalize_or_zero();
+        let facing = match inward.get(index) {
+            Some(true) => -facing,
+            _ => facing,
+        };
         let corner = matrix.transform_point3(Vec3::from(quad.corners[0]));
         if normal.dot(eye - corner) * facing < -sway {
             continue;
@@ -1656,6 +1683,26 @@ mod tests {
         assert_eq!(inside.len(), 6, "the inside of a block around the eye");
     }
 
+    /// `do-item_spawner`, run 52206662997: the far sides of the cage show through the near ones.
+    #[test]
+    fn the_inside_of_a_cage_shows() {
+        let side = |z: f32, corners: [[f32; 2]; 4]| HeldQuad {
+            corners: corners.map(|[x, y]| [x, y, z]),
+            uv: [[1.0, 1.0], [17.0, 1.0], [17.0, 17.0], [1.0, 17.0]],
+            normal: [0.0, 0.0, 1.0],
+            tint: 255,
+        };
+        // Clockwise from outside, as models are read, and the same side turned over.
+        let round = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
+        let mut back = round;
+        back.reverse();
+        let mut cage = sprite(true);
+        cage.model.quads = vec![side(1.0, round), side(0.0, back)];
+        assert_eq!(inward(&cage), [false, true]);
+        cage.model.quads.pop();
+        assert!(inward(&cage).is_empty());
+    }
+
     #[test]
     fn a_display_shows_only_the_front_of_its_sides() {
         let camera = mako_render::Camera::new(glam::Vec3::ZERO, 0.0, 0.0);
@@ -1702,7 +1749,7 @@ mod tests {
             &mut all,
         );
         let viewer = (eye, SIDE_SWAY, 1.0);
-        push_seen_quads(&potion.model, Mat4::IDENTITY, size, viewer, &mut seen);
+        push_seen_quads(&potion.model, Mat4::IDENTITY, size, viewer, &[], &mut seen);
         let parts = |quads: &[MobQuad]| quads.iter().map(|quad| quad.part).collect::<Vec<_>>();
         all.retain(|quad| quad.normal.min_element() >= 0.0);
         assert_eq!(parts(&seen), parts(&all));
