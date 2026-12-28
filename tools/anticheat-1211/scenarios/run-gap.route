@@ -1,0 +1,49 @@
+# Sprint and walk over a gap of one block, each time from a little further on.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /fill 207 64 -74 207 66 -66 air
+5
+chat /tp Bot 201.5 67 -69.5 -90 0
+30
+20 forward sprint
+10
+chat /tp Bot 201.556 67 -69.5 -90 0
+20
+20 forward sprint
+10
+chat /tp Bot 201.612 67 -69.5 -90 0
+20
+20 forward sprint
+10
+chat /tp Bot 201.668 67 -69.5 -90 0
+20
+20 forward sprint
+10
+chat /tp Bot 201.724 67 -69.5 -90 0
+20
+20 forward sprint
+10
+chat /tp Bot 201.5 67 -69.5 -90 0
+20
+28 forward
+10
+chat /tp Bot 201.543 67 -69.5 -90 0
+20
+28 forward
+10
+chat /tp Bot 201.586 67 -69.5 -90 0
+20
+28 forward
+10
+chat /tp Bot 201.629 67 -69.5 -90 0
+20
+28 forward
+10
+chat /tp Bot 201.672 67 -69.5 -90 0
+20
+28 forward
+10
+chat /fill 207 64 -74 207 66 -66 dirt
+5
