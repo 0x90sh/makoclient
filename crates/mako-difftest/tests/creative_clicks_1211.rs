@@ -42,6 +42,9 @@ const KEYS_SET: &str = "1.21.11-menu-keys";
 /// Bundle tooltips, the wheel over a bundle and clicks that fill and empty one.
 /// Recorded in a game session of its own, where the client first tells the server every slot.
 const ALONE: &str = "110_right_outside_every_tab";
+/// Recorded in one game session with the scene before it, so the client still knows what it told the
+/// server there.
+const SAME_SESSION: &str = "16_outside_list";
 const BUNDLE_SET: &str = "1.21.11-bundle-tooltip";
 /// Stacks with a `max_stack_size` of their own.
 const BIG_SET: &str = "1.21.11-creative-big-stacks";
@@ -649,7 +652,11 @@ fn replay(set: &str) -> Result<(usize, usize)> {
         });
         let own_menu = matches!(set, BUNDLE_SET | PANEL_SET);
         if own_menu || name == ALONE {
+            let told = std::mem::take(&mut player.inventory.creative_sent);
             player.inventory = InventoryState::default();
+            if name == SAME_SESSION {
+                player.inventory.creative_sent = told;
+            }
         }
         set_inventory(
             &mut player.inventory,
