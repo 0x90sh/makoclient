@@ -2,21 +2,22 @@
 //! it describes: CRC-32C over a typed encoding of the component's value.
 //!
 //! The encoding was found by matching recorded 1.21.11 click packets
-//! (`mako-difftest`, `1.21.11-inventory`): each value starts with a type tag
-//! byte (empty 1, map start 2, map end 3, list start 4, list end 5, byte 6,
-//! short 7, int 8, long 9, float 10, double 11, string 12, boolean 13), ints
-//! are little endian, a string is its length in UTF-16 units (little endian
-//! int) followed by the UTF-16 little endian code units, and a map hashes its
-//! entries as key hash then value hash, between the map tags. Components this
-//! module cannot encode are left out of the packet; the server then resends
-//! the slot, as it does for any slot it disagrees about.
+//! (`mako-difftest`, `1.21.11-inventory` and `1.21.11-item-hashes`): each value
+//! starts with a type tag byte (map start 2, map end 3, list start 4, list end
+//! 5, byte 6, short 7, int 8, long 9, float 10, double 11, string 12, boolean
+//! 13; arrays of bytes 14, ints 16 and longs 18, which end with the next
+//! number), numbers are little endian, a string is its length in UTF-16 units
+//! (little endian int) followed by the UTF-16 little endian code units, and a
+//! map hashes its entries as key hash then value hash, between the map tags.
+//! A component without a known form ([`crate::component_form`]) is left out of
+//! the packet; the server then resends the slot, as it does for any slot it
+//! disagrees about.
 
 use mako_protocol::v774::slot::{DataComponent, Slot};
 
 use crate::component_form::{Form, form};
 use crate::registry::RegistryLookups;
 
-const TAG_EMPTY: u8 = 1;
 const TAG_MAP_START: u8 = 2;
 const TAG_MAP_END: u8 = 3;
 const TAG_LIST_START: u8 = 4;
@@ -29,6 +30,9 @@ const TAG_FLOAT: u8 = 10;
 const TAG_DOUBLE: u8 = 11;
 const TAG_STRING: u8 = 12;
 const TAG_BOOLEAN: u8 = 13;
+const TAG_BYTES: u8 = 14;
+const TAG_INTS: u8 = 16;
+const TAG_LONGS: u8 = 18;
 
 const fn table() -> [u32; 256] {
     let mut t = [0u32; 256];
@@ -93,6 +97,14 @@ fn list(items: &[u32]) -> u32 {
     crc32c(&b)
 }
 
+/// An array of numbers; the tag after `tag` ends it.
+fn array<const N: usize>(tag: u8, items: impl Iterator<Item = [u8; N]>) -> u32 {
+    let mut b = vec![tag];
+    b.extend(items.flatten());
+    b.push(tag + 1);
+    crc32c(&b)
+}
+
 fn hash(form: &Form) -> u32 {
     let tagged = |tag: u8, bytes: &[u8]| {
         let mut all = Vec::with_capacity(1 + bytes.len());
@@ -111,7 +123,9 @@ fn hash(form: &Form) -> u32 {
         Form::Text(v) => string(v),
         Form::List(items) => list(&items.iter().map(hash).collect::<Vec<_>>()),
         Form::Map(entries) => map(entries.iter().map(|(k, v)| (string(k), hash(v))).collect()),
-        Form::Bytes(_) | Form::Ints(_) | Form::Longs(_) => tagged(TAG_EMPTY, &[]),
+        Form::Bytes(all) => array(TAG_BYTES, all.iter().map(|v| v.to_le_bytes())),
+        Form::Ints(all) => array(TAG_INTS, all.iter().map(|v| v.to_le_bytes())),
+        Form::Longs(all) => array(TAG_LONGS, all.iter().map(|v| v.to_le_bytes())),
     }
 }
 

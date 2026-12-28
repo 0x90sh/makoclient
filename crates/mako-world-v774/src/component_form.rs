@@ -238,11 +238,30 @@ fn text_at(value: &Nbt, depth: usize) -> Option<Form> {
             }
             ("separator", part) => out.with(key, text_at(part, depth + 1)?),
             ("interpret" | "hat", Nbt::Byte(on)) => out.with(key, *on != 0),
+            ("color", Nbt::String(color)) if color.starts_with('#') => {
+                out.with(key, Form::Text(color.to_ascii_uppercase()))
+            }
+            ("shadow_color", Nbt::List(parts)) => out.with(key, packed_color(parts)?),
+            ("player", Nbt::String(name)) => out.with(key, fields().with("name", name)),
             ("hover_event", event) => out.with(key, hover_event(event, depth + 1)?),
             (_, value) => out.with(key, plain(value)),
         };
     }
     Some(out.done())
+}
+
+/// Red, green, blue and alpha from 0 to 1 as one number.
+fn packed_color(parts: &[Nbt]) -> Option<i32> {
+    let part = |at: usize| {
+        let value = match parts.get(at)? {
+            Nbt::Float(value) => *value,
+            Nbt::Double(value) => *value as f32,
+            _ => return None,
+        };
+        Some(u32::from((value * 255.0) as u8))
+    };
+    let color = part(3)? << 24 | part(0)? << 16 | part(1)? << 8 | part(2)?;
+    Some(color as i32)
 }
 
 fn parts_of_text(parts: &[Nbt], depth: usize) -> Option<Form> {
@@ -523,10 +542,18 @@ impl Names<'_> {
     }
 }
 
+/// The real client keeps these numbers in one byte.
+fn byte(value: i32) -> Form {
+    Form::Byte(value as i8)
+}
+
 fn effect_details(details: &EffectDetails) -> Fields {
     let hidden = details.hidden_effect.as_deref().map(effect_details);
     fields()
-        .unless(0, "amplifier", details.amplifier)
+        .maybe(
+            "amplifier",
+            (details.amplifier != 0).then(|| byte(details.amplifier)),
+        )
         .unless(0, "duration", details.duration)
         .unless(false, "ambient", details.ambient)
         .unless(true, "show_particles", details.show_particles)
@@ -862,7 +889,10 @@ pub fn form(component: &DataComponent, lookups: &RegistryLookups) -> Option<Form
                 .map(explosion)
                 .collect::<Option<_>>()?;
             fields()
-                .unless(0, "flight_duration", rocket.flight_duration)
+                .maybe(
+                    "flight_duration",
+                    (rocket.flight_duration != 0).then(|| byte(rocket.flight_duration)),
+                )
                 .some("explosions", explosions)
                 .done()
         }
@@ -1075,10 +1105,7 @@ pub fn form(component: &DataComponent, lookups: &RegistryLookups) -> Option<Form
 }
 
 fn filtered(raw: Form, filtered: Option<Form>) -> Form {
-    match filtered {
-        Some(filtered) => fields().with("raw", raw).with("filtered", filtered).done(),
-        None => raw,
-    }
+    fields().with("raw", raw).maybe("filtered", filtered).done()
 }
 
 /// `None` where the value is there and has no known form.
