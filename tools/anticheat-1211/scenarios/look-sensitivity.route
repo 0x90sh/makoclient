@@ -1,0 +1,70 @@
+# Turn, run and jump at odd sensitivities, from the lowest to the highest.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 212.5 67 -40.5 0 0
+30
+1 sens=0.0
+repeat 6
+1 turn=0.7 pitch=3
+1 turn=-2.3 pitch=-4
+2 forward sprint turn=4.1
+1 forward sprint jump turn=-7.9
+1 turn=33 pitch=1
+end
+3
+1 sens=0.0137
+repeat 6
+1 turn=0.7 pitch=3
+1 turn=-2.3 pitch=-4
+2 forward sprint turn=4.1
+1 forward sprint jump turn=-7.9
+1 turn=33 pitch=1
+end
+3
+1 sens=0.1234567
+repeat 6
+1 turn=0.7 pitch=3
+1 turn=-2.3 pitch=-4
+2 forward sprint turn=4.1
+1 forward sprint jump turn=-7.9
+1 turn=33 pitch=1
+end
+3
+1 sens=0.3873239
+repeat 6
+1 turn=0.7 pitch=3
+1 turn=-2.3 pitch=-4
+2 forward sprint turn=4.1
+1 forward sprint jump turn=-7.9
+1 turn=33 pitch=1
+end
+3
+1 sens=0.6197183
+repeat 6
+1 turn=0.7 pitch=3
+1 turn=-2.3 pitch=-4
+2 forward sprint turn=4.1
+1 forward sprint jump turn=-7.9
+1 turn=33 pitch=1
+end
+3
+1 sens=0.8661972
+repeat 6
+1 turn=0.7 pitch=3
+1 turn=-2.3 pitch=-4
+2 forward sprint turn=4.1
+1 forward sprint jump turn=-7.9
+1 turn=33 pitch=1
+end
+3
+1 sens=1.0
+repeat 6
+1 turn=0.7 pitch=3
+1 turn=-2.3 pitch=-4
+2 forward sprint turn=4.1
+1 forward sprint jump turn=-7.9
+1 turn=33 pitch=1
+end
+3

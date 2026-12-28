@@ -171,7 +171,7 @@ mod handover;
 mod lids;
 pub(crate) mod maps;
 mod mesh_pool;
-mod mouse_look;
+pub mod mouse_look;
 pub(crate) mod near;
 mod signs;
 mod skulls;
@@ -181,7 +181,7 @@ use entities::EntitiesV774Client;
 pub use entities::{default_skin_index, default_skin_model, default_skin_path, upside_down};
 use files::GameFiles;
 use mesh_pool::MeshPool;
-use mouse_look::MouseLook;
+use mouse_look::{Frame as _, MouseLook};
 use near::{Kinds, NearBlocks};
 
 pub const VERSION_ID: &str = "1.21.11";
@@ -3101,29 +3101,6 @@ impl Game {
         PhysicalPosition::new(f64::from(width / 2), f64::from(height / 2))
     }
 
-    /// Turns the view by the mouse motion since the last call. Runs once a frame, before its
-    /// ticks, and ahead of a click that aims at once.
-    fn apply_look(&mut self) {
-        let Some((dx, dy)) = self.look.take() else {
-            return;
-        };
-        if !self.grabbed || self.screen_wants_mouse() {
-            return;
-        }
-        if self.freecam {
-            self.camera.rotate(dx as f32, dy as f32);
-        } else {
-            // Through a spyglass the mouse turns an eighth as fast (Minecraft Wiki).
-            let slow = if self.perspective.is_first() && self.local.scoping() {
-                0.125
-            } else {
-                1.0
-            };
-            let (yaw, pitch) = self.controls.look(dx * slow, dy * slow);
-            self.local.turn(yaw, pitch);
-        }
-    }
-
     fn set_grab(&mut self, grab: bool) {
         self.look.clear();
         if grab {
@@ -3150,6 +3127,7 @@ impl Game {
                 self.cursor_look = cursor_look;
                 gfx.window.set_cursor_visible(false);
                 self.grabbed = true;
+                self.look.hold();
             }
         } else {
             // The mouse starts in the middle of the window, as in the real client. Wayland moves
@@ -4365,6 +4343,7 @@ impl Game {
                 self.world.entities.attach(&p);
             }
             PlayEvent::VehicleMove(p) => self.local.vehicle_moved(&p, &mut self.outgoing),
+            PlayEvent::PlayerLookAt(p) => self.local.look_at(&p, &self.world),
             PlayEvent::Attributes(p) => {
                 self.world.entities.update_attributes(&p);
             }
@@ -5683,6 +5662,10 @@ impl Game {
         self.local.set_fov_effects(effects);
         let window = self.options.modern.int(Setting::SprintWindow);
         self.local.set_sprint_window(window.clamp(0, 10) as u8);
+    }
+
+    /// Puts the camera where the player looks from.
+    fn follow_player(&mut self) {
         if self.local.is_positioned() {
             self.camera.set_eye(self.local.camera_eye());
             self.camera.yaw = (180.0 - self.local.yaw()).to_radians();
@@ -5946,7 +5929,6 @@ impl Game {
         }
         self.stats_begin(now);
         let mut lap = Lap::start(self.stats_live);
-        self.apply_look();
         self.drain_network(event_loop);
         self.poll_packs(event_loop);
         self.update_loading(now);
@@ -5957,9 +5939,15 @@ impl Game {
             } else {
                 FLY_SPEED
             };
+            if let Some((dx, dy)) = self.look.take()
+                && self.held()
+            {
+                self.camera.rotate(dx as f32, dy as f32);
+            }
             self.camera.translate(self.controls.movement(), dt, speed);
         } else {
-            self.step_player(dt, raw_dt);
+            mouse_look::frame(self, |game| game.step_player(dt, raw_dt));
+            self.follow_player();
         }
         self.update_view();
         let eye = self.view_cam.eye();
@@ -6010,7 +5998,13 @@ impl Game {
         let target = hit.map(|hit| hit.pos);
         self.tick_particles(dt, hit);
         self.tick_music(dt);
-        self.update_outline(target.filter(|_| !self.hud_hidden));
+        let outlined = hit.filter(|hit| {
+            !self.hud_hidden
+                && self
+                    .local
+                    .outline_shown(&self.world, &self.assets.registry, hit)
+        });
+        self.update_outline(outlined.map(|hit| hit.pos));
         let dig = self
             .local
             .dig_progress()
@@ -9081,7 +9075,6 @@ impl Game {
 
     /// Does what an F3 combination asks and says so in chat.
     fn debug_action(&mut self, action: DebugAction) {
-        self.apply_look();
         let now = Instant::now();
         let say = |chat: &mut ChatOverlay, key: &str| chat.debug_feedback(key, false, now);
         match action {
@@ -10684,8 +10677,8 @@ impl Game {
                 .use_item(pressed && !self.freecam, Instant::now()),
             _ => {}
         }
-        if pressed && matches!(action, Action::Attack | Action::Use | Action::PickBlock) {
-            self.apply_look();
+        if pressed && matches!(action, Action::Inventory | Action::Chat | Action::Command) {
+            self.look.screen_key();
         }
         if !pressed {
             if action == Action::Attack && !self.freecam {
@@ -11012,6 +11005,20 @@ fn mode_key(mode: &winit::monitor::VideoModeHandle) -> (u32, u32, u32, u16) {
     let size = mode.size();
     let millihertz = mode.refresh_rate_millihertz();
     (size.width, size.height, millihertz, mode.bit_depth())
+}
+
+impl mouse_look::Frame for Game {
+    fn held(&self) -> bool {
+        self.grabbed && !self.screen_wants_mouse()
+    }
+
+    fn first_person(&self) -> bool {
+        self.perspective.is_first()
+    }
+
+    fn view(&mut self) -> (&mut MouseLook, &Controls, &mut LocalPlayer) {
+        (&mut self.look, &self.controls, &mut self.local)
+    }
 }
 
 impl ApplicationHandler for Game {
@@ -11558,6 +11565,7 @@ impl ApplicationHandler for Game {
                     && self.grabbed
                     && self.net.is_some()
                 {
+                    self.look.screen_key();
                     self.open_advancements(false);
                     return;
                 }
@@ -11619,9 +11627,9 @@ impl ApplicationHandler for Game {
             && self.grabbed
         {
             self.input_seen = true;
-            if !self.cursor_look
-                && let Some((dx, dy)) = self.platform.motion(delta)
-            {
+            if !self.cursor_look {
+                // A report the platform leaves out counts as one that did not move.
+                let (dx, dy) = self.platform.motion(delta).unwrap_or_default();
                 self.look.add(dx, dy);
             }
         }

@@ -4703,6 +4703,7 @@ dependencies = [
  "mako-inventory",
  "mako-mods",
  "mako-particles",
+ "mako-physics",
  "mako-physics-v774",
  "mako-protocol",
  "mako-render",

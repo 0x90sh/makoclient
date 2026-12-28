@@ -1,0 +1,35 @@
+{
+ "name": "spec_bot",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"},
+  {"from": [-3, 4, 3], "to": [3, 6, 3], "state": "minecraft:dirt"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["gamemode spectator @p"]},
+  {"tick": 0, "server_fake_player": {"name": "Bot", "tag": "t"}},
+  {"tick": 2, "commands": ["tp Bot 0.5 4 2.0"]},
+  {"tick": 3, "commands": ["tp Bot 0.5 4 2.0", "effect give Bot minecraft:resistance 1000 4 true", "effect give Bot minecraft:slow_falling 1000 0 true"]}
+ ],
+ "cleanup": ["ride @p dismount", "gamemode survival @p", "effect clear @p", "kill @e[type=!minecraft:player]", "fill -8 4 -8 8 12 40 minecraft:air"],
+ "steps": [
+  {"ticks": 8, "keys": ""},
+  {"ticks": 1, "keys": "C"},
+  {"ticks": 6, "keys": ""},
+  {"ticks": 3, "keys": "N"},
+  {"ticks": 4, "keys": ""},
+  {"ticks": 1, "keys": "V"},
+  {"ticks": 6, "keys": ""},
+  {"ticks": 4, "keys": "L"},
+  {"ticks": 3, "keys": ""},
+  {"ticks": 3, "keys": "N"},
+  {"ticks": 4, "keys": ""}
+ ]
+}

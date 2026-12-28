@@ -1,0 +1,28 @@
+{
+ "name": "breaking_while_it_shrinks",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 2.6, "yaw": 0.0, "pitch": 10.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"},
+  {"from": [-2, 4, 5], "to": [3, 6, 5], "state": "minecraft:stone"}
+ ],
+ "hotbar": [
+  {"slot": 0, "item": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["worldborder damage amount 0", "worldborder center 0.5 0.5", "worldborder set 12"]},
+  {"tick": 20, "commands": ["worldborder set 6 1"]}
+ ],
+ "cleanup": ["worldborder center 0 0", "worldborder set 59999968", "gamemode survival @p", "kill @e[type=!minecraft:player]", "fill -8 4 -8 8 12 40 minecraft:air", "tp @p 0.5 4 0.5"],
+ "steps": [
+  {"ticks": 5, "keys": ""},
+  {"ticks": 60, "keys": "L"}
+ ],
+ "border_state": true
+}
