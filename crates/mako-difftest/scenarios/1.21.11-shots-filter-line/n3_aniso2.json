@@ -1,0 +1,75 @@
+{
+ "name": "n3_aniso2",
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 45.0
+ },
+ "options": {
+  "textureFiltering": 2,
+  "maxAnisotropyBit": 1
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 30,
+   "ui": {
+    "press": [
+     292
+    ]
+   }
+  },
+  {
+   "tick": 31,
+   "ui": {
+    "lift": [
+     292
+    ]
+   }
+  },
+  {
+   "tick": 50,
+   "ui": {
+    "press": [
+     292
+    ]
+   }
+  },
+  {
+   "tick": 51,
+   "ui": {
+    "lift": [
+     292
+    ]
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 45,
+   "keys": "",
+   "screenshot": "f3"
+  },
+  {
+   "ticks": 15,
+   "keys": ""
+  }
+ ]
+}
