@@ -1,0 +1,16 @@
+export enum DiscordStep { loading, start, browser, linked, problem }
+
+/// The Discord section of Settings. Rust sets the properties (`src/pages/discord.rs`) and handles the callbacks.
+export global DiscordState {
+    in property <DiscordStep> step;
+    in property <bool> busy;
+    /// What went wrong, or empty.
+    in property <string> error;
+    in property <string> discord-name;
+    in property <string> minecraft-name;
+
+    callback refresh();
+    callback connect();
+    callback cancel();
+    callback unlink();
+}
