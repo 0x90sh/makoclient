@@ -1731,7 +1731,7 @@ impl HudInput {
     }
 
     /// The sprite set of the absorption hearts. Wither changes them too, poison and freezing leave
-    /// them gold (run 52306529290 of a pack that marks every heart, and `hud_basics`).
+    /// them gold (oracle runs 52306529290 and 52215333049, `hud_basics`).
     pub fn absorption_kind(&self) -> HeartKind {
         match self.heart_kind() {
             HeartKind::Withered => HeartKind::Withered,

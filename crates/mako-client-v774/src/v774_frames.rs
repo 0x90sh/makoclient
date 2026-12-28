@@ -19,8 +19,10 @@ const TAB_TILE: f32 = 16.0;
 const LINE_H: f32 = 2.0;
 /// The tooltip's pictures reach this far over its box; the game's own are clear there.
 const TOOLTIP_MARGIN: f32 = 8.0;
-/// Alpha of the game's own backgrounds and lines, for when there are no pictures.
-const SHADE: f32 = 64.0 / 255.0;
+/// Alpha of the game's own backgrounds and lines, for when there are no pictures. Eight real menus
+/// of oracle run 52215333049 have 0.245 to 0.254, against the same sky beside the tabs of the
+/// Statistics page, where nothing lies over it.
+pub const SHADE: f32 = 64.0 / 255.0;
 const LIST_SHADE: f32 = 112.0 / 255.0;
 const LINE_LIGHT: f32 = 51.0 / 255.0;
 const LINE_DARK: f32 = 191.0 / 255.0;

@@ -1360,4 +1360,34 @@ mod tests {
         pause.page = Page::Options;
         pause.draw(&mut ui, (0.0, 0.0), &options);
     }
+
+    #[test]
+    fn every_page_shades_the_world_once() {
+        let options = GameOptions::default();
+        let mut pause = Pause::new(true);
+        pause.open();
+        for page in [Page::Main, Page::Options, Page::Statistics, Page::Feedback] {
+            pause.page = page;
+            let mut ui = Ui::new();
+            ui.begin(854, 480, 2.0);
+            pause.draw(&mut ui, (0.0, 0.0), &options);
+            assert_eq!(
+                ui.vertex_color(0),
+                Some(rgba(0, v774_frames::SHADE)),
+                "{page:?}"
+            );
+            let shades = (0..ui.vertex_count())
+                .filter(|vertex| ui.vertex_color(*vertex) == Some(rgba(0, v774_frames::SHADE)))
+                .count();
+            assert_eq!(shades, 4, "{page:?}");
+        }
+    }
+
+    #[test]
+    fn the_shade_of_the_statistics_starts_below_the_tabs() {
+        let mut ui = Ui::new();
+        ui.begin(854, 480, 2.0);
+        v774_frames::menu_below(&mut ui, Behind::World, stats_bounds(240.0).0);
+        assert_eq!(ui.extent_since(0), Some([0.0, 24.0, 427.0, 240.0]));
+    }
 }
