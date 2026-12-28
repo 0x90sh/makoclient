@@ -2985,9 +2985,14 @@ const RAVAGER_BODY: [Cube; 2] = [
     c([0.0, 91.0], [-6.0, 6.0, -7.0], [12.0, 13.0, 18.0]),
 ];
 const RAVAGER_NECK: [Cube; 1] = [c([68.0, 73.0], [-5.0, -1.0, -18.0], [10.0, 10.0, 18.0])];
-const RAVAGER_HEAD: [Cube; 1] = [c([0.0, 0.0], [-8.0, -20.0, -14.0], [16.0, 20.0, 16.0])];
-const RAVAGER_HORN_R: [Cube; 1] = [c([74.0, 55.0], [-1.0, -7.0, -2.0], [2.0, 7.0, 4.0])];
-const RAVAGER_HORN_L: [Cube; 1] = [c([74.0, 55.0], [-1.0, -7.0, -2.0], [2.0, 7.0, 4.0]).flip()];
+// The nose and the horns are fitted to pictures of the real client and to the texture's nets, with every
+// place left open (`1.21.11-shots-walks/rv_front`, oracle run 52352827673).
+const RAVAGER_HEAD: [Cube; 2] = [
+    c([0.0, 0.0], [-8.0, -20.0, -14.0], [16.0, 20.0, 16.0]),
+    c([0.0, 0.0], [-2.0, -6.0, -18.0], [4.0, 8.0, 4.0]),
+];
+const RAVAGER_HORN_R: [Cube; 1] = [c([74.0, 55.0], [0.0, -14.0, -2.0], [2.0, 14.0, 4.0])];
+const RAVAGER_HORN_L: [Cube; 1] = [c([74.0, 55.0], [0.0, -14.0, -2.0], [2.0, 14.0, 4.0]).flip()];
 const RAVAGER_MOUTH: [Cube; 1] = [c([0.0, 36.0], [-8.0, 0.0, -16.0], [16.0, 3.0, 16.0])];
 const RAVAGER_LEG_R: [Cube; 1] = [c([96.0, 0.0], [-4.0, 0.0, -4.0], [8.0, 37.0, 8.0])];
 const RAVAGER_LEG_L: [Cube; 1] = [c([64.0, 0.0], [-4.0, 0.0, -4.0], [8.0, 37.0, 8.0])];
@@ -2996,13 +3001,15 @@ static RAVAGER_PARTS: [MobPart; 10] = [
     part("body", &RAVAGER_BODY, [0.0, 1.0, 2.0]).rot(1.570_796_4, 0.0, 0.0),
     part("neck", &RAVAGER_NECK, [0.0, -7.0, 5.5]),
     part("head", &RAVAGER_HEAD, [0.0, 16.0, -17.0]).of(1).look(),
-    part("right_horn", &RAVAGER_HORN_R, [-7.0, -19.0, -10.0])
+    part("right_horn", &RAVAGER_HORN_R, [-10.0, -14.0, -8.0])
         .rot(1.099_557_4, 0.0, 0.0)
         .of(2),
-    part("left_horn", &RAVAGER_HORN_L, [7.0, -19.0, -10.0])
+    part("left_horn", &RAVAGER_HORN_L, [8.0, -14.0, -8.0])
         .rot(1.099_557_4, 0.0, 0.0)
         .of(2),
-    part("mouth", &RAVAGER_MOUTH, [0.0, -1.0, 2.0]).of(2),
+    part("mouth", &RAVAGER_MOUTH, [0.0, -2.0, 2.0])
+        .rot(0.031_416, 0.0, 0.0)
+        .of(2),
     part("right_hind_leg", &RAVAGER_LEG_R, [-8.0, -13.0, 18.0]).limb(0.0, 0.4),
     part("left_hind_leg", &RAVAGER_LEG_L, [8.0, -13.0, 18.0]).limb(PI, 0.4),
     part("right_front_leg", &RAVAGER_LEG_R, [-8.0, -13.0, -5.0]).limb(PI, 0.4),
