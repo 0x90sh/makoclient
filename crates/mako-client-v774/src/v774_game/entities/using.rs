@@ -4,7 +4,7 @@
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
 use mako_render::first_person::HandUse;
-use mako_render::v774::use_arms::ArmUse;
+use mako_render::v774::use_arms::{ArmUse, SpearUse};
 use mako_world_v774::{Entity, World};
 
 use super::LIVING_FLAGS;
