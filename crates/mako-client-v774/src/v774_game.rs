@@ -4176,7 +4176,16 @@ impl Game {
                 }
             }
             PlayEvent::Chunk(chunk) => match self.world.load_chunk(&chunk) {
-                Ok(()) => self.mark_column(chunk.x, chunk.z),
+                Ok(()) => {
+                    #[cfg(feature = "dev")]
+                    if let Some(shots) = &self.shots {
+                        match shots.chunk_biomes(chunk.x, chunk.z) {
+                            Ok(biomes) => drop(self.world.apply_chunk_biomes(&biomes)),
+                            Err(error) => log::warn!("shot biomes: {error}"),
+                        }
+                    }
+                    self.mark_column(chunk.x, chunk.z);
+                }
                 Err(error) => log::warn!("bad chunk {} {}: {error}", chunk.x, chunk.z),
             },
             PlayEvent::ChunkBiomes(packet) => {
