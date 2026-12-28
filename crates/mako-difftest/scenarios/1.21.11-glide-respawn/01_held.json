@@ -1,0 +1,78 @@
+{
+ "name": "glide_change_held",
+ "all_packets": true,
+ "fall": true,
+ "elytra": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "execute in minecraft:the_nether run forceload add -16 -16 16 48",
+    "execute as @a run item replace entity @s armor.chest with minecraft:elytra"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "execute in minecraft:the_nether run fill -4 99 -4 4 99 40 minecraft:stone",
+    "execute in minecraft:the_nether run fill -4 100 -4 4 106 40 minecraft:air"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "execute as @a in minecraft:the_nether run tp @s 0.5 100 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "execute as @a in minecraft:overworld run tp @s 0.5 4 0.5 0 0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": ""
+  },
+  {
+   "ticks": 13,
+   "keys": "WJ"
+  },
+  {
+   "ticks": 7,
+   "keys": "WJ"
+  },
+  {
+   "ticks": 60,
+   "keys": "WJ"
+  },
+  {
+   "ticks": 80,
+   "keys": ""
+  }
+ ]
+}
