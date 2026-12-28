@@ -24,7 +24,7 @@ pub fn bake(jar: &mut VersionJar, name: &str, source: &Source) -> Option<HeldSpr
         Source::Item => crate::v774_special_items::held_item(jar, name, FINEST),
         Source::Model(model) => jar.held_model_v774(model, FINEST),
         Source::State(short, properties, choice) => {
-            if let Some(look) = crate::v774_special_items::displayed_look(short, properties) {
+            if let Some(look) = crate::v774_special_items::displayed_look(short) {
                 return crate::v774_special_items::held_item(jar, &look, FINEST);
             }
             let pairs: Vec<(&str, &str)> = properties

@@ -768,7 +768,11 @@ impl EntitiesV774Client {
                 self.dropped
                     .draw_primed(None, grown, [brightness; 3], white, mesh);
             } else {
-                self.dropped.draw_content(content, matrix, brightness, mesh);
+                let skull = matches!(content, super::vehicles::Content::State(state)
+                    if self.draw_skull_state(state, matrix, entity.uuid, brightness, mesh));
+                if !skull {
+                    self.dropped.draw_content(content, matrix, brightness, mesh);
+                }
             }
         }
         // A leaning cart would show its flat shadow in mid-air.

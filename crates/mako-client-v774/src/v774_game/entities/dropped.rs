@@ -595,6 +595,11 @@ impl DroppedItems {
         self.key = key;
     }
 
+    /// The head that `state` is; it has no model here, its faces are drawn like a head item's.
+    pub fn skull_of_state(&self, state: i32) -> Option<HeadKind> {
+        self.models.of_state(state, 0)?.skull
+    }
+
     /// Draws a block's 1x1x1 model under `pose`.
     pub fn draw_state(
         &mut self,
