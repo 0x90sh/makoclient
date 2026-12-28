@@ -209,6 +209,8 @@ pub struct Look {
     pub ram: f32,
     /// How far a rabbit's hop has gone, 0 to 1.
     pub hop: f32,
+    /// The game ticks since a camel began to sit down or get up. Below 0 it has yet to begin.
+    pub since_change: f32,
     /// The seconds since a camel began to sway, 4 when it has ended.
     pub idle: f32,
     /// The seconds since a camel began to dash, and how far its head hangs down after that, 0 to 1.
@@ -274,6 +276,7 @@ impl Default for Look {
             body_rgb: 0xa0_65_40,
             puff: 0,
             sitting: false,
+            since_change: f32::INFINITY,
             sleeping: false,
             hanging: false,
             swims: false,

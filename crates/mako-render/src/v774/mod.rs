@@ -3,6 +3,7 @@ pub mod biome_tint;
 pub mod block_entities;
 pub mod block_things;
 mod by_name;
+mod camel_rest;
 pub mod clouds;
 pub mod conduit;
 pub mod dev_pose;

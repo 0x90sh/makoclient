@@ -1629,6 +1629,8 @@ pub struct Motions {
     shield: Option<i32>,
     /// Scratch for `seat_riders`: who rides what this tick.
     rides: Vec<Ride>,
+    /// The world's game time, with the part of the running tick.
+    game_time: f64,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1847,6 +1849,15 @@ impl Motions {
 
     pub fn ticks(&self) -> u64 {
         self.ticks
+    }
+
+    pub fn set_game_time(&mut self, ticks: f64) {
+        self.game_time = ticks;
+    }
+
+    /// Whether this camel sits or is about to, and the ticks since it began to sit down or get up.
+    pub fn camel_rest(&self, entity: &Entity) -> (bool, f32) {
+        crate::rider::camel_rest(entity, self.game_time)
     }
 
     pub fn partial(&self) -> f32 {

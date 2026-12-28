@@ -124,8 +124,22 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                 tame: state["collarColor"].is_string(),
                 ..Look::default()
             };
-            // A camel's first sway begins with its first tick; when the next one does is chance.
-            let swayed = number(&state["ageInTicks"])? - 1.0;
+            // A camel's first sway begins with its first tick; when the next one does is chance, so some
+            // recordings name the ticks.
+            let now =
+                tick["tick"].as_f64().ok_or("tick")? + frame["partial"].as_f64().unwrap_or(0.0);
+            let swayed = match latest(&trace["sways"], now) {
+                Some(sway) => (now - sway.as_f64().ok_or("sway")?) as f32,
+                None => number(&state["ageInTicks"])? - 1.0,
+            };
+            let look = match latest(&trace["changes"], now).filter(|_| camel) {
+                Some(change) => Look {
+                    sitting: change[2].as_bool().ok_or("sits")?,
+                    since_change: (now - change[1].as_f64().ok_or("begins")?) as f32,
+                    ..look
+                },
+                None => look,
+            };
             let look = Look {
                 idle: (swayed / 20.0).clamp(0.0, 4.0),
                 sitting: look.sitting || kind == "minecraft:parrot" && perched(frame)?,
@@ -325,6 +339,15 @@ fn lies(frame: &Value) -> Result<bool> {
     Ok(number(&frame["parts"]["body"][1])? > 20.0)
 }
 
+/// The last of the ticks, or of the lists that begin with one, that `now` has reached.
+fn latest(ticks: &Value, now: f64) -> Option<&Value> {
+    let at = |entry: &Value| entry.as_f64().or_else(|| entry[0].as_f64());
+    ticks
+        .as_array()?
+        .iter()
+        .rfind(|entry| at(entry).is_some_and(|at| at <= now))
+}
+
 /// Nor for how many seconds it has dashed: it lays its ears back then, and its legs began a tick after
 /// the count of 55.
 fn dashes(frame: &Value) -> Result<Option<f32>> {
@@ -392,6 +415,13 @@ fn pandas_sheep_and_chickens_move_like_the_real_ones() -> Result {
 #[test]
 fn camels_dash_like_the_real_ones() -> Result {
     check("09_camel_dash.json")
+}
+
+/// A camel and a young one get up, sit down and get up again. The recording names when each movement was
+/// told to the client, the game tick it begins at and whether it is sitting down.
+#[test]
+fn camels_sit_down_and_get_up_like_the_real_ones() -> Result {
+    check("10_camel_sits.json")
 }
 
 #[test]

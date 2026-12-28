@@ -14,13 +14,13 @@ use super::young;
 
 /// A point of a motion: seconds, the value there, and whether the way to it is smooth or a line.
 #[derive(Debug, Clone, Copy)]
-struct Key {
+pub(super) struct Key {
     at: f32,
     value: f32,
     smooth: bool,
 }
 
-const fn line(at: f32, value: f32) -> Key {
+pub(super) const fn line(at: f32, value: f32) -> Key {
     Key {
         at,
         value,
@@ -28,7 +28,7 @@ const fn line(at: f32, value: f32) -> Key {
     }
 }
 
-const fn smooth(at: f32, value: f32) -> Key {
+pub(super) const fn smooth(at: f32, value: f32) -> Key {
     Key {
         at,
         value,
@@ -37,18 +37,18 @@ const fn smooth(at: f32, value: f32) -> Key {
 }
 
 /// A part, what of it moves, and how.
-type Turn = (&'static str, usize, &'static [Key]);
+pub(super) type Turn = (&'static str, usize, &'static [Key]);
 
 /// Pixels along the axes, then degrees about them.
-const X: usize = 0;
-const Y: usize = 1;
-const Z: usize = 2;
-const PITCH: usize = 3;
-const YAW: usize = 4;
+pub(super) const X: usize = 0;
+pub(super) const Y: usize = 1;
+pub(super) const Z: usize = 2;
+pub(super) const PITCH: usize = 3;
+pub(super) const YAW: usize = 4;
 const ROLL: usize = 5;
 
 /// The value at `seconds`. A smooth way is the cubic through the two keys before and the two after.
-fn value(keys: &[Key], seconds: f32) -> f32 {
+pub(super) fn value(keys: &[Key], seconds: f32) -> f32 {
     let next = keys.partition_point(|key| key.at <= seconds);
     let (Some(to), Some(from)) = (
         keys.get(next),
@@ -72,14 +72,19 @@ fn value(keys: &[Key], seconds: f32) -> f32 {
 fn play(rig: &mut Rig<'_>, turns: &[Turn], seconds: f32, amount: f32) {
     for (part, axis, keys) in turns {
         let by = value(keys, seconds) * amount;
-        rig.with(part, |joint| match *axis {
-            X => joint.pivot.x += by,
-            Y => joint.pivot.y += by,
-            Z => joint.pivot.z += by,
-            PITCH => joint.angles.x += by * PI / 180.0,
-            YAW => joint.angles.y += by * PI / 180.0,
-            _ => joint.angles.z += by * PI / 180.0,
-        });
+        rig.with(part, |joint| shift(joint, *axis, by));
+    }
+}
+
+/// Moves a joint along an axis or turns it about one.
+pub(super) fn shift(joint: &mut Joint, axis: usize, by: f32) {
+    match axis {
+        X => joint.pivot.x += by,
+        Y => joint.pivot.y += by,
+        Z => joint.pivot.z += by,
+        PITCH => joint.angles.x += by * PI / 180.0,
+        YAW => joint.angles.y += by * PI / 180.0,
+        _ => joint.angles.z += by * PI / 180.0,
     }
 }
 

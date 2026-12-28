@@ -1,5 +1,8 @@
 //! How a rider's body is drawn on a living mount.
 
+use mako_protocol::v774::metadata::EntityDataValue;
+
+use crate::entities::Entity;
 use crate::motion::{EntityPose, wrap_degrees};
 
 /// How far the body may lag behind the head, seen from the mount.
@@ -14,6 +17,21 @@ pub fn rider_body_yaw(head: f32, mount: f32) -> f32 {
     let turn = wrap_degrees(head - mount).clamp(-REACH, REACH);
     let eased = if turn.abs() > EASY { turn * 0.2 } else { 0.0 };
     head - turn + eased
+}
+
+/// Entity data of a camel: the game time at which it last began to sit down, as a negative number, or to
+/// get up.
+const CAMEL_CHANGE: u8 = 19;
+
+/// Whether a camel sits at the game time `now` or is about to, and the ticks since that began. The server
+/// names the moment, so a camel that comes into view in between is as far as the others see it; its data
+/// can be a few ticks ahead of the client's time, and then the number is below 0
+/// (`1.21.11-model-lead-sit/01_sit`, oracle run 52325311378).
+pub(crate) fn camel_rest(entity: &Entity, now: f64) -> (bool, f32) {
+    match entity.metadata.get(&CAMEL_CHANGE) {
+        Some(EntityDataValue::Long(at)) => (*at < 0, (now - at.unsigned_abs() as f64) as f32),
+        _ => (false, f32::INFINITY),
+    }
 }
 
 impl EntityPose {

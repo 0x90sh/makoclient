@@ -45,7 +45,7 @@ impl<'a> Rig<'a> {
     }
 
     /// Both parts called `left_<name>` and `right_<name>`; `side` is 1 on the left, -1 on the right.
-    fn pair(&mut self, name: &str, mut act: impl FnMut(&mut Joint, f32)) {
+    pub(super) fn pair(&mut self, name: &str, mut act: impl FnMut(&mut Joint, f32)) {
         self.with_side("left_", name, |joint| act(joint, 1.0));
         self.with_side("right_", name, |joint| act(joint, -1.0));
     }
@@ -865,25 +865,7 @@ pub fn turtle(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
 }
 
 pub fn camel(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
-    if !look.sitting {
-        super::walks::camel(rig, pose, look);
-        return;
-    }
-    rig.with("body", |j| j.pivot.y += 19.9);
-    rig.with("tail", |j| j.angles.x = 0.9599);
-    rig.pair("front_leg", |j, side| {
-        j.pivot.y += 20.6;
-        j.pivot.z += 12.0;
-        j.angles.x = -FRAC_PI_2;
-        j.angles.y = -side * 0.1745;
-    });
-    rig.pair("hind_leg", |j, side| {
-        j.pivot.x += side;
-        j.pivot.y += 20.5;
-        j.pivot.z += 5.0;
-        j.angles.x = -FRAC_PI_2;
-        j.angles.y = -side * 0.2618;
-    });
+    super::camel_rest::settle(rig, look.sitting, look.since_change);
     super::walks::camel(rig, pose, look);
 }
 
