@@ -31,9 +31,33 @@ type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 const PLACE: f64 = 1e-9;
 const ANGLE: f32 = 2e-3;
 
-/// A scene's boxes of stone and glass, and of water with its level; the last one that holds a cell
-/// counts.
-struct Arena(Vec<([i32; 3], [i32; 3], Option<u8>)>);
+#[derive(Clone, Copy, PartialEq)]
+enum Cell {
+    /// Stone or glass.
+    Solid,
+    /// Water with its level.
+    Water(u8),
+    Lava,
+}
+
+impl Cell {
+    fn of(state: &str) -> Self {
+        let level = |fluid: &str| {
+            let level = fluid.trim_matches(['[', ']']).strip_prefix("level=");
+            level.and_then(|level| level.parse().ok()).unwrap_or(0)
+        };
+        if let Some(water) = state.strip_prefix("minecraft:water") {
+            Self::Water(level(water))
+        } else if state == "minecraft:lava" {
+            Self::Lava
+        } else {
+            Self::Solid
+        }
+    }
+}
+
+/// A scene's boxes of blocks; the last one that holds a cell counts.
+struct Arena(Vec<([i32; 3], [i32; 3], Cell)>);
 
 impl Arena {
     fn load(dir: &str, name: &str) -> Result<Self> {
@@ -47,12 +71,8 @@ impl Arena {
         let mut boxes: Vec<_> = blocks
             .iter()
             .map(|b| {
-                let water = b["state"].as_str()?.strip_prefix("minecraft:water");
-                let level = water.map(|state| {
-                    let level = state.trim_matches(['[', ']']).strip_prefix("level=");
-                    level.and_then(|level| level.parse().ok()).unwrap_or(0)
-                });
-                Some((corner(&b["from"]), corner(&b["to"]), level))
+                let cell = Cell::of(b["state"].as_str()?);
+                Some((corner(&b["from"]), corner(&b["to"]), cell))
             })
             .collect::<Option<_>>()
             .ok_or("state")?;
@@ -61,24 +81,19 @@ impl Arena {
         for command in commands.flatten().filter_map(Value::as_str) {
             if let Some(fill) = command.strip_prefix("fill ") {
                 let at: Vec<i32> = fill.split(' ').map_while(|v| v.parse().ok()).collect();
-                boxes.push((at[..3].try_into()?, at[3..6].try_into()?, None));
+                boxes.push((at[..3].try_into()?, at[3..6].try_into()?, Cell::Solid));
             }
         }
         Ok(Self(boxes))
     }
 
-    /// The level of the cell's water, `None` for stone and glass; and `None` for air.
-    fn cell(&self, cell: [i32; 3]) -> Option<Option<u8>> {
+    /// What is in the cell, `None` for air.
+    fn at(&self, cell: [i32; 3]) -> Option<Cell> {
         let holds = |from: &[i32; 3], to: &[i32; 3]| {
             (0..3).all(|axis| (from[axis]..=to[axis]).contains(&cell[axis]))
         };
         let found = self.0.iter().rev().find(|(from, to, _)| holds(from, to));
-        found.map(|(.., water)| *water)
-    }
-
-    /// Whether the cell is water, `None` for air.
-    fn at(&self, cell: [i32; 3]) -> Option<bool> {
-        self.cell(cell).map(|water| water.is_some())
+        found.map(|(.., cell)| *cell)
     }
 }
 
@@ -88,35 +103,42 @@ impl CollisionWorld for Arena {
     }
 
     fn block_physics(&self, x: i32, y: i32, z: i32) -> BlockPhysics {
-        match self.at([x, y, z]) {
-            Some(true) => BlockPhysics {
-                kind: BlockKind::Water,
-                ..BlockPhysics::AIR
-            },
-            Some(false) => BlockPhysics::SOLID,
-            None => BlockPhysics::AIR,
+        let kind = match self.at([x, y, z]) {
+            Some(Cell::Water(_)) => BlockKind::Water,
+            Some(Cell::Lava) => BlockKind::Lava,
+            Some(Cell::Solid) => return BlockPhysics::SOLID,
+            None => return BlockPhysics::AIR,
+        };
+        BlockPhysics {
+            kind,
+            ..BlockPhysics::AIR
         }
     }
 
     fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
-        if self.at([x, y, z]) == Some(false) {
+        if self.at([x, y, z]) == Some(Cell::Solid) {
             mako_physics_v774::collision::push_block_boxes(BlockPhysics::SOLID, x, y, z, out);
         }
     }
 
     fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
-        if let Some(Some(level)) = self.cell([x, y, z]) {
-            FluidState::from_level(level)
-        } else {
-            // The channel of `c_flow`: its one source, at x 7, runs seven blocks to the west.
-            let level = (1..=7).find(|level| {
-                self.0.iter().any(|(at, to, water)| {
-                    water.is_some() && at == to && [at[0] - level, at[1], at[2]] == [x, y, z]
+        match self.at([x, y, z]) {
+            Some(Cell::Water(level)) => FluidState::from_level(level),
+            Some(Cell::Lava) => FluidState::SOURCE,
+            Some(Cell::Solid) => FluidState::NONE,
+            None => {
+                // The channel of `c_flow`: its one source, at x 7, runs seven blocks to the west.
+                let level = (1..=7).find(|level| {
+                    self.0.iter().any(|(at, to, cell)| {
+                        *cell == Cell::Water(0)
+                            && at == to
+                            && [at[0] - level, at[1], at[2]] == [x, y, z]
+                    })
+                });
+                level.map_or(FluidState::NONE, |level| {
+                    FluidState::from_level(level as u8)
                 })
-            });
-            level.map_or(FluidState::NONE, |level| {
-                FluidState::from_level(level as u8)
-            })
+            }
         }
     }
 }
@@ -395,7 +417,8 @@ fn bobbers(dir: &str, name: &str, seed: i32) -> Result<Vec<Afloat>> {
             });
             bobber.tick(known, &arena, &mut scratch);
             let ours = bobber.position();
-            *landed |= arena.at(ours.map(|v| v.floor() as i32)) == Some(true);
+            let cell = arena.at(ours.map(|v| v.floor() as i32));
+            *landed |= matches!(cell, Some(Cell::Water(_)));
             ticks.push(Afloat {
                 ours,
                 real: [
@@ -553,8 +576,12 @@ fn flowing_water_takes_a_bobber_along() -> Result {
 /// In water the push is random and only up and down (see above), all else is the same.
 #[test]
 fn a_bobber_flies_and_drifts_like_the_real_one() -> Result {
-    for name in ["b_floor", "c_wall", "d_water"] {
-        let ticks = bobbers("1.21.11-shots-thrown-bobber", name, 0)?;
+    let scenes = ["b_floor", "c_wall", "d_water"].map(|name| ("1.21.11-shots-thrown-bobber", name));
+    for (dir, name) in scenes
+        .into_iter()
+        .chain([("1.21.11-shots-thrown-flow", "g_lava")])
+    {
+        let ticks = bobbers(dir, name, 0)?;
         let gaps = |at: &Afloat| [0, 1, 2].map(|axis| (at.ours[axis] - at.real[axis]).abs());
         let air = ticks.iter().filter(|at| !at.landed);
         assert!(air.clone().count() >= 4, "{name}");
