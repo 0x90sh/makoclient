@@ -72,12 +72,12 @@ const SETS: &[&str] = &[
     "1.21.11-border-more",
     "1.21.11-border-rule",
     "1.21.11-border-side",
-    "1.21.11-look-at",
     "1.21.11-adventure",
     "1.21.11-place-tick",
     "1.21.11-current-edge",
     "1.21.11-current-edge-more",
     "1.21.11-brush",
+    "1.21.11-look-at",
     "1.21.11-mount-look",
     "1.21.11-mount-touch",
     "1.21.11-mount-turning",
@@ -727,10 +727,12 @@ impl Game {
             }
             PlayEvent::OpenScreen(p) => self.world.inventory.open_screen(&p),
             PlayEvent::ContainerSetSlot(p) => {
-                self.world.inventory.apply_slot(&p);
+                self.world.inventory.apply_slot(&p, &ItemRegistry::empty());
             }
             PlayEvent::ContainerSetContent(p) => {
-                self.world.inventory.apply_content(&p);
+                self.world
+                    .inventory
+                    .apply_content(&p, &ItemRegistry::empty());
             }
             PlayEvent::SetPlayerInventory(p) => {
                 self.world.inventory.apply_player_inventory(&p);

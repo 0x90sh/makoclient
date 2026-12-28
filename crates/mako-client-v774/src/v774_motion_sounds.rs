@@ -226,6 +226,12 @@ pub fn consume_due(duration: u32, used: u32) -> bool {
     remaining <= i64::from(duration) - CONSUME_LEAD && remaining % 4 == 0
 }
 
+/// Whether the bite of another player throws crumbs: the same ticks as the own ones, but not the last,
+/// which the server ends (`1.21.11-other-players/bot_eats`, oracle run 52186080950: use ticks 8 to 28).
+pub fn other_bite_due(duration: u32, used: u32) -> bool {
+    used < duration && consume_due(duration, used)
+}
+
 /// The thud of a landing that costs `damage` health.
 pub fn fall_event(damage: f32) -> &'static str {
     if damage <= SMALL_FALL_MAX_DAMAGE {
@@ -364,6 +370,12 @@ mod tests {
     fn bites_are_due_where_the_real_crumbs_appeared() {
         let due: Vec<u32> = (0..=32).filter(|used| consume_due(32, *used)).collect();
         assert_eq!(due, [8, 12, 16, 20, 24, 28, 32]);
+    }
+
+    #[test]
+    fn others_throw_crumbs_where_the_real_ones_did() {
+        let due: Vec<u32> = (0..=40).filter(|used| other_bite_due(32, *used)).collect();
+        assert_eq!(due, [8, 12, 16, 20, 24, 28]);
     }
 
     fn walk(distance: f64) -> Motion {

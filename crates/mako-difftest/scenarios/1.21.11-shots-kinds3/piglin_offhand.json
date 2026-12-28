@@ -1,0 +1,88 @@
+{
+ "name": "piglin_offhand",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 5.5,
+  "z": -1.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    0,
+    3,
+    -2
+   ],
+   "to": [
+    0,
+    4,
+    -2
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:piglin -6.5 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,IsImmuneToZombification:1b,Rotation:[180f,0f],equipment:{offhand:{id:\"minecraft:shield\",count:1}}}",
+    "summon minecraft:piglin -3.9 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,IsImmuneToZombification:1b,Rotation:[180f,0f],equipment:{offhand:{id:\"minecraft:gold_ingot\",count:1}}}",
+    "summon minecraft:piglin -1.3 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,IsImmuneToZombification:1b,Rotation:[180f,0f],equipment:{offhand:{id:\"minecraft:golden_sword\",count:1}}}",
+    "summon minecraft:piglin 1.3 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,IsImmuneToZombification:1b,Rotation:[180f,0f],equipment:{offhand:{id:\"minecraft:gold_nugget\",count:1}}}",
+    "summon minecraft:piglin 3.9 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,IsImmuneToZombification:1b,Rotation:[180f,0f],equipment:{offhand:{id:\"minecraft:stick\",count:1}}}",
+    "summon minecraft:piglin 6.5 4 4 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,IsImmuneToZombification:1b,Rotation:[180f,0f],equipment:{offhand:{id:\"minecraft:clock\",count:1}}}",
+    "summon minecraft:piglin -6.5 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,IsImmuneToZombification:1b,Rotation:[180f,0f],equipment:{offhand:{id:\"minecraft:bell\",count:1}}}",
+    "summon minecraft:piglin -3.9 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,IsImmuneToZombification:1b,Rotation:[180f,0f],equipment:{offhand:{id:\"minecraft:raw_gold\",count:1}}}",
+    "summon minecraft:piglin -1.3 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,IsImmuneToZombification:1b,Rotation:[180f,0f],equipment:{offhand:{id:\"minecraft:golden_apple\",count:1}}}",
+    "summon minecraft:piglin 1.3 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,IsImmuneToZombification:1b,Rotation:[180f,0f],equipment:{offhand:{id:\"minecraft:totem_of_undying\",count:1}}}",
+    "summon minecraft:piglin 3.9 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,IsImmuneToZombification:1b,Rotation:[180f,0f],equipment:{offhand:{id:\"minecraft:gilded_blackstone\",count:1}}}",
+    "summon minecraft:piglin 6.5 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,IsImmuneToZombification:1b,Rotation:[180f,0f],equipment:{offhand:{id:\"minecraft:golden_carrot\",count:1}}}",
+    "summon minecraft:piglin_brute -6.5 4 10 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,IsImmuneToZombification:1b,Rotation:[180f,0f],equipment:{offhand:{id:\"minecraft:gold_ingot\",count:1}}}",
+    "summon minecraft:piglin -3.9 4 10 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,IsImmuneToZombification:1b,IsBaby:1b,Rotation:[180f,0f],equipment:{offhand:{id:\"minecraft:gold_ingot\",count:1}}}",
+    "summon minecraft:piglin -1.3 4 10 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,IsImmuneToZombification:1b,IsBaby:1b,Rotation:[180f,0f],equipment:{offhand:{id:\"minecraft:shield\",count:1}}}",
+    "summon minecraft:piglin 1.3 4 10 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,IsImmuneToZombification:1b,Rotation:[180f,0f],equipment:{mainhand:{id:\"minecraft:gold_ingot\",count:1}}}",
+    "summon minecraft:piglin 3.9 4 10 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,IsImmuneToZombification:1b,Rotation:[180f,0f],equipment:{mainhand:{id:\"minecraft:golden_sword\",count:1},offhand:{id:\"minecraft:gold_ingot\",count:1}}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
