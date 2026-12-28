@@ -670,7 +670,10 @@ impl Game {
             format!("{:e}", player.fall_distance),
             format!("{:e}", f64::from_bits(hex64(&want["fall_distance"])?)),
         );
-        let progress = self.local.dig_progress().map_or(0.0, |(_, progress)| progress);
+        let progress = self
+            .local
+            .dig_progress()
+            .map_or(0.0, |(_, progress)| progress);
         // The real client keeps the number of the last dig until the next one.
         if want["destroying"] == true {
             check(
