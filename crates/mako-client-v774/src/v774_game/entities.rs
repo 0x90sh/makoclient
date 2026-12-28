@@ -1760,7 +1760,6 @@ impl Extent {
                 hanging::PAINTING
                     | "minecraft:slime"
                     | "minecraft:magma_cube"
-                    | "minecraft:phantom"
                     | "minecraft:pufferfish"
                     | "minecraft:armor_stand"
             );
@@ -4079,8 +4078,14 @@ mod tests {
                 extent.in_view(at, grown_factor(name, entity), &frustum),
                 "{name}"
             );
-            assert!(client.draw_reach(&world, entity, name) > small, "{name}");
-            assert_eq!(extent.reach, None, "{name}");
+            let reach = client.draw_reach(&world, entity, name);
+            if name == "minecraft:phantom" {
+                // It has no end at any size.
+                assert_eq!((small, reach), (f64::INFINITY, f64::INFINITY));
+            } else {
+                assert!(reach > small, "{name}");
+                assert_eq!(extent.reach, None, "{name}");
+            }
         }
     }
 
