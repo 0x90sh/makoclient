@@ -177,6 +177,7 @@ pub(crate) mod maps;
 mod mesh_pool;
 pub mod mouse_look;
 pub(crate) mod near;
+pub(crate) mod picture;
 mod sheet;
 mod sheet_pool;
 mod signs;
@@ -840,7 +841,7 @@ fn refresh_smithing_stand(
     *shown = key;
     let load = |path: &str| {
         files
-            .read(path)
+            .packed(|jar| jar.read(path).ok())
             .and_then(|bytes| mako_assets::decode_png(&bytes).ok())
     };
     let Some(wood) = load("assets/minecraft/textures/entity/armorstand/wood.png") else {
@@ -953,7 +954,7 @@ fn refresh_loom_flags(
         return;
     }
     *shown = key;
-    let mut read = |path: &str| files.read(path);
+    let mut read = |path: &str| files.packed(|jar| jar.read(path).ok());
     let cells = crate::v774_containers::LOOM_FLAG_CELLS;
     let (width, height) = (banners::FLAG_WIDTH as usize, banners::FLAG_HEIGHT as usize);
     let mut strip = mako_assets::Image {
@@ -2265,9 +2266,10 @@ fn load_pictures(
         .read("assets/minecraft/textures/misc/shadow.png")
         .and_then(|bytes| decode_png(&bytes))
         .map_err(|error| log::warn!("cannot read the ground shadow: {error}"))
-        .ok()
-        .filter(|image| [image.width, image.height] == [entities::SHADOW_CELL; 2])
-        .map_or_else(entities::shadow_texture, |image| image.rgba);
+        .map_or_else(
+            |()| entities::shadow_texture(),
+            |image| picture::fitted(image, [entities::SHADOW_CELL; 2]).rgba,
+        );
     let portal_frames = load_portal_frames(&mut jar);
     let mut end_picture = |name: &str| {
         jar.read(&format!("assets/minecraft/textures/{name}.png"))
@@ -2371,9 +2373,12 @@ fn load_portal_frames(jar: &mut VersionJar) -> Vec<mako_assets::Image> {
     let Ok(strip) = strip else {
         return Vec::new();
     };
-    if strip.width != 16 {
+    // A strip of square frames, in a pack's own size.
+    if strip.width == 0 || strip.height < strip.width {
         return Vec::new();
     }
+    let frames = strip.height / strip.width;
+    let strip = picture::fitted(strip, [16, 16 * frames]);
     strip
         .rgba
         .as_chunks::<{ 16 * 16 * 4 }>()
@@ -6585,7 +6590,7 @@ impl Game {
                             brightness: brightness * maps::HELD_LIGHT,
                         },
                         gfx.renderer.hand_v774_mut(),
-                        &mut |path| files.read(path),
+                        &mut |path| files.packed(|jar| jar.read(path).ok()),
                     );
                     [None, off_upload]
                 } else {
@@ -6866,7 +6871,7 @@ impl Game {
                         brightness: frame_map.brightness,
                     },
                     gfx.renderer.entities_v774_mut(),
-                    &mut |path| files.read(path),
+                    &mut |path| files.packed(|jar| jar.read(path).ok()),
                 );
             }
             self.near.find(
@@ -6889,7 +6894,7 @@ impl Game {
                 &self.near,
                 game_ticks,
                 gfx.renderer.entities_v774_mut(),
-                &mut |path| files.read(path),
+                &mut |path| files.packed(|jar| jar.read(path).ok()),
             );
             self.skulls.fill(
                 &self.world,
@@ -6912,14 +6917,14 @@ impl Game {
                 },
                 Instant::now(),
                 gfx.renderer.entities_v774_mut(),
-                &mut |path| files.read(path),
+                &mut |path| files.packed(|jar| jar.read(path).ok()),
             );
             self.lids.fill(
                 &self.world,
                 [eye.x, eye.y, eye.z],
                 (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0),
                 gfx.renderer.entities_v774_mut(),
-                &mut |path| files.read(path),
+                &mut |path| files.packed(|jar| jar.read(path).ok()),
             );
             for (slot, image) in self.map_draw.drain_uploads() {
                 gfx.renderer.write_entity_v774_texture(
@@ -6928,14 +6933,16 @@ impl Game {
                     &image.rgba,
                 );
             }
-            for (slot, image) in self.lids.drain_uploads() {
+            for (slot, image, fine) in self.lids.drain_uploads() {
+                self.entities.set_fine_cell(slot, fine);
                 gfx.renderer.write_entity_v774_texture(
                     slot,
                     [image.width, image.height],
                     &image.rgba,
                 );
             }
-            for (slot, image) in self.block_things.drain_uploads() {
+            for (slot, image, fine) in self.block_things.drain_uploads() {
+                self.entities.set_fine_cell(slot, fine);
                 gfx.renderer.write_entity_v774_texture(
                     slot,
                     [image.width, image.height],
@@ -8751,6 +8758,11 @@ impl Game {
         self.entities.forget_passive_textures();
         self.entities.forget_items();
         self.item_baker = item_baker::ItemBaker::with_packs(self.assets.files.packs());
+        self.lids.forget_pictures();
+        self.block_things.forget_pictures();
+        self.banners.clear();
+        self.map_draw.forget_pictures();
+        self.loom_flags = u64::MAX;
         self.sounds.reload(stack);
         let locale = v774_settings::locale(&self.options);
         let lang = if locale == "en_us" {
