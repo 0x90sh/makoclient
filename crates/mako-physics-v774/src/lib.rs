@@ -2,6 +2,7 @@ pub mod aabb;
 pub mod attributes;
 pub mod block_shapes;
 pub mod bobber;
+pub mod border;
 mod clicks;
 pub mod collision;
 pub mod combat;
@@ -27,6 +28,7 @@ pub mod vehicle;
 
 pub use aabb::Aabb;
 pub use attributes::{Abilities, PlayerAttributes, PlayerEffects, in_range as attribute_in_range};
+pub use border::WithBorder;
 pub use clicks::{Click, click, click_on};
 pub use collision::{
     BlockKind, BlockPhysics, BlockPhysicsTable, CollisionResult, CollisionWorld, FluidState,

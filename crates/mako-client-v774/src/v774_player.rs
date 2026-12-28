@@ -14,9 +14,9 @@ use mako_physics_v774::{
     Aabb, BlockHit, BlockKind, Boat, Click, CollisionWorld, EntityHit, EntityUse, EntityUseState,
     Glide, Input, InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND,
     MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pose,
-    Posture, Pusher, Rear, SpinTarget, Spot, UseAction, UseContext, Viewer, WithEntityBoxes,
-    WorldCollider, attack_knocks_back, boat_seat, clamp_to_boat, classify_block, click,
-    entity_hit_point, floats, held_item_key, mob_seat, movement_flags, passenger_attachment,
+    Posture, Pusher, Rear, SpinTarget, Spot, UseAction, UseContext, Viewer, WithBorder,
+    WithEntityBoxes, WorldCollider, attack_knocks_back, boat_seat, clamp_to_boat, classify_block,
+    click, entity_hit_point, floats, held_item_key, mob_seat, movement_flags, passenger_attachment,
     pick_entity, pick_in_reach, raycast_pick_block_in, raycast_still_water, rider_keys,
     seat_offset, turn_with_boat, vehicle, view_vector, wire_state,
 };
@@ -3434,7 +3434,7 @@ impl LocalPlayer {
     /// ticks, and the crosshair and pushing go by that (`1.21.11-pvp-moving`).
     fn place_of(&self, entity: &mako_world_v774::Entity) -> [f64; 3] {
         self.others
-            .get(entity.id)
+            .of(entity)
             .map_or(entity.position, |motion| motion.position())
     }
 
@@ -3990,7 +3990,14 @@ impl LocalPlayer {
         // An entity only the weapon reaches still hides the block behind it.
         let hit = aim.block.filter(|_| aim.entity.is_none());
         if let Some(target) = self.entity_to_use(world, aim) {
-            self.use_on_entity(world, target, out);
+            // Nor does anything happen on an entity in a block beyond the world border, whatever
+            // the hands hold (`use_villager_*` in `1.21.11-border-rule`).
+            if self
+                .entity_block(world, target.0)
+                .is_none_or(|at| v774_border::holds(&self.border, at))
+            {
+                self.use_on_entity(world, target, out);
+            }
             return;
         }
         // A spectator's click on a block is one Use Item On, and one on air is nothing
@@ -4199,6 +4206,13 @@ impl LocalPlayer {
         Some((hit.id, location))
     }
 
+    /// The block an entity stands in.
+    fn entity_block(&self, world: &impl CollisionWorld, id: i32) -> Option<[i32; 3]> {
+        let view = world.dig_world()?;
+        let place = self.place_of(view.world.entities.get(id)?);
+        Some(place.map(|at| at.floor() as i32))
+    }
+
     /// The own eyes are near enough to use what stands there. An attack from another entity's eyes
     /// has no such limit (`use_near_*`, `use_far_*` in `camera_more.json`).
     fn reaches(&self, bounds: &Aabb) -> bool {
@@ -4335,8 +4349,7 @@ impl LocalPlayer {
             input
         };
         let ticks = self.clock.advance(dt);
-        let mut boxes = std::mem::take(&mut self.vehicle_boxes);
-        let entity_boxes = boxes.len();
+        let boxes = std::mem::take(&mut self.vehicle_boxes);
         if let Some(view) = world.dig_world() {
             self.border = view.world.ui.border;
         }
@@ -4361,17 +4374,17 @@ impl LocalPlayer {
                 cells: &cells,
                 hold_chunk: matches!(self.chunk_ack, ChunkAck::WaitingForPing(_)),
             };
-            boxes.truncate(entity_boxes);
-            v774_border::add_walls(&self.border, [px, pz], &mut boxes);
-            let moving = WithEntityBoxes {
-                world: &shown,
-                boxes: &boxes,
+            let moving = WithBorder {
+                world: &WithEntityBoxes {
+                    world: &shown,
+                    boxes: &boxes,
+                },
+                edges: self.border.edges(0.0),
             };
             self.tick(input, &shown, &moving, out);
             // The real client moves the border after the player (`grow_hold`).
             self.border.tick();
         }
-        boxes.truncate(entity_boxes);
         self.vehicle_boxes = boxes;
         self.predict_breaks(world, out);
     }
@@ -4946,6 +4959,10 @@ impl<W> PredictedCells<'_, W> {
 }
 
 impl<W: CollisionWorld> CollisionWorld for PredictedCells<'_, W> {
+    fn border_walls(&self, body: &Aabb, motion: [f64; 3], out: &mut Vec<Aabb>) {
+        self.world.border_walls(body, motion, out);
+    }
+
     fn block_physics(&self, x: i32, y: i32, z: i32) -> mako_physics_v774::BlockPhysics {
         if self.has_cell(x, y, z) {
             mako_physics_v774::BlockPhysics::SOLID

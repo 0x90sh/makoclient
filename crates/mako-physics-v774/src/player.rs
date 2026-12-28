@@ -2393,7 +2393,8 @@ fn rotate_vector(v: [f64; 3], pitch_deg: f32, yaw_deg: f32) -> [f64; 3] {
     [x2, y1, z2]
 }
 
-/// The world a spectator moves in: loaded where the real one is, and empty.
+/// The world a spectator moves in: loaded where the real one is, and empty, without the wall of
+/// the world border too (`spectator` in `1.21.11-border`).
 struct Void<'a, W: CollisionWorld>(&'a W);
 
 impl<W: CollisionWorld> CollisionWorld for Void<'_, W> {
@@ -2423,6 +2424,10 @@ struct WalkerView<'a, W: CollisionWorld> {
 }
 
 impl<W: CollisionWorld> CollisionWorld for WalkerView<'_, W> {
+    fn border_walls(&self, body: &Aabb, motion: [f64; 3], out: &mut Vec<Aabb>) {
+        self.inner.border_walls(body, motion, out);
+    }
+
     fn block_physics(&self, x: i32, y: i32, z: i32) -> crate::collision::BlockPhysics {
         self.inner.block_physics(x, y, z)
     }
