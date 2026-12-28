@@ -54,6 +54,11 @@ pub struct Frame {
     pub right_held: bool,
     pub slot: Option<u8>,
     pub chat: Option<String>,
+    /// What happens in windows before the tick, in order, with this mouse button (as in the click
+    /// packets: 0 left, 1 right, 2 middle, 3 and 4 the side buttons) and Shift held or not.
+    pub window: Vec<WindowAction>,
+    pub button: u8,
+    pub shift: bool,
     /// The debug charts on screen, which only the 1.21.11 bot has: the server's tick times and the
     /// ping.
     pub tps_chart: bool,
@@ -62,11 +67,6 @@ pub struct Frame {
     pub late: bool,
     /// The Sensitivity option from this tick on, 0 to 1 (1.21.11 only).
     pub sensitivity: Option<f32>,
-    /// What happens in windows before the tick, in order, with this mouse button (as in the click
-    /// packets: 0 left, 1 right, 2 middle, 3 and 4 the side buttons) and Shift held or not.
-    pub window: Vec<WindowAction>,
-    pub button: u8,
-    pub shift: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -194,13 +194,13 @@ struct Segment {
     right_click: Option<u64>,
     right_held: bool,
     slot: Option<u8>,
+    window: Vec<WindowAction>,
+    button: u8,
+    shift: bool,
     tps_chart: bool,
     ping_chart: bool,
     late: bool,
     sensitivity: Option<f32>,
-    window: Vec<WindowAction>,
-    button: u8,
-    shift: bool,
 }
 
 impl Segment {
@@ -221,22 +221,6 @@ impl Segment {
                 ("sprint", None) => segment.input.sprint = true,
                 ("lhold", None) => segment.left_held = true,
                 ("rhold", None) => segment.right_held = true,
-                ("tps", None) => segment.tps_chart = true,
-                ("ping", None) => segment.ping_chart = true,
-                ("lclick", period) => segment.left_click = Some(period_of(period)?),
-                ("rclick", period) => segment.right_click = Some(period_of(period)?),
-                ("yaw", Some(v)) => segment.yaw = Some(number(key, v)?),
-                ("pitch", Some(v)) => segment.pitch = Some(number(key, v)?),
-                ("turn", Some(v)) => segment.turn = number(key, v)?,
-                ("aim", Some("player")) => segment.aim = true,
-                ("late", None) => segment.late = true,
-                ("sens", Some(v)) => {
-                    let sensitivity = number(key, v)?;
-                    if !(0.0..=1.0).contains(&sensitivity) {
-                        bail!("sens must be 0 to 1");
-                    }
-                    segment.sensitivity = Some(sensitivity);
-                }
                 ("inventory", None) => segment.window.push(WindowAction::Inventory),
                 ("close", None) => segment.window.push(WindowAction::Close),
                 ("over", Some(v)) => segment.window.push(WindowAction::Over(spot(v)?)),
@@ -256,6 +240,22 @@ impl Segment {
                     }
                 }
                 ("shift", None) => segment.shift = true,
+                ("tps", None) => segment.tps_chart = true,
+                ("ping", None) => segment.ping_chart = true,
+                ("lclick", period) => segment.left_click = Some(period_of(period)?),
+                ("rclick", period) => segment.right_click = Some(period_of(period)?),
+                ("yaw", Some(v)) => segment.yaw = Some(number(key, v)?),
+                ("pitch", Some(v)) => segment.pitch = Some(number(key, v)?),
+                ("turn", Some(v)) => segment.turn = number(key, v)?,
+                ("aim", Some("player")) => segment.aim = true,
+                ("late", None) => segment.late = true,
+                ("sens", Some(v)) => {
+                    let sensitivity = number(key, v)?;
+                    if !(0.0..=1.0).contains(&sensitivity) {
+                        bail!("sens must be 0 to 1");
+                    }
+                    segment.sensitivity = Some(sensitivity);
+                }
                 ("slot", Some(v)) => {
                     let slot: u8 = v.parse().context("slot must be 0 to 8")?;
                     if slot > 8 {
@@ -284,10 +284,6 @@ impl Segment {
             right_held: self.right_held,
             slot: self.slot.filter(|_| first),
             chat: None,
-            tps_chart: self.tps_chart,
-            ping_chart: self.ping_chart,
-            late: self.late,
-            sensitivity: self.sensitivity.filter(|_| first),
             window: if first {
                 self.window.clone()
             } else {
@@ -295,6 +291,10 @@ impl Segment {
             },
             button: self.button,
             shift: self.shift,
+            tps_chart: self.tps_chart,
+            ping_chart: self.ping_chart,
+            late: self.late,
+            sensitivity: self.sensitivity.filter(|_| first),
         }
     }
 }
@@ -456,19 +456,6 @@ mod tests {
     }
 
     #[test]
-    fn charts_stay_open_for_their_segment() {
-        let route = Route::parse("2 forward ping tps\n2 ping\n1 forward").unwrap();
-        let charts: Vec<_> = (0..5)
-            .filter_map(|t| route.frame(t))
-            .map(|frame| (frame.tps_chart, frame.ping_chart))
-            .collect();
-        let both = (true, true);
-        let ping = (false, true);
-        assert_eq!(charts, [both, both, ping, ping, (false, false)]);
-        assert!(Route::parse("2 ping=1").is_err());
-    }
-
-    #[test]
     fn window_words_keep_their_order_and_happen_once() {
         let route =
             Route::parse("3 forward down=36 over=panel up=-4,12.5 button=1 shift\n1 click=beside")
@@ -508,6 +495,19 @@ mod tests {
         ] {
             assert!(Route::parse(&format!("1 {bad}")).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn charts_stay_open_for_their_segment() {
+        let route = Route::parse("2 forward ping tps\n2 ping\n1 forward").unwrap();
+        let charts: Vec<_> = (0..5)
+            .filter_map(|t| route.frame(t))
+            .map(|frame| (frame.tps_chart, frame.ping_chart))
+            .collect();
+        let both = (true, true);
+        let ping = (false, true);
+        assert_eq!(charts, [both, both, ping, ping, (false, false)]);
+        assert!(Route::parse("2 ping=1").is_err());
     }
 
     #[test]
