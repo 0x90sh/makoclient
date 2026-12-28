@@ -2940,7 +2940,7 @@ impl Game {
             self.assets.locator.pictures(),
             self.assets.containers.pictures(),
         ];
-        renderer.set_interface_pictures(&pictures.concat());
+        renderer.set_interface_pictures(&pictures);
         self.hud.locator.set_sprites(self.assets.locator.clone());
         if let Some(glint) = &self.assets.glint
             && !renderer.set_glint_texture(glint)
@@ -6859,8 +6859,10 @@ impl Game {
                 let icons = &mut self.assets.icons;
                 let mut upload =
                     |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
-                worlds.resolve_icons(&mut |key, image| {
-                    icons.slot_with(key, &mut upload, |_| Some(image.clone()))
+                worlds.resolve_icons(&mut |key, file| {
+                    icons.slot_with(key, &mut upload, |read| {
+                        crate::v774_pack_screen::sheet_picture(&read(file)?)
+                    })
                 });
             }
             if let Some(screen) = &mut self.pack_screen {

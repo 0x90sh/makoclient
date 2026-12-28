@@ -1684,7 +1684,7 @@ impl UiRenderer {
         &mut self,
         device: &wgpu::Device,
         queue: &GatedQueue,
-        pictures: &[Picture],
+        pictures: &[&[Picture]],
     ) -> Pictures {
         if pictures.is_empty() {
             self.fine = self.empty.clone();
@@ -1692,7 +1692,7 @@ impl UiRenderer {
             return Pictures::default();
         }
         let limit = device.limits().max_texture_dimension_2d;
-        let (sorted, sheet) = Pictures::new(pictures, limit);
+        let (sorted, sheet) = Pictures::new(pictures.iter().copied().flatten(), limit);
         self.fine = if sheet.parts.is_empty() {
             self.empty.clone()
         } else {

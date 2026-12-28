@@ -9,6 +9,7 @@
 //! camera, and the eye heights of followed entities.
 
 use std::cell::RefCell;
+use std::sync::Arc;
 
 use mako_assets::{Image, VersionJar, decode_png};
 use mako_protocol::v774::play::clientbound::{
@@ -90,7 +91,7 @@ impl Style {
 pub struct LocatorSprites {
     styles: Vec<Style>,
     missing: Sprite,
-    pictures: Vec<Picture>,
+    pictures: Arc<Vec<Picture>>,
 }
 
 impl LocatorSprites {
@@ -98,7 +99,7 @@ impl LocatorSprites {
         let mut sheet = Self::default();
         let mut cells = 0;
         sheet.missing = sheet
-            .cell(&mut cells, missing_picture())
+            .cell(&mut cells, v774_pictures::missing())
             .unwrap_or_default();
         let read = |jar: &mut VersionJar, path: &str| {
             jar.read(path).and_then(|bytes| decode_png(&bytes)).ok()
@@ -109,8 +110,9 @@ impl LocatorSprites {
             ("arrow_down", ARROW_DOWN),
         ] {
             let path = format!("assets/minecraft/{SPRITES}locator_bar_{name}.png");
-            let picture = v774_pictures::sprite(jar, &path, place);
-            sheet.pictures.extend(picture);
+            if let Some(picture) = v774_pictures::sprite(jar, &path, place) {
+                v774_pictures::keep(Arc::make_mut(&mut sheet.pictures), picture);
+            }
         }
         let mut pictures: FxHashMap<String, Sprite> = FxHashMap::default();
         let mut files = jar.names_with("assets/", ".json");
@@ -168,31 +170,13 @@ impl LocatorSprites {
         let y = CELLS_AT_Y + *used / CELLS_PER_ROW * CELL;
         *used += 1;
         let sprite = [x as f32, y as f32, w as f32, h as f32];
-        self.pictures.push(Picture::new([x, y, w, h], image));
+        let picture = Picture::new([x, y, w, h], image);
+        v774_pictures::keep(Arc::make_mut(&mut self.pictures), picture);
         Some(sprite)
     }
 
     pub fn pictures(&self) -> &[Picture] {
         &self.pictures
-    }
-}
-
-fn missing_picture() -> Image {
-    let size = 16;
-    let rgba = (0..size * size)
-        .flat_map(|i| {
-            let magenta = (i % size < size / 2) != (i / size < size / 2);
-            if magenta {
-                [0xf8, 0, 0xf8, 0xff]
-            } else {
-                [0, 0, 0, 0xff]
-            }
-        })
-        .collect();
-    Image {
-        width: size,
-        height: size,
-        rgba,
     }
 }
 

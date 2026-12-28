@@ -503,6 +503,13 @@ const USER_ICON: u32 = 0x808080;
 /// The icon sheet takes 128 pixel squares only; a `pack.png` may be any size.
 const SHEET_ICON: u32 = 128;
 
+/// A picture from a file in the size of the icon sheet.
+pub fn sheet_picture(bytes: &[u8]) -> Option<Image> {
+    let image = mako_assets::decode_png(bytes).ok()?;
+    let usable = image.width > 0 && image.height > 0;
+    usable.then(|| Arc::unwrap_or_clone(sheet_icon(image)))
+}
+
 fn sheet_icon(image: Image) -> Arc<Image> {
     if image.width == SHEET_ICON && image.height == SHEET_ICON {
         return Arc::new(image);

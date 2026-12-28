@@ -1561,8 +1561,8 @@ impl Renderer {
 
     /// Takes over the pictures of the interface, those in the game's size and finer ones, in place
     /// of the ones before.
-    pub fn set_interface_pictures(&mut self, pictures: &[crate::ui::Picture]) {
-        for picture in pictures {
+    pub fn set_interface_pictures(&mut self, pictures: &[&[crate::ui::Picture]]) {
+        for picture in pictures.iter().copied().flatten() {
             let [x, y, w, h] = picture.place;
             if !crate::ui::is_whole(&picture.image)
                 || !self.set_gui_region(x, y, &crate::ui::shown_at(picture, w, h))

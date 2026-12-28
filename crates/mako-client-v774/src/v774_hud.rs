@@ -1301,13 +1301,14 @@ pub struct SpriteSheet {
 
 impl SpriteSheet {
     pub fn load(jar: &mut VersionJar) -> Self {
-        let pictures = placements().into_iter().filter_map(|sprite| {
+        let mut pictures = Vec::new();
+        for sprite in placements() {
             let place = [sprite.x, sprite.y, sprite.w, sprite.h];
-            v774_pictures::sprite(jar, &sprite.path, place)
-        });
-        Self {
-            pictures: pictures.collect(),
+            if let Some(picture) = v774_pictures::sprite(jar, &sprite.path, place) {
+                v774_pictures::keep(&mut pictures, picture);
+            }
         }
+        Self { pictures }
     }
 
     pub fn pictures(&self) -> &[Picture] {

@@ -922,7 +922,7 @@ impl ContainerTextures {
                     textures.sga_advance = sga_advances(&resized(&picture.image, w, h));
                 }
                 textures.sheets[index] = Some([x as f32, y as f32, w as f32, h as f32]);
-                textures.pictures.push(picture);
+                v774_pictures::keep(&mut textures.pictures, picture);
             }
         }
         for (index, origin) in sprite_origins.into_iter().enumerate() {
@@ -933,7 +933,7 @@ impl ContainerTextures {
             let path = format!("{GUI_SPRITES}{name}.png");
             if let Some(picture) = v774_pictures::sprite(jar, &path, [x, y, w, h]) {
                 textures.sprites[index] = Some([x as f32, y as f32, w as f32, h as f32]);
-                textures.pictures.push(picture);
+                v774_pictures::keep(&mut textures.pictures, picture);
             }
         }
         if let Some(effects) = effects {

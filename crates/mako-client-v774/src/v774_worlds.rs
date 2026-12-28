@@ -8,8 +8,6 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use mako_assets::Image;
-use mako_assets::MinecraftDir;
 use mako_integrated_server::GameMode;
 use mako_integrated_server::v774::{SavesV774, WorldEntryV774, WorldMetaV774, WorldTypeV774};
 use mako_render::{Ui, Weight, rgb, rgba};
@@ -167,8 +165,7 @@ pub struct WorldScreen {
     search: String,
     /// The search box takes the typing until a world is clicked.
     searching: bool,
-    /// The picture of a world without one of its own, and its slot in the icon sheet.
-    icon: Option<Image>,
+    /// The slot of the picture of a world without one of its own in the icon sheet.
     icon_slot: Option<u16>,
     page: Page,
     message: Option<String>,
@@ -186,14 +183,6 @@ impl WorldScreen {
             scroll: 0.0,
             search: String::new(),
             searching: true,
-            icon: MinecraftDir::locate().ok().and_then(|dir| {
-                let bytes = dir
-                    .version(GAME_VERSION)
-                    .ok()?
-                    .read("assets/minecraft/textures/misc/unknown_server.png")
-                    .ok()?;
-                mako_assets::decode_png(&bytes).ok()
-            }),
             icon_slot: None,
             page: Page::List,
             message: None,
@@ -243,12 +232,11 @@ impl WorldScreen {
         self.search.clear();
     }
 
-    /// Gives the default world picture its slot in the icon sheet, once.
-    pub fn resolve_icons(&mut self, resolve: &mut dyn FnMut(&str, &Image) -> Option<u16>) {
-        self.icon_slot = self
-            .icon
-            .as_ref()
-            .and_then(|image| resolve("world:default", image));
+    /// Gives the default world picture its slot in the icon sheet, once. `resolve` takes the name
+    /// and the file of a picture.
+    pub fn resolve_icons(&mut self, resolve: &mut dyn FnMut(&str, &str) -> Option<u16>) {
+        let file = "assets/minecraft/textures/misc/unknown_server.png";
+        self.icon_slot = resolve("world:default", file);
     }
 
     fn selected_folder(&self) -> Option<String> {

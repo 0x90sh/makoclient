@@ -17,11 +17,45 @@ fn read(jar: &mut VersionJar, path: &str) -> Option<PackPicture> {
     }
 }
 
+/// What the game shows for a picture it cannot use.
+pub fn missing() -> Image {
+    let size = 16;
+    let rgba = (0..size * size)
+        .flat_map(|i| {
+            let magenta = (i % size < size / 2) != (i / size < size / 2);
+            if magenta {
+                [0xf8, 0, 0xf8, 0xff]
+            } else {
+                [0, 0, 0, 0xff]
+            }
+        })
+        .collect();
+    Image {
+        width: size,
+        height: size,
+        rgba,
+    }
+}
+
 /// The sprite at `path` for a place on the GUI sheet.
 pub fn sprite(jar: &mut VersionJar, path: &str, place: [u32; 4]) -> Option<Picture> {
     let PackPicture { image, meta, .. } = read(jar, path)?;
     let meta = meta.and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
     let meta = meta.unwrap_or_default();
+    let scaling = scaling(&meta["gui"]["scaling"]);
+    if let Scaling::NineSlice {
+        width,
+        height,
+        border: [left, top, right, bottom],
+        ..
+    } = scaling
+        && (left + right >= width || top + bottom >= height)
+    {
+        // Seen on a slider's handle of 8 pixels with borders of 6 and 4, and on the locator bar of
+        // 5 with 2 and 3 (runs 52212135877 and 52213793811).
+        log::warn!("the borders of {path} leave nothing between them");
+        return Some(Picture::new(place, missing()));
+    }
     let motion = match meta.get("animation") {
         Some(animation) => Some(motion(&image, animation)?),
         None => None,
@@ -31,10 +65,39 @@ pub fn sprite(jar: &mut VersionJar, path: &str, place: [u32; 4]) -> Option<Pictu
         motion.frames.get(frame).cloned()
     });
     Some(Picture {
-        scaling: scaling(&meta["gui"]["scaling"]),
+        scaling,
         motion: motion.filter(|motion| motion.order.len() > 1),
         ..Picture::new(place, first.unwrap_or(image))
     })
+}
+
+/// The most pixels a picture keeps across and down for one of the interface: with the largest GUI
+/// scale of a 4K screen no more can be seen.
+const FINEST: u32 = 8;
+/// So many pixels, 64 MiB, are kept of the pictures that are loaded together.
+const MOST_PIXELS: usize = 1 << 24;
+
+/// Adds a picture to those that were loaded before it, not finer than it can be seen. A pack may
+/// have hundreds of them, each of 64 MiB: when they take too much together all get coarser.
+pub fn keep(pictures: &mut Vec<Picture>, mut picture: Picture) {
+    while picture.is_finer_than(FINEST) {
+        picture.halve();
+    }
+    pictures.push(picture);
+    while pictures.iter().map(Picture::pixels).sum::<usize>() > MOST_PIXELS {
+        let mut finer = pictures
+            .iter_mut()
+            .filter(|picture| picture.is_finer_than(1))
+            .peekable();
+        if finer.peek().is_none() {
+            // Then it is the number of their frames.
+            pictures
+                .iter_mut()
+                .for_each(|picture| picture.motion = None);
+            return;
+        }
+        finer.for_each(Picture::halve);
+    }
 }
 
 /// The part of the picture at `path` that starts top left and covers `place` in the game's own
@@ -160,9 +223,6 @@ fn scaling(json: &Value) -> Scaling {
                 side.unwrap_or(0.0).clamp(0.0, 4096.0) as f32
             };
             let border = [side("left"), side("top"), side("right"), side("bottom")];
-            if border[0] + border[2] >= width || border[1] + border[3] >= height {
-                return Scaling::Stretch;
-            }
             Scaling::NineSlice {
                 width,
                 height,
@@ -240,10 +300,42 @@ mod tests {
             json!(null),
             json!({"type": "stretch"}),
             json!({"type": "tile", "width": 0, "height": 6}),
-            json!({"type": "nine_slice", "width": 8, "height": 8, "border": 4}),
         ] {
             assert_eq!(scaling(&json), Scaling::Stretch);
         }
+    }
+
+    #[test]
+    fn a_pack_of_huge_pictures_takes_no_more_than_its_share() {
+        let place = |n: u32| [n % 16 * 64, n / 16 * 64, 64, 64];
+        let mut pictures = Vec::new();
+        keep(&mut pictures, Picture::new(place(0), image(2048, 1024)));
+        assert_eq!(pictures[0].span, [512.0, 256.0]);
+        let total = |pictures: &[Picture]| pictures.iter().map(Picture::pixels).sum::<usize>();
+        for n in 1..200 {
+            keep(&mut pictures, Picture::new(place(n), image(512, 512)));
+            assert!(total(&pictures) <= MOST_PIXELS);
+        }
+        // Four times as fine as the game's own there is room for all.
+        assert!(
+            pictures[..50]
+                .iter()
+                .all(|picture| picture.span[0] == 256.0)
+        );
+
+        // So many frames that even the coarsest take too much.
+        let mut moving = Vec::new();
+        for n in 0..100 {
+            let motion = Motion {
+                frames: vec![image(64, 64); 100],
+                order: (0..100).map(|frame| (frame, 1)).collect(),
+            };
+            let mut picture = Picture::new(place(n), image(64, 64));
+            picture.motion = Some(motion);
+            keep(&mut moving, picture);
+            assert!(total(&moving) <= MOST_PIXELS);
+        }
+        assert_eq!(moving.len(), 100);
     }
 
     #[test]

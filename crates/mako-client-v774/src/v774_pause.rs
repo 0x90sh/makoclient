@@ -29,12 +29,6 @@ const ROW_STEP: f32 = 24.0;
 /// The title's top, measured on the real 1.21.11 Game Menu (oracle `screen_pause`).
 const TITLE_Y: f32 = 40.0;
 const BARE_TITLE_Y: f32 = 10.0;
-/// Black laid over the blurred world on every menu page. Measured on the real frames of the
-/// Game Menu and the four option pages: the centre of the screen keeps 78 % of the blurred world
-/// (fitted alpha 0.196 to 0.238, mean 0.22). The edges of those frames are darker by a vignette
-/// of 0.09 to 0.28 times the squared distance from the centre that differs per frame (the
-/// join-time vignette of the real HUD, still fading when the oracle opens the menu) and is not
-/// drawn here.
 
 const WHITE: u32 = 0xffffff;
 const TEXT: u32 = 0xe0e0e0;

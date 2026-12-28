@@ -80,6 +80,36 @@ impl Picture {
         }
     }
 
+    /// How many pixels it takes with all of its frames.
+    pub fn pixels(&self) -> usize {
+        let frames = self.motion.iter().flat_map(|motion| &motion.frames);
+        let images = std::iter::once(&self.image).chain(frames);
+        images.map(|image| image.rgba.len() / 4).sum()
+    }
+
+    /// Whether it has more than `times` pixels for one of its place, across or down.
+    pub fn is_finer_than(&self, times: u32) -> bool {
+        let [_, _, w, h] = self.place.map(|side| (side * times) as f32);
+        self.span[0] > w || self.span[1] > h
+    }
+
+    /// Half as fine.
+    pub fn halve(&mut self) {
+        let half = |image: &mut Image| {
+            *image = resized(image, image.width.div_ceil(2), image.height.div_ceil(2));
+        };
+        let before = [self.image.width, self.image.height];
+        half(&mut self.image);
+        for (i, now) in [self.image.width, self.image.height]
+            .into_iter()
+            .enumerate()
+        {
+            self.span[i] *= now as f32 / before[i] as f32;
+        }
+        let frames = self.motion.iter_mut().flat_map(|motion| &mut motion.frames);
+        frames.for_each(half);
+    }
+
     /// What goes into the texture beside the sheet: nothing, the finer picture, or every frame.
     fn beside_the_sheet(&self) -> Vec<&Image> {
         let size = [self.place[2] as f32, self.place[3] as f32];
@@ -206,10 +236,13 @@ fn shelves(sizes: &[(u32, u32)], width: u32, rows: u32) -> Option<(Vec<[u32; 2]>
 impl Pictures {
     /// Sorts the pictures: those in the game's size stay on the sheet, the others get a place in the
     /// texture beside it. `limit` is the longest side a texture can have.
-    pub(crate) fn new(pictures: &[Picture], limit: u32) -> (Self, FineSheet) {
+    pub(crate) fn new<'a>(
+        pictures: impl IntoIterator<Item = &'a Picture>,
+        limit: u32,
+    ) -> (Self, FineSheet) {
         let (width, rows) = (FINE_WIDTH.min(limit), MAX_FINE_ROWS.min(limit));
         let pictures: Vec<&Picture> = pictures
-            .iter()
+            .into_iter()
             .filter(|picture| {
                 let [x, y, w, h] = picture.place;
                 let inside = w > 0 && h > 0 && x + w <= GUI_WIDTH && y + h <= GUI_HEIGHT;
@@ -487,6 +520,24 @@ mod tests {
             0.0,
             "on the sheet"
         );
+    }
+
+    #[test]
+    fn half_as_fine_shows_the_same_part() {
+        let mut part = Picture {
+            span: [6.0, 8.0],
+            motion: Some(Motion {
+                frames: vec![image(16, 8), image(16, 8)],
+                order: vec![(0, 1), (1, 1)],
+            }),
+            ..picture([0, 0, 3, 4], 7, 8)
+        };
+        assert_eq!(part.pixels(), 7 * 8 + 2 * 16 * 8);
+        assert!(part.is_finer_than(1) && !part.is_finer_than(2));
+        part.halve();
+        assert_eq!([part.image.width, part.image.height], [4, 4]);
+        assert_eq!(part.span, [6.0 * 4.0 / 7.0, 4.0]);
+        assert_eq!(part.pixels(), 4 * 4 + 2 * 8 * 4);
     }
 
     #[test]
