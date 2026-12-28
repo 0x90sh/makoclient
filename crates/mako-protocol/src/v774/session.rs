@@ -1,5 +1,5 @@
 use std::collections::{HashMap, VecDeque};
-use std::io::{self, BufReader, Write};
+use std::io::{self, BufReader, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -595,6 +595,7 @@ impl ConfiguredSession {
             session: self,
             positioned: false,
             caller_replies: false,
+            received: Default::default(),
             loaded: false,
             chunk_rate: ChunkRate::new(Instant::now()),
             bundle_open: false,
@@ -800,6 +801,21 @@ pub struct PlaySession {
     caller_replies: bool,
     chat: SharedChat,
     recorder: Option<Recorder>,
+    received: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+
+/// Counts what is read from the connection, as it came over the wire.
+struct Counted<'a, R> {
+    reader: &'a mut R,
+    bytes: u64,
+}
+
+impl<R: Read> Read for Counted<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.reader.read(buf)?;
+        self.bytes += read as u64;
+        Ok(read)
+    }
 }
 
 fn now_ms() -> Result<i64> {
@@ -898,6 +914,11 @@ impl PlaySession {
         write_command_signed(&mut io.writer, &io.codec, &mut chat, command, signed_args)
     }
 
+    /// The bytes the play state has received so far.
+    pub fn received(&self) -> std::sync::Arc<std::sync::atomic::AtomicU64> {
+        self.received.clone()
+    }
+
     /// The next thing the server says. The packets of a bundle come once all of them are there:
     /// the real client answers a ping in an open bundle only when it is closed (`bundles` in
     /// `scenarios/1.21.11-network`).
@@ -940,8 +961,13 @@ impl PlaySession {
             return Ok(PlayEvent::Reconfigured);
         }
         let io = &mut self.session.io;
-        io.codec
-            .read_frame_into(&mut io.reader, &mut self.scratch)?;
+        let mut counted = Counted {
+            reader: &mut io.reader,
+            bytes: 0,
+        };
+        io.codec.read_frame_into(&mut counted, &mut self.scratch)?;
+        self.received
+            .fetch_add(counted.bytes, std::sync::atomic::Ordering::Relaxed);
         let payload = self.scratch.payload();
         let tap = self.recorder.as_ref().map(Recorder::sink);
         let tap = tap.as_ref();
@@ -1366,6 +1392,14 @@ fn login(
         }
     }
     Err(Error::LoginTooLong)
+}
+
+/// The name of the server's software in a message on [`BRAND_CHANNEL`].
+pub fn server_brand(message: &play_cb::PluginMessage) -> Option<String> {
+    let brand = message.channel == BRAND_CHANNEL;
+    brand
+        .then(|| read_string(&mut message.data.as_slice(), MAX_BRAND_CHARS).ok())
+        .flatten()
 }
 
 fn brand_message(brand: &str) -> Result<serverbound::PluginMessage> {

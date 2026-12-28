@@ -27,6 +27,9 @@ use mako_protocol::v774::entities::clientbound::{
 use mako_protocol::v774::entities::serverbound::PlayerCommand;
 use mako_protocol::v774::entities::serverbound::{Interact, InteractKind, PlayerAction};
 use mako_protocol::v774::hud::clientbound::PlayerRotation;
+use mako_protocol::v774::hud::serverbound::{
+    DEBUG_TICK_TIMES, DebugSubscriptionRequest, PingRequest,
+};
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::play::BlockPos;
@@ -175,12 +178,21 @@ impl TickClock {
     }
 }
 
+/// Milliseconds since the program started, which a ping carries there and back. The real client's
+/// count from its start too: 26993 in the first ping 27 seconds after it (oracle run 52142511949).
+pub fn clock_millis() -> i64 {
+    i64::try_from(mako_client_base::startup::elapsed().as_millis()).unwrap_or(i64::MAX)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Outgoing {
     Input(PlayerInput),
     Move(MovePacket),
     Abilities(PlayerAbilities),
     TickEnd(ClientTickEnd),
+    /// The debug charts: whether the server's tick times are wanted.
+    TickTimes(bool),
+    PingRequest(PingRequest),
     Interact(InteractionPacket),
     Command(ClientCommand),
     PlayerCommand(PlayerCommand),
@@ -205,6 +217,14 @@ impl Outgoing {
             Self::Move(MovePacket::StatusOnly(packet)) => sender.send(packet),
             Self::Abilities(packet) => sender.send(packet),
             Self::TickEnd(packet) => sender.send(packet),
+            Self::TickTimes(on) => sender.send(&DebugSubscriptionRequest {
+                samples: if *on {
+                    vec![DEBUG_TICK_TIMES]
+                } else {
+                    Vec::new()
+                },
+            }),
+            Self::PingRequest(packet) => sender.send(packet),
             Self::Interact(InteractionPacket::Attack(packet)) => sender.send(packet),
             Self::Interact(InteractionPacket::Swing(packet)) => sender.send(packet),
             Self::Interact(InteractionPacket::Action(packet)) => sender.send(packet),
@@ -658,6 +678,8 @@ fn tool_use(item: &str, block: &str) -> Option<(Option<i32>, &'static str)> {
 }
 
 pub struct LocalPlayer {
+    charts: (bool, bool),
+    tick_times_asked: bool,
     /// The portal and nausea distortion, `[last tick, this tick]` of each, 0 to 1.
     portal: [f32; 2],
     nausea: [f32; 2],
@@ -1689,6 +1711,8 @@ impl LocalPlayer {
 
     pub fn new() -> Self {
         Self {
+            charts: (false, false),
+            tick_times_asked: false,
             portal: [0.0; 2],
             nausea: [0.0; 2],
             sight: SightState::default(),
@@ -3052,6 +3076,11 @@ impl LocalPlayer {
     }
 
     pub fn crosshair_hit(&self, world: &impl CollisionWorld) -> Option<BlockHit> {
+        self.look_ray(world, self.player.attributes.block_interaction_range)
+    }
+
+    /// The block the player looks at within `reach`.
+    pub fn look_ray(&self, world: &impl CollisionWorld, reach: f64) -> Option<BlockHit> {
         if !self.positioned {
             return None;
         }
@@ -3060,9 +3089,21 @@ impl LocalPlayer {
             world,
             eye,
             direction,
-            self.player.attributes.block_interaction_range,
+            reach,
             &mut self.raycast_scratch.borrow_mut(),
         )
+    }
+
+    /// The id of the entity under the crosshair.
+    pub fn looked_entity(
+        &self,
+        world: &mako_world_v774::World,
+        collider: &impl CollisionWorld,
+    ) -> Option<i32> {
+        let block = self.crosshair_hit(collider);
+        let targets = self.targets_in_reach(world);
+        self.crosshair_entity(block.as_ref(), targets)
+            .map(|entity| entity.id)
     }
 
     fn interact(&mut self, packets: Vec<InteractionPacket>, out: &mut Vec<Outgoing>) {
@@ -4383,6 +4424,26 @@ impl LocalPlayer {
         self.player.camera_eye_height_at(self.tick_fraction())
     }
 
+    /// The debug charts on screen: the server's tick times (F3+2) and the ping (F3+3).
+    pub fn set_charts(&mut self, tick_times: bool, ping: bool) {
+        self.charts = (tick_times, ping);
+    }
+
+    /// The real client asks for the tick times once, on the first tick with the chart, and says when
+    /// it is gone. With the ping chart it sends a ping every tick, before it moves (oracle run
+    /// 52142511949, scenarios `ping` and `f3_ping`).
+    fn tick_charts(&mut self, out: &mut Vec<Outgoing>) {
+        let (tick_times, ping) = self.charts;
+        if ping {
+            out.push(Outgoing::PingRequest(PingRequest {
+                payload: clock_millis(),
+            }));
+        }
+        if std::mem::replace(&mut self.tick_times_asked, tick_times) != tick_times {
+            out.push(Outgoing::TickTimes(tick_times));
+        }
+    }
+
     fn play_tick(
         &mut self,
         input: Input,
@@ -4391,6 +4452,7 @@ impl LocalPlayer {
         out: &mut Vec<Outgoing>,
     ) {
         self.sleep_tick();
+        self.tick_charts(out);
         // A change made by the wheel, by a key in the last tick or by the server goes out here, at
         // the start of the tick (`1.21.11-held-key`, `1.21.11-held-slot`, `1.21.11-wheel`).
         self.send_selected_before(out.len(), out);
@@ -7579,5 +7641,46 @@ mod tests {
         local.game_mode = GAME_MODE_SPECTATOR;
         local.select_slot(3);
         assert_eq!(local.selected_slot(), 0);
+    }
+
+    #[test]
+    fn a_ping_carries_the_time_since_the_program_started() {
+        let before = i64::try_from(mako_client_base::startup::elapsed().as_millis()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert!(clock_millis() >= before + 30);
+    }
+
+    /// Seen in oracle runs 52142511949 and 52145570307; the ping goes out before the
+    /// movement, and before the end of the tick times when both change.
+    #[test]
+    fn the_charts_send_what_the_real_client_sends() {
+        let mut local = settled();
+        let mut tick = |tick_times, ping| {
+            let mut out = Vec::new();
+            local.set_charts(tick_times, ping);
+            local.tick(Input::default(), &world(), &world(), &mut out);
+            out.iter()
+                .filter_map(|packet| match packet {
+                    Outgoing::TickTimes(on) => Some(if *on { "ask" } else { "end" }),
+                    Outgoing::PingRequest(_) => Some("ping"),
+                    Outgoing::Move(_) => Some("move"),
+                    Outgoing::TickEnd(_) => Some("tick"),
+                    _ => None,
+                })
+                .filter(|kind| *kind != "move")
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(tick(false, false), ["tick"]);
+        assert_eq!(tick(true, false), ["ask", "tick"]);
+        assert_eq!(tick(true, false), ["tick"]);
+        assert_eq!(tick(false, true), ["ping", "end", "tick"]);
+        assert_eq!(tick(false, true), ["ping", "tick"]);
+        assert_eq!(tick(false, false), ["tick"]);
+        assert_eq!(tick(true, false), ["ask", "tick"]);
+        // 75 seconds with the chart in oracle run 52172422578, `minute`.
+        for _ in 0..1500 {
+            assert_eq!(tick(true, false), ["tick"]);
+        }
+        assert_eq!(tick(false, false), ["end", "tick"]);
     }
 }
