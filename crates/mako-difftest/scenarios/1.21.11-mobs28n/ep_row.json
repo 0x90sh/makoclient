@@ -1,0 +1,123 @@
+{
+ "name": "ep_row",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -8
+   ],
+   "to": [
+    24,
+    3,
+    30
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -24,
+    4,
+    26
+   ],
+   "to": [
+    24,
+    24,
+    26
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "clear @p",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:enderman -6.0 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"m\",\"k0\"]}",
+    "summon minecraft:enderman -3.4 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[135f,0f],Tags:[\"m\",\"k1\"]}",
+    "summon minecraft:enderman -0.8 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Tags:[\"m\",\"k2\"]}",
+    "summon minecraft:enderman 1.8 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[45f,0f],Tags:[\"m\",\"k3\"]}",
+    "summon minecraft:enderman 4.4 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],Tags:[\"m\",\"k4\"]}",
+    "summon minecraft:enderman 7.0 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[270f,0f],Tags:[\"m\",\"k5\"]}"
+   ]
+  },
+  {
+   "tick": 42,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 17,
+     "value": "true"
+    },
+    {
+     "tag": "k1",
+     "index": 17,
+     "value": "true"
+    },
+    {
+     "tag": "k2",
+     "index": 17,
+     "value": "true"
+    },
+    {
+     "tag": "k3",
+     "index": 17,
+     "value": "true"
+    },
+    {
+     "tag": "k4",
+     "index": 17,
+     "value": "true"
+    },
+    {
+     "tag": "k5",
+     "index": 17,
+     "value": "true"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "calm"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "angry"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "angry2"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
