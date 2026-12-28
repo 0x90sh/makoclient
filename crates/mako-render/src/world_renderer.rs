@@ -1715,7 +1715,6 @@ impl WorldRenderer {
         companions.clone()
     }
 
-    #[cfg(test)]
     pub fn boss_darken(&self) -> f32 {
         self.boss_darken
     }
