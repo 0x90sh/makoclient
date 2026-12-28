@@ -2963,7 +2963,7 @@ impl EntitiesV774Client {
         self.frame_dt = dt;
         // At most eight ticks at a time: the motions drop what is beyond ten.
         if let Some(blocks) = scene.water.as_ref() {
-            self.motions.dry_guardians(&world.entities, |entity| {
+            self.motions.set_dry(&world.entities, |entity| {
                 !entity_in_water(blocks, entity.position)
             });
         }
