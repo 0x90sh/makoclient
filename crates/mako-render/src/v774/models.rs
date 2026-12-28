@@ -195,6 +195,11 @@ pub struct V774Model {
 }
 
 impl V774Model {
+    /// Whether nothing of the block is drawn (air, a barrier).
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
     /// The bits of [`cell`] a state with this model has.
     fn cell_bits(&self) -> u8 {
         [

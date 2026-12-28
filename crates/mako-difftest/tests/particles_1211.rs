@@ -16,7 +16,7 @@
 use std::fs;
 use std::path::Path;
 
-use mako_client_v774::v774_effects::{Effects, sheet_cells};
+use mako_client_v774::v774_effects::{EffectMarks, Effects, sheet_cells};
 use mako_client_v774::v774_more_particles::{self as more, ItemTexture};
 use mako_particles::{Behaviour, Rng, Sprite, step};
 use mako_protocol::v774::metadata::{Particle as WireParticle, ParticleData};
@@ -896,6 +896,53 @@ fn the_totem_burst_matches_the_real_one() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+fn entity_effect(colour: u32) -> WireParticle {
+    WireParticle {
+        id: 21,
+        data: ParticleData::Color(colour as i32),
+    }
+}
+
+/// How many particles the real client showed in 801 ticks (`1.21.11-particles-others`, run
+/// 52197928228), next to ours in as many rounds as it takes to know the mean.
+#[test]
+fn ambient_effects_and_invisible_entities_swirl_less() {
+    let particles = [entity_effect(0x2633_EBFF)];
+    for (ambient, invisible, real) in [
+        (
+            false,
+            false,
+            &[
+                214.0, 213.0, 199.0, 209.0, 185.0, 198.0, 188.0, 191.0, 227.0,
+            ][..],
+        ),
+        (true, false, &[45.0]),
+        (false, true, &[65.0, 49.0]),
+        (true, true, &[6.0]),
+    ] {
+        let marks = EffectMarks {
+            particles: &particles,
+            ambient,
+            invisible,
+        };
+        let mut effects = Effects::new(5);
+        let mut born = 0;
+        for _ in 0..50 * 801 {
+            effects.clear();
+            effects.effect_swirl([0.0; 3], 0.6, 1.95, marks);
+            born += effects.particles().len();
+            for particle in effects.particles() {
+                assert!((particle.alpha - 38.0 / 255.0).abs() < 1e-3);
+            }
+        }
+        let ours = born as f64 / 50.0;
+        let theirs = real.iter().sum::<f64>() / real.len() as f64;
+        let chance = (ours / real.len() as f64).sqrt();
+        println!("ambient {ambient} invisible {invisible}: {theirs:.0} {ours:.0}");
+        assert!((ours - theirs).abs() < 2.5 * chance);
+    }
+}
+
 #[test]
 fn the_effect_swirl_matches_the_real_one() {
     let data = fixture();
@@ -903,14 +950,17 @@ fn the_effect_swirl_matches_the_real_one() {
     let real_ticks = num(&real["ticks"]);
     let births = real["births"].as_array().unwrap().len() as f64;
     let rate = births / real_ticks;
-    let (speed, strength) = (
-        more::effect_colour("minecraft:speed").unwrap(),
-        more::effect_colour("minecraft:strength").unwrap(),
-    );
+    // What the server lists for Speed and Strength.
+    let particles = [0xFF33_EBFFu32, 0xFFFF_C700].map(entity_effect);
+    let marks = EffectMarks {
+        particles: &particles,
+        ambient: false,
+        invisible: false,
+    };
     let mut effects = Effects::new(77);
     let ticks = 4000;
     for _ in 0..ticks {
-        effects.entity_effect_swirl([0.5, 4.0, 0.5], 0.6, 1.8, &[speed, strength]);
+        effects.effect_swirl([0.5, 4.0, 0.5], 0.6, 1.8, marks);
     }
     let ours = effects.particles();
     let our_rate = ours.len() as f64 / f64::from(ticks);

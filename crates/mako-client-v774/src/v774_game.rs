@@ -87,7 +87,7 @@ use crate::v774_dialog::Dialogs;
 use crate::v774_displays::{DisplayScene, Displays};
 use crate::v774_edit::Mods;
 use crate::v774_effect_list::EffectList;
-use crate::v774_effects::{self, Effects};
+use crate::v774_effects::{self, EffectMarks, Effects};
 use crate::v774_elder;
 use crate::v774_entity_events::{self, Body};
 use crate::v774_event_particles::{self, BoneMeal, EventBlock};
@@ -4842,19 +4842,26 @@ impl Game {
         if !self.local.sprinting() || !self.in_world_view() {
             return;
         }
-        let [x, y, z] = self.local.position();
-        let Some(state) =
-            self.world
-                .block(x.floor() as i32, (y - 0.2).floor() as i32, z.floor() as i32)
-        else {
-            return;
-        };
-        let Some(texture) = self.particle_texture(state) else {
+        let feet = self.local.position();
+        let Some(texture) = self.sprint_texture(feet) else {
             return;
         };
         let motion = self.local.velocity();
         self.ready_effects();
-        self.effects.sprint([x, y, z], motion, 0.6, texture);
+        self.effects.sprint(feet, motion, 0.6, texture);
+    }
+
+    /// What a sprinter at `feet` kicks up: pieces of the block 0.2 below, none of one without a
+    /// model (air, a barrier).
+    fn sprint_texture(&self, [x, y, z]: [f64; 3]) -> Option<Texture> {
+        let state =
+            self.world
+                .block(x.floor() as i32, (y - 0.2).floor() as i32, z.floor() as i32)?;
+        let model = self.assets.models.model(state)?;
+        if model.is_empty() {
+            return None;
+        }
+        self.particle_texture(state)
     }
 
     /// Readies the effects for particles the client makes: the option and the camera.
@@ -8829,7 +8836,8 @@ impl Game {
         crate::v774_mob_particles::tick(world, &mut self.effects, sample.game_time);
     }
 
-    /// The potion swirl around every entity that has visible mob effects.
+    /// What entities leave behind them: trails of arrows and rockets, the dust of a sprint and the
+    /// swirl of effects.
     fn tick_effect_swirls(&mut self) {
         if !self.in_world_view() {
             return;
@@ -8850,6 +8858,8 @@ impl Game {
         for trail in self.entities.drain_shot_trails() {
             crate::v774_shot_trails::draw(&mut self.effects, trail);
         }
+        let blocks =
+            WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
         for entity in self.world.entities.iter() {
             let kind = self.world.registries.entity_type_name(entity.kind);
             if kind.is_some_and(|name| name.ends_with("spectral_arrow"))
@@ -8868,23 +8878,9 @@ impl Game {
             {
                 self.effects.rocket_trail(at, motion);
             }
-            if entity.effects.is_empty() {
-                continue;
-            }
-            // Only the effects that show particles (flag 2), none of the ambient ones (flag 1).
-            let mut colours = [0i32; 8];
-            let mut count = 0;
-            for (id, effect) in &entity.effects {
-                if effect.flags & 0x02 == 0 || effect.flags & 0x01 != 0 || count == colours.len() {
-                    continue;
-                }
-                let name = self.world.registries.name("minecraft:mob_effect", *id);
-                if let Some(colour) = name.and_then(crate::v774_more_particles::effect_colour) {
-                    colours[count] = colour;
-                    count += 1;
-                }
-            }
-            if count == 0 {
+            let marks = EffectMarks::of(entity);
+            let sprints = entities::kicks_up_dust(entity, &blocks);
+            if marks.particles.is_empty() && !sprints {
                 continue;
             }
             let (width, height) = kind
@@ -8897,27 +8893,18 @@ impl Game {
                     Some((f64::from(size.width), f64::from(size.height)))
                 })
                 .unwrap_or((0.6, 1.8));
+            if sprints && let Some(texture) = self.sprint_texture(entity.position) {
+                self.effects
+                    .sprint(entity.position, [0.0; 3], width, texture);
+            }
             self.effects
-                .entity_effect_swirl(entity.position, width, height, &colours[..count]);
+                .effect_swirl(entity.position, width, height, marks);
         }
         // The local player is not in the entity list: its own effects swirl around it too.
-        let mut colours = [0i32; 8];
-        let mut count = 0;
-        for (name, effect) in self.local.status_effects() {
-            if !effect.show_particles || effect.ambient || count == colours.len() {
-                continue;
-            }
-            if let Some(colour) = crate::v774_more_particles::effect_colour(name) {
-                colours[count] = colour;
-                count += 1;
-            }
-        }
-        if count > 0 {
-            let feet = self.local.position();
-            let height = f64::from(self.local.height());
-            self.effects
-                .entity_effect_swirl(feet, 0.6, height, &colours[..count]);
-        }
+        let feet = self.local.position();
+        let height = f64::from(self.local.height());
+        self.effects
+            .effect_swirl(feet, 0.6, height, self.local.effect_marks());
     }
 
     fn tick_particles(&mut self, dt: f32, hit: Option<BlockHit>) {

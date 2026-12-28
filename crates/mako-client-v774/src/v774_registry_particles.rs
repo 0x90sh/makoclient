@@ -759,6 +759,10 @@ pub fn make(
         Some([lo, hi]) => lo + (hi - lo) * rng.unit() as f32,
         None => s.alpha,
     };
+    // The swirl of an ambient effect is nearly clear: 38 of 255.
+    if let (21, ParticleData::Color(colour)) = (s.id, data) {
+        p.alpha = f32::from((colour >> 24) as u8) / 255.0;
+    }
     p.max_age = p.max_age.max(1);
     Some(p)
 }
