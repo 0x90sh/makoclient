@@ -92,6 +92,27 @@ pub fn write_state(name: &str, stack: &Slot, lookups: &RegistryLookups, out: &mu
     pose.is_some_and(|(_, pose)| write!(out, "{POSE}{pose}").is_ok())
 }
 
+/// The item a block display shows instead of the block's own model, which is empty: a pot, a conduit,
+/// a banner or a golem statue. Like a chest it stands as the item does, whatever way the state says
+/// (`1.21.11-shots-displays3/block_entities`, oracle run 50947892574).
+pub fn displayed_look(block: &str, properties: &[(Box<str>, Box<str>)]) -> Option<String> {
+    if matches!(block, "decorated_pot" | "conduit") {
+        return Some(block.to_string());
+    }
+    if let Some(colour) = block.strip_suffix("_banner") {
+        let colour = colour.strip_suffix("_wall").unwrap_or(colour);
+        return Some(format!("{colour}_banner"));
+    }
+    if !block.ends_with("copper_golem_statue") {
+        return None;
+    }
+    let pose = properties
+        .iter()
+        .find(|(key, _)| key.as_ref() == "copper_golem_pose")
+        .map_or("standing", |(_, pose)| pose);
+    Some(format!("{block}{POSE}{pose}"))
+}
+
 /// Whether [`write_state`] put something behind the name.
 pub fn has_state(look: &str) -> bool {
     [BANNER, SHERDS, POSE].iter().any(|key| look.contains(key))

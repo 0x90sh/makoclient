@@ -621,11 +621,14 @@ impl Displays {
             };
             // Without a text there is no background either (`1.21.11-shots-shadow`, oracle run 52188320839).
             if background >> 24 != 0 && layout.width > 0.0 {
+                // It takes the light like the letters on it (`1.21.11-shots-boss-light/02_night`,
+                // oracle run 52323078224: white letters on white cannot be told apart).
+                let [r, g, b, a] = argb(background);
                 mesh.display_rect(
                     &m,
                     style.see_through,
                     [-half - 1.0, -1.0, -half + layout.width, height],
-                    argb(background),
+                    [r * light[0], g * light[1], b * light[2], a],
                 );
             }
             for (index, row) in layout.rows.iter().enumerate() {
