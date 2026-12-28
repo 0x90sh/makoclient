@@ -1,0 +1,74 @@
+{
+ "name": "rotate_walk",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "all_packets": true,
+ "received_wire": true,
+ "play_packets": true,
+ "wire": true,
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -20
+   ],
+   "to": [
+    20,
+    3,
+    40
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 10,
+   "commands": [
+    "execute as @a run rotate @s 90 -20"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "execute as @a run rotate @s 90 -20"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "execute as @a run rotate @s ~10 ~5"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "execute as @a run rotate @s -30 10",
+    "execute as @a run rotate @s 60 20"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "execute as @a run rotate @s 500 100"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "execute as @a run rotate @s -190 -100"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": "W"
+  }
+ ]
+}

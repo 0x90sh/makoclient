@@ -2235,11 +2235,12 @@ impl LocalPlayer {
         } else {
             rotation.yaw
         };
-        self.player.pitch = if rotation.relative_pitch {
+        let pitch = if rotation.relative_pitch {
             self.player.pitch + rotation.pitch
         } else {
             rotation.pitch
         };
+        self.player.pitch = pitch.clamp(-90.0, 90.0);
     }
 
     pub fn apply_abilities(&mut self, flags: i8, flying_speed: f32, walking_speed: f32) {
@@ -2698,7 +2699,14 @@ impl LocalPlayer {
                 self.leave_world();
                 return false;
             }
-            PlayEvent::PlayerRotation(rotation) => self.apply_rotation(rotation),
+            PlayEvent::PlayerRotation(rotation) => {
+                self.apply_rotation(rotation);
+                out.push(Outgoing::Move(MovePacket::Rot(MovePlayerRot {
+                    yaw: self.player.yaw,
+                    pitch: self.player.pitch,
+                    flags: movement_flags(false, false),
+                })));
+            }
             PlayEvent::Abilities(abilities) => self.apply_abilities(
                 abilities.flags,
                 abilities.flying_speed,

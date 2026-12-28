@@ -77,6 +77,7 @@ const SETS: &[&str] = &[
     "1.21.11-mouse-look-more",
     "1.21.11-mouse-look-server",
     "1.21.11-mouse-look-slow",
+    "1.21.11-player-rotation",
     "1.21.11-spectator-more",
     "1.21.11-spectator-switch",
     "1.21.11-attribute-limits",
