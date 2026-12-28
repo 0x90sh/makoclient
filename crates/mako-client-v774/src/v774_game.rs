@@ -8209,8 +8209,13 @@ impl Game {
                 .draw(ui, self.local.hardcore(), cursor, self.chat.lang());
             self.advancements
                 .draw(ui, cursor, self.chat.lang(), &self.assets.containers);
-            self.server_screens
-                .draw(ui, cursor, self.chat.lang(), now, &self.assets.containers);
+            self.server_screens.draw(
+                ui,
+                (cursor, true),
+                self.chat.lang(),
+                now,
+                &self.assets.containers,
+            );
             if let Some(item) = self.server_screens.hovered_item(cursor) {
                 let stack = crate::v774_tooltip::hover_stack(
                     &item.id,
@@ -8263,7 +8268,7 @@ impl Game {
                 if self.server_screens.is_open() {
                     self.server_screens.draw(
                         ui,
-                        cursor,
+                        (cursor, false),
                         self.chat.lang(),
                         now,
                         &self.assets.containers,
