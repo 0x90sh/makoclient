@@ -166,6 +166,7 @@ pub(super) fn darkening(time_of_day: i64, sky: Sky) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::{Fixture, quiet};
     use super::*;
 
     #[test]
@@ -205,6 +206,35 @@ mod tests {
         use MobKind::{Chicken, Cow, Pig, Sheep};
         assert_eq!(kinds, [Sheep, Sheep, Pig, Pig, Chicken, Cow, Cow]);
         assert_eq!(draw(&[], 0.5), None);
+    }
+
+    /// Run 52342585443, monsters coming in 100 ticks: 81 at night, 60 in a thunderstorm at noon, 23 at 13250,
+    /// none at 13100, at noon and in rain.
+    #[test]
+    fn monsters_come_as_often_as_recorded() {
+        let mut fx = Fixture::new();
+        let at = [8.5, fx.surface(), 8.5];
+        let mut mobs = quiet();
+        let mut share = |sky, time| {
+            mobs.set_sky(sky);
+            let mut ctx = fx.ctx();
+            let tries = 0..8000;
+            tries
+                .filter(|_| mobs.can_spawn(&mut ctx, MobKind::Creeper, at, Some(time)))
+                .count() as f64
+        };
+        let night = share(Sky::Clear, 18_000);
+        for (sky, time, recorded) in [
+            (Sky::Thunder, 6000, 60.0),
+            (Sky::Thunder, 18_000, 81.0),
+            (Sky::Clear, 13_250, 23.0),
+            (Sky::Clear, 13_100, 0.0),
+            (Sky::Clear, 6000, 0.0),
+            (Sky::Rain, 6000, 0.0),
+        ] {
+            let ours = 81.0 * share(sky, time) / night;
+            assert!((ours - recorded).abs() < 8.0, "{sky:?} {time}: {ours}");
+        }
     }
 
     #[test]

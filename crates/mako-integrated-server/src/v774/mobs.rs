@@ -3728,6 +3728,15 @@ mod tests {
             }
         }
 
+        pub(super) fn ctx(&mut self) -> World<'_> {
+            World {
+                world: &mut self.world,
+                blocks: &self.blocks,
+                items: &self.items,
+                physics: &self.physics,
+            }
+        }
+
         pub(super) fn surface(&mut self) -> f64 {
             f64::from(self.world.surface_y())
         }
