@@ -85,7 +85,7 @@ impl MoodKind {
             "minecraft:fox" => Self::Fox,
             "minecraft:rabbit" => Self::Rabbit,
             "minecraft:goat" => Self::Goat,
-            "minecraft:parrot" => Self::Parrot,
+            "minecraft:parrot" | "minecraft:chicken" => Self::Parrot,
             "minecraft:cat" => Self::Cat,
             "minecraft:allay" => Self::Allay,
             "minecraft:horse"
@@ -136,7 +136,7 @@ pub struct Mood {
     pub ram: f32,
     /// How far a rabbit's hop has gone; it runs past 1 for a moment before it ends.
     pub hop: f32,
-    /// How far a parrot has its wings up, 0 to 2.
+    /// How far a parrot or a chicken has its wings up, 0 to 2.
     pub flap: f32,
     /// How far a cat has lain down, its body and its tail, and lifted its head, 0 to 1.
     pub lie: f32,
