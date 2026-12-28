@@ -140,6 +140,9 @@ final class Scenario {
 	 */
 	@SerializedName("entity_state")
 	boolean entityState;
+	/** Attributes whose value, as the client works it out, is recorded each tick, with the effects it has. */
+	@SerializedName("attribute_values")
+	List<String> attributeValues = new ArrayList<>();
 	/** Records the field of view modifier each tick. */
 	@SerializedName("fov_trace")
 	boolean fovTrace;

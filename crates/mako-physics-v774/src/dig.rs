@@ -258,8 +258,8 @@ pub struct DigState {
     pub mining_efficiency: f32,
     pub submerged_mining_speed: f32,
     /// Effect levels (amplifier + 1), 0 when the effect is absent.
-    pub haste: u8,
-    pub mining_fatigue: u8,
+    pub haste: u16,
+    pub mining_fatigue: u16,
     pub eye_in_water: bool,
     pub on_ground: bool,
 }
@@ -281,7 +281,7 @@ impl Default for DigState {
 // The factors are intentionally not plain powers of ten: fatigue I-IV measured
 // 0.3, 0.09, 0.0027 and 0.00081 of the unfatigued speed in the 1.21.11
 // `fatigue*_wood_pick` oracle traces.
-fn fatigue_factor(level: u8) -> f32 {
+fn fatigue_factor(level: u16) -> f32 {
     match level {
         1 => 0.3,
         2 => 0.09,

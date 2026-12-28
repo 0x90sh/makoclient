@@ -69,6 +69,7 @@ const SETS: &[&str] = &[
     "1.21.11-current-edge-more",
     "1.21.11-spectator-more",
     "1.21.11-spectator-switch",
+    "1.21.11-attribute-limits",
 ];
 const TICK: f32 = 0.05;
 const CLICKS: [&str; 5] = ["use_entity", "dig", "use_item", "use ", "swing"];
@@ -779,6 +780,18 @@ impl Game {
             format!("{:e}", player.fall_distance),
             format!("{:e}", f64::from_bits(hex64(&want["fall_distance"])?)),
         );
+        let progress = self
+            .local
+            .dig_progress()
+            .map_or(0.0, |(_, progress)| progress);
+        // The real client keeps the number of the last dig until the next one.
+        if want["destroying"] == true {
+            check(
+                "destroy_progress",
+                progress.to_string(),
+                f32::from_bits(hex32(&want["destroy_progress"])?).to_string(),
+            );
+        }
         check(
             "attack_progress",
             self.local.interactor().attack_strength(0.5).to_string(),

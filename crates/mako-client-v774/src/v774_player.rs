@@ -15,8 +15,8 @@ use mako_physics_v774::{
     Glide, Input, InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND,
     MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pose,
     Posture, Pusher, Rear, SpinTarget, Spot, UseAction, UseContext, Viewer, WithEntityBoxes,
-    WorldCollider, attack_knocks_back, boat_seat, clamp_to_boat, classify_block, click,
-    entity_hit_point, floats, held_item_key, mob_seat, movement_flags, passenger_attachment,
+    WorldCollider, attack_knocks_back, attribute_value, boat_seat, clamp_to_boat, classify_block,
+    click, entity_hit_point, floats, held_item_key, mob_seat, movement_flags, passenger_attachment,
     pick_entity, pick_in_reach, raycast_pick_block_in, raycast_still_water, rider_keys,
     seat_offset, turn_with_boat, vehicle, view_vector, wire_state,
 };
@@ -526,9 +526,9 @@ impl DigData {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct DigEffects {
-    haste: u8,
-    conduit_power: u8,
-    mining_fatigue: u8,
+    haste: u16,
+    conduit_power: u16,
+    mining_fatigue: u16,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1346,7 +1346,7 @@ impl LocalPlayer {
                 .dig_data
                 .scale_attribute
                 .and_then(|id| entity.attributes.get(&id))
-                .map_or(1.0, |attribute| attribute.value() as f32);
+                .map_or(1.0, |scale| attribute_value("scale", scale) as f32);
             let dims = mako_physics_v774::pose::remote_dimensions(entity, scale);
             (dims.width, dims.height)
         } else {
@@ -1402,15 +1402,15 @@ impl LocalPlayer {
             }
         }
         let [speed_id, jump_id, step_id, _] = self.dig_data.mount_attributes;
-        let attribute = |id: Option<i32>| {
+        let attribute = |id: Option<i32>, name: &str| {
             id.and_then(|id| entity.attributes.get(&id))
-                .map(AttributeInstance::value)
+                .map(|instance| attribute_value(name, instance))
         };
         let (defaults, _) = mako_physics_v774::default_stats(name)?;
         let stats = MountStats {
-            speed: attribute(speed_id).unwrap_or(defaults.speed),
-            jump_strength: attribute(jump_id).unwrap_or(defaults.jump_strength),
-            step_height: attribute(step_id).unwrap_or(defaults.step_height),
+            speed: attribute(speed_id, "movement_speed").unwrap_or(defaults.speed),
+            jump_strength: attribute(jump_id, "jump_strength").unwrap_or(defaults.jump_strength),
+            step_height: attribute(step_id, "step_height").unwrap_or(defaults.step_height),
         };
         let size = sizes::entity_size(name)?;
         let int_data = |index: u8| match entity.metadata.get(&index) {
@@ -1638,7 +1638,7 @@ impl LocalPlayer {
         };
         let sent = self.dig_data.mount_attributes[3]
             .and_then(|id| entity.attributes.get(&id))
-            .map(|attribute| attribute.value() as f32);
+            .map(|health| attribute_value("max_health", health) as f32);
         let max = sent.or_else(|| {
             let name = world.registries.entity_type_name(entity.kind)?;
             mako_physics_v774::default_stats(name).map(|(_, health)| health)
@@ -2732,9 +2732,7 @@ impl LocalPlayer {
                     .map(|m| (m.id.clone(), (m.amount, m.operation)))
                     .collect(),
             };
-            let Some(exact) = mako_physics_v774::attribute_in_range(name, instance.value()) else {
-                continue;
-            };
+            let exact = attribute_value(name, &instance);
             let value = exact as f32;
             let attributes = &mut self.player.attributes;
             match name {
@@ -2831,7 +2829,7 @@ impl LocalPlayer {
         }
     }
 
-    fn effect_slot(&mut self, effect_id: i32) -> Option<&mut u8> {
+    fn effect_slot(&mut self, effect_id: i32) -> Option<&mut u16> {
         match self.dig_data.effects.name(effect_id)? {
             "minecraft:haste" => Some(&mut self.dig_effects.haste),
             "minecraft:conduit_power" => Some(&mut self.dig_effects.conduit_power),
@@ -2849,14 +2847,12 @@ impl LocalPlayer {
     }
 
     fn apply_effect(&mut self, packet: &UpdateMobEffect) {
-        let level = packet
-            .amplifier
-            .saturating_add(1)
-            .clamp(0, i32::from(u8::MAX)) as u8;
+        // Whatever is sent, the real client keeps 0 to 255 (`1.21.11-attribute-values`).
+        let amplifier = packet.amplifier.clamp(0, i32::from(u8::MAX));
         self.status.insert(
             packet.effect_id,
             ActiveEffect {
-                amplifier: packet.amplifier,
+                amplifier,
                 duration: packet.duration,
                 ambient: packet.flags & EFFECT_FLAG_AMBIENT != 0,
                 show_icon: packet.flags & EFFECT_FLAG_ICON != 0,
@@ -2871,7 +2867,7 @@ impl LocalPlayer {
             }
         }
         if let Some(slot) = self.effect_slot(packet.effect_id) {
-            *slot = level;
+            *slot = amplifier as u16 + 1;
         }
     }
 
@@ -4171,7 +4167,7 @@ impl LocalPlayer {
                 .dig_data
                 .max_health_attribute
                 .and_then(|id| entity.attributes.get(&id))
-                .map(|attribute| attribute.value() as f32);
+                .map(|health| attribute_value("max_health", health) as f32);
             Some((
                 name,
                 EntityUseState::from_entity(name, entity, max_health, viewer),

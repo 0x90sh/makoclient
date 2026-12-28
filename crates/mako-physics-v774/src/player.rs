@@ -6,7 +6,7 @@ use mako_protocol::v774::play::serverbound::{
 };
 
 use crate::aabb::Aabb;
-use crate::attributes::{Abilities, PlayerAttributes, PlayerEffects};
+use crate::attributes::{Abilities, PlayerAttributes, PlayerEffects, in_range};
 use crate::collision::{BlockKind, CollisionWorld, collide_swept, has_collision, with_boxes};
 use crate::item_use::UseEffects;
 use crate::math::{
@@ -1263,13 +1263,14 @@ impl Player {
             self.velocity[1] += 0.03999999910593033;
             return;
         }
-        if (self.on_ground || in_water) && self.jump_cooldown == 0 && self.jump_off(world) {
+        if (self.on_ground || in_water) && self.jump_cooldown == 0 {
+            self.jump_off(world);
+            // Also after a jump without power (`jump_strength_limits`).
             self.jump_cooldown = 10;
         }
     }
 
-    /// Whether the player has the power to leave the ground.
-    fn jump_off(&mut self, world: &impl CollisionWorld) -> bool {
+    fn jump_off(&mut self, world: &impl CollisionWorld) {
         let boost = if self.effects.jump_boost > 0 {
             0.1f32 * f32::from(self.effects.jump_boost)
         } else {
@@ -1279,7 +1280,7 @@ impl Player {
         let power = self.attributes.jump_strength as f32 * factor + boost;
         // No jump power, no jump: the player stays on the ground (`jump_strength_zero`).
         if power <= 1.0e-5 {
-            return false;
+            return;
         }
         self.velocity[1] = f64::from(power);
         if self.sprinting {
@@ -1287,7 +1288,6 @@ impl Player {
             self.velocity[0] -= f64::from(sin(rad)) * 0.2;
             self.velocity[2] += f64::from(cos(rad)) * 0.2;
         }
-        true
     }
 
     fn step_travel(
@@ -1561,7 +1561,8 @@ impl Player {
     fn effective_ground_speed(&self) -> f32 {
         let mut base = self.attributes.movement_speed;
         if self.sprint_speed {
-            base *= 1.0 + SPRINT_SPEED_MODIFIER;
+            // The bonus is a modifier like the others, so the limit counts for the sum.
+            base = in_range("movement_speed", base * (1.0 + SPRINT_SPEED_MODIFIER));
         }
         // Speed and slowness arrive as `movement_speed` modifiers in Update
         // Attributes (`effect.speed`, `effect.slowness`), already in `base`.
@@ -2547,6 +2548,25 @@ mod tests {
         assert!(second_press(7, 6) && !second_press(7, 7));
         assert!(second_press(4, 3) && !second_press(4, 4));
         assert!(!second_press(0, 2));
+    }
+
+    /// `sprint` in `1.21.11-attribute-values`: with a base of 5000 the real client's speed is 1024.
+    #[test]
+    fn sprinting_is_not_faster_than_the_limit_of_the_speed() {
+        let mut player = Player::new(0.5, 4.0, 0.5, 0.0, 0.0);
+        player.sprint_speed = true;
+        for (base, speed) in [
+            (0.1, 0.13),
+            (700.0, 910.0),
+            (900.0, 1024.0),
+            (1024.0, 1024.0),
+        ] {
+            player.attributes.movement_speed = base;
+            assert!(
+                (player.effective_ground_speed() - speed).abs() < 1e-4,
+                "{base}"
+            );
+        }
     }
 
     #[test]
