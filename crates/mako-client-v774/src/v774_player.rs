@@ -3425,7 +3425,7 @@ impl LocalPlayer {
         if kept_out && !self.goes_on_digging(aim, out) {
             return;
         }
-        if aim.entity.is_some() {
+        if aim.entity.is_some() || aim.covered {
             if let Some(packet) = self.interactor.interrupt() {
                 self.interactor.reset_attack();
                 out.push(Outgoing::Interact(packet));

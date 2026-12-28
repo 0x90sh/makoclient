@@ -51,6 +51,8 @@ pub(super) struct Clicks {
 pub(super) struct Aim {
     pub block: Option<BlockHit>,
     pub entity: Option<EntityHit>,
+    /// The hands do not reach the entity in front of the block, and so neither of the two.
+    pub covered: bool,
     /// The weapon does not reach the entity, or only the weapon does and the hands do not.
     pub not_hit: bool,
     pub too_far: bool,
@@ -126,7 +128,8 @@ impl LocalPlayer {
 
     pub(super) fn aim(&self, world: &impl CollisionWorld) -> Aim {
         let reached = self.block_in_reach(world);
-        let block = reached.filter(|hit| !self.far_entity_covers(world, hit));
+        let covered = reached.is_some_and(|hit| self.far_entity_covers(world, &hit));
+        let block = reached.filter(|_| !covered);
         let Some(view) = world.dig_world() else {
             return Aim {
                 block,
@@ -138,6 +141,7 @@ impl LocalPlayer {
         let Some(range) = self.held_attack.range else {
             return Aim {
                 block,
+                covered,
                 entity: hands(),
                 ..Aim::default()
             };
@@ -153,6 +157,7 @@ impl LocalPlayer {
         let from = weapon.map_or(0.0, |_| f64::from(self.reach(range)[0]));
         Aim {
             block,
+            covered,
             entity,
             not_hit: weapon.is_none(),
             too_far,
