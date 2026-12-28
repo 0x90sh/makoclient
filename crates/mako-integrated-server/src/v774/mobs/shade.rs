@@ -162,6 +162,7 @@ mod tests {
         (6.0..11.0).contains(&position[0]) && (-2.0..3.0).contains(&position[2])
     }
 
+    #[derive(Debug)]
     struct Seen {
         lit: Option<u32>,
         shade: Option<u32>,
@@ -204,6 +205,16 @@ mod tests {
                     if under_roof(mob.position) {
                         seen.shade.get_or_insert(tick);
                     } else if seen.shade.is_some() {
+                        if !seen.left {
+                            println!(
+                                "DEBUG {id} {tick} {seen:?} {:?} {:?} {:?} {:?} {}",
+                                mob.position,
+                                mob.velocity,
+                                mob.goal,
+                                mob.refuge,
+                                mob.target.is_some()
+                            );
+                        }
                         seen.left = true;
                     }
                 }
@@ -225,13 +236,7 @@ mod tests {
         assert!(shade.clone().count() * 10 >= seen.len() * 9);
         let mean = f64::from(shade.clone().sum::<u32>()) / shade.count() as f64;
         assert!((50.0..95.0).contains(&mean), "in the shade after {mean}");
-        // One in the recording was pushed or strolled over the edge: none, here a few in a hundred.
-        let left = seen.iter().filter(|s| s.left).count();
-        assert!(
-            left * 20 < seen.len(),
-            "{left} of {} came out again",
-            seen.len()
-        );
+        assert!(seen.iter().all(|s| !s.left), "none of them comes out again");
     }
 
     #[test]
