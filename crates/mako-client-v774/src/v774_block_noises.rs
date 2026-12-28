@@ -143,6 +143,12 @@ const OMINOUS_TRIAL_SPAWNER: Kind = Kind {
     ..TRIAL_SPAWNER
 };
 
+/// A vault that shows an item, every tick: 101 times in 4,586 ticks.
+pub const VAULT: Kind = Kind {
+    event: "block.vault.ambient",
+    ..TRIAL_SPAWNER
+};
+
 /// The noise a pick of this block state makes, apart from lava and candles.
 pub fn of_state(registry: &BlockRegistry, id: u32) -> Option<&'static Kind> {
     let property = |key| registry.property(id, key);

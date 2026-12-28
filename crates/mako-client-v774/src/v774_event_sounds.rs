@@ -7,6 +7,55 @@ use crate::v774_block_noises::Noise;
 use crate::v774_hud::air_bubbles;
 
 const BUBBLES: u32 = 10;
+/// The mobs whose own sounds came as hostile ones in our recordings.
+const HOSTILE: [&str; 38] = [
+    "blaze",
+    "bogged",
+    "breeze",
+    "creaking",
+    "creeper",
+    "drowned",
+    "elder_guardian",
+    "enderman",
+    "endermite",
+    "evoker",
+    "ghast",
+    "guardian",
+    "hoglin",
+    "husk",
+    "illusioner",
+    "magma_cube",
+    "parched",
+    "phantom",
+    "piglin",
+    "piglin_brute",
+    "pillager",
+    "ravager",
+    "shulker",
+    "silverfish",
+    "skeleton",
+    "slime",
+    "spider",
+    "stray",
+    "vex",
+    "vindicator",
+    "warden",
+    "witch",
+    "wither",
+    "wither_skeleton",
+    "zoglin",
+    "zombie",
+    "zombie_villager",
+    "zombified_piglin",
+];
+
+fn category_of(entity: Option<&str>) -> Category {
+    match entity {
+        Some("player") => Category::Player,
+        Some(name) if HOSTILE.contains(&name) => Category::Hostile,
+        _ => Category::Neutral,
+    }
+}
 
 fn plain(event: &'static str, category: Category, volume: f32, at: [f64; 3]) -> Noise {
     Noise {
@@ -26,7 +75,7 @@ pub fn of_event(entity: Option<&str>, status: i8, at: [f64; 3], roll: f32) -> Op
             ..plain("entity.evoker_fangs.attack", Category::Neutral, 1.0, at)
         },
         (32, Some("armor_stand")) => plain("entity.armor_stand.hit", Category::Neutral, 0.3, at),
-        (35, _) => plain("item.totem.use", Category::Player, 1.0, at),
+        (35, _) => plain("item.totem.use", category_of(entity), 1.0, at),
         _ => return None,
     })
 }
@@ -114,6 +163,13 @@ mod tests {
         assert!(of_event(Some("evoker"), 4, at, 0.5).is_none());
         let bite = of_event(Some("evoker_fangs"), 4, at, 0.0).map(|noise| noise.pitch);
         assert_eq!(bite, Some(0.85));
-        assert!(of_event(None, 35, at, 0.0).is_some());
+        for (entity, category) in [
+            ("player", Category::Player),
+            ("zombie", Category::Hostile),
+            ("villager", Category::Neutral),
+        ] {
+            let totem = of_event(Some(entity), 35, at, 0.0).map(|noise| noise.category);
+            assert_eq!(totem, Some(category), "{entity}");
+        }
     }
 }
