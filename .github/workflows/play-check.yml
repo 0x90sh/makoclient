@@ -1,0 +1,89 @@
+name: Play check
+
+on:
+  push:
+    branches: ['wip/1211-play-check*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: play-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: System libraries
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libwayland-dev libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev libssl-dev libudev-dev pkg-config jq
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: play-check-debug
+      - run: cargo build -p mako-client
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Server and reports from Mojang (read at runtime, never committed)
+        env:
+          VERSION: '1.21.11'
+        run: |
+          set -euo pipefail
+          reports="$HOME/.minecraft/versions/$VERSION/reports"; work="$RUNNER_TEMP/report-work"; mkdir -p "$reports" "$work"
+          meta="$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r --arg v "$VERSION" '.versions[] | select(.id == $v) | .url')"
+          curl -fsSL "$meta" -o "$RUNNER_TEMP/server.json"
+          read -r url sha < <(jq -r '.downloads.server | "\(.url) \(.sha1)"' "$RUNNER_TEMP/server.json")
+          curl -fsSL "$url" -o "$RUNNER_TEMP/server.jar"
+          echo "$sha  $RUNNER_TEMP/server.jar" | sha1sum -c -
+          (cd "$work" && java -DbundlerMainClass=net.minecraft.data.Main -jar "$RUNNER_TEMP/server.jar" --reports --output out > generator.log 2>&1)
+          cp "$work"/out/reports/{blocks,items,registries}.json "$reports/"
+      - name: Play the route on the unmodified server
+        run: |
+          set -uo pipefail
+          out="$PWD/play-out"; exe="$PWD/target/debug/mako-client"; route="$PWD/tools/anticheat-1211/scenarios/window-mount.route"
+          export MAKO_MINECRAFT_DIR="$HOME/.minecraft" MAKO_CONFIG_DIR="$RUNNER_TEMP/config" RUST_LOG=info
+          mkdir -p "$out" "$RUNNER_TEMP/server" "$MAKO_CONFIG_DIR"; cd "$RUNNER_TEMP/server"
+          echo eula=true > eula.txt
+          cat > server.properties <<'P'
+          online-mode=false
+          server-port=25565
+          level-type=minecraft\:flat
+          generator-settings={"biome":"minecraft:plains","features":false,"lakes":false,"layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:stone","height":127},{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}],"structure_overrides":[]}
+          gamemode=survival
+          difficulty=peaceful
+          spawn-protection=0
+          enforce-secure-profile=false
+          allow-flight=true
+          P
+          sed -i 's/^ *//' server.properties
+          mkfifo in; exec 3<>in
+          java -Xmx3G -jar ../server.jar nogui < in > "$out/server.log" 2>&1 &
+          for _ in $(seq 300); do grep -q 'Done (' "$out/server.log" && break; sleep 1; done
+          echo 'gamerule spawn_mobs false' >&3; echo 'forceload add 185 -160 215 -125' >&3; echo 'op Bot' >&3; sleep 5
+          bad=0
+          for run in 1 2; do
+            timeout 180 "$exe" --connect localhost:25565 --game-version 1.21.11 --name Bot --headless --bot-route "$route" > "$out/client-$run.log" 2>&1 &
+            client=$!
+            sleep 2; echo 'op Bot' >&3
+            wait "$client"; echo "run $run: client exit $?"
+            grep -a 'window \|window' "$out/client-$run.log" || true
+            while IFS= read -r line; do
+              grep -aqF -- "$line" "$out/client-$run.log" || { echo "MISSING: $line"; bad=1; }
+            done < <(sed -n 's/^# expect-log: //p' "$route")
+            sleep 3
+          done
+          echo stop >&3; sleep 8
+          tail -40 "$out/server.log"
+          exit "$bad"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: play-mount
+          path: play-out/
+          retention-days: 7
