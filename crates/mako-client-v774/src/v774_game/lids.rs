@@ -116,6 +116,11 @@ impl Lids {
         self.active.is_empty()
     }
 
+    /// The chests and shulker boxes the chunk mesh draws without their lid.
+    pub fn positions(&self) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.active.keys().copied()
+    }
+
     /// A Block Event packet. Returns true when the block at `at` needs meshing again.
     pub fn on_event(
         &mut self,

@@ -7,11 +7,11 @@ use mako_world::{
 
 use crate::codec::{
     MAX_STRING_CHARS, read_bool, read_f32, read_i8, read_i16, read_i32, read_remaining,
-    read_string, read_u8, read_uuid, read_var_int, write_bool, write_i8, write_i32, write_string,
-    write_u8, write_uuid, write_var_int,
+    read_string, read_u8, read_uuid, read_var_int, skip_string, write_bool, write_i8, write_i32,
+    write_string, write_u8, write_uuid, write_var_int,
 };
 use crate::error::{Error, Result};
-use crate::packet::Packet;
+use crate::packet::{Packet, packet_body};
 use crate::slot::read_slot;
 
 pub const MAX_LIST_ENTRIES: usize = 1 << 16;
@@ -317,6 +317,21 @@ pub struct EntityMetadata {
     pub metadata: Vec<u8>,
 }
 
+impl EntityMetadata {
+    /// The entity id and the metadata bytes, borrowed from the packet.
+    pub(crate) fn split(payload: &[u8]) -> Result<(i32, &[u8])> {
+        let mut r = packet_body(payload, Self::ID)?;
+        let entity_id = read_var_int(&mut r)?;
+        if r.len() > MAX_METADATA {
+            return Err(Error::ArrayTooLong {
+                len: r.len(),
+                max: MAX_METADATA,
+            });
+        }
+        Ok((entity_id, r))
+    }
+}
+
 impl Packet for EntityMetadata {
     const ID: i32 = 0x1c;
 
@@ -360,7 +375,7 @@ const KIND_ROTATION: u8 = 7;
 
 pub fn metadata_entries(mut data: &[u8]) -> Result<Vec<(u8, MetaValue)>> {
     let r = &mut data;
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity((r.len() / 2).min(8));
     for _ in 0..MAX_METADATA_ENTRIES {
         let key = read_u8(r)?;
         if key == METADATA_END {
@@ -432,7 +447,7 @@ fn metadata_value<T>(
             1 => 2,
             2 | 3 => 4,
             4 => {
-                read_string(r, MAX_STRING_CHARS)?;
+                skip_string(r, MAX_STRING_CHARS)?;
                 0
             }
             METADATA_SLOT => return Ok(None),
@@ -726,6 +741,26 @@ mod tests {
         assert!(matches!(
             metadata_flags(&[0x01; 80]),
             Err(Error::TooManyEntries { .. })
+        ));
+    }
+
+    #[test]
+    fn split_metadata_matches_the_owned_packet() {
+        let packet = EntityMetadata {
+            entity_id: 300,
+            metadata: vec![0x00, 0x02, 0x7f],
+        };
+        let bytes = packet.encode().unwrap();
+        assert_eq!(
+            EntityMetadata::split(&bytes).unwrap(),
+            (300, &packet.metadata[..])
+        );
+        assert!(EntityMetadata::split(&[0x1b, 1]).is_err());
+        let mut long = vec![0x1c, 1];
+        long.resize(MAX_METADATA + 3, 0);
+        assert!(matches!(
+            EntityMetadata::split(&long),
+            Err(Error::ArrayTooLong { .. })
         ));
     }
 

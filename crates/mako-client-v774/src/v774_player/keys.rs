@@ -132,7 +132,7 @@ impl LocalPlayer {
                 ..Aim::default()
             };
         };
-        let targets = || self.pick_targets(view.world);
+        let targets = || self.targets_in_reach(view.world);
         let hands = || self.crosshair_entity(block.as_ref(), targets());
         let Some(range) = self.held_attack.range else {
             return Aim {
