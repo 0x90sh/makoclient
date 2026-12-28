@@ -23,7 +23,7 @@ use crate::v774_level_events::Dust;
 use crate::v774_more_particles::{self as more, ItemTexture, More};
 use crate::v774_particles::Texture;
 
-const ID_BLOCK: i32 = 1;
+pub(crate) const ID_BLOCK: i32 = 1;
 const ID_BUBBLE: i32 = 3;
 const ID_SPLASH: i32 = 68;
 const ID_CLOUD: i32 = 4;
