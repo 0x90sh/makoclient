@@ -1,0 +1,114 @@
+{
+ "name": "mm_vaults",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -16
+   ],
+   "to": [
+    16,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    -14
+   ],
+   "to": [
+    14,
+    12,
+    14
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 700
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamemode creative @p"
+   ]
+  },
+  {
+   "tick": 3,
+   "commands": [
+    "setblock -3 4 3 minecraft:vault",
+    "setblock -1 4 3 minecraft:vault{config:{loot_table:\"minecraft:chests/trial_chambers/reward\"}}",
+    "setblock 1 4 3 minecraft:vault[ominous=true]{config:{loot_table:\"minecraft:chests/trial_chambers/reward_ominous\",key_item:{id:\"minecraft:ominous_trial_key\",count:1}}}",
+    "setblock 3 4 3 minecraft:vault[ominous=true]",
+    "setblock -3 4 -2 minecraft:vault[facing=south]{config:{loot_table:\"minecraft:chests/trial_chambers/reward\"}}",
+    "setblock -1 4 -2 minecraft:vault[facing=south]",
+    "setblock 1 4 -2 minecraft:vault[ominous=true]{config:{loot_table:\"minecraft:chests/trial_chambers/reward_ominous\",key_item:{id:\"minecraft:ominous_trial_key\",count:1}}}",
+    "setblock 3 4 -2 minecraft:vault[ominous=true]",
+    "setblock 9 4 0 minecraft:vault",
+    "setblock -9 4 0 minecraft:vault[ominous=true]{config:{loot_table:\"minecraft:chests/trial_chambers/reward_ominous\",key_item:{id:\"minecraft:ominous_trial_key\",count:1}}}"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "data get block -3 4 3",
+    "data get block -1 4 3",
+    "data get block 1 4 3",
+    "data get block 3 4 3",
+    "data get block -3 4 -2",
+    "data get block -1 4 -2",
+    "data get block 1 4 -2",
+    "data get block 3 4 -2",
+    "data get block 9 4 0",
+    "data get block -9 4 0"
+   ]
+  },
+  {
+   "tick": 350,
+   "commands": [
+    "gamemode survival @p"
+   ]
+  },
+  {
+   "tick": 500,
+   "commands": [
+    "data get block -3 4 3",
+    "data get block -1 4 3",
+    "data get block 1 4 3",
+    "data get block 3 4 3",
+    "data get block -3 4 -2",
+    "data get block -1 4 -2",
+    "data get block 1 4 -2",
+    "data get block 3 4 -2",
+    "data get block 9 4 0",
+    "data get block -9 4 0"
+   ]
+  }
+ ],
+ "loose": true,
+ "sound_state": true,
+ "received_wire": true,
+ "play_packets": true,
+ "entity_state": true,
+ "cleanup": [
+  "effect clear @p",
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p",
+  "fill -14 4 -14 14 12 14 minecraft:air"
+ ]
+}

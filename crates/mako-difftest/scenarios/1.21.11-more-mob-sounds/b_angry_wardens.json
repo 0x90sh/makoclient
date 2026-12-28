@@ -1,0 +1,236 @@
+{
+ "name": "mm_angry_wardens",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -16
+   ],
+   "to": [
+    16,
+    3,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    -14
+   ],
+   "to": [
+    14,
+    12,
+    14
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    6,
+    4,
+    -2
+   ],
+   "to": [
+    10,
+    8,
+    2
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    7,
+    4,
+    -1
+   ],
+   "to": [
+    9,
+    7,
+    1
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    -2
+   ],
+   "to": [
+    -6,
+    8,
+    2
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    -1
+   ],
+   "to": [
+    -7,
+    7,
+    1
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    6
+   ],
+   "to": [
+    2,
+    8,
+    10
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    7
+   ],
+   "to": [
+    1,
+    7,
+    9
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    -10
+   ],
+   "to": [
+    2,
+    8,
+    -6
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    -9
+   ],
+   "to": [
+    1,
+    7,
+    -7
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    6,
+    4,
+    6
+   ],
+   "to": [
+    10,
+    8,
+    10
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    7,
+    4,
+    7
+   ],
+   "to": [
+    9,
+    7,
+    9
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    -10
+   ],
+   "to": [
+    -6,
+    8,
+    -6
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    -9
+   ],
+   "to": [
+    -7,
+    7,
+    -7
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 900
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamemode creative @p"
+   ]
+  },
+  {
+   "tick": 3,
+   "commands": [
+    "summon minecraft:villager -5.5 4 6.5 {NoAI:1b,Invulnerable:1b,UUID:[I;1,2,3,4]}"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:warden 8.5 4 0.5 {Brain:{memories:{\"minecraft:dig_cooldown\":{value:{},ttl:100000L}}},anger:{suspects:[{anger:15,uuid:[I;1,2,3,4]}]}}",
+    "summon minecraft:warden -8.5 4 0.5 {Brain:{memories:{\"minecraft:dig_cooldown\":{value:{},ttl:100000L}}},anger:{suspects:[{anger:35,uuid:[I;1,2,3,4]}]}}",
+    "summon minecraft:warden 0.5 4 8.5 {Brain:{memories:{\"minecraft:dig_cooldown\":{value:{},ttl:100000L}}},anger:{suspects:[{anger:55,uuid:[I;1,2,3,4]}]}}",
+    "summon minecraft:warden 0.5 4 -8.5 {Brain:{memories:{\"minecraft:dig_cooldown\":{value:{},ttl:100000L}}},anger:{suspects:[{anger:78,uuid:[I;1,2,3,4]}]}}",
+    "summon minecraft:warden 8.5 4 8.5 {Brain:{memories:{\"minecraft:dig_cooldown\":{value:{},ttl:100000L}}},anger:{suspects:[{anger:110,uuid:[I;1,2,3,4]}]}}",
+    "summon minecraft:warden -8.5 4 -8.5 {Brain:{memories:{\"minecraft:dig_cooldown\":{value:{},ttl:100000L}}},anger:{suspects:[{anger:60,uuid:[I;1,2,3,4]}]},Silent:1b}"
+   ]
+  }
+ ],
+ "loose": true,
+ "sound_state": true,
+ "received_wire": true,
+ "play_packets": true,
+ "entity_state": true,
+ "cleanup": [
+  "effect clear @p",
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p",
+  "fill -14 4 -14 14 12 14 minecraft:air"
+ ]
+}
