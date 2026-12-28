@@ -1828,6 +1828,7 @@ impl OptionsScreen {
         self.sliding = false;
         self.focus = hit.spot().or(self.focus);
         if let Hit::Item(_, rect) = hit {
+            self.size = size;
             self.reveal(rect);
         }
         if let Hit::Item(Item::Opt(opt), rect) = hit
