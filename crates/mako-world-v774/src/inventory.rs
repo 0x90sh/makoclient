@@ -163,7 +163,8 @@ pub struct InventoryState {
     pub player_slots: Vec<Slot>,
     pub player_state_id: i32,
     pub cursor: Slot,
-    /// The integrated server's. The client's selected slot is its player's, and this stays 0 there.
+    /// The integrated server's. The client's selected slot is its player's; this one is only right
+    /// there while a menu is clicked.
     pub held_slot: u8,
     pub open_container: Option<OpenContainer>,
     pub cooldowns: FxHashMap<String, i32>,

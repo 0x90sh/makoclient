@@ -433,6 +433,8 @@ pub struct MenuCopy<'a> {
     pub cursor: Slot,
     /// The off hand, which only the player's own menu shows among its slots.
     offhand: Slot,
+    /// The selected hotbar slot, 0 to 8.
+    held: usize,
     binding_curse: Option<i32>,
     items: &'a ItemRegistry,
     smeltable: Vec<i32>,
@@ -484,6 +486,7 @@ impl<'a> MenuCopy<'a> {
             slots,
             cursor: inventory.cursor.clone(),
             offhand: inventory.player_slots[PLAYER_OFFHAND].clone(),
+            held: usize::from(inventory.held_slot),
             binding_curse: inventory.binding_curse,
             items,
             smeltable: cooked_in(inventory),
@@ -1301,32 +1304,16 @@ impl<'a> MenuCopy<'a> {
         (self.layout == Layout::Player).then_some(PLAYER_OFFHAND)
     }
 
-    /// Onto matching stacks, the off hand's before the others, then into the first empty slots,
-    /// hotbar first.
+    /// Onto matching stacks, first the selected slot's, then the off hand's, then into the first
+    /// empty slots, hotbar first.
     fn add_to_inventory(&mut self, stack: &mut Slot) -> bool {
         let start = self.layout.storage_start();
         let order: Vec<usize> = (start + 27..start + 36).chain(start..start + 27).collect();
         let max = self.max_stack(stack);
-        let mut offhand = match self.offhand_menu() {
-            Some(menu) => self.slots[menu].clone(),
-            None => self.offhand.clone(),
-        };
-        if !offhand.is_empty() && same_kind(&offhand, stack) && offhand.count < max {
-            let amount = (max - offhand.count).min(stack.count);
-            offhand.count += amount;
-            stack.count -= amount;
-            self.put_aside(self.offhand_menu(), offhand);
-        }
+        self.join(self.hotbar_menu(self.held), stack);
+        self.join(self.offhand_menu(), stack);
         for &menu in &order {
-            if stack.is_empty() {
-                break;
-            }
-            let held = self.slots[menu].clone();
-            if !held.is_empty() && same_kind(&held, stack) && held.count < max {
-                let amount = (max - held.count).min(stack.count);
-                self.slots[menu].count += amount;
-                stack.count -= amount;
-            }
+            self.join(Some(menu), stack);
         }
         for &menu in &order {
             if stack.is_empty() {
@@ -1340,6 +1327,22 @@ impl<'a> MenuCopy<'a> {
         }
         empty_when_zero(stack);
         stack.is_empty()
+    }
+
+    /// Puts what fits of `stack` onto the same item in the slot `to`, or in the off hand of a menu
+    /// that does not show it.
+    fn join(&mut self, to: Option<usize>, stack: &mut Slot) {
+        let max = self.max_stack(stack);
+        let there = match to {
+            Some(menu) => &mut self.slots[menu],
+            None => &mut self.offhand,
+        };
+        if there.is_empty() || there.count >= max || !same_kind(there, stack) {
+            return;
+        }
+        let amount = (max - there.count).min(stack.count);
+        there.count += amount;
+        stack.count -= amount;
     }
 
     fn throw(&mut self, menu: usize, whole_stack: bool) {

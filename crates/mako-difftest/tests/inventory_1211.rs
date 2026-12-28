@@ -731,6 +731,9 @@ fn replay(
             if let Some(levels) = event["command"].as_str().and_then(levels_set) {
                 replay.inventory.xp_level = levels;
             }
+            if let Some(slot) = event["held_slot"].as_i64() {
+                replay.inventory.set_held_slot(slot as i32);
+            }
             if replay.layout().is_none() && replay.inventory.open_container.is_some() {
                 replayed = false;
             }
@@ -827,7 +830,7 @@ fn clicks_in_every_window_match_the_real_client() -> Result {
 /// What the anvil, the grindstone, the loom and the others give, and taking it.
 #[test]
 fn results_of_every_window_match_the_real_client() -> Result {
-    replay_set("1.21.11-menu-results", 26, &[])
+    replay_set("1.21.11-menu-results", 31, &[])
 }
 
 /// Every scene of `set` has to match, but for those in `skipped`: windows whose rules are not known.

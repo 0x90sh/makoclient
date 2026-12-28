@@ -3398,6 +3398,12 @@ impl Game {
         };
         let button = index as i8;
         self.container_player();
+        if pressed {
+            let chosen = self
+                .containers
+                .extra_choice(&mut self.world.inventory, &self.assets.items);
+            self.container_packets(Vec::from_iter(chosen));
+        }
         let click = if pressed {
             let creative = self.local.game_mode() == GAME_MODE_CREATIVE;
             self.containers.extra_press(
@@ -3468,6 +3474,8 @@ impl Game {
         };
         self.world.inventory.creative = player.creative;
         self.world.inventory.xp_level = player.xp_level;
+        let selected = i32::from(self.local.selected_slot());
+        self.world.inventory.set_held_slot(selected);
         player
     }
 
@@ -5015,7 +5023,7 @@ impl Game {
         let item = if own {
             let inventory = &self.world.inventory;
             match slot {
-                0 => Some(inventory.held_item()),
+                0 => Some(held_stack(inventory, &self.local)),
                 1 => inventory.player_slots.get(45),
                 // Feet, legs, chest, head are menu slots 8 down to 5.
                 2..=5 => inventory.player_slots.get(10 - usize::from(slot)),
@@ -11636,7 +11644,7 @@ impl ApplicationHandler for Game {
 }
 
 /// The main hand stack. The selected slot lives in the player only: the inventory's own
-/// `held_slot` is the integrated server's and stays 0 on the client.
+/// `held_slot` is the integrated server's and only right on the client while a menu is clicked.
 fn held_stack<'a>(inventory: &'a InventoryState, local: &LocalPlayer) -> &'a Slot {
     inventory.hotbar_item(local.selected_slot())
 }

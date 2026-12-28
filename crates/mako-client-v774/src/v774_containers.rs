@@ -2897,9 +2897,11 @@ impl ContainerScreen {
             self.name_focused = inside(local, 59.0, 20.0, 110.0, 16.0)
                 && inventory.menu_slot(0).is_some_and(|slot| !slot.is_empty());
         }
-        if button == 0
-            && self.press_widget(inventory, items, textures, kind, local, player, &mut out)
-        {
+        if let Some(chosen) = self.press_choice(inventory, items, kind, local) {
+            out.push(chosen);
+            return out;
+        }
+        if button == 0 && self.press_widget(inventory, textures, kind, local, player, &mut out) {
             return out;
         }
         let outside = !inside(local, 0.0, 0.0, frame.width, frame.height);
@@ -2960,11 +2962,66 @@ impl ContainerScreen {
         });
     }
 
+    /// A press on a recipe of the stonecutter or on a pattern of the loom, which every button of the
+    /// mouse chooses (`1.21.11-menu-results`, `s3_same_again` and `l3_loom_again`).
+    fn press_choice(
+        &mut self,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+        kind: MenuKind,
+        local: (f32, f32),
+    ) -> Option<ContainerPacket> {
+        let index = match kind {
+            MenuKind::Stonecutter => {
+                let cell = (0..STONECUTTER_VISIBLE).find(|&index| {
+                    let (x, y) = stonecutter_cell(index);
+                    inside(local, x, y, 16.0, 18.0)
+                })?;
+                let recipe = self.stonecutter_row * STONECUTTER_COLUMNS + cell;
+                // The chosen recipe is not chosen again.
+                let chosen = usize::try_from(Self::property(inventory, 0)) == Ok(recipe);
+                if recipe >= self.stonecutter_list.len() || chosen {
+                    return None;
+                }
+                self.play_out(inventory, items, |menu| menu.choose_cut(recipe));
+                recipe
+            }
+            MenuKind::Loom => {
+                let cell = (0..LOOM_VISIBLE).find(|&index| {
+                    let (x, y) = loom_cell(index);
+                    inside(local, x, y, 14.0, 14.0)
+                })?;
+                let pattern = self.loom_row * LOOM_COLUMNS + cell;
+                if pattern >= self.loom_list.len() {
+                    return None;
+                }
+                self.play_out(inventory, items, |menu| menu.choose_pattern(pattern));
+                pattern
+            }
+            _ => return None,
+        };
+        Some(ContainerPacket::Button(ContainerButtonClick {
+            container_id: self.open.map_or(0, |(id, _)| id),
+            button: index as i8,
+        }))
+    }
+
+    /// A press of a button past left and right, before its click: the packet of what it chooses.
+    pub fn extra_choice(
+        &mut self,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+    ) -> Option<ContainerPacket> {
+        let (kind, frame) = self.frame()?;
+        let (left, top) = origin(&frame, self.size);
+        let local = (self.mouse.0 - left, self.mouse.1 - top);
+        self.press_choice(inventory, items, kind, local)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn press_widget(
         &mut self,
         inventory: &mut InventoryState,
-        items: &ItemRegistry,
         textures: &ContainerTextures,
         kind: MenuKind,
         local: (f32, f32),
@@ -3015,53 +3072,19 @@ impl ContainerScreen {
                 }
                 false
             }
-            MenuKind::Stonecutter => {
+            MenuKind::Stonecutter
                 if self.stonecutter_list.len() > STONECUTTER_VISIBLE
-                    && inside(local, 119.0, 15.0, 12.0, 54.0)
-                {
-                    self.scrolling = true;
-                    self.drag_scroller(local.1);
-                    return true;
-                }
-                let first = self.stonecutter_row * STONECUTTER_COLUMNS;
-                for index in 0..STONECUTTER_VISIBLE {
-                    let (x, y) = stonecutter_cell(index);
-                    let recipe = first + index;
-                    // The chosen recipe is not chosen again.
-                    if recipe < self.stonecutter_list.len()
-                        && inside(local, x, y, 16.0, 18.0)
-                        && usize::try_from(Self::property(inventory, 0)) != Ok(recipe)
-                    {
-                        self.play_out(inventory, items, |menu| menu.choose_cut(recipe));
-                        out.push(ContainerPacket::Button(ContainerButtonClick {
-                            container_id,
-                            button: recipe as i8,
-                        }));
-                        return true;
-                    }
-                }
-                false
+                    && inside(local, 119.0, 15.0, 12.0, 54.0) =>
+            {
+                self.scrolling = true;
+                true
             }
-            MenuKind::Loom => {
-                if self.loom_list.len() > LOOM_VISIBLE && inside(local, 119.0, 13.0, 12.0, 56.0) {
-                    self.scrolling = true;
-                    self.drag_scroller(local.1);
-                    return true;
-                }
-                let first = self.loom_row * LOOM_COLUMNS;
-                for index in 0..LOOM_VISIBLE {
-                    let (x, y) = loom_cell(index);
-                    let pattern = first + index;
-                    if pattern < self.loom_list.len() && inside(local, x, y, 14.0, 14.0) {
-                        self.play_out(inventory, items, |menu| menu.choose_pattern(pattern));
-                        out.push(ContainerPacket::Button(ContainerButtonClick {
-                            container_id,
-                            button: pattern as i8,
-                        }));
-                        return true;
-                    }
-                }
-                false
+            MenuKind::Loom
+                if self.loom_list.len() > LOOM_VISIBLE
+                    && inside(local, 119.0, 13.0, 12.0, 56.0) =>
+            {
+                self.scrolling = true;
+                true
             }
             MenuKind::Beacon => {
                 self.sync_beacon(inventory);
