@@ -1,0 +1,79 @@
+{
+ "name": "ea_shadows",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 14.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -8
+   ],
+   "to": [
+    24,
+    3,
+    30
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -24,
+    4,
+    26
+   ],
+   "to": [
+    24,
+    24,
+    26
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "clear @p",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:ghast -15.0 4 17.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"m\",\"k0\"]}",
+    "summon minecraft:happy_ghast -9.0 4 17.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"m\",\"k1\"]}",
+    "summon minecraft:happy_ghast -4.5 4 14.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"m\",\"k2\"],Age:-24000}",
+    "summon minecraft:nautilus -1.5 4 12.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Tags:[\"m\",\"k3\"]}",
+    "summon minecraft:nautilus 1.0 4 12.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Tags:[\"m\",\"k4\"],Age:-24000}",
+    "summon minecraft:zombie_nautilus 3.5 4 12.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Tags:[\"m\",\"k5\"]}",
+    "summon minecraft:wither 8.5 4 14.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"m\",\"k6\"]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
