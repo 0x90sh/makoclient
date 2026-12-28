@@ -903,9 +903,6 @@ pub fn motion_rules_aged(name: &str, baby: bool) -> MotionRules {
 /// (`hurt` trace: 0.9, 0.54, 0.324 over the next ticks).
 const DAMAGE_LIMB_AMOUNT: f32 = 1.5;
 
-/// PLACEHOLDER until the end of moving is recorded (`1.21.11-shots-axolotl/ax_stop`).
-const STILL_LEGS: f32 = 0.00001;
-
 /// Entity types whose swing the real client never counts down (measured: after an Animate
 /// packet `swingTime` stays -1; the `swing_types`, `swing_empty_hands` and `swing_rest` traces).
 /// Every other living type was measured too and does count down.
@@ -1783,7 +1780,8 @@ impl Motions {
             for (id, moods) in &mut self.moods {
                 if let Some(entity) = entities.get(*id) {
                     let motion = self.motions.get(id);
-                    let walks = motion.is_some_and(|motion| motion.limb_amount > STILL_LEGS);
+                    let walks = motion
+                        .is_some_and(|motion| motion.limb_amount > crate::axolotl::STILL_LEGS);
                     moods.tick(entity, walks);
                 }
             }

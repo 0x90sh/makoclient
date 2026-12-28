@@ -7,6 +7,11 @@ use std::f32::consts::PI;
 /// How many ticks each of them takes to come or go.
 const TICKS: u8 = 10;
 
+/// The walk speed up to which it stands still. After its last step the recorded speed fell to 0.6 of itself a
+/// tick; at 0.0000155 it still moved and at 0.0000093 no longer (`1.21.11-shots-axolotl/ax_stop`, oracle run
+/// 52328175524).
+pub(crate) const STILL_LEGS: f32 = 0.00001;
+
 /// How far each has come, 0 to 1.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct AxolotlMood {
@@ -61,6 +66,28 @@ impl Axolotl {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `ax_stop` of oracle run 52328175524: its walk speed is 0.055 after tick 47 and falls.
+    #[test]
+    fn moving_ends_when_the_recorded_one_does() {
+        let mut axolotl = Axolotl::default();
+        for tick in 20..80 {
+            let speed = 0.055 * 0.6f32.powi((tick - 47).max(0));
+            axolotl.tick(false, false, true, speed > STILL_LEGS);
+            for (at, part, moving) in [
+                (64, 0.98, 1.0),
+                (65, 0.26, 0.9983),
+                (66, 0.14, 0.9683),
+                (66, 0.88, 0.9153),
+                (75, 0.12, 0.0),
+            ] {
+                if at == tick {
+                    let mood = axolotl.at(part);
+                    assert!((mood.moving - moving).abs() < 0.001, "{tick} {mood:?}");
+                }
+            }
+        }
+    }
 
     /// `b1_walk_small` of oracle run 52117287179: it is on the ground from tick 13 and its first step is
     /// in the same tick. Tick and part of it, then the recorded ground and moving.

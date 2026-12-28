@@ -1,0 +1,505 @@
+{
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 6.0
+ },
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "name": "ax_dead_water",
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -6
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    4
+   ],
+   "to": [
+    9,
+    3,
+    13
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    4
+   ],
+   "to": [
+    9,
+    8,
+    12
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    5
+   ],
+   "to": [
+    8,
+    8,
+    11
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:axolotl 2.00 5.00 8.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Tags:[\"a\"]}"
+   ]
+  },
+  {
+   "tick": 30,
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 18,
+     "value": "true"
+    }
+   ]
+  },
+  {
+   "tick": 60,
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 18,
+     "value": "false"
+    }
+   ]
+  },
+  {
+   "tick": 90,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 91,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 92,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 93,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 94,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 95,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 96,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 97,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 98,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 99,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 101,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 102,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 103,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 104,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 105,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 106,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 107,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 108,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 109,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 111,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 112,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 113,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 114,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 115,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 18,
+     "value": "true"
+    }
+   ]
+  },
+  {
+   "tick": 116,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 117,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 118,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 119,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 121,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 122,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 123,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 124,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 125,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 126,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 127,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 128,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 129,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 130,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 131,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 132,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 133,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 134,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 135,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 136,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 137,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 138,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 139,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 141,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 142,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 143,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 144,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 145,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 146,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 147,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 148,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  },
+  {
+   "tick": 149,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.08 ~ ~"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 28,
+   "keys": "",
+   "screenshot": "hover"
+  },
+  {
+   "ticks": 17,
+   "keys": "",
+   "screenshot": "dead"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "back"
+  },
+  {
+   "ticks": 25,
+   "keys": "",
+   "screenshot": "swim"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "dead2"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ]
+}

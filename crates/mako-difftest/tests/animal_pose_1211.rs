@@ -189,9 +189,10 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                 * Mat4::from_translation(Vec3::new(0.0, -24.016, 0.0));
             let names = frame["parts"].as_object().ok_or("parts")?;
             for (part, ours) in ours.into_iter().zip(&mats) {
-                // Our boxes of a golem's and a witch's head are parts of their own.
+                // Our boxes of a golem's and a witch's head are parts of their own, and an iron golem's waist.
                 let split = match kind {
                     "minecraft:copper_golem" => matches!(part, "nose" | "rod" | "ball"),
+                    "minecraft:iron_golem" => part == "waist",
                     "minecraft:witch" => part.starts_with("hat_"),
                     _ => false,
                 };
