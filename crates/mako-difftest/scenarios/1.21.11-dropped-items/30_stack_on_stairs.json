@@ -1,0 +1,147 @@
+{
+ "name": "stack_on_stairs",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "projectiles": true,
+ "items": true,
+ "wire": true,
+ "loose": true,
+ "food": 20,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond",
+   "count": 30
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    3
+   ],
+   "to": [
+    2,
+    4,
+    3
+   ],
+   "state": "minecraft:oak_stairs[facing=south,half=bottom]"
+  },
+  {
+   "from": [
+    -2,
+    5,
+    4
+   ],
+   "to": [
+    2,
+    5,
+    4
+   ],
+   "state": "minecraft:oak_stairs[facing=south,half=bottom]"
+  },
+  {
+   "from": [
+    -2,
+    6,
+    5
+   ],
+   "to": [
+    2,
+    6,
+    5
+   ],
+   "state": "minecraft:oak_stairs[facing=south,half=bottom]"
+  },
+  {
+   "from": [
+    -2,
+    7,
+    6
+   ],
+   "to": [
+    2,
+    7,
+    6
+   ],
+   "state": "minecraft:oak_stairs[facing=south,half=bottom]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    5
+   ],
+   "to": [
+    2,
+    4,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    6
+   ],
+   "to": [
+    2,
+    5,
+    5
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    7
+   ],
+   "to": [
+    2,
+    6,
+    6
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:item 0.5 9 6.2 {Item:{id:'minecraft:cobblestone',count:64},Motion:[0d,0.1d,-0.25d],PickupDelay:200s}",
+    "summon minecraft:item -1 9 6.2 {Item:{id:'minecraft:cobblestone',count:64},Motion:[0.05d,0d,-0.1d],PickupDelay:200s}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "clear @a",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": ""
+  }
+ ]
+}

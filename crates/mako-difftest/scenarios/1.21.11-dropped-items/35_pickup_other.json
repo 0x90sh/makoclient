@@ -1,0 +1,89 @@
+{
+ "name": "pickup_other",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "projectiles": true,
+ "items": true,
+ "wire": true,
+ "loose": true,
+ "food": 20,
+ "record_draws": true,
+ "frame_times": true,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "server_fake_player": {
+    "name": "Bot",
+    "tag": "b"
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Bot 0.5 4 5.5 180 0"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "summon minecraft:item 0.5 4.2 4.6 {Item:{id:'minecraft:stone',count:5},Motion:[0d,0d,0d],PickupDelay:0s}"
+   ]
+  },
+  {
+   "tick": 35,
+   "commands": [
+    "summon minecraft:item 0.5 6.5 5.0 {Item:{id:'minecraft:diamond',count:1},Motion:[0d,0d,0d],PickupDelay:0s}"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "summon minecraft:item 1.4 4.0 5.5 {Item:{id:'minecraft:diamond',count:1},Motion:[0d,0d,0d],PickupDelay:0s}",
+    "tp Bot 2 4 5.5 180 0"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "summon minecraft:experience_orb 2.0 4.2 4.4 {Value:5s,Motion:[0d,0d,0d]}"
+   ]
+  },
+  {
+   "tick": 85,
+   "server_fake_player": {
+    "name": "Bot",
+    "remove": true
+   }
+  }
+ ],
+ "cleanup": [
+  "clear @a",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": ""
+  }
+ ]
+}

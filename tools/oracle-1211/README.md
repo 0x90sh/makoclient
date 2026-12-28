@@ -85,7 +85,7 @@ Same skeleton as oracle-189, with modern block states:
   and health, reset it on setup), `wire` (add `wire` hex to packet entries),
   `loose` (skip setup block verification), `projectiles` (each tick, every arrow and trident in the
   client world as `projectiles[]`: id, type, position, motion and synced data like the vehicle state), `items` (with
-  `projectiles`: dropped items too), `elytra`, `riptide`, `swim`
+  `projectiles`: dropped items and experience orbs too), `elytra`, `riptide`, `swim`
   (movement-mode markers understood by the replay side), `held_state`,
   `probe` ([x, y, z] positions whose block states are recorded per tick),
   `hand` (per tick `hand`: both first-person hand heights and their previous

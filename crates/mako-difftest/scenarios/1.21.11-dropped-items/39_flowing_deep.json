@@ -1,0 +1,113 @@
+{
+ "name": "flowing_deep",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "projectiles": true,
+ "items": true,
+ "wire": true,
+ "loose": true,
+ "food": 20,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond",
+   "count": 39
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    2
+   ],
+   "to": [
+    -1,
+    5,
+    9
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    4,
+    2
+   ],
+   "to": [
+    1,
+    5,
+    9
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    9
+   ],
+   "to": [
+    0,
+    5,
+    9
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    8
+   ],
+   "to": [
+    0,
+    5,
+    8
+   ],
+   "state": "minecraft:water[level=0]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 25,
+   "commands": [
+    "summon minecraft:item 0.5 6.5 7.5 {Item:{id:'minecraft:stone',count:3},Motion:[0d,0d,0d],PickupDelay:200s}"
+   ]
+  },
+  {
+   "tick": 28,
+   "commands": [
+    "summon minecraft:item 0.5 6.5 5.5 {Item:{id:'minecraft:diamond',count:1},Motion:[0d,0d,0.2d],PickupDelay:200s}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "clear @a",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 120,
+   "keys": ""
+  }
+ ]
+}
