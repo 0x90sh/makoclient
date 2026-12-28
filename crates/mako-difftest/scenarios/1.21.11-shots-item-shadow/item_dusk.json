@@ -1,0 +1,197 @@
+{
+ "name": "item_dusk",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 7.0,
+  "z": -1.5,
+  "yaw": 0.0,
+  "pitch": 40.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -6
+   ],
+   "to": [
+    14,
+    3,
+    16
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    0,
+    4,
+    -2
+   ],
+   "to": [
+    0,
+    6,
+    -2
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 12500"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:item -2.5 4 2.5 {Item:{id:\"minecraft:emerald\",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item -1.5 4.25 2.5 {Item:{id:\"minecraft:emerald\",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item -0.5 4.5 2.5 {Item:{id:\"minecraft:emerald\",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item 0.5 5 2.5 {Item:{id:\"minecraft:emerald\",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item 1.5 6 2.5 {Item:{id:\"minecraft:emerald\",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item 2.5 7 2.5 {Item:{id:\"minecraft:emerald\",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item 3.5 8 2.5 {Item:{id:\"minecraft:emerald\",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768}"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 12500"
+   ]
+  },
+  {
+   "tick": 34,
+   "commands": [
+    "summon minecraft:text_display -2.5 4 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:1.0f}",
+    "summon minecraft:text_display -1.5 4.25 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:1.0f}",
+    "summon minecraft:text_display -0.5 4.5 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:1.0f}",
+    "summon minecraft:text_display 0.5 5 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:1.0f}",
+    "summon minecraft:text_display 1.5 6 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:1.0f}",
+    "summon minecraft:text_display 2.5 7 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:1.0f}",
+    "summon minecraft:text_display 3.5 8 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:1.0f}"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 12500"
+   ]
+  },
+  {
+   "tick": 64,
+   "commands": [
+    "summon minecraft:text_display -2.5 4 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:0.0f}",
+    "summon minecraft:text_display -1.5 4.25 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:0.0f}",
+    "summon minecraft:text_display -0.5 4.5 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:0.0f}",
+    "summon minecraft:text_display 0.5 5 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:0.0f}",
+    "summon minecraft:text_display 1.5 6 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:0.0f}",
+    "summon minecraft:text_display 2.5 7 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:0.0f}",
+    "summon minecraft:text_display 3.5 8 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:0.0f}"
+   ]
+  },
+  {
+   "tick": 90,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 13000"
+   ]
+  },
+  {
+   "tick": 94,
+   "commands": [
+    "summon minecraft:item -2.5 4 2.5 {Item:{id:\"minecraft:emerald\",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item -1.5 4.25 2.5 {Item:{id:\"minecraft:emerald\",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item -0.5 4.5 2.5 {Item:{id:\"minecraft:emerald\",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item 0.5 5 2.5 {Item:{id:\"minecraft:emerald\",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item 1.5 6 2.5 {Item:{id:\"minecraft:emerald\",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item 2.5 7 2.5 {Item:{id:\"minecraft:emerald\",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item 3.5 8 2.5 {Item:{id:\"minecraft:emerald\",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768}"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 13000"
+   ]
+  },
+  {
+   "tick": 124,
+   "commands": [
+    "summon minecraft:text_display -2.5 4 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:1.0f}",
+    "summon minecraft:text_display -1.5 4.25 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:1.0f}",
+    "summon minecraft:text_display -0.5 4.5 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:1.0f}",
+    "summon minecraft:text_display 0.5 5 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:1.0f}",
+    "summon minecraft:text_display 1.5 6 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:1.0f}",
+    "summon minecraft:text_display 2.5 7 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:1.0f}",
+    "summon minecraft:text_display 3.5 8 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:1.0f}"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 13000"
+   ]
+  },
+  {
+   "tick": 154,
+   "commands": [
+    "summon minecraft:text_display -2.5 4 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:0.0f}",
+    "summon minecraft:text_display -1.5 4.25 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:0.0f}",
+    "summon minecraft:text_display -0.5 4.5 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:0.0f}",
+    "summon minecraft:text_display 0.5 5 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:0.0f}",
+    "summon minecraft:text_display 1.5 6 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:0.0f}",
+    "summon minecraft:text_display 2.5 7 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:0.0f}",
+    "summon minecraft:text_display 3.5 8 2.5 {text:\"\",shadow_radius:0.15f,shadow_strength:0.0f}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "item1"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "disp1"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "none1"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "item2"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "disp2"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "none2"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "time set 6000"
+ ]
+}

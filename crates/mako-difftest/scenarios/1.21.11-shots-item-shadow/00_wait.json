@@ -1,0 +1,77 @@
+{
+ "name": "00_wait",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 7.0,
+  "z": -1.5,
+  "yaw": 0.0,
+  "pitch": 40.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -6
+   ],
+   "to": [
+    14,
+    3,
+    16
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    0,
+    4,
+    -2
+   ],
+   "to": [
+    0,
+    6,
+    -2
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:item -2.5 4 2.5 {Item:{id:\"minecraft:emerald\",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item -1.5 4.25 2.5 {Item:{id:\"minecraft:emerald\",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item -0.5 4.5 2.5 {Item:{id:\"minecraft:emerald\",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item 0.5 5 2.5 {Item:{id:\"minecraft:emerald\",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item 1.5 6 2.5 {Item:{id:\"minecraft:emerald\",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item 2.5 7 2.5 {Item:{id:\"minecraft:emerald\",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item 3.5 8 2.5 {Item:{id:\"minecraft:emerald\",count:1},NoGravity:1b,PickupDelay:32767,Age:-32768}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "w"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "time set 6000"
+ ]
+}
