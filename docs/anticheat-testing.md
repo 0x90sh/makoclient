@@ -268,6 +268,19 @@ GrimAC 2.3.74 flags `Simulation` for a few ticks when a player mounts something 
 
 So `ride-boat` waits 80 ticks before the mount, and the animals are summoned with a movement speed of 0 that is set to the normal value (from the recordings) five ticks after the mount. A flag on these routes after that is a real finding.
 
+### A mount that dies under its rider (1.21.11, 2026-12-28)
+
+GrimAC 2.3.74 flags `Simulation` when a saddled pig is killed under a rider who holds a carrot on a stick, and the rider falls the quarter of a block to the ground. The real 1.21.11 client gets the same flag with the same value every time (run 52386822693 in 0x90sh/makoclient, 20 rides of each kind for each client, ours in two builds, with animals that cannot walk):
+
+| How the ride ends | Real client | Mako, headless bot | Mako, game window |
+| --- | --- | --- | --- |
+| Pig killed, carrot in the hand | 20 of 20, always .004600 | 20 of 20, always .004600 | 20 of 20, always .004600 |
+| Pig killed, empty hand | 2 of 20, .004218 | 2 of 20 | 2 and 5 of 20 |
+| Horse killed, empty hand | 2 of 20 | 0 of 20 | 5 and 7 of 20 |
+| `/ride ... dismount` from the pig | 0 of 20 | 0 of 20 | 0 of 20 |
+
+So `ride-mount-walking` lets the player get off before the mount is killed. Not looked into: whether the horse's flags come more often in our window than in the real client by chance.
+
 ### Flags in the scheduled run (2026-12-27)
 
 Runs 51924161710 (`ladder-hit`, 2026-12-26) and 52085259090 (`hit-sprint`, 2026-12-27) failed on the commit that had passed on 2026-12-24 and 25. A repeat on that commit (run 52100094535, 120 `hit-sprint` and 60 `ladder-hit`) flagged 1 and 2 times. None of the causes is a difference from vanilla.
