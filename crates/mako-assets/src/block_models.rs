@@ -633,6 +633,11 @@ fn turn_model(p: [f32; 3], x: usize, y: usize, about: f32) -> [f32; 3] {
     [r[0] + about, r[1] + about, r[2] + about]
 }
 
+/// Where a point of a model's element is after the element's own `rotation`.
+pub fn turn_element_point(element: &Value, point: [f32; 3]) -> [f32; 3] {
+    element_rotation(element).map_or(point, |turn| rotate_element_point(&turn, point))
+}
+
 fn rotate_element_point(rot: &ElementRotation, point: [f32; 3]) -> [f32; 3] {
     let mut rel = [
         point[0] - rot.origin[0],
