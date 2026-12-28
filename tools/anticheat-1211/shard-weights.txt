@@ -63,6 +63,7 @@ look-sensitivity 18
 packed-ice 15
 pillar 13
 place-around 35
+place-around-mid 35
 place-directional 20
 place-door-bed 14
 place-hold-blocked 12
