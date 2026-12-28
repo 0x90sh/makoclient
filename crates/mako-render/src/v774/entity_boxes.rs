@@ -445,6 +445,27 @@ mod tests {
         }
     }
 
+    /// From behind a face is lit as if it looked at the viewer: `vs_box` takes the light of the face
+    /// across from it, its neighbour in the record.
+    #[test]
+    fn the_face_across_has_the_light_of_the_turned_normal() {
+        let quads = cube(1);
+        let quads = quads.first_chunk().unwrap();
+        let brightness = 0.7;
+        for nether in [false, true] {
+            let shades = shades(quads, Shading::Lit { brightness, nether });
+            for (face, quad) in quads.iter().enumerate() {
+                let turned = lamps(-quad.normal, nether) * brightness;
+                assert!((shades[face ^ 1] - turned).abs() < 1e-6, "face {face}");
+            }
+        }
+        // The lamps of the screens turn the normal themselves.
+        let shades = shades(quads, Shading::Gui { brightness });
+        for faces in shades.as_chunks::<2>().0 {
+            assert!((faces[0] - faces[1]).abs() < 1e-6);
+        }
+    }
+
     #[test]
     fn only_the_whole_faces_of_one_box_are_a_record() {
         let whole = cube(1);
