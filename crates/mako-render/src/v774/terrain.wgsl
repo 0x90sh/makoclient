@@ -129,7 +129,7 @@ fn block_texel(texel: vec2<f32>, packed: vec2<u32>) -> vec4<f32> {
     let longest = max(steps.x, steps.y);
     let extent = max(width.x, width.y);
     // From here to twice as far RGSS goes from the one read to the four: a pixel over one to two
-    // texels, half of that when there are no smaller copies (runs 52327583205 and 52321877514).
+    // texels, half of that when there are no smaller copies (runs 52304325572 and 52321877514).
     let start = select(1.0, 0.5, last == 0.0);
     if longest <= 1.0 && (filter_mode == 0u || extent <= start) {
         let at = clamp(sharp, tile.first + 0.5, tile.end - 0.5);
