@@ -1,0 +1,72 @@
+{
+ "name": "hearts_frozen",
+ "start": {
+  "x": 150.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    144,
+    3,
+    -6
+   ],
+   "to": [
+    156,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    149,
+    4,
+    -1
+   ],
+   "to": [
+    151,
+    5,
+    1
+   ],
+   "state": "minecraft:powder_snow"
+  }
+ ],
+ "cleanup": [
+  "fill 149 4 -1 151 5 1 minecraft:air",
+  "effect clear @p"
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "effect give @p minecraft:absorption 100 1 false"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "early"
+  },
+  {
+   "ticks": 110,
+   "keys": "",
+   "screenshot": "frozen-a"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "screenshot": "frozen-b"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "frozen-c"
+  }
+ ]
+}
