@@ -2232,7 +2232,9 @@ mod tests {
             (235, None),
         ];
         let down = [(116, Some(15.0)), (121, Some(20.0)), (122, None)];
-        for (change, seen, clock, recorded) in [(586, 203, 403, &up[..]), (-485, 100, 403, &down)] {
+        for (change, seen, clock, recorded) in
+            [(586, 203, 403, &up[..]), (-485, 100, 403, &down[..])]
+        {
             let mut store = EntityStore::new();
             store.spawn(&spawn(1, 1, 0.0, 64.0, 0.0, 0));
             let data = &mut store.get_mut(1).unwrap().metadata;
