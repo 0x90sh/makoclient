@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::error::Error;
 
 use mako_integrated_server::v774::{PlacementClick, PlacementWorld, predict_placement};
+use mako_physics_v774::collision::{classify_block, push_block_boxes};
 use mako_protocol::v774::play::BlockPos;
 use mako_world_v774::BlockState;
 
@@ -140,5 +141,34 @@ fn fences_and_bars_join_what_is_placed_beside_them_as_in_1_21_11() -> Result {
         wrong.len(),
         &wrong[..wrong.len().min(20)]
     );
+    Ok(())
+}
+
+/// Blocks of which the real client says that no state has anything to stand on at the top of its cell
+/// (`ground.txt`, without the bit 2) are not solid up to there in ours either.
+#[test]
+fn nothing_is_a_whole_cube_that_has_no_top_in_1_21_11() -> Result {
+    const GROUND: &str = include_str!("../../mako-physics-v774/data/ground.txt");
+    let game = game()?;
+    let open: HashSet<&str> = GROUND
+        .lines()
+        .filter_map(|line| line.split_once("||"))
+        .filter(|(_, kinds)| kinds.parse::<u32>().is_ok_and(|kinds| kinds & 2 == 0))
+        .map(|(name, _)| name)
+        .collect();
+    let (mut wrong, mut boxes) = (HashSet::new(), Vec::new());
+    for state in 0..game.registry.state_count() as BlockState {
+        let Some(name) = game.registry.short_name(state) else {
+            continue;
+        };
+        boxes.clear();
+        push_block_boxes(classify_block(&game.registry, state), 0, 0, 0, &mut boxes);
+        // A moving piston has the box of the block it carries.
+        if name != "moving_piston" && open.contains(name) && boxes.iter().any(|b| b.max_y == 1.0) {
+            wrong.insert(name);
+        }
+    }
+    assert!(open.contains("pitcher_plant") && open.len() > 100);
+    assert!(wrong.is_empty(), "{wrong:?}");
     Ok(())
 }
