@@ -4314,6 +4314,7 @@ impl LocalPlayer {
             self.start_use(offhand);
             self.sound_of_start(world, offhand);
             if held.tool == Some(HeldTool::Bundle) {
+                self.hand_motion.uses_bundle();
                 out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
             }
             return true;

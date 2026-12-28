@@ -221,6 +221,12 @@ impl HandMotion {
         self.shrink = SHRINK_TICKS;
     }
 
+    /// A bundle in use loses what it holds and never itself: when the server takes it away, the hand goes
+    /// down with it (`bundle_taken` and `bundle_switch`).
+    pub fn uses_bundle(&mut self) {
+        self.shrink = 0;
+    }
+
     /// The main hand for a frame; `partial` is the share of the tick that
     /// has passed and `yaw` and `pitch` the view angles now.
     pub fn main_frame(&self, partial: f32, yaw: f32, pitch: f32) -> HandFrame<'_> {
