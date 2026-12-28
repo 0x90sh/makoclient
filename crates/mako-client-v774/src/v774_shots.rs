@@ -1965,7 +1965,8 @@ impl Shots {
                 .flatten()
                 .filter_map(Value::as_str)
                 .map(|page| {
-                    serde_json::from_str(page).map_or_else(|_| text(page), |json| component(&json))
+                    serde_json::from_str(page)
+                        .map_or_else(|_| self::text(page), |json| component(&json))
                 })
                 .collect(),
             level: json["harness_level"].as_i64().unwrap_or(5) as i32,
