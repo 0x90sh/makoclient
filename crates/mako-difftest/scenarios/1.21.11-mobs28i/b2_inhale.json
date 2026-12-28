@@ -1,0 +1,113 @@
+{
+ "name": "b2_inhale",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "clear @p",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:breeze -1.3 4 3.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"s\"]}",
+    "summon minecraft:breeze 1.9 4 3.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[120f,0f],Tags:[\"s\"]}"
+   ]
+  },
+  {
+   "tick": 20,
+   "entity_data": [
+    {
+     "tag": "s",
+     "index": 6,
+     "value": "INHALING"
+    }
+   ]
+  },
+  {
+   "tick": 60,
+   "entity_data": [
+    {
+     "tag": "s",
+     "index": 6,
+     "value": "STANDING"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 21,
+   "keys": "",
+   "screenshot": "t21"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "t24"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "t28"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t34"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "t44"
+  },
+  {
+   "ticks": 18,
+   "keys": "",
+   "screenshot": "t62"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "t68"
+  },
+  {
+   "ticks": 22,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "clear @p",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "record_model": true,
+ "entity_state": true
+}

@@ -1,0 +1,142 @@
+{
+ "name": "f4_water",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    2
+   ],
+   "to": [
+    6,
+    6,
+    12
+   ],
+   "state": "minecraft:water"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    1
+   ],
+   "to": [
+    7,
+    6,
+    1
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    13
+   ],
+   "to": [
+    7,
+    6,
+    13
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    2
+   ],
+   "to": [
+    -7,
+    6,
+    12
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    7,
+    4,
+    2
+   ],
+   "to": [
+    7,
+    6,
+    12
+   ],
+   "state": "minecraft:glass"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "clear @p",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:frog -3 4 4 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],Tags:[\"w\"]}",
+    "summon minecraft:frog 0 4 5 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[60f,0f],Tags:[\"w\"]}",
+    "summon minecraft:frog 3 4 4 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[120f,0f],Tags:[\"w\"]}",
+    "summon minecraft:frog -2 4 8 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"w\"]}",
+    "summon minecraft:frog 2 4 8 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[240f,0f],Tags:[\"w\"]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "t40"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "t80"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "t120"
+  },
+  {
+   "ticks": 180,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "clear @p",
+  "kill @e[type=!minecraft:player]",
+  "fill -7 4 1 7 6 13 minecraft:air"
+ ],
+ "record_model": true,
+ "entity_state": true
+}
