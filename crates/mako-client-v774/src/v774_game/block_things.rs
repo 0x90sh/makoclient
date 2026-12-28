@@ -5,7 +5,7 @@
 use std::time::Instant;
 
 use glam::{Mat4, Vec3};
-use mako_assets::{Image, decode_png};
+use mako_assets::Image;
 use mako_client_survival::table_books::{TableBooks, nearest_reader};
 use mako_protocol::v774::nbt::Nbt;
 use mako_render::book_model::{BookPose, book_quads, table_book_base};
@@ -19,7 +19,9 @@ use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState, World};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::conduits::{Conduits, View};
+use super::entities::fine_cells::FineCell;
 use super::near::{Kind, NearBlocks};
+use super::picture;
 use super::sheet::Area;
 use crate::v774_player::LocalPlayer;
 
@@ -52,6 +54,8 @@ const PATTERNS: [&str; 23] = [
 ];
 const CELL: u32 = 128;
 const POT_COLUMNS: usize = 6;
+const POT_BASE: [u32; 2] = [32, 32];
+const POT_SIDE: [u32; 2] = [16, 16];
 const BOOK_SIZE: [u32; 2] = [64, 32];
 /// The book on a lectern: its height over the block's floor, its tilt and its shift down the
 /// slope, in blocks and degrees.
@@ -218,13 +222,24 @@ impl Gateway {
 /// The faces of what is drawn at a block, from the block's corner.
 type BlockFaces = ([i32; 3], Vec<[[f32; 3]; 4]>);
 
+/// What became of the picture of a cell since the packs last changed.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Filled {
+    #[default]
+    NotTried,
+    Yes,
+    /// A server's pack may bring what is no picture. Asking again in every frame would read it
+    /// from the pack every time.
+    Unreadable,
+}
+
 #[derive(Default)]
 pub struct BlockThings {
     books: TableBooks,
     ringing: FxHashMap<[i32; 3], Ring>,
     gateways: FxHashMap<[i32; 3], Gateway>,
-    loaded: [bool; CELLS as usize],
-    uploads: Vec<(u16, Image)>,
+    cells: [Filled; CELLS as usize],
+    uploads: Vec<picture::Upload>,
     tables: Vec<[i32; 3]>,
     quads: Vec<MobQuad>,
     conduits: Conduits,
@@ -236,7 +251,14 @@ impl BlockThings {
         *self = Self::default();
     }
 
-    pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
+    /// The resource packs have changed: all pictures are read again.
+    pub fn forget_pictures(&mut self) {
+        self.cells = Default::default();
+        self.uploads.clear();
+        self.conduits.forget_pictures();
+    }
+
+    pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, picture::Upload> {
         self.uploads.drain(..)
     }
 
@@ -307,6 +329,8 @@ impl BlockThings {
             let sky = world.sky_light(pos[0], pos[1], pos[2]).unwrap_or(15);
             let block_light = world.block_light(pos[0], pos[1], pos[2]).unwrap_or(0);
             let light = [sky, block_light];
+            // A copy of a finer picture goes to what is near first.
+            mesh.set_near(corner.length_squared() as u32);
             if let Some(age) = statue {
                 if let Some(slot) = self.statue_cell(read) {
                     let pose = property("copper_golem_pose").unwrap_or("standing");
@@ -375,7 +399,7 @@ impl BlockThings {
                         .conduits
                         .draw(pos, corner, view, cell, light, quads, mesh, uploads, read)
                     {
-                        self.loaded[usize::from(CONDUIT_CELL)] = true;
+                        self.cells[usize::from(CONDUIT_CELL)] = Filled::Yes;
                         continue;
                     }
                     let Some(slot) = self.png_cell(
@@ -576,10 +600,30 @@ impl BlockThings {
         }
     }
 
+    /// The cell `cell`, filled with what `make` returns on first use. A cell that could not be
+    /// filled is not tried again before the packs change.
+    fn filled(
+        &mut self,
+        cell: u16,
+        make: impl FnOnce() -> Option<(Image, Option<FineCell>)>,
+    ) -> Option<u16> {
+        let slot = start() + cell;
+        let filled = &mut self.cells[usize::from(cell)];
+        if *filled == Filled::NotTried {
+            *filled = match make() {
+                Some((image, fine)) => {
+                    self.uploads.push((slot, image, fine));
+                    Filled::Yes
+                }
+                None => Filled::Unreadable,
+            };
+        }
+        (*filled == Filled::Yes).then_some(slot)
+    }
+
     /// The golem's textures by age, each in a quarter of the cell.
     fn statue_cell(&mut self, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<u16> {
-        let slot = start() + STATUE_CELL;
-        if !self.loaded[usize::from(STATUE_CELL)] {
+        self.filled(STATUE_CELL, || {
             let side = golem_statue::TEXTURE as usize * 4;
             let mut sheet = Image {
                 width: CELL,
@@ -589,20 +633,15 @@ impl BlockThings {
             for (age, name) in STATUE_AGES.iter().enumerate() {
                 let path =
                     format!("assets/minecraft/textures/entity/copper_golem/{name}copper_golem.png");
-                let image = decode_png(&read(&path)?).ok()?;
-                if [image.width, image.height] != [golem_statue::TEXTURE; 2] {
-                    return None;
-                }
+                let image = picture::load(&path, [golem_statue::TEXTURE; 2], read)?;
                 let [x, y] = golem_statue::texture_at(age);
                 for (row, line) in image.rgba.chunks_exact(side).enumerate() {
                     let to = (((y as usize + row) * CELL as usize) + x as usize) * 4;
                     sheet.rgba[to..to + side].copy_from_slice(line);
                 }
             }
-            self.uploads.push((slot, sheet));
-            self.loaded[usize::from(STATUE_CELL)] = true;
-        }
-        Some(slot)
+            Some((sheet, None))
+        })
     }
 
     fn beam_cell(&mut self, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<u16> {
@@ -615,22 +654,16 @@ impl BlockThings {
         name: &str,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) -> Option<u16> {
-        let slot = start() + cell;
-        if !self.loaded[usize::from(cell)] {
+        self.filled(cell, || {
             let path = format!("assets/minecraft/textures/entity/{name}.png");
-            let tile = decode_png(&read(&path)?).ok()?;
-            if tile.width != 16 || tile.height != 16 {
-                return None;
-            }
+            let tile = picture::load(&path, [16; 2], read)?;
             let image = Image {
                 width: 16,
                 height: 16 * BEAM_STACK,
                 rgba: tile.rgba.repeat(BEAM_STACK as usize),
             };
-            self.uploads.push((slot, image));
-            self.loaded[usize::from(cell)] = true;
-        }
-        Some(slot)
+            Some((image, None))
+        })
     }
 
     fn book(
@@ -674,42 +707,35 @@ impl BlockThings {
         size: [u32; 2],
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) -> Option<u16> {
-        let slot = start() + cell;
-        if !self.loaded[usize::from(cell)] {
-            let image = decode_png(&read(path)?).ok()?;
-            if [image.width, image.height] != size {
-                return None;
-            }
-            self.uploads.push((slot, image));
-            self.loaded[usize::from(cell)] = true;
-        }
-        Some(slot)
+        self.filled(cell, || picture::load_fine(path, size, read))
     }
 
     /// The pot's cell: the base texture top left, the plain side and the patterns beside it.
     fn pot_cell(&mut self, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<u16> {
-        let slot = start() + POT_CELL;
-        if !self.loaded[usize::from(POT_CELL)] {
+        self.filled(POT_CELL, || {
             let mut image = Image {
                 width: CELL,
                 height: CELL,
                 rgba: vec![0; (CELL * CELL * 4) as usize],
             };
             let folder = "assets/minecraft/textures/entity/decorated_pot";
-            let base = decode_png(&read(&format!("{folder}/decorated_pot_base.png"))?).ok()?;
-            copy(&mut image, &base, [0, 0]);
-            let side = decode_png(&read(&format!("{folder}/decorated_pot_side.png"))?).ok()?;
+            let base = format!("{folder}/decorated_pot_base.png");
+            copy(&mut image, &picture::load(&base, POT_BASE, read)?, [0, 0]);
+            let side = format!("{folder}/decorated_pot_side.png");
+            let side = picture::load(&side, POT_SIDE, read)?;
             copy(&mut image, &side, tile_origin(0).map(|v| v as u32));
             for (i, name) in PATTERNS.iter().enumerate() {
                 let path = format!("{folder}/{name}_pottery_pattern.png");
-                if let Some(pattern) = read(&path).and_then(|bytes| decode_png(&bytes).ok()) {
-                    copy(&mut image, &pattern, tile_origin(i + 1).map(|v| v as u32));
-                }
+                let pattern = picture::load(&path, POT_SIDE, read);
+                let pattern = pattern.as_ref().unwrap_or(&side);
+                copy(&mut image, pattern, tile_origin(i + 1).map(|v| v as u32));
             }
-            self.uploads.push((slot, image));
-            self.loaded[usize::from(POT_CELL)] = true;
-        }
-        Some(slot)
+            // The real client draws a pot without holes, also where a pack's pattern is clear.
+            for texel in image.rgba.as_chunks_mut::<4>().0 {
+                texel[3] = 255;
+            }
+            Some((image, None))
+        })
     }
 }
 
@@ -1083,6 +1109,80 @@ mod tests {
         }
         (0..20).for_each(|_| used.tick());
         assert_eq!(used.beam(0.5, 256), None);
+    }
+
+    /// One of every cell, as if each block were in view.
+    fn all_cells(
+        things: &mut BlockThings,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    ) -> [Option<u16>; 6] {
+        [
+            things.pot_cell(read),
+            things.png_cell(BELL_CELL, "bell", [32, 32], read),
+            things.png_cell(BOOK_CELL, "book", BOOK_SIZE, read),
+            things.beam_cell(read),
+            things.beam_texture(GATEWAY_BEAM_CELL, "end_gateway_beam", read),
+            things.statue_cell(read),
+        ]
+    }
+
+    #[test]
+    fn a_broken_picture_is_read_once_until_the_packs_change() {
+        let mut things = BlockThings::default();
+        let mut reads = 0;
+        for changes in 1..=2 {
+            for _frame in 0..3 {
+                let cells = all_cells(&mut things, &mut |_| {
+                    reads += 1;
+                    Some(vec![1, 2, 3])
+                });
+                assert_eq!(cells, [None; 6]);
+            }
+            // The pot and the statue stop at their first broken picture.
+            assert_eq!(reads, 6 * changes);
+            assert_eq!(things.drain_uploads().count(), 0);
+            things.forget_pictures();
+        }
+        let png = mako_assets::encode_png(&Image {
+            width: 1,
+            height: 1,
+            rgba: vec![9; 4],
+        })
+        .unwrap();
+        let mut good = 0;
+        for _frame in 0..3 {
+            let cells = all_cells(&mut things, &mut |_| {
+                good += 1;
+                Some(png.clone())
+            });
+            assert!(cells.iter().all(Option::is_some));
+        }
+        assert_eq!(good, 2 + PATTERNS.len() + 4 + STATUE_AGES.len());
+        assert_eq!(things.drain_uploads().count(), 6);
+    }
+
+    #[test]
+    fn a_pot_with_a_broken_pattern_shows_its_plain_side() {
+        let png = |value: u8| {
+            mako_assets::encode_png(&Image {
+                width: 1,
+                height: 1,
+                rgba: vec![value, value, value, 255],
+            })
+            .unwrap()
+        };
+        let mut things = BlockThings::default();
+        things.pot_cell(&mut |path| match path {
+            path if path.ends_with("_side.png") => Some(png(70)),
+            path if path.ends_with("angler_pottery_pattern.png") => Some(vec![1]),
+            _ => Some(png(20)),
+        });
+        let (_, image, _) = things.drain_uploads().next().unwrap();
+        let at = |tile: usize| {
+            let [x, y] = tile_origin(tile).map(|v| v as u32);
+            image.rgba[((y * CELL + x) * 4) as usize]
+        };
+        assert_eq!([at(0), at(1), at(2)], [70, 70, 20]);
     }
 
     #[test]

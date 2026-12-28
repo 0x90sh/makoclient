@@ -2,11 +2,13 @@
 //! works the frame of prismarine out by itself, as no packet says it.
 
 use glam::{DVec3, Vec3};
-use mako_assets::{Image, decode_png};
+use mako_assets::Image;
 use mako_render::v774::conduit::{self, PICTURE};
 use mako_render::v774::{EntityMeshV774, MobQuad};
 use mako_world_v774::{BlockRegistry, World};
 use rustc_hash::FxHashMap;
+
+use super::picture;
 
 /// A conduit looks at the blocks around it once in this many ticks.
 const LOOK_EVERY: u32 = 40;
@@ -42,7 +44,8 @@ struct Pictures {
 pub struct Conduits {
     known: FxHashMap<[i32; 3], Conduit>,
     ticks: u32,
-    pictures: Option<Pictures>,
+    /// Read on first use. What can't be read stays `Some(None)` until the packs change.
+    pictures: Option<Option<Pictures>>,
 }
 
 /// Where and when a frame is drawn.
@@ -55,6 +58,11 @@ pub struct View {
 }
 
 impl Conduits {
+    /// The resource packs have changed: the pictures are read again.
+    pub fn forget_pictures(&mut self) {
+        self.pictures = None;
+    }
+
     pub fn tick(&mut self, world: &World, registry: &BlockRegistry) {
         self.ticks = (self.ticks + 1) % LOOK_EVERY;
         let look = self.ticks == 0;
@@ -83,7 +91,7 @@ impl Conduits {
         light: [u8; 2],
         quads: &mut Vec<MobQuad>,
         mesh: &mut EntityMeshV774,
-        uploads: &mut Vec<(u16, Image)>,
+        uploads: &mut Vec<picture::Upload>,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) -> bool {
         if self.known.len() >= MAX_KNOWN && !self.known.contains_key(&at) {
@@ -93,13 +101,15 @@ impl Conduits {
         if !conduit.active() {
             return false;
         }
-        if self.pictures.is_none() {
-            self.pictures = Pictures::load(read);
-        }
-        let Some(pictures) = &mut self.pictures else {
+        let pictures = self.pictures.get_or_insert_with(|| Pictures::load(read));
+        let Some(pictures) = pictures else {
             return false;
         };
-        uploads.extend(pictures.turn_to(view.game_ticks).map(|image| (cell, image)));
+        uploads.extend(
+            pictures
+                .turn_to(view.game_ticks)
+                .map(|image| (cell, image, None)),
+        );
         let middle = corner + Vec3::splat(0.5);
         let age = conduit.age as f32 + view.partial;
         quads.clear();
@@ -115,8 +125,7 @@ impl Conduits {
 impl Pictures {
     fn load(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<Self> {
         let mut load = |name: &str, size: [u32; 2]| {
-            let image = decode_png(&read(&format!("{TEXTURES}/{name}.png"))?).ok()?;
-            ([image.width, image.height] == size).then_some(image)
+            picture::load(&format!("{TEXTURES}/{name}.png"), size, read)
         };
         let mut still = Image {
             width: PICTURE,
@@ -280,6 +289,47 @@ mod tests {
         world.set_block(8, 60, 8, 1);
         conduits.tick(&world, &registry);
         assert!(conduits.known.is_empty());
+    }
+
+    #[test]
+    fn a_broken_picture_is_read_once_until_the_packs_change() {
+        let at = [0; 3];
+        let mut conduits = Conduits::default();
+        let awake = Conduit {
+            frame: FRAME_WHOLE,
+            ..Conduit::default()
+        };
+        conduits.known.insert(at, awake);
+        let view = View {
+            camera: [Vec3::X, Vec3::Y],
+            eye: DVec3::ZERO,
+            partial: 0.0,
+            game_ticks: 0.0,
+        };
+        let mut reads = 0;
+        for changes in 1..=2 {
+            for _frame in 0..3 {
+                let (mut quads, mut uploads) = (Vec::new(), Vec::new());
+                let mut read = |_: &str| {
+                    reads += 1;
+                    Some(vec![1, 2, 3])
+                };
+                assert!(!conduits.draw(
+                    at,
+                    Vec3::ZERO,
+                    &view,
+                    0,
+                    [15, 0],
+                    &mut quads,
+                    &mut EntityMeshV774::default(),
+                    &mut uploads,
+                    &mut read,
+                ));
+                assert!(uploads.is_empty());
+            }
+            assert_eq!(reads, changes);
+            conduits.forget_pictures();
+        }
     }
 
     #[test]

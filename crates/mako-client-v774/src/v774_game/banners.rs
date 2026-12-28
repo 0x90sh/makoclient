@@ -11,7 +11,7 @@
 use std::hash::{Hash, Hasher};
 
 use glam::Vec3;
-use mako_assets::{Image, decode_png};
+use mako_assets::Image;
 use mako_protocol::v774::nbt::Nbt;
 use mako_render::v774::block_entities::{
     DYE_CLOTH, DYE_NAMES, ShapeQuad, banner_of, banner_quads_waving, banner_wave,
@@ -21,6 +21,7 @@ use mako_world_v774::{BlockRegistry, World};
 use rustc_hash::{FxHashMap, FxHasher};
 
 use super::near::{Kind, NearBlocks};
+use super::picture;
 use super::sheet::Area;
 
 const BASE_PATH: &str = "assets/minecraft/textures/entity/banner/base.png";
@@ -28,6 +29,8 @@ const BASE_PATH: &str = "assets/minecraft/textures/entity/banner/base.png";
 const WOOD_PATH: &str = "assets/minecraft/textures/entity/banner_base.png";
 const PATTERN_DIR: &str = "assets/minecraft/textures/entity/banner/";
 const TEXTURE: u32 = 64;
+/// A pack's finer cloth is laid together twice as fine, as large as a cell of the sheet.
+const FINE_TEXTURE: u32 = 2 * TEXTURE;
 /// The cloth part of the texture: the flag's faces lie inside it.
 const CLOTH: (u32, u32) = (42, 41);
 /// The front of the flag in the texture: 20 x 40 pixels from (1, 1).
@@ -44,8 +47,9 @@ pub fn banner_start() -> u16 {
 
 #[derive(Debug, Default)]
 pub struct Banners {
-    wood: Option<Image>,
-    base: Option<Image>,
+    /// The pole's wood and the undyed cloth, equally large. Read on first use. What can't be read
+    /// stays `Some(None)` until the packs change.
+    base: Option<Option<[Image; 2]>>,
     patterns: FxHashMap<String, Option<Image>>,
     /// The texture key of each cell and the frame it was last drawn.
     ring: [Option<(u64, u64)>; RING_SLOTS],
@@ -106,7 +110,9 @@ impl Banners {
             self.quads.extend(quads.iter().map(|q| mob_quad(q, corner)));
             let sky = world.sky_light(pos[0], pos[1], pos[2]).unwrap_or(15);
             let block_light = world.block_light(pos[0], pos[1], pos[2]).unwrap_or(0);
-            mesh.push_in_cell(&self.quads, slot, [TEXTURE; 2], [sky, block_light]);
+            let base = self.base.as_ref().and_then(Option::as_ref);
+            let side = base.map_or(TEXTURE, |[wood, _]| wood.width);
+            mesh.push_in_cell(&self.quads, slot, [side; 2], [sky, block_light]);
         }
     }
 
@@ -161,6 +167,7 @@ impl Banners {
             .map(|&(pattern, dye)| Layer { pattern, dye })
             .collect();
         let full = self.compose(base.min(DYE_CLOTH.len() - 1), &layers, read)?;
+        let full = picture::fitted(full, [TEXTURE; 2]);
         let mut rgba = Vec::with_capacity(FLAG_WIDTH as usize * FLAG_HEIGHT as usize * 4);
         for y in 0..FLAG_HEIGHT {
             let at = (((y + 1) * TEXTURE + 1) * 4) as usize;
@@ -179,18 +186,10 @@ impl Banners {
         layers: &[Layer<'_>],
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) -> Option<Image> {
-        let sized = |path: &str, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>| {
-            let image = decode_png(&read(path)?).ok()?;
-            (image.width == TEXTURE && image.height == TEXTURE).then_some(image)
-        };
-        if self.wood.is_none() {
-            self.wood = sized(WOOD_PATH, read);
-        }
-        if self.base.is_none() {
-            self.base = sized(BASE_PATH, read);
-        }
-        let mut image = self.wood.clone()?;
-        blend(&mut image, self.base.as_ref()?, DYE_CLOTH[base]);
+        let [wood, cloth] = self.base.get_or_insert_with(|| load_base(read)).as_ref()?;
+        let mut image = wood.clone();
+        let side = image.width;
+        blend(&mut image, cloth, DYE_CLOTH[base]);
         for layer in layers {
             if self.patterns.len() >= MAX_PATTERNS_CACHED
                 && !self.patterns.contains_key(layer.pattern)
@@ -202,9 +201,7 @@ impl Banners {
                 .entry(layer.pattern.to_string())
                 .or_insert_with(|| {
                     let path = format!("{PATTERN_DIR}{}.png", layer.pattern);
-                    read(&path)
-                        .and_then(|bytes| decode_png(&bytes).ok())
-                        .filter(|p| p.width == TEXTURE && p.height == TEXTURE)
+                    picture::load(&path, [side; 2], read)
                 });
             if let Some(pattern) = pattern {
                 blend(&mut image, pattern, DYE_CLOTH[layer.dye]);
@@ -212,6 +209,18 @@ impl Banners {
         }
         Some(image)
     }
+}
+
+/// The wood of the pole and the cloth, twice as fine if a pack's cloth is finer. Without a picture
+/// of the wood the pole looks as beside the cloth in the cloth's own file.
+fn load_base(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<[Image; 2]> {
+    let (coarse, fine) = picture::load_fine(BASE_PATH, [TEXTURE; 2], read)?;
+    let cloth = match fine {
+        Some(_) => picture::load(BASE_PATH, [FINE_TEXTURE; 2], read)?,
+        None => coarse,
+    };
+    let wood = picture::load(WOOD_PATH, [cloth.width; 2], read);
+    Some([wood.unwrap_or_else(|| cloth.clone()), cloth])
 }
 
 /// How many colours a dye index can mean.
@@ -238,7 +247,7 @@ pub(crate) fn texture(
 /// Lays `pattern` in the colour `dye` over the whole of `image`, as shields do.
 pub(crate) fn lay_over(image: &mut Image, pattern: &Image, dye: usize) {
     if (pattern.width, pattern.height) == (image.width, image.height) {
-        blend_where(image, pattern, DYE_CLOTH[dye], |_, _| true);
+        blend_where(image, pattern, DYE_CLOTH[dye], |_, _, _| true);
     }
 }
 
@@ -277,8 +286,9 @@ fn texture_key(base: usize, layers: &[Layer<'_>]) -> u64 {
     hasher.finish()
 }
 
-fn in_cloth(x: u32, y: u32) -> bool {
-    x < CLOTH.0 && y < CLOTH.1
+/// Whether a texel of a texture `side` wide is on the cloth.
+fn in_cloth(side: u32, x: u32, y: u32) -> bool {
+    x * TEXTURE < CLOTH.0 * side && y * TEXTURE < CLOTH.1 * side
 }
 
 fn channels(color: u32) -> [u32; 3] {
@@ -290,11 +300,11 @@ fn blend(image: &mut Image, pattern: &Image, color: u32) {
     blend_where(image, pattern, color, in_cloth);
 }
 
-fn blend_where(image: &mut Image, pattern: &Image, color: u32, inside: fn(u32, u32) -> bool) {
+fn blend_where(image: &mut Image, pattern: &Image, color: u32, inside: fn(u32, u32, u32) -> bool) {
     let tint = channels(color);
     for y in 0..image.height {
         for x in 0..image.width {
-            if !inside(x, y) {
+            if !inside(image.width, x, y) {
                 continue;
             }
             let at = ((y * image.width + x) * 4) as usize;
@@ -374,6 +384,52 @@ mod tests {
         assert_eq!(at(46, 20), [98, 78, 48, 255]);
         assert_eq!(at(10, 45), [98, 78, 48, 255]);
         assert_ne!(at(10, 20), [98, 78, 48, 255]);
+    }
+
+    /// A pack often has a finer cloth, but leaves the wood to the game.
+    #[test]
+    fn a_finer_cloth_takes_the_wood_and_the_patterns_along() {
+        let png = |side: u32, rgba: [u8; 4]| {
+            mako_assets::encode_png(&Image {
+                width: side,
+                height: side,
+                rgba: rgba.repeat((side * side) as usize),
+            })
+            .unwrap()
+        };
+        let mut read = |path: &str| match path {
+            BASE_PATH => Some(png(FINE_TEXTURE, [200, 200, 200, 255])),
+            WOOD_PATH => Some(png(TEXTURE, [98, 78, 48, 255])),
+            _ => Some(png(TEXTURE, [255; 4])),
+        };
+        let image = texture(0, &[("cross", 15)], &mut read).unwrap();
+        assert_eq!([image.width, image.height], [FINE_TEXTURE; 2]);
+        let at = |x: u32, y: u32| &image.rgba[((y * FINE_TEXTURE + x) * 4) as usize..][..4];
+        let [red, green, blue] = channels(DYE_CLOTH[15]).map(|c| c as u8);
+        assert_eq!(at(83, 81), [red, green, blue, 255]);
+        assert_eq!(at(84, 81), [98, 78, 48, 255]);
+        assert_eq!(at(83, 82), [98, 78, 48, 255]);
+    }
+
+    #[test]
+    fn a_broken_picture_is_read_once_until_the_packs_change() {
+        let mut banners = Banners::default();
+        let mut reads = 0;
+        for changes in 1..=2 {
+            for frame in 1..=3 {
+                banners.frame = frame;
+                for base in 0..2 {
+                    let mut read = |_: &str| {
+                        reads += 1;
+                        Some(vec![1, 2, 3])
+                    };
+                    assert!(banners.cell(base as u64, base, &[], &mut read).is_none());
+                }
+            }
+            assert_eq!(reads, changes);
+            // What a change of the packs does with the banners.
+            banners.clear();
+        }
     }
 
     #[test]
