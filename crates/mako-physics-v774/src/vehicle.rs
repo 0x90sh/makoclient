@@ -25,7 +25,7 @@ pub const PLAYER_RIDING_OFFSET: f64 = 0.6;
 const BOAT_LOOK_LIMIT: f32 = 105.0;
 
 const GRAVITY: f64 = 0.04;
-const SMALLEST_PUSH: f64 = 0.0045000000000000005;
+pub(crate) const SMALLEST_PUSH: f64 = 0.0045000000000000005;
 const BUOYANCY: f64 = 0.04 / 0.65;
 const BUOYANCY_DAMPING: f64 = 0.75;
 /// What a slime block gives back of a fall to anything that is not alive.

@@ -753,6 +753,12 @@ impl FogUniform {
         }
     }
 
+    /// This fog for positions that are relative to the eye already (the hand's).
+    pub fn in_view_space(mut self) -> Self {
+        self.eye_start = [0.0, 0.0, 0.0, self.eye_start[3]];
+        self
+    }
+
     pub fn with_edge(mut self, [start, end]: [f32; 2]) -> Self {
         self.edge = [start, end, 1.0, 0.0];
         self
@@ -778,7 +784,8 @@ mod tests {
 
     /// Every shader that reads [`FogUniform`] has all four of its vectors, one after the other. A
     /// shader without the last would read whatever follows 16 bytes too early, and one that knows
-    /// only the first fog would take a start below zero for 1.8.9's exponential fog.
+    /// only the first fog would take a start below zero for 1.8.9's exponential fog. So does every
+    /// function that works out the first fog without the second.
     #[test]
     fn every_shader_knows_both_fogs() {
         fn shaders(dir: &std::path::Path, found: &mut Vec<(String, String)>) {
@@ -806,13 +813,25 @@ mod tests {
             };
             for at in (0..lines.len()).filter(|&at| field(at, "color_end")) {
                 readers += 1;
-                assert!(text.contains("edge.y"), "{path}: draws one fog only");
                 for (after, name) in ["eye_start", "hit", "edge"].into_iter().enumerate() {
                     assert!(field(at + 1 + after, name), "{path}: no {name}");
                 }
             }
         }
         assert!(readers >= 8, "{readers} shaders read the fog");
+        let mut functions = 0;
+        for (path, text) in &found {
+            for body in text.split("\nfn ").skip(1) {
+                let name = body.split('(').next().unwrap();
+                // How far away the first fog ends, or the share of that fog alone.
+                let first = body.contains("color_end.w") || body.contains("fog_factor(length");
+                if name != "fog_factor" && first {
+                    functions += 1;
+                    assert!(body.contains("edge."), "{path}: {name} draws one fog only");
+                }
+            }
+        }
+        assert!(functions >= 9, "{functions} functions work out the fog");
     }
 
     fn close(a: f32, b: f32) -> bool {

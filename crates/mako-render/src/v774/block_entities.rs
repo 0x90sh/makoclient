@@ -8,6 +8,8 @@
 //! block's vertical axis. Positions are in sixteenths of a block, texture
 //! coordinates in texture pixels.
 
+use std::sync::LazyLock;
+
 /// The side length of the entity textures the layouts below assume.
 pub const TEXTURE_SIZE: f32 = 64.0;
 
@@ -149,6 +151,13 @@ pub(super) fn turns_of(facing: &str) -> u8 {
         "east" => 3,
         _ => 0,
     }
+}
+
+fn facing_turns(properties: &[(Box<str>, Box<str>)]) -> u8 {
+    properties
+        .iter()
+        .find(|(name, _)| name.as_ref() == "facing")
+        .map_or(0, |(_, value)| turns_of(value))
 }
 
 fn turn_point(point: [f32; 3], turns: u8) -> [f32; 3] {
@@ -685,16 +694,45 @@ const SIGN_SCALE: f32 = 2.0 / 3.0;
 /// Where a wall sign's board starts above the block floor, in pixels.
 const WALL_SIGN_BOARD_Y: f32 = 4.0 + 1.0 / 3.0;
 
-/// The block's `rotation` (sixteenths of a turn from south, clockwise seen
-/// from above) in degrees.
-pub fn rotation_degrees(properties: &[(Box<str>, Box<str>)]) -> f32 {
-    let steps = properties
+/// The block's `rotation`: sixteenths of a turn from south, clockwise seen from above.
+fn rotation_steps(properties: &[(Box<str>, Box<str>)]) -> u8 {
+    properties
         .iter()
         .find(|(name, _)| name.as_ref() == "rotation")
         .and_then(|(_, value)| value.parse::<u8>().ok())
         .unwrap_or(0)
-        & 15;
-    -f32::from(steps) * 22.5
+        & 15
+}
+
+/// [`rotation_steps`] in degrees.
+pub fn rotation_degrees(properties: &[(Box<str>, Box<str>)]) -> f32 {
+    -f32::from(rotation_steps(properties)) * 22.5
+}
+
+const WALLS: [&str; 4] = ["south", "west", "north", "east"];
+/// The ways a head or a banner can stand: at one of four walls, or on the floor in one of sixteen
+/// turns.
+const STANDS: usize = WALLS.len() + 16;
+
+fn stand_of(wall: bool, properties: &[(Box<str>, Box<str>)]) -> usize {
+    if wall {
+        usize::from(facing_turns(properties))
+    } else {
+        WALLS.len() + usize::from(rotation_steps(properties))
+    }
+}
+
+type Property = (Box<str>, Box<str>);
+
+/// Whether a stand is at a wall, and the block property that gives it.
+fn stand_property(stand: usize) -> (bool, [Property; 1]) {
+    match WALLS.get(stand) {
+        Some(facing) => (true, [("facing".into(), (*facing).into())]),
+        None => {
+            let steps = (stand - WALLS.len()).to_string();
+            (false, [("rotation".into(), steps.into())])
+        }
+    }
 }
 
 fn sign_shape(wood: &str, kind: SignKind, properties: &[(Box<str>, Box<str>)]) -> Shape {
@@ -832,26 +870,31 @@ fn place(quads: Vec<ShapeQuad>, scale: f32, offset: [f32; 3]) -> Vec<ShapeQuad> 
     quads
         .into_iter()
         .map(|mut quad| {
-            quad.corners = quad.corners.map(|c| {
-                [
-                    c[0] * scale + offset[0],
-                    c[1] * scale + offset[1],
-                    c[2] * scale + offset[2],
-                ]
-            });
+            quad.corners = quad.corners.map(|c| place_point(c, scale, offset));
             quad
         })
         .collect()
+}
+
+fn place_point(point: [f32; 3], scale: f32, offset: [f32; 3]) -> [f32; 3] {
+    [
+        point[0] * scale + offset[0],
+        point[1] * scale + offset[1],
+        point[2] * scale + offset[2],
+    ]
+}
+
+/// Turns a point about the block's vertical axis.
+fn rotate_point(point: [f32; 3], sin: f32, cos: f32) -> [f32; 3] {
+    let (x, z) = (point[0] - 8.0, point[2] - 8.0);
+    [x * cos + z * sin + 8.0, point[1], -x * sin + z * cos + 8.0]
 }
 
 /// Turns a quad about the block's vertical axis by `degrees`; its shading
 /// direction becomes the nearest side.
 fn rotate(mut quad: ShapeQuad, degrees: f32) -> ShapeQuad {
     let (sin, cos) = degrees.to_radians().sin_cos();
-    quad.corners = quad.corners.map(|p| {
-        let (x, z) = (p[0] - 8.0, p[2] - 8.0);
-        [x * cos + z * sin + 8.0, p[1], -x * sin + z * cos + 8.0]
-    });
+    quad.corners = quad.corners.map(|p| rotate_point(p, sin, cos));
     let (nx, nz) = match quad.direction {
         EAST => (1.0, 0.0),
         WEST => (-1.0, 0.0),
@@ -938,7 +981,21 @@ pub const PLAYER_TILE: &str = "entity/player/wide/steve";
 /// pixel on every side, texture 32, 0) in block pixels with texture coordinates in pixels of the
 /// 64 by 64 skin.
 pub fn player_head_quads(skull: Skull, properties: &[(Box<str>, Box<str>)]) -> Vec<ShapeQuad> {
-    skull_quads(skull, properties, true).0
+    static HEADS: LazyLock<[Vec<ShapeQuad>; STANDS]> = LazyLock::new(|| {
+        std::array::from_fn(|stand| {
+            let (wall, property) = stand_property(stand);
+            let skull = Skull {
+                tile: PLAYER_TILE,
+                wall,
+                wide: false,
+            };
+            skull_quads(skull, &property, true).0
+        })
+    });
+    if skull.wide {
+        return skull_quads(skull, properties, true).0;
+    }
+    HEADS[stand_of(skull.wall, properties)].clone()
 }
 
 /// One box of the dragon head in model pixels (y down, front at minus z): corner, texture offset
@@ -1063,11 +1120,7 @@ pub fn dragon_head_quads(
 ) -> Vec<ShapeQuad> {
     let quads = worn_dragon_quads(jaw);
     if skull.wall {
-        let facing = properties
-            .iter()
-            .find(|(name, _)| name.as_ref() == "facing")
-            .map_or("south", |(_, value)| value.as_ref());
-        let turns = turns_of(facing);
+        let turns = facing_turns(properties);
         place(quads, 1.0, [0.0, 4.0, -4.0])
             .into_iter()
             .map(|q| turn(q, turns))
@@ -1130,11 +1183,7 @@ fn skull_quads(
 ) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
     let quads = worn_skull_quads(skull, hat);
     if skull.wall {
-        let facing = properties
-            .iter()
-            .find(|(name, _)| name.as_ref() == "facing")
-            .map_or("south", |(_, value)| value.as_ref());
-        let turns = turns_of(facing);
+        let turns = facing_turns(properties);
         let quads = place(quads, 1.0, [0.0, 4.0, -4.0])
             .into_iter()
             .map(|q| turn(q, turns))
@@ -1234,39 +1283,67 @@ pub fn banner_quads_waving(
     properties: &[(Box<str>, Box<str>)],
     wave: f32,
 ) -> Vec<ShapeQuad> {
+    static RESTING: LazyLock<[Vec<ShapeQuad>; STANDS]> = LazyLock::new(|| {
+        std::array::from_fn(|stand| {
+            let (wall, property) = stand_property(stand);
+            resting_banner(wall, &property)
+        })
+    });
+    static FLAG: LazyLock<Vec<ShapeQuad>> = LazyLock::new(banner_flag);
+    let mut quads = RESTING[stand_of(wall, properties)].clone();
+    if wave == 0.0 {
+        return quads;
+    }
+    let (sin, cos) = (wave * std::f32::consts::PI).sin_cos();
+    let turns = facing_turns(properties);
+    let (turn_sin, turn_cos) = rotation_degrees(properties).to_radians().sin_cos();
+    let flag = quads.len() - FLAG.len();
+    for (quad, model) in quads[flag..].iter_mut().zip(FLAG.iter()) {
+        quad.corners = model.corners.map(|[x, y, z]| {
+            let (down, ahead) = (y - 44.0, z - 1.0);
+            let leaning = [
+                x,
+                44.0 + down * cos - ahead * sin,
+                1.0 + ahead * cos + down * sin,
+            ];
+            let placed = place_point(leaning, SIGN_SCALE, banner_offset(wall));
+            if wall {
+                turn_point(placed, turns)
+            } else {
+                rotate_point(placed, turn_sin, turn_cos)
+            }
+        });
+    }
+    quads
+}
+
+fn banner_flag() -> Vec<ShapeQuad> {
+    entity_box([-10.0, 4.0, 1.0], 0.0, 0.0, 20.0, 40.0, 1.0)
+}
+
+const fn banner_offset(wall: bool) -> [f32; 3] {
+    if wall {
+        [8.0, WALL_BANNER_Y, WALL_BANNER_Z]
+    } else {
+        [8.0, 0.0, 8.0]
+    }
+}
+
+/// The pole of a standing banner, the bar and last the flag, hanging straight down.
+fn resting_banner(wall: bool, properties: &[(Box<str>, Box<str>)]) -> Vec<ShapeQuad> {
     let mut quads = Vec::new();
     if !wall {
         quads.extend(entity_box([-1.0, 0.0, -1.0], 44.0, 0.0, 2.0, 42.0, 2.0));
     }
     quads.extend(entity_box([-10.0, 42.0, -1.0], 0.0, 42.0, 20.0, 2.0, 2.0));
-    let flag = quads.len();
-    quads.extend(entity_box([-10.0, 4.0, 1.0], 0.0, 0.0, 20.0, 40.0, 1.0));
-    if wave != 0.0 {
-        let (sin, cos) = (wave * std::f32::consts::PI).sin_cos();
-        for quad in &mut quads[flag..] {
-            for corner in &mut quad.corners {
-                let down = corner[1] - 44.0;
-                corner[1] = 44.0 + down * cos - (corner[2] - 1.0) * sin;
-                corner[2] = 1.0 + (corner[2] - 1.0) * cos + down * sin;
-            }
-        }
-    }
+    quads.extend(banner_flag());
+    let placed = place(quads, SIGN_SCALE, banner_offset(wall)).into_iter();
     if wall {
-        let facing = properties
-            .iter()
-            .find(|(name, _)| name.as_ref() == "facing")
-            .map_or("south", |(_, value)| value.as_ref());
-        let turns = turns_of(facing);
-        place(quads, SIGN_SCALE, [8.0, WALL_BANNER_Y, WALL_BANNER_Z])
-            .into_iter()
-            .map(|q| turn(q, turns))
-            .collect()
+        let turns = facing_turns(properties);
+        placed.map(|q| turn(q, turns)).collect()
     } else {
         let angle = rotation_degrees(properties);
-        place(quads, SIGN_SCALE, [8.0, 0.0, 8.0])
-            .into_iter()
-            .map(|q| rotate(q, angle))
-            .collect()
+        placed.map(|q| rotate(q, angle)).collect()
     }
 }
 
@@ -1870,6 +1947,46 @@ mod tests {
         };
         assert!((lowest(a)[2] - lowest(b)[2]).abs() > 0.01);
         assert_eq!(still[..n - 6], leaning[..n - 6]);
+    }
+
+    #[test]
+    fn a_flag_waves_as_modelled_before_it_is_turned() {
+        let wave = -0.0181f32;
+        let (sin, cos) = (wave * std::f32::consts::PI).sin_cos();
+        for stand in 0..STANDS {
+            let (wall, property) = stand_property(stand);
+            assert_eq!(stand_of(wall, &property), stand);
+            let mut flag = banner_flag();
+            for corner in flag.iter_mut().flat_map(|quad| &mut quad.corners) {
+                let down = corner[1] - 44.0;
+                corner[1] = 44.0 + down * cos - (corner[2] - 1.0) * sin;
+                corner[2] = 1.0 + (corner[2] - 1.0) * cos + down * sin;
+            }
+            let placed = place(flag, SIGN_SCALE, banner_offset(wall)).into_iter();
+            let expected: Vec<ShapeQuad> = if wall {
+                placed.map(|q| turn(q, facing_turns(&property))).collect()
+            } else {
+                placed
+                    .map(|q| rotate(q, rotation_degrees(&property)))
+                    .collect()
+            };
+            let quads = banner_quads_waving(wall, &property, wave);
+            assert_eq!(quads[quads.len() - 6..], expected, "stand {stand}");
+        }
+    }
+
+    #[test]
+    fn a_player_head_is_the_skull_of_its_stand() {
+        for (name, wall) in [("player_head", false), ("player_wall_head", true)] {
+            let skull = skull_of(name).unwrap();
+            for stand in (0..STANDS).filter(|&stand| stand_property(stand).0 == wall) {
+                let (_, property) = stand_property(stand);
+                assert_eq!(
+                    player_head_quads(skull, &property),
+                    skull_quads(skull, &property, true).0
+                );
+            }
+        }
     }
 
     #[test]

@@ -311,10 +311,16 @@ pub struct FrameContext<'a> {
     pub blocks: &'a BlockRegistry,
     /// The world as loaded so far.
     pub world: &'a World,
+    /// The width of the interface in GUI pixels, as the last frame had it.
+    pub gui_width: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum GameInput {
+    /// F3 or a key that combines with it, down or up.
+    Debug(winit::keyboard::KeyCode, bool),
+    /// F5 went down.
+    Perspective,
     /// A number key, 0 for the 1 key.
     Hotbar(u8),
     /// Wheel notches, positive away from the user; fractions add up.
@@ -324,6 +330,7 @@ pub enum GameInput {
 }
 
 fn game_inputs(ui: &Value) -> Vec<GameInput> {
+    use winit::keyboard::KeyCode;
     let codes = |key: &str| {
         ui[key]
             .as_array()
@@ -335,6 +342,15 @@ fn game_inputs(ui: &Value) -> Vec<GameInput> {
         .filter_map(|code| u8::try_from(code - 49).ok().filter(|slot| *slot < 9))
         .map(GameInput::Hotbar)
         .collect();
+    for (key, pressed) in [("press", true), ("lift", false)] {
+        inputs.extend(codes(key).filter_map(|code| match code {
+            66 => Some(GameInput::Debug(KeyCode::KeyB, pressed)),
+            71 => Some(GameInput::Debug(KeyCode::KeyG, pressed)),
+            292 => Some(GameInput::Debug(KeyCode::F3, pressed)),
+            294 if pressed => Some(GameInput::Perspective),
+            _ => None,
+        }));
+    }
     inputs.extend(ui["wheel"].as_f64().map(GameInput::Wheel));
     if codes("buttons_press").any(|button| button == 2) {
         inputs.push(GameInput::Middle);
@@ -2118,7 +2134,7 @@ impl Shots {
                 .append(&mut self.events[self.next_event - 1].dropped);
             frame.screenshot_message = self.events[self.next_event - 1].screenshot_message.take();
             let centered = self.events[self.next_event - 1].centered;
-            let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;
+            let middle = ctx.gui_width / 2.0;
             frame.close_inventory |= self.events[self.next_event - 1].close;
             frame.close_screens |= self.events[self.next_event - 1].close_screens;
             // An open book pushes a 176x166 window 77 to the right.
@@ -3829,11 +3845,28 @@ impl Shots {
                     block_particles: vec![debris(ID_POOF, 0.5), debris(ID_SMOKE, 1.0)],
                 })));
             }
-            // `particle minecraft:falling_dust{block_state:"<block>"} x y z dx dy dz speed count`.
-            ("particle", kind) if kind.starts_with("minecraft:falling_dust{") => {
-                let block = kind.split('"').nth(1).unwrap_or_default();
-                let state = Self::state_id(blocks, block)
-                    .with_context(|| format!("dust needs a known block: {kind}"))?;
+            // `particle minecraft:falling_dust{block_state:"<block>"} x y z dx dy dz speed count`, or
+            // `minecraft:item{item:"<item>"}`.
+            ("particle", kind)
+                if kind.starts_with("minecraft:falling_dust{")
+                    || kind.starts_with("minecraft:item{") =>
+            {
+                let name = kind.split('"').nth(1).unwrap_or_default();
+                let particle = if kind.starts_with("minecraft:item{") {
+                    let stack = Self::item_slot(items, name, 1)
+                        .with_context(|| format!("crumbs need a known item: {kind}"))?;
+                    Particle {
+                        id: crate::v774_more_particles::ID_ITEM,
+                        data: ParticleData::Item(Box::new(stack)),
+                    }
+                } else {
+                    let state = Self::state_id(blocks, name)
+                        .with_context(|| format!("dust needs a known block: {kind}"))?;
+                    Particle {
+                        id: crate::v774_more_particles::ID_FALLING_DUST,
+                        data: ParticleData::BlockState(state as i32),
+                    }
+                };
                 let number = |i: usize| word(i).parse::<f64>().unwrap_or(0.0);
                 out.push(PlayEvent::LevelParticles(Box::new(
                     play_cb::LevelParticles {
@@ -3843,10 +3876,7 @@ impl Shots {
                         offset: [number(5), number(6), number(7)].map(|v| v as f32),
                         speed: number(8) as f32,
                         count: number(9) as i32,
-                        particle: Particle {
-                            id: crate::v774_more_particles::ID_FALLING_DUST,
-                            data: ParticleData::BlockState(state as i32),
-                        },
+                        particle,
                     },
                 )));
             }
@@ -4014,18 +4044,27 @@ impl Shots {
                 let value = match (index, word(3)) {
                     (_, "true") => EntityDataValue::Boolean(true),
                     (_, "false") => EntityDataValue::Boolean(false),
-                    // The flags of every entity, of a living one and of a mob.
-                    (0 | 8 | 15, value) => EntityDataValue::Byte(value.parse()?),
+                    // The flags of every entity, of a living one, of a mob and of a vex.
+                    (0 | 8 | 15 | 16, value) => EntityDataValue::Byte(value.parse()?),
                     (_, value) => EntityDataValue::Int(value.parse()?),
                 };
-                for (id, .., tags) in &self.summoned {
+                for (id, _, kind, tags) in &self.summoned {
                     if tags.iter().any(|t| t == tag) {
+                        let value = match &value {
+                            // A horse's own flags.
+                            EntityDataValue::Int(flags)
+                                if index == 17
+                                    && ["horse", "donkey", "mule"]
+                                        .iter()
+                                        .any(|name| kind.ends_with(name)) =>
+                            {
+                                EntityDataValue::Byte(*flags as i8)
+                            }
+                            other => other.clone(),
+                        };
                         out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
                             entity_id: *id,
-                            entries: vec![EntityDataEntry {
-                                index,
-                                value: value.clone(),
-                            }],
+                            entries: vec![EntityDataEntry { index, value }],
                         }));
                     }
                 }
@@ -4715,6 +4754,12 @@ impl Shots {
             }
             // The death screen never shows with an immediate respawn.
             ("gamerule", "minecraft:immediate_respawn") => {}
+            ("gamerule", "reduced_debug_info") => {
+                out.push(PlayEvent::EntityEvent(entity_cb::EntityEvent {
+                    entity_id,
+                    status: if word(2) == "true" { 22 } else { 23 },
+                }));
+            }
             ("bossbar", _) => self.bossbar(line, &words, &mut out)?,
             ("scoreboard", _) => self.scoreboard(line, &words, entity_id, &mut out)?,
             ("team", _) => self.team(line, &words, &mut out)?,
@@ -5082,8 +5127,10 @@ impl Shots {
                         )),
                     });
                 }
-                if raw_type == "minecraft:item"
-                    && let Some(at) = line.find("Item:{id:\"")
+                if matches!(
+                    raw_type,
+                    "minecraft:item" | "minecraft:splash_potion" | "minecraft:lingering_potion"
+                ) && let Some(at) = line.find("Item:{id:\"")
                 {
                     let from = at + 10;
                     let name = line[from..].split('"').next().unwrap_or("");

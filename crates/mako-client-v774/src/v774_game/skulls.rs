@@ -6,13 +6,13 @@
 //! profile, the head wears Steve. The shape (head box and hat layer) comes from
 //! `mako_render::v774::block_entities::player_head_quads`.
 
-use glam::Vec3;
+use glam::{IVec3, Vec3};
 use mako_protocol::skull::skin_url;
 use mako_protocol::v774::nbt::Nbt;
 use mako_render::v774::block_entities::{
-    DRAGON_TEXTURE, DRAGON_TILE, PLAYER_TILE, dragon_head_quads, player_head_quads, skull_of,
+    DRAGON_TEXTURE, DRAGON_TILE, dragon_head_quads, player_head_quads, skull_of,
 };
-use mako_render::v774::{EntityMeshV774, MobQuad};
+use mako_render::v774::{EntityMeshV774, MobQuad, StillBlock};
 use mako_world_v774::{BlockRegistry, World};
 use rustc_hash::FxHashMap;
 
@@ -20,8 +20,8 @@ use super::entities::{
     EntitiesV774Client, default_skin_index, default_skin_index_of, default_skin_slot, dragon_slot,
     steve_slot,
 };
+use super::near::{Kind, NearBlocks};
 
-const RANGE: f64 = 64.0;
 const TEXTURE: f32 = 64.0;
 const MAX_VALUES: usize = 256;
 /// The jaw angle is `(sin((t - 1) * 0.2 pi) + 1) * 0.2` radians, time `t` in game ticks.
@@ -80,43 +80,32 @@ impl Skulls {
         self.urls.get(value)?.as_deref()
     }
 
-    /// Adds the player and dragon heads near `eye` to `mesh`; `ticks` is the game time in ticks
+    /// Adds the player and dragon heads of `near` to `mesh`; `ticks` is the game time in ticks
     /// (a powered dragon head's jaw moves with it).
     pub fn fill(
         &mut self,
         world: &World,
         registry: &BlockRegistry,
-        eye: [f64; 3],
+        near: &NearBlocks,
         ticks: f64,
         entities: &mut EntitiesV774Client,
         mesh: &mut EntityMeshV774,
     ) {
         let origin = mesh.origin();
-        for (pos, entry) in world.block_entities_near(eye[0], eye[2], RANGE) {
-            let Some(state) = world.block(pos[0], pos[1], pos[2]) else {
-                continue;
-            };
+        for (pos, state) in near.of(Kind::Head) {
             let (Some(block), Some(info)) = (registry.block(state), registry.state(state)) else {
                 continue;
             };
-            let Some(skull) = skull_of(&block.short_name)
-                .filter(|s| s.tile == PLAYER_TILE || s.tile == DRAGON_TILE)
-            else {
+            let Some(skull) = skull_of(&block.short_name) else {
                 continue;
             };
             let dragon = skull.tile == DRAGON_TILE;
-            let (dx, dy, dz) = (
-                f64::from(pos[0]) + 0.5 - eye[0],
-                f64::from(pos[1]) + 0.5 - eye[1],
-                f64::from(pos[2]) + 0.5 - eye[2],
-            );
-            if dx * dx + dy * dy + dz * dz > RANGE * RANGE {
-                continue;
-            }
+            let data = world
+                .block_entity(pos[0], pos[1], pos[2])
+                .and_then(|entry| entry.data.as_ref());
             let slot = if dragon {
                 dragon_slot()
             } else {
-                let data = entry.data.as_ref();
                 // The texture a profile names comes before the skin it carries (oracle run
                 // 52172422578, `heads_both`).
                 data.and_then(named_skin)
@@ -128,34 +117,46 @@ impl Skulls {
                     .or_else(|| data.and_then(skin_of_id).map(default_skin_slot))
                     .unwrap_or_else(steve_slot)
             };
-            let corner = Vec3::new(
-                (pos[0] - origin.x) as f32,
-                (pos[1] - origin.y) as f32,
-                (pos[2] - origin.z) as f32,
-            );
-            self.quads.clear();
-            let (texture, quads) = if dragon {
-                let powered = info
+            let powered = dragon
+                && info
                     .properties
                     .iter()
                     .any(|(name, value)| name.as_ref() == "powered" && value.as_ref() == "true");
-                let jaw = jaw_angle(powered, ticks);
-                (
-                    DRAGON_TEXTURE,
-                    dragon_head_quads(skull, &info.properties, jaw),
-                )
-            } else {
-                (TEXTURE, player_head_quads(skull, &info.properties))
+            let texture = if dragon { DRAGON_TEXTURE } else { TEXTURE };
+            let make = |corner: Vec3, out: &mut Vec<MobQuad>| {
+                let quads = if dragon {
+                    dragon_head_quads(skull, &info.properties, jaw_angle(powered, ticks))
+                } else {
+                    player_head_quads(skull, &info.properties)
+                };
+                out.extend(
+                    quads
+                        .iter()
+                        .map(|q| mob_quad(q.corners, q.uvs, corner, texture)),
+                );
             };
-            self.quads.extend(
-                quads
-                    .iter()
-                    .map(|q| mob_quad(q.corners, q.uvs, corner, texture)),
-            );
             let sky = world.sky_light(pos[0], pos[1], pos[2]).unwrap_or(15);
             let block_light = world.block_light(pos[0], pos[1], pos[2]).unwrap_or(0);
-            let size = texture as u32;
-            mesh.push_in_cell(&self.quads, slot, [size, size], [sky, block_light]);
+            let light = [sky, block_light];
+            let tex_size = [texture as u32; 2];
+            if powered {
+                self.quads.clear();
+                make((IVec3::from(pos) - origin).as_vec3(), &mut self.quads);
+                mesh.push_in_cell(&self.quads, slot, tex_size, light);
+            } else {
+                // The light of `push_in_cell`, by value: other light makes the head anew.
+                let (brightness, tint) = entities.light_levels(sky, block_light);
+                let block = StillBlock {
+                    at: IVec3::from(pos),
+                    shape: state,
+                    slot,
+                    tex_size,
+                    brightness,
+                };
+                mesh.set_light_tint(Some(tint));
+                mesh.push_still(block, |quads| make(Vec3::ZERO, quads));
+                mesh.set_light_tint(None);
+            }
         }
     }
 }

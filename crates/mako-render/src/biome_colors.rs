@@ -318,13 +318,32 @@ impl BiomeColors {
         for dz in -1..=1 {
             for dx in -1..=1 {
                 let (cx, cz) = (x + dx, z + dz);
-                let color = self.color_at(kind, biome_at(cx, cz), y, self.column_noise(cx, cz));
+                let biome = biome_at(cx, cz);
+                let color = self.color_at(kind, biome, y, self.noise_for(kind, biome, cx, y, cz));
                 for (total, channel) in sum.iter_mut().zip(color) {
                     *total += u32::from(channel);
                 }
             }
         }
         sum.map(|total| (total / 9) as u8)
+    }
+
+    /// Only the noise `color_at` reads for this column; the rest stays zero.
+    fn noise_for(&self, kind: Kind, biome: u8, x: i32, y: i32, z: i32) -> ColumnNoise {
+        let fixed = kind == Kind::Water || MESA.contains(&biome);
+        let swamp = SWAMP.contains(&biome);
+        ColumnNoise {
+            swamp: if !fixed && swamp && kind == Kind::Grass {
+                self.swamp_noise(x, z)
+            } else {
+                0.0
+            },
+            temperature: if !fixed && !swamp && y > COOLING_START {
+                self.temperature_noise_at(x, z)
+            } else {
+                0.0
+            },
+        }
     }
 
     pub fn color_at(&self, kind: Kind, biome: u8, y: i32, noise: ColumnNoise) -> [u8; 3] {
@@ -428,6 +447,22 @@ mod tests {
         for channel in 0..3 {
             let expected = (3 * u32::from(desert[channel]) + 6 * u32::from(plains[channel])) / 9;
             assert_eq!(u32::from(mixed[channel]), expected);
+        }
+    }
+
+    #[test]
+    fn blending_with_only_the_needed_noise_gives_the_same_colours() {
+        let c = colors();
+        for biome in [1, 6, 29, 37] {
+            for kind in [Kind::Grass, Kind::Foliage, Kind::Water] {
+                for y in [62, 130] {
+                    for (x, z) in [(0, 0), (71, -33)] {
+                        let full = c.color_at(kind, biome, y, c.column_noise(x, z));
+                        let lazy = c.color_at(kind, biome, y, c.noise_for(kind, biome, x, y, z));
+                        assert_eq!(full, lazy);
+                    }
+                }
+            }
         }
     }
 

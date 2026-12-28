@@ -200,6 +200,9 @@ pub struct ThreadSummary {
 
 fn thread_summaries() -> Vec<ThreadSummary> {
     use mako_sysmem::threads::{FrameThread, usage};
+    if let Some(line) = mako_sysmem::cache_groups::report() {
+        eprintln!("{line}");
+    }
     FrameThread::ALL
         .into_iter()
         .map(|thread| {

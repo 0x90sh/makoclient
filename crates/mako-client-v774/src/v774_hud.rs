@@ -15,7 +15,7 @@ pub mod item_bars;
 pub use item_bars::ItemBar;
 
 use crate::v774_chat::{FlatSpan, spans_width};
-use crate::v774_containers::{ContainerTextures, Sprite as ContainerSprite};
+use crate::v774_containers::{ContainerTextures, Sprite as ContainerSprite, digits};
 use crate::v774_player::{LocalPlayer, MAX_AIR_SUPPLY};
 use crate::v774_server_hud::{draw_spans, team_rgb};
 use crate::v774_spectator_menu::{Entry, Member, Menu, SLOTS};
@@ -47,17 +47,18 @@ fn level_number(ui: &mut Ui, width: f32, height: f32, level: i32) {
     if level <= 0 {
         return;
     }
-    let text = level.to_string();
-    let advance = ui.text_width(&text, COUNT_SIZE, Weight::Regular);
+    let mut buf = [0u8; 12];
+    let text = digits(level, &mut buf);
+    let advance = ui.text_width(text, COUNT_SIZE, Weight::Regular);
     let [tx, ty] = level_origin(width, height, advance);
     // A black outline one pixel to each side, no drop shadow.
     for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
-        ui.text(tx + dx, ty + dy, &text, COUNT_SIZE, Weight::Regular, rgb(0));
+        ui.text(tx + dx, ty + dy, text, COUNT_SIZE, Weight::Regular, rgb(0));
     }
     ui.text(
         tx,
         ty,
-        &text,
+        text,
         COUNT_SIZE,
         Weight::Regular,
         rgb(XP_LEVEL_GREEN),
@@ -130,8 +131,8 @@ const COUNT_RIGHT: f32 = 17.0;
 const COUNT_CENTER_Y: f32 = 12.5;
 const COUNT_SHADOW: u32 = 0x3f3f3f;
 /// Where the inventory's player stands (its feet) and where it looks, in panel pixels.
-pub const INV_PREVIEW_FEET: (f32, f32) = (50.5, 71.0);
-pub const INV_PREVIEW_LOOK: (f32, f32) = (51.0, 25.0);
+pub const INV_PREVIEW_FEET: (f32, f32) = (50.5, 71.8);
+pub const INV_PREVIEW_LOOK: (f32, f32) = (51.0, 42.0);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlotIcon {
     pub rgb: u32,
@@ -576,7 +577,8 @@ pub fn draw_stack(ui: &mut Ui, x: f32, y: f32, icon: SlotIcon) {
     }
     item_bars::draw(ui, x, y, &icon);
     if icon.count > 1 {
-        draw_count(ui, x, y, &icon.count.to_string(), 1.0);
+        let mut buf = [0u8; 12];
+        draw_count(ui, x, y, digits(icon.count, &mut buf), 1.0);
     }
 }
 
