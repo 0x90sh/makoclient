@@ -1,4 +1,5 @@
-//! The world border as a wall (`1.21.11-border`, `-border-more` and `-border-rule`).
+//! The world border as a wall (`1.21.11-border`, `-border-more`, `-border-rule` and
+//! `-border-side`).
 
 use crate::aabb::Aabb;
 use crate::collision::{BlockPhysics, CollisionWorld, FluidState, WorldCollider};
@@ -19,7 +20,8 @@ impl<W: CollisionWorld> CollisionWorld for WithBorder<'_, W> {
     /// (`outside_corner`). Who sticks in a box walks through it, as with any block.
     ///
     /// There is no wall for a body whose middle is farther outside than the longer side of the
-    /// space its move takes up, or than a block if that is less (`pose_scale_*`, `cross_*`).
+    /// space its move takes up, or than a block if that is less (`pose_scale_*`, `cross_*`). How far
+    /// it falls does not count (`fall_cross_0`).
     fn border_walls(&self, body: &Aabb, motion: [f64; 3], out: &mut Vec<Aabb>) {
         self.world.border_walls(body, motion, out);
         let [min_x, min_z, max_x, max_z] = self.edges;
