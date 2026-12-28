@@ -193,8 +193,10 @@ const SHULKER_BASE: [Cube; 1] = [c([0.0, 28.0], [-8.0, -8.0, -8.0], [16.0, 8.0, 
 const SHULKER_HEAD: [Cube; 1] = [c([0.0, 52.0], [-3.0, 0.0, -3.0], [6.0, 6.0, 6.0])];
 
 static SHULKER_PARTS: [PPart; 3] = [
-    pp("base", &SHULKER_BASE, [0.0, 24.0, 0.0]),
+    // Lid and base share their planes where they overlap, and what is drawn last stays: the base, as in
+    // the real client.
     pp("lid", &SHULKER_LID, [0.0, 24.0, 0.0]),
+    pp("base", &SHULKER_BASE, [0.0, 24.0, 0.0]),
     pp("head", &SHULKER_HEAD, [0.0, 12.0, 0.0]).look(),
 ];
 
