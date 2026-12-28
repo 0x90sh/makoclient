@@ -1,0 +1,764 @@
+{
+ "name": "f1_rgss",
+ "loose": true,
+ "shot_after_frame": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "options": {
+  "textureFiltering": 1
+ },
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -35,
+    3,
+    -4
+   ],
+   "to": [
+    -26,
+    3,
+    60
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -25,
+    3,
+    -4
+   ],
+   "to": [
+    -16,
+    3,
+    60
+   ],
+   "state": "minecraft:orange_concrete"
+  },
+  {
+   "from": [
+    -15,
+    3,
+    -4
+   ],
+   "to": [
+    -6,
+    3,
+    60
+   ],
+   "state": "minecraft:magenta_concrete"
+  },
+  {
+   "from": [
+    -5,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    60
+   ],
+   "state": "minecraft:light_blue_concrete"
+  },
+  {
+   "from": [
+    5,
+    3,
+    -4
+   ],
+   "to": [
+    14,
+    3,
+    60
+   ],
+   "state": "minecraft:yellow_concrete"
+  },
+  {
+   "from": [
+    15,
+    3,
+    -4
+   ],
+   "to": [
+    24,
+    3,
+    60
+   ],
+   "state": "minecraft:copper_grate"
+  },
+  {
+   "from": [
+    25,
+    3,
+    -4
+   ],
+   "to": [
+    34,
+    3,
+    60
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -30,
+    9,
+    -3
+   ],
+   "to": [
+    -30,
+    9,
+    -3
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    -20,
+    9,
+    -3
+   ],
+   "to": [
+    -20,
+    9,
+    -3
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    -10,
+    9,
+    -3
+   ],
+   "to": [
+    -10,
+    9,
+    -3
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    0,
+    9,
+    -3
+   ],
+   "to": [
+    0,
+    9,
+    -3
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    10,
+    9,
+    -3
+   ],
+   "to": [
+    10,
+    9,
+    -3
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    20,
+    9,
+    -3
+   ],
+   "to": [
+    20,
+    9,
+    -3
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    30,
+    9,
+    -3
+   ],
+   "to": [
+    30,
+    9,
+    -3
+   ],
+   "state": "minecraft:barrier"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp @p -29.5 4 -1.5 0 12"
+   ]
+  },
+  {
+   "tick": 152,
+   "commands": [
+    "tp @p -29.5 4 -1.5 35 20"
+   ]
+  },
+  {
+   "tick": 164,
+   "commands": [
+    "tp @p -29.5 10 -2.5 0 35"
+   ]
+  },
+  {
+   "tick": 176,
+   "commands": [
+    "tp @p -29.5 10 -2.5 45 50"
+   ]
+  },
+  {
+   "tick": 188,
+   "commands": [
+    "tp @p -19.5 4 -1.5 0 12"
+   ]
+  },
+  {
+   "tick": 200,
+   "commands": [
+    "tp @p -19.5 4 -1.5 35 20"
+   ]
+  },
+  {
+   "tick": 212,
+   "commands": [
+    "tp @p -19.5 10 -2.5 0 35"
+   ]
+  },
+  {
+   "tick": 224,
+   "commands": [
+    "tp @p -19.5 10 -2.5 45 50"
+   ]
+  },
+  {
+   "tick": 236,
+   "commands": [
+    "tp @p -9.5 4 -1.5 0 12"
+   ]
+  },
+  {
+   "tick": 248,
+   "commands": [
+    "tp @p -9.5 4 -1.5 35 20"
+   ]
+  },
+  {
+   "tick": 260,
+   "commands": [
+    "tp @p -9.5 10 -2.5 0 35"
+   ]
+  },
+  {
+   "tick": 272,
+   "commands": [
+    "tp @p -9.5 10 -2.5 45 50"
+   ]
+  },
+  {
+   "tick": 284,
+   "commands": [
+    "tp @p 0.5 4 -1.5 0 12"
+   ]
+  },
+  {
+   "tick": 296,
+   "commands": [
+    "tp @p 0.5 4 -1.5 35 20"
+   ]
+  },
+  {
+   "tick": 308,
+   "commands": [
+    "tp @p 0.5 10 -2.5 0 35"
+   ]
+  },
+  {
+   "tick": 320,
+   "commands": [
+    "tp @p 0.5 10 -2.5 45 50"
+   ]
+  },
+  {
+   "tick": 332,
+   "commands": [
+    "tp @p 10.5 4 -1.5 0 12"
+   ]
+  },
+  {
+   "tick": 344,
+   "commands": [
+    "tp @p 10.5 4 -1.5 35 20"
+   ]
+  },
+  {
+   "tick": 356,
+   "commands": [
+    "tp @p 10.5 10 -2.5 0 35"
+   ]
+  },
+  {
+   "tick": 368,
+   "commands": [
+    "tp @p 10.5 10 -2.5 45 50"
+   ]
+  },
+  {
+   "tick": 380,
+   "commands": [
+    "tp @p 20.5 4 -1.5 0 12"
+   ]
+  },
+  {
+   "tick": 392,
+   "commands": [
+    "tp @p 20.5 4 -1.5 35 20"
+   ]
+  },
+  {
+   "tick": 404,
+   "commands": [
+    "tp @p 20.5 10 -2.5 0 35"
+   ]
+  },
+  {
+   "tick": 416,
+   "commands": [
+    "tp @p 20.5 10 -2.5 45 50"
+   ]
+  },
+  {
+   "tick": 428,
+   "commands": [
+    "tp @p 30.5 4 -1.5 0 12"
+   ]
+  },
+  {
+   "tick": 440,
+   "commands": [
+    "tp @p 30.5 4 -1.5 35 20"
+   ]
+  },
+  {
+   "tick": 452,
+   "commands": [
+    "tp @p 30.5 10 -2.5 0 35"
+   ]
+  },
+  {
+   "tick": 464,
+   "commands": [
+    "tp @p 30.5 10 -2.5 45 50"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 140,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "f1": true
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0,
+   "screenshot": "0n"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 35.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 35.0,
+   "pitch": 20.0,
+   "screenshot": "0s"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0,
+   "screenshot": "0h"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 50.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 50.0,
+   "screenshot": "0d"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0,
+   "screenshot": "1n"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 35.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 35.0,
+   "pitch": 20.0,
+   "screenshot": "1s"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0,
+   "screenshot": "1h"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 50.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 50.0,
+   "screenshot": "1d"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0,
+   "screenshot": "2n"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 35.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 35.0,
+   "pitch": 20.0,
+   "screenshot": "2s"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0,
+   "screenshot": "2h"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 50.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 50.0,
+   "screenshot": "2d"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0,
+   "screenshot": "3n"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 35.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 35.0,
+   "pitch": 20.0,
+   "screenshot": "3s"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0,
+   "screenshot": "3h"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 50.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 50.0,
+   "screenshot": "3d"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0,
+   "screenshot": "4n"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 35.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 35.0,
+   "pitch": 20.0,
+   "screenshot": "4s"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0,
+   "screenshot": "4h"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 50.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 50.0,
+   "screenshot": "4d"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0,
+   "screenshot": "5n"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 35.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 35.0,
+   "pitch": 20.0,
+   "screenshot": "5s"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0,
+   "screenshot": "5h"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 50.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 50.0,
+   "screenshot": "5d"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 12.0,
+   "screenshot": "6n"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 35.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 35.0,
+   "pitch": 20.0,
+   "screenshot": "6s"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0,
+   "screenshot": "6h"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 50.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 50.0,
+   "screenshot": "6d"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ]
+}
