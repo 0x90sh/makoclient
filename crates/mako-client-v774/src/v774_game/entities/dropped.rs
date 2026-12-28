@@ -1484,8 +1484,10 @@ mod tests {
 
     #[test]
     fn a_change_of_packs_forgets_every_model() {
-        let mut items = DroppedItems::default();
-        items.frame = 1;
+        let mut items = DroppedItems {
+            frame: 1,
+            ..Default::default()
+        };
         items.ensure("minecraft:apple", &mut |_| Bake::done(Some(fine(32))));
         items.ensure("minecraft:bread", &mut |_| Bake::Ordered);
         items.forget();
