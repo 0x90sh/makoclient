@@ -35,6 +35,8 @@ pub const ITEM_DATA_INDEX: u8 = 8;
 /// Equipment slots of Set Equipment: the main hand and the off hand.
 pub const MAIN_HAND: u8 = 0;
 pub const OFF_HAND: u8 = 1;
+/// The display of an item worn on the head, as an item display numbers it.
+pub const ON_THE_HEAD: u8 = 5;
 
 /// Models kept, more than there is room to show at once.
 const MAX_BAKED: usize = 1024;
@@ -1215,7 +1217,7 @@ impl DroppedItems {
         let display = match context {
             1 | 2 => &sprite.model.third_person,
             3 | 4 => &sprite.model.first_person,
-            5 => &sprite.model.head,
+            ON_THE_HEAD => &sprite.model.head,
             6 => &special.gui,
             7 => &special.ground,
             8 => &special.fixed,
@@ -1225,9 +1227,8 @@ impl DroppedItems {
         Some(pose * display_matrix(display))
     }
 
-    /// Draws an item worn in the head slot of a part with the model matrix `head`: down a
-    /// quarter block, turned round, shrunk to 0.625 and flipped, then the item model's `head`
-    /// display transform. Measured on the real client (run 50586022973, `worn_close-b`): a
+    /// Draws an item worn in the head slot of a part with the model matrix `head`: in its
+    /// [`worn_frame`], with the item model's `head` display transform. Measured on the real client (run 50586022973, `worn_close-b`): a
     /// carved pumpkin on a husk's head is 86 px wide and high, ours 86 by 85, where the husk's
     /// 8-unit head is 66 px: 16 pixels times 0.625 is 10 units, good to about 1.2 % (1 px of 86).
     ///
@@ -1249,11 +1250,7 @@ impl DroppedItems {
             return;
         };
         let sprite = &item.sprite;
-        let matrix = head
-            * Mat4::from_translation(Vec3::new(aside, -0.25, 0.0))
-            * Mat4::from_rotation_y(std::f32::consts::PI)
-            * Mat4::from_scale(Vec3::new(0.625, -0.625, -0.625))
-            * display_matrix(&sprite.model.head);
+        let matrix = worn_frame(head, aside) * display_matrix(&sprite.model.head);
         self.quads.clear();
         push_quads(baked, item, matrix, Sides::Both, None, &mut self.quads);
         push_item(&self.quads, sprite, colour, slot, brightness, mesh);
@@ -1388,6 +1385,15 @@ fn push_seen_quads(
             translucent: false,
         });
     }
+}
+
+/// Where an item in the head slot of a part with the model matrix `head` is, `aside` blocks off the
+/// middle and without its display transform: down a quarter block, turned round, shrunk to 0.625
+/// and flipped.
+pub fn worn_frame(head: Mat4, aside: f32) -> Mat4 {
+    head * Mat4::from_translation(Vec3::new(aside, -0.25, 0.0))
+        * Mat4::from_rotation_y(std::f32::consts::PI)
+        * Mat4::from_scale(Vec3::new(0.625, -0.625, -0.625))
 }
 
 /// Where a held item sits against the arm matrix `arm`: out in front of the hand with the

@@ -1174,6 +1174,10 @@ static LEGS_CUBES: [(&str, Cube); 3] = [
             .flip(),
     ),
 ];
+/// How much higher the legs of leggings and boots are on an armor stand, in pixels of the model: 3
+/// pixels in the pictures of the smithing table's stand (oracle run 52323705634, `st20` and `st21`),
+/// where a pixel of the model is 2.8 high.
+const STAND_LEG_LIFT: f32 = 1.0;
 static FEET_CUBES: [(&str, Cube); 2] = [
     (
         "right_leg",
@@ -2327,6 +2331,9 @@ impl MobModel {
             };
             let mut cube = *cube;
             cube.inflate += grow;
+            if self.name == "minecraft:armor_stand" && name.ends_with("_leg") {
+                cube.origin[1] -= STAND_LEG_LIFT;
+            }
             push_cube(out, mats[index], &cube, inv, name, false, false);
         }
         true

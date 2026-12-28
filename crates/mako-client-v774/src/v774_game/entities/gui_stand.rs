@@ -26,7 +26,7 @@ const NAME: &str = "minecraft:armor_stand";
 const STAND_FLAGS: u8 = 15;
 const ARMS_NO_PLATE: i8 = 0x04 | 0x08;
 /// Its number in a store of its own; the world has none below zero.
-const ID: i32 = i32::MIN;
+pub const ID: i32 = i32::MIN;
 
 pub struct GuiStand {
     result: Slot,

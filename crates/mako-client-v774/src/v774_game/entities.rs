@@ -2276,7 +2276,7 @@ impl EntitiesV774Client {
         for (slot, stack) in stand.into_iter().flatten() {
             let drawn = |name: &str| match *slot {
                 dropped::OFF_HAND => true,
-                worn_head::HEAD => worn_head::is_item_head(name),
+                worn_head::HEAD => !name.ends_with("_helmet"),
                 _ => false,
             };
             if let Some(name) = item_look(world, stack).filter(|name| drawn(name)) {
@@ -2731,6 +2731,16 @@ impl EntitiesV774Client {
             }
             return;
         };
+        // On the stand of a smithing table a skull is a small item like any other, turned round
+        // (oracle run 52323705634, `st24` to `st26`).
+        if entity.id == gui_stand::ID {
+            let frame = dropped::worn_frame(matrix, 0.0);
+            let context = dropped::ON_THE_HEAD;
+            if let Some(placed) = self.dropped.skull_displayed(item, context, frame) {
+                self.draw_skull_item(kind, placed, entity.uuid, Some(stack), brightness, mesh);
+            }
+            return;
+        }
         let Some((slot, tex)) = self.skull_cell(kind, entity.uuid, Some(stack)) else {
             return;
         };
