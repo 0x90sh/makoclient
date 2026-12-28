@@ -1,0 +1,32 @@
+{
+ "name": "01_nether",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "spectator": true,
+ "cleanup": ["effect clear @p", "time set 6000", "weather clear 1000000", "kill @e[type=!minecraft:player]"],
+ "start": {"x": 400.5, "y": 212.5, "z": -1.5, "yaw": 0.0, "pitch": 5.0},
+ "blocks": [
+  {"from": [391, 211, -3], "to": [409, 211, 8], "state": "minecraft:black_concrete"},
+  {"from": [391, 217, -3], "to": [409, 217, 8], "state": "minecraft:black_concrete"},
+  {"from": [391, 212, 8], "to": [409, 216, 8], "state": "minecraft:black_concrete"},
+  {"from": [391, 212, -3], "to": [409, 216, -3], "state": "minecraft:black_concrete"},
+  {"from": [409, 212, -3], "to": [409, 216, 8], "state": "minecraft:black_concrete"},
+  {"from": [391, 212, -3], "to": [391, 216, 8], "state": "minecraft:black_concrete"},
+  {"from": [392, 212, -2], "to": [392, 216, 7], "state": "minecraft:light[level=15]"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["time set 6000", "weather clear 1000000"]},
+  {"tick": 200, "commands": ["execute in minecraft:the_nether run summon minecraft:experience_orb 391.5 212.0 6.5 {Value:100,Age:0s,NoGravity:1b}", "execute in minecraft:the_nether run summon minecraft:experience_orb 392.5 212.0 6.5 {Value:100,Age:0s,NoGravity:1b}", "execute in minecraft:the_nether run summon minecraft:experience_orb 393.5 212.0 6.5 {Value:100,Age:0s,NoGravity:1b}", "execute in minecraft:the_nether run summon minecraft:experience_orb 394.5 212.0 6.5 {Value:100,Age:0s,NoGravity:1b}", "execute in minecraft:the_nether run summon minecraft:experience_orb 395.5 212.0 6.5 {Value:100,Age:0s,NoGravity:1b}", "execute in minecraft:the_nether run summon minecraft:experience_orb 396.5 212.0 6.5 {Value:100,Age:0s,NoGravity:1b}", "execute in minecraft:the_nether run summon minecraft:experience_orb 397.5 212.0 6.5 {Value:100,Age:0s,NoGravity:1b}", "execute in minecraft:the_nether run summon minecraft:experience_orb 398.5 212.0 6.5 {Value:100,Age:0s,NoGravity:1b}", "execute in minecraft:the_nether run summon minecraft:experience_orb 400.5 212.0 6.5 {Value:100,Age:0s,NoGravity:1b}", "execute in minecraft:the_nether run summon minecraft:experience_orb 401.5 212.0 6.5 {Value:100,Age:0s,NoGravity:1b}", "execute in minecraft:the_nether run summon minecraft:experience_orb 402.5 212.0 6.5 {Value:100,Age:0s,NoGravity:1b}", "execute in minecraft:the_nether run summon minecraft:experience_orb 403.5 212.0 6.5 {Value:100,Age:0s,NoGravity:1b}", "execute in minecraft:the_nether run summon minecraft:experience_orb 404.5 212.0 6.5 {Value:100,Age:0s,NoGravity:1b}", "execute in minecraft:the_nether run summon minecraft:experience_orb 405.5 212.0 6.5 {Value:100,Age:0s,NoGravity:1b}", "execute in minecraft:the_nether run summon minecraft:experience_orb 406.5 212.0 6.5 {Value:100,Age:0s,NoGravity:1b}", "execute in minecraft:the_nether run summon minecraft:experience_orb 407.5 212.0 6.5 {Value:100,Age:0s,NoGravity:1b}", "execute in minecraft:the_nether run summon minecraft:experience_orb 408.5 212.0 6.5 {Value:100,Age:0s,NoGravity:1b}"]},
+  {"tick": 220, "commands": ["kill @e[type=!minecraft:player]"]}
+ ],
+ "steps": [
+  {"ticks": 200, "keys": "", "f1": true, "yaw": 0.0, "pitch": 5.0},
+  {"ticks": 12, "keys": "", "yaw": 0.0, "pitch": 5.0, "screenshot": "a"},
+  {"ticks": 8, "keys": "", "yaw": 0.0, "pitch": 5.0, "screenshot": "b"},
+  {"ticks": 4, "keys": "", "yaw": 0.0, "pitch": 5.0}
+ ],
+ "dimension": "minecraft:the_nether"
+}
