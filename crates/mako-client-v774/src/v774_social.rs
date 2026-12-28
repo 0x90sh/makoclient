@@ -1,0 +1,406 @@
+//! The Social Interactions screen (Player Reporting in the pause menu, key P): who is on the
+//! server, and whose messages the chat hides. Places and colours are from the real 1.21.11 client
+//! (`1.21.11-screens-social`).
+
+use mako_protocol::v774::hud::clientbound::ProfileProperty;
+use mako_render::{Ui, Weight, rgb};
+use rustc_hash::FxHashSet;
+use winit::event::MouseButton;
+use winit::keyboard::KeyCode;
+
+use crate::v774_containers::{ContainerTextures, Sprite};
+use crate::v774_edit::{Field, Mods};
+use crate::v774_focus::{Way, step};
+use crate::v774_options::{Lang, compose, draw_button, draw_text_at, shadowed};
+use crate::widgets::Rect;
+
+const WHITE: u32 = 0xffffff;
+const TEXT: u32 = 0xe0e0e0;
+const EDGE: u32 = 0xa0a0a0;
+const GRAY: u32 = 0xa8a8a8;
+const ROW: u32 = 0x4a4a4a;
+const TEXT_SIZE: f32 = 8.0;
+const MAX_SEARCH: usize = 16;
+
+const TITLE_Y: f32 = 12.0;
+const LABEL_Y: f32 = 35.0;
+const TABS_Y: f32 = 45.0;
+const TAB_W: f32 = 73.0;
+const TAB_STEP: f32 = 74.0;
+const BUTTON_H: f32 = 20.0;
+const PANEL_Y: f32 = 64.0;
+const PANEL: (f32, f32) = (236.0, 34.0);
+const PANEL_BORDER: f32 = 8.0;
+const SEARCH_Y: f32 = 74.0;
+const LIST_Y: f32 = 88.0;
+const FIRST_ROW: f32 = 4.0;
+const ROW_H: f32 = 32.0;
+const ROW_STEP: f32 = 36.0;
+const ROW_W: f32 = 216.0;
+const FACE: f32 = 24.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    All,
+    Hidden,
+    Blocked,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Spot {
+    Tab(Tab),
+    Search,
+    /// The button of this row that hides or shows the messages.
+    Hide(usize),
+    Account,
+    Done,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Person {
+    pub uuid: u128,
+    pub name: String,
+    pub properties: Vec<ProfileProperty>,
+    /// The player themselves, whose messages can't be hidden.
+    pub own: bool,
+    pub hidden: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SocialAction {
+    None,
+    Close,
+    /// The chat hides or shows this player's messages from now on.
+    Hide(u128, bool),
+    /// Manage with Microsoft account.
+    Account,
+}
+
+#[derive(Debug)]
+pub struct SocialScreen {
+    tab: Tab,
+    focus: Option<Spot>,
+    search: Field,
+    scroll: f32,
+    dragged: bool,
+    people: Vec<Person>,
+    /// The people of the open tab that the search finds.
+    shown: Vec<usize>,
+    label: String,
+    /// Opened with Player Reporting, so closing leads back to the pause menu.
+    from_pause: bool,
+}
+
+/// `social_interactions/background`, whose borders keep their size.
+fn draw_panel(ui: &mut Ui, [u0, v0, u1, v1]: [f32; 4], rect: Rect) {
+    let (w, h) = PANEL;
+    let b = PANEL_BORDER;
+    let parts = |size: f32, sheet: f32| {
+        [
+            (0.0, b, 0.0, b),
+            (b, size - 2.0 * b, b, sheet - 2.0 * b),
+            (size - b, b, sheet - b, b),
+        ]
+    };
+    for (y, high, v, sheet_high) in parts(rect.h, h) {
+        for (x, wide, u, sheet_wide) in parts(rect.w, w) {
+            let at = |t: f32, from: f32, to: f32, size: f32| from + (to - from) * t / size;
+            let src = [
+                at(u, u0, u1, w),
+                at(v, v0, v1, h),
+                at(u + sheet_wide, u0, u1, w),
+                at(v + sheet_high, v0, v1, h),
+            ];
+            ui.sprite(rect.x + x, rect.y + y, wide, high, src, rgb(WHITE));
+        }
+    }
+}
+
+impl SocialScreen {
+    pub fn new(from_pause: bool) -> Self {
+        Self {
+            tab: Tab::All,
+            focus: Some(Spot::Search),
+            search: Field::new(MAX_SEARCH),
+            scroll: 0.0,
+            dragged: false,
+            people: Vec::new(),
+            shown: Vec::new(),
+            label: String::new(),
+            from_pause,
+        }
+    }
+
+    pub fn from_pause(&self) -> bool {
+        self.from_pause
+    }
+
+    /// Who is here now; `server` is what the line over the tabs calls this place.
+    pub fn set_people(&mut self, mut people: Vec<Person>, server: &str, lang: &Lang) {
+        people.sort_by_cached_key(|person| (!person.own, person.name.to_lowercase()));
+        let count = people.len().to_string();
+        let (key, english) = if people.len() == 1 {
+            ("gui.socialInteractions.server_label.single", "%s - %s player")
+        } else {
+            (
+                "gui.socialInteractions.server_label.multiple",
+                "%s - %s players",
+            )
+        };
+        self.label.clear();
+        let pattern = lang.get(key).map_or(english, String::as_str);
+        compose(&mut self.label, pattern, &[server, &count]);
+        self.people = people;
+        self.sift();
+    }
+
+    fn sift(&mut self) {
+        let wanted = self.search.text().to_lowercase();
+        self.shown.clear();
+        let found = self.people.iter().enumerate().filter(|(_, person)| {
+            let listed = match self.tab {
+                Tab::All => true,
+                Tab::Hidden => person.hidden,
+                Tab::Blocked => false,
+            };
+            listed && person.name.to_lowercase().contains(&wanted)
+        });
+        self.shown.extend(found.map(|(index, _)| index));
+    }
+
+    fn list(size: (f32, f32)) -> Rect {
+        let centre = (size.0 / 2.0).floor();
+        Rect::new(centre - 108.0, LIST_Y, ROW_W, list_height(size.1))
+    }
+
+    fn most_scroll(&self, size: (f32, f32)) -> f32 {
+        let rows = self.shown.len() as f32 * ROW_STEP + FIRST_ROW;
+        (rows - list_height(size.1)).max(0.0)
+    }
+
+    fn row(&self, size: (f32, f32), index: usize) -> Rect {
+        let list = Self::list(size);
+        let y = list.y + FIRST_ROW + index as f32 * ROW_STEP - self.scroll;
+        Rect::new(list.x, y, ROW_W, ROW_H)
+    }
+
+    fn hide_button(row: Rect) -> Rect {
+        Rect::new(row.x + 168.0, row.y + 6.0, 20.0, 20.0)
+    }
+
+    fn report_button(row: Rect) -> Rect {
+        Rect::new(row.x + 192.0, row.y + 6.0, 20.0, 20.0)
+    }
+
+    fn search_box(size: (f32, f32)) -> Rect {
+        Rect::new((size.0 / 2.0).floor() - 91.0, SEARCH_Y, 200.0, 15.0)
+    }
+
+    fn done(size: (f32, f32)) -> Rect {
+        let x = (size.0 / 2.0).floor() - 100.0;
+        Rect::new(x, size.1 - 26.0, 200.0, BUTTON_H)
+    }
+
+    fn account(size: (f32, f32)) -> Rect {
+        let list = Self::list(size);
+        let x = (size.0 / 2.0).floor() - 100.0;
+        Rect::new(x, list.y + list.h - 8.0, 200.0, BUTTON_H)
+    }
+
+    fn spots(&self, size: (f32, f32)) -> Vec<(Spot, Rect)> {
+        let centre = (size.0 / 2.0).floor();
+        let mut spots = Vec::with_capacity(self.shown.len() + 6);
+        for (index, tab) in [Tab::All, Tab::Hidden, Tab::Blocked].into_iter().enumerate() {
+            let x = centre - 110.0 + index as f32 * TAB_STEP;
+            spots.push((Spot::Tab(tab), Rect::new(x, TABS_Y, TAB_W, BUTTON_H)));
+        }
+        spots.push((Spot::Search, Self::search_box(size)));
+        for (index, person) in self.shown.iter().enumerate() {
+            if !self.people[*person].own {
+                let button = Self::hide_button(self.row(size, index));
+                spots.push((Spot::Hide(index), button));
+            }
+        }
+        if self.tab == Tab::Blocked {
+            spots.push((Spot::Account, Self::account(size)));
+        }
+        spots.push((Spot::Done, Self::done(size)));
+        spots
+    }
+
+    /// Whether the search box takes this key.
+    pub fn writes(&self, code: KeyCode) -> bool {
+        self.focus == Some(Spot::Search)
+            && !matches!(
+                code,
+                KeyCode::Escape | KeyCode::Tab | KeyCode::ArrowUp | KeyCode::ArrowDown
+            )
+    }
+
+    pub fn key(
+        &mut self,
+        code: KeyCode,
+        typed: Option<&str>,
+        mods: Mods,
+        size: (f32, f32),
+    ) -> SocialAction {
+        if code == KeyCode::Escape {
+            return SocialAction::Close;
+        }
+        if self.writes(code) {
+            if self.search.key(code, typed, mods) {
+                self.sift();
+                self.scroll = 0.0;
+            }
+        } else if let Some(way) = Way::of(code, mods.shift) {
+            self.focus = step(&self.spots(size), self.focus, way).or(self.focus);
+            if let Some(Spot::Hide(index)) = self.focus {
+                self.show_row(index, size);
+            }
+        } else if matches!(code, KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space)
+            && let Some(spot) = self.focus
+        {
+            return self.activate(spot);
+        }
+        SocialAction::None
+    }
+
+    fn show_row(&mut self, index: usize, size: (f32, f32)) {
+        let top = index as f32 * ROW_STEP;
+        let least = top + ROW_STEP + FIRST_ROW - list_height(size.1);
+        self.scroll = self.scroll.clamp(least.min(top), top);
+    }
+
+    fn activate(&mut self, spot: Spot) -> SocialAction {
+        match spot {
+            Spot::Tab(tab) => {
+                self.tab = tab;
+                self.scroll = 0.0;
+                self.sift();
+            }
+            Spot::Hide(index) => {
+                let Some(person) = self.shown.get(index).map(|at| &mut self.people[*at]) else {
+                    return SocialAction::None;
+                };
+                person.hidden = !person.hidden;
+                let action = SocialAction::Hide(person.uuid, person.hidden);
+                self.sift();
+                return action;
+            }
+            Spot::Account => return SocialAction::Account,
+            Spot::Done => return SocialAction::Close,
+            Spot::Search => {}
+        }
+        SocialAction::None
+    }
+
+    pub fn press(
+        &mut self,
+        button: MouseButton,
+        cursor: (f32, f32),
+        size: (f32, f32),
+    ) -> SocialAction {
+        if button != MouseButton::Left {
+            return SocialAction::None;
+        }
+        if self.most_scroll(size) > 0.0 && Self::track(size).contains(cursor) {
+            self.dragged = true;
+            return SocialAction::None;
+        }
+        let list = Self::list(size);
+        let hit = self.spots(size).into_iter().find(|(spot, rect)| {
+            rect.contains(cursor) && (!matches!(spot, Spot::Hide(_)) || list.contains(cursor))
+        });
+        let Some((spot, _)) = hit else {
+            return SocialAction::None;
+        };
+        self.focus = Some(spot);
+        self.activate(spot)
+    }
+
+    pub fn release(&mut self) {
+        self.dragged = false;
+    }
+
+    pub fn wheel(&mut self, notches: i32, size: (f32, f32)) {
+        let to = self.scroll - notches as f32 * ROW_STEP / 2.0;
+        self.scroll = to.clamp(0.0, self.most_scroll(size));
+    }
+
+    /// The bar follows the mouse that holds it.
+    pub fn drag(&mut self, cursor: (f32, f32), size: (f32, f32)) {
+        let most = self.most_scroll(size);
+        if self.dragged && most > 0.0 {
+            let track = Self::track(size);
+            let thumb = Self::thumb(track, most);
+            let along = (cursor.1 - track.y - thumb / 2.0) / (track.h - thumb);
+            self.scroll = (along * most).clamp(0.0, most);
+        }
+    }
+
+    fn track(size: (f32, f32)) -> Rect {
+        let list = Self::list(size);
+        Rect::new(list.x + list.w + 10.0, list.y, 6.0, list.h)
+    }
+
+    fn thumb(track: Rect, most: f32) -> f32 {
+        (track.h * track.h / (track.h + most)).floor().max(32.0)
+    }
+
+    pub fn draw(
+        &self,
+        ui: &mut Ui,
+        cursor: (f32, f32),
+        lang: &Lang,
+        textures: &ContainerTextures,
+        face: &mut dyn FnMut(&mut Ui, &Person, Rect),
+    ) {
+        let size = ui.size();
+        let tr = |key: &str, english: &'static str| {
+            lang.get(key).map_or(english, String::as_str).to_owned()
+        };
+        draw_text_at(ui, TITLE_Y, &tr("gui.socialInteractions.title", "Social Interactions"), WHITE);
+        let list = Self::list(size);
+        shadowed(ui, list.x - 3.0, LABEL_Y, &self.label, WHITE);
+        let panel = Rect::new(list.x - 8.0, PANEL_Y, PANEL.0, list.h + 32.0);
+        if let Some(src) = textures.sprite(Sprite::SocialPanel) {
+            draw_panel(ui, src, panel);
+        }
+        self.draw_search(ui, size, textures, &tr("gui.socialInteractions.search_hint", "Search..."));
+        self.draw_rows(ui, cursor, size, textures, face);
+        for (spot, rect) in self.spots(size) {
+            let lit = rect.contains(cursor) || self.focus == Some(spot);
+            let (key, english) = match spot {
+                Spot::Tab(Tab::All) => ("gui.socialInteractions.tab_all", "All"),
+                Spot::Tab(Tab::Hidden) => ("gui.socialInteractions.tab_hidden", "Hidden"),
+                Spot::Tab(Tab::Blocked) => ("gui.socialInteractions.tab_blocked", "Blocked"),
+                Spot::Account => (
+                    "gui.socialInteractions.blocking_hint",
+                    "Manage with Microsoft account",
+                ),
+                Spot::Done => ("gui.done", "Done"),
+                Spot::Search | Spot::Hide(_) => continue,
+            };
+            let label = tr(key, english);
+            draw_button(ui, rect, &label, true, lit, TEXT);
+            if spot == Spot::Tab(self.tab) {
+                let width = ui.text_width(&label, TEXT_SIZE, Weight::Regular);
+                let x = rect.x + (rect.w / 2.0).floor() - (width / 2.0).floor();
+                ui.rect(x, rect.y + 15.0, width, 1.0, rgb(WHITE), 0.0);
+            }
+        }
+        if self.shown.is_empty() {
+            let (key, english) = if !self.search.text().is_empty() {
+                (
+                    "gui.socialInteractions.search_empty",
+                    "Couldn't find any players with that name",
+                )
+            } else if self.tab == Tab::Hidden {
+                ("gui.socialInteractions.empty_hidden", "No players hidden in chat")
+            } else {
+                ("gui.socialInteractions.empty_blocked", "No blocked players in chat")
+            };
+            draw_text_at(ui, list.y + (list.h / 2.0).floor() - 8.0, &tr(key, english), GRAY);
+        }
+    }
+}
