@@ -1,0 +1,165 @@
+{
+ "name": "l0_bright",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "creative": true,
+ "shot_after_frame": true,
+ "options": {
+  "particles": 2,
+  "cloudStatus": 0
+ },
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:sea_lantern"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 18000",
+    "weather clear 1000000",
+    "gamerule advance_time false",
+    "fillbiome -14 0 -14 14 31 14 minecraft:plains"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "weather rain 1000000"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "tp @p 0.5 4 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 170,
+   "commands": [
+    "setblock 0 8 0 minecraft:barrier",
+    "tp @p 0.5 9 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 190,
+   "commands": [
+    "setblock 0 13 0 minecraft:barrier",
+    "tp @p 0.5 14 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 210,
+   "commands": [
+    "setblock 0 18 0 minecraft:barrier",
+    "tp @p 0.5 19 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 230,
+   "commands": [
+    "setblock 0 23 0 minecraft:barrier",
+    "tp @p 0.5 24 0.5 0 0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 150,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "f1": true
+  },
+  {
+   "ticks": 19,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "h4"
+  },
+  {
+   "ticks": 19,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "h9"
+  },
+  {
+   "ticks": 19,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "h14"
+  },
+  {
+   "ticks": 19,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "h19"
+  },
+  {
+   "ticks": 19,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "h24"
+  }
+ ],
+ "cleanup": [
+  "weather clear 1000000",
+  "time set 6000",
+  "fillbiome -14 0 -14 14 31 14 minecraft:the_void",
+  "fill 0 4 0 0 24 0 minecraft:air",
+  "fill -14 3 -14 14 3 14 minecraft:air"
+ ]
+}
