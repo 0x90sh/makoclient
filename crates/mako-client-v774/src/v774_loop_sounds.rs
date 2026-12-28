@@ -31,6 +31,8 @@ const CART_RANGE: f64 = 24.0;
 const CART_PITCH_STEP: f32 = 0.0025;
 /// Slower than this a cart makes no noise.
 const CART_STILL: f64 = 0.01;
+const PORTAL_EVENT: &str = "block.portal.trigger";
+const PORTAL_VOLUME: f32 = 0.25;
 /// Ticks of gliding before the wind is heard, and until it is as loud as the speed makes it.
 const GLIDE_SILENT: u32 = 20;
 const GLIDE_FULL: u32 = 40;
@@ -183,6 +185,8 @@ pub struct Around<'a> {
     pub gliding: Option<f64>,
     /// In a bubble column that goes up (`true`) or down.
     pub column: Option<bool>,
+    /// A nether portal began to pull at the player in this tick.
+    pub portal: bool,
     /// The entity the player sits in.
     pub vehicle: Option<i32>,
     pub ambience: Option<&'a PlaceAmbience>,
@@ -213,6 +217,10 @@ impl LoopSounds {
     pub fn tick(&mut self, around: &Around<'_>, sounds: &mut Sounds) {
         self.dive(around, sounds);
         self.bubble(around, sounds);
+        if around.portal {
+            let pitch = 0.8 + 0.4 * sounds.roll();
+            sounds.play_event(PORTAL_EVENT, None, PORTAL_VOLUME, pitch, Category::Ambient);
+        }
         self.glide(around, sounds);
         self.roll(around, sounds);
         self.place(around, sounds);
