@@ -1,0 +1,18 @@
+{
+ "name": "chest",
+ "loose": true,
+ "harness_cursor": [213.5, 120],
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [
+  {"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 2, "open": {"kind": "chest", "rows": 3, "title": "Test", "items": []}},
+  {"tick": 8, "send": {"kind": "content", "container": true, "items": [{"slot": 0, "item": "minecraft:red_bed", "count": 16}, {"slot": 1, "item": "minecraft:ender_pearl", "count": 64}, {"slot": 2, "item": "minecraft:stone", "count": 99}, {"slot": 3, "item": "minecraft:stone", "count": 127}, {"slot": 4, "item": "minecraft:dirt", "count": 99, "max_stack": 99}, {"slot": 5, "item": "minecraft:cobblestone", "count": 5, "max_stack": 1}, {"slot": 6, "item": "minecraft:diamond_sword", "count": 5}, {"slot": 7, "item": "minecraft:white_bed", "count": 16, "max_stack": 16}, {"slot": 27, "item": "minecraft:red_bed", "count": 16}, {"slot": 28, "item": "minecraft:ender_pearl", "count": 64}, {"slot": 29, "item": "minecraft:stone", "count": 99}, {"slot": 30, "item": "minecraft:stone", "count": 127}, {"slot": 31, "item": "minecraft:dirt", "count": 99, "max_stack": 99}, {"slot": 32, "item": "minecraft:cobblestone", "count": 5, "max_stack": 1}, {"slot": 33, "item": "minecraft:diamond_sword", "count": 5}, {"slot": 34, "item": "minecraft:white_bed", "count": 16, "max_stack": 16}, {"slot": 54, "item": "minecraft:red_bed", "count": 16}, {"slot": 55, "item": "minecraft:ender_pearl", "count": 64}, {"slot": 56, "item": "minecraft:stone", "count": 99}, {"slot": 57, "item": "minecraft:stone", "count": 127}, {"slot": 58, "item": "minecraft:dirt", "count": 99, "max_stack": 99}, {"slot": 59, "item": "minecraft:cobblestone", "count": 5, "max_stack": 1}, {"slot": 60, "item": "minecraft:diamond_sword", "count": 5}, {"slot": 61, "item": "minecraft:white_bed", "count": 16, "max_stack": 16}]}},
+  {"tick": 32, "send": {"kind": "content", "items": []}}
+ ],
+ "steps": [
+  {"ticks": 30, "keys": "", "screenshot": "open"},
+  {"ticks": 10, "keys": ""}
+ ]
+}
