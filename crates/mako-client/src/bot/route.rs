@@ -20,6 +20,10 @@ pub struct Frame {
     pub right_held: bool,
     pub slot: Option<u8>,
     pub chat: Option<String>,
+    /// The view turns after the tick, as motion in the frame of the tick does (1.21.11 only).
+    pub late: bool,
+    /// The Sensitivity option from this tick on, 0 to 1 (1.21.11 only).
+    pub sensitivity: Option<f32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -142,6 +146,8 @@ struct Segment {
     right_click: Option<u64>,
     right_held: bool,
     slot: Option<u8>,
+    late: bool,
+    sensitivity: Option<f32>,
 }
 
 impl Segment {
@@ -168,6 +174,14 @@ impl Segment {
                 ("pitch", Some(v)) => segment.pitch = Some(number(key, v)?),
                 ("turn", Some(v)) => segment.turn = number(key, v)?,
                 ("aim", Some("player")) => segment.aim = true,
+                ("late", None) => segment.late = true,
+                ("sens", Some(v)) => {
+                    let sensitivity = number(key, v)?;
+                    if !(0.0..=1.0).contains(&sensitivity) {
+                        bail!("sens must be 0 to 1");
+                    }
+                    segment.sensitivity = Some(sensitivity);
+                }
                 ("slot", Some(v)) => {
                     let slot: u8 = v.parse().context("slot must be 0 to 8")?;
                     if slot > 8 {
@@ -196,6 +210,8 @@ impl Segment {
             right_held: self.right_held,
             slot: self.slot.filter(|_| first),
             chat: None,
+            late: self.late,
+            sensitivity: self.sensitivity.filter(|_| first),
         }
     }
 }
@@ -338,6 +354,7 @@ mod tests {
         assert!(Route::parse("end").is_err());
         assert!(Route::parse("2 slot=9").is_err());
         assert!(Route::parse("2 yaw=nan").is_err());
+        assert!(Route::parse("2 sens=1.5").is_err());
         assert!(Route::parse("jump").is_err());
     }
 

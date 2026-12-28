@@ -27,7 +27,6 @@ use crate::v774_player::{Key, LocalPlayer, Outgoing};
 const TICK: Duration = Duration::from_millis(50);
 const SETTLE_TICKS: u32 = 60;
 const MOUSE_DEGREES_PER_COUNT: f32 = 0.15;
-const SENSITIVITY: f32 = 0.5;
 const ENTITY_PLAYER: &str = "minecraft:player";
 const TARGET_BODY_HEIGHT: f64 = 1.0;
 const CONNECTION_LOST: &str = "the 1.21.11 connection was lost";
@@ -66,13 +65,13 @@ fn wrap_degrees(mut degrees: f32) -> f32 {
 }
 
 /// Whole mouse counts for a turn, like a real mouse at the default sensitivity.
-fn mouse_step() -> f32 {
-    let f = SENSITIVITY * 0.6 + 0.2;
+fn mouse_step(sensitivity: f32) -> f32 {
+    let f = sensitivity * 0.6 + 0.2;
     MOUSE_DEGREES_PER_COUNT * f * f * f * 8.0
 }
 
-fn counts(degrees: f32) -> f64 {
-    f64::from((degrees / mouse_step()).round())
+fn counts(degrees: f32, sensitivity: f32) -> f64 {
+    f64::from((degrees / mouse_step(sensitivity)).round())
 }
 
 const RIDE_TRACE_TICKS: u32 = 12;
@@ -80,6 +79,7 @@ const RIDE_TRACE_TICKS: u32 = 12;
 struct Bot {
     world: World,
     local: LocalPlayer,
+    options: GameOptions,
     controls: Controls,
     look: MouseLook,
     outgoing: Vec<Outgoing>,
@@ -103,6 +103,7 @@ impl Bot {
         Self {
             world: World::new(Dimension::OVERWORLD),
             local: LocalPlayer::new(),
+            options: GameOptions::default(),
             controls: Controls::new(&GameOptions::default()),
             look: MouseLook::default(),
             outgoing: Vec::new(),
@@ -160,7 +161,12 @@ impl Bot {
             })
     }
 
+    /// Moves the mouse. The view follows with `turn_view`.
     fn steer(&mut self, frame: &Frame) {
+        if let Some(sensitivity) = frame.sensitivity {
+            self.options.sensitivity = sensitivity;
+            self.controls.apply_options(&self.options);
+        }
         let (yaw, pitch) = (self.local.yaw(), self.local.pitch());
         let (mut want_yaw, mut want_pitch) = (None, None);
         if frame.aim {
@@ -185,9 +191,12 @@ impl Bot {
             return;
         }
         // Two reports, as a mouse sends several between two frames.
-        let (dx, dy) = (counts(yaw_delta), counts(pitch_delta));
-        self.look.add(dx, 0.0);
-        self.look.add(0.0, dy);
+        let sensitivity = self.options.sensitivity;
+        self.look.add(counts(yaw_delta, sensitivity), 0.0);
+        self.look.add(0.0, counts(pitch_delta, sensitivity));
+    }
+
+    fn turn_view(&mut self) {
         self.look.turn(&self.controls, 1.0, &mut self.local);
     }
 
@@ -570,6 +579,9 @@ fn run_tick(
         bot.local.press(Key::Hotbar(i16::from(slot)));
     }
     bot.steer(frame);
+    if !frame.late {
+        bot.turn_view();
+    }
     // A click is a press and a release before the tick; a hold keeps the key down.
     if frame.left_held || frame.left_click {
         if !bot.attack_down {
@@ -615,6 +627,7 @@ fn run_tick(
         bot.ride_ticks += 1;
     }
     bot.local.commit_predicted_placements(&mut bot.world);
+    bot.turn_view();
     let steered = bot.local.controlled_vehicle();
     if let Some((id, position, yaw)) = steered {
         bot.world.entities.place(id, position, yaw);
