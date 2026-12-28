@@ -1,0 +1,77 @@
+{
+ "name": "shulker_faces_100",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 5.0,
+  "z": -1.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    0,
+    3,
+    -2
+   ],
+   "to": [
+    0,
+    4,
+    -2
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:shulker -5.5 6 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],Color:1b,AttachFace:0b,Peek:100b}",
+    "summon minecraft:shulker -3.3 6 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],Color:2b,AttachFace:1b,Peek:100b}",
+    "summon minecraft:shulker -1.1 6 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],Color:3b,AttachFace:2b,Peek:100b}",
+    "summon minecraft:shulker 1.1 6 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],Color:4b,AttachFace:3b,Peek:100b}",
+    "summon minecraft:shulker 3.3 6 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],Color:5b,AttachFace:4b,Peek:100b}",
+    "summon minecraft:shulker 5.5 6 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],Color:6b,AttachFace:5b,Peek:100b}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

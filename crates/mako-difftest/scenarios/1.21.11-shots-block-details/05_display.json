@@ -1,0 +1,287 @@
+{
+ "name": "bd_display",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "cleanup": [
+  "kill @e[type=minecraft:block_display]"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:smooth_stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "summon minecraft:block_display -9.5 4.6 4.5 {block_state:{Name:\"minecraft:glass\"},transformation:{translation:[-0.75f,0f,-0.75f],scale:[1.5f,1.5f,1.5f],left_rotation:[0f,0.38268343f,0f,0.9238795f],right_rotation:[0f,0f,0f,1f]}}",
+    "summon minecraft:block_display -5.5 4.6 4.5 {block_state:{Name:\"minecraft:red_stained_glass\"},transformation:{translation:[-0.75f,0f,-0.75f],scale:[1.5f,1.5f,1.5f],left_rotation:[0f,0.38268343f,0f,0.9238795f],right_rotation:[0f,0f,0f,1f]}}",
+    "summon minecraft:block_display -1.5 4.6 4.5 {block_state:{Name:\"minecraft:ice\"},transformation:{translation:[-0.75f,0f,-0.75f],scale:[1.5f,1.5f,1.5f],left_rotation:[0f,0.38268343f,0f,0.9238795f],right_rotation:[0f,0f,0f,1f]}}",
+    "summon minecraft:block_display 2.5 4.6 4.5 {block_state:{Name:\"minecraft:slime_block\"},transformation:{translation:[-0.75f,0f,-0.75f],scale:[1.5f,1.5f,1.5f],left_rotation:[0f,0.38268343f,0f,0.9238795f],right_rotation:[0f,0f,0f,1f]}}",
+    "summon minecraft:block_display 6.5 4.6 4.5 {block_state:{Name:\"minecraft:oak_leaves\"},transformation:{translation:[-0.75f,0f,-0.75f],scale:[1.5f,1.5f,1.5f],left_rotation:[0f,0.38268343f,0f,0.9238795f],right_rotation:[0f,0f,0f,1f]}}",
+    "summon minecraft:block_display 10.5 4.6 4.5 {block_state:{Name:\"minecraft:tinted_glass\"},transformation:{translation:[-0.75f,0f,-0.75f],scale:[1.5f,1.5f,1.5f],left_rotation:[0f,0.38268343f,0f,0.9238795f],right_rotation:[0f,0f,0f,1f]}}"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "tp @p -9.5 4 1.6 0.0 5.0"
+   ]
+  },
+  {
+   "tick": 105,
+   "commands": [
+    "tp @p -9.5 4 2.4 0.0 -15.0"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "tp @p -5.5 4 1.6 0.0 5.0"
+   ]
+  },
+  {
+   "tick": 115,
+   "commands": [
+    "tp @p -5.5 4 2.4 0.0 -15.0"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "tp @p -1.5 4 1.6 0.0 5.0"
+   ]
+  },
+  {
+   "tick": 125,
+   "commands": [
+    "tp @p -1.5 4 2.4 0.0 -15.0"
+   ]
+  },
+  {
+   "tick": 130,
+   "commands": [
+    "tp @p 2.5 4 1.6 0.0 5.0"
+   ]
+  },
+  {
+   "tick": 135,
+   "commands": [
+    "tp @p 2.5 4 2.4 0.0 -15.0"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp @p 6.5 4 1.6 0.0 5.0"
+   ]
+  },
+  {
+   "tick": 145,
+   "commands": [
+    "tp @p 6.5 4 2.4 0.0 -15.0"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "tp @p 10.5 4 1.6 0.0 5.0"
+   ]
+  },
+  {
+   "tick": 155,
+   "commands": [
+    "tp @p 10.5 4 2.4 0.0 -15.0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "glass",
+   "yaw": 0.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -15.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "glass_top",
+   "yaw": 0.0,
+   "pitch": -15.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "red_stained_glass",
+   "yaw": 0.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -15.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "red_stained_glass_top",
+   "yaw": 0.0,
+   "pitch": -15.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "ice",
+   "yaw": 0.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -15.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "ice_top",
+   "yaw": 0.0,
+   "pitch": -15.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "slime_block",
+   "yaw": 0.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -15.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "slime_block_top",
+   "yaw": 0.0,
+   "pitch": -15.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "oak_leaves",
+   "yaw": 0.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -15.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "oak_leaves_top",
+   "yaw": 0.0,
+   "pitch": -15.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "tinted_glass",
+   "yaw": 0.0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -15.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "tinted_glass_top",
+   "yaw": 0.0,
+   "pitch": -15.0
+  }
+ ]
+}

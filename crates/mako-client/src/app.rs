@@ -446,6 +446,9 @@ pub struct App {
     theme_file_path: Option<(String, Option<std::path::PathBuf>)>,
     /// The theme load whose in-game colours are in `mods.config.hud_theme` (`launcher_look` generation).
     hud_theme_generation: u64,
+    shader_packs: crate::shader_packs::ShaderPacks,
+    /// Whether the renderer was last handed a shader pack, so that turning it off is passed on once.
+    shaders_drawn: bool,
     panorama_loaded: bool,
     fps: u32,
     fps_shown: u32,
@@ -1285,6 +1288,8 @@ struct EntityView<'a> {
     /// Culls with the camera-relative view around `origin`; give it exact
     /// (f64) world positions.
     frustum: &'a OriginFrustum,
+    /// Which way and how far entities cast shadows, if a shader pack draws them.
+    shadows: Option<Vec3>,
     forward: Vec3,
     right: Vec3,
     up: Vec3,
@@ -1296,6 +1301,14 @@ struct EntityView<'a> {
 impl EntityView<'_> {
     fn rel(&self, at: DVec3) -> Vec3 {
         rel(at, self.origin)
+    }
+
+    /// Whether the box around `at` or its shadow may be in view.
+    fn shows(&self, at: DVec3, min: Vec3, max: Vec3) -> bool {
+        match self.shadows {
+            Some(sweep) => self.frustum.intersects_swept(at, min, max, sweep),
+            None => self.frustum.intersects_around(at, min, max),
+        }
     }
 }
 
@@ -1317,6 +1330,7 @@ fn animate_batch(
 }
 
 /// Whether a player whose feet are at `feet` (world, f64) may be in view.
+#[cfg(test)]
 fn player_in_view(frustum: &OriginFrustum, feet: DVec3) -> bool {
     frustum.intersects_around(feet, -PLAYER_CULL_BELOW, PLAYER_CULL_ABOVE)
 }
@@ -1863,6 +1877,10 @@ impl App {
                 if options.modern {
                     menu.set_version(mako_protocol::ProtocolVersion::V1_21_11);
                 }
+                // 1.21.11 is only in Dev builds, like in the launcher.
+                if crate::OFFLINE_ALLOWED && !options.checker && options.benchmark.is_none() {
+                    menu.set_versions(crate::version_chip::choices());
+                }
                 menu
             },
             modern: options.modern.then(crate::v774_shell::Shell::default),
@@ -1926,6 +1944,8 @@ impl App {
             system_dark: None,
             theme_file_path: None,
             hud_theme_generation: 0,
+            shader_packs: crate::shader_packs::ShaderPacks::default(),
+            shaders_drawn: false,
             panorama_loaded: false,
             fps: 0,
             fps_shown: 0,
@@ -2382,6 +2402,40 @@ impl App {
                 };
             }
         }
+    }
+
+    /// Plays the other version from this title screen on, without a restart.
+    fn switch_version(&mut self, version: mako_protocol::ProtocolVersion) {
+        let modern = version == mako_protocol::ProtocolVersion::V1_21_11;
+        if modern == self.modern.is_some() || self.in_game || self.hosted.is_some() {
+            return;
+        }
+        let options = std::mem::take(&mut self.game_options);
+        self.game_options = if modern {
+            if !self.options.smoke && !crate::safe_mode::active() {
+                GameOptions::take_over_video(options_path().as_deref());
+            }
+            options.for_modern()
+        } else {
+            options.for_classic()
+        };
+        if crate::safe_mode::active() {
+            self.game_options.reset_graphics();
+        }
+        self.modern = modern.then(|| {
+            let mut shell = crate::v774_shell::Shell::default();
+            shell.load();
+            shell
+        });
+        if !modern {
+            mako_sysmem::release_freed_memory();
+        }
+        self.menu.set_version(version);
+        if !self.options.smoke {
+            crate::telemetry::set_game(version.game_version());
+        }
+        self.apply_options();
+        log::info!("the title screen now plays {version}");
     }
 
     fn return_assets(&mut self, game: Box<crate::v774_game::Game>) {
@@ -3321,6 +3375,7 @@ impl App {
                 }
             }
             MenuEvent::Accounts => self.request_accounts(),
+            MenuEvent::SwitchVersion(version) => self.switch_version(version),
             MenuEvent::SwitchAccount(account) => {
                 let sent = match &mut self.launcher {
                     Some(link) => link.switch(&account),
@@ -3996,6 +4051,75 @@ impl App {
         self.send_window_packets(packets);
     }
 
+    /// Hands the renderer the shader pack the Shaders mod picked, made on the loader's thread, and tells the menu
+    /// how that goes. Without the mod on, or out of a 1.8.9 world, the renderer gets none and nothing else is done.
+    fn update_shaders(&mut self, render_camera: &Camera) {
+        if self.mod_menu.take_shader_reload() {
+            self.shader_packs.reload();
+        }
+        let v774 = self.modern.is_some();
+        let in_world = self.in_game && !v774;
+        let shaders = self.mods.visual.shaders.as_ref();
+        let picked = shaders.and_then(|shaders| shaders.pack.as_deref());
+        if picked.is_none() && self.shader_packs.idle() && !self.shaders_drawn {
+            // Shaders off: the renderer was told once already; the menu only learns where the player is.
+            self.mod_menu
+                .set_shader_state(crate::mod_menu::ShaderState {
+                    unavailable: v774,
+                    in_world,
+                    ..Default::default()
+                });
+            return;
+        }
+        if picked.is_none() {
+            // Off or None in the menu: nothing of a pack stays, also not the programs kept for the next world.
+            self.shader_packs.forget();
+        }
+        // Out of a world (the title screen), a pack the renderer has stays with it, so that joining again in the same
+        // dimension draws it at once instead of making its pipelines again; a 1.21.11 world takes it away.
+        let name = crate::shader_packs::wanted(picked, in_world, self.shaders_drawn, v774);
+        let programs = self
+            .shader_packs
+            .select(name, dimension_id(self.dimension), || {
+                crate::mod_menu::shader_packs_dir(&self.mods)
+            })
+            .cloned();
+        let frame = shaders.zip(programs).map(|(shaders, programs)| {
+            let feet = if self.physics_active() && self.camera_entity.is_none() {
+                DVec3::from(self.sim.player.interpolated_position(self.sim.alpha()))
+            } else {
+                render_camera.eye() - DVec3::Y * f64::from(PLAYER_EYE_HEIGHT)
+            };
+            mako_render::ShaderFrame {
+                programs,
+                strength: shaders.strength,
+                debug_view: shaders.debug_view,
+                feet,
+                player: shader_player(&self.world, render_camera.eye(), self.hud.hidden),
+            }
+        });
+        self.shaders_drawn = frame.is_some();
+        let drawn = self.shaders_drawn;
+        let (renderer_error, building) = match &mut self.gfx {
+            Some(gfx) => {
+                gfx.renderer.set_shaders(frame);
+                // The renderer keeps a failure for the pack and size it was, to try again at another size; it is
+                // only this pack's while this pack is handed over.
+                let error = gfx.renderer.shader_error().filter(|_| drawn);
+                (error.map(str::to_owned), gfx.renderer.shader_building())
+            }
+            None => (None, false),
+        };
+        let state = self.shader_packs.menu_state(
+            name.is_some(),
+            renderer_error.as_deref(),
+            building,
+            v774,
+            in_world,
+        );
+        self.mod_menu.set_shader_state(state);
+    }
+
     fn physics_active(&self) -> bool {
         self.sim.is_active() && !self.free_fly
     }
@@ -4105,7 +4229,7 @@ impl App {
                 }
             }
         }
-        if self.mod_menu.peakstone_visible() {
+        if self.mod_menu.peakstone_visible() || self.mod_menu.searching_peakstone() {
             self.mod_menu.peakstone_view().installed = self.peakstone.statuses();
         }
     }
@@ -4226,7 +4350,7 @@ impl App {
         let kills = &mut self.mods.kills;
         let cooldowns = &mut self.mods.cooldowns;
         let particles = &mut self.particles;
-        let visual = self.mods.visual;
+        let visual = &self.mods.visual;
         particles.hit_style = visual.hit_particles;
         let fov_ease = &mut self.fov_ease;
         let hand = &mut self.hand;
@@ -4260,7 +4384,7 @@ impl App {
                         .use_ticks()
                         .filter(|_| world.inventory.held().is_some_and(|s| s.item == ITEM_BOW))
                         .map(|ticks| ticks.max - ticks.remaining);
-                    fov_ease.tick(fov::player_target(player, bow_ticks, &visual));
+                    fov_ease.tick(fov::player_target(player, bow_ticks, visual));
                     world.effects.tick();
                     portal.tick(
                         touches_portal([player.x, player.y, player.z], |x, y, z| {
@@ -4757,6 +4881,7 @@ impl App {
         if let Some(gfx) = &mut self.gfx {
             let mesher = self.mesher.get_or_insert_with(Mesher::new);
             mesher.set_settings(gfx.renderer.world().terrain_settings());
+            mesher.set_block_ids(gfx.renderer.world().needs_block_ids());
             let started = Instant::now();
             let mut done = 0;
             for &pos in &self.broken {
@@ -6564,6 +6689,7 @@ impl App {
                     Handled::Done => return true,
                     Handled::Changed => {
                         self.apply_mod_menu_options();
+                        self.follow_mod_menu_search();
                         return true;
                     }
                     Handled::Outcome(outcome) => outcome,
@@ -6590,6 +6716,7 @@ impl App {
             None => {}
         }
         self.apply_mod_menu_options();
+        self.follow_mod_menu_search();
         if outcome.save_settings {
             self.save_settings();
         }
@@ -6597,6 +6724,29 @@ impl App {
             self.set_grab(true);
         }
         true
+    }
+
+    /// A search result for a Minecraft option leaves the mod menu for that option's screen.
+    fn follow_mod_menu_search(&mut self) {
+        let Some(spot) = self.mod_menu.take_options_request() else {
+            return;
+        };
+        let Some(gfx) = &self.gfx else {
+            return;
+        };
+        let (width, height) = gfx.renderer.size();
+        let scale = self.gui_scale(width, height);
+        let size = (width as f32 / scale, height as f32 / scale);
+        self.mod_menu.finish_edit(&self.mods);
+        self.mod_menu.close();
+        if self.in_game && self.hud.screen == Screen::Playing {
+            self.open_screen(Screen::Paused);
+        }
+        self.options_menu.open(self.in_game, self.difficulty);
+        if self.survival.is_some() && self.world_save.is_some() {
+            self.options_menu.allow_difficulty_change();
+        }
+        self.options_menu.reveal(spot, size, &self.game_options);
     }
 
     fn apply_mod_menu_options(&mut self) {
@@ -7399,11 +7549,7 @@ impl App {
                 Vec3::new(MOB_CULL_MIN, 0.0, MOB_CULL_MIN).max(Vec3::new(reach, 0.0, reach));
             let above = Vec3::Y * MOB_CULL_MIN.max(reach);
             if mob != MOB_ENDER_DRAGON
-                && !view.frustum.intersects_around(
-                    exact,
-                    -margin - Vec3::Y * MOB_CULL_BELOW,
-                    margin + above,
-                )
+                && !view.shows(exact, -margin - Vec3::Y * MOB_CULL_BELOW, margin + above)
             {
                 continue;
             }
@@ -7628,7 +7774,6 @@ impl App {
         let t = self.animator.partial();
         let (forward, right, up) = (view.forward, view.right, view.up);
         let cap = self.entity_distance_squared();
-        let frustum = view.frustum;
         let tnt_countdown = self.mods.active(mako_mods::TNT_COUNTDOWN) && !self.hud.hidden;
         let item_physics = self.mods.active(mako_mods::ITEM_PHYSICS);
         let items_2d = self.mods.active(mako_mods::ITEMS_2D);
@@ -7672,7 +7817,7 @@ impl App {
                 _ => Some(OBJECT_CULL),
             };
             if let Some(reach) = reach
-                && !frustum.intersects_around(exact, Vec3::splat(-reach), Vec3::splat(reach))
+                && !view.shows(exact, Vec3::splat(-reach), Vec3::splat(reach))
             {
                 continue;
             }
@@ -8105,7 +8250,11 @@ impl App {
         buckets: &EntityBuckets,
         crowd: &mut MobCrowd,
     ) {
-        mesh.clear();
+        mesh.clear_for_pack(
+            self.gfx
+                .as_ref()
+                .is_some_and(|gfx| gfx.renderer.needs_entity_attributes()),
+        );
         let camera = view.camera;
         let t = self.animator.partial();
         let viewer = if self.sim.is_active() {
@@ -8115,7 +8264,6 @@ impl App {
             camera.position
         };
         let (right, up) = (view.right, view.up);
-        let frustum = view.frustum;
         let board = &self.world.scoreboard;
         let local = self.hud.server_ui.local_name();
         let tags = &self.hud.server_ui.tags;
@@ -8146,7 +8294,7 @@ impl App {
             if entity
                 .render_range()
                 .is_some_and(|range| from_camera >= range * range)
-                || !player_in_view(frustum, exact)
+                || !view.shows(exact, -PLAYER_CULL_BELOW, PLAYER_CULL_ABOVE)
             {
                 continue;
             }
@@ -8619,7 +8767,11 @@ impl App {
     }
 
     fn push_hand(&mut self, mesh: &mut EntityMesh, lighting: Lighting) {
-        mesh.clear();
+        mesh.clear_for_pack(
+            self.gfx
+                .as_ref()
+                .is_some_and(|gfx| gfx.renderer.needs_entity_attributes()),
+        );
         if !self.in_game || !self.sim.is_active() {
             self.hand.reset();
             return;
@@ -8771,7 +8923,7 @@ impl App {
         if upload && let Some(gfx) = &self.gfx {
             gfx.renderer.set_map_texture(slot, self.map_slots.rgba(map));
         }
-        let lamp = mesh.lamp_rgb();
+        let lamp = mesh.lamp();
         let icons = self.map_slots.take_icons(map);
         mesh.map_card(
             matrix,
@@ -8964,7 +9116,7 @@ impl App {
             reduced_debug: self.reduced_debug(),
             yaw: player.yaw,
             pitch: player.pitch,
-            chunks: self.world.columns().count(),
+            chunks: self.world.column_count(),
             entities: self.world.entities.len(),
             health: self.has_vitals().then_some(self.health).flatten(),
             max_health: Some(self.max_health),
@@ -9749,6 +9901,7 @@ impl App {
             }
         }
         let render_camera = self.render_camera(dt);
+        self.update_shaders(&render_camera);
         #[cfg(feature = "frame-log")]
         let camera_read = Instant::now();
         let cps = (
@@ -9819,9 +9972,14 @@ impl App {
         let forward = render_camera.forward();
         let right = forward.cross(Vec3::Y).normalize_or_zero();
         let up = right.cross(forward).normalize_or_zero();
+        let entity_shadow_sweep = self
+            .gfx
+            .as_ref()
+            .and_then(|gfx| gfx.renderer.entity_shadow_sweep());
         let view = EntityView {
             camera: &render_camera,
             frustum: &frustum,
+            shadows: entity_shadow_sweep,
             forward,
             right,
             up,
@@ -11377,6 +11535,25 @@ struct ShadowLight {
     ambient: f32,
 }
 
+/// What OptiFine shader packs are told about the player.
+fn shader_player(world: &World, eye: DVec3, hide_gui: bool) -> mako_render::ShaderPlayer {
+    let [x, y, z] = eye.floor().as_ivec3().to_array();
+    let (sky, block) = world.entity_light(x, y, z);
+    let item = world.inventory.held().map(|stack| stack.item);
+    // Only the first 256 item ids are blocks; a block without a light level gives none.
+    let held = item.filter(|item| *item < 256);
+    let held_light = held.map_or(0, |item| {
+        mako_world::light::light_tables().emission(mako_world::BlockState::new(item, 0))
+    });
+    mako_render::ShaderPlayer {
+        held_item: item.map_or(-1, i32::from),
+        held_light,
+        eye_light: [block, sky],
+        biome: world.biome_at(x, z),
+        hide_gui,
+    }
+}
+
 /// Adds the shadow of something standing at `exact`, relative to the
 /// shadows' origin, darker where the ground is lit and absent in the dark.
 fn push_shadow(
@@ -11938,6 +12115,24 @@ mod tests {
         app.sim.spawn(SPAWN.0, SPAWN.1, SPAWN.2, SPAWN.3, SPAWN.4);
         app.sim.sync_camera(&mut app.camera);
         app
+    }
+
+    #[test]
+    fn the_title_screen_switches_the_version_and_back() {
+        use mako_protocol::ProtocolVersion::{V1_8_9, V1_21_11};
+        let mut app = zoom_app();
+        app.switch_version(V1_21_11);
+        assert!(app.modern.is_none(), "not while playing");
+        app.in_game = false;
+        app.game_options.render_distance = 7;
+        app.switch_version(V1_21_11);
+        assert!(app.modern.is_some());
+        app.game_options.render_distance = 20;
+        app.switch_version(V1_8_9);
+        assert!(app.modern.is_none());
+        assert_eq!(app.game_options.render_distance, 7);
+        app.switch_version(V1_21_11);
+        assert_eq!(app.game_options.render_distance, 20);
     }
 
     #[test]
@@ -13106,6 +13301,7 @@ mod tests {
             let view = EntityView {
                 camera: &camera,
                 frustum: &frustum,
+                shadows: None,
                 forward,
                 right,
                 up,
@@ -13225,6 +13421,10 @@ mod tests {
     }
 
     fn players_drawn(app: &mut App, camera: &Camera) -> bool {
+        players_drawn_with(app, camera, None)
+    }
+
+    fn players_drawn_with(app: &mut App, camera: &Camera, shadows: Option<Vec3>) -> bool {
         let frustum = app.view_frustum(camera);
         let forward = camera.forward();
         let right = forward.cross(Vec3::Y).normalize_or_zero();
@@ -13232,6 +13432,7 @@ mod tests {
         let view = EntityView {
             camera,
             frustum: &frustum,
+            shadows,
             forward,
             right,
             up,
@@ -13313,6 +13514,37 @@ mod tests {
     }
 
     #[test]
+    fn a_player_out_of_view_is_drawn_for_a_shadow_in_view() {
+        let mut app = zoom_app();
+        let camera = cull_camera(DVec3::new(0.5, 70.62, 0.5), 0.0, 0.0);
+        let feet = player_feet_along(&camera, -8.0);
+        let at = mako_world::FixedPos {
+            x: (feet.x * 32.0).round() as i32,
+            y: (feet.y * 32.0).round() as i32,
+            z: (feet.z * 32.0).round() as i32,
+        };
+        app.world = World::new();
+        app.world
+            .entities
+            .spawn(7, Entity::new(EntityKind::Player { uuid: 7 }, at, 0, 0));
+        app.animator.track(&app.world.entities);
+        let forward = camera.forward();
+        for (shadows, drawn) in [
+            (None, false),
+            (Some(forward * 64.0), true),
+            (Some(forward * 4.0), false),
+            (Some(forward * -64.0), false),
+            (Some(Vec3::NEG_Y * 64.0), false),
+        ] {
+            assert_eq!(
+                players_drawn_with(&mut app, &camera, shadows),
+                drawn,
+                "{shadows:?}"
+            );
+        }
+    }
+
+    #[test]
     fn a_player_far_from_the_origin_is_drawn() {
         let mut app = zoom_app();
         let eye = DVec3::new(900_000.37, 70.62, 900_000.71);
@@ -13341,6 +13573,7 @@ mod tests {
             let view = EntityView {
                 camera: &camera,
                 frustum: &frustum,
+                shadows: None,
                 forward,
                 right,
                 up,

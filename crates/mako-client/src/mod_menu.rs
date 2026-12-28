@@ -35,8 +35,11 @@ mod peakstone;
 mod profiles;
 mod shop;
 pub use profiles::ClipboardRequest;
-mod settings_search;
+mod pack_options;
+mod search;
+mod shaders;
 mod theme_share;
+pub(crate) use shaders::{ShaderState, shader_packs_dir};
 use theme_share::ThemeHit;
 pub(crate) use theme_share::themes_dir;
 
@@ -58,6 +61,7 @@ const TAB_H: f32 = 28.0;
 const TAB_PAD: f32 = 12.0;
 const TAB_SECONDS: f32 = 0.18;
 const HELP_DELAY: f32 = 0.35;
+const SPOT_SECONDS: f32 = 2.4;
 const HELP_W: f32 = 176.0;
 const HELP_TEXT: f32 = 5.4;
 const INFO_R: f32 = 3.4;
@@ -181,6 +185,8 @@ enum SliderTarget {
     PanelOpacity,
     Game(Slider),
     Range(usize, usize),
+    /// The option at this place in the shader pack's list.
+    PackOption(usize),
     Scale(usize),
     Hue,
     Saturation,
@@ -202,6 +208,9 @@ enum Item {
     Setting(usize),
     Scale,
     NickText,
+    ShaderPack,
+    ShaderOptions,
+    ShaderStatus,
 }
 
 fn rgb_to_hsv(rgb: u32) -> [f32; 3] {
@@ -725,6 +734,7 @@ enum Hit {
     StoreSection,
     PeakstoneReload,
     PeakstoneFolder,
+    PeakstoneJump(bool),
     PeakstoneToggle(usize),
     PeakstoneRemove(usize),
     PeakstoneInstall(usize),
@@ -743,7 +753,7 @@ enum Hit {
     Filter(usize),
     Search,
     SearchClear,
-    SearchResult(settings_search::Target),
+    SearchResult(search::Target),
     Toggle(usize),
     Gear(usize),
     Favorite(usize),
@@ -796,6 +806,11 @@ enum Hit {
     NickField,
     Profile(profiles::ProfileHit),
     ThemeShare(theme_share::ThemeHit),
+    /// A row of the list; the first is for no pack.
+    ShaderPack(usize),
+    ShaderList,
+    ShaderReload,
+    Pack(pack_options::PackHit),
     Flag(Flag),
     Cycle(Cycle, i8),
     Section(usize),
@@ -822,6 +837,7 @@ enum Help {
     Section(usize),
     Setting(usize, usize),
     Row(Row),
+    Pack(pack_options::PackHelp),
 }
 
 fn help_target(hit: Hit) -> Option<Help> {
@@ -834,6 +850,10 @@ fn help_target(hit: Hit) -> Option<Help> {
         | Hit::KeyChip(i, slot)
         | Hit::Slider(SliderTarget::Range(i, slot))
         | Hit::Swatch(ColorTarget::Mod(i, slot)) => Some(Help::Setting(i, slot)),
+        Hit::Pack(hit) => hit.help().map(Help::Pack),
+        Hit::Slider(SliderTarget::PackOption(option)) => {
+            Some(Help::Pack(pack_options::PackHelp::Option(option)))
+        }
         Hit::Flag(flag) => Some(Help::Row(Row::Flag(flag))),
         Hit::Cycle(cycle, _) => Some(Help::Row(Row::Cycle(cycle))),
         Hit::Slider(SliderTarget::Game(slider)) => Some(Help::Row(Row::Slider(slider))),
@@ -898,7 +918,10 @@ fn split_line<'a>(ui: &mut Ui, text: &'a str, size: f32, max: f32) -> (&'a str, 
 impl Hit {
     fn pressable(self) -> bool {
         self.focusable()
-            || matches!(self, Self::Filter(_) | Self::Close | Self::SidebarPin)
+            || matches!(
+                self,
+                Self::Filter(_) | Self::PeakstoneJump(_) | Self::Close | Self::SidebarPin
+            )
             || matches!(self, Self::Card(index) if index < BUILTIN.len())
     }
 
@@ -955,6 +978,9 @@ impl Hit {
                 | Self::CrosshairTab(_)
                 | Self::NickField
                 | Self::ThemeShare(_)
+                | Self::ShaderPack(_)
+                | Self::ShaderReload
+                | Self::Pack(_)
                 | Self::Flag(_)
                 | Self::Cycle(..)
                 | Self::Section(_)
@@ -1154,7 +1180,6 @@ pub struct ModMenu {
     page: Page,
     filter: usize,
     section: usize,
-    search: TextEdit,
     claim: TextEdit,
     claim_text: String,
     store_view: StoreView,
@@ -1174,11 +1199,13 @@ pub struct ModMenu {
     player_name: String,
     player_skin: Option<u16>,
     player_model: mako_world::SkinModel,
-    search_text: String,
-    query: String,
-    settings_search: settings_search::Search,
-    search_target: Option<settings_search::Target>,
-    from_settings_search: bool,
+    search: search::Search,
+    search_target: Option<search::Target>,
+    /// The page the search was on when it led to a mod or the themes, so Back returns to its results.
+    from_search: Option<Page>,
+    /// What the last chosen result pointed at, and for how long it has been lit up.
+    spot: Option<(search::Target, f32)>,
+    options_request: Option<crate::options_menu::Spot>,
     grid_scroll: SmoothScroll,
     grid_view: f32,
     list_scroll: SmoothScroll,
@@ -1240,6 +1267,7 @@ pub struct ModMenu {
     nick_edit: Option<Field>,
     profiles: profiles::Profiles,
     theme_share: theme_share::ThemeShare,
+    shaders: shaders::ShaderPanel,
     from_editor: bool,
     importer: Option<Importer>,
 }
@@ -1295,18 +1323,14 @@ fn query_offset(text: &str, query: &str) -> Option<usize> {
         .position(|window| window.eq_ignore_ascii_case(query.as_bytes()))
 }
 
-fn matches(info: &ModInfo, filter: Filter, query: &str, mods: &Mods) -> bool {
-    let wanted = match filter {
+fn matches(info: &ModInfo, filter: Filter, mods: &Mods) -> bool {
+    match filter {
         Filter::All => true,
         Filter::Category(category) => info.category == category,
         Filter::Favorites => mods.config.favorite(info.id),
         Filter::Enabled => mods.config.enabled(info.id),
         Filter::Server => mods.reason(info.id).is_some(),
-    };
-    wanted
-        && (contains_query(info.name, query)
-            || contains_query(info.description, query)
-            || contains_query(info.category.name(), query))
+    }
 }
 
 /// `text`, or its start with "..." when it is wider than `max`. Advances add up, so one pass finds the cut.
@@ -1883,6 +1907,8 @@ fn setting_text(info: &ModInfo, slot: usize, mods: &Mods) -> String {
                 || info.id == mako_mods::CUSTOM_SKY
             {
                 format!("{v:.0}%")
+            } else if info.id == mako_mods::SHADERS {
+                format!("{:.0}%", v * 100.0)
             } else {
                 format!("{v:.1}")
             }
@@ -1984,7 +2010,6 @@ impl ModMenu {
             page: Page::Mods,
             filter: 0,
             section: 0,
-            search: TextEdit::new(MAX_SEARCH_CHARS),
             claim: TextEdit::new(mako_auth::MAX_CODE_CHARS),
             claim_text: String::new(),
             store_view: StoreView::Home,
@@ -2003,11 +2028,11 @@ impl ModMenu {
             player_name: String::new(),
             player_skin: None,
             player_model: mako_world::SkinModel::Classic,
-            search_text: String::new(),
-            query: String::new(),
-            settings_search: settings_search::Search::new(),
+            search: search::Search::new(),
             search_target: None,
-            from_settings_search: false,
+            from_search: None,
+            spot: None,
+            options_request: None,
             grid_scroll: SmoothScroll::default(),
             grid_view: 0.0,
             list_scroll: SmoothScroll::default(),
@@ -2069,6 +2094,7 @@ impl ModMenu {
             nick_edit: None,
             profiles: profiles::Profiles::default(),
             theme_share: theme_share::ThemeShare::default(),
+            shaders: shaders::ShaderPanel::default(),
             from_editor: false,
             importer: None,
         }
@@ -2167,42 +2193,29 @@ impl ModMenu {
         Some(center)
     }
 
-    fn refresh_mod_search(&mut self) {
-        self.search_text = self.search.text();
-        self.query = search_query(&self.search_text);
-        self.grid_scroll.reset();
-        self.focus = None;
-    }
-
     fn search_editor(&mut self) -> Option<&mut TextEdit> {
         match self.page {
-            Page::Mods | Page::Peakstone => Some(&mut self.search),
-            Page::Settings if !self.themes_only => Some(&mut self.settings_search.edit),
+            Page::Mods | Page::Peakstone => Some(&mut self.search.edit),
+            Page::Settings if !self.themes_only => Some(&mut self.search.edit),
             _ => None,
         }
     }
 
-    fn refresh_search(&mut self) {
-        if self.page == Page::Settings {
-            self.settings_search.refresh();
-            self.list_scroll.reset();
-            self.picker = None;
-            self.focus = None;
-        } else {
-            self.refresh_mod_search();
-        }
-    }
-
-    pub fn set_settings_query(&mut self, query: &str) {
-        self.settings_search.edit.set(query);
+    pub fn set_search_query(&mut self, query: &str) {
+        self.search.edit.set(query);
         self.refresh_search();
     }
 
-    fn clear_settings_search(&mut self) {
-        self.settings_search.clear();
+    fn clear_search(&mut self) {
+        self.search.clear();
         self.search_target = None;
         self.list_scroll.reset();
         self.focus = None;
+    }
+
+    /// The Minecraft option screen a search result asked for.
+    pub fn take_options_request(&mut self) -> Option<crate::options_menu::Spot> {
+        self.options_request.take()
     }
 
     pub fn show_section(&mut self, label: &str) {
@@ -2427,6 +2440,7 @@ impl ModMenu {
                     _ => 0.0,
                 }
             }
+            SliderTarget::PackOption(option) => self.shaders.option_fraction(option),
             SliderTarget::Scale(i) => mods.config.placement(BUILTIN[i].id).map_or(0.0, |p| {
                 fraction(p.scale, Placement::MIN_SCALE, Placement::MAX_SCALE)
             }),
@@ -2460,6 +2474,10 @@ impl ModMenu {
                         SettingValue::Number(min + (max - min) * t),
                     );
                 }
+            }
+            SliderTarget::PackOption(option) => {
+                self.shaders.set_option_fraction(option, t);
+                return;
             }
             SliderTarget::Scale(i) => {
                 let id = BUILTIN[i].id;
@@ -2566,7 +2584,6 @@ impl ModMenu {
     /// general options these read: no store, locker, theme or import pages.
     pub fn limit_to(&mut self, has: fn(&str) -> bool) {
         self.only = Some(has);
-        self.settings_search.limit_to(has);
     }
 
     fn rows_of(&self, section: Section) -> &'static [Row] {
@@ -2592,8 +2609,7 @@ impl ModMenu {
         self.locker_from_editor = false;
         self.store_from_title = false;
         self.search.clear();
-        self.refresh_mod_search();
-        self.settings_search.clear();
+        self.options_request = None;
         self.filter = 0;
         self.section = 0;
         self.drawer = 0.0;
@@ -2695,11 +2711,16 @@ impl ModMenu {
             Some(dt) => {
                 self.grid_scroll.step(dt);
                 self.list_scroll.step(dt);
+                self.shaders.pack_scroll.step(dt);
                 self.drawer = approach(self.drawer, target, dt / DRAWER_SECONDS);
                 self.tab_anim = approach(self.tab_anim, tab, dt / TAB_SECONDS);
                 self.locker_anim = approach(self.locker_anim, locker, dt / TAB_SECONDS);
                 self.peakstone_anim = approach(self.peakstone_anim, peakstone, dt / TAB_SECONDS);
                 self.step_menu_clock(dt);
+                if let Some((_, lit)) = &mut self.spot {
+                    *lit += dt;
+                }
+                self.spot = self.spot.filter(|&(_, lit)| lit < SPOT_SECONDS);
                 if self.page == Page::Store && self.store_view == StoreView::Home {
                     self.store_slide_time += dt;
                     if self.store_slide_time >= shop::SLIDE_SECONDS {
@@ -2714,6 +2735,7 @@ impl ModMenu {
             None => {
                 self.grid_scroll.finish();
                 self.list_scroll.finish();
+                self.shaders.pack_scroll.finish();
                 self.drawer = target;
                 self.tab_anim = tab;
                 self.locker_anim = locker;
@@ -2792,8 +2814,11 @@ impl ModMenu {
             self.store_from_tab = false;
         }
         self.page = page;
+        self.shaders.leave_options();
+        self.shaders.reveal_pack = true;
         self.search_target = None;
-        self.from_settings_search = false;
+        self.from_search = None;
+        self.spot = None;
         self.focus = None;
         self.drag = None;
         self.locker_drag = None;
@@ -3107,6 +3132,9 @@ impl ModMenu {
         };
         if button == MouseButton::Left {
             self.pressed = hit.filter(|hit| hit.pressable() && !editor_first);
+            if hit != Some(Hit::Pack(pack_options::PackHit::Search)) {
+                self.shaders.unfocus_search();
+            }
         }
         if editor_first && button == MouseButton::Left {
             self.editor_layout(view, mods, frame);
@@ -3218,6 +3246,15 @@ impl ModMenu {
                 ..Outcome::default()
             };
         }
+        if button == MouseButton::Right
+            && let Some(Help::Pack(pack_options::PackHelp::Option(option))) =
+                hit.and_then(help_target)
+        {
+            return Outcome {
+                click: self.shaders.reset_option(option),
+                ..Outcome::default()
+            };
+        }
         if button != MouseButton::Left {
             return Outcome::default();
         }
@@ -3312,7 +3349,13 @@ impl ModMenu {
                 mods.save();
             }
             Page::Mod(_) | Page::Settings => {
-                wheel(&mut self.list_scroll);
+                let over = self.hit_at(self.menu_point(view));
+                let packs = matches!(over, Some(Hit::ShaderList | Hit::ShaderPack(_)));
+                if packs && self.shaders.pack_scroll.max() > 0.0 {
+                    wheel(&mut self.shaders.pack_scroll);
+                } else {
+                    wheel(&mut self.list_scroll);
+                }
                 self.picker = None;
             }
             Page::Locker | Page::Peakstone => wheel(&mut self.list_scroll),
@@ -3325,6 +3368,9 @@ impl ModMenu {
             return Outcome::default();
         }
         if self.page == Page::Store && self.store_back() {
+            return Outcome::default();
+        }
+        if self.pack_options_back() {
             return Outcome::default();
         }
         if self.themes_only {
@@ -3350,12 +3396,18 @@ impl ModMenu {
             }
             return Outcome::default();
         }
+        if self.searching() || (self.page == Page::Mods && !self.search.edit.is_empty()) {
+            self.clear_search();
+            return Outcome::default();
+        }
+        if let Some(page) = self.from_search
+            && (matches!(self.page, Page::Mod(_)) && !self.from_editor || self.themes_only)
+        {
+            self.themes_only = false;
+            self.show(page);
+            return Outcome::default();
+        }
         match self.page {
-            Page::Mods if !self.search.is_empty() => {
-                self.search.clear();
-                self.refresh_search();
-            }
-            Page::Settings if !self.settings_search.edit.is_empty() => self.clear_settings_search(),
             Page::HudEditor | Page::Mods => {
                 self.close();
                 return Outcome {
@@ -3364,7 +3416,6 @@ impl ModMenu {
                 };
             }
             Page::Mod(_) if self.from_editor => self.show(Page::HudEditor),
-            Page::Mod(_) if self.from_settings_search => self.show(Page::Settings),
             Page::Store if self.store_from_title => {
                 self.close();
                 return Outcome {
@@ -3407,6 +3458,9 @@ impl ModMenu {
             }
         }
         self.finish_edit(mods);
+        if self.shaders.search_focused() && self.pack_search_key(code, text) {
+            return Outcome::default();
+        }
         let focusable: Vec<Hit> = self
             .hits
             .iter()
@@ -3421,6 +3475,25 @@ impl ModMenu {
             let current = focus.map_or(if delta > 0 { -1 } else { 0 }, |f| f as isize);
             Some((current + delta).rem_euclid(len) as usize)
         };
+        if self.searching() {
+            match code {
+                KeyCode::ArrowDown => {
+                    self.select_result(1);
+                    return Outcome::default();
+                }
+                KeyCode::ArrowUp => {
+                    self.select_result(-1);
+                    return Outcome::default();
+                }
+                KeyCode::Enter | KeyCode::NumpadEnter if self.focus.is_none() => {
+                    let Some(target) = self.search.chosen() else {
+                        return Outcome::default();
+                    };
+                    return self.activate(Hit::SearchResult(target), 1, mods);
+                }
+                _ => {}
+            }
+        }
         let wide = if self.page == Page::Mods {
             CARD_FOCUS * self.columns.max(1) as isize
         } else {
@@ -3475,7 +3548,9 @@ impl ModMenu {
                 }
                 return outcome;
             }
-            KeyCode::Backspace if matches!(self.page, Page::Mods | Page::Settings) => {
+            KeyCode::Backspace
+                if matches!(self.page, Page::Mods | Page::Settings | Page::Peakstone) =>
+            {
                 if self
                     .search_editor()
                     .is_some_and(|edit| edit.backspace(false))
@@ -3516,6 +3591,9 @@ impl ModMenu {
                 }
             }
         }
+        if let Some(Hit::ShaderPack(row)) = self.focus.and_then(|f| focusable.get(f).copied()) {
+            self.shaders.reveal_row(row);
+        }
         if let Some(Hit::Toggle(i) | Hit::Gear(i) | Hit::Favorite(i)) =
             self.focus.and_then(|f| focusable.get(f).copied())
             && let Some(position) = self.visible.iter().position(|&v| v == i)
@@ -3533,6 +3611,10 @@ impl ModMenu {
         select: bool,
         clipboard: &mut dyn Clipboard,
     ) -> bool {
+        if self.shaders.search_focused() {
+            self.edit_pack_search(key, word, select, clipboard);
+            return true;
+        }
         if !matches!(
             self.page,
             Page::Mods | Page::Peakstone | Page::Store | Page::Settings
@@ -3576,22 +3658,10 @@ impl ModMenu {
             | Hit::Picker
             | Hit::Drawer
             | Hit::Help(_)
+            | Hit::ShaderList
             | Hit::Slider(_) => outcome.click = false,
-            Hit::SearchClear => self.clear_settings_search(),
-            Hit::SearchResult(target) => match target {
-                settings_search::Target::Section(section)
-                | settings_search::Target::Row(section, _) => {
-                    self.clear_settings_search();
-                    self.select_section(section);
-                    self.search_target = Some(target);
-                }
-                settings_search::Target::Mod(index, _) => {
-                    self.show(Page::Mod(index));
-                    self.crosshair_editor = false;
-                    self.from_settings_search = true;
-                    self.search_target = Some(target);
-                }
-            },
+            Hit::SearchClear => self.clear_search(),
+            Hit::SearchResult(target) => self.go_to(target, mods),
             Hit::SidebarPin => self.drawer_pinned = !self.drawer_pinned,
             Hit::Shop => self.show(Page::Store),
             Hit::Locker => self.open_locker(),
@@ -3599,7 +3669,14 @@ impl ModMenu {
                 self.locker_only = true;
                 self.show(Page::Locker);
             }
-            Hit::TabPeakstone => self.show(Page::Peakstone),
+            Hit::PeakstoneJump(catalog) => {
+                self.clear_search();
+                self.jump_peakstone(catalog);
+            }
+            Hit::TabPeakstone => {
+                self.clear_search();
+                self.show(Page::Peakstone);
+            }
             Hit::PeakstoneReload
             | Hit::PeakstoneFolder
             | Hit::PeakstoneToggle(_)
@@ -3751,7 +3828,7 @@ impl ModMenu {
                 if self.page != Page::Settings {
                     self.show(Page::Settings);
                 }
-                self.clear_settings_search();
+                self.clear_search();
                 self.select_section(n);
             }
             Hit::PerfPreset(preset) => {
@@ -3831,6 +3908,9 @@ impl ModMenu {
                 );
             }
             Hit::ThemeShare(action) => self.theme_action(action, mods),
+            Hit::ShaderPack(row) => self.pick_shader_pack(row, mods),
+            Hit::ShaderReload => self.reload_shaders(),
+            Hit::Pack(hit) => self.pack_options_hit(hit, delta, mods),
             Hit::NickField => {
                 let text = codes_to_ampersand(mods.config.nick_text());
                 self.nick_edit = Some(Field::new(&text, MAX_NICK_CHARS));
@@ -3839,7 +3919,10 @@ impl ModMenu {
                 self.close();
                 outcome.closed = true;
             }
-            Hit::TabMods | Hit::EditorMods => self.show(Page::Mods),
+            Hit::TabMods | Hit::EditorMods => {
+                self.clear_search();
+                self.show(Page::Mods);
+            }
             Hit::EditorBlur | Hit::EditorGuides | Hit::EditorSnap => {
                 let settings = &mut mods.config.hud_editor;
                 let option = match hit {
@@ -3850,7 +3933,10 @@ impl ModMenu {
                 *option = !*option;
                 mods.save();
             }
-            Hit::TabSettings => self.show(Page::Settings),
+            Hit::TabSettings => {
+                self.clear_search();
+                self.show(Page::Settings);
+            }
             Hit::Theme(theme) => {
                 mods.config.menu_theme = theme;
                 // A built-in theme is a choice of look: the launcher's theme and an applied theme file step aside.
@@ -3864,6 +3950,7 @@ impl ModMenu {
                 outcome.closed = back.closed;
             }
             Hit::Filter(i) | Hit::FilterChip(i) => {
+                self.clear_search();
                 self.filter = i;
                 self.grid_scroll.reset();
                 if self.page != Page::Mods {
@@ -4364,7 +4451,15 @@ impl ModMenu {
         let Some(anchor) = self.help_anchor(help) else {
             return;
         };
+        let pack_help = match help {
+            Help::Pack(help) => self.shaders.help(help),
+            _ => None,
+        };
         let (title, text, preview) = match help {
+            Help::Pack(_) => match &pack_help {
+                Some((title, text)) => (title.as_str(), text.as_str(), None),
+                None => return,
+            },
             Help::Mod(i) => {
                 let info = &BUILTIN[i];
                 let text = mods.reason(info.id).unwrap_or(info.description);
@@ -4621,6 +4716,7 @@ impl ModMenu {
             Page::Settings => SECTIONS.len(),
             Page::Locker => locker::TABS.len(),
             Page::Store => 1,
+            Page::Peakstone => 2,
             _ => FILTERS.len(),
         };
         for i in 0..items {
@@ -4631,6 +4727,22 @@ impl ModMenu {
                 Page::Settings => {
                     let (_, label, _, glyph) = SECTIONS[i];
                     (Hit::Section(i), label, glyph, self.section == i, None)
+                }
+                Page::Peakstone => {
+                    let catalog = i == 1;
+                    let (label, glyph, count) = if catalog {
+                        ("Catalog", Glyph::Peak, self.peakstone.catalog.len())
+                    } else {
+                        ("Installed", Glyph::Check, self.peakstone.installed.len())
+                    };
+                    let active = self.peakstone.at_catalog == catalog;
+                    (
+                        Hit::PeakstoneJump(catalog),
+                        label,
+                        glyph,
+                        active,
+                        Some(count),
+                    )
                 }
                 Page::Store => (
                     Hit::StoreSection,
@@ -4654,7 +4766,7 @@ impl ModMenu {
                     let (filter, label, glyph) = FILTERS[i];
                     let count = BUILTIN
                         .iter()
-                        .filter(|info| self.offers(info.id) && matches(info, filter, "", mods))
+                        .filter(|info| self.offers(info.id) && matches(info, filter, mods))
                         .count();
                     (Hit::Filter(i), label, glyph, self.filter == i, Some(count))
                 }
@@ -4736,21 +4848,11 @@ impl ModMenu {
     }
 
     fn draw_search(&mut self, ui: &mut Ui, search: Rect) {
-        let settings = self.page == Page::Settings;
-        let (edit, text, hint) = if settings {
-            (
-                &self.settings_search.edit,
-                &self.settings_search.text,
-                "Search settings",
-            )
-        } else {
-            (&self.search, &self.search_text, "Search mods")
-        };
-        let clear = settings && !edit.is_empty();
+        let clear = !self.search.edit.is_empty();
         TextBox {
-            edit,
-            text,
-            hint,
+            edit: &self.search.edit,
+            text: &self.search.text,
+            hint: "Search everything",
             hovered: self.is_hovered(Hit::Search),
             left: 22.0,
             caret: true,
@@ -4794,6 +4896,12 @@ impl ModMenu {
         );
         self.draw_profile_chip(ui, chip, mods);
 
+        if self.searching() {
+            let top = body.y + SEARCH_H + GAP;
+            self.draw_results(ui, Rect::new(body.x, top, body.w, body.y + body.h - top));
+            return;
+        }
+
         let chips_y = body.y + SEARCH_H + 5.0;
         let mut chip_x = body.x;
         for (i, (_, label, _)) in FILTERS.iter().enumerate() {
@@ -4817,7 +4925,7 @@ impl ModMenu {
         self.visible.clear();
         let filter = FILTERS[self.filter.min(FILTERS.len() - 1)].0;
         for (i, info) in BUILTIN.iter().enumerate() {
-            if self.offers(info.id) && matches(info, filter, &self.query, mods) {
+            if self.offers(info.id) && matches(info, filter, mods) {
                 self.visible.push(i);
             }
         }
@@ -4841,7 +4949,7 @@ impl ModMenu {
                 Filter::Server => "No mod is limited by this server.",
                 Filter::Favorites => "Click the heart on a mod to add it here.",
                 Filter::Enabled => "Turn a mod on to see it here.",
-                _ => "No mods match your search.",
+                _ => "No mods here yet.",
             };
             centered_text(ui, grid, text, 6.5, Weight::Regular, self.palette.muted);
             return;
@@ -5176,6 +5284,23 @@ impl ModMenu {
         }
     }
 
+    /// Lights up what a search result led to, then fades.
+    fn draw_spot(&self, ui: &mut Ui, rect: Rect, target: search::Target) {
+        let Some((_, lit)) = self.spot.filter(|&(spot, _)| spot == target) else {
+            return;
+        };
+        let shown = ((SPOT_SECONDS - lit) / 0.6).clamp(0.0, 1.0);
+        ui.rect(
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            alpha(self.palette.accent, 0.16 * shown),
+            5.0,
+        );
+        outline(ui, rect, alpha(self.palette.accent, shown), 5.0);
+    }
+
     fn info_button(&mut self, ui: &mut Ui, (cx, cy): (f32, f32), target: Help) {
         let hit = Hit::Help(target);
         let color = if self.is_hovered(hit) {
@@ -5372,8 +5497,8 @@ impl ModMenu {
             self.set_clip(ui, None);
             body.y += SEARCH_H + GAP;
             body.h -= SEARCH_H + GAP;
-            if self.settings_search.active() {
-                self.draw_settings_results(ui, body);
+            if self.searching() {
+                self.draw_results(ui, body);
                 return;
             }
         }
@@ -5407,6 +5532,8 @@ impl ModMenu {
             ui.cap_middle(column.y - 1.0, 8.4, Weight::SemiBold),
         );
         self.info_button(ui, center, Help::Section(index));
+        let head = Rect::new(column.x - 4.0, column.y - 3.0, title_w + 8.0, 15.0);
+        self.draw_spot(ui, head, search::Target::Section(index));
         let top = column.y + ui.line_height(8.4) + 8.0;
         let notice = if self.themes_only {
             self.theme_notice_height(ui, column.w)
@@ -5417,7 +5544,7 @@ impl ModMenu {
         let step = ROW_H + ROW_GAP;
         let content = (rows.len() as f32 * step - ROW_GAP).max(0.0);
         self.list_scroll.set_max(content - list.h);
-        if let Some(settings_search::Target::Row(_, slot)) = self.search_target.take() {
+        if let Some(search::Target::Row(_, slot)) = self.search_target.take() {
             self.list_scroll.by(slot as f32 * step);
             self.list_scroll.finish();
         }
@@ -5433,7 +5560,9 @@ impl ModMenu {
             if y + ROW_H < list.y || y > list.y + list.h {
                 continue;
             }
-            self.draw_row(ui, Rect::new(list.x, y, width, ROW_H), row, mods);
+            let rect = Rect::new(list.x, y, width, ROW_H);
+            self.draw_row(ui, rect, row, mods);
+            self.draw_spot(ui, rect, search::Target::Row(index, n));
         }
         self.set_clip(ui, None);
         self.scrollbar(
@@ -5993,6 +6122,9 @@ impl ModMenu {
         let mut items = Vec::new();
         if !general.is_empty() {
             items.push(Item::Section("Options"));
+            if info.id == mako_mods::SHADERS {
+                items.extend([Item::ShaderPack, Item::ShaderOptions, Item::ShaderStatus]);
+            }
             items.extend(general.into_iter().map(Item::Setting));
             if info.id == NICK_HIDER {
                 items.push(Item::NickText);
@@ -6011,7 +6143,12 @@ impl ModMenu {
     fn item_height(item: Item) -> f32 {
         match item {
             Item::Section(_) => SECTION_H,
-            Item::Setting(_) | Item::Scale | Item::NickText => ROW_H + ROW_GAP,
+            Item::Setting(_)
+            | Item::Scale
+            | Item::NickText
+            | Item::ShaderOptions
+            | Item::ShaderStatus => ROW_H + ROW_GAP,
+            Item::ShaderPack => shaders::PACK_CARD_H + ROW_GAP,
         }
     }
 
@@ -6045,6 +6182,8 @@ impl ModMenu {
             rgb(TEXT)
         };
         mod_icon(ui, info.id, (body.x + 35.0, body.y + 10.0), 7.0, icon_color);
+        let head = Rect::new(body.x + 24.0, body.y - 2.0, body.w - 100.0, 24.0);
+        self.draw_spot(ui, head, search::Target::Mod(index, None));
         ui.text(
             body.x + 49.0,
             body.y - 1.5,
@@ -6117,16 +6256,31 @@ impl ModMenu {
                 return None;
             }
         }
+        if info.id == mako_mods::SHADERS {
+            self.shader_sync(mods);
+            if self.shaders.options_open() {
+                let rest = Rect::new(body.x, y, body.w, body.y + body.h - y);
+                self.draw_pack_options(ui, rest, mods);
+                return None;
+            }
+        }
         let column = (body.w * 0.58).floor();
         let list = Rect::new(body.x, y, column, body.y + body.h - y);
-        let items = Self::mod_items(info);
+        let mut items = Self::mod_items(info);
+        if !self.shaders.has_options() && !self.shaders.reading_options() {
+            items.retain(|&item| item != Item::ShaderOptions);
+        }
+        if self.shaders.unavailable() {
+            // Nothing picked or changed here would run: the page only says why.
+            items.retain(|&item| !matches!(item, Item::ShaderPack | Item::ShaderOptions));
+        }
         let content = items
             .iter()
             .map(|&item| Self::item_height(item))
             .sum::<f32>()
             - ROW_GAP;
         self.list_scroll.set_max(content - list.h);
-        if let Some(settings_search::Target::Mod(_, Some(target))) = self.search_target.take() {
+        if let Some(search::Target::Mod(_, Some(target))) = self.search_target.take() {
             let top = items
                 .iter()
                 .copied()
@@ -6150,6 +6304,12 @@ impl ModMenu {
                 Item::Section(title) => self.section(ui, (row.x, row_y), row.w, title),
                 Item::Setting(slot) => self.draw_setting(ui, row, index, slot, mods),
                 Item::NickText => self.nick_row(ui, row, mods),
+                Item::ShaderPack => {
+                    let card = Rect::new(row.x, row.y, row.w, shaders::PACK_CARD_H);
+                    self.shader_pack_list(ui, card, mods);
+                }
+                Item::ShaderOptions => self.pack_options_row(ui, row),
+                Item::ShaderStatus => self.shader_status_row(ui, row, mods),
                 Item::Scale => {
                     self.setting_row(ui, row, "Scale", None);
                     let track = Self::right_control(row, SLIDER_W, SLIDER_H);
@@ -6160,6 +6320,7 @@ impl ModMenu {
                     self.slider(ui, track, target, value, &text);
                 }
             }
+            self.draw_spot(ui, row, search::Target::Mod(index, Some(item)));
             row_y += height;
         }
         self.set_clip(ui, None);
@@ -7130,24 +7291,28 @@ mod tests {
             .collect();
         assert_eq!(sections, ["General", "HUD"]);
         assert!(has(&menu, Hit::EditorBlur) && !has(&menu, Hit::EditTheme));
-        for query in ["guides", "vsync", "keystrokes", "motion blur"] {
-            menu.settings_search.edit.set(query);
-            menu.settings_search.refresh();
+        for query in ["guides", "vsync", "keystrokes", "motion blur", "e"] {
+            menu.set_search_query(query);
             draw(&mut menu, &mods, &fixture);
-            for &(_, hit) in &menu.hits {
-                let Hit::SearchResult(target) = hit else {
-                    continue;
-                };
+            for target in menu.search.found() {
                 match target {
-                    settings_search::Target::Section(i) => assert!(menu.offers_section(i)),
-                    settings_search::Target::Row(i, slot) => {
+                    search::Target::Section(i) => assert!(menu.offers_section(i)),
+                    search::Target::Row(i, slot) => {
                         assert!(slot < limited_rows(SECTIONS[i].0).len());
                     }
-                    settings_search::Target::Mod(i, _) => assert!(menu.offers(BUILTIN[i].id)),
+                    search::Target::Mod(i, _) => assert!(menu.offers(BUILTIN[i].id)),
+                    other => panic!("{other:?}"),
                 }
             }
         }
-        menu.settings_search.clear();
+        menu.set_search_query("guides");
+        assert!(
+            menu.search
+                .found()
+                .iter()
+                .any(|target| matches!(target, search::Target::Row(..)))
+        );
+        menu.set_search_query("");
         assert!(!menu.key(KeyCode::Escape, None, false, &mut mods).closed);
         assert!(menu.key(KeyCode::Escape, None, false, &mut mods).closed);
         assert!(!menu.is_open());
@@ -7232,9 +7397,13 @@ mod tests {
             menu.key(KeyCode::KeyA, Some(c), false, &mut mods);
         }
         draw(&mut menu, &mods, &fixture);
-        assert_eq!(menu.visible.len(), 1);
+        let freelook = mod_at(mako_mods::FREELOOK);
+        assert_eq!(
+            menu.search.chosen(),
+            Some(search::Target::Mod(freelook, None))
+        );
         menu.key(KeyCode::Escape, None, false, &mut mods);
-        assert!(menu.search.is_empty() && menu.page == Page::Mods);
+        assert!(menu.search.edit.is_empty() && menu.page == Page::Mods);
         draw(&mut menu, &mods, &fixture);
         click(
             &mut menu,
@@ -8361,16 +8530,16 @@ mod tests {
             .position(|&row| row == Row::Cycle(Cycle::MeshThreads))
             .unwrap();
 
-        menu.set_settings_query("cpu threads");
+        menu.set_search_query("cpu threads");
         draw(&mut menu, &mods, &fixture);
         click(
             &mut menu,
             &mut mods,
             &fixture,
-            Hit::SearchResult(settings_search::Target::Row(section, row)),
+            Hit::SearchResult(search::Target::Row(section, row)),
         );
         assert_eq!(menu.section, section);
-        assert!(menu.settings_search.edit.is_empty());
+        assert!(menu.search.edit.is_empty());
         assert!(
             menu.hits
                 .iter()
@@ -8390,12 +8559,10 @@ mod tests {
             .unwrap();
         let (slot, _) = BUILTIN[index].setting("shadow").unwrap();
 
-        menu.set_settings_query("name tag text");
+        menu.set_search_query("name tag text");
         draw(&mut menu, &mods, &fixture);
-        let result = Hit::SearchResult(settings_search::Target::Mod(
-            index,
-            Some(Item::Setting(slot)),
-        ));
+        let result = Hit::SearchResult(search::Target::Mod(index, Some(Item::Setting(slot))));
+        assert!(reveal(&mut menu, &mods, &fixture, result));
         click(&mut menu, &mut mods, &fixture, result);
         assert_eq!(menu.page, Page::Mod(index));
         assert!(
@@ -8406,10 +8573,10 @@ mod tests {
 
         menu.key(KeyCode::Escape, None, false, &mut mods);
         assert_eq!(menu.page, Page::Settings);
-        assert_eq!(menu.settings_search.text, "name tag text");
+        assert_eq!(menu.search.text, "name tag text");
         draw(&mut menu, &mods, &fixture);
         click(&mut menu, &mut mods, &fixture, Hit::SearchClear);
-        assert!(menu.settings_search.edit.is_empty());
+        assert!(menu.search.edit.is_empty());
     }
 
     #[test]
@@ -8418,7 +8585,7 @@ mod tests {
         let mods = Mods::new(ModConfig::default(), None);
         let mut menu = ModMenu::new();
         menu.open(Page::Settings);
-        menu.set_settings_query("finding bugs");
+        menu.set_search_query("finding bugs");
         draw(&mut menu, &mods, &fixture);
 
         let developer = SECTIONS
@@ -8433,7 +8600,89 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(results, [settings_search::Target::Section(developer)]);
+        assert_eq!(results, [search::Target::Section(developer)]);
+    }
+
+    fn mod_at(id: &str) -> usize {
+        BUILTIN.iter().position(|info| info.id == id).unwrap()
+    }
+
+    #[test]
+    fn one_search_reaches_every_part_of_the_menu() {
+        let mut menu = ModMenu::new();
+        menu.open(Page::Mods);
+        let mut first = |query: &str| {
+            menu.set_search_query(query);
+            menu.search.chosen()
+        };
+        assert_eq!(
+            first("zoom"),
+            Some(search::Target::Mod(mod_at(mako_mods::ZOOM), None))
+        );
+        assert_eq!(
+            first("edit hud"),
+            Some(search::Target::Place(search::Place::EditHud))
+        );
+        assert_eq!(
+            first("mako coins"),
+            Some(search::Target::Place(search::Place::Store(
+                StoreView::Coins
+            )))
+        );
+        for query in ["jump", "master volume", "view bobbing"] {
+            assert!(
+                matches!(first(query), Some(search::Target::Option(_))),
+                "{query}"
+            );
+        }
+        assert_eq!(first("nothing is called this"), None);
+    }
+
+    #[test]
+    fn results_are_listed_once_under_each_heading() {
+        let mut menu = ModMenu::new();
+        menu.open(Page::Mods);
+        menu.set_search_query("s");
+        let mut groups = menu.search.groups();
+        groups.dedup();
+        assert!(groups.len() > 2);
+        for (at, group) in groups.iter().enumerate() {
+            assert!(!groups[at + 1..].contains(group), "{group:?}");
+        }
+    }
+
+    #[test]
+    fn enter_opens_the_chosen_result_and_arrows_move_it() {
+        let fixture = Fixture::new();
+        let mut mods = Mods::new(ModConfig::default(), None);
+        let mut menu = ModMenu::new();
+        menu.open(Page::Mods);
+        menu.key(KeyCode::KeyV, Some("vsync"), false, &mut mods);
+        draw(&mut menu, &mods, &fixture);
+        let found = menu.search.found();
+        assert!(found.len() > 1);
+        menu.key(KeyCode::ArrowDown, None, false, &mut mods);
+        assert_eq!(menu.search.chosen(), Some(found[1]));
+        menu.key(KeyCode::ArrowUp, None, false, &mut mods);
+        menu.key(KeyCode::Enter, None, false, &mut mods);
+        assert_eq!(menu.page, Page::Settings);
+        assert!(!menu.search.active());
+    }
+
+    #[test]
+    fn a_result_is_lit_up_and_then_fades() {
+        let fixture = Fixture::new();
+        let mut mods = Mods::new(ModConfig::default(), None);
+        let mut menu = ModMenu::new();
+        menu.open(Page::Mods);
+        menu.set_search_query("vsync");
+        draw(&mut menu, &mods, &fixture);
+        let target = menu.search.chosen().unwrap();
+        click(&mut menu, &mut mods, &fixture, Hit::SearchResult(target));
+        assert_eq!(menu.page, Page::Settings);
+        assert!(matches!(menu.spot, Some((spot, _)) if spot == target));
+        menu.advance(Some(SPOT_SECONDS));
+        assert_eq!(menu.spot, None);
     }
 
     #[test]
@@ -8445,21 +8694,24 @@ mod tests {
         menu.open(Page::Mods);
         menu.key(KeyCode::KeyA, Some("zoom"), false, &mut mods);
         assert!(menu.edit_search(EditKey::SelectAll, true, false, &mut clip));
-        assert_eq!(menu.search.selection(), Some((0, 4)));
+        assert_eq!(menu.search.edit.selection(), Some((0, 4)));
         assert!(menu.edit_search(EditKey::Copy, true, false, &mut clip));
         assert_eq!(clip.0.as_deref(), Some("zoom"));
         menu.key(KeyCode::KeyF, Some("free"), false, &mut mods);
-        assert_eq!(menu.search_text, "free");
+        assert_eq!(menu.search.text, "free");
         draw(&mut menu, &mods, &fixture);
-        assert_eq!(menu.visible.len(), 1);
+        assert!(matches!(
+            menu.search.found().first(),
+            Some(&search::Target::Mod(..))
+        ));
         menu.edit_search(EditKey::SelectAll, true, false, &mut clip);
         menu.edit_search(EditKey::Cut, true, false, &mut clip);
-        assert!(menu.search.is_empty() && menu.query.is_empty());
+        assert!(menu.search.edit.is_empty() && !menu.search.active());
         menu.edit_search(EditKey::Paste, true, false, &mut clip);
         menu.key(KeyCode::Space, Some(" look"), false, &mut mods);
-        assert_eq!(menu.search_text, "free look");
+        assert_eq!(menu.search.text, "free look");
         menu.edit_search(EditKey::Backspace, true, false, &mut clip);
-        assert_eq!(menu.search_text, "free ");
+        assert_eq!(menu.search.text, "free ");
         assert!(!menu.edit_search(EditKey::Left, false, false, &mut clip));
         menu.open_themes();
         assert!(!menu.edit_search(EditKey::SelectAll, true, false, &mut clip));
@@ -8590,10 +8842,9 @@ mod tests {
         let freelook = mako_mods::find(mako_mods::FREELOOK).unwrap();
         let query = search_query("  FrEe   ");
         assert_eq!(query, "free");
-        assert!(matches(freelook, Filter::All, &query, &mods));
-        assert!(!matches(freelook, Filter::Favorites, &query, &mods));
-        assert!(matches(freelook, Filter::All, "", &mods));
-        assert!(!matches(freelook, Filter::All, "zzz", &mods));
+        assert!(contains_query(freelook.name, &query));
+        assert!(matches(freelook, Filter::All, &mods));
+        assert!(!matches(freelook, Filter::Favorites, &mods));
         assert!(contains_query("Toggle Sprint", "sprint"));
         assert!(!contains_query("abc", "abcd"));
         let mut digits = [0u8; 4];
@@ -9364,5 +9615,312 @@ mod tests {
         for info in BUILTIN {
             assert!(mods.active(info.id));
         }
+    }
+
+    fn shader_page(properties: &str) -> (tempfile::TempDir, Mods, ModMenu) {
+        let dir = tempfile::tempdir().unwrap();
+        let shaders = dir.path().join("shaderpacks/glow/shaders");
+        std::fs::create_dir_all(shaders.join("lang")).unwrap();
+        let main = "#define SIZE 2 // [1 2 4]\n#define SOFT 1 // [1 2]\n#define BLOOM\n\
+            void main() { gl_FragColor = vec4(SIZE); }";
+        std::fs::write(shaders.join("final.fsh"), main).unwrap();
+        std::fs::write(shaders.join("shaders.properties"), properties).unwrap();
+        let lang = "option.SIZE=\u{a7}aSize\noption.SIZE.comment=How big\noption.SOFT=Shadow edges\n\
+            profile.HIGH=Best\nscreen.LIGHT=Light";
+        std::fs::write(shaders.join("lang/en_US.lang"), lang).unwrap();
+        let path = dir.path().join("mods/player.json");
+        std::fs::create_dir_all(dir.path().join("mods")).unwrap();
+        let mut mods = Mods::new(ModConfig::default(), Some(path));
+        mods.config.set_shader_pack(Some("glow"));
+        let page = BUILTIN
+            .iter()
+            .position(|info| info.id == mako_mods::SHADERS);
+        let mut menu = ModMenu::new();
+        menu.shaders.read_inline = true;
+        menu.open(Page::Mods);
+        menu.show(Page::Mod(page.unwrap()));
+        (dir, mods, menu)
+    }
+
+    const SCREENS: &str = "profile.LOW=SIZE=1\nprofile.HIGH=SIZE=4\nsliders=SIZE\n\
+        screen=<profile> <empty> SIZE [LIGHT] *\nscreen.LIGHT=BLOOM\nscreen.LIGHT.columns=1";
+
+    #[test]
+    fn pack_options_are_changed_applied_and_reset() {
+        use pack_options::PackHit;
+        let fixture = Fixture::new();
+        let (dir, mut mods, mut menu) = shader_page(SCREENS);
+        let saved = || std::fs::read_to_string(dir.path().join("shaderpacks/glow.txt"));
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::Pack(PackHit::Open));
+        let options = |menu: &ModMenu| menu.shaders.options.clone().unwrap();
+        assert_eq!(options(&menu).profile(), None, "neither has SIZE 2");
+        let next = Hit::Pack(PackHit::Profile(1));
+        click(&mut menu, &mut mods, &fixture, next);
+        click(&mut menu, &mut mods, &fixture, next);
+        assert_eq!(options(&menu).profile(), Some("HIGH"));
+
+        // By name: BLOOM, SIZE, SOFT.
+        let size = SliderTarget::PackOption(1);
+        drag_slider_to(&mut menu, &mut mods, &fixture, size, 0.5);
+        assert_eq!(options(&menu).value("SIZE"), Some("2"));
+        drag_slider_to(&mut menu, &mut mods, &fixture, size, 1.0);
+        let soft = Hit::Pack(PackHit::Option(2, 1));
+        click(&mut menu, &mut mods, &fixture, soft);
+
+        let light = Hit::Pack(PackHit::Screen(3));
+        click(&mut menu, &mut mods, &fixture, light);
+        let bloom = Hit::Pack(PackHit::Option(0, 1));
+        click(&mut menu, &mut mods, &fixture, bloom);
+        assert!(!menu.hits.iter().any(|&(_, hit)| hit == soft));
+        assert!(saved().is_err() && !menu.take_shader_reload());
+
+        click(&mut menu, &mut mods, &fixture, Hit::Pack(PackHit::Apply));
+        assert_eq!(saved().unwrap(), "BLOOM=false\nSIZE=4\nSOFT=2\n");
+        assert!(menu.take_shader_reload());
+        menu.set_shader_state(ShaderState {
+            error: Some("glow: final.fsh:1: bad"),
+            ..ShaderState::default()
+        });
+        click(&mut menu, &mut mods, &fixture, Hit::Pack(PackHit::Reset));
+        assert_eq!(saved().unwrap(), "");
+        assert!(menu.take_shader_reload());
+        assert!(menu.shaders.options_open(), "the screen stays open");
+
+        // Back goes one screen at a time.
+        click(&mut menu, &mut mods, &fixture, Hit::Pack(PackHit::Back));
+        assert!(menu.hits.iter().any(|&(_, hit)| hit == light));
+        menu.key(KeyCode::Escape, None, false, &mut mods);
+        assert!(!menu.shaders.options_open());
+        assert!(matches!(menu.page, Page::Mod(_)));
+    }
+
+    #[test]
+    fn pack_options_use_the_names_of_the_pack() {
+        use pack_options::PackHelp;
+        let fixture = Fixture::new();
+        let (_dir, mods, mut menu) = shader_page(SCREENS);
+        draw(&mut menu, &mods, &fixture);
+        let help = |option| menu.shaders.help(PackHelp::Option(option));
+        assert_eq!(help(1), Some(("Size".into(), "How big".into())));
+        assert_eq!(help(0), None, "nothing to say");
+    }
+
+    #[test]
+    fn pack_options_hide_without_any_and_leave_with_the_pack() {
+        use pack_options::PackHit;
+        let fixture = Fixture::new();
+        let (dir, mut mods, mut menu) = shader_page("");
+        let open = Hit::Pack(PackHit::Open);
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, open);
+        assert!(menu.shaders.options_open());
+        let main = "void main() { gl_FragColor = vec4(1.0); }";
+        let plain = dir.path().join("shaderpacks/plain/shaders");
+        std::fs::create_dir_all(&plain).unwrap();
+        std::fs::write(plain.join("final.fsh"), main).unwrap();
+        for pack in [Some("plain"), None] {
+            mods.config.set_shader_pack(pack);
+            draw(&mut menu, &mods, &fixture);
+            assert!(!menu.shaders.options_open());
+            assert!(!menu.hits.iter().any(|&(_, hit)| hit == open));
+        }
+    }
+
+    fn type_text(menu: &mut ModMenu, mods: &mut Mods, fixture: &Fixture, text: &str) {
+        let mut buf = [0u8; 4];
+        for c in text.chars() {
+            let typed = c.encode_utf8(&mut buf);
+            menu.key(KeyCode::KeyA, Some(typed), false, mods);
+        }
+        draw(menu, mods, fixture);
+    }
+
+    fn right_click(menu: &mut ModMenu, mods: &mut Mods, fixture: &Fixture, hit: Hit) -> Outcome {
+        let (x, y) = center_of(menu, hit);
+        menu.cursor(x, y, VIEW, mods, &fixture.frame());
+        let outcome = menu.press(MouseButton::Right, VIEW, mods, &fixture.frame());
+        menu.release(MouseButton::Right, mods);
+        draw(menu, mods, fixture);
+        outcome
+    }
+
+    #[test]
+    fn pack_options_are_searched_across_screens() {
+        use pack_options::PackHit;
+        let fixture = Fixture::new();
+        let (_dir, mut mods, mut menu) = shader_page(SCREENS);
+        let shows = |menu: &ModMenu, hit| menu.hits.iter().any(|&(_, h)| h == hit);
+        let search = Hit::Pack(PackHit::Search);
+        let light = Hit::Pack(PackHit::Screen(3));
+        let bloom = Hit::Pack(PackHit::Option(0, 1));
+        let soft = Hit::Pack(PackHit::Option(2, 1));
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::Pack(PackHit::Open));
+        assert!(shows(&menu, light) && !shows(&menu, bloom));
+
+        click(&mut menu, &mut mods, &fixture, search);
+        type_text(&mut menu, &mut mods, &fixture, "bLoO");
+        assert!(shows(&menu, bloom), "it is on another screen");
+        assert!(!shows(&menu, soft) && !shows(&menu, light));
+        click(&mut menu, &mut mods, &fixture, bloom);
+        let options = menu.shaders.options.as_ref().unwrap();
+        assert_eq!(options.value("BLOOM"), Some("false"));
+        assert!(!menu.shaders.search_focused(), "the click was elsewhere");
+
+        // The first Escape only leaves the search.
+        assert!(!menu.key(KeyCode::Escape, None, false, &mut mods).closed);
+        draw(&mut menu, &mods, &fixture);
+        assert!(menu.shaders.options_open() && shows(&menu, light));
+
+        // The same from another screen, by the label, with an empty box at the end.
+        click(&mut menu, &mut mods, &fixture, light);
+        click(&mut menu, &mut mods, &fixture, search);
+        type_text(&mut menu, &mut mods, &fixture, "SHADOWx");
+        assert!(!shows(&menu, soft) && !shows(&menu, bloom));
+        menu.key(KeyCode::Backspace, None, false, &mut mods);
+        draw(&mut menu, &mods, &fixture);
+        assert!(shows(&menu, soft) && !shows(&menu, bloom));
+        click(
+            &mut menu,
+            &mut mods,
+            &fixture,
+            Hit::Pack(PackHit::SearchClear),
+        );
+        assert!(shows(&menu, bloom) && !shows(&menu, soft), "LIGHT is back");
+        click(&mut menu, &mut mods, &fixture, search);
+        assert!(menu.shaders.search_focused());
+        menu.key(KeyCode::Escape, None, false, &mut mods);
+        draw(&mut menu, &mods, &fixture);
+        assert!(!menu.shaders.search_focused() && shows(&menu, bloom));
+        menu.key(KeyCode::Escape, None, false, &mut mods);
+        draw(&mut menu, &mods, &fixture);
+        assert!(shows(&menu, light), "then Escape goes back as before");
+    }
+
+    #[test]
+    fn right_click_resets_one_pack_option_and_discard_all_changes() {
+        use pack_options::PackHit;
+        let fixture = Fixture::new();
+        let (dir, mut mods, mut menu) = shader_page(SCREENS);
+        let saved = || std::fs::read_to_string(dir.path().join("shaderpacks/glow.txt"));
+        let value = |menu: &ModMenu, name: &str| {
+            let options = menu.shaders.options.as_ref().unwrap();
+            options.value(name).unwrap().to_owned()
+        };
+        let soft = Hit::Pack(PackHit::Option(2, 1));
+        let size = SliderTarget::PackOption(1);
+        let discard = Hit::Pack(PackHit::Discard);
+        let shows = |menu: &ModMenu, hit| menu.hits.iter().any(|&(_, h)| h == hit);
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::Pack(PackHit::Open));
+        assert!(!shows(&menu, discard), "nothing to discard");
+        assert!(!right_click(&mut menu, &mut mods, &fixture, soft).click);
+        assert_eq!(value(&menu, "SOFT"), "1", "it does not step");
+
+        click(&mut menu, &mut mods, &fixture, soft);
+        drag_slider_to(&mut menu, &mut mods, &fixture, size, 1.0);
+        assert!(right_click(&mut menu, &mut mods, &fixture, soft).click);
+        assert_eq!(value(&menu, "SOFT"), "1");
+        assert_eq!(value(&menu, "SIZE"), "4");
+        click(&mut menu, &mut mods, &fixture, Hit::Pack(PackHit::Apply));
+        assert!(menu.take_shader_reload() && !shows(&menu, discard));
+
+        assert!(right_click(&mut menu, &mut mods, &fixture, Hit::Slider(size)).click);
+        click(&mut menu, &mut mods, &fixture, soft);
+        assert_eq!(value(&menu, "SIZE"), "2");
+        click(&mut menu, &mut mods, &fixture, discard);
+        assert_eq!(value(&menu, "SIZE"), "4");
+        assert_eq!(value(&menu, "SOFT"), "1");
+        assert!(!shows(&menu, discard) && !menu.take_shader_reload());
+        assert_eq!(saved().unwrap(), "SIZE=4\n");
+    }
+
+    #[test]
+    fn the_pack_list_scrolls_and_picks() {
+        let fixture = Fixture::new();
+        let (dir, mut mods, mut menu) = shader_page("");
+        for n in 10..22 {
+            let pack = dir.path().join(format!("shaderpacks/a{n}/shaders"));
+            std::fs::create_dir_all(pack).unwrap();
+        }
+        // None, a10 to a21, glow.
+        let (first, last) = (Hit::ShaderPack(0), Hit::ShaderPack(13));
+        let on_screen = |menu: &ModMenu, hit| {
+            let found = menu.hits.iter().find(|&&(_, h)| h == hit);
+            found.is_some_and(|(rect, _)| rect.h > 0.0)
+        };
+        draw(&mut menu, &mods, &fixture);
+        assert!(on_screen(&menu, last), "it starts at the picked pack");
+        assert!(!on_screen(&menu, first));
+
+        let (x, y) = center_of(&menu, last);
+        menu.cursor(x, y, VIEW, &mut mods, &fixture.frame());
+        for _ in 0..10 {
+            menu.scroll(lines(1.0), false, VIEW, &mut mods, &fixture.frame());
+        }
+        settle(&mut menu);
+        draw(&mut menu, &mods, &fixture);
+        assert!(on_screen(&menu, first) && !on_screen(&menu, last));
+        assert_eq!(menu.list_scroll.offset(), 0.0, "the page stays");
+
+        click(&mut menu, &mut mods, &fixture, Hit::ShaderPack(2));
+        assert_eq!(mods.config.shader_pack(), Some("a11"));
+        assert!(on_screen(&menu, first), "a click does not scroll");
+        click(&mut menu, &mut mods, &fixture, first);
+        assert_eq!(mods.config.shader_pack(), None);
+
+        // The keyboard gets to the packs that are scrolled away.
+        for _ in 0..64 {
+            if menu.is_focused(last) {
+                break;
+            }
+            menu.key(KeyCode::ArrowDown, None, false, &mut mods);
+        }
+        settle(&mut menu);
+        draw(&mut menu, &mods, &fixture);
+        assert!(menu.is_focused(last) && on_screen(&menu, last));
+        menu.key(KeyCode::Enter, None, false, &mut mods);
+        assert_eq!(mods.config.shader_pack(), Some("glow"));
+        click(&mut menu, &mut mods, &fixture, Hit::ShaderReload);
+        assert!(menu.take_shader_reload());
+    }
+
+    #[test]
+    fn the_1_21_11_shaders_page_only_says_they_do_not_run_there() {
+        use pack_options::PackHit;
+        let fixture = Fixture::new();
+        let (_dir, mods, mut menu) = shader_page(SCREENS);
+        menu.set_shader_state(ShaderState {
+            unavailable: true,
+            ..ShaderState::default()
+        });
+        draw(&mut menu, &mods, &fixture);
+        let shows = |menu: &ModMenu, hit| menu.hits.iter().any(|&(_, h)| h == hit);
+        for hit in [
+            Hit::ShaderReload,
+            Hit::ShaderPack(0),
+            Hit::ShaderPack(1),
+            Hit::Pack(PackHit::Open),
+        ] {
+            assert!(!shows(&menu, hit), "{hit:?}");
+        }
+        assert!(
+            menu.shaders.options.is_none(),
+            "nothing is read for options"
+        );
+    }
+
+    #[test]
+    fn options_that_cannot_be_saved_say_so() {
+        use pack_options::PackHit;
+        let fixture = Fixture::new();
+        let (dir, mut mods, mut menu) = shader_page(SCREENS);
+        std::fs::create_dir(dir.path().join("shaderpacks/glow.txt")).unwrap();
+        draw(&mut menu, &mods, &fixture);
+        click(&mut menu, &mut mods, &fixture, Hit::Pack(PackHit::Open));
+        click(&mut menu, &mut mods, &fixture, Hit::Pack(PackHit::Apply));
+        assert!(menu.shaders.save_error.is_some());
+        assert!(!menu.take_shader_reload());
     }
 }
