@@ -303,6 +303,23 @@ pub enum Sprite {
     EmptyBoots,
     EmptyShield,
     EmptyLapis,
+    EmptyPotion,
+    EmptyBrewingFuel,
+    EmptyTrimTemplate,
+    EmptyUpgradeTemplate,
+    EmptySword,
+    EmptyPickaxe,
+    EmptyAxe,
+    EmptyHoe,
+    EmptyShovel,
+    EmptySpear,
+    EmptyNautilusArmor,
+    EmptyIngot,
+    EmptyRedstone,
+    EmptyQuartz,
+    EmptyDiamond,
+    EmptyEmerald,
+    EmptyAmethyst,
     TradeArrow,
     TradeArrowOutOfStock,
     PageForward,
@@ -448,7 +465,7 @@ pub enum Sprite {
     GameModeSelection,
 }
 
-const SPRITES: [(&str, u32, u32); 214] = [
+const SPRITES: [(&str, u32, u32); 231] = [
     ("container/furnace/lit_progress", 14, 14),
     ("container/furnace/burn_progress", 24, 16),
     ("container/blast_furnace/lit_progress", 14, 14),
@@ -528,6 +545,23 @@ const SPRITES: [(&str, u32, u32); 214] = [
     ("container/slot/boots", 16, 16),
     ("container/slot/shield", 16, 16),
     ("container/slot/lapis_lazuli", 16, 16),
+    ("container/slot/potion", 16, 16),
+    ("container/slot/brewing_fuel", 16, 16),
+    ("container/slot/smithing_template_armor_trim", 16, 16),
+    ("container/slot/smithing_template_netherite_upgrade", 16, 16),
+    ("container/slot/sword", 16, 16),
+    ("container/slot/pickaxe", 16, 16),
+    ("container/slot/axe", 16, 16),
+    ("container/slot/hoe", 16, 16),
+    ("container/slot/shovel", 16, 16),
+    ("container/slot/spear", 16, 16),
+    ("container/slot/nautilus_armor", 16, 16),
+    ("container/slot/ingot", 16, 16),
+    ("container/slot/redstone_dust", 16, 16),
+    ("container/slot/quartz", 16, 16),
+    ("container/slot/diamond", 16, 16),
+    ("container/slot/emerald", 16, 16),
+    ("container/slot/amethyst_shard", 16, 16),
     ("container/villager/trade_arrow", 10, 9),
     ("container/villager/trade_arrow_out_of_stock", 10, 9),
     ("widget/page_forward", 23, 13),
@@ -707,8 +741,57 @@ const ENTITY_TEXTURES: &str = "assets/minecraft/textures/entity/";
 const FONT_TEXTURES: &str = "assets/minecraft/textures/font/";
 const GUI_SPRITES: &str = "assets/minecraft/textures/gui/sprites/";
 
-/// Shelf-packs every background and sprite into the atlas rows from `SHEET_TOP`
-/// down, tallest first. Returns each one's top left corner, `None` when it does not fit.
+/// A rectangle of the atlas: left, top, width, height.
+type Area = (u32, u32, u32, u32);
+
+/// The free part of the atlas as the largest rectangles in it, which may overlap.
+struct FreeAreas(Vec<Area>);
+
+impl FreeAreas {
+    /// Takes the rectangle out.
+    fn take(&mut self, (x, y, w, h): Area) {
+        let mut left = Vec::with_capacity(self.0.len() + 4);
+        for &(fx, fy, fw, fh) in &self.0 {
+            let (right, bottom) = (fx + fw, fy + fh);
+            if x >= right || x + w <= fx || y >= bottom || y + h <= fy {
+                left.push((fx, fy, fw, fh));
+                continue;
+            }
+            if x > fx {
+                left.push((fx, fy, x - fx, fh));
+            }
+            if x + w < right {
+                left.push((x + w, fy, right - x - w, fh));
+            }
+            if y > fy {
+                left.push((fx, fy, fw, y - fy));
+            }
+            if y + h < bottom {
+                left.push((fx, y + h, fw, bottom - y - h));
+            }
+        }
+        left.sort_unstable();
+        left.dedup();
+        let inside = |a: &Area, b: &Area| {
+            b.0 <= a.0 && b.1 <= a.1 && b.0 + b.2 >= a.0 + a.2 && b.1 + b.3 >= a.1 + a.3
+        };
+        let all = left.clone();
+        left.retain(|a| !all.iter().any(|b| a != b && inside(a, b)));
+        self.0 = left;
+    }
+
+    /// The highest place with this much room, the leftmost of those.
+    fn find(&self, w: u32, h: u32) -> Option<(u32, u32)> {
+        let roomy = self.0.iter().filter(|area| area.2 >= w && area.3 >= h);
+        roomy
+            .map(|area| (area.1, area.0))
+            .min()
+            .map(|(y, x)| (x, y))
+    }
+}
+
+/// Packs every background and sprite into the atlas rows from `SHEET_TOP` down, tallest first, one
+/// pixel apart. Returns each one's top left corner, `None` when it does not fit.
 #[allow(clippy::type_complexity)]
 fn atlas_origins() -> (
     [Option<(u32, u32)>; BACKGROUNDS.len()],
@@ -716,48 +799,24 @@ fn atlas_origins() -> (
 ) {
     let mut sheets = [None; BACKGROUNDS.len()];
     let mut sprites = [None; SPRITES.len()];
-    let mut order: Vec<(bool, usize, u32, u32)> = BACKGROUNDS
-        .iter()
-        .enumerate()
-        .map(|(i, &(_, w, h))| (true, i, w, h))
-        .chain(
-            SPRITES
-                .iter()
-                .enumerate()
-                .map(|(i, &(_, w, h))| (false, i, w, h)),
-        )
+    let listed = |list: &'static [(&str, u32, u32)], is_sheet| {
+        let numbered = list.iter().enumerate();
+        numbered.map(move |(i, &(_, w, h))| (is_sheet, i, w, h))
+    };
+    let mut order: Vec<_> = listed(&BACKGROUNDS, true)
+        .chain(listed(&SPRITES, false))
         .collect();
-    order.sort_by_key(|&(_, _, _, h)| std::cmp::Reverse(h));
-    // Each shelf is its top and where its free space starts. Items come tallest first, so any
-    // earlier shelf is tall enough for a later one.
-    let mut shelves: Vec<(u32, u32)> = Vec::new();
-    let mut bottom = SHEET_TOP;
-    let (fx, fy, fw, fh) = mako_client_base::heads::FACES_AREA;
+    order.sort_by_key(|&(_, _, w, h)| std::cmp::Reverse((h, w)));
+    // One pixel more on the right and at the bottom, where the gap may lie outside.
+    let height = SPRITE_BOTTOM - SHEET_TOP + 1;
+    let mut free = FreeAreas(vec![(0, SHEET_TOP, ATLAS_WIDTH + 1, height)]);
+    // The player faces are pasted into this rectangle.
+    free.take(mako_client_base::heads::FACES_AREA);
     for (is_sheet, index, w, h) in order {
-        // Keep out of the rectangle the player faces are pasted into.
-        let fit = |(x, y): (u32, u32)| {
-            let x = if x < fx + fw && x + w > fx && y < fy + fh && y + h > fy {
-                fx + fw + 1
-            } else {
-                x
-            };
-            (x + w <= ATLAS_WIDTH).then_some(x)
+        let Some((x, y)) = free.find(w + 1, h + 1) else {
+            continue;
         };
-        let open = shelves
-            .iter_mut()
-            .find_map(|shelf| fit((shelf.1, shelf.0)).map(|x| (shelf, x)));
-        let (x, y) = if let Some((shelf, x)) = open {
-            shelf.1 = x + w + 1;
-            (x, shelf.0)
-        } else {
-            let y = bottom;
-            let Some(x) = fit((0, y)).filter(|_| y + h <= SPRITE_BOTTOM) else {
-                continue;
-            };
-            shelves.push((y, x + w + 1));
-            bottom = y + h + 1;
-            (x, y)
-        };
+        free.take((x, y, w + 1, h + 1));
         if is_sheet {
             sheets[index] = Some((x, y));
         } else {
@@ -1019,6 +1078,68 @@ impl ContainerTextures {
         } else {
             label(ui, origin.0 + 97.0, origin.1 + 6.0, crafting, TEXT, false);
         }
+    }
+}
+
+/// How long an empty slot of the smithing table shows one picture, and for how long the next one
+/// fades in over it, in ticks (oracle run 52209611086, 70 ticks one by one).
+const GHOST_TICKS: f32 = 30.0;
+const GHOST_FADE_TICKS: f32 = 4.0;
+/// What the smithing table's empty slots ask for, in the order of the real client (same run).
+const GHOST_TEMPLATES: &[Sprite] = &[Sprite::EmptyTrimTemplate, Sprite::EmptyUpgradeTemplate];
+const GHOST_ARMOUR: &[Sprite] = &[
+    Sprite::EmptyHelmet,
+    Sprite::EmptyChestplate,
+    Sprite::EmptyLeggings,
+    Sprite::EmptyBoots,
+];
+const GHOST_TRIMS: &[Sprite] = &[
+    Sprite::EmptyIngot,
+    Sprite::EmptyRedstone,
+    Sprite::EmptyLapis,
+    Sprite::EmptyQuartz,
+    Sprite::EmptyDiamond,
+    Sprite::EmptyEmerald,
+    Sprite::EmptyAmethyst,
+];
+const GHOST_UPGRADES: &[Sprite] = &[
+    Sprite::EmptyHelmet,
+    Sprite::EmptySword,
+    Sprite::EmptyChestplate,
+    Sprite::EmptyPickaxe,
+    Sprite::EmptyLeggings,
+    Sprite::EmptyAxe,
+    Sprite::EmptyBoots,
+    Sprite::EmptyHoe,
+    Sprite::EmptyShovel,
+    Sprite::EmptyNautilusArmor,
+    Sprite::EmptySpear,
+];
+
+/// The pictures of `list` an empty slot shows `ticks` after its window opened, with their strength:
+/// one, or two while they change.
+fn ghosts(list: &[Sprite], ticks: f32) -> impl Iterator<Item = (Sprite, f32)> {
+    let turn = (ticks / GHOST_TICKS).max(0.0) as usize;
+    let fade = (ticks - turn as f32 * GHOST_TICKS) / GHOST_FADE_TICKS;
+    let changes = turn > 0 && fade < 1.0 && list.len() > 1;
+    let at = |turn: usize| list.get(turn % list.len().max(1)).copied();
+    let last = changes
+        .then(|| at(turn - 1))
+        .flatten()
+        .map(|sprite| (sprite, 1.0 - fade));
+    let now = at(turn).map(|sprite| (sprite, if changes { fade } else { 1.0 }));
+    last.into_iter().chain(now)
+}
+
+/// What the second and third slot of a smithing table ask for with `template` in the first.
+fn smithing_ghosts(template: &str) -> [&'static [Sprite]; 2] {
+    let template = template.trim_start_matches("minecraft:");
+    if template == "netherite_upgrade_smithing_template" {
+        [GHOST_UPGRADES, &[Sprite::EmptyIngot]]
+    } else if template.ends_with("_armor_trim_smithing_template") {
+        [GHOST_ARMOUR, GHOST_TRIMS]
+    } else {
+        [&[], &[]]
     }
 }
 
@@ -1319,7 +1440,11 @@ pub struct ContainerScreen {
     villager_xp: i32,
     /// The cartography table's map picture is up to date in the atlas: what the table would do
     /// with it, `None` while it holds no map the client has data for.
-    map_shown: Option<CartographyPreview>,
+    map_shown: CartographyPreview,
+    /// Whether there is a map to draw on the sheet.
+    map_picture: bool,
+    /// How long the window has been open.
+    open_for: Duration,
     show_progress: bool,
     trade_icons: Vec<[SlotIcon; 3]>,
     /// The count the first payment costs after demand and special price, when it differs.
@@ -1455,7 +1580,9 @@ impl ContainerScreen {
             trade_count: 0,
             villager_level: 1,
             villager_xp: 0,
-            map_shown: None,
+            map_shown: CartographyPreview::Plain,
+            map_picture: false,
+            open_for: Duration::ZERO,
             show_progress: false,
             trade_icons: Vec::new(),
             trade_adjusted: Vec::new(),
@@ -1680,6 +1807,7 @@ impl ContainerScreen {
 
     pub fn close(&mut self) {
         self.open = None;
+        self.open_for = Duration::ZERO;
         self.name.clear();
         self.default_name.clear();
         self.name_focused = false;
@@ -1903,6 +2031,7 @@ impl ContainerScreen {
     /// Moves the enchanting table's book on by `elapsed` and rebuilds its faces. Any other
     /// screen puts the book back to closed.
     pub fn advance_book(&mut self, inventory: &InventoryState, elapsed: Duration) {
+        self.open_for += elapsed;
         if !matches!(self.frame(), Some((MenuKind::Enchantment, _))) || !self.is_open(inventory) {
             self.book.reset();
             self.book_quads.clear();
@@ -1959,9 +2088,10 @@ impl ContainerScreen {
         matches!(self.open, Some((_, MenuKind::CartographyTable)))
     }
 
-    /// Sets whether the cartography table shows the map picture (and the error mark).
-    pub fn set_map_shown(&mut self, shown: Option<CartographyPreview>) {
+    /// Sets the sheet the cartography table shows and whether there is a map on it.
+    pub fn set_map_shown(&mut self, shown: CartographyPreview, picture: bool) {
         self.map_shown = shown;
+        self.map_picture = picture;
     }
 
     fn frame(&self) -> Option<(MenuKind, Frame)> {
@@ -2288,43 +2418,56 @@ impl ContainerScreen {
                 }
             }
             MenuKind::CartographyTable => {
-                if let Some(preview) = self.map_shown {
-                    let picture = textures.sheet(Background::MapPreview);
-                    let map = |ui: &mut Ui, x: f32, y: f32, size: f32| {
-                        if let Some(src) = picture {
-                            ui.sprite(left + x, top + y, size, size, src, rgb(WHITE));
+                // Without a map the sheet is empty; the slot below still chooses it.
+                let preview = self.map_shown;
+                let picture = textures.sheet(Background::MapPreview);
+                let picture = picture.filter(|_| self.map_picture);
+                let map = |ui: &mut Ui, x: f32, y: f32, size: f32| {
+                    if let Some(src) = picture {
+                        ui.sprite(left + x, top + y, size, size, src, rgb(WHITE));
+                    }
+                };
+                // Frames and picture sizes (0.45, 0.34 and 0.225 of 128 pixels) measured
+                // on the real client.
+                match preview {
+                    CartographyPreview::Zoom => {
+                        sprite(ui, Sprite::CartographyScaled, 67.0, 13.0);
+                        map(ui, 85.0, 31.0, 28.8);
+                    }
+                    CartographyPreview::Clone => {
+                        sprite(ui, Sprite::CartographyDuplicated, 83.0, 13.0);
+                        map(ui, 86.0, 16.0, 43.52);
+                        sprite(ui, Sprite::CartographyDuplicated, 67.0, 29.0);
+                        map(ui, 70.0, 32.0, 43.52);
+                    }
+                    CartographyPreview::Plain
+                    | CartographyPreview::Lock
+                    | CartographyPreview::Refused => {
+                        // The frame, then the picture inside it.
+                        sprite(ui, Sprite::CartographyMap, 67.0, 13.0);
+                        map(ui, 71.0, 17.0, 57.6);
+                        if preview == CartographyPreview::Lock {
+                            sprite(ui, Sprite::CartographyLocked, 118.0, 60.0);
                         }
-                    };
-                    // Frames and picture sizes (0.45, 0.34 and 0.225 of 128 pixels) measured
-                    // on the real client.
-                    match preview {
-                        CartographyPreview::Zoom => {
-                            sprite(ui, Sprite::CartographyScaled, 67.0, 13.0);
-                            map(ui, 85.0, 31.0, 28.8);
-                        }
-                        CartographyPreview::Clone => {
-                            sprite(ui, Sprite::CartographyDuplicated, 83.0, 13.0);
-                            map(ui, 86.0, 16.0, 43.52);
-                            sprite(ui, Sprite::CartographyDuplicated, 67.0, 29.0);
-                            map(ui, 70.0, 32.0, 43.52);
-                        }
-                        CartographyPreview::Plain
-                        | CartographyPreview::Lock
-                        | CartographyPreview::Refused => {
-                            // The frame, then the picture inside it.
-                            sprite(ui, Sprite::CartographyMap, 67.0, 13.0);
-                            map(ui, 71.0, 17.0, 57.6);
-                            if preview == CartographyPreview::Lock {
-                                sprite(ui, Sprite::CartographyLocked, 118.0, 60.0);
-                            }
-                            if preview == CartographyPreview::Refused {
-                                sprite(ui, Sprite::CartographyError, 35.0, 31.0);
-                            }
+                        if preview == CartographyPreview::Refused {
+                            sprite(ui, Sprite::CartographyError, 35.0, 31.0);
                         }
                     }
                 }
             }
             MenuKind::BrewingStand => {
+                for (menu, ghost) in [
+                    (0, Sprite::EmptyPotion),
+                    (1, Sprite::EmptyPotion),
+                    (2, Sprite::EmptyPotion),
+                    (4, Sprite::EmptyBrewingFuel),
+                ] {
+                    if !has(menu)
+                        && let Some((x, y)) = slot_pos(kind, frame, menu)
+                    {
+                        sprite(ui, ghost, x, y);
+                    }
+                }
                 let (fuel, progress, bubbles) =
                     brewing_progress(Self::property(inventory, 0), Self::property(inventory, 1));
                 if fuel > 0
@@ -2425,6 +2568,25 @@ impl ContainerScreen {
                 }
             }
             MenuKind::Smithing => {
+                let ticks = self.open_for.as_secs_f32() * 20.0;
+                let template = inventory.menu_slot(0).filter(|slot| !slot.is_empty());
+                let [base, addition] = template
+                    .and_then(|slot| self.lookups.item_name(slot.item_id))
+                    .map_or([&[][..]; 2], smithing_ghosts);
+                for (menu, list) in [GHOST_TEMPLATES, base, addition].into_iter().enumerate() {
+                    if has(menu) {
+                        continue;
+                    }
+                    let Some((x, y)) = slot_pos(kind, frame, menu) else {
+                        continue;
+                    };
+                    for (ghost, strength) in ghosts(list, ticks) {
+                        if let Some(src) = textures.sprite(ghost) {
+                            let tint = rgba(WHITE, strength);
+                            ui.sprite(left + x, top + y, src[2], src[3], src, tint);
+                        }
+                    }
+                }
                 if has(0) && has(1) && has(2) && !has(3) {
                     sprite(ui, Sprite::SmithingError, 65.0, 46.0);
                 }
@@ -3786,6 +3948,42 @@ mod tests {
 
     fn default_input(code: KeyCode) -> BoundInput {
         BoundInput::key(code, &KeyBinds::default(), &ModernOptions::default())
+    }
+
+    /// Oracle runs 52207537090 and 52209611086.
+    #[test]
+    fn the_empty_slots_of_the_smithing_table_change_every_thirty_ticks() {
+        let at = |list, ticks| ghosts(list, ticks).collect::<Vec<_>>();
+        let [base, addition] = smithing_ghosts("minecraft:coast_armor_trim_smithing_template");
+        assert_eq!(at(GHOST_TEMPLATES, 6.0), [(Sprite::EmptyTrimTemplate, 1.0)]);
+        assert_eq!(
+            at(GHOST_TEMPLATES, 36.0),
+            [(Sprite::EmptyUpgradeTemplate, 1.0)]
+        );
+        assert_eq!(
+            at(GHOST_TEMPLATES, 66.0),
+            [(Sprite::EmptyTrimTemplate, 1.0)]
+        );
+        let turning = [
+            (Sprite::EmptyTrimTemplate, 0.75),
+            (Sprite::EmptyUpgradeTemplate, 0.25),
+        ];
+        assert_eq!(at(GHOST_TEMPLATES, 31.0), turning);
+        assert_eq!(
+            at(base, 126.0),
+            [(Sprite::EmptyHelmet, 1.0)],
+            "after the boots"
+        );
+        assert_eq!(at(addition, 186.0), [(Sprite::EmptyAmethyst, 1.0)]);
+        let [base, addition] = smithing_ghosts("minecraft:netherite_upgrade_smithing_template");
+        assert_eq!(at(base, 306.0), [(Sprite::EmptySpear, 1.0)]);
+        assert_eq!(
+            at(addition, 31.0),
+            [(Sprite::EmptyIngot, 1.0)],
+            "one picture never fades"
+        );
+        let [nothing, _] = smithing_ghosts("minecraft:stone");
+        assert!(at(nothing, 31.0).is_empty());
     }
 
     #[test]
