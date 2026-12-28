@@ -1,5 +1,6 @@
 # Sprint at the target and W-tap: release forward for one tick after every hit so sprint restarts.
 # target: follow
+# expect-log: hit sent: minecraft:player
 chat /effect clear Bot
 3
 chat /clear Bot
