@@ -182,6 +182,7 @@ mod tests {
     use glam::Vec3;
 
     use super::*;
+    use crate::v774::entities::sheet_cell;
 
     fn block(x: i32) -> StillBlock {
         StillBlock {
@@ -208,7 +209,8 @@ mod tests {
         let mut made = 0;
         blocks.begin();
         for &block in shown {
-            blocks.push(block, [1.0; 3], false, |quads| {
+            let cell = sheet_cell(block.slot, block.tex_size);
+            blocks.push(block, cell, [1.0; 3], false, |quads| {
                 made += 1;
                 face(quads);
             });

@@ -780,12 +780,12 @@ impl EntityMeshV774 {
     /// Quads drawn in one colour without face shading (a beacon beam); an
     /// alpha under one is blended over what is behind them, back faces left out.
     pub fn push_flat(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], color: [f32; 4]) {
+        let cell = self.cell(slot, tex_size);
         let vertices = if color[3] < 1.0 {
             &mut self.translucent_vertices
         } else {
             self.opaque.loose()
         };
-        let cell = self.cell(slot, tex_size);
         vertices.extend(
             quads
                 .iter()
