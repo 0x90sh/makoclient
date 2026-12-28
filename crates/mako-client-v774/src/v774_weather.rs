@@ -118,8 +118,8 @@ fn registry_climate(world: &World, id: i32) -> Climate {
 /// blocks that stop a mob or hold a fluid do, and the ones named here differ from that.
 fn stops_rain(registry: &BlockRegistry, physics: &BlockPhysicsTable, state: BlockState) -> bool {
     let kind = physics.get(registry, state).kind;
-    if matches!(kind, BlockKind::Air | BlockKind::Solid) {
-        return kind == BlockKind::Solid;
+    if kind == BlockKind::Air {
+        return false;
     }
     if is_wet(registry, state) {
         return true;
