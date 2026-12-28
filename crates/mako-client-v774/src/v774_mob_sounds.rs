@@ -41,7 +41,11 @@ const WHIRL_SPREAD: f32 = 80.0;
 /// A breeze is quiet for this long after an idle sound; then each tick makes the next one likelier
 /// by a thousandth.
 const IDLE_REST: i32 = 80;
-const HEART_TICKS: u32 = 40;
+/// The pauses of a warden's heart, calm and at its angriest, and the anger from which that is so.
+const HEART_CALM: i32 = 40;
+const HEART_ANGRY: i32 = 10;
+const HEART_ANGER: i32 = 80;
+const WARDEN_ANGER_INDEX: u8 = 16;
 const SNIFFER_STATE_INDEX: u8 = 17;
 const SEARCHING: i32 = 4;
 const DIGGING: i32 = 5;
@@ -106,6 +110,12 @@ pub fn hum(speed: f64, baby: bool) -> (f32, f32) {
     }
     let pitch = if baby { BABY_BEE_PITCH } else { BEE_PITCH };
     ((speed.min(0.5) * 1.2) as f32, pitch)
+}
+
+/// The ticks between two beats of the heart of a warden this angry.
+pub fn heart_pause(anger: i32) -> u32 {
+    let faster = (HEART_CALM - HEART_ANGRY) * anger.clamp(0, HEART_ANGER) / HEART_ANGER;
+    (HEART_CALM - faster).unsigned_abs()
 }
 
 /// How loud the wind is on the back of a happy ghast or nautilus that moves `speed` blocks a tick.
@@ -448,7 +458,11 @@ impl MobSounds {
                 }
             }
             Mob::Warden => {
-                if life.age.is_multiple_of(HEART_TICKS) && !is_silent(entity) {
+                let anger = match entity.metadata.get(&WARDEN_ANGER_INDEX) {
+                    Some(EntityDataValue::Int(anger)) => *anger,
+                    _ => 0,
+                };
+                if life.age.is_multiple_of(heart_pause(anger)) && !is_silent(entity) {
                     let pitch = 1.0 + (sounds.roll() - sounds.roll()) * 0.2;
                     sounds.play_noise(&noise("entity.warden.heartbeat", 5.0, pitch));
                 }

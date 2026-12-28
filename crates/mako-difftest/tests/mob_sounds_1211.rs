@@ -1,10 +1,12 @@
 //! The loops mobs make on the client alone, tick by tick: the hum of a bee, the beams of a
-//! guardian and an elder guardian, the wind on a happy ghast and on a nautilus.
+//! guardian and an elder guardian, the wind on a happy ghast and on a nautilus. And the beats of a
+//! warden's heart.
 //!
 //! `1.21.11-mob-sounds/table.json` holds every loop's volume and pitch out of Oracle runs
-//! 52216255206 and 52305178140, next to what the client knew about the mob by then.
+//! 52216255206 and 52305178140, next to what the client knew about the mob by then; the hearts are
+//! from runs 52309597508 (calm) and 52315750632.
 
-use mako_client_v774::v774_mob_sounds::{Charge, Drift, beam, hum, ride_volume};
+use mako_client_v774::v774_mob_sounds::{Charge, Drift, beam, heart_pause, hum, ride_volume};
 use serde_json::Value;
 use std::fs;
 use std::path::PathBuf;
@@ -89,5 +91,32 @@ fn a_ride_is_as_loud_as_in_the_real_game() -> Result {
         }
     }
     assert_eq!(compared, 577);
+    Ok(())
+}
+
+#[test]
+fn a_wardens_heart_beats_in_the_ticks_of_the_real_game() -> Result {
+    let mut compared = 0;
+    for warden in list(&table()?["hearts"])? {
+        let beats = numbers(&warden["beats"])?;
+        let angers = list(&warden["anger"])?
+            .iter()
+            .map(numbers)
+            .collect::<Result<Vec<_>>>()?;
+        let ticks = warden["ticks"].as_u64().ok_or("ticks")? as u32;
+        let mut anger = 0;
+        for age in 1..=ticks {
+            for change in angers.iter().filter(|change| change[0] == f64::from(age)) {
+                anger = change[1] as i32;
+            }
+            assert_eq!(
+                age.is_multiple_of(heart_pause(anger)),
+                beats.contains(&f64::from(age)),
+                "age {age}, anger {anger}"
+            );
+        }
+        compared += beats.len();
+    }
+    assert_eq!(compared, 465);
     Ok(())
 }
