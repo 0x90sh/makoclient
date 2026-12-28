@@ -1,0 +1,291 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "focus_join",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "keep_alive",
+    "id": 1,
+    "quiet": 30
+   }
+  ],
+  "answers": [
+   {
+    "screen": "ConnectScreen",
+    "after": 12,
+    "shot": "focus_join_start",
+    "key": 258
+   },
+   {
+    "screen": "ConnectScreen",
+    "after": 12,
+    "shot": "focus_join_tab",
+    "key": 258
+   },
+   {
+    "screen": "ConnectScreen",
+    "after": 12,
+    "shot": "focus_join_tab2"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "join_enter",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "keep_alive",
+    "id": 1,
+    "quiet": 30
+   }
+  ],
+  "answers": [
+   {
+    "screen": "ConnectScreen",
+    "after": 12,
+    "shot": "join_enter_00_start",
+    "key": 258
+   },
+   {
+    "screen": "ConnectScreen",
+    "after": 12,
+    "shot": "join_enter_01_tab",
+    "key": 264
+   },
+   {
+    "screen": "ConnectScreen",
+    "after": 12,
+    "shot": "join_enter_02_down",
+    "key": 265
+   },
+   {
+    "screen": "ConnectScreen",
+    "after": 12,
+    "shot": "join_enter_03_up",
+    "key": 257
+   },
+   {
+    "screen": "Screen",
+    "after": 12,
+    "shot": "join_enter_04_enter"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "connect_keys",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "keep_alive",
+    "id": 1,
+    "quiet": 30
+   }
+  ],
+  "answers": [
+   {
+    "screen": "ConnectScreen",
+    "after": 30,
+    "key": 256,
+    "shot": "joining"
+   },
+   {
+    "screen": "ConnectScreen",
+    "after": 30,
+    "shot": "joining_after_escape"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "late_dialog",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Before you join",
+     "body": {
+      "type": "minecraft:plain_message",
+      "contents": "Fixture text"
+     },
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:dynamic/custom",
+       "id": "fixture:go"
+      }
+     }
+    },
+    "quiet": 2.0
+   }
+  ],
+  "answers": [
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 50,
+    "shot": "late_dialog"
+   },
+   {
+    "screen": "Screen",
+    "after": 30,
+    "shot": "late_dialog_after"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ],
+  "join_after": 5
+ }
+]
