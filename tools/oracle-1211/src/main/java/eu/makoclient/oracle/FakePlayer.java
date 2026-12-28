@@ -1,6 +1,7 @@
 package eu.makoclient.oracle;
 
 import com.mojang.authlib.GameProfile;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.lang.reflect.Field;
@@ -11,6 +12,8 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.PacketListener;
 import net.minecraft.network.ProtocolInfo;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ClientInformation;
@@ -180,6 +183,34 @@ final class FakePlayer {
 			}
 		} catch (ReflectiveOperationException | RuntimeException e) {
 			System.out.println("[mako-oracle] fake player loaded flag: " + e);
+		}
+	}
+
+	/** Hands the server a packet of a fake player, as if it had come over the network. */
+	static void receive(MinecraftServer server, Scenario.FakePlayerPacket spec) {
+		ServerPlayer player = server.getPlayerList().getPlayerByName(spec.name);
+		if (player == null) {
+			System.out.println("[mako-oracle] FAILED no fake player " + spec.name);
+			return;
+		}
+		try {
+			Field field = Class.forName("net.minecraft.network.protocol.game." + spec.packet).getDeclaredField("STREAM_CODEC");
+			field.setAccessible(true);
+			RegistryFriendlyByteBuf body = new RegistryFriendlyByteBuf(
+					Unpooled.wrappedBuffer(java.util.HexFormat.of().parseHex(spec.wire)), server.registryAccess());
+			@SuppressWarnings("unchecked")
+			Object packet = ((StreamCodec<RegistryFriendlyByteBuf, Object>) field.get(null)).decode(body);
+			for (java.lang.reflect.Method m : player.connection.getClass().getMethods()) {
+				if (m.getParameterCount() == 1 && m.getParameterTypes()[0].isInstance(packet)
+						&& m.getParameterTypes()[0].getSimpleName().startsWith("Serverbound")) {
+					m.invoke(player.connection, packet);
+					return;
+				}
+			}
+			System.out.println("[mako-oracle] FAILED nobody reads " + spec.packet);
+		} catch (ReflectiveOperationException | RuntimeException e) {
+			e.printStackTrace();
+			System.out.println("[mako-oracle] FAILED packet of a fake player: " + e);
 		}
 	}
 

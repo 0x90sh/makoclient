@@ -1613,6 +1613,14 @@ public final class Oracle {
 					}
 				});
 			}
+			if (event.fakePlayerPackets != null) {
+				List<Scenario.FakePlayerPacket> packets = event.fakePlayerPackets;
+				server.execute(() -> {
+					for (Scenario.FakePlayerPacket packet : packets) {
+						FakePlayer.receive(server, packet);
+					}
+				});
+			}
 			if (event.serverBlockEvent != null) {
 				Scenario.BlockEventSpec spec = event.serverBlockEvent;
 				server.execute(() -> {

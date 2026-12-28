@@ -426,6 +426,9 @@ final class Scenario {
 		/** The integrated server adds (or removes) a second connected player. */
 		@SerializedName("server_fake_player")
 		FakePlayerSpec serverFakePlayer;
+		/** Packets the integrated server gets from its fake players, in order. */
+		@SerializedName("fake_player_packets")
+		List<FakePlayerPacket> fakePlayerPackets;
 		/** The integrated server starts the glide of the fake player of this name. */
 		@SerializedName("server_swim")
 		String serverSwim;
@@ -494,6 +497,15 @@ final class Scenario {
 		/** Event id: 1 is "viewer count" for chests and the open or close flag for shulker boxes. */
 		int type = 1;
 		int param = 1;
+	}
+
+	/** A packet as the client of the fake player `name` would send it. */
+	static final class FakePlayerPacket {
+		String name = "Bot";
+		/** The class of the packet, `ServerboundSwingPacket` for example. */
+		String packet;
+		/** The body of the packet in hexadecimal digits, without its number. */
+		String wire = "";
 	}
 
 	static final class FakePlayerSpec {
