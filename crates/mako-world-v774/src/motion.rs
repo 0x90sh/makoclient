@@ -147,6 +147,14 @@ const CAPE_FOLLOW: f64 = 0.16;
 /// Past this the cape's point jumps to the entity.
 const CAPE_SNAP: f64 = 10.0;
 
+/// The farthest a relative move packet can take an entity, 32768 steps of 1/4096 block: what goes
+/// farther is a new place, not a walk.
+const RELATIVE_MOVE: f64 = 8.0;
+
+fn column([x, _, z]: [f64; 3]) -> [f64; 2] {
+    [x.floor(), z.floor()]
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EntityPose {
     pub position: [f64; 3],
@@ -913,6 +921,9 @@ pub struct Motion {
     steps: u32,
     /// The teleports of the entity seen so far, and the ticks left of the walk a new one skips.
     seen_teleports: u32,
+    /// The move packets seen so far, and the block column the body was in at the newest one.
+    seen_places: u32,
+    column: [f64; 2],
     jump_ticks: u32,
     seen_head: f32,
     target_head: f32,
@@ -986,6 +997,8 @@ impl Motion {
             uuid: entity.uuid,
             seen: (entity.position, entity.yaw, entity.pitch),
             seen_teleports: entity.teleports,
+            seen_places: entity.places,
+            column: column(entity.position),
             jump_ticks: 0,
             target: entity.position,
             target_yaw: entity.yaw,
@@ -1172,6 +1185,11 @@ impl Motion {
             // as walking.
             self.seen_teleports = entity.teleports;
             self.jump_ticks = LERP_STEPS;
+        }
+        if entity.places != self.seen_places {
+            self.seen_places = entity.places;
+            let far = (0..3).any(|i| (entity.position[i] - self.pos[i]).abs() > RELATIVE_MOVE);
+            self.column = column(if far { entity.position } else { self.pos });
         }
         if seen != self.seen {
             self.seen = seen;
@@ -1682,6 +1700,17 @@ impl Motions {
 
     pub fn sample(&self, id: i32) -> Option<EntityPose> {
         self.motions.get(&id).map(|m| m.sample(self.partial()))
+    }
+
+    /// The dust of a sprint does not leave the block the body was in at the last move packet while the
+    /// body has gone on into the next: that block's lower edge along x and z, `None` where the body is
+    /// still in it (`05_sprint_players` in `1.21.11-particles-others`, run 52197928228).
+    pub fn dust_edge(&self, id: i32) -> [Option<f64>; 2] {
+        let Some(motion) = self.motions.get(&id) else {
+            return [None; 2];
+        };
+        let now = column(motion.sample(self.partial()).position);
+        std::array::from_fn(|i| (now[i] != motion.column[i]).then_some(motion.column[i]))
     }
 
     /// How many ticks the entity has been dying, `None` while it lives.

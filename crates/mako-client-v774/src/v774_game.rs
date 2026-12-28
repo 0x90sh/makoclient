@@ -4929,7 +4929,7 @@ impl Game {
         };
         let motion = self.local.velocity();
         self.ready_effects();
-        self.effects.sprint(feet, motion, 0.6, texture);
+        self.effects.sprint(feet, motion, 0.6, [None; 2], texture);
     }
 
     /// What a sprinter at `feet` kicks up: pieces of the block 0.2 below, none of one without a
@@ -8981,6 +8981,7 @@ impl Game {
                     colour,
                     count,
                 } => self.effects.tipped_arrow_trail(feet, colour, count),
+                entities::projectiles::Trail::Spectral(at) => self.effects.spectral_arrow_trail(at),
             }
         }
         for trail in self.entities.drain_shot_trails() {
@@ -8990,17 +8991,6 @@ impl Game {
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
         for entity in self.world.entities.iter() {
             let kind = self.world.registries.entity_type_name(entity.kind);
-            if kind.is_some_and(|name| name.ends_with("spectral_arrow"))
-                && !matches!(
-                    entity.metadata.get(&10),
-                    Some(mako_protocol::v774::metadata::EntityDataValue::Boolean(
-                        true
-                    ))
-                )
-            {
-                self.effects
-                    .spectral_arrow_trail(self.entities.shown_at(entity));
-            }
             if kind.is_some_and(|name| name.ends_with("firework_rocket"))
                 && let Some(glider) = entities::boosted_by(entity)
                 && let Some((at, motion)) = self.boosting_rocket(glider)
@@ -9026,7 +9016,8 @@ impl Game {
                 })
                 .unwrap_or((0.6, 1.8));
             if sprints && let Some(texture) = self.sprint_texture(feet) {
-                self.effects.sprint(feet, [0.0; 3], width, texture);
+                let edge = self.entities.dust_edge(entity.id);
+                self.effects.sprint(feet, [0.0; 3], width, edge, texture);
             }
             self.effects.effect_swirl(feet, width, height, marks);
         }

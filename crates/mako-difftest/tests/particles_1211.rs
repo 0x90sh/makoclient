@@ -784,7 +784,7 @@ fn sprint_pieces_match_the_real_ones() {
         tint: [1.0; 3],
     };
     for _ in 0..2000 {
-        effects.sprint([0.0, 4.0, 0.0], motion, 0.6, texture);
+        effects.sprint([0.0, 4.0, 0.0], motion, 0.6, [None; 2], texture);
     }
     let mut real: [Vec<f64>; 4] = Default::default();
     for r in &steady {

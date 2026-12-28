@@ -96,11 +96,6 @@ const AMBIENT_SWIRL_RARER: u32 = 5;
 // Entity data of every living entity (Minecraft Wiki, Entity metadata).
 pub const METADATA_EFFECT_PARTICLES: u8 = 10;
 pub const METADATA_EFFECTS_AMBIENT: u8 = 11;
-/// One tick in this many a flying spectral arrow leaves a ring (fitted from a real frame series).
-const ARROW_RING_ONE_IN: u32 = 3;
-/// A ring's start velocity upward and its least life in ticks (first fit, from the same series).
-const ARROW_RING_RISE: [f64; 3] = [0.0, 0.05, 0.0];
-const ARROW_RING_LIFE: i32 = 18;
 const ITEM_BURST_PIECES: usize = 8;
 const ID_SHRIEK: i32 = 103;
 const SHRIEK_EVERY: i32 = 5;
@@ -592,13 +587,25 @@ impl Effects {
 
     /// The block pieces a sprinting player kicks up: one a tick, at a random spot under the feet
     /// (`width` wide, 0.1 above the ground), thrown up and back from the player's `motion`
-    /// (numbers fitted to the real client's recorded sprint, scenario `12_sprint`).
-    pub fn sprint(&mut self, feet: [f64; 3], motion: [f64; 3], width: f64, texture: Texture) {
+    /// (numbers fitted to the real client's recorded sprint, scenario `12_sprint`). Where `edge` names
+    /// a block along x or z, the piece stays in it.
+    pub fn sprint(
+        &mut self,
+        feet: [f64; 3],
+        motion: [f64; 3],
+        width: f64,
+        edge: [Option<f64>; 2],
+        texture: Texture,
+    ) {
         let rng = &mut self.system.rng;
+        let mut spot = |feet: f64, edge: Option<f64>| {
+            let at = feet + (rng.unit() - 0.5) * width;
+            edge.map_or(at, |block| at.clamp(block, block + 1.0))
+        };
         let pos = [
-            feet[0] + (rng.unit() - 0.5) * width,
+            spot(feet[0], edge[0]),
             feet[1] + 0.1,
-            feet[2] + (rng.unit() - 0.5) * width,
+            spot(feet[2], edge[1]),
         ];
         // Not from more than 32 blocks away, like the other particles.
         if !self.admit(ID_BLOCK, pos, false, false) {
@@ -1103,8 +1110,8 @@ impl Effects {
         }
     }
 
-    /// A white effect ring at a flying spectral arrow, now and then (the real frames show a
-    /// hollow ring, which is the swirl sprite, not the instant-effect cross).
+    /// The white effect ring a flying spectral arrow leaves (the real frames show a hollow ring,
+    /// which is the swirl sprite, not the instant-effect cross).
     pub fn spectral_arrow_trail(&mut self, at: [f64; 3]) {
         if !self.system.allowed() {
             return;
@@ -1114,14 +1121,7 @@ impl Effects {
             power: 1.0,
         };
         let rng = &mut self.system.rng;
-        // Real frames (24 ticks, two arrows): three to six rings alive at once, each rising about
-        // 6 px a tick for 16 ticks or more: roughly one ring in three ticks, not one every tick.
-        if rng.below(ARROW_RING_ONE_IN) != 0 {
-            return;
-        }
-        if let Some(mut particle) = more::make(More::Effect, at, ARROW_RING_RISE, &data, None, rng)
-        {
-            particle.max_age = particle.max_age.max(ARROW_RING_LIFE);
+        if let Some(particle) = more::make(More::Effect, at, [0.0; 3], &data, None, rng) {
             self.system.push(particle);
         }
     }
@@ -1666,7 +1666,7 @@ mod tests {
             let feet = [away, 4.0, 0.0];
             let mut effects = Effects::new(3);
             effects.set_viewer([0.0, 5.62, 0.0]);
-            effects.sprint(feet, [0.0; 3], 0.6, texture);
+            effects.sprint(feet, [0.0; 3], 0.6, [None; 2], texture);
             assert_eq!(effects.particles().len(), usize::from(seen), "{away}");
             effects.clear();
             effects.set_viewer([0.0, 5.62, 0.0]);
@@ -1674,6 +1674,22 @@ mod tests {
                 effects.effect_swirl(feet, 0.6, 1.8, marks);
             }
             assert_eq!(!effects.particles().is_empty(), seen, "{away}");
+        }
+    }
+
+    #[test]
+    fn dust_stays_in_the_block_of_the_last_packet() {
+        let texture = Texture {
+            rect: [0.0, 0.0, 0.1, 0.1],
+            tint: [1.0; 3],
+        };
+        let mut effects = Effects::new(3);
+        for _ in 0..50 {
+            effects.sprint([22.3, 4.0, 4.5], [0.0; 3], 0.6, [Some(21.0), None], texture);
+        }
+        for particle in effects.particles() {
+            assert_eq!(particle.pos[0], 22.0);
+            assert!((4.2..=4.8).contains(&particle.pos[2]));
         }
     }
 

@@ -2053,6 +2053,11 @@ impl EntitiesV774Client {
             .map_or(entity.position, |pose| pose.position)
     }
 
+    /// See [`mako_world_v774::Motions::dust_edge`].
+    pub fn dust_edge(&self, id: i32) -> [Option<f64>; 2] {
+        self.motions.dust_edge(id)
+    }
+
     /// The model of an item that `bake` had ordered.
     pub fn item_arrived(&mut self, name: String, sprite: Option<HeldSprite>) {
         self.dropped.arrived(&name, sprite);
@@ -5386,6 +5391,41 @@ mod tests {
             }
         }
         assert_eq!(stuck, vec![(4, vec![1]), (9, vec![1])]);
+    }
+
+    /// `09_spectral` in `1.21.11-arrow-particles`: a ring a tick right where the arrow has come to,
+    /// and none once it is stuck.
+    #[test]
+    fn a_spectral_arrow_leaves_a_ring_where_it_is_each_tick() {
+        use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+        use mako_protocol::v774::metadata::EntityDataValue;
+
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        world.registries = mako_world_v774::RegistryLookups::from_registries(
+            &[Registry {
+                id: "minecraft:entity_type".into(),
+                entries: vec![RegistryEntry {
+                    id: "minecraft:spectral_arrow".into(),
+                    data: None,
+                }],
+            }],
+            &[],
+        )
+        .expect("valid registry");
+        world.entities.spawn(&spawn(1, 10, 0, 4.0, 64.0, 0.0));
+        let mut client = EntitiesV774Client::default();
+        let local = (99, [0.0, 65.62, 0.0]);
+        client.advance_projectiles(0.0, &world, &OpenAir, local);
+        for _ in 0..8 {
+            client.advance_projectiles(0.05, &world, &OpenAir, local);
+            let at = client.projectiles.flight_position(1).expect("it flies");
+            let trails: Vec<_> = client.drain_arrow_trails().collect();
+            assert_eq!(trails, [projectiles::Trail::Spectral(at)]);
+        }
+        let arrow = world.entities.get_mut(1).expect("spawned");
+        arrow.metadata.insert(10, EntityDataValue::Boolean(true));
+        client.advance_projectiles(0.05, &world, &OpenAir, local);
+        assert_eq!(client.drain_arrow_trails().count(), 0);
     }
 
     #[test]
