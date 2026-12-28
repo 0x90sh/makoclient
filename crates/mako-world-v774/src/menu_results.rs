@@ -351,7 +351,11 @@ impl Rules<'_> {
             let mut one = first.clone();
             if self.wears_out(first) {
                 set_damage(&mut one, self.mended(first, second, most, 5));
-            } else if !crate::inventory::same_kind(first, second) {
+            } else if crate::inventory::same_kind(first, second)
+                && crate::inventory::stack_limit(self.items, first) > 1
+            {
+                one.count = 2;
+            } else {
                 return Slot::empty();
             }
             let mut curses = enchantments(first, false);
@@ -359,9 +363,8 @@ impl Rules<'_> {
                 if !self.is_curse(id) {
                     continue;
                 }
-                match curses.iter_mut().find(|(own, _)| *own == id) {
-                    Some((_, own)) => *own = (*own).max(level),
-                    None => curses.push((id, level)),
+                if curses.iter().all(|&(own, _)| own != id) {
+                    curses.push((id, level));
                 }
             }
             set_enchantments(&mut one, false, curses);

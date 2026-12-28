@@ -132,16 +132,22 @@
  },
  "minecraft:sound_event": {
   "minecraft:block.anvil.break": 46,
+  "minecraft:item.armor.equip_generic": 70,
   "minecraft:item.armor.equip_iron": 72,
   "minecraft:entity.generic.drink": 666,
+  "minecraft:entity.generic.eat": 667,
   "minecraft:block.note_block.bell": 1120,
+  "minecraft:item.shears.snip": 1382,
   "minecraft:item.shield.block": 1394,
-  "minecraft:item.shield.break": 1395
+  "minecraft:item.shield.break": 1395,
+  "minecraft:item.trident.hit": 1558,
+  "minecraft:item.trident.throw": 1564
  },
  "minecraft:block": {
   "minecraft:stone": 1,
   "minecraft:dirt": 9,
   "minecraft:water": 35,
+  "minecraft:oak_log": 49,
   "minecraft:note_block": 109,
   "minecraft:spawner": 197,
   "minecraft:chest": 200,
@@ -183,7 +189,7 @@
   "minecraft:arrow": 0
  },
  "minecraft:painting_variant": {
-  "minecraft:kebab": 25
+  "minecraft:kebab": 24
  },
  "minecraft:wolf_variant": {
   "minecraft:ashen": 0
@@ -208,5 +214,10 @@
  },
  "minecraft:zombie_nautilus_variant": {
   "minecraft:warm": 1
+ },
+ "minecraft:data_component_predicate_type": {
+  "minecraft:damage": 0,
+  "minecraft:enchantments": 1,
+  "minecraft:custom_data": 4
  }
 }
