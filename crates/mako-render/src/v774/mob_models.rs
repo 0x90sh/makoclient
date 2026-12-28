@@ -890,7 +890,7 @@ pub const MOB_MODELS: [MobModel; 47] = [
         "minecraft:zombie_villager",
         "assets/minecraft/textures/entity/zombie_villager/zombie_villager.png",
         [64, 64],
-        0.9375,
+        1.0,
         &ZOMBIE_VILLAGER_PARTS,
     )
     .with_baby(Baby::Biped)
@@ -4068,7 +4068,6 @@ mod tests {
                     // the feet, so its recorded matrix leaves the scale out.
                     let scale = match record["type"].as_str() {
                         Some("minecraft:husk") => 1.0625,
-                        Some("minecraft:zombie_villager") => 0.9375,
                         Some("minecraft:wither_skeleton") => 1.2,
                         _ => 1.0,
                     };
