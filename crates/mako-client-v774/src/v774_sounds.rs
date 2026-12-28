@@ -2,7 +2,9 @@ use std::sync::{Arc, Mutex};
 
 use glam::DVec3;
 use mako_assets::{AssetStore, MinecraftDir};
-use mako_audio::{Audio, Category, Listener, PlayRequest, SoundFiles, Volumes};
+use mako_audio::{
+    Audio, Category, Listener, LiveRequest, LiveSound, LiveState, PlayRequest, SoundFiles, Volumes,
+};
 use mako_protocol::v774::hud::SoundHolder;
 use mako_protocol::v774::hud::clientbound::{LevelEvent, Sound, SoundEntity, StopSound};
 use mako_protocol::v774::play::clientbound::Explosion;
@@ -426,6 +428,32 @@ impl Sounds {
             noise.pitch,
             noise.category,
         );
+    }
+
+    /// A loop that its owner steers until it lets go of it; `at` of `None` plays it everywhere.
+    pub fn follow(
+        &self,
+        event: &str,
+        category: Category,
+        at: Option<[f64; 3]>,
+        start: LiveState,
+    ) -> LiveSound {
+        self.hear(&PlayRequest {
+            event: event.to_string(),
+            at,
+            volume: start.volume,
+            pitch: start.pitch,
+            category: Some(category),
+            seed: None,
+            range: None,
+        });
+        let request = LiveRequest {
+            event: event.to_string(),
+            category,
+            placed: at.is_some(),
+            looping: true,
+        };
+        self.audio.play_live(request, start)
     }
 
     /// A sound of any category; `at` of `None` plays it without a position.

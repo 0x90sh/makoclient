@@ -71,6 +71,7 @@ pub mod v774_level_events;
 mod v774_lightning;
 pub mod v774_loading;
 pub mod v774_locator;
+pub mod v774_loop_sounds;
 pub mod v774_menu_keys;
 pub mod v774_mod_menu;
 pub mod v774_more_particles;

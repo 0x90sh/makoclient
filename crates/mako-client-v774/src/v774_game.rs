@@ -111,6 +111,7 @@ use crate::v774_loading::{
     Label, LoadingBackdrop, LoadingScreen, neighbours_loaded, terrain_ready,
 };
 use crate::v774_locator::{Locator, LocatorSprites, LocatorView};
+use crate::v774_loop_sounds::LoopSounds;
 use crate::v774_menu_keys::BoundInput;
 use crate::v774_mod_menu::{MenuInput, MenuScreen, ModMenuHost};
 use crate::v774_more_particles::{self, ItemTexture};
@@ -172,6 +173,7 @@ mod files;
 mod handover;
 mod item_baker;
 mod lids;
+mod loops;
 pub(crate) mod maps;
 mod mesh_pool;
 pub mod mouse_look;
@@ -1166,6 +1168,7 @@ pub struct Game {
     effects: Effects,
     /// The noises of this tick, on their way to the sound engine.
     block_noises: Vec<v774_block_noises::Noise>,
+    loops: LoopSounds,
     elder: v774_elder::Curse,
     effect_list: EffectList,
     /// The block under the crosshair with its state, and the outline of that.
@@ -1565,6 +1568,7 @@ impl Game {
             hand: Hand::default(),
             effects: Effects::new(particle_seed()),
             block_noises: Vec::new(),
+            loops: LoopSounds::default(),
             elder: Default::default(),
             effect_list: EffectList::default(),
             outlined: None,
@@ -4235,6 +4239,7 @@ impl Game {
                 self.effects.clear();
                 self.level_events.clear();
                 self.sounds.stop_all_records();
+        self.loops.clear();
                 self.music.dimension_changed(&self.sounds);
                 self.weather.clear();
                 let entity_id = self.local.entity_id();
@@ -8384,18 +8389,7 @@ impl Game {
             return;
         }
         let positioned = self.local.is_positioned() && self.worlds.is_none();
-        let eye = self.local.eye();
-        let [x, y, z] = eye.to_array().map(|v| v.floor() as i32);
-        let biome = positioned
-            .then(|| {
-                let dimension = self.world.dimension;
-                let y = y.clamp(
-                    dimension.min_y,
-                    dimension.min_y + dimension.height as i32 - 1,
-                );
-                self.world.biome(x, y, z).map(|id| id as i32)
-            })
-            .flatten();
+        let biome = positioned.then(|| self.eye_biome()).flatten();
         let name = biome.and_then(|id| self.world.registries.name("minecraft:worldgen/biome", id));
         let in_end = self.dimension_name == "minecraft:the_end";
         let place = self
@@ -8508,6 +8502,7 @@ impl Game {
         self.effects.clear();
         self.level_events.clear();
         self.sounds.stop_all_records();
+        self.loops.clear();
         self.titles = Default::default();
         self.elder = Default::default();
         // The recipes and advancements go, the server's links in the pause menu stay
@@ -9216,6 +9211,7 @@ impl Game {
             self.sprint_particle();
             self.tick_effect_swirls();
             self.tick_ambient();
+            self.tick_loops();
         }
         let collider =
             WorldCollider::new(&self.world, &self.assets.registry).with_table(&self.assets.physics);
@@ -10298,6 +10294,7 @@ impl Game {
         self.outgoing.clear();
         self.level_events.clear();
         self.sounds.stop_all_records();
+        self.loops.clear();
         self.music.world_changed(&self.sounds);
         self.reset_world(Dimension::OVERWORLD);
         self.worlds = Some(WorldScreen::new(crate::v774_host::saves()));
