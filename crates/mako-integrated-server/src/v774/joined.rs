@@ -307,6 +307,9 @@ fn updated(
     }
     let above = known(world, cells, beside(at, Direction::Up)).unwrap_or(AIR);
     if registry.property(state, "snowy").is_some() {
+        if !sides.contains(&Direction::Up) {
+            return state;
+        }
         let white = matches!(
             registry.short_name(above),
             Some("snow" | "snow_block" | "powder_snow")
@@ -359,7 +362,7 @@ fn updated(
 }
 
 /// Joins the placed cells to their neighbours and the neighbours to them. What changes shapes the
-/// block below it in turn; of those above it only note blocks and dripstones look down.
+/// block below it in turn; of those above it only note blocks, dripstones and carpets look down.
 pub(super) fn join(
     registry: &BlockRegistry,
     tags: Option<&RegistryLookups>,
