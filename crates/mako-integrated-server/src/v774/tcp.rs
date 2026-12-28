@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use mako_protocol::frame::FrameCodec;
 
-use super::server::{LocalConnection, LocalServer};
+use super::announce::LanAnnouncement;
+use super::server::{Guests, LocalConnection, LocalServer};
 use crate::error::ServerError;
 
 pub const DEFAULT_PORT: u16 = 25565;
@@ -51,29 +52,82 @@ pub struct TcpHost {
     thread: Option<JoinHandle<()>>,
 }
 
+/// The way in from the network of a world that is already running. Closes when it is dropped.
+pub struct LanDoor {
+    local_addr: SocketAddr,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+    _announcement: Option<LanAnnouncement>,
+}
+
+impl LanDoor {
+    pub fn port(&self) -> u16 {
+        self.local_addr.port()
+    }
+}
+
+impl Drop for LanDoor {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+type Listening = (SocketAddr, Arc<AtomicBool>, JoinHandle<()>);
+
+/// Lets players in on `config`, as guests of the world or as its owner.
+fn listen(
+    server: Arc<LocalServer>,
+    config: HostConfig,
+    guests: Option<Guests>,
+) -> Result<Listening, ServerError> {
+    let listener = TcpListener::bind(config.bind).map_err(ServerError::Spawn)?;
+    listener.set_nonblocking(true).map_err(ServerError::Spawn)?;
+    let local_addr = listener.local_addr().map_err(ServerError::Spawn)?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let acceptor = Acceptor {
+        listener,
+        server,
+        stop: stop.clone(),
+        players: Arc::new(AtomicUsize::new(0)),
+        max_players: config.max_players,
+        guests,
+    };
+    let thread = std::thread::Builder::new()
+        .name("mako-host-accept".into())
+        .spawn(move || acceptor.run())
+        .map_err(ServerError::Spawn)?;
+    Ok((local_addr, stop, thread))
+}
+
 impl TcpHost {
     pub fn start(server: LocalServer, config: HostConfig) -> Result<Self, ServerError> {
-        let listener = TcpListener::bind(config.bind).map_err(ServerError::Spawn)?;
-        listener.set_nonblocking(true).map_err(ServerError::Spawn)?;
-        let local_addr = listener.local_addr().map_err(ServerError::Spawn)?;
-        let stop = Arc::new(AtomicBool::new(false));
         let server = Arc::new(server);
-        let acceptor = Acceptor {
-            listener,
-            server: server.clone(),
-            stop: stop.clone(),
-            players: Arc::new(AtomicUsize::new(0)),
-            max_players: config.max_players,
-        };
-        let thread = std::thread::Builder::new()
-            .name("mako-host-accept".into())
-            .spawn(move || acceptor.run())
-            .map_err(ServerError::Spawn)?;
+        let (local_addr, stop, thread) = listen(server.clone(), config, None)?;
         Ok(Self {
             server: Some(server),
             local_addr,
             stop,
             thread: Some(thread),
+        })
+    }
+
+    /// Opens the running world to the network and announces it there as `motd`.
+    pub fn open_to_lan(
+        &self,
+        config: HostConfig,
+        guests: Guests,
+        motd: &str,
+    ) -> Result<LanDoor, ServerError> {
+        let server = self.server.clone().ok_or(ServerError::Disconnected)?;
+        let (local_addr, stop, thread) = listen(server, config, Some(guests))?;
+        Ok(LanDoor {
+            local_addr,
+            stop,
+            thread: Some(thread),
+            _announcement: LanAnnouncement::start(motd, local_addr.port()),
         })
     }
 
@@ -115,6 +169,7 @@ struct Acceptor {
     stop: Arc<AtomicBool>,
     players: Arc<AtomicUsize>,
     max_players: usize,
+    guests: Option<Guests>,
 }
 
 impl Acceptor {
@@ -135,7 +190,11 @@ impl Acceptor {
             let _ = stream.shutdown(Shutdown::Both);
             return;
         };
-        let Ok(connection) = self.server.connect() else {
+        let connection = match self.guests {
+            Some(guests) => self.server.connect_guest(guests),
+            None => self.server.connect(),
+        };
+        let Ok(connection) = connection else {
             return;
         };
         if let Err(error) = bridge(stream, connection, self.stop.clone(), place) {

@@ -107,6 +107,7 @@ swim-dive 15
 swim-kelp 30
 swing 13
 the 30
+tick-rate 34
 tp-then-move 19
 two-attackers 36
 vines 19

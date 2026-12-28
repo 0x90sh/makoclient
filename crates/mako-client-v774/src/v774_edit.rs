@@ -32,6 +32,8 @@ pub struct Field {
     /// The first character shown, moved only when the followed end leaves the box.
     scroll: Cell<usize>,
     opened: Instant,
+    /// How far behind the last letter the cursor stands.
+    gap: f32,
 }
 
 impl Field {
@@ -42,7 +44,12 @@ impl Field {
             max,
             scroll: Cell::new(0),
             opened: Instant::now(),
+            gap: 0.0,
         }
+    }
+
+    pub fn with_gap(self, gap: f32) -> Self {
+        Self { gap, ..self }
     }
 
     pub fn text(&self) -> &str {
@@ -175,7 +182,8 @@ impl Field {
         if cursor < count || count >= self.max {
             ui.rect(at, y - 1.0, 1.0, rows, rgb(color), 0.0);
         } else {
-            label(ui, at, y, "_", color, true);
+            let gap = if count > 0 { self.gap } else { 0.0 };
+            label(ui, at + gap, y, "_", color, true);
         }
     }
 }
