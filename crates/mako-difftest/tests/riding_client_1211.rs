@@ -91,6 +91,7 @@ fn physics_of(state: &str) -> Result<BlockPhysics> {
         friction,
         speed_factor,
         jump_factor,
+        ..BlockPhysics::SOLID
     };
     Ok(match short {
         "air" => BlockPhysics::AIR,

@@ -1087,7 +1087,12 @@ fn safe_name(name: &str) -> bool {
 
 /// Bakes the first-person model of a 1.21 item through `read`, which returns
 /// the bytes of a jar file by path. Item textures come from the same jar.
+/// `iron_boots|trim:minecraft:quartz` is a trimmed item, whose definition picks the model by the trim.
 fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> Option<HeldSprite> {
+    let (item, trim) = match item.split_once("|trim:") {
+        Some((item, trim)) => (item, Some(trim)),
+        None => (item, None),
+    };
     let item = without_namespace(item);
     if !safe_name(item) {
         return None;
@@ -1120,16 +1125,25 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
             | "brush_brushing_1"
             | "brush_brushing_2"
             | "fishing_rod_cast"
+            | "elytra_broken"
             | "tooting_goat_horn"
+            // Its definition lists the one in the hand as its fallback, like a spear's.
+            | "spyglass"
+            | "spyglass_in_hand"
     ) {
         return bake_model_v774(read, &format!("item/{item}"));
     }
+    let dyed_wolf = item == "wolf_armor_dyed";
+    let item = if dyed_wolf { "wolf_armor" } else { item };
     let definition: Value =
         serde_json::from_slice(&read(&format!("{ITEM_DEFINITIONS}{item}.json"))?).ok()?;
     if let Some(sprite) = bake_special_head(read, &definition) {
         return Some(sprite);
     }
-    let (node, model) = definition_model(&definition, 0)?;
+    let dyed = crate::dyed_case(&definition).filter(|_| dyed_wolf);
+    let trimmed = trim.and_then(|trim| crate::trimmed_case(&definition, trim));
+    let picked = dyed.or(trimmed).unwrap_or(&definition);
+    let (node, model) = definition_model(picked, 0)?;
     let mut sprite = bake_model_v774(read, without_namespace(model))?;
     let tints = definition_tints(read, node);
     tint_faces(&mut sprite, &tints);
@@ -1794,7 +1808,8 @@ impl VersionJar {
     }
 
     pub fn held_item_v774(&mut self, item: &str) -> Option<HeldSprite> {
-        bake_held_v774(&mut |path| self.read(path).ok(), item)
+        let mut read = |path: &str| self.read(path).ok();
+        bake_held_v774(&mut |path| crate::read_with_trims(&mut read, path), item)
     }
 
     /// A model file of the jar (`block/hopper`) baked the same way, for blocks an entity carries.

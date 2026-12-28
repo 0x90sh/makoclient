@@ -1,0 +1,50 @@
+{
+ "name": "top_000",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 62.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    2,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "record_particles": true,
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 190,
+   "keys": "U"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "clear @p",
+  "fill -8 4 -8 8 8 8 minecraft:air"
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:brush"
+  }
+ ]
+}

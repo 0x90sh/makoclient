@@ -22,8 +22,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::kinds::ById;
 use super::visibility::Body;
-use super::{EntitiesV774Client, EntityScene, dragon_slot, entity_in_water};
-use crate::v774_game::banners::{RING_SLOTS as BANNER_SLOTS, banner_start};
+use super::{EntitiesV774Client, EntityScene, dragon_slot, entity_in_water, holders};
+use crate::v774_game::sheet::{Area, COLUMNS};
 
 /// Cells with four 64 x 64 quarters each.
 const SMALL_CELLS: usize = 8;
@@ -32,17 +32,11 @@ const BIG_CELLS: usize = 20;
 const CELL: u32 = 128;
 const QUARTER: u32 = 64;
 /// Slots of the region: two sheet rows.
-const REGION_SLOTS: u16 = 32;
-const COLUMNS: u16 = 16;
+pub const REGION_SLOTS: u16 = 32;
 
-/// The first cell of the region, a row start behind the banner ring.
+/// The first cell of the region, the start of a row.
 pub fn region_start() -> u16 {
-    (banner_start() + BANNER_SLOTS as u16).div_ceil(COLUMNS) * COLUMNS
-}
-
-/// The first cell after the region.
-pub fn region_end() -> u16 {
-    region_start() + REGION_SLOTS
+    Area::Passive.start()
 }
 
 /// Whether the region fits in the sheet (it is switched off when other cells grew into it).
@@ -472,7 +466,11 @@ fn body_item_of(short: &str, item: &str) -> u8 {
     if short == "wolf" {
         return u8::from(item == "wolf_armor");
     }
-    if let Some(i) = armour.iter().position(|a| *a == item) {
+    // An asset named by the stack itself is called `diamond`, not `diamond_horse_armor`.
+    if let Some(i) = armour
+        .iter()
+        .position(|a| *a == item || a.split_once('_').is_some_and(|(metal, _)| metal == item))
+    {
         return i as u8 + 1;
     }
     let dyed = if short == "happy_ghast" {
@@ -486,13 +484,13 @@ fn body_item_of(short: &str, item: &str) -> u8 {
 }
 
 /// The share of its health a living entity has lost, 0 while the server says nothing of it.
-fn wounds(world: &World, entity: &Entity) -> f32 {
+pub(super) fn wounds(world: &World, entity: &Entity) -> f32 {
     use mako_protocol::v774::metadata::EntityDataValue;
     let most = world
         .registries
         .id("minecraft:attribute", "minecraft:max_health")
         .and_then(|id| entity.attributes.get(&(id as i32)))
-        .map(|attribute| attribute.value() as f32);
+        .map(|health| mako_physics_v774::attribute_value("max_health", health) as f32);
     match (entity.metadata.get(&9), most) {
         (Some(EntityDataValue::Float(health)), Some(most)) if most > 0.0 && health.is_finite() => {
             (1.0 - health / most).clamp(0.0, 1.0)
@@ -547,7 +545,8 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
     let mut dyed = false;
     if let Some((item, stack)) = worn(BODY_SLOT) {
         let item = item.strip_prefix("minecraft:").unwrap_or(item);
-        look.body_item = body_item_of(short, item);
+        look.body_item =
+            super::armour::body_item(item, stack).map_or(0, |item| body_item_of(short, &item));
         if let Some(rgb) = stack.added.iter().find_map(|c| match c {
             mako_protocol::v774::slot::DataComponent::DyedColor(rgb) => {
                 Some(*rgb as u32 & 0xff_ffff)
@@ -792,6 +791,12 @@ impl EntitiesV774Client {
         let mood = self.motions.mood(entity.id);
         (look.creep, look.ask, look.ram, look.hop) = (mood.creep, mood.ask, mood.ram, mood.hop);
         look.flap = mood.flap;
+        (look.rears, look.grazes, look.wags) = (mood.rears, mood.grazes, mood.wags);
+        look.holds = mood.holds;
+        if name == "minecraft:copper_golem" {
+            let item = entity.equipment.get(&super::dropped::MAIN_HAND);
+            look.holds = f32::from(u8::from(item.is_some_and(|stack| !stack.is_empty())));
+        }
         look.paddle = self.pictures as f32 * 0.937;
         (look.lie, look.lie_tail, look.relax) = (mood.lie, mood.lie_tail, mood.relax);
         let baby = is_baby(name, entity);
@@ -816,7 +821,7 @@ impl EntitiesV774Client {
             } else {
                 0.0
             },
-            limb_swing: motion.limb_swing,
+            limb_swing: motion.steps(baby),
             limb_amount: motion.limb_amount,
             age: motion.age,
             swing: motion.swing,
@@ -979,6 +984,15 @@ impl EntitiesV774Client {
             }
         }
         let _ = BASE;
+        if holders::has_items(entity) {
+            let part = |part: &str| model.part_index(part).map(|i| mats[i]);
+            let hold = holders::passive_hold(name, part, &pose, look.sleeping, look.holds);
+            if let Some(hold) = hold {
+                mesh.toggle_worn();
+                self.draw_passive_hold(world, entity, name, hold, brightness, mesh);
+                mesh.toggle_worn();
+            }
+        }
         if let Some(vehicle) = &vehicle
             && let Some(content) = super::vehicles::content(name, entity)
         {
@@ -1012,7 +1026,10 @@ impl EntitiesV774Client {
             super::push_shadow(
                 shadow,
                 scene.camera,
-                scene.water.as_ref(),
+                &super::Ground {
+                    blocks: scene.water.as_ref(),
+                    lost: self.sky_lost,
+                },
                 &mut self.shadow_boxes,
                 mesh,
             );

@@ -1,0 +1,38 @@
+# Break blocks of different hardness with the bare hand and with an axe, some of them softer or harder than the material they are made of: wool, lantern, sandstone slab, lectern, chest.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /fill 203 67 -100 205 69 -98 air
+3
+chat /setblock 203 68 -99 red_wool
+3
+chat /setblock 204 68 -99 redstone_lamp
+3
+chat /setblock 205 68 -99 glass
+3
+chat /setblock 203 67 -99 lantern
+3
+chat /give Bot diamond_axe 1
+10
+chat /tp Bot 201.5 67 -98.5 -90 0
+40
+1 slot=1
+60 lhold
+10
+1 pitch=33
+115 lhold
+10
+1 pitch=0
+chat /setblock 203 68 -99 lectern[facing=west]
+3
+chat /setblock 204 68 -99 chest[facing=west]
+3
+chat /setblock 205 68 -99 note_block
+3
+1 slot=0
+20
+60 lhold
+10
+chat /fill 203 67 -100 205 69 -98 air
+10

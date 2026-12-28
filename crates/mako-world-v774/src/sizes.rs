@@ -302,6 +302,22 @@ pub fn pushes_player(name: &str) -> bool {
     entity_size(name).is_some_and(|size| size.pushes)
 }
 
+/// Whether an entity the crosshair can hit jumps to the place the server sends. Mobs, boats and
+/// minecarts walk there in three ticks.
+pub fn jumps(name: &str) -> bool {
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    matches!(
+        short,
+        "breeze_wind_charge"
+            | "fireball"
+            | "interaction"
+            | "shulker"
+            | "shulker_bullet"
+            | "tnt"
+            | "wind_charge"
+    )
+}
+
 /// Whether an entity type is a living entity: players, mobs and armour stands, not vehicles,
 /// hanging entities, projectiles or items.
 pub fn is_living(name: &str) -> bool {
@@ -425,6 +441,20 @@ pub fn eye_fraction(name: &str) -> f32 {
     match (eye, entity_size(name)) {
         (Some(index), Some(size)) if size.height > 0.0 => EYES[index].1 / size.height,
         _ => 0.85,
+    }
+}
+
+/// The same for a baby, or a small armour stand, measured at the look arrows of F3+B, which start at
+/// the eyes. Twenty more kinds have the grown-up's share (oracle runs 52183482172 and 52184276685,
+/// `1.21.11-shots-hitbox-moving/eyes_*`).
+pub fn baby_eye_fraction(name: &str) -> f32 {
+    match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "armor_stand" => 1.0,
+        "zombie" | "zombie_villager" | "husk" | "drowned" => 0.93 / 0.975,
+        "piglin" | "zombified_piglin" => 0.97 / 0.975,
+        "cow" | "mooshroom" => 0.665 / 0.7,
+        "chicken" | "fox" => 0.85,
+        _ => eye_fraction(name),
     }
 }
 

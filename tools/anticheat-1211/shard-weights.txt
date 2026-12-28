@@ -5,12 +5,15 @@ bow-moving 25
 brand 8
 break-creative 13
 break-front 16
+break-furniture 30
+break-hand-blocks 28
 break-instant 13
 break-nocube 14
 break-section 22
 break-sweep 15
 break-under 14
 break-water 16
+break-water-plants 30
 bridge-back 17
 bridge-sprint-jump 18
 bridge-stairs 17
@@ -18,6 +21,7 @@ bubble-column 21
 cobweb 13
 crawl 17
 creative-flight 22
+debug-charts 20
 dimension-travel 37
 drink-potion-moving 23
 eat-gapple-moving 27
