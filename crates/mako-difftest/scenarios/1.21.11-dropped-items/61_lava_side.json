@@ -1,5 +1,5 @@
 {
- "name": "orbs_water",
+ "name": "lava_side",
  "start": {
   "x": 0.5,
   "y": 4.0,
@@ -34,8 +34,8 @@
    ],
    "to": [
     3,
-    5,
-    7
+    6,
+    9
    ],
    "state": "minecraft:glass"
   },
@@ -47,17 +47,18 @@
    ],
    "to": [
     2,
-    5,
-    6
+    6,
+    8
    ],
-   "state": "minecraft:water[level=0]"
+   "state": "minecraft:lava[level=0]"
   }
  ],
  "events": [
   {
    "tick": 25,
    "commands": [
-    "summon minecraft:experience_orb 0.5 7 5 {Value:3s,Motion:[0d,0d,0d]}"
+    "summon minecraft:item 0.5 5.5 4.6 {Item:{id:'minecraft:netherite_ingot',count:1},Motion:[0.1d,0.0d,0.15d],PickupDelay:200s}",
+    "summon minecraft:item -0.5 8 6 {Item:{id:'minecraft:netherite_ingot',count:1},Motion:[0d,0d,0d],PickupDelay:200s}"
    ]
   }
  ],
@@ -67,9 +68,8 @@
  ],
  "steps": [
   {
-   "ticks": 110,
+   "ticks": 100,
    "keys": ""
   }
- ],
- "spectator": true
+ ]
 }

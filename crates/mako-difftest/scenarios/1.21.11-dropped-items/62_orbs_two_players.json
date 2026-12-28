@@ -1,5 +1,5 @@
 {
- "name": "pickup_other",
+ "name": "orbs_two_players",
  "start": {
   "x": 0.5,
   "y": 4.0,
@@ -40,32 +40,25 @@
   {
    "tick": 4,
    "commands": [
-    "tp Bot 0.5 4 5.5 180 0"
+    "tp Bot 5.5 4 6.5 180 0"
    ]
   },
   {
-   "tick": 20,
+   "tick": 12,
    "commands": [
-    "summon minecraft:item 0.5 4.2 4.6 {Item:{id:'minecraft:stone',count:5},Motion:[0d,0d,0d],PickupDelay:0s}"
+    "summon minecraft:experience_orb 4 5 5.0 {Value:3s,Motion:[0d,0d,0d]}"
    ]
   },
   {
-   "tick": 35,
+   "tick": 14,
    "commands": [
-    "summon minecraft:item 0.5 6.5 5.0 {Item:{id:'minecraft:diamond',count:1},Motion:[0d,0d,0d],PickupDelay:0s}"
+    "summon minecraft:experience_orb 2 5 2.0 {Value:3s,Motion:[0d,0d,0d]}"
    ]
   },
   {
-   "tick": 50,
+   "tick": 16,
    "commands": [
-    "summon minecraft:item 1.4 4.0 5.5 {Item:{id:'minecraft:diamond',count:1},Motion:[0d,0d,0d],PickupDelay:0s}",
-    "tp Bot 2 4 5.5 180 0"
-   ]
-  },
-  {
-   "tick": 60,
-   "commands": [
-    "summon minecraft:experience_orb 2.0 4.2 4.4 {Value:5s,Motion:[0d,0d,0d]}"
+    "summon minecraft:experience_orb 3 5 3.6 {Value:3s,Motion:[0d,0d,0d]}"
    ]
   },
   {

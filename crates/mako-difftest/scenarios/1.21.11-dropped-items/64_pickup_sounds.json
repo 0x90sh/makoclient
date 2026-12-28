@@ -1,5 +1,5 @@
 {
- "name": "orbs_near",
+ "name": "pickup_sounds",
  "start": {
   "x": 0.5,
   "y": 4.0,
@@ -31,15 +31,21 @@
  ],
  "events": [
   {
-   "tick": 5,
+   "tick": 8,
    "commands": [
-    "summon minecraft:experience_orb 0.5 5 5.5 {Value:7s,Motion:[0d,0d,0d]}"
+    "summon minecraft:item 0.5 4.2 1.4 {Item:{id:'minecraft:diamond',count:1},Motion:[0d,0d,0d],PickupDelay:0s}"
    ]
   },
   {
-   "tick": 8,
+   "tick": 30,
    "commands": [
-    "summon minecraft:experience_orb -3 4.2 4 {Value:30s,Motion:[0.1d,0.2d,0d]}"
+    "summon minecraft:experience_orb 0.5 4.5 1.6 {Value:7s,Motion:[0d,0d,0d]}"
+   ]
+  },
+  {
+   "tick": 45,
+   "commands": [
+    "summon minecraft:item 0.5 4.2 1.4 {Item:{id:'minecraft:stone',count:20},Motion:[0d,0d,0d],PickupDelay:0s}"
    ]
   }
  ],

@@ -1,5 +1,5 @@
 {
- "name": "flowing_deep",
+ "name": "orbs_flow",
  "start": {
   "x": 0.5,
   "y": 4.0,
@@ -12,13 +12,6 @@
  "wire": true,
  "loose": true,
  "food": 20,
- "hotbar": [
-  {
-   "slot": 0,
-   "item": "minecraft:diamond",
-   "count": 39
-  }
- ],
  "blocks": [
   {
    "from": [
@@ -103,13 +96,13 @@
   {
    "tick": 25,
    "commands": [
-    "summon minecraft:item 0.5 6.5 7.5 {Item:{id:'minecraft:stone',count:3},Motion:[0d,0d,0d],PickupDelay:200s}"
+    "summon minecraft:experience_orb 0.5 6.5 7.5 {Value:3s,Motion:[0d,0d,0d]}"
    ]
   },
   {
    "tick": 28,
    "commands": [
-    "summon minecraft:item 0.5 6.5 5.5 {Item:{id:'minecraft:diamond',count:1},Motion:[0d,0d,0.2d],PickupDelay:200s}"
+    "summon minecraft:experience_orb 0.5 6.5 5.5 {Value:3s,Motion:[0d,0d,0.2d]}"
    ]
   }
  ],
@@ -119,8 +112,9 @@
  ],
  "steps": [
   {
-   "ticks": 120,
+   "ticks": 110,
    "keys": ""
   }
- ]
+ ],
+ "spectator": true
 }

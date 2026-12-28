@@ -1,5 +1,5 @@
 {
- "name": "block_loot",
+ "name": "orbs_water_side",
  "start": {
   "x": 0.5,
   "y": 4.0,
@@ -12,13 +12,6 @@
  "wire": true,
  "loose": true,
  "food": 20,
- "hotbar": [
-  {
-   "slot": 0,
-   "item": "minecraft:diamond",
-   "count": 36
-  }
- ],
  "blocks": [
   {
    "from": [
@@ -35,42 +28,36 @@
   },
   {
    "from": [
-    0,
+    -3,
     4,
-    2
+    3
    ],
    "to": [
-    0,
-    4,
-    2
+    3,
+    6,
+    9
    ],
-   "state": "minecraft:dirt"
+   "state": "minecraft:glass"
   },
   {
    "from": [
-    1,
+    -2,
     4,
-    3
+    4
    ],
    "to": [
-    1,
+    2,
     6,
-    3
+    8
    ],
-   "state": "minecraft:oak_log"
+   "state": "minecraft:water[level=0]"
   }
  ],
  "events": [
   {
-   "tick": 8,
+   "tick": 25,
    "commands": [
-    "setblock 0 4 2 air destroy"
-   ]
-  },
-  {
-   "tick": 12,
-   "commands": [
-    "setblock 1 5 3 air destroy"
+    "summon minecraft:experience_orb 0.5 5 4.5 {Value:3s,Motion:[0.1d,0.0d,0.15d]}"
    ]
   }
  ],
@@ -80,8 +67,9 @@
  ],
  "steps": [
   {
-   "ticks": 90,
+   "ticks": 80,
    "keys": ""
   }
- ]
+ ],
+ "spectator": true
 }

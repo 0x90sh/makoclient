@@ -1,5 +1,5 @@
 {
- "name": "drop_honey",
+ "name": "pickup_arrow",
  "start": {
   "x": 0.5,
   "y": 4.0,
@@ -12,13 +12,8 @@
  "wire": true,
  "loose": true,
  "food": 20,
- "hotbar": [
-  {
-   "slot": 0,
-   "item": "minecraft:diamond",
-   "count": 33
-  }
- ],
+ "record_draws": true,
+ "frame_times": true,
  "blocks": [
   {
    "from": [
@@ -32,19 +27,14 @@
     20
    ],
    "state": "minecraft:stone"
-  },
+  }
+ ],
+ "events": [
   {
-   "from": [
-    -3,
-    3,
-    1
-   ],
-   "to": [
-    3,
-    3,
-    12
-   ],
-   "state": "minecraft:honey_block"
+   "tick": 5,
+   "commands": [
+    "summon minecraft:arrow 0.5 6 3.5 {pickup:1b,Motion:[0.0d,-1.0d,0.0d]}"
+   ]
   }
  ],
  "cleanup": [
@@ -53,20 +43,16 @@
  ],
  "steps": [
   {
-   "ticks": 8,
-   "keys": "",
-   "pitch": 0
+   "ticks": 40,
+   "keys": ""
   },
   {
-   "ticks": 1,
-   "keys": "",
-   "pitch": 0,
-   "drop_key": true
+   "ticks": 20,
+   "keys": "W"
   },
   {
-   "ticks": 61,
-   "keys": "",
-   "pitch": 0
+   "ticks": 30,
+   "keys": ""
   }
  ]
 }
