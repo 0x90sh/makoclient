@@ -170,7 +170,7 @@ fn overworld_biome(name: &str) -> bool {
 
 /// The y one above the highest block that stops rain, or the world floor for
 /// an empty column. `None` while the column is not loaded.
-fn precipitation_height(
+pub fn precipitation_height(
     world: &World,
     registry: &BlockRegistry,
     physics: &BlockPhysicsTable,
