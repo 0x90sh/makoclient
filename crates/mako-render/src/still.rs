@@ -209,6 +209,7 @@ pub(crate) struct StillTerrain {
     layout: wgpu::BindGroupLayout,
     pipeline: Deferred<wgpu::RenderPipeline>,
     formats: (wgpu::TextureFormat, wgpu::TextureFormat),
+    possible: bool,
     wanted: Use,
     trial: Trial,
     timer: GpuTimer,
@@ -249,10 +250,11 @@ impl StillTerrain {
             immediate_size: 0,
         });
         let timer = GpuTimer::new(device, period_ns);
+        // OpenGL cannot read single texels of a depth picture.
+        let possible = backend != wgpu::Backend::Gl;
         let switch = std::env::var("MAKO_STILL_TERRAIN");
         let wanted = match switch.as_deref() {
-            // OpenGL cannot read single texels of a depth picture.
-            _ if backend == wgpu::Backend::Gl => Use::Never,
+            _ if !possible => Use::Never,
             Ok("0") => Use::Never,
             Ok("1") => Use::Always,
             _ if timer.mode() == TimingMode::Sections => Use::Measured,
@@ -268,6 +270,7 @@ impl StillTerrain {
             layout,
             pipeline,
             formats: (color, depth),
+            possible,
             wanted,
             trial: Trial::Open,
             timer,
@@ -363,7 +366,7 @@ impl StillTerrain {
     }
 
     pub fn use_always(&mut self) {
-        if self.wanted != Use::Never {
+        if self.possible {
             self.wanted = Use::Always;
         }
     }
