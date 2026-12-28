@@ -2379,7 +2379,7 @@ impl OptionsScreen {
             let thumb = (track * track / (track + max))
                 .floor()
                 .clamp(32.0, track - 8.0);
-            let thumb_y = top + (track - thumb) * self.scroll / max;
+            let thumb_y = top + ((track - thumb) * self.scroll / max).floor();
             // 8 right of the row's right edge: 155 (buttons), 135 (languages), 168 (key binds).
             let bar_x = x + match self.page {
                 Page::Language => 143.0,
