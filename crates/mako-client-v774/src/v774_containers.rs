@@ -158,8 +158,6 @@ pub enum Background {
     MapPreview,
     /// The loom's pattern thumbnails and the banner preview: 17 flags of 20 x 40 side by side.
     LoomFlags,
-    /// The armor stand the smithing table shows, drawn by `v774_gui_stand`.
-    SmithingStand,
     /// The portal behind the loading screen; its first frame.
     NetherPortal,
     /// What darkens the panorama behind the loading screen.
@@ -169,7 +167,7 @@ pub enum Background {
 }
 
 /// Background textures with the part of each that is used (they are 256x256 or 512x256 in the jar).
-const BACKGROUNDS: [(&str, u32, u32); 65] = [
+const BACKGROUNDS: [(&str, u32, u32); 64] = [
     ("container/generic_54", 176, 222),
     ("container/shulker_box", 176, 166),
     ("container/dispenser", 176, 166),
@@ -231,7 +229,6 @@ const BACKGROUNDS: [(&str, u32, u32); 65] = [
     ("font/ascii_sga", 128, 128),
     ("dynamic/map_preview", 128, 128),
     ("dynamic/loom_flags", 340, 40),
-    ("dynamic/smithing_stand", 224, 320),
     ("block/nether_portal", 16, 16),
     ("menu_background", 16, 16),
     ("container/gamemode_switcher", 128, 128),
@@ -1101,6 +1098,9 @@ impl ContainerTextures {
         }
     }
 }
+
+/// Where the feet of a smithing table's armor stand are in its window (`gui_stand`).
+const STAND_FEET: (f32, f32) = crate::v774_game::entities::gui_stand::FEET;
 
 /// The slots of a mount's window and the frame its mob stands in: left, top, width, height
 /// (oracle run 52211941181).
@@ -2133,6 +2133,14 @@ impl ContainerScreen {
         matches!(kind, MenuKind::Mount { .. }).then_some([left + x, top + y, w, h])
     }
 
+    /// Where the armor stand in the window of a smithing table has its feet.
+    pub fn stand_feet(&self, size: (f32, f32)) -> Option<(f32, f32)> {
+        let (kind, frame) = self.frame()?;
+        let (left, top) = origin(&frame, self.layout_size(size));
+        let (x, y) = STAND_FEET;
+        (kind == MenuKind::Smithing).then_some((left + x, top + y))
+    }
+
     /// Whether the open menu is a smithing table.
     pub fn is_smithing(&self) -> bool {
         matches!(self.open, Some((_, MenuKind::Smithing)))
@@ -2683,17 +2691,6 @@ impl ContainerScreen {
                 }
                 if has(0) && has(1) && has(2) && !has(3) {
                     sprite(ui, Sprite::SmithingError, 65.0, 46.0);
-                }
-                // The stand wearing the result, as `v774_gui_stand` draws it.
-                if let Some(src) = textures.sheet(Background::SmithingStand) {
-                    ui.sprite(
-                        left + 112.0,
-                        top + 8.0,
-                        crate::v774_gui_stand::WIDTH as f32,
-                        crate::v774_gui_stand::HEIGHT as f32,
-                        src,
-                        rgb(WHITE),
-                    );
                 }
             }
             MenuKind::Loom => {

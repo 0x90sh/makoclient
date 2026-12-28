@@ -9,6 +9,7 @@ mod end_crystal;
 pub(crate) mod falling;
 pub mod fine_cells;
 mod fishing;
+pub(crate) mod gui_stand;
 pub(super) mod hanging;
 pub mod head_icons;
 mod holders;
@@ -1699,8 +1700,10 @@ pub struct EntitiesV774Client {
     part_mats: PartMats,
     flame_quads: [Vec<mako_render::v774::MobQuad>; 2],
     flames: bool,
-    /// A mob is being drawn into a window, see [`Self::fill_window`].
-    in_window: bool,
+    /// What is drawn into a window looks this way to the viewer, see [`Self::fill_window`].
+    in_window: Option<Vec3>,
+    /// The armor stand beside the slots of a smithing table.
+    stand: Option<gui_stand::GuiStand>,
     shadows_off: bool,
     draw_range: DrawRange,
     lighting: LightingState,
@@ -2269,6 +2272,17 @@ impl EntitiesV774Client {
                 self.dropped.ensure(hand_model(&name), bake);
             }
         }
+        let stand = self.stand.as_ref().map(|stand| &stand.entity.equipment);
+        for (slot, stack) in stand.into_iter().flatten() {
+            let drawn = |name: &String| match *slot {
+                dropped::OFF_HAND => true,
+                worn_head::HEAD => worn_head::is_item_head(name),
+                _ => false,
+            };
+            if let Some(name) = item_look(world, stack).filter(drawn) {
+                self.dropped.ensure(hand_model(&name), bake);
+            }
+        }
         // The own model's held items (third person) need cells too.
         if self.own.shown
             && let Some(entity) = self.own.store.iter().next()
@@ -2291,6 +2305,15 @@ impl EntitiesV774Client {
                     self.dropped.ensure(hand_model(&name), bake);
                 }
             }
+        }
+    }
+
+    /// The armor stand in the window of a smithing table shows `result` from now on, or there is no
+    /// such window.
+    pub fn show_on_stand(&mut self, world: &World, result: Option<&Slot>) {
+        let shown = self.stand.as_ref();
+        if !result.is_some_and(|result| shown.is_some_and(|stand| stand.shows(result))) {
+            self.stand = result.and_then(|result| gui_stand::GuiStand::new(world, result));
         }
     }
 
@@ -2321,6 +2344,7 @@ impl EntitiesV774Client {
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
         self.trims.next_frame();
+        let stand = self.stand.iter().map(|stand| &stand.entity);
         let near = world.entities.iter().filter(|entity| {
             if entity.equipment.is_empty() {
                 return false;
@@ -2328,7 +2352,7 @@ impl EntitiesV774Client {
             let square = |axis: usize| (entity.position[axis] - center[axis]).powi(2);
             square(0) + square(1) + square(2) <= range * range
         });
-        let worn = near.flat_map(|entity| {
+        let worn = near.chain(stand).flat_map(|entity| {
             ArmourPiece::ALL.into_iter().filter_map(move |piece| {
                 let stack = entity.equipment.get(&armour::equipment_slot(piece))?;
                 Some((piece, stack))
@@ -3532,14 +3556,49 @@ impl EntitiesV774Client {
         mesh: &mut EntityMeshV774,
     ) -> Option<f32> {
         mesh.clear();
-        let world = scene.world;
-        let entity = world.entities.get(id)?;
-        let name = world.entity_kind_name(entity.kind)?;
+        let entity = scene.world.entities.get(id)?;
+        let name = scene.world.entity_kind_name(entity.kind)?;
         let mut pose = self.motions.sample(id)?;
         pose.body_yaw = look.body_yaw;
         pose.head_yaw = look.head_yaw;
         pose.pitch = look.head_pitch;
-        let tilt = Mat3::from_rotation_x(look.tilt.to_radians());
+        self.fill_alone(scene, (entity, name), &pose, scale, look.tilt, mesh);
+        Some(Kind::of(name).height(name, entity) as f32)
+    }
+
+    /// The armor stand of a smithing table like [`Self::fill_window`]; false when there is none.
+    pub fn fill_stand(&mut self, scene: &EntityScene<'_>, mesh: &mut EntityMeshV774) -> bool {
+        mesh.clear();
+        let Some(stand) = self.stand.take() else {
+            return false;
+        };
+        if let Some(name) = scene.world.entity_kind_name(stand.entity.kind) {
+            let (block, pitch) = (gui_stand::BLOCK, gui_stand::PITCH);
+            self.fill_alone(
+                scene,
+                (&stand.entity, name),
+                &stand.pose,
+                block,
+                pitch,
+                mesh,
+            );
+        }
+        self.stand = Some(stand);
+        true
+    }
+
+    /// One living thing at the origin of a window, `scale` pixels to the block, seen from `tilt`
+    /// degrees above.
+    fn fill_alone(
+        &mut self,
+        scene: &EntityScene<'_>,
+        (entity, name): (&mako_world_v774::Entity, &str),
+        pose: &mako_world_v774::EntityPose,
+        scale: f32,
+        tilt: f32,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let tilt = Mat3::from_rotation_x(tilt.to_radians());
         // Down is positive on the screen.
         let upright = Mat4::from_scale(Vec3::new(scale, -scale, scale));
         mesh.set_origin(IVec3::ZERO);
@@ -3547,23 +3606,13 @@ impl EntitiesV774Client {
         mesh.hide_shadows(true);
         mesh.place_in_window(upright * Mat4::from_mat3(tilt));
         self.dropped.look_from(None);
-        self.in_window = true;
+        self.in_window = Some(tilt.transpose() * Vec3::Z);
         let kind = Kind::of(name);
         let absolute = DVec3::from_array(pose.position);
-        self.draw_living(
-            scene,
-            entity,
-            name,
-            &kind,
-            &pose,
-            absolute,
-            Vec3::ZERO,
-            mesh,
-        );
-        self.in_window = false;
+        self.draw_living(scene, entity, name, &kind, pose, absolute, Vec3::ZERO, mesh);
+        self.in_window = None;
         mesh.set_light_tint(None);
         mesh.leave_window();
-        Some(kind.height(name, entity) as f32)
     }
 
     /// Where the body of the animal or monster under `rider` faces; none on a boat or a cart.
@@ -3844,11 +3893,11 @@ impl EntitiesV774Client {
         let world = scene.world;
         let camera = scene.camera;
         let burning = self.flames
-            && !self.in_window
+            && self.in_window.is_none()
             && !matches!(kind.role, Role::Item)
             && matches!(entity.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 1 != 0)
             && !kind.fire_immune;
-        let (brightness, tint) = if burning || self.in_window {
+        let (brightness, tint) = if burning || self.in_window.is_some() {
             (1.0, None)
         } else {
             // The real client reads the light at the eye: a pig (eye 0.6) and a zombie (1.74)
@@ -4303,7 +4352,8 @@ impl EntitiesV774Client {
             if accessories & 2 != 0 {
                 let eye = (scene.camera.eye() - scene.camera.render_origin().as_dvec3()).as_vec3();
                 for quad in &mut self.accessory_quads {
-                    if quad.normal.dot(eye - quad.corners[0]) < 0.0 {
+                    let to_viewer = self.in_window.unwrap_or(eye - quad.corners[0]);
+                    if quad.normal.dot(to_viewer) < 0.0 {
                         quad.normal = -quad.normal;
                     }
                 }

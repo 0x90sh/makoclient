@@ -794,145 +794,6 @@ fn refresh_player_preview(
     );
 }
 
-/// Keeps the smithing table's armor stand picture current: it wears what the result slot
-/// holds and is redrawn only when that item changes.
-fn refresh_smithing_stand(
-    world: &World,
-    files: &GameFiles,
-    textures: &ContainerTextures,
-    shown: &mut i64,
-    renderer: &Renderer,
-) {
-    use mako_protocol::v774::slot::{DataComponent, RegistryHolder};
-    let stack = world
-        .inventory
-        .menu_slot(3)
-        .filter(|stack| !stack.is_empty());
-    let result = stack.map_or(-1, |stack| stack.item_id);
-    let dye = stack.and_then(|stack| {
-        stack.added.iter().find_map(|c| match c {
-            DataComponent::DyedColor(rgb) => Some(*rgb),
-            _ => None,
-        })
-    });
-    // The trim's pattern and material names: a registry id or a direct entry.
-    let trim = stack.and_then(|stack| {
-        stack.added.iter().find_map(|c| match c {
-            DataComponent::Trim(trim) => {
-                let pattern = match &trim.pattern {
-                    RegistryHolder::Registry(id) => world
-                        .registries
-                        .name("minecraft:trim_pattern", *id)?
-                        .to_string(),
-                    RegistryHolder::Direct(data) => data.asset_id.clone(),
-                };
-                let material = match &trim.material {
-                    RegistryHolder::Registry(id) => world
-                        .registries
-                        .name("minecraft:trim_material", *id)?
-                        .to_string(),
-                    RegistryHolder::Direct(data) => data.asset_base.clone(),
-                };
-                Some((
-                    pattern
-                        .strip_prefix("minecraft:")
-                        .unwrap_or(&pattern)
-                        .to_string(),
-                    material
-                        .strip_prefix("minecraft:")
-                        .unwrap_or(&material)
-                        .to_string(),
-                ))
-            }
-            _ => None,
-        })
-    });
-    let key = {
-        use std::hash::{Hash, Hasher};
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        (dye, &trim).hash(&mut hasher);
-        i64::from(result) ^ ((hasher.finish() >> 24) as i64) << 24
-    };
-    if *shown == key {
-        return;
-    }
-    *shown = key;
-    let load = |path: &str| {
-        files
-            .packed(|jar| jar.read(path).ok())
-            .and_then(|bytes| mako_assets::decode_png(&bytes).ok())
-    };
-    let Some(wood) = load("assets/minecraft/textures/entity/armorstand/wood.png") else {
-        return;
-    };
-    let item_name = (result >= 0).then(|| world.item_name(result)).flatten();
-    let armour = item_name.and_then(crate::v774_gui_stand::armour_of);
-    let mut layers: Vec<(
-        mako_render::v774::mob_models::ArmourPiece,
-        mako_assets::Image,
-    )> = Vec::new();
-    if let Some((piece, kind, path)) = &armour {
-        let leather = path.ends_with("/leather.png");
-        if let Some(base) = load(path) {
-            if leather {
-                // Leather is tinted by its dye (the default brown when undyed) and has an
-                // untinted overlay layer.
-                let colour = dye.unwrap_or(crate::v774_gui_stand::LEATHER_DEFAULT);
-                layers.push((*piece, crate::v774_gui_stand::tint(&base, colour)));
-                let overlay = path.replace("/leather.png", "/leather_overlay.png");
-                if let Some(overlay) = load(&overlay) {
-                    layers.push((*piece, overlay));
-                }
-            } else {
-                layers.push((*piece, base));
-            }
-        }
-        if let Some((pattern, material)) = &trim {
-            let worn_material = path
-                .rsplit('/')
-                .next()
-                .and_then(|name| name.strip_suffix(".png"))
-                .unwrap_or("");
-            // The same material as the armour uses its darker palette.
-            let palette =
-                if worn_material == material || (worn_material == "gold" && material == "gold") {
-                    format!("{material}_darker")
-                } else {
-                    material.clone()
-                };
-            let folder = if *kind == "humanoid_leggings" {
-                "humanoid_leggings"
-            } else {
-                "humanoid"
-            };
-            let base = "assets/minecraft/textures/trims/";
-            if let (Some(grey), Some(key), Some(colours)) = (
-                load(&format!("{base}entity/{folder}/{pattern}.png")),
-                load(&format!("{base}color_palettes/trim_palette.png")),
-                load(&format!("{base}color_palettes/{palette}.png")),
-            ) {
-                layers.push((
-                    *piece,
-                    crate::v774_gui_stand::recolour(&grey, &key, &colours),
-                ));
-            }
-        }
-    }
-    let worn: Vec<_> = layers
-        .iter()
-        .map(|(piece, texture)| crate::v774_gui_stand::Worn {
-            piece: *piece,
-            texture,
-        })
-        .collect();
-    let picture = crate::v774_gui_stand::render(&wood, &worn);
-    textures.write_dynamic(
-        renderer,
-        crate::v774_containers::Background::SmithingStand,
-        &picture,
-    );
-}
-
 /// Keeps the loom's flags in the GUI atlas current: its visible patterns on a gray banner and
 /// the banner in the result slot, redrawn only when one of them changed.
 fn refresh_loom_flags(
@@ -1225,7 +1086,6 @@ pub struct Game {
     /// What the loom's flags in the GUI atlas show (a hash of the patterns and the result).
     loom_flags: u64,
     /// The result item the smithing table's stand picture shows (-1 for none, -2 for unset).
-    stand_shown: i64,
     /// The world spawn the compass points at: its dimension and block.
     spawn: Place,
     dials: crate::v774_dynamic_icons::Dials,
@@ -1604,7 +1464,6 @@ impl Game {
             map_draw: maps::MapDraw::default(),
             map_preview: None,
             loom_flags: u64::MAX,
-            stand_shown: -2,
             spawn: None,
             dials: Default::default(),
             last_death: None,
@@ -3940,7 +3799,6 @@ impl Game {
         self.map_draw.clear();
         self.map_preview = None;
         self.loom_flags = u64::MAX;
-        self.stand_shown = -2;
         self.lids.clear();
         self.signs.clear();
         self.skulls.clear();
@@ -6764,6 +6622,10 @@ impl Game {
             let wait = self.shots.is_some();
             #[cfg(not(feature = "dev"))]
             let wait = false;
+            let inventory = &self.world.inventory;
+            let smithing = self.inventory_open && self.containers.is_smithing();
+            let result = smithing.then(|| inventory.menu_slot(3)).flatten();
+            self.entities.show_on_stand(&self.world, result);
             loop {
                 let mut arrivals = 0;
                 while (wait || arrivals < ITEMS_PER_FRAME)
@@ -6893,6 +6755,15 @@ impl Game {
                 let shown = own.into_iter().chain(others);
                 v774_debug_world::hitboxes(gfx.renderer.boxes_mut(), &lines, scale, shown);
             }
+            let window_model = mount_window.or_else(|| {
+                let (width, height) = gfx.renderer.size();
+                let scale = crate::hud::scale_for(width, height, self.options.gui_scale);
+                let feet = self
+                    .containers
+                    .stand_feet((width as f32 / scale, height as f32 / scale))?;
+                let mesh = gfx.renderer.gui_v774_mut();
+                self.entities.fill_stand(&scene, mesh).then_some(feet)
+            });
             let partial = (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0);
             let view = glam::Mat3::from_rotation_y(self.view_cam.yaw)
                 * glam::Mat3::from_rotation_x(self.view_cam.pitch);
@@ -7199,7 +7070,7 @@ impl Game {
                     .skin_part_enabled(crate::game_options::SkinPart::Cape),
                 left_handed: self.options.modern.int(Setting::MainHand) == 0,
             };
-            if let Some(at) = mount_window {
+            if let Some(at) = window_model {
                 // The player's own picture has to be made again afterwards.
                 self.preview_shown = 1;
                 gfx.renderer.set_gui_v774_at(Some(at));
@@ -7490,15 +7361,6 @@ impl Game {
                 std::time::Duration::from_secs_f32(dt.clamp(0.0, 1.0)),
             );
             if container {
-                if self.containers.is_smithing() {
-                    refresh_smithing_stand(
-                        &self.world,
-                        &self.assets.files,
-                        &self.assets.containers,
-                        &mut self.stand_shown,
-                        &gfx.renderer,
-                    );
-                }
                 if self.containers.is_loom() {
                     #[cfg(feature = "dev")]
                     if self.shots.is_some() {
