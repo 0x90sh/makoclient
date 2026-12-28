@@ -1613,7 +1613,8 @@ mod tests {
     #[test]
     fn each_model_of_a_composite_has_its_own_display() {
         let mut both = sprite(false);
-        both.model.quads.push(both.model.quads[0].clone());
+        let quad = both.model.quads[0];
+        both.model.quads.push(quad);
         let moved = |x: f32| ItemDisplay {
             translation: [x, 0.0, 0.0],
             ..ItemDisplay::default()
