@@ -10,7 +10,7 @@ use crate::layout::{CUSTOM_UNIFORM_SLOTS, CustomEntry, CustomUniformType, MakoPa
 /// How deep parentheses, calls and unary operators can go.
 const MAX_NESTING: usize = 64;
 const MAX_ENTRIES: usize = 1024;
-const MAX_STEPS: usize = 1 << 16;
+const MAX_STEPS: usize = 1 << 18;
 
 /// A number is in all four components, so it combines with vectors as it is. Vectors have anything in the
 /// components they lack.
@@ -590,7 +590,7 @@ impl<'a> Compiler<'a> {
     fn word(&mut self) -> &'a str {
         let text = self.rest.trim_start();
         self.rest = text.trim_start_matches(is_word);
-        text.strip_suffix(self.rest).unwrap_or(text)
+        text.get(..text.len() - self.rest.len()).unwrap_or(text)
     }
 
     fn push(&mut self, step: Step, size: usize) -> Value {
@@ -715,7 +715,7 @@ impl<'a> Compiler<'a> {
                 rest = end;
             }
         }
-        let digits = text.strip_suffix(rest).unwrap_or(text);
+        let digits = text.get(..text.len() - rest.len()).unwrap_or(text);
         let value: f32 = digits.parse().map_err(|_| self.unexpected())?;
         let end = rest.strip_prefix(['f', 'F']).unwrap_or(rest);
         if end.starts_with(is_word) {
