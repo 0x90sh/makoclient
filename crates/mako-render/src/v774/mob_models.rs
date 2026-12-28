@@ -6,6 +6,7 @@ use mako_assets::{Image, VersionJar};
 
 use super::animal_poses::{Line, along};
 use super::by_name::ByName;
+use super::skin_layers;
 use super::spear_arm::stab;
 use super::spear_mobs::{MobSpear, hold_spear, strikes_its_own_way};
 use super::swim_stroke;
@@ -1291,6 +1292,8 @@ pub struct MobPose {
     pub upside_down: f32,
     /// Bit 0: a cape hangs on the back; bit 1: an elytra is worn (folded wings).
     pub accessories: u8,
+    /// The outer layers of a player's skin that are shown ([`skin_layers`]).
+    pub layers: u8,
     /// How far the cape swings back and to the side beyond its rest, in radians.
     pub cape: [f32; 2],
     /// The spin of a riptide launch: the body lies along the look and turns about itself.
@@ -1365,6 +1368,7 @@ impl Default for MobPose {
             stand_poses: None,
             upside_down: 0.0,
             accessories: 0,
+            layers: skin_layers::ALL,
             cape: [0.0; 2],
             spinning: false,
             gliding: false,
@@ -2302,7 +2306,7 @@ impl MobModel {
                     part.translucent,
                 );
             };
-            for cube in part.cubes {
+            for cube in skin_layers::shown_cubes(self.name, part, pose.layers) {
                 if part.hollow {
                     // The insides first: only faces seen from the front are drawn, and what is drawn
                     // later covers them.

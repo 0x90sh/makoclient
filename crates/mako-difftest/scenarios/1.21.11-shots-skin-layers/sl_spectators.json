@@ -1,0 +1,131 @@
+{
+ "name": "sl_spectators",
+ "record_model": false,
+ "entity_state": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @p",
+  "gamemode survival @p"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.0,
+  "yaw": 0.0,
+  "pitch": 6.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear",
+    "team add hid",
+    "team modify hid nametagVisibility never"
+   ]
+  },
+  {
+   "tick": 3,
+   "server_fake_player": {
+    "name": "Spnone",
+    "tag": "f"
+   }
+  },
+  {
+   "tick": 4,
+   "server_fake_player": {
+    "name": "Sphat",
+    "tag": "f",
+    "parts": 64
+   }
+  },
+  {
+   "tick": 5,
+   "server_fake_player": {
+    "name": "Spall",
+    "tag": "f",
+    "parts": 127
+   }
+  },
+  {
+   "tick": 16,
+   "commands": [
+    "team join hid Spnone",
+    "team join hid Sphat",
+    "team join hid Spall"
+   ]
+  },
+  {
+   "tick": 18,
+   "commands": [
+    "gamemode spectator @p"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "tp Spnone 2.00 4 4.0 180 0",
+    "tp Sphat 0.50 4 4.0 180 0",
+    "tp Spall -1.00 4 4.0 180 0",
+    "gamemode spectator Spnone",
+    "gamemode spectator Sphat",
+    "gamemode spectator Spall"
+   ]
+  },
+  {
+   "tick": 78,
+   "server_fake_player": {
+    "all": true
+   }
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "gamemode survival @p"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "front"
+  },
+  {
+   "ticks": 26,
+   "keys": ""
+  }
+ ]
+}

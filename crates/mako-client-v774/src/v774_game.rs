@@ -626,7 +626,7 @@ struct PreviewInput {
     place: Option<PreviewPlace>,
     /// The skin is not drawn (invisible or spectator).
     hidden: bool,
-    cape: bool,
+    layers: u8,
     left_handed: bool,
     uuid: u128,
     selected: i16,
@@ -746,7 +746,8 @@ fn refresh_player_preview(
         place.scale.to_bits(),
         input.hidden,
         input.left_handed,
-        input.cape.then(|| entities.own_cape(world, input.uuid)),
+        input.layers,
+        entities.own_cape(world, input.uuid),
     )
         .hash(&mut hasher);
     for menu in (5..9).chain([hotbar_menu(input.selected), OFF_HAND_MENU]) {
@@ -773,7 +774,7 @@ fn refresh_player_preview(
             selected: input.selected,
             left_handed: input.left_handed,
             hidden: input.hidden,
-            cape: input.cape,
+            layers: input.layers,
         },
         tilt,
         matrix,
@@ -6595,6 +6596,9 @@ impl Game {
                     left_handed,
                     sway: frame.sway,
                     skin: self.entities.own_skin(&self.world, uuid),
+                    sleeves: mako_render::v774::skin_layers::sleeves(
+                        self.options.skin_parts_byte(),
+                    ),
                     invisible: crate::v774_hand::own_skin_hidden(
                         self.local.has_effect("minecraft:invisibility"),
                         self.local.game_mode() == 3,
@@ -7177,9 +7181,7 @@ impl Game {
                     self.local.has_effect("minecraft:invisibility"),
                     self.local.game_mode() == 3,
                 ),
-                cape: self
-                    .options
-                    .skin_part_enabled(crate::game_options::SkinPart::Cape),
+                layers: self.options.skin_parts_byte(),
                 left_handed: self.options.modern.int(Setting::MainHand) == 0,
             };
             if menu_dolls {
