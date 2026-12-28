@@ -1,5 +1,5 @@
 {
- "name": "twice",
+ "name": "attribute_twice",
  "combat": true,
  "wire": true,
  "all_packets": true,
@@ -42,81 +42,18 @@
    "tick": 10,
    "commands": [],
    "client_attributes": [
-    "{player}01053ff0000000000000020a6d616b6f3a74776963653fd3333333333333000a6d616b6f3a74776963653fe666666666666600"
+    "{player}02054000000000000000010a6d616b6f3a74776963653fd333333333333300053ff0000000000000010a6d616b6f3a6f746865723fc999999999999a00"
    ]
   },
   {
    "tick": 15,
    "commands": [],
    "client_attributes": [
-    "{player}01053ff0000000000000020a6d616b6f3a74776963653fe6666666666666000a6d616b6f3a74776963653fd333333333333300"
-   ]
-  },
-  {
-   "tick": 20,
-   "commands": [],
-   "client_attributes": [
-    "{player}01053ff0000000000000020a6d616b6f3a74776963653fd3333333333333000a6d616b6f3a74776963653fe666666666666601"
-   ]
-  },
-  {
-   "tick": 25,
-   "commands": [],
-   "client_attributes": [
-    "{player}01053ff0000000000000030a6d616b6f3a74776963653fe0000000000000020a6d616b6f3a74776963653fd0000000000000010a6d616b6f3a6f746865723fb999999999999a00"
-   ]
-  },
-  {
-   "tick": 30,
-   "commands": [],
-   "client_attributes": [
-    "{player}01053ff0000000000000020a6d616b6f3a74776963653fd3333333333333000a6d616b6f3a74776963653fd333333333333300"
-   ]
-  },
-  {
-   "tick": 35,
-   "commands": [],
-   "client_attributes": [
-    "{player}01053ff0000000000000040a6d616b6f3a74776963653fd3333333333333000a6d616b6f3a6f746865723fc999999999999a000a6d616b6f3a74776963653fe6666666666666000a6d616b6f3a74776963653fa999999999999a02"
-   ]
-  },
-  {
-   "tick": 40,
-   "commands": [],
-   "client_attributes": [
-    "{player}02054000000000000000010a6d616b6f3a74776963653fd333333333333300053ff0000000000000010a6d616b6f3a6f746865723fc999999999999a00"
-   ]
-  },
-  {
-   "tick": 45,
-   "commands": [],
-   "client_attributes": [
-    "{player}02053ff0000000000000010a6d616b6f3a6f746865723fc999999999999a00054000000000000000020a6d616b6f3a74776963653fd3333333333333000a6d616b6f3a74776963653fb999999999999a00"
-   ]
-  },
-  {
-   "tick": 50,
-   "commands": [],
-   "client_attributes": [
-    "{player}01163fb999999999999a020a6d616b6f3a74776963653fd3333333333333010a6d616b6f3a74776963653fe666666666666601"
-   ]
-  },
-  {
-   "tick": 55,
-   "commands": [],
-   "client_attributes": [
-    "{player}01163fb999999999999a030a6d616b6f3a74776963653fe6666666666666020a6d616b6f3a74776963653fd3333333333333010a6d616b6f3a7477696365bfc999999999999a02"
-   ]
-  },
-  {
-   "tick": 60,
-   "commands": [],
-   "client_attributes": [
     "{player}01163fb999999999999a00"
    ]
   },
   {
-   "tick": 65,
+   "tick": 20,
    "commands": [],
    "client_attributes": [
     "{player}01053ff000000000000000"
@@ -166,7 +103,7 @@
  ],
  "steps": [
   {
-   "ticks": 80,
+   "ticks": 40,
    "keys": "",
    "yaw": 0.0,
    "pitch": 10.0

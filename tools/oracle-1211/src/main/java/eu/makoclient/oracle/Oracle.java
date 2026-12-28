@@ -1489,7 +1489,10 @@ public final class Oracle {
 				ClientboundLevelParticlesPacket.STREAM_CODEC.decode(body(mc, withIds(mc, hex))).handle(mc.getConnection());
 			}
 			for (String hex : event.clientAttributes) {
-				ClientboundUpdateAttributesPacket.STREAM_CODEC.decode(body(mc, withIds(mc, hex))).handle(mc.getConnection());
+				// Over the server's connection, so that the client treats an error in it as it would online.
+				ClientboundUpdateAttributesPacket sent = ClientboundUpdateAttributesPacket.STREAM_CODEC
+						.decode(body(mc, withIds(mc, hex)));
+				server.execute(() -> serverPlayer(mc).connection.send(sent));
 			}
 			for (String hex : event.clientExperience) {
 				ClientboundSetExperiencePacket.STREAM_CODEC.decode(body(mc, hex)).handle(mc.getConnection());
