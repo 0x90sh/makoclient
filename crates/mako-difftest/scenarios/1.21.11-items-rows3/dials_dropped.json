@@ -1,0 +1,269 @@
+{
+ "name": "dials_dropped",
+ "creative": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -12
+   ],
+   "to": [
+    12,
+    3,
+    12
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "clear @p",
+    "setworldspawn 100 4 0",
+    "time set 13000"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:item -0.4 5.2 2.2 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:compass\",count:1}}",
+    "summon minecraft:item 0.5 5.2 2.2 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:clock\",count:1}}",
+    "summon minecraft:item 1.4 5.2 2.2 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:compass\",components:{\"minecraft:lodestone_tracker\":{target:{pos:[I;10,4,3],dimension:\"minecraft:overworld\"},tracked:0b}},count:1}}",
+    "summon minecraft:item 0.5 4.6 2.0 {NoGravity:1b,PickupDelay:32767,Age:-32768,Item:{id:\"minecraft:compass\",count:1}}"
+   ]
+  },
+  {
+   "tick": 130,
+   "commands": [
+    "setworldspawn 0 4 -100",
+    "time set 18000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": ""
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a00"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a01"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a02"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a03"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a04"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a05"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a06"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a07"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a08"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a09"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a10"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a11"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a12"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a13"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a14"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a15"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a16"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a17"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a18"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "a19"
+  },
+  {
+   "ticks": 50,
+   "keys": ""
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b00"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b01"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b02"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b03"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b04"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b05"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b06"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b07"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b08"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b09"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b10"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b11"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b12"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b13"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b14"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b15"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b16"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b17"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b18"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "b19"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
