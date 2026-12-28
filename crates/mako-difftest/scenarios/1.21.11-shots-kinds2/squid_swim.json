@@ -1,0 +1,99 @@
+{
+ "name": "squid_swim",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -5,
+    3,
+    2
+   ],
+   "to": [
+    6,
+    10,
+    10
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    3
+   ],
+   "to": [
+    5,
+    10,
+    9
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:squid -2 6 5 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b}",
+    "summon minecraft:squid 2 7 6 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b}",
+    "summon minecraft:glow_squid 0 6 7 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b}",
+    "summon minecraft:squid 3 5 5 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "b"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "c"
+  },
+  {
+   "ticks": 200,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "fill -5 4 2 6 10 10 minecraft:air"
+ ]
+}

@@ -44,7 +44,7 @@ use mako_protocol::v774::slot::clientbound as slot_cb;
 use mako_protocol::v774::slot::clientbound::{ItemCost, MerchantOffers, TradeOffer};
 use mako_protocol::v774::slot::{
     ArmorTrim, DataComponent, FilterableNbt, FilterableString, PotionContents, RegistryHolder,
-    Slot, TrimMaterialData, TrimPatternData, WrittenBookContent,
+    Slot, WrittenBookContent,
 };
 use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, ReportNames, World};
 use serde_json::Value;
@@ -123,20 +123,23 @@ fn is_worn(stack: &Value) -> bool {
         || stack["custom_name"].is_string()
 }
 
-/// The trim component of a vanilla pattern and material.
-fn trim_component(pattern: &str, material: &str) -> DataComponent {
-    DataComponent::Trim(Box::new(ArmorTrim {
-        material: RegistryHolder::Direct(Box::new(TrimMaterialData {
-            asset_base: material.to_string(),
-            override_armor_assets: Vec::new(),
-            description: text(""),
-        })),
-        pattern: RegistryHolder::Direct(Box::new(TrimPatternData {
-            asset_id: format!("minecraft:{pattern}"),
-            description: text(""),
-            decal: false,
-        })),
-    }))
+/// The trim component of a vanilla pattern and material: their places in the real server's registries,
+/// as it sends them.
+fn trim_component(pattern: &str, material: &str) -> Option<DataComponent> {
+    let registries: HashMap<String, Vec<String>> = serde_json::from_slice(include_bytes!(
+        "../../mako-difftest/traces/1.21.11-tooltips/registry-names.json"
+    ))
+    .ok()?;
+    let id = |registry: &str, name: &str| {
+        let mut names = registries.get(registry)?.iter();
+        let at =
+            names.position(|known| known.strip_prefix("minecraft:").unwrap_or(known) == name)?;
+        i32::try_from(at).ok()
+    };
+    Some(DataComponent::Trim(Box::new(ArmorTrim {
+        material: RegistryHolder::Registry(id("minecraft:trim_material", material)?),
+        pattern: RegistryHolder::Registry(id("minecraft:trim_pattern", pattern)?),
+    })))
 }
 
 /// Splits the item name of a scenario stack from the JSON of its worn components.
@@ -308,10 +311,16 @@ pub struct FrameContext<'a> {
     pub blocks: &'a BlockRegistry,
     /// The world as loaded so far.
     pub world: &'a World,
+    /// The width of the interface in GUI pixels, as the last frame had it.
+    pub gui_width: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum GameInput {
+    /// F3 or a key that combines with it, down or up.
+    Debug(winit::keyboard::KeyCode, bool),
+    /// F5 went down.
+    Perspective,
     /// A number key, 0 for the 1 key.
     Hotbar(u8),
     /// Wheel notches, positive away from the user; fractions add up.
@@ -321,6 +330,7 @@ pub enum GameInput {
 }
 
 fn game_inputs(ui: &Value) -> Vec<GameInput> {
+    use winit::keyboard::KeyCode;
     let codes = |key: &str| {
         ui[key]
             .as_array()
@@ -332,6 +342,15 @@ fn game_inputs(ui: &Value) -> Vec<GameInput> {
         .filter_map(|code| u8::try_from(code - 49).ok().filter(|slot| *slot < 9))
         .map(GameInput::Hotbar)
         .collect();
+    for (key, pressed) in [("press", true), ("lift", false)] {
+        inputs.extend(codes(key).filter_map(|code| match code {
+            66 => Some(GameInput::Debug(KeyCode::KeyB, pressed)),
+            71 => Some(GameInput::Debug(KeyCode::KeyG, pressed)),
+            292 => Some(GameInput::Debug(KeyCode::F3, pressed)),
+            294 if pressed => Some(GameInput::Perspective),
+            _ => None,
+        }));
+    }
     inputs.extend(ui["wheel"].as_f64().map(GameInput::Wheel));
     if codes("buttons_press").any(|button| button == 2) {
         inputs.push(GameInput::Middle);
@@ -915,6 +934,76 @@ fn colour_components(components: &str, potions: &HashMap<String, i32>) -> Vec<Da
     });
     let dye = number("dyed_color").map(DataComponent::DyedColor);
     potion.into_iter().chain(dye).collect()
+}
+
+/// The text after `key` in a command's components, up to `end`.
+fn after<'a>(components: &'a str, key: &str, end: char) -> Option<&'a str> {
+    let rest = &components[components.find(key)? + key.len()..];
+    rest.split(end).next()
+}
+
+/// A command's `minecraft:lodestone_tracker` as the mark `item_slot` reads.
+fn lodestone_mark(components: &str) -> Option<String> {
+    let rest = &components[components.find("lodestone_tracker")?..];
+    let dimension = after(rest, "dimension:\"", '"')?;
+    let at = after(rest, "pos:[I;", ']')?.replace(',', "|");
+    Some(format!("{LODESTONE_MARK}{dimension}|{at}"))
+}
+
+/// A command's `minecraft:profile` of a player head: its id, `textures` value and body texture.
+fn profile_component(components: &str) -> Option<DataComponent> {
+    let rest = &components[components.find("minecraft:profile={")?..];
+    let words: Vec<u128> = after(rest, "id:[I;", ']')
+        .into_iter()
+        .flat_map(|id| id.split(','))
+        .filter_map(|word| word.trim().parse::<i32>().ok())
+        .map(|word| u128::from(word as u32))
+        .collect();
+    let uuid = (words.len() == 4).then(|| words.iter().fold(0, |id, word| id << 32 | word));
+    let properties = after(rest, "value:\"", '"')
+        .map(|value| mako_protocol::v774::login::ProfileProperty {
+            name: "textures".into(),
+            value: value.into(),
+            signature: None,
+        })
+        .into_iter()
+        .collect();
+    let name = after(rest, "name:\"", '"').map(str::to_string);
+    Some(DataComponent::Profile(Box::new(
+        mako_protocol::v774::slot::ResolvableProfile {
+            profile: mako_protocol::v774::slot::ProfileKind::Partial {
+                name,
+                uuid,
+                properties,
+            },
+            skin_patch: mako_protocol::v774::slot::PlayerSkinPatch {
+                body: after(rest, "texture:\"", '"').map(str::to_string),
+                ..Default::default()
+            },
+        },
+    )))
+}
+
+/// What a stack is loaded with, how far it is worn down and its trim, from `item[..]` or `{components:{..}}`.
+fn state_components(items: &ItemRegistry, components: &str) -> Vec<DataComponent> {
+    let loaded = components
+        .split_once("charged_projectiles")
+        .and_then(|(_, rest)| rest.split_once("id:\""))
+        .and_then(|(_, rest)| Shots::item_slot(items, rest.split('"').next()?, 1))
+        .map(|stack| DataComponent::ChargedProjectiles(vec![stack]));
+    let worn = components.split_once("damage").and_then(|(_, rest)| {
+        let digits = rest.trim_start_matches(['"', ':', '=']);
+        let digits = digits.split(|c: char| !c.is_ascii_digit()).next()?;
+        digits.parse().ok().map(DataComponent::Damage)
+    });
+    let named = |key: &str| {
+        let (_, rest) = components.split_once(key)?;
+        rest.split('"').next()?.strip_prefix("minecraft:")
+    };
+    let trim = named("pattern:\"")
+        .zip(named("material:\""))
+        .and_then(|(pattern, material)| trim_component(pattern, material));
+    loaded.into_iter().chain(worn).chain(trim).collect()
 }
 
 /// The `equippable` component of `item[minecraft:equippable={...,camera_overlay:"id"}]`, for
@@ -2033,7 +2122,7 @@ impl Shots {
                 .append(&mut self.events[self.next_event - 1].dropped);
             frame.screenshot_message = self.events[self.next_event - 1].screenshot_message.take();
             let centered = self.events[self.next_event - 1].centered;
-            let middle = WINDOW.0 as f32 / f32::from(GUI_SCALE) / 2.0;
+            let middle = ctx.gui_width / 2.0;
             frame.close_inventory |= self.events[self.next_event - 1].close;
             frame.close_screens |= self.events[self.next_event - 1].close_screens;
             // An open book pushes a 176x166 window 77 to the right.
@@ -3435,7 +3524,7 @@ impl Shots {
                     stack.added.push(DataComponent::DyedColor(colour));
                 }
                 if let Some((pattern, material)) = trim {
-                    stack.added.push(trim_component(pattern, material));
+                    stack.added.extend(trim_component(pattern, material));
                 }
                 *cell = stack;
             }
@@ -3744,11 +3833,28 @@ impl Shots {
                     block_particles: vec![debris(ID_POOF, 0.5), debris(ID_SMOKE, 1.0)],
                 })));
             }
-            // `particle minecraft:falling_dust{block_state:"<block>"} x y z dx dy dz speed count`.
-            ("particle", kind) if kind.starts_with("minecraft:falling_dust{") => {
-                let block = kind.split('"').nth(1).unwrap_or_default();
-                let state = Self::state_id(blocks, block)
-                    .with_context(|| format!("dust needs a known block: {kind}"))?;
+            // `particle minecraft:falling_dust{block_state:"<block>"} x y z dx dy dz speed count`, or
+            // `minecraft:item{item:"<item>"}`.
+            ("particle", kind)
+                if kind.starts_with("minecraft:falling_dust{")
+                    || kind.starts_with("minecraft:item{") =>
+            {
+                let name = kind.split('"').nth(1).unwrap_or_default();
+                let particle = if kind.starts_with("minecraft:item{") {
+                    let stack = Self::item_slot(items, name, 1)
+                        .with_context(|| format!("crumbs need a known item: {kind}"))?;
+                    Particle {
+                        id: crate::v774_more_particles::ID_ITEM,
+                        data: ParticleData::Item(Box::new(stack)),
+                    }
+                } else {
+                    let state = Self::state_id(blocks, name)
+                        .with_context(|| format!("dust needs a known block: {kind}"))?;
+                    Particle {
+                        id: crate::v774_more_particles::ID_FALLING_DUST,
+                        data: ParticleData::BlockState(state as i32),
+                    }
+                };
                 let number = |i: usize| word(i).parse::<f64>().unwrap_or(0.0);
                 out.push(PlayEvent::LevelParticles(Box::new(
                     play_cb::LevelParticles {
@@ -3758,10 +3864,7 @@ impl Shots {
                         offset: [number(5), number(6), number(7)].map(|v| v as f32),
                         speed: number(8) as f32,
                         count: number(9) as i32,
-                        particle: Particle {
-                            id: crate::v774_more_particles::ID_FALLING_DUST,
-                            data: ParticleData::BlockState(state as i32),
-                        },
+                        particle,
                     },
                 )));
             }
@@ -3929,18 +4032,27 @@ impl Shots {
                 let value = match (index, word(3)) {
                     (_, "true") => EntityDataValue::Boolean(true),
                     (_, "false") => EntityDataValue::Boolean(false),
-                    // The flags of every entity, of a living one and of a mob.
-                    (0 | 8 | 15, value) => EntityDataValue::Byte(value.parse()?),
+                    // The flags of every entity, of a living one, of a mob and of a vex.
+                    (0 | 8 | 15 | 16, value) => EntityDataValue::Byte(value.parse()?),
                     (_, value) => EntityDataValue::Int(value.parse()?),
                 };
-                for (id, .., tags) in &self.summoned {
+                for (id, _, kind, tags) in &self.summoned {
                     if tags.iter().any(|t| t == tag) {
+                        let value = match &value {
+                            // A horse's own flags.
+                            EntityDataValue::Int(flags)
+                                if index == 17
+                                    && ["horse", "donkey", "mule"]
+                                        .iter()
+                                        .any(|name| kind.ends_with(name)) =>
+                            {
+                                EntityDataValue::Byte(*flags as i8)
+                            }
+                            other => other.clone(),
+                        };
                         out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
                             entity_id: *id,
-                            entries: vec![EntityDataEntry {
-                                index,
-                                value: value.clone(),
-                            }],
+                            entries: vec![EntityDataEntry { index, value }],
                         }));
                     }
                 }
@@ -4375,8 +4487,12 @@ impl Shots {
                         .strip_prefix("hotbar.")
                         .and_then(|n| n.parse::<i16>().ok())
                         .filter(|n| (0..9).contains(n))
-                    {
-                        Some(n) => MENU_HOTBAR + n,
+                        .map(|n| MENU_HOTBAR + n)
+                        .or_else(|| {
+                            let main = other.strip_prefix("inventory.")?.parse::<i16>().ok()?;
+                            (0..27).contains(&main).then_some(9 + main)
+                        }) {
+                        Some(menu) => menu,
                         None => bail!("item replace slot {other} is not replayed"),
                     },
                 };
@@ -4386,12 +4502,16 @@ impl Shots {
                 let mut stack = if item == "minecraft:air" {
                     Slot::empty()
                 } else {
-                    Self::item_slot(items, item, 1).context("unknown item")?
+                    let lodestone = lodestone_mark(components).unwrap_or_default();
+                    Self::item_slot(items, &format!("{item}{lodestone}"), 1)
+                        .context("unknown item")?
                 };
                 stack.added.extend(camera_overlay_component(components));
+                stack.added.extend(state_components(items, components));
                 stack
                     .added
                     .extend(colour_components(components, &self.names.potions));
+                stack.added.extend(profile_component(components));
                 out.push(Self::slot_event(slot, stack));
             }
             ("setblock", _) => {
@@ -4576,6 +4696,12 @@ impl Shots {
             })),
             // The player is back at the start with full health, as after an immediate respawn.
             ("respawn", _) => {
+                let [x, y, z] = self.start.position.map(|v| v.floor() as i32);
+                let died = BlockPos {
+                    x,
+                    y: y + Y_SHIFT,
+                    z,
+                };
                 out.push(PlayEvent::Respawn(Box::new(play_cb::Respawn {
                     spawn: mako_protocol::v774::play::SpawnInfo {
                         dimension_type: 0,
@@ -4585,7 +4711,10 @@ impl Shots {
                         previous_game_mode: 255,
                         debug: false,
                         flat: true,
-                        death: None,
+                        death: Some(mako_protocol::v774::play::GlobalPos {
+                            dimension: "minecraft:overworld".to_string(),
+                            position: died.to_packed(),
+                        }),
                         portal_cooldown: 0,
                         sea_level: 63,
                     },
@@ -4613,6 +4742,12 @@ impl Shots {
             }
             // The death screen never shows with an immediate respawn.
             ("gamerule", "minecraft:immediate_respawn") => {}
+            ("gamerule", "reduced_debug_info") => {
+                out.push(PlayEvent::EntityEvent(entity_cb::EntityEvent {
+                    entity_id,
+                    status: if word(2) == "true" { 22 } else { 23 },
+                }));
+            }
             ("bossbar", _) => self.bossbar(line, &words, &mut out)?,
             ("scoreboard", _) => self.scoreboard(line, &words, entity_id, &mut out)?,
             ("team", _) => self.team(line, &words, &mut out)?,
@@ -4891,7 +5026,7 @@ impl Shots {
                             if let (Some(pattern), Some(material)) =
                                 (field("pattern"), field("material"))
                             {
-                                slot.added.push(trim_component(pattern, material));
+                                slot.added.extend(trim_component(pattern, material));
                             }
                         }
                         // "minecraft:profile":{texture:"minecraft:entity/player/wide/kai"} names a
@@ -5014,8 +5149,10 @@ impl Shots {
                         )),
                     });
                 }
-                if raw_type == "minecraft:item"
-                    && let Some(at) = line.find("Item:{id:\"")
+                if matches!(
+                    raw_type,
+                    "minecraft:item" | "minecraft:splash_potion" | "minecraft:lingering_potion"
+                ) && let Some(at) = line.find("Item:{id:\"")
                 {
                     let from = at + 10;
                     let name = line[from..].split('"').next().unwrap_or("");
@@ -5032,6 +5169,7 @@ impl Shots {
                         .unwrap_or(1);
                     if let Some(mut slot) = Self::item_slot(items, name, count) {
                         Self::glint_override(&mut slot, line);
+                        slot.added.extend(state_components(items, line));
                         slot.added
                             .extend(colour_components(line, &self.names.potions));
                         meta.push(EntityDataEntry {
@@ -5104,6 +5242,9 @@ impl Shots {
                                 .unwrap_or(0);
                             slot.added.push(DataComponent::MapId(id));
                         }
+                        slot.added.extend(state_components(items, line));
+                        slot.added
+                            .extend(colour_components(line, &self.names.potions));
                         meta.push(EntityDataEntry {
                             index: 9,
                             value: EntityDataValue::ItemStack(Box::new(slot)),
@@ -6797,6 +6938,26 @@ fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
             if let Some(id) = nbt_text(line, "variant:").and_then(|n| variant_id(&FROG_VARIANTS, n))
             {
                 out.push(entry(17, EntityDataValue::FrogVariant(id)));
+            }
+        }
+        "minecraft:cow" | "minecraft:chicken" | "minecraft:pig" => {
+            let id = nbt_text(line, "variant:").and_then(|n| variant_id(&FROG_VARIANTS, n));
+            if let Some(id) = id {
+                out.push(match raw_type {
+                    "minecraft:cow" => entry(17, EntityDataValue::CowVariant(id)),
+                    "minecraft:chicken" => entry(17, EntityDataValue::ChickenVariant(id)),
+                    _ => entry(18, EntityDataValue::PigVariant(id)),
+                });
+            }
+        }
+        "minecraft:sheep" => {
+            let colour = nbt_number(line, "Color:").unwrap_or(0) as i8 & 0x0f;
+            let shorn = i8::from(line.contains("Sheared:1b")) << 4;
+            out.push(entry(17, EntityDataValue::Byte(colour | shorn)));
+        }
+        "minecraft:shulker" => {
+            if let Some(colour) = nbt_number(line, "Color:") {
+                out.push(entry(18, EntityDataValue::Byte(colour as i8)));
             }
         }
         "minecraft:axolotl" | "minecraft:tropical_fish" => {

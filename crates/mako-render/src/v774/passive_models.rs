@@ -181,11 +181,19 @@ pub struct Look {
     pub sitting: bool,
     pub sleeping: bool,
     pub hanging: bool,
+    /// A dolphin moves, as the server says.
+    pub swims: bool,
     /// A bee that has lost its sting.
     pub stung: bool,
     /// A fox about to pounce or stuck with its nose in the snow: its body follows its pitch.
     pub dives: bool,
     pub stuck: bool,
+    /// The colour of a sheep's wool.
+    pub wool: [f32; 3],
+    /// How far a squid spreads its arms, in radians, and how it lies in the water, in degrees.
+    pub arms: f32,
+    pub tilt: f32,
+    pub roll: f32,
     /// How far a stuck fox has paddled, in radians.
     pub paddle: f32,
     /// How far a fox has crept down (0 to 3 pixels) and tilts its head (0 to 1).
@@ -202,6 +210,13 @@ pub struct Look {
     pub lie: f32,
     pub lie_tail: f32,
     pub relax: f32,
+    /// How far a horse has reared up and how far its head is down in the grass, 0 to 1.
+    pub rears: f32,
+    pub grazes: f32,
+    /// A horse wags its tail.
+    pub wags: bool,
+    /// How far an allay holds its item out, 0 to 1; 1 for a copper golem with an item.
+    pub holds: f32,
     /// The share of its health a wolf has lost, 0 to 1.
     pub wounds: f32,
     /// The mob has a mushroom / charged / sheared style flag of its own; a wolf's armour is dyed.
@@ -218,6 +233,10 @@ impl Default for Look {
             tame: false,
             angry: false,
             collar: -1,
+            wool: super::farm_animals::wool(0),
+            arms: 0.0,
+            tilt: 0.0,
+            roll: 0.0,
             body_colour: 0,
             pattern_colour: 0,
             body_item: 0,
@@ -229,6 +248,7 @@ impl Default for Look {
             sitting: false,
             sleeping: false,
             hanging: false,
+            swims: false,
             stung: false,
             dives: false,
             stuck: false,
@@ -242,6 +262,10 @@ impl Default for Look {
             lie: 0.0,
             lie_tail: 0.0,
             relax: 0.0,
+            rears: 0.0,
+            grazes: 0.0,
+            wags: false,
+            holds: 0.0,
             wounds: 0.0,
             flag: false,
             horns: 3,
@@ -1118,7 +1142,7 @@ fn llama_layers(look: &Look, out: &mut Layers) {
 
 fn trader_llama_layers(look: &Look, out: &mut Layers) {
     let mask = if look.chested { BASE | DECOR } else { BASE };
-    out.push(Layer::base(tex!("llama/creamy.png"), [128, 64]).on(mask, 0.0));
+    out.push(Layer::base(LLAMA_COATS[usize::from(look.variant).min(3)], [128, 64]).on(mask, 0.0));
     if look.body_item >= 8 {
         llama_extra(look, out);
     } else {
@@ -1254,31 +1278,15 @@ const SQUID_BODY: [Cube; 1] = [c([0.0, 0.0], [-6.0, -8.0, -6.0], [12.0, 16.0, 12
 const SQUID_TENTACLE: [Cube; 1] = [c([48.0, 0.0], [-1.0, 0.0, -1.0], [2.0, 18.0, 2.0])];
 
 static SQUID_PARTS: [PPart; 9] = [
-    pp("body", &SQUID_BODY, [0.0, 16.0, 0.0]),
-    pp("tentacle0", &SQUID_TENTACLE, [5.000, 23.0, 0.000])
-        .rot(0.0, FRAC_PI_2, 0.0)
-        .sine(0, 0.15, 0.2, 0.0),
-    pp("tentacle1", &SQUID_TENTACLE, [3.536, 23.0, 3.536])
-        .rot(0.0, FRAC_PI_4, 0.0)
-        .sine(0, 0.15, 0.2, 1.0),
-    pp("tentacle2", &SQUID_TENTACLE, [0.000, 23.0, 5.000])
-        .rot(0.0, 0.0000, 0.0)
-        .sine(0, 0.15, 0.2, 2.0),
-    pp("tentacle3", &SQUID_TENTACLE, [-3.536, 23.0, 3.536])
-        .rot(0.0, -FRAC_PI_4, 0.0)
-        .sine(0, 0.15, 0.2, 3.0),
-    pp("tentacle4", &SQUID_TENTACLE, [-5.000, 23.0, 0.000])
-        .rot(0.0, -FRAC_PI_2, 0.0)
-        .sine(0, 0.15, 0.2, 4.0),
-    pp("tentacle5", &SQUID_TENTACLE, [-3.536, 23.0, -3.536])
-        .rot(0.0, -2.3562, 0.0)
-        .sine(0, 0.15, 0.2, 5.0),
-    pp("tentacle6", &SQUID_TENTACLE, [-0.000, 23.0, -5.000])
-        .rot(0.0, -PI, 0.0)
-        .sine(0, 0.15, 0.2, 6.0),
-    pp("tentacle7", &SQUID_TENTACLE, [3.536, 23.0, -3.536])
-        .rot(0.0, -3.9270, 0.0)
-        .sine(0, 0.15, 0.2, 7.0),
+    pp("body", &SQUID_BODY, [0.0, 8.0, 0.0]),
+    pp("tentacle0", &SQUID_TENTACLE, [5.000, 15.0, 0.000]).rot(0.0, FRAC_PI_2, 0.0),
+    pp("tentacle1", &SQUID_TENTACLE, [3.536, 15.0, 3.536]).rot(0.0, FRAC_PI_4, 0.0),
+    pp("tentacle2", &SQUID_TENTACLE, [0.000, 15.0, 5.000]).rot(0.0, 0.0000, 0.0),
+    pp("tentacle3", &SQUID_TENTACLE, [-3.536, 15.0, 3.536]).rot(0.0, -FRAC_PI_4, 0.0),
+    pp("tentacle4", &SQUID_TENTACLE, [-5.000, 15.0, 0.000]).rot(0.0, -FRAC_PI_2, 0.0),
+    pp("tentacle5", &SQUID_TENTACLE, [-3.536, 15.0, -3.536]).rot(0.0, -2.3562, 0.0),
+    pp("tentacle6", &SQUID_TENTACLE, [-0.000, 15.0, -5.000]).rot(0.0, -PI, 0.0),
+    pp("tentacle7", &SQUID_TENTACLE, [3.536, 15.0, -3.536]).rot(0.0, -3.9270, 0.0),
 ];
 
 fn squid_layers(_: &Look, out: &mut Layers) {
@@ -1425,7 +1433,9 @@ pub static PASSIVE_MODELS: [PModel; 18] = [
         0.5,
     )
     .acting(animal_poses::snow_golem),
-    model("minecraft:squid", 1.0, &SQUID_PARTS, squid_layers, 0.0).with_baby(Baby::Whole),
+    model("minecraft:squid", 1.0, &SQUID_PARTS, squid_layers, 0.0)
+        .with_baby(Baby::Whole)
+        .acting(animal_poses::squid),
     model(
         "minecraft:glow_squid",
         1.0,
@@ -1433,13 +1443,15 @@ pub static PASSIVE_MODELS: [PModel; 18] = [
         glow_squid_layers,
         0.0,
     )
-    .with_baby(Baby::Whole),
+    .with_baby(Baby::Whole)
+    .acting(animal_poses::squid),
 ];
 
-fn models() -> impl Iterator<Item = &'static PModel> {
+pub fn models() -> impl Iterator<Item = &'static PModel> {
     PASSIVE_MODELS
         .iter()
         .chain(super::passive_more::MORE_MODELS.iter())
+        .chain(super::farm_animals::FARM_MODELS.iter())
         .chain(super::ghast_nautilus::GHAST_NAUTILUS_MODELS.iter())
         .chain([&super::dragon::DRAGON_MODEL])
 }

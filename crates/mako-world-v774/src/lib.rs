@@ -24,6 +24,7 @@ mod rider;
 mod section;
 mod section_decode;
 pub mod sizes;
+mod squid;
 pub mod tool;
 pub mod ui_state;
 

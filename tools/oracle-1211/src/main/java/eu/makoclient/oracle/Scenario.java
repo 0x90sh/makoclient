@@ -424,6 +424,9 @@ final class Scenario {
 		boolean serverClose;
 		/** A command the integrated server runs with full permission, for example a give with components. */
 		String command;
+		/** Lines the client reads as its options.txt, as at a start. */
+		@SerializedName("load_options")
+		List<String> loadOptions = new ArrayList<>();
 		/** The player right-clicks the nearest villager, which opens its trading screen. */
 		Boolean trade;
 		/** Waypoint packet bodies (hex) the client handles as if the server had sent them. */
