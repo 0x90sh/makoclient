@@ -1,0 +1,403 @@
+{
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 14.0
+ },
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "name": "ax_dead_land",
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -6
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:axolotl 2.00 4.00 6.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Tags:[\"a\"]}"
+   ]
+  },
+  {
+   "tick": 12,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~ ~ ~ ~20 0"
+   ]
+  },
+  {
+   "tick": 40,
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 18,
+     "value": "true"
+    }
+   ]
+  },
+  {
+   "tick": 70,
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 18,
+     "value": "false"
+    }
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 81,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 82,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 83,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 84,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 85,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 86,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 87,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 88,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 89,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 90,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 91,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 92,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 93,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 94,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 95,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 96,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 97,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 98,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 99,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 101,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 102,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 103,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 104,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 105,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ],
+   "entity_data": [
+    {
+     "tag": "a",
+     "index": 18,
+     "value": "true"
+    }
+   ]
+  },
+  {
+   "tick": 106,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 107,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 108,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 109,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 111,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 112,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 113,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 114,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 115,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 116,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 117,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 118,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 119,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 121,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 122,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 123,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 124,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 125,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 126,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 127,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 128,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  },
+  {
+   "tick": 129,
+   "commands": [
+    "execute as @e[tag=a] at @s run tp @s ~-0.05 ~ ~"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 38,
+   "keys": "",
+   "screenshot": "lie"
+  },
+  {
+   "ticks": 17,
+   "keys": "",
+   "screenshot": "dead"
+  },
+  {
+   "ticks": 45,
+   "keys": "",
+   "screenshot": "crawl"
+  },
+  {
+   "ticks": 35,
+   "keys": "",
+   "screenshot": "dead2"
+  }
+ ]
+}
