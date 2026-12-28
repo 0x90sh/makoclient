@@ -6533,6 +6533,13 @@ impl Game {
             let local = (self.local.entity_id(), self.local.eye().to_array());
             self.entities
                 .advance_projectiles(dt, &self.world, &blocks, local);
+            let own = mako_physics_v774::Collector {
+                id: local.0,
+                feet: self.local.position(),
+                eye_height: (local.1[1] - self.local.feet()[1]) as f32,
+            };
+            let attracts = !self.local.is_dead() && self.local.game_mode() != GAME_MODE_SPECTATOR;
+            self.entities.set_own_place(&self.world, own, attracts);
             let looks = entities::falling::BlockLooks {
                 registry: &self.assets.registry,
                 models: &self.assets.models,
