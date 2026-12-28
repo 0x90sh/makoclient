@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use mako_assets::{Image, decode_png};
 use mako_render::ui::{ICON_SIZE, ICON_SLOTS};
 use mako_render::v774::block_entities::{
-    DOWN, DRAGON_TEXTURE, EAST, NORTH, SOUTH, ShapeQuad, UP, WEST, banner_quads, skull_of,
+    DOWN, DRAGON_TEXTURE, EAST, NORTH, SOUTH, ShapeQuad, UP, WEST, banner_item_quads, skull_of,
     worn_dragon_quads, worn_skull_quads,
 };
 use mako_render::v774::block_things::{
@@ -364,9 +364,11 @@ fn default_uv(name: &str, from: Vec3, to: Vec3) -> [f32; 4] {
 }
 
 /// How lit a face is, from its normal in view space (x right, y up, z toward the viewer):
-/// a fit through what the real client shows on a block item: 0.988 up, 0.643 left, 0.396 right.
-fn side_shade(normal: Vec3) -> f32 {
-    (0.6555 - 0.1747 * normal[0] + 0.384 * normal[1]).clamp(0.0, 1.0)
+/// a fit through what the real client shows on a block item (0.988 up, 0.643 left, 0.396 right)
+/// and on the front of a bed, which is turned otherwise and has the least light too (run
+/// 52185731957).
+fn side_shade([x, y, z]: Vec3) -> f32 {
+    (0.396 + (0.638 * y + 0.0814 * z - 0.6 * x).max(0.0)).min(1.0)
 }
 
 /// How lit a face of a model with `gui_light: front` is, from its normal in view space: a fit
@@ -811,8 +813,8 @@ fn bed_elements(texture: &str) -> Vec<Value> {
             frame_face(
                 [22.0, offs_v + 6.0, 6.0, 16.0],
                 t,
-                [16.0, 3.0, z0],
-                [0.0, 6.0, 0.0],
+                [16.0, 9.0, z0],
+                [0.0, -6.0, 0.0],
                 [0.0, 0.0, 16.0],
             ),
         );
@@ -1039,7 +1041,7 @@ pub(crate) fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
             Some(vec![hanging_box(from, to, [0.0; 2], t, (32.0, 16.0))])
         }
         "banner" => {
-            let quads = banner_quads(false, &[]);
+            let quads = banner_item_quads();
             let size = (64.0, 64.0);
             let faces = quads
                 .iter()
