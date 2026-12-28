@@ -379,7 +379,7 @@ fn explosions_throw_items_and_orbs() -> Result {
 }
 
 /// What is not exact yet, and by how much. An orb hops out of lava at random in the real client; the
-/// recording has three such hops, too few to measure how far. Ours sinks until the server's next word.
+/// recording has two such hops, too few to measure how far. Ours sinks until the server's next word.
 #[test]
 fn lava_and_a_column_down() -> Result {
     const ORB_IN_LAVA: i32 = 83;
