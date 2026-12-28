@@ -13,14 +13,16 @@ use std::time::{Duration, Instant};
 use mako_assets::{Image, decode_png};
 use mako_render::ui::{ICON_SIZE, ICON_SLOTS};
 use mako_render::v774::block_entities::{
-    DOWN, DRAGON_TEXTURE, EAST, NORTH, SOUTH, ShapeQuad, UP, skull_of, worn_dragon_quads,
-    worn_skull_quads,
+    DOWN, DRAGON_TEXTURE, EAST, NORTH, SOUTH, ShapeQuad, UP, WEST, banner_item_quads, skull_of,
+    worn_dragon_quads, worn_skull_quads,
 };
 use mako_render::v774::block_things::{
     POT_FACING, POT_OPPOSITE, POT_TILE, pot_base_quads, pot_wall_quad,
 };
-use mako_render::v774::{GlintSprites, SpritePlace};
+use mako_render::v774::{GlintSprites, MobQuad, SpritePlace, golem_statue};
 use serde_json::Value;
+
+use crate::v774_special_items::{CLOTH, Special};
 
 const SIZE: usize = ICON_SIZE as usize;
 const MAX_PARENTS: usize = 16;
@@ -75,7 +77,7 @@ fn read_json(read: &mut Reader, path: &str) -> Option<Value> {
     serde_json::from_slice(&read(path)?).ok()
 }
 
-fn strip_namespace(id: &str) -> &str {
+pub(crate) fn strip_namespace(id: &str) -> &str {
     id.strip_prefix("minecraft:").unwrap_or(id)
 }
 
@@ -336,7 +338,7 @@ fn rotate_z(v: Vec3, degrees: f32) -> Vec3 {
 
 /// The corner of a face and its texture directions inside an element box: the point where
 /// the texture's top left is, and the steps along u and v.
-fn face_frame(name: &str, from: Vec3, to: Vec3) -> Option<(Vec3, Vec3, Vec3)> {
+pub(crate) fn face_frame(name: &str, from: Vec3, to: Vec3) -> Option<(Vec3, Vec3, Vec3)> {
     let (dx, dy, dz) = (to[0] - from[0], to[1] - from[1], to[2] - from[2]);
     Some(match name {
         "north" => ([to[0], to[1], from[2]], [-dx, 0.0, 0.0], [0.0, -dy, 0.0]),
@@ -362,9 +364,21 @@ fn default_uv(name: &str, from: Vec3, to: Vec3) -> [f32; 4] {
 }
 
 /// How lit a face is, from its normal in view space (x right, y up, z toward the viewer):
-/// a fit through what the real client shows on a block item: 0.988 up, 0.643 left, 0.396 right.
-fn side_shade(normal: Vec3) -> f32 {
-    (0.6555 - 0.1747 * normal[0] + 0.384 * normal[1]).clamp(0.0, 1.0)
+/// a fit through what the real client shows on a block item (0.988 up, 0.643 left, 0.396 right)
+/// and on the front of a bed, which is turned otherwise and has the least light too (run
+/// 52185731957).
+fn side_shade([x, y, z]: Vec3) -> f32 {
+    (0.396 + (0.638 * y + 0.0814 * z - 0.6 * x).max(0.0)).min(1.0)
+}
+
+/// How lit a face of a model with `gui_light: front` is, from its normal in view space: a fit
+/// through the faces the real client shows of a banner, a shield and a pot in a slot (0.770; 0.925
+/// and 0.472; 0.797 and 0.612; run 52185731957). A pot's top has all the light.
+fn front_shade(normal: Vec3) -> f32 {
+    if normal[1] > 0.5 {
+        return 0.9875;
+    }
+    (0.37 - 0.131 * normal[0] + 0.077 * normal[1] + 0.592 * normal[2]).clamp(0.0, 1.0)
 }
 
 /// A textured parallelogram in icon pixels with a depth.
@@ -447,7 +461,7 @@ fn draw_elements(
     read: &mut Reader,
     model: &Model,
     tints: &[Value],
-    // Takes the place of every texture (a head's own skin).
+    // Takes the place of every texture: a head's own skin, the cloth of a banner or shield.
     skin: Option<&Image>,
 ) -> Option<()> {
     if model.elements.is_empty() {
@@ -579,7 +593,7 @@ fn draw_elements(
             };
             let outward = normal_to_view(outward);
             let shade = if model.front_light {
-                1.0
+                front_shade(outward)
             } else {
                 side_shade(outward)
             };
@@ -636,15 +650,59 @@ fn draw_layers(
     drawn.then_some(())
 }
 
-/// A box of an entity model laid out like `ModelPart.Cube`: `offset` is the texture offset
-/// and `size` the box in pixels; faces are the six regions of its texture net.
-fn net_box(from: Vec3, to: Vec3, offset: [f32; 2], texture: &str) -> Value {
-    net_box_in(from, to, offset, texture, 64.0, false)
+/// A box of an entity model as chests and conduits have it, its net upside down: the sides stand
+/// on their heads, and the top and the underside begin at the south. All visible texels of the
+/// real icons of the chest, the ender chest, the copper chest and the conduit are the same (run
+/// 52185731957).
+fn hanging_box(
+    from: Vec3,
+    to: Vec3,
+    [u, v]: [f32; 2],
+    texture: &str,
+    (width, height): (f32, f32),
+) -> Value {
+    let ([x0, y0, z0], [x1, y1, z1]) = (from, to);
+    let (w, h, d) = (x1 - x0, y1 - y0, z1 - z0);
+    let (across, up) = ([w, 0.0, 0.0], [0.0, h, 0.0]);
+    let (back, forth) = ([0.0, 0.0, -d], [0.0, 0.0, d]);
+    // Where the texture's top left is, the steps along u and v, and the place in the net.
+    let faces = [
+        ("down", [x0, y0, z1], across, back, [u + d, v, w, d]),
+        ("up", [x0, y1, z1], across, back, [u + d + w, v, w, d]),
+        ("west", [x0, y0, z1], back, up, [u, v + d, d, h]),
+        ("north", [x0, y0, z0], across, up, [u + d, v + d, w, h]),
+        ("east", [x1, y0, z0], forth, up, [u + d + w, v + d, d, h]),
+        (
+            "south",
+            [x1, y0, z1],
+            [-w, 0.0, 0.0],
+            up,
+            [u + d + w + d, v + d, w, h],
+        ),
+    ];
+    let faces: serde_json::Map<String, Value> = faces
+        .into_iter()
+        .map(|(name, o, a, b, [u, v, w, h])| {
+            let face = serde_json::json!({
+                "texture": texture,
+                "uv": [
+                    u * 16.0 / width,
+                    v * 16.0 / height,
+                    (u + w) * 16.0 / width,
+                    (v + h) * 16.0 / height,
+                ],
+                "frame": [o[0], o[1], o[2], a[0], a[1], a[2], b[0], b[1], b[2]],
+            });
+            (name.to_string(), face)
+        })
+        .collect();
+    serde_json::json!({"from": from, "to": to, "faces": faces})
 }
 
-/// [`net_box`] for a texture `tex_height` pixels high; `turned` is a model drawn turned half a
-/// turn about its x axis (the shield's entity model is drawn upside down and back to front):
-/// north and south, up and down swap their regions.
+/// A box of an entity model laid out like `ModelPart.Cube` for a texture `tex_height` pixels high:
+/// `offset` is the texture offset, the faces are the six regions of its net. `turned` is a model
+/// drawn turned half a turn about its x axis (the shield's entity model is drawn upside down and
+/// back to front): north and south, up and down swap their regions.
 fn net_box_in(
     from: Vec3,
     to: Vec3,
@@ -755,8 +813,8 @@ fn bed_elements(texture: &str) -> Vec<Value> {
             frame_face(
                 [22.0, offs_v + 6.0, 6.0, 16.0],
                 t,
-                [16.0, 3.0, z0],
-                [0.0, 6.0, 0.0],
+                [16.0, 9.0, z0],
+                [0.0, -6.0, 0.0],
                 [0.0, 0.0, 16.0],
             ),
         );
@@ -773,7 +831,8 @@ fn bed_elements(texture: &str) -> Vec<Value> {
         ([50.0, 12.0], 13.0, 29.0),
     ] {
         let z = z + shift;
-        elements.push(net_box([x, 0.0, z], [x + 3.0, 3.0, z + 3.0], offset, t));
+        let to = [x + 3.0, 3.0, z + 3.0];
+        elements.push(net_box_in([x, 0.0, z], to, offset, t, 64.0, false));
     }
     // The slot shows the pillow at the far end.
     for element in &mut elements {
@@ -893,7 +952,7 @@ fn turn_about_y(element: &mut Value) {
 
 /// The boxes of a special item model (the entity models the GUI draws itself), with the
 /// texture they use, or `None` for kinds that are not drawn yet.
-fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
+pub(crate) fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
     let named = |folder: &str| -> Option<String> {
         let name = strip_namespace(node.get("texture")?.as_str()?).to_string();
         Some(format!("{folder}/{name}"))
@@ -901,10 +960,11 @@ fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
     match kind {
         "chest" => {
             let t = named("entity/chest")?;
+            let size = (64.0, 64.0);
             Some(vec![
-                net_box([1.0, 0.0, 1.0], [15.0, 10.0, 15.0], [0.0, 19.0], &t),
-                net_box([1.0, 9.0, 1.0], [15.0, 14.0, 15.0], [0.0, 0.0], &t),
-                net_box([7.0, 7.0, 15.0], [9.0, 11.0, 16.0], [0.0, 0.0], &t),
+                hanging_box([1.0, 0.0, 1.0], [15.0, 10.0, 15.0], [0.0, 19.0], &t, size),
+                hanging_box([1.0, 9.0, 1.0], [15.0, 14.0, 15.0], [0.0, 0.0], &t, size),
+                hanging_box([7.0, 7.0, 15.0], [9.0, 11.0, 16.0], [0.0, 0.0], &t, size),
             ])
         }
         "bed" => Some(bed_elements(&named("entity/bed")?)),
@@ -921,7 +981,7 @@ fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
             // places them: y and z turned over, the model's origin on the block's (0, 0, 0). The
             // boxes were checked against the net of `shield_base_nopattern` (every opaque texel
             // lies in them).
-            let t = "entity/shield_base_nopattern";
+            let t = CLOTH;
             Some(vec![
                 net_box_in(
                     [-6.0, -11.0, 1.0],
@@ -944,13 +1004,22 @@ fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
         "decorated_pot" => {
             let folder = "entity/decorated_pot/decorated_pot";
             let base = (POT_BASE_TEXTURE, POT_BASE_TEXTURE);
-            let mut elements: Vec<Value> = pot_base_quads()
+            let mut quads = pot_base_quads();
+            // The icon of the real client: the pictures on the neck and on the shoulders run
+            // from the back to the front.
+            for quad in quads.iter_mut().filter(|quad| quad.direction == UP) {
+                let rows = quad.uvs.map(|uv| uv[1]);
+                let sum = rows.into_iter().fold(f32::MAX, f32::min)
+                    + rows.into_iter().fold(f32::MIN, f32::max);
+                quad.uvs = quad.uvs.map(|[u, v]| [u, sum - v]);
+            }
+            let mut elements: Vec<Value> = quads
                 .iter()
                 .filter_map(|quad| quad_element(quad, &format!("{folder}_base"), base))
                 .collect();
             let side = format!("{folder}_side");
             elements.extend((POT_FACING..=POT_OPPOSITE).filter_map(|wall| {
-                quad_element(&pot_wall_quad(wall, "south"), &side, (POT_TILE, POT_TILE))
+                quad_element(&pot_wall_quad(wall, "north"), &side, (POT_TILE, POT_TILE))
             }));
             Some(elements)
         }
@@ -975,42 +1044,74 @@ fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
                 ),
             ])
         }
+        "conduit" => {
+            let t = "entity/conduit/base";
+            let (from, to) = ([5.0; 3], [11.0; 3]);
+            Some(vec![hanging_box(from, to, [0.0; 2], t, (32.0, 16.0))])
+        }
+        "banner" => {
+            let quads = banner_item_quads();
+            let size = (64.0, 64.0);
+            let faces = quads
+                .iter()
+                .filter_map(|quad| quad_element(quad, CLOTH, size));
+            Some(faces.collect())
+        }
+        "copper_golem_statue" => {
+            let texture = node.get("texture")?.as_str()?;
+            let texture = strip_namespace(texture)
+                .strip_prefix("textures/")?
+                .strip_suffix(".png")?;
+            let pose = node.get("pose").and_then(Value::as_str);
+            let mut quads = Vec::new();
+            let pose = pose.unwrap_or("standing");
+            golem_statue::quads(pose, "north", 0, glam::Vec3::ZERO, &mut quads);
+            Some(
+                quads
+                    .iter()
+                    .filter_map(|quad| statue_element(quad, texture))
+                    .collect(),
+            )
+        }
         _ => None,
     }
 }
 
-/// The first `special` node of an item definition with a model kind we can draw: its base
-/// model id and the boxes.
-fn pick_special(node: &Value) -> Option<(String, Vec<Value>)> {
-    if node
-        .get("type")
-        .and_then(Value::as_str)
-        .map(strip_namespace)
-        == Some("special")
-    {
-        let base = node.get("base")?.as_str()?.to_string();
-        let model = node.get("model")?;
-        let kind = strip_namespace(model.get("type")?.as_str()?);
-        return Some((base, special_elements(kind, model)?));
+/// A face of the statue as an item. The item holds the golem upside down, and the displays of
+/// `template_copper_golem_statue` turn it round.
+fn statue_element(quad: &MobQuad, texture: &str) -> Option<Value> {
+    let turned = |[x, y, z]: [f32; 3]| [x * 16.0, 24.0 - y * 16.0, 16.0 - z * 16.0];
+    let normal = quad.normal;
+    let away = normal.abs();
+    let direction = if away.y >= away.x && away.y >= away.z {
+        if normal.y > 0.0 { DOWN } else { UP }
+    } else if away.x >= away.z {
+        if normal.x > 0.0 { EAST } else { WEST }
+    } else if normal.z > 0.0 {
+        NORTH
+    } else {
+        SOUTH
+    };
+    let shape = ShapeQuad {
+        corners: quad.corners.map(|corner| turned(corner.to_array())),
+        uvs: quad
+            .uvs
+            .map(|uv| uv.map(|c| c * golem_statue::PICTURE as f32)),
+        direction,
+    };
+    let side = golem_statue::TEXTURE as f32;
+    quad_element(&shape, texture, (side, side))
+}
+
+/// Gives the wall `wall` of a pot (back, left, right, front) another picture.
+pub(crate) fn set_pot_wall(elements: &mut [Value], wall: usize, texture: &str) {
+    let first = elements.len().saturating_sub(4);
+    let faces = elements
+        .get_mut(first + wall)
+        .and_then(|element| element["faces"].as_object_mut());
+    for face in faces.into_iter().flat_map(|faces| faces.values_mut()) {
+        face["texture"] = texture.into();
     }
-    for key in ["fallback", "on_false", "on_true"] {
-        if let Some(found) = node.get(key).and_then(pick_special) {
-            return Some(found);
-        }
-    }
-    for key in ["entries", "cases", "models"] {
-        for entry in node
-            .get(key)
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            if let Some(found) = pick_special(entry.get("model").unwrap_or(entry)) {
-                return Some(found);
-            }
-        }
-    }
-    None
 }
 
 /// The flat icon of one texture of the jar (a frame of the clock or the compass).
@@ -1056,16 +1157,13 @@ pub fn build_open_bundle_icon(read: &mut Reader, bundle: &str, item: &str) -> Op
     Some(canvas.into_image())
 }
 
-fn special_icon(
-    read: &mut Reader,
-    (base, elements): (String, Vec<Value>),
-    skin: Option<&Image>,
-) -> Option<Image> {
-    let mut model = resolve_model(read, &base, 0)?;
-    model.elements = elements;
+fn special_icon(read: &mut Reader, special: Special, skin: Option<&Image>) -> Option<Image> {
+    let mut model = resolve_model(read, &special.base, 0)?;
+    model.elements = special.elements;
     model.generated = false;
     let mut canvas = Canvas::new();
-    draw_elements(&mut canvas, read, &model, &[], skin)?;
+    let picture = skin.or(special.cloth.as_ref());
+    draw_elements(&mut canvas, read, &model, &[], picture)?;
     Some(canvas.into_image())
 }
 
@@ -1085,8 +1183,7 @@ pub fn build_textured_head_icon(read: &mut Reader, texture: &str) -> Option<Imag
 
 /// The icon of a player head that wears `skin`.
 pub fn build_head_icon(read: &mut Reader, skin: &Image) -> Option<Image> {
-    let definition = read_json(read, &asset_path("player_head", "items", "json"))?;
-    let special = pick_special(definition.get("model")?)?;
+    let special = crate::v774_special_items::special(&mut |path| read(path), "player_head")?;
     special_icon(read, special, Some(skin))
 }
 
@@ -1096,8 +1193,7 @@ pub fn build_icon(read: &mut Reader, item: &str) -> Option<Image> {
     if let Some((item, state)) = item.split_once("|state:") {
         return build_state_icon(read, item, state.split_once('=')?);
     }
-    if item.contains('|') {
-        // A patterned banner: `ItemIcons::slot_with` builds those from their flag.
+    if item.contains('|') && !crate::v774_special_items::has_state(item) {
         return None;
     }
     build_icon_tinted(read, item, None)
@@ -1139,7 +1235,7 @@ fn flat_layers(read: &mut Reader, item: &str) -> Vec<String> {
     let item = item.split('|').next().unwrap_or(item);
     let definition = read_json(read, &asset_path(item, "items", "json"));
     let node = definition.as_ref().and_then(|json| json.get("model"));
-    if node.and_then(pick_special).is_some() {
+    if crate::v774_special_items::special(&mut |path| read(path), item).is_some() {
         return Vec::new();
     }
     let id = node.and_then(pick_model).map_or_else(
@@ -1177,6 +1273,9 @@ fn with_layers(
 
 /// [`build_icon`] with the first tint replaced by `tint` (a potion's liquid colour).
 pub fn build_icon_tinted(read: &mut Reader, item: &str, tint: Option<u32>) -> Option<Image> {
+    if let Some(special) = crate::v774_special_items::special(&mut |path| read(path), item) {
+        return special_icon(read, special, None);
+    }
     let (item, trim) = match item.split_once("|trim:") {
         Some((item, trim)) => (item, Some(trim)),
         None => (item, None),
@@ -1194,12 +1293,6 @@ pub fn build_icon_tinted(read: &mut Reader, item: &str, tint: Option<u32>) -> Op
         let trimmed = trim.and_then(|trim| mako_assets::trimmed_case(&json, trim));
         trimmed.cloned().unwrap_or(json)
     });
-    if let Some(special) = definition
-        .as_ref()
-        .and_then(|json| pick_special(json.get("model")?))
-    {
-        return special_icon(read, special, None);
-    }
     let (model_id, tints) = match definition
         .as_ref()
         .and_then(|json| pick_model(json.get("model")?))
@@ -1242,46 +1335,6 @@ fn draw_model(read: &mut Reader, id: &str, tints: &[Value]) -> Option<Image> {
         draw_flat(&mut canvas, &load_texture(read, &particle)?, WHITE);
     }
     Some(canvas.into_image())
-}
-
-/// The icon of a banner item from its 20 x 40 flag: the cloth hanging from a tilted bar, as the
-/// real client's slot shows it (measured on the oracle's loom frames: the cloth covers about
-/// 6.5 x 12 gui pixels with the top bar rising to the right and a one pixel nub at the bottom,
-/// the cloth shaded to 0.73 of the flag's colours).
-pub fn banner_icon(flag: &Image) -> Image {
-    const CLOTH: (usize, usize, usize, usize) = (20, 8, 26, 46);
-    const BAR: [u8; 3] = [84, 66, 40];
-    const SHADE: f32 = 0.73;
-    let mut canvas = Canvas::new();
-    let (fw, fh) = (flag.width as usize, flag.height as usize);
-    if fw > 0 && fh > 0 && flag.rgba.len() >= fw * fh * 4 {
-        let (x0, y0, w, h) = CLOTH;
-        for dy in 0..h {
-            for dx in 0..w {
-                let (sx, sy) = (dx * fw / w, dy * fh / h);
-                let at = (sy * fw + sx) * 4;
-                let px = &flag.rgba[at..at + 4];
-                let shaded = |c: u8| (f32::from(c) * SHADE).round() as u8;
-                canvas.over(
-                    x0 + dx,
-                    y0 + dy,
-                    [shaded(px[0]), shaded(px[1]), shaded(px[2]), px[3]],
-                );
-            }
-        }
-    }
-    for x in 18..46usize {
-        let top = 10 - (x - 18) * 8 / 28;
-        for y in top..top + 4 {
-            canvas.over(x, y, [BAR[0], BAR[1], BAR[2], 255]);
-        }
-    }
-    for y in 54..60 {
-        for x in 30..34 {
-            canvas.over(x, y, [BAR[0], BAR[1], BAR[2], 255]);
-        }
-    }
-    canvas.into_image()
 }
 
 fn quarters_of(image: &Image) -> Option<[[f32; 3]; 4]> {
@@ -1743,22 +1796,6 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
-
-    #[test]
-    fn a_banner_icon_draws_shaded_cloth_a_bar_and_a_nub() {
-        let flag = Image {
-            width: 20,
-            height: 40,
-            rgba: [200, 100, 50, 255].repeat(20 * 40),
-        };
-        let icon = banner_icon(&flag);
-        assert_eq!((icon.width, icon.height), (ICON_SIZE, ICON_SIZE));
-        let at = |x: usize, y: usize| &icon.rgba[(y * SIZE + x) * 4..(y * SIZE + x) * 4 + 4];
-        assert_eq!(at(32, 40), [146, 73, 37, 255]);
-        assert_eq!(at(20, 30), [146, 73, 37, 255]);
-        assert_eq!(at(5, 30)[3], 0, "outside the cloth stays clear");
-        assert_eq!(at(32, 58), [84, 66, 40, 255], "the nub below the cloth");
-    }
 
     #[test]
     fn face_rotation_turns_the_texture_instead_of_mirroring_it() {

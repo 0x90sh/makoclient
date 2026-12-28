@@ -21,7 +21,7 @@ pub enum Source {
 /// Bakes it for the world: `jar` has the resource packs on top, and textures keep their size.
 pub fn bake(jar: &mut VersionJar, name: &str, source: &Source) -> Option<HeldSprite> {
     match source {
-        Source::Item => jar.held_item_v774(name, FINEST),
+        Source::Item => crate::v774_special_items::held_item(jar, name, FINEST),
         Source::Model(model) => jar.held_model_v774(model, FINEST),
         Source::State(short, properties, choice) => {
             let pairs: Vec<(&str, &str)> = properties

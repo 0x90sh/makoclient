@@ -158,7 +158,7 @@ const TRIDENT_RETURN_VOLUME: f32 = 10.0;
 /// without a session is drawn as, so its default skin is the real one's.
 const DEV_PLAYER_UUID: u128 = 0xe6fe4328f87735aa9a4415294b77b1e6;
 
-mod banners;
+pub(crate) mod banners;
 mod block_things;
 mod bundle;
 pub(crate) mod chunks;
@@ -996,33 +996,6 @@ fn refresh_loom_flags(
     );
 }
 
-/// The icon of a banner item: its flag from the base colour in the item name and the
-/// `pattern:dye` layers the icon key carries.
-fn banner_item_icon(
-    banners: &mut banners::Banners,
-    item: &str,
-    layers: &str,
-    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
-) -> Option<mako_assets::Image> {
-    let base = item
-        .strip_prefix("minecraft:")
-        .and_then(|name| name.strip_suffix("_banner"))
-        .and_then(|colour| {
-            mako_render::v774::block_entities::DYE_NAMES
-                .iter()
-                .position(|dye| *dye == colour)
-        })?;
-    let layers: Vec<(&str, usize)> = layers
-        .split(',')
-        .filter_map(|layer| {
-            let (pattern, dye) = layer.rsplit_once(':')?;
-            Some((pattern, dye.parse().ok()?))
-        })
-        .collect();
-    let flag = banners.flag_image(base, &layers, read)?;
-    Some(crate::v774_icons::banner_icon(&flag))
-}
-
 struct Gfx {
     window: Arc<Window>,
     renderer: Renderer,
@@ -1209,9 +1182,7 @@ pub struct Game {
     sign_text: SignTexts,
     displays: Displays,
     banners: banners::Banners,
-    /// Its own flag compositor for banner item icons (the loom refresh holds `banners`).
     head_icons: entities::head_icons::HeadIcons,
-    icon_banners: banners::Banners,
     maps: maps::MapStore,
     map_draw: maps::MapDraw,
     /// The map and revision the cartography table's picture shows.
@@ -1588,7 +1559,6 @@ impl Game {
             displays: Displays::default(),
             banners: banners::Banners::default(),
             head_icons: Default::default(),
-            icon_banners: banners::Banners::default(),
             maps: maps::MapStore::default(),
             map_draw: maps::MapDraw::default(),
             map_preview: None,
@@ -6391,6 +6361,8 @@ impl Game {
                     ))
                 };
                 let (main_name, off_name) = (name(frame.visible), name(off.visible));
+                let [main_skull, off_skull] = [(frame.visible, 1), (off.visible, 2)]
+                    .map(|(stack, hand)| self.entities.hand_skull(&self.world, uuid ^ hand, stack));
                 let [main, off_hand] = self.entities.rod_models(
                     self.local.entity_id(),
                     [main_name.as_deref(), off_name.as_deref()],
@@ -6400,11 +6372,13 @@ impl Game {
                         name: main,
                         lowered: frame.lowered,
                         glint: crate::v774_hud::glints(frame.visible, &self.world.registries),
+                        skull: main_skull,
                     },
                     off: HandItem {
                         name: off_hand,
                         lowered: off.lowered,
                         glint: crate::v774_hud::glints(off.visible, &self.world.registries),
+                        skull: off_skull,
                     },
                     left_handed: self.options.modern.int(Setting::MainHand) == 0,
                     sway: frame.sway,
@@ -6432,7 +6406,7 @@ impl Game {
                 let bake = |name: &str| {
                     files.packed(|jar| match crate::v774_dynamic_icons::frame_model(name) {
                         Some(model) => jar.held_model_v774(&model, mako_assets::ICON),
-                        None => jar.held_item_v774(name, mako_assets::ICON),
+                        None => crate::v774_special_items::held_item(jar, name, mako_assets::ICON),
                     })
                 };
                 let uploads = if let Some(id) = held_map {
@@ -6987,7 +6961,6 @@ impl Game {
                 });
             }
             let icon_cache = &mut self.assets.icons;
-            let banner_cache = &mut self.icon_banners;
             let head_icons = &mut self.head_icons;
             use crate::v774_dynamic_icons as dynamic;
             let dial_view = dial_view(
@@ -7021,11 +6994,7 @@ impl Game {
                         let (bag, item) = pair.split_once('|')?;
                         crate::v774_icons::build_open_bundle_icon(read, bag, item)
                     }),
-                    Some((_, state)) if state.starts_with("state:") => {
-                        icon_cache.slot(name, &mut upload)
-                    }
-                    // The default skin stands in while the head's own loads and its icon is
-                    // painted, unless the slot shows another one.
+                    // The default skin stands in while the head's own loads.
                     Some((item, layers)) if layers.starts_with("head:") => {
                         let (index, textures) = layers["head:".len()..].split_once(':')?;
                         if let Some((hash, skin)) = head_icons.skin(textures) {
@@ -7086,10 +7055,20 @@ impl Game {
                             |icons, upload| icons.without_look(name, upload),
                         )
                     }
-                    Some((item, layers)) => icon_cache.slot_with(name, &mut upload, |read| {
-                        banner_item_icon(banner_cache, item, layers, read)
-                    }),
-                    None => icon_cache.slot(name, &mut upload),
+                    Some(_) if crate::v774_special_items::has_state(name) => {
+                        let painter = || -> crate::v774_icons::Painter {
+                            let look = name.to_string();
+                            Box::new(move |read| crate::v774_icons::build_icon(read, &look))
+                        };
+                        icon_cache.slot_of_look(
+                            name,
+                            place,
+                            &mut upload,
+                            painter,
+                            |icons, upload| icons.without_look(name, upload),
+                        )
+                    }
+                    _ => icon_cache.slot(name, &mut upload),
                 }
             };
             self.pause.resolve_stat_icons(&mut icon_slot);

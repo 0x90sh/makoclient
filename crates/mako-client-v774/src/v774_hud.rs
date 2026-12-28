@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 use crate::v774_locator::{Locator, LocatorView};
 use mako_assets::{Image, VersionJar, decode_png};
-use mako_protocol::v774::slot::{BannerPatternLayer, DataComponent, RegistryHolder, Slot};
+use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::{Renderer, Ui, Weight, rgb, rgba};
 use mako_world_v774::{InventoryState, ItemRegistry, PLAYER_MENU_SLOTS, RegistryLookups};
 
@@ -225,7 +225,7 @@ pub fn slot_icon(
     if slot.is_empty() {
         return SlotIcon::EMPTY;
     }
-    let mut icon = banner_slot_icon(slot, lookups, resolve)
+    let mut icon = special_slot_icon(slot, lookups, resolve)
         .or_else(|| head_slot_icon(slot, lookups, resolve))
         .or_else(|| lodestone_slot_icon(slot, lookups, resolve))
         .or_else(|| coloured_slot_icon(slot, lookups, resolve))
@@ -350,7 +350,7 @@ fn keyed_icon(
     resolve: IconResolver,
 ) -> SlotIcon {
     use std::fmt::Write;
-    let found = BANNER_KEY.with(|key| {
+    let found = ICON_KEY.with(|key| {
         let mut key = key.borrow_mut();
         key.clear();
         key.push_str(name);
@@ -391,46 +391,23 @@ fn coloured_slot_icon(
 }
 
 thread_local! {
-    static BANNER_KEY: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    static ICON_KEY: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
 }
 
-/// A banner is asked for as `minecraft:red_banner|pattern:dye,...` (the
-/// layers' names and dye ids), so the icon shows its flag. The key is built in a reused buffer.
-fn banner_slot_icon(
+/// A banner or shield with patterns, a pot with sherds or a statue in a pose: its icon has what the
+/// stack changes behind the item's name.
+fn special_slot_icon(
     slot: &Slot,
     lookups: &RegistryLookups,
     resolve: IconResolver,
 ) -> Option<SlotIcon> {
-    use std::fmt::Write;
-    let layers: &[BannerPatternLayer] = slot
-        .added
-        .iter()
-        .find_map(|c| match c {
-            DataComponent::BannerPatterns(layers) => Some(layers.as_slice()),
-            _ => None,
-        })
-        .unwrap_or(&[]);
     let name = lookups.item_name(slot.item_id)?;
-    if !name.ends_with("_banner") {
-        return None;
-    }
-    let found = BANNER_KEY.with(|key| {
+    let found = ICON_KEY.with(|key| {
         let mut key = key.borrow_mut();
         key.clear();
         key.push_str(name);
-        key.push('|');
-        for (index, layer) in layers.iter().enumerate() {
-            let pattern = match &layer.pattern {
-                RegistryHolder::Registry(id) => lookups.name("minecraft:banner_pattern", *id),
-                RegistryHolder::Direct(data) => Some(data.asset_id.as_str()),
-            }?;
-            if index > 0 {
-                key.push(',');
-            }
-            let pattern = pattern.strip_prefix("minecraft:").unwrap_or(pattern);
-            let _ = write!(key, "{pattern}:{}", layer.color);
-        }
-        Some(resolve.icon(&key))
+        crate::v774_special_items::write_state(name, slot, lookups, &mut key)
+            .then(|| resolve.icon(&key))
     })?;
     Some(SlotIcon {
         rgb: color_of(name.as_bytes()),
@@ -463,7 +440,7 @@ fn lodestone_slot_icon(
         let at = target.block_pos();
         (target.dimension.as_str(), at.x, at.z)
     });
-    let found = BANNER_KEY.with(|key| {
+    let found = ICON_KEY.with(|key| {
         let mut key = key.borrow_mut();
         key.clear();
         key.push_str(name);
@@ -2271,6 +2248,8 @@ impl Hud {
 mod tests {
     use mako_protocol::v774::play::clientbound::SetHealth;
 
+    use mako_protocol::v774::slot::{BannerPatternLayer, RegistryHolder};
+
     use super::*;
 
     const WIDTH: f32 = 427.0;
@@ -3219,14 +3198,14 @@ mod tests {
         };
         let icon = slot_icon(&banner, &lookups, &items, &mut resolve);
         assert_eq!(icon.slot, Some(3));
-        // A plain banner asks for its bare flag.
+        // A plain banner asks for the item.
         banner.added.clear();
         let _ = slot_icon(&banner, &lookups, &items, &mut resolve);
         assert_eq!(
             *asked.borrow(),
             [
-                "minecraft:red_banner|stripe_top:11",
-                "minecraft:red_banner|"
+                "minecraft:red_banner|banner::stripe_top.11,",
+                "minecraft:red_banner"
             ]
         );
     }

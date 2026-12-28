@@ -38,7 +38,7 @@ impl Block {
 }
 
 /// Which tiles are taken.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Copy)]
 pub struct Tiles([u64; ITEM_CELLS]);
 
 impl Tiles {
@@ -82,6 +82,10 @@ impl Tiles {
     fn give(&mut self, block: Block) {
         self.0[block.cell] &= !block.mask();
     }
+
+    fn has(&self, block: &Block) -> bool {
+        self.0[block.cell] & block.mask() != 0
+    }
 }
 
 /// A part of an item's own atlas that is copied to the sheet.
@@ -110,6 +114,8 @@ pub struct Item {
     pub shown: bool,
     /// The frame it was last wanted in.
     pub used: u64,
+    /// How near the nearest one that wants it is, squared.
+    pub near: f32,
 }
 
 impl Item {
@@ -137,6 +143,7 @@ impl Item {
             times: 1,
             shown: false,
             used: 0,
+            near: f32::MAX,
         }
     }
 
@@ -156,6 +163,32 @@ impl Item {
         }
     }
 
+    /// The sizes of its textures on the sheet.
+    fn sizes(&self, times: u32) -> impl Iterator<Item = [u32; 2]> + '_ {
+        self.parts
+            .iter()
+            .map(move |part| match self.side(part, times) {
+                side if side == part.image.width => [part.image.width, part.image.height],
+                side => [side; 2],
+            })
+    }
+
+    /// How many tiles each of its textures needs across and down.
+    fn sizes_in_tiles(&self, times: u32) -> impl Iterator<Item = [u32; 2]> + '_ {
+        let frame = 2 * self.frame();
+        let sizes = self.sizes(times);
+        sizes.map(move |size| size.map(|side| (side + frame).div_ceil(TILE)))
+    }
+
+    /// The largest `times` that makes a difference.
+    fn coarsest(&self) -> u32 {
+        let mut times = 1;
+        while self.is_finer(times) {
+            times *= 2;
+        }
+        times
+    }
+
     /// How many tiles it has.
     pub fn tiles(&self) -> u32 {
         let blocks = self.parts.iter().filter_map(|part| part.block);
@@ -171,14 +204,9 @@ impl Item {
         start: u16,
         uploads: &mut Vec<([u32; 2], Image)>,
     ) -> bool {
-        let sizes = self.parts.iter().map(|part| match self.side(part, times) {
-            side if side == part.image.width => [part.image.width, part.image.height],
-            side => [side; 2],
-        });
-        let sizes: Vec<[u32; 2]> = sizes.collect();
+        let sizes: Vec<[u32; 2]> = self.sizes(times).collect();
         let mut blocks = Vec::with_capacity(self.parts.len());
-        for size in &sizes {
-            let size = size.map(|side| (side + 2 * self.frame()).div_ceil(TILE));
+        for size in self.sizes_in_tiles(times) {
             let Some(block) = tiles.take(size) else {
                 blocks.into_iter().for_each(|block| tiles.give(block));
                 return false;
@@ -231,7 +259,40 @@ impl Item {
         u32::from(self.shrinks)
     }
 
-    /// Where its first texture is, from the first cell for items.
+    /// The tiles [`Self::show`] would take of these for it at its coarsest.
+    pub fn place(&self, mut tiles: Tiles) -> Option<Tiles> {
+        let mut own = Tiles::default();
+        for size in self.sizes_in_tiles(self.coarsest()) {
+            let block = tiles.take(size)?;
+            own.0[block.cell] |= block.mask();
+        }
+        Some(own)
+    }
+
+    /// Gives its tiles back on a copy of the sheet's.
+    pub fn leave(&self, tiles: &mut Tiles) {
+        let blocks = self.parts.iter().filter_map(|part| part.block);
+        blocks.for_each(|block| tiles.give(block));
+    }
+
+    pub fn lies_on(&self, tiles: &Tiles) -> bool {
+        let mut blocks = self.parts.iter().filter_map(|part| part.block.as_ref());
+        blocks.any(|block| tiles.has(block))
+    }
+
+    /// Whether there is no room for this one either when there is none for `other`, both at their
+    /// coarsest.
+    pub fn needs_as_much_as(&self, other: &Self) -> bool {
+        let mut own = self.sizes_in_tiles(self.coarsest());
+        let mut others = other.sizes_in_tiles(other.coarsest());
+        if other.parts.len() == 1 {
+            let one = others.next();
+            return one.is_some_and(|[w, h]| own.any(|size| size[0] >= w && size[1] >= h));
+        }
+        own.eq(others)
+    }
+
+    /// Where its first texture starts, from the first cell for items.
     pub fn origin(&self) -> [f32; 2] {
         self.parts.first().map_or([0.0; 2], |part| part.at)
     }

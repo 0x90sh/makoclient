@@ -6,7 +6,7 @@
 //! its origin at the middle of the bottom; the worn skull is the model turned into the head
 //! part's frame (a half turn about x: y down, front at minus z) and scaled by [`SKULL_SCALE`].
 
-use glam::{Mat4, Vec3};
+use glam::{Mat3, Mat4, Vec3};
 use mako_render::v774::block_entities::{
     ShapeQuad, Skull, skull_of, worn_dragon_quads, worn_skull_quads,
 };
@@ -26,6 +26,13 @@ const DRAGON_JAW: f32 = 0.2;
 /// part: the real client's dragon head box is 15 px lower than ours without it (rows 115 to 243
 /// against 100 to 228 in `worn_close-c`, 7.8 px to a unit), 1.9 units.
 const DRAGON_DROP: f32 = 1.9;
+/// How far a dragon head sits lower as an item, in pixels of the block model. The front of a horn
+/// ends in row 413 of the real picture `special_main-dragon` (oracle run 52185731957); ours ended in
+/// row 360 without this and in 425 with 1.6.
+const DRAGON_SINK: f32 = 1.31;
+
+/// The middle of a skull in its block model.
+const CENTRE: [f32; 3] = [8.0, 4.0, 8.0];
 
 /// The Set Equipment slot of the head.
 pub const HEAD: u8 = 5;
@@ -142,6 +149,13 @@ impl Default for WornHeads {
 }
 
 impl WornHeads {
+    /// The lowest point of the skull `kind` as an item placed by `matrix`.
+    pub fn lowest(&self, kind: HeadKind, matrix: &Mat4) -> f32 {
+        let corners = self.models[kind as usize].iter().flat_map(|q| q.corners);
+        let points = corners.map(|corner| Vec3::from(sunk(kind, corner)) / 16.0);
+        super::dropped::lowest_point(matrix, points).unwrap_or_default()
+    }
+
     /// Adds the skull `kind` on a head part with the matrix `head`; `tex` is the size of its
     /// texture cell.
     #[allow(clippy::too_many_arguments)]
@@ -179,23 +193,30 @@ impl WornHeads {
         slot: u16,
         tex: [u32; 2],
         brightness: f32,
-        framed: bool,
         mesh: &mut EntityMeshV774,
     ) {
-        // In an item frame the real client (`skull_items`) shows the dragon head with its horns
-        // to the bottom where a zombie head's top is, a half turn about the front axis; in a
-        // hand it stands upright like the others.
-        let turn = kind == HeadKind::Dragon && framed;
-        let to_item = |p: [f32; 3]| {
-            let p = if turn {
-                [16.0 - p[0], 16.0 - p[1], p[2]]
-            } else {
-                p
-            };
-            matrix.transform_point3(Vec3::from(p) / 16.0)
-        };
-        let centre = to_item([8.0, 4.0, 8.0]);
+        let to_item = |p: [f32; 3]| matrix.transform_point3(Vec3::from(sunk(kind, p)) / 16.0);
+        let centre = to_item(CENTRE);
         self.push(kind, &to_item, centre, slot, tex, brightness, false, mesh);
+    }
+
+    /// The faces of the skull `kind` as an item in the first-person hand, `light` turning them to
+    /// the lamps.
+    pub fn hand_quads(
+        &self,
+        kind: HeadKind,
+        matrix: Mat4,
+        light: Mat3,
+        tex: [u32; 2],
+        out: &mut Vec<MobQuad>,
+    ) {
+        let to_item = |p| matrix.transform_point3(Vec3::from(sunk(kind, p)) / 16.0);
+        let model = &self.models[kind as usize];
+        let start = out.len();
+        faces(model, &to_item, to_item(CENTRE), tex, out);
+        for quad in &mut out[start..] {
+            quad.normal = light * quad.normal;
+        }
     }
 
     /// The faces of the skull `kind` mapped by `to` (a point of the block model to the world of
@@ -212,29 +233,52 @@ impl WornHeads {
         hurt: bool,
         mesh: &mut EntityMeshV774,
     ) {
-        let model = &self.models[kind as usize];
         self.quads.clear();
-        let unit = [tex[0] as f32, tex[1] as f32];
-        for q in model {
-            let c = q.corners.map(to);
-            let uv = q.uvs.map(|uv| [uv[0] / unit[0], uv[1] / unit[1]]);
-            let middle = (c[0] + c[1] + c[2] + c[3]) * 0.25;
-            let mut order = [0, 3, 2, 1];
-            let mut normal = (c[order[3]] - c[order[0]]).cross(c[order[2]] - c[order[0]]);
-            if normal.dot(middle - centre) < 0.0 {
-                order = [1, 2, 3, 0];
-                normal = (c[order[3]] - c[order[0]]).cross(c[order[2]] - c[order[0]]);
-            }
-            self.quads.push(MobQuad {
-                corners: order.map(|i| c[i]),
-                uvs: order.map(|i| uv[i]),
-                normal: normal.normalize_or_zero(),
-                part: "head",
-                overlay: false,
-                translucent: false,
-            });
-        }
+        faces(
+            &self.models[kind as usize],
+            to,
+            centre,
+            tex,
+            &mut self.quads,
+        );
         mesh.push(&self.quads, false, slot, tex, brightness, hurt);
+    }
+}
+
+/// A point of the block model where the item has it.
+fn sunk(kind: HeadKind, [x, y, z]: [f32; 3]) -> [f32; 3] {
+    match kind {
+        HeadKind::Dragon => [x, y - DRAGON_SINK, z],
+        _ => [x, y, z],
+    }
+}
+
+fn faces(
+    model: &[ShapeQuad],
+    to: &dyn Fn([f32; 3]) -> Vec3,
+    centre: Vec3,
+    tex: [u32; 2],
+    out: &mut Vec<MobQuad>,
+) {
+    let unit = [tex[0] as f32, tex[1] as f32];
+    for q in model {
+        let c = q.corners.map(to);
+        let uv = q.uvs.map(|uv| [uv[0] / unit[0], uv[1] / unit[1]]);
+        let middle = (c[0] + c[1] + c[2] + c[3]) * 0.25;
+        let mut order = [0, 3, 2, 1];
+        let mut normal = (c[order[3]] - c[order[0]]).cross(c[order[2]] - c[order[0]]);
+        if normal.dot(middle - centre) < 0.0 {
+            order = [1, 2, 3, 0];
+            normal = (c[order[3]] - c[order[0]]).cross(c[order[2]] - c[order[0]]);
+        }
+        out.push(MobQuad {
+            corners: order.map(|i| c[i]),
+            uvs: order.map(|i| uv[i]),
+            normal: normal.normalize_or_zero(),
+            part: "head",
+            overlay: false,
+            translucent: false,
+        });
     }
 }
 
@@ -353,7 +397,6 @@ mod tests {
             0,
             [64, 64],
             1.0,
-            false,
             &mut mesh,
         );
         assert_eq!(heads.quads.len(), 6);
