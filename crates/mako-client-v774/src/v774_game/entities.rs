@@ -805,6 +805,14 @@ fn push_shadow(
     }
 }
 
+/// Whether a piglin looks at what it has in its off hand: only at gold it likes
+/// (`1.21.11-shots-kinds3/piglin_offhand`, oracle run 52206739696).
+fn admires(world: &World, piglin: &mako_world_v774::Entity) -> bool {
+    piglin.equipment.get(&OFF_HAND).is_some_and(|stack| {
+        !stack.is_empty() && world.registries.item_in_tag("piglin_loved", stack.item_id)
+    })
+}
+
 /// How far a shadow reaches from the feet, in blocks.
 fn shadow_radius(name: &str, baby: bool, slime_size: i32) -> f32 {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
@@ -3578,7 +3586,7 @@ impl EntitiesV774Client {
                         PiglinArms::Free
                     }
                 })
-        } else if off_item {
+        } else if admires(world, entity) {
             PiglinArms::Admiring
         } else {
             PiglinArms::Free
@@ -4104,6 +4112,29 @@ mod tests {
         assert_eq!(degrees([0.0, 0.0, -1.0], 0.0)[0], 0.0);
         assert!((degrees([0.0, 3.0, 0.0], 0.0)[0] + 6.0).abs() < 1e-3);
         assert!(degrees([0.0, -1.0, 0.0], 0.0)[0] > 7.0);
+    }
+
+    #[test]
+    fn a_piglin_admires_only_the_gold_it_likes() {
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        world
+            .registries
+            .set_tag("minecraft:item", "minecraft:piglin_loved", &[7]);
+        world.entities.spawn(&spawn(1, 10, 1, 0.0, 0.0, 0.0));
+        let mut hold = |hand, item_id| {
+            let piglin = world.entities.get_mut(1).unwrap();
+            piglin.equipment.clear();
+            let stack = Slot {
+                item_id,
+                count: 1,
+                ..Slot::empty()
+            };
+            piglin.equipment.insert(hand, stack);
+            admires(&world, world.entities.get(1).unwrap())
+        };
+        assert!(hold(OFF_HAND, 7));
+        assert!(!hold(OFF_HAND, 8));
+        assert!(!hold(MAIN_HAND, 7));
     }
 
     #[test]
