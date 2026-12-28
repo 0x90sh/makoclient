@@ -160,8 +160,11 @@ pub struct InventoryState {
     pub held_slot: u8,
     pub open_container: Option<OpenContainer>,
     pub cooldowns: FxHashMap<String, i32>,
-    /// Item ids the furnace smelts (the server's `furnace_input` property set), sorted.
-    pub furnace_inputs: Vec<i32>,
+    /// Item ids the furnace, blast furnace and smoker smelt (the server's `furnace_input`,
+    /// `blast_furnace_input` and `smoker_input` property sets), sorted.
+    pub cooking_inputs: [Vec<i32>; 3],
+    /// Item ids the stonecutter cuts, sorted.
+    pub stonecutter_inputs: Vec<i32>,
     /// The number of the Curse of Binding, which keeps armour on.
     pub binding_curse: Option<i32>,
     /// The trades of the open villager or trader screen and the one selected.
@@ -184,7 +187,8 @@ impl Default for InventoryState {
             held_slot: 0,
             open_container: None,
             cooldowns: FxHashMap::default(),
-            furnace_inputs: Vec::new(),
+            cooking_inputs: Default::default(),
+            stonecutter_inputs: Vec::new(),
             binding_curse: None,
             trades: Vec::new(),
             selected_trade: None,
@@ -228,12 +232,16 @@ impl InventoryState {
 
     /// Keeps the item sets the menus' shift-click rules use from a recipe update.
     pub fn set_property_sets(&mut self, sets: &[mako_protocol::v774::containers::PropertySet]) {
-        if let Some(set) = sets
-            .iter()
-            .find(|set| set.name == "minecraft:furnace_input")
-        {
-            self.furnace_inputs = set.items.clone();
-            self.furnace_inputs.sort_unstable();
+        const NAMES: [&str; 3] = [
+            "minecraft:furnace_input",
+            "minecraft:blast_furnace_input",
+            "minecraft:smoker_input",
+        ];
+        for (inputs, name) in self.cooking_inputs.iter_mut().zip(NAMES) {
+            if let Some(set) = sets.iter().find(|set| set.name == name) {
+                inputs.clone_from(&set.items);
+                inputs.sort_unstable();
+            }
         }
     }
 

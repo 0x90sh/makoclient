@@ -1,5 +1,6 @@
-//! Which items the slots of the furnace, enchanting table, brewing stand,
-//! smithing table and loom take, and how many each holds. The client has the
+//! Which items the slots of the furnaces, enchanting table, brewing stand,
+//! smithing table, loom, cartography table, grindstone, stonecutter and beacon
+//! take, and how many each holds. The client has the
 //! fuel, brewing and smelting data built in and the smithing sets from the
 //! server's recipes, so shift-clicks and placing predict the same way as the
 //! real 1.21.11 client. The table is data (`data/machine_rules.json`, item
@@ -19,6 +20,10 @@ pub enum Machine {
     Brewing,
     Smithing,
     Loom,
+    Cartography,
+    Grindstone,
+    Stonecutter,
+    Beacon,
 }
 
 impl Machine {
@@ -29,14 +34,19 @@ impl Machine {
             Self::Brewing => "brewing",
             Self::Smithing => "smithing",
             Self::Loom => "loom",
+            Self::Cartography => "cartography",
+            Self::Grindstone => "grindstone",
+            Self::Stonecutter => "stonecutter",
+            Self::Beacon => "beacon",
         }
     }
 
     /// Slots of the machine itself, before the player's 36.
     pub fn slots(self) -> usize {
         match self {
-            Self::Furnace => 3,
-            Self::Enchanting => 2,
+            Self::Beacon => 1,
+            Self::Furnace | Self::Cartography | Self::Grindstone => 3,
+            Self::Enchanting | Self::Stonecutter => 2,
             Self::Brewing => 5,
             Self::Smithing | Self::Loom => 4,
         }
@@ -81,6 +91,10 @@ impl MachineRules {
             Machine::Brewing,
             Machine::Smithing,
             Machine::Loom,
+            Machine::Cartography,
+            Machine::Grindstone,
+            Machine::Stonecutter,
+            Machine::Beacon,
         ] {
             let mut rules = Vec::new();
             for slot in root.get(machine.key())?.as_array()? {
