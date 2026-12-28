@@ -861,7 +861,7 @@ const EQUIPMENT_BODY: u8 = 6;
 const GHAST_STAYS_STILL: u8 = 18;
 /// Entity data index and bit: a pet that has an owner.
 const PET_FLAGS: u8 = 17;
-const PET_TAMED: u8 = 0x04;
+const PET_TAMED: i8 = 0x04;
 /// A teleported vehicle walks to its new place in this many ticks.
 const TELEPORT_STEPS: u32 = 3;
 
