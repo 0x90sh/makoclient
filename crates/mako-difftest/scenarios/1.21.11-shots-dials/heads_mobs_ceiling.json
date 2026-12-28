@@ -1,0 +1,174 @@
+{
+ "creative": true,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "harness_gamma": 1.0,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @p",
+  "setworldspawn 0 4 0",
+  "time set 6000"
+ ],
+ "name": "heads_mobs_ceiling",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 40.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -12
+   ],
+   "to": [
+    12,
+    3,
+    12
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -3,
+    9,
+    -1
+   ],
+   "to": [
+    3,
+    9,
+    4
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "clear @p",
+    "setworldspawn 100 4 0",
+    "time set 6000",
+    "gamerule advance_time false"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:mannequin -1.6 4 3.2 {immovable:1b,equipment:{head:{id:\"minecraft:compass\",count:1}},Rotation:[180f,0f]}",
+    "summon minecraft:mannequin -0.2 4 3.2 {immovable:1b,equipment:{head:{id:\"minecraft:compass\",count:1}},Rotation:[150f,0f]}",
+    "summon minecraft:mannequin 1.2 4 3.2 {immovable:1b,equipment:{head:{id:\"minecraft:compass\",count:1}},Rotation:[-135f,0f]}",
+    "summon minecraft:armor_stand 2.6 4 3.2 {ShowArms:1b,NoGravity:1b,equipment:{head:{id:\"minecraft:compass\",count:1},mainhand:{id:\"minecraft:compass\",count:1}},Rotation:[180f,0f]}",
+    "summon minecraft:husk 2.4 4 -2.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:compass\",count:1},offhand:{id:\"minecraft:compass\",components:{\"minecraft:lodestone_tracker\":{target:{pos:[I;10,4,3],dimension:\"minecraft:overworld\"},tracked:0b}},count:1}},Rotation:[0f,0f]}",
+    "summon minecraft:husk 0.8 4 -2.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:compass\",count:1},offhand:{id:\"minecraft:compass\",components:{\"minecraft:lodestone_tracker\":{target:{pos:[I;10,4,3],dimension:\"minecraft:overworld\"},tracked:0b}},count:1}},Rotation:[45f,0f]}",
+    "summon minecraft:piglin_brute -0.8 4 -2.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:compass\",count:1},offhand:{id:\"minecraft:compass\",components:{\"minecraft:lodestone_tracker\":{target:{pos:[I;10,4,3],dimension:\"minecraft:overworld\"},tracked:0b}},count:1}},Rotation:[-30f,0f]}",
+    "summon minecraft:fox -2.2 4 -1.8 {NoAI:1b,Silent:1b,PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:compass\",count:1}},Rotation:[20f,0f]}",
+    "summon minecraft:item_frame -1 8 1 {Facing:0b,ItemRotation:0b,Fixed:1b,Item:{id:\"minecraft:compass\",count:1}}",
+    "summon minecraft:item_frame 0 8 1 {Facing:0b,ItemRotation:1b,Fixed:1b,Item:{id:\"minecraft:compass\",count:1}}",
+    "summon minecraft:item_frame 1 8 1 {Facing:0b,ItemRotation:2b,Fixed:1b,Item:{id:\"minecraft:compass\",count:1}}",
+    "summon minecraft:item_frame -1 8 2 {Facing:0b,ItemRotation:3b,Fixed:1b,Item:{id:\"minecraft:compass\",count:1}}",
+    "summon minecraft:item_frame 0 8 2 {Facing:0b,ItemRotation:5b,Fixed:1b,Item:{id:\"minecraft:compass\",count:1}}",
+    "summon minecraft:item_frame 1 8 2 {Facing:0b,ItemRotation:6b,Fixed:1b,Item:{id:\"minecraft:compass\",count:1}}"
+   ]
+  },
+  {
+   "tick": 85,
+   "commands": [
+    "setworldspawn 0 4 100"
+   ]
+  },
+  {
+   "tick": 139,
+   "commands": [
+    "setworldspawn -60 4 -80"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 40.0
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 20.0,
+   "screenshot": "0heads"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 50.0,
+   "screenshot": "0mobs"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -60.0,
+   "screenshot": "0up"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 40.0
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 20.0,
+   "screenshot": "1heads"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 50.0,
+   "screenshot": "1mobs"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -60.0,
+   "screenshot": "1up"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 40.0
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 20.0,
+   "screenshot": "2heads"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 50.0,
+   "screenshot": "2mobs"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -60.0,
+   "screenshot": "2up"
+  }
+ ]
+}

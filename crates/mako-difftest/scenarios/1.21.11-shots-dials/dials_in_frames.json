@@ -1,0 +1,533 @@
+{
+ "name": "dials_in_frames",
+ "creative": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -12
+   ],
+   "to": [
+    12,
+    3,
+    12
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    3
+   ],
+   "to": [
+    2,
+    7,
+    3
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    -3
+   ],
+   "to": [
+    2,
+    7,
+    -3
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -2
+   ],
+   "to": [
+    -3,
+    7,
+    2
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    3,
+    4,
+    -2
+   ],
+   "to": [
+    3,
+    7,
+    2
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -2,
+    8,
+    -2
+   ],
+   "to": [
+    2,
+    8,
+    2
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "clear @p",
+    "setworldspawn 100 4 0",
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 3,
+   "commands": [
+    "summon minecraft:item_frame -1 5 2 {Facing:2b,ItemRotation:0b,Fixed:1b,Item:{id:\"minecraft:compass\",count:1}}",
+    "summon minecraft:item_frame -1 5 -2 {Facing:3b,ItemRotation:0b,Fixed:1b,Item:{id:\"minecraft:compass\",count:1}}",
+    "summon minecraft:item_frame -2 5 -1 {Facing:5b,ItemRotation:0b,Fixed:1b,Item:{id:\"minecraft:compass\",count:1}}",
+    "summon minecraft:item_frame 2 5 -1 {Facing:4b,ItemRotation:0b,Fixed:1b,Item:{id:\"minecraft:compass\",count:1}}",
+    "summon minecraft:item_frame -1 4 -1 {Facing:1b,ItemRotation:0b,Fixed:1b,Item:{id:\"minecraft:compass\",count:1}}",
+    "summon minecraft:item_frame -1 7 1 {Facing:0b,ItemRotation:0b,Fixed:1b,Item:{id:\"minecraft:compass\",count:1}}",
+    "summon minecraft:item_frame 0 5 2 {Facing:2b,ItemRotation:0b,Fixed:1b,Item:{id:\"minecraft:clock\",count:1}}",
+    "summon minecraft:item_frame 0 5 -2 {Facing:3b,ItemRotation:0b,Fixed:1b,Item:{id:\"minecraft:clock\",count:1}}",
+    "summon minecraft:item_frame -2 5 0 {Facing:5b,ItemRotation:0b,Fixed:1b,Item:{id:\"minecraft:clock\",count:1}}",
+    "summon minecraft:item_frame 2 5 0 {Facing:4b,ItemRotation:0b,Fixed:1b,Item:{id:\"minecraft:clock\",count:1}}",
+    "summon minecraft:item_frame 0 4 -1 {Facing:1b,ItemRotation:0b,Fixed:1b,Item:{id:\"minecraft:clock\",count:1}}",
+    "summon minecraft:item_frame 0 7 1 {Facing:0b,ItemRotation:0b,Fixed:1b,Item:{id:\"minecraft:clock\",count:1}}",
+    "summon minecraft:item_frame 1 5 2 {Facing:2b,ItemRotation:0b,Fixed:1b,Item:{id:\"minecraft:compass\",components:{\"minecraft:lodestone_tracker\":{target:{pos:[I;10,4,3],dimension:\"minecraft:overworld\"},tracked:0b}},count:1}}",
+    "summon minecraft:item_frame 1 5 -2 {Facing:3b,ItemRotation:0b,Fixed:1b,Item:{id:\"minecraft:compass\",components:{\"minecraft:lodestone_tracker\":{target:{pos:[I;10,4,3],dimension:\"minecraft:overworld\"},tracked:0b}},count:1}}",
+    "summon minecraft:item_frame -2 5 1 {Facing:5b,ItemRotation:0b,Fixed:1b,Item:{id:\"minecraft:compass\",components:{\"minecraft:lodestone_tracker\":{target:{pos:[I;10,4,3],dimension:\"minecraft:overworld\"},tracked:0b}},count:1}}",
+    "summon minecraft:item_frame 2 5 1 {Facing:4b,ItemRotation:0b,Fixed:1b,Item:{id:\"minecraft:compass\",components:{\"minecraft:lodestone_tracker\":{target:{pos:[I;10,4,3],dimension:\"minecraft:overworld\"},tracked:0b}},count:1}}",
+    "summon minecraft:item_frame 1 4 -1 {Facing:1b,ItemRotation:0b,Fixed:1b,Item:{id:\"minecraft:compass\",components:{\"minecraft:lodestone_tracker\":{target:{pos:[I;10,4,3],dimension:\"minecraft:overworld\"},tracked:0b}},count:1}}",
+    "summon minecraft:item_frame 1 7 1 {Facing:0b,ItemRotation:0b,Fixed:1b,Item:{id:\"minecraft:compass\",components:{\"minecraft:lodestone_tracker\":{target:{pos:[I;10,4,3],dimension:\"minecraft:overworld\"},tracked:0b}},count:1}}",
+    "summon minecraft:item_frame -1 6 2 {Facing:2b,ItemRotation:1b,Fixed:1b,Item:{id:\"minecraft:compass\",count:1}}",
+    "summon minecraft:item_frame -1 6 -2 {Facing:3b,ItemRotation:1b,Fixed:1b,Item:{id:\"minecraft:compass\",count:1}}",
+    "summon minecraft:item_frame -2 6 -1 {Facing:5b,ItemRotation:1b,Fixed:1b,Item:{id:\"minecraft:compass\",count:1}}",
+    "summon minecraft:item_frame 2 6 -1 {Facing:4b,ItemRotation:1b,Fixed:1b,Item:{id:\"minecraft:compass\",count:1}}",
+    "summon minecraft:item_frame 0 6 2 {Facing:2b,ItemRotation:2b,Fixed:1b,Item:{id:\"minecraft:compass\",count:1}}",
+    "summon minecraft:item_frame 0 6 -2 {Facing:3b,ItemRotation:2b,Fixed:1b,Item:{id:\"minecraft:compass\",count:1}}",
+    "summon minecraft:item_frame -2 6 0 {Facing:5b,ItemRotation:2b,Fixed:1b,Item:{id:\"minecraft:compass\",count:1}}",
+    "summon minecraft:item_frame 2 6 0 {Facing:4b,ItemRotation:2b,Fixed:1b,Item:{id:\"minecraft:compass\",count:1}}",
+    "summon minecraft:item_frame 1 6 2 {Facing:2b,ItemRotation:5b,Fixed:1b,Item:{id:\"minecraft:clock\",count:1}}",
+    "summon minecraft:item_frame 1 6 -2 {Facing:3b,ItemRotation:5b,Fixed:1b,Item:{id:\"minecraft:clock\",count:1}}",
+    "summon minecraft:item_frame -2 6 1 {Facing:5b,ItemRotation:5b,Fixed:1b,Item:{id:\"minecraft:clock\",count:1}}",
+    "summon minecraft:item_frame 2 6 1 {Facing:4b,ItemRotation:5b,Fixed:1b,Item:{id:\"minecraft:clock\",count:1}}"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "setworldspawn 100 4 0",
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 95,
+   "commands": [
+    "setworldspawn 0 4 100",
+    "time set 12000"
+   ]
+  },
+  {
+   "tick": 185,
+   "commands": [
+    "setworldspawn -60 4 -80",
+    "time set 18000"
+   ]
+  },
+  {
+   "tick": 275,
+   "commands": [
+    "setworldspawn 3 4 2",
+    "time set 1000"
+   ]
+  },
+  {
+   "tick": 400,
+   "commands": [
+    "setworldspawn -100 4 0",
+    "time set 13000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -8.0
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -8.0,
+   "screenshot": "0s"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": -8.0,
+   "screenshot": "0w"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -8.0,
+   "screenshot": "0n"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": -8.0,
+   "screenshot": "0e"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 85.0,
+   "screenshot": "0d"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -85.0,
+   "screenshot": "0u"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -8.0
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -8.0,
+   "screenshot": "1s"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": -8.0,
+   "screenshot": "1w"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -8.0,
+   "screenshot": "1n"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": -8.0,
+   "screenshot": "1e"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 85.0,
+   "screenshot": "1d"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -85.0,
+   "screenshot": "1u"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -8.0
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -8.0,
+   "screenshot": "2s"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": -8.0,
+   "screenshot": "2w"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -8.0,
+   "screenshot": "2n"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": -8.0,
+   "screenshot": "2e"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 85.0,
+   "screenshot": "2d"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -85.0,
+   "screenshot": "2u"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -8.0
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -8.0,
+   "screenshot": "3s"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": -8.0,
+   "screenshot": "3w"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -8.0,
+   "screenshot": "3n"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": -8.0,
+   "screenshot": "3e"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 85.0,
+   "screenshot": "3d"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -85.0,
+   "screenshot": "3u"
+  },
+  {
+   "ticks": 39,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -8.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x00"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x01"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x02"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x03"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x04"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x05"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x06"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x07"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x08"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x09"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x10"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x11"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x12"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x13"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x14"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x15"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x16"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x17"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x18"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x19"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x20"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x21"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x22"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x23"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x24"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x25"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x26"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x27"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x28"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "x29"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "time set 6000"
+ ]
+}
