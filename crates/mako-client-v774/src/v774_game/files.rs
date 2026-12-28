@@ -23,6 +23,11 @@ impl GameFiles {
         }
     }
 
+    /// The resource packs of the assets, bottom to top.
+    pub fn packs(&self) -> Arc<[ResourcePack]> {
+        Arc::clone(&self.packs)
+    }
+
     /// What `work` makes of the jar as the game ships it. It must not ask these files again.
     pub fn plain<T>(&self, work: impl FnOnce(&mut VersionJar) -> Option<T>) -> Option<T> {
         self.with(Vec::new(), work)

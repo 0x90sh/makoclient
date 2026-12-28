@@ -375,6 +375,8 @@ pub struct DroppedItems {
     /// room, and the last with too many models.
     full: Option<u64>,
     crowded: Option<u64>,
+    /// Something left the sheet since the last search for room for a finer model.
+    room: bool,
     uploads: Vec<([u32; 2], Image)>,
     /// Scratch for the key of a block state that is not there yet.
     key: String,
@@ -396,6 +398,10 @@ pub struct Onlooker {
 /// How far behind a side the camera must be before the side is left out: the drawn view bobs
 /// around it by less.
 const SIDE_SWAY: f32 = 0.25;
+/// A model out of view for this many frames makes room for a finer one.
+const IDLE: u64 = 200;
+/// So often a finer model looks for room though nothing left the sheet.
+const SEARCH: u64 = 64;
 
 impl DroppedItems {
     /// Leaves out what `viewer` cannot see from now on, or nothing.
@@ -749,43 +755,116 @@ impl DroppedItems {
         baked.is_some_and(|baked| baked.drawable().is_some())
     }
 
-    /// Puts the textures of a model on the sheet, in place of what no longer is in view if they
-    /// find no room. What was drawn in the last frame counts as in view: it may be yet to come in
-    /// this one.
+    /// Puts the textures of a model on the sheet, as fine as there is room: first what no longer is
+    /// in view makes room, then it gets coarser itself, then the largest one in view does. What was
+    /// drawn in the last frame counts as in view: it may be yet to come in this one.
     fn show(&mut self, id: usize) {
         if self.full == Some(self.frame) && self.tiles.are_full() {
             return;
         }
-        let start = item_ring_start();
-        loop {
-            let Some(item) = &mut self.models.baked[id].item else {
-                return;
-            };
-            if item.show(&mut self.tiles, start, &mut self.uploads) || self.full == Some(self.frame)
-            {
-                return;
+        let mut times = 1;
+        while !self.place(id, times) {
+            if self.full != Some(self.frame) && self.hide_unused(1) {
+                continue;
             }
-            let items = self.models.baked.iter_mut();
-            let unused = items
-                .filter_map(|baked| baked.item.as_mut())
-                .filter(|item| item.shown && item.used + 1 < self.frame)
-                .min_by_key(|item| item.used);
-            let Some(unused) = unused else {
+            let finer = self.models.baked[id].item.as_ref();
+            if finer.is_some_and(|item| item.is_finer(times)) {
+                times *= 2;
+            } else if !self.coarsen_largest() {
                 self.full = Some(self.frame);
                 return;
-            };
-            unused.hide(&mut self.tiles);
+            }
         }
+    }
+
+    fn place(&mut self, id: usize, times: u32) -> bool {
+        let item = self.models.baked[id].item.as_mut();
+        item.is_none_or(|item| {
+            item.show(times, &mut self.tiles, item_ring_start(), &mut self.uploads)
+        })
+    }
+
+    /// Takes the model off the sheet that is out of view the longest, for more than `frames`.
+    fn hide_unused(&mut self, frames: u64) -> bool {
+        let items = self.models.baked.iter_mut();
+        let unused = items
+            .filter_map(|baked| baked.item.as_mut())
+            .filter(|item| item.shown && item.used + frames < self.frame)
+            .min_by_key(|item| item.used);
+        let Some(unused) = unused else {
+            return false;
+        };
+        unused.hide(&mut self.tiles);
+        self.room = true;
+        true
+    }
+
+    /// Shows the model with the most room in half its size, unless all are as coarse as may be.
+    fn coarsen_largest(&mut self) -> bool {
+        let models = self.models.baked.iter().enumerate();
+        let largest = models
+            .filter_map(|(id, baked)| Some((id, baked.item.as_ref()?)))
+            .filter(|(_, item)| item.shown && item.is_finer(item.times))
+            .max_by_key(|(_, item)| item.tiles())
+            .map(|(id, item)| (id, item.times * 2));
+        let Some((id, times)) = largest else {
+            return false;
+        };
+        // A new place first, so that the old one is whole again. Else a part of the old one.
+        if !self.place(id, times) {
+            if let Some(item) = &mut self.models.baked[id].item {
+                item.hide(&mut self.tiles);
+            }
+            self.place(id, times);
+        }
+        self.room = true;
+        true
+    }
+
+    /// One model a frame that is coarser than its pack has it gets finer, if there is room beside
+    /// all that is in view. No other gives way for it, so they do not take turns.
+    pub fn refine(&mut self) {
+        let search = self.room || self.frame.is_multiple_of(SEARCH);
+        if self.full == Some(self.frame) || !search {
+            return;
+        }
+        let mut waits = false;
+        for id in 0..self.models.baked.len() {
+            let Some(item) = &self.models.baked[id].item else {
+                continue;
+            };
+            if item.shown && item.times > 1 && item.used == self.frame {
+                if self.place(id, item.times / 2) {
+                    return;
+                }
+                waits = true;
+            }
+        }
+        self.room = waits && self.hide_unused(IDLE);
+    }
+
+    /// Forgets every model: the resource packs changed.
+    pub fn forget(&mut self) {
+        self.models = Models::default();
+        self.ordered.clear();
+        self.tiles = Tiles::default();
+        self.uploads.clear();
+        (self.full, self.crowded) = (None, None);
     }
 
     /// The sheet pixel where the first 16 by 16 texture of an item starts, one pixel in from its
     /// tile's corner.
     pub fn icon_origin(&self, name: &str) -> Option<(u32, u32)> {
-        let [x, y] = self.models.named(name)?.drawable()?.0.origin();
+        let [x, y] = self.models.named(name)?.drawable()?.0.icon();
         let [left, top] = cell_origin(item_ring_start());
         // The first cell is not the leftmost of its row, so a later one can lie further left.
-        let along = |start: u32, shift: f32| (start as f32 + shift) as u32 + 1;
+        let along = |start: u32, shift: f32| (start as f32 + shift) as u32;
         Some((along(left, x), along(top, y)))
+    }
+
+    /// How many texels of the sheet that texture is wide.
+    pub fn icon_span(&self, name: &str) -> Option<f32> {
+        Some(self.models.named(name)?.drawable()?.0.span())
     }
 
     pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, ([u32; 2], Image)> {
@@ -1319,6 +1398,96 @@ mod tests {
             0,
             "nothing moves in the next frame"
         );
+    }
+
+    /// An item of a resource pack whose texture is `side` texels wide.
+    fn fine(side: u32) -> HeldSprite {
+        let mut out = sprite(false);
+        let far = side as f32;
+        out.textures = Arc::from([HeldTexture {
+            name: "minecraft:item/x".into(),
+            at: [1.0; 2],
+            span: far,
+        }]);
+        out.model.quads[0].uv = [
+            [1.0, 1.0],
+            [far + 1.0, 1.0],
+            [far + 1.0; 2],
+            [1.0, far + 1.0],
+        ];
+        let size = side + 2;
+        out.atlas = Image {
+            width: size,
+            height: size,
+            rgba: vec![255; (size * size * 4) as usize],
+        };
+        out
+    }
+
+    #[test]
+    fn a_fine_pack_gets_coarser_but_no_item_goes() {
+        for side in [24, 32, 64] {
+            let mut items = DroppedItems::default();
+            let mut bake = |_: &str| Bake::done(Some(fine(side)));
+            let names: Vec<_> = (0..600).map(|n| format!("minecraft:item_{n}")).collect();
+            let frame = |items: &mut DroppedItems, bake: Baker<'_>, count: usize| {
+                items.frame += 1;
+                for name in &names[..count] {
+                    items.ensure(name, bake);
+                }
+                items.refine();
+            };
+            let spans = |items: &DroppedItems, count: usize| -> Vec<f32> {
+                let span = |name: &String| items.icon_span(name).expect("every item is there");
+                names[..count].iter().map(span).collect()
+            };
+            // A few are as fine as the pack has them.
+            frame(&mut items, &mut bake, 5);
+            assert_eq!(spans(&items, 5), [side as f32; 5], "{side}");
+            // Everything finds room, whatever it takes from the size.
+            frame(&mut items, &mut bake, names.len());
+            assert!(spans(&items, names.len()).iter().all(|span| *span >= 16.0));
+            let places: std::collections::HashSet<_> = names
+                .iter()
+                .filter_map(|name| items.icon_origin(name))
+                .collect();
+            assert_eq!(places.len(), names.len());
+            // Then nothing moves any more.
+            for _ in 0..names.len() {
+                frame(&mut items, &mut bake, names.len());
+            }
+            items.uploads.clear();
+            for _ in 0..2 * SEARCH {
+                frame(&mut items, &mut bake, names.len());
+            }
+            assert!(items.uploads.is_empty(), "{side}");
+            // Once the others are gone for a while, those that stay are fine again.
+            for _ in 0..2 * IDLE {
+                frame(&mut items, &mut bake, 5);
+            }
+            assert_eq!(spans(&items, 5), [side as f32; 5], "{side}");
+        }
+    }
+
+    #[test]
+    fn a_change_of_packs_forgets_every_model() {
+        let mut items = DroppedItems::default();
+        items.frame = 1;
+        items.ensure("minecraft:apple", &mut |_| Bake::done(Some(fine(32))));
+        items.ensure("minecraft:bread", &mut |_| Bake::Ordered);
+        items.forget();
+        assert_eq!(items.icon_origin("minecraft:apple"), None);
+        assert_eq!(items.drain_uploads().count(), 0);
+        // Both are asked for again, and the whole sheet is free.
+        let mut asked = 0;
+        for name in ["minecraft:apple", "minecraft:bread"] {
+            items.ensure(name, &mut |_| {
+                asked += 1;
+                Bake::done(Some(fine(16)))
+            });
+        }
+        assert_eq!(asked, 2);
+        assert_eq!(items.icon_span("minecraft:apple"), Some(16.0));
     }
 
     /// A server that shows ever new things neither fills the memory nor makes anything flicker,

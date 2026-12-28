@@ -1,8 +1,10 @@
 //! Where the textures of the items shown in the world lie on the entity sheet. An item's own atlas
 //! has room for 36 textures of 16 x 16 and holds one or two, so the few cells of the sheet are
-//! split into small tiles, and each item takes only the tiles its textures need.
+//! split into small tiles, and each item takes only the tiles its textures need. A resource pack may
+//! have finer textures: they lie there as fine as they are while there is room, and coarser when many
+//! are in view, but never coarser than the game's own.
 
-use mako_assets::{HELD_ATLAS, HeldSprite, Image};
+use mako_assets::{HELD_ATLAS, HeldSprite, HeldTexture, ICON, Image, fitted};
 use mako_render::v774::{CELL_SIZE, cell_origin};
 
 /// Cells of the sheet for items.
@@ -40,6 +42,8 @@ impl Block {
 pub struct Tiles([u64; ITEM_CELLS]);
 
 impl Tiles {
+    /// Single tiles come from the last cell on, larger blocks from the first one: small textures
+    /// would leave no room for a large one, though there is enough in all.
     fn take(&mut self, size: [u32; 2]) -> Option<Block> {
         let columns = ACROSS.checked_sub(size[0])?;
         let rows = ACROSS.checked_sub(size[1])?;
@@ -49,7 +53,13 @@ impl Tiles {
             size,
         };
         let corner = corner.mask();
-        for (cell, taken) in self.0.iter_mut().enumerate() {
+        for cell in 0..ITEM_CELLS {
+            let cell = if size == [1, 1] {
+                ITEM_CELLS - 1 - cell
+            } else {
+                cell
+            };
+            let taken = &mut self.0[cell];
             for y in 0..=rows {
                 for x in 0..=columns {
                     let mask = corner << (y * ACROSS + x);
@@ -77,8 +87,10 @@ impl Tiles {
 /// A part of an item's own atlas that is copied to the sheet.
 #[derive(Debug)]
 struct Part {
-    /// Where the part starts in the coordinates the quads have now.
+    /// Its first texel in the item's own atlas.
     from: [f32; 2],
+    /// Its first texel now, from the first cell for items.
+    at: [f32; 2],
     image: Image,
     block: Option<Block>,
 }
@@ -89,6 +101,12 @@ struct Part {
 pub struct Item {
     pub sprite: HeldSprite,
     parts: Vec<Part>,
+    /// The part each quad shows, and its texture coordinates in the item's own atlas.
+    home: Vec<(usize, [[f32; 2]; 4])>,
+    /// Its textures may be shown coarser: they are pictures by themselves.
+    shrinks: bool,
+    /// Its textures are shown at one part in this many of their size.
+    pub times: u32,
     pub shown: bool,
     /// The frame it was last wanted in.
     pub used: u64,
@@ -97,69 +115,104 @@ pub struct Item {
 impl Item {
     pub fn new(mut sprite: HeldSprite) -> Self {
         let parts = parts_of(&sprite);
+        let shrinks = !sprite.textures.is_empty();
         sprite.atlas = Image {
             width: 0,
             height: 0,
             rgba: Vec::new(),
         };
+        let home = sprite.model.quads.iter().map(|quad| {
+            let middle = [0, 1].map(|i| quad.uv.iter().map(|uv| uv[i]).sum::<f32>() / 4.0);
+            let holds = |part: &Part| {
+                let size = [part.image.width as f32, part.image.height as f32];
+                (0..2).all(|i| (0.0..=size[i]).contains(&(middle[i] - part.from[i])))
+            };
+            (parts.iter().position(holds).unwrap_or(0), quad.uv)
+        });
         Self {
+            home: home.collect(),
             sprite,
             parts,
+            shrinks,
+            times: 1,
             shown: false,
             used: 0,
         }
     }
 
-    /// Takes tiles for its textures and hands them over with the place on the sheet they belong
-    /// to; false when there is no room.
+    /// Whether it is finer at `times` than the game's own textures are.
+    pub fn is_finer(&self, times: u32) -> bool {
+        let finer = |part: &Part| self.side(part, times) > ICON;
+        self.shrinks && self.parts.iter().any(finer)
+    }
+
+    /// The side of a texture on the sheet. None gets coarser than the game's own.
+    fn side(&self, part: &Part, times: u32) -> u32 {
+        let side = part.image.width;
+        if self.shrinks && side > ICON {
+            (side / times).max(ICON)
+        } else {
+            side
+        }
+    }
+
+    /// How many tiles it has.
+    pub fn tiles(&self) -> u32 {
+        let blocks = self.parts.iter().filter_map(|part| part.block);
+        blocks.map(|block| block.size[0] * block.size[1]).sum()
+    }
+
+    /// Takes tiles for its textures at one part in `times` of their size, and hands them over with
+    /// the place on the sheet they belong to; false when there is no room. Then it stays as it was.
     pub fn show(
         &mut self,
+        times: u32,
         tiles: &mut Tiles,
         start: u16,
         uploads: &mut Vec<([u32; 2], Image)>,
     ) -> bool {
-        for part in &mut self.parts {
-            let size = [part.image.width, part.image.height].map(|side| side.div_ceil(TILE));
-            part.block = tiles.take(size);
-            if part.block.is_none() {
-                self.hide(tiles);
+        let sizes = self.parts.iter().map(|part| match self.side(part, times) {
+            side if side == part.image.width => [part.image.width, part.image.height],
+            side => [side; 2],
+        });
+        let sizes: Vec<[u32; 2]> = sizes.collect();
+        let mut blocks = Vec::with_capacity(self.parts.len());
+        for size in &sizes {
+            let size = size.map(|side| (side + 2 * self.frame()).div_ceil(TILE));
+            let Some(block) = tiles.take(size) else {
+                blocks.into_iter().for_each(|block| tiles.give(block));
                 return false;
-            }
+            };
+            blocks.push(block);
         }
+        self.hide(tiles);
+        let frame = self.frame();
         let first = cell_origin(start).map(|c| c as f32);
-        let moves: Vec<[f32; 6]> = self
-            .parts
-            .iter_mut()
-            .filter_map(|part| {
-                let origin = part.block?.origin(start);
-                uploads.push((origin, part.image.clone()));
-                let to = [0, 1].map(|i| origin[i] as f32 - first[i]);
-                let [x, y] = part.from;
-                let far = [x + part.image.width as f32, y + part.image.height as f32];
-                part.from = to;
-                Some([x, y, far[0], far[1], to[0] - x, to[1] - y])
-            })
-            .collect();
-        let shift = |[x, y]: [f32; 2]| {
-            moves
-                .iter()
-                .find(|part| x >= part[0] && y >= part[1] && x < part[2] && y < part[3])
-                .map_or([0.0; 2], |part| [part[4], part[5]])
-        };
-        for quad in &mut self.sprite.model.quads {
-            let [x, y] = shift([0, 1].map(|i| quad.uv.iter().map(|uv| uv[i]).sum::<f32>() / 4.0));
-            for uv in &mut quad.uv {
-                *uv = [uv[0] + x, uv[1] + y];
+        for ((part, block), size) in self.parts.iter_mut().zip(blocks).zip(&sizes) {
+            let origin = block.origin(start);
+            part.block = Some(block);
+            part.at = [0, 1].map(|i| (origin[i] + frame) as f32 - first[i]);
+            let image = fitted(&part.image, *size);
+            uploads.push((origin, if frame > 0 { framed(&image) } else { image }));
+        }
+        for (quad, (part, home)) in self.sprite.model.quads.iter_mut().zip(&self.home) {
+            if let (Some(part), Some(size)) = (self.parts.get(*part), sizes.get(*part)) {
+                let times = part.image.width as f32 / size[0] as f32;
+                let place = |i: usize, c: f32| part.at[i] + (c - part.from[i]) / times;
+                quad.uv = home.map(|uv| [place(0, uv[0]), place(1, uv[1])]);
             }
         }
-        if !self.sprite.textures.is_empty() {
-            let mut textures = self.sprite.textures.to_vec();
-            for texture in &mut textures {
-                let [x, y] = shift(texture.at);
-                texture.at = [texture.at[0] + x, texture.at[1] + y];
-            }
-            self.sprite.textures = textures.into();
+        if self.shrinks {
+            let textures = self.sprite.textures.iter().zip(&self.parts).zip(&sizes);
+            self.sprite.textures = textures
+                .map(|((texture, part), size)| HeldTexture {
+                    name: texture.name.clone(),
+                    at: part.at,
+                    span: size[0] as f32,
+                })
+                .collect();
         }
+        self.times = times;
         self.shown = true;
         true
     }
@@ -173,9 +226,25 @@ impl Item {
         self.shown = false;
     }
 
-    /// Where its first texture starts, from the first cell for items.
+    /// The width of the frame its textures need around them. Those that are one picture have it.
+    fn frame(&self) -> u32 {
+        u32::from(self.shrinks)
+    }
+
+    /// Where its first texture is, from the first cell for items.
     pub fn origin(&self) -> [f32; 2] {
-        self.parts.first().map_or([0.0; 2], |part| part.from)
+        self.parts.first().map_or([0.0; 2], |part| part.at)
+    }
+
+    /// Its first texel of the first picture of 16 by 16 or more.
+    pub fn icon(&self) -> [f32; 2] {
+        self.origin().map(|c| c + (1 - self.frame()) as f32)
+    }
+
+    /// How many texels its first texture is wide on the sheet.
+    pub fn span(&self) -> f32 {
+        let first = self.sprite.textures.first();
+        first.map_or(ICON as f32, |texture| texture.span)
     }
 }
 
@@ -184,6 +253,7 @@ impl Item {
 fn parts_of(sprite: &HeldSprite) -> Vec<Part> {
     let cut = |from: [u32; 2], size: [u32; 2]| Part {
         from: from.map(|c| c as f32),
+        at: from.map(|c| c as f32),
         image: crop(&sprite.atlas, from, size),
         block: None,
     };
@@ -191,10 +261,7 @@ fn parts_of(sprite: &HeldSprite) -> Vec<Part> {
         return sprite
             .textures
             .iter()
-            .map(|texture| {
-                let side = texture.span as u32 + 2;
-                cut(texture.at.map(|c| c as u32 - 1), [side; 2])
-            })
+            .map(|texture| cut(texture.at.map(|c| c as u32), [texture.span as u32; 2]))
             .collect();
     }
     let trident = sprite.special.as_ref().is_some_and(|s| s.kind == "trident");
@@ -206,11 +273,28 @@ fn parts_of(sprite: &HeldSprite) -> Vec<Part> {
     if reach.contains(&0.0) {
         return Vec::new();
     }
-    // One texel more: a texture is padded by one on each side.
-    vec![cut(
-        [0; 2],
-        reach.map(|c| (c.ceil() as u32 + 1).min(HELD_ATLAS)),
-    )]
+    // One texel more: such a texture is padded by one on each side, if at all.
+    let size = reach.map(|c| (c.ceil() as u32 + 1).min(HELD_ATLAS));
+    vec![cut([0; 2], size)]
+}
+
+/// The picture with its outermost texels once more around it.
+fn framed(image: &Image) -> Image {
+    let [width, height] = [image.width, image.height].map(|side| side + 2);
+    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        let y = y.saturating_sub(1).min(image.height - 1);
+        for x in 0..width {
+            let x = x.saturating_sub(1).min(image.width - 1);
+            let at = (y * image.width + x) as usize * 4;
+            rgba.extend(image.rgba.get(at..at + 4).unwrap_or(&[0; 4]));
+        }
+    }
+    Image {
+        width,
+        height,
+        rgba,
+    }
 }
 
 fn crop(image: &Image, from: [u32; 2], size: [u32; 2]) -> Image {
@@ -258,5 +342,110 @@ mod tests {
         let singles = (0..).take_while(|_| tiles.take([1, 1]).is_some()).count();
         assert_eq!(singles, ITEM_CELLS * (ACROSS * ACROSS) as usize);
         assert!(tiles.are_full());
+    }
+
+    fn item(sides: &[u32]) -> Item {
+        let cell = 66;
+        let width = cell * sides.len() as u32;
+        let texel = |x: u32, y: u32| [(x % cell) as u8, y as u8, (x / cell) as u8, 255];
+        let texels = (0..cell).flat_map(|y| (0..width).map(move |x| (x, y)));
+        let quad = |(index, side): (usize, &u32)| {
+            let [left, top] = [(index as u32 * cell + 1) as f32, 1.0];
+            let far = *side as f32;
+            mako_assets::HeldQuad {
+                corners: [[0.0; 3]; 4],
+                uv: [
+                    [left, top],
+                    [left + far, top],
+                    [left + far, top + far],
+                    [left, top + far],
+                ],
+                normal: [0.0, 0.0, 1.0],
+                tint: 255,
+            }
+        };
+        let display = mako_assets::ItemDisplay::default();
+        Item::new(HeldSprite {
+            model: mako_assets::HeldModel {
+                quads: sides.iter().enumerate().map(quad).collect(),
+                block: false,
+                frame_turned: false,
+                third_person: display,
+                first_person: display,
+                head: display,
+            },
+            special: None,
+            atlas: Image {
+                width,
+                height: cell,
+                rgba: texels.flat_map(|(x, y)| texel(x, y)).collect(),
+            },
+            textures: sides
+                .iter()
+                .enumerate()
+                .map(|(index, side)| HeldTexture {
+                    name: format!("t{index}"),
+                    at: [(index as u32 * cell + 1) as f32, 1.0],
+                    span: *side as f32,
+                })
+                .collect(),
+            first_person_left: None,
+            contexts: Box::default(),
+            stack_colour: 0,
+        })
+    }
+
+    #[test]
+    fn a_fine_texture_lies_on_the_sheet_as_fine_as_asked() {
+        let mut tiles = Tiles::default();
+        let mut item = item(&[64, 16, 24]);
+        for (times, spans, taken) in [
+            (1, [64, 16, 24], 16 + 1 + 4),
+            (2, [32, 16, 16], 4 + 1 + 1),
+            (4, [16; 3], 3),
+        ] {
+            assert_eq!(item.is_finer(times), times < 4);
+            let mut uploads = Vec::new();
+            assert!(item.show(times, &mut tiles, 0, &mut uploads));
+            assert_eq!(item.tiles(), taken);
+            assert_eq!(
+                tiles.0.iter().map(|cell| cell.count_ones()).sum::<u32>(),
+                taken
+            );
+            for (index, (at, image)) in uploads.iter().enumerate() {
+                let texture = &item.sprite.textures[index];
+                assert_eq!(texture.span, spans[index] as f32);
+                assert_eq!([image.width, image.height], [spans[index] + 2; 2]);
+                // The quad reaches from the first to the last texel of the picture in its frame.
+                let [first, _, last, _] = item.sprite.model.quads[index].uv;
+                assert_eq!(first, texture.at);
+                assert_eq!(first, at.map(|c| c as f32 + 1.0));
+                assert_eq!(last, first.map(|c| c + texture.span));
+                let texel = |x: u32, y: u32| {
+                    let at = ((y + 1) * image.width + x + 1) as usize * 4;
+                    [image.rgba[at], image.rgba[at + 1], image.rgba[at + 2]].map(u32::from)
+                };
+                let from = |c: u32| c * [64, 16, 24][index] / spans[index] + 1;
+                assert_eq!(texel(3, 5), [from(3), from(5), index as u32]);
+            }
+        }
+        item.hide(&mut tiles);
+        assert_eq!(tiles.0, [0; ITEM_CELLS]);
+    }
+
+    #[test]
+    fn small_ones_do_not_take_the_room_of_a_large_one() {
+        let mut tiles = Tiles::default();
+        for _ in 0..(ITEM_CELLS - 1) * (ACROSS * ACROSS) as usize {
+            assert!(tiles.take([1, 1]).is_some());
+        }
+        assert!(tiles.take([4, 4]).is_some());
+        // Without room an item keeps the place it has.
+        let mut item = item(&[16]);
+        assert!(item.show(1, &mut tiles, 0, &mut Vec::new()));
+        while tiles.take([1, 1]).is_some() {}
+        let before = item.origin();
+        assert!(!item.show(1, &mut tiles, 0, &mut Vec::new()));
+        assert!(item.shown && item.origin() == before);
     }
 }
