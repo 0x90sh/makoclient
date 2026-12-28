@@ -931,10 +931,10 @@ fn shape_components(items: &ItemRegistry, components: &str) -> Vec<DataComponent
         let layers = list.split('}').filter_map(|layer| {
             let pattern = quoted(layer, "pattern:")?;
             Some(BannerPatternLayer {
-                pattern: RegistryHolder::Direct(BannerPatternData {
+                pattern: RegistryHolder::Direct(Box::new(BannerPatternData {
                     asset_id: pattern,
                     translation_key: String::new(),
-                }),
+                })),
                 color: dye(&quoted(layer, "color:")?)?,
             })
         });

@@ -521,10 +521,10 @@ mod tests {
             ],
         );
         let layer = |pattern: &str, color| BannerPatternLayer {
-            pattern: RegistryHolder::Direct(BannerPatternData {
+            pattern: RegistryHolder::Direct(Box::new(BannerPatternData {
                 asset_id: format!("minecraft:{pattern}"),
                 translation_key: String::new(),
-            }),
+            })),
             color,
         };
         let look = |name: &str, added| {
