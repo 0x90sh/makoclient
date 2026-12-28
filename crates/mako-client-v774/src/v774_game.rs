@@ -458,14 +458,6 @@ pub struct PerfView {
     pub render_distance: u8,
 }
 
-/// The name a mob was given.
-fn entity_name(mob: &mako_world_v774::Entity) -> Option<&Nbt> {
-    match mob.metadata.get(&2)? {
-        EntityDataValue::OptionalComponent(name) => name.as_deref(),
-        _ => None,
-    }
-}
-
 /// Why a game hosted by the title screen wants to end.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Exit {
@@ -4407,11 +4399,7 @@ impl Game {
                 if let (Some(mob), Some(name)) = (mob, name)
                     && let Some(kind) = mount_menu(name, screen.columns)
                 {
-                    let title = entity_name(mob).cloned().unwrap_or_else(|| {
-                        let key =
-                            format!("entity.minecraft.{}", name.trim_start_matches("minecraft:"));
-                        Nbt::Compound(vec![("translate".into(), Nbt::String(key))])
-                    });
+                    let title = Self::mob_title(mob, name);
                     let inventory = &mut self.world.inventory;
                     inventory.open_mount(screen.container_id, kind, screen.entity_id, title);
                     if self.containers.open(inventory, self.chat.lang()) {
@@ -9838,6 +9826,15 @@ impl Game {
         self.recipe_book.screen_opened(book);
         self.creative = None;
         self.set_grab(false);
+    }
+
+    /// The name `mob` was given, or that of its `kind`.
+    fn mob_title(mob: &mako_world_v774::Entity, kind: &str) -> Nbt {
+        if let Some(EntityDataValue::OptionalComponent(Some(name))) = mob.metadata.get(&2) {
+            return Nbt::clone(name);
+        }
+        let key = format!("entity.minecraft.{}", kind.trim_start_matches("minecraft:"));
+        Nbt::Compound(vec![("translate".into(), Nbt::String(key))])
     }
 
     /// The inventory key: on a horse, a chest boat and the like the server is asked for theirs.
