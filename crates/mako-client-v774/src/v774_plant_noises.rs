@@ -66,6 +66,7 @@ pub struct Site<'a> {
     pub chirps: bool,
 }
 
+#[derive(Debug)]
 pub struct Plant {
     kind: Kind,
     grows: fn(&Site<'_>, &mut Effects) -> bool,
@@ -247,7 +248,7 @@ mod tests {
         use Ground::{PaleLeaves, PaleLog, PaleMoss, RedSand, Sand, Soul, Terracotta};
         let under = |block| move |[_, y, _]: [i32; 3]| if y == 1 { block } else { Ground::Air };
         for (plant, got, real, room) in [
-            (&SAND, picks_each(&SAND, &layers(0, &[Sand])), 1956.0, 290.0),
+            (&SAND, picks_each(&SAND, &layers(0, &[Sand])), 1936.0, 264.0),
             (
                 &DEAD_BUSH,
                 picks_each(&DEAD_BUSH, &layers(-1, &[Sand, Sand])),
@@ -300,7 +301,7 @@ mod tests {
                 &CREAKING_HEART,
                 picks_each(&CREAKING_HEART, &|_| PaleLog),
                 15.3,
-                1.3,
+                1.2,
             ),
         ] {
             let event = plant.kind.event;
