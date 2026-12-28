@@ -1614,7 +1614,12 @@ mod tests {
             for side in [0.0, 1.0] {
                 let mut normal = [0.0; 3];
                 normal[axis] = side * 2.0 - 1.0;
-                let corners = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]].map(|[s, t]| {
+                // Clockwise from outside, as models are read.
+                let mut round = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+                if side == 1.0 {
+                    round.reverse();
+                }
+                let corners = round.map(|[s, t]| {
                     let mut corner = [0.0; 3];
                     corner[axis] = side;
                     corner[(axis + 1) % 3] = s;
