@@ -6,6 +6,7 @@ mod crafting;
 mod doubled;
 mod drops;
 mod environment;
+mod item_data;
 mod items;
 mod joined;
 mod maps;

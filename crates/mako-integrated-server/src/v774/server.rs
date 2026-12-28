@@ -22,11 +22,12 @@ mod lids;
 
 use super::chests::ChestStore;
 use super::doubled;
+use super::item_data::{Budget, to_saved};
 use super::items::{ItemDrop, ItemEntities};
 use super::maps::MapStore;
 use super::mobs::{Attacker, MobOutput, Mobs, PlayerRef, World as MobWorld, weapon};
 use super::registries::{self, item_blocks};
-use super::save::{ItemPatch, PlayerDataV774, SaveTarget, SavedItemV774, SavedSlotV774};
+use super::save::{PlayerDataV774, SaveTarget, SavedSlotV774};
 use super::save::{SavedChunkV774, WorldTypeV774, write_player};
 use super::session::{Output, Phase, ServerConfig, Session, SleepConditions};
 use super::terrain::TerrainBlocks;
@@ -332,27 +333,17 @@ fn player_data(target: &SaveTarget, session: &Session) -> PlayerDataV774 {
     data.experience = session.experience_total();
     data.selected = i64::from(session.inventory().held_slot);
     data.recipes = session.unlocked_recipe_names();
+    let mut budget = Budget::player();
     for (menu, slot) in session.inventory().player_slots.iter().enumerate() {
-        if slot.is_empty() {
-            continue;
-        }
         let Some(player_slot) = menu_index_to_player_inventory_slot(menu) else {
             continue;
         };
-        let Ok(item_index) = u16::try_from(slot.item_id) else {
-            continue;
-        };
-        let Some(name) = target.items.name(item_index) else {
-            continue;
-        };
-        data.inventory.push(SavedSlotV774 {
-            slot: i64::from(player_slot),
-            stack: SavedItemV774 {
-                item: name.to_string(),
-                count: i64::from(slot.count),
-                patch: ItemPatch::default(),
-            },
-        });
+        if let Some(stack) = to_saved(slot, &target.items, &mut budget) {
+            data.inventory.push(SavedSlotV774 {
+                slot: i64::from(player_slot),
+                stack,
+            });
+        }
     }
     data
 }

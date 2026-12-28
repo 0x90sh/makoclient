@@ -14,8 +14,9 @@ use mako_protocol::v774::slot::Slot;
 use mako_world_v774::inventory::same_kind;
 use mako_world_v774::{BlockRegistry, BlockRenderClass, ItemRegistry, max_stack_size};
 
+use super::item_data::{Budget, from_saved, to_saved};
 use super::registries::ITEM_KIND;
-use super::save::{ItemPatch, SavedItemEntityV774, SavedItemV774};
+use super::save::SavedItemEntityV774;
 use super::server::{MAX_QUANTIZED_DELTA, quantized};
 use super::world::ServerWorld;
 
@@ -372,22 +373,14 @@ impl ItemEntities {
     pub fn restore(saved: &[SavedItemEntityV774], items: &ItemRegistry) -> Self {
         let mut entities = Self::new();
         for item in saved.iter().take(MAX_ITEMS) {
-            let Some(index) = items.index(&item.stack.item) else {
-                continue;
-            };
-            let Ok(count) = i32::try_from(item.stack.count) else {
+            let Some(stack) = from_saved(&item.stack, items) else {
                 continue;
             };
             let id = entities.allocate();
             let mut entity = ItemEntity::new(
                 id,
                 ItemDrop {
-                    stack: Slot {
-                        count,
-                        item_id: i32::from(index),
-                        added: Vec::new(),
-                        removed: Vec::new(),
-                    },
+                    stack,
                     position: item.position,
                     velocity: item.velocity,
                     pickup_delay: item.pickup_delay,
@@ -400,22 +393,16 @@ impl ItemEntities {
     }
 
     pub fn to_saved(&self, items: &ItemRegistry) -> Vec<SavedItemEntityV774> {
+        let mut budget = Budget::world();
         self.list
             .iter()
             .filter_map(|entity| {
-                let name = u16::try_from(entity.stack.item_id)
-                    .ok()
-                    .and_then(|id| items.name(id))?;
                 Some(SavedItemEntityV774 {
                     position: entity.position,
                     velocity: entity.velocity,
                     age: entity.age,
                     pickup_delay: entity.pickup_delay,
-                    stack: SavedItemV774 {
-                        item: name.to_string(),
-                        count: i64::from(entity.stack.count),
-                        patch: ItemPatch::default(),
-                    },
+                    stack: to_saved(&entity.stack, items, &mut budget)?,
                 })
             })
             .collect()
