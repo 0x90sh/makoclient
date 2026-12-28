@@ -70,7 +70,7 @@ jobs:
           pactl load-module module-null-sink sink_name=first sink_properties=device.description=FirstSink
           pactl load-module module-null-sink sink_name=second sink_properties=device.description=SecondSink
           # Named as the game's sound library names devices on Windows, and one name twice.
-          pactl load-module module-null-sink sink_name=third sink_properties='device.description="OpenAL Soft on Speakers (Third Sink)"'
+          pactl load-module module-null-sink sink_name=third sink_properties="'device.description=\"OpenAL Soft on Speakers (Third Sink)\"'"
           pactl load-module module-null-sink sink_name=fourth sink_properties=device.description=FirstSink
           pactl set-default-sink first
           pactl list short sinks
