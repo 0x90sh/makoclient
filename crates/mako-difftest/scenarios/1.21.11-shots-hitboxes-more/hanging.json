@@ -1,0 +1,110 @@
+{
+ "name": "hanging",
+ "record_model": false,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 6.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -6
+   ],
+   "to": [
+    10,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    8
+   ],
+   "to": [
+    6,
+    8,
+    8
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "fill -6 4 7 -3 7 7 stone"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:end_crystal 4.5 4 6",
+    "summon minecraft:end_crystal 1.5 4 6 {ShowBottom:0b}",
+    "summon minecraft:end_crystal -1.5 4 6 {beam_target:[I;-1,9,9]}",
+    "summon minecraft:item_frame -3 5 6 {Facing:2b,Item:{id:\"minecraft:diamond\",count:1}}",
+    "summon minecraft:glow_item_frame -4 5 6 {Facing:2b}",
+    "summon minecraft:painting -5 5 6 {facing:2,variant:\"minecraft:kebab\"}"
+   ]
+  },
+  {
+   "tick": 35,
+   "ui": {
+    "press": [
+     292,
+     66
+    ],
+    "lift": [
+     66,
+     292
+    ]
+   }
+  },
+  {
+   "tick": 55,
+   "ui": {
+    "press": [
+     292,
+     66
+    ],
+    "lift": [
+     66,
+     292
+    ]
+   }
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p",
+  "gamerule reduced_debug_info false",
+  "fill -6 4 7 -3 7 7 air"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "off"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "on"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}
