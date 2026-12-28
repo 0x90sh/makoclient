@@ -11,6 +11,7 @@ mod dig_table;
 pub mod dropped;
 pub mod entity_use;
 pub mod falling;
+mod fire;
 pub mod hurt;
 pub mod interact;
 pub mod item_use;
@@ -47,6 +48,7 @@ pub use dig::{DigBlock, DigState, destroy_progress};
 pub use dropped::{Collector, Dropped, LooseState, Orb};
 pub use entity_use::{EntityUse, EntityUseState, Viewer, held_item_key};
 pub use falling::{Falling, FallingState};
+pub use fire::lit_fire;
 pub use interact::{InteractionPacket, Interactor, MAIN_HAND, OFF_HAND};
 pub use item_use::{
     ItemCooldowns, ItemUser, TRIDENT_MIN_HOLD_TICKS, UseAction, UseContext, UseEffects, UseKey,
@@ -69,7 +71,7 @@ pub use raycast::{
     BlockHit, Direction, raycast_block, raycast_block_in, raycast_pick_block, raycast_pick_block_in,
 };
 pub use shot::{Shot, ShotKind, ShotPose};
-pub use still_water::{floats, raycast_still_water};
+pub use still_water::{floats, raycast_source, raycast_still_water};
 pub use support::{Spot, is_covered, is_full_of_water, is_solid, is_sturdy, is_wet};
 pub use vehicle::{
     Boat, BoatStatus, Glide, PLAYER_RIDING_OFFSET, boat_seat, boat_seat_position, clamp_to_boat,

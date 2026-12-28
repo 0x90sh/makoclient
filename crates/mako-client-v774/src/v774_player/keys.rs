@@ -244,6 +244,10 @@ impl LocalPlayer {
         out.push(Outgoing::Interact(InteractionPacket::Action(
             self.item_user.release(),
         )));
+        if self.active_use().spyglass {
+            self.click_sounds
+                .push(v774_click_sounds::lowered(self.player.position));
+        }
         let wet = UseContext {
             wet: self.is_wet(),
             ..UseContext::default()
@@ -294,6 +298,19 @@ impl LocalPlayer {
         *hand = left.clone();
         if let Some((_, stack)) = self.spent.last_mut() {
             *stack = left;
+        }
+    }
+
+    /// A filled bottle can be drunk from by the next click of the same tick (`twice_bottle`).
+    pub(super) fn read_use(&mut self, world: &impl CollisionWorld, offhand: bool) {
+        let Some(view) = world.dig_world() else {
+            return;
+        };
+        let lookups = &view.world.registries;
+        if offhand {
+            self.offhand_use = self.dig_data.held_use(&self.offhand, lookups);
+        } else {
+            self.held_use = self.dig_data.held_use(&self.held, lookups);
         }
     }
 

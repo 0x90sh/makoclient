@@ -10,6 +10,7 @@ use mako_world_v774::block_sounds::{self, BlockSound, Role};
 use mako_world_v774::{BlockRegistry, BlockState, SoundEventRegistry};
 
 use crate::v774_block_noises::Noise;
+use crate::v774_click_sounds::{ClickSound, Event, Manner};
 use crate::v774_game::VERSION_ID;
 
 /// Sounds playing at once, as the real client counts them on its debug screen (`180/247`, run
@@ -423,6 +424,37 @@ impl Sounds {
     /// The tap of continued mining.
     pub fn on_block_hit(&self, registry: &BlockRegistry, state: BlockState, at: [i32; 3]) {
         self.block_role(registry, state, Role::Hit, at);
+    }
+
+    /// What a click of the own player sounds like.
+    pub fn play_click(&mut self, sound: &ClickSound) {
+        let (volume, pitch) = match sound.manner {
+            Manner::Plain {
+                volume,
+                pitch: [least, most],
+            } => (volume, least + self.roll() * (most - least)),
+            Manner::Eat => (
+                eat_volume(self.roll()),
+                spread_pitch(self.roll(), self.roll()),
+            ),
+            Manner::Drink => (DRINK_VOLUME, drink_pitch(self.roll())),
+        };
+        let resolved = match &sound.event {
+            Event::Named(name) => Some((&**name, None)),
+            Event::Holder(holder) => self.resolve(holder),
+        };
+        let Some((event, range)) = resolved else {
+            return;
+        };
+        self.play(PlayRequest {
+            event: event.to_string(),
+            at: Some(sound.at),
+            volume,
+            pitch,
+            category: Some(sound.category),
+            seed: None,
+            range,
+        });
     }
 
     /// A sound a block near the player makes by itself.

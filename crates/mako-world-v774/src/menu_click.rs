@@ -11,7 +11,7 @@
 
 use mako_protocol::v774::slot::{DataComponent, Slot};
 
-use crate::bundle;
+use crate::bundle::{self, BundleSound};
 use crate::inventory::{InventoryState, same_kind, stack_limit};
 use crate::machine_rules::{Machine, MachineRules};
 use crate::menu_results::{AnvilName, Repair, Rules};
@@ -471,6 +471,14 @@ fn cooked_in(inventory: &InventoryState) -> Vec<i32> {
     inventory.cooking_inputs[index].clone()
 }
 
+fn insert_sound(moved: bool) -> BundleSound {
+    if moved {
+        BundleSound::Insert
+    } else {
+        BundleSound::InsertFail
+    }
+}
+
 /// A copy of the open menu that a click is played out on.
 pub struct MenuCopy<'a> {
     pub layout: Layout,
@@ -503,6 +511,7 @@ pub struct MenuCopy<'a> {
     units: Option<i32>,
     /// The menu's first number: the levels an anvil asks for, the pattern chosen in a loom.
     number: i16,
+    bundle_sound: Option<BundleSound>,
 }
 
 impl<'a> MenuCopy<'a> {
@@ -564,6 +573,7 @@ impl<'a> MenuCopy<'a> {
             } else {
                 0
             }),
+            bundle_sound: None,
         };
         // The real client works out itself what a trade gives.
         menu.update_sell_item();
@@ -615,6 +625,7 @@ impl<'a> MenuCopy<'a> {
         {
             open.properties.insert(0, self.number);
         }
+        inventory.bundle_sound = self.bundle_sound.take();
         changed
     }
 
@@ -968,7 +979,8 @@ impl<'a> MenuCopy<'a> {
         let held_empty = self.slots[menu].is_empty();
         if bundle::is_bundle(items, &self.cursor) {
             if primary && !held_empty {
-                bundle::insert(items, &mut self.cursor, &mut self.slots[menu]);
+                let moved = bundle::insert(items, &mut self.cursor, &mut self.slots[menu]);
+                self.bundle_sound = Some(insert_sound(moved));
                 return true;
             }
             if !primary && held_empty {
@@ -977,6 +989,7 @@ impl<'a> MenuCopy<'a> {
                     let count = taken.count;
                     taken = self.insert(menu, taken, count);
                     bundle::insert(items, &mut cursor, &mut taken);
+                    self.bundle_sound = Some(BundleSound::Remove);
                 }
                 self.cursor = cursor;
                 return true;
@@ -984,7 +997,8 @@ impl<'a> MenuCopy<'a> {
         }
         if bundle::is_bundle(items, &self.slots[menu]) {
             if primary && !self.cursor.is_empty() {
-                bundle::insert(items, &mut self.slots[menu], &mut self.cursor);
+                let moved = bundle::insert(items, &mut self.slots[menu], &mut self.cursor);
+                self.bundle_sound = Some(insert_sound(moved));
                 return true;
             }
             if !primary && self.cursor.is_empty() {
@@ -994,6 +1008,7 @@ impl<'a> MenuCopy<'a> {
                     .map(|(_, index)| index);
                 if let Some(taken) = bundle::remove(&mut self.slots[menu], selected) {
                     self.cursor = taken;
+                    self.bundle_sound = Some(BundleSound::Remove);
                 }
                 return true;
             }
