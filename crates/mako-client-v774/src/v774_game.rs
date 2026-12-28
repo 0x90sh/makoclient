@@ -8039,6 +8039,8 @@ impl Game {
                     world: &self.world,
                     lang: self.chat.lang(),
                     heads: &self.server_hud.heads,
+                    faces: self.singleplayer
+                        || (self.net.as_ref()).is_none_or(|net| net.sender.is_encrypted()),
                 };
                 let entities = &mut self.entities;
                 let style = self.ui_style.tab;

@@ -256,9 +256,15 @@ pub struct PlaySender {
     codec: FrameCodec,
     chat: SharedChat,
     tap: Option<RecordSink>,
+    encrypted: bool,
 }
 
 impl PlaySender {
+    /// Whether the server had the connection encrypted at login.
+    pub fn is_encrypted(&self) -> bool {
+        self.encrypted
+    }
+
     /// Sends a packet of the play state; in configuration state it is dropped, as the real client
     /// has no world then to send it for.
     pub fn send<P: Packet>(&self, packet: &P) -> Result<()> {
@@ -849,6 +855,7 @@ impl PlaySession {
             codec: self.session.io.codec,
             chat: self.chat.clone(),
             tap: self.recorder.as_ref().map(Recorder::sink),
+            encrypted: self.session.io.reader.is_encrypted(),
         }
     }
 
