@@ -1492,8 +1492,8 @@ impl ChatOverlay {
         self.push_now(spans, false, now);
     }
 
-    /// The line that says the own world is open to the network (real frame `lan_start-started`).
-    /// That a click copies the port is as in the line of `/seed`.
+    /// The line that says the own world is open to the network (real frames `lan_start-started` and, with the
+    /// tooltip over the port, `lan_chat-over_port`). The tooltip says that a click copies the port.
     pub fn world_opened(&mut self, port: u16, now: Instant) {
         let port = port.to_string();
         let translated = |key: &str, english: &'static str| {

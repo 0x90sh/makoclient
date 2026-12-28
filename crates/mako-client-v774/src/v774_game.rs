@@ -11103,10 +11103,11 @@ impl Game {
                 ));
             }
             PauseAction::OpenToLan(guests, port) => {
+                // The picture tool has no server of its own.
+                let pictures = self.in_harness();
                 let opened = match &mut self.hosted {
                     Some(hosted) => hosted.open_to_lan(&self.player.name, guests, port),
-                    // The picture tool has no server of its own.
-                    None if self.in_harness() => Ok(()),
+                    None if pictures => Ok(()),
                     None => return,
                 };
                 match opened {
