@@ -1,14 +1,22 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::{Column, ColumnPos, SECTIONS_PER_COLUMN};
+use crate::{BlockState, Column, ColumnPos, SECTIONS_PER_COLUMN};
 
 const FIRST_SIDE: usize = 8;
 const MAX_SIDE: usize = 256;
+
+/// Whether blocks of this kind do something on a random tick: grass, saplings, leaves, crops, farmland, cactus
+/// and sugar cane.
+pub fn takes_random_ticks(state: BlockState) -> bool {
+    matches!(state.id(), 2 | 6 | 18 | 59 | 60 | 81 | 83 | 141 | 142 | 161)
+}
 
 #[derive(Debug)]
 pub(crate) struct Loaded {
     pub(crate) pos: ColumnPos,
     pub(crate) revision: u32,
+    /// One bit per section that can hold such a block. A bit may stay when the last one is gone.
+    pub(crate) ticking: u16,
     pub(crate) column: Column,
     /// Per section, the kinds of cells (inside, or at which faces) a running relight has
     /// already reported as dirty. All zero between relights.
@@ -64,6 +72,10 @@ impl Columns {
         self.loaded_mut(pos).map(|loaded| &mut loaded.column)
     }
 
+    pub(crate) fn len(&self) -> usize {
+        self.order.len()
+    }
+
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&ColumnPos, &Column)> {
         self.order
             .iter()
@@ -80,8 +92,15 @@ impl Columns {
 
     pub(crate) fn insert(&mut self, pos: ColumnPos, revision: u32, column: Column) {
         self.order.insert(pos);
+        let ticking = (0..).zip(&column.sections).fold(0, |mask, (y, section)| {
+            let ticks = section
+                .as_ref()
+                .is_some_and(|section| section.may_contain(takes_random_ticks));
+            mask | u16::from(ticks) << y
+        });
         if let Some(loaded) = self.loaded_mut(pos) {
             loaded.revision = revision;
+            loaded.ticking = ticking;
             loaded.column = column;
             return;
         }
@@ -97,6 +116,7 @@ impl Columns {
         self.store(Box::new(Loaded {
             pos,
             revision,
+            ticking,
             column,
             noted: [0; SECTIONS_PER_COLUMN],
         }));

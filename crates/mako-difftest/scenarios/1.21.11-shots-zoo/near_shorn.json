@@ -1,0 +1,71 @@
+{
+ "name": "near_shorn",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:sheep -5.20 4.0 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,Color:0b,Sheared:1b}",
+    "summon minecraft:sheep -3.30 4.0 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,Color:1b,Sheared:1b}",
+    "summon minecraft:sheep -1.40 4.0 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,Color:3b,Sheared:1b}",
+    "summon minecraft:sheep 0.50 4.0 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,Color:4b,Sheared:1b}",
+    "summon minecraft:sheep 2.40 4.0 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,Color:14b,Sheared:1b}",
+    "summon minecraft:sheep 4.30 4.0 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,Color:15b,Sheared:1b}",
+    "summon minecraft:sheep 6.20 4.0 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,Color:0b,Age:-24000}",
+    "summon minecraft:sheep -5.20 5.1 5.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,Color:2b,Age:-24000}",
+    "summon minecraft:sheep -3.30 5.1 5.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,Color:4b,Age:-24000}",
+    "summon minecraft:sheep -1.40 5.1 5.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,Color:11b,Age:-24000}",
+    "summon minecraft:sheep 0.50 5.1 5.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,Color:14b,Age:-24000}",
+    "summon minecraft:sheep 2.40 5.1 5.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,Color:14b,Sheared:1b,Age:-24000}",
+    "summon minecraft:sheep 4.30 5.1 5.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,CustomName:\"jeb_\"}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

@@ -395,7 +395,8 @@ impl Reach {
 }
 
 impl Occlusion {
-    pub fn record(&mut self, pos: SectionPos, conn: Connectivity) {
+    /// `true` when that is new.
+    pub fn record(&mut self, pos: SectionPos, conn: Connectivity) -> bool {
         let before = self.bounds;
         let (lo, hi) = self
             .bounds
@@ -413,6 +414,7 @@ impl Occlusion {
         if grown || changed {
             self.version += 1;
         }
+        grown || changed
     }
 
     pub fn forget(&mut self, pos: SectionPos) {

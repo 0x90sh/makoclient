@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 use crate::v774_locator::{Locator, LocatorView};
 use mako_assets::{Image, VersionJar, decode_png};
-use mako_protocol::v774::slot::{BannerPatternLayer, DataComponent, RegistryHolder, Slot};
+use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::{Renderer, Ui, Weight, rgb, rgba};
 use mako_world_v774::{InventoryState, ItemRegistry, PLAYER_MENU_SLOTS, RegistryLookups};
 
@@ -151,6 +151,9 @@ pub trait IconSource {
     /// The icon atlas slot of an item by its full name.
     fn icon(&mut self, name: &str) -> Option<u16>;
 
+    /// The next icon is the one of this slot of a window (0 the player's, -1 the cursor).
+    fn at(&mut self, _window: i32, _slot: usize) {}
+
     /// How much of a cooldown group's cooldown is left, from 1 to 0.
     fn cooldown(&self, _group: &str) -> f32 {
         0.0
@@ -222,7 +225,8 @@ pub fn slot_icon(
     if slot.is_empty() {
         return SlotIcon::EMPTY;
     }
-    let mut icon = banner_slot_icon(slot, lookups, resolve)
+    let mut icon = look_slot_icon(slot, lookups, resolve)
+        .or_else(|| special_slot_icon(slot, lookups, resolve))
         .or_else(|| head_slot_icon(slot, lookups, resolve))
         .or_else(|| lodestone_slot_icon(slot, lookups, resolve))
         .or_else(|| coloured_slot_icon(slot, lookups, resolve))
@@ -265,6 +269,21 @@ pub fn glints(slot: &Slot, lookups: &RegistryLookups) -> bool {
                     | "minecraft:written_book"
             )
         )
+    })
+}
+
+/// A stack that shows another model than its item's, chosen by the server or a resource pack.
+fn look_slot_icon(
+    slot: &Slot,
+    lookups: &RegistryLookups,
+    resolve: IconResolver,
+) -> Option<SlotIcon> {
+    let look = crate::v774_item_looks::look(slot, lookups, mako_assets::Place::Gui)?;
+    Some(SlotIcon {
+        rgb: color_of(look.as_bytes()),
+        count: slot.count,
+        slot: resolve.icon(&look),
+        ..SlotIcon::EMPTY
     })
 }
 
@@ -350,7 +369,7 @@ fn keyed_icon(
     resolve: IconResolver,
 ) -> SlotIcon {
     use std::fmt::Write;
-    let found = BANNER_KEY.with(|key| {
+    let found = ICON_KEY.with(|key| {
         let mut key = key.borrow_mut();
         key.clear();
         key.push_str(name);
@@ -391,46 +410,23 @@ fn coloured_slot_icon(
 }
 
 thread_local! {
-    static BANNER_KEY: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    static ICON_KEY: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
 }
 
-/// A banner is asked for as `minecraft:red_banner|pattern:dye,...` (the
-/// layers' names and dye ids), so the icon shows its flag. The key is built in a reused buffer.
-fn banner_slot_icon(
+/// A banner or shield with patterns, a pot with sherds or a statue in a pose: its icon has what the
+/// stack changes behind the item's name.
+fn special_slot_icon(
     slot: &Slot,
     lookups: &RegistryLookups,
     resolve: IconResolver,
 ) -> Option<SlotIcon> {
-    use std::fmt::Write;
-    let layers: &[BannerPatternLayer] = slot
-        .added
-        .iter()
-        .find_map(|c| match c {
-            DataComponent::BannerPatterns(layers) => Some(layers.as_slice()),
-            _ => None,
-        })
-        .unwrap_or(&[]);
     let name = lookups.item_name(slot.item_id)?;
-    if !name.ends_with("_banner") {
-        return None;
-    }
-    let found = BANNER_KEY.with(|key| {
+    let found = ICON_KEY.with(|key| {
         let mut key = key.borrow_mut();
         key.clear();
         key.push_str(name);
-        key.push('|');
-        for (index, layer) in layers.iter().enumerate() {
-            let pattern = match &layer.pattern {
-                RegistryHolder::Registry(id) => lookups.name("minecraft:banner_pattern", *id),
-                RegistryHolder::Direct(data) => Some(data.asset_id.as_str()),
-            }?;
-            if index > 0 {
-                key.push(',');
-            }
-            let pattern = pattern.strip_prefix("minecraft:").unwrap_or(pattern);
-            let _ = write!(key, "{pattern}:{}", layer.color);
-        }
-        Some(resolve.icon(&key))
+        crate::v774_special_items::write_state(name, slot, lookups, &mut key)
+            .then(|| resolve.icon(&key))
     })?;
     Some(SlotIcon {
         rgb: color_of(name.as_bytes()),
@@ -463,7 +459,7 @@ fn lodestone_slot_icon(
         let at = target.block_pos();
         (target.dimension.as_str(), at.x, at.z)
     });
-    let found = BANNER_KEY.with(|key| {
+    let found = ICON_KEY.with(|key| {
         let mut key = key.borrow_mut();
         key.clear();
         key.push_str(name);
@@ -487,7 +483,9 @@ pub fn menu_icons(
     resolve: IconResolver,
 ) -> [SlotIcon; PLAYER_MENU_SLOTS] {
     let mut icons = [SlotIcon::EMPTY; PLAYER_MENU_SLOTS];
-    for (icon, slot) in icons.iter_mut().zip(&inventory.player_slots) {
+    let slots = icons.iter_mut().zip(&inventory.player_slots);
+    for (menu, (icon, slot)) in slots.enumerate() {
+        resolve.at(0, menu);
         *icon = slot_icon(slot, lookups, items, resolve);
     }
     icons
@@ -660,7 +658,7 @@ pub struct Backdrop<'a> {
     pub textures: Option<&'a ContainerTextures>,
     pub language: Option<&'a HashMap<String, String>>,
     /// The title the server gave the open crafting table.
-    pub title: Option<&'a str>,
+    pub title: Option<&'a [FlatSpan]>,
 }
 
 impl Backdrop<'_> {
@@ -1507,8 +1505,8 @@ pub fn selection_rect(width: f32, height: f32, slot: i16) -> (f32, f32) {
 
 pub fn crosshair_pos(width: f32, height: f32) -> (f32, f32) {
     (
-        ((width - CROSSHAIR_SIZE) / 2.0).floor(),
-        ((height - CROSSHAIR_SIZE) / 2.0).floor(),
+        ((width.ceil() - CROSSHAIR_SIZE) / 2.0).floor(),
+        ((height.ceil() - CROSSHAIR_SIZE) / 2.0).floor(),
     )
 }
 
@@ -2267,6 +2265,8 @@ impl Hud {
 mod tests {
     use mako_protocol::v774::play::clientbound::SetHealth;
 
+    use mako_protocol::v774::slot::{BannerPatternLayer, RegistryHolder};
+
     use super::*;
 
     const WIDTH: f32 = 427.0;
@@ -2532,6 +2532,7 @@ mod tests {
         assert_eq!(crosshair_pos(WIDTH, HEIGHT), (206.0, 112.0));
         assert_eq!(crosshair_pos(320.0, 240.0), (152.0, 112.0));
         assert_eq!(crosshair_pos(854.0, 480.0), (419.0, 232.0));
+        assert_eq!(crosshair_pos(1280.0 / 3.0, 320.0), (206.0, 152.0));
     }
 
     #[test]
@@ -3263,14 +3264,14 @@ mod tests {
         };
         let icon = slot_icon(&banner, &lookups, &items, &mut resolve);
         assert_eq!(icon.slot, Some(3));
-        // A plain banner asks for its bare flag.
+        // A plain banner asks for the item.
         banner.added.clear();
         let _ = slot_icon(&banner, &lookups, &items, &mut resolve);
         assert_eq!(
             *asked.borrow(),
             [
-                "minecraft:red_banner|stripe_top:11",
-                "minecraft:red_banner|"
+                "minecraft:red_banner|banner::stripe_top.11,",
+                "minecraft:red_banner"
             ]
         );
     }
