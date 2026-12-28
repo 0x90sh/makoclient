@@ -24,8 +24,9 @@ use mako_protocol::v774::slot::{DataComponent, HolderSet, Slot};
 use mako_render::{BookAnim, Renderer, ScreenBookFace, Ui, Weight, gui_book_faces, rgb, rgba};
 use mako_world_v774::inventory::stack_limit;
 use mako_world_v774::lectern_ui;
-use mako_world_v774::menu_click::{Layout, MODE_CLONE, MODE_THROW};
+use mako_world_v774::menu_click::{Layout, MODE_CLONE, MODE_SWAP, MODE_THROW, MenuCopy};
 use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, NO_SLOT, build_click, hashed_slot};
+use mako_world_v774::menu_results::{AnvilName, Rules, banner_layers};
 use mako_world_v774::menus::{MOUNT_SLOTS, MountBody};
 use mako_world_v774::merchant_ui::{BUTTON_HEIGHT, BUTTON_Y, TradeList, VISIBLE};
 use mako_world_v774::{InventoryState, ItemRegistry, MenuKind, RegistryLookups, ReportNames};
@@ -70,9 +71,6 @@ pub const LOOM_VISIBLE: usize = LOOM_COLUMNS * LOOM_ROWS;
 /// The flags the loom shows at once: the visible patterns and the banner preview.
 pub const LOOM_FLAG_CELLS: usize = LOOM_VISIBLE + 1;
 const LOOM_TRACK: f32 = 41.0;
-const BANNER_PATTERNS: &str = "minecraft:banner_pattern";
-/// A banner takes at most this many pattern layers.
-const MAX_BANNER_LAYERS: usize = 6;
 const BUBBLES: [u32; 7] = [29, 24, 20, 16, 11, 6, 0];
 const BEACON_PAYMENT: [(&str, f32); 5] = [
     ("minecraft:netherite_ingot", 20.0),
@@ -1364,9 +1362,9 @@ fn slot_at(kind: MenuKind, frame: &Frame, point: (f32, f32)) -> Option<usize> {
 }
 
 /// Whether a menu click throws a stack out, which the client announces with a
-/// swing before the click.
+/// swing before the click. A stack that may not be taken stays, without a swing.
 pub fn swings(click: &ContainerClick) -> bool {
-    click.mode == MODE_THROW && click.slot >= 0
+    click.mode == MODE_THROW && click.slot >= 0 && !click.changed_slots.is_empty()
         || click.mode == MODE_PICKUP && click.slot == OUTSIDE && matches!(click.button, 0 | 1)
 }
 
@@ -1455,8 +1453,12 @@ pub struct ContainerScreen {
     default_name: String,
     /// The extra mouse button that went down with a stack on the cursor.
     extra_held: Option<i8>,
+    /// A slot of the crafter that the last click turned off or on.
+    toggled: Option<ContainerSlotStateChanged>,
     name_focused: bool,
     anvil_input: Option<Slot>,
+    /// The last name this anvil told the server.
+    sent_name: Option<String>,
     anvil_cost: NumberText,
     enchant_costs: [NumberText; 3],
     enchant_names: GalacticNames,
@@ -1601,8 +1603,10 @@ impl ContainerScreen {
             name: Field::new(MAX_NAME_CHARS),
             default_name: String::new(),
             extra_held: None,
+            toggled: None,
             name_focused: false,
             anvil_input: None,
+            sent_name: None,
             anvil_cost: NumberText::default(),
             enchant_costs: Default::default(),
             enchant_names: Default::default(),
@@ -1652,16 +1656,31 @@ impl ContainerScreen {
         ops: Vec<ClickOp>,
     ) -> Vec<ContainerClick> {
         let layout = Layout::of(inventory);
+        for op in &ops {
+            self.toggle_slot(inventory, op);
+        }
         let lookups = &self.lookups;
         let curse = lookups.id("minecraft:enchantment", "minecraft:binding_curse");
         inventory.binding_curse = curse.and_then(|id| i32::try_from(id).ok());
         ops.iter()
-            .map(|op| {
-                build_click(inventory, items, layout, op, &|slot| {
-                    hashed_slot(slot, lookups)
-                })
-            })
+            .map(|op| build_click(inventory, items, lookups, layout, op))
             .collect()
+    }
+
+    /// Changes the open menu without a click of a slot, and what it gives with it.
+    fn play_out(
+        &self,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+        change: impl FnOnce(&mut MenuCopy),
+    ) {
+        let Some(layout) = Layout::of(inventory) else {
+            return;
+        };
+        let mut menu = MenuCopy::of(inventory, layout, items, &self.lookups);
+        let before = menu.slots.clone();
+        change(&mut menu);
+        menu.commit(inventory, &before);
     }
 
     fn is_double_click(&mut self, slot: i16, button: i8) -> bool {
@@ -1923,10 +1942,10 @@ impl ContainerScreen {
 
     /// Follows the menu after a content or slot packet: the anvil name field
     /// takes the new item's name (and tells the server), the stonecutter
-    /// lists the recipes of its input.
+    /// lists the recipes of its input. Also after an own click.
     pub fn sync(
         &mut self,
-        inventory: &InventoryState,
+        inventory: &mut InventoryState,
         lookups: &RegistryLookups,
         items: &ItemRegistry,
         language: &HashMap<String, String>,
@@ -1935,11 +1954,17 @@ impl ContainerScreen {
             return None;
         }
         let (_, kind) = self.open?;
+        if inventory.result_open {
+            self.play_out(inventory, items, |_| {});
+        }
         let first = inventory.menu_slot(0).cloned().unwrap_or_default();
         match kind {
             MenuKind::Anvil => {
                 if self.anvil_input.as_ref() == Some(&first) {
                     return None;
+                }
+                if self.anvil_input.is_none() {
+                    self.sent_name = None;
                 }
                 self.anvil_input = Some(first.clone());
                 if first.is_empty() {
@@ -1953,7 +1978,7 @@ impl ContainerScreen {
                     custom_name(&first, language).unwrap_or_else(|| self.default_name.clone());
                 self.name.set(&name);
                 self.name_focused = true;
-                Some(self.rename())
+                self.rename()
             }
             MenuKind::Lectern => {
                 let page = Self::property(inventory, 0).max(0) as usize;
@@ -1968,6 +1993,9 @@ impl ContainerScreen {
                 let input = (!first.is_empty()).then_some(first.item_id);
                 if input != self.stonecutter_input {
                     self.stonecutter_input = input;
+                    if let Some(open) = &mut inventory.open_container {
+                        open.properties.insert(0, -1);
+                    }
                     self.refresh_stonecutter(lookups);
                 }
                 None
@@ -1983,7 +2011,7 @@ impl ContainerScreen {
                 let key = (id(0), layers, id(1), id(2));
                 if self.loom_key != Some(key) {
                     self.loom_key = Some(key);
-                    self.refresh_loom(inventory, lookups);
+                    self.refresh_loom(inventory, items, lookups);
                 }
                 None
             }
@@ -1991,7 +2019,31 @@ impl ContainerScreen {
         }
     }
 
-    fn rename(&self) -> ContainerPacket {
+    /// What the name field makes of the item in the anvil, played out there.
+    fn renamed(
+        &self,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+        language: &HashMap<String, String>,
+    ) {
+        let text = self.name.text();
+        let named = self
+            .anvil_input
+            .as_ref()
+            .and_then(|slot| custom_name(slot, language));
+        let name = if text.trim().is_empty() {
+            AnvilName::Remove
+        } else if named.as_deref().unwrap_or(&self.default_name) == text {
+            AnvilName::Keep
+        } else {
+            AnvilName::Give(text.to_owned())
+        };
+        self.play_out(inventory, items, |menu| menu.rename(name));
+    }
+
+    /// The packet for a new name. The same name again, also of the next item, is not sent
+    /// (`1.21.11-menu-results`, `a5` to `aa`).
+    fn rename(&mut self) -> Option<ContainerPacket> {
         let renamed = self.anvil_input.as_ref().is_some_and(|slot| {
             slot.added
                 .iter()
@@ -2002,7 +2054,11 @@ impl ContainerScreen {
         } else {
             self.name.text().to_owned()
         };
-        ContainerPacket::Rename(NameItem { name })
+        if self.sent_name.as_ref() == Some(&name) {
+            return None;
+        }
+        self.sent_name = Some(name.clone());
+        Some(ContainerPacket::Rename(NameItem { name }))
     }
 
     fn refresh_stonecutter(&mut self, lookups: &RegistryLookups) {
@@ -2025,41 +2081,18 @@ impl ContainerScreen {
     /// The patterns a banner in the first slot takes with the dye in the second: the patterns
     /// that need no item, or the ones a pattern item in the third slot provides (the loom
     /// menu's own rule; a banner with six layers takes none).
-    fn refresh_loom(&mut self, inventory: &InventoryState, lookups: &RegistryLookups) {
+    fn refresh_loom(
+        &mut self,
+        inventory: &InventoryState,
+        items: &ItemRegistry,
+        lookups: &RegistryLookups,
+    ) {
         self.loom_list.clear();
         self.loom_row = 0;
-        let name = |menu: usize| {
-            inventory
-                .menu_slot(menu)
-                .filter(|slot| !slot.is_empty())
-                .and_then(|slot| lookups.item_name(slot.item_id).map(|name| (slot, name)))
-        };
-        let Some((banner, banner_name)) = name(0) else {
-            return;
-        };
-        let Some((_, dye)) = name(1) else {
-            return;
-        };
-        if !banner_name.ends_with("_banner")
-            || !dye.ends_with("_dye")
-            || banner_layers(banner) >= MAX_BANNER_LAYERS
-        {
-            return;
-        }
-        let tag = match name(2) {
-            None => "minecraft:no_item_required".to_string(),
-            Some((_, item)) => match item
-                .strip_prefix("minecraft:")
-                .unwrap_or(item)
-                .strip_suffix("_banner_pattern")
-            {
-                Some(kind) => format!("minecraft:pattern_item/{kind}"),
-                None => return,
-            },
-        };
-        if let Some(ids) = lookups.tag(BANNER_PATTERNS, &tag) {
-            self.loom_list.extend_from_slice(ids);
-        }
+        let slot = |menu: usize| inventory.menu_slot(menu).cloned().unwrap_or_default();
+        let rules = Rules { items, lookups };
+        let list = rules.loom_patterns(&slot(0), &slot(1), &slot(2));
+        self.loom_list.extend_from_slice(list);
     }
 
     /// The banner pattern ids of the loom's visible cells, first row first.
@@ -3114,7 +3147,6 @@ impl ContainerScreen {
         self.size = size;
         let (left, top) = origin(&frame, size);
         let local = (point.0 - left, point.1 - top);
-        let container_id = self.open.map_or(0, |(id, _)| id);
         if kind == MenuKind::Anvil {
             self.name_focused = inside(local, 59.0, 20.0, 110.0, 16.0)
                 && inventory.menu_slot(0).is_some_and(|slot| !slot.is_empty());
@@ -3122,7 +3154,14 @@ impl ContainerScreen {
                 return out;
             }
         }
-        if button == 0 && self.press_widget(inventory, textures, kind, local, player, &mut out) {
+        if let Some(chosen) = self.press_choice(inventory, items, kind, local, player) {
+            out.push(chosen);
+            return out;
+        }
+        if self.press_bar(kind, local) {
+            return out;
+        }
+        if button == 0 && self.press_widget(inventory, textures, kind, local, &mut out) {
             return out;
         }
         let outside = !inside(local, 0.0, 0.0, frame.width, frame.height);
@@ -3131,31 +3170,141 @@ impl ContainerScreen {
             None if outside => OUTSIDE,
             None => NO_SLOT,
         };
-        if kind == MenuKind::Crafter
-            && (0..9).contains(&slot)
-            && inventory
-                .menu_slot(slot as usize)
-                .is_some_and(Slot::is_empty)
-        {
-            let disabled = Self::property(inventory, slot) == 1;
-            if disabled || inventory.cursor.is_empty() {
-                if let Some(open) = &mut inventory.open_container {
-                    open.properties.insert(slot, i16::from(!disabled));
-                }
-                out.push(ContainerPacket::SlotState(ContainerSlotStateChanged {
-                    slot_id: i32::from(slot),
-                    container_id,
-                    state: disabled,
-                }));
-                return out;
-            }
-        }
-        out.extend(
-            self.menu_press(inventory, items, slot, button, shift)
-                .into_iter()
-                .map(ContainerPacket::Click),
-        );
+        let clicks = self.menu_press(inventory, items, slot, button, shift);
+        out.extend(self.take_toggled());
+        out.extend(clicks.into_iter().map(ContainerPacket::Click));
         out
+    }
+
+    /// The packet for a slot of the crafter that a click turned off or on. It goes out before the
+    /// click.
+    pub fn take_toggled(&mut self) -> Option<ContainerPacket> {
+        self.toggled.take().map(ContainerPacket::SlotState)
+    }
+
+    /// Turns a slot of the crafter's grid off or on, as `op` does before it is played out
+    /// (`1.21.11-menu-results`, `k3_crafter_slots`): a plain click on an empty slot does both, and a
+    /// stack that comes into a slot by a click or a key turns it on.
+    pub fn toggle_slot(&mut self, inventory: &mut InventoryState, op: &ClickOp) {
+        let Some((container_id, _)) = self.open.filter(|&(_, kind)| kind == MenuKind::Crafter)
+        else {
+            return;
+        };
+        if !(0..9).contains(&op.slot)
+            || inventory
+                .menu_slot(op.slot as usize)
+                .is_none_or(|slot| !slot.is_empty())
+        {
+            return;
+        }
+        let disabled = Self::property(inventory, op.slot) == 1;
+        let toggles = match op.mode {
+            MODE_PICKUP => disabled || inventory.cursor.is_empty(),
+            MODE_SWAP => {
+                let from = match usize::try_from(op.button) {
+                    _ if op.button == OFFHAND_BUTTON => 45,
+                    Ok(column) => 36 + column,
+                    Err(_) => return,
+                };
+                let stack = inventory.player_slots.get(from);
+                disabled && stack.is_some_and(|stack| !stack.is_empty())
+            }
+            _ => false,
+        };
+        let Some(open) = inventory.open_container.as_mut().filter(|_| toggles) else {
+            return;
+        };
+        open.properties.insert(op.slot, i16::from(!disabled));
+        self.toggled = Some(ContainerSlotStateChanged {
+            slot_id: i32::from(op.slot),
+            container_id,
+            state: disabled,
+        });
+    }
+
+    /// A press on an offer of the enchanting table, a recipe of the stonecutter or a pattern of the
+    /// loom, which every button of the mouse chooses (`1.21.11-menu-results`, `n1_offer_buttons`,
+    /// `s3_same_again` and `l3_loom_again`).
+    fn press_choice(
+        &mut self,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+        kind: MenuKind,
+        local: (f32, f32),
+        player: PlayerView,
+    ) -> Option<ContainerPacket> {
+        let index = match kind {
+            MenuKind::Enchantment => {
+                let row = (0..3)
+                    .find(|&row| inside(local, 60.0, 14.0 + 19.0 * row as f32, 108.0, 19.0))?;
+                let cost = Self::property(inventory, row as i16);
+                let lapis = inventory.menu_slot(1).map_or(0, |slot| slot.count);
+                if cost <= 0 || !enchant_usable(cost, row, lapis, player) {
+                    return None;
+                }
+                row
+            }
+            MenuKind::Stonecutter => {
+                let cell = (0..STONECUTTER_VISIBLE).find(|&index| {
+                    let (x, y) = stonecutter_cell(index);
+                    inside(local, x, y, 16.0, 18.0)
+                })?;
+                let recipe = self.stonecutter_row * STONECUTTER_COLUMNS + cell;
+                // The chosen recipe is not chosen again.
+                let chosen = usize::try_from(Self::property(inventory, 0)) == Ok(recipe);
+                if recipe >= self.stonecutter_list.len() || chosen {
+                    return None;
+                }
+                self.play_out(inventory, items, |menu| menu.choose_cut(recipe));
+                recipe
+            }
+            MenuKind::Loom => {
+                let cell = (0..LOOM_VISIBLE).find(|&index| {
+                    let (x, y) = loom_cell(index);
+                    inside(local, x, y, 14.0, 14.0)
+                })?;
+                let pattern = self.loom_row * LOOM_COLUMNS + cell;
+                if pattern >= self.loom_list.len() {
+                    return None;
+                }
+                self.play_out(inventory, items, |menu| menu.choose_pattern(pattern));
+                pattern
+            }
+            _ => return None,
+        };
+        Some(ContainerPacket::Button(ContainerButtonClick {
+            container_id: self.open.map_or(0, |(id, _)| id),
+            button: index as i8,
+        }))
+    }
+
+    /// A press on the scroll bar with the left or the right button. The list moves with the pointer,
+    /// not with the press (`1.21.11-menu-results`, `l4_loom_bar` and `s4_stonecutter_bar`).
+    fn press_bar(&mut self, kind: MenuKind, local: (f32, f32)) -> bool {
+        self.scrolling = match kind {
+            MenuKind::Stonecutter => {
+                self.stonecutter_list.len() > STONECUTTER_VISIBLE
+                    && inside(local, 119.0, 15.0, 12.0, 54.0)
+            }
+            MenuKind::Loom => {
+                self.loom_list.len() > LOOM_VISIBLE && inside(local, 119.0, 13.0, 12.0, 56.0)
+            }
+            _ => false,
+        };
+        self.scrolling
+    }
+
+    /// A press of a button past left and right, before its click: the packet of what it chooses.
+    pub fn extra_choice(
+        &mut self,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+        player: PlayerView,
+    ) -> Option<ContainerPacket> {
+        let (kind, frame) = self.frame()?;
+        let (left, top) = origin(&frame, self.size);
+        let local = (self.mouse.0 - left, self.mouse.1 - top);
+        self.press_choice(inventory, items, kind, local, player)
     }
 
     fn press_widget(
@@ -3164,29 +3313,10 @@ impl ContainerScreen {
         textures: &ContainerTextures,
         kind: MenuKind,
         local: (f32, f32),
-        player: PlayerView,
         out: &mut Vec<ContainerPacket>,
     ) -> bool {
         let container_id = self.open.map_or(0, |(id, _)| id);
         match kind {
-            MenuKind::Enchantment => {
-                let lapis = inventory.menu_slot(1).map_or(0, |slot| slot.count);
-                for row in 0..3 {
-                    let cost = Self::property(inventory, row as i16);
-                    if inside(local, 60.0, 14.0 + 19.0 * row as f32, 108.0, 19.0) {
-                        let usable = cost > 0 && enchant_usable(cost, row, lapis, player);
-                        if usable {
-                            out.push(ContainerPacket::Button(ContainerButtonClick {
-                                container_id,
-                                button: row as i8,
-                            }));
-                        }
-                        // Without an offer the row is bare panel (oracle run 52306636740).
-                        return usable;
-                    }
-                }
-                false
-            }
             MenuKind::Lectern => {
                 let point = (local.0 - 96.0, local.1 + LECTERN_TOP);
                 let page = Self::property(inventory, 0).max(0) as usize;
@@ -3210,54 +3340,6 @@ impl ContainerScreen {
                         slot: index as i32,
                     }));
                     return true;
-                }
-                false
-            }
-            MenuKind::Stonecutter => {
-                if self.stonecutter_list.len() > STONECUTTER_VISIBLE
-                    && inside(local, 119.0, 15.0, 12.0, 54.0)
-                {
-                    self.scrolling = true;
-                    self.drag_scroller(local.1);
-                    return true;
-                }
-                let first = self.stonecutter_row * STONECUTTER_COLUMNS;
-                for index in 0..STONECUTTER_VISIBLE {
-                    let (x, y) = stonecutter_cell(index);
-                    let recipe = first + index;
-                    if recipe < self.stonecutter_list.len() && inside(local, x, y, 16.0, 18.0) {
-                        if let Some(open) = &mut inventory.open_container {
-                            open.properties.insert(0, recipe as i16);
-                        }
-                        out.push(ContainerPacket::Button(ContainerButtonClick {
-                            container_id,
-                            button: recipe as i8,
-                        }));
-                        return true;
-                    }
-                }
-                false
-            }
-            MenuKind::Loom => {
-                if self.loom_list.len() > LOOM_VISIBLE && inside(local, 119.0, 13.0, 12.0, 56.0) {
-                    self.scrolling = true;
-                    self.drag_scroller(local.1);
-                    return true;
-                }
-                let first = self.loom_row * LOOM_COLUMNS;
-                for index in 0..LOOM_VISIBLE {
-                    let (x, y) = loom_cell(index);
-                    let pattern = first + index;
-                    if pattern < self.loom_list.len() && inside(local, x, y, 14.0, 14.0) {
-                        if let Some(open) = &mut inventory.open_container {
-                            open.properties.insert(0, pattern as i16);
-                        }
-                        out.push(ContainerPacket::Button(ContainerButtonClick {
-                            container_id,
-                            button: pattern as i8,
-                        }));
-                        return true;
-                    }
                 }
                 false
             }
@@ -3370,9 +3452,10 @@ impl ContainerScreen {
     ) -> Vec<ContainerPacket> {
         self.scrolling = false;
         let slot = self.pointer_slot();
-        self.menu_release(inventory, items, slot, button, shift)
+        let clicks = self.menu_release(inventory, items, slot, button, shift);
+        self.take_toggled()
             .into_iter()
-            .map(ContainerPacket::Click)
+            .chain(clicks.into_iter().map(ContainerPacket::Click))
             .collect()
     }
 
@@ -3432,6 +3515,7 @@ impl ContainerScreen {
         input: BoundInput,
         mods: Mods,
         creative: bool,
+        language: &HashMap<String, String>,
     ) -> Option<Vec<ContainerPacket>> {
         if self.typing() {
             if matches!(code, KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Tab) {
@@ -3441,11 +3525,14 @@ impl ContainerScreen {
             if !self.name.key(code, text, mods) {
                 return Some(Vec::new());
             }
-            return Some(vec![self.rename()]);
+            self.renamed(inventory, items, language);
+            return Some(self.rename().into_iter().collect());
         }
         let slot = self.hovered()?;
-        self.menu_key(inventory, items, slot, input, 0, mods.ctrl, creative)
-            .map(|click| vec![ContainerPacket::Click(click)])
+        let click = self.menu_key(inventory, items, slot, input, 0, mods.ctrl, creative)?;
+        let mut out = Vec::from_iter(self.take_toggled());
+        out.push(ContainerPacket::Click(click));
+        Some(out)
     }
 }
 
@@ -3504,17 +3591,6 @@ fn loom_cell(index: usize) -> (f32, f32) {
         60.0 + (index % LOOM_COLUMNS) as f32 * 14.0,
         13.0 + (index / LOOM_COLUMNS) as f32 * 14.0,
     )
-}
-
-/// How many pattern layers a banner stack carries.
-fn banner_layers(slot: &Slot) -> usize {
-    slot.added
-        .iter()
-        .find_map(|component| match component {
-            DataComponent::BannerPatterns(layers) => Some(layers.len()),
-            _ => None,
-        })
-        .unwrap_or(0)
 }
 
 fn stonecutter_cell(index: usize) -> (f32, f32) {
@@ -4314,17 +4390,21 @@ mod tests {
         );
     }
 
+    /// `1.21.11-menu-results/l3_loom_again`, ticks 114 and 115 (oracle run 52312944534): with a full
+    /// hand nothing goes out before the button is let go.
     #[test]
-    fn loom_slots_wait_for_the_server() {
+    fn a_full_hand_clicks_a_loom_slot_when_the_button_is_let_go() {
         let (mut screen, mut inventory) = opened(18);
         inventory.cursor = stack(5, 3);
-        let packets = press(
+        let pressed = press(
             &mut screen,
             &mut inventory,
             point_of(MenuKind::Loom, 1),
             0,
             true,
         );
+        assert!(pressed.is_empty());
+        let packets = screen.release_click(&mut inventory, &ItemRegistry::empty(), 0, true);
         let [ContainerPacket::Click(click)] = &packets[..] else {
             panic!("one click");
         };
@@ -4432,7 +4512,7 @@ mod tests {
             open.slots[0] = stack(1, 1);
         }
         let sync = screen.sync(
-            &inventory,
+            &mut inventory,
             &lookups,
             &ItemRegistry::empty(),
             &HashMap::new(),
@@ -4487,27 +4567,23 @@ mod tests {
     fn crafter_slots_toggle_when_empty() {
         let (mut screen, mut inventory) = opened(7);
         let point = point_of(MenuKind::Crafter, 4);
-        let packets = press(&mut screen, &mut inventory, point, 0, false);
-        assert_eq!(
-            packets,
-            vec![ContainerPacket::SlotState(ContainerSlotStateChanged {
-                slot_id: 4,
-                container_id: 3,
-                state: false,
-            })]
-        );
+        let toggled = |packets: &[ContainerPacket], on: bool| {
+            let [
+                ContainerPacket::SlotState(state),
+                ContainerPacket::Click(click),
+            ] = packets
+            else {
+                panic!("{packets:?}")
+            };
+            assert_eq!((state.slot_id, state.container_id, state.state), (4, 3, on));
+            assert_eq!(click.slot, 4);
+        };
+        toggled(&press(&mut screen, &mut inventory, point, 0, false), false);
         assert_eq!(ContainerScreen::property(&inventory, 4), 1);
-        inventory.cursor = stack(2, 1);
-        let packets = press(&mut screen, &mut inventory, point, 0, false);
-        assert_eq!(
-            packets,
-            vec![ContainerPacket::SlotState(ContainerSlotStateChanged {
-                slot_id: 4,
-                container_id: 3,
-                state: true,
-            })]
-        );
-        let packets = press(&mut screen, &mut inventory, point, 0, false);
+        let packets = press(&mut screen, &mut inventory, point, 0, true);
+        assert!(matches!(&packets[..], [ContainerPacket::Click(_)]));
+        toggled(&press(&mut screen, &mut inventory, point, 1, false), true);
+        let packets = press(&mut screen, &mut inventory, point, 0, true);
         assert!(matches!(&packets[..], [ContainerPacket::Click(_)]));
     }
 
@@ -4581,7 +4657,7 @@ mod tests {
             open.slots[0] = stack(stick, 1);
         }
         let lookups = RegistryLookups::empty();
-        let sync = screen.sync(&inventory, &lookups, &items, &language);
+        let sync = screen.sync(&mut inventory, &lookups, &items, &language);
         assert_eq!(
             sync,
             Some(ContainerPacket::Rename(NameItem {
@@ -4590,11 +4666,17 @@ mod tests {
         );
         assert_eq!(screen.name.text(), "Stick");
         assert!(screen.typing());
-        assert!(
-            screen
-                .sync(&inventory, &lookups, &items, &language)
-                .is_none()
-        );
+        for item in [Slot::empty(), stack(stick, 2)] {
+            if let Some(open) = &mut inventory.open_container {
+                open.slots[0] = item;
+            }
+            assert!(
+                screen
+                    .sync(&mut inventory, &lookups, &items, &language)
+                    .is_none()
+            );
+        }
+        assert!(screen.typing());
         let typed = screen.key(
             &mut inventory,
             &items,
@@ -4603,6 +4685,7 @@ mod tests {
             default_input(KeyCode::KeyX),
             Mods::default(),
             false,
+            &language,
         );
         assert_eq!(
             typed,
@@ -4618,6 +4701,7 @@ mod tests {
             default_input(KeyCode::Backspace),
             Mods::default(),
             false,
+            &language,
         );
         assert_eq!(
             erased,
@@ -4634,6 +4718,7 @@ mod tests {
             default_input(KeyCode::KeyY),
             Mods::default(),
             false,
+            &language,
         );
         assert_eq!(full, Some(Vec::new()));
     }
@@ -4653,6 +4738,7 @@ mod tests {
                 default_input(KeyCode::Digit3),
                 Mods::default(),
                 false,
+                &HashMap::new(),
             )
             .unwrap();
         let [ContainerPacket::Click(click)] = &packets[..] else {
@@ -4675,6 +4761,7 @@ mod tests {
                     shift: false,
                 },
                 false,
+                &HashMap::new(),
             )
             .unwrap();
         let [ContainerPacket::Click(click)] = &packets[..] else {
@@ -4691,6 +4778,7 @@ mod tests {
                     default_input(KeyCode::KeyE),
                     Mods::default(),
                     false,
+                    &HashMap::new(),
                 )
                 .is_none()
         );

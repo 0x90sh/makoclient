@@ -1,7 +1,9 @@
 pub mod block_sounds;
 mod block_sounds_data;
 pub mod bundle;
+pub mod component_form;
 pub mod component_hash;
+pub mod data_text;
 pub mod display;
 pub mod entities;
 pub mod environment;
@@ -15,6 +17,7 @@ mod light_section;
 pub mod machine_rules;
 pub mod menu_click;
 pub mod menu_pointer;
+pub mod menu_results;
 pub mod menus;
 pub mod merchant_ui;
 pub mod moods;

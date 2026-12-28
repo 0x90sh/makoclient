@@ -2673,7 +2673,7 @@ pub fn report_entity_types() -> Vec<String> {
 
 /// The registries the game looks names up in that a server never sends. Without the items nobody
 /// wears armour or holds anything in third person, and a writable book does not open.
-const NAMED: [&str; 10] = [
+const NAMED: [&str; 13] = [
     "minecraft:item",
     "minecraft:mob_effect",
     "minecraft:potion",
@@ -2682,8 +2682,11 @@ const NAMED: [&str; 10] = [
     "minecraft:sound_event",
     "minecraft:particle_type",
     "minecraft:data_component_type",
+    "minecraft:data_component_predicate_type",
     "minecraft:custom_stat",
     "minecraft:point_of_interest_type",
+    "minecraft:block_entity_type",
+    "minecraft:villager_type",
 ];
 
 /// Names the registries a server never sends (items, effects, potions, attributes, blocks) from
@@ -3390,6 +3393,7 @@ impl Game {
         let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
         let size = (width as f32 / scale, height as f32 / scale);
         if self.containers.is_open(&self.world.inventory) {
+            self.container_player();
             let packets = self.containers.release_click(
                 &mut self.world.inventory,
                 &self.assets.items,
@@ -3497,6 +3501,13 @@ impl Game {
             self.inventory_hover()
         };
         let button = index as i8;
+        let player = self.container_player();
+        if pressed {
+            let chosen =
+                self.containers
+                    .extra_choice(&mut self.world.inventory, &self.assets.items, player);
+            self.container_packets(Vec::from_iter(chosen));
+        }
         let click = if pressed {
             let creative = self.local.game_mode() == GAME_MODE_CREATIVE;
             self.containers.extra_press(
@@ -3517,7 +3528,9 @@ impl Game {
             )
         };
         if let Some(packet) = click {
-            self.send_click(&packet);
+            let mut packets = Vec::from_iter(self.containers.take_toggled());
+            packets.push(ContainerPacket::Click(packet));
+            self.container_packets(packets);
         }
     }
 
@@ -3557,15 +3570,33 @@ impl Game {
         }
     }
 
-    fn container_player(&self) -> PlayerView {
-        PlayerView {
+    /// The player a container screen asks about, whom an anvil also makes pay.
+    fn container_player(&mut self) -> PlayerView {
+        let player = PlayerView {
             xp_level: self.local.xp_level(),
             creative: self.local.game_mode() == GAME_MODE_CREATIVE,
-        }
+        };
+        self.world.inventory.creative = player.creative;
+        self.world.inventory.xp_level = player.xp_level;
+        let selected = i32::from(self.local.selected_slot());
+        self.world.inventory.set_held_slot(selected);
+        player
     }
 
     /// Sends what a container screen asked for; `Close` leaves the screen.
-    fn container_packets(&mut self, packets: Vec<ContainerPacket>) {
+    fn container_packets(&mut self, mut packets: Vec<ContainerPacket>) {
+        let clicked = packets
+            .iter()
+            .rposition(|packet| matches!(packet, ContainerPacket::Click(_)));
+        if clicked.is_some() {
+            self.local.keep_xp_level(self.world.inventory.xp_level);
+        }
+        // The name field takes over a new item as the click is played out, so its packet is first.
+        if let Some(click) = clicked
+            && let Some(rename) = self.follow_container()
+        {
+            packets.insert(click, rename);
+        }
         for packet in packets {
             if let ContainerPacket::Click(click) = &packet {
                 self.send_click(click);
@@ -3580,13 +3611,18 @@ impl Game {
         }
     }
 
-    fn container_changed(&mut self) {
-        if let Some(packet) = self.containers.sync(
-            &self.world.inventory,
+    fn follow_container(&mut self) -> Option<ContainerPacket> {
+        self.container_player();
+        self.containers.sync(
+            &mut self.world.inventory,
             &self.world.registries,
             &self.assets.items,
             self.chat.lang(),
-        ) {
+        )
+    }
+
+    fn container_changed(&mut self) {
+        if let Some(packet) = self.follow_container() {
             self.container_packets(vec![packet]);
         }
     }
@@ -4320,6 +4356,9 @@ impl Game {
                 self.world
                     .inventory
                     .set_property_sets(&recipes.property_sets);
+                self.world
+                    .inventory
+                    .set_stonecutter_inputs(&recipes.stonecutter, &self.world.registries);
                 self.containers.set_recipes(&recipes)
             }
             PlayEvent::MerchantOffers(offers) => self
@@ -5164,7 +5203,7 @@ impl Game {
         let item = if own {
             let inventory = &self.world.inventory;
             match slot {
-                0 => Some(inventory.held_item()),
+                0 => Some(held_stack(inventory, &self.local)),
                 1 => inventory.player_slots.get(45),
                 // Feet, legs, chest, head are menu slots 8 down to 5.
                 2..=5 => inventory.player_slots.get(10 - usize::from(slot)),
@@ -10076,6 +10115,7 @@ impl Game {
                     creative.key(code, text.as_deref(), mods);
                 } else if self.recipe_book.key(code, text.as_deref(), mods) {
                 } else if self.containers.is_open(&self.world.inventory) {
+                    self.container_player();
                     if let Some(packets) = self.containers.key(
                         &mut self.world.inventory,
                         &self.assets.items,
@@ -10084,6 +10124,7 @@ impl Game {
                         input,
                         mods,
                         creative,
+                        self.chat.lang(),
                     ) {
                         self.container_packets(packets);
                     }
@@ -12153,6 +12194,7 @@ impl ApplicationHandler for Game {
                     if pressed && self.containers.is_open(&self.world.inventory) {
                         let input = self.menu_input(Bind::Key(code));
                         let creative = self.local.game_mode() == GAME_MODE_CREATIVE;
+                        self.container_player();
                         let packets = self.containers.key(
                             &mut self.world.inventory,
                             &self.assets.items,
@@ -12161,6 +12203,7 @@ impl ApplicationHandler for Game {
                             input,
                             mods,
                             creative,
+                            self.chat.lang(),
                         );
                         if let Some(packets) = packets {
                             self.container_packets(packets);
@@ -12284,7 +12327,7 @@ impl ApplicationHandler for Game {
 }
 
 /// The main hand stack. The selected slot lives in the player only: the inventory's own
-/// `held_slot` is the integrated server's and stays 0 on the client.
+/// `held_slot` is the integrated server's and only right on the client while a menu is clicked.
 fn held_stack<'a>(inventory: &'a InventoryState, local: &LocalPlayer) -> &'a Slot {
     inventory.hotbar_item(local.selected_slot())
 }

@@ -424,22 +424,24 @@ impl Bot {
         let Some(windows) = &mut self.windows else {
             return Ok(false);
         };
-        let hands = Hands {
-            items: &self.items,
-            options: &self.options,
-            player: PlayerView {
-                xp_level: self.local.xp_level(),
-                creative: self.local.game_mode() == GAME_MODE_CREATIVE,
-            },
-            vehicle: self
-                .local
-                .vehicle_id()
-                .map(|id| (id, self.local.ask_vehicle_inventory())),
-            button: frame.button,
-            shift: frame.shift,
-        };
+        let creative = self.local.game_mode() == GAME_MODE_CREATIVE;
         for action in &frame.window {
+            let hands = Hands {
+                items: &self.items,
+                options: &self.options,
+                player: PlayerView {
+                    xp_level: self.local.xp_level(),
+                    creative,
+                },
+                vehicle: self
+                    .local
+                    .vehicle_id()
+                    .map(|id| (id, self.local.ask_vehicle_inventory())),
+                button: frame.button,
+                shift: frame.shift,
+            };
             windows.act(*action, &mut self.world, &hands)?;
+            self.local.keep_xp_level(self.world.inventory.xp_level);
         }
         Ok(windows.is_open())
     }

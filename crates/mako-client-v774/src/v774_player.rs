@@ -2383,6 +2383,12 @@ impl LocalPlayer {
         self.xp_level = packet.level.max(0);
     }
 
+    /// An anvil's result costs its levels at once, before the server answers
+    /// (`1.21.11-menu-results`, `ac_anvil_last_levels`).
+    pub fn keep_xp_level(&mut self, level: i32) {
+        self.xp_level = level.max(0);
+    }
+
     /// The armor points shown in the HUD: the minecraft:armor attribute, rounded down.
     pub fn armor_points(&self) -> i32 {
         self.armor.floor().max(0.0) as i32

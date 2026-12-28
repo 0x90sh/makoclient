@@ -15,7 +15,7 @@ use crate::menu_click::{
     Layout, MODE_PICKUP, MODE_PICKUP_ALL, MODE_QUICK_CRAFT, MODE_QUICK_MOVE, MODE_SWAP, MODE_THROW,
     MenuCopy, OFFHAND_BUTTON, OUTSIDE, changed_slot_order,
 };
-use crate::registry::ItemRegistry;
+use crate::registry::{ItemRegistry, RegistryLookups};
 
 /// The pointer is over no slot and not outside the window.
 pub const NO_SLOT: i16 = -1;
@@ -281,7 +281,7 @@ impl MenuPointer {
     }
 }
 
-pub fn hashed_slot(slot: &Slot, lookups: &crate::registry::RegistryLookups) -> Option<HashedSlot> {
+pub fn hashed_slot(slot: &Slot, lookups: &RegistryLookups) -> Option<HashedSlot> {
     if slot.is_empty() {
         return None;
     }
@@ -289,7 +289,7 @@ pub fn hashed_slot(slot: &Slot, lookups: &crate::registry::RegistryLookups) -> O
         item_id: slot.item_id,
         item_count: slot.count,
         components: crate::component_hash::slot_components(slot, lookups),
-        remove_components: Vec::new(),
+        remove_components: slot.removed.clone(),
     })
 }
 
@@ -300,9 +300,9 @@ pub fn hashed_slot(slot: &Slot, lookups: &crate::registry::RegistryLookups) -> O
 pub fn build_click(
     inventory: &mut InventoryState,
     items: &ItemRegistry,
+    lookups: &RegistryLookups,
     layout: Option<Layout>,
     op: &ClickOp,
-    hash: &dyn Fn(&Slot) -> Option<HashedSlot>,
 ) -> ContainerClick {
     let (container_id, state_id) = inventory
         .open_container
@@ -313,7 +313,7 @@ pub fn build_click(
     let mut changed: Vec<i16> = Vec::new();
     let mut after: Vec<Slot> = Vec::new();
     if let Some(layout) = layout {
-        let mut menu = MenuCopy::of(inventory, layout, items);
+        let mut menu = MenuCopy::of(inventory, layout, items, lookups);
         let before = menu.slots.clone();
         match (&op.drag, op.mode) {
             (Some(slots), _) => menu.finish_drag(slots, op.button & 4 != 0),
@@ -325,7 +325,7 @@ pub fn build_click(
     }
     let changed_slots = changed_slot_order(&changed)
         .into_iter()
-        .map(|index| (index, hash(&after[index as usize])))
+        .map(|index| (index, hashed_slot(&after[index as usize], lookups)))
         .collect();
     ContainerClick {
         container_id,
@@ -334,6 +334,6 @@ pub fn build_click(
         button: op.button,
         mode: op.mode,
         changed_slots,
-        cursor: hash(&inventory.cursor),
+        cursor: hashed_slot(&inventory.cursor, lookups),
     }
 }
