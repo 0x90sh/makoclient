@@ -1658,7 +1658,7 @@ fn carried_block(name: &str, entity: &mako_world_v774::Entity) -> Option<i32> {
     }
 }
 /// Bit 1: an item is in use; bit 2: in the off hand.
-const LIVING_FLAGS: u8 = 8;
+pub(crate) const LIVING_FLAGS: u8 = 8;
 const LIVING_FLAG_SPIN: u8 = 4;
 /// How far an eye is from the middle of the head: two of its pixels.
 const EYE_ASIDE: f32 = 2.0 / 16.0;

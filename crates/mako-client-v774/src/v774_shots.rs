@@ -5753,6 +5753,20 @@ impl Shots {
                     entries: vec![entry],
                 }));
             }
+            if let (Some(hand), Some(entity_id)) = (json["use"].as_str(), fake.entity) {
+                let flags = match hand {
+                    "stop" => 0,
+                    "off" => 3,
+                    _ => 1,
+                };
+                out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                    entity_id,
+                    entries: vec![EntityDataEntry {
+                        index: crate::v774_game::entities::LIVING_FLAGS,
+                        value: EntityDataValue::Byte(flags),
+                    }],
+                }));
+            }
             if let (Some(sneak), Some(entity_id)) = (flag("sneak"), fake.entity) {
                 out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
                     entity_id,

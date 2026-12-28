@@ -1,0 +1,39 @@
+{
+ "name": "b2_names_black",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 8,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [
+  {"from": [-14, 3, -14], "to": [14, 3, 40], "state": "minecraft:white_concrete"},
+  {"from": [-14, 4, 24], "to": [14, 14, 24], "state": "minecraft:black_concrete"},
+  {"from": [7, 4, 7], "to": [10, 6, 7], "state": "minecraft:stone"},
+  {"from": [-9, 4, 7], "to": [-6, 6, 7], "state": "minecraft:glass"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["time set 6000", "kill @e[type=!minecraft:player]", "clear @p"]},
+  {"tick": 2, "server_fake_player": {"name": "Near", "listed": false}},
+  {"tick": 2, "server_fake_player": {"name": "Mid", "listed": false}},
+  {"tick": 2, "server_fake_player": {"name": "Red", "listed": false}},
+  {"tick": 2, "server_fake_player": {"name": "Blue", "listed": false}},
+  {"tick": 2, "server_fake_player": {"name": "Stands", "listed": false}},
+  {"tick": 2, "server_fake_player": {"name": "Far", "listed": false}},
+  {"tick": 2, "server_fake_player": {"name": "Hidden", "listed": false}},
+  {"tick": 2, "server_fake_player": {"name": "Glass", "listed": false}},
+  {"tick": 4, "commands": ["tp Near 3.5 4 4 180 0", "tp Mid 1.5 4 6 180 0", "tp Red -0.5 4 6 180 0", "tp Blue -2.5 4 6 180 0", "tp Stands -4.5 4 6 180 0", "tp Far 5.5 4 18 180 0", "tp Hidden 8.5 4 9 180 0", "tp Glass -7.5 4 9 180 0", "team add red", "team modify red color red", "team add blue", "team modify blue color aqua", "team modify blue prefix {\"text\":\"[B] \",\"color\":\"blue\"}", "team join red Red", "team join blue Blue"]},
+  {"tick": 14, "server_fake_player": {"name": "Near", "update": true, "sneak": true}},
+  {"tick": 14, "server_fake_player": {"name": "Mid", "update": true, "sneak": true}},
+  {"tick": 14, "server_fake_player": {"name": "Red", "update": true, "sneak": true}},
+  {"tick": 14, "server_fake_player": {"name": "Blue", "update": true, "sneak": true}},
+  {"tick": 14, "server_fake_player": {"name": "Far", "update": true, "sneak": true}},
+  {"tick": 14, "server_fake_player": {"name": "Hidden", "update": true, "sneak": true}},
+  {"tick": 14, "server_fake_player": {"name": "Glass", "update": true, "sneak": true}}
+ ],
+ "steps": [
+  {"ticks": 40, "keys": "", "screenshot": "a"},
+  {"ticks": 4, "keys": "", "screenshot": "b", "yaw": -25, "pitch": 0},
+  {"ticks": 4, "keys": "", "screenshot": "c", "yaw": 25, "pitch": 0}
+ ],
+ "cleanup": ["clear @p", "team remove red", "team remove blue"]
+}

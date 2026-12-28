@@ -1,0 +1,25 @@
+{
+ "name": "c4_wings_own",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 8,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "record_model": true,
+ "blocks": [
+  {"from": [-14, 3, -14], "to": [14, 3, 40], "state": "minecraft:white_concrete"},
+  {"from": [-14, 4, 10], "to": [14, 12, 10], "state": "minecraft:light_blue_concrete"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["time set 6000", "kill @e[type=!minecraft:player]", "item replace entity @p armor.chest with minecraft:elytra"]}
+ ],
+ "steps": [
+  {"ticks": 20, "keys": "", "screenshot": "stand", "f5": 1},
+  {"ticks": 3, "keys": "N", "screenshot": "sneak3"},
+  {"ticks": 12, "keys": "N", "screenshot": "sneak"},
+  {"ticks": 3, "keys": "", "screenshot": "up3"},
+  {"ticks": 20, "keys": "", "screenshot": "again"},
+  {"ticks": 12, "keys": "W", "screenshot": "walk"}
+ ],
+ "cleanup": ["clear @p", "team remove red", "team remove blue"]
+}
