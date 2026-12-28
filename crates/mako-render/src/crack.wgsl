@@ -28,7 +28,7 @@ fn vs_main(
 
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-    let texel = textureSample(crack_texture, crack_sampler, in.uv, in.layer);
+    let texel = textureSampleLevel(crack_texture, crack_sampler, in.uv, in.layer, 0.0);
     if texel.a * 0.5 <= 0.1 {
         discard;
     }

@@ -1,5 +1,6 @@
 use std::io::Read;
 
+use super::wire;
 use crate::codec::{
     MAX_STRING_CHARS, read_bool, read_byte_array, read_remaining, read_string, read_u16, read_uuid,
     read_var_int, write_bool, write_byte_array, write_string, write_uuid, write_var_int,
@@ -108,11 +109,11 @@ pub struct ProfileProperty {
     pub signature: Option<String>,
 }
 
-pub(super) fn read_properties_bounded<R: Read>(
-    r: &mut R,
+pub(super) fn read_properties_bounded(
+    r: &mut &[u8],
     max_props: usize,
 ) -> Result<Vec<ProfileProperty>> {
-    let count = read_var_int(r)?;
+    let count = wire::read_var_int(r)?;
     let count = usize::try_from(count).map_err(|_| Error::NegativeLength(i64::from(count)))?;
     if count > max_props {
         return Err(Error::TooManyEntries {
@@ -122,10 +123,10 @@ pub(super) fn read_properties_bounded<R: Read>(
     }
     let mut properties = Vec::with_capacity(count);
     for _ in 0..count {
-        let name = read_string(r, MAX_PROPERTY_NAME)?;
-        let value = read_string(r, MAX_STRING_CHARS)?;
+        let name = wire::read_string(r, MAX_PROPERTY_NAME)?;
+        let value = wire::read_string(r, MAX_STRING_CHARS)?;
         let signature = if read_bool(r)? {
-            Some(read_string(r, MAX_PROPERTY_SIGNATURE)?)
+            Some(wire::read_string(r, MAX_PROPERTY_SIGNATURE)?)
         } else {
             None
         };
@@ -177,16 +178,16 @@ impl Packet for LoginSuccess {
         write_properties_bounded(out, &self.properties, MAX_PROFILE_PROPERTIES)
     }
 
-    fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-        let uuid = read_uuid(r)?;
-        let name = read_string(r, 16)?;
-        let properties = read_properties_bounded(r, MAX_PROFILE_PROPERTIES)?;
+    slice_body!(|s| {
+        let uuid = read_uuid(s)?;
+        let name = wire::read_string(s, 16)?;
+        let properties = read_properties_bounded(s, MAX_PROFILE_PROPERTIES)?;
         Ok(Self {
             uuid,
             name,
             properties,
         })
-    }
+    });
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

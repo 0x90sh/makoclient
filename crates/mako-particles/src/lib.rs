@@ -161,7 +161,7 @@ pub struct ParticleSystem {
 impl ParticleSystem {
     pub fn new(seed: u64) -> Self {
         Self {
-            items: Vec::with_capacity(CAP),
+            items: Vec::new(),
             cursor: 0,
             rng: Rng::new(seed),
             setting: Setting::All,
@@ -245,7 +245,7 @@ impl ParticleSystem {
 
     pub fn clear(&mut self) {
         self.pending.clear();
-        self.items.clear();
+        self.items = Vec::new();
         self.emitters.clear();
         self.cursor = 0;
     }
@@ -326,6 +326,8 @@ impl ParticleSystem {
         self.tick_emitters();
         self.tick_pending();
         let mut i = 0;
+        // Neighbouring particles mostly share a block, so the last light answer is kept.
+        let mut lit: Option<([i32; 3], [u8; 2])> = None;
         while i < self.items.len() {
             let item = &mut self.items[i];
             let alive = step_in(item, world, water, &mut self.boxes, &mut self.rng);
@@ -333,14 +335,18 @@ impl ParticleSystem {
                 self.requests.push(request);
             }
             if alive {
-                let p = self.items[i];
-                if firework::trails(&p) {
-                    self.spawned.push(firework::trail_spark(&p, &mut self.rng));
+                let p = &self.items[i];
+                if firework::trails(p) {
+                    self.spawned.push(firework::trail_spark(p, &mut self.rng));
                 }
                 if let Some(light) = light {
                     let p = &mut self.items[i];
-                    let [x, y, z] = p.pos.map(|v| v.floor() as i32);
-                    p.light = light(x, y, z);
+                    let cell = p.pos.map(|v| v.floor() as i32);
+                    p.light = match lit {
+                        Some((last, value)) if last == cell => value,
+                        _ => light(cell[0], cell[1], cell[2]),
+                    };
+                    lit = Some((cell, p.light));
                 }
                 i += 1;
             } else {

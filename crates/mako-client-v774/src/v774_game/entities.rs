@@ -8,6 +8,7 @@ mod end_crystal;
 pub(crate) mod falling;
 mod fishing;
 mod hanging;
+pub(crate) mod kinds;
 mod leash;
 mod outline;
 mod passive;
@@ -20,9 +21,10 @@ pub(super) mod vehicles;
 pub mod visibility;
 mod worn_head;
 
-use crate::v774_displays::Placement;
+use crate::v774_displays::{Billboards, Placement, Reach, wide_view};
 use crate::v774_draw_range::DrawRange;
 use crate::v774_hand::{coloured, hand_model, is_spear};
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
@@ -44,8 +46,8 @@ use mako_render::v774::use_arms::ArmUse;
 use mako_render::v774::{
     ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, GlowKind,
     GuardianPose, MAX_PARTS, MOB_MODELS, MobModel, MobPose, PROJECTILE_TEX_SIZE, PartAnim,
-    PiglinArms, SHEET_SLOTS, SOLID_ALPHA, VILLAGER_TEX_SIZE, fire_immune, flame_quads, glide,
-    mob_model, villager_layer_quads,
+    PiglinArms, SHEET_SLOTS, SOLID_ALPHA, VILLAGER_TEX_SIZE, flame_quads, glide, is_dragon,
+    is_vehicle, mob_model, villager_layer_quads,
 };
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
@@ -57,8 +59,9 @@ use rustc_hash::FxHashMap;
 use crate::skins::cache_dir;
 
 pub use armour::armour_textures;
-use dropped::{DroppedItems, ITEM_ENTITY, ItemLook, MAIN_HAND, OFF_HAND, stack_of};
-use hanging::{Hanging, Kind};
+use dropped::{DroppedItems, ItemLook, MAIN_HAND, OFF_HAND, Onlooker, stack_of};
+use hanging::Hanging;
+use kinds::{ById, Kind, Role};
 
 pub use end_crystal::{beam_slot, beam_texture, crystal_texture};
 pub use fishing::{Angler, rod_on_left};
@@ -94,6 +97,8 @@ const PROJECTILE_CULL: f32 = 2.0;
 /// Half the size of the box that culls a painting, frame or orb: a 4 x 4
 /// painting reaches 2 blocks from its centre.
 const HANGING_CULL: f32 = 2.5;
+/// The ground shadow of a primed TNT and of a falling block.
+const FALLING_SHADOW: f32 = 0.5;
 const END_CRYSTAL: &str = "minecraft:end_crystal";
 const DRAGON: &str = "minecraft:ender_dragon";
 /// Margin of the box that culls a crystal, its plate and the top of its beam.
@@ -101,11 +106,90 @@ const CRYSTAL_CULL: f32 = 3.0;
 
 pub const ALEX_TEXTURE: &str = "assets/minecraft/textures/entity/player/slim/alex.png";
 
-fn overlay_count() -> u16 {
-    MOB_MODELS
-        .iter()
-        .filter(|m| m.overlay_texture.is_some())
-        .count() as u16
+/// The model table behind one address: naming the `MOB_MODELS` constant copies it to the stack.
+const MODELS: &[MobModel] = &MOB_MODELS;
+const MODEL_COUNT: usize = MODELS.len();
+
+/// The texture cells after the models' own, numbered once at compile time: every entity asks for
+/// several of them each frame.
+struct LayerSlots {
+    overlay: [Option<u16>; MODEL_COUNT],
+    eyes: [Option<u16>; MODEL_COUNT],
+    /// The cell of the first glowing layer.
+    glow: [u16; MODEL_COUNT],
+}
+
+static LAYER_SLOTS: LayerSlots = number_layers();
+
+const fn number_layers() -> LayerSlots {
+    let mut slots = LayerSlots {
+        overlay: [None; MODEL_COUNT],
+        eyes: [None; MODEL_COUNT],
+        glow: [0; MODEL_COUNT],
+    };
+    let mut overlay = model_count();
+    let mut eyes = overlay + overlay_count();
+    let mut glow = eyes + eyes_count();
+    let mut index = 0;
+    while index < MODEL_COUNT {
+        let model = &MODELS[index];
+        if model.overlay_texture.is_some() {
+            slots.overlay[index] = Some(overlay);
+            overlay += 1;
+        }
+        if model.eyes_texture.is_some() {
+            slots.eyes[index] = Some(eyes);
+            eyes += 1;
+        }
+        slots.glow[index] = glow;
+        glow += model.glow.len() as u16;
+        index += 1;
+    }
+    slots
+}
+
+const fn same_text(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut index = 0;
+    while index < a.len() {
+        if a[index] != b[index] {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
+/// The index of the model called `name`, 0 when there is none.
+const fn model_named(name: &str) -> usize {
+    let mut index = 0;
+    while index < MODEL_COUNT {
+        if same_text(MODELS[index].name, name) {
+            return index;
+        }
+        index += 1;
+    }
+    0
+}
+
+const PLAYER_MODEL: usize = model_named("minecraft:player");
+const SLIM_MODEL: usize = model_named("minecraft:player_slim");
+/// The cell and size of the elytra's own texture.
+const ELYTRA_CELL: (u16, [u32; 2]) = (model_named("minecraft:elytra") as u16, CAPE_TEX_SIZE);
+
+const fn overlay_count() -> u16 {
+    let mut count = 0;
+    let mut index = 0;
+    while index < MODEL_COUNT {
+        if MODELS[index].overlay_texture.is_some() {
+            count += 1;
+        }
+        index += 1;
+    }
+    count
 }
 
 /// The biome type, profession and level of a villager or zombie villager, plains and no
@@ -190,12 +274,18 @@ fn glow_alpha(kind: GlowKind, age: f32) -> f32 {
     }
 }
 
-fn glow_count() -> u16 {
-    MOB_MODELS.iter().map(|m| m.glow.len() as u16).sum()
+const fn glow_count() -> u16 {
+    let mut count = 0;
+    let mut index = 0;
+    while index < MODEL_COUNT {
+        count += MODELS[index].glow.len() as u16;
+        index += 1;
+    }
+    count
 }
 
-fn model_count() -> u16 {
-    MOB_MODELS.len() as u16
+const fn model_count() -> u16 {
+    MODEL_COUNT as u16
 }
 
 pub fn mob_base_slot(index: usize) -> u16 {
@@ -203,53 +293,36 @@ pub fn mob_base_slot(index: usize) -> u16 {
 }
 
 pub fn mob_overlay_slot(index: usize) -> Option<u16> {
-    let mut next = model_count();
-    for (i, model) in MOB_MODELS.iter().enumerate() {
-        if model.overlay_texture.is_some() {
-            if i == index {
-                return Some(next);
-            }
-            next += 1;
-        }
-    }
-    None
+    *LAYER_SLOTS.overlay.get(index)?
 }
 
-fn eyes_count() -> u16 {
-    MOB_MODELS
-        .iter()
-        .filter(|m| m.eyes_texture.is_some())
-        .count() as u16
+const fn eyes_count() -> u16 {
+    let mut count = 0;
+    let mut index = 0;
+    while index < MODEL_COUNT {
+        if MODELS[index].eyes_texture.is_some() {
+            count += 1;
+        }
+        index += 1;
+    }
+    count
 }
 
 /// The texture cell of the glowing eyes of model `index`, after the overlay cells.
 pub fn mob_eyes_slot(index: usize) -> Option<u16> {
-    let mut next = model_count() + overlay_count();
-    for (i, model) in MOB_MODELS.iter().enumerate() {
-        if model.eyes_texture.is_some() {
-            if i == index {
-                return Some(next);
-            }
-            next += 1;
-        }
-    }
-    None
+    *LAYER_SLOTS.eyes.get(index)?
 }
 
 /// The texture cell of glowing layer `layer` of model `index`, after the eyes cells.
 pub fn mob_glow_slot(index: usize, layer: usize) -> Option<u16> {
-    let mut next = model_count() + overlay_count() + eyes_count();
-    for (i, model) in MOB_MODELS.iter().enumerate() {
-        if i == index {
-            return (layer < model.glow.len()).then(|| next + layer as u16);
-        }
-        next += model.glow.len() as u16;
-    }
-    None
+    let layers = MODELS.get(index)?.glow.len();
+    (layer < layers).then(|| LAYER_SLOTS.glow[index] + layer as u16)
 }
 
-pub fn alex_slot() -> u16 {
-    model_count() + overlay_count() + eyes_count() + glow_count()
+const ALEX_SLOT: u16 = model_count() + overlay_count() + eyes_count() + glow_count();
+
+pub const fn alex_slot() -> u16 {
+    ALEX_SLOT
 }
 
 const VILLAGER_TYPES: [&str; 7] = [
@@ -354,7 +427,7 @@ pub fn villager_level_slot(profession: i32, level: i32) -> Option<u16> {
 
 /// The first texture cell of the zombie villager's biome types, professions and level badges
 /// (the same order as the villager's), after the villager's.
-fn zombie_villager_start() -> u16 {
+const fn zombie_villager_start() -> u16 {
     alex_slot()
         + 1
         + VILLAGER_TYPES.len() as u16
@@ -397,7 +470,7 @@ pub fn zombie_villager_level_slot(profession: i32, level: i32) -> Option<u16> {
 /// layers.
 pub const EXTRA_DEFAULT_SKINS: usize = 16;
 
-fn extra_default_start() -> u16 {
+const fn extra_default_start() -> u16 {
     zombie_villager_start()
         + (ZOMBIE_VILLAGER_TYPES.len()
             + ZOMBIE_VILLAGER_PROFESSIONS.len()
@@ -414,13 +487,13 @@ pub fn default_skin_slot(index: usize) -> u16 {
     }
 }
 
-pub fn skin_ring_start() -> u16 {
+pub const fn skin_ring_start() -> u16 {
     extra_default_start() + EXTRA_DEFAULT_SKINS as u16
 }
 
 pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
     let mut plan = Vec::new();
-    for (i, model) in MOB_MODELS.iter().enumerate() {
+    for (i, model) in MODELS.iter().enumerate() {
         plan.push((mob_base_slot(i), model.texture, model.tex_size));
         if let (Some(slot), Some(path)) = (mob_overlay_slot(i), model.overlay_texture) {
             // The breeze's wind is a 128 x 128 texture on a 32 x 32 model: its quads address it
@@ -501,7 +574,7 @@ pub fn projectile_textures() -> impl Iterator<Item = (u16, &'static str)> {
 }
 
 /// The texture cell of the held item's private atlas.
-pub fn held_item_slot() -> u16 {
+pub const fn held_item_slot() -> u16 {
     skin_ring_start() + SKIN_RING_SLOTS as u16
 }
 
@@ -670,8 +743,11 @@ fn push_shadow(
         radius,
         strength,
     } = shadow;
+    if radius <= 0.0 {
+        return;
+    }
     let weight = shadow_weight(strength, (feet - camera.eye()).length_squared() as f32);
-    if radius <= 0.0 || weight <= 0.0 {
+    if weight <= 0.0 {
         return;
     }
     let radius = f64::from(radius.min(MAX_SHADOW_RADIUS));
@@ -746,11 +822,8 @@ fn shadow_radius(name: &str, baby: bool, slime_size: i32) -> f32 {
     if baby { base * 0.5 } else { base }
 }
 
-pub fn steve_slot() -> u16 {
-    MOB_MODELS
-        .iter()
-        .position(|m| m.name == "minecraft:player")
-        .unwrap_or(0) as u16
+pub const fn steve_slot() -> u16 {
+    PLAYER_MODEL as u16
 }
 
 /// Which of the eighteen default skins a player without a downloaded one wears: the slim ones
@@ -791,13 +864,11 @@ fn model_shows_cape(model: &str, entity: &mako_world_v774::Entity) -> bool {
         )
 }
 
-const ELYTRA_TEXTURE: &str = "entity/equipment/wings/elytra";
-
 /// The entity-sheet cell of a texture named by a resource location (`entity/equipment/wings/
 /// elytra`, the namespace and the `.png` left off), with its size.
 fn sheet_texture(location: &str) -> Option<(u16, [u32; 2])> {
     let path = location.strip_prefix("minecraft:").unwrap_or(location);
-    MOB_MODELS.iter().enumerate().find_map(|(index, model)| {
+    MODELS.iter().enumerate().find_map(|(index, model)| {
         let name = model
             .texture
             .strip_prefix("assets/minecraft/textures/")?
@@ -1251,6 +1322,12 @@ struct ParsedSkin {
     model: SkinModel,
 }
 
+/// The value of the `textures` property.
+fn textures_of(properties: &[ProfileProperty]) -> Option<&str> {
+    let property = properties.iter().find(|p| p.name == "textures")?;
+    Some(&property.value)
+}
+
 /// The decoded `textures` property of each player, so the base64 JSON is
 /// only parsed again when a Player Info update brings a different value.
 #[derive(Default)]
@@ -1260,11 +1337,14 @@ struct SkinProperties {
 
 impl SkinProperties {
     fn get(&mut self, uuid: u128, properties: &[ProfileProperty]) -> Option<&ParsedSkin> {
-        let value = &properties.iter().find(|p| p.name == "textures")?.value;
+        self.decoded(uuid, textures_of(properties)?)
+    }
+
+    fn decoded(&mut self, uuid: u128, value: &str) -> Option<&ParsedSkin> {
         let fresh = self
             .parsed
             .get(&uuid)
-            .is_some_and(|parsed| parsed.value == *value);
+            .is_some_and(|parsed| parsed.value == value);
         if !fresh {
             if self.parsed.len() >= MAX_PARSED_SKINS {
                 self.parsed.clear();
@@ -1273,7 +1353,7 @@ impl SkinProperties {
             self.parsed.insert(
                 uuid,
                 ParsedSkin {
-                    value: value.clone(),
+                    value: value.to_string(),
                     model: textures.as_ref().map_or(SkinModel::Classic, |t| t.model),
                     cape_url: textures.as_ref().and_then(|t| t.cape_url.clone()),
                     url: textures.and_then(|t| t.skin_url),
@@ -1370,13 +1450,9 @@ fn player_skin_of<'a>(
     world: &World,
     uuid: u128,
 ) -> Option<&'a ParsedSkin> {
-    let listed = world
-        .players
-        .get(uuid)
-        .map(|info| info.properties.as_slice())
-        .filter(|props| props.iter().any(|p| p.name == "textures"));
-    if let Some(props) = listed {
-        return skins.get(uuid, props);
+    let listed = world.players.get(uuid);
+    if let Some(value) = listed.and_then(|info| textures_of(&info.properties)) {
+        return skins.decoded(uuid, value);
     }
     if skins.parsed.contains_key(&uuid) {
         return skins.last(uuid);
@@ -1462,6 +1538,8 @@ impl OwnPlayer {
 
 #[derive(Default)]
 pub struct EntitiesV774Client {
+    kinds: ById<Kind>,
+    extents: ById<Extent>,
     own: OwnPlayer,
     passive: passive::Passive,
     pub motions: Motions,
@@ -1503,11 +1581,52 @@ pub struct EntitiesV774Client {
     frame_dt: f32,
 }
 
-struct LightingState(mako_render::Lighting);
+/// A brightness and the tint over it.
+type Light = (f32, [f32; 3]);
+
+/// The lighting of the frame, with the light of each pair of light levels once one was asked
+/// for: a frame has at most 256, and one curve costs more than finding the entity's cell.
+struct LightingState {
+    lighting: mako_render::Lighting,
+    /// By sky light times 16 plus block light.
+    levels: Box<[Cell<Option<Light>>; 256]>,
+}
 
 impl Default for LightingState {
     fn default() -> Self {
-        Self(mako_render::Lighting::FULL)
+        Self::new(mako_render::Lighting::FULL)
+    }
+}
+
+impl LightingState {
+    fn new(lighting: mako_render::Lighting) -> Self {
+        Self {
+            lighting,
+            levels: Box::new([const { Cell::new(None) }; 256]),
+        }
+    }
+
+    fn set(&mut self, lighting: mako_render::Lighting) {
+        if self.lighting == lighting {
+            return;
+        }
+        self.lighting = lighting;
+        for level in self.levels.iter_mut() {
+            *level.get_mut() = None;
+        }
+    }
+
+    fn levels(&self, sky: u8, block: u8) -> Light {
+        let known = (sky < 16 && block < 16)
+            .then(|| &self.levels[usize::from(sky) * 16 + usize::from(block)]);
+        if let Some(light) = known.and_then(Cell::get) {
+            return light;
+        }
+        let light = self.lighting.against_day(sky, block);
+        if let Some(known) = known {
+            known.set(Some(light));
+        }
+        light
     }
 }
 
@@ -1614,6 +1733,42 @@ fn cull_box(name: &str) -> (Vec3, Vec3) {
     )
 }
 
+/// The mean edge of the hitbox of a grown one of a type.
+fn mean_edge(name: &str) -> f64 {
+    f64::from(entity_size(name).map_or(0.0, |size| size.width * 2.0 + size.height)) / 3.0
+}
+
+/// From how far away and in which box an entity type shows, worked out from its name once.
+#[derive(Debug, Clone, Copy)]
+struct Extent {
+    /// [`EntitiesV774Client::draw_reach`] of a grown one of the usual scale; `None` for a type
+    /// whose entity data say more about its size.
+    reach: Option<f64>,
+    /// See [`cull_box`].
+    low: Vec3,
+    high: Vec3,
+}
+
+impl Extent {
+    fn of(name: &str, range: DrawRange) -> Self {
+        let varies = mako_physics_v774::pose::is_posed_player(name)
+            || matches!(
+                name,
+                hanging::PAINTING
+                    | "minecraft:slime"
+                    | "minecraft:magma_cube"
+                    | "minecraft:pufferfish"
+                    | "minecraft:armor_stand"
+            );
+        let (low, high) = cull_box(name);
+        Self {
+            reach: (!varies).then(|| range.of(name, mean_edge(name))),
+            low,
+            high,
+        }
+    }
+}
+
 /// Whether a primed TNT or a falling block with its feet at `at` can be seen.
 fn falling_in_view(at: [f64; 3], camera: &Camera, frustum: &Frustum, max_distance: f32) -> bool {
     let position = (DVec3::from_array(at) - camera.render_origin().as_dvec3()).as_vec3();
@@ -1661,7 +1816,8 @@ impl EntitiesV774Client {
         {
             return;
         }
-        let brightness = self.brightness(scene.world, absolute.as_vec3());
+        let (brightness, tint) = self.light_at(scene.world, absolute.as_vec3(), 1.0);
+        mesh.set_light_tint(Some(tint));
         let age = mako_render::v774::crystal_age(pose.age + end_crystal::start(entity.uuid));
         self.crystals.draw(
             entity,
@@ -1672,6 +1828,7 @@ impl EntitiesV774Client {
             brightness,
             mesh,
         );
+        mesh.set_light_tint(None);
         // A crystal with a beam casts no ground shadow (`1.21.11-shots-crystal-shadow`, near
         // and far; `-shots-crystal` 13 and 14 show the same with the plate).
         if end_crystal::beam_target(entity).is_none() {
@@ -1891,7 +2048,9 @@ impl EntitiesV774Client {
         let shield = shield.map(|id| id as i32);
         self.motions.set_shield(shield);
         self.own.motions.set_shield(shield);
-        self.dropped.prepare(world, center, range, bake);
+        let falling = &self.falling;
+        self.dropped
+            .prepare(world, center, range, &|id| falling.variant(id), bake);
         // The model an item shows while it is used has a texture of its own.
         for entity in world.entities.iter() {
             let near = |axis: usize| (entity.position[axis] - center[axis]).abs() <= range;
@@ -1960,6 +2119,9 @@ impl EntitiesV774Client {
     ) {
         self.trims.next_frame();
         let near = world.entities.iter().filter(|entity| {
+            if entity.equipment.is_empty() {
+                return false;
+            }
             let square = |axis: usize| (entity.position[axis] - center[axis]).powi(2);
             square(0) + square(1) + square(2) <= range * range
         });
@@ -2030,6 +2192,7 @@ impl EntitiesV774Client {
         mesh: &mut EntityMeshV774,
     ) {
         mesh.clear();
+        self.dropped.look_from(None);
         let (slot, skin_model) = self.own_skin(world, uuid);
         let name = if skin_model == SkinModel::Slim {
             "minecraft:player_slim"
@@ -2101,8 +2264,7 @@ impl EntitiesV774Client {
             place(&mut self.quads);
             mesh.push(&self.quads, false, slot, [64, 64], 1.0, false);
         }
-        let plain = || sheet_texture("entity/equipment/wings/elytra").filter(|_| wings);
-        if let Some((cell, size)) = cape.or_else(plain) {
+        if let Some((cell, size)) = cape.or(wings.then_some(ELYTRA_CELL)) {
             for quad in &mut self.accessory_quads {
                 // As in the world: the sheet is half as high, and a wing's one painted face is
                 // shaded as if it looked at the player.
@@ -2153,7 +2315,8 @@ impl EntitiesV774Client {
                 false,
                 worn.tint,
             );
-            if crate::v774_hud::glints(stack, &world.registries) {
+            let glint = crate::v774_hud::glints(stack, &world.registries);
+            if glint {
                 mesh.push_armour_glint(&self.armour_quads, glint_slot());
             }
             let trim = trims::trim_of(stack, &world.registries, worn.asset, piece.leggings_layer());
@@ -2171,7 +2334,7 @@ impl EntitiesV774Client {
                 model.armour_quads(mats, piece, grow, &mut self.armour_quads);
                 place(&mut self.armour_quads);
                 mesh.push(&self.armour_quads, false, cell, ARMOUR_TEX_SIZE, 1.0, false);
-                if crate::v774_hud::glints(stack, &world.registries) {
+                if glint {
                     mesh.push_armour_glint(&self.armour_quads, glint_slot());
                 }
             }
@@ -2191,8 +2354,7 @@ impl EntitiesV774Client {
     /// The texture cell of the local player's cape once it is ready.
     pub fn own_cape(&mut self, world: &World, uuid: u128) -> Option<u16> {
         let skin = player_skin_of(&mut self.skins, &mut self.own_profile, world, uuid)?;
-        let url = skin.cape_url.clone()?;
-        self.textures.cape_slot(&url)
+        self.textures.cape_slot(skin.cape_url.as_deref()?)
     }
 
     /// The texture cell and arm model of the local player's skin: the
@@ -2320,7 +2482,7 @@ impl EntitiesV774Client {
     /// gamma and sun factor as the terrain's), relative to full daylight (noon, no rain), so an
     /// entity in full sun keeps its texture colours and one at night is dim. The colour of the
     /// light (warm for block light) is returned too, as the tint over the brightness.
-    pub(super) fn light_at(&self, world: &World, pos: Vec3, eye: f32) -> (f32, [f32; 3]) {
+    pub(super) fn light_at(&self, world: &World, pos: Vec3, eye: f32) -> Light {
         let x = pos.x.floor() as i32;
         let y = (pos.y + eye).floor() as i32;
         let z = pos.z.floor() as i32;
@@ -2330,8 +2492,8 @@ impl EntitiesV774Client {
     }
 
     /// Brightness and tint for the given sky and block light levels (see [`Self::light_at`]).
-    fn light_levels(&self, sky: u8, block: u8) -> (f32, [f32; 3]) {
-        self.lighting.0.against_day(sky, block)
+    pub(super) fn light_levels(&self, sky: u8, block: u8) -> Light {
+        self.lighting.levels(sky, block)
     }
 
     /// A glow squid shines like a full lamp and goes dark after a hit: entity data 17 counts the
@@ -2342,7 +2504,7 @@ impl EntitiesV774Client {
         world: &World,
         entity: &mako_world_v774::Entity,
         eye: Vec3,
-    ) -> (f32, [f32; 3]) {
+    ) -> Light {
         let dark = match entity.metadata.get(&17) {
             Some(EntityDataValue::Int(ticks)) => (*ticks).clamp(0, 10) as f32,
             _ => 0.0,
@@ -2381,7 +2543,10 @@ impl EntitiesV774Client {
     /// The Entity Shadows option and what the Entity Distance option gives.
     pub fn set_view_options(&mut self, shadows: bool, draw_range: DrawRange) {
         self.shadows_off = !shadows;
-        self.draw_range = draw_range;
+        if self.draw_range != draw_range {
+            self.draw_range = draw_range;
+            self.extents = ById::default();
+        }
     }
 
     /// How far away the real client still draws this entity.
@@ -2414,14 +2579,14 @@ impl EntitiesV774Client {
 
     /// The renderer's lighting (sun, gamma, ambient light) for the next [`Self::fill`].
     pub fn set_lighting(&mut self, lighting: mako_render::Lighting) {
-        self.lighting = LightingState(lighting);
+        self.lighting.set(lighting);
     }
 
     fn model_index(model: &MobModel) -> usize {
-        MOB_MODELS
+        MODELS
             .iter()
             .position(|m| m.name == model.name)
-            .or_else(|| MOB_MODELS.iter().position(|m| m.texture == model.texture))
+            .or_else(|| MODELS.iter().position(|m| m.texture == model.texture))
             .unwrap_or(0)
     }
 
@@ -2477,6 +2642,10 @@ impl EntitiesV774Client {
         self.frame_maps.clear();
         // Positions below are relative to the render origin (f64 maths).
         mesh.set_origin(camera.render_origin());
+        let eye = camera.eye_offset();
+        let view = wide_view(camera, scene.aspect);
+        self.dropped
+            .look_from(view.map(|view| Onlooker { eye, view }));
         self.motions.track_rules(&world.entities, |entity| {
             mako_world_v774::motion_rules_for(
                 world.registries.entity_type_name(entity.kind).unwrap_or(""),
@@ -2511,23 +2680,50 @@ impl EntitiesV774Client {
         }
         let (frustum, max_distance) = scene.view();
         let origin = camera.render_origin().as_dvec3();
-        let eye = camera.eye_offset();
-        let view = origin + eye.as_dvec3();
+        let viewpoint = origin + eye.as_dvec3();
+        let billboards = Billboards::new(camera.forward());
+        let marks_players = scene.viewer.highlights && scene.viewer.spectator;
+        self.kinds.begin();
+        self.extents.begin();
         for entity in world.entities.iter() {
             if entity.id == scene.local_id || self.watched == Some(entity.id) {
                 continue;
             }
-            let Some(name) = world.entity_name(entity.id) else {
+            let type_name = || world.entity_kind_name(entity.kind);
+            let Some(kind) = self.kinds.get(entity.kind, type_name, Kind::of) else {
                 continue;
             };
-            mesh.set_outline(outline::color_of(world, entity, name, scene.viewer, false));
-            let reach = self.draw_reach(world, entity, name);
-            if DVec3::from_array(entity.position).distance_squared(view) >= reach * reach
-                && display::kind_of(name).is_none()
-            {
+            let range = self.draw_range;
+            let extent = self
+                .extents
+                .get(entity.kind, type_name, |name| Extent::of(name, range));
+            let Some(extent) = extent else {
                 continue;
+            };
+            // A display has a range of its own.
+            if !matches!(kind.role, Role::Display(_)) {
+                let reach = match extent.reach {
+                    Some(reach) if !kind.is_baby(entity) && self.attribute_scale(entity) == 1.0 => {
+                        reach
+                    }
+                    _ => type_name().map_or(0.0, |name| self.draw_reach(world, entity, name)),
+                };
+                let at = DVec3::from_array(entity.position);
+                if at.distance_squared(viewpoint) >= reach * reach {
+                    continue;
+                }
             }
-            if let Some((kind, pose)) = self.projectiles.sample(entity.id) {
+            let outline = if marks_players || entity.is_glowing() {
+                type_name()
+                    .and_then(|name| outline::color_of(world, entity, name, scene.viewer, false))
+            } else {
+                None
+            };
+            mesh.set_outline(outline);
+            if let Role::Projectile(_) = kind.role {
+                let Some((kind, pose)) = self.projectiles.sample(entity.id) else {
+                    continue;
+                };
                 if entity.is_invisible() {
                     continue;
                 }
@@ -2541,6 +2737,9 @@ impl EntitiesV774Client {
                 {
                     continue;
                 }
+                let Some(name) = type_name() else {
+                    continue;
+                };
                 let brightness = self.brightness(world, absolute.as_vec3());
                 if kind.is_item() {
                     let age = self.projectiles.age(entity.id);
@@ -2569,50 +2768,47 @@ impl EntitiesV774Client {
                 }
                 continue;
             }
-            if self.draw_shot_object(scene, entity, name, &frustum, max_distance, mesh)
-                || self.draw_bobber(scene, entity, &frustum, max_distance, mesh)
-            {
-                continue;
-            }
-            if let Some((at, look)) = self.falling.sample(entity) {
-                if !entity.is_invisible() {
-                    self.draw_falling(
-                        scene,
-                        entity.id,
-                        name,
-                        at,
-                        look,
-                        &frustum,
-                        max_distance,
-                        mesh,
-                    );
+            if let Role::Other = kind.role {
+                let Some(name) = type_name() else {
+                    continue;
+                };
+                if name == leash::LEASH_KNOT {
+                    let absolute = DVec3::from_array(entity.position);
+                    let position = (absolute - origin).as_vec3();
+                    let reach = Vec3::splat(HANGING_CULL);
+                    if position.distance_squared(eye) <= max_distance * max_distance
+                        && frustum.intersects_aabb(position - reach, position + reach)
+                    {
+                        self.draw_knot(world, absolute, position, mesh);
+                    }
+                } else if !self.draw_shot_object(scene, entity, name, &frustum, max_distance, mesh)
+                {
+                    self.draw_bobber(scene, entity, &frustum, max_distance, mesh);
                 }
                 continue;
             }
-            if let Some(kind) = display::kind_of(name) {
+            if let Role::Falling(_) = kind.role {
+                if let Some((at, look)) = self.falling.sample(entity)
+                    && !entity.is_invisible()
+                {
+                    self.draw_falling(scene, entity.id, at, look, &frustum, max_distance, mesh);
+                }
+                continue;
+            }
+            if let Role::Display(kind) = kind.role {
                 // Text displays are drawn with the labels (`v774_displays`).
                 if kind != display::Kind::Text {
-                    self.draw_display(scene, entity, kind, &frustum, max_distance, mesh);
+                    let view = (&frustum, max_distance, &billboards);
+                    self.draw_display(scene, entity, kind, view, mesh);
                 }
                 continue;
             }
-            if name == END_CRYSTAL {
+            if let Role::Crystal = kind.role {
                 self.draw_crystal(scene, entity, &frustum, max_distance, mesh);
                 continue;
             }
-            if name == leash::LEASH_KNOT {
-                let absolute = DVec3::from_array(entity.position);
-                let position = (absolute - origin).as_vec3();
-                let reach = Vec3::splat(HANGING_CULL);
-                if position.distance_squared(eye) <= max_distance * max_distance
-                    && frustum.intersects_aabb(position - reach, position + reach)
-                {
-                    self.draw_knot(world, absolute, position, mesh);
-                }
-                continue;
-            }
-            if let Some(kind) = hanging::kind_of(name) {
-                let (absolute, age) = if kind == Kind::Orb {
+            if let Role::Hanging(kind) = kind.role {
+                let (absolute, age) = if kind == hanging::Kind::Orb {
                     match self.motions.sample(entity.id) {
                         Some(pose) => (DVec3::from_array(pose.position), pose.age),
                         None => continue,
@@ -2635,10 +2831,10 @@ impl EntitiesV774Client {
                 let brightness =
                     self.brightness(world, absolute.as_vec3() - Vec3::new(0.0, 1.0, 0.0));
                 match kind {
-                    Kind::Painting => self
+                    hanging::Kind::Painting => self
                         .hanging
                         .draw_painting(world, entity, position, brightness, mesh),
-                    Kind::ItemFrame | Kind::GlowItemFrame => {
+                    hanging::Kind::ItemFrame | hanging::Kind::GlowItemFrame => {
                         let stack = hanging::frame_stack(entity);
                         let map_id = stack
                             .filter(|stack| {
@@ -2648,7 +2844,7 @@ impl EntitiesV774Client {
                             .filter(|id| self.known_maps.contains(id));
                         let matrix = self.hanging.draw_frame(
                             entity,
-                            kind == Kind::GlowItemFrame,
+                            kind == hanging::Kind::GlowItemFrame,
                             position,
                             brightness,
                             map_id.is_some(),
@@ -2662,7 +2858,7 @@ impl EntitiesV774Client {
                             });
                         } else if let Some(item) = stack.and_then(|stack| item_look(world, stack)) {
                             let item = item.as_ref();
-                            if let Some((skull, _)) = self.dropped.skull(item) {
+                            if let Some(skull) = self.dropped.skull(item) {
                                 if let Some(placed) = self.dropped.skull_framed(item, matrix) {
                                     self.draw_skull_item(
                                         skull,
@@ -2684,25 +2880,11 @@ impl EntitiesV774Client {
                             }
                         }
                     }
-                    Kind::Orb => {
+                    hanging::Kind::Orb => {
                         let axes = hanging::camera_axes(camera.forward());
                         self.hanging.draw_orb(entity, position, age, axes, mesh);
                     }
                 }
-                continue;
-            }
-            let is_item = name == ITEM_ENTITY;
-            let passive = if is_item {
-                None
-            } else {
-                passive::model_of(name)
-            };
-            let model = if passive.is_some() {
-                None
-            } else {
-                mob_model(name)
-            };
-            if model.is_none() && passive.is_none() && !is_item {
                 continue;
             }
             let Some(mut pose) = self.motions.sample(entity.id) else {
@@ -2717,13 +2899,18 @@ impl EntitiesV774Client {
                 continue;
             }
             // The beam that heals a dragon shows even when the dragon is out of view.
-            if name == DRAGON && !entity.is_invisible() {
+            if let Role::Passive(model) = kind.role
+                && is_dragon(model)
+                && !entity.is_invisible()
+            {
                 self.draw_healing(scene, entity.id, absolute, pose.age, mesh);
             }
-            let (low, high) = cull_box(name);
-            if !frustum.intersects_aabb(position + low, position + high) {
+            if !frustum.intersects_aabb(position + extent.low, position + extent.high) {
                 continue;
             }
+            let Some(name) = type_name() else {
+                continue;
+            };
             // A spectator is not drawn for players of other game modes (spectators do not burn).
             let hidden_spectator = name == "minecraft:player"
                 && world
@@ -2734,9 +2921,7 @@ impl EntitiesV774Client {
             if hidden_spectator {
                 continue;
             }
-            self.draw_living(
-                scene, entity, name, model, passive, is_item, &pose, absolute, position, mesh,
-            );
+            self.draw_living(scene, entity, name, &kind, &pose, absolute, position, mesh);
             mesh.set_light_tint(None);
         }
         mesh.set_outline(None);
@@ -2759,7 +2944,6 @@ impl EntitiesV774Client {
         &mut self,
         scene: &EntityScene<'_>,
         id: i32,
-        name: &str,
         at: [f64; 3],
         look: falling::Look,
         frustum: &Frustum,
@@ -2791,10 +2975,11 @@ impl EntitiesV774Client {
                 if let Some((light, shift)) = self.falling.light(id) {
                     self.dropped.draw_falling(
                         state,
+                        self.falling.variant(id),
                         position - Vec3::new(0.5, 0.0, 0.5) + Vec3::from(shift),
                         camera.eye_offset(),
                         light,
-                        &self.lighting.0,
+                        &self.lighting.lighting,
                         mesh,
                     );
                 }
@@ -2803,7 +2988,7 @@ impl EntitiesV774Client {
         }
         let shadow = Shadow {
             feet: absolute,
-            radius: shadow_radius(name, false, 0),
+            radius: FALLING_SHADOW,
             strength: 1.0,
         };
         push_shadow(
@@ -2822,13 +3007,12 @@ impl EntitiesV774Client {
         scene: &EntityScene<'_>,
         entity: &mako_world_v774::Entity,
         kind: display::Kind,
-        frustum: &Frustum,
-        max_distance: f32,
+        (frustum, max_distance, billboards): (&Frustum, f32, &Billboards),
         mesh: &mut EntityMeshV774,
     ) {
         let world = scene.world;
         let camera = scene.camera;
-        let base = display::base(entity);
+        let reach = Reach::of(entity);
         let at = self.display_motion.place(
             entity.id,
             Placement {
@@ -2836,17 +3020,18 @@ impl EntitiesV774Client {
                 yaw: entity.yaw,
                 pitch: entity.pitch,
             },
-            base.position_duration,
+            reach.position_duration,
         );
         let absolute = at.position;
         let position = (absolute - camera.render_origin().as_dvec3()).as_vec3();
-        let reach = (64.0 * self.draw_range.factor() as f32 * base.view_range.clamp(0.0, 64.0))
+        let far = (64.0 * self.draw_range.factor() as f32 * reach.view_range.clamp(0.0, 64.0))
             .min(max_distance);
-        if position.distance_squared(camera.eye_offset()) > reach * reach
-            || !crate::v774_displays::in_view(&base, position, frustum)
+        if position.distance_squared(camera.eye_offset()) > far * far
+            || !reach.in_view(position, frustum)
         {
             return;
         }
+        let base = display::base(entity);
         let shadow = Shadow {
             feet: absolute,
             radius: base.shadow_radius,
@@ -2859,20 +3044,14 @@ impl EntitiesV774Client {
             &mut self.shadow_boxes,
             mesh,
         );
-        let current = self.display_motion.current(entity.id, &base);
         let brightness = match base.brightness {
             Some((block, sky)) => self.light_levels(sky, block).0,
             // A display is lit by the cell it is in, not the one above its feet.
             None => self.light_at(world, absolute.as_vec3(), 0.0).0,
         };
         let pose = Mat4::from_translation(position)
-            * crate::v774_displays::billboard_rotation(
-                base.billboard,
-                at.yaw,
-                at.pitch,
-                camera.forward(),
-            )
-            * crate::v774_displays::transform_matrix(&current);
+            * billboards.turn(base.billboard, at.yaw, at.pitch)
+            * self.display_motion.matrix(entity.id, &base);
         match kind {
             display::Kind::Block => {
                 if let Some(state) = display::block_state(entity) {
@@ -2894,7 +3073,7 @@ impl EntitiesV774Client {
                     // An item model's front is its -Z side, which a display turns to its +Z
                     // (measured: swords and apples came out mirrored without this turn).
                     let pose = pose * Mat4::from_rotation_y(std::f32::consts::PI);
-                    if let Some((skull, _)) = self.dropped.skull(name) {
+                    if let Some(skull) = self.dropped.skull(name) {
                         if let Some(matrix) = self.dropped.skull_displayed(name, context, pose) {
                             self.draw_skull_item(
                                 skull,
@@ -2953,9 +3132,7 @@ impl EntitiesV774Client {
                 scene,
                 entity,
                 name,
-                mob_model("minecraft:player"),
-                None,
-                false,
+                &Kind::of(name),
                 &pose,
                 absolute,
                 position,
@@ -3007,9 +3184,7 @@ impl EntitiesV774Client {
         scene: &EntityScene<'_>,
         entity: &mako_world_v774::Entity,
         name: &str,
-        model: Option<&'static MobModel>,
-        passive: Option<&'static mako_render::v774::passive_models::PModel>,
-        is_item: bool,
+        kind: &Kind,
         pose: &mako_world_v774::EntityPose,
         absolute: DVec3,
         position: Vec3,
@@ -3018,15 +3193,15 @@ impl EntitiesV774Client {
         let world = scene.world;
         let camera = scene.camera;
         let burning = self.flames
-            && !is_item
+            && !matches!(kind.role, Role::Item)
             && matches!(entity.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 1 != 0)
-            && !fire_immune(name);
+            && !kind.fire_immune;
         let (brightness, tint) = if burning {
             (1.0, None)
         } else {
             // The real client reads the light at the eye: a pig (eye 0.6) and a zombie (1.74)
             // standing at the same spot read different cells (`probe_pig`, `probe_zombie`).
-            let eye = 0.85 * crate::v774_server_hud::entity_height(name, entity) as f32;
+            let eye = 0.85 * kind.height(name, entity) as f32;
             let (brightness, tint) = if name == "minecraft:glow_squid" {
                 self.glow_squid_light(world, entity, absolute.as_vec3() + Vec3::Y * eye)
             } else {
@@ -3037,14 +3212,18 @@ impl EntitiesV774Client {
         mesh.set_light_tint(tint);
         let own = entity.id == scene.local_id;
         let body = visibility::body_of(world, entity, name, scene.viewer, own);
-        let thing = is_item || passive.is_some_and(mako_render::v774::is_vehicle);
+        let thing = match kind.role {
+            Role::Item => true,
+            Role::Passive(model) => is_vehicle(model),
+            _ => false,
+        };
         if thing && body != Body::Shown {
             if burning {
                 self.push_flames(name, entity, position, camera, mesh);
             }
             return;
         }
-        if is_item {
+        if let Role::Item = kind.role {
             if let Some(stack) = stack_of(entity)
                 && let Some(item) = item_look(world, stack)
             {
@@ -3056,13 +3235,13 @@ impl EntitiesV774Client {
                     age: pose.age,
                     brightness,
                 };
-                if let Some((kind, _)) = self.dropped.skull(item) {
+                if let Some(skull) = self.dropped.skull(item) {
                     for copy in 0..5 {
                         let Some(matrix) = self.dropped.skull_ground(item, &look, copy) else {
                             break;
                         };
                         self.draw_skull_item(
-                            kind,
+                            skull,
                             matrix,
                             entity.uuid,
                             Some(stack),
@@ -3092,7 +3271,7 @@ impl EntitiesV774Client {
             }
             return;
         }
-        if let Some(passive) = passive {
+        if let Role::Passive(passive) = kind.role {
             self.draw_passive(
                 scene, entity, name, passive, pose, position, brightness, body, mesh,
             );
@@ -3101,16 +3280,20 @@ impl EntitiesV774Client {
             }
             return;
         }
-        let Some(model) = model else {
+        let Role::Mob(index) = kind.role else {
             return;
         };
-        let index = Self::model_index(model);
+        // A giant has the cells of a zombie but a model of its own.
+        let model = match &MODELS[index] {
+            model if model.name == name => model,
+            model => mob_model(name).unwrap_or(model),
+        };
         let mut slim = false;
-        // The cape and elytra textures a player or mannequin carries: a cape URL to download or
-        // the name of a texture already in the entity sheet.
-        let mut cape_url: Option<String> = None;
-        let mut cape_resource: Option<String> = None;
-        let mut elytra_resource: Option<String> = None;
+        // The cells of the cape and elytra textures a player or mannequin carries: a downloaded
+        // cape or a texture already in the entity sheet, named by the profile.
+        let mut cape: Option<(u16, [u32; 2])> = None;
+        let mut wings: Option<(u16, [u32; 2])> = None;
+        let shows_cape = |_: &&str| model_shows_cape(model.name, entity);
         let (slot, tex_size) = if model.name == "minecraft:player" {
             let own = self.own_profile.uuid == Some(entity.uuid);
             let parsed = player_skin_of(&mut self.skins, &mut self.own_profile, world, entity.uuid);
@@ -3124,7 +3307,11 @@ impl EntitiesV774Client {
                         self.textures.skin_slot(url)
                     }
                 });
-            cape_url = parsed.as_ref().and_then(|parsed| parsed.cape_url.clone());
+            cape = parsed
+                .and_then(|parsed| parsed.cape_url.as_deref())
+                .filter(shows_cape)
+                .and_then(|url| self.textures.cape_slot(url))
+                .map(|slot| (slot, [64, 64]));
             slim = match (&downloaded, &parsed) {
                 (Some(_), Some(parsed)) => parsed.model == SkinModel::Slim,
                 _ => default_skin_model(entity.uuid) == SkinModel::Slim,
@@ -3143,7 +3330,7 @@ impl EntitiesV774Client {
                     | ProfileKind::Complete { properties, .. } => properties.as_slice(),
                 };
                 let parsed = self.skins.get(entity.uuid, props);
-                cape_url = parsed.as_ref().and_then(|parsed| parsed.cape_url.clone());
+                let cape_url = parsed.and_then(|parsed| parsed.cape_url.as_deref());
                 slot = parsed
                     .as_ref()
                     .and_then(|parsed| parsed.url.as_deref())
@@ -3154,8 +3341,11 @@ impl EntitiesV774Client {
                 // A texture and model given in the profile itself (`/summon mannequin` with
                 // `profile: {texture, model}`) name one of the jar's default skins.
                 let patch = &resolvable.skin_patch;
-                cape_resource = patch.cape.clone();
-                elytra_resource = patch.elytra.clone();
+                cape = match cape_url.filter(shows_cape) {
+                    Some(url) => self.textures.cape_slot(url).map(|slot| (slot, [64, 64])),
+                    None => patch.cape.as_deref().and_then(sheet_texture),
+                };
+                wings = patch.elytra.as_deref().and_then(sheet_texture);
                 if let Some(index) = patch.body.as_deref().and_then(default_skin_index_of) {
                     slot = Some(default_skin_slot(index));
                     slim = index < 9;
@@ -3192,9 +3382,10 @@ impl EntitiesV774Client {
                 }
             }
         }
-        let model = match mob_model("minecraft:player_slim") {
-            Some(slim_model) if slim && humanoid => slim_model,
-            _ => model,
+        let model = if slim && humanoid {
+            &MODELS[SLIM_MODEL]
+        } else {
+            model
         };
         // A remote player's pose comes from entity data index 6 alone, not from the flags byte.
         let remote_pose = if humanoid {
@@ -3212,12 +3403,7 @@ impl EntitiesV774Client {
                 .water
                 .as_ref()
                 .is_some_and(|blocks| entity_in_water(blocks, pose.position));
-        let baby = mako_world_v774::sizes::baby_metadata_index(name).is_some_and(|idx| {
-            matches!(
-                entity.metadata.get(&idx),
-                Some(EntityDataValue::Boolean(true))
-            )
-        });
+        let baby = kind.is_baby(entity);
         let slime_size = if matches!(model.name, "minecraft:slime" | "minecraft:magma_cube") {
             match entity.metadata.get(&16) {
                 Some(EntityDataValue::Int(size)) => (*size).max(1),
@@ -3259,7 +3445,7 @@ impl EntitiesV774Client {
         let scale = scale * self.attribute_scale(entity);
         let upside_down = upside_down(world, entity, name);
         let flip = if upside_down {
-            crate::v774_server_hud::entity_height(name, entity) as f32 + 0.1
+            kind.height(name, entity) as f32 + 0.1
         } else {
             0.0
         };
@@ -3426,19 +3612,9 @@ impl EntitiesV774Client {
             .filter(|_| !only_head)
             .filter(|stack| world.item_name(stack.item_id) == Some("minecraft:elytra"));
         if humanoid {
-            let shows_cape = model_shows_cape(model.name, entity);
-            let cape = if let Some(url) = cape_url.as_deref().filter(|_| shows_cape) {
-                self.textures.cape_slot(url).map(|slot| (slot, [64, 64]))
-            } else {
-                cape_resource.as_deref().and_then(sheet_texture)
-            };
             if elytra.is_some() {
                 accessories |= 2;
-                wing_cell = elytra_resource
-                    .as_deref()
-                    .and_then(sheet_texture)
-                    .or(cape)
-                    .or_else(|| sheet_texture(ELYTRA_TEXTURE));
+                wing_cell = Some(wings.or(cape).unwrap_or(ELYTRA_CELL));
             } else if cape.is_some() && body == Body::Shown {
                 accessories |= 1;
                 cape_cell = cape;
@@ -3452,7 +3628,7 @@ impl EntitiesV774Client {
         self.accessory_quads.clear();
         if elytra.is_some() && model.wears_wings() {
             accessories = 2;
-            wing_cell = sheet_texture(ELYTRA_TEXTURE);
+            wing_cell = Some(ELYTRA_CELL);
             model.wing_quads(&mob_pose, &mut self.accessory_quads);
         } else if accessories != 0 {
             let accessory = &mut self.accessory_quads;
@@ -3697,7 +3873,8 @@ impl EntitiesV774Client {
                 false,
                 worn.tint,
             );
-            if crate::v774_hud::glints(stack, &world.registries) {
+            let glint = crate::v774_hud::glints(stack, &world.registries);
+            if glint {
                 mesh.push_armour_glint(&self.armour_quads, glint_slot());
             }
             let trim = trims::trim_of(stack, &world.registries, worn.asset, piece.leggings_layer());
@@ -3721,7 +3898,7 @@ impl EntitiesV774Client {
                     brightness,
                     false,
                 );
-                if crate::v774_hud::glints(stack, &world.registries) {
+                if glint {
                     mesh.push_armour_glint(&self.armour_quads, glint_slot());
                 }
             }
@@ -3786,7 +3963,7 @@ impl EntitiesV774Client {
                     matrix *= Mat4::from_translation(Vec3::X * (inward / 16.0));
                 }
                 matrix *= Mat4::from_translation(Vec3::X * if left { -inward } else { inward });
-                if let Some((kind, _)) = self.dropped.skull(item) {
+                if let Some(kind) = self.dropped.skull(item) {
                     if let Some(placed) = self.dropped.skull_held(item, matrix, left) {
                         let stack = entity.equipment.get(&hand);
                         self.draw_skull_item(
@@ -4105,6 +4282,107 @@ mod tests {
             .entities
             .spawn(&spawn(4, 13, zombie, 500.0, 64.0, 0.0));
         world
+    }
+
+    #[test]
+    fn the_entity_distance_option_draws_fewer_or_more_entities() {
+        let mut world = world_with_entities();
+        let zombie = MOB_MODELS
+            .iter()
+            .position(|m| m.name == "minecraft:zombie")
+            .unwrap() as i32;
+        // The real client shows a zombie from 67 blocks away at 100 %.
+        for (id, x) in [(5, 50.0), (6, 100.0)] {
+            world.entities.spawn(&spawn(id, 14, zombie, x, 64.0, 0.0));
+        }
+        let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
+        let mut client = EntitiesV774Client::default();
+        let mut quads = |entity_distance: f32| {
+            let mut mesh = EntityMeshV774::default();
+            client.set_view_options(true, DrawRange::new(8, entity_distance));
+            client.fill(
+                &EntityScene {
+                    world: &world,
+                    camera: &camera,
+                    aspect: 16.0 / 9.0,
+                    dt: 0.05,
+                    local_id: 99,
+                    viewer: Viewer::default(),
+                    render_distance: 8,
+                    water: None,
+                },
+                &mut mesh,
+            );
+            mesh.quad_count()
+        };
+        let full = quads(1.0);
+        let near = quads(0.5);
+        assert!(near > 0 && near < full, "{near} of {full}");
+        assert!(quads(5.0) > full);
+        assert_eq!(quads(1.0), full);
+    }
+
+    /// Every type gets the range and the box that its name alone would give it each frame.
+    #[test]
+    fn the_range_of_a_type_is_the_one_of_its_entities() {
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        world.entities.spawn(&spawn(1, 10, 0, 0.0, 64.0, 0.0));
+        let entity = world.entities.get(1).unwrap();
+        let mut client = EntitiesV774Client::default();
+        let range = DrawRange::new(12, 0.75);
+        client.set_view_options(true, range);
+        let models = MOB_MODELS.iter().map(|model| model.name);
+        let others = [
+            "minecraft:item",
+            "minecraft:arrow",
+            "minecraft:snowball",
+            "minecraft:item_frame",
+            "minecraft:leash_knot",
+            "minecraft:marker",
+            "minecraft:phantom",
+            "minecraft:shulker_bullet",
+            "minecraft:giant",
+            "minecraft:ender_dragon",
+            "minecraft:lightning_bolt",
+        ];
+        for name in models.chain(others) {
+            let extent = Extent::of(name, range);
+            assert_eq!((extent.low, extent.high), cull_box(name), "{name}");
+            if let Some(reach) = extent.reach {
+                assert_eq!(reach, client.draw_reach(&world, entity, name), "{name}");
+            }
+        }
+        for name in [
+            "minecraft:slime",
+            "minecraft:armor_stand",
+            "minecraft:player",
+        ] {
+            assert_eq!(Extent::of(name, range).reach, None, "{name}");
+        }
+    }
+
+    /// What has neither a model nor a branch of its own is drawn as [`Role::Other`].
+    #[test]
+    fn shot_objects_bobbers_and_knots_have_no_other_role() {
+        for name in [
+            "fireball",
+            "small_fireball",
+            "dragon_fireball",
+            "wither_skull",
+            "wind_charge",
+            "breeze_wind_charge",
+            "shulker_bullet",
+            "llama_spit",
+            "eye_of_ender",
+            "firework_rocket",
+            "evoker_fangs",
+            "ominous_item_spawner",
+            "fishing_bobber",
+            "leash_knot",
+        ] {
+            let role = Kind::of(&format!("minecraft:{name}")).role;
+            assert!(matches!(role, Role::Other), "{name}: {role:?}");
+        }
     }
 
     #[test]
@@ -5266,5 +5544,61 @@ mod tests {
         );
         assert_eq!(shadow_radius("minecraft:slime", false, 2), 0.5);
         assert_eq!(shadow_radius("minecraft:husk", true, 1), 0.25);
+    }
+
+    #[test]
+    fn the_layer_cells_are_numbered_like_the_model_table() {
+        let mut next = MOB_MODELS.len() as u16;
+        let mut number = |has: bool| {
+            has.then(|| {
+                next += 1;
+                next - 1
+            })
+        };
+        for (index, model) in MOB_MODELS.iter().enumerate() {
+            assert_eq!(
+                mob_overlay_slot(index),
+                number(model.overlay_texture.is_some())
+            );
+        }
+        for (index, model) in MOB_MODELS.iter().enumerate() {
+            assert_eq!(mob_eyes_slot(index), number(model.eyes_texture.is_some()));
+        }
+        for (index, model) in MOB_MODELS.iter().enumerate() {
+            for layer in 0..model.glow.len() {
+                assert_eq!(mob_glow_slot(index, layer), number(true));
+            }
+            assert_eq!(mob_glow_slot(index, model.glow.len()), None);
+        }
+        assert_eq!(number(true), Some(alex_slot()));
+        assert_eq!(mob_overlay_slot(MOB_MODELS.len()), None);
+        assert_eq!(MOB_MODELS[PLAYER_MODEL].name, "minecraft:player");
+        assert_eq!(MOB_MODELS[SLIM_MODEL].name, "minecraft:player_slim");
+        assert_eq!(
+            sheet_texture("entity/equipment/wings/elytra"),
+            Some(ELYTRA_CELL)
+        );
+    }
+
+    #[test]
+    fn a_light_level_is_the_same_the_second_time_and_after_the_lighting_changed() {
+        let mut state = LightingState::default();
+        let night = mako_render::Lighting {
+            sun: 0.2,
+            ..mako_render::Lighting::FULL
+        };
+        let modern = mako_render::Lighting {
+            sky_light: Some([0.115, 0.115, 0.24]),
+            ..night
+        };
+        for lighting in [mako_render::Lighting::FULL, modern, night, night] {
+            state.set(lighting);
+            for (sky, block) in [(15, 0), (0, 0), (7, 14), (15, 15), (0, 15), (20, 3)] {
+                let first = state.levels(sky, block);
+                assert_eq!(first, state.levels(sky, block));
+                assert_eq!(first, lighting.against_day(sky, block), "{sky} {block}");
+            }
+        }
+        assert!(state.levels(15, 0).0 < LightingState::default().levels(15, 0).0);
     }
 }

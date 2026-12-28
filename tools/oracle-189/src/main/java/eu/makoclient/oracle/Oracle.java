@@ -45,6 +45,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.FallingBlockEntity;
 import net.minecraft.entity.boss.dragon.EnderDragonEntity;
 import net.minecraft.entity.decoration.ItemFrameEntity;
+import eu.makoclient.oracle.mixin.ItemEntityAccessor;
 import net.minecraft.entity.decoration.LeashKnotEntity;
 import net.minecraft.entity.decoration.painting.PaintingEntity;
 import net.minecraft.entity.mob.GuardianEntity;
@@ -461,6 +462,12 @@ public final class Oracle {
 				tick++;
 				packets = new ArrayList<>();
 				if (shots) {
+					for (Entity entity : targets) {
+						if (entity instanceof ItemEntity) {
+							((ItemEntityAccessor) entity).makoSetAge(0);
+							((ItemEntityAccessor) entity).makoSetHoverHeight(0.0F);
+						}
+					}
 					String shot = scenario.screenshotAt(tick - 1);
 					if (shot != null) {
 						takeShot(mc, scenario.name + "-" + shot);
@@ -731,6 +738,7 @@ public final class Oracle {
 		if (shots) {
 			mc.options.hudHidden = !target.shotHud;
 			mc.options.particle = target.shotParticles ? 0 : 2;
+			mc.options.perspective = target.perspective;
 		}
 		if (mc.currentScreen != null) {
 			mc.player.closeHandledScreen();
@@ -1480,6 +1488,24 @@ public final class Oracle {
 			}
 			if (!hanging) {
 				entity.refreshPositionAndAngles(t.x, t.y, t.z, 0.0F, 0.0F);
+			}
+			if (t.stack != null && entity instanceof ItemEntity) {
+				((ItemEntity) entity).setItemStack(stack(t.stack));
+			}
+			if (t.stack != null && entity instanceof ItemFrameEntity) {
+				((ItemFrameEntity) entity).setHeldItemStack(stack(t.stack));
+			}
+			if (entity instanceof OtherClientPlayerEntity) {
+				OtherClientPlayerEntity other = (OtherClientPlayerEntity) entity;
+				other.yaw = t.yaw;
+				other.headYaw = t.yaw;
+				other.bodyYaw = t.yaw;
+				if (t.held != null) {
+					other.inventory.main[other.inventory.selectedSlot] = stack(t.held);
+				}
+				if (t.helmet != null) {
+					other.inventory.armor[3] = stack(t.helmet);
+				}
 			}
 			mc.world.addEntity(FIRST_ENTITY_ID + i, entity);
 			targets.add(entity);
