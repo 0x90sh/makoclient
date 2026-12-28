@@ -1,0 +1,270 @@
+{
+ "name": "r4_cold_height",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "shot_after_frame": true,
+ "creative": true,
+ "record_particles": true,
+ "cleanup": [
+  "weather clear 1000000",
+  "time set 6000",
+  "fillbiome -14 0 -14 14 31 14 minecraft:the_void",
+  "fillbiome -14 96 -14 14 132 14 minecraft:the_void",
+  "fillbiome -14 133 -14 14 150 14 minecraft:the_void",
+  "fill 0 99 0 0 139 0 minecraft:air",
+  "fill -14 3 -14 14 3 14 minecraft:air"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:smooth_stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000",
+    "fillbiome -14 0 -14 14 31 14 minecraft:windswept_hills",
+    "fillbiome -14 96 -14 14 132 14 minecraft:windswept_hills",
+    "fillbiome -14 133 -14 14 150 14 minecraft:windswept_hills"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "weather rain 1000000"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "tp @p 0.5 4 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 166,
+   "commands": [
+    "setblock 0 99 0 minecraft:barrier",
+    "tp @p 0.5 100 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 182,
+   "commands": [
+    "setblock 0 107 0 minecraft:barrier",
+    "tp @p 0.5 108 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 198,
+   "commands": [
+    "setblock 0 113 0 minecraft:barrier",
+    "tp @p 0.5 114 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 214,
+   "commands": [
+    "setblock 0 117 0 minecraft:barrier",
+    "tp @p 0.5 118 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 230,
+   "commands": [
+    "setblock 0 119 0 minecraft:barrier",
+    "tp @p 0.5 120 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 246,
+   "commands": [
+    "setblock 0 121 0 minecraft:barrier",
+    "tp @p 0.5 122 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 262,
+   "commands": [
+    "setblock 0 125 0 minecraft:barrier",
+    "tp @p 0.5 126 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 278,
+   "commands": [
+    "setblock 0 131 0 minecraft:barrier",
+    "tp @p 0.5 132 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 294,
+   "commands": [
+    "setblock 0 139 0 minecraft:barrier",
+    "tp @p 0.5 140 0.5 0 0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 150,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "f1": true
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "h4"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "h100"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "h108"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "h114"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "h118"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "h120"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "h122"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "h126"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "h132"
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "h140"
+  }
+ ],
+ "options": {
+  "particles": 0,
+  "cloudStatus": 0
+ }
+}

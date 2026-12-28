@@ -1,0 +1,106 @@
+{
+ "name": "r8_solid_leaves",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "shot_after_frame": true,
+ "creative": true,
+ "record_particles": true,
+ "cleanup": [
+  "weather clear 1000000",
+  "time set 6000",
+  "fillbiome -14 0 -14 14 31 14 minecraft:the_void",
+  "fillbiome -14 32 -14 14 68 14 minecraft:the_void",
+  "fill -14 3 -14 14 40 14 minecraft:air"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:smooth_stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000",
+    "fillbiome -14 0 -14 14 31 14 minecraft:plains"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "weather rain 1000000"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "tp @p 0.5 4 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 180,
+   "commands": [
+    "tp @p 0.5 4 0.5 0 50"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 150,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "f1": true
+  },
+  {
+   "ticks": 29,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "s4"
+  },
+  {
+   "ticks": 29,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 50.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 50.0,
+   "screenshot": "s5"
+  }
+ ],
+ "options": {
+  "particles": 0,
+  "cloudStatus": 0,
+  "cutoutLeaves": 0
+ }
+}
