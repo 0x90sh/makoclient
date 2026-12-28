@@ -4329,13 +4329,11 @@ impl Game {
                     let title = entity_name(mob).cloned().unwrap_or_else(|| {
                         let key =
                             format!("entity.minecraft.{}", name.trim_start_matches("minecraft:"));
-                        Nbt::Compound(vec![("translate".into(), Nbt::String(key.into()))])
+                        Nbt::Compound(vec![("translate".into(), Nbt::String(key))])
                     });
-                    let name = name.to_string();
                     let inventory = &mut self.world.inventory;
                     inventory.open_mount(screen.container_id, kind, screen.entity_id, title);
                     if self.containers.open(inventory, self.chat.lang()) {
-                        self.containers.set_mount(&name);
                         self.window_opened();
                     }
                 }

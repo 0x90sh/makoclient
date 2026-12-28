@@ -17,7 +17,7 @@ use mako_protocol::v774::slot::{DataComponent, Slot};
 use crate::bundle;
 use crate::inventory::{InventoryState, same_kind, stack_limit};
 use crate::machine_rules::{Machine, MachineRules};
-use crate::menus::MenuKind;
+use crate::menus::{MOUNT_SLOTS, MenuKind, MountBody};
 use crate::registry::ItemRegistry;
 
 pub const MODE_PICKUP: i32 = 0;
@@ -61,6 +61,13 @@ pub enum Layout {
     /// The villager and wandering trader screen: two payment slots, the
     /// result, then the player's storage.
     Merchant,
+    /// The window of a mount: its saddle, what its body wears, `container` slots in all with those of
+    /// its chest, then the player's storage.
+    Mount {
+        container: usize,
+        saddle: bool,
+        body: Option<MountBody>,
+    },
 }
 
 impl Layout {
@@ -87,6 +94,11 @@ impl Layout {
             MenuKind::BrewingStand => Self::Machine(Machine::Brewing),
             MenuKind::Smithing => Self::Machine(Machine::Smithing),
             MenuKind::Merchant => Self::Merchant,
+            kind @ MenuKind::Mount { saddle, body, .. } => Self::Mount {
+                container: kind.container_slots(),
+                saddle,
+                body,
+            },
             _ => return None,
         })
     }
@@ -95,7 +107,7 @@ impl Layout {
         match self {
             Self::Player => PLAYER_SLOTS,
             Self::Table => 10 + STORAGE,
-            Self::Storage { container, .. } => container + STORAGE,
+            Self::Storage { container, .. } | Self::Mount { container, .. } => container + STORAGE,
             Self::Anvil => 3 + STORAGE,
             Self::Machine(machine) => machine.slots() + STORAGE,
             Self::Merchant => 3 + STORAGE,
@@ -107,7 +119,7 @@ impl Layout {
         match self {
             Self::Player => 9,
             Self::Table => 10,
-            Self::Storage { container, .. } => container,
+            Self::Storage { container, .. } | Self::Mount { container, .. } => container,
             Self::Anvil => 3,
             Self::Machine(machine) => machine.slots(),
             Self::Merchant => 3,
@@ -121,7 +133,7 @@ impl Layout {
             Self::Anvil => Some(2),
             Self::Machine(Machine::Furnace) | Self::Merchant => Some(2),
             Self::Machine(Machine::Smithing | Machine::Loom) => Some(3),
-            Self::Machine(_) | Self::Storage { .. } => None,
+            Self::Machine(_) | Self::Storage { .. } | Self::Mount { .. } => None,
         }
     }
 
@@ -146,7 +158,12 @@ impl Layout {
             }
             return max.min(rule.limit);
         }
-        if self == Self::Player && PLAYER_ARMOR.contains(&menu) {
+        let worn = match self {
+            Self::Player => PLAYER_ARMOR.contains(&menu),
+            Self::Mount { .. } => menu < MOUNT_SLOTS,
+            _ => false,
+        };
+        if worn {
             return max.min(1);
         }
         max
@@ -164,6 +181,15 @@ impl Layout {
                 container,
                 shulker: true,
             } if menu < container => !is_shulker_box(items, stack),
+            Self::Mount { saddle, body, .. } if menu < MOUNT_SLOTS => {
+                if menu == 0 {
+                    saddle && is_named(items, stack, "minecraft:saddle")
+                } else {
+                    let name = u16::try_from(stack.item_id).ok();
+                    let name = name.and_then(|id| items.name(id));
+                    body.zip(name).is_some_and(|(body, name)| body.takes(name))
+                }
+            }
             Self::Machine(machine) if menu < machine.slots() => {
                 let name = u16::try_from(stack.item_id)
                     .ok()
@@ -215,7 +241,9 @@ impl Layout {
                 1..=9 => 1,
                 _ => 2,
             },
-            Self::Storage { container, .. } => u8::from(menu >= container) * 2,
+            Self::Storage { container, .. } | Self::Mount { container, .. } => {
+                u8::from(menu >= container) * 2
+            }
             Self::Anvil => match menu {
                 0 | 1 => 1,
                 2 => 0,
@@ -867,6 +895,24 @@ impl<'a> MenuCopy<'a> {
                     self.move_to(&mut stack, PLAYER_MAIN, false)
                 } else {
                     self.move_to(&mut stack, 9..45, false)
+                }
+            }
+            // Oracle run 52212888706.
+            Layout::Mount { container, .. } => {
+                let hotbar = container + 27;
+                let free = |slot: usize| {
+                    self.slots[slot].is_empty() && self.layout.may_place(items, slot, &stack)
+                };
+                if menu < container {
+                    self.move_to(&mut stack, container..end, true)
+                } else if let Some(slot) = [1, 0].into_iter().find(|&slot| free(slot)) {
+                    self.move_to(&mut stack, slot..slot + 1, false)
+                } else if self.move_to(&mut stack, MOUNT_SLOTS..container, false) {
+                    true
+                } else if menu < hotbar {
+                    self.move_to(&mut stack, hotbar..end, false)
+                } else {
+                    self.move_to(&mut stack, container..hotbar, false)
                 }
             }
             Layout::Table => {

@@ -40,8 +40,28 @@ pub enum MenuKind {
     Mount {
         columns: u8,
         saddle: bool,
-        body: bool,
+        body: Option<MountBody>,
     },
+}
+
+/// What a mount wears on its body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MountBody {
+    HorseArmor,
+    Carpet,
+    NautilusArmor,
+}
+
+impl MountBody {
+    /// Whether the item `name` goes there: any kind of armour for its mob, or one of the 16 carpets
+    /// of wool (oracle run 52212888706 for horse and llama).
+    pub fn takes(self, name: &str) -> bool {
+        match self {
+            Self::HorseArmor => name.ends_with("_horse_armor"),
+            Self::Carpet => name.ends_with("_carpet") && !name.ends_with("moss_carpet"),
+            Self::NautilusArmor => name.ends_with("_nautilus_armor"),
+        }
+    }
 }
 
 /// The slots of a mount's window that are not its chest's.
@@ -59,9 +79,10 @@ pub fn vehicle_has_inventory(name: &str) -> bool {
 /// The window of the mob `name`, `None` for one that has none (oracle run 52211941181).
 pub fn mount_menu(name: &str, columns: i32) -> Option<MenuKind> {
     let (saddle, body) = match name.trim_start_matches("minecraft:") {
-        "horse" | "zombie_horse" | "nautilus" | "zombie_nautilus" => (true, true),
-        "donkey" | "mule" | "camel" | "camel_husk" | "skeleton_horse" => (true, false),
-        "llama" | "trader_llama" => (false, true),
+        "horse" | "zombie_horse" => (true, Some(MountBody::HorseArmor)),
+        "nautilus" | "zombie_nautilus" => (true, Some(MountBody::NautilusArmor)),
+        "donkey" | "mule" | "camel" | "camel_husk" | "skeleton_horse" => (true, None),
+        "llama" | "trader_llama" => (false, Some(MountBody::Carpet)),
         _ => return None,
     };
     Some(MenuKind::Mount {

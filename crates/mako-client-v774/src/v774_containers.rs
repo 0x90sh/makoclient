@@ -26,7 +26,7 @@ use mako_world_v774::inventory::stack_limit;
 use mako_world_v774::lectern_ui;
 use mako_world_v774::menu_click::{Layout, MODE_CLONE, MODE_THROW};
 use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, NO_SLOT, build_click, hashed_slot};
-use mako_world_v774::menus::MOUNT_SLOTS;
+use mako_world_v774::menus::{MOUNT_SLOTS, MountBody};
 use mako_world_v774::merchant_ui::{BUTTON_HEIGHT, BUTTON_Y, TradeList, VISIBLE};
 use mako_world_v774::{InventoryState, ItemRegistry, MenuKind, RegistryLookups, ReportNames};
 use winit::keyboard::KeyCode;
@@ -1321,7 +1321,7 @@ fn slot_pos(kind: MenuKind, frame: &Frame, menu: usize) -> Option<(f32, f32)> {
         MenuKind::Stonecutter => fixed(&[(20.0, 33.0), (143.0, 33.0)]),
         MenuKind::Mount { saddle, body, .. } => match menu {
             0 => saddle.then_some(SADDLE_SLOT),
-            1 => body.then_some(BODY_SLOT),
+            1 => body.map(|_| BODY_SLOT),
             _ => {
                 let place = menu - MOUNT_SLOTS;
                 let columns = (kind.container_slots() - MOUNT_SLOTS) / 3;
@@ -1481,8 +1481,6 @@ pub struct ContainerScreen {
     map_picture: bool,
     /// How long the window has been open.
     open_for: Duration,
-    /// The mob whose window is open, without `minecraft:`.
-    mount_name: String,
     show_progress: bool,
     trade_icons: Vec<[SlotIcon; 3]>,
     /// The count the first payment costs after demand and special price, when it differs.
@@ -1621,7 +1619,6 @@ impl ContainerScreen {
             map_shown: CartographyPreview::Plain,
             map_picture: false,
             open_for: Duration::ZERO,
-            mount_name: String::new(),
             show_progress: false,
             trade_icons: Vec::new(),
             trade_adjusted: Vec::new(),
@@ -1848,7 +1845,6 @@ impl ContainerScreen {
     pub fn close(&mut self) {
         self.open = None;
         self.open_for = Duration::ZERO;
-        self.mount_name.clear();
         self.name.clear();
         self.default_name.clear();
         self.name_focused = false;
@@ -2107,12 +2103,6 @@ impl ContainerScreen {
         }
     }
 
-    /// The mob whose window this is, by its registry name.
-    pub fn set_mount(&mut self, name: &str) {
-        name.trim_start_matches("minecraft:")
-            .clone_into(&mut self.mount_name);
-    }
-
     /// Where the frame of a mount's window is on the screen of `size`, left, top, width, height.
     pub fn mount_frame(&self, size: (f32, f32)) -> Option<[f32; 4]> {
         let (kind, frame) = self.frame()?;
@@ -2152,7 +2142,9 @@ impl ContainerScreen {
     fn frame(&self) -> Option<(MenuKind, Frame)> {
         let (_, kind) = self.open?;
         let mut frame = frame_of(kind)?;
-        if self.mount_name.ends_with("nautilus") {
+        if let MenuKind::Mount { body, .. } = kind
+            && body == Some(MountBody::NautilusArmor)
+        {
             frame.background = Background::Nautilus;
         }
         Some((kind, frame))
@@ -2522,15 +2514,12 @@ impl ContainerScreen {
                     let (x, y) = (left + MOUNT_CHEST.0 - 1.0, top + MOUNT_CHEST.1 - 1.0);
                     ui.sprite(x, y, w, src[3], [src[0], src[1], w, src[3]], rgb(WHITE));
                 }
-                let worn = match self.mount_name.as_str() {
-                    "llama" | "trader_llama" => Sprite::EmptyLlamaArmor,
-                    "nautilus" | "zombie_nautilus" => Sprite::EmptyNautilusBody,
+                let worn = match body {
+                    Some(MountBody::Carpet) => Sprite::EmptyLlamaArmor,
+                    Some(MountBody::NautilusArmor) => Sprite::EmptyNautilusBody,
                     _ => Sprite::EmptyHorseArmor,
                 };
                 for (menu, ghost) in [(0, Sprite::EmptySaddle), (1, worn)] {
-                    if menu == 1 && !body {
-                        continue;
-                    }
                     let Some((x, y)) = slot_pos(kind, frame, menu) else {
                         continue;
                     };

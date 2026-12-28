@@ -29,6 +29,7 @@ use mako_world_v774::lectern_ui;
 use mako_world_v774::machine_rules::{Machine, MachineRules};
 use mako_world_v774::menu_click::{Layout, OFFHAND_BUTTON, OUTSIDE};
 use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, build_click, hashed_slot};
+use mako_world_v774::menus::{MOUNT_SLOTS, mount_menu};
 use mako_world_v774::merchant_ui::TradeList;
 use serde_json::Value;
 
@@ -178,6 +179,8 @@ struct Replay<'a> {
     inventory: InventoryState,
     pointer: MenuPointer,
     trade_list: TradeList,
+    /// The mob the scene puts the player on.
+    mount: Option<String>,
 }
 
 impl Replay<'_> {
@@ -195,6 +198,15 @@ impl Replay<'_> {
             "recv_open_screen" => inventory.open_screen(&decode_clientbound::<OpenScreen>(wire)?),
             "recv_container_set_content" => {
                 let packet = decode_clientbound::<ContainerSetContent>(wire)?;
+                // The recorder does not note Open Horse Screen, which comes right before.
+                if let Some(mount) = &self.mount
+                    && packet.container_id != 0
+                    && inventory.open_container.is_none()
+                {
+                    let columns = (packet.items.len() - MOUNT_SLOTS - 36) / 3;
+                    let kind = mount_menu(mount, columns as i32).ok_or("a mob without a window")?;
+                    inventory.open_mount(packet.container_id, kind, 0, Nbt::String("".into()));
+                }
                 inventory.apply_content(&packet, self.items);
             }
             "recv_container_set_slot" => {
@@ -431,6 +443,7 @@ fn replay(
         inventory: initial_inventory(&scenario, ids, lookups)?,
         pointer: MenuPointer::new(),
         trade_list: TradeList::default(),
+        mount: summoned(&scenario),
     };
     let curse = lookups.id("minecraft:enchantment", "minecraft:binding_curse");
     replay.inventory.binding_curse = curse.map(|id| id as i32);
@@ -488,6 +501,23 @@ fn clicks_on_oversized_stacks_match_the_real_client() -> Result {
         "040_menu_cartography",
     ];
     replay_set("1.21.11-big-stacks", 39, &skipped)
+}
+
+/// The first mob a scene summons.
+fn summoned(scenario: &Value) -> Option<String> {
+    let commands = scenario["events"].as_array()?;
+    let command = commands.iter().find_map(|event| {
+        let command = event["command"].as_str()?;
+        command.strip_prefix("summon ")
+    })?;
+    command.split(' ').next().map(str::to_string)
+}
+
+/// Every kind of click on every slot of a horse's, a donkey's and a llama's window (oracle run
+/// 52212888706).
+#[test]
+fn clicks_in_the_window_of_a_mount_match_the_real_client() -> Result {
+    replay_set("1.21.11-mount-clicks", 3, &[])
 }
 
 /// The off-hand key over every kind of slot. Only the player's own menu shows the off hand itself.
