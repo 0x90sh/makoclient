@@ -8763,6 +8763,7 @@ impl Game {
     /// Does what a step of the server pack flow asks for.
     fn pack_effects(&mut self, effects: PackEffects) {
         for (uuid, result) in effects.replies {
+            log::info!("answers the resource pack {uuid:032x} with {result}");
             if let Some(net) = &self.net
                 && let Err(error) = net.sender.reply_pack(uuid, result)
             {
