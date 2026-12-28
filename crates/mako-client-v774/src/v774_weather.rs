@@ -436,8 +436,8 @@ impl Weather {
                 let Some(top) = precipitation_height(world, registry, physics, x, z) else {
                     continue;
                 };
-                // What falls is asked at the height of the eye, over a higher roof at the roof's
-                // (oracle runs 52339212615 and 52346044609).
+                // What falls and its light are asked at the height of the eye, over a higher roof at
+                // the roof's (oracle runs 52339212615 and 52346044609; the light 52357288405).
                 let height = cy.max(top).clamp(min_y, max_y);
                 let Some(biome) = world.biome(x, height, z) else {
                     continue;
@@ -451,8 +451,8 @@ impl Weather {
                     z,
                     top,
                     snow: snows_at(climate, height, self.sea_level),
-                    sky: world.sky_light(x, top, z).unwrap_or(15),
-                    block: world.block_light(x, top, z).unwrap_or(0),
+                    sky: world.sky_light(x, height, z).unwrap_or(15),
+                    block: world.block_light(x, height, z).unwrap_or(0),
                 });
             }
         }
@@ -464,9 +464,8 @@ impl Weather {
     }
 
     /// Rebuilds the rain columns around `eye` about every 0.4 seconds, or at
-    /// once when the player changes block column or rises or falls into other
-    /// biome cells. Returns whether the columns changed and the renderer needs
-    /// them again.
+    /// once when the eye moves into another block. Returns whether the columns
+    /// changed and the renderer needs them again.
     #[allow(clippy::too_many_arguments)]
     pub fn refresh(
         &mut self,
@@ -486,8 +485,7 @@ impl Weather {
             self.wet = false;
             return changed;
         }
-        let [x, y, z] = eye.map(|v| v.floor() as i32);
-        let cell = [x, y >> 2, z];
+        let cell = eye.map(|v| v.floor() as i32);
         self.age += dt;
         if self.wet
             && self.cell == Some(cell)
@@ -624,7 +622,7 @@ impl Weather {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mako_world_v774::Dimension;
+    use mako_world_v774::{Dimension, LightSection};
 
     /// Stone at y 3 under one biome below y 32 and another from there on, 64 blocks wide.
     fn two_biomes(low: &str, high: &str) -> (World, BlockRegistry, BlockPhysicsTable) {
@@ -772,7 +770,7 @@ mod tests {
             ] {
                 let eye_at = [0.5, eye, 0.5];
                 let new = weather.refresh(&world, &registry, &physics, eye_at, 10, true, 0.0);
-                assert!(new, "each height lies in other biome cells");
+                assert!(new, "the eye is in another block");
                 let columns = weather.columns();
                 assert_eq!(
                     columns.len(),
@@ -780,6 +778,33 @@ mod tests {
                     "{eye}"
                 );
                 assert!(columns.iter().all(|c| Some(c.snow) == falls && c.top == 4));
+            }
+        }
+    }
+
+    /// High over a floor of sea lanterns the rain is as dark as over smooth stone, on the ground it
+    /// is bright (oracle run 52357288405, `l0_bright` and `l1_dark`).
+    #[test]
+    fn falling_rain_has_the_light_at_the_height_of_the_eye() {
+        let (mut world, registry, physics) = two_biomes("minecraft:plains", "minecraft:plains");
+        let min_y = Dimension::OVERWORLD.min_y;
+        for (x, z) in (-2..2).flat_map(|x| (-2..2).map(move |z| (x, z))) {
+            let mut column = world.column(x, z).unwrap().clone();
+            column.block_light = (0..Dimension::OVERWORLD.light_sections() as i32)
+                .map(|i| LightSection::Uniform(if min_y + (i - 1) * 16 < 16 { 14 } else { 0 }))
+                .collect();
+            world.insert_column(x, z, column);
+        }
+        for x in -10..=10 {
+            world.set_block(x, 40, 5, 1);
+        }
+        let mut weather = Weather::default();
+        for (eye, expected) in [(5.62, 14), (15.62, 14), (16.62, 0)] {
+            weather.refresh(&world, &registry, &physics, [0.5, eye, 0.5], 10, true, 0.0);
+            for column in weather.columns() {
+                let roofed = column.z == 5;
+                assert_eq!(column.top, if roofed { 41 } else { 4 });
+                assert_eq!(column.block, if roofed { 0 } else { expected }, "{eye}");
             }
         }
     }
