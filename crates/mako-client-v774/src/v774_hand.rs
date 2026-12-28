@@ -17,36 +17,70 @@ use mako_world::SkinModel;
 use crate::v774_game::entities::worn_head::{HeadKind, WornHeads};
 use crate::v774_item_use::{loaded_crossbow_model, on_last_point};
 
-const TICK_SECONDS: f32 = 0.05;
-const SWING_SECONDS: f32 = 6.0 * TICK_SECONDS;
-/// A swing may restart once it is half over.
-const RESTART_SECONDS: f32 = SWING_SECONDS / 2.0;
+/// How long a blow takes, in ticks, unless the item says another time.
+pub const SWING_TICKS: i32 = 6;
 
-/// The attack and use swing: progress 0 to 1 over six ticks.
+/// What the hand that swings holds: how long its blow takes, in ticks, and whether it is a stab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Blow {
+    pub ticks: i32,
+    pub stabs: bool,
+}
+
+/// The blow of either hand, counted in ticks (`1.21.11-shots-blow`, oracle run 52319286457): the hand
+/// is still until the tick after the click, and a blow that the next one cuts short runs to its end
+/// within the tick of that click.
 #[derive(Debug, Default)]
 pub struct Swing {
-    elapsed: Option<f32>,
+    /// Ticks since that of the click, -1 until it is over; `None` when no blow runs.
+    ticks: Option<i32>,
+    off_hand: bool,
+    stabs: bool,
+    /// How far the blow was before the last tick and after it.
+    progress: [f32; 2],
 }
 
 impl Swing {
-    pub fn trigger(&mut self) {
-        if self.elapsed.is_none_or(|t| t >= RESTART_SECONDS) {
-            self.elapsed = Some(0.0);
+    /// Another blow only starts once the running one is half over.
+    pub fn trigger(&mut self, off_hand: bool, blow: Blow) {
+        if self
+            .ticks
+            .is_none_or(|ticks| ticks < 0 || ticks >= blow.ticks / 2)
+        {
+            self.ticks = Some(-1);
+            self.off_hand = off_hand;
         }
     }
 
-    pub fn advance(&mut self, dt: f32) {
-        if let Some(elapsed) = &mut self.elapsed {
-            *elapsed += dt;
-            if *elapsed >= SWING_SECONDS {
-                self.elapsed = None;
+    /// Ends a tick; `held` tells what the main hand or the off hand (`true`) holds by now.
+    pub fn tick(&mut self, held: impl FnOnce(bool) -> Blow) {
+        let mut after = 0.0;
+        if let Some(ticks) = &mut self.ticks {
+            let blow = held(self.off_hand);
+            self.stabs = blow.stabs;
+            *ticks += 1;
+            if *ticks < blow.ticks {
+                after = *ticks as f32 / blow.ticks as f32;
+            } else {
+                self.ticks = None;
             }
         }
+        self.progress = [self.progress[1], after];
     }
 
-    pub fn progress(&self) -> f32 {
-        self.elapsed
-            .map_or(0.0, |t| (t / SWING_SECONDS).clamp(0.0, 1.0))
+    /// How far the blow is, 0 to 1, `partial` of a tick after the last one.
+    pub fn progress(&self, off_hand: bool, partial: f32) -> f32 {
+        if off_hand != self.off_hand {
+            return 0.0;
+        }
+        let [before, after] = self.progress;
+        let end = if after < before { 1.0 } else { after };
+        before + (end - before) * partial
+    }
+
+    fn stab(&self, off_hand: bool, partial: f32) -> Option<HandUse> {
+        let progress = self.progress(off_hand, partial);
+        (self.stabs && progress > 0.0).then_some(HandUse::Stab { progress })
     }
 }
 
@@ -341,6 +375,8 @@ pub struct HandScene<'a> {
     /// The main hand is the left one.
     pub left_handed: bool,
     pub skin: (u16, SkinModel),
+    /// Whether the right and the left arm have their sleeve.
+    pub sleeves: [bool; 2],
     /// The bare arms are not drawn.
     pub invisible: bool,
     pub brightness: f32,
@@ -374,18 +410,27 @@ fn left_display(sprite: &HeldSprite) -> ItemDisplay {
     display
 }
 
-fn bare_arm(pose: &HandPose, model: SkinModel, light: Mat3, out: &mut Vec<MobQuad>) {
+fn bare_arm(
+    pose: &HandPose,
+    model: SkinModel,
+    sleeves: [bool; 2],
+    light: Mat3,
+    out: &mut Vec<MobQuad>,
+) {
+    let sleeve = sleeves[usize::from(pose.left)];
     let part = if pose.left {
         PartKind::LeftArm
     } else {
         PartKind::RightArm
     };
-    arm_part_quads(pose.arm(), model, part, ArmPose::Empty, true, light, out);
+    arm_part_quads(pose.arm(), model, part, ArmPose::Empty, sleeve, light, out);
 }
 
 #[derive(Default)]
 pub struct Hand {
-    swings: [Swing; 2],
+    swing: Swing,
+    /// How far into its tick this frame is.
+    partial: f32,
     baked: HashMap<String, Option<HeldSprite>>,
     uploaded: [Option<String>; 2],
     /// The name of a raised shield with patterns.
@@ -395,20 +440,23 @@ pub struct Hand {
 }
 
 impl Hand {
-    /// Starts the swing of one hand.
-    pub fn swing(&mut self, off_hand: bool) {
-        self.swings[usize::from(off_hand)].trigger();
+    /// Starts the blow of one hand.
+    pub fn swing(&mut self, off_hand: bool, blow: Blow) {
+        self.swing.trigger(off_hand, blow);
+    }
+
+    /// Ends a game tick, see [`Swing::tick`].
+    pub fn tick(&mut self, held: impl FnOnce(bool) -> Blow) {
+        self.swing.tick(held);
+    }
+
+    pub fn set_partial(&mut self, partial: f32) {
+        self.partial = partial;
     }
 
     /// How far the swing of one hand is, 0 to 1.
     pub fn swing_progress(&self, off_hand: bool) -> f32 {
-        self.swings[usize::from(off_hand)].progress()
-    }
-
-    pub fn advance(&mut self, dt: f32) {
-        for swing in &mut self.swings {
-            swing.advance(dt);
-        }
+        self.swing.progress(off_hand, self.partial)
     }
 
     /// Forgets the baked held items, so a resource reload bakes them again.
@@ -434,7 +482,7 @@ impl Hand {
         self.quads.clear();
         let pose = HandPose {
             left: scene.left_handed,
-            swing: self.swings[0].progress(),
+            swing: self.swing_progress(false),
             pitch: scene.pitch,
             bobbing: scene.bobbing,
             lowered: scene.main.lowered,
@@ -447,17 +495,18 @@ impl Hand {
             let upload = self.fill_side(scene, true, off_slot, &mut bake, mesh);
             self.quads.clear();
             if !scene.invisible {
-                bare_arm(&pose, model, light, &mut self.quads);
+                bare_arm(&pose, model, scene.sleeves, light, &mut self.quads);
                 mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
             }
             return (pose.map_one_handed(), upload);
         }
         let arms = pose.map_arms();
-        for (matrix, part) in [
+        for ((matrix, part), sleeve) in [
             (arms.right, PartKind::RightArm),
             (arms.left, PartKind::LeftArm),
         ]
         .into_iter()
+        .zip(scene.sleeves)
         .filter(|_| !scene.invisible)
         {
             arm_part_quads(
@@ -465,7 +514,7 @@ impl Hand {
                 model,
                 part,
                 ArmPose::Holding,
-                true,
+                sleeve,
                 light,
                 &mut self.quads,
             );
@@ -508,12 +557,12 @@ impl Hand {
     ) -> Option<HandUpload> {
         let hand = usize::from(off_hand);
         let side = if off_hand { scene.off } else { scene.main };
-        let using = side_using(scene, off_hand);
+        let using = side_using(scene, off_hand).or_else(|| self.swing.stab(off_hand, self.partial));
         let item = side.name.filter(|name| !name.is_empty());
         let left = off_hand != scene.left_handed;
         let pose = HandPose {
             left,
-            swing: self.swings[hand].progress(),
+            swing: self.swing_progress(off_hand),
             pitch: scene.pitch,
             bobbing: scene.bobbing,
             lowered: side.lowered,
@@ -556,7 +605,7 @@ impl Hand {
             // A bare main hand shows the arm; a bare off hand shows nothing.
             if !off_hand && !scene.invisible {
                 let (slot, model) = scene.skin;
-                bare_arm(&pose, model, light, &mut self.quads);
+                bare_arm(&pose, model, scene.sleeves, light, &mut self.quads);
                 mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
             }
             return None;
@@ -672,6 +721,7 @@ mod tests {
             off: HandItem::default(),
             left_handed: false,
             skin: (3, SkinModel::Classic),
+            sleeves: [true; 2],
             invisible: false,
             brightness: 1.0,
             tint: [1.0; 3],
@@ -693,29 +743,63 @@ mod tests {
         assert_eq!(use_icon(BOW, drawn), Some("minecraft:bow_pulling_2"));
     }
 
+    const FIST: Blow = Blow {
+        ticks: SWING_TICKS,
+        stabs: false,
+    };
+
+    /// The sword of `1.21.11-shots-blow/a_sword` (oracle run 52319286457): clicks in ticks 71, 73, 75
+    /// and 77, read as the ticks from the first frame that moves.
     #[test]
-    fn a_swing_runs_six_ticks_and_ends() {
+    fn blows_start_a_tick_after_the_click_like_the_recorded_ones() {
         let mut swing = Swing::default();
-        assert_eq!(swing.progress(), 0.0);
-        swing.trigger();
-        swing.advance(0.15);
-        assert!((swing.progress() - 0.5).abs() < 1e-5);
-        swing.advance(0.14);
-        assert!(swing.progress() < 1.0 && swing.progress() > 0.9);
-        swing.advance(0.02);
-        assert_eq!(swing.progress(), 0.0);
+        let recorded = [
+            (71, 0.52, 0.0),
+            (72, 0.34, 0.34),
+            (73, 0.52, 1.52),
+            (74, 0.46, 2.46),
+            // The click of tick 75 counts: the rest of the blow runs in this one tick.
+            (75, 0.22, 3.72),
+            (75, 0.5, 4.6),
+            (76, 0.32, 0.32),
+            (77, 0.6, 1.6),
+            (80, 0.56, 4.56),
+            (81, 0.84, 5.84),
+            (82, 0.38, 0.0),
+        ];
+        for tick in 70..90 {
+            if [71, 73, 75, 77].contains(&tick) {
+                swing.trigger(false, FIST);
+            }
+            swing.tick(|_| FIST);
+            for (_, partial, ticks) in recorded.iter().filter(|(at, ..)| *at == tick) {
+                let ours = swing.progress(false, *partial) * 6.0;
+                assert!((ours - ticks).abs() < 0.12, "{tick} {partial}: {ours}");
+                assert_eq!(swing.progress(true, *partial), 0.0);
+            }
+        }
     }
 
     #[test]
-    fn a_swing_restarts_only_after_its_half() {
+    fn a_stab_takes_the_time_of_the_item_in_the_hand() {
+        let stab = Blow {
+            ticks: 23,
+            stabs: true,
+        };
         let mut swing = Swing::default();
-        swing.trigger();
-        swing.advance(0.1);
-        swing.trigger();
-        assert!((swing.progress() - 0.1 / SWING_SECONDS).abs() < 1e-5);
-        swing.advance(0.06);
-        swing.trigger();
-        assert_eq!(swing.progress(), 0.0);
+        swing.trigger(true, stab);
+        assert_eq!(swing.stab(true, 0.0), None);
+        for _ in 0..11 {
+            swing.tick(|off_hand| if off_hand { stab } else { FIST });
+        }
+        let Some(HandUse::Stab { progress }) = swing.stab(true, 0.5) else {
+            panic!("no stab");
+        };
+        assert!((progress - 9.5 / 23.0).abs() < 1e-5, "{progress}");
+        assert_eq!(swing.stab(false, 0.5), None);
+        // Another item came into the hand: no stab any more.
+        swing.tick(|_| FIST);
+        assert_eq!(swing.stab(true, 0.5), None);
     }
 
     #[test]
@@ -730,6 +814,29 @@ mod tests {
         );
         assert!(upload.iter().all(Option::is_none));
         assert_eq!(mesh.quad_count(), 12);
+    }
+
+    /// The own arm shows its sleeve only while Skin Customization has it on, and a map both arms'.
+    #[test]
+    fn a_sleeve_that_is_off_is_not_drawn() {
+        for (item, sleeves, sides) in [
+            (None, [false, true], 6),
+            (None, [true, false], 12),
+            (Some("minecraft:filled_map"), [false, true], 18),
+            (Some("minecraft:filled_map"), [false; 2], 12),
+        ] {
+            let mut mesh = EntityMeshV774::default();
+            let scene = HandScene {
+                sleeves,
+                ..scene(item)
+            };
+            if item.is_some() {
+                Hand::default().fill_map(&scene, true, 2, |_| None, &mut mesh);
+            } else {
+                Hand::default().fill(&scene, [1, 2], |_| None, &mut mesh);
+            }
+            assert_eq!(mesh.quad_count(), sides, "{item:?} {sleeves:?}");
+        }
     }
 
     #[test]

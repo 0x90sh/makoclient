@@ -97,7 +97,7 @@ use crate::v774_effects::{self, EffectMarks, Effects};
 use crate::v774_elder;
 use crate::v774_entity_events::{self, Body};
 use crate::v774_event_particles::{self, BoneMeal, EventBlock};
-use crate::v774_hand::{self, Hand, HandItem, HandScene};
+use crate::v774_hand::{self, Blow, Hand, HandItem, HandScene};
 use crate::v774_hud::bundle_tooltip::{self, BundleView};
 use crate::v774_hud::{
     AttackIndicator, Backdrop, Hud, HudInput, IconSource, MENU_HOTBAR_END, MENU_HOTBAR_FIRST,
@@ -626,7 +626,7 @@ struct PreviewInput {
     place: Option<PreviewPlace>,
     /// The skin is not drawn (invisible or spectator).
     hidden: bool,
-    cape: bool,
+    layers: u8,
     left_handed: bool,
     uuid: u128,
     selected: i16,
@@ -746,7 +746,8 @@ fn refresh_player_preview(
         place.scale.to_bits(),
         input.hidden,
         input.left_handed,
-        input.cape.then(|| entities.own_cape(world, input.uuid)),
+        input.layers,
+        entities.own_cape(world, input.uuid),
     )
         .hash(&mut hasher);
     for menu in (5..9).chain([hotbar_menu(input.selected), OFF_HAND_MENU]) {
@@ -773,7 +774,7 @@ fn refresh_player_preview(
             selected: input.selected,
             left_handed: input.left_handed,
             hidden: input.hidden,
-            cape: input.cape,
+            layers: input.layers,
         },
         tilt,
         matrix,
@@ -3441,7 +3442,7 @@ impl Game {
         self.bundle_before_click(click);
         if swings(click) {
             self.send(&SwingArm { hand: 0 }, "a swing");
-            self.hand.swing(false);
+            swing_hand(&mut self.hand, &self.world, &self.local, false);
             self.entities.own_event(MotionEvent::Swing);
         }
         self.send(click, "a container click");
@@ -3656,7 +3657,7 @@ impl Game {
         for (slot, item) in writes {
             if slot == crate::v774_creative::DROP_SLOT {
                 self.send(&SwingArm { hand: 0 }, "a swing");
-                self.hand.swing(false);
+                swing_hand(&mut self.hand, &self.world, &self.local, false);
                 self.entities.own_event(MotionEvent::Swing);
             }
             self.send(&SetCreativeModeSlot { slot, item }, "a creative slot");
@@ -5852,15 +5853,19 @@ impl Game {
             }
             if let Outgoing::Interact(InteractionPacket::Swing(swing)) = &packet {
                 let off_hand = swing.hand == mako_physics_v774::OFF_HAND;
-                self.hand.swing(off_hand);
+                swing_hand(&mut self.hand, &self.world, &self.local, off_hand);
                 self.entities.own_event(if off_hand {
                     MotionEvent::SwingOffHand
                 } else {
                     MotionEvent::Swing
                 });
             }
+            if matches!(packet, Outgoing::TickEnd(_)) {
+                self.hand
+                    .tick(|off_hand| own_blow(&self.world, &self.local, off_hand));
+            }
             let Some(sender) = sender else {
-                break;
+                continue;
             };
             self.debug.frames.count_tx();
             if let Err(error) = packet.send(sender) {
@@ -6200,7 +6205,7 @@ impl Game {
         if std::mem::replace(&mut self.server_tick, number) != number {
             self.server_ticks.push(millis);
         }
-        self.hand.advance(tick_dt);
+        self.hand.set_partial(self.local.tick_fraction());
         let first_person = self.perspective.is_first();
         self.local.set_first_person(first_person);
         let scoping = self.in_world_view() && first_person && self.local.scoping();
@@ -6591,6 +6596,9 @@ impl Game {
                     left_handed,
                     sway: frame.sway,
                     skin: self.entities.own_skin(&self.world, uuid),
+                    sleeves: mako_render::v774::skin_layers::sleeves(
+                        self.options.skin_parts_byte(),
+                    ),
                     invisible: crate::v774_hand::own_skin_hidden(
                         self.local.has_effect("minecraft:invisibility"),
                         self.local.game_mode() == 3,
@@ -7173,9 +7181,7 @@ impl Game {
                     self.local.has_effect("minecraft:invisibility"),
                     self.local.game_mode() == 3,
                 ),
-                cape: self
-                    .options
-                    .skin_part_enabled(crate::game_options::SkinPart::Cape),
+                layers: self.options.skin_parts_byte(),
                 left_handed: self.options.modern.int(Setting::MainHand) == 0,
             };
             if menu_dolls {
@@ -12214,6 +12220,26 @@ impl ApplicationHandler for Game {
                 gfx.window.request_redraw();
             }
         }
+    }
+}
+
+/// Swings the own hand, or stabs with what is in it.
+fn swing_hand(hand: &mut Hand, world: &World, local: &LocalPlayer, off_hand: bool) {
+    hand.swing(off_hand, own_blow(world, local, off_hand));
+}
+
+/// How the own player strikes with one hand.
+fn own_blow(world: &World, local: &LocalPlayer, off_hand: bool) -> Blow {
+    let stack = if off_hand {
+        world.inventory.player_slots.get(OFF_HAND_MENU_INDEX)
+    } else {
+        Some(held_stack(&world.inventory, local))
+    };
+    let stab = stack
+        .and_then(|stack| crate::v774_item_use::stab_ticks(world.item_name(stack.item_id), stack));
+    Blow {
+        ticks: stab.unwrap_or_else(|| local.blow_ticks()),
+        stabs: stab.is_some(),
     }
 }
 

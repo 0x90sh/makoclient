@@ -6,6 +6,7 @@ pub(super) mod armour;
 mod custom_armour;
 pub(super) mod dropped;
 mod end_crystal;
+mod enderman;
 pub(crate) mod falling;
 pub mod fine_cells;
 mod fishing;
@@ -24,6 +25,7 @@ mod pickups;
 pub(crate) mod projectiles;
 mod shadow_size;
 pub(super) mod shot_objects;
+mod skin_parts;
 pub(super) mod trims;
 mod using;
 pub(super) mod vehicles;
@@ -33,6 +35,7 @@ pub(crate) mod worn_head;
 use crate::v774_displays::{Billboards, Placement, Reach, wide_view};
 use crate::v774_draw_range::DrawRange;
 use crate::v774_hand::{coloured, hand_model, is_spear};
+use crate::v774_item_use::STABS;
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -50,8 +53,10 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::slot::DataComponent;
 use mako_protocol::v774::slot::ProfileKind;
 use mako_protocol::v774::slot::Slot;
+use mako_render::v774::riptide;
+use mako_render::v774::skin_layers;
 use mako_render::v774::stuck::{STING_TEX_SIZE, Stuck, stuck_matrices, stuck_quads};
-use mako_render::v774::use_arms::{ArmUse, settled};
+use mako_render::v774::use_arms::{ArmUse, grip, settled};
 use mako_render::v774::{
     ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, GlowKind,
     GuardianPose, MAX_PARTS, MOB_MODELS, MobModel, MobPose, PROJECTILE_TEX_SIZE, PartAnim,
@@ -911,9 +916,8 @@ fn shadow_radius(name: &str, baby: bool, slime_size: i32) -> f32 {
         return radius;
     }
     let base = match short {
-        "giant" => 3.0,
         "slime" | "magma_cube" => 0.25 * slime_size.max(1) as f32,
-        "armor_stand" | "item" | "item_frame" => 0.0,
+        "item" | "item_frame" => 0.0,
         _ => 0.5,
     };
     if baby { base * 0.5 } else { base }
@@ -954,15 +958,6 @@ fn cape_swing(lag: [f32; 3], body_yaw: f32, step: f32) -> [f32; 2] {
 
 /// Size of a cape or elytra texture.
 const CAPE_TEX_SIZE: [u32; 2] = [64, 32];
-
-/// Whether the displayed skin parts of `entity` include the cape (a mannequin shows it always).
-fn model_shows_cape(model: &str, entity: &mako_world_v774::Entity) -> bool {
-    model == "minecraft:mannequin"
-        || !matches!(
-            entity.metadata.get(&META_PLAYER_SKIN_PARTS),
-            Some(EntityDataValue::Byte(parts)) if parts & SKIN_PART_CAPE == 0
-        )
-}
 
 /// The entity-sheet cell of a texture named by a resource location (`entity/equipment/wings/
 /// elytra`, the namespace and the `.png` left off), with its size.
@@ -1041,10 +1036,7 @@ pub fn upside_down(world: &World, entity: &mako_world_v774::Entity, kind: &str) 
             .players
             .get(entity.uuid)
             .is_some_and(|info| is_upside_down_name(&info.name))
-            && matches!(
-                entity.metadata.get(&META_PLAYER_SKIN_PARTS),
-                Some(EntityDataValue::Byte(parts)) if parts & SKIN_PART_CAPE != 0
-            );
+            && skin_parts::shows_cape(kind, entity);
     }
     plain_name(entity).is_some_and(is_upside_down_name)
 }
@@ -1066,9 +1058,6 @@ pub fn plain_name(entity: &mako_world_v774::Entity) -> Option<&str> {
     }
 }
 
-/// The player's displayed skin parts (entity data index 17) and the cape bit.
-const META_PLAYER_SKIN_PARTS: u8 = 16;
-const SKIN_PART_CAPE: i8 = 0x01;
 const META_CUSTOM_NAME: u8 = 2;
 /// Mixed into a wearer's uuid to cache the profile of the player head it wears apart from its
 /// own skin.
@@ -1606,8 +1595,8 @@ pub struct PreviewHands {
     pub left_handed: bool,
     /// The skin is not drawn (invisible or spectator); armour and held items are.
     pub hidden: bool,
-    /// The Cape option of Skin Customization.
-    pub cape: bool,
+    /// The outer layers of the skin that are on in Skin Customization.
+    pub layers: u8,
 }
 
 /// The local player as the entity pass sees it: one entity of its own, so it moves, turns,
@@ -1665,6 +1654,7 @@ pub struct EntitiesV774Client {
     custom_armour: custom_armour::CustomArmour,
     /// The swing of the own cape in step with the walk, in degrees.
     own_cape_step: f32,
+    tremble: enderman::Tremble,
     fine: fine_cells::FineCells,
     passive: passive::Passive,
     pub motions: Motions,
@@ -2163,7 +2153,7 @@ impl EntitiesV774Client {
             .metadata
             .insert(6, EntityDataValue::Pose(view.pose.id()));
         entity.metadata.insert(
-            META_PLAYER_SKIN_PARTS,
+            skin_parts::META_SKIN_PARTS,
             EntityDataValue::Byte(view.skin_parts as i8),
         );
         let using = view.using.map_or(0, |offhand| 1 | (u8::from(offhand) << 1))
@@ -2243,6 +2233,11 @@ impl EntitiesV774Client {
         let shield = shield.map(|id| id as i32);
         self.motions.set_shield(shield);
         self.own.motions.set_shield(shield);
+        for motions in [&mut self.motions, &mut self.own.motions] {
+            motions.set_stabs(STABS.iter().filter_map(|&(name, ticks)| {
+                Some((world.registries.id("minecraft:item", name)? as i32, ticks))
+            }));
+        }
         let falling = &self.falling;
         self.dropped
             .prepare(world, center, range, &|id| falling.variant(id), bake);
@@ -2479,20 +2474,17 @@ impl EntitiesV774Client {
             !hands.hidden && chest.is_some_and(|stack| armour::wears_wings(worn_item(6), stack));
         let cape = self
             .own_cape(world, uuid)
-            .filter(|_| hands.cape && !hands.hidden)
+            .filter(|_| hands.layers & skin_layers::CAPE != 0 && !hands.hidden)
             .map(|cell| (cell, [64, 64]));
         let pose = MobPose {
             body_yaw: look.body_yaw,
             head_yaw: look.head_yaw,
             head_pitch: look.head_pitch,
             holding: items.each_ref().map(Option::is_some),
-            spear: items.each_ref().map(|item| {
-                item.as_ref()
-                    .is_some_and(|(name, _)| is_spear(hand_model(name)))
-            }),
             uses: settled(
                 items.each_ref().map(|item| match item {
                     Some((name, _)) if crate::v774_hand::is_loaded(name) => ArmUse::Loaded,
+                    Some((name, _)) if is_spear(hand_model(name)) => ArmUse::Spear(None),
                     _ => ArmUse::None,
                 }),
                 usize::from(hands.left_handed),
@@ -2502,6 +2494,7 @@ impl EntitiesV774Client {
                 (false, Some(_)) => 1,
                 (false, None) => 0,
             },
+            layers: hands.layers,
             ..MobPose::default()
         };
         model.quads_and_parts(&pose, &mut self.quads, &mut self.part_mats.0);
@@ -3866,7 +3859,7 @@ impl EntitiesV774Client {
         // cape or a texture already in the entity sheet, named by the profile.
         let mut cape: Option<(u16, [u32; 2])> = None;
         let mut wings: Option<(u16, [u32; 2])> = None;
-        let shows_cape = |_: &&str| model_shows_cape(model.name, entity);
+        let shows_cape = |_: &&str| skin_parts::shows_cape(model.name, entity);
         let (slot, tex_size) = if model.name == "minecraft:player" {
             let own = self.own_profile.uuid == Some(entity.uuid);
             let parsed = player_skin_of(&mut self.skins, &mut self.own_profile, world, entity.uuid);
@@ -4047,7 +4040,7 @@ impl EntitiesV774Client {
                     entity.metadata.get(&AVATAR_MAIN_HAND),
                     Some(EntityDataValue::HumanoidArm(0))
                 );
-        let [main_item, off_item] = hands.map(|item| item.is_some());
+        let [main_item, off_item] = hands.map(|item| using::lifts_arm(name, item));
         // The arms that hold a spyglass to the eye, in model order: right, left.
         let spyglass = match entity.metadata.get(&LIVING_FLAGS) {
             Some(EntityDataValue::Byte(flags)) if humanoid && flags & 1 != 0 => {
@@ -4099,8 +4092,11 @@ impl EntitiesV774Client {
         .flatten()
         .and_then(|blocks| crate::v774_view::bed_facing_yaw(blocks, absolute.to_array()));
         let carried_block = carried_block(name, entity);
+        let mob_spear = using::mob_spear(world, entity, name, left_handed, pose.using);
+        let raises_head = enderman::is_angry(name, entity);
         let mob_pose = MobPose {
             carries_block: carried_block.is_some(),
+            raises_head,
             lying,
             // Its arm only goes up with a use that was seen to begin.
             spyglass: spyglass.map(|eye| eye && pose.using.is_some()),
@@ -4115,10 +4111,8 @@ impl EntitiesV774Client {
             } else {
                 [main_item, off_item]
             },
-            spear: {
-                let [main, off] = hands.map(|item| item.is_some_and(is_spear));
-                if left_main { [off, main] } else { [main, off] }
-            },
+            stabs: (humanoid || mob_spear.is_some()) && pose.stabs,
+            mob_spear,
             uses: settled(
                 if left_main { [uses[1], uses[0]] } else { uses },
                 usize::from(left_main),
@@ -4126,6 +4120,8 @@ impl EntitiesV774Client {
             // A crouching player is drawn an eighth of a block lower.
             position: if sneaking {
                 position - Vec3::Y * 0.125
+            } else if raises_head {
+                position + self.tremble.next()
             } else {
                 position
             },
@@ -4160,6 +4156,7 @@ impl EntitiesV774Client {
             stand_poses,
             upside_down: flip,
             accessories: 0,
+            layers: skin_parts::shown_layers(name, entity),
             cape: cape_swing(
                 pose.cape_lag,
                 pose.body_yaw,
@@ -4215,6 +4212,12 @@ impl EntitiesV774Client {
             accessories,
             ..mob_pose
         };
+        // Around an invisible player too (`1.21.11-shots-swirl/r3_invisible`, oracle run 52301566226).
+        if mob_pose.spinning && matches!(name, "minecraft:player" | "minecraft:mannequin") {
+            let eye = camera.eye_offset();
+            riptide::swirl_quads(model, &mob_pose, eye, &mut self.accessory_quads);
+            shot_objects::push_swirl(&mut self.accessory_quads, brightness, mesh);
+        }
         model.quads_and_parts(&mob_pose, &mut self.quads, &mut self.part_mats.0);
         self.accessory_quads.clear();
         if elytra.is_some() && model.wears_wings() {
@@ -4376,7 +4379,12 @@ impl EntitiesV774Client {
                 mesh.push(&self.quads, false, eyes, tex_size, 1.0, false);
                 mesh.set_light_tint(tint);
             } else if model.name != "minecraft:creaking" || awake() {
-                mesh.push_emissive(&self.quads, eyes, tex_size);
+                let mut quads = &self.quads;
+                if enderman::HIDDEN_FROM_BEHIND.contains(&name) {
+                    enderman::outer_sides(quads, camera.eye_offset(), &mut self.accessory_quads);
+                    quads = &self.accessory_quads;
+                }
+                mesh.push_emissive(quads, eyes, tex_size);
             }
         }
         mesh.toggle_worn();
@@ -4575,7 +4583,10 @@ impl EntitiesV774Client {
         }
         if let (Some(state), Some(body)) = (carried_block, model.part_index("body")) {
             let matrix = mako_render::v774::mob_models::carried_block(self.part_mats.0[body]);
-            self.dropped.draw_state(state, matrix, brightness, mesh);
+            // Only the fronts of its sides (`1.21.11-shots-carried/ender_flowers`, oracle run
+            // 52306416297).
+            self.dropped
+                .draw_displayed_state(state, matrix, brightness, mesh);
         }
         for (item, used) in hands.iter_mut().zip(used) {
             // Its texture may still be on the way.
@@ -4615,6 +4626,12 @@ impl EntitiesV774Client {
                 matrix *= Mat4::from_translation(Vec3::X * if left { -inward } else { inward });
                 if name == "minecraft:vex" {
                     matrix = holders::vex_fist(matrix, left);
+                }
+                if humanoid || mob_spear.is_some() {
+                    let stab = (mob_pose.stabs && mob_pose.swing_off_hand == left)
+                        .then_some(mob_pose.swing.min(1.0));
+                    let using = using::spear_in_use(world, entity, hand, pose.using);
+                    matrix *= grip(using, stab, left);
                 }
                 if let Some(kind) = self.dropped.skull(item) {
                     if let Some(placed) = self.dropped.skull_held(item, matrix, left) {
@@ -5351,7 +5368,7 @@ mod tests {
             mako_physics_v774::pose::remote_pose(entity),
             mako_physics_v774::Pose::FallFlying
         );
-        assert!(!model_shows_cape("minecraft:player", entity));
+        assert!(!skin_parts::shows_cape("minecraft:player", entity));
     }
 
     #[test]
@@ -5554,6 +5571,11 @@ mod tests {
             .entities
             .spawn(&spawn(4, 13, zombie, 500.0, 64.0, 0.0));
         world
+    }
+
+    /// A player whose server has not named any skin layer: only the six parts of the body.
+    fn bare_player_quads() -> usize {
+        mob_model("minecraft:player").unwrap().quad_count() / 2
     }
 
     /// An item of one face that takes the colour of its stack.
@@ -5844,7 +5866,7 @@ mod tests {
     fn fill_skips_unknown_kinds_the_local_player_and_out_of_range_entities() {
         let world = world_with_entities();
         let zombie_quads = mob_model("minecraft:zombie").unwrap().quad_count();
-        let player_quads = mob_model("minecraft:player").unwrap().quad_count();
+        let player_quads = bare_player_quads();
 
         let mut client = EntitiesV774Client::default();
         let facing_entities =
@@ -6017,6 +6039,88 @@ mod tests {
             mesh.quad_count(),
             mob_model("minecraft:zombie").unwrap().quad_count(),
         )
+    }
+
+    /// From the packet to the picture: a mob with a spear stabs, for as long as the spear takes. Two clients
+    /// see the same mob, one of them its blow too; the arm of the two differs by the stab alone. The angles
+    /// are those of the curve of a stab at whole ticks of 19; 500 recorded frames of mobs lie on it within
+    /// 0.1 degrees (`1.21.11-shots-mob-spears`, oracle run 52307558600).
+    #[test]
+    fn a_mobs_blow_with_a_spear_is_drawn_as_a_stab() {
+        use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+        let registry = |id: &str, names: &[&str]| Registry {
+            id: id.into(),
+            entries: names
+                .iter()
+                .map(|name| RegistryEntry {
+                    id: (*name).into(),
+                    data: None,
+                })
+                .collect(),
+        };
+        for name in ["minecraft:zombie", "minecraft:piglin"] {
+            let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+            world.registries = mako_world_v774::RegistryLookups::from_registries(
+                &[
+                    registry("minecraft:entity_type", &[name]),
+                    registry("minecraft:item", &["minecraft:air", "minecraft:iron_spear"]),
+                ],
+                &[],
+            )
+            .expect("valid registry");
+            world.entities.spawn(&spawn(1, 10, 0, 2.0, 64.0, 0.0));
+            let spear = Slot {
+                item_id: 1,
+                count: 1,
+                ..Slot::empty()
+            };
+            let mob = world.entities.get_mut(1).unwrap();
+            mob.equipment.insert(MAIN_HAND, spear);
+            let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
+            let scene = EntityScene {
+                world: &world,
+                camera: &camera,
+                aspect: 16.0 / 9.0,
+                dt: 0.05,
+                local_id: 2,
+                viewer: Viewer::default(),
+                render_distance: 8,
+                water: None,
+            };
+            let arm = mob_model(name)
+                .unwrap()
+                .quads(&MobPose::default())
+                .iter()
+                .filter(|quad| !quad.overlay)
+                .position(|quad| quad.part == "right_arm")
+                .unwrap();
+            let mut clients = [(); 2].map(|()| {
+                let mut client = EntitiesV774Client::default();
+                client.prepare_items(&world, [0.0; 3], 100.0, &mut |_| Bake::done(None));
+                client
+            });
+            let mut mesh = EntityMeshV774::default();
+            let mut angles = Vec::new();
+            for tick in 0..40 {
+                if tick == 3 {
+                    clients[1]
+                        .motions
+                        .event(1, MotionEvent::from_animation(0).unwrap());
+                }
+                let [still, struck] = clients.each_mut().map(|client| {
+                    client.fill(&scene, &mut mesh);
+                    let side = &mesh.vertices()[arm * 4..][..4];
+                    (Vec3::from(side[3].pos) - Vec3::from(side[0].pos)).normalize()
+                });
+                angles.push(still.dot(struck).clamp(-1.0, 1.0).acos().to_degrees());
+            }
+            let first = angles.iter().position(|angle| *angle > 1.0).unwrap();
+            for (tick, angle) in [(1, 90.0), (2, 73.7), (4, 30.0), (12, 26.9), (15, 1.9)] {
+                let ours = angles[first + tick - 1];
+                assert!((ours - angle).abs() < 0.5, "{name} tick {tick}: {ours}");
+            }
+            assert!(angles[first + 18..].iter().all(|angle| *angle < 0.5));
+        }
     }
 
     /// A player walks 0.2 blocks a tick (`walk`, oracle run 52181329928): the box goes with the
@@ -6297,7 +6401,7 @@ mod tests {
     fn fill_culls_beyond_render_distance_and_tracks_spawns_and_removes() {
         let mut world = world_with_entities();
         let zombie_quads = mob_model("minecraft:zombie").unwrap().quad_count();
-        let player_quads = mob_model("minecraft:player").unwrap().quad_count();
+        let player_quads = bare_player_quads();
         let mut client = EntitiesV774Client::default();
         let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
         let mut mesh = EntityMeshV774::default();
@@ -7109,10 +7213,10 @@ mod tests {
             },
             &mut mesh,
         );
-        // Existing zombie(36+1) + player(72+1) + slime(36, its skin from both sides, which hides the shadow) + stand(48+0) + mannequin(72+1) + villager(54 + 3*60 + 1)
+        // Existing zombie(36+1) + player without layers(36+1) + slime(36, its skin from both sides, which hides the shadow) + stand(48+0) + mannequin(72+1) + villager(54 + 3*60 + 1)
         assert_eq!(
             mesh.quad_count(),
-            (36 + 1) + (72 + 1) + 36 + 48 + (72 + 1) + (54 + 180 + 1)
+            (36 + 1) + (36 + 1) + 36 + 48 + (72 + 1) + (54 + 180 + 1)
         );
         assert_eq!(shadow_radius("minecraft:slime", false, 2), 0.5);
         assert_eq!(shadow_radius("minecraft:husk", true, 1), 0.25);

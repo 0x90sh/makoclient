@@ -83,13 +83,20 @@ final class FakePlayer {
 		return UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
 	}
 
-	private static GameProfile profileOf(String name, String skin, boolean slim) throws ReflectiveOperationException {
+	private static GameProfile profileOf(String name, String skin, String cape, boolean slim) throws ReflectiveOperationException {
 		UUID id = offlineId(name);
-		if (skin == null) {
+		if (skin == null && cape == null) {
 			return new GameProfile(id, name);
 		}
-		String json = "{\"textures\":{\"SKIN\":{\"url\":\"http://textures.minecraft.net/texture/" + skin + "\""
-				+ (slim ? ",\"metadata\":{\"model\":\"slim\"}" : "") + "}}}";
+		String url = "{\"url\":\"http://textures.minecraft.net/texture/";
+		java.util.List<String> textures = new java.util.ArrayList<>();
+		if (skin != null) {
+			textures.add("\"SKIN\":" + url + skin + "\"" + (slim ? ",\"metadata\":{\"model\":\"slim\"}" : "") + "}");
+		}
+		if (cape != null) {
+			textures.add("\"CAPE\":" + url + cape + "\"}");
+		}
+		String json = "{\"textures\":{" + String.join(",", textures) + "}}";
 		String value = java.util.Base64.getEncoder().encodeToString(json.getBytes(StandardCharsets.UTF_8));
 		Object property = Class.forName("com.mojang.authlib.properties.Property")
 				.getConstructor(String.class, String.class).newInstance("textures", value);
@@ -123,7 +130,7 @@ final class FakePlayer {
 	private static void spawnOne(MinecraftServer server, Scenario.FakePlayerSpec spec, String name) throws Exception {
 		String tag = spec.tag;
 		ServerLevel level = server.overworld();
-		GameProfile profile = profileOf(name, spec.skin, spec.slim);
+		GameProfile profile = profileOf(name, spec.skin, spec.cape, spec.slim);
 		ClientInformation information;
 		try {
 			information = informationWith(spec.parts != null ? spec.parts : (spec.hat != null && spec.hat ? 127 : 0));

@@ -5,13 +5,16 @@ use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
 use mako_render::first_person::HandUse;
 use mako_render::v774::IllagerArms;
-use mako_render::v774::use_arms::ArmUse;
+use mako_render::v774::spear_mobs::MobSpear;
+use mako_render::v774::use_arms::{ArmUse, SpearUse};
 use mako_world_v774::{Entity, World};
 
 use super::LIVING_FLAGS;
 use super::dropped::{MAIN_HAND, OFF_HAND};
 use crate::v774_hand::use_model;
-use crate::v774_item_use::{crossbow_charge_ticks, loaded_crossbow_model};
+use crate::v774_item_use::{
+    crossbow_charge_ticks, loaded_crossbow_model, spear_use, spear_windows,
+};
 
 /// How long the use of a brush lasts, in ticks.
 const BRUSH_TICKS: f32 = 200.0;
@@ -64,6 +67,61 @@ pub fn illager_arms(world: &World, name: &str, entity: &Entity) -> IllagerArms {
     }
 }
 
+/// Whether `item` (the name of its model) in a hand moves the arm. A pillager only does it for a crossbow and lets
+/// both arms hang with anything else (`1.21.11-shots-mob-spears/ms_others`, oracle run 52307558600).
+pub fn lifts_arm(name: &str, item: Option<&str>) -> bool {
+    item.is_some_and(|item| name != "minecraft:pillager" || item.starts_with("minecraft:crossbow"))
+}
+
+/// The spear in `hand` while it is used.
+pub fn spear_in_use(
+    world: &World,
+    entity: &Entity,
+    hand: u8,
+    using: Option<f32>,
+) -> Option<SpearUse> {
+    let ticks = using.filter(|_| active_hand(entity) == Some(hand))?;
+    let stack = entity.equipment.get(&hand)?;
+    let windows = spear_windows(world.item_name(stack.item_id)?, stack)?;
+    Some(spear_use(windows, ticks))
+}
+
+/// The spear in the main hand of a mob, `None` for a mob whose arms take no notice of it (a vindicator and a
+/// pillager: `1.21.11-mobs28c`, oracle run 52307558600).
+pub fn mob_spear(
+    world: &World,
+    entity: &Entity,
+    name: &str,
+    left_handed: bool,
+    using: Option<f32>,
+) -> Option<MobSpear> {
+    let crossed = match name {
+        "minecraft:zombie" | "minecraft:husk" | "minecraft:drowned" => true,
+        "minecraft:zombie_villager"
+        | "minecraft:zombified_piglin"
+        | "minecraft:piglin"
+        | "minecraft:piglin_brute"
+        | "minecraft:skeleton"
+        | "minecraft:stray"
+        | "minecraft:bogged"
+        | "minecraft:parched"
+        | "minecraft:wither_skeleton" => false,
+        _ => return None,
+    };
+    let spear_in = |hand| {
+        let stack = entity.equipment.get(&hand)?;
+        spear_windows(world.item_name(stack.item_id)?, stack)
+    };
+    spear_in(MAIN_HAND)?;
+    let charge = spear_in_use(world, entity, MAIN_HAND, using);
+    Some(MobSpear {
+        // With two spears every kind does (`1.21.11-shots-mob-spears/a_mt_*`, oracle run 52315337461).
+        crossed: crossed || spear_in(OFF_HAND).is_some(),
+        used: charge.is_some(),
+        using: charge.filter(|_| !left_handed),
+    })
+}
+
 /// The arm of `hand` and the model its item shows instead of its own while it is used. `using` is
 /// how long the active hand is in use.
 pub fn hand_use<'a>(
@@ -81,6 +139,12 @@ pub fn hand_use<'a>(
         return Some((ArmUse::Loaded, Some(loaded)));
     }
     let ticks = using.filter(|_| active_hand(entity) == Some(hand));
+    if spear_windows(name, stack).is_some() {
+        // The arms of a left-handed player stay at rest, whichever hand holds the spear.
+        let using =
+            spear_in_use(world, entity, hand, using).filter(|_| !super::left_handed(entity));
+        return Some((ArmUse::Spear(using), None));
+    }
     let (arm, using) = match ticks {
         Some(ticks) => of_item(world, stack, name, ticks),
         None => (ArmUse::None, HandUse::None),
@@ -110,5 +174,18 @@ fn of_item(world: &World, stack: &Slot, name: &str, ticks: f32) -> (ArmUse, Hand
             (ArmUse::Brush, HandUse::Brush { remaining })
         }
         _ => (ArmUse::None, HandUse::None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lifts_arm;
+
+    #[test]
+    fn a_pillager_lifts_its_arms_only_for_a_crossbow() {
+        let pillager = |item| lifts_arm("minecraft:pillager", item);
+        assert!(pillager(Some("minecraft:crossbow")) && pillager(Some("minecraft:crossbow_arrow")));
+        assert!(!pillager(Some("minecraft:iron_spear")) && !pillager(None));
+        assert!(lifts_arm("minecraft:zombie", Some("minecraft:iron_spear")));
     }
 }

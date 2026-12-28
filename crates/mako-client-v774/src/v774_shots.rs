@@ -856,6 +856,7 @@ struct Fake {
     entity: Option<i32>,
     tags: Vec<String>,
     skin: Option<String>,
+    cape: Option<String>,
     slim: bool,
     hat: bool,
     /// The skin parts the real server's player has from the start (all shown with `hat`): the
@@ -907,36 +908,6 @@ fn living_flags(entity_id: i32, flags: i8) -> PlayEvent {
             value: EntityDataValue::Byte(flags),
         }],
     })
-}
-
-/// The entities in the `Passengers` list of a summon command, and the command without that list.
-fn split_riders(line: &str) -> (Vec<&str>, String) {
-    let Some((own, list)) = line.split_once("Passengers:[") else {
-        return (Vec::new(), line.to_owned());
-    };
-    let (mut riders, mut depth, mut start, mut quoted) = (Vec::new(), 0, 0, false);
-    for (at, char) in list.char_indices() {
-        match char {
-            '"' => quoted = !quoted,
-            _ if quoted => {}
-            '{' | '[' => {
-                if depth == 0 {
-                    start = at + 1;
-                }
-                depth += 1;
-            }
-            // The end of the list itself.
-            ']' if depth == 0 => return (riders, format!("{own}{}", &list[at + 1..])),
-            '}' | ']' => {
-                depth -= 1;
-                if depth == 0 {
-                    riders.push(&list[start..at]);
-                }
-            }
-            _ => {}
-        }
-    }
-    (riders, own.to_owned())
 }
 
 /// Whether a `tp` or `kill` target (a name, or `@a[tag=x]` / `@e[tag=x]`) names this fake player.
@@ -5076,9 +5047,6 @@ impl Shots {
             ("scoreboard", _) => self.scoreboard(line, &words, entity_id, &mut out)?,
             ("team", _) => self.team(line, &words, &mut out)?,
             ("summon", _) => {
-                // What a rider carries in `Passengers` is the rider's, not the vehicle's.
-                let (riders, without) = split_riders(line);
-                let line = without.as_str();
                 let raw_type = word(1);
                 // A wither shows its boss bar with the `darken` flag (the oracle's `30_boss_wither`).
                 if raw_type == "minecraft:wither" {
@@ -5607,7 +5575,9 @@ impl Shots {
                 // Fire:<ticks>, Invisible:1b or an invisibility effect, and pose:"crouching" are
                 // bits of the shared flags byte (index 0); one entry so none overwrites another.
                 let mut flags = 0u8;
-                if line.contains("Fire:") {
+                // What a rider carries in `Passengers` is the rider's, not the vehicle's.
+                let own_line = line.split("Passengers:[").next().unwrap_or(line);
+                if own_line.contains("Fire:") {
                     flags |= 0x01;
                 }
                 // A mannequin's pose does not make it sneak.
@@ -5617,7 +5587,7 @@ impl Shots {
                 if line.contains("Invisible:1b") || line.contains("minecraft:invisibility") {
                     flags |= 0x20;
                 }
-                if line.contains("Glowing:1b") {
+                if own_line.contains("Glowing:1b") {
                     flags |= 0x40;
                 }
                 if flags != 0 {
@@ -5883,34 +5853,36 @@ impl Shots {
                 }
                 // Passengers:[{id:"minecraft:villager",...},...]: each rider summoned at the same
                 // spot and all linked like the server's Set Passengers.
-                let mut ids = Vec::new();
-                for rider in riders {
-                    let Some((id, rest)) = rider
-                        .split_once("id:\"")
-                        .and_then(|(_, id)| id.split_once('"'))
-                    else {
-                        continue;
-                    };
-                    let rest = rest.trim_start_matches(',');
-                    let still = if rest.contains("Rotation:") {
-                        "NoAI:1b,Silent:1b,Invulnerable:1b"
-                    } else {
-                        "NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]"
-                    };
-                    let at = [word(2), word(3), word(4)].join(" ");
-                    let rider_line = format!("summon {id} {at} {{{still},{rest}}}");
-                    let before = self.summoned.len();
-                    let mut events = self.command(&rider_line, player_id, (items, blocks))?;
-                    out.append(&mut events);
-                    if let Some(&(rider_id, ..)) = self.summoned.get(before) {
-                        ids.push(rider_id);
+                if let Some(at) = line.find("Passengers:[") {
+                    let mut ids = Vec::new();
+                    for rider in objects_in(&line[at..]) {
+                        let Some((_, rest)) = rider.split_once("id:\"") else {
+                            continue;
+                        };
+                        let (kind, _) = rest.split_once('"').unwrap_or((rest, ""));
+                        let turn = if rider.contains("Rotation:[") {
+                            ""
+                        } else {
+                            "Rotation:[0f,0f],"
+                        };
+                        let rider_line = format!(
+                            "summon {kind} {} {} {} {{{turn}{rider}}}",
+                            word(2),
+                            word(3),
+                            word(4)
+                        );
+                        let mut events = self.command(&rider_line, player_id, (items, blocks))?;
+                        out.append(&mut events);
+                        if let Some(&(rider_id, ..)) = self.summoned.last() {
+                            ids.push(rider_id);
+                        }
                     }
-                }
-                if !ids.is_empty() {
-                    out.push(PlayEvent::Passengers(entity_cb::SetPassengers {
-                        entity_id,
-                        passengers: ids,
-                    }));
+                    if !ids.is_empty() {
+                        out.push(PlayEvent::Passengers(entity_cb::SetPassengers {
+                            entity_id,
+                            passengers: ids,
+                        }));
+                    }
                 }
             }
             // `tp @e[type=minecraft:goat,x=..,distance=..2] x y z yaw pitch`: the oracle turns a mob that
@@ -6257,6 +6229,7 @@ impl Shots {
             };
             for name in names {
                 let skin = json["skin"].as_str().map(str::to_string);
+                let cape = json["cape"].as_str().map(str::to_string);
                 let slim = flag("slim") == Some(true);
                 let mut fake = Fake {
                     uuid: mako_protocol::v774::address::offline_uuid(&name),
@@ -6268,6 +6241,7 @@ impl Shots {
                         .into_iter()
                         .collect(),
                     skin,
+                    cape,
                     slim,
                     hat: flag("hat") == Some(true),
                     parts: match json["parts"].as_i64() {
@@ -6285,15 +6259,23 @@ impl Shots {
                     living: 0,
                     equipment: Default::default(),
                 };
-                let properties = fake.skin.iter().map(|hash| {
-                    let metadata = if fake.slim {
-                        r#","metadata":{"model":"slim"}"#
-                    } else {
-                        ""
-                    };
-                    let textures = format!(
-                        r#"{{"textures":{{"SKIN":{{"url":"http://textures.minecraft.net/texture/{hash}"{metadata}}}}}}}"#
-                    );
+                let address = "http://textures.minecraft.net/texture/";
+                let metadata = if fake.slim {
+                    r#","metadata":{"model":"slim"}"#
+                } else {
+                    ""
+                };
+                let skin = fake.skin.iter();
+                let textures: Vec<String> = skin
+                    .map(|hash| format!(r#""SKIN":{{"url":"{address}{hash}"{metadata}}}"#))
+                    .chain(
+                        fake.cape
+                            .iter()
+                            .map(|hash| format!(r#""CAPE":{{"url":"{address}{hash}"}}"#)),
+                    )
+                    .collect();
+                let properties = (!textures.is_empty()).then(|| {
+                    let textures = format!(r#"{{"textures":{{{}}}}}"#, textures.join(","));
                     mako_protocol::v774::login::ProfileProperty {
                         name: "textures".to_string(),
                         value: base64::engine::general_purpose::STANDARD.encode(textures),
@@ -6311,7 +6293,7 @@ impl Shots {
                     entries: vec![entity_cb::PlayerInfoEntry {
                         uuid: fake.uuid,
                         name: Some(fake.name.clone()),
-                        properties: properties.collect(),
+                        properties: properties.into_iter().collect(),
                         game_mode: Some(0),
                         listed: Some(fake.listed),
                         latency: Some(fake.latency),
@@ -7466,25 +7448,43 @@ fn harness_statistic_entries(
     out
 }
 
+/// What stands between the braces of each compound in the first list of `nbt`.
+fn objects_in(nbt: &str) -> Vec<&str> {
+    let (mut out, mut depth, mut start) = (Vec::new(), 0, 0);
+    let list = nbt.find('[').map_or("", |at| &nbt[at + 1..]);
+    for (at, sign) in list.char_indices() {
+        match sign {
+            '{' => {
+                depth += 1;
+                if depth == 1 {
+                    start = at + 1;
+                }
+            }
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    out.push(&list[start..at]);
+                }
+            }
+            ']' if depth == 0 => break,
+            _ => {}
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn a_riders_things_are_its_own() {
-        let line = "summon minecraft:ravager 1 4 2 {NoAI:1b,Passengers:[{id:\"minecraft:pillager\",\
-                    Tags:[\"b\"],equipment:{mainhand:{id:\"minecraft:crossbow\"}}},\
-                    {id:\"minecraft:vex\",CustomName:\"}]\"}],Tags:[\"r\"]}";
-        let (riders, own) = split_riders(line);
-        assert_eq!(
-            own,
-            "summon minecraft:ravager 1 4 2 {NoAI:1b,,Tags:[\"r\"]}"
-        );
+    fn riders_keep_what_they_carry_to_themselves() {
+        let nbt = "Passengers:[{id:\"a\",equipment:{mainhand:{id:\"b\"}},Tags:[\"m\"]},{id:\"c\"}],Tags:[\"d\"]}";
+        let riders = objects_in(nbt);
         assert_eq!(riders.len(), 2);
-        assert!(riders[0].ends_with("equipment:{mainhand:{id:\"minecraft:crossbow\"}}"));
-        assert_eq!(riders[1], "id:\"minecraft:vex\",CustomName:\"}]\"");
-        let (none, whole) = split_riders("summon minecraft:cow 1 4 2");
-        assert!(none.is_empty() && whole == "summon minecraft:cow 1 4 2");
+        assert!(riders[0].contains("mainhand") && riders[1] == "id:\"c\"");
+        assert!(objects_in("Passengers:[]").is_empty() && objects_in("Passengers:").is_empty());
+        assert!(objects_in("Passengers:[}{id:1").is_empty());
     }
 
     #[test]
