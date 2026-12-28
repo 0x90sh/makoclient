@@ -1,3 +1,4 @@
+use mako_protocol::Packet;
 use mako_protocol::v774::play::clientbound::{Waypoint, WaypointIcon};
 
 use super::*;
@@ -224,21 +225,55 @@ fn the_nearest_dot_is_drawn_last() {
     track(&mut locator, named("endless"), WaypointData::Empty);
     let order: Vec<f64> = dots(&locator, &view(0.0)).iter().map(|d| d.apart).collect();
     assert_eq!(order, [f64::INFINITY, 50.0, 5.0]);
-    // Of dots equally far the newer one lies on top, also after being tracked again.
-    let mut locator = self::locator();
-    let colored = |id, color| {
-        packet(
-            WaypointOperation::Track,
-            named(id),
-            WaypointData::Empty,
-            Some(color),
-        )
-    };
-    locator.apply(&colored("b", [0, 0, 1]));
-    locator.apply(&colored("a", [0, 0, 2]));
-    locator.apply(&colored("b", [0, 0, 3]));
-    let drawn: Vec<u32> = dots(&locator, &view(0.0)).iter().map(|d| d.color).collect();
-    assert_eq!(drawn, [3, 2]);
+}
+
+/// Four waypoints each at nine places, three times: the colours that lie on top in the pictures of
+/// the real client, from left to right (`23_ties`, oracle run 52352900887).
+#[test]
+fn dots_equally_far_lie_as_in_the_real_client() {
+    let scene: Value = serde_json::from_str(include_str!(
+        "../../mako-difftest/scenarios/1.21.11-shots-locator-dimension/23_ties.json"
+    ))
+    .unwrap();
+    let mut locator = locator();
+    for (event, recorded) in ["GRGRGRYRG", "BRBYBYYYR", "GYYBGRGRG"].iter().enumerate() {
+        for hex in scene["events"][event]["client_waypoint"]
+            .as_array()
+            .unwrap()
+        {
+            let bytes: Vec<u8> = hex
+                .as_str()
+                .unwrap()
+                .as_bytes()
+                .chunks(2)
+                .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+                .collect();
+            locator.apply(&TrackedWaypoint::decode_body(&mut bytes.as_slice()).unwrap());
+        }
+        // The feet of the scene's player.
+        let feet = [0.5, 4.0, 0.5];
+        let view = LocatorView {
+            feet,
+            eye: [0.5, 5.62, 0.5],
+            ..view(0.0)
+        };
+        let mut top: Vec<(i32, char)> = Vec::new();
+        for dot in dots(&locator, &view) {
+            let color = match dot.color {
+                0xff_00_00 => 'R',
+                0x00_ff_00 => 'G',
+                0x00_00_ff => 'B',
+                _ => 'Y',
+            };
+            top.retain(|(left, _)| *left != dot.left as i32);
+            top.push((dot.left as i32, color));
+        }
+        top.sort_unstable();
+        assert_eq!(
+            top.iter().map(|(_, color)| *color).collect::<String>(),
+            *recorded
+        );
+    }
 }
 
 #[test]
@@ -253,6 +288,10 @@ fn an_arrow_points_at_what_is_above_or_below_the_picture() {
         ..view
     };
     assert_eq!(arrows([0.0, 1.0, 10.0], &down), (true, false));
+    assert_eq!(
+        arrows(locate(&WaypointData::Empty, &down).2, &down),
+        (false, false)
+    );
 }
 
 #[test]

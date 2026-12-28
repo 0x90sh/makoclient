@@ -4,9 +4,8 @@
 //! Sources: frames of the real 1.21.11 client on the scenarios `1.21.11-shots-locator-dimension`
 //! (runs 50949717179, 50950940448, 50987901136, 50996517283), the Minecraft Wiki pages "Locator
 //! Bar" (120 degrees shown, 100 ticks of the experience bar) and "Waypoint style" (near and far
-//! distance), and the jar's sprite `.mcmeta` and style files. Our own choice: which of two dots
-//! equally far lies on top. Not measured: the order measured from the feet rather than the
-//! camera, and the eye heights of followed entities.
+//! distance), and the jar's sprite `.mcmeta` and style files. Not measured: the order measured from
+//! the feet rather than the camera, and the eye heights of followed entities.
 
 use std::cell::RefCell;
 
@@ -44,6 +43,8 @@ const FAR_DISTANCE: f64 = 332.0;
 const EXPERIENCE_SECONDS: f32 = 5.0;
 /// A server cannot make the bar slow: further waypoints are ignored.
 const MAX_WAYPOINTS: usize = 2048;
+/// The size of an empty hash table in Java, which decides over dots equally far.
+const FIRST_TABLE: usize = 16;
 const MAX_STYLES: usize = 64;
 const MAX_STYLE_SPRITES: usize = 16;
 const FOLLOW_BLOCKS: f64 = 3.0;
@@ -278,7 +279,8 @@ struct Point {
     data: WaypointData,
     style: String,
     color: u32,
-    /// When it was first tracked: of dots equally far the newer one lies on top.
+    /// The hash its place in the table comes from, and when it was first tracked.
+    hash: u32,
     order: u64,
     /// The eyes of the entity this waypoint stands for, when it is loaded right there.
     eyes: Option<[f64; 3]>,
@@ -288,7 +290,7 @@ struct Point {
 struct Dot {
     /// What the dots are ordered by.
     apart: f64,
-    order: u64,
+    place: (u32, u64),
     left: f32,
     color: u32,
     sprite: Sprite,
@@ -300,6 +302,8 @@ struct Dot {
 pub struct Locator {
     sprites: LocatorSprites,
     points: FxHashMap<WaypointId, Point>,
+    /// The most waypoints tracked at once: the real client's table grows and never shrinks.
+    most: usize,
     tracked: u64,
     progress: f32,
     /// The real client does not show the bar for the first change it ever sees.
@@ -317,6 +321,7 @@ impl Locator {
     /// A new world or server: nothing is tracked there yet.
     pub fn clear(&mut self) {
         self.points.clear();
+        self.most = 0;
         self.respawned();
     }
 
@@ -336,10 +341,12 @@ impl Locator {
                         || default_color(&waypoint.identifier),
                         |[r, g, b]| u32::from_be_bytes([0, r, g, b]),
                     ),
+                    hash: java_hash(&waypoint.identifier),
                     order: known.unwrap_or(self.tracked),
                     eyes: None,
                 };
                 self.points.insert(waypoint.identifier.clone(), point);
+                self.most = self.most.max(self.points.len());
             }
             WaypointOperation::Untrack => {
                 self.points.remove(&waypoint.identifier);
@@ -444,6 +451,7 @@ impl Locator {
         let mut dots = self.dots.borrow_mut();
         dots.clear();
         let origin = ((width - DOT) / 2.0).ceil();
+        let table = table_size(self.most) as u32;
         for point in self.points.values() {
             let (angle, distance, direction) = match point.eyes {
                 Some(eyes) => towards(std::array::from_fn(|i| eyes[i] - view.eye[i]), view),
@@ -459,7 +467,7 @@ impl Locator {
             let (up, down) = arrows(direction, view);
             dots.push(Dot {
                 apart: apart(&point.data, view.feet),
-                order: point.order,
+                place: ((point.hash ^ point.hash >> 16) & (table - 1), point.order),
                 // Through an integer, so an angle that is not a number gives 0.
                 left: origin + (f64::from(angle) * PIXELS_PER_DEGREE).floor() as i32 as f32,
                 color: point.color,
@@ -468,9 +476,10 @@ impl Locator {
                 down,
             });
         }
-        // The farthest first, so the nearest lies on top (`09_order`, run 50949717179). Each
-        // dot's arrows are drawn right after it.
-        dots.sort_unstable_by(|a, b| b.apart.total_cmp(&a.apart).then(a.order.cmp(&b.order)));
+        // The farthest first, so the nearest lies on top (`09_order`, run 50949717179), and those
+        // equally far in the order of the table (`23_ties`, run 52352900887). Each dot's arrows are
+        // drawn right after it.
+        dots.sort_unstable_by(|a, b| b.apart.total_cmp(&a.apart).then(a.place.cmp(&b.place)));
         let ticks = (self.seconds * 20.0) as u64;
         let frame = if ticks % ARROW_CYCLE_TICKS < ARROW_FIRST_TICKS {
             0.0
@@ -558,7 +567,8 @@ fn locate(data: &WaypointData, view: &LocatorView) -> (f32, f64, [f64; 3]) {
                 horizontal(bearing),
             );
         }
-        WaypointData::Empty => return (0.0, f64::INFINITY, horizontal(view.yaw)),
+        // It never has an arrow (`22_empty`, run 52352900887: none while looking down either).
+        WaypointData::Empty => return (0.0, f64::INFINITY, [0.0; 3]),
     };
     towards(to, view)
 }
@@ -595,11 +605,9 @@ fn arrows(to: [f64; 3], view: &LocatorView) -> (bool, bool) {
     (up > edge, -up > edge)
 }
 
-/// A waypoint without a colour gets one from its id: the low 24 bits of the public Java
-/// `hashCode` of the string or UUID, at the same hue and saturation with the brightness at 90 %.
-/// Matches all 128 colours of the recording `08_colors` (run 50949717179).
-fn default_color(id: &WaypointId) -> u32 {
-    let hash = match id {
+/// The public Java `hashCode` of the string or UUID.
+fn java_hash(id: &WaypointId) -> u32 {
+    match id {
         WaypointId::Uuid(uuid) => {
             let halves = (uuid >> 64) as u64 ^ *uuid as u64;
             ((halves >> 32) ^ halves) as u32
@@ -607,8 +615,24 @@ fn default_color(id: &WaypointId) -> u32 {
         WaypointId::Named(name) => name.encode_utf16().fold(0u32, |hash, unit| {
             hash.wrapping_mul(31).wrapping_add(u32::from(unit))
         }),
-    };
-    let [_, r, g, b] = hash.to_be_bytes();
+    }
+}
+
+/// How many places a Java hash table has that held `most` entries: it doubles when more than three
+/// quarters are taken. With 36 waypoints 64 places give the recorded order, 32 and 128 do not.
+fn table_size(most: usize) -> usize {
+    let mut size = FIRST_TABLE;
+    while most * 4 > size * 3 {
+        size *= 2;
+    }
+    size
+}
+
+/// A waypoint without a colour gets one from its id: the low 24 bits of its hash, at the same hue
+/// and saturation with the brightness at 90 %.
+/// Matches all 128 colours of the recording `08_colors` (run 50949717179).
+fn default_color(id: &WaypointId) -> u32 {
+    let [_, r, g, b] = java_hash(id).to_be_bytes();
     let most = r.max(g).max(b);
     let brightness = 0.9_f32;
     let [r, g, b] = [r, g, b].map(|channel| {
