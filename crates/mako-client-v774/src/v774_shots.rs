@@ -4354,6 +4354,30 @@ impl Shots {
             }
             // `ride <player> mount @e[tag=x,limit=1]`: the fake player sits on the summoned entity. The
             // client puts a rider in the seat itself; the server only lists it as a passenger.
+            // The camera player; where they sit is in the oracle's camera place.
+            ("ride", "@p") => {
+                let tag = word(3)
+                    .split("tag=")
+                    .nth(1)
+                    .and_then(|t| t.split([',', ']']).next());
+                let mounted = self
+                    .summoned
+                    .iter()
+                    .find(|(.., tags)| tag.is_some_and(|tag| tags.iter().any(|t| t == tag)))
+                    .map(|(id, ..)| *id);
+                if let Some(old) = std::mem::replace(&mut self.mount_id, mounted) {
+                    out.push(PlayEvent::Passengers(entity_cb::SetPassengers {
+                        entity_id: old,
+                        passengers: Vec::new(),
+                    }));
+                }
+                out.extend(mounted.map(|entity_id| {
+                    PlayEvent::Passengers(entity_cb::SetPassengers {
+                        entity_id,
+                        passengers: vec![player_id],
+                    })
+                }));
+            }
             ("ride", target)
                 if word(2) == "mount" && self.fakes.iter().any(|f| fake_selected(f, target)) =>
             {

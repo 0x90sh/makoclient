@@ -1968,10 +1968,7 @@ impl Hud {
             self.hearts(ui, width, height, input, rows);
             self.armor(ui, width, height, input.armor, rows);
             let mount_rows = match input.mount_health {
-                Some((_, max)) => {
-                    self.mount_hearts(ui, width, height, input);
-                    mount_heart_rows(max)
-                }
+                Some((_, max)) => mount_heart_rows(max),
                 None => {
                     self.food(ui, width, height, input);
                     0
@@ -1979,6 +1976,9 @@ impl Hud {
             };
             self.air(ui, width, height, input, mount_rows);
         }
+        // A creative player has no bars of their own but sees those of the mount
+        // (`1.21.11-shots-mount-hud/creative_*`, oracle run 52189755187).
+        self.mount_hearts(ui, width, height, input);
         self.held_name(ui, width, height, input);
         self.effects(ui, width, input);
     }
@@ -1988,7 +1988,7 @@ impl Hud {
     /// the mount's jump bar or the experience bar.
     fn contextual_bar(&self, input: &HudInput) -> Option<Bar> {
         let bars = bars_visible(input.game_mode);
-        if let Some((scale, resting)) = input.jump_bar.filter(|_| bars)
+        if let Some((scale, resting)) = input.jump_bar
             && (resting || scale > 0.0)
         {
             return Some(Bar::Jump);
@@ -1999,12 +1999,10 @@ impl Hud {
             } else {
                 Bar::Locator
             })
-        } else if !bars {
-            None
         } else if input.jump_bar.is_some() {
             Some(Bar::Jump)
         } else {
-            Some(Bar::Experience)
+            bars.then_some(Bar::Experience)
         }
     }
 
@@ -2338,6 +2336,26 @@ mod tests {
         assert_eq!(mount_heart_count(15.0), 7);
         assert_eq!(mount_heart_count(100.0), 30);
         assert_eq!(mount_heart_rows(30.0), 2);
+    }
+
+    /// `creative_horse` and `creative_pig`, oracle run 52189755187.
+    #[test]
+    fn a_creative_rider_sees_the_bars_of_the_mount_alone() {
+        let creative = HudInput {
+            game_mode: 1,
+            ..input()
+        };
+        let plain = quads(&creative, 427, 240, 1.0);
+        let pig = HudInput {
+            mount_health: Some((10.0, 10.0)),
+            ..creative.clone()
+        };
+        assert_eq!(quads(&pig, 427, 240, 1.0), plain + 2 * 5);
+        let horse = HudInput {
+            jump_bar: Some((0.5, false)),
+            ..pig
+        };
+        assert_eq!(quads(&horse, 427, 240, 1.0), plain + 2 * 5 + 2);
     }
 
     #[test]
