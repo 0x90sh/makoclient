@@ -142,6 +142,7 @@ pub(crate) fn special(read: &mut Read<'_>, look: &str) -> Option<Special> {
                 for &(pattern, dye) in ground.iter().chain(&layers) {
                     let path = format!("entity/shield/{pattern}");
                     if let Some(top) = picture_of(read, &path) {
+                        let top = resized(top, image.width, image.height);
                         banners::lay_over(&mut image, &top, dye);
                     }
                 }
@@ -234,11 +235,72 @@ pub fn held_item(jar: &mut VersionJar, look: &str) -> Option<HeldSprite> {
     {
         return Some(sprite);
     }
-    jar.held_item_v774(item)
+    jar.held_item_v774(model_look(look))
 }
 
-/// The faces of `special` with their pictures side by side in the sprite's own atlas.
-fn sprite(read: &mut Read<'_>, special: &Special, mut frame: HeldSprite) -> Option<HeldSprite> {
+/// `look` without what [`write_state`] added: a trim stays, it is a model of its own.
+fn model_look(look: &str) -> &str {
+    if has_state(look) { split(look).0 } else { look }
+}
+
+/// The faces of `special` with their pictures side by side in the sprite's own atlas, those of a
+/// pack with more texels than the atlas has room for made smaller.
+fn sprite(read: &mut Read<'_>, special: &Special, frame: HeldSprite) -> Option<HeldSprite> {
+    let mut limits = [64, 32].into_iter();
+    limits.find_map(|limit| sprite_within(read, special, frame.clone(), limit))
+}
+
+/// `image` at half its size until no side is longer than `limit`.
+fn shrunk(mut image: Image, limit: u32) -> Image {
+    while image.width.max(image.height) > limit && image.width > 1 && image.height > 1 {
+        let (width, height) = (image.width / 2, image.height / 2);
+        let texel = |x: u32, y: u32| ((y * image.width + x) * 4) as usize;
+        let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+        for (y, x) in (0..height).flat_map(|y| (0..width).map(move |x| (y, x))) {
+            let four = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(i, j)| texel(2 * x + i, 2 * y + j));
+            let alpha: u32 = four.iter().map(|at| u32::from(image.rgba[at + 3])).sum();
+            for channel in 0..3 {
+                let light = |at: &usize| {
+                    u32::from(image.rgba[at + channel]) * u32::from(image.rgba[at + 3])
+                };
+                let sum: u32 = four.iter().map(light).sum();
+                rgba.push((sum / alpha.max(1)) as u8);
+            }
+            rgba.push((alpha / 4) as u8);
+        }
+        image = Image {
+            width,
+            height,
+            rgba,
+        };
+    }
+    image
+}
+
+/// `image` with `width` by `height` texels, each the nearest one.
+fn resized(image: Image, width: u32, height: u32) -> Image {
+    if (image.width, image.height) == (width, height) {
+        return image;
+    }
+    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+    for (y, x) in (0..height).flat_map(|y| (0..width).map(move |x| (y, x))) {
+        let (from_x, from_y) = (x * image.width / width, y * image.height / height);
+        let at = ((from_y * image.width + from_x) * 4) as usize;
+        rgba.extend_from_slice(&image.rgba[at..at + 4]);
+    }
+    Image {
+        width,
+        height,
+        rgba,
+    }
+}
+
+fn sprite_within(
+    read: &mut Read<'_>,
+    special: &Special,
+    mut frame: HeldSprite,
+    limit: u32,
+) -> Option<HeldSprite> {
     let mut placed: Vec<(&str, [u32; 2], [u32; 2])> = Vec::new();
     let mut shelf = [0u32; 3];
     let side = HELD_ATLAS;
@@ -256,6 +318,7 @@ fn sprite(read: &mut Read<'_>, special: &Special, mut frame: HeldSprite) -> Opti
                         Some(cloth) if texture == CLOTH => cloth.clone(),
                         _ => picture_of(read, texture)?,
                     };
+                    let image = shrunk(image, limit);
                     let [x, y, tall] = shelf;
                     let (x, y, tall) = if x + image.width > side {
                         (0, y + tall, 0)
@@ -511,6 +574,66 @@ mod tests {
     }
 
     #[test]
+    fn only_the_state_of_a_special_item_is_taken_off_its_name() {
+        for look in [
+            "minecraft:iron_boots|trim:minecraft:quartz",
+            "minecraft:leather_boots|tint:ff0000",
+            "minecraft:leather_boots|trim:minecraft:gold|tint:ff0000",
+            "minecraft:potion|tint:33ebff",
+            "minecraft:apple",
+        ] {
+            assert_eq!(model_look(look), look);
+        }
+        assert_eq!(
+            model_look("minecraft:shield|banner:14:"),
+            "minecraft:shield"
+        );
+        assert_eq!(
+            model_look("minecraft:decorated_pot|sherds:brick,"),
+            "minecraft:decorated_pot"
+        );
+    }
+
+    /// A pack with four times the texels: the item has the same faces, with a smaller picture.
+    #[test]
+    fn a_pack_with_large_pictures_still_shows_every_kind() {
+        let read = &mut |path: &str| {
+            let bytes = files(path)?;
+            let Ok(image) = decode_png(&bytes) else {
+                return Some(bytes);
+            };
+            encode_png(&resized(image.clone(), image.width * 4, image.height * 4)).ok()
+        };
+        for (name, _) in definitions() {
+            // Banners take their patterns in one size only.
+            if name == "red_banner" {
+                continue;
+            }
+            let look = format!("minecraft:{name}");
+            let shape = special(read, &look).unwrap_or_else(|| panic!("{name}"));
+            let large = sprite(read, &shape, frame()).unwrap_or_else(|| panic!("{name}"));
+            assert_eq!(
+                large.model.quads.len(),
+                baked(&look).model.quads.len(),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_smaller_picture_keeps_its_colours_beside_clear_texels() {
+        let mut image = Image {
+            width: 128,
+            height: 128,
+            rgba: vec![0; 128 * 128 * 4],
+        };
+        image.rgba[..4].copy_from_slice(&[200, 100, 50, 255]);
+        let small = shrunk(image, 64);
+        assert_eq!((small.width, small.height), (64, 64));
+        assert_eq!(small.rgba[..4], [200, 100, 50, 63]);
+    }
+
+    #[test]
     fn patterns_and_sherds_go_from_the_stack_into_the_picture() {
         let mut lookups = RegistryLookups::empty();
         lookups.set_names(
@@ -595,6 +718,13 @@ mod tests {
                 }
             }
         }
+        let trimmed = held_item(&mut jar, "minecraft:iron_boots|trim:minecraft:quartz");
+        assert!(trimmed.is_some());
+        assert_ne!(
+            trimmed,
+            held_item(&mut jar, "minecraft:iron_boots"),
+            "the trim is lost"
+        );
         // Air has a definition too, and nothing to show.
         missing.retain(|line| !line.starts_with("air: "));
         assert!(missing.is_empty(), "{missing:#?}");

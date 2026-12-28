@@ -42,6 +42,9 @@ const BOB_AMPLITUDE: f32 = 0.1;
 const BOB_TICKS: f32 = 10.0;
 const SPIN_TICKS: f32 = 20.0;
 const COPY_SPREAD: f32 = 0.075;
+/// How much farther away, squared, an item must be to give its room to another: two at nearly one
+/// distance would change places with every step.
+const FARTHER: f32 = 1.3;
 
 /// The first texture cell for items.
 pub fn item_ring_start() -> u16 {
@@ -382,8 +385,10 @@ pub struct DroppedItems {
     frame: u64,
     /// The last frame in which everything on the sheet was in view and still something found no
     /// room, and the last with too many models.
-    full: Option<u64>,
+    full: Option<(u64, f32)>,
     crowded: Option<u64>,
+    /// How far the entity is that asks for items now, squared; 0 for the player's own.
+    asking: f32,
     uploads: Vec<([u32; 2], Image)>,
     /// Scratch for the key of a block state that is not there yet.
     key: String,
@@ -434,6 +439,7 @@ impl DroppedItems {
             if distance > range * range {
                 continue;
             }
+            self.asking = distance as f32;
             // Held items first: a full sheet skips what comes last.
             for hand in [MAIN_HAND, OFF_HAND, super::worn_head::HEAD] {
                 if let Some(name) = entity
@@ -523,6 +529,8 @@ impl DroppedItems {
                 self.ensure(&name, bake);
             }
         }
+        // What is asked for after this is the player's own.
+        self.asking = 0.0;
     }
 
     /// [`Self::ensure`] for the `choice`th model of a block state.
@@ -744,10 +752,13 @@ impl DroppedItems {
 
     /// Notes that model `id` is wanted this frame and puts its textures on the sheet.
     fn keep(&mut self, id: usize) {
+        let asking = self.asking;
         if let Some(item) = &mut self.models.baked[id].item {
+            let again = item.used == self.frame;
+            item.near = if again { item.near.min(asking) } else { asking };
             item.used = self.frame;
             if !item.shown {
-                self.show(id);
+                self.show(id, asking);
             }
         }
     }
@@ -759,10 +770,14 @@ impl DroppedItems {
     }
 
     /// Puts the textures of a model on the sheet, in place of what no longer is in view if they
-    /// find no room. What was drawn in the last frame counts as in view: it may be yet to come in
-    /// this one.
-    fn show(&mut self, id: usize) {
-        if self.full == Some(self.frame) && self.tiles.are_full() {
+    /// find no room, then in place of what is clearly farther away than `near`. What was drawn in the
+    /// last frame counts as in view: it may be yet to come in this one.
+    fn show(&mut self, id: usize, near: f32) {
+        let frame = self.frame;
+        let hopeless = |full: Option<(u64, f32)>| {
+            full.is_some_and(|(at, nearest)| at == frame && near >= nearest)
+        };
+        if hopeless(self.full) && self.tiles.are_full() {
             return;
         }
         let start = item_ring_start();
@@ -770,20 +785,27 @@ impl DroppedItems {
             let Some(item) = &mut self.models.baked[id].item else {
                 return;
             };
-            if item.show(&mut self.tiles, start, &mut self.uploads) || self.full == Some(self.frame)
-            {
+            if item.show(&mut self.tiles, start, &mut self.uploads) || hopeless(self.full) {
                 return;
             }
             let items = self.models.baked.iter_mut();
-            let unused = items
+            // The longest unused, else the farthest.
+            let least = items
                 .filter_map(|baked| baked.item.as_mut())
-                .filter(|item| item.shown && item.used + 1 < self.frame)
-                .min_by_key(|item| item.used);
-            let Some(unused) = unused else {
-                self.full = Some(self.frame);
+                .filter(|item| item.shown)
+                .min_by(|a, b| {
+                    let kept = |item: &Item| item.used + 1 >= frame;
+                    match (kept(a), kept(b)) {
+                        (true, true) => b.near.total_cmp(&a.near),
+                        _ => a.used.cmp(&b.used),
+                    }
+                })
+                .filter(|item| item.used + 1 < frame || item.near > near * FARTHER);
+            let Some(least) = least else {
+                self.full = Some((frame, near));
                 return;
             };
-            unused.hide(&mut self.tiles);
+            least.hide(&mut self.tiles);
         }
     }
 
@@ -1376,6 +1398,35 @@ mod tests {
             686 - 600,
             "the rest of the room goes to the new ones"
         );
+    }
+
+    /// A wall of more kinds than the sheet has room for: the nearest are there, also after a step.
+    #[test]
+    fn the_nearest_kinds_win_when_the_sheet_is_full() {
+        let mut items = DroppedItems::default();
+        let mut bake = |_: &str| Bake::done(Some(sprite(false)));
+        let names: Vec<_> = (0..900).map(|n| format!("minecraft:item_{n}")).collect();
+        let mut look = |items: &mut DroppedItems, frame, at: f32| {
+            items.frame = frame;
+            for (n, name) in names.iter().enumerate() {
+                items.asking = (n as f32 + 1.0 - at).powi(2);
+                items.ensure(name, &mut bake);
+            }
+            items.drain_uploads().count()
+        };
+        look(&mut items, 1, 900.0);
+        look(&mut items, 2, 900.0);
+        let shown = |items: &DroppedItems, n: usize| items.has(&names[n]);
+        assert!((300..900).all(|n| shown(&items, n)));
+        assert_eq!(
+            look(&mut items, 3, 900.0),
+            0,
+            "nothing moves without a step"
+        );
+        assert_eq!(look(&mut items, 4, 899.5), 0, "nor with a small one");
+        look(&mut items, 5, 0.0);
+        look(&mut items, 6, 0.0);
+        assert!((0..500).all(|n| shown(&items, n)));
     }
 
     /// Chests on block displays fill the sheet: there is still room for an apple between them.

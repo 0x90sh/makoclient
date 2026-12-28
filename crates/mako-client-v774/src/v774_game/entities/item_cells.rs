@@ -92,6 +92,8 @@ pub struct Item {
     pub shown: bool,
     /// The frame it was last wanted in.
     pub used: u64,
+    /// How near the nearest one that wants it is, squared.
+    pub near: f32,
 }
 
 impl Item {
@@ -107,6 +109,7 @@ impl Item {
             parts,
             shown: false,
             used: 0,
+            near: f32::MAX,
         }
     }
 
