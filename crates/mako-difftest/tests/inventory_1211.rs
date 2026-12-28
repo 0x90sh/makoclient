@@ -233,10 +233,17 @@ fn lookups(path: &Path) -> Result<RegistryLookups> {
     };
     let tags = String::from_utf8(fixture("update-tags-1211.hex")?)?;
     let tags = decode_clientbound::<UpdateTags>(tags.trim())?;
-    Ok(RegistryLookups::from_registries(
-        &[enchantments, patterns],
-        &tags.registries,
-    )?)
+    let mut lookups =
+        RegistryLookups::from_registries(&[enchantments, patterns], &tags.registries)?;
+    let items: Value = serde_json::from_slice(&fs::read(dir("traces").join("items.json"))?)?;
+    let items: Vec<String> = items
+        .as_array()
+        .ok_or("items.json")?
+        .iter()
+        .filter_map(|item| Some(item["name"].as_str()?.to_owned()))
+        .collect();
+    lookups.set_names("minecraft:item", &items);
+    Ok(lookups)
 }
 
 struct Replay<'a> {
