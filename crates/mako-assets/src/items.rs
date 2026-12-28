@@ -2691,7 +2691,7 @@ mod tests {
                     _ => return None,
                 })
             };
-            let sprite = bake_state_v774(&mut read, "poppy", &[], 0).unwrap();
+            let sprite = bake_state_v774(&mut read, "poppy", &[], 0, ICON).unwrap();
             let quads = sprite.model.quads.iter();
             quads
                 .map(|quad| (quad.normal, cross_of(&quad.corners)))
