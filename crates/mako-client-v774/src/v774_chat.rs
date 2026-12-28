@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -46,8 +46,33 @@ const SENDER: i32 = 0;
 const TARGET: i32 = 1;
 const CONTENT: i32 = 2;
 const GRAY: u32 = 0xaaaaaa;
-/// Before the name of a key bind in the language stands the name of its key.
-const KEY_NAME: &str = "keybind\0";
+/// The options of 1.8.9 that 1.21.11 has no key for.
+const OLD_KEYS: [Action; 4] = [
+    Action::StreamStartStop,
+    Action::StreamPauseUnpause,
+    Action::StreamCommercials,
+    Action::StreamToggleMic,
+];
+
+thread_local! {
+    /// What the player's keys are called, by the name of the key bind.
+    static KEY_NAMES: RefCell<HashMap<String, String>> = RefCell::default();
+}
+
+/// Tells the texts that name a key (`{"keybind":"key.jump"}`) which ones the player has set.
+pub fn name_keys(options: &GameOptions, lang: &HashMap<String, String>) {
+    let name = |bind| crate::v774_options::bind_name(bind, lang);
+    let shared = Action::ALL
+        .into_iter()
+        .filter(|action| !OLD_KEYS.contains(action))
+        .map(|action| (action.id(), name(options.keys.get(action))));
+    let modern = ModernBind::ALL
+        .iter()
+        .map(|bind| (bind.id().to_string(), name(options.modern.bind(*bind))));
+    let names = shared.chain(modern).collect();
+    KEY_NAMES.with(|keys| *keys.borrow_mut() = names);
+}
+
 const DELETED_KEY: &str = "chat.deleted_marker";
 const DELETED_TEXT: &str = "This chat message has been deleted by the server.";
 const MAX_SPANS: usize = 256;
@@ -458,8 +483,11 @@ fn walk(
                 }
             }
             if let Some(key) = tag.get("keybind").and_then(Nbt::as_str) {
-                let name = lang.get(&format!("{KEY_NAME}{key}"));
-                push_legacy(name.map_or(key, String::as_str), style, out);
+                KEY_NAMES.with(|names| {
+                    let names = names.borrow();
+                    let name = names.get(key).map_or(key, String::as_str);
+                    push_legacy(name, style, out);
+                });
             }
             if let Some(extra) = tag.get("extra") {
                 walk(extra, style, lang, depth + 1, out);
@@ -1193,19 +1221,6 @@ impl ChatOverlay {
 
     pub fn set_language(&mut self, lang: HashMap<String, String>) {
         self.lang = lang;
-    }
-
-    /// Puts the names of the player's keys into the language, for texts that name a key
-    /// (`{"keybind":"key.jump"}`).
-    pub fn name_keys(&mut self, options: &GameOptions) {
-        let shared = Action::ALL.map(|action| (action.id(), options.keys.get(action)));
-        let modern = ModernBind::ALL
-            .iter()
-            .map(|bind| (bind.id().to_string(), options.modern.bind(*bind)));
-        for (id, bind) in shared.into_iter().chain(modern) {
-            let name = crate::v774_options::bind_name(bind, &self.lang);
-            self.lang.insert(format!("{KEY_NAME}{id}"), name);
-        }
     }
 
     pub fn set_enforce_secure_chat(&mut self, enforce: bool) {
@@ -2721,7 +2736,7 @@ mod tests {
     #[test]
     fn a_text_names_the_players_own_key() {
         let mut options = GameOptions::default();
-        let mut chat = ChatOverlay::new(lang());
+        let chat = ChatOverlay::new(lang());
         let named = |chat: &ChatOverlay, key: &str| {
             let line = compound(vec![
                 ("text", text("Press ")),
@@ -2733,7 +2748,7 @@ mod tests {
             spans_plain(&flatten(&line, chat.lang()))
         };
         assert_eq!(named(&chat, "key.jump"), "Press key.jump", "not told yet");
-        chat.name_keys(&options);
+        name_keys(&options, chat.lang());
         for (key, name) in [
             ("key.jump", "Space"),
             ("key.sneak", "Left Shift"),
@@ -2748,6 +2763,7 @@ mod tests {
             ("key.playerlist", "Tab"),
             ("key.chat", "T"),
             ("key.none.such", "key.none.such"),
+            ("key.streamStartStop", "key.streamStartStop"),
         ] {
             assert_eq!(named(&chat, key), format!("Press {name}"));
         }
@@ -2755,7 +2771,7 @@ mod tests {
             .keys
             .set(Action::Jump, crate::keybinds::Bind::Mouse(1))
             .unwrap();
-        chat.name_keys(&options);
+        name_keys(&options, chat.lang());
         assert_eq!(named(&chat, "key.jump"), "Press Right Button");
     }
 
