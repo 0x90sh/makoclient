@@ -13,6 +13,7 @@ mod holders;
 pub(super) mod item_cells;
 pub(crate) mod kinds;
 mod leash;
+mod mob_textures;
 mod outline;
 pub(super) mod passive;
 pub(crate) mod projectiles;
