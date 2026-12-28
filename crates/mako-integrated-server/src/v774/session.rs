@@ -115,21 +115,6 @@ const OUTSIDE_SLOT: i16 = -999;
 const CHEST_STORAGE_FIRST: usize = 9;
 const CHEST_STORAGE_END: usize = 45;
 const MAX_EDIT_DISTANCE_SQ: f64 = 8.0 * 8.0;
-const STARTING_LOADOUT_SLOTS: usize = 4;
-const CREATIVE_LOADOUT_SLOTS: usize = 9;
-// Building blocks for the starting hotbar, in this order when the server has them.
-const LOADOUT_ITEMS: [&str; 9] = [
-    "minecraft:dirt",
-    "minecraft:grass_block",
-    "minecraft:stone",
-    "minecraft:cobblestone",
-    "minecraft:oak_planks",
-    "minecraft:oak_log",
-    "minecraft:glass",
-    "minecraft:sand",
-    "minecraft:oak_leaves",
-];
-const STARTING_LOADOUT_COUNT: i32 = 64;
 const COMMAND_STOP_SLEEPING: i32 = 0;
 const DATA_FLAGS: u8 = 0;
 const DATA_AIR: u8 = 1;
@@ -1193,41 +1178,6 @@ impl Session {
         self.inventory.set_held_slot(data.selected as i32);
     }
 
-    fn starting_loadout(&mut self) {
-        let slots = match self.config.game_mode {
-            GameMode::Survival => STARTING_LOADOUT_SLOTS,
-            GameMode::Creative => CREATIVE_LOADOUT_SLOTS,
-        };
-        if self.vitals.dead
-            || self
-                .inventory
-                .player_slots
-                .iter()
-                .any(|slot| !slot.is_empty())
-        {
-            return;
-        }
-        let mut placeable: Vec<i32> = LOADOUT_ITEMS
-            .iter()
-            .filter_map(|name| self.config.items.index(name))
-            .map(i32::from)
-            .filter(|id| self.config.item_blocks.contains_key(id))
-            .collect();
-        if placeable.is_empty() {
-            placeable = self.config.item_blocks.keys().copied().collect();
-            placeable.sort_unstable();
-        }
-        for (hotbar, item_id) in placeable.iter().take(slots).enumerate() {
-            let max = mako_world_v774::max_stack_size(&self.config.items, *item_id);
-            self.inventory.player_slots[HOTBAR_MENU_FIRST + hotbar] = Slot {
-                count: max.min(STARTING_LOADOUT_COUNT),
-                item_id: *item_id,
-                added: Vec::new(),
-                removed: Vec::new(),
-            };
-        }
-    }
-
     fn enter_play(
         &mut self,
         world: &mut ServerWorld,
@@ -1243,7 +1193,6 @@ impl Session {
         if let Some(save) = save {
             self.restore(save);
         }
-        self.starting_loadout();
         self.center = (
             (self.position[0].floor() as i32) >> 4,
             (self.position[2].floor() as i32) >> 4,
@@ -4356,6 +4305,13 @@ mod tests {
         let mut session = Session::new(config);
         let mut world = world();
         let out = join(&mut session, &mut world);
+        for item_id in 0..3 {
+            session.inventory.player_slots[HOTBAR_MENU_FIRST + item_id as usize] = Slot {
+                count: 64,
+                item_id,
+                ..Default::default()
+            };
+        }
         (session, world, out)
     }
 
@@ -4408,30 +4364,12 @@ mod tests {
     }
 
     #[test]
-    fn survival_play_entry_sends_the_starting_loadout() {
+    fn who_joins_for_the_first_time_has_nothing() {
         let (session, _, out) = survival_with_items();
         let content = inventory_content(&out);
         assert_eq!(content.container_id, 0);
         assert_eq!(content.items.len(), PLAYER_MENU_SLOTS);
-        let hotbar = &content.items[HOTBAR_MENU_FIRST..HOTBAR_MENU_FIRST + 3];
-        assert_eq!(
-            hotbar
-                .iter()
-                .map(|s| (s.item_id, s.count))
-                .collect::<Vec<_>>(),
-            vec![(0, 64), (1, 64), (2, 64)],
-            "dirt, grass blocks and stone fill the first hotbar slots"
-        );
-        assert!(
-            content
-                .items
-                .iter()
-                .enumerate()
-                .all(
-                    |(i, s)| (HOTBAR_MENU_FIRST..HOTBAR_MENU_FIRST + 3).contains(&i)
-                        || s.is_empty()
-                )
-        );
+        assert!(content.items.iter().all(Slot::is_empty));
         assert!(content.carried_item.is_empty());
         assert_eq!(session.inventory().player_state_id, content.state_id);
     }
