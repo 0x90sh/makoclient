@@ -205,6 +205,13 @@ const FAST_FLY_FACTOR: f32 = 4.0;
 const MESH_BUDGET: Duration = Duration::from_millis(4);
 /// Changed sections one frame builds itself; more go to the mesh workers.
 const MAX_URGENT: usize = 64;
+/// Who changed a block.
+#[derive(Clone, Copy, PartialEq)]
+enum Changed {
+    ByPlayer,
+    ByServer,
+}
+
 /// The neighbours of a section, two for each axis.
 const SIDES: [[i32; 3]; 6] = [
     [-1, 0, 0],
@@ -4184,7 +4191,7 @@ impl Game {
                     .local
                     .acknowledge_block_changes(&mut self.world, sequence)
                 {
-                    self.mark_block(at[0], at[1], at[2]);
+                    self.mark_block(at, Changed::ByPlayer);
                 }
             }
             PlayEvent::BlockUpdate(update)
@@ -4195,7 +4202,7 @@ impl Game {
             PlayEvent::BlockUpdate(update) => {
                 if let Ok(true) = self.world.apply_block_update(&update) {
                     let at = update.location;
-                    self.mark_block(at.x, at.y, at.z);
+                    self.mark_block([at.x, at.y, at.z], Changed::ByServer);
                 }
             }
             PlayEvent::SectionBlocksUpdate(update) => {
@@ -5417,7 +5424,7 @@ impl Game {
 
     /// Queues a section the server changed blocks of, and the neighbours that show it.
     fn mark_changed_section(&mut self, pos: SectionPos, sides: [bool; 6]) {
-        let near = self.near_camera(pos.x, pos.z);
+        let near = self.near_camera(pos.x, pos.z) && self.builds_at_once(Changed::ByServer);
         let touched = SIDES.into_iter().zip(sides).filter(|(_, touched)| *touched);
         for [dx, dy, dz] in std::iter::once([0; 3]).chain(touched.map(|(side, _)| side)) {
             let pos = SectionPos {
@@ -5445,9 +5452,18 @@ impl Game {
         chunk_x.abs_diff(x) <= 1 && chunk_z.abs_diff(z) <= 1
     }
 
-    fn mark_block(&mut self, x: i32, y: i32, z: i32) {
-        let near = self.near_camera(x >> 4, z >> 4);
-        self.mark_block_sections([x, y, z], near);
+    /// Whether a change near the camera has to show in the next frame, by the option Chunk Builder.
+    fn builds_at_once(&self, changed: Changed) -> bool {
+        match self.options.modern.int(Setting::ChunkBuilder) {
+            0 => false,
+            1 => changed == Changed::ByPlayer,
+            _ => true,
+        }
+    }
+
+    fn mark_block(&mut self, at: [i32; 3], changed: Changed) {
+        let near = self.near_camera(at[0] >> 4, at[2] >> 4);
+        self.mark_block_sections(at, near && self.builds_at_once(changed));
     }
 
     /// Marks a block of which the mesh gives a part to an entity or takes it back: both have to
@@ -5733,7 +5749,7 @@ impl Game {
                 .map(|at| (at, self.world.block(at[0], at[1], at[2])))
                 .collect();
         for at in self.local.commit_predicted_placements(&mut self.world) {
-            self.mark_block(at[0], at[1], at[2]);
+            self.mark_block(at, Changed::ByPlayer);
         }
         if let Some((id, position, yaw)) = self.local.controlled_vehicle() {
             self.world.entities.place(id, position, yaw);
