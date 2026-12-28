@@ -1830,10 +1830,12 @@ impl ServerScreens {
         matches!(self.screen, Some(Screen::Sign(_) | Screen::Book(_))) && !self.asking()
     }
 
+    /// `in_world` is false over the title panorama: that is dark already, and the real client puts
+    /// no shade between it and a dialog (`config_late`, run 52344347459).
     pub fn draw(
         &mut self,
         ui: &mut Ui,
-        cursor: (f32, f32),
+        (cursor, in_world): ((f32, f32), bool),
         lang: &Lang,
         now: Instant,
         textures: &ContainerTextures,
@@ -1841,6 +1843,9 @@ impl ServerScreens {
         let size = ui.size();
         // The real questions replace what they came from instead of covering it.
         let asking = self.asking();
+        if in_world && (asking || matches!(self.screen, Some(Screen::Dialog(_)))) {
+            crate::v774_pause::Pause::draw_shade(ui);
+        }
         match &mut self.screen {
             _ if asking => {}
             None => {}
@@ -1923,7 +1928,6 @@ fn draw_waiting(
     lang: &Lang,
     now: Instant,
 ) {
-    crate::v774_pause::Pause::draw_shade(ui);
     let cx = (w / 2.0).floor();
     let title = translate(lang, "gui.waitingForResponse.title", "Waiting for Server");
     let title_w = ui.text_width(title, TEXT_SIZE, Weight::Regular);
@@ -2500,7 +2504,6 @@ fn layout_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32)) {
 }
 
 fn draw_links(ui: &mut Ui, d: &mut DialogScreen, size: (f32, f32), cursor: (f32, f32)) {
-    crate::v774_pause::Pause::draw_shade(ui);
     let title: String = d.title.iter().flatten().map(|s| s.text.as_str()).collect();
     crate::v774_options::shadowed(ui, d.title_x, d.title_y, &title, WHITE);
     // The warning button is the jar's own sprite; the stacked bars only stand in when the jar has none.
@@ -2576,7 +2579,6 @@ fn draw_dialog(
         draw_links(ui, d, size, cursor);
         return;
     }
-    crate::v774_pause::Pause::draw_shade(ui);
     if let Some(line) = d.title.first() {
         draw_spans(ui, (d.title_x, d.title_y), line, 1.0, true);
     }
@@ -2901,7 +2903,6 @@ fn draw_note(
     cursor: (f32, f32),
     focus: Option<usize>,
 ) {
-    crate::v774_pause::Pause::draw_shade(ui);
     let cx = (w / 2.0).floor();
     let lines = wrap_spans(ui, contents, w - 50.0);
     let text_height = lines.len() as f32 * LINE;
@@ -2953,7 +2954,6 @@ fn draw_prompt(
     // The real ConfirmLinkScreen (oracle runs 50455189593, 50527630411 and 50912725382): one column
     // centred on the screen, of the heading, 8 px, the address wrapped 50 short of the screen, 8 px,
     // the warning (not for the pause menu's own links), 24 px and three 100 wide buttons 4 apart.
-    crate::v774_pause::Pause::draw_shade(ui);
     if prompt.wrapped.0 != w {
         let lines = wrap_spans(ui, &[plain_span(&prompt.url)], w - 50.0)
             .iter()
@@ -3066,7 +3066,7 @@ mod tests {
         ui.begin(854, 480, 2.0);
         screens.draw(
             &mut ui,
-            (0.0, 0.0),
+            ((0.0, 0.0), true),
             &lang(),
             now(),
             &ContainerTextures::empty(),
@@ -3078,7 +3078,7 @@ mod tests {
         ui.begin(854, 480, 2.0);
         screens.draw(
             &mut ui,
-            (0.0, 0.0),
+            ((0.0, 0.0), true),
             &lang(),
             now(),
             &ContainerTextures::empty(),
@@ -3343,7 +3343,7 @@ mod tests {
             ui.begin(854, 480, 2.0);
             screens.draw(
                 &mut ui,
-                (0.0, 0.0),
+                ((0.0, 0.0), true),
                 &lang(),
                 now(),
                 &ContainerTextures::empty(),
@@ -3375,6 +3375,22 @@ mod tests {
         assert!(screens.take_reopen_pause() && !screens.is_open());
     }
 
+    /// The title panorama behind a dialog of the configuration is as bright as behind the code of
+    /// conduct (its lamp 114 of 255 in `config_late`, run 52344347459; with a shade it was 90).
+    #[test]
+    fn a_dialog_darkens_the_world_but_not_the_panorama() {
+        for in_world in [true, false] {
+            let mut screens = ServerScreens::new();
+            open(&mut screens, &notice(None));
+            let mut ui = Ui::new();
+            ui.begin(854, 480, 2.0);
+            let look = ((0.0, 0.0), in_world);
+            screens.draw(&mut ui, look, &lang(), now(), &ContainerTextures::empty());
+            // The shade is what splits the interface for the blur.
+            assert_eq!(ui.has_blur_split(), in_world);
+        }
+    }
+
     #[test]
     fn open_url_asks_first_and_only_for_http() {
         let mut screens = ServerScreens::new();
@@ -3391,7 +3407,7 @@ mod tests {
         ui.begin(854, 480, 2.0);
         screens.draw(
             &mut ui,
-            (0.0, 0.0),
+            ((0.0, 0.0), true),
             &lang(),
             now(),
             &ContainerTextures::empty(),
@@ -3566,7 +3582,7 @@ mod tests {
         ui.begin(854, 480, 2.0);
         screens.draw(
             &mut ui,
-            (0.0, 0.0),
+            ((0.0, 0.0), true),
             &lang(),
             now(),
             &ContainerTextures::empty(),
@@ -3606,7 +3622,13 @@ mod tests {
         let draw = |screens: &mut ServerScreens, cursor: (f32, f32)| {
             let mut ui = Ui::new();
             ui.begin(854, 480, 2.0);
-            screens.draw(&mut ui, cursor, &lang(), now(), &ContainerTextures::empty());
+            screens.draw(
+                &mut ui,
+                (cursor, true),
+                &lang(),
+                now(),
+                &ContainerTextures::empty(),
+            );
         };
         draw(&mut screens, (0.0, 0.0));
         let icon = {
@@ -3661,7 +3683,7 @@ mod tests {
             ui.begin(854, 480, 2.0);
             screens.draw(
                 &mut ui,
-                (0.0, 0.0),
+                ((0.0, 0.0), true),
                 &lang(),
                 now(),
                 &ContainerTextures::empty(),
@@ -3796,7 +3818,7 @@ mod tests {
         ui.begin((size.0 * 2.0) as u32, (size.1 * 2.0) as u32, 2.0);
         screens.draw(
             &mut ui,
-            (0.0, 0.0),
+            ((0.0, 0.0), true),
             &lang(),
             now(),
             &ContainerTextures::empty(),
