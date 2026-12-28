@@ -22,6 +22,8 @@ pub enum Kind {
     Beacon,
     Gateway,
     Sign,
+    /// Items lie in it: a campfire or a shelf.
+    Laid,
 }
 
 impl Kind {
@@ -38,6 +40,8 @@ impl Kind {
             Self::Gateway
         } else if sign_of(name).is_some() {
             Self::Sign
+        } else if name.ends_with("campfire") || name.ends_with("_shelf") {
+            Self::Laid
         } else {
             Self::Other
         }
@@ -88,6 +92,12 @@ impl NearBlocks {
                 self.found.push(NearBlock { kind, at, state });
             }
         });
+        // Only so many items have a texture cell at a time: the nearest shelves get theirs first.
+        if self.found.iter().any(|block| block.kind == Kind::Laid) {
+            let distance = |block: &NearBlock| distance_squared(block.at, eye);
+            self.found
+                .sort_unstable_by(|a, b| distance(a).total_cmp(&distance(b)));
+        }
     }
 
     pub fn of(&self, kind: Kind) -> impl Iterator<Item = ([i32; 3], BlockState)> + '_ {
@@ -156,7 +166,9 @@ mod tests {
         "minecraft:bell": {"states": [{"id": 5, "default": true}]},
         "minecraft:beacon": {"states": [{"id": 6, "default": true}]},
         "minecraft:oak_wall_sign": {"states": [{"id": 7, "default": true}]},
-        "minecraft:end_gateway": {"states": [{"id": 8, "default": true}]}
+        "minecraft:end_gateway": {"states": [{"id": 8, "default": true}]},
+        "minecraft:oak_shelf": {"states": [{"id": 9, "default": true}]},
+        "minecraft:campfire": {"states": [{"id": 10, "default": true}]}
     }"#;
 
     fn world(blocks: &[([i32; 3], BlockState)]) -> World {
@@ -185,6 +197,22 @@ mod tests {
     }
 
     #[test]
+    fn the_nearest_shelf_comes_first() {
+        let registry = BlockRegistry::from_blocks_report(REPORT).unwrap();
+        let kinds = Kinds::new(&registry);
+        let world = world(&[
+            ([9, 64, 0], 9),
+            ([2, 64, 0], 10),
+            ([5, 64, 0], 9),
+            ([-30, 64, 0], 9),
+        ]);
+        let mut near = NearBlocks::default();
+        near.find(&world, &kinds, [0.0, 64.0, 0.0], [0.0, 64.0, 0.0]);
+        let places: Vec<i32> = near.of(Kind::Laid).map(|(at, _)| at[0]).collect();
+        assert_eq!(places, [2, 5, 9, -30]);
+    }
+
+    #[test]
     fn a_state_is_what_its_block_is() {
         let registry = BlockRegistry::from_blocks_report(REPORT).unwrap();
         let kinds = Kinds::new(&registry);
@@ -198,9 +226,11 @@ mod tests {
             Kind::Beacon,
             Kind::Sign,
             Kind::Gateway,
+            Kind::Laid,
+            Kind::Laid,
             Kind::Other,
         ];
-        let seen: [Kind; 10] = std::array::from_fn(|state| kinds.get(state as BlockState));
+        let seen: [Kind; 12] = std::array::from_fn(|state| kinds.get(state as BlockState));
         assert_eq!(seen, expected);
     }
 

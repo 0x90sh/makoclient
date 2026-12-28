@@ -38,6 +38,8 @@ mod harness {
     const MEASURE: Duration = Duration::from_secs(4);
     /// Reports under way when the measurement starts and ends.
     const TOLERANCE: f64 = 0.02;
+    /// With a frame limit the reports pile up until the next frame: one wake for the first of them, one for the frame.
+    const WAKES_PER_FRAME: f64 = 4.0;
 
     #[derive(Default)]
     struct Counts {
@@ -127,6 +129,10 @@ mod harness {
             );
             if self.mouse.is_some() && (self.counts.down - sent).abs() > sent * TOLERANCE {
                 self.lost = Some(format!("{sent} reports sent, {} read", self.counts.down));
+            }
+            let wakes = self.counts.wakes as f64 / seconds;
+            if self.mouse.is_some() && self.limit > 0 && wakes > frames * WAKES_PER_FRAME {
+                self.lost = Some(format!("{wakes:.0} wakes a second for {frames:.0} frames"));
             }
         }
     }

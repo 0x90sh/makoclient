@@ -1,0 +1,41 @@
+{
+ "name": "10_brewing",
+ "wire": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [
+  {"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 1, "send": {"kind": "content", "items": []}},
+  {"tick": 2, "open": {"kind": "brewing", "title": "Test", "items": []}},
+  {"tick": 10, "send": {"kind": "content", "items": []}},
+  {"tick": 12, "send": {"kind": "content", "container": true, "items": [{"item": "minecraft:potion", "count": 1, "slot": 0}]}},
+  {"tick": 16, "ui": {"key": 70, "hover": 0}},
+  {"tick": 24, "send": {"kind": "content", "items": [{"item": "minecraft:stone", "count": 20, "slot": 45}]}},
+  {"tick": 26, "send": {"kind": "content", "container": true, "items": []}},
+  {"tick": 30, "ui": {"key": 70, "hover": 0}},
+  {"tick": 38, "send": {"kind": "content", "items": [{"item": "minecraft:glass_bottle", "count": 5, "slot": 45}]}},
+  {"tick": 40, "send": {"kind": "content", "container": true, "items": []}},
+  {"tick": 44, "ui": {"key": 70, "hover": 0}},
+  {"tick": 52, "send": {"kind": "content", "items": [{"item": "minecraft:glass_bottle", "count": 5, "slot": 45}]}},
+  {"tick": 54, "send": {"kind": "content", "container": true, "items": [{"item": "minecraft:potion", "count": 1, "slot": 0}]}},
+  {"tick": 58, "ui": {"key": 70, "hover": 0}},
+  {"tick": 66, "send": {"kind": "content", "items": [{"item": "minecraft:nether_wart", "count": 7, "slot": 45}]}},
+  {"tick": 68, "send": {"kind": "content", "container": true, "items": []}},
+  {"tick": 72, "ui": {"key": 70, "hover": 3}},
+  {"tick": 80, "send": {"kind": "content", "items": [{"item": "minecraft:stone", "count": 20, "slot": 45}]}},
+  {"tick": 82, "send": {"kind": "content", "container": true, "items": []}},
+  {"tick": 86, "ui": {"key": 70, "hover": 3}},
+  {"tick": 94, "send": {"kind": "content", "items": [{"item": "minecraft:blaze_powder", "count": 3, "slot": 45}]}},
+  {"tick": 96, "send": {"kind": "content", "container": true, "items": []}},
+  {"tick": 100, "ui": {"key": 70, "hover": 4}},
+  {"tick": 108, "send": {"kind": "content", "items": [{"item": "minecraft:stone", "count": 20, "slot": 45}]}},
+  {"tick": 110, "send": {"kind": "content", "container": true, "items": [{"item": "minecraft:blaze_powder", "count": 3, "slot": 4}]}},
+  {"tick": 114, "ui": {"key": 70, "hover": 4}},
+  {"tick": 122, "ui": {"close": "escape"}},
+  {"tick": 126, "send": {"kind": "content", "items": []}}
+ ],
+ "steps": [
+  {"ticks": 134, "keys": ""}
+ ]
+}
