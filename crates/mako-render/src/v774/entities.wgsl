@@ -28,6 +28,7 @@ struct VertexOut {
     @location(1) color: vec4<f32>,
     @location(2) rel: vec3<f32>,
     // The hit colour, and how much of it goes over the texel.
+    // A beam has less than none and `rel` straight ahead of the camera, as far as it lies in front.
     @location(3) hit: vec4<f32>,
 };
 
@@ -71,6 +72,10 @@ fn vs_main(v: VertexIn) -> VertexOut {
     let flash = select(saturate(fog.hit.w * HURT_MIX) * v.hurt.a, FLASH_MIX, white);
     out.hit = vec4<f32>(select(fog.hit.rgb, vec3<f32>(1.0), white) * v.hurt.rgb, flash);
     out.rel = v.pos - frame.origin.xyz - fog.eye_start.xyz;
+    if v.hurt.a > 0.0 && v.hurt.a < 0.25 {
+        out.hit = vec4<f32>(0.0, 0.0, 0.0, -1.0);
+        out.rel = vec3<f32>(0.0, 0.0, out.clip.w);
+    }
     return out;
 }
 
@@ -89,8 +94,10 @@ fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
     if (coverage * alpha < 0.1 && !((shadow || layer) && coverage >= 0.5)) {
         discard;
     }
-    let shaded = mix(texel.rgb * v.color.rgb, v.hit.rgb, v.hit.a);
-    let f = fog_at(v.rel);
+    let shaded = mix(texel.rgb * v.color.rgb, v.hit.rgb, max(v.hit.a, 0.0));
+    // The beams of beacons and gateways only take the air's fog, by how far ahead they are and not
+    // by distance: they stay visible beyond the edge of the loaded world (oracle run 52337471120).
+    let f = select(fog_at(v.rel), saturate(fog_factor(v.rel.z)), v.hit.a < 0.0);
     return vec4<f32>(mix(shaded, fog.color_end.rgb, f), coverage * alpha);
 }
 

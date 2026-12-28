@@ -399,6 +399,8 @@ pub struct ModelSetV774 {
     fluid_tiles: [[u16; 2]; 2],
     /// The tile of water's side behind glass and leaves.
     water_overlay: u16,
+    /// Powder snow, whose sides are drawn inward too.
+    powder_snow: Option<u16>,
 }
 
 impl Default for ModelSetV774 {
@@ -408,6 +410,12 @@ impl Default for ModelSetV774 {
 }
 
 impl ModelSetV774 {
+    /// Whether a face that looks at this state lies behind the inner side of powder snow, unless
+    /// its own block is a full one and hides that side.
+    pub fn is_powder_snow(&self, state: u16) -> bool {
+        self.powder_snow == Some(state)
+    }
+
     pub fn empty() -> Self {
         Self {
             states: Vec::new(),
@@ -422,6 +430,7 @@ impl ModelSetV774 {
             textures: vec!["stone".to_string()],
             fluid_tiles: [[0; 2]; 2],
             water_overlay: 0,
+            powder_snow: None,
         }
     }
 
@@ -558,6 +567,9 @@ impl ModelSetV774 {
                 look.cell = (look.cell | cell::DRAWN) & !cell::ENCLOSED;
             }
             set.states[state_id as usize] = look;
+            if entry.short_name == "powder_snow" {
+                set.powder_snow = u16::try_from(state_id).ok();
+            }
             if let Some(shape) =
                 block_entities::lidless_shape_of(&entry.short_name, &info.properties)
             {
@@ -2068,6 +2080,7 @@ mod tests {
         assert!(stone.occludes && stone.covered == 0b11_1111 && stone.joined == Joined::None);
         let snow = set.model(2).unwrap();
         assert!(!snow.occludes && snow.covered == 0 && snow.joined == Joined::All);
+        assert_eq!([1, 2].map(|state| set.is_powder_snow(state)), [false, true]);
         assert_eq!(set.quads(snow).len(), 6);
     }
 
