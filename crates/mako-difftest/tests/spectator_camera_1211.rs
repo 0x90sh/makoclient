@@ -25,8 +25,6 @@ type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
 const SPECTATOR: i8 = 3;
 const FLYING_SPECTATOR: i8 = 0x07;
-/// The first tick after the join has settled; the player stands still before it.
-const FIRST_TICK: i64 = 21;
 const COW: i32 = 3;
 
 /// A world with these entities in a row before the player: number, type and place.
@@ -115,16 +113,34 @@ const COMPARED: [&str; 7] = [
 
 #[test]
 fn looking_through_an_entity_sends_what_the_real_client_sends() -> Result {
-    let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("traces/1.21.11-spectator-camera/camera.json");
+    // Into a cow by a click, from the first settled tick on.
+    let (packets, moves) = replay("camera", (COW, "minecraft:cow", 3.0), 21, i64::MAX)?;
+    assert!(packets > 100 && moves >= 9, "{packets} {moves}");
+    // `/spectate` on a creeper, back and in again, until the scene changes the game mode.
+    let (packets, moves) = replay("command", (9, "minecraft:creeper", 5.0), 5, 79)?;
+    assert!(packets > 75 && moves == 1, "{packets} {moves}");
+    Ok(())
+}
+
+/// Replays the ticks `first` to `last` of a scene and returns how many packets and plain movement
+/// packets were compared.
+fn replay(name: &str, entity: (i32, &str, f64), first: i64, last: i64) -> Result<(usize, usize)> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("traces/1.21.11-spectator-camera")
+        .join(format!("{name}.json"));
     let trace: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
     let traffic = trace["traffic"].as_array().ok_or("traffic")?;
     let mut local = LocalPlayer::new();
     local.join(1, SPECTATOR, false);
     local.apply_abilities(FLYING_SPECTATOR, 0.05, 0.1);
-    let start = traffic
+    // What stands before the first tick still carries the numbers of the scene before.
+    let begin = traffic
         .iter()
-        .rfind(|p| p["name"] == "minecraft:player_position" && p["tick"].as_i64() < Some(1))
+        .position(|p| p["tick"] == 1)
+        .ok_or("no first tick")?;
+    let start = traffic[..begin]
+        .iter()
+        .rfind(|p| p["name"] == "minecraft:player_position")
         .ok_or("no start")?;
     let mut ours = Vec::new();
     local.apply_position(&decode::<SyncPosition>(start)?, &mut ours);
@@ -143,23 +159,32 @@ fn looking_through_an_entity_sends_what_the_real_client_sends() -> Result {
         })
         .collect();
     let mut keys = Input::default();
-    let world = world(&[(COW, "minecraft:cow", 3.0)])?;
+    let world = world(&[entity])?;
     let mut watched = None;
+    let mut arrived = Vec::new();
     let mut real = Vec::new();
     let mut moves = 0;
-    for packet in traffic
+    for packet in traffic[begin..]
         .iter()
-        .filter(|p| p["tick"].as_i64() >= Some(FIRST_TICK))
+        .filter(|p| (Some(first)..=Some(last)).contains(&p["tick"].as_i64()))
     {
         let name = packet["name"].as_str().ok_or("name")?;
         let name = name.trim_start_matches("minecraft:");
         let serverbound = packet["dir"] == "serverbound";
         match name {
-            "player_position" => local.apply_position(&decode(packet)?, &mut ours),
-            "set_camera" => {
-                let camera: SetCamera = decode(packet)?;
-                watched = Watched::after(watched.take(), camera.camera_id, 1, &world);
-                local.set_watched(watched.clone());
+            "player_position" | "set_camera" => arrived.push(packet),
+            // The trace notes a packet when it arrives; the client handles it a moment later,
+            // where it answers the teleport.
+            "accept_teleportation" => {
+                for packet in arrived.drain(..) {
+                    if packet["name"] == "minecraft:player_position" {
+                        local.apply_position(&decode(packet)?, &mut ours);
+                        continue;
+                    }
+                    let camera: SetCamera = decode(packet)?;
+                    watched = Watched::after(watched.take(), camera.camera_id, 1, &world);
+                    local.set_watched(watched.clone());
+                }
             }
             "player_input" => {
                 let bits = hex_bytes(packet["wire"].as_str().ok_or("wire")?)?[0];
@@ -193,8 +218,7 @@ fn looking_through_an_entity_sends_what_the_real_client_sends() -> Result {
         moves += usize::from(*name == "move_player_pos");
     }
     assert_eq!(real.len(), ours.len());
-    assert!(real.len() > 100 && moves >= 9, "{} {moves}", real.len());
-    Ok(())
+    Ok((real.len(), moves))
 }
 
 /// From inside the cow a spectator clicks the zombie behind it (`aim`, oracle run 52143646812): a
