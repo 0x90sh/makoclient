@@ -13,6 +13,7 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_world_v774::registry::BlockRegistry;
 use mako_world_v774::{BiomeId, World};
 
+use crate::v774_block_noises::{self, Kind, Noise};
 use crate::v774_effects::Effects;
 use crate::v774_game::near;
 use crate::v774_more_particles;
@@ -176,6 +177,7 @@ struct State {
     glass: bool,
     /// Its block entity makes particles, see `Ambient::block_entities`.
     entity: bool,
+    noise: Option<&'static Kind>,
 }
 
 /// What the sampler needs to know besides the world.
@@ -394,6 +396,7 @@ impl Ambient {
                         name,
                         "campfire" | "soul_campfire" | "spawner" | "trial_spawner" | "vault"
                     ),
+                    noise: v774_block_noises::of_state(registry, id),
                 }
             })
             .collect();
@@ -412,6 +415,7 @@ impl Ambient {
         registry: &BlockRegistry,
         effects: &mut Effects,
         sample: &Sample<'_>,
+        noises: &mut Vec<Noise>,
     ) {
         let mut airs = Airs::new();
         let centre = sample.feet.map(|v| v.floor() as i32);
@@ -421,7 +425,7 @@ impl Ambient {
                     let range = f64::from(reach);
                     c + (effects.unit() * range) as i32 - (effects.unit() * range) as i32
                 });
-                self.pick(world, effects, sample, &mut airs, at);
+                self.pick(world, effects, sample, &mut airs, at, noises);
             }
         }
         self.block_entities(world, registry, effects, sample);
@@ -434,12 +438,16 @@ impl Ambient {
         sample: &Sample<'_>,
         airs: &mut Airs,
         at: [i32; 3],
+        noises: &mut Vec<Noise>,
     ) {
         let Some(state) = self.state(world, at) else {
             return;
         };
+        if let Some(noise) = state.noise {
+            noise.pick(effects, at, noises);
+        }
         if state.class != Class::None {
-            self.block_effect(world, effects, sample, at, state.class);
+            self.block_effect(world, effects, sample, at, state.class, noises);
         }
         match state.liquid {
             Liquid::None => {}
@@ -453,10 +461,14 @@ impl Ambient {
             Liquid::FlowingWater => self.drip(world, effects, at, false),
             Liquid::Lava => {
                 let above = self.state(world, [at[0], at[1] + 1, at[2]]);
-                if above.is_some_and(|s| s.air) && effects.roll(0.01) {
-                    let [x, y, z] = at.map(f64::from);
-                    let pos = [x + effects.unit(), y + 1.0, z + effects.unit()];
-                    effects.spawn_id(ID_LAVA, pos, [0.0; 3]);
+                if above.is_some_and(|s| s.air) {
+                    if effects.roll(0.01) {
+                        let [x, y, z] = at.map(f64::from);
+                        let pos = [x + effects.unit(), y + 1.0, z + effects.unit()];
+                        effects.spawn_id(ID_LAVA, pos, [0.0; 3]);
+                        v774_block_noises::LAVA_POP.pick_at(effects, pos, noises);
+                    }
+                    v774_block_noises::LAVA.pick(effects, at, noises);
                 }
                 self.drip(world, effects, at, true);
             }
@@ -506,6 +518,7 @@ impl Ambient {
         sample: &Sample<'_>,
         at: [i32; 3],
         class: Class,
+        noises: &mut Vec<Noise>,
     ) {
         let [x, y, z] = at.map(f64::from);
         let middle = [x + 0.5, y + 0.5, z + 0.5];
@@ -643,6 +656,7 @@ impl Ambient {
                         effects.spawn_id(ID_SMOKE, pos, still);
                     }
                     effects.spawn_id(ID_SMALL_FLAME, pos, still);
+                    v774_block_noises::pick_wick(effects, pos, noises);
                 }
             }
             Class::BrewingStand => {
@@ -1170,7 +1184,8 @@ mod tests {
         "minecraft:air": {"states": [{"id": 0, "default": true}]},
         "minecraft:torch": {"states": [{"id": 1, "default": true}]},
         "minecraft:water": {"states": [{"id": 2, "default": true, "properties": {"level": "0"}}]},
-        "minecraft:stone": {"states": [{"id": 3, "default": true}]}
+        "minecraft:stone": {"states": [{"id": 3, "default": true}]},
+        "minecraft:lava": {"states": [{"id": 4, "default": true, "properties": {"level": "0"}}]}
     }"#;
 
     fn world() -> (World, BlockRegistry) {
@@ -1193,6 +1208,17 @@ mod tests {
 
     /// Particles per tick the sampler makes around a player at `feet` over `ticks` ticks.
     fn rate(world: &World, registry: &BlockRegistry, feet: [f64; 3], ticks: u32) -> f64 {
+        sampled(world, registry, feet, ticks).0
+    }
+
+    /// The same with the noises of all those ticks.
+    fn sampled(
+        world: &World,
+        registry: &BlockRegistry,
+        feet: [f64; 3],
+        ticks: u32,
+    ) -> (f64, Vec<Noise>) {
+        let mut noises = Vec::new();
         let ambient = Ambient::new(registry, &BlockPhysicsTable::new(registry));
         let mut effects = Effects::new(11);
         let sample = Sample {
@@ -1205,9 +1231,9 @@ mod tests {
             biome_name: &|_| None,
         };
         for _ in 0..ticks {
-            ambient.tick(world, registry, &mut effects, &sample);
+            ambient.tick(world, registry, &mut effects, &sample, &mut noises);
         }
-        effects.block_spawns() as f64 / f64::from(ticks)
+        (effects.block_spawns() as f64 / f64::from(ticks), noises)
     }
 
     /// Expected picks a tick of the block `d` blocks away.
@@ -1249,6 +1275,29 @@ mod tests {
         let got = rate(&world, &registry, [8.5, 64.0, 8.5], 40000);
         let want = 0.1 * picks([0; 3]);
         assert!((got - want).abs() < 0.004, "{got} against {want}");
+    }
+
+    /// A spark in a hundred picks with its pop, and the bubbling in two hundred.
+    #[test]
+    fn lava_pops_and_bubbles_only_under_air() {
+        let (mut world, registry) = world();
+        let cells = || (-2..=2).flat_map(|x| (-2..=2).map(move |z| [x, 0, z]));
+        for [x, _, z] in cells() {
+            world.set_block(8 + x, 64, 8 + z, 4);
+        }
+        let ticks = 40_000;
+        let (_, noises) = sampled(&world, &registry, [8.5, 64.0, 8.5], ticks);
+        let count = |event| noises.iter().filter(|noise| noise.event == event).count() as f64;
+        let all = cells().map(picks).sum::<f64>() * f64::from(ticks);
+        for (event, share) in [("block.lava.pop", 0.01), ("block.lava.ambient", 0.005)] {
+            let got = count(event) / all;
+            assert!((got - share).abs() < share * 0.1, "{event}: {got}");
+        }
+        for [x, _, z] in cells() {
+            world.set_block(8 + x, 65, 8 + z, 3);
+        }
+        let (_, noises) = sampled(&world, &registry, [8.5, 64.0, 8.5], ticks);
+        assert!(noises.is_empty(), "{noises:?}");
     }
 
     #[test]
