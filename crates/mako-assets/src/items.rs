@@ -2187,7 +2187,7 @@ fn bake_state_v774(
         .filter_map(|quad| {
             let key = (quad.texture.as_str(), quad.tint_index >= 0);
             let icon = (*icons.get(wanted.iter().position(|w| *w == key)?)?)?;
-            let d = quad.normal.normal();
+            let d = lit_side(quad);
             // The held quads go round the other way from the block baker's.
             let order = [0, 3, 2, 1];
             Some(HeldQuad {
@@ -2223,8 +2223,25 @@ fn bake_state_v774(
     })
 }
 
-/// The colour a tinted face has away from any biome, the colours of the block's inventory icon
-/// (Minecraft Wiki, "Block colors").
+/// The side a face is lit from. Half way between two sides the real client takes the one along z: both
+/// planes of a poppy and a sugar cane are as bright as a face to the north or the south, front and back, in
+/// eight turns (`1.21.11-shots-carried/cross_sides`, oracle run 52306416297).
+fn lit_side(quad: &crate::block_models::BakedQuad) -> [f32; 3] {
+    let side = quad.normal.normal();
+    let [a, b, c, _] = quad.positions;
+    let along = |i: usize| (b[i] - a[i], c[i] - a[i]);
+    let ((bx, cx), (by, cy), (bz, cz)) = (along(0), along(1), along(2));
+    let (x, z) = (by * cz - bz * cy, bx * cy - by * cx);
+    if side[0] == 0.0 || z.abs() < x.abs() * 0.999 {
+        return side;
+    }
+    [0.0, 0.0, (z * x * side[0]).signum()]
+}
+
+/// The colour a tinted face has away from any biome: the grass and leaves of the block's inventory icon
+/// (Minecraft Wiki, "Block colors"), and none for a sugar cane, whose texture is green itself. The lily pad's
+/// is in the game's own item file. All of them agree with `1.21.11-shots-carried/state_tints` (oracle run
+/// 52306416297).
 fn default_block_tint(block: &str, properties: &[(&str, &str)]) -> Option<[u8; 3]> {
     let property = |key: &str| Some(properties.iter().find(|(name, _)| *name == key)?.1);
     if let Some(colour) = state_tint(block, property) {
@@ -2233,12 +2250,12 @@ fn default_block_tint(block: &str, properties: &[(&str, &str)]) -> Option<[u8; 3
     }
     Some(match block {
         "grass_block" | "short_grass" | "tall_grass" | "fern" | "large_fern" | "potted_fern"
-        | "sugar_cane" | "bush" => [0x7c, 0xbd, 0x6b],
+        | "bush" => [0x7c, 0xbd, 0x6b],
         "oak_leaves" | "jungle_leaves" | "acacia_leaves" | "dark_oak_leaves" | "vine"
         | "mangrove_leaves" => [0x48, 0xb5, 0x18],
         "birch_leaves" => [0x80, 0xa7, 0x55],
         "spruce_leaves" => [0x61, 0x99, 0x61],
-        "lily_pad" => [0x20, 0x80, 0x30],
+        "lily_pad" => [0x71, 0xc3, 0x5c],
         _ => return None,
     })
 }
@@ -2725,6 +2742,72 @@ mod tests {
         let top = bake_state_v774(&mut read, "oak_slab", &[("type", "top")], 0, ICON).unwrap();
         assert_eq!(face(bottom), (0.5, 1.0));
         assert_eq!(face(top), (0.5, -1.0));
+    }
+
+    /// The recorded brightness of both planes of a poppy in eight turns is that of a face along z
+    /// (`1.21.11-shots-carried/cross_sides`, oracle run 52306416297).
+    #[test]
+    fn crossed_planes_are_lit_like_a_face_along_z() {
+        let plane = |from: &str, to: &str, sides: [&str; 2], angle: i32| {
+            let [a, b] = sides;
+            format!(
+                r##"{{"from":{from},"to":{to},"rotation":{{"origin":[8,8,8],"axis":"y","angle":{angle}}},"faces":{{"{a}":{{"texture":"#all"}},"{b}":{{"texture":"#all"}}}}}}"##
+            )
+        };
+        let model = |angle| {
+            let along_x = plane("[1,0,8]", "[15,16,8]", ["north", "south"], angle);
+            let along_z = plane("[8,0,1]", "[8,16,15]", ["west", "east"], angle);
+            format!(r##"{{"textures":{{"all":"block/poppy"}},"elements":[{along_x},{along_z}]}}"##)
+        };
+        let png = crate::encode_png(&Image {
+            width: 16,
+            height: 16,
+            rgba: vec![255; 16 * 16 * 4],
+        })
+        .unwrap();
+        let normals = |angle| {
+            let model = model(angle);
+            let mut read = |path: &str| {
+                Some(match path {
+                    "assets/minecraft/textures/block/poppy.png" => png.clone(),
+                    "assets/minecraft/blockstates/poppy.json" => {
+                        br#"{"variants":{"":{"model":"block/poppy"}}}"#.to_vec()
+                    }
+                    "assets/minecraft/models/block/poppy.json" => model.clone().into_bytes(),
+                    _ => return None,
+                })
+            };
+            let sprite = bake_state_v774(&mut read, "poppy", &[], 0, ICON).unwrap();
+            let quads = sprite.model.quads.iter();
+            quads
+                .map(|quad| (quad.normal, cross_of(&quad.corners)))
+                .collect::<Vec<_>>()
+        };
+        let crossed = normals(45);
+        assert_eq!(crossed.len(), 4);
+        for (lit, real) in crossed {
+            // Each side keeps the half of the world it looks into.
+            assert_eq!(lit, [0.0, 0.0, real[2].signum()], "{real:?}");
+        }
+        // A plane that is turned less is lit from the side it is nearest to.
+        let turned = normals(22);
+        let sideways = turned.iter().filter(|(lit, _)| lit[0] != 0.0).count();
+        assert_eq!(sideways, 2, "{turned:?}");
+    }
+
+    /// The way a held face looks: its corners go round against it.
+    fn cross_of(corners: &[[f32; 3]; 4]) -> [f32; 3] {
+        cross(sub(corners[2], corners[0]), sub(corners[1], corners[0]))
+    }
+
+    /// `1.21.11-shots-carried/state_tints` (oracle run 52306416297).
+    #[test]
+    fn a_sugar_cane_has_no_tint_and_a_lily_pad_that_of_its_item() {
+        assert_eq!(default_block_tint("sugar_cane", &[]), None);
+        assert_eq!(
+            default_block_tint("lily_pad", &[]),
+            Some([0x71, 0xc3, 0x5c])
+        );
     }
 
     #[test]

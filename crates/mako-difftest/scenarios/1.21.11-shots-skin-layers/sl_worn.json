@@ -1,0 +1,174 @@
+{
+ "name": "sl_worn",
+ "record_model": false,
+ "entity_state": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @p",
+  "gamemode survival @p"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.0,
+  "yaw": 0.0,
+  "pitch": 6.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear",
+    "team add hid",
+    "team modify hid nametagVisibility never"
+   ]
+  },
+  {
+   "tick": 3,
+   "server_fake_player": {
+    "name": "Arnone",
+    "tag": "f"
+   }
+  },
+  {
+   "tick": 4,
+   "server_fake_player": {
+    "name": "Arall",
+    "tag": "f",
+    "parts": 127
+   }
+  },
+  {
+   "tick": 5,
+   "server_fake_player": {
+    "name": "Lenone",
+    "tag": "f"
+   }
+  },
+  {
+   "tick": 6,
+   "server_fake_player": {
+    "name": "Hdnone",
+    "tag": "f"
+   }
+  },
+  {
+   "tick": 7,
+   "server_fake_player": {
+    "name": "Hdall",
+    "tag": "f",
+    "parts": 127
+   }
+  },
+  {
+   "tick": 8,
+   "server_fake_player": {
+    "name": "Elnone",
+    "tag": "f"
+   }
+  },
+  {
+   "tick": 16,
+   "commands": [
+    "team join hid Arnone",
+    "team join hid Arall",
+    "team join hid Lenone",
+    "team join hid Hdnone",
+    "team join hid Hdall",
+    "team join hid Elnone"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "tp Arnone 4.25 4 5.0 180 0",
+    "tp Arall 2.75 4 5.0 180 0",
+    "tp Lenone 1.25 4 5.0 180 0",
+    "tp Hdnone -0.25 4 5.0 180 0",
+    "tp Hdall -1.75 4 5.0 180 0",
+    "tp Elnone -3.25 4 5.0 180 0",
+    "item replace entity Arnone armor.head with minecraft:iron_helmet",
+    "item replace entity Arnone armor.chest with minecraft:iron_chestplate",
+    "item replace entity Arnone armor.legs with minecraft:iron_leggings",
+    "item replace entity Arnone armor.feet with minecraft:iron_boots",
+    "item replace entity Arall armor.head with minecraft:iron_helmet",
+    "item replace entity Arall armor.chest with minecraft:iron_chestplate",
+    "item replace entity Arall armor.legs with minecraft:iron_leggings",
+    "item replace entity Arall armor.feet with minecraft:iron_boots",
+    "item replace entity Lenone armor.head with minecraft:leather_helmet",
+    "item replace entity Lenone armor.chest with minecraft:leather_chestplate",
+    "item replace entity Lenone armor.legs with minecraft:leather_leggings",
+    "item replace entity Lenone armor.feet with minecraft:leather_boots",
+    "item replace entity Hdnone armor.head with minecraft:player_head",
+    "item replace entity Hdall armor.head with minecraft:player_head",
+    "item replace entity Elnone armor.chest with minecraft:elytra"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "tp Arnone 4.25 4 5.0 0 0",
+    "tp Arall 2.75 4 5.0 0 0",
+    "tp Lenone 1.25 4 5.0 0 0",
+    "tp Hdnone -0.25 4 5.0 0 0",
+    "tp Hdall -1.75 4 5.0 0 0",
+    "tp Elnone -3.25 4 5.0 0 0"
+   ]
+  },
+  {
+   "tick": 108,
+   "server_fake_player": {
+    "all": true
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "front"
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "back"
+  },
+  {
+   "ticks": 16,
+   "keys": ""
+  }
+ ]
+}
