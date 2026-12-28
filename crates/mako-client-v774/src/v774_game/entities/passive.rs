@@ -732,7 +732,7 @@ impl EntitiesV774Client {
         }
         self.passive.textures.begin();
         self.passive.models.begin();
-        for entity in world.entities.iter() {
+        for entity in world.entities.iter().chain(self.cages.mobs.iter()) {
             let name = || world.entity_kind_name(entity.kind);
             let Some(Some(model)) = self.passive.models.get(entity.kind, name, model_of) else {
                 continue;

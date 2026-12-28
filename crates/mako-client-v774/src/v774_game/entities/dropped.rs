@@ -15,7 +15,7 @@ use mako_render::Frustum;
 use mako_render::v774::hand::{COLOURED_PART, display_matrix, held_quads};
 use mako_render::v774::{EntityMeshV774, MobQuad, held_trident_quads};
 use mako_world_v774::display;
-use mako_world_v774::{Entity, World};
+use mako_world_v774::{Entity, EntityStore, World};
 use rustc_hash::FxHashMap;
 
 use super::hanging;
@@ -410,6 +410,7 @@ impl DroppedItems {
     pub fn prepare(
         &mut self,
         world: &World,
+        caged: &EntityStore,
         center: [f64; 3],
         range: f64,
         variant: &dyn Fn(i32) -> usize,
@@ -417,7 +418,7 @@ impl DroppedItems {
     ) {
         self.frame += 1;
         self.kinds.begin();
-        for entity in world.entities.iter() {
+        for entity in world.entities.iter().chain(caged.iter()) {
             let distance: f64 = entity
                 .position
                 .iter()

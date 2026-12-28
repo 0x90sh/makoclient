@@ -3,6 +3,7 @@
 //! cell management and skin loading the way the 1.8.9 path loads skins.
 
 mod armour;
+mod cages;
 mod dropped;
 mod end_crystal;
 pub(crate) mod falling;
@@ -1555,6 +1556,9 @@ pub struct EntitiesV774Client {
     shot_objects: shot_objects::ShotObjects,
     bobbers: fishing::Bobbers,
     falling: falling::FallingBlocks,
+    pub cages: cages::Cages,
+    /// The sky and block light everything is lit with, whatever is where it stands.
+    cell_light: Option<[u8; 2]>,
     hanging: Hanging,
     crystals: end_crystal::Crystals,
     leashes: leash::Leashes,
@@ -1848,6 +1852,7 @@ impl EntitiesV774Client {
         self.shot_objects.clear();
         self.bobbers.clear();
         self.falling.clear();
+        self.cages.clear();
         self.hanging.clear();
         self.known_maps.clear();
     }
@@ -2039,8 +2044,14 @@ impl EntitiesV774Client {
         self.motions.set_shield(shield);
         self.own.motions.set_shield(shield);
         let falling = &self.falling;
-        self.dropped
-            .prepare(world, center, range, &|id| falling.variant(id), bake);
+        self.dropped.prepare(
+            world,
+            &self.cages.mobs,
+            center,
+            range,
+            &|id| falling.variant(id),
+            bake,
+        );
         // The model an item shows while it is used has a texture of its own.
         for entity in world.entities.iter() {
             let near = |axis: usize| (entity.position[axis] - center[axis]).abs() <= range;
@@ -3192,7 +3203,9 @@ impl EntitiesV774Client {
             // The real client reads the light at the eye: a pig (eye 0.6) and a zombie (1.74)
             // standing at the same spot read different cells (`probe_pig`, `probe_zombie`).
             let eye = 0.85 * kind.height(name, entity) as f32;
-            let (brightness, tint) = if name == "minecraft:glow_squid" {
+            let (brightness, tint) = if let Some([sky, block]) = self.cell_light {
+                self.light_levels(sky, block)
+            } else if name == "minecraft:glow_squid" {
                 self.glow_squid_light(world, entity, absolute.as_vec3() + Vec3::Y * eye)
             } else {
                 self.light_at(world, absolute.as_vec3(), eye)

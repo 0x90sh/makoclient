@@ -2,6 +2,7 @@
 //! 128x128 texture cells. Vertex colors carry directional shading, brightness
 //! and the hurt tint, so the shader stays a plain textured-quad pass.
 
+use std::borrow::Cow;
 use std::sync::{Arc, OnceLock};
 pub(crate) mod glow;
 
@@ -246,6 +247,8 @@ pub struct EntityMeshV774 {
     sprites: Arc<GlintSprites>,
     origin: IVec3,
     light_tint: Option<[f32; 3]>,
+    /// Turns and moves the quads pushed next.
+    pose: Option<Mat4>,
     lighting: Option<Lighting>,
     nether: bool,
     shadows_hidden: bool,
@@ -253,6 +256,24 @@ pub struct EntityMeshV774 {
 }
 
 impl EntityMeshV774 {
+    /// Puts what is pushed next into another place: the mob in a spawner. Shadows and starfields
+    /// stay where they are.
+    pub fn set_pose(&mut self, pose: Option<Mat4>) {
+        self.pose = pose;
+    }
+
+    fn posed<'a>(&self, quads: &'a [MobQuad]) -> Cow<'a, [MobQuad]> {
+        let Some(pose) = self.pose else {
+            return Cow::Borrowed(quads);
+        };
+        let turned = |quad: &MobQuad| MobQuad {
+            corners: quad.corners.map(|corner| pose.transform_point3(corner)),
+            normal: pose.transform_vector3(quad.normal).normalize_or_zero(),
+            ..*quad
+        };
+        Cow::Owned(quads.iter().map(turned).collect())
+    }
+
     /// Leaves out the ground shadows from now on (the Entity Shadows option).
     pub fn hide_shadows(&mut self, hidden: bool) {
         self.shadows_hidden = hidden;
@@ -401,6 +422,7 @@ impl EntityMeshV774 {
         left: u32,
         uv: impl Fn([f32; 2]) -> [f32; 2],
     ) {
+        let quads = &*self.posed(quads);
         if self.glint.strength <= 0.0 {
             return;
         }
@@ -429,6 +451,7 @@ impl EntityMeshV774 {
     /// Measured over a blue wall in `1.21.11-shots-charge/06_charge` (oracle run 52144153204): a
     /// texel of (0, 76, 156) adds (1, 39, 79).
     pub fn push_charge(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], shift: f32) {
+        let quads = &*self.posed(quads);
         let [ox, oy] = cell_origin(slot);
         let origin_and_size = [
             ox as f32 / SHEET_SIZE as f32,
@@ -533,6 +556,7 @@ impl EntityMeshV774 {
         tint: [f32; 3],
         alpha: f32,
     ) {
+        let quads = &*self.posed(quads);
         let light = self.light_tint.unwrap_or([1.0; 3]);
         let tint = [tint[0] * light[0], tint[1] * light[1], tint[2] * light[2]];
         let hurt = if hurt {
@@ -613,6 +637,7 @@ impl EntityMeshV774 {
         tex_size: [u32; 2],
         brightness: f32,
     ) {
+        let quads = &*self.posed(quads);
         let light = self.light_tint.unwrap_or([1.0; 3]);
         let cell = sheet_cell(slot, tex_size);
         for quad in quads {
@@ -630,6 +655,7 @@ impl EntityMeshV774 {
     /// Quads blended in the given order over what is behind them, seen from both sides. One that is
     /// behind an earlier one does not show there (the passing elder guardian).
     pub fn push_layers(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], alpha: f32) {
+        let quads = &*self.posed(quads);
         let cell = sheet_cell(slot, tex_size);
         for quad in quads {
             let shade = lamps(quad.normal, self.nether);
@@ -650,6 +676,7 @@ impl EntityMeshV774 {
         light: [f32; 3],
         white: bool,
     ) {
+        let quads = &*self.posed(quads);
         let mark = if white {
             let [r, g, b, _] = hurt_mark(1.0, light);
             [r, g, b, WHITE_MARK]
@@ -684,6 +711,7 @@ impl EntityMeshV774 {
     /// Quads drawn in one colour without face shading (a beacon beam); an
     /// alpha under one is blended over what is behind them, back faces left out.
     pub fn push_flat(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], color: [f32; 4]) {
+        let quads = &*self.posed(quads);
         let vertices = if color[3] < 1.0 {
             &mut self.translucent_vertices
         } else {
@@ -734,6 +762,7 @@ impl EntityMeshV774 {
     /// base geometry, which the pass's less-or-equal depth test lets through; the texture is
     /// transparent but for the eyes.
     pub fn push_emissive(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2]) {
+        let quads = &*self.posed(quads);
         let cell = sheet_cell(slot, tex_size);
         let base = |quad: &MobQuad| !quad.overlay && !quad.translucent;
         let mut quads = quads;
@@ -757,6 +786,7 @@ impl EntityMeshV774 {
     /// A glowing layer drawn at `alpha` (the warden's pulsing spots and heart): the model's base
     /// quads again with `slot`, blended over what is behind them, at full brightness.
     pub fn push_glow(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], alpha: f32) {
+        let quads = &*self.posed(quads);
         if alpha <= 0.0 {
             return;
         }
