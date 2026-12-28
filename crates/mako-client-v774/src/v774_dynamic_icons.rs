@@ -147,26 +147,39 @@ impl Dial {
         format!("item/{}_{:02}", self.item, self.frame)
     }
 
-    /// The item model of the frame, for the hand.
+    /// The item model of the frame, for the hand and the world.
     pub fn model(self) -> &'static str {
-        static NAMES: LazyLock<[Vec<String>; 3]> = LazyLock::new(|| {
-            [
-                (CLOCK, CLOCK_FRAMES),
-                (COMPASS, COMPASS_FRAMES),
-                (RECOVERY, COMPASS_FRAMES),
-            ]
-            .map(|(item, frames)| {
-                (0..frames)
-                    .map(|frame| format!("minecraft:{item}_{frame:02}"))
-                    .collect()
-            })
-        });
-        let names = &NAMES[match self.item {
-            CLOCK => 0,
-            COMPASS => 1,
-            _ => 2,
-        }];
+        let names = models(self.item);
         &names[self.frame % names.len()]
+    }
+}
+
+/// The names of the models of `item`'s frames.
+fn models(item: &str) -> &'static [String] {
+    static NAMES: LazyLock<[Vec<String>; 3]> = LazyLock::new(|| {
+        [
+            (CLOCK, CLOCK_FRAMES),
+            (COMPASS, COMPASS_FRAMES),
+            (RECOVERY, COMPASS_FRAMES),
+        ]
+        .map(|(item, frames)| {
+            (0..frames)
+                .map(|frame| format!("minecraft:{item}_{frame:02}"))
+                .collect()
+        })
+    });
+    &NAMES[match item {
+        CLOCK => 0,
+        COMPASS => 1,
+        _ => 2,
+    }]
+}
+
+/// The models of all frames of the dial that `name` ([`Dial::model`]) is one frame of.
+pub fn sibling_models(name: &str) -> &'static [String] {
+    match frame_of(name) {
+        Some((item, _)) => models(item),
+        None => &[],
     }
 }
 
@@ -192,11 +205,85 @@ pub struct Dials {
 
 /// The model file of a [`Dial::model`], `None` for any other item.
 pub fn frame_model(name: &str) -> Option<String> {
-    let name = name.strip_prefix("minecraft:")?;
-    let (item, frame) = name.rsplit_once('_')?;
-    ([CLOCK, COMPASS, RECOVERY].contains(&item) && frame.parse::<usize>().is_ok())
-        .then(|| format!("item/{name}"))
+    let (item, frame) = frame_of(name)?;
+    Some(format!("item/{item}_{frame}"))
 }
+
+/// Whether the item's picture depends on the time or on a place.
+pub fn is_dial(name: &str) -> bool {
+    name.strip_prefix("minecraft:")
+        .is_some_and(|item| [CLOCK, COMPASS, RECOVERY].contains(&item))
+}
+
+fn frame_of(name: &str) -> Option<(&str, &str)> {
+    let (item, frame) = name.strip_prefix("minecraft:")?.rsplit_once('_')?;
+    ([CLOCK, COMPASS, RECOVERY].contains(&item) && frame.parse::<usize>().is_ok())
+        .then_some((item, frame))
+}
+
+/// The clocks and compasses of the world: in frames, on the ground, in the hands of others. All clocks
+/// swing as the one in a slot does. The needle of a compass jumps to its target, for one who looks at
+/// the item (`1.21.11-shots-dials`, oracle run 52340442486).
+#[derive(Debug, Default)]
+pub struct WorldDials {
+    dimension: String,
+    spawn: Option<(i32, i32)>,
+    death: Option<(i32, i32)>,
+    clock: usize,
+    lost: usize,
+}
+
+impl WorldDials {
+    pub fn update(&mut self, dials: &Dials, view: &DialView<'_>) {
+        if self.dimension != view.dimension {
+            self.dimension = view.dimension.to_string();
+        }
+        let here = |target: Option<(&str, i32, i32)>| {
+            target
+                .filter(|(dimension, ..)| *dimension == view.dimension)
+                .map(|(_, x, z)| (x, z))
+        };
+        self.spawn = here(view.spawn);
+        self.death = here(view.death);
+        self.clock = dials.shown[0].unwrap_or(0);
+        self.lost = compass_frame(dials.lost.angle);
+    }
+
+    /// The model of `item`, if it is a dial, for one who stands at `reader` (x, z) and looks along the
+    /// yaw there. `bound`: the lodestone of a compass that has one, `None` inside when it is gone.
+    pub fn model<'a>(
+        &self,
+        item: &str,
+        bound: impl FnOnce() -> Option<Option<(&'a str, i32, i32)>>,
+        (reader, yaw): ((f64, f64), f32),
+    ) -> Option<&'static str> {
+        let towards = |target: Option<(i32, i32)>| {
+            target.map(|target| compass_frame(compass_angle(reader, yaw, target)))
+        };
+        let (item, frame) = match item.strip_prefix("minecraft:")? {
+            CLOCK => (CLOCK, self.clock),
+            COMPASS => {
+                let frame = match bound() {
+                    Some(target) => towards(
+                        target
+                            .filter(|(dimension, ..)| *dimension == self.dimension)
+                            .map(|(_, x, z)| (x, z)),
+                    )
+                    .unwrap_or(self.lost),
+                    None => towards(self.spawn).unwrap_or(NO_SPAWN),
+                };
+                (COMPASS, frame)
+            }
+            RECOVERY => (RECOVERY, towards(self.death).unwrap_or(self.lost)),
+            _ => return None,
+        };
+        Some(Dial { item, frame }.model())
+    }
+}
+
+/// What a compass shows in a dimension without a spawn (80 ticks in the Nether and the End, oracle run
+/// 50613421111).
+const NO_SPAWN: usize = 8;
 
 impl Dials {
     /// The dials as of `now`, in the player's ticks.
@@ -218,9 +305,8 @@ impl Dials {
         self.shown[1] = Some(match view.towards(view.spawn) {
             Some(target) => compass_frame(self.compass.advance(ticks, target, COMPASS_SPRING)),
             None => {
-                // No spawn in this dimension: measured at frame 8 for 80 ticks (same run).
                 self.compass.reset();
-                8
+                NO_SPAWN
             }
         });
         self.lost_ticks += ticks;

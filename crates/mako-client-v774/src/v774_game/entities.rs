@@ -32,6 +32,7 @@ pub(crate) mod worn_head;
 
 use crate::v774_displays::{Billboards, Placement, Reach, wide_view};
 use crate::v774_draw_range::DrawRange;
+use crate::v774_dynamic_icons::{DialView, Dials, WorldDials, is_dial};
 use crate::v774_hand::{coloured, hand_model, is_spear};
 use crate::v774_item_use::STABS;
 use mako_assets::Place;
@@ -1615,6 +1616,9 @@ pub struct PreviewHands {
 /// The local player as the entity pass sees it: one entity of its own, so it moves, turns,
 /// swings and flashes with the code that draws the other players.
 #[derive(Default)]
+/// The models of the clocks and compasses in the player's own main hand, off hand and on its head.
+pub type OwnDials = [Option<&'static str>; 3];
+
 struct OwnPlayer {
     store: EntityStore,
     motions: Motions,
@@ -1678,6 +1682,8 @@ pub struct EntitiesV774Client {
     scale_attribute: Option<i32>,
     own_profile: OwnProfile,
     dropped: DroppedItems,
+    dials: WorldDials,
+    own_dials: OwnDials,
     projectiles: Projectiles,
     shot_objects: shot_objects::ShotObjects,
     bobbers: fishing::Bobbers,
@@ -1884,6 +1890,79 @@ fn item_look<'a>(
     }
     let name = world.item_name(stack.item_id)?;
     Some(coloured(name, stack, &world.registries))
+}
+
+/// Who reads the dial of an item.
+#[derive(Clone, Copy)]
+enum Reader {
+    /// One who stands at x and z and looks along the yaw. For an item in a hand that is the body's yaw,
+    /// for a display its own (oracle run 52352579159: twelve compasses in the hands of mannequins and
+    /// nine in displays, for three world spawns).
+    At((f64, f64), f32),
+    /// The player itself, from outside and in the inventory: the item shows what its slot shows, also
+    /// while the needle swings (`own_from_outside` and `own_in_inventory`, oracle run 52359882306).
+    Own(Option<&'static str>),
+}
+
+/// [`item_look`], where a clock or a compass shows the frame that is seen from `reader`.
+fn read_look<'a>(
+    dials: &WorldDials,
+    world: &'a World,
+    stack: &Slot,
+    place: Place,
+    reader: Reader,
+) -> Option<std::borrow::Cow<'a, str>> {
+    let look = item_look(world, stack, place)?;
+    let (at, yaw) = match reader {
+        Reader::At(at, yaw) => (at, yaw),
+        Reader::Own(dial) => {
+            return Some(dial.filter(|_| is_dial(&look)).map_or(look, Into::into));
+        }
+    };
+    let bound = || {
+        stack.added.iter().find_map(|component| match component {
+            DataComponent::LodestoneTracker(tracker) => {
+                Some(tracker.target.as_ref().map(|target| {
+                    let at = target.block_pos();
+                    (target.dimension.as_str(), at.x, at.z)
+                }))
+            }
+            _ => None,
+        })
+    };
+    Some(match dials.model(&look, bound, (at, yaw)) {
+        Some(model) => model.into(),
+        None => look,
+    })
+}
+
+fn frame_reader(world: &World, entity: &mako_world_v774::Entity) -> Reader {
+    let [x, _, z] = world.place_of(entity);
+    Reader::At((x, z), hanging::reading_yaw(entity))
+}
+
+fn reader_of(
+    world: &World,
+    motions: &Motions,
+    entity: &mako_world_v774::Entity,
+    role: &Role,
+) -> Reader {
+    match role {
+        Role::Hanging(_) => return frame_reader(world, entity),
+        Role::Display(_) => {
+            return Reader::At((entity.position[0], entity.position[2]), entity.yaw);
+        }
+        _ => {}
+    }
+    let Some(pose) = motions.sample(entity.id) else {
+        // It comes into sight in this frame: its body starts where the head looks.
+        return Reader::At((entity.position[0], entity.position[2]), entity.head_yaw);
+    };
+    let yaw = match role {
+        Role::Item => dropped::reading_yaw(entity.uuid, pose.age),
+        _ => pose.body_yaw,
+    };
+    Reader::At((pose.position[0], pose.position[2]), yaw)
 }
 
 pub struct EntityScene<'a> {
@@ -2305,9 +2384,18 @@ impl EntitiesV774Client {
                 Some((world.registries.id("minecraft:item", name)? as i32, ticks))
             }));
         }
-        let falling = &self.falling;
-        self.dropped
-            .prepare(world, center, range, &|id| falling.variant(id), bake);
+        let (falling, dials, motions) = (&self.falling, &self.dials, &self.motions);
+        self.dropped.prepare(
+            world,
+            center,
+            range,
+            &|id| falling.variant(id),
+            &|entity, role, stack, place| {
+                let reader = reader_of(world, motions, entity, role);
+                read_look(dials, world, stack, place, reader)
+            },
+            bake,
+        );
         // The model an item shows while it is used has a texture of its own.
         for entity in world.entities.iter() {
             let near = |axis: usize| (entity.position[axis] - center[axis]).abs() <= range;
@@ -2330,6 +2418,9 @@ impl EntitiesV774Client {
                     self.dropped.ensure(hand_model(&name), bake);
                 }
             }
+        }
+        for dial in self.own_dials.into_iter().flatten() {
+            self.dropped.ensure(dial, bake);
         }
         // The own model's held items (third person) need cells too.
         if self.own.shown
@@ -2366,6 +2457,21 @@ impl EntitiesV774Client {
             .ensure(name, &mut |name| Bake::done(bake(name)));
         let (x, y) = self.dropped.icon_origin(name)?;
         Some(([x, y], self.dropped.icon_span(name)?))
+    }
+
+    /// What the clocks and compasses of the world show from now on, and `own` those of the player.
+    pub fn set_dials(&mut self, dials: &Dials, view: &DialView<'_>, own: OwnDials) {
+        self.dials.update(dials, view);
+        self.own_dials = own;
+    }
+
+    /// What the clocks and compasses in the player's hands show.
+    pub fn dials_in_hands(&self) -> [Option<&'static str>; 2] {
+        [self.own_dials[0], self.own_dials[1]]
+    }
+
+    fn is_own(&self, entity: &mako_world_v774::Entity) -> bool {
+        self.own.active && entity.id == self.own.id
     }
 
     /// Forgets the models of items: the resource packs changed.
@@ -2531,7 +2637,9 @@ impl EntitiesV774Client {
                 .filter(|stack| !stack.is_empty())
                 .and_then(|stack| {
                     let glints = crate::v774_hud::glints(stack, &world.registries);
-                    Some((item_look(world, stack, place)?, glints))
+                    let dial = self.own_dials[usize::from(!main)];
+                    let look = read_look(&self.dials, world, stack, place, Reader::Own(dial))?;
+                    Some((look, glints))
                 })
         };
         // The right arm's item, then the left's.
@@ -2762,7 +2870,17 @@ impl EntitiesV774Client {
         let matrix = self.part_mats.0[part];
         let Some(kind) = worn_head::HeadKind::of_item(item) else {
             if worn_head::is_item_head(item)
-                && let Some(look) = item_look(world, stack, Place::Head)
+                && let Some(look) = read_look(
+                    &self.dials,
+                    world,
+                    stack,
+                    Place::Head,
+                    if self.is_own(entity) {
+                        Reader::Own(self.own_dials[2])
+                    } else {
+                        reader_of(world, &self.motions, entity, &Role::Other)
+                    },
+                )
             {
                 let look = hand_model(&look);
                 if let Some(kind) = self.dropped.skull(look) {
@@ -3228,7 +3346,8 @@ impl EntitiesV774Client {
         mesh: &mut EntityMeshV774,
     ) -> Option<i32> {
         let stack = stack_of(entity)?;
-        let item = item_look(world, stack, Place::Ground)?;
+        let reader = reader_of(world, &self.motions, entity, &Role::Item);
+        let item = read_look(&self.dials, world, stack, Place::Ground, reader)?;
         let item = item.as_ref();
         let look = ItemLook {
             count: stack.count,
@@ -3505,9 +3624,15 @@ impl EntitiesV774Client {
                                 id,
                                 brightness,
                             });
-                        } else if let Some(item) =
-                            stack.and_then(|stack| item_look(world, stack, Place::Fixed))
-                        {
+                        } else if let Some(item) = stack.and_then(|stack| {
+                            read_look(
+                                &self.dials,
+                                world,
+                                stack,
+                                Place::Fixed,
+                                frame_reader(world, entity),
+                            )
+                        }) {
                             let item = item.as_ref();
                             if let Some(skull) = self.dropped.skull(item) {
                                 if let Some(placed) = self.dropped.skull_framed(item, matrix) {
@@ -3736,7 +3861,13 @@ impl EntitiesV774Client {
             }
             display::Kind::Item => {
                 if let Some((stack, context)) = display::item(entity)
-                    && let Some(name) = item_look(world, stack, display_place(context))
+                    && let Some(name) = read_look(
+                        &self.dials,
+                        world,
+                        stack,
+                        display_place(context),
+                        reader_of(world, &self.motions, entity, &Role::Display(kind)),
+                    )
                 {
                     let name = displayed_model(&name, context);
                     // An item model's front is its -Z side, which a display turns to its +Z
@@ -4009,12 +4140,21 @@ impl EntitiesV774Client {
                 model.tex_size,
             )
         };
+        let own = self.is_own(entity);
         let held = |hand| {
             entity
                 .equipment
                 .get(&hand)
                 .filter(|stack| !stack.is_empty())
-                .and_then(|stack| item_look(world, stack, arm_place(world, entity, hand)))
+                .and_then(|stack| {
+                    let reader = if own {
+                        Reader::Own(self.own_dials[usize::from(hand == OFF_HAND)])
+                    } else {
+                        Reader::At((pose.position[0], pose.position[2]), pose.body_yaw)
+                    };
+                    let place = arm_place(world, entity, hand);
+                    read_look(&self.dials, world, stack, place, reader)
+                })
         };
         let humanoid = matches!(model.name, "minecraft:player" | "minecraft:mannequin");
         let held = [held(MAIN_HAND), held(OFF_HAND)];
@@ -5590,6 +5730,65 @@ mod tests {
                 default_skin_slot(default_skin_index(uuid)),
                 "{id}"
             );
+        }
+    }
+
+    /// Read off the pictures of `dials_from_above` and `dials_on_the_floor` (oracle run 52352579159):
+    /// where a mannequin or a display stands, its yaw, and the needle for three world spawns.
+    #[test]
+    fn compasses_in_hands_and_displays_point_like_the_real_ones() {
+        let mannequin = Role::Mob(0);
+        let display = Role::Display(display::Kind::Item);
+        let real = [
+            (&mannequin, 1.3, 2.4, 180.0, [23, 0, 13]),
+            (&mannequin, -0.2, 2.4, 90.0, [0, 8, 21]),
+            (&mannequin, -1.7, -1.6, 45.0, [4, 12, 23]),
+            (&mannequin, -0.2, -1.6, -135.0, [20, 27, 7]),
+            (&display, -1.8, 3.4, 0.0, [8, 16, 29]),
+            (&display, -0.9, 3.4, 180.0, [23, 0, 13]),
+        ];
+        // These frames of the compass are one picture.
+        let picture = |frame: usize| match frame {
+            9 => 7,
+            24 | 25 => 23,
+            28 => 27,
+            other => other,
+        };
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        for (id, (_, x, z, yaw, _)) in real.iter().enumerate() {
+            let turn = (yaw / 360.0 * 256.0) as i32 as i8;
+            world.entities.spawn(&SpawnEntity {
+                yaw: turn,
+                head_yaw: turn,
+                ..spawn(id as i32, id as u128, 0, *x, 4.0, *z)
+            });
+        }
+        let mut motions = Motions::default();
+        motions.track(&world.entities);
+        for _ in 0..3 {
+            motions.advance(0.05, &world.entities);
+        }
+        let mut dials = WorldDials::default();
+        for (phase, (x, z)) in [(100, 0), (0, 100), (-60, -80)].into_iter().enumerate() {
+            let view = DialView {
+                dimension: "minecraft:overworld",
+                player: (0.5, 0.5),
+                yaw: 0.0,
+                day_time: 6000.0,
+                spawn: Some(("minecraft:overworld", x, z)),
+                death: None,
+            };
+            dials.update(&Dials::default(), &view);
+            for (id, (role, _, _, yaw, needle)) in real.iter().enumerate() {
+                let entity = world.entities.get(id as i32).unwrap();
+                let reader = reader_of(&world, &motions, entity, role);
+                let Reader::At(at, yaw) = reader else {
+                    unreachable!()
+                };
+                let model = dials.model("minecraft:compass", || None, (at, yaw));
+                let frame = model.and_then(|name| name.rsplit('_').next()?.parse().ok());
+                assert_eq!(frame.map(picture), Some(needle[phase]), "{yaw} {phase}");
+            }
         }
     }
 

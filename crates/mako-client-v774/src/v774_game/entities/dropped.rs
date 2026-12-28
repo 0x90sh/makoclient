@@ -68,6 +68,12 @@ pub fn spin(age: f32, phase: f32) -> f32 {
     age / SPIN_TICKS + phase
 }
 
+/// The yaw one looks along who sees the front of a dropped item: its compass needle keeps pointing the
+/// same way while the item turns (`dials_dropped`, oracle run 52340442486).
+pub fn reading_yaw(uuid: u128, age: f32) -> f32 {
+    180.0 - spin(age, phase_of(uuid)).to_degrees()
+}
+
 /// A start angle per entity so a pile does not move in step.
 pub fn phase_of(uuid: u128) -> f32 {
     // The oracle's items start at a random angle: the shot harness fits one with this.
@@ -201,6 +207,9 @@ impl Bake {
 }
 
 pub type Baker<'a> = &'a mut dyn FnMut(&str) -> Bake;
+
+/// Finds the name of the model an entity shows a stack with.
+type Looker<'a, 'w> = &'a dyn Fn(&Entity, &Role, &Slot, Place) -> Option<Cow<'w, str>>;
 
 /// The display contexts of an item display, 0 (none) to 9 (on a shelf).
 const CONTEXTS: usize = 10;
@@ -507,12 +516,13 @@ impl DroppedItems {
 
     /// Makes sure every item lying within `range` of `center` has a texture
     /// cell. `bake` loads an item the first time it is seen.
-    pub fn prepare(
+    pub fn prepare<'w>(
         &mut self,
-        world: &World,
+        world: &'w World,
         center: [f64; 3],
         range: f64,
         variant: &dyn Fn(i32) -> usize,
+        look: Looker<'_, 'w>,
         bake: Baker<'_>,
     ) {
         self.frame += 1;
@@ -540,7 +550,7 @@ impl DroppedItems {
                         } else {
                             super::arm_place(world, entity, hand)
                         };
-                        super::item_look(world, stack, place)
+                        look(entity, &Role::Other, stack, place)
                     })
                     .filter(|name| {
                         hand != super::worn_head::HEAD || super::worn_head::is_item_head(name)
@@ -556,7 +566,7 @@ impl DroppedItems {
             if kind.shows_ground_item
                 && let Some(stack) = entity.equipment.get(&MAIN_HAND)
                 && !stack.is_empty()
-                && let Some(item) = super::item_look(world, stack, Place::Ground)
+                && let Some(item) = look(entity, &kind.role, stack, Place::Ground)
             {
                 self.ensure(&item, bake);
             }
@@ -570,20 +580,19 @@ impl DroppedItems {
                 }
             }
             let item: Option<Cow<'_, str>> = match kind.role {
-                Role::Item => {
-                    stack_of(entity).and_then(|stack| super::item_look(world, stack, Place::Ground))
-                }
+                Role::Item => stack_of(entity)
+                    .and_then(|stack| look(entity, &kind.role, stack, Place::Ground)),
                 Role::Projectile(kind) if kind.is_item() => {
                     name().and_then(|name| thrown_item(world, entity, name))
                 }
                 Role::Hanging(hanging::Kind::ItemFrame | hanging::Kind::GlowItemFrame) => {
                     hanging::frame_stack(entity)
-                        .and_then(|stack| super::item_look(world, stack, Place::Fixed))
+                        .and_then(|stack| look(entity, &kind.role, stack, Place::Fixed))
                 }
                 Role::Display(display::Kind::Item) => {
                     if let Some((stack, context)) = display::item(entity)
                         && let Some(name) =
-                            super::item_look(world, stack, super::display_place(context))
+                            look(entity, &kind.role, stack, super::display_place(context))
                     {
                         self.ensure(super::displayed_model(&name, context), bake);
                     }
@@ -846,6 +855,19 @@ impl DroppedItems {
         if self.ordered.contains(name) || !self.has_room() {
             return;
         }
+        self.order(name, bake);
+        // The needle of a clock or compass is on its next frame soon.
+        for name in crate::v774_dynamic_icons::sibling_models(name) {
+            if !self.models.keys.contains_key(name.as_str())
+                && !self.ordered.contains(name)
+                && self.has_room()
+            {
+                self.order(name, bake);
+            }
+        }
+    }
+
+    fn order(&mut self, name: &str, bake: Baker<'_>) {
         match bake(name) {
             Bake::Done(sprite) => self.arrived(name, sprite.map(|sprite| *sprite)),
             Bake::Ordered => {
