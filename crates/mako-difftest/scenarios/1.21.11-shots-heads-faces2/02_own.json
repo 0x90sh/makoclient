@@ -1,0 +1,148 @@
+{
+ "name": "02_own",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "cleanup": [
+  "time set 6000",
+  "weather clear 1000000",
+  "kill @e[type=!minecraft:player]",
+  "clear @p"
+ ],
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    12
+   ],
+   "state": "minecraft:light_gray_concrete"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    12
+   ],
+   "to": [
+    12,
+    14,
+    12
+   ],
+   "state": "minecraft:light_gray_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000",
+    "kill @e[type=!minecraft:player]",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "item replace entity @p armor.head with minecraft:piglin_head"
+   ]
+  },
+  {
+   "tick": 222,
+   "commands": [
+    "item replace entity @p armor.head with minecraft:dragon_head"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "keys": "",
+   "ticks": 100,
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "keys": "",
+   "ticks": 30,
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "f5": 1,
+   "screenshot": "p_back"
+  },
+  {
+   "keys": "",
+   "ticks": 30,
+   "yaw": 0.0,
+   "pitch": 35.0,
+   "screenshot": "p_back_above"
+  },
+  {
+   "keys": "",
+   "ticks": 30,
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "f5": 1,
+   "screenshot": "p_front"
+  },
+  {
+   "keys": "",
+   "ticks": 30,
+   "yaw": 0.0,
+   "pitch": -35.0,
+   "screenshot": "p_front_above"
+  },
+  {
+   "keys": "",
+   "ticks": 30,
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "d_front"
+  },
+  {
+   "keys": "",
+   "ticks": 30,
+   "yaw": 0.0,
+   "pitch": -35.0,
+   "screenshot": "d_front_above"
+  },
+  {
+   "keys": "",
+   "ticks": 30,
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "f5": 2,
+   "screenshot": "d_back"
+  },
+  {
+   "keys": "",
+   "ticks": 30,
+   "yaw": 0.0,
+   "pitch": 35.0,
+   "screenshot": "d_back_above"
+  },
+  {
+   "keys": "",
+   "ticks": 40,
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "f5": 2
+  }
+ ]
+}

@@ -1,0 +1,198 @@
+{
+ "name": "01_worn",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "cleanup": [
+  "time set 6000",
+  "weather clear 1000000",
+  "kill @e[type=!minecraft:player]",
+  "clear @p"
+ ],
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    12
+   ],
+   "state": "minecraft:light_gray_concrete"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    12
+   ],
+   "to": [
+    12,
+    14,
+    12
+   ],
+   "state": "minecraft:light_gray_concrete"
+  },
+  {
+   "from": [
+    0,
+    4,
+    -2
+   ],
+   "to": [
+    0,
+    6,
+    -2
+   ],
+   "state": "minecraft:light_gray_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000",
+    "kill @e[type=!minecraft:player]",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 101,
+   "commands": [
+    "tp @p 0.5 4 0.5 0 0",
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:zombie 2.4 4 4.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:piglin_head\",count:1}}}",
+    "summon minecraft:armor_stand 0.5 4 4.0 {ShowArms:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:piglin_head\",count:1}}}",
+    "summon minecraft:mannequin -1.4 4 4.0 {NoGravity:1b,hide_description:1b,Rotation:[180f,0f],profile:{texture:\"entity/player/wide/steve\"},equipment:{head:{id:\"minecraft:piglin_head\",count:1}}}"
+   ]
+  },
+  {
+   "tick": 135,
+   "commands": [
+    "tp @p 0.5 4 0.5 0 0",
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:zombie 2.4 4 4.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[90f,0f],equipment:{head:{id:\"minecraft:piglin_head\",count:1}}}",
+    "summon minecraft:armor_stand 0.5 4 4.0 {ShowArms:1b,Rotation:[90f,0f],equipment:{head:{id:\"minecraft:piglin_head\",count:1}}}",
+    "summon minecraft:mannequin -1.4 4 4.0 {NoGravity:1b,hide_description:1b,Rotation:[90f,0f],profile:{texture:\"entity/player/wide/steve\"},equipment:{head:{id:\"minecraft:piglin_head\",count:1}}}"
+   ]
+  },
+  {
+   "tick": 169,
+   "commands": [
+    "tp @p 0.5 7 -1.5 0 28",
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:zombie 2.4 4 4.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[150f,0f],equipment:{head:{id:\"minecraft:piglin_head\",count:1}}}",
+    "summon minecraft:armor_stand 0.5 4 4.0 {ShowArms:1b,Rotation:[150f,0f],equipment:{head:{id:\"minecraft:piglin_head\",count:1}}}",
+    "summon minecraft:mannequin -1.4 4 4.0 {NoGravity:1b,hide_description:1b,Rotation:[150f,0f],profile:{texture:\"entity/player/wide/steve\"},equipment:{head:{id:\"minecraft:piglin_head\",count:1}}}"
+   ]
+  },
+  {
+   "tick": 203,
+   "commands": [
+    "tp @p 0.5 4 0.5 0 0",
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:zombie 2.4 4 4.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:dragon_head\",count:1}}}",
+    "summon minecraft:armor_stand 0.5 4 4.0 {ShowArms:1b,Rotation:[180f,0f],equipment:{head:{id:\"minecraft:dragon_head\",count:1}}}",
+    "summon minecraft:mannequin -1.4 4 4.0 {NoGravity:1b,hide_description:1b,Rotation:[180f,0f],profile:{texture:\"entity/player/wide/steve\"},equipment:{head:{id:\"minecraft:dragon_head\",count:1}}}"
+   ]
+  },
+  {
+   "tick": 237,
+   "commands": [
+    "tp @p 0.5 4 0.5 0 0",
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:zombie 2.4 4 4.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[90f,0f],equipment:{head:{id:\"minecraft:dragon_head\",count:1}}}",
+    "summon minecraft:armor_stand 0.5 4 4.0 {ShowArms:1b,Rotation:[90f,0f],equipment:{head:{id:\"minecraft:dragon_head\",count:1}}}",
+    "summon minecraft:mannequin -1.4 4 4.0 {NoGravity:1b,hide_description:1b,Rotation:[90f,0f],profile:{texture:\"entity/player/wide/steve\"},equipment:{head:{id:\"minecraft:dragon_head\",count:1}}}"
+   ]
+  },
+  {
+   "tick": 271,
+   "commands": [
+    "tp @p 0.5 7 -1.5 0 28",
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:zombie 2.4 4 4.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[150f,0f],equipment:{head:{id:\"minecraft:dragon_head\",count:1}}}",
+    "summon minecraft:armor_stand 0.5 4 4.0 {ShowArms:1b,Rotation:[150f,0f],equipment:{head:{id:\"minecraft:dragon_head\",count:1}}}",
+    "summon minecraft:mannequin -1.4 4 4.0 {NoGravity:1b,hide_description:1b,Rotation:[150f,0f],profile:{texture:\"entity/player/wide/steve\"},equipment:{head:{id:\"minecraft:dragon_head\",count:1}}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "keys": "",
+   "ticks": 100,
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "f1": true
+  },
+  {
+   "keys": "",
+   "ticks": 34,
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "f1": true,
+   "screenshot": "p_front"
+  },
+  {
+   "keys": "",
+   "ticks": 34,
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "f1": true,
+   "screenshot": "p_side"
+  },
+  {
+   "keys": "",
+   "ticks": 34,
+   "yaw": 0.0,
+   "pitch": 28.0,
+   "f1": true,
+   "screenshot": "p_above"
+  },
+  {
+   "keys": "",
+   "ticks": 34,
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "f1": true,
+   "screenshot": "d_front"
+  },
+  {
+   "keys": "",
+   "ticks": 34,
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "f1": true,
+   "screenshot": "d_side"
+  },
+  {
+   "keys": "",
+   "ticks": 34,
+   "yaw": 0.0,
+   "pitch": 28.0,
+   "f1": true,
+   "screenshot": "d_above"
+  },
+  {
+   "keys": "",
+   "ticks": 40,
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ]
+}
