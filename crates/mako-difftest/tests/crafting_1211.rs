@@ -279,8 +279,14 @@ const FUELS_IN_TURN: &str = "\
 #[test]
 fn a_furnace_ghost_shows_the_fuels_in_the_order_of_the_real_client() -> Result {
     let (_, ids) = items()?;
+    let mut names: Vec<&String> = ids.keys().collect();
+    names.sort_by_key(|name| ids[*name]);
+    let names: Vec<String> = names.into_iter().cloned().collect();
+    let mut lookups = lookups()?;
+    lookups.set_names("minecraft:item", &names);
     let mut fuels = Vec::new();
-    ghost_fuels(&lookups()?, &mut fuels);
+    ghost_fuels(&lookups, &mut fuels);
+    assert_eq!(fuels.len(), 280);
     let first = 150;
     for (turn, name) in FUELS_IN_TURN.split_whitespace().enumerate() {
         let real = ids[&format!("minecraft:{name}")];
