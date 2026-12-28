@@ -130,4 +130,4 @@ pub use ui::{
 };
 pub use vertex::PackedVertex;
 pub use weather::{Bolt, RainColumn, WeatherState};
-pub use world_renderer::{WorldRenderer, WorldStats};
+pub use world_renderer::{TextureFilter, WorldRenderer, WorldStats};

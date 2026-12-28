@@ -219,11 +219,22 @@ enum Item {
 impl Item {
     /// Rotate with Minecarts needs a world with the experiment Minecart Improvements, whose carts
     /// we do not have; without it the real button is grey (`1.21.11-screens-tips`, `access`).
-    fn usable(self) -> bool {
-        !matches!(self, Self::Off(..) | Self::Narrator)
-            && self != Self::Opt(Opt::M(Setting::RotateWithMinecart))
+    /// Anisotropic Filtering is grey unless it is what Texture Filtering says (`video`).
+    fn usable(self, options: &GameOptions) -> bool {
+        match self {
+            Self::Off(..) | Self::Narrator | Self::Opt(Opt::M(Setting::RotateWithMinecart)) => {
+                false
+            }
+            Self::Opt(Opt::M(Setting::Anisotropy)) => {
+                options.modern.int(Setting::TextureFiltering) == ANISOTROPIC
+            }
+            _ => true,
+        }
     }
 }
+
+/// The value of Texture Filtering that Anisotropic Filtering is for.
+const ANISOTROPIC: i32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Row {
@@ -308,9 +319,9 @@ const SOUNDS: &[Row] = &[
     pair(m(Setting::MusicFrequency), m(Setting::MusicToast)),
 ];
 
-/// Video settings that change something in this client. The vanilla entries Chunk Builder,
-/// Texture Filtering, Anisotropic Filtering, Improved Transparency and Autosave Indicator are left
-/// out until the renderer has them; the saved values stay in options.txt.
+/// Video settings that change something in this client. The vanilla entries Chunk Builder, Improved
+/// Transparency and Autosave Indicator are left out until the renderer has them; the saved values
+/// stay in options.txt.
 const VIDEO: &[Row] = &[
     Row::Header("options.video.display.header", "Display"),
     Row::Wide(o(Opt::FullscreenResolution)),
@@ -325,8 +336,9 @@ const VIDEO: &[Row] = &[
     pair(o(Opt::Particles), o(Opt::Mipmap)),
     pair(o(Opt::EntityShadows), m(Setting::EntityDistance)),
     pair(m(Setting::MenuBlur), m(Setting::CloudRange)),
-    pair(m(Setting::CutoutLeaves), m(Setting::WeatherRadius)),
-    Row::Left(o(Opt::AutoQuality)),
+    Row::Left(m(Setting::CutoutLeaves)),
+    pair(m(Setting::TextureFiltering), m(Setting::Anisotropy)),
+    pair(m(Setting::WeatherRadius), o(Opt::AutoQuality)),
     Row::Header("options.video.preferences.header", "Preferences"),
     Row::Left(m(Setting::Vignette)),
     pair(m(Setting::AttackIndicator), m(Setting::ChunkFade)),
@@ -384,10 +396,7 @@ const ACCESSIBILITY: &[Row] = &[
 fn cycles(setting: Setting) -> bool {
     matches!(
         setting,
-        Setting::ChunkBuilder
-            | Setting::TextureFiltering
-            | Setting::AttackIndicator
-            | Setting::Anisotropy
+        Setting::ChunkBuilder | Setting::TextureFiltering | Setting::AttackIndicator
     )
 }
 
@@ -1810,7 +1819,7 @@ impl OptionsScreen {
             return Outcome::None;
         };
         if let Hit::Item(item, _) = hit
-            && !item.usable()
+            && !item.usable(options)
         {
             return Outcome::None;
         }
@@ -2043,7 +2052,7 @@ impl OptionsScreen {
                     let shown = (0..2)
                         .filter_map(|which| column(self.page, row, which, x, y))
                         .filter_map(|(item, rect)| self.shown(item, rect))
-                        .filter(|(item, _)| item.usable());
+                        .filter(|(item, _)| item.usable(options));
                     out.extend(shown.map(|(item, rect)| (Hit::Item(item, rect), rect)));
                 }
             }
@@ -2507,10 +2516,11 @@ impl OptionsScreen {
                 Item::Opt(opt) => {
                     write_label(opt, options, &self.lang, &mut self.texts);
                     let label = self.texts.out.as_str();
+                    let usable = item.usable(options);
                     match opt.slider(options) {
                         Some(t) => {
                             let sliding = focused && self.sliding;
-                            let lit = over || sliding || self.dragging == Some(opt);
+                            let lit = usable && (over || sliding || self.dragging == Some(opt));
                             if !draw_slider_widget(ui, rect, t, lit, focused && !sliding) {
                                 draw_frame(ui, rect, false, true);
                                 let knob = Rect::new(
@@ -2521,10 +2531,9 @@ impl OptionsScreen {
                                 );
                                 draw_frame(ui, knob, lit, true);
                             }
-                            draw_label(ui, rect, label, lit, true, TEXT);
+                            draw_label(ui, rect, label, lit, usable, TEXT);
                         }
                         None => {
-                            let usable = item.usable();
                             draw_button(ui, rect, label, usable, usable && hover, TEXT);
                         }
                     }
@@ -3590,6 +3599,8 @@ mod tests {
             m(Setting::BiomeBlend),
             m(Setting::SimulationDistance),
             m(Setting::CutoutLeaves),
+            m(Setting::TextureFiltering),
+            m(Setting::Anisotropy),
             m(Setting::WeatherRadius),
             Item::Opt(Opt::EntityShadows),
             m(Setting::EntityDistance),
@@ -3625,6 +3636,35 @@ mod tests {
         ));
         assert!(!options.modern.on(Setting::RotateWithMinecart));
         assert_eq!(screen.focus, None);
+    }
+
+    #[test]
+    fn anisotropic_filtering_is_grey_until_texture_filtering_asks_for_it() {
+        let mut options = GameOptions::default();
+        let mut screen = screen(Page::Video);
+        screen.scroll = screen.max_scroll(SIZE.1);
+        let (filter, item) = (m(Setting::TextureFiltering), m(Setting::Anisotropy));
+        let rect = rect_of(&screen, item);
+        let end = (rect.x + rect.w - 1.0, rect.y + 5.0);
+        let press = |screen: &mut OptionsScreen, options: &mut GameOptions| {
+            let outcome = screen.press(MouseButton::Left, end, SIZE, options);
+            screen.release();
+            outcome
+        };
+        assert_eq!(options.modern.int(Setting::TextureFiltering), 1);
+        assert!(matches!(press(&mut screen, &mut options), Outcome::None));
+        assert_eq!(options.modern.int(Setting::Anisotropy), 1);
+        click(&mut screen, filter, &mut options);
+        assert_eq!(options.modern.int(Setting::TextureFiltering), ANISOTROPIC);
+        assert!(matches!(press(&mut screen, &mut options), Outcome::Changed));
+        assert_eq!(options.modern.int(Setting::Anisotropy), 3);
+        assert_eq!(
+            label(Opt::M(Setting::Anisotropy), &options),
+            "Anisotropic Filtering: 8x"
+        );
+        click(&mut screen, filter, &mut options);
+        assert_eq!(options.modern.int(Setting::TextureFiltering), 0);
+        assert!(!item.usable(&options));
     }
 
     #[test]
