@@ -77,6 +77,12 @@ pub enum PartAnim {
     },
     /// A witch's nose wobbles and is lifted over what she holds.
     WitchNose,
+    /// A half of a phantom's wing, `side` is +1 for the left wing and -1 for the right.
+    PhantomWing {
+        side: f32,
+    },
+    /// A half of a phantom's tail, which goes up and down twice in a beat of the wings.
+    PhantomTail,
     GolemLeg {
         side: f32,
     },
@@ -1299,6 +1305,8 @@ pub struct MobPose {
     pub guardian: GuardianPose,
     /// How fast a witch's nose wobbles, in radians a tick.
     pub nose_rate: f32,
+    /// How far a phantom is in the beat of its wings, in radians ([`phantom_beat`]).
+    pub beat: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1364,6 +1372,7 @@ impl Default for MobPose {
             wings: WINGS_FOLDED,
             guardian: GuardianPose::default(),
             nose_rate: 0.0,
+            beat: 0.0,
         }
     }
 }
@@ -1681,6 +1690,8 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     joints[i].angles.x = -0.9;
                 }
             }
+            PartAnim::PhantomWing { side } => a.z = side * PHANTOM_WING * pose.beat.cos(),
+            PartAnim::PhantomTail => a.x = -PHANTOM_TAIL_SWING * (1.0 + (2.0 * pose.beat).cos()),
             PartAnim::GolemLeg { side } => {
                 a.x = side * 1.5 * triangle(pose.limb_swing, 13.0) * amount;
             }
@@ -2131,7 +2142,14 @@ impl MobModel {
         } else {
             Mat4::IDENTITY
         };
+        // A phantom flies along its look (the recorded matrices of `1.21.11-model-mobs`).
+        let tilt = if self.name == "minecraft:phantom" {
+            Mat4::from_rotation_x(pose.head_pitch.to_radians())
+        } else {
+            Mat4::IDENTITY
+        };
         let root = body_frame(pose)
+            * tilt
             * flip
             * Mat4::from_scale(Vec3::new(-scale, -scale, scale))
             * Mat4::from_translation(Vec3::new(0.0, -MODEL_LIFT, 0.0));
@@ -2627,25 +2645,44 @@ const PHANTOM_TIP_R: [Cube; 1] = [c([16.0, 24.0], [-13.0, 0.0, 0.0], [13.0, 1.0,
 const PHANTOM_TAIL: [Cube; 1] = [c([3.0, 20.0], [-2.0, 0.0, 0.0], [3.0, 2.0, 6.0])];
 const PHANTOM_TAIL_TIP: [Cube; 1] = [c([4.0, 29.0], [-1.0, 0.0, 0.0], [1.0, 1.0, 6.0])];
 
+/// How far a half of a wing goes up and down, and a half of the tail up from its lowest place, in
+/// radians. Fitted to 447 recorded frames (`1.21.11-model-mobs`, oracle runs 52115108719 and
+/// 52117287179), all within 0.0002.
+const PHANTOM_WING: f32 = 16.0 * PI / 180.0;
+const PHANTOM_TAIL_SWING: f32 = 5.0 * PI / 180.0;
+/// Radians a tick, and how many ticks a phantom is ahead of the one with the id before it.
+const PHANTOM_BEAT: f64 = 0.13;
+const PHANTOM_AHEAD: f64 = 3.0;
+
+/// How far the phantom with this id is in the beat of its wings at this age, in radians.
+pub fn phantom_beat(id: i32, age: f32) -> f32 {
+    let ticks = f64::from(id) * PHANTOM_AHEAD + f64::from(age);
+    (ticks * PHANTOM_BEAT).rem_euclid(std::f64::consts::TAU) as f32
+}
+
 static PHANTOM_PARTS: [MobPart; 8] = [
-    part("body", &PHANTOM_BODY, [0.0, 22.0, 0.0]).rot(-0.1, 0.0, 0.0),
+    part("body", &PHANTOM_BODY, [0.0, 21.0, 3.0]).rot(-0.1, 0.0, 0.0),
     part("head", &PHANTOM_HEAD, [0.0, 1.0, -7.0])
         .rot(0.2, 0.0, 0.0)
         .of(0),
-    part("left_wing", &PHANTOM_WING_L, [2.0, -2.0, -8.0])
-        .rot(0.0, 0.0, 0.174_532_9)
+    part("left_wing_base", &PHANTOM_WING_L, [2.0, -2.0, -8.0])
+        .anim(PartAnim::PhantomWing { side: 1.0 })
         .of(0),
     part("left_wing_tip", &PHANTOM_TIP_L, [6.0, 0.0, 0.0])
-        .rot(0.0, 0.0, 0.174_532_9)
+        .anim(PartAnim::PhantomWing { side: 1.0 })
         .of(2),
-    part("right_wing", &PHANTOM_WING_R, [-3.0, -2.0, -8.0])
-        .rot(0.0, 0.0, -0.174_532_9)
+    part("right_wing_base", &PHANTOM_WING_R, [-3.0, -2.0, -8.0])
+        .anim(PartAnim::PhantomWing { side: -1.0 })
         .of(0),
     part("right_wing_tip", &PHANTOM_TIP_R, [-6.0, 0.0, 0.0])
-        .rot(0.0, 0.0, -0.174_532_9)
+        .anim(PartAnim::PhantomWing { side: -1.0 })
         .of(4),
-    part("tail", &PHANTOM_TAIL, [0.0, -2.0, 1.0]).of(0),
-    part("tail_tip", &PHANTOM_TAIL_TIP, [0.0, 0.5, 6.0]).of(6),
+    part("tail_base", &PHANTOM_TAIL, [0.0, -2.0, 1.0])
+        .anim(PartAnim::PhantomTail)
+        .of(0),
+    part("tail_tip", &PHANTOM_TAIL_TIP, [0.0, 0.5, 6.0])
+        .anim(PartAnim::PhantomTail)
+        .of(6),
 ];
 
 // ---- Blaze ---------------------------------------------------------------------------------
