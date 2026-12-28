@@ -76,7 +76,7 @@ fn rail_lean(view: Option<&mako_physics_v774::WorldCollider<'_>>, at: [f64; 3], 
 #[derive(Default)]
 pub struct Passive {
     rowing: FxHashMap<i32, Rowing>,
-    textures: Textures,
+    pub(super) textures: Textures,
     models: ById<Option<&'static PModel>>,
     /// The mount of each rider this frame.
     riders: FxHashMap<i32, i32>,
@@ -472,7 +472,8 @@ impl EntitiesV774Client {
                 textures.want_dissolved(age, rank);
             }
         }
-        textures.load(read);
+        self.want_fine_cells();
+        self.passive.textures.load(read);
     }
 
     /// Loads the textures of the mobs again, from the packs the game has now.

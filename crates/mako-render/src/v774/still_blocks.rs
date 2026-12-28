@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use glam::IVec3;
 use wgpu::util::DeviceExt;
 
-use super::entities::{EntityVertex, lamps, quad_vertices, sheet_cell, vertex_color};
+use super::entities::{EntityVertex, lamps, quad_vertices, vertex_color};
+use super::entity_boxes::Cell;
 use super::mob_models::MobQuad;
 
 /// What a block entity looks like: with the same values it has the same quads.
@@ -23,6 +24,7 @@ pub struct StillBlock {
 #[derive(Debug)]
 struct Entry {
     block: StillBlock,
+    cell: Cell,
     tint: [f32; 3],
     nether: bool,
     /// Where its vertices end.
@@ -54,12 +56,16 @@ impl StillBlocks {
     pub(super) fn push(
         &mut self,
         block: StillBlock,
+        cell: Cell,
         tint: [f32; 3],
         nether: bool,
         make: impl FnOnce(&mut Vec<MobQuad>),
     ) {
         let kept = self.entries.get(self.shown).is_some_and(|entry| {
-            entry.block == block && entry.tint == tint && entry.nether == nether
+            entry.block == block
+                && entry.cell == cell
+                && entry.tint == tint
+                && entry.nether == nether
         });
         if !kept {
             let end = self.vertices_shown();
@@ -67,7 +73,6 @@ impl StillBlocks {
             self.entries.truncate(self.shown);
             self.quads.clear();
             make(&mut self.quads);
-            let cell = sheet_cell(block.slot, block.tex_size);
             self.vertices.extend(
                 self.quads
                     .iter()
@@ -80,6 +85,7 @@ impl StillBlocks {
             );
             self.entries.push(Entry {
                 block,
+                cell,
                 tint,
                 nether,
                 end: self.vertices.len(),
