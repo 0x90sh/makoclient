@@ -13,8 +13,8 @@ use std::path::Path;
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::LpVec3;
 use mako_protocol::v774::entities::clientbound::{
-    MoveEntityPos, MoveEntityPosRot, MoveEntityRot, RotateHead, SetPassengers, SpawnEntity,
-    SyncEntityPosition, TeleportEntity,
+    MoveEntityPos, MoveEntityPosRot, MoveEntityRot, RemoveEntities, RotateHead, SetPassengers,
+    SpawnEntity, SyncEntityPosition, TeleportEntity,
 };
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_world_v774::{EntityStore, Motions, TICK_SECONDS, motion_rules_for};
@@ -64,9 +64,20 @@ fn replay(file: &str) -> Result<Option<String>> {
     let mut compared = 0;
     for tick in trace["ticks"].as_array().ok_or("ticks")? {
         let n = tick["tick"].as_i64().unwrap_or(-1);
-        let Some(remote) = tick["remote"].as_array().filter(|r| !r.is_empty()) else {
+        let Some(remote) = tick["remote"].as_array() else {
             continue;
         };
+        // Who is too far away is gone, and comes back as a new one.
+        let here = |id: i32| {
+            remote
+                .iter()
+                .any(|r| r["id"].as_i64() == Some(i64::from(id)))
+        };
+        let gone: Vec<i32> = store.iter().map(|e| e.id).filter(|id| !here(*id)).collect();
+        store.remove(&RemoveEntities { entity_ids: gone });
+        if remote.is_empty() {
+            continue;
+        }
         for theirs in remote {
             let id = theirs["id"].as_i64().ok_or("id")?;
             if let Some(kind) = theirs["type"].as_str() {

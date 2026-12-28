@@ -151,6 +151,10 @@ const CAPE_SNAP: f64 = 10.0;
 /// The farthest a relative move packet can take an entity, 32768 steps of 1/4096 block: what goes
 /// farther is a new place, not a walk.
 const RELATIVE_MOVE: f64 = 8.0;
+/// Over this distance an entity does not walk to its new place: it is there when the packet comes.
+/// 63.9 blocks still take three ticks, 64.1 none, along each axis and across them
+/// (`1.21.11-interp/jump_distance`, oracle run 52359407056).
+const LONGEST_WALK: f64 = 64.0;
 
 fn column([x, _, z]: [f64; 3]) -> [f64; 2] {
     [x.floor(), z.floor()]
@@ -1240,11 +1244,18 @@ impl Motion {
 
     /// Where the entity is for the crosshair and for pushing.
     pub fn place(&self, entity: &Entity) -> [f64; 3] {
-        if self.jumps {
+        if self.jumps || self.is_sent_far(entity) {
             entity.position
         } else {
             self.pos
         }
+    }
+
+    /// Whether a packet since the last tick has moved it further than it walks.
+    fn is_sent_far(&self, entity: &Entity) -> bool {
+        let square = |axis: usize| (entity.position[axis] - self.pos[axis]).powi(2);
+        entity.position != self.seen.0
+            && square(0) + square(1) + square(2) > LONGEST_WALK * LONGEST_WALK
     }
 
     /// Its place in the order in which the real client goes through its entities: section by
@@ -1291,6 +1302,14 @@ impl Motion {
             self.seen_places = entity.places;
             let far = (0..3).any(|i| (entity.position[i] - self.pos[i]).abs() > RELATIVE_MOVE);
             self.column = column(if far { entity.position } else { self.pos });
+        }
+        if self.is_sent_far(entity) {
+            self.seen = seen;
+            self.pos = entity.position;
+            self.yaw = entity.yaw;
+            self.pitch = entity.pitch;
+            self.steps = 0;
+            self.turn_steps = 0;
         }
         if seen != self.seen {
             self.seen = seen;
