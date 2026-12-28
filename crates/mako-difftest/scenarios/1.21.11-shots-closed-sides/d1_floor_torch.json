@@ -1,0 +1,297 @@
+{
+ "name": "d1_floor_torch",
+ "loose": true,
+ "shot_after_frame": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 1.0,
+ "creative": true,
+ "options": {
+  "particles": 2,
+  "cloudStatus": 0
+ },
+ "start": {
+  "x": -6.5,
+  "y": 4.0,
+  "z": -2.0,
+  "yaw": 0.0,
+  "pitch": 40.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    0,
+    -4
+   ],
+   "to": [
+    10,
+    9,
+    6
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -9,
+    2,
+    -3
+   ],
+   "to": [
+    9,
+    2,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    -3
+   ],
+   "to": [
+    9,
+    8,
+    5
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 18000",
+    "weather clear 1000000",
+    "gamerule random_tick_speed 0",
+    "gamerule advance_time false",
+    "setblock -8 3 0 minecraft:smooth_stone_slab[type=bottom] strict",
+    "setblock -6 3 0 minecraft:oak_slab[type=bottom] strict",
+    "setblock -4 3 0 minecraft:oak_stairs[facing=north] strict",
+    "setblock -2 3 0 minecraft:oak_stairs[facing=south] strict",
+    "setblock 0 3 0 minecraft:oak_stairs[facing=east] strict",
+    "setblock 2 3 0 minecraft:oak_stairs[facing=west] strict",
+    "setblock 4 3 0 minecraft:stone_brick_stairs[shape=outer_left] strict",
+    "setblock 6 3 0 minecraft:stone_brick_stairs[shape=inner_left] strict",
+    "setblock 8 3 0 minecraft:tinted_glass strict",
+    "setblock -8 3 2 minecraft:farmland strict",
+    "setblock -6 3 2 minecraft:dirt_path strict",
+    "setblock -4 3 2 minecraft:snow[layers=1] strict",
+    "setblock -2 3 2 minecraft:snow[layers=2] strict",
+    "setblock 0 3 2 minecraft:snow[layers=4] strict",
+    "setblock 2 3 2 minecraft:snow[layers=7] strict",
+    "setblock 4 3 2 minecraft:lectern strict",
+    "setblock 6 3 2 minecraft:stonecutter strict",
+    "setblock 8 3 2 minecraft:daylight_detector strict",
+    "setblock -8 3 4 minecraft:piston[facing=up,extended=true] strict",
+    "setblock -6 3 4 minecraft:piston_head[facing=down] strict",
+    "setblock -4 3 4 minecraft:sculk_shrieker strict",
+    "setblock -2 3 4 minecraft:cut_copper_slab[type=bottom] strict",
+    "setblock 0 3 4 minecraft:smooth_stone strict",
+    "setblock 2 3 4 minecraft:soul_sand strict",
+    "setblock 4 3 4 minecraft:smooth_stone_slab[type=double] strict",
+    "setblock 6 3 4 minecraft:snow[layers=8] strict",
+    "setblock 8 3 4 minecraft:tinted_glass strict",
+    "setblock -8 2 0 minecraft:torch strict",
+    "setblock -6 2 0 minecraft:torch strict",
+    "setblock -4 2 0 minecraft:torch strict",
+    "setblock -2 2 0 minecraft:torch strict",
+    "setblock 0 2 0 minecraft:torch strict",
+    "setblock 2 2 0 minecraft:torch strict",
+    "setblock 4 2 0 minecraft:torch strict",
+    "setblock 6 2 0 minecraft:torch strict",
+    "setblock 8 2 0 minecraft:torch strict",
+    "setblock -8 2 2 minecraft:torch strict",
+    "setblock -6 2 2 minecraft:torch strict",
+    "setblock -4 2 2 minecraft:torch strict",
+    "setblock -2 2 2 minecraft:torch strict",
+    "setblock 0 2 2 minecraft:torch strict",
+    "setblock 2 2 2 minecraft:torch strict",
+    "setblock 4 2 2 minecraft:torch strict",
+    "setblock 6 2 2 minecraft:torch strict",
+    "setblock 8 2 2 minecraft:torch strict",
+    "setblock -8 2 4 minecraft:torch strict",
+    "setblock -6 2 4 minecraft:torch strict",
+    "setblock -4 2 4 minecraft:torch strict",
+    "setblock -2 2 4 minecraft:torch strict",
+    "setblock 0 2 4 minecraft:torch strict",
+    "setblock 2 2 4 minecraft:torch strict",
+    "setblock 4 2 4 minecraft:torch strict",
+    "setblock 6 2 4 minecraft:torch strict",
+    "setblock 8 2 4 minecraft:torch strict",
+    "setblock -8 4 4 minecraft:piston_head[facing=up] strict"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "tp @p -6.5 4 -2.0 0 40.0"
+   ]
+  },
+  {
+   "tick": 92,
+   "commands": [
+    "tp @p -6.5 4 -2.0 0 12.0"
+   ]
+  },
+  {
+   "tick": 104,
+   "commands": [
+    "tp @p -2.5 4 -2.0 0 40.0"
+   ]
+  },
+  {
+   "tick": 116,
+   "commands": [
+    "tp @p -2.5 4 -2.0 0 12.0"
+   ]
+  },
+  {
+   "tick": 128,
+   "commands": [
+    "tp @p 2.5 4 -2.0 0 40.0"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp @p 2.5 4 -2.0 0 12.0"
+   ]
+  },
+  {
+   "tick": 152,
+   "commands": [
+    "tp @p 6.5 4 -2.0 0 40.0"
+   ]
+  },
+  {
+   "tick": 164,
+   "commands": [
+    "tp @p 6.5 4 -2.0 0 12.0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 40.0
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 40.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 40.0,
+   "screenshot": "down0"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 12.0,
+   "screenshot": "side0"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 40.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 40.0,
+   "screenshot": "down1"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 12.0,
+   "screenshot": "side1"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 40.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 40.0,
+   "screenshot": "down2"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 12.0,
+   "screenshot": "side2"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 40.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 40.0,
+   "screenshot": "down3"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 12.0,
+   "screenshot": "side3"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "time set 6000",
+  "gamerule random_tick_speed 3",
+  "fill -10 0 -4 10 5 6 minecraft:air",
+  "fill -10 6 -4 10 9 6 minecraft:air"
+ ]
+}

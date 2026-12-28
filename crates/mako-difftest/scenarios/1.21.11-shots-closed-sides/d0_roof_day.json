@@ -1,0 +1,314 @@
+{
+ "name": "d0_roof_day",
+ "loose": true,
+ "shot_after_frame": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 1.0,
+ "creative": true,
+ "options": {
+  "particles": 2,
+  "cloudStatus": 0
+ },
+ "start": {
+  "x": -6.5,
+  "y": 4.0,
+  "z": -1.0,
+  "yaw": 0.0,
+  "pitch": -48.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -4
+   ],
+   "to": [
+    10,
+    8,
+    6
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    -3
+   ],
+   "to": [
+    9,
+    7,
+    5
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000",
+    "gamerule random_tick_speed 0",
+    "gamerule advance_time false",
+    "setblock -8 8 1 minecraft:smooth_stone_slab[type=top] strict",
+    "setblock -6 8 1 minecraft:oak_slab[type=top] strict",
+    "setblock -4 8 1 minecraft:oak_stairs[half=top,facing=north] strict",
+    "setblock -2 8 1 minecraft:oak_stairs[half=top,facing=south] strict",
+    "setblock 0 8 1 minecraft:oak_stairs[half=top,facing=east] strict",
+    "setblock 2 8 1 minecraft:oak_stairs[half=top,facing=west] strict",
+    "setblock 4 8 1 minecraft:stone_brick_stairs[half=top,shape=outer_left] strict",
+    "setblock 6 8 1 minecraft:stone_brick_stairs[half=top,shape=inner_left] strict",
+    "setblock 8 8 1 minecraft:tinted_glass strict",
+    "setblock -8 8 3 minecraft:piston_head[facing=up] strict",
+    "setblock -6 8 3 minecraft:piston[facing=down,extended=true] strict",
+    "setblock -4 8 3 minecraft:cut_copper_slab[type=top] strict",
+    "setblock -2 8 3 minecraft:smooth_quartz_stairs[half=top,shape=outer_right] strict",
+    "setblock 0 8 3 minecraft:smooth_stone strict",
+    "setblock 2 8 3 minecraft:soul_sand strict",
+    "setblock 4 8 3 minecraft:snow[layers=8] strict",
+    "setblock 6 8 3 minecraft:mud strict",
+    "setblock 8 8 3 minecraft:tinted_glass strict",
+    "setblock -8 5 6 minecraft:oak_stairs[facing=south] strict",
+    "setblock -6 5 6 minecraft:oak_stairs[facing=south,half=top] strict",
+    "setblock -4 5 6 minecraft:piston[facing=north,extended=true] strict",
+    "setblock -2 5 6 minecraft:piston_head[facing=south] strict",
+    "setblock 0 5 6 minecraft:oak_shelf[facing=north] strict",
+    "setblock 2 5 6 minecraft:tinted_glass strict",
+    "setblock 4 5 6 minecraft:oak_stairs[facing=south,shape=inner_left] strict",
+    "setblock 6 5 6 minecraft:smooth_stone strict",
+    "setblock 8 5 6 minecraft:warped_shelf[facing=north] strict",
+    "setblock -6 7 3 minecraft:piston_head[facing=down] strict",
+    "setblock -4 5 5 minecraft:piston_head[facing=north] strict"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "tp @p -6.5 4 -1.0 0 -48.0"
+   ]
+  },
+  {
+   "tick": 92,
+   "commands": [
+    "tp @p -6.5 4 1.0 0 5.0"
+   ]
+  },
+  {
+   "tick": 104,
+   "commands": [
+    "tp @p -2.5 4 -1.0 0 -48.0"
+   ]
+  },
+  {
+   "tick": 116,
+   "commands": [
+    "tp @p -2.5 4 1.0 0 5.0"
+   ]
+  },
+  {
+   "tick": 128,
+   "commands": [
+    "tp @p 2.5 4 -1.0 0 -48.0"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp @p 2.5 4 1.0 0 5.0"
+   ]
+  },
+  {
+   "tick": 152,
+   "commands": [
+    "tp @p 6.5 4 -1.0 0 -48.0"
+   ]
+  },
+  {
+   "tick": 164,
+   "commands": [
+    "tp @p 6.5 4 1.0 0 5.0"
+   ]
+  },
+  {
+   "tick": 176,
+   "commands": [
+    "tp @p -5.5 9 -2.0 0 45.0"
+   ]
+  },
+  {
+   "tick": 188,
+   "commands": [
+    "tp @p 0.5 9 -2.0 0 45.0"
+   ]
+  },
+  {
+   "tick": 200,
+   "commands": [
+    "tp @p 5.5 9 -2.0 0 45.0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": -48.0
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": -48.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": -48.0,
+   "screenshot": "up0"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 5.0,
+   "screenshot": "wall0"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": -48.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": -48.0,
+   "screenshot": "up1"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 5.0,
+   "screenshot": "wall1"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": -48.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": -48.0,
+   "screenshot": "up2"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 5.0,
+   "screenshot": "wall2"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": -48.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": -48.0,
+   "screenshot": "up3"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 5.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 5.0,
+   "screenshot": "wall3"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 45.0,
+   "screenshot": "top0"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 45.0,
+   "screenshot": "top1"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 45.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 45.0,
+   "screenshot": "top2"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "time set 6000",
+  "gamerule random_tick_speed 3",
+  "fill -10 3 -4 10 8 6 minecraft:air"
+ ]
+}
