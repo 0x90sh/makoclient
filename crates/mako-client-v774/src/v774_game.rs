@@ -6617,7 +6617,7 @@ impl Game {
                 &self.world,
                 [eye.x, eye.y, eye.z],
                 f64::from(self.render_distance) * 16.0 + 16.0,
-                &mut |path| files.packed(|jar| jar.read(path).ok()),
+                &mut |path| files.read(path),
             );
             self.entities.prepare_trims(
                 &self.world,
