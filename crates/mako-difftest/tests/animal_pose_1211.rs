@@ -186,6 +186,10 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                     if known || kind == "minecraft:panda" || kind == "minecraft:llama" {
                         continue;
                     }
+                    if file.contains("tmp-wide") {
+                        worst.push((99.0, format!("{kind} {part} missing tick 0")));
+                        continue;
+                    }
                     return Err(format!("{kind} has no part {part}").into());
                 };
                 // A sleeping fox tucks its legs in: the real client does not draw them.
@@ -221,6 +225,13 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                 }
             }
         }
+    }
+    if file.contains("tmp-wide") {
+        worst.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for (off, place) in worst.iter().filter(|(off, _)| *off > 0.02) {
+            println!("WIDE {file} {off:.2} {place}");
+        }
+        return Ok(());
     }
     assert!(frames > 50, "{file}: {frames} frames");
     worst.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -362,4 +373,23 @@ fn allays_golems_and_witches_stand_and_hold_like_the_real_ones() -> Result {
             "minecraft:allay" | "minecraft:copper_golem" | "minecraft:witch" | "minecraft:vex"
         )
     })
+}
+
+#[test]
+fn wide() {
+    for name in [
+        "a1_small",
+        "a2_mid",
+        "a3_big",
+        "a4_baby",
+        "b1_walk_small",
+        "b2_walk_mid",
+        "b3_walk_big",
+        "b4_walk_baby",
+    ] {
+        if let Err(error) = check_kinds(&format!("tmp-wide/{name}.json"), |_| true) {
+            println!("WIDE {name} stopped: {error}");
+        }
+    }
+    panic!("shows the list");
 }
