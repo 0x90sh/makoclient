@@ -442,7 +442,6 @@ static ENDERMAN_PARTS: [MobPart; 7] = [
 ];
 
 const QUAD_LEG_SHORT: [Cube; 1] = [c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 6.0, 4.0])];
-const QUAD_LEG_LONG: [Cube; 1] = [c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0])];
 
 const PIG_HEAD: [Cube; 2] = [
     c([0.0, 0.0], [-4.0, -4.0, -8.0], [8.0, 8.0, 8.0]),
