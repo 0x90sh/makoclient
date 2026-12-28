@@ -22,7 +22,7 @@ use mako_render::v774::block_things::{
 use mako_render::v774::{GlintSprites, MobQuad, SpritePlace, golem_statue};
 use serde_json::Value;
 
-use crate::v774_special_items::CLOTH;
+use crate::v774_special_items::{CLOTH, Special};
 
 const SIZE: usize = ICON_SIZE as usize;
 const MAX_PARENTS: usize = 16;
@@ -30,7 +30,7 @@ const POT_BASE_TEXTURE: f32 = 32.0;
 const WHITE: u32 = 0xff_ffff;
 const DEFAULT_GRASS: u32 = 0x7c_bd6b;
 const DEFAULT_FOLIAGE: u32 = 0x59_ae30;
-type Reader = Box<dyn FnMut(&str) -> Option<Vec<u8>> + Send>;
+pub type Reader = Box<dyn FnMut(&str) -> Option<Vec<u8>> + Send>;
 
 struct Canvas {
     rgba: Vec<u8>,
@@ -175,8 +175,6 @@ struct Model {
     gui: Option<Gui>,
     /// `gui_light` is `front`: flat lighting instead of the side lights of block items.
     front_light: bool,
-    /// The texture [`CLOTH`] of a banner or a shield.
-    cloth: Option<Image>,
 }
 
 #[derive(Clone, Copy)]
@@ -213,7 +211,6 @@ fn resolve_model(read: &mut Reader, id: &str, depth: usize) -> Option<Model> {
             generated: true,
             gui: None,
             front_light: false,
-            cloth: None,
         });
     }
     if id.starts_with("builtin/") || depth > MAX_PARENTS {
@@ -227,7 +224,6 @@ fn resolve_model(read: &mut Reader, id: &str, depth: usize) -> Option<Model> {
             generated: false,
             gui: None,
             front_light: false,
-            cloth: None,
         }),
         None => Model {
             textures: HashMap::new(),
@@ -235,7 +231,6 @@ fn resolve_model(read: &mut Reader, id: &str, depth: usize) -> Option<Model> {
             generated: false,
             gui: None,
             front_light: false,
-            cloth: None,
         },
     };
     if let Some(textures) = json.get("textures").and_then(Value::as_object) {
@@ -454,6 +449,8 @@ fn draw_elements(
     read: &mut Reader,
     model: &Model,
     tints: &[Value],
+    // Takes the place of every texture: a head's own skin, the cloth of a banner or shield.
+    skin: Option<&Image>,
 ) -> Option<()> {
     if model.elements.is_empty() {
         return None;
@@ -544,8 +541,8 @@ fn draw_elements(
             else {
                 continue;
             };
-            let cloth = model.cloth.as_ref().filter(|_| texture == CLOTH);
-            let Some(image) = cloth.cloned().or_else(|| load_texture(read, texture)) else {
+            let loaded = skin.cloned().or_else(|| load_texture(read, texture));
+            let Some(image) = loaded else {
                 continue;
             };
             let uv = face
@@ -1061,7 +1058,6 @@ pub fn build_frame_icon(read: &mut Reader, texture: &str) -> Option<Image> {
         generated: true,
         gui: None,
         front_light: false,
-        cloth: None,
     };
     model
         .textures
@@ -1076,10 +1072,14 @@ pub fn build_frame_icon(read: &mut Reader, texture: &str) -> Option<Image> {
 /// are registry names.
 pub fn build_open_bundle_icon(read: &mut Reader, bundle: &str, item: &str) -> Option<Image> {
     let bag = strip_namespace(bundle);
+    let (item, tint) = match item.split_once("|tint:") {
+        Some((item, tint)) => (item, u32::from_str_radix(tint, 16).ok()),
+        None => (item, None),
+    };
     let mut canvas = Canvas::new();
     for layer in [
         build_frame_icon(read, &format!("item/{bag}_open_back")),
-        build_icon(read, item),
+        build_icon_tinted(read, item, tint),
         build_frame_icon(read, &format!("item/{bag}_open_front")),
     ]
     .into_iter()
@@ -1091,6 +1091,36 @@ pub fn build_open_bundle_icon(read: &mut Reader, bundle: &str, item: &str) -> Op
         }
     }
     Some(canvas.into_image())
+}
+
+fn special_icon(read: &mut Reader, special: Special, skin: Option<&Image>) -> Option<Image> {
+    let mut model = resolve_model(read, &special.base, 0)?;
+    model.elements = special.elements;
+    model.generated = false;
+    let mut canvas = Canvas::new();
+    let picture = skin.or(special.cloth.as_ref());
+    draw_elements(&mut canvas, read, &model, &[], picture)?;
+    Some(canvas.into_image())
+}
+
+/// The icon of a player head whose profile names a texture of the packs or the game, magenta when
+/// there is none (oracle run 52172422578, `heads_both`).
+pub fn build_textured_head_icon(read: &mut Reader, texture: &str) -> Option<Image> {
+    let plain = |c: char| matches!(c, 'a'..='z' | '0'..='9' | '_' | '-' | '.' | '/' | ':');
+    let safe = texture.chars().all(plain) && !texture.contains("..");
+    let skin = safe.then(|| load_texture(read, texture)).flatten();
+    let skin = skin.unwrap_or_else(|| Image {
+        width: 1,
+        height: 1,
+        rgba: vec![248, 0, 248, 255],
+    });
+    build_head_icon(read, &skin)
+}
+
+/// The icon of a player head that wears `skin`.
+pub fn build_head_icon(read: &mut Reader, skin: &Image) -> Option<Image> {
+    let special = crate::v774_special_items::special(&mut |path| read(path), "player_head")?;
+    special_icon(read, special, Some(skin))
 }
 
 /// Builds the 64x64 icon of an item (`minecraft:apple`), or `None` when its
@@ -1180,15 +1210,25 @@ fn with_layers(
 /// [`build_icon`] with the first tint replaced by `tint` (a potion's liquid colour).
 pub fn build_icon_tinted(read: &mut Reader, item: &str, tint: Option<u32>) -> Option<Image> {
     if let Some(special) = crate::v774_special_items::special(&mut |path| read(path), item) {
-        let mut model = resolve_model(read, &special.base, 0)?;
-        model.elements = special.elements;
-        model.cloth = special.cloth;
-        model.generated = false;
-        let mut canvas = Canvas::new();
-        draw_elements(&mut canvas, read, &model, &[])?;
-        return Some(canvas.into_image());
+        return special_icon(read, special, None);
     }
-    let definition = read_json(read, &asset_path(item, "items", "json"));
+    let (item, trim) = match item.split_once("|trim:") {
+        Some((item, trim)) => (item, Some(trim)),
+        None => (item, None),
+    };
+    let definition = if item == "minecraft:wolf_armor_dyed" {
+        read_json(read, &asset_path("minecraft:wolf_armor", "items", "json")).map(|json| {
+            let dyed = mako_assets::dyed_case(&json);
+            dyed.map(|case| serde_json::json!({"model": case}))
+                .unwrap_or(json)
+        })
+    } else {
+        read_json(read, &asset_path(item, "items", "json"))
+    };
+    let definition = definition.map(|json| {
+        let trimmed = trim.and_then(|trim| mako_assets::trimmed_case(&json, trim));
+        trimmed.cloned().unwrap_or(json)
+    });
     let (model_id, tints) = match definition
         .as_ref()
         .and_then(|json| pick_model(json.get("model")?))
@@ -1206,7 +1246,14 @@ pub fn build_icon_tinted(read: &mut Reader, item: &str, tint: Option<u32>) -> Op
     let mut tints = tints;
     if let Some(tint) = tint {
         let constant = serde_json::json!({"type": "minecraft:constant", "value": tint});
-        match tints.first_mut() {
+        // The first layer of dyed wolf armour has a white tint of its own.
+        let own = |tint: &&mut Value| {
+            tint.get("type")
+                .and_then(Value::as_str)
+                .map(strip_namespace)
+                != Some("constant")
+        };
+        match tints.iter_mut().find(own) {
             Some(first) => *first = constant,
             None => tints.push(constant),
         }
@@ -1219,7 +1266,7 @@ fn draw_model(read: &mut Reader, id: &str, tints: &[Value]) -> Option<Image> {
     let mut canvas = Canvas::new();
     if model.generated {
         draw_layers(&mut canvas, read, &model, tints)?;
-    } else if draw_elements(&mut canvas, read, &model, tints).is_none() {
+    } else if draw_elements(&mut canvas, read, &model, tints, None).is_none() {
         let particle = model.texture("#particle")?.to_string();
         draw_flat(&mut canvas, &load_texture(read, &particle)?, WHITE);
     }

@@ -20,10 +20,12 @@ use mako_render::v774::{EntityMeshV774, MobQuad, SHEET_SLOTS};
 use mako_world_v774::{BlockRegistry, World};
 use rustc_hash::{FxHashMap, FxHasher};
 
-use super::entities::hanging_end;
 use super::near::{Kind, NearBlocks};
+use super::sheet::Area;
 
 const BASE_PATH: &str = "assets/minecraft/textures/entity/banner/base.png";
+/// The pole and the bar: the cloth's own picture has none.
+const WOOD_PATH: &str = "assets/minecraft/textures/entity/banner_base.png";
 const PATTERN_DIR: &str = "assets/minecraft/textures/entity/banner/";
 const TEXTURE: u32 = 64;
 /// The cloth part of the texture: the flag's faces lie inside it.
@@ -37,7 +39,7 @@ const MAX_LAYERS: usize = 16;
 const MAX_PATTERNS_CACHED: usize = 64;
 
 pub fn banner_start() -> u16 {
-    hanging_end()
+    Area::Banners.start()
 }
 
 #[derive(Debug, Default)]
@@ -177,8 +179,13 @@ impl Banners {
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) -> Option<Image> {
         if self.base.is_none() {
+            let sized = |image: &Image| image.width == TEXTURE && image.height == TEXTURE;
             let image = decode_png(&read(BASE_PATH)?).ok()?;
-            self.base = (image.width == TEXTURE && image.height == TEXTURE).then_some(image);
+            let wood = read(WOOD_PATH).and_then(|bytes| decode_png(&bytes).ok());
+            self.base = sized(&image).then(|| match wood.filter(sized) {
+                Some(wood) => with_wood(image, &wood),
+                None => image,
+            });
         }
         let mut image = self.base.clone()?;
         tint(&mut image, DYE_CLOTH[base]);
@@ -289,6 +296,17 @@ fn tint(image: &mut Image, color: u32) {
     }
 }
 
+/// The cloth of `image` with everything beside it from `wood`.
+fn with_wood(mut image: Image, wood: &Image) -> Image {
+    for y in 0..TEXTURE {
+        for x in (0..TEXTURE).filter(|x| !in_cloth(*x, y)) {
+            let at = ((y * TEXTURE + x) * 4) as usize;
+            image.rgba[at..at + 4].copy_from_slice(&wood.rgba[at..at + 4]);
+        }
+    }
+    image
+}
+
 /// Lays `pattern`, multiplied by `color`, over the cloth part of `image` by its alpha.
 fn blend(image: &mut Image, pattern: &Image, color: u32) {
     blend_where(image, pattern, color, in_cloth);
@@ -355,6 +373,29 @@ mod tests {
         assert_eq!(&cloth.rgba[0..3], &[0xb0, 0x2e, 0x26]);
         let pole = ((TEXTURE * 10 + 50) * 4) as usize;
         assert_eq!(&cloth.rgba[pole..pole + 3], &[255, 255, 255]);
+    }
+
+    /// Real frame `changes-q2`, oracle run 52170127559: a wooden pole and bar behind a red cloth.
+    #[test]
+    fn the_pole_comes_from_a_picture_of_its_own() {
+        let png = |rgba: [u8; 4]| {
+            mako_assets::encode_png(&Image {
+                width: TEXTURE,
+                height: TEXTURE,
+                rgba: rgba.repeat((TEXTURE * TEXTURE) as usize),
+            })
+            .unwrap()
+        };
+        let mut read = |path: &str| match path {
+            BASE_PATH => Some(png([200, 200, 200, 255])),
+            WOOD_PATH => Some(png([98, 78, 48, 255])),
+            _ => None,
+        };
+        let image = Banners::default().compose(0, &[], &mut read).unwrap();
+        let at = |x: u32, y: u32| &image.rgba[((y * TEXTURE + x) * 4) as usize..][..4];
+        assert_eq!(at(46, 20), [98, 78, 48, 255]);
+        assert_eq!(at(10, 45), [98, 78, 48, 255]);
+        assert_ne!(at(10, 20), [98, 78, 48, 255]);
     }
 
     #[test]

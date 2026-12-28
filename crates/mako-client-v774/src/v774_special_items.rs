@@ -210,7 +210,7 @@ fn patterns(state: &str) -> (Option<usize>, Vec<(&str, usize)>) {
     };
     let layers = layers.split(',').take(MAX_LAYERS).filter_map(|layer| {
         let (pattern, colour) = layer.rsplit_once('.')?;
-        Some((pattern, dye(colour)?)).filter(|_| safe(pattern))
+        safe(pattern).then_some((pattern, dye(colour)?))
     });
     (dye(colour), layers.collect())
 }
