@@ -1647,8 +1647,8 @@ impl ContainerScreen {
         menu.commit(inventory, &before);
     }
 
-    fn is_double_click(&mut self, slot: i16, button: i8) -> bool {
-        let now = Instant::now();
+    /// Whether this press is the second of a double click.
+    pub fn is_double_click(&mut self, slot: i16, button: i8, now: Instant) -> bool {
         let double = self.last_press.is_some_and(|(at, last_slot, last_button)| {
             last_slot == slot && last_button == button && now.duration_since(at) < DOUBLE_CLICK
         });
@@ -1672,7 +1672,7 @@ impl ContainerScreen {
         button: i8,
         shift: bool,
     ) -> Vec<ContainerClick> {
-        let double = self.is_double_click(slot, button);
+        let double = self.is_double_click(slot, button, Instant::now());
         let Some(layout) = Layout::of(inventory) else {
             if slot == NO_SLOT {
                 return Vec::new();
@@ -1811,7 +1811,7 @@ impl ContainerScreen {
     /// another screen draws.
     pub fn open(&mut self, inventory: &InventoryState, language: &HashMap<String, String>) -> bool {
         self.close();
-        self.pointer.window_opened();
+        self.window_opened();
         let Some(open) = &inventory.open_container else {
             return false;
         };
@@ -1835,7 +1835,14 @@ impl ContainerScreen {
 
     /// The player opened the own inventory.
     pub fn own_inventory_opened(&mut self) {
+        self.window_opened();
+    }
+
+    /// A double click does not reach over a change of the window, also when the server opens the
+    /// next one without closing the first (oracle run 52352413249, `clicks_through_windows`).
+    fn window_opened(&mut self) {
         self.pointer.window_opened();
+        self.last_press = None;
     }
 
     /// The recipe book opened or closed beside the own inventory.

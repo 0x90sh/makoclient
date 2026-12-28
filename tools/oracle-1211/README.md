@@ -129,6 +129,7 @@ Same skeleton as oracle-189, with modern block states:
   server back that long, so the client acts before an answer arrives.
 - `send`: stacks the server sends without having them, so with any count: `kind` (`content`, `slot`,
   `inventory`, `cursor`), `container` (the open menu instead of the player's own) and `items`.
+  `next_window` opens a chest of three rows with `items` without closing the menu before it.
 - `mob_use`: every mob with `tag` uses the item in `hand` (`main`, `off`), or stops (`stop`).
 - `steps[].attack_clicks` and `use_clicks` add clicks to the first tick of a step, for two clicks
   in one tick. `still_held` says that `L` or `U` was already down in the step before, so the first

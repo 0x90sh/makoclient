@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use mako_client_v774::v774_containers::{
     ContainerPacket, ContainerScreen, ContainerTextures, PlayerView, swings,
@@ -44,6 +45,7 @@ use winit::keyboard::KeyCode;
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
 const SET: &str = "1.21.11-inventory";
+const TICK: Duration = Duration::from_millis(50);
 const KEY_ESCAPE_CLOSE: &str = "escape";
 const GLFW_1: i64 = 49;
 const GLFW_9: i64 = 57;
@@ -281,6 +283,8 @@ struct Replay<'a> {
     under_mouse: Option<i16>,
     /// The own inventory opens in this tick.
     opening: bool,
+    /// The time of this tick.
+    now: Instant,
 }
 
 impl<'a> Replay<'a> {
@@ -303,6 +307,7 @@ impl<'a> Replay<'a> {
             answers: Vec::new(),
             under_mouse: None,
             opening: false,
+            now: Instant::now(),
         }
     }
 
@@ -384,7 +389,7 @@ impl<'a> Replay<'a> {
             "recv_set_experience" => {
                 inventory.xp_level = decode_clientbound::<SetExperience>(wire)?.level;
             }
-            // Traders, dropped items, unlocked recipes and blocks, which no slot depends on.
+            // Traders, dropped items, unlocked recipes, effects and blocks, which no slot depends on.
             "recv_add_entity"
             | "recv_set_entity_data"
             | "recv_move_entity"
@@ -392,6 +397,7 @@ impl<'a> Replay<'a> {
             | "recv_set_entity_motion"
             | "recv_remove_entities"
             | "recv_recipe_book_add"
+            | "recv_update_mob_effect"
             | "recv_block_update"
             | "recv_block_changed_ack"
             | "recv_sound" => {}
@@ -461,7 +467,14 @@ impl<'a> Replay<'a> {
         for (list, mouse) in [("buttons_press", "press"), ("buttons_lift", "release")] {
             if let Some(button) = ui[list][0].as_i64() {
                 let slot = self.under_mouse;
-                return self.action(&json!({"mouse": mouse, "slot": slot, "button": button}));
+                let double = mouse == "press" && {
+                    let slot = Self::slot_id(slot.map(i64::from))?;
+                    let button = i8::try_from(button)?;
+                    self.screen.is_double_click(slot, button, self.now)
+                };
+                return self.action(
+                    &json!({"mouse": mouse, "slot": slot, "button": button, "double": double}),
+                );
             }
         }
         if ui["x"].is_number() && self.screen.is_open(&self.inventory) {
@@ -777,8 +790,10 @@ fn replay(
     let mut replayed = true;
     // Until a menu opens the slots can still hold what the scene before left.
     let mut opened = false;
+    let start = replay.now;
     for tick in trace["ticks"].as_array().ok_or("ticks")?.iter().skip(1) {
         let number = tick["tick"].as_i64().ok_or("tick")?;
+        replay.now = start + TICK * u32::try_from(number)?;
         for p in tick["packets"].as_array().ok_or("packets")? {
             let kind = p["type"].as_str().ok_or("type")?;
             if kind.starts_with("recv_") {
@@ -788,6 +803,9 @@ fn replay(
         let mut ours = std::mem::take(&mut replay.answers);
         let now = || events.iter().filter(|e| e["tick"].as_i64() == Some(number));
         replay.opening = now().any(|e| e["ui"]["open"].is_string());
+        if replay.opening {
+            replay.screen.own_inventory_opened();
+        }
         for event in now() {
             let levels = event["command"].as_str().and_then(levels_set);
             if let (Some(levels), false) = (levels, levels_recorded) {
@@ -900,6 +918,13 @@ fn results_of_every_window_match_the_real_client() -> Result {
 #[test]
 fn every_window_keeps_its_own_stack_on_the_cursor() -> Result {
     replay_set("1.21.11-close-held", 3, &[])
+}
+
+/// The second press of a double click counts as a press of its own once another window is open: after
+/// a close of the server or the player, for the next page of a menu and for the own inventory.
+#[test]
+fn a_double_click_stays_in_its_window() -> Result {
+    replay_set("1.21.11-next-window", 1, &[])
 }
 
 /// Every scene of `set` has to match, but for those in `skipped`: windows whose rules are not known.
