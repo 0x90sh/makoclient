@@ -2846,16 +2846,16 @@ static VEX_PARTS: [MobPart; 6] = [
 
 // ---- Bogged and parched: skeletons with their own layers ------------------------------------
 
-const BOGGED_MUSHROOM_RED: [Cube; 2] = [
-    c([50.0, 16.0], [-3.0, -4.0, 0.0], [6.0, 4.0, 0.0]),
-    c([50.0, 16.0], [0.0, -4.0, -3.0], [0.0, 4.0, 6.0]),
-];
-const BOGGED_MUSHROOM_BROWN: [Cube; 2] = [
-    c([52.0, 22.0], [-2.0, -3.0, 0.0], [3.0, 3.0, 0.0]),
-    c([52.0, 22.0], [0.0, -3.0, -2.0], [0.0, 3.0, 3.0]),
-];
+// Each mushroom of a bogged is two crossed planes on the recorded parts. Their places in the texture and
+// their sizes are fitted to a real picture from behind (`1.21.11-shots-mob-elytra/04_stand_and_others`,
+// oracle run 52103824979) and checked from the front (`1.21.11-shots-mob-spears/a_mt_bones`, run
+// 52315337461).
+const BOGGED_RED: [Cube; 1] = [c([50.0, 16.0], [-3.0, -3.0, 0.0], [6.0, 4.0, 0.0])];
+const BOGGED_BROWN: [Cube; 1] = [c([50.0, 22.0], [-3.0, -3.0, 0.0], [6.0, 4.0, 0.0])];
+/// It grows out of the back of the head.
+const BOGGED_BROWN_BACK: [Cube; 1] = [c([51.0, 28.0], [-2.0, -4.0, 0.0], [4.0, 4.0, 0.0])];
 
-static BOGGED_PARTS: [MobPart; 14] = [
+static BOGGED_PARTS: [MobPart; 18] = [
     part("head", &ZOMBIE_HEAD, [0.0, 0.0, 0.0]).look(),
     part("body", &[ZOMBIE_BODY], [0.0, 0.0, 0.0]),
     part("right_arm", &SKELETON_ARM, [-5.0, 2.0, 0.0]).anim(PartAnim::SkeletonArm { side: 1.0 }),
@@ -2880,30 +2880,45 @@ static BOGGED_PARTS: [MobPart; 14] = [
     part("left_leg_layer", &STRAY_LEG_L_OUT, [0.0, 0.0, 0.0])
         .of(5)
         .over(),
-    part("red_mushroom", &BOGGED_MUSHROOM_RED, [3.0, -8.0, 3.0]).of(0),
-    part("brown_mushroom", &BOGGED_MUSHROOM_BROWN, [-3.0, -8.0, 2.0]).of(0),
+    part("red_mushroom_1", &BOGGED_RED, [3.0, -8.0, 3.0])
+        .rot(0.0, FRAC_PI_4, 0.0)
+        .of(0),
+    part("red_mushroom_2", &BOGGED_RED, [3.0, -8.0, 3.0])
+        .rot(0.0, 3.0 * FRAC_PI_4, 0.0)
+        .of(0),
+    part("brown_mushroom_1", &BOGGED_BROWN, [-3.0, -8.0, -3.0])
+        .rot(0.0, FRAC_PI_4, 0.0)
+        .of(0),
+    part("brown_mushroom_2", &BOGGED_BROWN, [-3.0, -8.0, -3.0])
+        .rot(0.0, 3.0 * FRAC_PI_4, 0.0)
+        .of(0),
+    part("brown_mushroom_3", &BOGGED_BROWN_BACK, [-2.0, -1.0, 4.0])
+        .rot(-FRAC_PI_2, 0.0, FRAC_PI_4)
+        .of(0),
+    part("brown_mushroom_4", &BOGGED_BROWN_BACK, [-2.0, -1.0, 4.0])
+        .rot(-FRAC_PI_2, 0.0, 3.0 * FRAC_PI_4)
+        .of(0),
 ];
 
 const PARCHED_ARM_L: [Cube; 1] = [c([56.0, 16.0], [-1.0, -2.0, -1.0], [2.0, 12.0, 2.0])];
+// The cloths of a parched: places in its texture, sizes and growth fitted together to four real
+// pictures of `1.21.11-shots-mob-spears/a_mt_bones` (oracle run 52315337461).
 const PARCHED_HEAD_CLOTH: [Cube; 1] =
     [c([0.0, 32.0], [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0]).grow(0.2)];
 const PARCHED_BODY_CLOTH: [Cube; 1] =
-    [c([16.0, 32.0], [-4.0, 0.0, -2.0], [8.0, 12.0, 4.0]).grow(0.2)];
-const PARCHED_ARM_CLOTH: [Cube; 1] =
-    [c([40.0, 32.0], [-1.0, -2.0, -1.0], [2.0, 12.0, 2.0]).grow(0.2)];
-const PARCHED_ARM_L_CLOTH: [Cube; 1] =
-    [c([48.0, 48.0], [-1.0, -2.0, -1.0], [2.0, 12.0, 2.0]).grow(0.2)];
-const PARCHED_LEG_CLOTH: [Cube; 1] =
-    [c([0.0, 48.0], [-1.0, 0.0, -1.0], [2.0, 12.0, 2.0]).grow(0.2)];
-const PARCHED_LEG_L_CLOTH: [Cube; 1] = [c([0.0, 48.0], [-1.0, 0.0, -1.0], [2.0, 12.0, 2.0])
-    .grow(0.2)
-    .flip()];
+    [c([16.0, 48.0], [-4.0, 0.0, -2.0], [8.0, 12.0, 4.0]).grow(0.025)];
+const PARCHED_ARM_CLOTH: [Cube; 1] = [c([42.0, 33.0], [-1.5, -2.0, -1.5], [3.0, 12.0, 3.0])];
+const PARCHED_ARM_L_CLOTH: [Cube; 1] = [c([40.0, 48.0], [-1.5, -2.0, -1.5], [3.0, 12.0, 3.0])];
+const PARCHED_LEG_CLOTH: [Cube; 1] = [c([0.0, 49.0], [-1.5, 0.0, -1.5], [3.0, 12.0, 3.0])];
+const PARCHED_LEG_L_CLOTH: [Cube; 1] = [c([4.0, 49.0], [-1.5, 0.0, -1.5], [3.0, 12.0, 3.0])];
 
+/// The arms move like those of the other skeletons, from shoulders that are half a pixel further out
+/// (`1.21.11-shots-mob-spears/a_mt_bones`, oracle run 52315337461; a swing brings them to 5).
 static PARCHED_PARTS: [MobPart; 12] = [
     part("head", &ZOMBIE_HEAD, [0.0, 0.0, 0.0]).look(),
     part("body", &[ZOMBIE_BODY], [0.0, 0.0, 0.0]),
-    part("right_arm", &SKELETON_ARM, [-5.0, 2.0, 0.0]).arm(PI),
-    part("left_arm", &PARCHED_ARM_L, [5.0, 2.0, 0.0]).arm(0.0),
+    part("right_arm", &SKELETON_ARM, [-5.5, 2.0, 0.0]).anim(PartAnim::SkeletonArm { side: 1.0 }),
+    part("left_arm", &PARCHED_ARM_L, [5.5, 2.0, 0.0]).anim(PartAnim::SkeletonArm { side: -1.0 }),
     part("right_leg", &SKELETON_LEG, [-2.0, 12.0, 0.0]).limb(0.0, LEG_SWING),
     part("left_leg", &SKELETON_LEG_L, [2.0, 12.0, 0.0]).limb(PI, LEG_SWING),
     part("head_cloth", &PARCHED_HEAD_CLOTH, [0.0, 0.0, 0.0]).of(0),

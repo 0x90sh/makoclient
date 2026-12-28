@@ -109,7 +109,8 @@ mod tests {
         arms: [[0.0; 3]; 2],
     };
 
-    fn arms(frame: &Frame) -> [Vec3; 2] {
+    /// The right and the left arm.
+    fn arms(frame: &Frame) -> [Joint; 2] {
         let parts = mob_model(frame.mob).unwrap().parts;
         // The windows of an iron spear, after its delay of 12 ticks.
         let charge = |ticks| SpearUse {
@@ -152,11 +153,12 @@ mod tests {
         pose_joints(&mut joints, parts, &pose, &pose);
         ["right_arm", "left_arm"].map(|arm| {
             let at = parts.iter().position(|part| part.name == arm).unwrap();
-            joints[at].angles
+            joints[at]
         })
     }
 
-    /// Frames of `1.21.11-mobs28c` (oracle run 52307558600).
+    /// Frames of `1.21.11-mobs28c` (oracle run 52307558600); the parched is from
+    /// `1.21.11-shots-mob-spears/a_mt_bones` (run 52315337461).
     #[test]
     fn mobs_hold_a_spear_like_the_recorded_ones() {
         let frames = [
@@ -257,13 +259,49 @@ mod tests {
                 arms: [[-1.3836, -0.1, 0.1437], [-0.5637, 0.0, -0.1437]],
                 ..STILL
             },
+            Frame {
+                mob: "minecraft:parched",
+                age: 53.26,
+                arms: [[-1.5915, -0.1, 0.054], [-1.5501, 0.1, -0.054]],
+                ..STILL
+            },
+            Frame {
+                mob: "minecraft:parched",
+                age: 187.48,
+                swing: 0.3937,
+                arms: [[-2.3388, 0.4668, 0.0303], [-2.3383, -0.4668, -0.0303]],
+                ..STILL
+            },
         ];
         for frame in &frames {
             for (ours, real) in arms(frame).iter().zip(frame.arms) {
-                let off = (*ours - Vec3::from(real)).abs().max_element();
+                let ours = ours.angles;
+                let off = (ours - Vec3::from(real)).abs().max_element();
                 let (mob, age) = (frame.mob, frame.age);
                 assert!(off < 0.004, "{mob} at {age}: {ours:?}, recorded {real:?}");
             }
+        }
+    }
+
+    /// Its shoulders are half a pixel further out than those of a skeleton, but not while it strikes
+    /// (`a_mt_bones`, ticks 56 and 190).
+    #[test]
+    fn a_strike_pulls_in_the_shoulders_of_a_parched() {
+        for (swing, x, z) in [(0.0, 5.5, 0.0), (0.3937, 4.9485, -0.7152)] {
+            let frame = Frame {
+                mob: "minecraft:parched",
+                swing,
+                ..STILL
+            };
+            let [right, left] = arms(&frame).map(|arm| arm.pivot);
+            assert!(
+                right.abs_diff_eq(Vec3::new(-x, 2.0, z), 0.001),
+                "{swing}: {right:?}"
+            );
+            assert!(
+                left.abs_diff_eq(Vec3::new(x, 2.0, -z), 0.001),
+                "{swing}: {left:?}"
+            );
         }
     }
 }
