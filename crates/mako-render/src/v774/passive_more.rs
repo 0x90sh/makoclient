@@ -961,10 +961,12 @@ const PIG_HEAD: [Cube; 2] = [
     c([16.0, 16.0], [-2.0, 0.0, -9.0], [4.0, 3.0, 1.0]),
 ];
 const PIG_BODY: [Cube; 1] = [c([28.0, 8.0], [-5.0, -10.0, -7.0], [10.0, 16.0, 8.0])];
+const COLD_PIG_COAT: [Cube; 1] =
+    [c([28.0, 32.0], [-5.0, -10.0, -7.0], [10.0, 16.0, 8.0]).grow(0.5)];
 const PIG_SADDLE: [Cube; 1] = [c([28.0, 8.0], [-5.0, -10.0, -7.0], [10.0, 16.0, 8.0]).grow(0.5)];
 const PIG_LEG: [Cube; 1] = [c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 6.0, 4.0])];
 
-static PIG_PARTS: [PPart; 7] = [
+static PIG_PARTS: [PPart; 8] = [
     pp("head", &PIG_HEAD, [0.0, 12.0, -6.0]).look(),
     pp("body", &PIG_BODY, [0.0, 11.0, 2.0]).rot(HALF_PI, 0.0, 0.0),
     pp("right_hind_leg", &PIG_LEG, [-3.0, 18.0, 7.0]).limb(0.0, LEG_SWING),
@@ -974,15 +976,19 @@ static PIG_PARTS: [PPart; 7] = [
     pp("saddle", &PIG_SADDLE, [0.0, 11.0, 2.0])
         .rot(HALF_PI, 0.0, 0.0)
         .mask(SADDLE),
+    pp("cold_coat", &COLD_PIG_COAT, [0.0; 3])
+        .of(1)
+        .mask(STATE_A),
 ];
 
 fn pig_layers(look: &Look, out: &mut Layers) {
-    let path = match look.variant {
-        0 => tex!("pig/cold_pig.png"),
-        2 => tex!("pig/warm_pig.png"),
-        _ => tex!("pig/temperate_pig.png"),
+    // A pig from a cold place has a coat, which sits like a cow's (`farm_animals`).
+    let (path, own) = match look.variant {
+        0 => (tex!("pig/cold_pig.png"), STATE_A),
+        2 => (tex!("pig/warm_pig.png"), 0),
+        _ => (tex!("pig/temperate_pig.png"), 0),
     };
-    out.push(Layer::base(path, [64, 64]));
+    out.push(Layer::base(path, [64, 64]).on(BASE | own, 0.0));
     if look.saddled {
         out.push(Layer::base(tex!("equipment/pig_saddle/saddle.png"), [64, 64]).on(SADDLE, 0.0));
     }

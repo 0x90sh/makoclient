@@ -13,6 +13,7 @@ mod holders;
 pub(super) mod item_cells;
 pub(crate) mod kinds;
 mod leash;
+mod mob_textures;
 mod outline;
 pub(super) mod passive;
 pub(crate) mod projectiles;
@@ -944,18 +945,23 @@ pub fn upside_down(world: &World, entity: &mako_world_v774::Entity, kind: &str) 
                 Some(EntityDataValue::Byte(parts)) if parts & SKIN_PART_CAPE != 0
             );
     }
+    plain_name(entity).is_some_and(is_upside_down_name)
+}
+
+/// The name an entity was given, when it is a plain text.
+pub fn plain_name(entity: &mako_world_v774::Entity) -> Option<&str> {
     let Some(EntityDataValue::OptionalComponent(Some(name))) =
         entity.metadata.get(&META_CUSTOM_NAME)
     else {
-        return false;
+        return None;
     };
     match name.as_ref() {
-        Nbt::String(text) => is_upside_down_name(text),
-        Nbt::Compound(_) => {
-            matches!(name.get("text"), Some(Nbt::String(text)) if is_upside_down_name(text))
-                && name.get("extra").is_none()
-        }
-        _ => false,
+        Nbt::String(text) => Some(text),
+        Nbt::Compound(_) if name.get("extra").is_none() => match name.get("text") {
+            Some(Nbt::String(text)) => Some(text),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -2712,7 +2718,7 @@ impl EntitiesV774Client {
         self.frame_dt = dt;
         // At most eight ticks at a time: the motions drop what is beyond ten.
         if let Some(blocks) = scene.water.as_ref() {
-            self.motions.dry_guardians(&world.entities, |entity| {
+            self.motions.set_dry(&world.entities, |entity| {
                 !entity_in_water(blocks, entity.position)
             });
         }
@@ -3781,11 +3787,8 @@ impl EntitiesV774Client {
         }
         if body != Body::Shown && !outline::leaves_out_body(entity, name) {
             mesh.push_outline_only(&self.quads, false, slot, tex_size);
-            // The wool of an invisible sheep has its part in the outline, the clothes of a stray,
-            // bogged or drowned have not (`1.21.11-shots-glow/18_hidden_layers`).
-            if let Some(wool) = mob_overlay_slot(index).filter(|_| name == "minecraft:sheep") {
-                mesh.push_outline_only(&self.quads, true, wool, tex_size);
-            }
+            // The clothes of a stray, bogged or drowned have no part in it
+            // (`1.21.11-shots-glow/18_hidden_layers`).
         }
         match body {
             Body::Shown if outline::leaves_out_body(entity, name) => {
@@ -4232,6 +4235,8 @@ mod tests {
     /// the armour textures.
     #[test]
     fn every_user_of_the_sheet_has_cells_of_its_own() {
+        use super::super::sheet::Area;
+        use super::super::sheet_pool::POOL_CELLS;
         use super::super::{banners, block_things, lids, maps};
         let run = |start: u16, len: usize| (start..start + len as u16).collect::<Vec<u16>>();
         let users = [
@@ -4262,10 +4267,7 @@ mod tests {
                 run(hanging::hanging_start(), hanging::CELLS.into()),
             ),
             ("banners", run(banners::banner_start(), banners::RING_SLOTS)),
-            (
-                "passive",
-                run(passive::region_start(), passive::REGION_SLOTS.into()),
-            ),
+            ("pool", run(Area::Pool.start(), POOL_CELLS.into())),
             ("maps", (maps::map_start()..maps::maps_end()).collect()),
             ("lids", run(lids::lid_start(), lids::CELLS)),
             (

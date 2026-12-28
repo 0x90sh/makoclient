@@ -6,6 +6,7 @@
 use mako_protocol::v774::metadata::EntityDataValue;
 
 use crate::entities::Entity;
+use crate::squid::{STROKES, Swim};
 
 const FOX_FLAGS: u8 = 18;
 const FOX_CREEPS: i8 = 4;
@@ -77,6 +78,7 @@ pub enum MoodKind {
     Guardian,
     Allay,
     Horse,
+    Squid,
 }
 
 impl MoodKind {
@@ -94,6 +96,7 @@ impl MoodKind {
             | "minecraft:skeleton_horse"
             | "minecraft:zombie_horse" => Self::Horse,
             "minecraft:guardian" | "minecraft:elder_guardian" => Self::Guardian,
+            "minecraft:squid" | "minecraft:glow_squid" => Self::Squid,
             _ => return None,
         })
     }
@@ -120,8 +123,9 @@ pub struct Moods {
     tail: Eased,
     tail_speed: f32,
     spikes: Eased,
-    /// A guardian out of the water flaps its tail and shakes its spikes.
+    /// A guardian out of the water flaps its tail and shakes its spikes, a squid lies down.
     dry: bool,
+    swim: Option<Box<Swim>>,
     noise: u32,
 }
 
@@ -152,6 +156,11 @@ pub struct Mood {
     /// How far a guardian's tail has swung, in radians, and its spikes stand out, 0 to 1.
     pub tail: f32,
     pub spikes: f32,
+    /// How far a squid spreads its arms, in radians, and how it lies in the water, in degrees.
+    pub arms: f32,
+    pub tilt: f32,
+    pub roll: f32,
+    pub yaw: f32,
 }
 
 impl Moods {
@@ -183,6 +192,7 @@ impl Moods {
             tail_speed: 0.0,
             spikes: Eased::default(),
             dry: false,
+            swim: (kind == MoodKind::Squid).then(|| Box::new(Swim::new(seed))),
             noise,
         }
     }
@@ -193,6 +203,11 @@ impl Moods {
             (MoodKind::Rabbit, HOP) => self.hop = Some(0),
             (MoodKind::Goat, GOAT_LOWERS) => self.lowers = true,
             (MoodKind::Goat, GOAT_LIFTS) => self.lowers = false,
+            (MoodKind::Squid, STROKES) => {
+                if let Some(swim) = &mut self.swim {
+                    swim.stroke();
+                }
+            }
             _ => {}
         }
     }
@@ -255,11 +270,18 @@ impl Moods {
                 self.tick_horse(flags & HORSE_REARS != 0, flags & HORSE_GRAZES != 0);
             }
             MoodKind::Guardian => self.tick_guardian(flag(GUARDIAN_MOVES)),
+            MoodKind::Squid => {
+                let wet = !self.dry;
+                if let Some(swim) = &mut self.swim {
+                    swim.tick(wet, entity.velocity, entity.yaw);
+                }
+            }
         }
     }
 
-    pub fn is_guardian(&self) -> bool {
-        self.kind == MoodKind::Guardian
+    /// Whether it moves in another way out of the water.
+    pub fn minds_water(&self) -> bool {
+        matches!(self.kind, MoodKind::Guardian | MoodKind::Squid)
     }
 
     pub fn set_dry(&mut self, dry: bool) {
@@ -310,7 +332,13 @@ impl Moods {
 
     /// `t` of the way from the last tick to the next.
     pub fn sample(&self, t: f32) -> Mood {
+        let swim = self.swim.as_ref().map(|swim| swim.at(t));
+        let swim = swim.unwrap_or_default();
         Mood {
+            arms: swim.arms,
+            tilt: swim.tilt,
+            roll: swim.roll,
+            yaw: swim.yaw,
             creep: self.creep.at(t),
             ask: self.ask.at(t),
             ram: self.ram.at(t),
