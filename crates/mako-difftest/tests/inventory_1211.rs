@@ -27,8 +27,8 @@ use mako_world_v774::ItemRegistry;
 use mako_world_v774::RegistryLookups;
 use mako_world_v774::lectern_ui;
 use mako_world_v774::machine_rules::{Machine, MachineRules};
-use mako_world_v774::menu_click::{Layout, OFFHAND_BUTTON, OUTSIDE};
-use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, build_click, hashed_slot};
+use mako_world_v774::menu_click::{Layout, MODE_CLONE, MODE_PICKUP, OFFHAND_BUTTON, OUTSIDE};
+use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, NO_SLOT, build_click, hashed_slot};
 use mako_world_v774::menus::{MOUNT_SLOTS, mount_menu};
 use mako_world_v774::merchant_ui::TradeList;
 use serde_json::Value;
@@ -178,6 +178,8 @@ struct Replay<'a> {
     lookups: &'a RegistryLookups,
     inventory: InventoryState,
     pointer: MenuPointer,
+    /// The middle or a side button that went down with a stack on the cursor.
+    extra_held: Option<i8>,
     trade_list: TradeList,
     /// The mob the scene puts the player on.
     mount: Option<String>,
@@ -247,10 +249,13 @@ impl Replay<'_> {
         Ok(())
     }
 
-    fn slot_id(slot: Option<i64>) -> Result<i16> {
-        Ok(match slot {
-            None => OUTSIDE,
-            Some(-1) => OUTSIDE,
+    /// What the pointer of a scene is on: a slot, a point of the bare panel or beside the window.
+    fn slot_id(ui: &Value, layout: Layout) -> Result<i16> {
+        Ok(match ui["slot"].as_i64() {
+            // A place where a slot would be that this window does not have is bare panel.
+            Some(slot) if usize::try_from(slot).is_ok_and(|slot| !layout.shows(slot)) => NO_SLOT,
+            None if ui["x"].as_f64().is_some_and(|x| x >= 0.0) => NO_SLOT,
+            None | Some(-1) => OUTSIDE,
             Some(slot) => i16::try_from(slot)?,
         })
     }
@@ -276,21 +281,25 @@ impl Replay<'_> {
             }
             return Ok(Vec::new());
         }
-        // The pointer lies where a slot would be that this window does not have. Keys go through: the
-        // recorder names their slot to the game without the pointer.
-        if ui["slot"]
-            .as_i64()
-            .and_then(|slot| usize::try_from(slot).ok())
-            .is_some_and(|slot| !layout.shows(slot))
-        {
-            return Ok(Vec::new());
-        }
         let mut ops: Vec<ClickOp> = Vec::new();
         let shift = ui["shift"].as_bool().unwrap_or(false);
         let button = i8::try_from(ui["button"].as_i64().unwrap_or(0))?;
         match ui["mouse"].as_str() {
+            Some("press") if button > 1 => {
+                self.extra_held = (!self.inventory.cursor.is_empty()).then_some(button);
+            }
+            Some("release") if button > 1 => {
+                if self.extra_held.take() == Some(button) {
+                    ops.push(ClickOp {
+                        slot: Self::slot_id(ui, layout)?,
+                        button,
+                        mode: if button == 2 { MODE_CLONE } else { MODE_PICKUP },
+                        drag: None,
+                    });
+                }
+            }
             Some("press") => {
-                let slot = Self::slot_id(ui["slot"].as_i64())?;
+                let slot = Self::slot_id(ui, layout)?;
                 ops = self.pointer.press(
                     &self.inventory,
                     layout,
@@ -301,11 +310,11 @@ impl Replay<'_> {
                 );
             }
             Some("drag") => {
-                let slot = Self::slot_id(ui["slot"].as_i64())?;
+                let slot = Self::slot_id(ui, layout)?;
                 self.pointer.drag(&self.inventory, self.items, layout, slot);
             }
             Some("release") => {
-                let slot = Self::slot_id(ui["slot"].as_i64())?;
+                let slot = Self::slot_id(ui, layout)?;
                 ops = self
                     .pointer
                     .release(&self.inventory, layout, slot, button, shift);
@@ -456,6 +465,7 @@ fn replay(
         lookups,
         inventory: initial_inventory(&scenario, ids, lookups)?,
         pointer: MenuPointer::new(),
+        extra_held: None,
         trade_list: TradeList::default(),
         mount: summoned(&scenario),
     };
@@ -528,10 +538,10 @@ fn summoned(scenario: &Value) -> Option<String> {
 }
 
 /// Every kind of click on every slot of a horse's, a donkey's and a llama's window (oracle run
-/// 52212888706).
+/// 52212888706), and on the bare panel of a donkey's (52301449752).
 #[test]
 fn clicks_in_the_window_of_a_mount_match_the_real_client() -> Result {
-    replay_set("1.21.11-mount-clicks", 3, &[])
+    replay_set("1.21.11-mount-clicks", 4, &[])
 }
 
 /// The off-hand key over every kind of slot. Only the player's own menu shows the off hand itself.
@@ -794,6 +804,7 @@ fn lectern_buttons_match_the_real_client() -> Result {
         lookups: &lookups,
         inventory: initial_inventory(&scenario, &ids, &lookups)?,
         pointer: MenuPointer::new(),
+        extra_held: None,
         trade_list: TradeList::default(),
         mount: None,
     };
