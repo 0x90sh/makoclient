@@ -12,6 +12,7 @@ pub mod dropped;
 pub mod entity_use;
 pub mod falling;
 pub mod hurt;
+pub mod instruments;
 pub mod interact;
 pub mod item_use;
 pub mod math;
@@ -70,7 +71,7 @@ pub use raycast::{
 };
 pub use shot::{Shot, ShotKind, ShotPose};
 pub use still_water::{floats, raycast_still_water};
-pub use support::{Spot, is_covered, is_full_of_water, is_solid, is_sturdy, is_wet};
+pub use support::{Spot, is_covered, is_full_of_water, is_solid, is_sturdy, is_tagged, is_wet};
 pub use vehicle::{
     Boat, BoatStatus, Glide, PLAYER_RIDING_OFFSET, boat_seat, boat_seat_position, clamp_to_boat,
     passenger_attachment, seat_offset, turn_with_boat,

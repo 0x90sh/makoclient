@@ -160,6 +160,8 @@ final class BlockPlaceProbe {
 		if (items.contains(Items.CHORUS_PLANT)) {
 			out.put("chorus", chorus());
 		}
+		out.put("mixes", mixes(items, all));
+		out.put("sides", sides(items, all));
 		log("done", codes.size());
 		out.put("codes", new ArrayList<>(codes.keySet()));
 
@@ -434,6 +436,82 @@ final class BlockPlaceProbe {
 			}
 		}
 		mc.level.setBlock(extra, air, 18);
+		return out;
+	}
+
+	/** A wall and a hanging carpet on stone with every mix of stone beside them and every state above. */
+	private Map<String, Object> mixes(List<Item> items, List<BlockState> all) {
+		Map<String, Object> out = new LinkedHashMap<>();
+		for (Item item : items) {
+			if (!List.of("cobblestone_wall", "pale_moss_carpet", "iron_bars").contains(name(item))) {
+				continue;
+			}
+			ItemStack stack = new ItemStack(item);
+			Map<String, String> lines = new LinkedHashMap<>();
+			for (int mask = 0; mask < 16; mask++) {
+				StringBuilder around = new StringBuilder();
+				surroundings("d", "stone");
+				for (int side = 0; side < 4; side++) {
+					if ((mask >> side & 1) != 0) {
+						scene[NAMES.indexOf("nswe".charAt(side))] = named("stone");
+						around.append("nswe".charAt(side));
+					}
+				}
+				look(0.0F, 60.0F);
+				int[] answers = new int[all.size()];
+				for (int i = 0; i < answers.length; i++) {
+					scene[NAMES.indexOf('u')] = all.get(i);
+					answers[i] = code(click(stack, Block.byItem(item), Direction.UP, 0.5, 0.0, 0.5));
+				}
+				lines.put(around.toString(), packed(answers));
+			}
+			out.put(name(item), lines);
+		}
+		log("mixes", out.size());
+		return out;
+	}
+
+	/** Chests and string beside each state of their own kind, on every side, from every direction. */
+	private Map<String, Object> sides(List<Item> items, List<BlockState> all) {
+		Map<String, Object> out = new LinkedHashMap<>();
+		for (Item item : items) {
+			String kind = name(item).endsWith("chest") ? "chest" : name(item).equals("string") ? "tripwire" : null;
+			if (kind == null) {
+				continue;
+			}
+			List<BlockState> others = new ArrayList<>();
+			List<Integer> ids = new ArrayList<>();
+			for (int i = 0; i < all.size(); i++) {
+				if (name(all.get(i).getBlock()).contains(kind)) {
+					others.add(all.get(i));
+					ids.add(i);
+				}
+			}
+			ItemStack stack = new ItemStack(item);
+			Map<String, Object> lines = new LinkedHashMap<>();
+			lines.put("states", ids);
+			for (Direction side : Direction.Plane.HORIZONTAL) {
+				for (int turn = 0; turn < 360; turn += 90) {
+					for (Direction face : Direction.values()) {
+						for (int sneak = 0; sneak < 2; sneak++) {
+							surroundings("d", "stone");
+							look(turn + 5.0F, 40.0F);
+							sneak(sneak == 1);
+							int[] answers = new int[others.size()];
+							for (int i = 0; i < answers.length; i++) {
+								scene[NAMES.indexOf(cellName(side))] = others.get(i);
+								answers[i] = code(click(stack, Block.byItem(item), face, 0.5, 0.5, 0.5));
+							}
+							sneak(false);
+							lines.put(side.getName() + " " + turn + " " + face.getName() + " " + sneak,
+									packed(answers));
+						}
+					}
+				}
+			}
+			out.put(name(item), lines);
+		}
+		log("sides", out.size());
 		return out;
 	}
 

@@ -252,6 +252,19 @@ fn shipped_tag(tag: &str) -> &'static [&'static str] {
 
 fn shipped_in_tag(tag: &str, block: &str) -> bool {
     match tag {
+        "wall_post_override" => {
+            matches!(
+                block,
+                "torch"
+                    | "soul_torch"
+                    | "redstone_torch"
+                    | "copper_torch"
+                    | "tripwire"
+                    | "cactus_flower"
+            ) || block.ends_with("_pressure_plate")
+                || block.ends_with("_banner")
+                || (block.ends_with("_sign") && !block.ends_with("_hanging_sign"))
+        }
         "terracotta" => block.ends_with("terracotta") && !block.contains("glazed"),
         "bamboo_plantable_on" => {
             matches!(
@@ -335,13 +348,7 @@ where
     }
 
     fn in_tag(&self, state: BlockState, tag: &str) -> bool {
-        match self.tags.and_then(|tags| tags.block_tag(tag)) {
-            Some(ids) => self
-                .registry
-                .block_protocol_id(state)
-                .is_some_and(|id| ids.contains(&id)),
-            None => shipped_in_tag(tag, self.name(state)),
-        }
+        is_tagged(self.registry, self.tags, state, tag)
     }
 
     fn face(&self, state: BlockState, face: Direction, support: Support) -> bool {
@@ -643,6 +650,21 @@ pub(crate) fn holds(
 ) -> bool {
     supports(registry, state, face, support)
         .unwrap_or_else(|| classify_block(registry, state).is_solid_support())
+}
+
+/// Whether the block is in a tag of the server, or of the game as it ships without one.
+pub fn is_tagged(
+    registry: &BlockRegistry,
+    tags: Option<&RegistryLookups>,
+    state: BlockState,
+    tag: &str,
+) -> bool {
+    match tags.and_then(|tags| tags.block_tag(tag)) {
+        Some(ids) => registry
+            .block_protocol_id(state)
+            .is_some_and(|id| ids.contains(&id)),
+        None => shipped_in_tag(tag, registry.short_name(state).unwrap_or("")),
+    }
 }
 
 /// Whether the block counts as solid, as signs and cakes ask.

@@ -1,12 +1,16 @@
 //! Blocks that take their state from the blocks around them as soon as they or their neighbour are
-//! placed: fences, panes, bars, walls, tripwire, pale moss carpets, note blocks and grass under
-//! snow (`placed_joins_1211.rs` and `placed_around_1211.rs`).
+//! placed: fences, panes, bars, walls and strings reach to what is beside them, pale moss carpets
+//! climb it, half a double chest is alone again, grass turns white under snow, and a note block takes
+//! the instrument of what is below or above it (`placed_joins_1211.rs` and `placed_around_1211.rs`,
+//! the real client's answers next to, over and under every block state).
 
-use mako_physics_v774::{Direction, classify_block, is_sturdy, push_block_boxes};
+use mako_physics_v774::collision::{classify_block, push_block_boxes};
+use mako_physics_v774::instruments::instrument_over;
+use mako_physics_v774::{Aabb, Direction, is_sturdy, is_tagged, outline};
 use mako_protocol::v774::play::BlockPos;
-use mako_world_v774::{BlockRegistry, BlockState};
+use mako_world_v774::position::outline_offset;
+use mako_world_v774::{AIR, BlockRegistry, BlockState, RegistryLookups};
 
-use super::around;
 use super::doubled::{is_chest, partner_of};
 use super::placement::{PlacementWorld, beside};
 
@@ -17,35 +21,38 @@ const SIDES: [(Direction, &str); 4] = [
     (Direction::West, "west"),
 ];
 
+/// What a block above has to cover, in sixteenths `[min x, max x, min z, max z]`: the arm of a wall
+/// under it is tall then, in the order of `SIDES`.
+const ARMS: [[i32; 4]; 4] = [[7, 9, 0, 9], [7, 16, 7, 9], [7, 9, 7, 16], [0, 9, 7, 9]];
+/// The same for the post of a straight wall.
+const POST: [i32; 4] = [7, 9, 7, 9];
+
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     WoodenFence,
     NetherBrickFence,
     Pane,
     Wall,
-    Tripwire,
-    Carpet,
-    NoteBlock,
-    Soil,
-    Chest,
+    String,
 }
 
 fn kind(name: &str) -> Option<Kind> {
-    Some(match name {
-        "nether_brick_fence" => Kind::NetherBrickFence,
-        "tripwire" => Kind::Tripwire,
-        "pale_moss_carpet" => Kind::Carpet,
-        "note_block" => Kind::NoteBlock,
-        "grass_block" | "podzol" | "mycelium" => Kind::Soil,
-        _ if is_chest(name) => Kind::Chest,
-        _ if name.ends_with("_fence") => Kind::WoodenFence,
-        _ if name.ends_with("glass_pane") || name.ends_with("_bars") => Kind::Pane,
-        _ if name.ends_with("_wall") => Kind::Wall,
-        _ => return None,
-    })
+    if name == "nether_brick_fence" {
+        Some(Kind::NetherBrickFence)
+    } else if name.ends_with("_fence") {
+        Some(Kind::WoodenFence)
+    } else if name.ends_with("glass_pane") || name.ends_with("_bars") {
+        Some(Kind::Pane)
+    } else if name.ends_with("_wall") {
+        Some(Kind::Wall)
+    } else if name == "tripwire" {
+        Some(Kind::String)
+    } else {
+        None
+    }
 }
 
-/// These do not take a fence, a pane or a wall although their sides are full.
+/// These do not take a fence or a pane although their sides are full.
 fn never_joins(name: &str) -> bool {
     matches!(
         name,
@@ -53,27 +60,28 @@ fn never_joins(name: &str) -> bool {
     ) || name.ends_with("shulker_box")
 }
 
-/// Whether a fence, pane or wall reaches to `other`, whose `face` looks at it.
+/// Whether a block of the kind `own` reaches to `other`, whose `face` looks at it.
 fn reaches(registry: &BlockRegistry, own: Kind, other: BlockState, face: Direction) -> bool {
     let Some(name) = registry.short_name(other) else {
         return false;
     };
-    let theirs = kind(name);
-    if theirs == Some(own) {
-        return true;
+    if own == Kind::String && name == "tripwire_hook" {
+        return SIDES
+            .iter()
+            .any(|(side, key)| *side == face && registry.property(other, "facing") == Some(key));
     }
-    match own {
-        Kind::Pane if theirs == Some(Kind::Wall) => return true,
-        Kind::Wall if theirs == Some(Kind::Pane) => return true,
-        Kind::WoodenFence | Kind::NetherBrickFence | Kind::Wall
-            if name.ends_with("_fence_gate") =>
-        {
-            let across = matches!(face, Direction::North | Direction::South);
-            return registry
-                .property(other, "facing")
-                .is_some_and(|facing| matches!(facing, "north" | "south") != across);
-        }
-        _ => {}
+    let alike = match own {
+        Kind::Pane | Kind::Wall => matches!(kind(name), Some(Kind::Pane | Kind::Wall)),
+        _ => kind(name) == Some(own),
+    };
+    if alike || own == Kind::String {
+        return alike;
+    }
+    if own != Kind::Pane && name.ends_with("_fence_gate") {
+        let across = matches!(face, Direction::North | Direction::South);
+        return registry
+            .property(other, "facing")
+            .is_some_and(|facing| matches!(facing, "north" | "south") != across);
     }
     !never_joins(name) && is_sturdy(registry, other, face)
 }
@@ -105,249 +113,307 @@ fn climbed(registry: &BlockRegistry, other: BlockState, face: Direction) -> bool
     })
 }
 
-/// Whether tripwire reaches to `other` on its side `side`.
-fn strung(registry: &BlockRegistry, other: BlockState, side: Direction) -> bool {
-    match registry.short_name(other) {
-        Some("tripwire") => true,
-        Some("tripwire_hook") => {
-            registry.property(other, "facing") == Some(toward(side.opposite()))
+/// The pale moss carpet `state` at `at` with the sides it climbs; a side that is tall already stays.
+fn carpet(
+    registry: &BlockRegistry,
+    world: &mut dyn PlacementWorld,
+    cells: &[(BlockPos, BlockState)],
+    (at, state): (BlockPos, BlockState),
+) -> BlockState {
+    let mut out = state;
+    for (side, key) in SIDES {
+        let held = known(world, cells, beside(at, side))
+            .is_some_and(|other| climbed(registry, other, side.opposite()));
+        let value = match (held, registry.property(state, key)) {
+            (false, _) => "none",
+            (true, Some("tall")) => "tall",
+            (true, _) => "low",
+        };
+        out = registry.with_property(out, key, value).unwrap_or(out);
+    }
+    out
+}
+
+/// The chest `state` after `placed` came to its `side`. A half of a double chest is alone once
+/// another block stands where its partner did. Beside a chest of its own kind it stays a half
+/// (`chest_east`; `between`, case 132 of `1.21.11-double-chests`).
+fn chest(
+    registry: &BlockRegistry,
+    state: BlockState,
+    placed: BlockState,
+    side: Direction,
+) -> BlockState {
+    let toward = SIDES.iter().find(|(s, _)| *s == side).map(|(_, key)| *key);
+    let gone = toward.is_some() && partner_of(registry, state) == toward;
+    if !gone || registry.short_name(placed) == registry.short_name(state) {
+        return state;
+    }
+    registry
+        .with_property(state, "type", "single")
+        .unwrap_or(state)
+}
+
+/// The boxes of the block above a wall that reach down to it: the ones to bump into, and the
+/// outline, which knows the feet of a bed. Only what both cover counts. A dripstone stands beside the
+/// middle of its cell, another way in each column (`above|sw|` in the recording).
+struct Lid {
+    solid: Vec<Aabb>,
+    outline: &'static [[f64; 6]],
+    corner: [f64; 2],
+    shift: [f64; 2],
+}
+
+impl Lid {
+    fn of(registry: &BlockRegistry, above: BlockState, at: BlockPos) -> Self {
+        let mut solid = Vec::new();
+        push_block_boxes(classify_block(registry, above), at.x, 0, at.z, &mut solid);
+        solid.retain(|b| b.min_y <= 0.0);
+        let outline = outline::of_state(registry, above).map_or(&[][..], outline::boxes);
+        let name = registry.short_name(above).unwrap_or_default();
+        let [x, _, z] = outline_offset(name, at.x, at.z);
+        Self {
+            solid,
+            outline,
+            corner: [f64::from(at.x), f64::from(at.z)],
+            shift: [x, z],
         }
-        _ => false,
-    }
-}
-
-fn toward(side: Direction) -> &'static str {
-    SIDES
-        .iter()
-        .find(|(direction, _)| *direction == side)
-        .map_or("north", |(_, name)| name)
-}
-
-fn head_instrument(name: &str) -> Option<&'static str> {
-    Some(match name {
-        "skeleton_skull" => "skeleton",
-        "wither_skeleton_skull" => "wither_skeleton",
-        "zombie_head" => "zombie",
-        "player_head" => "custom_head",
-        "creeper_head" => "creeper",
-        "dragon_head" => "dragon",
-        "piglin_head" => "piglin",
-        _ => return None,
-    })
-}
-
-struct Around<'a> {
-    registry: &'a BlockRegistry,
-    world: &'a mut dyn PlacementWorld,
-    cells: &'a [(BlockPos, BlockState)],
-}
-
-impl Around<'_> {
-    /// The block at `at` with the placed cells in it.
-    fn block(&mut self, at: BlockPos) -> Option<BlockState> {
-        self.cells
-            .iter()
-            .find(|(cell, _)| *cell == at)
-            .map(|&(_, state)| state)
-            .or_else(|| self.world.block(at.x, at.y, at.z))
     }
 
-    fn set(&self, state: BlockState, key: &str, value: &str) -> BlockState {
-        self.registry
-            .with_property(state, key, value)
-            .unwrap_or(state)
-    }
-
-    /// The heights of a wall's arms and whether its post stands, for the arms it has.
-    fn wall(&mut self, at: BlockPos, state: BlockState, arms: [bool; 4]) -> BlockState {
-        let above = self.block(beside(at, Direction::Up));
-        let cover = above.map_or(0, around::wall_cover);
-        let tall: [bool; 4] = std::array::from_fn(|i| arms[i] && cover & (1 << i) != 0);
-        let mut state = state;
-        for (i, (_, key)) in SIDES.into_iter().enumerate() {
-            let value = match (arms[i], tall[i]) {
-                (false, _) => "none",
-                (true, false) => "low",
-                (true, true) => "tall",
-            };
-            state = self.set(state, key, value);
-        }
-        let [north, east, south, west] = arms;
-        let post = cover & around::POST_ALWAYS != 0
-            || arms == [false; 4]
-            || north != south
-            || east != west
-            || (!(tall[0] && tall[2] || tall[1] && tall[3]) && cover & around::POST_OVER != 0);
-        self.set(state, "up", if post { "true" } else { "false" })
-    }
-
-    fn arms(&self, state: BlockState) -> [bool; 4] {
-        std::array::from_fn(|i| {
-            self.registry
-                .property(state, SIDES[i].1)
-                .is_some_and(|value| value != "none")
+    fn covers(&self, [min_x, max_x, min_z, max_z]: [i32; 4]) -> bool {
+        let middle = |at: i32| (f64::from(at) + 0.5) / 16.0;
+        let solid = |x: f64, z: f64| {
+            let (x, z) = (x + self.corner[0], z + self.corner[1]);
+            let mut boxes = self.solid.iter();
+            boxes.any(|b| b.min_x < x && x < b.max_x && b.min_z < z && z < b.max_z)
+        };
+        let outlined = |x: f64, z: f64| {
+            let (x, z) = (x - self.shift[0], z - self.shift[1]);
+            let mut boxes = self.outline.iter();
+            boxes.any(|b| b[1] <= 0.0 && b[0] < x && x < b[3] && b[2] < z && z < b[5])
+        };
+        (min_x..max_x).all(|x| {
+            (min_z..max_z).all(|z| {
+                let (x, z) = (middle(x), middle(z));
+                solid(x, z) && outlined(x, z)
+            })
         })
     }
+}
 
-    fn note(&mut self, at: BlockPos, state: BlockState) -> BlockState {
-        let head = self
-            .block(beside(at, Direction::Up))
-            .and_then(|above| self.registry.short_name(above))
-            .and_then(head_instrument);
-        let instrument = head.unwrap_or_else(|| {
-            let below = self.block(beside(at, Direction::Down));
-            below.map_or("harp", around::instrument)
-        });
-        self.set(state, "instrument", instrument)
+/// The wall `state` that reaches to `joined` under `above`.
+fn wall(
+    registry: &BlockRegistry,
+    tags: Option<&RegistryLookups>,
+    (at, state): (BlockPos, BlockState),
+    joined: [bool; 4],
+    above: BlockState,
+) -> BlockState {
+    let lid = Lid::of(registry, above, at);
+    let mut tall = [false; 4];
+    for (index, arm) in ARMS.into_iter().enumerate() {
+        tall[index] = joined[index] && lid.covers(arm);
     }
-
-    fn soil(&mut self, at: BlockPos, state: BlockState) -> BlockState {
-        let above = self.block(beside(at, Direction::Up));
-        let snowy = above
-            .and_then(|above| self.registry.short_name(above))
-            .is_some_and(|name| matches!(name, "snow" | "snow_block" | "powder_snow"));
-        self.set(state, "snowy", if snowy { "true" } else { "false" })
-    }
-
-    fn carpet(&mut self, at: BlockPos, state: BlockState) -> BlockState {
-        let mut out = state;
-        for (side, key) in SIDES {
-            let held = self
-                .block(beside(at, side))
-                .is_some_and(|other| climbed(self.registry, other, side.opposite()));
-            let value = match (held, self.registry.property(state, key)) {
-                (false, _) => "none",
-                (true, Some("tall")) => "tall",
-                (true, _) => "low",
-            };
-            out = self.set(out, key, value);
-        }
-        out
-    }
-
-    /// The placed `state` at `at`, with what its neighbours give it.
-    fn placed(&mut self, at: BlockPos, state: BlockState) -> BlockState {
-        let Some(own) = self.registry.short_name(state).and_then(kind) else {
-            return state;
+    let [north, east, south, west] = joined;
+    let straight = north == south && east == west && (north || east);
+    let under_post = registry.property(above, "up") == Some("true")
+        && registry.short_name(above).and_then(kind) == Some(Kind::Wall);
+    let up = if !straight || under_post {
+        true
+    } else if (tall[0] && tall[2]) || (tall[1] && tall[3]) {
+        false
+    } else {
+        tall[0] != tall[2]
+            || tall[1] != tall[3]
+            || is_tagged(registry, tags, above, "wall_post_override")
+            || lid.covers(POST)
+    };
+    let mut state = state;
+    for (index, (_, key)) in SIDES.into_iter().enumerate() {
+        let value = match (joined[index], tall[index]) {
+            (false, _) => "none",
+            (true, false) => "low",
+            (true, true) => "tall",
         };
-        match own {
-            Kind::NoteBlock => return self.note(at, state),
-            Kind::Soil => return self.soil(at, state),
-            Kind::Carpet => return self.carpet(at, state),
-            Kind::Chest => return state,
-            _ => {}
-        }
-        let mut joined = [false; 4];
-        let mut out = state;
-        for (i, (side, key)) in SIDES.into_iter().enumerate() {
-            let Some(other) = self.block(beside(at, side)) else {
-                continue;
-            };
-            joined[i] = if own == Kind::Tripwire {
-                strung(self.registry, other, side)
-            } else {
-                reaches(self.registry, own, other, side.opposite())
-            };
-            if own != Kind::Wall {
-                out = self.set(out, key, if joined[i] { "true" } else { "false" });
-            }
-        }
-        if own == Kind::Wall {
-            out = self.wall(at, out, joined);
-        }
-        out
+        state = registry.with_property(state, key, value).unwrap_or(state);
     }
+    let up = if up { "true" } else { "false" };
+    registry.with_property(state, "up", up).unwrap_or(state)
+}
 
-    /// What `state` at `at` turns into because the block on its side `from` was placed.
-    fn beside_placed(&mut self, at: BlockPos, state: BlockState, from: Direction) -> BlockState {
-        let Some(own) = self.registry.short_name(state).and_then(kind) else {
-            return state;
-        };
-        let flat = SIDES.iter().position(|(side, _)| *side == from);
-        let Some(placed) = self.block(beside(at, from)) else {
-            return state;
-        };
-        match (own, flat) {
-            (Kind::NoteBlock, None) => self.note(at, state),
-            (Kind::Soil, None) if from == Direction::Up => self.soil(at, state),
-            (Kind::Carpet, None)
-                if from == Direction::Down
-                    && self.registry.property(state, "bottom") == Some("true") =>
-            {
-                self.carpet(at, state)
-            }
-            // A half of a double chest is alone once another block stands where its partner did.
-            // Beside a chest of its own kind it stays a half (`chest_east`; `between`, case 132 of
-            // `1.21.11-double-chests`).
-            (Kind::Chest, Some(_))
-                if partner_of(self.registry, state) == Some(toward(from))
-                    && self.registry.short_name(placed) != self.registry.short_name(state) =>
-            {
-                self.set(state, "type", "single")
-            }
-            (Kind::Wall, None) if from == Direction::Up => {
-                let arms = self.arms(state);
-                self.wall(at, state, arms)
-            }
-            (Kind::Wall, Some(i)) => {
-                let mut arms = self.arms(state);
-                arms[i] = reaches(self.registry, own, placed, from.opposite());
-                self.wall(at, state, arms)
-            }
-            (Kind::Tripwire, Some(i)) => {
-                let joined = strung(self.registry, placed, from);
-                self.set(state, SIDES[i].1, if joined { "true" } else { "false" })
-            }
-            (Kind::WoodenFence | Kind::NetherBrickFence | Kind::Pane, Some(i)) => {
-                let joined = reaches(self.registry, own, placed, from.opposite());
-                self.set(state, SIDES[i].1, if joined { "true" } else { "false" })
-            }
-            _ => state,
-        }
+fn is_joined(registry: &BlockRegistry, state: BlockState, key: &str) -> bool {
+    registry
+        .property(state, key)
+        .is_some_and(|value| !matches!(value, "false" | "none"))
+}
+
+/// What a note block plays: a head on it speaks for itself, else the block below decides.
+fn instrument(registry: &BlockRegistry, below: BlockState, above: BlockState) -> &'static str {
+    match registry.short_name(above) {
+        Some("skeleton_skull") => "skeleton",
+        Some("wither_skeleton_skull") => "wither_skeleton",
+        Some("zombie_head") => "zombie",
+        Some("player_head") => "custom_head",
+        Some("creeper_head") => "creeper",
+        Some("dragon_head") => "dragon",
+        Some("piglin_head") => "piglin",
+        _ => instrument_over(registry.short_name(below).unwrap_or_default()),
     }
 }
 
-const NEIGHBOURS: [Direction; 6] = [
-    Direction::North,
-    Direction::East,
-    Direction::South,
-    Direction::West,
-    Direction::Down,
-    Direction::Up,
-];
+/// The block at `at`, as it is after the changes in `cells`.
+fn known(
+    world: &mut dyn PlacementWorld,
+    cells: &[(BlockPos, BlockState)],
+    at: BlockPos,
+) -> Option<BlockState> {
+    cells
+        .iter()
+        .find(|(cell, _)| *cell == at)
+        .map(|(_, state)| *state)
+        .or_else(|| world.block(at.x, at.y, at.z))
+}
 
-/// Joins the placed cells to their neighbours and the neighbours to them.
+/// `state` at `at` after the blocks at `sides` changed: its arms reach to them. The block above
+/// shapes a wall in any case, and makes grass white.
+fn updated(
+    registry: &BlockRegistry,
+    tags: Option<&RegistryLookups>,
+    world: &mut dyn PlacementWorld,
+    cells: &[(BlockPos, BlockState)],
+    (at, state): (BlockPos, BlockState),
+    sides: &[Direction],
+) -> BlockState {
+    let name = registry.short_name(state);
+    if name == Some("pale_moss_carpet") {
+        let changes = match sides {
+            [Direction::Down] => registry.property(state, "bottom") == Some("true"),
+            [_] => false,
+            _ => true,
+        };
+        if changes {
+            return carpet(registry, world, cells, (at, state));
+        }
+        return state;
+    }
+    if name.is_some_and(is_chest) {
+        return match sides {
+            &[side] => known(world, cells, beside(at, side))
+                .map_or(state, |placed| chest(registry, state, placed, side)),
+            _ => state,
+        };
+    }
+    if sides == [Direction::Down] && !matches!(name, Some("note_block" | "pointed_dripstone")) {
+        return state;
+    }
+    let above = known(world, cells, beside(at, Direction::Up)).unwrap_or(AIR);
+    if registry.property(state, "snowy").is_some() {
+        let white = matches!(
+            registry.short_name(above),
+            Some("snow" | "snow_block" | "powder_snow")
+        );
+        let value = if white { "true" } else { "false" };
+        return registry
+            .with_property(state, "snowy", value)
+            .unwrap_or(state);
+    }
+    if name == Some("note_block") {
+        if !sides.contains(&Direction::Down) && !sides.contains(&Direction::Up) {
+            return state;
+        }
+        let below = known(world, cells, beside(at, Direction::Down)).unwrap_or(AIR);
+        return registry
+            .with_property(state, "instrument", instrument(registry, below, above))
+            .unwrap_or(state);
+    }
+    // A hanging dripstone ends where something else is put under it.
+    if name == Some("pointed_dripstone")
+        && sides == [Direction::Down]
+        && registry.property(state, "vertical_direction") == Some("down")
+        && known(world, cells, beside(at, Direction::Down))
+            .is_some_and(|below| registry.short_name(below) != name)
+    {
+        return registry
+            .with_property(state, "thickness", "tip")
+            .unwrap_or(state);
+    }
+    let Some(own) = name.and_then(kind) else {
+        return state;
+    };
+    let mut joined = SIDES.map(|(_, key)| is_joined(registry, state, key));
+    for (index, (side, _)) in SIDES.into_iter().enumerate() {
+        if sides.contains(&side)
+            && let Some(other) = known(world, cells, beside(at, side))
+        {
+            joined[index] = reaches(registry, own, other, side.opposite());
+        }
+    }
+    if own == Kind::Wall {
+        return wall(registry, tags, (at, state), joined, above);
+    }
+    let mut state = state;
+    for (index, (_, key)) in SIDES.into_iter().enumerate() {
+        let value = if joined[index] { "true" } else { "false" };
+        state = registry.with_property(state, key, value).unwrap_or(state);
+    }
+    state
+}
+
+/// Joins the placed cells to their neighbours and the neighbours to them. What changes shapes the
+/// block below it in turn; of those above it only note blocks and dripstones look down.
 pub(super) fn join(
     registry: &BlockRegistry,
+    tags: Option<&RegistryLookups>,
     world: &mut dyn PlacementWorld,
     cells: &mut Vec<(BlockPos, BlockState)>,
 ) {
-    for index in 0..cells.len() {
-        let (at, state) = cells[index];
-        let state = Around {
-            registry,
-            world,
-            cells,
-        }
-        .placed(at, state);
-        cells[index].1 = state;
-        for side in NEIGHBOURS {
-            let there = beside(at, side);
-            if cells.iter().any(|(cell, _)| *cell == there) {
-                continue;
-            }
-            let Some(other) = world.block(there.x, there.y, there.z) else {
-                continue;
-            };
-            let changed = Around {
-                registry,
-                world,
-                cells,
-            }
-            .beside_placed(there, other, side.opposite());
-            if changed != other {
-                cells.push((there, changed));
+    const ALL: [Direction; 6] = [
+        Direction::Up,
+        Direction::North,
+        Direction::East,
+        Direction::South,
+        Direction::West,
+        Direction::Down,
+    ];
+    let placed = cells.len();
+    let mut index = 0;
+    while index < cells.len() {
+        let cell = cells[index];
+        if index < placed {
+            change(registry, tags, world, cells, (cell.0, Direction::Up));
+            cells[index].1 = updated(registry, tags, world, cells, cell, &ALL);
+            for (side, _) in SIDES {
+                change(registry, tags, world, cells, (cell.0, side));
             }
         }
+        change(registry, tags, world, cells, (cell.0, Direction::Down));
+        index += 1;
+    }
+}
+
+/// Lets the block at the `side` of `at` answer to the one there.
+fn change(
+    registry: &BlockRegistry,
+    tags: Option<&RegistryLookups>,
+    world: &mut dyn PlacementWorld,
+    cells: &mut Vec<(BlockPos, BlockState)>,
+    (at, side): (BlockPos, Direction),
+) {
+    let there = beside(at, side);
+    if cells.iter().any(|(cell, _)| *cell == there) {
+        return;
+    }
+    let Some(other) = world.block(there.x, there.y, there.z) else {
+        return;
+    };
+    let changed = updated(
+        registry,
+        tags,
+        world,
+        cells,
+        (there, other),
+        &[side.opposite()],
+    );
+    if changed != other {
+        cells.push((there, changed));
     }
 }

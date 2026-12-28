@@ -15,7 +15,6 @@ TABLE = ROOT / "crates/mako-integrated-server/src/v774/around.txt"
 RECORD = ROOT / "crates/mako-difftest/traces/1.21.11-block-place-around/answers.txt"
 
 DIRECTIONS = ("down", "up", "north", "south", "west", "east")
-SIDES = ("north", "east", "south", "west")
 HANDLED = re.compile(r"(_wall|^tripwire|^pale_moss_carpet|^note_block|^grass_block|^podzol|^mycelium|chest)(\[|$)")
 
 
@@ -43,35 +42,11 @@ def ranges(ids):
     return ",".join(str(a) if a == b else f"{a}-{b}" for a, b in out)
 
 
-def target(code):
-    found = re.search(r" t:\*?\[([^\]]*)\]", code)
-    return dict(pair.split("=") for pair in found.group(1).split(",")) if found else {}
-
-
 def table(record):
     states, codes = record["states"], record["codes"]
     count = len(states)
     sweeps = {name: [codes[c] for c in answers(line, count)] for name, line in record["sweeps"].items()}
     lines = []
-
-    walls = {}
-    for i in range(count):
-        line, all_four = target(sweeps["wall_under_ns"][i]), target(sweeps["wall_under_nsew"][i])
-        cover = [all_four[side] == "tall" for side in SIDES]
-        pair = (cover[0] and cover[2]) or (cover[1] and cover[3])
-        bits = sum(1 << at for at, covered in enumerate(cover) if covered)
-        bits |= (pair and all_four["up"] == "true") << 4
-        bits |= (pair or line["up"] == "true") << 5
-        if bits:
-            walls.setdefault(bits, []).append(i)
-    lines += [f"wall {bits} {ranges(ids)}" for bits, ids in sorted(walls.items())]
-
-    notes = {}
-    for i, code in enumerate(sweeps["note_block_below"]):
-        instrument = target(code)["instrument"]
-        if instrument != "harp":
-            notes.setdefault(instrument, []).append(i)
-    lines += [f"note {instrument} {ranges(ids)}" for instrument, ids in sorted(notes.items())]
 
     def lit(name):
         return {i for i, code in enumerate(sweeps[name]) if " t:*[lit=true]" in code}

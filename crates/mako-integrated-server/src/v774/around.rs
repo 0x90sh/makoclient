@@ -8,15 +8,8 @@ use mako_world_v774::BlockState;
 
 const TABLE: &str = include_str!("around.txt");
 
-/// Which columns of a wall below the state covers: north, east, south and west in the low bits.
-pub(super) const POST_ALWAYS: u8 = 1 << 4;
-/// The post stands unless two opposite arms are tall.
-pub(super) const POST_OVER: u8 = 1 << 5;
-
 #[derive(Default)]
 struct Table {
-    wall: HashMap<BlockState, u8>,
-    note: HashMap<BlockState, &'static str>,
     weak: HashMap<BlockState, u8>,
     strong: HashMap<BlockState, u8>,
     conductor: HashMap<BlockState, u8>,
@@ -41,29 +34,15 @@ fn table() -> &'static Table {
                 for state in first..=last {
                     let bits = value.parse().unwrap_or(0);
                     match kind {
-                        "wall" => table.wall.insert(state, bits),
                         "weak" => table.weak.insert(state, bits),
                         "strong" => table.strong.insert(state, bits),
-                        "conductor" => table.conductor.insert(state, bits),
-                        _ => {
-                            table.note.insert(state, value);
-                            None
-                        }
+                        _ => table.conductor.insert(state, bits),
                     };
                 }
             }
         }
         table
     })
-}
-
-pub(super) fn wall_cover(above: BlockState) -> u8 {
-    table().wall.get(&above).copied().unwrap_or(0)
-}
-
-/// The instrument of a note block on top of `below`.
-pub(super) fn instrument(below: BlockState) -> &'static str {
-    table().note.get(&below).copied().unwrap_or("harp")
 }
 
 /// The sides, as bits of the direction from the powered block to `state`, on which it powers.
