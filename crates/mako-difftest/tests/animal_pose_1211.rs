@@ -9,7 +9,8 @@ use std::path::Path;
 
 use glam::{DMat4, DVec3, EulerRot, Mat4, Quat, Vec3};
 use mako_render::v774::{
-    GuardianPose, Look, MAX_PARTS, MobPose, PandaLook, mob_model, passive_model,
+    AxolotlLook, GuardianPose, Look, MAX_PARTS, MobPose, PandaLook, mob_model, passive_model,
+    phantom_beat,
 };
 use serde_json::Value;
 
@@ -115,6 +116,12 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                 swim_in_water: flag("isInWater"),
                 holding: [flag("isHoldingItem"); 2],
                 nose_rate: (number_of("entityId") % 10.0) * 0.01,
+                beat: if kind == "minecraft:phantom" {
+                    let id = frame["id"].as_i64().ok_or("id")?;
+                    phantom_beat(i32::try_from(id)?, number(&state["ageInTicks"])?)
+                } else {
+                    0.0
+                },
                 ..MobPose::default()
             };
             let look = Look {
@@ -179,6 +186,12 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                     eats: flag("isEating"),
                     sulks: flag("isUnhappy"),
                 },
+                axolotl: AxolotlLook {
+                    dead: number_of("playingDeadFactor"),
+                    water: number_of("inWaterFactor"),
+                    ground: number_of("onGroundFactor"),
+                    moving: number_of("movingFactor"),
+                },
                 wags: flag("animateTail"),
                 dash: camel.then(|| dashes(frame)).transpose()?.flatten(),
                 tired: number_of("jumpCooldown") / 55.0,
@@ -203,9 +216,10 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                 * Mat4::from_translation(Vec3::new(0.0, -24.016, 0.0));
             let names = frame["parts"].as_object().ok_or("parts")?;
             for (part, ours) in ours.into_iter().zip(&mats) {
-                // Our boxes of a golem's and a witch's head are parts of their own.
+                // Our boxes of a golem's and a witch's head are parts of their own, and an iron golem's waist.
                 let split = match kind {
                     "minecraft:copper_golem" => matches!(part, "nose" | "rod" | "ball"),
+                    "minecraft:iron_golem" => part == "waist",
                     "minecraft:witch" => part.starts_with("hat_"),
                     _ => false,
                 };
@@ -392,6 +406,14 @@ fn horses_rear_and_graze_like_the_real_ones() -> Result {
     check_kinds("1.21.11-model-horses/rearing.json", |_| true)
 }
 
+/// Recorded in oracle run 52117287179, the phantom turning and tilting with its look.
+#[test]
+fn a_phantom_beats_its_wings_and_tilts_like_the_real_one() -> Result {
+    check_kinds("1.21.11-model-mobs/a3_big.json", |kind| {
+        kind == "minecraft:phantom"
+    })
+}
+
 #[test]
 fn animals_sit_and_sleep_like_the_real_ones() -> Result {
     check("02_sit.json")
@@ -421,6 +443,13 @@ fn animals_creep_hop_ram_and_lie_like_the_real_ones() -> Result {
 #[test]
 fn pandas_sheep_and_chickens_move_like_the_real_ones() -> Result {
     check("07_pandas_sheep_chickens.json")
+}
+
+/// An axolotl that lies, crawls, hovers, swims, plays dead or is on the way from one to another; an iron
+/// golem that walks and stops.
+#[test]
+fn axolotls_and_iron_golems_move_like_the_real_ones() -> Result {
+    check("08_axolotls_golems.json")
 }
 
 /// A camel and a camel husk that dash under a rider, until their heads are up again.

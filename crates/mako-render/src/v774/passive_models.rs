@@ -12,6 +12,7 @@ use std::sync::LazyLock;
 use glam::{Mat4, Vec3};
 
 use super::animal_poses::{self, Act, Rig};
+use super::axolotl::AxolotlLook;
 use super::by_name::ByName;
 use super::ghast_nautilus::NautilusPart;
 use super::mob_models::{Baby, MobPose, MobQuad, baby_matrices, joint_matrix, push_cube};
@@ -199,6 +200,7 @@ pub struct Look {
     pub tilt: f32,
     pub roll: f32,
     pub panda: PandaLook,
+    pub axolotl: AxolotlLook,
     /// How far a stuck fox has paddled, in radians.
     pub paddle: f32,
     /// How far a fox has crept down (0 to 3 pixels) and tilts its head (0 to 1).
@@ -267,6 +269,7 @@ impl Default for Look {
             tilt: 0.0,
             roll: 0.0,
             panda: PandaLook::default(),
+            axolotl: AxolotlLook::default(),
             body_colour: 0,
             pattern_colour: 0,
             body_item: 0,
