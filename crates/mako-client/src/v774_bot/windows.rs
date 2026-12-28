@@ -681,6 +681,7 @@ mod tests {
                     button: frame.button,
                     shift: frame.shift,
                 };
+                let mut asked = false;
                 for action in &frame.window {
                     let held = self.world.inventory.cursor.clone();
                     self.windows.act(*action, &mut self.world, &hands)?;
@@ -693,13 +694,13 @@ mod tests {
                         self.world.inventory.cursor = Slot::empty();
                         self.world.inventory.insert_stack(held, &self.items);
                     }
-                    let asked = sent
+                    asked |= sent
                         .iter()
                         .any(|packet| matches!(packet, WindowPacket::Ask(_)));
                     self.sent.extend(sent);
-                    if let Some(mount) = self.mount.filter(|_| asked) {
-                        self.open_mount(mount);
-                    }
+                }
+                if let Some(mount) = self.mount.filter(|_| asked) {
+                    self.open_mount(mount);
                 }
                 if frame.right_click && !self.windows.is_open() {
                     self.open_chest();
