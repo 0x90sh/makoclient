@@ -354,6 +354,8 @@ pub struct Assets {
     /// The language `language` is in.
     locale: String,
     entity_textures: Vec<SheetCell>,
+    /// The cells of the entity sheet that the packs have a finer texture for.
+    fine_cells: Vec<(u16, entities::fine_cells::FineCell)>,
     /// The eighteen default skins (index, 64x64 image) for the tab list's faces.
     default_faces: Vec<(usize, mako_assets::Image)>,
     particle_sheet: mako_assets::Image,
@@ -2175,6 +2177,17 @@ fn load_pictures(
     parts: Parts<'_>,
 ) -> Result<Assets> {
     let (mut entity_textures, default_faces) = load_entity_textures(&mut jar);
+    let mut fine_cells = Vec::new();
+    if !packs.is_empty() {
+        for (slot, path, size, _) in sheet_textures() {
+            let packed = entities::fine_cells::packed_texture(&mut jar, &path, size);
+            let Some((image, fine)) = packed else {
+                continue;
+            };
+            entity_textures.push((slot, size, image.rgba));
+            fine_cells.extend(fine.map(|fine| (slot, fine)));
+        }
+    }
     let glint = jar.glint_texture_v774();
     if let Some(image) = &glint {
         // The item glint and, right of it in the same cell, the armour one.
@@ -2314,6 +2327,7 @@ fn load_pictures(
         language,
         locale: "en_us".into(),
         entity_textures,
+        fine_cells,
         default_faces,
         particle_sheet,
         glint,
@@ -3056,6 +3070,10 @@ impl Game {
             &self.assets.shadow,
         ) {
             log::warn!("the ground shadow texture was rejected");
+        }
+        self.entities.forget_fine_cells();
+        for (slot, fine) in &self.assets.fine_cells {
+            self.entities.set_fine_cell(*slot, Some(fine.clone()));
         }
         for (slot, tex_size, rgba) in &self.assets.entity_textures {
             if !renderer.write_entity_v774_texture(*slot, *tex_size, rgba) {
@@ -6632,12 +6650,15 @@ impl Game {
                 f64::from(self.render_distance) * 16.0 + 16.0,
                 &mut |path| files.read(path),
             );
+            let mesh = gfx.renderer.entities_v774_mut();
+            self.entities.note_fine_cells(mesh.used_fine_cells());
             self.entities.prepare_passive(
                 &self.world,
                 [eye.x, eye.y, eye.z],
                 f64::from(self.render_distance) * 16.0 + 16.0,
                 &mut |path| files.packed(|jar| jar.read(path).ok()),
             );
+            mesh.set_fine_cells(self.entities.fine_cells());
             self.entities.set_lighting(gfx.renderer.world().lighting());
             self.entities
                 .set_scale_attribute(self.local.scale_attribute_id());
@@ -12334,6 +12355,7 @@ mod second_game_tests {
             language: Lang::from([("key".into(), "English".into())]),
             locale: "en_us".into(),
             entity_textures: Vec::new(),
+            fine_cells: Vec::new(),
             default_faces: Vec::new(),
             particle_sheet: picture(1),
             glint: None,

@@ -352,6 +352,15 @@ fn default_dir(env: &impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
 }
 
 impl VersionJar {
+    /// Leaves the jar as the game ships it until [`Self::put_packs`].
+    pub fn take_packs(&mut self) -> Vec<ResourcePack> {
+        std::mem::take(&mut self.packs)
+    }
+
+    pub fn put_packs(&mut self, packs: Vec<ResourcePack>) {
+        self.packs = packs;
+    }
+
     pub fn with_packs(mut self, packs: Vec<ResourcePack>) -> Self {
         self.packs = packs;
         self
