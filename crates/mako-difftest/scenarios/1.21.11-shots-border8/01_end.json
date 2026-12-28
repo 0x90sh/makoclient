@@ -1,0 +1,227 @@
+{
+ "name": "01_end",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+  "worldborder center 0 0",
+  "worldborder set 59999968",
+  "worldborder warning distance 5",
+  "worldborder warning time 15",
+  "worldborder damage amount 0.2"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 45.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -12
+   ],
+   "to": [
+    12,
+    3,
+    12
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    -12
+   ],
+   "to": [
+    -12,
+    30,
+    12
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    12
+   ],
+   "to": [
+    12,
+    30,
+    12
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "worldborder damage amount 0",
+    "worldborder warning distance 0",
+    "worldborder warning time 0",
+    "worldborder set 59999968"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "worldborder damage amount 0",
+    "worldborder warning distance 0",
+    "worldborder warning time 0",
+    "worldborder warning time 1000000",
+    "worldborder center -465 0",
+    "worldborder set 1040",
+    "worldborder set 940 400t"
+   ]
+  },
+  {
+   "tick": 570,
+   "commands": [
+    "worldborder damage amount 0",
+    "worldborder warning distance 0",
+    "worldborder warning time 0",
+    "worldborder warning time 1000000",
+    "worldborder center -465 0",
+    "worldborder set 940",
+    "worldborder set 1040 400t"
+   ]
+  },
+  {
+   "tick": 990,
+   "commands": [
+    "worldborder center 0 0",
+    "worldborder set 59999968",
+    "worldborder warning distance 5",
+    "worldborder warning time 15",
+    "worldborder damage amount 0.2"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 0.0,
+   "screenshot": "none"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 0.0,
+   "screenshot": "shrink100"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 0.0,
+   "screenshot": "shrink200"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 0.0,
+   "screenshot": "shrink300"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 0.0,
+   "screenshot": "shrink360"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 0.0,
+   "screenshot": "shrink390"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 0.0,
+   "screenshot": "shrink410"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 0.0,
+   "screenshot": "grow020"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 0.0,
+   "screenshot": "grow100"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 0.0,
+   "screenshot": "grow200"
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 0.0,
+   "screenshot": "grow300"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 0.0,
+   "screenshot": "grow360"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 0.0,
+   "screenshot": "grow420"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 0.0
+  }
+ ]
+}
