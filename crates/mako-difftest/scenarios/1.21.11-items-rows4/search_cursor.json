@@ -1,0 +1,357 @@
+{
+ "name": "search_cursor",
+ "wire": true,
+ "creative": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "inventory": [],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:diamond_pickaxe",
+   "count": 1,
+   "ench": [
+    {
+     "id": "minecraft:efficiency",
+     "level": 3
+    }
+   ],
+   "damage": 11
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:bread",
+   "count": 16
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:cobblestone",
+   "count": 64
+  },
+  {
+   "slot": 4,
+   "item": "minecraft:torch",
+   "count": 30
+  }
+ ],
+ "armor": [
+  {
+   "slot": 3,
+   "item": "minecraft:diamond_helmet",
+   "count": 1,
+   "ench": [
+    {
+     "id": "minecraft:protection",
+     "level": 2
+    }
+   ]
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:iron_chestplate",
+   "count": 1
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 8,
+   "ui": {
+    "mouse": "press",
+    "x": 182,
+    "y": -14,
+    "button": 0
+   }
+  },
+  {
+   "tick": 9,
+   "ui": {
+    "mouse": "release",
+    "x": 182,
+    "y": -14,
+    "button": 0
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c00"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c01"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c02"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c03"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c04"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c05"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c06"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c07"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c08"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c09"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c10"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c11"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c12"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c13"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c14"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c15"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c16"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c17"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c18"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c19"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c20"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c21"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c22"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c23"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c24"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c25"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c26"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c27"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c28"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c29"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c30"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c31"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c32"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c33"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c34"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c35"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c36"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c37"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c38"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c39"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c40"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c41"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c42"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c43"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c44"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c45"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c46"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c47"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c48"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "c49"
+  }
+ ]
+}
