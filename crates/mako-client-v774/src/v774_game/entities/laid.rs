@@ -146,7 +146,11 @@ impl EntitiesV774Client {
     ) {
         let origin = mesh.origin();
         each(world, registry, near, |at, name, placed, lies| {
-            let light = self.brightness(world, at.as_vec3() + Vec3::splat(0.5));
+            let (light, tint) = self.light_levels(
+                world.sky_light(at.x, at.y, at.z).unwrap_or(15),
+                world.block_light(at.x, at.y, at.z).unwrap_or(0),
+            );
+            mesh.set_light_tint(Some(tint));
             let mut pose = Mat4::from_translation((at - origin).as_vec3()) * placed;
             let skull = self.dropped.skull(name);
             let context = match lies {
@@ -167,6 +171,7 @@ impl EntitiesV774Client {
                     .draw_display_item(name, context, pose, light, mesh);
             }
         });
+        mesh.set_light_tint(None);
     }
 }
 
