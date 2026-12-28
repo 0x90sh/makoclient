@@ -1,4 +1,4 @@
-//! Lists the textures of the game's item and block atlases from the player's own jar and packs, so
+//! Lists the textures of the game's item, block and shield atlases from the player's own jar and packs, so
 //! that [`GlintSprites`] can tell where the real client's glint lies on each item.
 
 use mako_assets::VersionJar;
@@ -11,7 +11,12 @@ const PNG_HEAD: usize = 24;
 
 pub fn load(jar: &mut VersionJar) -> GlintSprites {
     let mut sprites = GlintSprites::default();
-    for (atlas, border) in [("items", ITEM_BORDER), ("blocks", BLOCK_BORDER)] {
+    // The shields' border is fitted to the glint on a shield's icon (oracle run 52348848430).
+    for (atlas, border) in [
+        ("items", ITEM_BORDER),
+        ("blocks", BLOCK_BORDER),
+        ("shield_patterns", ITEM_BORDER),
+    ] {
         sprites.pack(textures(jar, atlas), border);
     }
     sprites

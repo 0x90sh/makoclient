@@ -10,7 +10,6 @@
 
 use std::collections::HashMap;
 
-use super::entities::ITEM_GLINT_SCALE;
 use crate::ui::GLINT_STEPS;
 
 /// Texels left free around a texture, measured with the default Mipmap Levels option.
@@ -41,11 +40,12 @@ impl Default for SpritePlace {
 impl SpritePlace {
     /// Where the glint lies on a point of the texture (0 to 1 over the texture), as a texel of a
     /// glint map ([`IconGlint::Faces`]): both places in the glint picture, low byte first. It is never
-    /// clear, because every texture has some room before it.
-    pub fn map_texel(&self, point: [f32; 2]) -> [u8; 4] {
+    /// clear, because every texture has some room before it. `tiles` is how often the glint fits in
+    /// the atlas.
+    pub fn map_texel(&self, point: [f32; 2], tiles: f32) -> [u8; 4] {
         let [[a, b], [c, d]] = [0, 1].map(|i| {
             let texel = self.at[i] + point[i] * self.size[i];
-            let steps = texel * ITEM_GLINT_SCALE / self.atlas[i] * GLINT_STEPS;
+            let steps = texel * tiles / self.atlas[i] * GLINT_STEPS;
             (steps as u16).to_le_bytes()
         });
         [a, b, c, d]
@@ -57,8 +57,8 @@ impl SpritePlace {
 pub enum IconGlint {
     /// A flat icon: where the texture of each layer lies in the game's atlas.
     Flat(Vec<SpritePlace>),
-    /// A block model: every pixel has a place of its own, in this many glint maps. They are only made
-    /// for icons that show the glint, until then it is 0.
+    /// A block model or a shield: every pixel has a place of its own, in this many glint maps. They are
+    /// only made for icons that show the glint, until then it is 0.
     Faces(u8),
     /// Chests, beds, heads and other items drawn like block entities show none.
     None,

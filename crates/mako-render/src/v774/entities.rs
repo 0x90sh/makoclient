@@ -189,9 +189,9 @@ const GLINT_ANGLE: f32 = 10.0;
 const GLINT_PERIODS: [f64; 2] = [110_000.0, 30_000.0];
 /// Tiles of the glint per texture of an armour layer and of an entity.
 const ARMOUR_GLINT_SCALE: f32 = 0.16;
-const ENTITY_GLINT_SCALE: f32 = 0.5;
+pub const ENTITY_GLINT_SCALE: f32 = 0.5;
 /// Tiles of the glint per item or block atlas.
-pub(crate) const ITEM_GLINT_SCALE: f32 = 8.0;
+pub const ITEM_GLINT_SCALE: f32 = 8.0;
 
 /// How far the glint has moved: along -u and +v, in tiles.
 #[derive(Debug, Clone, Copy, PartialEq)]

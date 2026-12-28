@@ -21,6 +21,7 @@ use mako_render::v774::block_entities::{
 use mako_render::v774::block_things::{
     POT_FACING, POT_OPPOSITE, POT_TILE, pot_base_quads, pot_wall_quad,
 };
+use mako_render::v774::entities::{ENTITY_GLINT_SCALE, ITEM_GLINT_SCALE};
 use mako_render::v774::{GlintSprites, IconGlint, MobQuad, SpritePlace, golem_statue};
 use serde_json::Value;
 
@@ -534,7 +535,12 @@ const SAME_DEPTH: f32 = 1e-4;
 /// face's texture in the block atlas. Clear pixels show none, but where a face is drawn, every other
 /// face at the same depth adds its own, even with a clear pixel: the side of a grass block shows the
 /// glint of the dirt and of the green on it (oracle run 52348848430).
-fn glint_maps(patches: &[Patch], place: impl Fn(&str) -> Option<SpritePlace>) -> Vec<Image> {
+/// `tiles` is how often the glint fits in the textures' atlas.
+fn glint_maps(
+    patches: &[Patch],
+    tiles: f32,
+    place: impl Fn(&str) -> Option<SpritePlace>,
+) -> Vec<Image> {
     let (mut canvas, mut depth) = (Canvas::new(), vec![f32::MIN; SIZE * SIZE]);
     for patch in patches {
         fill_patch(&mut canvas, &mut depth, patch);
@@ -552,7 +558,8 @@ fn glint_maps(patches: &[Patch], place: impl Fn(&str) -> Option<SpritePlace>) ->
             if maps.len() == shown[at] {
                 maps.push(Canvas::new());
             }
-            maps[shown[at]].rgba[at * 4..at * 4 + 4].copy_from_slice(&place.map_texel(point));
+            maps[shown[at]].rgba[at * 4..at * 4 + 4]
+                .copy_from_slice(&place.map_texel(point, tiles));
             shown[at] += 1;
         });
     }
@@ -1099,6 +1106,15 @@ pub fn build_open_bundle_icon(read: &mut Reader, bundle: &str, item: &str) -> Op
     Some(canvas.into_image())
 }
 
+/// The item `item` that has no model file of its own, with its boxes as a model.
+fn special_shape(read: &mut Reader, item: &str) -> Option<(Model, Special)> {
+    let mut special = crate::v774_special_items::special(&mut |path| read(path), item)?;
+    let mut model = resolve_model(read, &special.base, 0)?;
+    model.elements = std::mem::take(&mut special.elements);
+    model.generated = false;
+    Some((model, special))
+}
+
 fn special_icon(read: &mut Reader, special: Special, skin: Option<&Image>) -> Option<Image> {
     let mut model = resolve_model(read, &special.base, 0)?;
     model.elements = special.elements;
@@ -1221,6 +1237,7 @@ fn parts_of(read: &mut Reader, item: &str) -> Parts {
         Some(parts) => parts.map(|(model, _)| model.to_string()).collect(),
         None => match model_of(read, item) {
             Some(model) => vec![model],
+            None if strip_namespace(item).starts_with("shield") => return Parts::Shield,
             None => return Parts::Special,
         },
     };
@@ -1406,6 +1423,8 @@ enum Parts {
     Models(Vec<String>),
     /// A chest, a bed, a head: something the game draws like a block entity.
     Special,
+    /// The shield, the only one of those that shows the glint.
+    Shield,
 }
 
 /// An icon and what it is made of ([`parts_of`]).
@@ -1795,7 +1814,7 @@ impl ItemIcons {
                 let places = layers.iter().filter_map(|name| self.glint.place(name));
                 IconGlint::Flat(places.collect())
             }
-            Parts::Models(_) => IconGlint::Faces(0),
+            Parts::Models(_) | Parts::Shield => IconGlint::Faces(0),
             Parts::Special => IconGlint::None,
         };
         self.placed.push((slot, glint));
@@ -1805,13 +1824,29 @@ impl ItemIcons {
         Some(slot)
     }
 
-    /// The glint maps of the block model whose icon is in `slot` ([`IconGlint::Faces`]).
+    /// The glint maps of the block model or shield whose icon is in `slot` ([`IconGlint::Faces`]).
     pub fn glint_maps(&mut self, slot: u16) -> Vec<Image> {
         let Some(Some(item)) = self.owners.get(usize::from(slot)) else {
             return Vec::new();
         };
-        let Parts::Models(models) = parts_of(&mut self.read, item) else {
-            return Vec::new();
+        let models = match parts_of(&mut self.read, item) {
+            Parts::Models(models) => models,
+            Parts::Shield => {
+                let shape = special_shape(&mut self.read, item);
+                let place = shape.and_then(|(model, special)| {
+                    let patches = faces(&mut self.read, &model, &[], special.cloth.as_ref());
+                    let ground = if item.contains('|') {
+                        "minecraft:entity/shield_base"
+                    } else {
+                        "minecraft:entity/shield_base_nopattern"
+                    };
+                    Some((patches, self.glint.place(ground)?))
+                });
+                return place.map_or_else(Vec::new, |(patches, place)| {
+                    glint_maps(&patches, ENTITY_GLINT_SCALE, |_| Some(place))
+                });
+            }
+            Parts::Flat(_) | Parts::Special => return Vec::new(),
         };
         let mut patches = Vec::new();
         for id in &models {
@@ -1819,7 +1854,9 @@ impl ItemIcons {
                 patches.extend(faces(&mut self.read, &model, &[], None));
             }
         }
-        glint_maps(&patches, |texture| self.glint.place(texture))
+        glint_maps(&patches, ITEM_GLINT_SCALE, |texture| {
+            self.glint.place(texture)
+        })
     }
 
     fn claim(&mut self) -> Option<u16> {
@@ -2195,6 +2232,76 @@ mod tests {
         )
         .unwrap();
         assert_eq!(pick_model(&spear).unwrap().0, "minecraft:item/spear");
+    }
+
+    /// Oracle run 52348848430: every face shows the glint of its own place in the atlas, the side of a
+    /// grass block that of both its textures, and a hole none.
+    #[test]
+    fn a_block_icon_knows_where_the_glint_lies_on_each_face() {
+        let clear = png(16, 16, [0; 4]);
+        let mut read = files(&[
+            (
+                "assets/minecraft/models/block/test.json",
+                br##"{"textures":{"a":"minecraft:block/a","b":"block/b","hole":"block/hole"},
+                "elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{"up":{"texture":"#a"},
+                "north":{"texture":"#a"},"east":{"texture":"#hole"},"south":{"texture":"#hole"},
+                "west":{"texture":"#hole"}}},
+                {"from":[0,0,0],"to":[16,16,16],"faces":{"north":{"texture":"#b"}}}]}"##
+                    .to_vec(),
+            ),
+            (
+                "assets/minecraft/textures/block/a.png",
+                png(16, 16, [90, 90, 90, 255]),
+            ),
+            ("assets/minecraft/textures/block/b.png", clear.clone()),
+            ("assets/minecraft/textures/block/hole.png", clear),
+        ]);
+        let model = resolve_model(&mut read, "minecraft:block/test", 0).unwrap();
+        let patches = faces(&mut read, &model, &[], None);
+        let place = |texture: &str| {
+            let at = match texture {
+                "minecraft:block/a" => [32.0, 16.0],
+                "minecraft:block/b" => [96.0, 64.0],
+                "minecraft:block/hole" => [160.0, 112.0],
+                _ => return None,
+            };
+            Some(SpritePlace {
+                at,
+                size: [16.0; 2],
+                atlas: [1024.0; 2],
+            })
+        };
+        let maps = glint_maps(&patches, ITEM_GLINT_SCALE, place);
+        let marked = |map: &Image| {
+            let texels = map.rgba.as_chunks::<4>().0.iter();
+            let steps = texels.map(|&[a, b, c, d]| [[a, b], [c, d]].map(u16::from_le_bytes));
+            steps.filter(|at| *at != [0; 2]).collect::<Vec<_>>()
+        };
+        let [first, second] = &maps[..] else {
+            panic!("{} maps", maps.len());
+        };
+        let (first, second) = (marked(first), marked(second));
+        // 8 tiles of 8192 steps over 1024 texels: 64 steps for each texel.
+        let within = |seen: &[[u16; 2]], at: [u16; 2]| {
+            seen.iter()
+                .all(|step| (0..2).all(|i| (at[i] * 64..(at[i] + 16) * 64).contains(&step[i])))
+        };
+        assert!(within(&first, [32, 16]) && within(&second, [96, 64]));
+        // A cube 40 pixels wide seen from above by 30 degrees: 800 pixels of its top, 980 of a side.
+        let [top, side] = [first.len() - second.len(), second.len()];
+        assert!(
+            top.abs_diff(800) < 30 && side.abs_diff(980) < 30,
+            "{top} {side}"
+        );
+
+        let shield = SpritePlace {
+            at: [579.0, 133.0],
+            size: [64.0; 2],
+            atlas: [1024.0, 512.0],
+        };
+        let [a, b, c, d] = shield.map_texel([0.0; 2], ENTITY_GLINT_SCALE);
+        let steps = [[a, b], [c, d]].map(u16::from_le_bytes);
+        assert_eq!(steps, [579 * 4, 133 * 8]);
     }
 
     fn icons_with_slots(slots: u16) -> (ItemIcons, Rc<RefCell<Vec<u16>>>) {
