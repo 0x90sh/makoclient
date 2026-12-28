@@ -1571,6 +1571,12 @@ pub struct TagScene<'a> {
     pub lighting: mako_render::Lighting,
 }
 
+/// The block light on a name in view. A standing player's never has less than 2: at night it shows
+/// as (88, 80, 125), a sneaking one's as the place is lit (`1.21.11-sneak-names`).
+fn name_glow(block: u8, sneaking: bool) -> u8 {
+    if sneaking { block } else { block.max(2) }
+}
+
 /// Name tags above players and named mobs, drawn with the jar's
 /// `font/ascii.png` through the shared label pass: see-through when the
 /// entity stands, faint and hidden behind blocks when it sneaks.
@@ -1804,7 +1810,7 @@ impl NameTags {
                 let (x, y, z) = (cell(feet.x, 0.0), cell(feet.y, 1.0), cell(feet.z, 0.0));
                 let sky = world.sky_light(x, y, z).unwrap_or(15);
                 let block = world.block_light(x, y, z).unwrap_or(0);
-                scene.lighting.light(sky, block)
+                scene.lighting.light(sky, name_glow(block, sneaking))
             };
             let style = LabelStyle { light, ..style };
             let mut line = anchor.as_vec3() - up * label_lift(sneaking, style);
@@ -1935,6 +1941,13 @@ mod tests {
             list_order: order,
             show_hat: true,
         }
+    }
+
+    #[test]
+    fn only_a_standing_players_name_glows_in_the_dark() {
+        let glow = |sneaking| [0, 1, 2, 7].map(|block| name_glow(block, sneaking));
+        assert_eq!(glow(false), [2, 2, 2, 7]);
+        assert_eq!(glow(true), [0, 1, 2, 7]);
     }
 
     #[test]
