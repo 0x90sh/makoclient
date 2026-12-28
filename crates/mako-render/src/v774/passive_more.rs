@@ -208,32 +208,38 @@ fn turtle_layers(_: &Look, out: &mut Layers) {
 }
 
 // net: dolphin.png
+// The joints are the recorded ones. The boxes have the sizes of the texture, and their places draw all
+// twelve dolphins of `1.21.11-model-dolphin` (oracle run 52167150875) like the real ones.
 const DOLPHIN_BODY: [Cube; 1] = [c([22.0, 0.0], [-4.0, -7.0, 0.0], [8.0, 7.0, 13.0])];
 const DOLPHIN_HEAD: [Cube; 1] = [c([0.0, 0.0], [-4.0, -3.0, -3.0], [8.0, 7.0, 6.0])];
 const DOLPHIN_NOSE: [Cube; 1] = [c([0.0, 13.0], [-1.0, 2.0, -7.0], [2.0, 2.0, 4.0])];
-const DOLPHIN_BACK: [Cube; 1] = [c([51.0, 0.0], [-0.5, 0.0, 0.0], [1.0, 4.0, 5.0])];
+const DOLPHIN_BACK: [Cube; 1] = [c([51.0, 0.0], [-0.5, 0.0, 8.0], [1.0, 4.0, 5.0])];
 const DOLPHIN_TAIL: [Cube; 1] = [c([0.0, 19.0], [-2.0, -2.5, 0.0], [4.0, 5.0, 11.0])];
 const DOLPHIN_TAIL_FIN: [Cube; 1] = [c([19.0, 20.0], [-5.0, -0.5, 0.0], [10.0, 1.0, 6.0])];
 const DOLPHIN_FIN_L: [Cube; 1] = [c([48.0, 20.0], [-0.5, -4.0, 0.0], [1.0, 4.0, 7.0]).flip()];
 const DOLPHIN_FIN_R: [Cube; 1] = [c([48.0, 20.0], [-0.5, -4.0, 0.0], [1.0, 4.0, 7.0])];
+const DOLPHIN_FIN_UP: f32 = PI / 3.0;
+const DOLPHIN_FIN_OUT: f32 = 2.0 * PI / 3.0;
 
 static DOLPHIN_PARTS: [PPart; 8] = [
-    pp("body", &DOLPHIN_BODY, [0.0, 22.5, -3.0]),
-    pp("head", &DOLPHIN_HEAD, [0.0, -4.0, 0.0]).of(0).look(),
-    pp("nose", &DOLPHIN_NOSE, [0.0, 0.0, 0.0]).of(1),
-    pp("back_fin", &DOLPHIN_BACK, [0.0, -7.0, 8.0])
+    pp("body", &DOLPHIN_BODY, [0.0, 22.0, -5.0]),
+    pp("head", &DOLPHIN_HEAD, [0.0, -4.0, -3.0]).of(0),
+    pp("nose", &DOLPHIN_NOSE, [0.0; 3]).of(1),
+    pp("back_fin", &DOLPHIN_BACK, [0.0; 3])
         .of(0)
-        .rot(0.8, 0.0, 0.0),
+        .rot(DOLPHIN_FIN_UP, 0.0, 0.0),
     pp("tail", &DOLPHIN_TAIL, [0.0, -2.5, 11.0])
         .of(0)
-        .sine(0, 0.3, 0.1, 0.0),
+        .rot(-0.1047, 0.0, 0.0),
     pp("tail_fin", &DOLPHIN_TAIL_FIN, [0.0, 0.0, 9.0]).of(4),
-    pp("left_fin", &DOLPHIN_FIN_L, [3.0, -2.0, 2.0])
+    pp("left_fin", &DOLPHIN_FIN_L, [2.0, -2.0, 4.0]).of(0).rot(
+        DOLPHIN_FIN_UP,
+        0.0,
+        DOLPHIN_FIN_OUT,
+    ),
+    pp("right_fin", &DOLPHIN_FIN_R, [-2.0, -2.0, 4.0])
         .of(0)
-        .rot(0.8, 0.0, -0.8),
-    pp("right_fin", &DOLPHIN_FIN_R, [-3.0, -2.0, 2.0])
-        .of(0)
-        .rot(0.8, 0.0, 0.8),
+        .rot(DOLPHIN_FIN_UP, 0.0, -DOLPHIN_FIN_OUT),
 ];
 
 fn dolphin_layers(_: &Look, out: &mut Layers) {
@@ -955,10 +961,12 @@ const PIG_HEAD: [Cube; 2] = [
     c([16.0, 16.0], [-2.0, 0.0, -9.0], [4.0, 3.0, 1.0]),
 ];
 const PIG_BODY: [Cube; 1] = [c([28.0, 8.0], [-5.0, -10.0, -7.0], [10.0, 16.0, 8.0])];
+const COLD_PIG_COAT: [Cube; 1] =
+    [c([28.0, 32.0], [-5.0, -10.0, -7.0], [10.0, 16.0, 8.0]).grow(0.5)];
 const PIG_SADDLE: [Cube; 1] = [c([28.0, 8.0], [-5.0, -10.0, -7.0], [10.0, 16.0, 8.0]).grow(0.5)];
 const PIG_LEG: [Cube; 1] = [c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 6.0, 4.0])];
 
-static PIG_PARTS: [PPart; 7] = [
+static PIG_PARTS: [PPart; 8] = [
     pp("head", &PIG_HEAD, [0.0, 12.0, -6.0]).look(),
     pp("body", &PIG_BODY, [0.0, 11.0, 2.0]).rot(HALF_PI, 0.0, 0.0),
     pp("right_hind_leg", &PIG_LEG, [-3.0, 18.0, 7.0]).limb(0.0, LEG_SWING),
@@ -968,15 +976,19 @@ static PIG_PARTS: [PPart; 7] = [
     pp("saddle", &PIG_SADDLE, [0.0, 11.0, 2.0])
         .rot(HALF_PI, 0.0, 0.0)
         .mask(SADDLE),
+    pp("cold_coat", &COLD_PIG_COAT, [0.0; 3])
+        .of(1)
+        .mask(STATE_A),
 ];
 
 fn pig_layers(look: &Look, out: &mut Layers) {
-    let path = match look.variant {
-        0 => tex!("pig/cold_pig.png"),
-        2 => tex!("pig/warm_pig.png"),
-        _ => tex!("pig/temperate_pig.png"),
+    // A pig from a cold place has a coat, which sits like a cow's (`farm_animals`).
+    let (path, own) = match look.variant {
+        0 => (tex!("pig/cold_pig.png"), STATE_A),
+        2 => (tex!("pig/warm_pig.png"), 0),
+        _ => (tex!("pig/temperate_pig.png"), 0),
     };
-    out.push(Layer::base(path, [64, 64]));
+    out.push(Layer::base(path, [64, 64]).on(BASE | own, 0.0));
     if look.saddled {
         out.push(Layer::base(tex!("equipment/pig_saddle/saddle.png"), [64, 64]).on(SADDLE, 0.0));
     }
@@ -1012,7 +1024,8 @@ pub static MORE_MODELS: &[PModel] = &[
         dolphin_layers,
         0.0,
     )
-    .with_baby(Baby::Whole),
+    .with_baby(Baby::Whole)
+    .acting(animal_poses::dolphin),
     model("minecraft:cod", 1.0, &COD_PARTS, cod_layers, 0.3).acting(animal_poses::cod),
     model("minecraft:salmon", 1.0, &SALMON_PARTS, salmon_layers, 0.4).acting(animal_poses::salmon),
     model(

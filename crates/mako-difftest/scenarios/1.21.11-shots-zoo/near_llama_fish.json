@@ -1,0 +1,72 @@
+{
+ "name": "near_llama_fish",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:llama -5.20 4.0 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,Variant:0}",
+    "summon minecraft:llama -3.30 4.0 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,Variant:1}",
+    "summon minecraft:llama -1.40 4.0 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,Variant:2}",
+    "summon minecraft:llama 0.50 4.0 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,Variant:3}",
+    "summon minecraft:trader_llama 2.40 4.0 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,Variant:0}",
+    "summon minecraft:trader_llama 4.30 4.0 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,Variant:1}",
+    "summon minecraft:trader_llama 6.20 4.0 3.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,Variant:2}",
+    "summon minecraft:trader_llama -5.20 5.1 5.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,Variant:3}",
+    "summon minecraft:salmon -3.30 5.1 5.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,type:\"small\"}",
+    "summon minecraft:salmon -1.40 5.1 5.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,type:\"medium\"}",
+    "summon minecraft:salmon 0.50 5.1 5.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,type:\"large\"}",
+    "summon minecraft:squid 2.40 5.1 5.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b}",
+    "summon minecraft:glow_squid 4.30 5.1 5.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b}",
+    "summon minecraft:squid 6.20 5.1 5.2 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],NoGravity:1b,Age:-24000}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

@@ -6940,6 +6940,26 @@ fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
                 out.push(entry(17, EntityDataValue::FrogVariant(id)));
             }
         }
+        "minecraft:cow" | "minecraft:chicken" | "minecraft:pig" => {
+            let id = nbt_text(line, "variant:").and_then(|n| variant_id(&FROG_VARIANTS, n));
+            if let Some(id) = id {
+                out.push(match raw_type {
+                    "minecraft:cow" => entry(17, EntityDataValue::CowVariant(id)),
+                    "minecraft:chicken" => entry(17, EntityDataValue::ChickenVariant(id)),
+                    _ => entry(18, EntityDataValue::PigVariant(id)),
+                });
+            }
+        }
+        "minecraft:sheep" => {
+            let colour = nbt_number(line, "Color:").unwrap_or(0) as i8 & 0x0f;
+            let shorn = i8::from(line.contains("Sheared:1b")) << 4;
+            out.push(entry(17, EntityDataValue::Byte(colour | shorn)));
+        }
+        "minecraft:shulker" => {
+            if let Some(colour) = nbt_number(line, "Color:") {
+                out.push(entry(18, EntityDataValue::Byte(colour as i8)));
+            }
+        }
         "minecraft:axolotl" | "minecraft:tropical_fish" => {
             if let Some(v) = nbt_number(line, "Variant:") {
                 out.push(entry(17, EntityDataValue::Int(v)));

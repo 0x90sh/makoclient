@@ -1579,10 +1579,10 @@ impl Motions {
         }
     }
 
-    /// Tells the guardians whether they are out of the water.
-    pub fn dry_guardians(&mut self, entities: &EntityStore, dry: impl Fn(&Entity) -> bool) {
+    /// Tells the guardians and squids whether they are out of the water.
+    pub fn set_dry(&mut self, entities: &EntityStore, dry: impl Fn(&Entity) -> bool) {
         for (id, moods) in &mut self.moods {
-            if moods.is_guardian()
+            if moods.minds_water()
                 && let Some(entity) = entities.get(*id)
             {
                 moods.set_dry(dry(entity));
