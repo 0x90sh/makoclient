@@ -2801,16 +2801,14 @@ impl EntitiesV774Client {
         })
     }
 
-    /// The texture cell and its size of a head in the own first-person hand, `None` for any other
-    /// item. `owner` keeps the skins of two heads apart.
+    /// The texture cell and its size of a head in the own first-person hand. `owner` keeps the
+    /// skins of two heads apart.
     pub fn hand_skull(
         &mut self,
-        world: &World,
+        kind: worn_head::HeadKind,
         owner: u128,
         stack: &Slot,
     ) -> Option<(u16, [u32; 2])> {
-        let name = world.item_name(stack.item_id)?;
-        let kind = worn_head::HeadKind::of_item(name)?;
         self.skull_cell(kind, owner, Some(stack))
     }
 

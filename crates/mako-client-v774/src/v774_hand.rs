@@ -371,6 +371,22 @@ fn left_display(displays: &Displays) -> ItemDisplay {
         .mirrored()
 }
 
+/// The model of `name`, loaded with `bake` the first time.
+fn baked_once<'a>(
+    baked: &'a mut HashMap<String, Option<HeldSprite>>,
+    name: &str,
+    bake: &mut impl FnMut(&str) -> Option<HeldSprite>,
+) -> Option<&'a HeldSprite> {
+    if !baked.contains_key(name) {
+        // A server can give a shield any patterns, each a picture of its own.
+        if baked.len() >= MAX_BAKED {
+            baked.clear();
+        }
+        baked.insert(name.to_string(), bake(name));
+    }
+    baked.get(name)?.as_ref()
+}
+
 fn bare_arm(pose: &HandPose, model: SkinModel, light: Mat3, out: &mut Vec<MobQuad>) {
     let part = if pose.left {
         PartKind::LeftArm
@@ -412,6 +428,18 @@ impl Hand {
     pub fn forget_items(&mut self) {
         self.baked.clear();
         self.uploaded = [None, None];
+    }
+
+    /// The head that an item in a hand is drawn as. Its look says so and not its name: a stick can
+    /// have the look of a head (`1.21.11-item-models/hand_off`, picture `o13`, run 52178169998).
+    pub fn head(
+        &mut self,
+        look: &str,
+        mut bake: impl FnMut(&str) -> Option<HeldSprite>,
+    ) -> Option<HeadKind> {
+        let (name, _) = split_colour(hand_model(look));
+        let sprite = baked_once(&mut self.baked, name, &mut bake)?;
+        HeadKind::of_special(&sprite.special.as_ref()?.kind)
     }
 
     /// Fills `mesh` with the arms that hold a map and returns the matrix of the map's own
@@ -537,18 +565,10 @@ impl Hand {
             Some((name, colour)) => (Some(name), colour),
             None => (None, None),
         };
-        if let Some(name) = item
-            && !self.baked.contains_key(name)
-        {
-            // A server can give a shield any patterns, each a picture of its own.
-            if self.baked.len() >= MAX_BAKED {
-                self.baked.clear();
-            }
-            self.baked.insert(name.to_string(), bake(name));
-        }
-        let sprite = item
-            .and_then(|name| self.baked.get(name))
-            .and_then(Option::as_ref);
+        let sprite = match item {
+            Some(name) => baked_once(&mut self.baked, name, bake),
+            None => None,
+        };
         let Some(sprite) = sprite else {
             // A bare main hand shows the arm; a bare off hand shows nothing.
             if !off_hand && !scene.invisible {
@@ -943,6 +963,13 @@ mod tests {
             Some(head)
         };
         let mut hand = Hand::default();
+        // The look decides, whatever the item is called.
+        let head = |look: &str| hand.head(look, bake);
+        assert_eq!(
+            ["minecraft:player_head", "mako:skull"].map(head),
+            [Some(HeadKind::Player), Some(HeadKind::Zombie)]
+        );
+        assert_eq!(hand.head("minecraft:stick", |_| Some(sprite())), None);
         let mut mesh = EntityMeshV774::default();
         let uploads = hand.fill(&scene, [60, 61], bake, &mut mesh);
         assert!(uploads.iter().all(Option::is_none));
