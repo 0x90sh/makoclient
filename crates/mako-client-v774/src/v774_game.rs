@@ -629,7 +629,7 @@ fn refresh_player_preview(
         .and_then(|stack| world.item_name(stack.item_id));
     if let Some(name) = held {
         entities.item_icon_origin(name, &mut |name| {
-            files.plain(|jar| jar.held_item_v774(name))
+            files.plain(|jar| crate::v774_special_items::held_item(jar, name))
         });
     }
     let Some(place) = input.place else {
@@ -921,33 +921,6 @@ fn refresh_loom_flags(
     );
 }
 
-/// The icon of a banner item: its flag from the base colour in the item name and the
-/// `pattern:dye` layers the icon key carries.
-fn banner_item_icon(
-    banners: &mut banners::Banners,
-    item: &str,
-    layers: &str,
-    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
-) -> Option<mako_assets::Image> {
-    let base = item
-        .strip_prefix("minecraft:")
-        .and_then(|name| name.strip_suffix("_banner"))
-        .and_then(|colour| {
-            mako_render::v774::block_entities::DYE_NAMES
-                .iter()
-                .position(|dye| *dye == colour)
-        })?;
-    let layers: Vec<(&str, usize)> = layers
-        .split(',')
-        .filter_map(|layer| {
-            let (pattern, dye) = layer.rsplit_once(':')?;
-            Some((pattern, dye.parse().ok()?))
-        })
-        .collect();
-    let flag = banners.flag_image(base, &layers, read)?;
-    Some(crate::v774_icons::banner_icon(&flag))
-}
-
 struct Gfx {
     window: Arc<Window>,
     renderer: Renderer,
@@ -1133,8 +1106,6 @@ pub struct Game {
     sign_text: SignTexts,
     displays: Displays,
     banners: banners::Banners,
-    /// Its own flag compositor for banner item icons (the loom refresh holds `banners`).
-    icon_banners: banners::Banners,
     maps: maps::MapStore,
     map_draw: maps::MapDraw,
     /// The map and revision the cartography table's picture shows.
@@ -1507,7 +1478,6 @@ impl Game {
             sign_text: SignTexts::default(),
             displays: Displays::default(),
             banners: banners::Banners::default(),
-            icon_banners: banners::Banners::default(),
             maps: maps::MapStore::default(),
             map_draw: maps::MapDraw::default(),
             map_preview: None,
@@ -4800,7 +4770,7 @@ impl Game {
                     let short = registry.short_name(state.parse().ok()?)?;
                     jar.held_model_v774(&format!("block/{short}"))
                 } else {
-                    jar.held_item_v774(name)
+                    crate::v774_special_items::held_item(jar, name)
                 }
             })
         })?;
@@ -6309,7 +6279,9 @@ impl Game {
                     })
                     .flatten();
                 let files = &self.assets.files;
-                let bake = |name: &str| files.packed(|jar| jar.held_item_v774(name));
+                let bake = |name: &str| {
+                    files.packed(|jar| crate::v774_special_items::held_item(jar, name))
+                };
                 let uploads = if let Some(id) = held_map {
                     let (matrix, off_upload) = self.hand.fill_map(
                         &scene,
@@ -6475,7 +6447,7 @@ impl Game {
                                 .or_else(|| jar.held_choice_v774(short, &properties, choice))
                                 .or_else(|| jar.held_model_v774(&format!("block/{short}")))
                         } else {
-                            jar.held_item_v774(name)
+                            crate::v774_special_items::held_item(jar, name)
                         }
                     })
                 },
@@ -6866,7 +6838,6 @@ impl Game {
                 });
             }
             let icon_cache = &mut self.assets.icons;
-            let banner_cache = &mut self.icon_banners;
             // The clock and compass frames of this moment (overworld only: elsewhere both spin
             // at random, which is not measured, so they keep frame 0).
             let in_overworld = self.dimension_name == "minecraft:overworld";
@@ -6944,20 +6915,13 @@ impl Game {
                         let (bag, item) = pair.split_once('|')?;
                         crate::v774_icons::build_open_bundle_icon(read, bag, item)
                     }),
-                    Some((_, state)) if state.starts_with("state:") => {
-                        icon_cache.slot(name, &mut upload)
+                    Some((item, state)) if state.starts_with("tint:") => {
+                        let colour = u32::from_str_radix(&state["tint:".len()..], 16).ok();
+                        icon_cache.slot_with(name, &mut upload, |read| {
+                            crate::v774_icons::build_icon_tinted(read, item, colour)
+                        })
                     }
-                    Some((item, layers)) => icon_cache.slot_with(name, &mut upload, |read| {
-                        match layers.strip_prefix("tint:") {
-                            Some(hex) => crate::v774_icons::build_icon_tinted(
-                                read,
-                                item,
-                                u32::from_str_radix(hex, 16).ok(),
-                            ),
-                            None => banner_item_icon(banner_cache, item, layers, read),
-                        }
-                    }),
-                    None => icon_cache.slot(name, &mut upload),
+                    _ => icon_cache.slot(name, &mut upload),
                 }
             };
             self.pause.resolve_stat_icons(&mut icon_slot);

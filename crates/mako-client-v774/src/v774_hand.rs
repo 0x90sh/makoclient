@@ -124,6 +124,10 @@ pub fn coloured<'a>(
     stack: &Slot,
     lookups: &mako_world_v774::RegistryLookups,
 ) -> std::borrow::Cow<'a, str> {
+    let mut state = String::new();
+    if crate::v774_special_items::write_state(name, stack, lookups, &mut state) {
+        return format!("{name}{state}").into();
+    }
     match stack_colour(name, stack, lookups) {
         Some(colour) => format!("{name}|tint:{colour:06x}").into(),
         None => name.into(),

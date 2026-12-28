@@ -1312,8 +1312,23 @@ fn bake_special_head(
         "head" => format!("head:{}", drawn.get("kind")?.as_str()?),
         _ => return None,
     };
+    let mut sprite = bake_base_v774(read, node.get("base")?.as_str()?)?;
+    let ContextDisplays {
+        ground, fixed, gui, ..
+    } = *std::mem::take(&mut sprite.contexts);
+    sprite.special = Some(SpecialItem {
+        kind,
+        ground,
+        fixed,
+        gui,
+    });
+    Some(sprite)
+}
+
+/// A sprite with the displays of a model file and nothing to draw yet.
+fn bake_base_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, base: &str) -> Option<HeldSprite> {
     let mut chain: Vec<Value> = Vec::new();
-    let mut next = Some(without_namespace(node.get("base")?.as_str()?).to_string());
+    let mut next = Some(without_namespace(base).to_string());
     while let Some(path) = next.take() {
         if chain.len() >= MAX_PARENTS || !safe_name(&path) {
             break;
@@ -1326,12 +1341,14 @@ fn bake_special_head(
             .map(|p| without_namespace(p).to_string());
         chain.push(model);
     }
-    let display = |keys: &[&str]| {
-        ItemDisplay::from_json(chain.iter().find_map(|m| {
+    let own = |keys: &[&str]| {
+        chain.iter().find_map(|m| {
             let table = m.get("display")?;
             keys.iter().find_map(|key| table.get(key))
-        }))
+        })
     };
+    let display = |keys: &[&str]| ItemDisplay::from_json(own(keys));
+    let left = |key: &str| own(&[key]).map(|value| ItemDisplay::from_json(Some(value)));
     Some(HeldSprite {
         textures: Arc::default(),
         stack_colour: WHITE,
@@ -1343,19 +1360,19 @@ fn bake_special_head(
             first_person: display(&["firstperson_righthand", "firstperson"]),
             head: display(&["head"]),
         },
-        special: Some(SpecialItem {
-            kind,
-            ground: display(&["ground"]),
-            fixed: display(&["fixed"]),
-            gui: display(&["gui"]),
-        }),
+        special: None,
         atlas: Image {
             width: HELD_ATLAS,
             height: HELD_ATLAS,
             rgba: vec![0; (HELD_ATLAS * HELD_ATLAS * 4) as usize],
         },
-        first_person_left: None,
-        contexts: Box::default(),
+        first_person_left: left("firstperson_lefthand"),
+        contexts: Box::new(ContextDisplays {
+            ground: display(&["ground"]),
+            fixed: display(&["fixed"]),
+            gui: display(&["gui"]),
+            third_person_left: left("thirdperson_lefthand"),
+        }),
     })
 }
 
@@ -1795,6 +1812,12 @@ impl VersionJar {
 
     pub fn held_item_v774(&mut self, item: &str) -> Option<HeldSprite> {
         bake_held_v774(&mut |path| self.read(path).ok(), item)
+    }
+
+    /// A sprite with the displays of a model file and nothing to draw yet, for an item whose shape
+    /// is in no model file.
+    pub fn held_base_v774(&mut self, base: &str) -> Option<HeldSprite> {
+        bake_base_v774(&mut |path| self.read(path).ok(), base)
     }
 
     /// A model file of the jar (`block/hopper`) baked the same way, for blocks an entity carries.
