@@ -3017,7 +3017,10 @@ impl EntitiesV774Client {
                     push_shadow(
                         shadow,
                         scene.camera,
-                        scene.water.as_ref(),
+                        &Ground {
+                            blocks: scene.water.as_ref(),
+                            lost: self.sky_lost,
+                        },
                         &mut self.shadow_boxes,
                         mesh,
                     );
