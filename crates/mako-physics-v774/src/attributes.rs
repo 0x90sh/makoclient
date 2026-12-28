@@ -46,8 +46,12 @@ pub const RANGES: &[(&str, f64, f64)] = &[
 /// What an attribute comes to: base value and modifiers, inside its range. A total that is not a
 /// number is the lowest value (`modifiers` in `1.21.11-attribute-values`).
 pub fn attribute_value(name: &str, instance: &AttributeInstance) -> f64 {
+    in_range(name, instance.value())
+}
+
+/// `total` inside the range of the attribute `name`.
+pub(crate) fn in_range(name: &str, total: f64) -> f64 {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
-    let total = instance.value();
     RANGES
         .iter()
         .find(|(known, ..)| *known == short)

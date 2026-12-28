@@ -6,7 +6,7 @@ use mako_protocol::v774::play::serverbound::{
 };
 
 use crate::aabb::Aabb;
-use crate::attributes::{Abilities, PlayerAttributes, PlayerEffects};
+use crate::attributes::{Abilities, PlayerAttributes, PlayerEffects, in_range};
 use crate::collision::{BlockKind, CollisionWorld, collide_swept, has_collision, with_boxes};
 use crate::item_use::UseEffects;
 use crate::math::{
@@ -1552,7 +1552,8 @@ impl Player {
     fn effective_ground_speed(&self) -> f32 {
         let mut base = self.attributes.movement_speed;
         if self.sprint_speed {
-            base *= 1.0 + SPRINT_SPEED_MODIFIER;
+            // The bonus is a modifier like the others, so the limit counts for the sum.
+            base = in_range("movement_speed", base * (1.0 + SPRINT_SPEED_MODIFIER));
         }
         // Speed and slowness arrive as `movement_speed` modifiers in Update
         // Attributes (`effect.speed`, `effect.slowness`), already in `base`.
@@ -2538,6 +2539,25 @@ mod tests {
         assert!(second_press(7, 6) && !second_press(7, 7));
         assert!(second_press(4, 3) && !second_press(4, 4));
         assert!(!second_press(0, 2));
+    }
+
+    /// `sprint` in `1.21.11-attribute-values`: with a base of 5000 the real client's speed is 1024.
+    #[test]
+    fn sprinting_is_not_faster_than_the_limit_of_the_speed() {
+        let mut player = Player::new(0.5, 4.0, 0.5, 0.0, 0.0);
+        player.sprint_speed = true;
+        for (base, speed) in [
+            (0.1, 0.13),
+            (700.0, 910.0),
+            (900.0, 1024.0),
+            (1024.0, 1024.0),
+        ] {
+            player.attributes.movement_speed = base;
+            assert!(
+                (player.effective_ground_speed() - speed).abs() < 1e-4,
+                "{base}"
+            );
+        }
     }
 
     #[test]
