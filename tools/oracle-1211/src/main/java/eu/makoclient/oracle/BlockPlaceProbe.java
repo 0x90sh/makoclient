@@ -71,6 +71,9 @@ final class BlockPlaceProbe {
 			new Setup("north_sneak", 3, Direction.SOUTH, 180.0F, 10.0F, true),
 			new Setup("inside_up", 0, Direction.UP, 0.0F, 60.0F, false, "d", "stone"),
 			new Setup("inside_south", 0, Direction.SOUTH, 180.0F, 10.0F, false, "d", "stone"),
+			new Setup("under_four", 2, Direction.UP, 0.0F, 60.0F, false, "d", "stone", "n", "stone", "e", "stone", "s",
+					"stone", "w", "stone"),
+			new Setup("under_two", 2, Direction.UP, 0.0F, 60.0F, false, "d", "stone", "n", "stone", "s", "stone"),
 	};
 
 	static Map<String, Object> run(Minecraft mc, List<String> only) {
