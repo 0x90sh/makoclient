@@ -164,7 +164,8 @@ impl Conduct {
             0.0,
         );
         self.scroll_to(self.scroll.get(), &layout);
-        let scroll = self.scroll.get().floor();
+        // The text stops at parts of a pixel, the thumb goes by whole ones (`bar_100_down_half`).
+        let scroll = self.scroll.get();
         ui.set_clip(Some((
             area.x + 1.0,
             area.y + 1.0,
@@ -181,8 +182,7 @@ impl Conduct {
         if layout.content > area.h {
             let x = area.x + area.w;
             let thumb = layout.thumb_h();
-            let max = layout.content - area.h;
-            let y = area.y + (scroll * (area.h - thumb) / max).floor();
+            let y = layout.thumb_y(scroll);
             ui.rect(x, area.y, BAR_W, area.h, rgb(0x000000), 0.0);
             ui.rect(x, y, BAR_W, thumb, rgb(0x808080), 0.0);
             ui.rect(x, y, BAR_W - 1.0, thumb - 1.0, rgb(0xc0c0c0), 0.0);
@@ -216,6 +216,11 @@ impl Layout {
             .floor()
             .max(MIN_THUMB)
             .min(view - 8.0)
+    }
+
+    fn thumb_y(&self, scroll: f32) -> f32 {
+        let room = self.text.h - self.thumb_h();
+        self.text.y + (scroll.floor() * room / (self.content - self.text.h)).floor()
     }
 }
 
@@ -415,17 +420,20 @@ fn fingerprint(text: &str) -> u64 {
 mod tests {
     use super::*;
 
-    /// `config_keys/conduct_keys`, 40 lines at 427 x 240: the box, the wheel and the thumb.
-    #[test]
-    fn a_long_code_of_conduct_scrolls_like_the_real_one() {
-        let text = vec!["a"; 40].join("\n");
-        let conduct = Conduct {
-            text,
+    fn conduct(lines: usize) -> Conduct {
+        Conduct {
+            text: vec!["a"; lines].join("\n"),
             checked: false,
             scroll: Cell::new(0.0),
             grabbed: None,
-            lines: RefCell::new((0.0, vec!["a".into(); 40])),
-        };
+            lines: RefCell::new((0.0, vec!["a".into(); lines])),
+        }
+    }
+
+    /// `config_keys/conduct_keys`, 40 lines at 427 x 240: the box, the wheel and the thumb.
+    #[test]
+    fn a_long_code_of_conduct_scrolls_like_the_real_one() {
+        let conduct = conduct(40);
         let layout = conduct.layout((427.0, 240.0), 200.0);
         assert_eq!((layout.text.y, layout.text.h), (32.0, 140.0));
         assert_eq!((layout.title, layout.thumb_h()), (3.0, 53.0));
@@ -433,5 +441,69 @@ mod tests {
         assert_eq!(conduct.scroll.get(), 45.0);
         conduct.scroll_to(900.0, &layout);
         assert_eq!(conduct.scroll.get(), 228.0);
+    }
+
+    /// `conduct_bar`, oracle run 52333819458: the thumb short of its limits, at them and beyond.
+    #[test]
+    fn the_thumb_is_as_high_as_the_real_one() {
+        let real = [
+            (
+                240.0,
+                140.0,
+                &[(15, 132.0), (16, 128.0), (60, 35.0), (64, 33.0)][..],
+            ),
+            (240.0, 140.0, &[(66, 32.0), (68, 32.0), (100, 32.0)]),
+            (
+                330.0,
+                230.0,
+                &[(25, 222.0), (26, 218.0), (170, 34.0), (190, 32.0)],
+            ),
+        ];
+        for (height, view, thumbs) in real {
+            for &(lines, thumb) in thumbs {
+                let layout = conduct(lines).layout((427.0, height), 200.0);
+                assert_eq!((layout.text.h, layout.thumb_h()), (view, thumb), "{lines}");
+            }
+        }
+        let layout = conduct(14).layout((427.0, 240.0), 200.0);
+        assert!(layout.content <= layout.text.h, "14 lines need no bar");
+    }
+
+    /// The same run: where the thumb and the first whole line stand after each drag of the bar.
+    #[test]
+    fn a_dragged_scroll_bar_goes_where_the_real_one_goes() {
+        let size = (427.0, 240.0);
+        type Drag = (&'static [f32], f32, f32);
+        let long: &[Drag] = &[
+            (&[50.0, 60.0], 41.0, 37.0),
+            (&[60.0, 60.5], 42.0, 33.5),
+            (&[60.0, 90.0, 20.0], 32.0, 36.0),
+            (&[40.0, 185.0], 140.0, 42.0),
+            (&[150.0, 140.0], 129.0, 41.0),
+            (&[45.0, 46.0], 131.0, 34.0),
+            (&[45.0, 45.0], 131.0, 34.0),
+        ];
+        let short: &[Drag] = &[(&[50.0, 51.0], 34.0, 35.0), (&[51.0, 52.5], 37.0, 33.5)];
+        for (lines, drags) in [(100, long), (15, short)] {
+            let mut waiting = Waiting::new(Label::Joining, "");
+            waiting.conduct = Some(conduct(lines));
+            for (points, thumb, text) in drags {
+                assert_eq!(waiting.press((380.0, points[0]), size), None);
+                for y in &points[1..] {
+                    waiting.drag((380.0, *y), size);
+                }
+                waiting.release();
+                let conduct = waiting.conduct.as_ref().unwrap();
+                let layout = conduct.layout(size, 0.0);
+                let scroll = conduct.scroll.get();
+                assert_eq!(layout.thumb_y(scroll), *thumb, "{lines} lines, {points:?}");
+                // Lines are 9 apart, and one shows on the row of pixels nearest to its top.
+                let off = (layout.text.y + BOX_PADDING - scroll - text).rem_euclid(LINE_H);
+                assert!(
+                    off.min(LINE_H - off) <= 0.25,
+                    "{lines} lines, {points:?}: {off}"
+                );
+            }
+        }
     }
 }
