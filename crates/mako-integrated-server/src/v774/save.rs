@@ -82,6 +82,9 @@ pub struct WorldMetaV774 {
     pub weather: crate::v774::weather::SavedWeather,
     #[serde(default)]
     pub hardcore: bool,
+    /// Whether the player may use commands. Worlds saved before there was a choice: in Creative.
+    #[serde(default)]
+    pub commands: Option<bool>,
     /// The player of a hardcore world has died: no player file brings the life back.
     #[serde(default)]
     pub over: bool,
@@ -99,6 +102,13 @@ fn normal_difficulty() -> u8 {
 }
 
 impl WorldMetaV774 {
+    pub fn allows_commands(&self) -> bool {
+        !self.hardcore
+            && self
+                .commands
+                .unwrap_or(self.game_mode == GameMode::Creative)
+    }
+
     pub fn new(
         name: &str,
         seed: i64,
@@ -119,6 +129,7 @@ impl WorldMetaV774 {
             generator: GENERATOR_VERSION,
             weather: Default::default(),
             hardcore: false,
+            commands: None,
             over: false,
             player: None,
         })
@@ -208,6 +219,9 @@ pub struct PlayerDataV774 {
     /// Died in a hardcore world and looks on.
     #[serde(default)]
     pub spectator: bool,
+    /// 0 survival, 1 creative, 2 adventure, 3 spectator; the world's own without one.
+    #[serde(default)]
+    pub mode: Option<u8>,
     #[serde(default)]
     pub vitals: Option<SavedVitalsV774>,
     #[serde(default)]
@@ -241,6 +255,7 @@ impl PlayerDataV774 {
             format: PLAYER_FORMAT,
             dead: false,
             spectator: false,
+            mode: None,
             vitals: None,
             position: None,
             selected: 0,
@@ -952,6 +967,13 @@ impl SavesV774 {
         let dir = self.dir(folder)?;
         let mut meta = read_meta(&dir)?;
         meta.difficulty = difficulty.min(3);
+        write_meta(&dir, &meta)
+    }
+
+    pub fn set_commands(&self, folder: &str, commands: bool) -> Result<(), SaveError> {
+        let dir = self.dir(folder)?;
+        let mut meta = read_meta(&dir)?;
+        meta.commands = Some(commands);
         write_meta(&dir, &meta)
     }
 
