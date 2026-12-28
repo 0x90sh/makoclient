@@ -2654,134 +2654,84 @@ pub fn spans_width(ui: &mut Ui, spans: &[FlatSpan]) -> f32 {
         .sum()
 }
 
-fn push_wrapped(piece: &mut String, span: &FlatSpan, lines: &mut [Vec<FlatSpan>]) {
-    if piece.is_empty() {
-        return;
-    }
-    if let Some(last) = lines.last_mut() {
-        push_piece(piece, &style_of_span(span), last);
-    }
-    piece.clear();
-}
-
 /// Splits `spans` at newlines and wraps them at word boundaries.
 pub fn wrap_spans(ui: &mut Ui, spans: &[FlatSpan], wrap_width: f32) -> Vec<Vec<FlatSpan>> {
     wrap_spans_with(ui, spans, wrap_width, false)
 }
 
-/// Like `wrap_spans` with the chat's quirk: a line that breaks at a space gives the space to the
-/// start of the next line (real 1.21.11 chat frames, oracle `chat_default`).
+/// Like `wrap_spans` with the chat's quirk: a row that goes on with the text of the one before it
+/// starts with a space (real 1.21.11 chat frames, oracle `chat_default`).
 pub fn wrap_chat_spans(ui: &mut Ui, spans: &[FlatSpan], wrap_width: f32) -> Vec<Vec<FlatSpan>> {
     wrap_spans_with(ui, spans, wrap_width, true)
 }
 
+/// A row ends at its last space, which is not shown, or in the middle of a word when it has no
+/// space. So a word that is longer than a row still starts in a row of its own, and a word stays
+/// together through changes of colour (`1.21.11-shots-long-words`, oracle run 52337697892).
 fn wrap_spans_with(
     ui: &mut Ui,
     spans: &[FlatSpan],
     wrap_width: f32,
-    keep_space: bool,
+    indent: bool,
 ) -> Vec<Vec<FlatSpan>> {
-    let mut lines: Vec<Vec<FlatSpan>> = vec![Vec::new()];
-    let mut width = 0.0f32;
-    let mut at_line_start = true;
-    for span in spans {
-        let weight = weight_of(span.bold);
-        let mut piece = String::new();
-        let mut word = String::new();
-        let mut word_width = 0.0f32;
-        let flush_word = |word: &mut String,
-                          word_width: &mut f32,
-                          piece: &mut String,
-                          width: &mut f32,
-                          at_line_start: &mut bool,
-                          lines: &mut Vec<Vec<FlatSpan>>| {
-            if word.is_empty() {
-                return;
-            }
-            if *width + *word_width > wrap_width && !*at_line_start {
-                if keep_space {
-                    if piece.ends_with(' ') {
-                        piece.pop();
-                    } else if let Some(last) = lines.last_mut().and_then(|line| line.last_mut())
-                        && last.text.ends_with(' ')
-                    {
-                        last.text.pop();
-                    }
-                }
-                push_wrapped(piece, span, lines);
-                lines.push(Vec::new());
-                *width = 0.0;
-                *at_line_start = true;
-                if keep_space {
-                    // The indent does not count against the chat width (real frame `chat_size`).
-                    piece.push(' ');
-                    *at_line_start = false;
-                }
-            }
-            piece.push_str(word);
-            *width += *word_width;
-            *at_line_start = false;
-            word.clear();
-            *word_width = 0.0;
+    /// A place in the text: the span and the byte in it.
+    type At = (usize, usize);
+    /// Writes the text between two places into the last row.
+    fn put(spans: &[FlatSpan], from: At, to: At, lines: &mut [Vec<FlatSpan>]) {
+        let Some(row) = lines.last_mut() else {
+            return;
         };
-        for c in span.text.chars() {
+        for (index, span) in spans.iter().enumerate().take(to.0 + 1).skip(from.0) {
+            let start = if index == from.0 { from.1 } else { 0 };
+            let end = if index == to.0 { to.1 } else { span.text.len() };
+            push_piece(&span.text[start..end], &style_of_span(span), row);
+        }
+    }
+
+    let mut lines: Vec<Vec<FlatSpan>> = vec![Vec::new()];
+    let mut row_start: At = (0, 0);
+    let mut width = 0.0f32;
+    // The row's last space, and how wide the row is with it.
+    let mut space: Option<(At, f32)> = None;
+    for (index, span) in spans.iter().enumerate() {
+        let weight = weight_of(span.bold);
+        for (byte, c) in span.text.char_indices() {
+            let at = (index, byte);
+            let after = (index, byte + c.len_utf8());
             if c == '\n' {
-                flush_word(
-                    &mut word,
-                    &mut word_width,
-                    &mut piece,
-                    &mut width,
-                    &mut at_line_start,
-                    &mut lines,
-                );
-                push_wrapped(&mut piece, span, &mut lines);
+                put(spans, row_start, at, &mut lines);
                 lines.push(Vec::new());
-                width = 0.0;
-                at_line_start = true;
+                (row_start, width, space) = (after, 0.0, None);
                 continue;
             }
             let advance = ui.text_width(c.encode_utf8(&mut [0; 4]), TEXT_SIZE, weight);
-            if c == ' ' {
-                flush_word(
-                    &mut word,
-                    &mut word_width,
-                    &mut piece,
-                    &mut width,
-                    &mut at_line_start,
-                    &mut lines,
-                );
-                if !at_line_start {
-                    piece.push(' ');
-                    width += advance;
+            if c == ' ' && width + advance > wrap_width {
+                space = Some((at, width));
+            }
+            while width + advance > wrap_width && at != row_start {
+                let (end, next, left) = match space.take() {
+                    Some((end, wide)) => (end, (end.0, end.1 + 1), width - wide),
+                    None => (at, at, 0.0),
+                };
+                put(spans, row_start, end, &mut lines);
+                lines.push(Vec::new());
+                // The space in front does not count against the chat width (real frame `chat_size`).
+                if indent && let Some(row) = lines.last_mut() {
+                    push_piece(" ", &style_of_span(&spans[next.0]), row);
                 }
+                (row_start, width) = (next, left);
+            }
+            if row_start == after {
                 continue;
             }
-            word.push(c);
-            word_width += advance;
-            if word_width > wrap_width {
-                for wc in word.drain(..) {
-                    let advance = ui.text_width(wc.encode_utf8(&mut [0; 4]), TEXT_SIZE, weight);
-                    if width + advance > wrap_width && !at_line_start {
-                        push_wrapped(&mut piece, span, &mut lines);
-                        lines.push(Vec::new());
-                        width = 0.0;
-                    }
-                    piece.push(wc);
-                    width += advance;
-                    at_line_start = false;
-                }
-                word_width = 0.0;
+            width += advance;
+            if c == ' ' {
+                space = Some((at, width));
             }
         }
-        flush_word(
-            &mut word,
-            &mut word_width,
-            &mut piece,
-            &mut width,
-            &mut at_line_start,
-            &mut lines,
-        );
-        push_wrapped(&mut piece, span, &mut lines);
+    }
+    if let Some(last) = spans.len().checked_sub(1) {
+        put(spans, row_start, (last, spans[last].text.len()), &mut lines);
     }
     lines
 }
@@ -3606,6 +3556,108 @@ mod tests {
         for line in &overlay.lines {
             assert!(spans_width(&mut ui, &line.pieces) <= WRAP_WIDTH + TEXT_SIZE);
         }
+    }
+
+    /// The rows of the real client's chat, where 53 letters fill one (`1.21.11-shots-long-words`,
+    /// oracle run 52337697892).
+    #[test]
+    fn a_word_longer_than_a_row_starts_in_a_row_of_its_own() {
+        const WHITE: u32 = 0xffffff;
+        const RED: u32 = 0xff5555;
+        let a = |count: usize| "a".repeat(count);
+        let mut ui = Ui::new();
+        let width = ui.text_width(&a(53), TEXT_SIZE, Weight::Regular) + 1.0;
+        let mut rows = |parts: &[(&str, u32)]| -> Vec<Vec<(String, u32)>> {
+            let spans: Vec<FlatSpan> = parts
+                .iter()
+                .map(|&(part, color)| FlatSpan {
+                    text: part.to_string(),
+                    color,
+                    bold: false,
+                    marks: 0,
+                    events: None,
+                })
+                .collect();
+            wrap_chat_spans(&mut ui, &spans, width)
+                .into_iter()
+                .map(|row| row.into_iter().map(|s| (s.text, s.color)).collect())
+                .collect()
+        };
+        for (name, text, expected) in [
+            (
+                "short_long",
+                format!("Hi {}", a(78)),
+                vec![
+                    "Hi".to_string(),
+                    format!(" {}", a(53)),
+                    format!(" {}", a(25)),
+                ],
+            ),
+            (
+                "alone",
+                a(118),
+                vec![a(53), format!(" {}", a(53)), format!(" {}", a(12))],
+            ),
+            (
+                "exact",
+                format!("Hi {}", a(53)),
+                vec!["Hi".to_string(), format!(" {}", a(53))],
+            ),
+            (
+                "after",
+                format!("Hi {} end of it", a(78)),
+                vec![
+                    "Hi".to_string(),
+                    format!(" {}", a(53)),
+                    format!(" {} end of it", a(25)),
+                ],
+            ),
+            (
+                "lead",
+                format!(" {}", a(78)),
+                vec![String::new(), format!(" {}", a(53)), format!(" {}", a(25))],
+            ),
+            (
+                "newline",
+                format!("Hi\n{}\nend", a(78)),
+                vec![
+                    "Hi".to_string(),
+                    a(53),
+                    format!(" {}", a(25)),
+                    "end".to_string(),
+                ],
+            ),
+        ] {
+            let ours: Vec<String> = rows(&[(&text, WHITE)])
+                .into_iter()
+                .map(|row| row.into_iter().map(|(text, _)| text).collect())
+                .collect();
+            assert_eq!(ours, expected, "{name}");
+        }
+        // `colours` and `span_word`: a change of colour is no place to break.
+        assert_eq!(
+            rows(&[("Hi ", WHITE), (&a(43), RED), (&a(30), WHITE)]),
+            [
+                vec![("Hi".to_string(), WHITE)],
+                vec![(" ".to_string(), WHITE), (a(43), RED), (a(10), WHITE)],
+                vec![(format!(" {}", a(20)), WHITE)],
+            ]
+        );
+        assert_eq!(
+            rows(&[
+                (&format!("{} aaa", a(45)), WHITE),
+                ("aaaa", RED),
+                (" end", WHITE)
+            ]),
+            [
+                vec![(a(45), WHITE)],
+                vec![
+                    (" aaa".to_string(), WHITE),
+                    ("aaaa".to_string(), RED),
+                    (" end".to_string(), WHITE)
+                ],
+            ]
+        );
     }
 
     #[test]
