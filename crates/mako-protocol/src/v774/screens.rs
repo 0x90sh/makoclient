@@ -13,8 +13,8 @@ use super::slot::Slot;
 use super::wire::{read_byte_array, read_string, read_var_int};
 use super::{read_count, write_count};
 use crate::codec::{
-    read_bool, read_f32, read_i32, read_i64, write_bool, write_byte_array, write_f32, write_i32,
-    write_i64, write_string, write_var_int,
+    MAX_STRING_CHARS, read_bool, read_f32, read_i32, read_i64, write_bool, write_byte_array,
+    write_f32, write_i32, write_i64, write_string, write_var_int,
 };
 use crate::error::{Error, Result};
 use crate::packet::Packet;
@@ -446,7 +446,8 @@ pub mod clientbound {
 pub mod serverbound {
     use super::*;
 
-    /// Update Sign: the four lines the player typed.
+    /// Update Sign: the four lines of the editor. The real client sends more than the 384 characters
+    /// a server reads.
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct UpdateSign {
         pub pos: BlockPos,
@@ -461,7 +462,7 @@ pub mod serverbound {
             write_i64(out, self.pos.to_packed());
             write_bool(out, self.front);
             for line in &self.lines {
-                write_string(out, line, MAX_SIGN_LINE_CHARS)?;
+                write_string(out, line, MAX_STRING_CHARS)?;
             }
             Ok(())
         }

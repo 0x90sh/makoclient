@@ -19,6 +19,7 @@ use std::time::Instant;
 
 use mako_inventory::text_edit::{Clipboard, TextEdit};
 use mako_protocol::Error;
+use mako_protocol::codec::MAX_STRING_CHARS;
 use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
@@ -137,7 +138,7 @@ struct SignEditor {
     /// A hanging sign has its own picture, line spacing and line limit.
     hanging: bool,
     lines: [TextEdit; SIGN_LINES],
-    shown: [String; SIGN_LINES],
+    shown: [Shown; SIGN_LINES],
     /// Lines the player has written something into, which then have to fit.
     typed: [bool; SIGN_LINES],
     row: usize,
@@ -145,6 +146,29 @@ struct SignEditor {
     /// Advance of every character the font was asked about (GUI pixels), filled when the screen is
     /// drawn; characters it has not seen yet use the wiki's table until then.
     widths: HashMap<char, f32>,
+}
+
+/// More letters of one line than any screen is wide.
+const SHOWN_LETTERS: usize = 8192;
+
+/// The part of a line that is drawn: all of it, or the middle of one that leaves the screen on both
+/// sides anyway.
+struct Shown {
+    text: String,
+    skipped: usize,
+}
+
+impl Shown {
+    fn of(line: &TextEdit) -> Self {
+        let text = line.text();
+        let letters = text.chars().count();
+        if letters <= SHOWN_LETTERS {
+            return Self { text, skipped: 0 };
+        }
+        let skipped = (letters - SHOWN_LETTERS) / 2;
+        let text = text.chars().skip(skipped).take(SHOWN_LETTERS).collect();
+        Self { text, skipped }
+    }
 }
 
 impl SignEditor {
@@ -156,7 +180,8 @@ impl SignEditor {
         text: [String; SIGN_LINES],
         now: Instant,
     ) -> Self {
-        let mut lines: [TextEdit; SIGN_LINES] = std::array::from_fn(|_| TextEdit::new(384));
+        let mut lines: [TextEdit; SIGN_LINES] =
+            std::array::from_fn(|_| TextEdit::new(MAX_STRING_CHARS));
         for (edit, line) in lines.iter_mut().zip(&text) {
             edit.set_as_given(line.chars());
         }
@@ -165,7 +190,7 @@ impl SignEditor {
             front,
             wood,
             hanging,
-            shown: std::array::from_fn(|row| lines[row].text()),
+            shown: std::array::from_fn(|row| Shown::of(&lines[row])),
             typed: [false; SIGN_LINES],
             lines,
             row: 0,
@@ -175,7 +200,7 @@ impl SignEditor {
     }
 
     fn sync(&mut self) {
-        self.shown[self.row] = self.lines[self.row].text();
+        self.shown[self.row] = Shown::of(&self.lines[self.row]);
     }
 
     fn limit(&self) -> f32 {
@@ -198,6 +223,10 @@ impl SignEditor {
     }
 
     fn type_text(&mut self, text: &str) {
+        let line = &self.lines[self.row];
+        if line.selection().is_none() && self.width_of(&line.text()) > self.limit() {
+            return;
+        }
         for c in text.chars() {
             let before = self.lines[self.row].text();
             if !self.lines[self.row].insert(c.encode_utf8(&mut [0; 4])) {
@@ -225,7 +254,7 @@ impl SignEditor {
             }
         }
         for row in 0..SIGN_LINES {
-            for c in self.shown[row].chars() {
+            for c in self.shown[row].text.chars() {
                 if let std::collections::hash_map::Entry::Vacant(slot) = self.widths.entry(c) {
                     slot.insert(ui.text_width(
                         c.encode_utf8(&mut [0; 4]),
@@ -235,11 +264,11 @@ impl SignEditor {
                 }
             }
             // What the server wrote may be wider; it goes back as it came.
-            if self.typed[row] && self.width_of(&self.shown[row]) > self.limit() {
+            if self.typed[row] && self.width_of(&self.shown[row].text) > self.limit() {
                 let mut text = self.lines[row].text();
                 while self.width_of(&text) > self.limit() && text.pop().is_some() {}
                 self.lines[row].set_as_given(text.chars());
-                self.shown[row] = text;
+                self.shown[row] = Shown::of(&self.lines[row]);
             }
         }
     }
@@ -2029,13 +2058,13 @@ fn draw_sign(
     let first = TEXT_ORIGIN - LINE_SPACING * SIGN_LINES as f32 / 2.0;
     let caret = blink(now.saturating_duration_since(sign.opened).as_millis());
     let start = ui.vertex_count();
-    for (row, text) in sign.shown.iter().enumerate() {
+    for (row, Shown { text, skipped }) in sign.shown.iter().enumerate() {
         let y = first + row as f32 * LINE_SPACING;
         let width = ui.text_width(text, TEXT_SIZE, Weight::Regular);
         let x = cx + 0.5 - (width / 2.0).floor();
         ui.text(x, y, text, TEXT_SIZE, Weight::Regular, rgb(0));
         if row == sign.row && caret {
-            let at = sign.lines[row].cursor();
+            let at = sign.lines[row].cursor().saturating_sub(*skipped);
             if at >= text.chars().count() {
                 ui.text(x + width, y, "_", TEXT_SIZE, Weight::Regular, rgb(0));
             } else {
@@ -2085,13 +2114,13 @@ fn draw_hanging_sign(
         ),
     }
     let caret = blink(now.saturating_duration_since(sign.opened).as_millis());
-    for (row, text) in sign.shown.iter().enumerate() {
+    for (row, Shown { text, skipped }) in sign.shown.iter().enumerate() {
         let y = HANG_TEXT_TOP + row as f32 * HANG_LINE_SPACING;
         let width = ui.text_width(text, TEXT_SIZE, Weight::Regular);
         let x = cx + 0.5 - (width / 2.0).floor();
         ui.text(x, y, text, TEXT_SIZE, Weight::Regular, rgb(0));
         if row == sign.row && caret {
-            let at = sign.lines[row].cursor();
+            let at = sign.lines[row].cursor().saturating_sub(*skipped);
             if at >= text.chars().count() {
                 ui.text(x + width, y, "_", TEXT_SIZE, Weight::Regular, rgb(0));
             } else {
@@ -3164,6 +3193,31 @@ mod tests {
         assert_eq!(p.lines[0], "hello");
     }
 
+    fn from_hex(value: &serde_json::Value) -> Vec<u8> {
+        let text = value.as_str().unwrap();
+        let byte = |at: usize| u8::from_str_radix(&text[at..at + 2], 16).unwrap();
+        (0..text.len()).step_by(2).map(byte).collect()
+    }
+
+    /// The body of Update Sign for a recorded sign.
+    fn sent_back(case: &serde_json::Value, lang: &Lang) -> Vec<u8> {
+        let data = read_network_nbt(&mut from_hex(&case["data"]).as_slice()).unwrap();
+        let front = case["front"] == true;
+        let mut screens = ServerScreens::new();
+        let pos = BlockPos { x: 0, y: 4, z: 2 };
+        let text = sign_text(Some(&data), front, lang);
+        screens.open_sign(pos, front, "oak", false, text, now());
+        let typed = case["typed"].as_str().unwrap();
+        if !typed.is_empty() {
+            screens.key(KeyCode::KeyA, Some(typed), false, false, lang, now());
+        }
+        let out = screens.key(KeyCode::Escape, None, false, false, lang, now());
+        let [ScreenSend::UpdateSign(sent)] = out.send.as_slice() else {
+            panic!()
+        };
+        sent.encode().unwrap().split_off(1)
+    }
+
     /// Every line a server can write into a sign, and what the real client sends back when the
     /// editor closes, unchanged or with a letter typed into the first line (`1.21.11-network/signs`
     /// and `signs_more`, runs 52197944324 and 52199719732).
@@ -3175,11 +3229,6 @@ mod tests {
         );
         let cases: Vec<serde_json::Value> =
             serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
-        let hex = |value: &serde_json::Value| -> Vec<u8> {
-            let text = value.as_str().unwrap();
-            let byte = |at: usize| u8::from_str_radix(&text[at..at + 2], 16).unwrap();
-            (0..text.len()).step_by(2).map(byte).collect()
-        };
         let words = [
             ("block.minecraft.stone", "Stone"),
             ("block.minecraft.dirt", "Dirt"),
@@ -3195,43 +3244,49 @@ mod tests {
         crate::v774_chat::name_keys(&crate::game_options::GameOptions::default(), lang);
         assert_eq!(cases.len(), 96);
         for (index, case) in cases.iter().enumerate() {
-            let data = read_network_nbt(&mut hex(&case["data"]).as_slice()).unwrap();
-            let front = case["front"] == true;
-            let mut screens = ServerScreens::new();
-            let pos = BlockPos { x: 0, y: 4, z: 2 };
-            let text = sign_text(Some(&data), front, lang);
-            screens.open_sign(pos, front, "oak", false, text, now());
-            let typed = case["typed"].as_str().unwrap();
-            if !typed.is_empty() {
-                screens.key(KeyCode::KeyA, Some(typed), false, false, lang, now());
-            }
-            let out = screens.key(KeyCode::Escape, None, false, false, lang, now());
-            let [ScreenSend::UpdateSign(sent)] = out.send.as_slice() else {
-                panic!()
-            };
-            let ours = sent.encode().unwrap();
-            assert_eq!(
-                ours[1..],
-                hex(&case["sent"]),
-                "{index}, {}: {sent:?}",
-                case["case"]
-            );
+            let ours = sent_back(case, lang);
+            assert_eq!(ours, from_hex(&case["sent"]), "{index}, {}", case["case"]);
         }
     }
 
-    /// A line in Block Entity Data can have 65,535 letters.
+    /// The real client does not cut a line at the 384 characters a server reads
+    /// (`1.21.11-network/signs_long`, run 52305479444).
     #[test]
-    fn a_huge_line_is_cut_to_what_a_sign_can_send() {
-        let messages = Nbt::List(vec![s(&"i".repeat(65_535)), s(&"\u{1f600}".repeat(300))]);
+    fn long_sign_lines_go_back_whole() {
+        let file = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../mako-difftest/traces/1.21.11-sign-editor/lines_long.json"
+        );
+        let cases: Vec<serde_json::Value> =
+            serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+        assert_eq!(cases.len(), 6);
+        for case in &cases {
+            let ours = sent_back(case, &lang());
+            match &case["sent"] {
+                serde_json::Value::Null => {
+                    let bytes = case["sent_bytes"].as_u64().unwrap();
+                    assert_eq!(ours.len() as u64, bytes, "{}", case["case"]);
+                }
+                sent => assert_eq!(ours, from_hex(sent), "{}", case["case"]),
+            }
+        }
+    }
+
+    /// A line in Block Entity Data can have 65,535 bytes.
+    #[test]
+    fn a_huge_line_is_cut_to_what_a_string_can_hold() {
+        let messages = Nbt::List(vec![s(&"i".repeat(65_535)), s(&"\u{1f600}".repeat(16_000))]);
         let data = c(vec![("front_text", c(vec![("messages", messages)]))]);
         let text = sign_text(Some(&data), true, &lang());
         let pos = BlockPos { x: 0, y: 4, z: 2 };
-        let editor = SignEditor::new(pos, true, "oak".into(), false, text, now());
-        assert_eq!(editor.shown[0].len(), 384, "what is drawn is cut too");
+        let mut editor = SignEditor::new(pos, true, "oak".into(), false, text, now());
+        assert_eq!(editor.shown[0].text.len(), SHOWN_LETTERS);
         let sent = editor.packet();
-        assert_eq!(sent.lines[0], editor.shown[0]);
-        assert_eq!(sent.lines[1].encode_utf16().count(), 384);
+        assert_eq!(sent.lines[0].len(), MAX_STRING_CHARS);
+        assert_eq!(sent.lines[1].chars().count(), 16_000);
         assert!(sent.encode().is_ok());
+        editor.type_text(&"a".repeat(100_000));
+        assert_eq!(editor.packet(), sent);
     }
 
     #[test]

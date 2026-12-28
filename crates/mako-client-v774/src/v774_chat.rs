@@ -412,8 +412,8 @@ pub fn bare_text(tag: &Nbt, lang: &HashMap<String, String>) -> String {
     out
 }
 
-/// A sign line holds 384 characters, so nothing behind this many bytes is ever seen.
-const MAX_BARE_TEXT: usize = 4096;
+/// The most bytes a string of a packet has, whatever its letters are.
+const MAX_BARE_TEXT: usize = 3 * mako_protocol::codec::MAX_STRING_CHARS;
 /// The parts of a component and the letters of its translations that are looked at.
 const MAX_BARE_STEPS: usize = 65_536;
 
@@ -3120,7 +3120,9 @@ mod tests {
             bare.write(&tag, 0, &mut out);
             assert!(out.len() <= MAX_BARE_TEXT, "{}", out.len());
         }
-        assert_eq!(bare_text(&text(&huge), &words).len(), MAX_BARE_TEXT);
+        assert_eq!(bare_text(&text(&huge), &words).len(), huge.len());
+        let twice = Nbt::List(vec![text(&huge), text(&huge)]);
+        assert_eq!(bare_text(&twice, &words).len(), MAX_BARE_TEXT);
     }
 
     #[test]
