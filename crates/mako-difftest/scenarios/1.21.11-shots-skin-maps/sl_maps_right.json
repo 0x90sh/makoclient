@@ -1,0 +1,101 @@
+{
+ "name": "sl_maps_right",
+ "record_model": false,
+ "entity_state": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @p",
+  "gamemode survival @p"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 45.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "hide_parts": [
+  "left_sleeve"
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "item replace entity @p weapon.mainhand with minecraft:filled_map[minecraft:map_id=0]"
+   ]
+  },
+  {
+   "tick": 42,
+   "commands": [
+    "tp @p 0.5 4.0 0.5 0 60"
+   ]
+  },
+  {
+   "tick": 72,
+   "commands": [
+    "tp @p 0.5 4.0 0.5 0 85"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "d45"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "d60"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "d85"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  }
+ ]
+}
