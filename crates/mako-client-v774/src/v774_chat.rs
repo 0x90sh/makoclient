@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -30,12 +30,14 @@ use crate::chat_history::ChatHistory;
 use crate::clipboard::SystemClipboard;
 use crate::font::Format;
 use crate::game_options::{ChatVisibility, GameOptions};
+use crate::keybinds::Action;
 use crate::text_field;
 use crate::titles::ActionLine;
 use crate::v774_chat_events::{ClickEvent, SpanEvents, parse_events, same_events};
 pub use crate::v774_command_line::Doubt;
 use crate::v774_command_line::{CommandLine, Hint, KnownNames};
 use crate::v774_offers::{Names, Offers, block_properties};
+use crate::v774_settings::ModernBind;
 use crate::v774_suggest::{CommandTree, SuggestList};
 
 const MAX_DEPTH: usize = 32;
@@ -44,6 +46,33 @@ const SENDER: i32 = 0;
 const TARGET: i32 = 1;
 const CONTENT: i32 = 2;
 const GRAY: u32 = 0xaaaaaa;
+/// The options of 1.8.9 that 1.21.11 has no key for.
+const OLD_KEYS: [Action; 4] = [
+    Action::StreamStartStop,
+    Action::StreamPauseUnpause,
+    Action::StreamCommercials,
+    Action::StreamToggleMic,
+];
+
+thread_local! {
+    /// What the player's keys are called, by the name of the key bind.
+    static KEY_NAMES: RefCell<HashMap<String, String>> = RefCell::default();
+}
+
+/// Tells the texts that name a key (`{"keybind":"key.jump"}`) which ones the player has set.
+pub fn name_keys(options: &GameOptions, lang: &HashMap<String, String>) {
+    let name = |bind| crate::v774_options::bind_name(bind, lang);
+    let shared = Action::ALL
+        .into_iter()
+        .filter(|action| !OLD_KEYS.contains(action))
+        .map(|action| (action.id(), name(options.keys.get(action))));
+    let modern = ModernBind::ALL
+        .iter()
+        .map(|bind| (bind.id().to_string(), name(options.modern.bind(*bind))));
+    let names = shared.chain(modern).collect();
+    KEY_NAMES.with(|keys| *keys.borrow_mut() = names);
+}
+
 const DELETED_KEY: &str = "chat.deleted_marker";
 const DELETED_TEXT: &str = "This chat message has been deleted by the server.";
 const MAX_SPANS: usize = 256;
@@ -452,6 +481,13 @@ fn walk(
                         }
                     }
                 }
+            }
+            if let Some(key) = tag.get("keybind").and_then(Nbt::as_str) {
+                KEY_NAMES.with(|names| {
+                    let names = names.borrow();
+                    let name = names.get(key).map_or(key, String::as_str);
+                    push_legacy(name, style, out);
+                });
             }
             if let Some(extra) = tag.get("extra") {
                 walk(extra, style, lang, depth + 1, out);
@@ -2018,8 +2054,37 @@ impl ChatOverlay {
         Self::draw_piece(ui, TEXT_ORIGIN, bottom + 1.0, label, alpha);
     }
 
+    /// The chat lies over this line where they meet (`keybinds_more`, oracle run 52189755187).
+    fn draw_action_bar(&self, ui: &mut Ui, now: Instant) {
+        let (width, height) = ui.size();
+        if let Some(bar) = &self.action_bar
+            && !self.action_bar_moved
+            && let Some(bar_alpha) = bar.alpha(now)
+        {
+            let total = spans_width(ui, &bar.spans);
+            let mut pen = ((width - total) / 2.0).max(0.0);
+            let y = height - ACTION_BAR_BOTTOM;
+            let backdrop = self.look.backdrop.map(|a| a * bar_alpha);
+            crate::v774_titles::text_backdrop(ui, (pen, y), total, 1.0, backdrop);
+            let left = ACTION_BAR_SHOW.saturating_sub(now.saturating_duration_since(bar.at));
+            let colour = now_playing_color(left.as_secs_f32() * 20.0);
+            for piece in &bar.spans {
+                pen += if bar.colourful && piece.color == WHITE {
+                    let piece = FlatSpan {
+                        color: colour,
+                        ..piece.clone()
+                    };
+                    Self::draw_piece(ui, pen, y, &piece, bar_alpha)
+                } else {
+                    Self::draw_piece(ui, pen, y, piece, bar_alpha)
+                };
+            }
+        }
+    }
+
     pub fn draw(&mut self, ui: &mut Ui, now: Instant, cursor: (f32, f32)) {
         self.wrap(ui, now);
+        self.draw_action_bar(ui, now);
         let mut hovered: Option<Arc<SpanEvents>> = None;
         let (width, height) = ui.size();
         let open = self.input.is_some();
@@ -2113,29 +2178,6 @@ impl ChatOverlay {
             ui.scale_since(first_vertex, (-centre, centre), (scale, scale));
         }
         self.hover = hovered;
-        if let Some(bar) = &self.action_bar
-            && !self.action_bar_moved
-            && let Some(bar_alpha) = bar.alpha(now)
-        {
-            let total = spans_width(ui, &bar.spans);
-            let mut pen = ((width - total) / 2.0).max(0.0);
-            let y = height - ACTION_BAR_BOTTOM;
-            let backdrop = self.look.backdrop.map(|a| a * bar_alpha);
-            crate::v774_titles::text_backdrop(ui, (pen, y), total, 1.0, backdrop);
-            let left = ACTION_BAR_SHOW.saturating_sub(now.saturating_duration_since(bar.at));
-            let colour = now_playing_color(left.as_secs_f32() * 20.0);
-            for piece in &bar.spans {
-                pen += if bar.colourful && piece.color == WHITE {
-                    let piece = FlatSpan {
-                        color: colour,
-                        ..piece.clone()
-                    };
-                    Self::draw_piece(ui, pen, y, &piece, bar_alpha)
-                } else {
-                    Self::draw_piece(ui, pen, y, piece, bar_alpha)
-                };
-            }
-        }
         let Some(input) = &mut self.input else {
             return;
         };
@@ -2688,6 +2730,49 @@ mod tests {
         let marks: Vec<u8> = legacy.iter().map(|s| s.marks).collect();
         // A colour code clears every format, as in vanilla.
         assert_eq!(marks, [MARK_ITALIC, MARK_ITALIC | MARK_STRIKE, 0]);
+    }
+
+    /// `keybinds` and `keybinds_more`, oracle run 52189755187.
+    #[test]
+    fn a_text_names_the_players_own_key() {
+        let mut options = GameOptions::default();
+        let chat = ChatOverlay::new(lang());
+        let named = |chat: &ChatOverlay, key: &str| {
+            let line = compound(vec![
+                ("text", text("Press ")),
+                (
+                    "extra",
+                    Nbt::List(vec![compound(vec![("keybind", text(key))])]),
+                ),
+            ]);
+            spans_plain(&flatten(&line, chat.lang()))
+        };
+        assert_eq!(named(&chat, "key.jump"), "Press key.jump", "not told yet");
+        name_keys(&options, chat.lang());
+        for (key, name) in [
+            ("key.jump", "Space"),
+            ("key.sneak", "Left Shift"),
+            ("key.attack", "Left Button"),
+            ("key.use", "Right Button"),
+            ("key.hotbar.1", "1"),
+            ("key.inventory", "E"),
+            ("key.swapOffhand", "F"),
+            ("key.saveToolbarActivator", "C"),
+            ("key.spectatorOutlines", "Not Bound"),
+            ("key.quickActions", "G"),
+            ("key.playerlist", "Tab"),
+            ("key.chat", "T"),
+            ("key.none.such", "key.none.such"),
+            ("key.streamStartStop", "key.streamStartStop"),
+        ] {
+            assert_eq!(named(&chat, key), format!("Press {name}"));
+        }
+        options
+            .keys
+            .set(Action::Jump, crate::keybinds::Bind::Mouse(1))
+            .unwrap();
+        name_keys(&options, chat.lang());
+        assert_eq!(named(&chat, "key.jump"), "Press Right Button");
     }
 
     #[test]

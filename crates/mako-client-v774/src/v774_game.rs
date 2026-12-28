@@ -1649,6 +1649,7 @@ impl Game {
             .set_action_bar_moved(game.ui_style.action_bar_moved);
         game.chat
             .set_look(crate::v774_chat::ChatLook::from_options(&game.options));
+        crate::v774_chat::name_keys(&game.options, game.chat.lang());
         game.sounds.set_volumes(&game.options);
         game.debug.entries = Entries::load(Entries::path().as_deref());
         if !game.singleplayer
@@ -8694,6 +8695,7 @@ impl Game {
         self.mod_hud
             .name_tools(|key| lang.get(key).map(String::as_str));
         self.chat.set_language(lang.clone());
+        crate::v774_chat::name_keys(&self.options, self.chat.lang());
         self.pause.set_language(lang);
     }
 
@@ -10814,6 +10816,7 @@ impl Game {
         self.set_fullscreen(self.options.fullscreen);
         self.chat
             .set_look(crate::v774_chat::ChatLook::from_options(&self.options));
+        crate::v774_chat::name_keys(&self.options, self.chat.lang());
         self.sounds.set_volumes(&self.options);
         let clouds = cloud_settings(self.drawn_quality().clouds);
         if let Some(gfx) = &mut self.gfx {
@@ -10839,6 +10842,7 @@ impl Game {
             self.mod_hud
                 .name_tools(|key| lang.get(key).map(String::as_str));
             self.chat.set_language(lang.clone());
+            crate::v774_chat::name_keys(&self.options, self.chat.lang());
             self.pause.set_language(lang);
             self.loaded_locale.clone_from(&information.locale);
         }
