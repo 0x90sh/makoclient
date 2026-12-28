@@ -1,6 +1,7 @@
 //! Queues what the own player's clicks sound like, see `v774_click_sounds`.
 
-use mako_physics_v774::{Direction, is_sturdy, raycast_source};
+use mako_physics_v774::{lit_fire, raycast_source};
+use mako_protocol::v774::slot::PotionContents;
 
 use super::*;
 use crate::v774_click_sounds::{self, ClickSound, ItemSounds, Place};
@@ -16,6 +17,14 @@ fn beside(hit: &BlockHit) -> [i32; 3] {
     let (dx, dy, dz) = hit.face.offset();
     let [x, y, z] = hit.pos;
     [x + dx, y + dy, z + dz]
+}
+
+/// A bucket or a bottle that takes a liquid.
+pub(super) struct Filling {
+    pub(super) sound: ClickSound,
+    pub(super) full: Slot,
+    /// The block that is left where the liquid was.
+    pub(super) left: Option<PlacedCell>,
 }
 
 impl LocalPlayer {
@@ -80,34 +89,27 @@ impl LocalPlayer {
         });
     }
 
-    /// Flint and steel lights a fire beside the block at `hit`, if that block has no answer of its
-    /// own and the ground there carries a fire.
-    pub(super) fn sound_of_lighting(
-        &mut self,
+    /// The fire that flint and steel or a fire charge lights beside the block at `hit`, if that
+    /// block has no answer of its own, and whether it uses the item up.
+    pub(super) fn lighting(
+        &self,
         world: &impl CollisionWorld,
         hit: &BlockHit,
         offhand: bool,
         bypass_actions: bool,
-    ) {
-        let Some(view) = world.dig_world() else {
-            return;
-        };
-        let item = self.heard_item(&view.world.registries, offhand);
-        if item.is_none_or(|(name, _)| name != "minecraft:flint_and_steel") {
-            return;
+    ) -> Option<(PlacedCell, bool)> {
+        let view = world.dig_world()?;
+        let (item, _) = self.heard_item(&view.world.registries, offhand)?;
+        if !v774_item_use::lights_fire(item) {
+            return None;
         }
-        let answers = !bypass_actions
-            && self
-                .block_now(&view, hit.pos)
-                .is_none_or(|state| click(view.registry, state, Some("stick")).is_some());
-        let [x, y, z] = beside(hit);
-        let free = self.block_now(&view, [x, y, z]) == Some(mako_world_v774::AIR);
-        let carried = self
-            .block_now(&view, [x, y - 1, z])
-            .is_some_and(|ground| is_sturdy(view.registry, ground, Direction::Up));
-        if !answers && free && carried {
-            self.sound_on_block(world, hit, offhand, bypass_actions);
+        let clicked = self.block_now(&view, hit.pos)?;
+        if !bypass_actions && click(view.registry, clicked, Some("stick")).is_some() {
+            return None;
         }
+        let at = beside(hit);
+        let fire = lit_fire(view.registry, |at| self.block_now(&view, at), at)?;
+        Some(((fire, at), item == "minecraft:fire_charge"))
     }
 
     /// A mob took the click.
@@ -191,34 +193,54 @@ impl LocalPlayer {
         self.click_sounds.extend(sound);
     }
 
-    /// Use Item with an empty bucket or bottle: the liquid under the crosshair fills it.
-    pub(super) fn sound_of_filling(&mut self, world: &impl CollisionWorld, offhand: bool) {
-        let Some(view) = world.dig_world() else {
-            return;
+    /// Use Item with an empty bucket or bottle: what the liquid under the crosshair makes of it, and
+    /// what it leaves of the block. Adventure Mode keeps a bucket without permission from it, but no
+    /// bottle (`fill_adventure`, `bottle_adventure`).
+    pub(super) fn filling(&self, world: &impl CollisionWorld, offhand: bool) -> Option<Filling> {
+        let view = world.dig_world()?;
+        let lookups = &view.world.registries;
+        let (name, _) = self.heard_item(lookups, offhand)?;
+        let bottle = match name {
+            "minecraft:bucket" => false,
+            "minecraft:glass_bottle" => true,
+            _ => return None,
         };
-        let Some((name, _)) = self.heard_item(&view.world.registries, offhand) else {
-            return;
-        };
-        if !matches!(name, "minecraft:bucket" | "minecraft:glass_bottle") {
-            return;
-        }
         let hit = raycast_source(
             world,
-            view,
+            view.registry,
+            |at| self.block_now(&view, at),
             self.eye_array(),
             view_vector(self.player.yaw, self.player.pitch),
             self.player.attributes.block_interaction_range,
             &mut self.raycast_scratch.borrow_mut(),
-        );
-        let sound = hit
-            .filter(|hit| self.may_use_on(world, self.hand(offhand), hit.pos))
-            .and_then(|hit| self.block_now(&view, hit.pos))
-            .and_then(|state| {
-                let block = view.registry.short_name(state)?;
-                let wet = view.registry.property(state, "waterlogged") == Some("true");
-                v774_click_sounds::filled(name, block, wet, self.player.position)
-            });
-        self.click_sounds.extend(sound);
+        )
+        .filter(|hit| bottle || self.may_use_on(world, self.hand(offhand), hit.pos))?;
+        let state = self.block_now(&view, hit.pos)?;
+        let wet = view.registry.property(state, "waterlogged") == Some("true");
+        let block = view.registry.short_name(state)?;
+        let (full, sound) = v774_click_sounds::filled(name, block, wet, self.player.position)?;
+        let mut full = self.dig_data.stack_of(full, 1, lookups)?;
+        if bottle && let Some(water) = lookups.id("minecraft:potion", "minecraft:water") {
+            full.added
+                .push(DataComponent::PotionContents(Box::new(PotionContents {
+                    potion_id: i32::try_from(water).ok(),
+                    custom_color: None,
+                    custom_effects: Vec::new(),
+                    custom_name: None,
+                })));
+        }
+        let left = if bottle {
+            None
+        } else if wet {
+            view.registry.with_property(state, "waterlogged", "false")
+        } else {
+            Some(mako_world_v774::AIR)
+        };
+        Some(Filling {
+            sound,
+            full,
+            left: left.map(|state| (state, hit.pos)),
+        })
     }
 
     /// The held item starts to be used: a spyglass, a horn, a spear.

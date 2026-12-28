@@ -4087,6 +4087,13 @@ impl LocalPlayer {
         }
     }
 
+    /// Puts a block that a click changed into the client's world, until the server's answer comes.
+    fn show_changed(&mut self, cell: PlacedCell, sequence: i32) {
+        let (state, at) = cell;
+        self.predicted_placements.push((state, at, sequence));
+        self.predicted_cells.push(cell);
+    }
+
     /// One use attempt. Each hand first sends Use Item On for a block under the
     /// crosshair, including an empty hand (`empty_plain`). A block action or placement
     /// consumes the click; otherwise a non-empty hand sends Use Item, and only then may
@@ -4147,7 +4154,17 @@ impl LocalPlayer {
                         return;
                     }
                     HitUseResult::Fail => {
-                        self.sound_of_lighting(world, hit, offhand, bypass_actions);
+                        if let Some((fire, used_up)) =
+                            self.lighting(world, hit, offhand, bypass_actions)
+                        {
+                            out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+                            self.sound_on_block(world, hit, offhand, bypass_actions);
+                            if used_up {
+                                self.hand_motion.used(offhand);
+                                self.spend(offhand);
+                            }
+                            self.show_changed(fire, sequence);
+                        }
                         return;
                     }
                     HitUseResult::Consume => {
@@ -4269,8 +4286,18 @@ impl LocalPlayer {
             self.sound_of_start(world, offhand);
             return true;
         }
-        self.sound_of_filling(world, offhand);
-        false
+        let Some(filling) = self.filling(world, offhand) else {
+            return false;
+        };
+        out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+        self.hand_motion.used(offhand);
+        self.spend(offhand);
+        self.leave(offhand, filling.full);
+        if let Some(left) = filling.left {
+            self.show_changed(left, sequence);
+        }
+        self.click_sounds.push(filling.sound);
+        true
     }
 
     fn use_context(&self, world: &impl CollisionWorld) -> UseContext {
