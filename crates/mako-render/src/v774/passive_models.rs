@@ -208,6 +208,8 @@ pub struct Look {
     pub ram: f32,
     /// How far a rabbit's hop has gone, 0 to 1.
     pub hop: f32,
+    /// The seconds since a camel began to sway, 4 when it has ended.
+    pub idle: f32,
     /// How far a parrot has its wings up, 0 to 2.
     pub flap: f32,
     /// How far a cat has lain down, its body and its tail, and lifted its head, 0 to 1.
@@ -266,6 +268,7 @@ impl Default for Look {
             ask: 0.0,
             ram: 0.0,
             hop: 0.0,
+            idle: 0.0,
             flap: 0.0,
             lie: 0.0,
             lie_tail: 0.0,
@@ -465,7 +468,7 @@ impl PModel {
         let young = self.young.filter(|_| pose.baby);
         if let Some(young) = young {
             for (joint, part) in joints.iter_mut().zip(self.parts) {
-                if part.parent == NO_PARENT {
+                if part.parent == NO_PARENT || part.head {
                     joint.pivot = young.group(part.name, part.head).place(joint.pivot);
                 }
             }
@@ -512,7 +515,7 @@ impl PModel {
                 mats[usize::from(part.parent)]
             };
             mats[i] = group * joint_matrix(&joints[i]);
-            if let Some(young) = young.filter(|_| part.parent == NO_PARENT) {
+            if let Some(young) = young.filter(|_| part.parent == NO_PARENT || part.head) {
                 let size = young.group(part.name, part.head).scale;
                 mats[i] *= Mat4::from_scale(Vec3::from(size));
             }

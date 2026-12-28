@@ -43,6 +43,7 @@ mod swim_stroke;
 mod tinter;
 pub mod use_arms;
 pub mod vehicles;
+mod walks;
 mod young;
 
 pub use dragon::{

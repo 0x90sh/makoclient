@@ -769,8 +769,9 @@ pub fn turtle(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
     rig.pair("front_leg", |j, side| j.angles.z = side * slow);
 }
 
-pub fn camel(rig: &mut Rig<'_>, _: &MobPose, look: &Look) {
+pub fn camel(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
     if !look.sitting {
+        super::walks::camel(rig, pose, look);
         return;
     }
     rig.with("body", |j| j.pivot.y += 19.9);
@@ -788,6 +789,7 @@ pub fn camel(rig: &mut Rig<'_>, _: &MobPose, look: &Look) {
         j.angles.x = -FRAC_PI_2;
         j.angles.y = -side * 0.2618;
     });
+    super::walks::camel(rig, pose, look);
 }
 
 /// A strider turns its whole body to look and waddles: it sinks and rolls with every step and lifts its feet, and its bristles

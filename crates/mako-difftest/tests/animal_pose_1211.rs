@@ -92,11 +92,7 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
             let state = &frame["state"];
             let flag = |name: &str| state[name].as_bool().unwrap_or(false);
             let number_of = |name: &str| state[name].as_f64().unwrap_or(0.0) as f32;
-            // A camel's walk and the sway of its head, ears and tail are not in here.
             let camel = kind.contains("camel");
-            if camel && number(&state["walkAnimationSpeed"])? > 0.0 {
-                continue;
-            }
             frames += 1;
             let pose = MobPose {
                 body_yaw: 180.0,
@@ -126,7 +122,10 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                 tame: state["collarColor"].is_string(),
                 ..Look::default()
             };
+            // A camel's first sway begins with its first tick; when the next one does is chance.
+            let swayed = number(&state["ageInTicks"])? - 1.0;
             let look = Look {
+                idle: (swayed / 20.0).clamp(0.0, 4.0),
                 sitting: look.sitting || kind == "minecraft:parrot" && perched(frame)?,
                 creeps: flag("isCrouching"),
                 dives: flag("isPouncing"),
@@ -194,7 +193,10 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                 if look.stuck && part.ends_with("leg") || part == "eye" {
                     continue;
                 }
-                if camel && (part.ends_with("ear") || matches!(part, "tail" | "head")) {
+                if camel
+                    && !(0.0..80.0).contains(&swayed)
+                    && (part.ends_with("ear") || matches!(part, "tail" | "head"))
+                {
                     continue;
                 }
                 let theirs = lean * over * real(frame, path)?;
@@ -226,6 +228,7 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
     let allowed = |place: &str| match place.split(' ').next() {
         Some("minecraft:creaking") => 0.2,
         Some("minecraft:frog" | "minecraft:bat") => 0.1,
+        Some("minecraft:sniffer" | "minecraft:armadillo" | "minecraft:camel") => 0.15,
         _ => 0.02,
     };
     worst.retain(|(off, place)| *off > allowed(place));
@@ -327,6 +330,12 @@ fn horses_rear_and_graze_like_the_real_ones() -> Result {
 #[test]
 fn animals_sit_and_sleep_like_the_real_ones() -> Result {
     check("02_sit.json")
+}
+
+/// The camel, the sniffer and the armadillo walk in circles, grown up and as babies.
+#[test]
+fn the_heavy_ones_walk_like_the_real_ones() -> Result {
+    check("06_walks.json")
 }
 
 #[test]

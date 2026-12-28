@@ -10,6 +10,7 @@ use super::passive_models::{
     BASE, DECOR, LEG_SWING, Layer, Layers, Look, NO_CUBES, PAnim, PModel, PPart, SADDLE, STATE_A,
     STATE_B, model, pp,
 };
+use super::walks;
 use super::young;
 use crate::mob_parts::{Cube, c};
 
@@ -569,7 +570,9 @@ const CAMEL_BRIDLE: [Cube; 3] = [
 static CAMEL_PARTS: [PPart; 14] = [
     pp("body", &CAMEL_BODY, [0.0, 4.0, 9.5]),
     pp("hump", &CAMEL_HUMP, [0.0, -12.0, -10.0]).of(0),
-    pp("tail", &CAMEL_TAIL, [0.0, -9.0, 3.5]).of(0),
+    pp("tail", &CAMEL_TAIL, [0.0, -9.0, 3.5])
+        .of(0)
+        .rot(5.0 * (PI / 180.0), 0.0, 0.0),
     pp("head", &CAMEL_HEAD, [0.0, -3.0, -19.5]).of(0).look(),
     pp("left_ear", &CAMEL_EAR_L, [2.5, -21.0, -9.5])
         .of(3)
@@ -577,10 +580,10 @@ static CAMEL_PARTS: [PPart; 14] = [
     pp("right_ear", &CAMEL_EAR_R, [-2.5, -21.0, -9.5])
         .of(3)
         .rot(0.0, 0.0, FRAC_PI_4),
-    pp("left_hind_leg", &CAMEL_LEG_HL, [4.9, 1.0, 9.5]).limb(PI, 1.0),
-    pp("right_hind_leg", &CAMEL_LEG_HR, [-4.9, 1.0, 9.5]).limb(0.0, 1.0),
-    pp("left_front_leg", &CAMEL_LEG_FL, [4.9, 1.0, -10.5]).limb(0.0, 1.0),
-    pp("right_front_leg", &CAMEL_LEG_FR, [-4.9, 1.0, -10.5]).limb(PI, 1.0),
+    pp("left_hind_leg", &CAMEL_LEG_HL, [4.9, 1.0, 9.5]),
+    pp("right_hind_leg", &CAMEL_LEG_HR, [-4.9, 1.0, 9.5]),
+    pp("left_front_leg", &CAMEL_LEG_FL, [4.9, 1.0, -10.5]),
+    pp("right_front_leg", &CAMEL_LEG_FR, [-4.9, 1.0, -10.5]),
     pp("saddle", &CAMEL_SADDLE_A, [0.0; 3]).of(0).mask(SADDLE),
     pp("saddle_top", &CAMEL_SADDLE_B, [0.0; 3])
         .of(0)
@@ -638,10 +641,10 @@ static ARMADILLO_PARTS: [PPart; 14] = [
     pp("tail", &ARMA_TAIL, [0.0, -3.0, 1.0])
         .of(0)
         .rot(0.5061, 0.0, 0.0),
-    pp("right_hind_leg", &ARMA_LEG_HR, [-2.0, 21.0, 4.0]).limb(0.0, LEG_SWING),
-    pp("left_hind_leg", &ARMA_LEG_HL, [2.0, 21.0, 4.0]).limb(PI, LEG_SWING),
-    pp("right_front_leg", &ARMA_LEG_FR, [-2.0, 21.0, -4.0]).limb(PI, LEG_SWING),
-    pp("left_front_leg", &ARMA_LEG_FL, [2.0, 21.0, -4.0]).limb(0.0, LEG_SWING),
+    pp("right_hind_leg", &ARMA_LEG_HR, [-2.0, 21.0, 4.0]),
+    pp("left_hind_leg", &ARMA_LEG_HL, [2.0, 21.0, 4.0]),
+    pp("right_front_leg", &ARMA_LEG_FR, [-2.0, 21.0, -4.0]),
+    pp("left_front_leg", &ARMA_LEG_FL, [2.0, 21.0, -4.0]),
     pp("cube", &ARMA_CUBE, [0.43, 24.45, 0.52]).mask(STATE_A),
 ];
 
@@ -797,12 +800,12 @@ static SNIFFER_PARTS: [PPart; 12] = [
     pp("right_ear", &SNIFFER_EAR_R, [-6.51, -7.5, -4.51]).of(1),
     pp("nose", &SNIFFER_NOSE, [0.0, -4.5, -11.5]).of(1),
     pp("lower_beak", &SNIFFER_BEAK, [0.0, 2.5, -12.5]).of(1),
-    pp("right_front_leg", &SNIFFER_LEG_R, [-7.5, 15.0, -15.0]).limb(0.0, LEG_SWING),
-    pp("right_mid_leg", &SNIFFER_LEG_RM, [-7.5, 15.0, 0.0]).limb(PI, LEG_SWING),
-    pp("right_hind_leg", &SNIFFER_LEG_RH, [-7.5, 15.0, 15.0]).limb(0.0, LEG_SWING),
-    pp("left_front_leg", &SNIFFER_LEG_L, [7.5, 15.0, -15.0]).limb(PI, LEG_SWING),
-    pp("left_mid_leg", &SNIFFER_LEG_LM, [7.5, 15.0, 0.0]).limb(0.0, LEG_SWING),
-    pp("left_hind_leg", &SNIFFER_LEG_LH, [7.5, 15.0, 15.0]).limb(PI, LEG_SWING),
+    pp("right_front_leg", &SNIFFER_LEG_R, [-7.5, 15.0, -15.0]),
+    pp("right_mid_leg", &SNIFFER_LEG_RM, [-7.5, 15.0, 0.0]),
+    pp("right_hind_leg", &SNIFFER_LEG_RH, [-7.5, 15.0, 15.0]),
+    pp("left_front_leg", &SNIFFER_LEG_L, [7.5, 15.0, -15.0]),
+    pp("left_mid_leg", &SNIFFER_LEG_LM, [7.5, 15.0, 0.0]),
+    pp("left_hind_leg", &SNIFFER_LEG_LH, [7.5, 15.0, 15.0]),
 ];
 
 fn sniffer_layers(_: &Look, out: &mut Layers) {
@@ -1056,7 +1059,8 @@ pub static MORE_MODELS: &[PModel] = &[
         armadillo_layers,
         0.35,
     )
-    .with_baby(Baby::Whole),
+    .with_young(&young::ARMADILLO)
+    .acting(walks::armadillo),
     model("minecraft:goat", 1.0, &GOAT_PARTS, goat_layers, 0.7)
         .with_young(&young::GOAT)
         .acting(animal_poses::goat),
@@ -1076,7 +1080,8 @@ pub static MORE_MODELS: &[PModel] = &[
         sniffer_layers,
         0.95,
     )
-    .with_baby(Baby::Whole),
+    .with_young(&young::SNIFFER)
+    .acting(walks::sniffer),
     model(
         "minecraft:mooshroom",
         1.0,
