@@ -5,7 +5,8 @@
 // The list and the delete confirmation follow real 1.21.11 frames (oracle run
 // 50950549213, scenarios `1.21.11-worlds`).
 
-use std::path::PathBuf;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use mako_assets::Image;
@@ -20,6 +21,7 @@ use crate::v774_containers::{Background, ContainerTextures, Sprite};
 use crate::v774_options::Lang;
 use crate::v774_options::{draw_button, shadowed};
 use crate::v774_server_hud::draw_span;
+use crate::v774_world_icon;
 use crate::widgets::Rect;
 
 const TEXT_SIZE: f32 = 8.0;
@@ -171,10 +173,32 @@ pub struct WorldScreen {
     /// The picture of a world without one of its own, and its slot in the icon sheet.
     icon: Option<Image>,
     icon_slot: Option<u16>,
+    /// Each world's own picture.
+    pictures: Vec<Option<Picture>>,
     page: Page,
     message: Option<String>,
     last_click: Option<(usize, Instant)>,
     opened: Instant,
+}
+
+/// The picture of a world, and its slot in the icon sheet while the list shows it.
+struct Picture {
+    key: String,
+    image: Image,
+    slot: Option<u16>,
+}
+
+impl Picture {
+    fn read(world: &Path) -> Option<Self> {
+        let image = v774_world_icon::load(world)?;
+        let mut hasher = DefaultHasher::new();
+        image.rgba.hash(&mut hasher);
+        Some(Self {
+            key: format!("world:{:016x}", hasher.finish()),
+            image,
+            slot: None,
+        })
+    }
 }
 
 impl WorldScreen {
@@ -196,6 +220,7 @@ impl WorldScreen {
                 mako_assets::decode_png(&bytes).ok()
             }),
             icon_slot: None,
+            pictures: Vec::new(),
             page: Page::List,
             message: None,
             last_click: None,
@@ -239,18 +264,50 @@ impl WorldScreen {
                     .map_or_else(|_| String::new(), |meta| date(meta.last_played))
             })
             .collect();
+        self.pictures = self
+            .worlds
+            .iter()
+            .map(|entry| Picture::read(&self.saves.dir(&entry.folder).ok()?))
+            .collect();
         self.selected = None;
         self.scroll = 0.0;
         self.searching = true;
         self.search.clear();
     }
 
-    /// Gives the default world picture its slot in the icon sheet, once.
-    pub fn resolve_icons(&mut self, resolve: &mut dyn FnMut(&str, &Image) -> Option<u16>) {
+    /// Gives the pictures in the list their slots in the icon sheet. Called once a frame.
+    pub fn resolve_icons(
+        &mut self,
+        size: (f32, f32),
+        resolve: &mut dyn FnMut(&str, &Image) -> Option<u16>,
+    ) {
+        if self.page != Page::List {
+            return;
+        }
         self.icon_slot = self
             .icon
             .as_ref()
             .and_then(|image| resolve("world:default", image));
+        let rows: Vec<usize> = self
+            .shown()
+            .enumerate()
+            .filter(|(row, _)| {
+                let rect = self.entry_rect(size.0, *row);
+                rect.y + rect.h >= LIST_TOP && rect.y <= size.1 - LIST_FOOT
+            })
+            .map(|(_, (index, _))| index)
+            .collect();
+        for index in rows {
+            if let Some(Some(picture)) = self.pictures.get_mut(index) {
+                picture.slot = resolve(&picture.key, &picture.image);
+            }
+        }
+    }
+
+    /// The selected world's folder, if a file with its picture is there.
+    fn picture_file(&self) -> Option<PathBuf> {
+        let folder = self.saves.dir(&self.selected_folder()?).ok()?;
+        Some(folder.join(v774_world_icon::FILE)).filter(|file| file.exists())
     }
 
     fn selected_folder(&self) -> Option<String> {
@@ -348,7 +405,8 @@ impl WorldScreen {
             (Page::List, Button::Delete) => self.selected.is_some(),
             (Page::List, Button::Edit | Button::Recreate) => self.selected_folder().is_some(),
             (Page::Edit(name), Button::Save) => !name.trim().is_empty(),
-            (Page::Edit(_), Button::ResetIcon | Button::Optimize) => false,
+            (Page::Edit(_), Button::ResetIcon) => self.picture_file().is_some(),
+            (Page::Edit(_), Button::Optimize) => false,
             (Page::Create(draft), Button::Confirm) => draft.playable(),
             (Page::Create(draft), Button::Difficulty | Button::Commands) => {
                 draft.mode != Mode::Hardcore
@@ -442,6 +500,18 @@ impl WorldScreen {
             (Page::List, Button::Recreate) => {
                 if let Some(meta) = self.selected_meta() {
                     self.page = Page::Create(Draft::of(meta));
+                }
+                WorldAction::None
+            }
+            (Page::Edit(_), Button::ResetIcon) => {
+                if let Some(file) = self.picture_file() {
+                    if let Err(error) = std::fs::remove_file(&file) {
+                        log::warn!("cannot remove {}: {error}", file.display());
+                    } else if let Some(picture) =
+                        self.selected.and_then(|index| self.pictures.get_mut(index))
+                    {
+                        *picture = None;
+                    }
                 }
                 WorldAction::None
             }
@@ -889,7 +959,8 @@ impl WorldScreen {
                 );
             }
             let icon = icon_rect(rect);
-            match self.icon_slot {
+            let own = self.pictures.get(index).and_then(Option::as_ref);
+            match own.map_or(self.icon_slot, |picture| picture.slot) {
                 Some(slot) => ui.icon(icon.x, icon.y, icon.w, icon.h, slot, rgb(WHITE)),
                 None => ui.rect(icon.x, icon.y, icon.w, icon.h, rgb(0x202020), 0.0),
             }
@@ -1403,6 +1474,47 @@ mod tests {
             screen.press(centre_of(&screen, Button::Quit), SIZE),
             WorldAction::Quit
         );
+    }
+
+    #[test]
+    fn a_world_shows_its_own_picture_until_it_is_reset() {
+        let dir = tempfile::tempdir().unwrap();
+        let saves = SavesV774::new(Some(dir.path().join("saves-1.21.11")));
+        let (first, _) = saves
+            .create("First", 7, GameMode::Survival, WorldTypeV774::Flat, 1)
+            .unwrap();
+        let (second, _) = saves
+            .create("Second", 7, GameMode::Survival, WorldTypeV774::Flat, 1)
+            .unwrap();
+        let green = Image {
+            width: 64,
+            height: 64,
+            rgba: [0, 255, 0, 255].repeat(64 * 64),
+        };
+        let file = saves.dir(&first).unwrap().join(v774_world_icon::FILE);
+        std::fs::write(&file, mako_assets::encode_png(&green).unwrap()).unwrap();
+        let mut screen = screen(dir.path());
+        let mut asked = Vec::new();
+        screen.resolve_icons(SIZE, &mut |key, image| {
+            asked.push((key.to_owned(), image.clone()));
+            Some(7)
+        });
+        assert!(asked.iter().any(|(_, image)| *image == green));
+        let row = |screen: &WorldScreen, folder: &str| {
+            let row = screen.shown().position(|(_, world)| world.folder == folder);
+            let rect = screen.entry_rect(SIZE.0, row.unwrap());
+            (rect.x + 100.0, rect.y + 10.0)
+        };
+        for (folder, resets) in [(&second, false), (&first, true), (&first, false)] {
+            screen.press(row(&screen, folder), SIZE);
+            screen.press(centre_of(&screen, Button::Edit), SIZE);
+            assert_eq!(screen.enabled(Button::ResetIcon), resets, "{folder}");
+            screen.press(centre_of(&screen, Button::ResetIcon), SIZE);
+            assert!(!screen.enabled(Button::ResetIcon));
+            screen.press(centre_of(&screen, Button::Cancel), SIZE);
+        }
+        assert!(!file.exists());
+        assert!(screen.pictures.iter().all(Option::is_none));
     }
 
     #[test]

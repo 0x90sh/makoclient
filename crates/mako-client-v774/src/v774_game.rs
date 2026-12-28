@@ -7203,7 +7203,8 @@ impl Game {
                 let icons = &mut self.assets.icons;
                 let mut upload =
                     |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
-                worlds.resolve_icons(&mut |key, image| {
+                let size = (width as f32 / scale, height as f32 / scale);
+                worlds.resolve_icons(size, &mut |key, image| {
                     icons.slot_with(key, &mut upload, |_| Some(image.clone()))
                 });
             }
