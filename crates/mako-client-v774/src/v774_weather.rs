@@ -7,7 +7,7 @@
 //! world: heights come from the 1.21.11 block states, and whether a column
 //! gets rain, snow or nothing comes from the name of its biome.
 
-use mako_physics_v774::{BlockKind, BlockPhysicsTable};
+use mako_physics_v774::{Aabb, BlockKind, BlockPhysicsTable, push_block_boxes};
 use mako_render::v774::fog::rain_haze;
 use mako_render::{RainColumn, WeatherState, WeatherView};
 use mako_world_v774::{BlockRegistry, Section, World};
@@ -194,6 +194,14 @@ fn precipitation_height(
     Some(min_y)
 }
 
+/// What a drop of rain makes where it lands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Drop {
+    Splash,
+    /// On hot blocks.
+    Smoke,
+}
+
 #[derive(Debug)]
 pub struct Weather {
     state: WeatherState,
@@ -206,6 +214,7 @@ pub struct Weather {
     /// Climate by biome registry id, filled as ids turn up.
     climates: Vec<Option<Climate>>,
     rain_counter: i32,
+    boxes: Vec<Aabb>,
     /// How much of the rain is in the air's fog.
     haze: f32,
     rng: u64,
@@ -223,6 +232,7 @@ impl Default for Weather {
             wet: false,
             climates: Vec::new(),
             rain_counter: 0,
+            boxes: Vec::new(),
             haze: 0.0,
             rng: 0x2545_F491_4F6C_DD1D,
         }
@@ -456,6 +466,41 @@ impl Weather {
         f64::from(self.roll() >> 8) / f64::from(1u32 << 24)
     }
 
+    /// How high a drop lands on the block at `at`, `within` it seen from above, and what it makes
+    /// there: on the block's shape or its fluid, whichever is higher at that point
+    /// (`1.21.11-rain-splashes`, `r4_tops`).
+    fn landing(
+        &mut self,
+        world: &World,
+        registry: &BlockRegistry,
+        physics: &BlockPhysicsTable,
+        at: [i32; 3],
+        within: [f64; 2],
+    ) -> (f64, Drop) {
+        let [x, y, z] = at;
+        let state = world.block(x, y, z).unwrap_or_default();
+        let [px, pz] = [f64::from(x) + within[0], f64::from(z) + within[1]];
+        self.boxes.clear();
+        push_block_boxes(physics.get(registry, state), x, y, z, &mut self.boxes);
+        let fluids = [
+            physics.fluid(registry, state),
+            physics.lava(registry, state),
+        ];
+        let fluid = f64::from(y) + f64::from(fluids[0].own_height().max(fluids[1].own_height()));
+        let height = self
+            .boxes
+            .iter()
+            .filter(|b| (b.min_x..b.max_x).contains(&px) && (b.min_z..b.max_z).contains(&pz))
+            .map(|b| b.max_y)
+            .fold(fluid, f64::max);
+        let hot = match registry.short_name(state) {
+            Some("magma_block") => true,
+            Some("campfire" | "soul_campfire") => registry.property(state, "lit") == Some("true"),
+            _ => false,
+        };
+        (height, if hot { Drop::Smoke } else { Drop::Splash })
+    }
+
     /// Whether rain, not snow, reaches the ground at `[x, y, z]`.
     fn wets(&mut self, world: &World, [x, y, z]: [i32; 3]) -> bool {
         let min_y = world.dimension.min_y;
@@ -468,7 +513,8 @@ impl Weather {
     }
 
     /// One game tick of rain on the ground around the camera: `splash` gets the places where drops
-    /// land, and the block under the last of them can make the rain's sound.
+    /// land and what they make there, and the block under the last of them can make the rain's
+    /// sound. With `fewer` (the Particles option on Decreased) half as many drops are tried.
     #[allow(clippy::too_many_arguments)]
     pub fn drops(
         &mut self,
@@ -478,11 +524,13 @@ impl Weather {
         eye: [f64; 3],
         radius: i32,
         rain: f32,
-        mut splash: impl FnMut([f64; 3]),
+        fewer: bool,
+        mut splash: impl FnMut([f64; 3], Drop),
     ) -> Option<RainSound> {
         let [cx, cy, cz] = eye.map(|v| v.floor() as i32);
         let side = 2 * radius.max(0) as u32 + 1;
         let tries = (DROPS_PER_COLUMN * (side * side) as f32 * rain * rain) as u32;
+        let tries = if fewer { tries / 2 } else { tries };
         let mut last = None;
         for _ in 0..tries {
             let x = cx + (self.roll() % side) as i32 - radius;
@@ -493,11 +541,10 @@ impl Weather {
             if (top - cy).abs() > HEIGHT_BAND || !self.wets(world, [x, top, z]) {
                 continue;
             }
-            splash([
-                f64::from(x) + self.unit(),
-                f64::from(top),
-                f64::from(z) + self.unit(),
-            ]);
+            let within = [self.unit(), self.unit()];
+            let (height, drop) = self.landing(world, registry, physics, [x, top - 1, z], within);
+            let [dx, dz] = within;
+            splash([f64::from(x) + dx, height, f64::from(z) + dz], drop);
             last = Some([x, top, z]);
         }
         let [x, top, z] = last?;
@@ -689,7 +736,7 @@ mod tests {
     #[test]
     fn splashes_and_their_sound_go_by_the_ground() {
         let mut heard = Vec::new();
-        let mut count = |low, high, eye: f64, radius, rain| {
+        let mut count = |low, high, eye: f64, radius, rain, fewer| {
             let (world, registry, physics) = two_biomes(low, high);
             let mut weather = Weather::default();
             let mut splashes = 0;
@@ -702,8 +749,9 @@ mod tests {
                     at,
                     radius,
                     rain,
-                    |[x, y, z]| {
-                        assert_eq!(y, 4.0);
+                    fewer,
+                    |[x, y, z], drop| {
+                        assert_eq!((y, drop), (4.0, Drop::Splash));
                         let far = f64::from(radius);
                         assert!((-far..far + 1.0).contains(&x) && (-far..far + 1.0).contains(&z));
                         splashes += 1;
@@ -714,17 +762,27 @@ mod tests {
             splashes as f32 / 43.0
         };
         let (plains, desert) = ("minecraft:plains", "minecraft:desert");
-        assert_eq!(count(plains, desert, 5.62, 10, 1.0), 99.0);
-        assert_eq!(count(plains, desert, 14.62, 10, 1.0), 99.0);
-        assert_eq!(count(plains, desert, 15.62, 10, 1.0), 0.0);
-        assert_eq!(count(desert, plains, 5.62, 10, 1.0), 0.0);
-        assert_eq!(count("minecraft:snowy_plains", plains, 5.62, 10, 1.0), 0.0);
-        assert_eq!(count(plains, desert, 5.62, 5, 1.0), 27.0);
+        assert_eq!(count(plains, desert, 5.62, 10, 1.0, false), 99.0);
+        assert_eq!(count(plains, desert, 14.62, 10, 1.0, false), 99.0);
+        assert_eq!(count(plains, desert, 15.62, 10, 1.0, false), 0.0);
+        assert_eq!(count(desert, plains, 5.62, 10, 1.0, false), 0.0);
+        assert_eq!(
+            count("minecraft:snowy_plains", plains, 5.62, 10, 1.0, false),
+            0.0
+        );
+        assert_eq!(count(plains, desert, 5.62, 5, 1.0, false), 27.0);
+        assert_eq!(count(plains, desert, 5.62, 3, 1.0, false), 11.0);
+        // The Particles option on Decreased; two in three of them are then made.
+        assert_eq!(count(plains, desert, 5.62, 10, 1.0, true), 49.0);
         // The recorded ramp: 0.98, 0.92, 0.84, 0.71 and 0.6 of the full level.
         for (rain, splashes) in [(0.98, 95.0), (0.92, 83.0), (0.84, 70.0), (0.71, 50.0)] {
-            assert_eq!(count(plains, desert, 5.62, 10, rain), splashes, "{rain}");
+            assert_eq!(
+                count(plains, desert, 5.62, 10, rain, false),
+                splashes,
+                "{rain}"
+            );
         }
-        assert_eq!(count(plains, desert, 5.62, 10, 0.0), 0.0);
+        assert_eq!(count(plains, desert, 5.62, 10, 0.0, false), 0.0);
         assert!(
             heard.len() > 80,
             "one in about three ticks: {}",
@@ -738,6 +796,82 @@ mod tests {
         }
     }
 
+    /// Where 20 kinds of ground stop the drops, and on how much of the block, in run 52342146405
+    /// (`1.21.11-rain-splashes`, `r4_tops`).
+    #[test]
+    fn drops_land_on_the_shape_of_the_block() {
+        let report = br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:smooth_stone_slab": {"states": [
+                {"id": 1, "default": true, "properties": {"type": "bottom", "waterlogged": "false"}},
+                {"id": 2, "properties": {"type": "top", "waterlogged": "false"}}]},
+            "minecraft:water": {"states": [{"id": 3, "default": true, "properties": {"level": "0"}}]},
+            "minecraft:magma_block": {"states": [{"id": 4, "default": true}]},
+            "minecraft:campfire": {"states": [
+                {"id": 5, "default": true, "properties": {"facing": "north", "lit": "true",
+                    "signal_fire": "false", "waterlogged": "false"}},
+                {"id": 6, "properties": {"facing": "north", "lit": "false",
+                    "signal_fire": "false", "waterlogged": "false"}}]},
+            "minecraft:oak_fence": {"states": [{"id": 7, "default": true, "properties": {
+                "east": "true", "north": "true", "south": "true", "waterlogged": "false",
+                "west": "false"}}]},
+            "minecraft:farmland": {"states": [
+                {"id": 8, "default": true, "properties": {"moisture": "0"}}]},
+            "minecraft:chest": {"states": [{"id": 9, "default": true, "properties": {
+                "facing": "north", "type": "single", "waterlogged": "false"}}]},
+            "minecraft:iron_bars": {"states": [{"id": 10, "default": true, "properties": {
+                "east": "false", "north": "true", "south": "true", "waterlogged": "false",
+                "west": "false"}}]},
+            "minecraft:oak_stairs": {"states": [{"id": 11, "default": true, "properties": {
+                "facing": "north", "half": "bottom", "shape": "straight",
+                "waterlogged": "false"}}]},
+            "minecraft:oak_leaves": {"states": [{"id": 12, "default": true, "properties": {
+                "distance": "7", "persistent": "true", "waterlogged": "false"}}]},
+            "minecraft:white_carpet": {"states": [{"id": 13, "default": true}]}
+        }"#;
+        let registry = BlockRegistry::from_blocks_report(report).unwrap();
+        let physics = BlockPhysicsTable::new(&registry);
+        let mut weather = Weather::default();
+        // The state, what the drops make, and the share of them at each height.
+        type Heights = [(f64, f32); 2];
+        let cases: [(u32, Drop, Heights); 13] = [
+            (1, Drop::Splash, [(0.5, 1.0), (0.0, 0.0)]),
+            (2, Drop::Splash, [(1.0, 1.0), (0.0, 0.0)]),
+            (3, Drop::Splash, [(8.0 / 9.0, 1.0), (0.0, 0.0)]),
+            (4, Drop::Smoke, [(1.0, 1.0), (0.0, 0.0)]),
+            (5, Drop::Smoke, [(0.4375, 1.0), (0.0, 0.0)]),
+            (6, Drop::Splash, [(0.4375, 1.0), (0.0, 0.0)]),
+            (7, Drop::Splash, [(1.5, 0.344), (0.0, 0.656)]),
+            (8, Drop::Splash, [(0.9375, 1.0), (0.0, 0.0)]),
+            (9, Drop::Splash, [(0.875, 0.764), (0.0, 0.236)]),
+            (10, Drop::Splash, [(1.0, 0.124), (0.0, 0.876)]),
+            (11, Drop::Splash, [(1.0, 0.524), (0.5, 0.476)]),
+            (12, Drop::Splash, [(1.0, 1.0), (0.0, 0.0)]),
+            (0, Drop::Splash, [(0.0, 1.0), (0.0, 0.0)]),
+        ];
+        for (state, expected, heights) in cases {
+            let mut world = two_biomes("minecraft:plains", "minecraft:plains").0;
+            world.set_block(3, 4, 5, state);
+            let mut seen = [0u32; 2];
+            for i in 0..64 * 64 {
+                let within = [i % 64, i / 64].map(|v| (f64::from(v) + 0.5) / 64.0);
+                let (y, drop) = weather.landing(&world, &registry, &physics, [3, 4, 5], within);
+                assert_eq!(drop, expected, "{state}");
+                let known = heights.iter().position(|(h, _)| (y - 4.0 - h).abs() < 1e-6);
+                seen[known.unwrap_or_else(|| panic!("{state} at {y}"))] += 1;
+            }
+            for (count, (height, share)) in seen.into_iter().zip(heights) {
+                let ours = count as f32 / (64.0 * 64.0);
+                assert!(
+                    (ours - share).abs() < 0.03,
+                    "{state} at {height}: {ours}, not {share}"
+                );
+            }
+        }
+        // Rain falls past a carpet: the drops land on what it lies on.
+        assert!(!stops_rain(physics.get(&registry, 13).kind));
+    }
+
     /// Under a roof rain on it is quieter and lower (`weather.rain.above`, same run).
     #[test]
     fn rain_on_the_roof_sounds_from_above() {
@@ -748,7 +882,7 @@ mod tests {
         let mut weather = Weather::default();
         let sound = (0..20).find_map(|_| {
             let eye = [0.5, 5.62, 0.5];
-            weather.drops(&world, &registry, &physics, eye, 10, 1.0, |_| {})
+            weather.drops(&world, &registry, &physics, eye, 10, 1.0, false, |_, _| {})
         });
         let sound = sound.unwrap();
         assert_eq!(sound.event, "weather.rain.above");

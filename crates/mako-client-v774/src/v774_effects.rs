@@ -22,6 +22,7 @@ use mako_world::World;
 use crate::v774_level_events::Dust;
 use crate::v774_more_particles::{self as more, ItemTexture, More};
 use crate::v774_particles::Texture;
+use crate::v774_weather::Drop;
 
 pub(crate) const ID_BLOCK: i32 = 1;
 const ID_BUBBLE: i32 = 3;
@@ -999,9 +1000,18 @@ impl Effects {
         }
     }
 
-    /// A raindrop splashing on the ground at `at`.
-    pub fn rain_drop(&mut self, at: [f64; 3]) {
+    /// Whether the Particles option is on Decreased.
+    pub fn thinned(&self) -> bool {
+        self.system.setting == Setting::Decreased
+    }
+
+    /// A raindrop landing on the ground at `at`.
+    pub fn rain_drop(&mut self, at: [f64; 3], drop: Drop) {
         if !self.system.allowed() {
+            return;
+        }
+        if drop == Drop::Smoke {
+            self.spawn(Kind::Plain(SMOKE), at, [0.0; 3], None);
             return;
         }
         if let Some(mut particle) = make(DROPLET, at, [0.0; 3], None, &mut self.system.rng) {
