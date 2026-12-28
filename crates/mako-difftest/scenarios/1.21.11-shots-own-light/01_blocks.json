@@ -1,0 +1,435 @@
+{
+ "name": "01_blocks",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": -8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -4
+   ],
+   "to": [
+    10,
+    3,
+    10
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    10
+   ],
+   "to": [
+    10,
+    12,
+    10
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    9,
+    8,
+    10
+   ],
+   "to": [
+    9,
+    8,
+    10
+   ],
+   "state": "minecraft:sea_lantern"
+  },
+  {
+   "from": [
+    7,
+    8,
+    10
+   ],
+   "to": [
+    7,
+    8,
+    10
+   ],
+   "state": "minecraft:furnace[facing=north,lit=true]"
+  },
+  {
+   "from": [
+    5,
+    8,
+    10
+   ],
+   "to": [
+    5,
+    8,
+    10
+   ],
+   "state": "minecraft:waxed_exposed_copper_bulb[lit=true]"
+  },
+  {
+   "from": [
+    3,
+    8,
+    10
+   ],
+   "to": [
+    3,
+    8,
+    10
+   ],
+   "state": "minecraft:respawn_anchor[charges=3]"
+  },
+  {
+   "from": [
+    1,
+    8,
+    10
+   ],
+   "to": [
+    1,
+    8,
+    10
+   ],
+   "state": "minecraft:crying_obsidian"
+  },
+  {
+   "from": [
+    -1,
+    8,
+    10
+   ],
+   "to": [
+    -1,
+    8,
+    10
+   ],
+   "state": "minecraft:redstone_ore[lit=true]"
+  },
+  {
+   "from": [
+    -3,
+    8,
+    10
+   ],
+   "to": [
+    -3,
+    8,
+    10
+   ],
+   "state": "minecraft:waxed_weathered_copper_bulb[lit=true]"
+  },
+  {
+   "from": [
+    -5,
+    8,
+    10
+   ],
+   "to": [
+    -5,
+    8,
+    10
+   ],
+   "state": "minecraft:respawn_anchor[charges=2]"
+  },
+  {
+   "from": [
+    -7,
+    8,
+    10
+   ],
+   "to": [
+    -7,
+    8,
+    10
+   ],
+   "state": "minecraft:sculk_catalyst"
+  },
+  {
+   "from": [
+    -9,
+    8,
+    10
+   ],
+   "to": [
+    -9,
+    8,
+    10
+   ],
+   "state": "minecraft:waxed_oxidized_copper_bulb[lit=true]"
+  },
+  {
+   "from": [
+    9,
+    4,
+    8
+   ],
+   "to": [
+    9,
+    4,
+    8
+   ],
+   "state": "minecraft:beacon"
+  },
+  {
+   "from": [
+    7,
+    4,
+    8
+   ],
+   "to": [
+    7,
+    4,
+    8
+   ],
+   "state": "minecraft:lantern"
+  },
+  {
+   "from": [
+    5,
+    4,
+    8
+   ],
+   "to": [
+    5,
+    4,
+    8
+   ],
+   "state": "minecraft:campfire[lit=true]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    8
+   ],
+   "to": [
+    3,
+    4,
+    8
+   ],
+   "state": "minecraft:candle[candles=4,lit=true]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    8
+   ],
+   "to": [
+    1,
+    4,
+    8
+   ],
+   "state": "minecraft:ender_chest"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    8
+   ],
+   "to": [
+    -1,
+    4,
+    8
+   ],
+   "state": "minecraft:enchanting_table"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    8
+   ],
+   "to": [
+    -3,
+    4,
+    8
+   ],
+   "state": "minecraft:amethyst_cluster"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    8
+   ],
+   "to": [
+    -5,
+    4,
+    8
+   ],
+   "state": "minecraft:brewing_stand"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    8
+   ],
+   "to": [
+    -7,
+    4,
+    8
+   ],
+   "state": "minecraft:end_portal_frame[facing=north,eye=true]"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    8
+   ],
+   "to": [
+    -9,
+    4,
+    8
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -1,
+    11,
+    4
+   ],
+   "to": [
+    1,
+    12,
+    6
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    0,
+    11,
+    5
+   ],
+   "to": [
+    0,
+    11,
+    5
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    0,
+    12,
+    5
+   ],
+   "to": [
+    0,
+    12,
+    5
+   ],
+   "state": "minecraft:lava"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "time set 18000"
+   ]
+  },
+  {
+   "tick": 168,
+   "commands": [
+    "summon minecraft:wither 0.5 20 -30 {NoAI:1b,Invulnerable:1b,Silent:1b}"
+   ]
+  },
+  {
+   "tick": 232,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -8.0
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -8.0,
+   "screenshot": "off"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -8.0,
+   "screenshot": "off_arm"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -60.0,
+   "screenshot": "off_up"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -8.0,
+   "screenshot": "on_arm"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -8.0,
+   "screenshot": "on"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -60.0,
+   "screenshot": "on_up"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -60.0
+  }
+ ]
+}
