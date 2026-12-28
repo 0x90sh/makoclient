@@ -19,8 +19,10 @@ const REGISTRY_BIOME: &str = "minecraft:worldgen/biome";
 const REFRESH_SECONDS: f32 = 0.4;
 /// Highest temperature at which precipitation falls as snow.
 const SNOW_BELOW: f32 = 0.15;
-/// Temperature falls 0.05 for every 40 blocks above this height.
-const COLD_START: i32 = 80;
+/// Temperature falls 0.05 for every 40 blocks above this many blocks over the sea.
+const COLD_ABOVE_SEA: i32 = 17;
+/// The overworld's sea level, until the server names the one of its world.
+const SEA_LEVEL: i32 = 63;
 /// Raindrops that a tick of full rain tries for each block column of the weather's square. Fitted
 /// to 99 splashes a tick in 21 by 21 columns, at every step of the rain's level, and to 27 tries in
 /// 11 by 11 (oracle run 52339212615).
@@ -140,9 +142,10 @@ fn stops_rain(kind: BlockKind) -> bool {
     )
 }
 
-/// Whether precipitation at height `top` in this climate falls as snow.
-fn snows_at(climate: Climate, top: i32) -> bool {
-    let cold = climate.temperature - (top - COLD_START).max(0) as f32 * 0.05 / 40.0;
+/// Whether precipitation at height `y` in this climate falls as snow in a world with this sea level.
+fn snows_at(climate: Climate, y: i32, sea_level: i32) -> bool {
+    let above = y.saturating_sub(sea_level).saturating_sub(COLD_ABOVE_SEA);
+    let cold = climate.temperature - above.max(0) as f32 * 0.05 / 40.0;
     cold < SNOW_BELOW
 }
 
@@ -215,6 +218,9 @@ pub struct Weather {
     /// Climate by biome registry id, filled as ids turn up.
     climates: Vec<Option<Climate>>,
     rain_counter: i32,
+    /// The sea level the server names. Flat worlds have theirs near the bottom, so it snows in more
+    /// places there.
+    sea_level: i32,
     boxes: Vec<Aabb>,
     /// How much of the rain is in the air's fog.
     haze: f32,
@@ -233,6 +239,7 @@ impl Default for Weather {
             wet: false,
             climates: Vec::new(),
             rain_counter: 0,
+            sea_level: SEA_LEVEL,
             boxes: Vec::new(),
             haze: 0.0,
             rng: 0x2545_F491_4F6C_DD1D,
@@ -373,7 +380,7 @@ impl Weather {
             return false;
         };
         let climate = self.climate(world, biome);
-        climate.precipitation && !snows_at(climate, y)
+        climate.precipitation && !snows_at(climate, y, self.sea_level)
     }
 
     fn collect(
@@ -388,14 +395,14 @@ impl Weather {
         let radius = self.radius;
         let min_y = world.dimension.min_y;
         let max_y = min_y + world.dimension.height as i32 - 1;
-        let height = cy.clamp(min_y, max_y);
         for z in cz - radius..=cz + radius {
             for x in cx - radius..=cx + radius {
                 let Some(top) = precipitation_height(world, registry, physics, x, z) else {
                     continue;
                 };
-                // What falls is asked at the height of the eye, not where it lands (oracle run
-                // 52339212615).
+                // What falls is asked at the height of the eye, over a higher roof at the roof's
+                // (oracle runs 52339212615 and 52346044609).
+                let height = cy.max(top).clamp(min_y, max_y);
                 let Some(biome) = world.biome(x, height, z) else {
                     continue;
                 };
@@ -407,12 +414,17 @@ impl Weather {
                     x,
                     z,
                     top,
-                    snow: snows_at(climate, height),
+                    snow: snows_at(climate, height, self.sea_level),
                     sky: world.sky_light(x, top, z).unwrap_or(15),
                     block: world.block_light(x, top, z).unwrap_or(0),
                 });
             }
         }
+    }
+
+    /// The sea level of the world the server has put the player in.
+    pub fn set_sea_level(&mut self, sea_level: i32) {
+        self.sea_level = sea_level;
     }
 
     /// Rebuilds the rain columns around `eye` about every 0.4 seconds, or at
@@ -510,7 +522,7 @@ impl Weather {
             return false;
         };
         let climate = self.climate(world, biome);
-        climate.precipitation && !snows_at(climate, y)
+        climate.precipitation && !snows_at(climate, y, self.sea_level)
     }
 
     /// One game tick of rain on the ground around the camera: `splash` gets the places where drops
@@ -646,10 +658,14 @@ mod tests {
 
     #[test]
     fn snow_starts_below_the_cold_line_and_higher_up() {
-        assert!(!snows_at(biome_climate("minecraft:plains"), 64));
-        assert!(snows_at(biome_climate("minecraft:snowy_plains"), 64));
-        assert!(!snows_at(climate(0.2), 80));
-        assert!(snows_at(climate(0.2), 200));
+        assert!(!snows_at(biome_climate("minecraft:plains"), 64, SEA_LEVEL));
+        assert!(snows_at(
+            biome_climate("minecraft:snowy_plains"),
+            64,
+            SEA_LEVEL
+        ));
+        assert!(!snows_at(climate(0.2), 80, SEA_LEVEL));
+        assert!(snows_at(climate(0.2), 200, SEA_LEVEL));
     }
 
     #[test]
@@ -729,6 +745,25 @@ mod tests {
                 );
                 assert!(columns.iter().all(|c| Some(c.snow) == falls && c.top == 4));
             }
+        }
+    }
+
+    /// Over a roof higher than the eye it is the roof's height that counts (oracle run 52346044609,
+    /// `r2_roof_rain_above` and `r3_roof_snow_above`).
+    #[test]
+    fn over_a_roof_falls_what_belongs_to_its_height() {
+        for (low, over_the_ground) in [("minecraft:desert", 0), ("minecraft:plains", 14 * 21)] {
+            let (mut world, registry, physics) = two_biomes(low, "minecraft:snowy_plains");
+            for (x, z) in (4..=10).flat_map(|x| (-10..=10).map(move |z| (x, z))) {
+                world.set_block(x, 36, z, 1);
+            }
+            let mut weather = Weather::default();
+            let eye = [0.5, 27.62, 0.5];
+            weather.refresh(&world, &registry, &physics, eye, 10, true, 0.0);
+            let under = |snow| weather.columns().iter().filter(move |c| c.snow == snow);
+            assert_eq!(under(false).count(), over_the_ground);
+            assert_eq!(under(true).count(), 7 * 21);
+            assert!(under(true).all(|c| c.x >= 4 && c.top == 37));
         }
     }
 

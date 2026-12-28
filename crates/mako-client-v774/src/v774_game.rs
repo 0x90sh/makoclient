@@ -4136,6 +4136,7 @@ impl Game {
                 self.local.begin_loading();
                 self.dimension_name = login.spawn.dimension.clone();
                 self.flat_world = login.spawn.flat;
+                self.weather.set_sea_level(login.spawn.sea_level);
                 #[cfg(feature = "dev")]
                 if let Some(shots) = &mut self.shots {
                     shots.joined(&self.player.name);
@@ -4286,6 +4287,7 @@ impl Game {
                     spawn_modes(respawn.spawn.game_mode, respawn.spawn.previous_game_mode);
                 self.local.set_ultrawarm(self.ultrawarm);
                 self.flat_world = respawn.spawn.flat;
+                self.weather.set_sea_level(respawn.spawn.sea_level);
                 let backdrop = LoadingBackdrop::for_change(Some(&left), &self.dimension_name);
                 self.loading.begin(Instant::now(), backdrop);
                 self.local.begin_loading();
