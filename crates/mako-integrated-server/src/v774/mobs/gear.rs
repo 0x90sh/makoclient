@@ -497,4 +497,65 @@ mod tests {
         }
         Ok(())
     }
+
+    /// 3,900 zombies in iron, killed with and without Looting III: how often each piece fell down and
+    /// how worn it was (Kolmogorov and Smirnov, 1 % level).
+    #[test]
+    fn dropped_pieces_are_as_many_and_as_worn_as_the_real_ones() -> Result<(), Box<dyn Error>> {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../mako-difftest/traces/1.21.11-mob-gear/table.json"
+        );
+        let table: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+        let mut rng = Rng::new(3);
+        let rows = table["drops"].as_array().ok_or("drops")?;
+        assert_eq!(rows.len(), 10);
+        for row in rows {
+            let name = row["item"].as_str().ok_or("item")?;
+            let most = row["durability"].as_i64().ok_or("durability")? as i32;
+            let report = format!(
+                r#"{{"minecraft:air": {{}}, "{name}": {{"components": {{"minecraft:max_damage": {most}}}}}}}"#
+            );
+            let items = ItemRegistry::from_items_report(report.as_bytes())?;
+            let piece = Slot {
+                count: 1,
+                item_id: i32::from(items.index(name).ok_or("index")?),
+                added: Vec::new(),
+                removed: Vec::new(),
+            };
+            let gear = Gear::of([Some(piece), None, None, None, None], &items);
+            let looting = row["looting"].as_i64().ok_or("looting")? as i32;
+            let mut ours = Vec::new();
+            const ROLLS: usize = 100_000;
+            for _ in 0..ROLLS {
+                for mut piece in gear.drops(looting, &mut rng).0 {
+                    wear(&mut piece, &items, &mut rng);
+                    ours.push(piece.damage().ok_or("damage")?);
+                }
+            }
+            let real = row["damage"].as_array().ok_or("damage")?;
+            let real: Vec<i32> = real
+                .iter()
+                .filter_map(|v| Some(v.as_i64()? as i32))
+                .collect();
+            let zombies = row["zombies"].as_f64().ok_or("zombies")?;
+            let expected = ours.len() as f64 / ROLLS as f64 * zombies;
+            let found = real.len() as f64;
+            assert!(
+                (found - expected).abs() < 3.0 * expected.sqrt(),
+                "{name} {looting}: {found}, ours {expected}"
+            );
+            let share = |list: &[i32], most: i32| {
+                list.iter().filter(|damage| **damage <= most).count() as f64 / list.len() as f64
+            };
+            let off = (0..=most)
+                .map(|damage| (share(&real, damage) - share(&ours, damage)).abs())
+                .fold(0.0, f64::max);
+            assert!(
+                off * found.sqrt() < 1.63,
+                "{name} {looting}: {off} of {found}"
+            );
+        }
+        Ok(())
+    }
 }
