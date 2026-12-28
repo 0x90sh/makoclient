@@ -1,0 +1,38 @@
+{
+ "name": "00_other",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "spectator": true,
+ "cleanup": ["effect clear @p", "time set 6000", "weather clear 1000000", "fillbiome -12 0 -12 12 36 12 minecraft:plains", "worldborder center 0 0", "worldborder set 59999968", "worldborder warning distance 5", "worldborder warning time 15", "worldborder damage amount 0.2"],
+ "start": {"x": 0.5, "y": -110.0, "z": 0.5, "yaw": 0.0, "pitch": 10.0},
+ "blocks": [],
+ "events": [
+  {"tick": 0, "commands": ["fillbiome -12 0 -12 12 36 12 minecraft:plains", "time set 6000", "weather clear 1000000"]},
+  {"tick": 100, "commands": ["worldborder damage amount 0", "worldborder warning distance 0", "worldborder warning time 0", "worldborder set 59999968"]},
+  {"tick": 108, "commands": ["worldborder center -494.250 -399.250", "worldborder set 1000"]},
+  {"tick": 111, "commands": ["worldborder center -494.250 -314.250", "worldborder set 1000"]},
+  {"tick": 114, "commands": ["worldborder center -494.250 -308.250", "worldborder set 1000"]},
+  {"tick": 117, "commands": ["worldborder center -494.250 -306.750", "worldborder set 1000"]},
+  {"tick": 120, "commands": ["worldborder center -494.250 -305.750", "worldborder set 1000"]},
+  {"tick": 123, "commands": ["worldborder center -494.250 -304.250", "worldborder set 1000"]},
+  {"tick": 126, "commands": ["worldborder center -494.250 -269.250", "worldborder set 1000"]},
+  {"tick": 129, "commands": ["worldborder center 0 0", "worldborder set 59999968", "worldborder warning distance 5", "worldborder warning time 15", "worldborder damage amount 0.2"]}
+ ],
+ "steps": [
+  {"ticks": 100, "keys": "", "f1": true, "yaw": 0.0, "pitch": 10.0},
+  {"ticks": 4, "keys": "", "yaw": 0.0, "pitch": 10.0},
+  {"ticks": 4, "keys": "", "yaw": 0.0, "pitch": 10.0, "screenshot": "none"},
+  {"ticks": 3, "keys": "", "yaw": 0.0, "pitch": 10.0, "screenshot": "s100_0"},
+  {"ticks": 3, "keys": "", "yaw": 0.0, "pitch": 10.0, "screenshot": "s185_0"},
+  {"ticks": 3, "keys": "", "yaw": 0.0, "pitch": 10.0, "screenshot": "s191_0"},
+  {"ticks": 3, "keys": "", "yaw": 0.0, "pitch": 10.0, "screenshot": "s192_5"},
+  {"ticks": 3, "keys": "", "yaw": 0.0, "pitch": 10.0, "screenshot": "s193_5"},
+  {"ticks": 3, "keys": "", "yaw": 0.0, "pitch": 10.0, "screenshot": "s195_0"},
+  {"ticks": 3, "keys": "", "yaw": 0.0, "pitch": 10.0, "screenshot": "s230_0"},
+  {"ticks": 4, "keys": "", "yaw": 0.0, "pitch": 10.0}
+ ]
+}
