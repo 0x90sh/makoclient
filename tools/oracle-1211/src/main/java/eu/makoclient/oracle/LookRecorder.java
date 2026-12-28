@@ -68,7 +68,8 @@ final class LookRecorder {
 		report(mc, new double[][] {{0.0, 0.0}});
 	}
 
-	void frame(Minecraft mc, int tick) {
+	/** `packets` is how many packets of the running tick came before this frame. */
+	void frame(Minecraft mc, int tick, int packets) {
 		boolean ticked = tick != lastTick;
 		lastTick = tick;
 		if (tick < look.from) {
@@ -76,6 +77,7 @@ final class LookRecorder {
 		}
 		Map<String, Object> seen = new LinkedHashMap<>();
 		seen.put("tick", tick);
+		seen.put("packets", packets);
 		seen.put("nanos", System.nanoTime());
 		seen.put("yaw", bits(mc.player.getYRot()));
 		seen.put("pitch", bits(mc.player.getXRot()));
