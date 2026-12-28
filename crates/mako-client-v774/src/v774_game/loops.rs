@@ -50,6 +50,7 @@ impl Game {
         self.loops.tick(&around, &mut self.sounds);
         let scene = Scene {
             world: &self.world,
+            motions: &self.entities.motions,
             registry: &self.assets.registry,
             ear: eye,
             seat: self.local.vehicle_id().map(|vehicle| Seat {

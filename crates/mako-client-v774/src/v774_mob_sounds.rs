@@ -1,6 +1,7 @@
 //! The sounds mobs make on the client alone, without a packet: bees, guardians, blazes, breezes,
-//! phantoms, sniffers, wardens and what the player rides (`1.21.11-mob-noises`, run 52216255206,
-//! and `1.21.11-mob-sounds`, run 52305178140).
+//! phantoms, sniffers, wardens, ender dragons and what the player rides (`1.21.11-mob-noises`, run
+//! 52216255206, `1.21.11-mob-sounds`, run 52305178140, and `1.21.11-dragon-sounds`, run
+//! 52332745507).
 //!
 //! What a server can start is limited: a few loops of each kind, the nearest ones.
 
@@ -11,6 +12,8 @@ use mako_protocol::v774::metadata::EntityDataValue;
 use mako_world_v774::World;
 use mako_world_v774::block_sounds::{Role, group_of_state};
 use mako_world_v774::entities::Entity;
+use mako_world_v774::flight::dragon_sits;
+use mako_world_v774::motion::{Motions, is_dead};
 use mako_world_v774::registry::BlockRegistry;
 use mako_world_v774::sizes::baby_metadata_index;
 use rustc_hash::FxHashMap;
@@ -46,6 +49,10 @@ const HEART_CALM: i32 = 40;
 const HEART_ANGRY: i32 = 10;
 const HEART_ANGER: i32 = 80;
 const WARDEN_ANGER_INDEX: u8 = 16;
+/// Ticks until a dragon growls: the first time, and from then on.
+const GROWL_FIRST: u32 = 100;
+const GROWL_LEAST: u32 = 200;
+const GROWL_SPREAD: f32 = 200.0;
 const SNIFFER_STATE_INDEX: u8 = 17;
 const SEARCHING: i32 = 4;
 const DIGGING: i32 = 5;
@@ -182,11 +189,35 @@ impl Breath {
     }
 }
 
+/// When a dragon growls: it counts the ticks in which it neither sits nor hovers.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Growl {
+    waited: u32,
+    pause: Option<u32>,
+}
+
+impl Growl {
+    /// One tick with an even roll: whether it growls.
+    pub fn tick(&mut self, sits: bool, roll: f32) -> bool {
+        if sits {
+            return false;
+        }
+        self.waited += 1;
+        let growls = self.waited >= self.pause.unwrap_or(GROWL_FIRST);
+        if growls {
+            self.waited = 0;
+            self.pause = Some(GROWL_LEAST + (roll * GROWL_SPREAD) as u32);
+        }
+        growls
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mob {
     Bee,
     Blaze,
     Breeze,
+    Dragon,
     Phantom,
     Sniffer,
     Warden,
@@ -198,6 +229,7 @@ impl Mob {
             "bee" => Self::Bee,
             "blaze" => Self::Blaze,
             "breeze" => Self::Breeze,
+            "ender_dragon" => Self::Dragon,
             "phantom" => Self::Phantom,
             "sniffer" => Self::Sniffer,
             "warden" => Self::Warden,
@@ -211,7 +243,7 @@ impl Mob {
             Self::Bee => BEE_RANGE,
             Self::Blaze => 40.0,
             Self::Breeze | Self::Phantom | Self::Sniffer => 24.0,
-            Self::Warden => 88.0,
+            Self::Dragon | Self::Warden => 88.0,
         }
     }
 }
@@ -224,6 +256,8 @@ struct Life {
     breath: Breath,
     /// How long a sniffer has been digging.
     digging: u32,
+    growl: Growl,
+    strokes: u32,
 }
 
 struct Bee {
@@ -248,6 +282,7 @@ pub struct Seat {
 
 pub struct Scene<'a> {
     pub world: &'a World,
+    pub motions: &'a Motions,
     pub registry: &'a BlockRegistry,
     pub ear: [f64; 3],
     pub seat: Option<Seat>,
@@ -405,7 +440,9 @@ impl MobSounds {
                 .drift
                 .tick(entity.motions, entity.places, entity.velocity);
             let away = length(std::array::from_fn(|i| entity.position[i] - scene.ear[i]));
-            if away < mob.reach() {
+            if mob == Mob::Dragon {
+                self.dragon(&mut life, entity, away, scene, sounds);
+            } else if away < mob.reach() {
                 if mob == Mob::Bee {
                     let baby = is_baby(name, entity);
                     let (volume, pitch) = hum(motion[0].hypot(motion[2]), baby);
@@ -439,7 +476,7 @@ impl MobSounds {
             category: Category::Hostile,
         };
         match mob {
-            Mob::Bee => {}
+            Mob::Bee | Mob::Dragon => {}
             Mob::Blaze => {
                 if sounds.roll() < BLAZE_CHANCE && !is_silent(entity) {
                     let volume = 1.0 + sounds.roll();
@@ -529,6 +566,46 @@ impl MobSounds {
                         });
                     }
                 }
+            }
+        }
+    }
+
+    /// It is followed wherever it is, so that it keeps its time.
+    fn dragon(
+        &self,
+        life: &mut Life,
+        entity: &Entity,
+        away: f64,
+        scene: &Scene<'_>,
+        sounds: &mut Sounds,
+    ) {
+        let strokes = scene
+            .motions
+            .flight(entity.id)
+            .map_or(life.strokes, |flight| flight.strokes());
+        let flaps = strokes != life.strokes;
+        life.strokes = strokes;
+        let growls = !is_dead(entity) && life.growl.tick(dragon_sits(entity), sounds.roll());
+        if away >= Mob::Dragon.reach() || is_silent(entity) {
+            return;
+        }
+        let at = scene
+            .motions
+            .get(entity.id)
+            .map_or(entity.position, |motion| motion.sample(0.0).position);
+        for (heard, event, volume) in [
+            (flaps, "entity.ender_dragon.flap", 5.0),
+            (growls, "entity.ender_dragon.growl", 2.5),
+        ] {
+            if heard {
+                let pitch = 0.8 + sounds.roll() * 0.3;
+                sounds.play_noise(&Noise {
+                    event,
+                    at,
+                    volume,
+                    pitch,
+                    category: Category::Hostile,
+                });
             }
         }
     }

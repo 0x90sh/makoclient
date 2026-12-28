@@ -19,6 +19,7 @@ use mako_protocol::v774::entities::clientbound::{
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_render::v774::{DRAGON_MODEL, DragonPose, MAX_PARTS, pose_dragon};
 use mako_world_v774::flight::dragon_sits;
+use mako_world_v774::motion::is_dead;
 use mako_world_v774::{EntityStore, Motions, TICK_SECONDS, motion_rules};
 use serde_json::Value;
 
@@ -228,5 +229,97 @@ fn a_dragon_is_posed_like_the_real_clients() -> Result {
         assert!(report.turn < 0.02, "{file}: turned by {}", report.turn);
         assert!(report.worst.0 < 0.002, "{file}: {:?}", report.worst);
     }
+    Ok(())
+}
+
+/// What a dragon was heard to do in the recording, and where.
+fn heard(tick: &Value, what: &str) -> Result<Vec<Vec<f64>>> {
+    let mut places = Vec::new();
+    for sound in tick["heard"].as_array().into_iter().flatten() {
+        let sound = sound.as_array().ok_or("sound")?;
+        if sound[0] == what {
+            let place = sound[1..].iter().map(|v| v.as_f64().ok_or("place"));
+            places.push(place.collect::<std::result::Result<_, _>>()?);
+        }
+    }
+    Ok(places)
+}
+
+/// `1.21.11-dragon-sounds` (Oracle run 52332745507): one flying, two hovering, one sitting that
+/// rises, one dying, one going through its phases, three without AI and two silent ones. The wings
+/// are heard in the same ticks and at the same places, the first growl comes after 100 ticks of
+/// flight and the next ones after 200 to 399.
+#[test]
+fn a_dragon_is_heard_when_and_where_the_real_one_was() -> Result {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("traces/1.21.11-mob-sounds/dragon.json");
+    let table: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
+    let (mut flaps, mut growls) = (0, 0);
+    let mut farthest: f64 = 0.0;
+    for scene in table["scenes"].as_array().ok_or("scenes")? {
+        let name = scene["scene"].as_str().ok_or("scene")?;
+        let silent = name == "ds_silent";
+        let mut store = EntityStore::new();
+        let mut motions = Motions::default();
+        let mut strokes: HashMap<i32, u32> = HashMap::new();
+        // How long each has flown since it was last heard to growl, and whether it was.
+        let mut waited: HashMap<i32, (u32, bool)> = HashMap::new();
+        for (number, tick) in scene["ticks"].as_array().ok_or("ticks")?.iter().enumerate() {
+            motions.advance(TICK_SECONDS as f32, &store);
+            let mut ours = Vec::new();
+            for entity in store.iter() {
+                let now = motions.flight(entity.id).ok_or("flight")?.strokes();
+                if strokes.insert(entity.id, now).unwrap_or(0) != now {
+                    let motion = motions.get(entity.id).ok_or("motion")?;
+                    ours.push(motion.sample(0.0).position);
+                }
+                if !is_dead(entity) && !dragon_sits(entity) {
+                    waited.entry(entity.id).or_default().0 += 1;
+                }
+            }
+            if silent {
+                ours.clear();
+            }
+            let real = heard(tick, "flap")?;
+            assert_eq!(ours.len(), real.len(), "{name} tick {number}");
+            flaps += real.len();
+            for place in &real {
+                let off = ours.iter().map(|at| {
+                    let [x, y, z] = [0, 1, 2].map(|axis| at[axis] - place[axis]);
+                    x.hypot(y).hypot(z)
+                });
+                farthest = farthest.max(off.fold(f64::MAX, f64::min));
+            }
+            for place in heard(tick, "growl")? {
+                let growler = store.iter().min_by(|a, b| {
+                    let away = |entity: &mako_world_v774::Entity| {
+                        (entity.position[0] - place[0]).hypot(entity.position[2] - place[2])
+                    };
+                    away(a).total_cmp(&away(b))
+                });
+                let (ticks, before) = waited
+                    .get_mut(&growler.ok_or("growler")?.id)
+                    .ok_or("a dragon that growls has flown")?;
+                let expected = if *before { 200..=399 } else { 100..=100 };
+                assert!(expected.contains(ticks), "{name} tick {number}: {ticks}");
+                (*ticks, *before) = (0, true);
+                growls += 1;
+            }
+            if !silent {
+                assert!(
+                    waited
+                        .values()
+                        .all(|(ticks, before)| *ticks < 400 && (*before || *ticks < 101)),
+                    "{name} tick {number}: {waited:?}"
+                );
+            }
+            for packet in tick["packets"].as_array().into_iter().flatten() {
+                handle(&mut store, packet)?;
+            }
+            motions.track_rules(&store, |_| motion_rules("minecraft:ender_dragon"));
+        }
+    }
+    eprintln!("{flaps} flaps, {growls} growls, farthest {farthest}");
+    assert_eq!((flaps, growls), (351, 12));
+    assert!(farthest < 1e-3, "{farthest}");
     Ok(())
 }
