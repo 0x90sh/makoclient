@@ -1,3 +1,5 @@
+mod commands;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -12,16 +14,20 @@ use mako_protocol::v774::entities::serverbound::{Interact, InteractKind};
 use mako_protocol::v774::hud::clientbound::{DamageEvent, TakeItemEntity};
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::{self as play_cb, BlockUpdate, KeepAlive};
+use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{BlockState, menu_index_to_player_inventory_slot};
 
 mod farm;
+mod lids;
 
 use super::chests::ChestStore;
+use super::doubled;
+use super::item_data::{Budget, to_saved};
 use super::items::{ItemDrop, ItemEntities};
 use super::maps::MapStore;
 use super::mobs::{Attacker, MobOutput, Mobs, PlayerRef, World as MobWorld, weapon};
 use super::registries::{self, item_blocks};
-use super::save::{ItemPatch, PlayerDataV774, SaveTarget, SavedItemV774, SavedSlotV774};
+use super::save::{PlayerDataV774, SaveTarget, SavedSlotV774};
 use super::save::{SavedChunkV774, WorldTypeV774, write_player};
 use super::session::{Output, Phase, ServerConfig, Session, SleepConditions};
 use super::terrain::TerrainBlocks;
@@ -30,7 +36,7 @@ use super::weather::Weather;
 use super::world::{FlatBlocks, ServerWorld};
 use crate::error::ServerError;
 use crate::overworld::GENERATOR_VERSION;
-use crate::save::{GameMode, PlayerState, SaveError, now_ms};
+use crate::save::{PlayerState, SaveError, now_ms};
 
 const TICK: Duration = Duration::from_millis(50);
 const KEEP_ALIVE_TICKS: u64 = 300;
@@ -144,6 +150,15 @@ pub fn tick_millis() -> f32 {
     TICK_MICROS.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0
 }
 
+/// How many ticks the last integrated server ran and how long the newest took, in microseconds.
+static LAST_TICK: AtomicU64 = AtomicU64::new(0);
+
+/// The number of the integrated server's newest tick, which wraps around, and its time in ms.
+pub fn last_tick() -> (u32, f32) {
+    let packed = LAST_TICK.load(std::sync::atomic::Ordering::Relaxed);
+    ((packed >> 32) as u32, packed as u32 as f32 / 1000.0)
+}
+
 pub struct LocalServer {
     inbox: Sender<Inbound>,
     next_peer: Arc<AtomicU64>,
@@ -168,10 +183,13 @@ impl LocalServer {
     pub fn spawn_saved(
         mut config: ServerConfig,
         blocks: FlatBlocks,
-        target: SaveTarget,
+        mut target: SaveTarget,
     ) -> Result<Self, ServerError> {
         config.game_mode = target.meta.game_mode;
         config.hardcore = target.meta.hardcore;
+        // Kept on its own from now on: the game mode of the world can change.
+        target.meta.commands = Some(target.meta.allows_commands());
+        config.commands = config.one_player && target.meta.allows_commands();
         config.fall_reset_states = fall_reset_states(&target.blocks).into();
         config.item_blocks = item_blocks(&target.items, &target.blocks);
         config.items = target.items.clone();
@@ -198,6 +216,8 @@ impl LocalServer {
                 )));
             }
         }
+        world.set_registry(target.blocks.clone());
+        world.load_block_data(target.dir());
         Self::spawn_inner(config, world, Some(target))
     }
 
@@ -208,6 +228,7 @@ impl LocalServer {
     ) -> Result<Self, ServerError> {
         if config.blocks.state_count() > 0 {
             world.set_light_opacity(super::world::light_opacity(&config.blocks));
+            world.set_registry(config.blocks.clone());
         }
         let (inbox, rx) = crossbeam_channel::unbounded();
         let thread = std::thread::Builder::new()
@@ -292,16 +313,15 @@ impl Peer {
     }
 }
 
-fn player_data(game_mode: GameMode, target: &SaveTarget, session: &Session) -> PlayerDataV774 {
+fn player_data(target: &SaveTarget, session: &Session) -> PlayerDataV774 {
     let mut data = PlayerDataV774::new();
     let vitals = session.vitals();
     data.dead = vitals.dead;
     data.spectator = session.is_spectator();
-    if game_mode == GameMode::Survival {
-        data.vitals = Some(vitals.to_saved());
-        data.score = session.score();
-        data.bed = session.bed_spawn();
-    }
+    data.mode = Some(session.mode().id());
+    data.vitals = Some(vitals.to_saved());
+    data.score = session.score();
+    data.bed = session.bed_spawn();
     let position = session.position();
     data.position = Some(PlayerState {
         x: position[0],
@@ -313,27 +333,17 @@ fn player_data(game_mode: GameMode, target: &SaveTarget, session: &Session) -> P
     data.experience = session.experience_total();
     data.selected = i64::from(session.inventory().held_slot);
     data.recipes = session.unlocked_recipe_names();
+    let mut budget = Budget::player();
     for (menu, slot) in session.inventory().player_slots.iter().enumerate() {
-        if slot.is_empty() {
-            continue;
-        }
         let Some(player_slot) = menu_index_to_player_inventory_slot(menu) else {
             continue;
         };
-        let Ok(item_index) = u16::try_from(slot.item_id) else {
-            continue;
-        };
-        let Some(name) = target.items.name(item_index) else {
-            continue;
-        };
-        data.inventory.push(SavedSlotV774 {
-            slot: i64::from(player_slot),
-            stack: SavedItemV774 {
-                item: name.to_string(),
-                count: i64::from(slot.count),
-                patch: ItemPatch::default(),
-            },
-        });
+        if let Some(stack) = to_saved(slot, &target.items, &mut budget) {
+            data.inventory.push(SavedSlotV774 {
+                slot: i64::from(player_slot),
+                stack,
+            });
+        }
     }
     data
 }
@@ -351,6 +361,7 @@ struct State {
     mobs: Mobs,
     physics: mako_physics_v774::BlockPhysicsTable,
     weather: Weather,
+    lids: lids::Lids,
 }
 
 impl State {
@@ -641,14 +652,23 @@ impl State {
         }
         self.spawn_drops(out.drops);
         for (cell, state) in out.blocks {
-            self.set_block(
-                BlockPos {
-                    x: cell[0],
-                    y: cell[1],
-                    z: cell[2],
-                },
-                state,
-            );
+            let pos = BlockPos {
+                x: cell[0],
+                y: cell[1],
+                z: cell[2],
+            };
+            let held = self.set_block(pos, state).into_iter();
+            let drops = held.map(|stack| ItemDrop {
+                stack,
+                position: [
+                    f64::from(cell[0]) + 0.5,
+                    f64::from(cell[1]) + 0.25,
+                    f64::from(cell[2]) + 0.5,
+                ],
+                velocity: [0.0, 0.2, 0.0],
+                pickup_delay: super::items::BLOCK_PICKUP_DELAY,
+            });
+            self.spawn_drops(drops.collect());
         }
         let blast_hits: Vec<(i32, [f64; 3], f64)> = out
             .hits
@@ -857,21 +877,22 @@ impl State {
                         .peers
                         .get(&id)
                         .is_some_and(|p| p.session.phase() == Phase::Play);
+                if let Some(broken) = out.broken.take() {
+                    self.close_windows(broken);
+                }
                 if let Some(clicked) = out.bed.take() {
                     self.use_bed(id, clicked, &mut out);
                 }
                 if let Some(difficulty) = out.difficulty.take()
                     && !self.config.hardcore
                 {
-                    self.mobs.set_difficulty(difficulty);
-                    if let Ok(payload) = (mako_protocol::v774::hud::clientbound::ChangeDifficulty {
-                        difficulty: i32::from(difficulty.index()),
-                        locked: false,
-                    })
-                    .encode()
-                    {
-                        self.broadcast(&[payload]);
-                    }
+                    self.set_difficulty(difficulty);
+                }
+                if let Some(typed) = out.command.take()
+                    && self.run_command(id, &typed, &mut out).is_err()
+                {
+                    self.peers.remove(&id);
+                    return;
                 }
                 if entered {
                     for event in self.weather.joining() {
@@ -900,7 +921,10 @@ impl State {
         }
     }
 
-    fn set_block(&mut self, pos: BlockPos, state: u32) {
+    /// Puts a block into the world. What the one before held is handed back when another kind of
+    /// block takes its place; a chest that only turns keeps it (`1.21.11-setblock-contents`).
+    fn set_block(&mut self, pos: BlockPos, state: u32) -> Vec<Slot> {
+        let before = self.world.block(pos.x, pos.y, pos.z);
         if self.world.set_block(pos.x, pos.y, pos.z, state)
             && let Ok(payload) = (BlockUpdate {
                 location: pos,
@@ -910,6 +934,47 @@ impl State {
         {
             self.broadcast(&[payload]);
         }
+        // Half a chest without the other is a whole one again, whoever took the other away.
+        for (at, single) in doubled::left_alone(&self.config.blocks, &mut self.world, pos) {
+            self.set_block(at, single);
+        }
+        let kind =
+            |state: Option<u32>| state.and_then(|state| self.config.blocks.short_name(state));
+        if kind(before) == kind(Some(state)) {
+            return Vec::new();
+        }
+        self.empty(pos)
+    }
+
+    /// Closes the windows of a block that goes away and hands back what it held.
+    fn empty(&mut self, pos: BlockPos) -> Vec<Slot> {
+        self.close_windows(pos);
+        self.config
+            .chests
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take((pos.x, pos.y, pos.z))
+    }
+
+    /// Closes the window of everyone who looks into the block. A stack on the cursor goes into the
+    /// inventory, or to the ground when that is full (`1.21.11-chest-gone`).
+    fn close_windows(&mut self, pos: BlockPos) {
+        let (mut broadcast, mut drops) = (Vec::new(), Vec::new());
+        for peer in self.peers.values_mut() {
+            let mut out = Output::default();
+            if let Err(error) = peer.session.chest_gone((pos.x, pos.y, pos.z), &mut out) {
+                log::warn!("cannot close the window of a chest: {error}");
+            }
+            for payload in out.own {
+                let _ = peer.tx.send(payload);
+            }
+            broadcast.extend(out.broadcast);
+            drops.extend(out.drops);
+        }
+        if !broadcast.is_empty() {
+            self.broadcast(&broadcast);
+        }
+        self.spawn_drops(drops);
     }
 
     fn record_save_result(&mut self, result: Result<(), SaveError>) {
@@ -927,7 +992,7 @@ impl State {
         if session.phase() != Phase::Play {
             return Ok(());
         }
-        let data = player_data(self.config.game_mode, target, session);
+        let data = player_data(target, session);
         write_player(target.dir(), session.file(), &data)
     }
 
@@ -969,6 +1034,9 @@ impl State {
         if let Err(error) = target.write_containers(&containers) {
             first_error.get_or_insert(error);
         }
+        if let Err(error) = self.world.save_block_data(target.dir()) {
+            first_error.get_or_insert(error);
+        }
         let maps = self
             .config
             .maps
@@ -985,10 +1053,9 @@ impl State {
         if let Err(error) = target.write_meta_now(now_ms()) {
             first_error.get_or_insert(error);
         }
-        let game_mode = self.config.game_mode;
         for peer in self.peers.values() {
             if peer.session.phase() == Phase::Play {
-                let data = player_data(game_mode, target, &peer.session);
+                let data = player_data(target, &peer.session);
                 if let Err(error) = write_player(target.dir(), peer.session.file(), &data) {
                     first_error.get_or_insert(error);
                 }
@@ -1039,6 +1106,7 @@ impl State {
 
     fn tick(&mut self) {
         self.tick += 1;
+        self.update_lids(true);
         self.world_age += 1;
         self.time_of_day += 1;
         let events: Vec<Vec<u8>> = self
@@ -1194,13 +1262,20 @@ impl State {
                     },
                 );
             }
-            Inbound::Packet(id, payload) => self.packet(id, &payload),
-            Inbound::Close(id) => self.leave(id),
-            Inbound::SetBlock(pos, state) => self.set_block(pos, state),
+            Inbound::Packet(id, payload) => {
+                self.packet(id, &payload);
+                self.update_lids(false);
+            }
+            Inbound::Close(id) => {
+                self.leave(id);
+                self.update_lids(false);
+            }
+            Inbound::SetBlock(pos, state) => drop(self.set_block(pos, state)),
             Inbound::GetBlock(x, y, z, reply) => {
                 let _ = reply.send(self.world.block(x, y, z));
             }
             Inbound::Shutdown => {
+                self.shut_lids();
                 // Nobody may stay in bed: the saved bed would count as taken for ever.
                 for peer in self.peers.values_mut() {
                     let _ = peer.session.wake(&mut self.world, &mut Output::default());
@@ -1246,6 +1321,7 @@ fn thread_main(
         world_age: 0,
         time_of_day: 0,
         weather: Weather::new(Default::default(), 0),
+        lids: lids::Lids::new(),
     };
     if let Some(target) = &state.save {
         state.mobs.restore(&target.mobs);
@@ -1268,6 +1344,11 @@ fn thread_main(
         if now >= next {
             state.tick();
             let took = now.elapsed().as_micros().min(u128::from(u32::MAX)) as f32;
+            let number = ((last_tick().0).wrapping_add(1) as u64) << 32;
+            LAST_TICK.store(
+                number | u64::from(took as u32),
+                std::sync::atomic::Ordering::Relaxed,
+            );
             let average = TICK_MICROS.load(std::sync::atomic::Ordering::Relaxed) as f32;
             TICK_MICROS.store(
                 (average + (took - average) * 0.02) as u32,
@@ -1297,26 +1378,79 @@ mod tests {
     use super::super::session::bed_tests::sleeper;
     use super::*;
 
+    fn state_with(config: ServerConfig, world: ServerWorld) -> State {
+        State {
+            items: ItemEntities::new(),
+            mobs: Mobs::new(1),
+            physics: mako_physics_v774::BlockPhysicsTable::new(&config.blocks),
+            config,
+            world,
+            peers: HashMap::new(),
+            save: None,
+            save_error: None,
+            tick: 0,
+            world_age: 0,
+            time_of_day: 13_000,
+            weather: Weather::new(Default::default(), 0),
+            lids: lids::Lids::new(),
+        }
+    }
+
+    /// The next chest at the place of a blown up one must not have the same items again.
+    #[test]
+    fn a_blast_throws_out_what_a_block_held() {
+        let (config, world, _, at) = sleeper();
+        let mut state = state_with(config, world);
+        let key = (at.x, at.y, at.z);
+        let mut rows = vec![Slot::empty(); 27];
+        rows[4].count = 5;
+        rows[4].item_id = 1;
+        state.config.chests.lock().unwrap().set(key, &rows);
+        state.apply_mob_output(MobOutput {
+            blocks: vec![([at.x, at.y, at.z], 0)],
+            ..MobOutput::default()
+        });
+        assert!(state.config.chests.lock().unwrap().is_empty());
+        assert_eq!(state.items.len(), 1);
+    }
+
+    #[test]
+    fn a_blast_beside_half_a_chest_leaves_a_single_one() {
+        let (mut config, world, _, at) = sleeper();
+        let half = |id: u32, half: &str| {
+            serde_json::json!({"id": id, "default": id == 10,
+                "properties": {"facing": "north", "type": half}})
+        };
+        let chest = [half(10, "single"), half(11, "right"), half(12, "left")];
+        let report = serde_json::json!({
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:chest": {"states": chest},
+        });
+        let report = serde_json::to_vec(&report).unwrap();
+        let blocks = mako_world_v774::BlockRegistry::from_blocks_report(&report).unwrap();
+        config.blocks = Arc::new(blocks);
+        let mut state = state_with(config, world);
+        let left = at.x - 1;
+        for (gone, x, other) in [(11, left, 12), (12, at.x, 11)] {
+            assert!(state.world.set_block(at.x, at.y, at.z, 11));
+            assert!(state.world.set_block(left, at.y, at.z, 12));
+            let blown = if gone == 11 { at.x } else { left };
+            assert_eq!(state.world.block(x, at.y, at.z), Some(other));
+            state.apply_mob_output(MobOutput {
+                blocks: vec![([blown, at.y, at.z], 0)],
+                ..MobOutput::default()
+            });
+            assert_eq!(state.world.block(x, at.y, at.z), Some(10));
+        }
+    }
+
     /// A saved bed that stayed taken would turn everyone away for ever.
     #[test]
     fn a_sleeper_who_leaves_or_closes_the_world_frees_the_bed() {
         for message in [Inbound::Close(1), Inbound::Shutdown] {
             let (config, world, session, bed) = sleeper();
             let empty = config.blocks.default_state("minecraft:red_bed");
-            let mut state = State {
-                items: ItemEntities::new(),
-                mobs: Mobs::new(1),
-                physics: mako_physics_v774::BlockPhysicsTable::new(&config.blocks),
-                config,
-                world,
-                peers: HashMap::new(),
-                save: None,
-                save_error: None,
-                tick: 0,
-                world_age: 0,
-                time_of_day: 13_000,
-                weather: Weather::new(Default::default(), 0),
-            };
+            let mut state = state_with(config, world);
             let taken = state.world.block(bed.x, bed.y, bed.z);
             let (tx, _rx) = crossbeam_channel::unbounded();
             let peer = Peer {

@@ -6,8 +6,8 @@ use glam::{Mat4, Vec3};
 use mako_render::v774::farm_animals;
 use mako_render::v774::passive_models::{BASE, CAT_NAMES, PModel, WOLF_NAMES};
 use mako_render::v774::{
-    DragonPose, EntityMeshV774, Look, MAX_PARTS, MobPose, MobQuad, drop_lower_lip, is_dragon,
-    keep_dragon_eyes, pose_dragon, state_model,
+    DragonPose, EntityMeshV774, Look, MAX_PARTS, MobPose, MobQuad, PandaLook, drop_lower_lip,
+    is_dragon, keep_dragon_eyes, pose_dragon, state_model,
 };
 use mako_world_v774::Entity;
 use mako_world_v774::World;
@@ -18,7 +18,7 @@ use super::kinds::ById;
 use super::mob_textures::{DISSOLVED, Textures};
 use super::visibility::Body;
 use super::{EntitiesV774Client, EntityScene, entity_in_water, holders};
-use crate::v774_game::sheet_pool::{DECORATION, Upload};
+use crate::v774_game::sheet_pool::{DECORATION, SheetPool, Upload};
 
 /// The name that lets the wool of a sheep go through all colours.
 const RAINBOW: &str = "jeb_";
@@ -85,6 +85,16 @@ pub struct Passive {
 }
 
 impl Passive {
+    /// Where the textures of the mobs and the pictures of paintings lie on the sheet.
+    pub fn pool(&mut self) -> &mut SheetPool {
+        &mut self.textures.pool
+    }
+
+    /// A new frame of the sheet. It comes before anything on the sheet is touched.
+    pub fn begin_frame(&mut self) {
+        self.textures.begin();
+    }
+
     /// Lists who rides what; call once per frame (the list is reused).
     pub fn collect_riders(&mut self, world: &World) {
         self.riders.clear();
@@ -157,7 +167,11 @@ fn body_item_of(short: &str, item: &str) -> u8 {
     if short == "wolf" {
         return u8::from(item == "wolf_armor");
     }
-    if let Some(i) = armour.iter().position(|a| *a == item) {
+    // An asset named by the stack itself is called `diamond`, not `diamond_horse_armor`.
+    if let Some(i) = armour
+        .iter()
+        .position(|a| *a == item || a.split_once('_').is_some_and(|(metal, _)| metal == item))
+    {
         return i as u8 + 1;
     }
     let dyed = if short == "happy_ghast" {
@@ -171,13 +185,13 @@ fn body_item_of(short: &str, item: &str) -> u8 {
 }
 
 /// The share of its health a living entity has lost, 0 while the server says nothing of it.
-fn wounds(world: &World, entity: &Entity) -> f32 {
+pub(super) fn wounds(world: &World, entity: &Entity) -> f32 {
     use mako_protocol::v774::metadata::EntityDataValue;
     let most = world
         .registries
         .id("minecraft:attribute", "minecraft:max_health")
         .and_then(|id| entity.attributes.get(&(id as i32)))
-        .map(|attribute| attribute.value() as f32);
+        .map(|health| mako_physics_v774::attribute_value("max_health", health) as f32);
     match (entity.metadata.get(&9), most) {
         (Some(EntityDataValue::Float(health)), Some(most)) if most > 0.0 && health.is_finite() => {
             (1.0 - health / most).clamp(0.0, 1.0)
@@ -234,7 +248,8 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
     let mut dyed = false;
     if let Some((item, stack)) = worn(BODY_SLOT) {
         let item = item.strip_prefix("minecraft:").unwrap_or(item);
-        look.body_item = body_item_of(short, item);
+        look.body_item =
+            super::armour::body_item(item, stack).map_or(0, |item| body_item_of(short, &item));
         if let Some(rgb) = stack.added.iter().find_map(|c| match c {
             mako_protocol::v774::slot::DataComponent::DyedColor(rgb) => {
                 Some(*rgb as u32 & 0xff_ffff)
@@ -306,6 +321,12 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
                 | u8::from(!matches!(meta(19), Some(V::Boolean(false)))) << 1;
         }
         "turtle" => look.flag = flag(17),
+        "dolphin" => {
+            let [x, _, z] = entity.velocity;
+            // The real one swims at a motion of 0.01 and rests at 0.001; up and down does not count
+            // (`1.21.11-model-dolphin/dolphin_motion`, oracle run 52185968192).
+            look.swims = x.hypot(z) > 0.003;
+        }
         "wolf" => {
             if let Some(name) = registry_name("minecraft:wolf_variant", 22) {
                 let short = name.strip_prefix("minecraft:").unwrap_or(name);
@@ -372,6 +393,9 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
                 Some(V::Byte(colour @ 0..=15)) => *colour as u8,
                 _ => 16,
             };
+            if let Some(V::Direction(side @ 0..=5)) = meta(16) {
+                look.side = *side as u8;
+            }
         }
         "mooshroom" => look.variant = u8::from(int(17).unwrap_or(0) != 0),
         "panda" => {
@@ -444,7 +468,6 @@ impl EntitiesV774Client {
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
         let textures = &mut self.passive.textures;
-        textures.begin();
         self.passive.models.begin();
         for entity in world.entities.iter() {
             let name = || world.entity_kind_name(entity.kind);
@@ -508,12 +531,26 @@ impl EntitiesV774Client {
         let mood = self.motions.mood(entity.id);
         (look.creep, look.ask, look.ram, look.hop) = (mood.creep, mood.ask, mood.ram, mood.hop);
         look.flap = mood.flap;
+        (look.arms, look.tilt, look.roll) = (mood.arms, mood.tilt, mood.roll);
+        look.idle = mood.idle;
         (look.rears, look.grazes, look.wags) = (mood.rears, mood.grazes, mood.wags);
+        look.chews = mood.chews;
+        let panda = mood.panda;
+        look.panda = PandaLook {
+            sits: panda.sits,
+            lies: panda.lies,
+            curls: panda.curls,
+            roll: panda.roll,
+            sneeze: panda.sneeze,
+            eats: panda.eats,
+            sulks: panda.sulks,
+        };
         look.holds = mood.holds;
         if name == "minecraft:copper_golem" {
             let item = entity.equipment.get(&super::dropped::MAIN_HAND);
             look.holds = f32::from(u8::from(item.is_some_and(|stack| !stack.is_empty())));
         }
+        look.lid = mood.lid;
         look.paddle = self.pictures as f32 * 0.937;
         (look.lie, look.lie_tail, look.relax) = (mood.lie, mood.lie_tail, mood.relax);
         if name == "minecraft:sheep" && super::plain_name(entity) == Some(RAINBOW) {
@@ -524,7 +561,11 @@ impl EntitiesV774Client {
         let upside_down = super::upside_down(world, entity, name);
         let pose = MobPose {
             position,
-            body_yaw: motion.body_yaw,
+            body_yaw: if matches!(name, "minecraft:squid" | "minecraft:glow_squid") {
+                mood.yaw
+            } else {
+                motion.body_yaw
+            },
             // The head turns the other way on an upside-down body.
             head_yaw: if upside_down {
                 -motion.head_yaw
@@ -541,7 +582,7 @@ impl EntitiesV774Client {
             } else {
                 0.0
             },
-            limb_swing: motion.limb_swing,
+            limb_swing: motion.steps(baby),
             limb_amount: motion.limb_amount,
             age: motion.age,
             swing: motion.swing,
@@ -549,7 +590,12 @@ impl EntitiesV774Client {
             on_ground: entity.on_ground,
             swim_in_water: swimming_water,
             baby,
-            scale: self.attribute_scale(entity),
+            scale: self.attribute_scale(entity)
+                * if name == "minecraft:salmon" {
+                    mako_physics_v774::grown_factor(name, entity)
+                } else {
+                    1.0
+                },
             ..MobPose::default()
         };
         let vehicle = mako_render::v774::is_vehicle(model).then(|| {
@@ -706,7 +752,7 @@ impl EntitiesV774Client {
         let _ = BASE;
         if holders::has_items(entity) {
             let part = |part: &str| model.part_index(part).map(|i| mats[i]);
-            let hold = holders::passive_hold(name, part, &pose, look.sleeping, look.holds);
+            let hold = holders::passive_hold(name, part, &pose, &look);
             if let Some(hold) = hold {
                 mesh.toggle_worn();
                 self.draw_passive_hold(world, entity, name, hold, brightness, mesh);
@@ -740,13 +786,23 @@ impl EntitiesV774Client {
             };
             let shadow = super::Shadow {
                 feet: position.as_dvec3() + scene.camera.render_origin().as_dvec3(),
-                radius: radius * pose.scale,
+                // The size of a salmon leaves its shadow as it is.
+                radius: if super::grows_shadow(name) {
+                    radius * self.attribute_scale(entity)
+                } else {
+                    radius
+                },
                 strength: 1.0,
+                covered: false,
+                moved: glam::DVec3::ZERO,
             };
             super::push_shadow(
                 shadow,
                 scene.camera,
-                scene.water.as_ref(),
+                &super::Ground {
+                    blocks: scene.water.as_ref(),
+                    lost: self.sky_lost,
+                },
                 &mut self.shadow_boxes,
                 mesh,
             );
@@ -773,7 +829,7 @@ mod tests {
     use super::*;
     use crate::v774_game::entities::mob_textures::fixed_placement;
     use crate::v774_game::sheet::Area;
-    use crate::v774_game::sheet_pool::{POOL_CELLS, SheetPool};
+    use crate::v774_game::sheet_pool::POOL_CELLS;
 
     const WOODS: [&str; 10] = [
         "oak", "spruce", "birch", "jungle", "acacia", "cherry", "dark_oak", "pale_oak", "mangrove",

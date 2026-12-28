@@ -3,9 +3,13 @@
 //! that it begins or ends. Every step is read off the recorded render states of `1.21.11-model-mobs`
 //! (oracle run 52117287179), where each value is named.
 
+use std::f32::consts::PI;
+
 use mako_protocol::v774::metadata::EntityDataValue;
 
 use crate::entities::Entity;
+use crate::panda::{Panda, PandaMood};
+use crate::squid::{STROKES, Swim};
 
 const FOX_FLAGS: u8 = 18;
 const FOX_CREEPS: i8 = 4;
@@ -15,6 +19,9 @@ const CREEP_FULL: f32 = 3.0;
 const ASK_EASE: f32 = 0.4;
 
 const HOP: i8 = 1;
+/// A sheep eats grass, for this many ticks.
+const SHEEP_EATS: i8 = 10;
+const EATING_TICKS: u8 = 40;
 const HOP_TICKS: u8 = 10;
 
 const GOAT_LOWERS: i8 = 58;
@@ -35,6 +42,10 @@ const HORSE_REARS: i8 = 32;
 /// horses in all our recordings, about once in 200.
 const WAG_TICKS: u8 = 7;
 const WAG_CHANCE: f32 = 1.0 / 200.0;
+/// How far a shulker is open, in hundredths, and how much its lid moves in a tick
+/// (`1.21.11-shots-zoo/near_shulker`, oracle run 52192576991).
+const SHULKER_OPEN: u8 = 17;
+const LID_STEP: f32 = 0.05;
 
 const GUARDIAN_MOVES: u8 = 16;
 /// The tail's swing in radians a tick: it sets off at once, then settles for the way it moves.
@@ -42,6 +53,11 @@ const TAIL_START: f32 = 4.0;
 const TAIL_SWIMS: f32 = 0.5;
 const TAIL_RESTS: f32 = 0.125;
 const TAIL_DRY: f32 = 2.0;
+
+const SWAY_TICKS: u32 = 80;
+/// A camel begins again up to so many ticks after a sway has ended: 24 recorded pauses lie between 2
+/// and 38, 19 on average (`1.21.11-model-walks/camel_idle`, oracle run 52181544347).
+const SWAY_PAUSE: f32 = 40.0;
 
 /// `crouchAmount`, `headRollAngle` and so on: this tick's value and the last one's.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -72,11 +88,17 @@ pub enum MoodKind {
     Fox,
     Rabbit,
     Goat,
+    Sheep,
+    Panda,
     Parrot,
     Cat,
     Guardian,
+    /// It sways its head and tail and flicks its ears, standing, lying or walking.
+    Camel,
     Allay,
     Horse,
+    Shulker,
+    Squid,
 }
 
 impl MoodKind {
@@ -85,7 +107,9 @@ impl MoodKind {
             "minecraft:fox" => Self::Fox,
             "minecraft:rabbit" => Self::Rabbit,
             "minecraft:goat" => Self::Goat,
-            "minecraft:parrot" => Self::Parrot,
+            "minecraft:sheep" => Self::Sheep,
+            "minecraft:panda" => Self::Panda,
+            "minecraft:parrot" | "minecraft:chicken" => Self::Parrot,
             "minecraft:cat" => Self::Cat,
             "minecraft:allay" => Self::Allay,
             "minecraft:horse"
@@ -94,6 +118,9 @@ impl MoodKind {
             | "minecraft:skeleton_horse"
             | "minecraft:zombie_horse" => Self::Horse,
             "minecraft:guardian" | "minecraft:elder_guardian" => Self::Guardian,
+            "minecraft:shulker" => Self::Shulker,
+            "minecraft:squid" | "minecraft:glow_squid" => Self::Squid,
+            "minecraft:camel" | "minecraft:camel_husk" => Self::Camel,
             _ => return None,
         })
     }
@@ -107,6 +134,7 @@ pub struct Moods {
     ram: Eased,
     lowers: bool,
     hop: Option<u8>,
+    eats: Option<u8>,
     flap: Eased,
     flap_speed: Eased,
     flapping: f32,
@@ -117,11 +145,17 @@ pub struct Moods {
     rears: Eased,
     grazes: Eased,
     wag: u8,
+    lid: Eased,
     tail: Eased,
     tail_speed: f32,
     spikes: Eased,
-    /// A guardian out of the water flaps its tail and shakes its spikes.
+    /// A guardian out of the water flaps its tail and shakes its spikes, a squid lies down.
     dry: bool,
+    swim: Option<Box<Swim>>,
+    /// The ticks since a camel began to sway, and those until it begins again.
+    idle: Option<u32>,
+    idle_for: u32,
+    panda: Option<Box<Panda>>,
     noise: u32,
 }
 
@@ -136,7 +170,9 @@ pub struct Mood {
     pub ram: f32,
     /// How far a rabbit's hop has gone; it runs past 1 for a moment before it ends.
     pub hop: f32,
-    /// How far a parrot has its wings up, 0 to 2.
+    /// The seconds since a camel began to sway, 4 when it has ended.
+    pub idle: f32,
+    /// How far a parrot or a chicken has its wings up, 0 to 2.
     pub flap: f32,
     /// How far a cat has lain down, its body and its tail, and lifted its head, 0 to 1.
     pub lie: f32,
@@ -147,11 +183,21 @@ pub struct Mood {
     /// How far a horse has reared up and how far its head is down in the grass, 0 to 1.
     pub rears: f32,
     pub grazes: f32,
+    /// The angle of the head of a sheep that eats grass, in radians.
+    pub chews: f32,
     /// Whether a horse wags its tail.
     pub wags: bool,
+    /// How far a shulker is open, 0 to 1.
+    pub lid: f32,
     /// How far a guardian's tail has swung, in radians, and its spikes stand out, 0 to 1.
     pub tail: f32,
     pub spikes: f32,
+    /// How far a squid spreads its arms, in radians, and how it lies in the water, in degrees.
+    pub arms: f32,
+    pub tilt: f32,
+    pub roll: f32,
+    pub yaw: f32,
+    pub panda: PandaMood,
 }
 
 impl Moods {
@@ -166,6 +212,7 @@ impl Moods {
             ram: Eased::default(),
             lowers: false,
             hop: None,
+            eats: None,
             flap: Eased::default(),
             flap_speed: Eased::default(),
             flapping: 1.0,
@@ -176,6 +223,7 @@ impl Moods {
             rears: Eased::default(),
             grazes: Eased::default(),
             wag: 0,
+            lid: Eased::default(),
             tail: Eased {
                 now: start,
                 before: start,
@@ -183,6 +231,10 @@ impl Moods {
             tail_speed: 0.0,
             spikes: Eased::default(),
             dry: false,
+            swim: (kind == MoodKind::Squid).then(|| Box::new(Swim::new(seed))),
+            idle: None,
+            idle_for: 0,
+            panda: (kind == MoodKind::Panda).then(Box::default),
             noise,
         }
     }
@@ -191,8 +243,14 @@ impl Moods {
     pub fn event(&mut self, status: i8) {
         match (self.kind, status) {
             (MoodKind::Rabbit, HOP) => self.hop = Some(0),
+            (MoodKind::Sheep, SHEEP_EATS) => self.eats = Some(0),
             (MoodKind::Goat, GOAT_LOWERS) => self.lowers = true,
             (MoodKind::Goat, GOAT_LIFTS) => self.lowers = false,
+            (MoodKind::Squid, STROKES) => {
+                if let Some(swim) = &mut self.swim {
+                    swim.stroke();
+                }
+            }
             _ => {}
         }
     }
@@ -215,6 +273,14 @@ impl Moods {
                 let ask = f32::from(u8::from(flags & FOX_ASKS != 0));
                 self.ask.set(self.ask.now + (ask - self.ask.now) * ASK_EASE);
             }
+            MoodKind::Sheep => {
+                self.eats = self.eats.map(|t| t + 1).filter(|&t| t < EATING_TICKS);
+            }
+            MoodKind::Panda => {
+                if let Some(panda) = &mut self.panda {
+                    panda.tick(entity);
+                }
+            }
             MoodKind::Rabbit => {
                 self.hop = self.hop.filter(|&t| t < HOP_TICKS).map(|t| t + 1);
             }
@@ -222,16 +288,7 @@ impl Moods {
                 let step = 1.0 / RAM_TICKS;
                 self.ram.walk(self.lowers, step, 2.0 * step, 1.0);
             }
-            MoodKind::Parrot => {
-                let step = if entity.on_ground { -0.3 } else { 1.2 };
-                self.flap_speed
-                    .set((self.flap_speed.now + step).clamp(0.0, 1.0));
-                if !entity.on_ground && self.flapping < 1.0 {
-                    self.flapping = 1.0;
-                }
-                self.flapping *= 0.9;
-                self.flap.set(self.flap.now + self.flapping * 2.0);
-            }
+            MoodKind::Parrot => self.tick_wings(entity.on_ground),
             MoodKind::Cat => {
                 let lies = flag(CAT_LIES);
                 self.lie.walk(lies, 0.15, 0.22, 1.0);
@@ -255,11 +312,43 @@ impl Moods {
                 self.tick_horse(flags & HORSE_REARS != 0, flags & HORSE_GRAZES != 0);
             }
             MoodKind::Guardian => self.tick_guardian(flag(GUARDIAN_MOVES)),
+            MoodKind::Shulker => {
+                let open = match entity.metadata.get(&SHULKER_OPEN) {
+                    Some(EntityDataValue::Byte(open)) => f32::from(*open) * 0.01,
+                    _ => 0.0,
+                };
+                let lid = self.lid.now;
+                self.lid.set(if lid < open {
+                    (lid + LID_STEP).min(open.min(1.0))
+                } else {
+                    (lid - LID_STEP).max(open.max(0.0))
+                });
+            }
+            MoodKind::Squid => {
+                let wet = !self.dry;
+                if let Some(swim) = &mut self.swim {
+                    swim.tick(wet, entity.velocity, entity.yaw);
+                }
+            }
+            MoodKind::Camel => self.tick_camel(),
         }
     }
 
-    pub fn is_guardian(&self) -> bool {
-        self.kind == MoodKind::Guardian
+    /// A camel sways from its first tick on.
+    fn tick_camel(&mut self) {
+        let ticks = self.idle.map_or(self.idle_for, |ticks| ticks + 1);
+        self.idle = Some(if ticks < self.idle_for {
+            ticks
+        } else {
+            let pause = random(&mut self.noise) * SWAY_PAUSE;
+            self.idle_for = SWAY_TICKS + pause as u32;
+            0
+        });
+    }
+
+    /// Whether it moves in another way out of the water.
+    pub fn minds_water(&self) -> bool {
+        matches!(self.kind, MoodKind::Guardian | MoodKind::Squid)
     }
 
     pub fn set_dry(&mut self, dry: bool) {
@@ -308,27 +397,75 @@ impl Moods {
         self.tail.set(self.tail.now + self.tail_speed);
     }
 
+    /// The wings of a parrot and a chicken. This rule was known before it was measured. Recordings read
+    /// with every number left open give the same: in the air the beat goes on by 1.8 a tick, after
+    /// landing each step is 0.9 of the one before, and the wings come down by 0.3 a tick (parrots:
+    /// `1.21.11-model-mobs/b1_walk_small`, oracle run 52117287179; chickens:
+    /// `1.21.11-shots-kinds4/chickens_land`, 52207162830). They are fully out after one tick in the air,
+    /// so any step from 1 up looks the same.
+    fn tick_wings(&mut self, on_ground: bool) {
+        let step = if on_ground { -0.3 } else { 1.0 };
+        self.flap_speed
+            .set((self.flap_speed.now + step).clamp(0.0, 1.0));
+        if !on_ground && self.flapping < 1.0 {
+            self.flapping = 1.0;
+        }
+        self.flapping *= 0.9;
+        self.flap.set(self.flap.now + self.flapping * 2.0);
+    }
+
     /// `t` of the way from the last tick to the next.
     pub fn sample(&self, t: f32) -> Mood {
+        let swim = self.swim.as_ref().map(|swim| swim.at(t));
+        let swim = swim.unwrap_or_default();
+        let eaten = self.eats.map(|eats| eating(f32::from(eats) + t));
         Mood {
+            arms: swim.arms,
+            tilt: swim.tilt,
+            roll: swim.roll,
+            yaw: swim.yaw,
+            panda: self
+                .panda
+                .as_ref()
+                .map(|panda| panda.at(t))
+                .unwrap_or_default(),
             creep: self.creep.at(t),
             ask: self.ask.at(t),
             ram: self.ram.at(t),
             hop: self
                 .hop
                 .map_or(0.0, |hop| (f32::from(hop) + t) / f32::from(HOP_TICKS)),
+            idle: self.idle.map_or(0.0, |ticks| {
+                (ticks as f32 + t).min(SWAY_TICKS as f32) / 20.0
+            }),
             flap: (self.flap.at(t).sin() + 1.0) * self.flap_speed.at(t),
             lie: self.lie.at(t),
             lie_tail: self.lie_tail.at(t),
             relax: self.relax.at(t),
             holds: self.holds.at(t),
             rears: self.rears.at(t),
-            grazes: self.grazes.at(t),
+            grazes: eaten.map_or(self.grazes.at(t), |[down, _]| down),
+            chews: eaten.map_or(0.0, |[_, angle]| angle),
             wags: self.wag > 0,
+            lid: self.lid.at(t),
             tail: self.tail.at(t),
             spikes: self.spikes.at(t),
         }
     }
+}
+
+/// How far the head of a sheep is down, 0 to 1, and its angle, `at` ticks after it began to eat grass. From
+/// 16 meals of `1.21.11-shots-kinds4/sheep_graze` (oracle run 52212233401), within 0.0001.
+fn eating(at: f32) -> [f32; 2] {
+    const DOWN: f32 = 4.0;
+    let left = f32::from(EATING_TICKS) - at;
+    let down = (at.min(left) / DOWN).clamp(0.0, 1.0);
+    let chewing = if at >= DOWN && left >= DOWN {
+        0.07 * PI * ((left - DOWN) * 28.7 / 32.0).sin()
+    } else {
+        0.0
+    };
+    [down, PI / 5.0 + chewing]
 }
 
 /// 0 to 1, from the xorshift generator.
@@ -342,6 +479,30 @@ fn random(state: &mut u32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A sway lasts 80 ticks and holds its end until the next one.
+    #[test]
+    fn a_camel_sways_again_and_again() {
+        let mut moods = Moods::new(MoodKind::Camel, 7);
+        assert_eq!(moods.sample(0.5).idle, 0.0);
+        moods.tick_camel();
+        assert_eq!(moods.sample(0.5).idle, 0.025);
+        let mut since = 0;
+        let mut pauses = Vec::new();
+        for _ in 0..20_000 {
+            let before = moods.sample(1.0).idle;
+            moods.tick_camel();
+            since += 1;
+            if moods.sample(0.0).idle < before {
+                assert_eq!(before, 4.0);
+                pauses.push(since - 80);
+                since = 0;
+            }
+        }
+        assert!(pauses.len() > 150);
+        assert_eq!(pauses.iter().min(), Some(&0));
+        assert_eq!(pauses.iter().max(), Some(&39));
+    }
 
     /// The recorded tail and spikes of `1.21.11-model-moves/c_guardians` (oracle run 52124889723):
     /// it rests, swims from the 28th tick on and rests again 40 ticks later.
@@ -358,6 +519,106 @@ mod tests {
         assert!((speeds[37].0 - 1.720).abs() < 0.01);
         assert!(speeds[66].1 < 0.001);
         assert!((speeds[94].1 - 0.823).abs() < 0.01);
+    }
+
+    /// The right wing of a chicken that lands after 30 ticks (`1.21.11-shots-kinds4/chickens_land`, oracle
+    /// run 52207162830).
+    #[test]
+    fn a_chicken_folds_its_wings_when_it_lands() {
+        let mut moods = Moods::new(MoodKind::of("minecraft:chicken").unwrap(), 5);
+        for tick in 1..=36u8 {
+            moods.tick_wings(tick > 30);
+            for (age, real) in [
+                (22.4, 1.7317),
+                (30.3, 1.6187),
+                (32.4, 0.3836),
+                (34.04, 0.1872),
+                (35.4, 0.0),
+            ] {
+                if (f32::from(tick)..f32::from(tick) + 1.0).contains(&age) {
+                    let ours = moods.sample(age.fract()).flap;
+                    assert!((ours - real).abs() < 0.002, "{age}: {ours}, {real}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_sheep_eats_like_the_recorded_one() {
+        for (at, down, angle) in [
+            (1.70, 0.4250, 0.6283),
+            (3.32, 0.8300, 0.6283),
+            (4.68, 1.0000, 0.6686),
+            (6.82, 1.0000, 0.8178),
+            (9.50, 1.0000, 0.4130),
+            (12.34, 1.0000, 0.7816),
+            (16.76, 1.0000, 0.4085),
+            (21.24, 1.0000, 0.7651),
+            (25.72, 1.0000, 0.6731),
+            (31.30, 1.0000, 0.4350),
+            (37.60, 0.6000, 0.6283),
+            (38.30, 0.4250, 0.6283),
+            (39.00, 0.2500, 0.6283),
+            (39.74, 0.0650, 0.6283),
+        ] {
+            let ours = eating(at);
+            assert!((ours[0] - down).abs() < 0.002, "{at}: {ours:?}, {down}");
+            assert!((ours[1] - angle).abs() < 0.002, "{at}: {ours:?}, {angle}");
+        }
+        let mut moods = Moods::new(MoodKind::Sheep, 1);
+        moods.event(SHEEP_EATS);
+        assert!((moods.sample(0.5).grazes - 0.125).abs() < 1e-6);
+    }
+
+    /// The recorded wings of two parrots: one starts in the air and lands after nine ticks
+    /// (`1.21.11-model-mobs/b1_walk_small`, oracle run 52117287179), one stays in the air
+    /// (`1.21.11-shots-kinds4/chickens_land`, 52207162830).
+    #[test]
+    fn a_parrot_beats_and_folds_its_wings_like_the_recorded_ones() {
+        const LANDS: &[(f32, f32)] = &[
+            (1.24, 0.3405),
+            (1.74, 1.459),
+            (2.18, 1.8509),
+            (3.18, 0.2951),
+            (4.58, 1.1601),
+            (6.06, 1.3116),
+            (7.84, 0.7483),
+            (8.82, 1.9981),
+            (9.22, 1.7908),
+            (9.72, 1.012),
+            (10.2, 0.2553),
+            (10.7, 0.0012),
+            (11.18, 0.1976),
+            (11.9, 0.5499),
+            (12.3, 0.5371),
+            (12.88, 0.272),
+            (13.4, 0.108),
+            (13.94, 0.0077),
+            (14.34, 0.0),
+            (15.02, 0.0),
+        ];
+        const FLIES: &[(f32, f32)] = &[
+            (9.78, 0.9042),
+            (58.22, 1.6261),
+            (72.56, 0.9972),
+            (84.78, 1.0077),
+            (98.38, 0.3988),
+            (110.6, 1.5973),
+        ];
+        for (frames, lands) in [(LANDS, 9), (FLIES, u8::MAX)] {
+            let mut moods = Moods::new(MoodKind::of("minecraft:parrot").unwrap(), 5);
+            let mut frames = frames.iter().peekable();
+            for tick in 1..=111u8 {
+                moods.tick_wings(tick > lands);
+                while let Some(&(age, real)) =
+                    frames.next_if(|(age, _)| *age < f32::from(tick) + 1.0)
+                {
+                    let ours = moods.sample(age.fract()).flap;
+                    assert!((ours - real).abs() < 0.001, "{age}: {ours}, {real}");
+                }
+            }
+            assert!(frames.next().is_none());
+        }
     }
 
     /// The recorded amounts at 11 moments of `1.21.11-model-horses/z3_horses`.

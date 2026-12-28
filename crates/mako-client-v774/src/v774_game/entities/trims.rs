@@ -17,6 +17,12 @@ pub fn trim_start() -> u16 {
 /// Materials that have a darker palette for armour of their own material.
 const DARKER: [&str; 5] = ["copper", "diamond", "gold", "iron", "netherite"];
 
+/// Before the path of a texture that is taken as it is, in place of a pattern.
+pub const TEXTURE: &str = "texture:";
+
+/// The size of an armour texture; bigger ones of a pack are drawn at this size.
+const ARMOUR: [u32; 2] = mako_render::v774::ARMOUR_TEX_SIZE;
+
 /// One baked combination, borrowed from the stack and the registries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TrimLook<'a> {
@@ -147,6 +153,11 @@ impl Trims {
 }
 
 fn bake(look: TrimLook<'_>, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<Image> {
+    if let Some(path) = look.pattern.strip_prefix(TEXTURE) {
+        return decode_png(&read(path)?)
+            .ok()
+            .and_then(|image| fitted(&image));
+    }
     let (namespace, name) = look
         .pattern
         .split_once(':')
@@ -163,7 +174,25 @@ fn bake(look: TrimLook<'_>, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Op
     let suffix = if look.darker { "_darker" } else { "" };
     let material = format!("{}{suffix}", look.palette);
     paint_trim(&mut image, read, "armor_trims", &material)?;
-    Some(image)
+    fitted(&image)
+}
+
+/// Every texel of an armour texture from the same place of `image`.
+fn fitted(image: &Image) -> Option<Image> {
+    let [width, height] = ARMOUR;
+    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let from = [x * image.width / width, y * image.height / height];
+            let at = ((from[1] * image.width + from[0]) * 4) as usize;
+            rgba.extend_from_slice(image.rgba.get(at..at + 4)?);
+        }
+    }
+    Some(Image {
+        width,
+        height,
+        rgba,
+    })
 }
 
 #[cfg(test)]
@@ -234,5 +263,44 @@ mod tests {
         };
         paint_trim(&mut trim, &mut read, "armor_trims", "resin").unwrap();
         assert_eq!(trim.rgba, [200, 0, 0, 255, 0, 200, 0, 255, 20, 20, 20, 0]);
+    }
+
+    /// A pack may draw its trims finer; they are drawn at the size the armour's texture places are for.
+    #[test]
+    fn a_trim_of_a_finer_pack_is_brought_to_the_size_of_armour() {
+        let picture = |width: u32, height: u32, colour: fn(u32, u32) -> [u8; 4]| {
+            let texels = (0..height).flat_map(|y| (0..width).flat_map(move |x| colour(x, y)));
+            let rgba = texels.collect();
+            let image = Image {
+                width,
+                height,
+                rgba,
+            };
+            mako_assets::encode_png(&image).unwrap()
+        };
+        // The right half of the pattern has the second key colour.
+        let pattern = |x: u32, _: u32| [if x < 64 { 10 } else { 20 }, 0, 0, 255];
+        let mut read = |path: &str| {
+            Some(if path.ends_with("/wild.png") {
+                picture(128, 64, pattern)
+            } else if path.ends_with("/trim_palette.png") {
+                picture(2, 1, |x, _| [10 + 10 * x as u8, 0, 0, 255])
+            } else {
+                picture(2, 1, |x, _| [0, 100 + 100 * x as u8, 0, 255])
+            })
+        };
+        let look = TrimLook {
+            pattern: "minecraft:wild",
+            palette: "quartz",
+            darker: false,
+            leggings: false,
+        };
+        let baked = bake(look, &mut read).unwrap();
+        assert_eq!([baked.width, baked.height], [64, 32]);
+        let green = |x: usize| baked.rgba[x * 4 + 1];
+        assert_eq!(
+            [green(0), green(31), green(32), green(63)],
+            [100, 100, 200, 200]
+        );
     }
 }

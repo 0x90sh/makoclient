@@ -1,0 +1,29 @@
+# Turn by single counts and by odd sums of the mouse, standing, running and jumping, then flick far and look to both ends.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 212.5 67 -40.5 0 0
+30
+repeat 12
+1 turn=0.15
+1 turn=-0.3 pitch=0.45
+1 turn=1.05
+1 turn=0.15 pitch=-0.6
+1 turn=-2.55
+end
+repeat 8
+2 forward sprint turn=1.35
+1 forward sprint turn=-0.15 pitch=3
+1 forward sprint jump turn=-3.9
+2 forward sprint turn=0.45 pitch=-2
+end
+repeat 4
+1 turn=163.05
+1 turn=-359.85
+1 turn=196.8 pitch=89.85
+1 pitch=90
+1 pitch=-90
+1 pitch=0
+end
+20

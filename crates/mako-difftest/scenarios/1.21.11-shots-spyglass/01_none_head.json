@@ -1,0 +1,26 @@
+{
+ "name": "01_none_head",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": ["effect clear @p", "time set 6000", "weather clear 1000000", "fillbiome -12 0 -12 12 36 12 minecraft:plains", "kill @e[type=!minecraft:player]"],
+ "start": {"x": 0.0, "y": 4.0, "z": -1.5, "yaw": 0.0, "pitch": -5.0},
+ "blocks": [
+  {"from": [-7, 3, -6], "to": [7, 3, 8], "state": "minecraft:white_concrete"},
+  {"from": [-7, 4, 6], "to": [7, 10, 6], "state": "minecraft:white_concrete"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["fillbiome -12 0 -12 12 36 12 minecraft:plains", "time set 6000", "weather clear 1000000"]},
+  {"tick": 100, "commands": ["summon minecraft:item_display 3.5 5.2 4.5 {item:{id:\"minecraft:spyglass\",count:1},item_display:\"none\"}", "summon minecraft:item_display 1.9 5.2 4.5 {item:{id:\"minecraft:trident\",count:1},item_display:\"none\"}", "summon minecraft:item_display 0.2999999999999998 5.2 4.5 {item:{id:\"minecraft:diamond_spear\",count:1},item_display:\"none\"}", "summon minecraft:item_display -1.3000000000000007 5.2 4.5 {item:{id:\"minecraft:iron_sword\",count:1},item_display:\"none\"}", "summon minecraft:item_display 3.5 6.800000000000001 4.5 {item:{id:\"minecraft:spyglass\",count:1},item_display:\"head\"}", "summon minecraft:item_display 1.9 6.800000000000001 4.5 {item:{id:\"minecraft:trident\",count:1},item_display:\"head\"}", "summon minecraft:item_display 0.2999999999999998 6.800000000000001 4.5 {item:{id:\"minecraft:diamond_spear\",count:1},item_display:\"head\"}", "summon minecraft:item_display -1.3000000000000007 6.800000000000001 4.5 {item:{id:\"minecraft:iron_sword\",count:1},item_display:\"head\"}", "summon minecraft:mannequin -2.6 4 3.5 {Rotation:[180f,0f],equipment:{head:{id:\"minecraft:spyglass\"}}}", "summon minecraft:mannequin -4.2 4 3.5 {Rotation:[150f,0f],equipment:{head:{id:\"minecraft:trident\"}}}", "summon minecraft:mannequin -5.800000000000001 4 3.5 {Rotation:[120f,0f],equipment:{head:{id:\"minecraft:diamond_spear\"}}}"]},
+  {"tick": 130, "commands": ["kill @e[type=!minecraft:player]"]}
+ ],
+ "steps": [
+  {"ticks": 100, "keys": "", "f1": true, "yaw": 0.0, "pitch": -5.0},
+  {"ticks": 30, "keys": "", "yaw": 0.0, "pitch": -5.0, "screenshot": "a"},
+  {"ticks": 4, "keys": "", "yaw": 0.0, "pitch": -5.0}
+ ]
+}

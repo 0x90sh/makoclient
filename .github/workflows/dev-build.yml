@@ -77,6 +77,9 @@ jobs:
           if ('${{ inputs.v3 }}' -eq 'true') { $flags.V3 = $true }
           if ('${{ inputs.pgo }}' -eq 'true') { $flags.Pgo = $true }
           ./tools/package-launcher-windows.ps1 -Installer -Dev @flags
+      - name: The launcher stays open
+        shell: pwsh
+        run: ./tools/smoke-launcher.ps1 .local/launcher-windows/MakoClient-Dev-*/mako-launcher.exe
       - uses: actions/upload-artifact@v7
         with:
           name: dev-windows-x64
