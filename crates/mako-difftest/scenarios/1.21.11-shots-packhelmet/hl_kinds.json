@@ -1,0 +1,81 @@
+{
+ "name": "hl_kinds",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    20
+   ],
+   "to": [
+    14,
+    16,
+    20
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "clear @p",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:armor_stand -3.4 4 4.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],equipment:{head:{id:\"minecraft:diamond_helmet\",count:1}}}",
+    "summon minecraft:skeleton -2.1 4 4.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],equipment:{head:{id:\"minecraft:diamond_helmet\",count:1}}}",
+    "summon minecraft:piglin -0.8 4 4.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],equipment:{head:{id:\"minecraft:diamond_helmet\",count:1}},IsImmuneToZombification:1b}",
+    "summon minecraft:zombie 0.5 4 4.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],equipment:{head:{id:\"minecraft:diamond_helmet\",count:1}},IsBaby:1b}",
+    "summon minecraft:zombie_villager 1.8 4 4.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],equipment:{head:{id:\"minecraft:diamond_helmet\",count:1}}}",
+    "summon minecraft:drowned 3.1 4 4.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],equipment:{head:{id:\"minecraft:diamond_helmet\",count:1}}}",
+    "summon minecraft:mannequin 4.4 4 4.6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],equipment:{head:{id:\"minecraft:diamond_helmet\",count:1}},hide_description:1b}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "clear @p",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "record_model": true,
+ "entity_state": true
+}
