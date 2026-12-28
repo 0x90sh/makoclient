@@ -5558,6 +5558,7 @@ impl Game {
             return;
         };
         let renderer = gfx.renderer.world_mut();
+        renderer.remember_empty_sections();
         let begun = Instant::now();
         let (registry, models) = (&self.assets.registry, &self.assets.models);
         let Some(pool) = &mut self.pool else {

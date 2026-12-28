@@ -621,8 +621,9 @@ pub struct WorldRenderer {
     /// The sections that are coming out of the fog, and since when.
     fading: HashMap<SectionPos, f64, CoordBuild>,
     /// Sections that are here without a face. Their first block shows at once (oracle run
-    /// 52338154374). Only kept while sections fade.
+    /// 52338154374). Only kept once `remember_empty_sections` was called.
     empty: HashSet<SectionPos, CoordBuild>,
+    remember_empty: bool,
     fade_eye: Vec3,
     regions: HashMap<(i32, i32), Region, CoordBuild>,
     /// Where each slot is in the list of its region.
@@ -1385,6 +1386,7 @@ impl WorldRenderer {
             fade_clock: 0.0,
             fading: HashMap::default(),
             empty: HashSet::default(),
+            remember_empty: false,
             fade_eye: Vec3::ZERO,
             regions: HashMap::default(),
             places: Vec::new(),
@@ -1857,7 +1859,7 @@ impl WorldRenderer {
             None => mesh.is_empty(),
         };
         let was_empty = if mesh.is_empty() {
-            self.fade_seconds > 0.0 && !self.empty.insert(pos)
+            self.remember_empty && !self.empty.insert(pos)
         } else {
             self.empty.remove(&pos)
         };
@@ -2058,6 +2060,13 @@ impl WorldRenderer {
         self.fade_seconds = 0.0;
         self.fading.clear();
         self.empty.clear();
+        self.remember_empty = false;
+    }
+
+    /// From now on the first block of a section that was here without one does not fade. Has to be
+    /// called before the first section comes: most of them do while the loading screen is open.
+    pub fn remember_empty_sections(&mut self) {
+        self.remember_empty = true;
     }
 
     /// Brings new sections out of the fog, one frame of `dt` seconds on. The shader does the
@@ -2351,6 +2360,7 @@ impl WorldRenderer {
             fade_clock: _,
             fading: _,
             empty: _,
+            remember_empty: _,
             fade_eye: _,
             see_through: _,
             atlas_sampler: _,
@@ -3484,8 +3494,10 @@ mod tests {
     fn the_first_block_of_an_empty_section_shows_at_once() {
         let mut r = renderer();
         let far = SectionPos { x: 9, y: 4, z: 9 };
-        r.advance_fades(0.75, Vec3::ZERO, 0.05);
+        r.remember_empty_sections();
+        // It came while the loading screen was open, before the first frame of the world.
         r.update_section(far, empty(Connectivity::OPEN));
+        r.advance_fades(0.75, Vec3::ZERO, 0.05);
         r.upload_section(far, &quad());
         assert!(r.fading.is_empty());
         r.update_section(far, empty(Connectivity::OPEN));
