@@ -20,7 +20,9 @@ use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::nbt::Nbt;
 use mako_render::entities::{NAME_TAG_SCALE, label_lift};
-use mako_render::{Camera, Color, EntityMesh, LabelStyle, TextStyle, Ui, Weight, rgb, rgba};
+use mako_render::{
+    Camera, Color, EntityMesh, LabelLine, LabelStyle, TextStyle, Ui, Weight, rgb, rgba,
+};
 use mako_world::SkinModel;
 use mako_world_v774::sizes::{baby_hitbox_scale, baby_metadata_index, entity_size};
 use mako_world_v774::{
@@ -34,7 +36,7 @@ use crate::font::{BitmapFont, Format};
 use crate::heads;
 use crate::hud_mods::element_rect;
 use crate::scoreboard_ui::{columns, ping_color, ping_icon, ping_text};
-use crate::text::{colored_glyphs, span_lines};
+use crate::text::{colored_glyphs, span_lines_struck};
 use crate::ui_style::{BoardStyle, BossStyle, TabStyle};
 use crate::v774_chat::{
     FlatSpan, MARK_ITALIC, MARK_OBFUSCATED, MARK_STRIKE, MARK_UNDERLINE, flatten, flatten_in,
@@ -211,52 +213,96 @@ fn tinted(color: u32, alpha: f32, shade: f32) -> Color {
     [r * shade, g * shade, b * shade, a * alpha]
 }
 
-/// One span at `(x, y)`: slanted when italic, with a one pixel line under it
-/// or through it. Returns the advance.
-pub fn draw_span(
-    ui: &mut Ui,
-    x: f32,
-    y: f32,
-    span: &FlatSpan,
-    weight: Weight,
-    color: Color,
-) -> f32 {
-    let italic = span.marks & MARK_ITALIC != 0;
+/// The lines through and under spans on signs, displays and name tags. The line through a span lies
+/// where [`Ui::mc_text_lines`] draws it, one pixel lower and further left than in 1.8.9
+/// (`1.21.11-shots-struck/s3_signs` and `s4_displays`, oracle run 52360271588).
+pub fn world_lines<'a>(
+    font: &'a BitmapFont,
+    spans: &'a [Span],
+) -> impl Iterator<Item = LabelLine> + Clone + 'a {
+    span_lines_struck(font, spans, (-1.0, STRIKE_Y))
+}
+
+/// How the game's own font draws `span`.
+pub fn text_style(span: &FlatSpan, shadow: bool) -> TextStyle {
+    TextStyle {
+        bold: span.bold,
+        italic: span.marks & MARK_ITALIC != 0,
+        underline: span.marks & MARK_UNDERLINE != 0,
+        strike: span.marks & MARK_STRIKE != 0,
+        obfuscated: span.marks & MARK_OBFUSCATED != 0,
+        shadow,
+    }
+}
+
+/// The letters of one span at `(x, y)`, slanted when italic. Returns the advance.
+pub fn draw_letters(ui: &mut Ui, x: f32, y: f32, span: &FlatSpan, color: Color) -> f32 {
     if ui.has_mc_font() {
-        let style = TextStyle {
-            bold: weight == Weight::SemiBold,
-            italic,
-            underline: span.marks & MARK_UNDERLINE != 0,
-            strike: span.marks & MARK_STRIKE != 0,
-            obfuscated: span.marks & MARK_OBFUSCATED != 0,
-            shadow: false,
-        };
-        return ui.mc_text(x, y, &span.text, TEXT_SIZE, color, style);
+        let style = text_style(span, false);
+        return ui.mc_letters(x, y, &span.text, TEXT_SIZE, color, style);
     }
-    let advance = ui.text_slanted(x, y, &span.text, TEXT_SIZE, weight, color, italic);
-    if span.marks & MARK_UNDERLINE != 0 {
-        ui.rect(x, y + UNDERLINE_Y, advance, 1.0, color, 0.0);
+    let italic = span.marks & MARK_ITALIC != 0;
+    let weight = weight(span.bold);
+    ui.text_slanted(x, y, &span.text, TEXT_SIZE, weight, color, italic)
+}
+
+/// The one pixel lines under and through a span. Returns the advance.
+fn draw_lines(ui: &mut Ui, x: f32, y: f32, span: &FlatSpan, color: Color) -> f32 {
+    if ui.has_mc_font() {
+        let style = text_style(span, false);
+        let advance = ui.mc_text_width(&span.text, TEXT_SIZE, style);
+        ui.mc_text_lines((x, y), advance, TEXT_SIZE, color, style);
+        return advance;
     }
-    if span.marks & MARK_STRIKE != 0 {
-        ui.rect(x, y + STRIKE_Y, advance, 1.0, color, 0.0);
+    let advance = ui.text_width(&span.text, TEXT_SIZE, weight(span.bold));
+    for (mark, row) in [(MARK_UNDERLINE, UNDERLINE_Y), (MARK_STRIKE, STRIKE_Y)] {
+        if span.marks & mark != 0 {
+            ui.rect(x, y + row, advance, 1.0, color, 0.0);
+        }
     }
     advance
 }
 
 /// Draws spans left to right from `(x, y)`, with vanilla's drop shadow one
 /// pixel down and right when `shadow` is set.
-pub fn draw_spans(ui: &mut Ui, (x, y): (f32, f32), spans: &[FlatSpan], alpha: f32, shadow: bool) {
-    if shadow {
-        let mut pen = x + 1.0;
+pub fn draw_spans(ui: &mut Ui, at: (f32, f32), spans: &[FlatSpan], alpha: f32, shadow: bool) {
+    draw_row(ui, at, spans, alpha, shadow, |_, _, _| {});
+}
+
+/// [`draw_spans`] that tells `placed` where every span starts and ends. The lines of all spans come
+/// after the letters of all: a line's shadow lies over the next letter, also where the next span is
+/// plain (`1.21.11-shots-struck`, oracle run 52360271588).
+pub fn draw_row(
+    ui: &mut Ui,
+    (x, y): (f32, f32),
+    spans: &[FlatSpan],
+    alpha: f32,
+    shadow: bool,
+    mut placed: impl FnMut(&FlatSpan, f32, f32),
+) {
+    let shades = [(1.0, SHADOW), (0.0, 1.0)];
+    let shades = &shades[usize::from(!shadow)..];
+    for &(offset, shade) in shades {
+        let mut pen = x + offset;
         for span in spans {
-            let color = tinted(span.color, alpha, SHADOW);
-            pen += draw_span(ui, pen, y + 1.0, span, weight(span.bold), color);
+            let color = tinted(span.color, alpha, shade);
+            let start = pen;
+            pen += draw_letters(ui, pen, y + offset, span, color);
+            if offset == 0.0 {
+                placed(span, start, pen);
+            }
         }
     }
-    let mut pen = x;
-    for span in spans {
-        let color = tinted(span.color, alpha, 1.0);
-        pen += draw_span(ui, pen, y, span, weight(span.bold), color);
+    let lines = MARK_UNDERLINE | MARK_STRIKE;
+    if spans.iter().all(|span| span.marks & lines == 0) {
+        return;
+    }
+    for &(offset, shade) in shades {
+        let mut pen = x + offset;
+        for span in spans {
+            let color = tinted(span.color, alpha, shade);
+            pen += draw_lines(ui, pen, y + offset, span, color);
+        }
     }
 }
 
@@ -1838,7 +1884,7 @@ impl NameTags {
                     *width,
                     (
                         colored_glyphs(&self.font, below),
-                        span_lines(&self.font, below),
+                        world_lines(&self.font, below),
                     ),
                     (sneaking, false),
                     style,
@@ -1851,7 +1897,7 @@ impl NameTags {
                 tag.width,
                 (
                     colored_glyphs(&self.font, &tag.name),
-                    span_lines(&self.font, &tag.name),
+                    world_lines(&self.font, &tag.name),
                 ),
                 (sneaking, false),
                 style,

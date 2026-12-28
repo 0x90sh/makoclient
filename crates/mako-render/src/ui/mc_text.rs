@@ -160,8 +160,24 @@ impl Ui {
         width
     }
 
-    /// Draws `text` with its line top at `y`; returns the width in GUI pixels.
+    /// Draws `text` with its line top at `y`; returns the width in GUI pixels. Of several texts in one
+    /// row the lines come after the letters of all: see [`Self::mc_text_lines`].
     pub fn mc_text(
+        &mut self,
+        x: f32,
+        y: f32,
+        text: &str,
+        size: f32,
+        color: Color,
+        style: TextStyle,
+    ) -> f32 {
+        let width = self.mc_letters(x, y, text, size, color, style);
+        self.mc_text_lines((x, y), width, size, color, style);
+        width
+    }
+
+    /// `text` without the lines through and under it.
+    pub fn mc_letters(
         &mut self,
         x: f32,
         y: f32,
@@ -173,28 +189,32 @@ impl Ui {
         let f = mc_factor(size);
         if style.shadow {
             let rng = self.mc.as_ref().map_or(0, |m| m.rng);
-            let dark = [
-                color[0] * SHADOW_SHADE,
-                color[1] * SHADOW_SHADE,
-                color[2] * SHADOW_SHADE,
-                color[3],
-            ];
-            self.mc_pass(x + f, y + f, text, f, dark, style);
+            self.mc_pass(x + f, y + f, text, f, shaded(color), style);
             if let Some(mc) = &mut self.mc {
                 mc.rng = rng;
             }
-            let width = self.mc_pass(x, y, text, f, color, style);
-            self.mc_lines(x + f, y + f, width, f, dark, style);
-            self.mc_lines(x, y, width, f, color, style);
-            return width;
         }
-        let width = self.mc_pass(x, y, text, f, color, style);
-        self.mc_lines(x, y, width, f, color, style);
-        width
+        self.mc_pass(x, y, text, f, color, style)
     }
 
-    /// The lines through and under a text start one pixel before it and lie over its letters, with
-    /// their shadows (`1.21.11-shots-long-words/hover4`, oracle run 52343289559).
+    /// The lines through and under a text of this width. They start one pixel before it and lie with
+    /// their shadows over the letters, also over the first column of the text that follows
+    /// (`1.21.11-shots-struck`, oracle run 52360271588).
+    pub fn mc_text_lines(
+        &mut self,
+        (x, y): (f32, f32),
+        width: f32,
+        size: f32,
+        color: Color,
+        style: TextStyle,
+    ) {
+        let f = mc_factor(size);
+        if style.shadow {
+            self.mc_lines(x + f, y + f, width, f, shaded(color), style);
+        }
+        self.mc_lines(x, y, width, f, color, style);
+    }
+
     fn mc_lines(&mut self, x: f32, y: f32, width: f32, f: f32, color: Color, style: TextStyle) {
         for (on, row) in [(style.strike, STRIKE_Y), (style.underline, UNDERLINE_Y)] {
             if on {
@@ -245,6 +265,10 @@ impl Ui {
         };
         self.quads.push(quad.picture(ink.uv));
     }
+}
+
+fn shaded([r, g, b, a]: Color) -> Color {
+    [r * SHADOW_SHADE, g * SHADOW_SHADE, b * SHADOW_SHADE, a]
 }
 
 #[cfg(test)]
@@ -349,6 +373,29 @@ mod tests {
         };
         ui.mc_text(0.0, 0.0, "a", 8.0, WHITE, style);
         assert_eq!(ui.quad_count(), 3);
+        // In screen pixels, two to a GUI pixel: from one before the text to its end, in the rows 4
+        // and 8 (`1.21.11-shots-struck`, oracle run 52360271588).
+        let place = |quad: usize| [ui.quads[quad].corner(0), ui.quads[quad].corner(2)];
+        assert_eq!(place(1), [[-2.0, 8.0], [6.0, 10.0]]);
+        assert_eq!(place(2), [[-2.0, 16.0], [6.0, 18.0]]);
+    }
+
+    #[test]
+    fn lines_and_their_shadow_lie_over_the_letters() {
+        let mut ui = ui();
+        let style = TextStyle {
+            strike: true,
+            shadow: true,
+            ..TextStyle::default()
+        };
+        ui.mc_text(0.0, 0.0, "a", 8.0, WHITE, style);
+        let tops: Vec<f32> = (0..4).map(|quad| ui.quads[quad].corner(0)[1]).collect();
+        assert_eq!(
+            tops[0] - tops[1],
+            2.0,
+            "the shadow of the letter, the letter"
+        );
+        assert_eq!(tops[2..], [10.0, 8.0], "the shadow of the line, the line");
     }
 
     #[test]

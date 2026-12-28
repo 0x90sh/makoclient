@@ -18,9 +18,10 @@ use rustc_hash::FxHashMap;
 
 use crate::chat::Span;
 use crate::font::{BitmapFont, Format};
-use crate::text::{colored_glyphs, span_lines};
+use crate::text::colored_glyphs;
 use crate::v774_chat::{FlatSpan, MARK_ITALIC, MARK_STRIKE, MARK_UNDERLINE, flatten};
 use crate::v774_game::entities::kinds::ById;
+use crate::v774_server_hud::world_lines;
 
 type Lang = HashMap<String, String>;
 
@@ -489,7 +490,7 @@ fn lay_out(font: &BitmapFont, text: &Nbt, lang: &Lang, line_width: i32) -> Layou
         .iter()
         .map(|line| Row {
             glyphs: colored_glyphs(font, &line.spans).collect(),
-            strokes: span_lines(font, &line.spans).collect(),
+            strokes: world_lines(font, &line.spans).collect(),
             width: line.width,
         })
         .collect();

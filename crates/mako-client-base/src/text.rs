@@ -167,6 +167,15 @@ pub fn span_lines<'a>(
     font: &'a BitmapFont,
     spans: &'a [Span],
 ) -> impl Iterator<Item = LabelLine> + Clone + 'a {
+    span_lines_struck(font, spans, (0.0, 3.0))
+}
+
+/// [`span_lines`] with the place of the line through a span: how far right of its start, and the row.
+pub fn span_lines_struck<'a>(
+    font: &'a BitmapFont,
+    spans: &'a [Span],
+    (strike_x, strike_y): (f32, f32),
+) -> impl Iterator<Item = LabelLine> + Clone + 'a {
     spans
         .iter()
         .scan(0.0f32, move |offset, span| {
@@ -174,11 +183,11 @@ pub fn span_lines<'a>(
             *offset += font.width_styled(&span.text, span.format.bold);
             Some((start, *offset, span))
         })
-        .flat_map(|(start, end, span)| {
+        .flat_map(move |(start, end, span)| {
             let strike = span.format.strike.then_some(LabelLine {
-                from: start,
+                from: start + strike_x,
                 to: end,
-                y: 3.0,
+                y: strike_y,
                 color: span.color,
             });
             let underline = span.format.underline.then_some(LabelLine {

@@ -19,7 +19,7 @@ use crate::v774_chat::{FlatSpan, MARK_ITALIC, wrap_spans};
 use crate::v774_containers::{Background, ContainerTextures, Sprite};
 use crate::v774_options::Lang;
 use crate::v774_options::{draw_button, shadowed};
-use crate::v774_server_hud::draw_span;
+use crate::v774_server_hud::draw_letters;
 use crate::widgets::Rect;
 
 const TEXT_SIZE: f32 = 8.0;
@@ -1252,8 +1252,8 @@ pub(crate) fn draw_hint(ui: &mut Ui, rect: Rect, text: &str) {
     };
     let (x, y) = (rect.x + 4.0, rect.y + 6.0);
     let dark = rgb((HINT >> 2) & 0x3f3f3f);
-    draw_span(ui, x + 1.0, y + 1.0, &hint, Weight::Regular, dark);
-    draw_span(ui, x, y, &hint, Weight::Regular, rgb(HINT));
+    draw_letters(ui, x + 1.0, y + 1.0, &hint, dark);
+    draw_letters(ui, x, y, &hint, rgb(HINT));
 }
 
 fn type_into(into: &mut String, text: Option<&str>) {

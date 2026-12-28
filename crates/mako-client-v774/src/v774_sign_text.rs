@@ -20,9 +20,10 @@ use rustc_hash::FxHashMap;
 
 use crate::chat::Span;
 use crate::font::{BitmapFont, Format};
-use crate::text::{colored_glyphs, span_lines};
+use crate::text::colored_glyphs;
 use crate::v774_chat::{FlatSpan, MARK_ITALIC, MARK_STRIKE, MARK_UNDERLINE, flatten_in};
 use crate::v774_game::near::{Kind, NearBlocks};
+use crate::v774_server_hud::world_lines;
 
 type Lang = HashMap<String, String>;
 
@@ -354,7 +355,7 @@ fn draw_side(
             colored_glyphs(font, &line.spans)
                 .filter(move |(_, x, _, _)| *x + left + max_width / 2.0 <= max_width)
                 .map(move |(code, x, color, italic)| (code, x + left, color, italic)),
-            span_lines(font, &line.spans).map(move |l| LabelLine {
+            world_lines(font, &line.spans).map(move |l| LabelLine {
                 from: l.from + left,
                 to: l.to + left,
                 ..l

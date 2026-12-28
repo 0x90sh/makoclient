@@ -3,10 +3,11 @@
 //! Titles removes both texts and, with its reset flag, puts the default times back.
 
 use mako_protocol::v774::hud::clientbound::{ClearTitles, SetTitlesAnimation};
-use mako_render::{TextStyle, Ui, Weight, rgba};
+use mako_render::{Ui, Weight, rgba};
 
 use crate::titles::title_alpha;
-use crate::v774_chat::{FlatSpan, MARK_ITALIC, MARK_OBFUSCATED, MARK_STRIKE, MARK_UNDERLINE};
+use crate::v774_chat::FlatSpan;
+use crate::v774_server_hud::text_style;
 
 const TICKS_PER_SECOND: f32 = 20.0;
 const DEFAULT_FADE_IN: i32 = 10;
@@ -132,29 +133,25 @@ impl Titles {
         let size = TEXT_SIZE * scale;
         if ui.has_mc_font() {
             // The game's own bitmap font, with its drop shadow and marks.
-            let style = |span: &FlatSpan| TextStyle {
-                bold: span.bold,
-                italic: span.marks & MARK_ITALIC != 0,
-                underline: span.marks & MARK_UNDERLINE != 0,
-                strike: span.marks & MARK_STRIKE != 0,
-                obfuscated: span.marks & MARK_OBFUSCATED != 0,
-                shadow: true,
-            };
+            let style = |span: &FlatSpan| text_style(span, true);
             let total: f32 = spans
                 .iter()
                 .map(|s| ui.mc_text_width(&s.text, size, style(s)))
                 .sum();
-            let mut pen = cx - centred(total, scale);
-            text_backdrop(ui, (pen, y), total, scale, backdrop.map(|a| a * alpha));
+            let left = cx - centred(total, scale);
+            text_backdrop(ui, (left, y), total, scale, backdrop.map(|a| a * alpha));
+            let mut pen = left;
             for span in spans {
-                pen += ui.mc_text(
-                    pen,
-                    y,
-                    &span.text,
-                    size,
-                    rgba(span.color, alpha),
-                    style(span),
-                );
+                let color = rgba(span.color, alpha);
+                pen += ui.mc_letters(pen, y, &span.text, size, color, style(span));
+            }
+            // The lines come after the letters of all spans, as in every other row of text.
+            let mut pen = left;
+            for span in spans {
+                let width = ui.mc_text_width(&span.text, size, style(span));
+                let color = rgba(span.color, alpha);
+                ui.mc_text_lines((pen, y), width, size, color, style(span));
+                pen += width;
             }
             return;
         }

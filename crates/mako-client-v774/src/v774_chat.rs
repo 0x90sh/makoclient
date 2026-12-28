@@ -37,6 +37,7 @@ use crate::v774_chat_events::{ClickEvent, SpanEvents, parse_events, same_events}
 pub use crate::v774_command_line::Doubt;
 use crate::v774_command_line::{CommandLine, Hint, KnownNames};
 use crate::v774_offers::{Names, Offers, block_properties};
+use crate::v774_server_hud::{draw_row, draw_spans};
 use crate::v774_settings::ModernBind;
 use crate::v774_suggest::{CommandTree, SuggestList};
 
@@ -2160,18 +2161,10 @@ impl ChatOverlay {
         }
     }
 
-    fn draw_piece(ui: &mut Ui, pen: f32, y: f32, piece: &FlatSpan, alpha: f32) -> f32 {
-        let weight = if piece.bold {
-            Weight::SemiBold
-        } else {
-            Weight::Regular
-        };
-        let color = with_alpha(rgb(piece.color), alpha);
-        if ui.has_mc_font() {
-            let dark = [color[0] * 0.25, color[1] * 0.25, color[2] * 0.25, color[3]];
-            crate::v774_server_hud::draw_span(ui, pen + 1.0, y + 1.0, piece, weight, dark);
-        }
-        crate::v774_server_hud::draw_span(ui, pen, y, piece, weight, color)
+    /// One row of text with its shadow.
+    fn draw_pieces(ui: &mut Ui, at: (f32, f32), pieces: &[FlatSpan], alpha: f32) {
+        let shadow = ui.has_mc_font();
+        draw_spans(ui, at, pieces, alpha, shadow);
     }
 
     /// The "[+2 pending line(s)]" row under the chat, in chat space.
@@ -2196,7 +2189,8 @@ impl ChatOverlay {
             return;
         };
         let alpha = QUEUE_ALPHA * self.look.text_alpha;
-        Self::draw_piece(ui, TEXT_ORIGIN, bottom + 1.0, label, alpha);
+        let label = std::slice::from_ref(label);
+        Self::draw_pieces(ui, (TEXT_ORIGIN, bottom + 1.0), label, alpha);
     }
 
     /// The chat lies over this line where they meet (`keybinds_more`, oracle run 52189755187).
@@ -2207,22 +2201,20 @@ impl ChatOverlay {
             && let Some(bar_alpha) = bar.alpha(now)
         {
             let total = spans_width(ui, &bar.spans);
-            let mut pen = ((width - total) / 2.0).max(0.0);
+            let left = ((width - total) / 2.0).max(0.0);
             let y = height - ACTION_BAR_BOTTOM;
             let backdrop = self.look.backdrop.map(|a| a * bar_alpha);
-            crate::v774_titles::text_backdrop(ui, (pen, y), total, 1.0, backdrop);
-            let left = ACTION_BAR_SHOW.saturating_sub(now.saturating_duration_since(bar.at));
-            let colour = now_playing_color(left.as_secs_f32() * 20.0);
-            for piece in &bar.spans {
-                pen += if bar.colourful && piece.color == WHITE {
-                    let piece = FlatSpan {
-                        color: colour,
-                        ..piece.clone()
-                    };
-                    Self::draw_piece(ui, pen, y, &piece, bar_alpha)
-                } else {
-                    Self::draw_piece(ui, pen, y, piece, bar_alpha)
-                };
+            crate::v774_titles::text_backdrop(ui, (left, y), total, 1.0, backdrop);
+            if bar.colourful {
+                let time = ACTION_BAR_SHOW.saturating_sub(now.saturating_duration_since(bar.at));
+                let colour = now_playing_color(time.as_secs_f32() * 20.0);
+                let mut spans = bar.spans.clone();
+                for piece in spans.iter_mut().filter(|piece| piece.color == WHITE) {
+                    piece.color = colour;
+                }
+                Self::draw_pieces(ui, (left, y), &spans, bar_alpha);
+            } else {
+                Self::draw_pieces(ui, (left, y), &bar.spans, bar_alpha);
             }
         }
     }
@@ -2287,7 +2279,10 @@ impl ChatOverlay {
             scaled_rect(ui, scale, right, rgba(0xcccccc, SCROLLBAR_ALPHA));
         }
         let first_vertex = ui.vertex_count();
-        for (row, line) in self.lines.iter().rev().skip(skip).take(limit).enumerate() {
+        // From the top down: the letters of a row lie over the shadow of the line under the row above
+        // (`1.21.11-shots-struck/s1_chat`).
+        let rows = self.lines.iter().rev().skip(skip).take(limit);
+        for (row, line) in rows.enumerate().rev() {
             let Some(fade) = Self::fade_alpha(line.at, open, now) else {
                 continue;
             };
@@ -2299,14 +2294,13 @@ impl ChatOverlay {
             let row_top = bottom - (row + 1) as f32 * look.line_height;
             let on_row =
                 open && line_cursor.1 >= row_top && line_cursor.1 < row_top + look.line_height;
-            let mut pen = TEXT_ORIGIN;
-            for piece in &line.pieces {
-                let start = pen;
-                pen += Self::draw_piece(ui, pen, y, piece, alpha);
-                if on_row && hovered.is_none() && line_cursor.0 >= start && line_cursor.0 < pen {
+            let shadow = ui.has_mc_font();
+            let at = (TEXT_ORIGIN, y);
+            draw_row(ui, at, &line.pieces, alpha, shadow, |piece, start, end| {
+                if on_row && hovered.is_none() && line_cursor.0 >= start && line_cursor.0 < end {
                     hovered.clone_from(&piece.events);
                 }
-            }
+            });
         }
         self.queue_rect = None;
         if show_queue {
@@ -2580,16 +2574,13 @@ pub fn draw_tooltip_around(
     let (x, y, w, h) = tooltip_rect(widest, lines.len(), part.1, cursor, ui.size());
     draw_tooltip_box(ui, x, y, w, h);
     for (row, line) in lines.iter().enumerate() {
-        let mut pen = x + TOOLTIP_PAD;
         let below = if row > 0 {
             TOOLTIP_TITLE_GAP + part.1
         } else {
             0.0
         };
         let line_y = y + TOOLTIP_PAD + row as f32 * TOOLTIP_PITCH + below;
-        for piece in line {
-            pen += ChatOverlay::draw_piece(ui, pen, line_y, piece, 1.0);
-        }
+        ChatOverlay::draw_pieces(ui, (x + TOOLTIP_PAD, line_y), line, 1.0);
     }
     (
         x + TOOLTIP_PAD + ((widest - part.0) / 2.0).floor(),
@@ -2640,10 +2631,6 @@ fn draw_tooltip_box(ui: &mut Ui, x: f32, y: f32, w: f32, h: f32) {
     ui.rect(x + 1.0, y + h - 2.0, w - 2.0, 1.0, to, 0.0);
     ui.gradient_rect((x + 1.0, y + 2.0, 1.0, h - 4.0), (from, to), 0.0);
     ui.gradient_rect((x + w - 2.0, y + 2.0, 1.0, h - 4.0), (from, to), 0.0);
-}
-
-fn with_alpha(color: Color, alpha: f32) -> Color {
-    [color[0], color[1], color[2], color[3] * alpha]
 }
 
 fn weight_of(bold: bool) -> Weight {
