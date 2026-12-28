@@ -25,7 +25,7 @@ use mako_protocol::v774::entities::clientbound::{
     RotateHead, SetEntityMotion, SetPassengers, SpawnEntity, SyncEntityPosition, TeleportEntity,
     UpdateAttributes, UpdateMobEffect,
 };
-use mako_protocol::v774::hud::clientbound::{Animate, PlayerRotation};
+use mako_protocol::v774::hud::clientbound::{Animate, PlayerRotation, TickingState};
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::play::clientbound::{
     BlockUpdate, Explosion, GameEvent, PlayerAbilities, SectionBlocksUpdate, SetHealth,
@@ -80,6 +80,7 @@ const SETS: &[&str] = &[
     "1.21.11-spectator-more",
     "1.21.11-spectator-switch",
     "1.21.11-attribute-limits",
+    "1.21.11-tick",
 ];
 const TICK: f32 = 0.05;
 /// The key as GLFW counts it.
@@ -1052,6 +1053,24 @@ struct Replay<'a> {
     clicks_only: bool,
     yaw: f32,
     pitch: f32,
+    freezes: Vec<(usize, bool)>,
+}
+
+/// When `/tick freeze` and `/tick unfreeze` reach the client: the recorder doesn't write their
+/// packets down. Everything else a command does arrives with the tick after it.
+fn freezes(scenario: &Value) -> Vec<(usize, bool)> {
+    let mut out = Vec::new();
+    for event in scenario["events"].as_array().into_iter().flatten() {
+        let tick = event["tick"].as_u64().unwrap_or(0) as usize;
+        for command in event["commands"].as_array().into_iter().flatten() {
+            match command.as_str() {
+                Some("tick freeze") => out.push((tick + 1, true)),
+                Some("tick unfreeze") => out.push((tick + 1, false)),
+                _ => {}
+            }
+        }
+    }
+    out
 }
 
 /// A tick of the recording that is still to come, with the packets that arrive in its frame.
@@ -1105,6 +1124,7 @@ impl<'a> Replay<'a> {
             clicks_only: clicks_only(scenario)?,
             yaw: num(&scenario["start"]["yaw"])? as f32,
             pitch: num(&scenario["start"]["pitch"])? as f32,
+            freezes: freezes(scenario),
         })
     }
 
@@ -1118,6 +1138,12 @@ impl<'a> Replay<'a> {
         }
         for packet in now.packets {
             game.receive(packet)?;
+        }
+        for (_, is_frozen) in self.freezes.iter().filter(|(tick, _)| *tick == now.tick) {
+            game.world.ui.apply_ticking_state(&TickingState {
+                tick_rate: 20.0,
+                is_frozen: *is_frozen,
+            });
         }
         let turns = step["yaw"].is_number() || step["pitch"].is_number();
         self.yaw = step["yaw"].as_f64().map_or(self.yaw, |yaw| yaw as f32);

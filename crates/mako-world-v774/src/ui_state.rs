@@ -882,12 +882,8 @@ mod tests {
         });
         ui.apply_ticking_step(&TickingStep { steps: 5 });
         assert_eq!(
-            (
-                ui.ticking.tick_rate,
-                ui.ticking.is_frozen,
-                ui.ticking.pending_steps
-            ),
-            (40.0, true, 5)
+            (ui.ticking.rate, ui.ticking.frozen, ui.ticking.stepping),
+            (20.0, true, 0.25)
         );
         ui.apply_tab_list(&TabList {
             header: text("Top"),

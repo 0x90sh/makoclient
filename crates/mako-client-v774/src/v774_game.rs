@@ -4457,8 +4457,8 @@ impl Game {
                 self.world.players.apply_update(&p)
             }
             PlayEvent::BossEvent(p) => self.world.ui.apply_boss_event(&p),
-            PlayEvent::TickingState(p) => self.world.ui.ticking.apply_state(&p),
-            PlayEvent::TickingStep(p) => self.world.ui.ticking.apply_step(&p),
+            PlayEvent::TickingState(p) => self.world.ui.apply_ticking_state(&p),
+            PlayEvent::TickingStep(p) => self.world.ui.apply_ticking_step(&p),
             PlayEvent::TrackedWaypoint(p) => self.hud.locator.apply(&p),
             PlayEvent::Objective(p) => self.world.ui.scoreboard.apply_objective(&p),
             PlayEvent::DisplayObjective(p) => self.world.ui.scoreboard.apply_display(&p),

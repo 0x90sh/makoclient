@@ -1320,6 +1320,11 @@ impl LocalPlayer {
                     continue;
                 }
             }
+            // Whoever has no ticks pushes nobody (`push_walk_frozen` and `push_stand_frozen` in
+            // `1.21.11-tick`, oracle run 52309040229).
+            if world.ui.ticking.still() && !world.runs_frozen(entity, self.entity_id) {
+                continue;
+            }
             self.pushing.push(entity.id);
         }
     }
