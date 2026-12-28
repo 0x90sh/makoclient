@@ -42,8 +42,8 @@ use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::first_person::{Bobbing, HandUse};
 use mako_world_v774::{
-    AttributeInstance, Entity, ItemRegistry, Motions, RegistryLookups, ReportNames, Team, Tool,
-    World, motion_rules_for, placed_block_name, player_inventory_slot_to_menu_index, sizes,
+    AttributeInstance, Entity, ItemRegistry, Motion, Motions, RegistryLookups, ReportNames, Team,
+    Tool, World, motion_rules_for, placed_block_name, player_inventory_slot_to_menu_index, sizes,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
@@ -1526,12 +1526,14 @@ impl LocalPlayer {
                 answer_teleport: false,
             });
         }
-        // Getting on turns the rider the way a boat or a horse faces.
+        // Getting on turns the rider the way the client shows a boat, or a horse one tick before
+        // (`1.21.11-mount-turning`): a mount that is still turning is not where the server says.
+        let shown = self.others.get(mount.id).map(Motion::raw);
         if boat && boarding {
-            self.player.yaw = mount.yaw;
+            self.player.yaw = shown.map_or(mount.yaw, |shown| shown.yaw);
         } else if (boarding || seated_again) && is_horse_family(mount.name) {
-            self.player.yaw = mount.head_yaw;
-            self.player.pitch = mount.pitch;
+            self.player.yaw = shown.map_or(mount.head_yaw, |shown| shown.prev_head_yaw);
+            self.player.pitch = shown.map_or(mount.pitch, |shown| shown.prev_pitch);
         }
     }
 
