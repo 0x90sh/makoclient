@@ -72,7 +72,8 @@ impl LanScreen {
         let free = free_port().unwrap_or(mako_integrated_server::v774::DEFAULT_PORT);
         Self {
             guests,
-            text: Field::new(MAX_TEXT),
+            // Real frames `lan_port-port_80` and, with nothing in the box, `lan_port-port_empty`.
+            text: Field::new(MAX_TEXT).with_gap(1.0),
             port: Port::Good(free),
             free,
             focus: None,
