@@ -1,8 +1,9 @@
 //! Blocks that take their state from the blocks around them as soon as they or their neighbour are
 //! placed: fences, panes, bars, walls and strings reach to what is beside them, pale moss carpets
-//! climb it, half a double chest is alone again, grass turns white under snow, and a note block takes
-//! the instrument of what is below or above it (`placed_joins_1211.rs` and `placed_around_1211.rs`,
-//! the real client's answers next to, over and under every block state).
+//! climb it, a gate between two walls is lower, half a double chest is alone again, grass turns
+//! white under snow, and a note block takes the instrument of what is below or above it
+//! (`placed_joins_1211.rs` and `placed_around_1211.rs`, the real client's answers next to, over and
+//! under every block state).
 
 use mako_physics_v774::collision::{classify_block, push_block_boxes};
 use mako_physics_v774::instruments::instrument_over;
@@ -287,7 +288,9 @@ fn updated(
     if name == Some("pale_moss_carpet") {
         let changes = match sides {
             [Direction::Down] => registry.property(state, "bottom") == Some("true"),
-            [_] => false,
+            [Direction::Up] => false,
+            // One that hangs in the air doesn't answer (`kept|pale_moss_carpet_beside`).
+            [_] => known(world, cells, beside(at, Direction::Down)).is_some_and(|b| b != AIR),
             _ => true,
         };
         if changes {
@@ -301,6 +304,27 @@ fn updated(
                 .map_or(state, |placed| chest(registry, state, placed, side)),
             _ => state,
         };
+    }
+    if name.is_some_and(|name| name.ends_with("_fence_gate")) {
+        if sides.len() == 1 {
+            return state;
+        }
+        let across = match registry.property(state, "facing") {
+            Some("north" | "south") => [Direction::East, Direction::West],
+            _ => [Direction::North, Direction::South],
+        };
+        let walls = across.map(|side| {
+            known(world, cells, beside(at, side))
+                .and_then(|other| registry.short_name(other))
+                .and_then(kind)
+                == Some(Kind::Wall)
+        });
+        if walls == [true; 2] {
+            return registry
+                .with_property(state, "in_wall", "true")
+                .unwrap_or(state);
+        }
+        return state;
     }
     if sides == [Direction::Down] && !matches!(name, Some("note_block" | "pointed_dripstone")) {
         return state;
@@ -361,8 +385,12 @@ fn updated(
     state
 }
 
+/// So many blocks answer to one placing at most, whatever a server has built there.
+const MOST: usize = 512;
+
 /// Joins the placed cells to their neighbours and the neighbours to them. What changes shapes the
-/// block below it in turn; of those above it only note blocks, dripstones and carpets look down.
+/// blocks beside and below it in turn (`1.21.11-block-place-cases`); of those above a placed block
+/// only note blocks, dripstones and carpets look down.
 pub(super) fn join(
     registry: &BlockRegistry,
     tags: Option<&RegistryLookups>,
@@ -378,45 +406,58 @@ pub(super) fn join(
         Direction::Down,
     ];
     let placed = cells.len();
+    let mut turns: Vec<BlockPos> = cells.iter().map(|(at, _)| *at).collect();
     let mut index = 0;
-    while index < cells.len() {
-        let cell = cells[index];
+    while index < turns.len().min(MOST) {
+        let at = turns[index];
         if index < placed {
-            change(registry, tags, world, cells, (cell.0, Direction::Up));
-            cells[index].1 = updated(registry, tags, world, cells, cell, &ALL);
-            for (side, _) in SIDES {
-                change(registry, tags, world, cells, (cell.0, side));
-            }
+            change(
+                registry,
+                tags,
+                world,
+                cells,
+                &mut turns,
+                (at, Direction::Up),
+            );
+            cells[index].1 = updated(registry, tags, world, cells, cells[index], &ALL);
         }
-        change(registry, tags, world, cells, (cell.0, Direction::Down));
+        for (side, _) in SIDES {
+            change(registry, tags, world, cells, &mut turns, (at, side));
+        }
+        change(
+            registry,
+            tags,
+            world,
+            cells,
+            &mut turns,
+            (at, Direction::Down),
+        );
         index += 1;
     }
 }
 
-/// Lets the block at the `side` of `at` answer to the one there.
+/// Lets the block at the `side` of `at` answer to the one there; its neighbours have their turn
+/// later if it changes.
 fn change(
     registry: &BlockRegistry,
     tags: Option<&RegistryLookups>,
     world: &mut dyn PlacementWorld,
     cells: &mut Vec<(BlockPos, BlockState)>,
+    turns: &mut Vec<BlockPos>,
     (at, side): (BlockPos, Direction),
 ) {
     let there = beside(at, side);
-    if cells.iter().any(|(cell, _)| *cell == there) {
-        return;
-    }
-    let Some(other) = world.block(there.x, there.y, there.z) else {
+    let Some(other) = known(world, cells, there) else {
         return;
     };
-    let changed = updated(
-        registry,
-        tags,
-        world,
-        cells,
-        (there, other),
-        &[side.opposite()],
-    );
-    if changed != other {
-        cells.push((there, changed));
+    let sides = [side.opposite()];
+    let changed = updated(registry, tags, world, cells, (there, other), &sides);
+    if changed == other {
+        return;
     }
+    match cells.iter_mut().find(|(cell, _)| *cell == there) {
+        Some(cell) => cell.1 = changed,
+        None => cells.push((there, changed)),
+    }
+    turns.push(there);
 }

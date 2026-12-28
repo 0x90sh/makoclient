@@ -21,6 +21,8 @@ const ITEMS: &str = include_str!("../traces/1.21.11-block-place-probe/items.txt"
 const SIDES: &str = include_str!("../traces/1.21.11-block-place-probe/sides.txt");
 const INSTRUMENTS: &str = include_str!("../traces/1.21.11-block-place-probe/instruments.txt");
 const WALLS: &str = include_str!("../traces/1.21.11-block-place-probe/walls.txt");
+const CASES: &str = include_str!("../scenarios/1.21.11-block-place-cases/cases.json");
+const CASE_ANSWERS: &str = include_str!("../traces/1.21.11-block-place-cases/answers.txt");
 const KINDS: [&str; 4] = [
     "oak_fence",
     "nether_brick_fence",
@@ -58,6 +60,17 @@ fn place_among(
     block: &str,
     blocks: &[(BlockPos, BlockState)],
 ) -> Result<Vec<(BlockPos, BlockState)>> {
+    place_turned(game, block, blocks, 3, 180.0, 10.0)
+}
+
+fn place_turned(
+    game: &Game,
+    block: &str,
+    blocks: &[(BlockPos, BlockState)],
+    face: i32,
+    yaw: f32,
+    pitch: f32,
+) -> Result<Vec<(BlockPos, BlockState)>> {
     let state = |name: &str| game.registry.default_state(&format!("minecraft:{name}"));
     let mut world = Few {
         air: state("air").ok_or("air")?,
@@ -66,10 +79,10 @@ fn place_among(
     let click = PlacementClick {
         clicked: TARGET,
         target: TARGET,
-        face: 3,
+        face,
         cursor: [0.5; 3],
-        yaw: 180.0,
-        pitch: 10.0,
+        yaw,
+        pitch,
         sneaking: false,
     };
     let base = state(block).ok_or("block")?;
@@ -513,6 +526,67 @@ fn a_note_block_takes_its_instrument_at_once_as_in_1_21_11() -> Result {
         &wrong[..wrong.len().min(20)]
     );
     Ok(())
+}
+
+/// Single placings where the rules for walls, carpets, chests, power, note blocks and dripstones
+/// meet, up to two blocks away (`1.21.11-block-place-cases`).
+#[test]
+fn what_is_placed_among_several_blocks_is_as_in_1_21_11() -> Result {
+    let game = game()?;
+    let registry = &game.registry;
+    let named = |text: &str| registry.state_by_name(&format!("minecraft:{text}"));
+    let scene: serde_json::Value = serde_json::from_str(CASES)?;
+    let cases = scene["block_place_cases"].as_array().ok_or("cases")?;
+    let answers: Vec<&str> = CASE_ANSWERS.lines().collect();
+    assert_eq!(cases.len(), answers.len());
+    let mut wrong = Vec::new();
+    for (index, (case, answer)) in cases.iter().zip(answers).enumerate() {
+        let mut blocks = Vec::new();
+        for (cell, state) in case["blocks"].as_object().ok_or("blocks")? {
+            let text = state.as_str().ok_or("state")?;
+            blocks.push((case_cell(cell)?, named(text).ok_or(text)?));
+        }
+        let item = case["item"].as_str().ok_or("item")?;
+        let block = if item == "string" { "tripwire" } else { item };
+        let yaw = case["yaw"].as_f64().ok_or("yaw")? as f32;
+        let ours = place_turned(&game, block, &blocks, 1, yaw, 20.0)?;
+        let mut ours: Vec<String> = ours
+            .iter()
+            .filter(|cell| !blocks.contains(cell))
+            .map(|(at, state)| {
+                let at = [at.x - TARGET.x, at.y - TARGET.y, at.z - TARGET.z];
+                let name = registry.state_name(*state).unwrap_or_default();
+                let name = name.trim_start_matches("minecraft:");
+                format!("{} {} {} {name}", at[0], at[1], at[2])
+            })
+            .collect();
+        let mut real: Vec<&str> = answer.split('|').skip(1).collect();
+        ours.sort();
+        real.sort_unstable();
+        if ours != real {
+            wrong.push(format!(
+                "case {index}, {case}:\nours {ours:?}\nreal {real:?}"
+            ));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} wrong\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+    Ok(())
+}
+
+fn case_cell(cell: &str) -> Result<BlockPos> {
+    let mut at = cell.split(' ').map(str::parse::<i32>);
+    let mut next = || at.next().ok_or("cell");
+    let (x, y, z) = (next()??, next()??, next()??);
+    Ok(BlockPos {
+        x: TARGET.x + x,
+        y: TARGET.y + y,
+        z: TARGET.z + z,
+    })
 }
 
 /// Blocks of which the real client says that no state has anything to stand on at the top of its cell
