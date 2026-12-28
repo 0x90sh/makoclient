@@ -13,7 +13,8 @@ use mako_render::{Ui, Weight, rgb};
 use crate::keybinds::{Action, KeyBinds};
 use crate::v774_chat::{FlatSpan, coded_spans, wrap_spans};
 use crate::v774_credits::{Tile, tiles};
-use crate::v774_options::{bind_name, compose, draw_button};
+use crate::v774_key_names::bind_name;
+use crate::v774_options::{compose, draw_button};
 use crate::v774_server_hud::draw_spans;
 use crate::widgets::Rect;
 

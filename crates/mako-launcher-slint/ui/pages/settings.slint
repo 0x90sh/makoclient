@@ -1,6 +1,7 @@
 import { Theme, ThemeParts, ThemeArt, UiSound, Tip, Shade } from "../theme.slint";
 import { StudioPart, PickZone, StudioLayers } from "../pick.slint";
 import { ImportList, ImportState, MissingClientLink, DialogButton, LinkAction } from "import.slint";
+import { DiscordState, DiscordStep } from "discord.slint";
 import { QuickSetupState } from "quick_setup.slint";
 import { UpdateState, PillKind } from "../updates.slint";
 import { Pressable } from "../pressable.slint";
@@ -1123,10 +1124,92 @@ component MenuItem inherits Rectangle {
     }
 }
 
+component DiscordText inherits Text {
+    color: Theme.soft;
+    font-size: 0.875 * Theme.rem;
+    wrap: word-wrap;
+}
+
+component DiscordSection inherits Section {
+    title: "Discord";
+
+    init => {
+        if DiscordState.step != DiscordStep.browser {
+            DiscordState.refresh();
+        }
+    }
+
+    VerticalLayout {
+        padding: 1.25 * Theme.rem;
+        spacing: Theme.rem;
+
+        Text {
+            text: DiscordState.step == DiscordStep.linked ? "Linked to @\{DiscordState.discord-name}"
+                : DiscordState.step == DiscordStep.browser ? "Continue in your browser"
+                : "Link your Discord account";
+            color: Theme.text;
+            font-size: 1.0625 * Theme.rem;
+            font-weight: Theme.semibold;
+            wrap: word-wrap;
+        }
+
+        if DiscordState.step == DiscordStep.loading: DiscordText { text: "Loading…"; }
+
+        if DiscordState.step == DiscordStep.start: DiscordText {
+            text: "Connects your Discord account to your Minecraft account" + (DiscordState.minecraft-name != "" ? " \{DiscordState.minecraft-name}" : "") + ". Discord opens in your browser and we only see your name and ID there.";
+        }
+        if DiscordState.step == DiscordStep.start: HorizontalLayout {
+            alignment: start;
+
+            DialogButton {
+                width: 9 * Theme.rem;
+                label: "Link Discord";
+                accent: true;
+                clicked => { if !DiscordState.busy { DiscordState.connect(); } }
+            }
+        }
+
+        if DiscordState.step == DiscordStep.browser: DiscordText {
+            text: "Check that Discord shows your own account, then press Authorize. The launcher does the rest.";
+        }
+        if DiscordState.step == DiscordStep.browser: HorizontalLayout {
+            alignment: start;
+
+            DialogButton {
+                width: 7 * Theme.rem;
+                label: "Cancel";
+                clicked => { DiscordState.cancel(); }
+            }
+        }
+
+        if DiscordState.step == DiscordStep.linked: DiscordText {
+            text: "Your Discord and Minecraft accounts are connected.";
+        }
+        if DiscordState.step == DiscordStep.linked: LinkButton {
+            label: DiscordState.busy ? "Please wait…" : "Unlink";
+            enabled: !DiscordState.busy;
+            clicked => { DiscordState.unlink(); }
+        }
+
+        if DiscordState.error != "": Text {
+            text: DiscordState.error;
+            color: Theme.bad;
+            font-size: 0.875 * Theme.rem;
+            wrap: word-wrap;
+            accessible-role: text;
+        }
+        if DiscordState.step == DiscordStep.problem: LinkButton {
+            label: DiscordState.busy ? "Please wait…" : "Try again";
+            enabled: !DiscordState.busy;
+            clicked => { DiscordState.refresh(); }
+        }
+    }
+}
+
 export component SettingsPage inherits Rectangle {
     property <bool> data-open;
     // The menu from top to bottom, as section numbers, for the arrow keys.
-    property <[int]> menu-order: [0, 1, 2, 3, 4, 5];
+    property <[int]> menu-order: [0, 1, 2, 3, 4, 7, 5];
     // The menu row the arrow keys just moved to, or -1.
     property <int> menu-focus: -1;
 
@@ -1274,12 +1357,21 @@ export component SettingsPage inherits Rectangle {
                         taken => { root.menu-focus = -1; }
                     }
                     MenuItem {
+                        label: "Discord";
+                        icon: "M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7L12 7M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7L12 17";
+                        active: SettingsState.section == 7;
+                        wanted: root.menu-focus == 5;
+                        clicked => { SettingsState.section = 7; }
+                        step(delta) => { root.menu-step(5, delta); }
+                        taken => { root.menu-focus = -1; }
+                    }
+                    MenuItem {
                         label: "About";
                         icon: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 11v6M12 7h.01";
                         active: SettingsState.section == 5;
-                        wanted: root.menu-focus == 5;
+                        wanted: root.menu-focus == 6;
                         clicked => { SettingsState.section = 5; }
-                        step(delta) => { root.menu-step(5, delta); }
+                        step(delta) => { root.menu-step(6, delta); }
                         taken => { root.menu-focus = -1; }
                     }
                 }
@@ -1645,6 +1737,8 @@ export component SettingsPage inherits Rectangle {
                             }
                         }
                     }
+
+                    if SettingsState.section == 7: DiscordSection { }
 
                     if SettingsState.section == 5: Section {
                         title: "About";

@@ -23,9 +23,10 @@ use winit::keyboard::KeyCode;
 use crate::game_options::{
     ChatVisibility, Clouds, GameOptions, Particles, SkinPart, Slider, SmoothLighting, UNLIMITED_FPS,
 };
-use crate::keybinds::{Action, Bind, write_key_label};
+use crate::keybinds::{Action, Bind};
 use crate::v774_edit::{Field, Mods};
 use crate::v774_focus::{Way, step};
+use crate::v774_key_names::write_bind;
 use crate::v774_settings::{self, BindCategory, Kind, MAX_DISTANCE, ModernBind, Setting};
 use crate::widgets::Rect;
 
@@ -60,10 +61,12 @@ const KNOB_W: f32 = 8.0;
 /// The space a button keeps free left and right of its label.
 const LABEL_MARGIN: f32 = 2.0;
 
+/// Alpha of the black over the blurred world behind every menu, as in the game's own picture
+/// (`inworld_menu_background`). Eight real menus of oracle run 52215333049 have 0.245 to 0.254,
+/// against the same sky beside the tabs of the Statistics page, where nothing lies over it.
+pub const MENU_SHADE: f32 = 64.0 / 255.0;
 /// Alpha of the list background texture (112 of 255) and of the separator lines (51 and 191).
 const LIST_SHADE: f32 = 112.0 / 255.0;
-/// The Statistics list is shaded less (real frame: 0.73 of the sky above the tab bar).
-const STATS_SHADE: f32 = 64.0 / 255.0;
 const SEPARATOR_LIGHT: f32 = 51.0 / 255.0;
 const SEPARATOR_DARK: f32 = 191.0 / 255.0;
 
@@ -225,11 +228,22 @@ enum Item {
 impl Item {
     /// Rotate with Minecarts needs a world with the experiment Minecart Improvements, whose carts
     /// we do not have; without it the real button is grey (`1.21.11-screens-tips`, `access`).
-    fn usable(self) -> bool {
-        !matches!(self, Self::Off(..) | Self::Narrator)
-            && self != Self::Opt(Opt::M(Setting::RotateWithMinecart))
+    /// Anisotropic Filtering is grey unless it is what Texture Filtering says (`video`).
+    fn usable(self, options: &GameOptions) -> bool {
+        match self {
+            Self::Off(..) | Self::Narrator | Self::Opt(Opt::M(Setting::RotateWithMinecart)) => {
+                false
+            }
+            Self::Opt(Opt::M(Setting::Anisotropy)) => {
+                options.modern.int(Setting::TextureFiltering) == ANISOTROPIC
+            }
+            _ => true,
+        }
     }
 }
+
+/// The value of Texture Filtering that Anisotropic Filtering is for.
+const ANISOTROPIC: i32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Row {
@@ -314,9 +328,9 @@ const SOUNDS: &[Row] = &[
     pair(m(Setting::MusicFrequency), m(Setting::MusicToast)),
 ];
 
-/// Video settings that change something in this client. The vanilla entries Chunk Builder,
-/// Texture Filtering, Anisotropic Filtering, Improved Transparency and Autosave Indicator are left
-/// out until the renderer has them; the saved values stay in options.txt.
+/// Video settings that change something in this client. The vanilla entries Chunk Builder, Improved
+/// Transparency and Autosave Indicator are left out until the renderer has them; the saved values
+/// stay in options.txt.
 const VIDEO: &[Row] = &[
     Row::Header("options.video.display.header", "Display"),
     Row::Wide(o(Opt::FullscreenResolution)),
@@ -331,8 +345,9 @@ const VIDEO: &[Row] = &[
     pair(o(Opt::Particles), o(Opt::Mipmap)),
     pair(o(Opt::EntityShadows), m(Setting::EntityDistance)),
     pair(m(Setting::MenuBlur), m(Setting::CloudRange)),
-    pair(m(Setting::CutoutLeaves), m(Setting::WeatherRadius)),
-    Row::Left(o(Opt::AutoQuality)),
+    Row::Left(m(Setting::CutoutLeaves)),
+    pair(m(Setting::TextureFiltering), m(Setting::Anisotropy)),
+    pair(m(Setting::WeatherRadius), o(Opt::AutoQuality)),
     Row::Header("options.video.preferences.header", "Preferences"),
     Row::Left(m(Setting::Vignette)),
     pair(m(Setting::AttackIndicator), m(Setting::ChunkFade)),
@@ -390,10 +405,7 @@ const ACCESSIBILITY: &[Row] = &[
 fn cycles(setting: Setting) -> bool {
     matches!(
         setting,
-        Setting::ChunkBuilder
-            | Setting::TextureFiltering
-            | Setting::AttackIndicator
-            | Setting::Anisotropy
+        Setting::ChunkBuilder | Setting::TextureFiltering | Setting::AttackIndicator
     )
 }
 
@@ -1302,42 +1314,6 @@ fn clash(which: BindRef, other: BindRef, options: &GameOptions) -> bool {
         && (changed(which) || changed(other))
 }
 
-/// The name of a bound key in the player's language, as the controls list shows it.
-pub fn bind_name(bind: Bind, lang: &Lang) -> String {
-    let mut name = String::new();
-    write_bind(bind, lang, &mut name, &mut String::new());
-    name
-}
-
-fn write_bind(bind: Bind, lang: &Lang, out: &mut String, number: &mut String) {
-    match bind {
-        Bind::None => out.push_str(tr(lang, "key.keyboard.unknown", "Not Bound")),
-        Bind::Mouse(0) => out.push_str(tr(lang, "key.mouse.left", "Left Button")),
-        Bind::Mouse(1) => out.push_str(tr(lang, "key.mouse.right", "Right Button")),
-        Bind::Mouse(2) => out.push_str(tr(lang, "key.mouse.middle", "Middle Button")),
-        Bind::Mouse(index) => {
-            number.clear();
-            let _ = write!(number, "{}", u32::from(index) + 1);
-            compose(out, tr(lang, "key.mouse", "Button %1$s"), &[number]);
-        }
-        Bind::Key(code) => {
-            // The real client names the modifiers in full ("Left Control"); the shared label
-            // (also the 1.8.9 one) shortens it.
-            let named = match code {
-                KeyCode::ControlLeft => Some(("key.keyboard.left.control", "Left Control")),
-                KeyCode::ControlRight => Some(("key.keyboard.right.control", "Right Control")),
-                KeyCode::SuperLeft => Some(("key.keyboard.left.win", "Left Win")),
-                KeyCode::SuperRight => Some(("key.keyboard.right.win", "Right Win")),
-                _ => None,
-            };
-            match named {
-                Some((key, fallback)) => out.push_str(tr(lang, key, fallback)),
-                None => write_key_label(out, code),
-            }
-        }
-    }
-}
-
 /// What a click or key did, for the pause menu to apply and save.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
@@ -1521,10 +1497,10 @@ pub fn draw_separators(ui: &mut Ui, w: f32, top: f32, bottom: f32) {
     );
 }
 
-/// The shade behind the Statistics list, without separators.
-pub fn draw_list_shade(ui: &mut Ui, top: f32, bottom: f32) {
-    let w = ui.size().0;
-    ui.rect(0.0, top, w, bottom - top, rgba(0, STATS_SHADE), 0.0);
+/// The shade of the Statistics page: like behind the other menus, but only below the tabs.
+pub fn draw_shade_below(ui: &mut Ui, top: f32) {
+    let (w, h) = ui.size();
+    ui.rect(0.0, top, w, h - top, rgba(0, MENU_SHADE), 0.0);
 }
 
 /// The list pages' top and bottom for a window `height` high.
@@ -1833,7 +1809,7 @@ impl OptionsScreen {
             return Outcome::None;
         };
         if let Hit::Item(item, _) = hit
-            && !item.usable()
+            && !item.usable(options)
         {
             return Outcome::None;
         }
@@ -2066,7 +2042,7 @@ impl OptionsScreen {
                     let shown = (0..2)
                         .filter_map(|which| column(self.page, row, which, x, y))
                         .filter_map(|(item, rect)| self.shown(item, rect))
-                        .filter(|(item, _)| item.usable());
+                        .filter(|(item, _)| item.usable(options));
                     out.extend(shown.map(|(item, rect)| (Hit::Item(item, rect), rect)));
                 }
             }
@@ -2534,10 +2510,11 @@ impl OptionsScreen {
                 Item::Opt(opt) => {
                     write_label(opt, options, &self.lang, &mut self.texts);
                     let label = self.texts.out.as_str();
+                    let usable = item.usable(options);
                     match opt.slider(options) {
                         Some(t) => {
                             let sliding = focused && self.sliding;
-                            let lit = over || sliding || self.dragging == Some(opt);
+                            let lit = usable && (over || sliding || self.dragging == Some(opt));
                             if !draw_slider_widget(ui, rect, t, lit, focused && !sliding) {
                                 draw_frame(ui, rect, false, true);
                                 let knob = Rect::new(
@@ -2548,10 +2525,9 @@ impl OptionsScreen {
                                 );
                                 draw_frame(ui, knob, lit, true);
                             }
-                            draw_label(ui, rect, label, lit, true, TEXT);
+                            draw_label(ui, rect, label, lit, usable, TEXT);
                         }
                         None => {
-                            let usable = item.usable();
                             draw_button(ui, rect, label, usable, usable && hover, TEXT);
                         }
                     }
@@ -2593,7 +2569,6 @@ impl OptionsScreen {
                 let which = *which;
                 let name = tr(&self.lang, key, fallback);
                 let text_y = y + ((BUTTON_H - ui.line_height(TEXT_SIZE)) / 2.0).floor();
-                shadowed(ui, x - 168.0, text_y, name, WHITE);
                 let (key_rect, reset_rect) = bind_rects(x, y);
                 let Texts { out, a, .. } = &mut self.texts;
                 out.clear();
@@ -2632,6 +2607,8 @@ impl OptionsScreen {
                 let hover =
                     in_list && reset_rect.contains(cursor) || focused(Spot::BindReset(which));
                 draw_button(ui, reset_rect, reset, changed, hover && changed, TEXT);
+                // A long name runs over the key's button (`1.21.11-shots-key-names/de_controls`).
+                shadowed(ui, x - 168.0, text_y, name, WHITE);
             }
         }
     }
@@ -3617,6 +3594,8 @@ mod tests {
             m(Setting::BiomeBlend),
             m(Setting::SimulationDistance),
             m(Setting::CutoutLeaves),
+            m(Setting::TextureFiltering),
+            m(Setting::Anisotropy),
             m(Setting::WeatherRadius),
             Item::Opt(Opt::EntityShadows),
             m(Setting::EntityDistance),
@@ -3652,6 +3631,35 @@ mod tests {
         ));
         assert!(!options.modern.on(Setting::RotateWithMinecart));
         assert_eq!(screen.focus, None);
+    }
+
+    #[test]
+    fn anisotropic_filtering_is_grey_until_texture_filtering_asks_for_it() {
+        let mut options = GameOptions::default();
+        let mut screen = screen(Page::Video);
+        screen.scroll = screen.max_scroll(SIZE.1);
+        let (filter, item) = (m(Setting::TextureFiltering), m(Setting::Anisotropy));
+        let rect = rect_of(&screen, item);
+        let end = (rect.x + rect.w - 1.0, rect.y + 5.0);
+        let press = |screen: &mut OptionsScreen, options: &mut GameOptions| {
+            let outcome = screen.press(MouseButton::Left, end, SIZE, options);
+            screen.release();
+            outcome
+        };
+        assert_eq!(options.modern.int(Setting::TextureFiltering), 1);
+        assert!(matches!(press(&mut screen, &mut options), Outcome::None));
+        assert_eq!(options.modern.int(Setting::Anisotropy), 1);
+        click(&mut screen, filter, &mut options);
+        assert_eq!(options.modern.int(Setting::TextureFiltering), ANISOTROPIC);
+        assert!(matches!(press(&mut screen, &mut options), Outcome::Changed));
+        assert_eq!(options.modern.int(Setting::Anisotropy), 3);
+        assert_eq!(
+            label(Opt::M(Setting::Anisotropy), &options),
+            "Anisotropic Filtering: 8x"
+        );
+        click(&mut screen, filter, &mut options);
+        assert_eq!(options.modern.int(Setting::TextureFiltering), 0);
+        assert!(!item.usable(&options));
     }
 
     #[test]
