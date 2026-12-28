@@ -966,7 +966,7 @@ impl Creative {
             }
             // The right button throws one item beside a list (`071_saved_clicks`, oracle run
             // 52117508306), and the whole stack beside the survival tab (run 50931456060).
-            Target::Outside if !inventory.cursor.is_empty() => {
+            Target::Outside if !inventory.cursor.is_empty() && inventory.creative_throw() => {
                 let mut thrown = std::mem::take(&mut inventory.cursor);
                 if button == 1 && !self.survival && thrown.count > 1 {
                     inventory.cursor = thrown.clone();
@@ -1301,7 +1301,7 @@ impl Creative {
         match target {
             Target::Grid(index) => {
                 let mut stack = self.grid_stack(index);
-                if stack.is_empty() {
+                if stack.is_empty() || !inventory.creative_throw() {
                     return Writes::new();
                 }
                 stack.count = if control {
@@ -1312,10 +1312,10 @@ impl Creative {
                 vec![(DROP_SLOT, stack)]
             }
             Target::Menu(menu) => {
-                let slot = &mut inventory.player_slots[menu];
-                if slot.is_empty() {
+                if inventory.player_slots[menu].is_empty() || !inventory.creative_throw() {
                     return Vec::new();
                 }
+                let slot = &mut inventory.player_slots[menu];
                 let mut thrown = slot.clone();
                 if !control {
                     thrown.count = 1;

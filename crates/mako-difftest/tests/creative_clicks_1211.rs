@@ -53,6 +53,21 @@ const BIG_SET: &str = "1.21.11-creative-big-stacks";
 /// button, in the player's own inventory and in creative.
 const PANEL_SET: &str = "1.21.11-panel-clicks";
 const GLFW_E: i64 = 69;
+const GLFW_ESCAPE: i64 = 256;
+/// Throws out of the creative screen every tick or two, from one of its tabs, off the slots and beside
+/// it, until the real client throws no more.
+const LIMIT_SET: &str = "1.21.11-creative-drop-limit";
+const DROPS_SET: &str = "1.21.11-creative-drops";
+
+/// The ticks of the client between a scene and the one before it, which no trace shows: read off the
+/// first throw the real client did not do there. Every later one has to follow from the count.
+fn ticks_before(scene: &str) -> u32 {
+    match scene {
+        "b_limit_and_world" => 26,
+        "c_limit_and_clicks" => 23,
+        _ => 0,
+    }
+}
 
 fn dir(kind: &str, set: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(kind).join(set)
@@ -372,7 +387,7 @@ impl Player<'_> {
             return Ok(out);
         };
         let key = ui["key"].as_i64();
-        if ui["close"].is_string() || key == Some(GLFW_E) {
+        if ui["close"].is_string() || matches!(key, Some(GLFW_E | GLFW_ESCAPE)) {
             self.screen = None;
             return Ok(vec![Sent::Close]);
         }
@@ -618,6 +633,15 @@ fn rebound_menu_keys_and_mouse_buttons_match_the_real_client() -> Result {
     Ok(())
 }
 
+#[test]
+fn stacks_thrown_too_fast_stay_like_in_the_real_client() -> Result {
+    let (scenarios, packets) = replay(LIMIT_SET)?;
+    assert!(scenarios == 3 && packets > 200, "{scenarios} {packets}");
+    let (scenarios, packets) = replay(DROPS_SET)?;
+    assert!(scenarios == 3 && packets > 150, "{scenarios} {packets}");
+    Ok(())
+}
+
 /// Returns the scenarios and recorded packets compared.
 fn replay(set: &str) -> Result<(usize, usize)> {
     let traces = dir("traces", set);
@@ -696,8 +720,12 @@ fn replay(set: &str) -> Result<(usize, usize)> {
         player.is_creative = scenario["creative"].as_bool().unwrap_or(!own_menu);
         player.binds = Binds::of(&scenario)?;
         let events = scenario["events"].as_array().ok_or("events")?;
+        for _ in 0..ticks_before(name) {
+            player.inventory.tick_creative_throws();
+        }
         for tick in trace["ticks"].as_array().ok_or("ticks")?.iter().skip(1) {
             let number = tick["tick"].as_i64().ok_or("tick")?;
+            player.inventory.tick_creative_throws();
             let mut ours = std::mem::take(&mut player.later);
             for p in tick["packets"].as_array().ok_or("packets")? {
                 match p["type"].as_str().ok_or("type")? {

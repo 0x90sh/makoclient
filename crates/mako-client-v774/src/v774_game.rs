@@ -5854,6 +5854,9 @@ impl Game {
         let sent_at = Instant::now();
         let selected = self.local.selected_slot();
         for packet in self.outgoing.drain(..) {
+            if let Outgoing::TickEnd(_) = &packet {
+                self.world.inventory.tick_creative_throws();
+            }
             if let Outgoing::Interact(interaction) = &packet {
                 let (world, mods) = (&self.world, &mut self.mod_hud);
                 mods.sent(

@@ -195,6 +195,8 @@ pub struct InventoryState {
     pub bundle_hover: Option<i16>,
     /// The player menu as the creative screen last told the server.
     pub creative_sent: Vec<Slot>,
+    /// What the throws out of the creative screen add up to.
+    creative_throws: i32,
 }
 
 impl Default for InventoryState {
@@ -219,6 +221,7 @@ impl Default for InventoryState {
             bundle_selected: None,
             bundle_hover: None,
             creative_sent: vec![Slot::empty(); PLAYER_MENU_SLOTS],
+            creative_throws: 0,
         }
     }
 }
@@ -240,6 +243,24 @@ impl InventoryState {
             }
         }
         out
+    }
+
+    /// Whether the creative screen may throw a stack now, which counts it. The real client throws one
+    /// each tick for 68 ticks and then one every 20: a throw adds 20, a tick takes one away, and at
+    /// 1280 none is thrown (`1.21.11-creative-drop-limit`).
+    pub fn creative_throw(&mut self) -> bool {
+        const COST: i32 = 20;
+        const LIMIT: i32 = 1280;
+        let free = self.creative_throws < LIMIT;
+        if free {
+            self.creative_throws += COST;
+        }
+        free
+    }
+
+    /// One tick, with the creative screen open or not.
+    pub fn tick_creative_throws(&mut self) {
+        self.creative_throws = (self.creative_throws - 1).max(0);
     }
 
     /// The hotbar was sent to the server whole, so the creative screen has nothing new about it.
