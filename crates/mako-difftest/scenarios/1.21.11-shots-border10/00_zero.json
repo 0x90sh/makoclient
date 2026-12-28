@@ -1,0 +1,369 @@
+{
+ "name": "00_zero",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 12,
+ "creative": true,
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+  "worldborder center 0 0",
+  "worldborder set 59999968",
+  "worldborder warning distance 5",
+  "worldborder warning time 15",
+  "worldborder damage amount 0.2"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 90.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -12
+   ],
+   "to": [
+    12,
+    3,
+    12
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    -12
+   ],
+   "to": [
+    -12,
+    30,
+    12
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    12
+   ],
+   "to": [
+    12,
+    30,
+    12
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "worldborder warning distance 0",
+    "worldborder warning time 0",
+    "worldborder set 1000",
+    "worldborder center 495.5 0"
+   ]
+  },
+  {
+   "tick": 165,
+   "commands": [
+    "worldborder warning distance 0",
+    "worldborder warning time 0",
+    "worldborder set 1000",
+    "worldborder center 500.0 0"
+   ]
+  },
+  {
+   "tick": 170,
+   "commands": [
+    "worldborder warning distance 0",
+    "worldborder warning time 0",
+    "worldborder set 1000",
+    "worldborder center 500.5 0"
+   ]
+  },
+  {
+   "tick": 175,
+   "commands": [
+    "worldborder warning distance 0",
+    "worldborder warning time 0",
+    "worldborder set 1000",
+    "worldborder center 501.0 0"
+   ]
+  },
+  {
+   "tick": 180,
+   "commands": [
+    "worldborder warning distance 0",
+    "worldborder warning time 0",
+    "worldborder set 1000",
+    "worldborder center 505.5 0"
+   ]
+  },
+  {
+   "tick": 185,
+   "commands": [
+    "worldborder warning distance 0",
+    "worldborder warning time 0",
+    "worldborder set 1000",
+    "worldborder center 550.5 0"
+   ]
+  },
+  {
+   "tick": 190,
+   "commands": [
+    "worldborder warning distance 1",
+    "worldborder warning time 0",
+    "worldborder set 1000",
+    "worldborder center 501.0 0"
+   ]
+  },
+  {
+   "tick": 195,
+   "commands": [
+    "worldborder warning distance 1",
+    "worldborder warning time 0",
+    "worldborder set 1000",
+    "worldborder center 550.5 0"
+   ]
+  },
+  {
+   "tick": 200,
+   "commands": [
+    "worldborder warning distance 0",
+    "worldborder warning time 15",
+    "worldborder set 1000",
+    "worldborder center 505.5 0"
+   ]
+  },
+  {
+   "tick": 205,
+   "commands": [
+    "worldborder warning distance -5",
+    "worldborder warning time 0",
+    "worldborder set 1000",
+    "worldborder center 500.0 0"
+   ]
+  },
+  {
+   "tick": 210,
+   "commands": [
+    "worldborder warning distance -5",
+    "worldborder warning time 0",
+    "worldborder set 1000",
+    "worldborder center 505.5 0"
+   ]
+  },
+  {
+   "tick": 215,
+   "commands": [
+    "worldborder warning distance 0",
+    "worldborder warning time 0",
+    "worldborder set 1000",
+    "worldborder center 505.5 0",
+    "worldborder set 900 8000t"
+   ]
+  },
+  {
+   "tick": 220,
+   "commands": [
+    "worldborder warning distance 0",
+    "worldborder warning time 0",
+    "worldborder set 1000",
+    "worldborder center 505.5 0",
+    "worldborder set 1100 8000t"
+   ]
+  },
+  {
+   "tick": 225,
+   "commands": [
+    "worldborder warning distance 0",
+    "worldborder warning time 15",
+    "worldborder set 1000",
+    "worldborder center 505.5 0",
+    "worldborder set 900 8000t"
+   ]
+  },
+  {
+   "tick": 230,
+   "commands": [
+    "worldborder warning distance 0",
+    "worldborder warning time 15",
+    "worldborder set 1000",
+    "worldborder center 495.5 0",
+    "worldborder set 900 8000t"
+   ]
+  },
+  {
+   "tick": 235,
+   "commands": [
+    "worldborder warning distance 0",
+    "worldborder warning time 0",
+    "worldborder set 1000",
+    "worldborder center 505.5 0"
+   ]
+  },
+  {
+   "tick": 240,
+   "commands": [
+    "worldborder center 0 0",
+    "worldborder set 59999968",
+    "worldborder warning distance 5",
+    "worldborder warning time 15"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "none"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "z_in5"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "z_in05"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "z_edge"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "z_out05"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "z_out5"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "z_out50"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "one_out05"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "one_out50"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "time_out5"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "neg_in05"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "neg_out5"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "shrink_out5"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "grow_out5"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "shrink15_out5"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "shrink15_in5"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0,
+   "screenshot": "z_again"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0
+  }
+ ]
+}
