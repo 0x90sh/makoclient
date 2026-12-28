@@ -144,6 +144,9 @@ pub struct ParticleSystem {
     pub setting: Setting,
     /// How many cells tall the sprite sheet is (16 wide); 16 for the 1.8.9 sheet.
     pub sheet_rows: i32,
+    /// The share of a cell that is left out at each of its edges, so that no pixel on the edge of a
+    /// particle shows the next cell; 0 for 1.8.9.
+    pub sheet_inset: f32,
     /// The first of the eight spark cells on a sheet that does not keep them at 160.
     pub spark_cell: Option<i32>,
     /// Firework sparks ignore the Particles option (1.21.11).
@@ -166,6 +169,7 @@ impl ParticleSystem {
             rng: Rng::new(seed),
             setting: Setting::All,
             sheet_rows: 16,
+            sheet_inset: 0.0,
             spark_cell: None,
             sparks_always: false,
             clock: 0,
@@ -405,7 +409,9 @@ impl ParticleSystem {
                         let index = first + self.clock;
                         cell = [index % 16, index / 16];
                     }
-                    (sheet_uv_rows(cell, self.sheet_rows), &mut batch.sheet)
+                    let [u0, v0, u1, v1] = sheet_uv_rows(cell, self.sheet_rows);
+                    let [u, v] = [u1 - u0, v1 - v0].map(|side| side * self.sheet_inset);
+                    ([u0 + u, v0 + v, u1 - u, v1 - v], &mut batch.sheet)
                 }
                 Sprite::Block { rect, .. } => (rect, &mut batch.blocks),
                 Sprite::Item { rect } => (rect, &mut batch.items),
@@ -629,6 +635,24 @@ mod fill_tests {
             killed.tick(&world);
         }
         assert!((killed.items[0].pos[0] + 6.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_edges_of_a_sprite_stay_inside_its_cell_where_that_is_asked_for() {
+        let mut system = ParticleSystem::new(1);
+        let mut rng = Rng::new(1);
+        system.push(make(spawn::HEART, [0.0; 3], [0.0; 3], None, &mut rng).unwrap());
+        let uv = |system: &ParticleSystem| {
+            let mut batch = ParticleBatch::default();
+            system.fill(&mut batch, 1.0);
+            batch.sheet[0].uv
+        };
+        let cell = uv(&system);
+        assert_eq!([cell[2] - cell[0], cell[3] - cell[1]], [1.0 / 16.0; 2]);
+        system.sheet_inset = 0.25;
+        let inner = uv(&system);
+        assert_eq!([inner[2] - inner[0], inner[3] - inner[1]], [1.0 / 32.0; 2]);
+        assert_eq!([inner[0] - cell[0], inner[1] - cell[1]], [1.0 / 64.0; 2]);
     }
 
     #[test]

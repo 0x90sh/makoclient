@@ -107,6 +107,9 @@ const EXPLOSION_EMITTER_SPREAD: f64 = 4.0;
 /// The first 128 cells keep the layout the shared particle system expects.
 /// How many rows of 16 cells the particle sheet has (the 1.8.9 sheet has 16).
 pub const SHEET_ROWS: i32 = 32;
+/// The hair of a cell its edges leave out: a sixteenth of one of the 32 pixels a cell has. Without
+/// it a pixel right on the edge of a particle now and then showed the next cell.
+const SHEET_INSET: f32 = 1.0 / 512.0;
 
 pub fn sheet_cells() -> Vec<(usize, String)> {
     let mut cells = Vec::new();
@@ -269,6 +272,7 @@ impl Effects {
             system: {
                 let mut system = ParticleSystem::new(seed);
                 system.sheet_rows = SHEET_ROWS;
+                system.sheet_inset = SHEET_INSET;
                 system.spark_cell = Some(more::SPARK_CELL as i32);
                 system.sparks_always = true;
                 system
