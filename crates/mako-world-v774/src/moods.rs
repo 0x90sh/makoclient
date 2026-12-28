@@ -92,7 +92,7 @@ impl MoodKind {
             "minecraft:fox" => Self::Fox,
             "minecraft:rabbit" => Self::Rabbit,
             "minecraft:goat" => Self::Goat,
-            "minecraft:parrot" => Self::Parrot,
+            "minecraft:parrot" | "minecraft:chicken" => Self::Parrot,
             "minecraft:cat" => Self::Cat,
             "minecraft:allay" => Self::Allay,
             "minecraft:horse"
@@ -147,7 +147,7 @@ pub struct Mood {
     pub ram: f32,
     /// How far a rabbit's hop has gone; it runs past 1 for a moment before it ends.
     pub hop: f32,
-    /// How far a parrot has its wings up, 0 to 2.
+    /// How far a parrot or a chicken has its wings up, 0 to 2.
     pub flap: f32,
     /// How far a cat has lain down, its body and its tail, and lifted its head, 0 to 1.
     pub lie: f32,
@@ -247,16 +247,7 @@ impl Moods {
                 let step = 1.0 / RAM_TICKS;
                 self.ram.walk(self.lowers, step, 2.0 * step, 1.0);
             }
-            MoodKind::Parrot => {
-                let step = if entity.on_ground { -0.3 } else { 1.2 };
-                self.flap_speed
-                    .set((self.flap_speed.now + step).clamp(0.0, 1.0));
-                if !entity.on_ground && self.flapping < 1.0 {
-                    self.flapping = 1.0;
-                }
-                self.flapping *= 0.9;
-                self.flap.set(self.flap.now + self.flapping * 2.0);
-            }
+            MoodKind::Parrot => self.tick_wings(entity.on_ground),
             MoodKind::Cat => {
                 let lies = flag(CAT_LIES);
                 self.lie.walk(lies, 0.15, 0.22, 1.0);
@@ -353,6 +344,17 @@ impl Moods {
     }
 
     /// `t` of the way from the last tick to the next.
+    fn tick_wings(&mut self, on_ground: bool) {
+        let step = if on_ground { -0.3 } else { 1.2 };
+        self.flap_speed
+            .set((self.flap_speed.now + step).clamp(0.0, 1.0));
+        if !on_ground && self.flapping < 1.0 {
+            self.flapping = 1.0;
+        }
+        self.flapping *= 0.9;
+        self.flap.set(self.flap.now + self.flapping * 2.0);
+    }
+
     pub fn sample(&self, t: f32) -> Mood {
         let swim = self.swim.as_ref().map(|swim| swim.at(t));
         let swim = swim.unwrap_or_default();
@@ -409,6 +411,28 @@ mod tests {
         assert!((speeds[37].0 - 1.720).abs() < 0.01);
         assert!(speeds[66].1 < 0.001);
         assert!((speeds[94].1 - 0.823).abs() < 0.01);
+    }
+
+    /// The right wing of a chicken that lands after 30 ticks (`1.21.11-shots-kinds4/chickens_land`, oracle
+    /// run 52207162830).
+    #[test]
+    fn a_chicken_folds_its_wings_when_it_lands() {
+        let mut moods = Moods::new(MoodKind::of("minecraft:chicken").unwrap(), 5);
+        for tick in 1..=36u8 {
+            moods.tick_wings(tick > 30);
+            for (age, real) in [
+                (22.4, 1.7317),
+                (30.3, 1.6187),
+                (32.4, 0.3836),
+                (34.04, 0.1872),
+                (35.4, 0.0),
+            ] {
+                if (f32::from(tick)..f32::from(tick) + 1.0).contains(&age) {
+                    let ours = moods.sample(age.fract()).flap;
+                    assert!((ours - real).abs() < 0.002, "{age}: {ours}, {real}");
+                }
+            }
+        }
     }
 
     /// The recorded amounts at 11 moments of `1.21.11-model-horses/z3_horses`.
