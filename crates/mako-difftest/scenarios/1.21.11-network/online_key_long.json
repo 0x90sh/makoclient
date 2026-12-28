@@ -1,0 +1,387 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "key_lifetime": [
+   1,
+   3600
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "key_long",
+  "stage": "play",
+  "track": true,
+  "end": 640000,
+  "end_ticks": 12000,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "key_lifetime": [
+   15,
+   30
+  ],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "say",
+    "text": "line at 2 s"
+   },
+   {
+    "tick": 400,
+    "do": "say",
+    "text": "line at 20 s"
+   },
+   {
+    "tick": 800,
+    "do": "say",
+    "text": "line at 40 s"
+   },
+   {
+    "tick": 1200,
+    "do": "say",
+    "text": "line at 60 s"
+   },
+   {
+    "tick": 1800,
+    "do": "say",
+    "text": "line at 90 s"
+   },
+   {
+    "tick": 2400,
+    "do": "say",
+    "text": "line at 120 s"
+   },
+   {
+    "tick": 3000,
+    "do": "say",
+    "text": "line at 150 s"
+   },
+   {
+    "tick": 3600,
+    "do": "say",
+    "text": "line at 180 s"
+   },
+   {
+    "tick": 4200,
+    "do": "say",
+    "text": "line at 210 s"
+   },
+   {
+    "tick": 4800,
+    "do": "say",
+    "text": "line at 240 s"
+   },
+   {
+    "tick": 5400,
+    "do": "say",
+    "text": "line at 270 s"
+   },
+   {
+    "tick": 6000,
+    "do": "say",
+    "text": "line at 300 s"
+   },
+   {
+    "tick": 6600,
+    "do": "say",
+    "text": "line at 330 s"
+   },
+   {
+    "tick": 7200,
+    "do": "say",
+    "text": "line at 360 s"
+   },
+   {
+    "tick": 7800,
+    "do": "say",
+    "text": "line at 390 s"
+   },
+   {
+    "tick": 8400,
+    "do": "say",
+    "text": "line at 420 s"
+   },
+   {
+    "tick": 9000,
+    "do": "say",
+    "text": "line at 450 s"
+   },
+   {
+    "tick": 9600,
+    "do": "say",
+    "text": "line at 480 s"
+   },
+   {
+    "tick": 10200,
+    "do": "say",
+    "text": "line at 510 s"
+   },
+   {
+    "tick": 10800,
+    "do": "say",
+    "text": "line at 540 s"
+   },
+   {
+    "tick": 11400,
+    "do": "say",
+    "text": "line at 570 s"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "key_ended_and_refused",
+  "stage": "play",
+  "track": true,
+  "end": 60000,
+  "end_ticks": 700,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "key_lifetime": [
+   15,
+   30
+  ],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "say",
+    "text": "line at 2 s"
+   },
+   {
+    "tick": 140,
+    "do": "say",
+    "text": "line at 7 s"
+   },
+   {
+    "tick": 240,
+    "do": "say",
+    "text": "line at 12 s"
+   },
+   {
+    "tick": 340,
+    "do": "say",
+    "text": "line at 17 s"
+   },
+   {
+    "tick": 440,
+    "do": "say",
+    "text": "line at 22 s"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "refuse": {
+   "/player/certificates": [
+    503,
+    {
+     "path": "/player/certificates",
+     "error": "SERVICE_UNAVAILABLE"
+    }
+   ]
+  }
+ },
+ {
+  "name": "key_back_after",
+  "stage": "play",
+  "track": true,
+  "end": 50000,
+  "end_ticks": 600,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "key_lifetime": [
+   3600,
+   7200
+  ],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "say",
+    "text": "line at 2 s"
+   },
+   {
+    "tick": 140,
+    "do": "say",
+    "text": "line at 7 s"
+   },
+   {
+    "tick": 240,
+    "do": "say",
+    "text": "line at 12 s"
+   },
+   {
+    "tick": 340,
+    "do": "say",
+    "text": "line at 17 s"
+   },
+   {
+    "tick": 440,
+    "do": "say",
+    "text": "line at 22 s"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ }
+]
