@@ -1,0 +1,193 @@
+{
+ "name": "3_crumbs",
+ "loose": true,
+ "creative": true,
+ "shot_after_frame": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 12,
+ "cleanup": [
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -20 0 0 19 15 19 minecraft:the_void",
+  "fill -20 3 -3 20 10 14 minecraft:air"
+ ],
+ "options": {
+  "particles": 0,
+  "cloudStatus": 0
+ },
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -3
+   ],
+   "to": [
+    20,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -20,
+    4,
+    13
+   ],
+   "to": [
+    20,
+    10,
+    13
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -20 0 0 -1 15 19 minecraft:badlands",
+    "fillbiome 0 0 0 19 15 19 minecraft:jungle",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "particle minecraft:block{block_state:\"minecraft:oak_leaves\"} -2.5 5.5 10.5 0.2 0.3 0.2 0 250 force",
+    "particle minecraft:block{block_state:\"minecraft:short_grass\"} -4.5 5.5 10.5 0.2 0.3 0.2 0 250 force",
+    "particle minecraft:block{block_state:\"minecraft:vine\"} -6.5 5.5 10.5 0.2 0.3 0.2 0 250 force",
+    "particle minecraft:block{block_state:\"minecraft:leaf_litter\"} -8.5 5.5 10.5 0.2 0.3 0.2 0 250 force",
+    "particle minecraft:block{block_state:\"minecraft:water_cauldron\"} -10.5 5.5 10.5 0.2 0.3 0.2 0 250 force",
+    "particle minecraft:block{block_state:\"minecraft:oak_leaves\"} 3.5 5.5 10.5 0.2 0.3 0.2 0 250 force",
+    "particle minecraft:block{block_state:\"minecraft:short_grass\"} 5.5 5.5 10.5 0.2 0.3 0.2 0 250 force",
+    "particle minecraft:block{block_state:\"minecraft:vine\"} 7.5 5.5 10.5 0.2 0.3 0.2 0 250 force",
+    "particle minecraft:block{block_state:\"minecraft:leaf_litter\"} 9.5 5.5 10.5 0.2 0.3 0.2 0 250 force",
+    "particle minecraft:block{block_state:\"minecraft:water_cauldron\"} 11.5 5.5 10.5 0.2 0.3 0.2 0 250 force"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "particle minecraft:block{block_state:\"minecraft:pink_petals\"} -2.5 5.5 10.5 0.2 0.3 0.2 0 250 force",
+    "particle minecraft:block{block_state:\"minecraft:grass_block\"} -4.5 5.5 10.5 0.2 0.3 0.2 0 250 force",
+    "particle minecraft:block{block_state:\"minecraft:birch_leaves\"} -6.5 5.5 10.5 0.2 0.3 0.2 0 250 force",
+    "particle minecraft:block{block_state:\"minecraft:redstone_wire\"} -8.5 5.5 10.5 0.2 0.3 0.2 0 250 force",
+    "particle minecraft:block{block_state:\"minecraft:jungle_leaves\"} -10.5 5.5 10.5 0.2 0.3 0.2 0 250 force",
+    "particle minecraft:block{block_state:\"minecraft:pink_petals\"} 3.5 5.5 10.5 0.2 0.3 0.2 0 250 force",
+    "particle minecraft:block{block_state:\"minecraft:grass_block\"} 5.5 5.5 10.5 0.2 0.3 0.2 0 250 force",
+    "particle minecraft:block{block_state:\"minecraft:birch_leaves\"} 7.5 5.5 10.5 0.2 0.3 0.2 0 250 force",
+    "particle minecraft:block{block_state:\"minecraft:redstone_wire\"} 9.5 5.5 10.5 0.2 0.3 0.2 0 250 force",
+    "particle minecraft:block{block_state:\"minecraft:jungle_leaves\"} 11.5 5.5 10.5 0.2 0.3 0.2 0 250 force"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "f1": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "a1"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "a2"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "a3"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "a4"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "a5"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "a6"
+  },
+  {
+   "ticks": 54,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "b1"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "b2"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "b3"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "b4"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "b5"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "b6"
+  }
+ ]
+}
