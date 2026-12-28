@@ -272,8 +272,13 @@ impl Around<'_> {
             {
                 self.carpet(at, state)
             }
-            // A half of a double chest is alone once something else stands where its partner did.
-            (Kind::Chest, Some(_)) if partner_of(self.registry, state) == Some(toward(from)) => {
+            // A half of a double chest is alone once another block stands where its partner did.
+            // Beside a chest of its own kind it stays a half (`chest_east`; `between`, case 132 of
+            // `1.21.11-double-chests`).
+            (Kind::Chest, Some(_))
+                if partner_of(self.registry, state) == Some(toward(from))
+                    && self.registry.short_name(placed) != self.registry.short_name(state) =>
+            {
                 self.set(state, "type", "single")
             }
             (Kind::Wall, None) if from == Direction::Up => {
