@@ -2,11 +2,12 @@
 //! placed: fences, panes, bars, walls, tripwire, pale moss carpets, note blocks and grass under
 //! snow (`placed_joins_1211.rs` and `placed_around_1211.rs`).
 
-use mako_physics_v774::{Direction, is_sturdy};
+use mako_physics_v774::{Direction, classify_block, is_sturdy, push_block_boxes};
 use mako_protocol::v774::play::BlockPos;
 use mako_world_v774::{BlockRegistry, BlockState};
 
 use super::around;
+use super::doubled::{is_chest, partner_of};
 use super::placement::{PlacementWorld, beside};
 
 const SIDES: [(Direction, &str); 4] = [
@@ -26,6 +27,7 @@ enum Kind {
     Carpet,
     NoteBlock,
     Soil,
+    Chest,
 }
 
 fn kind(name: &str) -> Option<Kind> {
@@ -35,6 +37,7 @@ fn kind(name: &str) -> Option<Kind> {
         "pale_moss_carpet" => Kind::Carpet,
         "note_block" => Kind::NoteBlock,
         "grass_block" | "podzol" | "mycelium" => Kind::Soil,
+        _ if is_chest(name) => Kind::Chest,
         _ if name.ends_with("_fence") => Kind::WoodenFence,
         _ if name.ends_with("glass_pane") || name.ends_with("_bars") => Kind::Pane,
         _ if name.ends_with("_wall") => Kind::Wall,
@@ -73,6 +76,29 @@ fn reaches(registry: &BlockRegistry, own: Kind, other: BlockState, face: Directi
         _ => {}
     }
     !never_joins(name) && is_sturdy(registry, other, face)
+}
+
+/// Whether a pale moss carpet climbs `other`, whose `face` looks at it: a face that is full in the
+/// shape that holds blocks up or in the one that stops the player, as with leaves.
+fn climbed(registry: &BlockRegistry, other: BlockState, face: Direction) -> bool {
+    if is_sturdy(registry, other, face) {
+        return true;
+    }
+    let mut boxes = Vec::new();
+    push_block_boxes(classify_block(registry, other), 0, 0, 0, &mut boxes);
+    boxes.iter().any(|b| {
+        let tall = b.min_y <= 0.0 && b.max_y >= 1.0;
+        let along_x = b.min_x <= 0.0 && b.max_x >= 1.0;
+        let along_z = b.min_z <= 0.0 && b.max_z >= 1.0;
+        match face {
+            Direction::North => tall && along_x && b.min_z <= 0.0,
+            Direction::South => tall && along_x && b.max_z >= 1.0,
+            Direction::West => tall && along_z && b.min_x <= 0.0,
+            Direction::East => tall && along_z && b.max_x >= 1.0,
+            Direction::Down => along_x && along_z && b.min_y <= 0.0,
+            Direction::Up => along_x && along_z && b.max_y >= 1.0,
+        }
+    })
 }
 
 /// Whether tripwire reaches to `other` on its side `side`.
@@ -184,7 +210,7 @@ impl Around<'_> {
         for (side, key) in SIDES {
             let held = self
                 .block(beside(at, side))
-                .is_some_and(|other| is_sturdy(self.registry, other, side.opposite()));
+                .is_some_and(|other| climbed(self.registry, other, side.opposite()));
             let value = match (held, self.registry.property(state, key)) {
                 (false, _) => "none",
                 (true, Some("tall")) => "tall",
@@ -204,6 +230,7 @@ impl Around<'_> {
             Kind::NoteBlock => return self.note(at, state),
             Kind::Soil => return self.soil(at, state),
             Kind::Carpet => return self.carpet(at, state),
+            Kind::Chest => return state,
             _ => {}
         }
         let mut joined = [false; 4];
@@ -239,8 +266,15 @@ impl Around<'_> {
         match (own, flat) {
             (Kind::NoteBlock, None) => self.note(at, state),
             (Kind::Soil, None) if from == Direction::Up => self.soil(at, state),
-            (Kind::Carpet, None) if self.registry.property(state, "bottom") == Some("true") => {
+            (Kind::Carpet, None)
+                if from == Direction::Down
+                    && self.registry.property(state, "bottom") == Some("true") =>
+            {
                 self.carpet(at, state)
+            }
+            // A half of a double chest is alone once something else stands where its partner did.
+            (Kind::Chest, Some(_)) if partner_of(self.registry, state) == Some(toward(from)) => {
+                self.set(state, "type", "single")
             }
             (Kind::Wall, None) if from == Direction::Up => {
                 let arms = self.arms(state);

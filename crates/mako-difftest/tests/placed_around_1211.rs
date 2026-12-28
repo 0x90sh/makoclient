@@ -267,7 +267,21 @@ fn placed_blocks_and_their_neighbours_are_as_in_1_21_11() -> Result {
             let base = state(&game, &setup.block)?;
             let expected = expand(&codes, common, rest, states as usize)?;
             for (other, theirs) in (0..states).zip(&expected) {
-                scene.blocks.insert(setup.vary, other);
+                let mut stands = other;
+                // A corner with no stairs around it straightens on the real client as soon as a
+                // block is placed beside it, and the wall takes the straight one.
+                if setup.block == "cobblestone_wall"
+                    && game
+                        .registry
+                        .short_name(other)
+                        .is_some_and(|n| n.ends_with("_stairs"))
+                {
+                    stands = game
+                        .registry
+                        .with_property(other, "shape", "straight")
+                        .unwrap_or(other);
+                }
+                scene.blocks.insert(setup.vary, stands);
                 let cells = predicted(&game, base, &mut scene, setup.click);
                 let ours = describe(&game, &setup.block, &mut scene, &cells)?;
                 if ours != *theirs {

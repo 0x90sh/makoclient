@@ -107,6 +107,18 @@ def kept_parts(code, before):
     return " ".join(out)
 
 
+def varied(name):
+    """The described cell that takes every state in a sweep, if it is one."""
+    if name.startswith("wall_under_") or name.endswith("_above"):
+        return "u"
+    if name.endswith("_below"):
+        return "d"
+    if name == "lamp_conductor" or name.startswith("powered_"):
+        return "n"
+    sides = [part for part in name.split("_") if part in DIRECTIONS]
+    return sides[0][0] if len(sides) == 1 else None
+
+
 def packed(row, numbers):
     """"name|common|answer index-index,index;answer index" for a list of answers."""
     by_answer = {}
@@ -121,13 +133,10 @@ def record_lines(record):
     states, codes = record["states"], record["codes"]
     count = len(states)
     numbers, lines = {}, []
-    cells = {"n": "north", "e": "east", "s": "south", "w": "west", "u": "up", "d": "down"}
     for name, line in record["sweeps"].items():
         row = []
         for i, code in enumerate(answers(line, count)):
-            before = {cell: states[i] for cell, side in cells.items() if re.search(f"(_|^){side}(_|$)", name)}
-            if name == "wall_under_ns":
-                before = {}
+            before = {varied(name): states[i]}
             row.append(kept_parts(codes[code], before))
         lines.append(f"sweep|{name}|{packed(row, numbers)}")
     presets = {
