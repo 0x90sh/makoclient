@@ -158,7 +158,7 @@ const TRIDENT_RETURN_VOLUME: f32 = 10.0;
 /// without a session is drawn as, so its default skin is the real one's.
 const DEV_PLAYER_UUID: u128 = 0xe6fe4328f87735aa9a4415294b77b1e6;
 
-mod banners;
+pub(crate) mod banners;
 mod block_things;
 mod bundle;
 pub(crate) mod chunks;

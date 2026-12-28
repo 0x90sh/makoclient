@@ -224,13 +224,17 @@ fn picture_of(read: &mut Read<'_>, name: &str) -> Option<Image> {
 /// An item of the game as hands, frames and the ground draw it: a special one from its shape,
 /// another from its model.
 pub fn held_item(jar: &mut VersionJar, look: &str) -> Option<HeldSprite> {
-    if let Some(special) = special(&mut |path| jar.read(path).ok(), look)
+    let item = split(look).0;
+    // Heads have quads of their own, with the skin of their profile.
+    let head = item.ends_with("_head") || item.ends_with("_skull");
+    if !head
+        && let Some(special) = special(&mut |path| jar.read(path).ok(), look)
         && let Some(frame) = jar.held_base_v774(&special.base)
         && let Some(sprite) = sprite(&mut |path| jar.read(path).ok(), &special, frame)
     {
         return Some(sprite);
     }
-    jar.held_item_v774(split(look).0)
+    jar.held_item_v774(item)
 }
 
 /// The faces of `special` with their pictures side by side in the sprite's own atlas.
@@ -335,7 +339,7 @@ fn quad(
         uvs = [uvs[1], uvs[0], uvs[3], uvs[2]];
     }
     Some(HeldQuad {
-        corners: corners.map(V::to_array),
+        corners: corners.map(|corner| corner.to_array()),
         uv: uvs,
         normal: normal.to_array(),
         tint: TINT_NONE,

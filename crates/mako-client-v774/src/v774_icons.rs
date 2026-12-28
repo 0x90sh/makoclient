@@ -1141,7 +1141,7 @@ fn flat_layers(read: &mut Reader, item: &str) -> Vec<String> {
     let item = item.split('|').next().unwrap_or(item);
     let definition = read_json(read, &asset_path(item, "items", "json"));
     let node = definition.as_ref().and_then(|json| json.get("model"));
-    if node.and_then(pick_special).is_some() {
+    if crate::v774_special_items::special(&mut |path| read(path), item).is_some() {
         return Vec::new();
     }
     let id = node.and_then(pick_model).map_or_else(
