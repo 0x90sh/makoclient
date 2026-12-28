@@ -10,7 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use mako_physics_v774::{
-    Aabb, BlockPhysics, CollisionWorld, FluidState, Input, JumpCharge, Mount, MountKind,
+    Aabb, BlockKind, BlockPhysics, CollisionWorld, FluidState, Input, JumpCharge, Mount, MountKind,
     MountStats, MovePacket, PLAYER_RIDING_OFFSET, Player, SentState, TickOutput, movement_flags,
     rider_keys,
 };
@@ -83,6 +83,22 @@ impl GridWorld {
                         blocks.insert((x, y, z), seen);
                     }
                 }
+            }
+        }
+        // The server lets a bubble column rise from soul sand before the mount is there.
+        let rising = scene_blocks::seen("minecraft:bubble_column[drag=false]")?;
+        let mut springs: Vec<_> = blocks
+            .iter()
+            .filter(|(_, (physics, _))| physics.kind == BlockKind::SoulSand)
+            .map(|(&(x, y, z), _)| (x, y + 1, z))
+            .collect();
+        while let Some(at) = springs.pop() {
+            if let Some(cell) = blocks.get_mut(&at)
+                && cell.0.kind == BlockKind::Water
+                && cell.1.is_source()
+            {
+                *cell = rising;
+                springs.push((at.0, at.1 + 1, at.2));
             }
         }
         Ok(Self { blocks })
@@ -530,6 +546,7 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
                 spawned.position = feet;
                 spawned.velocity = [0.0; 3];
                 spawned.on_ground = false;
+                spawned.walk = Walk::default();
                 debug_assert_eq!(kind, kind_name);
                 mount = Some((spawned, kind_name));
             }
@@ -627,7 +644,9 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             // The rider's own box walks from where it sat; only its height and flags are
             // compared (the sideways rearing of a jumping horse is not drawn here).
             // A horse's rider rears up after a jump, which is only drawn.
-            if (controlled || seat_kind != MountKind::Strider) && since_jump > 60 {
+            // Older recordings do not say how far a strider had walked before they began.
+            let bob_known = controlled && v.get("walk_position").is_some();
+            if (bob_known || seat_kind != MountKind::Strider) && since_jump > 60 {
                 compare(
                     "y",
                     player.position[1].to_bits(),

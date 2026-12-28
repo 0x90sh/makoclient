@@ -12,6 +12,7 @@ mod dig_table;
 pub mod dropped;
 pub mod entity_use;
 pub mod falling;
+mod footing;
 pub mod hurt;
 pub mod interact;
 pub mod item_use;

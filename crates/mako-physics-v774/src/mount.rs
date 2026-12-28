@@ -16,6 +16,7 @@ use mako_world_v774::Walk;
 
 use crate::aabb::Aabb;
 use crate::collision::{BlockKind, BlockPhysics, CollisionResult, CollisionWorld, collide_swept};
+use crate::footing;
 use crate::math::{cos, floor_double, sin, wrap_degrees_f32};
 use crate::player::{Input, MIN_MOVE_SQ, fluid_height_of, water_depth};
 use crate::projectile::{FLOW_PUSH, water_touch};
@@ -325,6 +326,9 @@ pub struct Mount {
     pub pitch: f32,
     pub on_ground: bool,
     pub horizontal_collision: bool,
+    /// The block it rests on: with a corner still on stone it is not slowed by the honey under its
+    /// middle (`horse_honey`, ticks 27 to 29).
+    support: Option<[i32; 3]>,
     /// The walk the mount still has to finish toward the place the server gave it before the
     /// rider sat down.
     pub glide: Glide,
@@ -368,6 +372,7 @@ impl Mount {
             pitch,
             on_ground: false,
             horizontal_collision: false,
+            support: None,
             glide: Glide::NONE,
             in_lava_at_start: false,
             width: size.0,
@@ -568,11 +573,15 @@ impl Mount {
             }
             self.pending_jump = 0.0;
         }
+        let start = self.aabb();
         match self.kind {
             MountKind::HappyGhast => self.fly(world, pitch),
             MountKind::Nautilus => self.swim(world, yaw, pitch),
             _ => self.travel(world, [strafe, 0.0, forward]),
         }
+        let down = self.position[1] < start.min_y;
+        self.velocity[1] =
+            footing::pushed_by_columns(self.velocity[1], &self.aabb(), &start, down, world);
         self.walk.step(from, self.position);
         // The rest counts down in the tick of the dash too: 54 after it, 0 in the 54th tick
         // after (`getJumpCooldown` in `1.21.11-ride-camel`).
@@ -666,21 +675,14 @@ impl Mount {
 
     /// Like a player's, a move that is too short leaves it where it is (`nautilus_dash_again`, tick
     /// 153: 3.1e-6 along a wall do not count).
-    fn go(&mut self, res: &CollisionResult) {
+    fn go(&mut self, res: &CollisionResult, falling: bool, world: &impl CollisionWorld) {
         if res.dx * res.dx + res.dy * res.dy + res.dz * res.dz > MIN_MOVE_SQ {
             self.position[0] += res.dx;
             self.position[1] += res.dy;
             self.position[2] += res.dz;
         }
-    }
-
-    fn glide_through(&mut self, world: &impl CollisionWorld, step: f64, drag: f64) {
-        let [dx, dy, dz] = self.velocity;
-        let start = self.aabb();
-        let res = collide_swept(&start, dx, dy, dz, step, self.on_ground, world);
-        self.go(&res);
         self.horizontal_collision = res.horizontal_collision;
-        self.on_ground = res.collided_y && dy < 0.0;
+        self.on_ground = res.collided_y && falling;
         if res.collided_x {
             self.velocity[0] = 0.0;
         }
@@ -690,6 +692,20 @@ impl Mount {
         if res.collided_z {
             self.velocity[2] = 0.0;
         }
+        self.support = footing::support(
+            self.support,
+            (&self.aabb(), self.position),
+            (self.on_ground, self.horizontal_collision),
+            [res.dx, res.dz],
+            world,
+        );
+    }
+
+    fn glide_through(&mut self, world: &impl CollisionWorld, step: f64, drag: f64) {
+        let [dx, dy, dz] = self.velocity;
+        let start = self.aabb();
+        let res = collide_swept(&start, dx, dy, dz, step, self.on_ground, world);
+        self.go(&res, dy < 0.0, world);
         self.velocity = self.velocity.map(|part| part * drag);
     }
 
@@ -731,12 +747,8 @@ impl Mount {
     }
 
     fn block_below(&self, world: &impl CollisionWorld) -> BlockPhysics {
-        let y = floor_double(self.position[1] - 0.500001);
-        world.block_physics(
-            floor_double(self.position[0]),
-            y,
-            floor_double(self.position[2]),
-        )
+        let [x, y, z] = footing::block_below(self.support, self.position, world);
+        world.block_physics(x, y, z)
     }
 
     fn jump_factor(&self, world: &impl CollisionWorld) -> f32 {
@@ -805,18 +817,10 @@ impl Mount {
             self.on_ground,
             world,
         );
-        self.go(&res);
-        self.horizontal_collision = res.horizontal_collision;
-        self.on_ground = res.collided_y && dy < 0.0;
-        if res.collided_x {
-            self.velocity[0] = 0.0;
-        }
-        if res.collided_y {
-            self.velocity[1] = 0.0;
-        }
-        if res.collided_z {
-            self.velocity[2] = 0.0;
-        }
+        self.go(&res, dy < 0.0, world);
+        let factor = f64::from(self.speed_factor(world));
+        self.velocity[0] *= factor;
+        self.velocity[2] *= factor;
         let drag = f64::from(0.8f32);
         self.velocity[0] *= drag;
         self.velocity[1] *= drag;
@@ -904,18 +908,7 @@ impl Mount {
                 &floor,
             )
         };
-        self.go(&res);
-        self.horizontal_collision = res.horizontal_collision;
-        self.on_ground = res.collided_y && dy < 0.0;
-        if res.collided_x {
-            self.velocity[0] = 0.0;
-        }
-        if res.collided_y {
-            self.velocity[1] = 0.0;
-        }
-        if res.collided_z {
-            self.velocity[2] = 0.0;
-        }
+        self.go(&res, dy < 0.0, &floor);
         // A mob that was out of the water at the start and ends the move in flowing water is
         // pushed once, after the move and before the tick's drag (`1.21.11-ride-flow`: the
         // horse falling back into the channel on the tick after it left it).
