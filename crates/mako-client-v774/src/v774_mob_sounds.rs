@@ -71,6 +71,27 @@ pub fn beam(ticks: u32, full: u32) -> (f32, f32) {
     (charge * charge, 0.7 + 0.5 * charge)
 }
 
+/// How long a guardian has aimed at its target.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Charge {
+    target: i32,
+    ticks: u32,
+}
+
+impl Charge {
+    /// One tick with the target the server named, 0 for none: the ticks charged so far.
+    pub fn tick(&mut self, target: i32, full: u32) -> u32 {
+        if target != self.target {
+            self.target = target;
+            self.ticks = 0;
+        }
+        if target != 0 {
+            self.ticks = (self.ticks + 1).min(full);
+        }
+        self.ticks
+    }
+}
+
 struct Bee {
     angry: bool,
     sound: LiveSound,
@@ -78,8 +99,7 @@ struct Bee {
 
 #[derive(Default)]
 struct Beam {
-    target: i32,
-    ticks: u32,
+    charge: Charge,
     /// One for every attack: the real client starts another loop each time and keeps the old ones,
     /// so that a guardian gets louder with every attack.
     sounds: Vec<LiveSound>,
@@ -140,14 +160,7 @@ impl MobSounds {
                 Some(EntityDataValue::Int(target)) => *target,
                 _ => 0,
             };
-            if target != beam.target {
-                beam.target = target;
-                beam.ticks = 0;
-            }
-            if target != 0 {
-                beam.ticks = (beam.ticks + 1).min(full);
-            }
-            let (volume, pitch) = self::beam(beam.ticks, full);
+            let (volume, pitch) = self::beam(beam.charge.tick(target, full), full);
             for sound in &beam.sounds {
                 sound.set(LiveState {
                     volume,
