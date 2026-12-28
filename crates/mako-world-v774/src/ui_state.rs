@@ -1,3 +1,4 @@
+use mako_protocol::v774::PlayEvent;
 use mako_protocol::v774::hud::NumberFormat;
 use mako_protocol::v774::hud::clientbound::{
     BossBarAction, BossEvent, ChangeDifficulty, ClearTitles, InitializeBorder, ObjectiveAction,
@@ -369,6 +370,20 @@ impl Default for WorldBorder {
 }
 
 impl WorldBorder {
+    /// Takes a packet about the border. `false` for any other one.
+    pub fn apply(&mut self, event: &PlayEvent) -> bool {
+        match event {
+            PlayEvent::InitializeBorder(p) => self.apply_initialize(p),
+            PlayEvent::BorderCenter(p) => self.apply_center(p),
+            PlayEvent::BorderLerpSize(p) => self.apply_lerp_size(p),
+            PlayEvent::BorderSize(p) => self.apply_size(p),
+            PlayEvent::BorderWarningDelay(p) => self.apply_warning_delay(p),
+            PlayEvent::BorderWarningDistance(p) => self.apply_warning_distance(p),
+            _ => return false,
+        }
+        true
+    }
+
     pub fn apply_initialize(&mut self, p: &InitializeBorder) {
         self.center = [p.center_x, p.center_z];
         self.resize(p.old_diameter, p.new_diameter, p.lerp_time);
