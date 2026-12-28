@@ -586,7 +586,7 @@ fn stacks_with_a_limit_of_their_own_match_the_real_client() -> Result {
 #[test]
 fn clicks_on_bare_panel_match_the_real_client() -> Result {
     let (scenarios, packets) = replay(PANEL_SET)?;
-    assert!(scenarios == 3 && packets > 50, "{scenarios} {packets}");
+    assert!(scenarios == 5 && packets > 60, "{scenarios} {packets}");
     Ok(())
 }
 
@@ -694,7 +694,9 @@ fn replay(set: &str) -> Result<(usize, usize)> {
                     }
                     "recv_set_cursor_item" => {
                         let packet = body::<SetCursorItem>(p["wire"].as_str().ok_or("wire")?)?;
-                        player.inventory.apply_cursor(&packet);
+                        if player.screen.is_none() {
+                            player.inventory.apply_cursor(&packet);
+                        }
                     }
                     _ => {}
                 }

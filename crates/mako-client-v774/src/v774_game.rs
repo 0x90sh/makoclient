@@ -4214,7 +4214,13 @@ impl Game {
             PlayEvent::ContainerSetData(data) => {
                 self.world.inventory.apply_data(&data);
             }
-            PlayEvent::SetCursorItem(item) => self.world.inventory.apply_cursor(&item),
+            // The creative window keeps its own stack on the cursor, whatever the server says
+            // (oracle runs 52301449752 and 52313357947).
+            PlayEvent::SetCursorItem(item) => {
+                if self.creative.is_none() {
+                    self.world.inventory.apply_cursor(&item);
+                }
+            }
             PlayEvent::SetPlayerInventory(slot) => {
                 self.world.inventory.apply_player_inventory(&slot);
             }
