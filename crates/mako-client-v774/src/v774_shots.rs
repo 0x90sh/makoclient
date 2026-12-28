@@ -4780,6 +4780,14 @@ impl Shots {
                         .or_else(|| {
                             let main = other.strip_prefix("inventory.")?.parse::<i16>().ok()?;
                             (0..27).contains(&main).then_some(9 + main)
+                        })
+                        .or_else(|| {
+                            let all = other.strip_prefix("container.")?.parse::<i16>().ok()?;
+                            match all {
+                                0..9 => Some(MENU_HOTBAR + all),
+                                9..36 => Some(all),
+                                _ => None,
+                            }
                         }) {
                         Some(menu) => menu,
                         None => bail!("item replace slot {other} is not replayed"),
