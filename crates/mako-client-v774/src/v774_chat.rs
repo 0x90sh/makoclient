@@ -61,7 +61,7 @@ thread_local! {
 
 /// Tells the texts that name a key (`{"keybind":"key.jump"}`) which ones the player has set.
 pub fn name_keys(options: &GameOptions, lang: &HashMap<String, String>) {
-    let name = |bind| crate::v774_options::bind_name(bind, lang);
+    let name = |bind| crate::v774_key_names::bind_name(bind, lang);
     let shared = Action::ALL
         .into_iter()
         .filter(|action| !OLD_KEYS.contains(action))
@@ -316,6 +316,13 @@ fn push_legacy(text: &str, base: &Style, out: &mut Vec<FlatSpan>) {
         }
     }
     push_piece(&current, &state, out);
+}
+
+/// The spans of a line of plain text with colour codes in it, white where none is.
+pub fn coded_spans(text: &str) -> Vec<FlatSpan> {
+    let mut out = Vec::new();
+    push_legacy(text, &BASE, &mut out);
+    out
 }
 
 fn style_of(tag: &Nbt, inherited: &Style) -> Style {
