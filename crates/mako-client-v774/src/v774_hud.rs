@@ -1951,15 +1951,17 @@ impl Hud {
         if !hotbar_visible(input.game_mode) {
             // A spectator has no hotbar but still sees the others.
             if self.locator.is_tracking() {
-                self.locator.draw(ui, width, height, &input.view);
+                self.locator.draw_bar(ui, width, height);
+                self.locator.draw_dots(ui, width, height, &input.view);
             }
             return;
         }
         self.hotbar(ui, width, height, input);
-        match self.contextual_bar(input) {
+        let bar = self.contextual_bar(input);
+        match bar {
             Some(Bar::Jump) => self.jump_bar(ui, width, height, input),
             Some(Bar::Experience) => self.experience(ui, width, height, input),
-            Some(Bar::Locator) => self.locator.draw(ui, width, height, &input.view),
+            Some(Bar::Locator) => self.locator.draw_bar(ui, width, height),
             None => {}
         }
         if bars_visible(input.game_mode) {
@@ -1980,6 +1982,9 @@ impl Hud {
         // A creative player has no bars of their own but sees those of the mount
         // (`1.21.11-shots-mount-hud/creative_*`, oracle run 52189755187).
         self.mount_hearts(ui, width, height, input);
+        if let Some(Bar::Locator) = bar {
+            self.locator.draw_dots(ui, width, height, &input.view);
+        }
         self.held_name(ui, width, height, input);
         self.effects(ui, width, input);
     }

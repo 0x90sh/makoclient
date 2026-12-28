@@ -32,6 +32,8 @@ const ARROW_HEIGHT: f32 = 5.0;
 /// The arrows' tops, from the bar's top.
 const ARROW_UP_OFFSET: f32 = -6.0;
 const ARROW_DOWN_OFFSET: f32 = 6.0;
+/// The arrow stands over the middle of its dot (oracle run 52336865495, `12_modes-spectator`).
+const ARROW_ASIDE: f32 = (DOT - ARROW_WIDTH) / 2.0;
 const DOT_OFFSET: f32 = -2.0;
 /// The arrows' two frames last 10 and 4 ticks.
 const ARROW_FIRST_TICKS: u64 = 10;
@@ -423,7 +425,7 @@ impl Locator {
         !self.points.is_empty()
     }
 
-    pub fn draw(&self, ui: &mut Ui, width: f32, height: f32, view: &LocatorView) {
+    pub fn draw_bar(&self, ui: &mut Ui, width: f32, height: f32) {
         let bar_x = ((width - BAR_WIDTH) / 2.0).floor();
         let top = height - BAR_TOP_FROM_BOTTOM;
         let background = [
@@ -433,6 +435,12 @@ impl Locator {
             BAR_HEIGHT,
         ];
         ui.sprite(bar_x, top, BAR_WIDTH, BAR_HEIGHT, background, rgb(WHITE));
+    }
+
+    /// The dots and their arrows. They lie over the hearts, the food and the level (oracle run
+    /// 52336865495, `06_arrows` and `27_entity_near`).
+    pub fn draw_dots(&self, ui: &mut Ui, width: f32, height: f32, view: &LocatorView) {
+        let top = height - BAR_TOP_FROM_BOTTOM;
         let mut dots = self.dots.borrow_mut();
         dots.clear();
         let origin = ((width - DOT) / 2.0).ceil();
@@ -485,7 +493,7 @@ impl Locator {
                 if shown {
                     let source = [x as f32, y as f32 + frame, ARROW_WIDTH, ARROW_HEIGHT];
                     ui.sprite(
-                        dot.left,
+                        dot.left + ARROW_ASIDE,
                         top + offset,
                         ARROW_WIDTH,
                         ARROW_HEIGHT,

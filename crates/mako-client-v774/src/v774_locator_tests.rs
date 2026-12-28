@@ -67,7 +67,7 @@ fn track(locator: &mut Locator, id: WaypointId, data: WaypointData) {
 fn dots(locator: &Locator, view: &LocatorView) -> Vec<Dot> {
     let mut ui = Ui::new();
     ui.begin(854, 480, 2.0);
-    locator.draw(&mut ui, 427.0, 240.0, view);
+    locator.draw_dots(&mut ui, 427.0, 240.0, view);
     locator.dots.borrow().clone()
 }
 
