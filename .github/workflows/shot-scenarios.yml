@@ -101,7 +101,7 @@ jobs:
             scenes="crates/mako-difftest/scenarios/1.21.11-network/$set.json"
             mkdir -p "out/$set"
             # Our player needs longer for a click and a picture than the real client's own hook.
-            if [ "$set" != config_gap ]; then
+            if [ "$set" != config_gap ] && [ "$set" != config_late ]; then
               python3 -I -c "import json,sys;S=json.load(open(sys.argv[1]));[e.update(quiet=e['quiet']*2.5) for s in S for e in s.get('config',[]) if 'quiet' in e];json.dump(S,open(sys.argv[2],'w'))" "$scenes" "out/$set/scenes.json"
               scenes="out/$set/scenes.json"
             fi

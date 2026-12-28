@@ -23,11 +23,14 @@ KEYS = {258: "Tab", 257: "Return", 32: "space", 256: "Escape", 264: "Down", 265:
 
 
 DOWN = {}
+# Where the buttons of `config_late` are.
+NAMED = {"Acknowledge": (134, 164), "Disconnect": (291, 164), "Go on": (213, 217)}
 
 
 def act(answer, size):
     if "key" in answer:
-        xdo("key", "--delay", 80, KEYS[answer["key"]])
+        shift = "shift+" if answer.get("modifiers") == 1 else ""
+        xdo("key", "--delay", 80, shift + KEYS[answer["key"]])
     elif "scroll" in answer:
         move(213, 120)
         n = answer["scroll"]
@@ -46,8 +49,11 @@ def act(answer, size):
             move(*point)
         xdo("mouseup", 1)
     elif "press" in answer:
-        y = 157 if answer["screen"] == "Confirm" else size[1] / 2 - 13
-        move([134, 290][answer["press"]], y)
+        if answer["press"] in NAMED:
+            move(*NAMED[answer["press"]])
+        else:
+            y = 157 if answer["screen"] == "Confirm" else size[1] / 2 - 13
+            move([134, 290][answer["press"]], y)
         xdo("click", 1)
     time.sleep(0.1)
     move(420, 5)
