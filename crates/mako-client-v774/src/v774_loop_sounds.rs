@@ -146,7 +146,7 @@ impl Fade {
     /// loop has ended.
     pub fn step(&mut self, wanted: bool, fall: i32) -> Option<f32> {
         self.ticks = (self.ticks + if wanted { 1 } else { -fall }).min(FADE);
-        (self.ticks >= 0).then(|| self.ticks as f32 / FADE as f32)
+        (self.ticks >= 0).then_some(self.ticks as f32 / FADE as f32)
     }
 }
 
