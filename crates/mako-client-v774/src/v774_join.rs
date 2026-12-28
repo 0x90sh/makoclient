@@ -22,8 +22,10 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-fn fetch_certificates(session: &GameSession) -> Result<PlayerCertificates, AuthError> {
-    Auth::new(Endpoints::default())?.fetch_certificates(&session.access_token)
+fn fetcher(accounts: Endpoints) -> Arc<Fetcher> {
+    Arc::new(move |session: &GameSession| {
+        Auth::new(accounts.clone())?.fetch_certificates(&session.access_token)
+    })
 }
 
 fn is_loopback(host: &str) -> bool {
@@ -112,8 +114,15 @@ impl ChatSigning {
 }
 
 pub fn connect_options(target: &Target) -> (ConnectOptions, Option<ChatSigning>) {
-    let (mut options, signing) =
-        connect_options_with(target, Arc::new(fetch_certificates), now_ms());
+    connect_options_at(target, Endpoints::default())
+}
+
+/// The same with account services that are not Mojang's (`tests/online_server.rs`).
+pub fn connect_options_at(
+    target: &Target,
+    accounts: Endpoints,
+) -> (ConnectOptions, Option<ChatSigning>) {
+    let (mut options, signing) = connect_options_with(target, fetcher(accounts), now_ms());
     options.known_data = known_data();
     (options, signing)
 }
@@ -173,6 +182,15 @@ pub fn failed_configuration(target: &Target) -> ConnectionEnded {
 
 /// Logs in. The configuration runs with the session's first event.
 pub fn log_in(target: &Target, options: &ConnectOptions) -> Result<PlaySession> {
+    log_in_at(target, options, Endpoints::default())
+}
+
+/// The same with account services that are not Mojang's (`tests/online_server.rs`).
+pub fn log_in_at(
+    target: &Target,
+    options: &ConnectOptions,
+    accounts: Endpoints,
+) -> Result<PlaySession> {
     let address = address::find_for_join(&target.host, target.explicit_port.then_some(target.port));
     let endpoint = address.endpoint;
     let options = &ConnectOptions {
@@ -181,7 +199,7 @@ pub fn log_in(target: &Target, options: &ConnectOptions) -> Result<PlaySession> 
     };
     let session = match &target.session {
         Some(session) => {
-            let auth = Auth::new(Endpoints::default())?;
+            let auth = Auth::new(accounts)?;
             let join = |server_hash: &str| {
                 auth.join_server(session, server_hash)
                     .map_err(|error| error.to_string())
