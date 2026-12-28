@@ -57,7 +57,7 @@ const WINGS_GLIDING: [f32; 3] = [PI / 9.0, 0.0, -PI / 2.0];
 const DYING_RISE: f32 = 0.1;
 
 /// A living entity without health.
-pub(crate) fn is_dead(entity: &Entity) -> bool {
+pub fn is_dead(entity: &Entity) -> bool {
     matches!(entity.metadata.get(&HEALTH_INDEX), Some(EntityDataValue::Float(health)) if *health <= 0.0)
 }
 
@@ -304,6 +304,9 @@ pub struct MotionRules {
     pub exact: bool,
     /// It is posed from where it flew (the ender dragon, [`crate::flight`]).
     pub flight: bool,
+    /// The client moves it on its own between server updates (a dropped item, an experience orb):
+    /// [`Motions::advance_with`] asks where it is.
+    pub loose: bool,
     /// It counts how far it has crept, hopped, flapped or lain down ([`crate::moods`]).
     pub mood: Option<MoodKind>,
     /// It is where the server says at once and does not walk there ([`crate::sizes::jumps`]).
@@ -368,6 +371,7 @@ impl MotionRules {
         body_locked: false,
         exact: false,
         flight: false,
+        loose: false,
         mood: None,
         jumps: false,
         stride: Stride::DEFAULT,
@@ -898,6 +902,7 @@ pub fn motion_rules_aged(name: &str, baby: bool) -> MotionRules {
         body_locked: name == "minecraft:shulker",
         exact: false,
         flight: name == "minecraft:ender_dragon",
+        loose: matches!(name, "minecraft:item" | "minecraft:experience_orb"),
         mood: MoodKind::of(name),
         jumps: crate::sizes::jumps(name),
         stride: Stride::of(name),
@@ -1042,6 +1047,7 @@ pub struct Motion {
     exact: bool,
     flight: bool,
     stride: Stride,
+    loose: bool,
     /// The last tick ended in a swimming pose.
     swam: bool,
     /// The section it is in, and when it came there: the tick and its place among the arrivals.
@@ -1131,6 +1137,7 @@ impl Motion {
             entered: (0, 0),
             jumps: false,
             stride: Stride::DEFAULT,
+            loose: false,
             riding: false,
             was_riding: false,
             carrying: false,
@@ -1157,6 +1164,7 @@ impl Motion {
         self.jumps = rules.jumps;
         self.stride = rules.stride;
         self.flight = rules.flight;
+        self.loose = rules.loose;
     }
 
     /// Whether this tick it sits in a seat with a sideways or forward offset (which the real client
@@ -1722,6 +1730,17 @@ impl Motions {
     }
 
     pub fn advance(&mut self, dt: f32, entities: &EntityStore) {
+        self.advance_with(dt, entities, |_| None);
+    }
+
+    /// Like `advance`. `place` moves one of the entities the client moves on its own by a tick and
+    /// says where that brought it, `None` to step toward the server's place like the others.
+    pub fn advance_with(
+        &mut self,
+        dt: f32,
+        entities: &EntityStore,
+        mut place: impl FnMut(&Entity) -> Option<[f64; 3]>,
+    ) {
         self.accumulator += f64::from(dt.max(0.0));
         let mut ticks = 0;
         while self.accumulator >= TICK_SECONDS {
@@ -1736,6 +1755,14 @@ impl Motions {
                 if let Some(entity) = entities.get(*id) {
                     motion.shield = self.shield.is_some() && item_in_use(entity) == self.shield;
                     motion.tick(entity);
+                    // What sits on something goes where that goes.
+                    if motion.loose
+                        && !motion.was_riding
+                        && let Some(position) = place(entity)
+                    {
+                        motion.pos = position;
+                        motion.steps = 0;
+                    }
                 }
             }
             self.seat_riders(entities);

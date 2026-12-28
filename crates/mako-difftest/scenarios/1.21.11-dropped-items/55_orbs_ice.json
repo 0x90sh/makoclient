@@ -1,0 +1,75 @@
+{
+ "name": "orbs_ice",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "projectiles": true,
+ "items": true,
+ "wire": true,
+ "loose": true,
+ "food": 20,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    3
+   ],
+   "to": [
+    3,
+    3,
+    14
+   ],
+   "state": "minecraft:ice"
+  },
+  {
+   "from": [
+    4,
+    3,
+    3
+   ],
+   "to": [
+    8,
+    3,
+    14
+   ],
+   "state": "minecraft:slime_block"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:experience_orb 0 5 12 {Value:3s,Motion:[0.1d,0d,0.1d]}",
+    "summon minecraft:experience_orb 6 7 12 {Value:3s,Motion:[0d,0d,0d]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "clear @a",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 90,
+   "keys": ""
+  }
+ ]
+}

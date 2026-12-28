@@ -16,6 +16,7 @@ pub(super) mod item_cells;
 pub(crate) mod kinds;
 mod laid;
 mod leash;
+mod loose;
 mod mob_textures;
 mod outline;
 pub(super) mod passive;
@@ -75,7 +76,7 @@ use kinds::{ById, Kind, Role};
 pub use end_crystal::{beam_slot, beam_texture, crystal_texture};
 pub use fishing::{Angler, CAST_ROD, rod_on_left};
 pub use leash::{LEASH_CELL_SIZE, OwnHand, knot_texture, leash_cell};
-use mako_physics_v774::{CollisionWorld, baby_metadata, grown_factor};
+use mako_physics_v774::{Collector, CollisionWorld, baby_metadata, grown_factor};
 use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item};
 pub use shot_objects::{boosted_by, shot_object_cells};
 use visibility::{Body, Viewer};
@@ -1678,6 +1679,7 @@ pub struct EntitiesV774Client {
     shot_objects: shot_objects::ShotObjects,
     bobbers: fishing::Bobbers,
     falling: falling::FallingBlocks,
+    loose: loose::Loose,
     hanging: Hanging,
     crystals: end_crystal::Crystals,
     leashes: leash::Leashes,
@@ -2025,6 +2027,7 @@ impl EntitiesV774Client {
         self.shot_objects.clear();
         self.bobbers.clear();
         self.falling.clear();
+        self.loose.clear();
         self.hanging.clear();
         self.known_maps.clear();
     }
@@ -2987,6 +2990,23 @@ impl EntitiesV774Client {
         self.frame_maps.drain(..)
     }
 
+    fn advance_motions(&mut self, dt: f32, scene: &EntityScene<'_>) {
+        let entities = &scene.world.entities;
+        let Some(blocks) = scene.water.as_ref() else {
+            return self.motions.advance(dt, entities);
+        };
+        let loose = &mut self.loose;
+        self.motions.advance_with(dt, entities, |entity| {
+            let name = scene.world.entity_kind_name(entity.kind);
+            Some(loose.place(entity, name, blocks))
+        });
+    }
+
+    /// Where the own player is. `attracts`: orbs fly to it.
+    pub fn set_own_place(&mut self, world: &World, own: Collector, attracts: bool) {
+        self.loose.look_around(world, &self.motions, own, attracts);
+    }
+
     pub fn fill(&mut self, scene: &EntityScene<'_>, mesh: &mut EntityMeshV774) {
         let world = scene.world;
         let camera = scene.camera;
@@ -3021,10 +3041,10 @@ impl EntitiesV774Client {
         }
         let mut left = dt;
         while left > 0.4 {
-            self.motions.advance(0.4, &world.entities);
+            self.advance_motions(0.4, scene);
             left -= 0.4;
         }
-        self.motions.advance(left, &world.entities);
+        self.advance_motions(left, scene);
         self.passive.collect_riders(world);
         if self.own.active {
             self.draw_own(scene, mesh);
