@@ -1,0 +1,83 @@
+{
+ "name": "pickup_invisible",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    20
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "received_wire": true,
+ "wire": true,
+ "all_packets": true,
+ "loose": true,
+ "events": [
+  {
+   "tick": 2,
+   "server_fake_player": {
+    "name": "Bot",
+    "tag": "b"
+   }
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "tp Bot 0.5 4 5.5 180 0"
+   ]
+  },
+  {
+   "tick": 15,
+   "commands": [
+    "effect give Bot minecraft:invisibility infinite 0 true"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "summon minecraft:item 0.5 4.2 4.6 {Item:{id:'minecraft:stone',count:5},PickupDelay:0s}"
+   ]
+  },
+  {
+   "tick": 45,
+   "commands": [
+    "gamemode spectator Bot"
+   ]
+  },
+  {
+   "tick": 60,
+   "server_fake_player": {
+    "name": "Bot",
+    "remove": true
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "execute in minecraft:the_end run setblock 100 49 0 air"
+ ],
+ "projectiles": true,
+ "items": true,
+ "record_draws": true,
+ "record_draw_frames": true,
+ "frame_times": true
+}
