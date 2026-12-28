@@ -1,7 +1,8 @@
 //! What a click packet of 1.21.11 says about a stack: the hash of every component the item does not
-//! have by itself, and the names of those it lacks. The real client took 272 stacks out of a slot and
-//! put them back (`1.21.11-item-hashes`, runs 52303175174, 52309773949 and 52318299114), with 102 of
-//! the 104 kinds of components; each of them, as the server sent it, must get the same hashes from us.
+//! have by itself, and the names of those it lacks. The real client took 315 stacks out of a slot and
+//! put them back (`1.21.11-item-hashes`, runs 52303175174, 52309773949, 52318299114, 52321996859 and
+//! 52324450832), with 102 of the 104 kinds of components; each of them, as the server sent it, must
+//! get the same hashes from us.
 
 use std::collections::BTreeMap;
 use std::error::Error;
