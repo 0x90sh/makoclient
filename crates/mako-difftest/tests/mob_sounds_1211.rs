@@ -1,10 +1,10 @@
-//! The loops mobs make on the client alone, tick by tick: the hum of a bee and the beams of a
-//! guardian and an elder guardian.
+//! The loops mobs make on the client alone, tick by tick: the hum of a bee, the beams of a
+//! guardian and an elder guardian, the wind on a happy ghast and on a nautilus.
 //!
-//! `1.21.11-mob-sounds/table.json` holds every loop's volume and pitch out of Oracle run
-//! 52216255206, next to what the server had sent about the mob by then.
+//! `1.21.11-mob-sounds/table.json` holds every loop's volume and pitch out of Oracle runs
+//! 52216255206 and 52305178140, next to what the client knew about the mob by then.
 
-use mako_client_v774::v774_mob_sounds::{Charge, Drift, beam, hum};
+use mako_client_v774::v774_mob_sounds::{Charge, Drift, beam, hum, ride_volume};
 use serde_json::Value;
 use std::fs;
 use std::path::PathBuf;
@@ -71,5 +71,23 @@ fn a_beam_charges_as_loud_and_high_as_in_the_real_game() -> Result {
         }
     }
     assert_eq!(compared, 584);
+    Ok(())
+}
+
+#[test]
+fn a_ride_is_as_loud_as_in_the_real_game() -> Result {
+    let mut compared = 0;
+    for ride in list(&table()?["rides"])? {
+        for row in list(ride)? {
+            let row = numbers(row)?;
+            let volume = ride_volume(row[0]);
+            assert!(
+                (volume - row[1] as f32).abs() < 1e-4,
+                "ours {volume}, real {row:?}"
+            );
+            compared += 1;
+        }
+    }
+    assert_eq!(compared, 577);
     Ok(())
 }
