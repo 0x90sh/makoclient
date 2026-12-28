@@ -125,10 +125,14 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                 ..Look::default()
             };
             // A camel's first sway begins with its first tick; when the next one does is chance, so some
-            // recordings name the ticks.
+            // recordings name the ticks, for a grown and a young one apart.
+            let sways = match &trace["young_sways"] {
+                young if pose.baby && young.is_array() => young,
+                _ => &trace["sways"],
+            };
             let now =
                 tick["tick"].as_f64().ok_or("tick")? + frame["partial"].as_f64().unwrap_or(0.0);
-            let swayed = match latest(&trace["sways"], now) {
+            let swayed = match latest(sways, now) {
                 Some(sway) => (now - sway.as_f64().ok_or("sway")?) as f32,
                 None => number(&state["ageInTicks"])? - 1.0,
             };
@@ -260,11 +264,19 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
     }
     assert!(frames > 50, "{file}: {frames} frames");
     worst.sort_by(|a, b| b.0.total_cmp(&a.0));
-    // The walks that are lines between fitted points are off by a little more.
+    // The walks that are lines between fitted points are off by a little more. The real client counts a dash in
+    // whole milliseconds, and the feet go 0.22 pixels in one.
+    let dash = file.contains("dash");
     let allowed = |place: &str| match place.split(' ').next() {
+        Some("minecraft:camel" | "minecraft:camel_husk") if dash => 0.23,
         Some("minecraft:creaking") => 0.2,
         Some("minecraft:frog" | "minecraft:bat") => 0.1,
-        Some("minecraft:sniffer" | "minecraft:armadillo" | "minecraft:camel") => 0.15,
+        Some(
+            "minecraft:sniffer"
+            | "minecraft:armadillo"
+            | "minecraft:camel"
+            | "minecraft:camel_husk",
+        ) => 0.15,
         _ => 0.02,
     };
     worst.retain(|(off, place)| *off > allowed(place));

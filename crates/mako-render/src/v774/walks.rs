@@ -11,6 +11,7 @@ use super::animal_poses::Rig;
 use super::mob_models::MobPose;
 use super::passive_models::Look;
 use super::young;
+use crate::player_model::Joint;
 
 /// A point of a motion: seconds, the value there, and whether the way to it is smooth or a line.
 #[derive(Debug, Clone, Copy)]
