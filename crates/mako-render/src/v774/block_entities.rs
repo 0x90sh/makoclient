@@ -470,14 +470,6 @@ const CHESTS: [(&str, [&str; 3]); 7] = [
     ),
 ];
 
-/// Every texture a chest can wear.
-pub fn chest_textures() -> impl Iterator<Item = &'static str> {
-    CHESTS
-        .iter()
-        .flat_map(|(name, textures)| &textures[..if *name == "ender_chest" { 1 } else { 3 }])
-        .copied()
-}
-
 fn chest_texture(short_name: &str, part: ChestPart) -> Option<&'static str> {
     let bare = short_name.strip_prefix("waxed_").unwrap_or(short_name);
     let (_, textures) = CHESTS.iter().find(|(name, _)| *name == bare)?;
