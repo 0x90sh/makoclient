@@ -1,0 +1,366 @@
+{
+ "name": "00_particles",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 12,
+ "spectator": true,
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+  "worldborder center 0 0",
+  "worldborder set 59999968",
+  "worldborder warning distance 5",
+  "worldborder warning time 15",
+  "worldborder damage amount 0.2",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 6.0,
+  "z": 0.5,
+  "yaw": -90.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    20,
+    3,
+    -20
+   ],
+   "to": [
+    20,
+    30,
+    20
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    -20
+   ],
+   "to": [
+    19,
+    3,
+    20
+   ],
+   "state": "minecraft:black_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "worldborder damage amount 0",
+    "worldborder warning distance 0",
+    "worldborder warning time 0",
+    "worldborder center -491.5 0",
+    "worldborder set 1000"
+   ]
+  },
+  {
+   "tick": 104,
+   "commands": [
+    "worldborder center -491.5 0",
+    "worldborder set 1000",
+    "particle minecraft:large_smoke 5 7 -1.6 0.3 0.5 0.3 0 30 force",
+    "particle minecraft:large_smoke 12 7 2.6 0.6 1.0 0.6 0 60 force"
+   ]
+  },
+  {
+   "tick": 167,
+   "commands": [
+    "worldborder set 59999968",
+    "particle minecraft:large_smoke 5 7 -1.6 0.3 0.5 0.3 0 30 force",
+    "particle minecraft:large_smoke 12 7 2.6 0.6 1.0 0.6 0 60 force"
+   ]
+  },
+  {
+   "tick": 230,
+   "commands": [
+    "worldborder center -491.5 0",
+    "worldborder set 1000",
+    "particle minecraft:flame 5 7 -1.6 0.3 0.5 0.3 0 30 force",
+    "particle minecraft:flame 12 7 2.6 0.6 1.0 0.6 0 60 force"
+   ]
+  },
+  {
+   "tick": 293,
+   "commands": [
+    "worldborder set 59999968",
+    "particle minecraft:flame 5 7 -1.6 0.3 0.5 0.3 0 30 force",
+    "particle minecraft:flame 12 7 2.6 0.6 1.0 0.6 0 60 force"
+   ]
+  },
+  {
+   "tick": 356,
+   "commands": [
+    "worldborder center -491.5 0",
+    "worldborder set 1000",
+    "particle minecraft:block{block_state:\"minecraft:stone\"} 5 7 -1.6 0.3 0.5 0.3 0 30 force",
+    "particle minecraft:block{block_state:\"minecraft:stone\"} 12 7 2.6 0.6 1.0 0.6 0 60 force"
+   ]
+  },
+  {
+   "tick": 419,
+   "commands": [
+    "worldborder set 59999968",
+    "particle minecraft:block{block_state:\"minecraft:stone\"} 5 7 -1.6 0.3 0.5 0.3 0 30 force",
+    "particle minecraft:block{block_state:\"minecraft:stone\"} 12 7 2.6 0.6 1.0 0.6 0 60 force"
+   ]
+  },
+  {
+   "tick": 482,
+   "commands": [
+    "worldborder center -491.5 0",
+    "worldborder set 1000",
+    "particle minecraft:dust{color:[1.0,0.1,0.1],scale:2.0} 5 7 -1.6 0.3 0.5 0.3 0 30 force",
+    "particle minecraft:dust{color:[1.0,0.1,0.1],scale:2.0} 12 7 2.6 0.6 1.0 0.6 0 60 force"
+   ]
+  },
+  {
+   "tick": 545,
+   "commands": [
+    "worldborder set 59999968",
+    "particle minecraft:dust{color:[1.0,0.1,0.1],scale:2.0} 5 7 -1.6 0.3 0.5 0.3 0 30 force",
+    "particle minecraft:dust{color:[1.0,0.1,0.1],scale:2.0} 12 7 2.6 0.6 1.0 0.6 0 60 force"
+   ]
+  },
+  {
+   "tick": 608,
+   "commands": [
+    "worldborder center -491.5 0",
+    "worldborder set 1000",
+    "particle minecraft:cloud 5 7 -1.6 0.3 0.5 0.3 0 30 force",
+    "particle minecraft:cloud 12 7 2.6 0.6 1.0 0.6 0 60 force"
+   ]
+  },
+  {
+   "tick": 671,
+   "commands": [
+    "worldborder set 59999968",
+    "particle minecraft:cloud 5 7 -1.6 0.3 0.5 0.3 0 30 force",
+    "particle minecraft:cloud 12 7 2.6 0.6 1.0 0.6 0 60 force"
+   ]
+  },
+  {
+   "tick": 734,
+   "commands": [
+    "worldborder center -491.5 0",
+    "worldborder set 1000",
+    "particle minecraft:end_rod 5 7 -1.6 0.3 0.5 0.3 0 30 force",
+    "particle minecraft:end_rod 12 7 2.6 0.6 1.0 0.6 0 60 force"
+   ]
+  },
+  {
+   "tick": 797,
+   "commands": [
+    "worldborder set 59999968",
+    "particle minecraft:end_rod 5 7 -1.6 0.3 0.5 0.3 0 30 force",
+    "particle minecraft:end_rod 12 7 2.6 0.6 1.0 0.6 0 60 force"
+   ]
+  },
+  {
+   "tick": 860,
+   "commands": [
+    "worldborder center 0 0",
+    "worldborder set 59999968",
+    "worldborder warning distance 5",
+    "worldborder warning time 15",
+    "worldborder damage amount 0.2"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "f1": true,
+   "yaw": -90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0,
+   "screenshot": "large_smoke_on"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0,
+   "screenshot": "large_smoke_off"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0,
+   "screenshot": "flame_on"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0,
+   "screenshot": "flame_off"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0,
+   "screenshot": "block_on"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0,
+   "screenshot": "block_off"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0,
+   "screenshot": "dust_on"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0,
+   "screenshot": "dust_off"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0,
+   "screenshot": "cloud_on"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0,
+   "screenshot": "cloud_off"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0,
+   "screenshot": "end_rod_on"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0,
+   "screenshot": "end_rod_off"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 0.0
+  }
+ ]
+}
