@@ -33,10 +33,6 @@ struct Dig {
     pos: BlockPos,
     face: Direction,
     progress: f32,
-    /// Looking away from the block suspends digging without an abort packet. It does not
-    /// resume, even when the same block is targeted again, until the attack key is released
-    /// (`retarget_air_abort` and `suspend_resume_same` oracle traces).
-    suspended: bool,
     /// Whether the real client's `isDestroying` is set. A dig that picks up a block the
     /// client just broke (the server refused it, or put another block there) adds progress
     /// and can finish, but was never started with a packet and is not aborted either.
@@ -208,7 +204,6 @@ impl Interactor {
                 pos,
                 face: hit.face,
                 progress: 0.0,
-                suspended: false,
                 active: true,
             });
             self.broke = None;
@@ -249,9 +244,6 @@ impl Interactor {
             Some(hit) => {
                 let pos = block_pos(hit);
                 match self.digging {
-                    // Once a dig was suspended by looking at air, clicks do not restart it
-                    // (`retarget_air_abort`); the release abort is what ends it.
-                    Some(dig) if dig.suspended => {}
                     // A repeated click on the same in-progress block swings but does not
                     // restart its progress (`jump_click_hand_dirt` tick 1).
                     Some(dig) if dig.active && dig.pos == pos && !self.other_tool => {
@@ -290,16 +282,8 @@ impl Interactor {
         out: &mut Vec<InteractionPacket>,
     ) {
         let Some(hit) = hit else {
-            // Looking at air freezes the current dig without aborting it. The abort is sent
-            // only when the attack key is released (`retarget_air_abort`).
-            if let Some(dig) = &mut self.digging {
-                dig.suspended = true;
-            }
             return;
         };
-        if self.digging.is_some_and(|dig| dig.suspended) {
-            return;
-        }
         // The delay counts down only while a block is under the crosshair. The hand keeps
         // swinging on those ticks (`finish_delay_hand_dirt`), but not over air
         // (`tool_shovel_dirt`).
@@ -319,7 +303,6 @@ impl Interactor {
                     pos,
                     face: hit.face,
                     progress: 0.0,
-                    suspended: false,
                     active: false,
                 });
             }
@@ -401,9 +384,9 @@ impl Interactor {
         self.other_tool = other;
     }
 
-    /// An entity came between the crosshair and the block. The dig is aborted, but a key that
-    /// stays down goes on with the same block once the entity is gone, without starting it again
-    /// (`dig_through`).
+    /// The crosshair left the block for an entity or for air. The dig is aborted, but a key that
+    /// stays down goes on with the same block once the crosshair is back, without starting it again
+    /// (`dig_through`, `air_held_dirt`).
     pub fn interrupt(&mut self) -> Option<InteractionPacket> {
         self.digging.filter(|dig| dig.active)?;
         self.abort(Direction::Down)
@@ -656,16 +639,17 @@ mod tests {
     }
 
     #[test]
-    fn looking_at_air_suspends_the_dig_until_release() {
+    fn an_interrupted_dig_goes_on_without_a_new_start() {
         let mut interactor = Interactor::new();
         let target = hit(1, -61, 1, Direction::Up);
         press_packets(&mut interactor, None, Some(&target), false, false, 0.1);
-        assert!(continue_packets(&mut interactor, None, false, 0.0).is_empty());
-        assert_eq!(interactor.digging(), Some(BlockPos { x: 1, y: -61, z: 1 }));
-        assert!(continue_packets(&mut interactor, Some(&target), false, 0.1).is_empty());
-        let packets = interactor.release_attack();
+        let packets: Vec<_> = interactor.interrupt().into_iter().collect();
         assert_eq!(statuses(&packets), [ACTION_CANCEL_DESTROY]);
         assert_eq!(interactor.digging(), None);
+        assert_eq!(interactor.interrupt(), None);
+        let packets = continue_packets(&mut interactor, Some(&target), false, 0.1);
+        assert!(matches!(packets[..], [InteractionPacket::Swing(_)]));
+        assert!(interactor.release_attack().is_empty());
     }
 
     #[test]

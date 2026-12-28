@@ -3414,28 +3414,27 @@ impl LocalPlayer {
         if self.miss_delay > 0 || self.item_user.is_using() {
             return;
         }
-        // Over air an adventurer's dig ends too, unlike one in survival (`walk_match`).
         let kept_out = match self.game_mode {
             GAME_MODE_SPECTATOR => true,
             GAME_MODE_ADVENTURE => {
-                aim.entity.is_none() && aim.block.is_none_or(|hit| !self.may_break(world, hit.pos))
+                aim.entity.is_none() && aim.block.is_some_and(|hit| !self.may_break(world, hit.pos))
             }
             _ => false,
         };
         if kept_out && !self.goes_on_digging(aim, out) {
             return;
         }
-        if aim.entity.is_some() || aim.covered {
+        // A click at air holds the key back for ten ticks, a dig that runs ends after them
+        // (`far_sky_nothing`), without the click at once (`air_held`).
+        let hit = aim.block;
+        if aim.entity.is_some() || aim.covered || hit.is_none() {
             if let Some(packet) = self.interactor.interrupt() {
                 self.interactor.reset_attack();
                 out.push(Outgoing::Interact(packet));
             }
             return;
         }
-        let hit = aim.block;
-        if hit.is_some() {
-            self.send_selected_before(out.len(), out);
-        }
+        self.send_selected_before(out.len(), out);
         let speed = self.dig_speed(world, hit.as_ref());
         self.check_dig_tool();
         self.interactor.continue_attack(
@@ -7401,6 +7400,7 @@ mod tests {
         assert!(!local.apply_event(&PlayEvent::GameEvent(rain), &mut Vec::new()));
     }
 
+    /// A click at air during a dig: the held key does nothing for ten ticks, so the dig stays.
     fn suspended_dig() -> LocalPlayer {
         let mut local = looking_down();
         let mut out = Vec::new();
@@ -7412,6 +7412,7 @@ mod tests {
             pitch: 0.0,
             relative_pitch: false,
         });
+        local.press(Key::Attack);
         local.advance(0.05, Input::default(), &world(), &mut out);
         assert!(local.dig_progress().is_some());
         local
