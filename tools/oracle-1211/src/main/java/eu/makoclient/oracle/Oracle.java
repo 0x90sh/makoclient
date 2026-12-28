@@ -1955,6 +1955,19 @@ public final class Oracle {
 					menu.containerId, menu.incrementStateId(), all, menu.getCarried().copy()));
 			return;
 		}
+		if (send.kind.equals("next_window")) {
+			// Servers turn the pages of a menu this way: another window without closing the first one.
+			int id = menu.containerId + 1;
+			List<ItemStack> all = new ArrayList<>(java.util.Collections.nCopies(3 * 9 + 36, ItemStack.EMPTY));
+			for (Scenario.Stack spec : send.items) {
+				all.set(spec.slot, stack(spec, access));
+			}
+			player.connection.send(new net.minecraft.network.protocol.game.ClientboundOpenScreenPacket(
+					id, chestType(3), Component.literal("Next")));
+			player.connection.send(new net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket(
+					id, 0, all, ItemStack.EMPTY));
+			return;
+		}
 		for (Scenario.Stack spec : send.items) {
 			ItemStack stack = stack(spec, access);
 			player.connection.send(switch (send.kind) {
