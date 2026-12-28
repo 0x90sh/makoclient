@@ -3887,7 +3887,9 @@ impl EntitiesV774Client {
         if humanoid {
             self.draw_stuck(entity, model, camera.eye_offset(), brightness, mesh);
         }
-        if !entity.is_invisible() {
+        // The shadow of a slime on the ground lies under it, and the skin hides what is behind it.
+        let hides_shadow = model.name == "minecraft:slime" && entity.on_ground;
+        if !entity.is_invisible() && !hides_shadow {
             let shadow = Shadow {
                 feet: absolute,
                 radius: shadow_radius(name, baby, slime_size) * self.attribute_scale(entity),
