@@ -7094,6 +7094,12 @@ fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
             if let Some(colour) = nbt_number(line, "Color:") {
                 out.push(entry(18, EntityDataValue::Byte(colour as i8)));
             }
+            if let Some(side) = nbt_number(line, "AttachFace:") {
+                out.push(entry(16, EntityDataValue::Direction(side)));
+            }
+            if let Some(open) = nbt_number(line, "Peek:") {
+                out.push(entry(17, EntityDataValue::Byte(open as i8)));
+            }
         }
         "minecraft:axolotl" | "minecraft:tropical_fish" => {
             if let Some(v) = nbt_number(line, "Variant:") {

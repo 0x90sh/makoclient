@@ -383,6 +383,9 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
                 Some(V::Byte(colour @ 0..=15)) => *colour as u8,
                 _ => 16,
             };
+            if let Some(V::Direction(side @ 0..=5)) = meta(16) {
+                look.side = *side as u8;
+            }
         }
         "mooshroom" => look.variant = u8::from(int(17).unwrap_or(0) != 0),
         "panda" => {
@@ -525,6 +528,7 @@ impl EntitiesV774Client {
             let item = entity.equipment.get(&super::dropped::MAIN_HAND);
             look.holds = f32::from(u8::from(item.is_some_and(|stack| !stack.is_empty())));
         }
+        look.lid = mood.lid;
         look.paddle = self.pictures as f32 * 0.937;
         (look.lie, look.lie_tail, look.relax) = (mood.lie, mood.lie_tail, mood.relax);
         if name == "minecraft:sheep" && super::plain_name(entity) == Some(RAINBOW) {
