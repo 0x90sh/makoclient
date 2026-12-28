@@ -4092,6 +4092,11 @@ impl Game {
         }
         match event {
             PlayEvent::Joined(login) => {
+                // What the player had not answered by now is not asked any more. The end of the
+                // configuration leaves it open (`config_gap`, oracle run 52337857893).
+                self.consent = None;
+                self.waiting = None;
+                self.server_screens.close();
                 self.way_back.arrived();
                 self.hud.locator.clear();
                 self.world.inventory.new_player();
@@ -4226,10 +4231,6 @@ impl Game {
                 self.mod_hud.leave_server();
                 self.restyle();
                 self.server_packs.enter_play();
-                // What the player had not answered by now is not asked any more.
-                self.consent = None;
-                self.waiting = None;
-                self.server_screens.close();
             }
             PlayEvent::PongResponse(sent) => {
                 let millis = crate::v774_player::clock_millis().saturating_sub(sent);
@@ -11912,6 +11913,14 @@ impl ApplicationHandler for Game {
                     return;
                 }
                 if self.waits_alone() {
+                    let (size, _) = self.gui_geometry();
+                    let shift = self.shift;
+                    if pressed
+                        && let Some(waiting) = &mut self.waiting
+                        && let Some(answer) = waiting.key(code, shift, size)
+                    {
+                        self.waiting_answer(answer);
+                    }
                     return;
                 }
                 if self.consent.is_some() || self.pack_screen.is_some() {

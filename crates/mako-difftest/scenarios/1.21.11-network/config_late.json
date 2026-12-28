@@ -1,0 +1,327 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "late_accept",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Be nice to each other.",
+    "quiet": 2.0
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "press": "Acknowledge",
+    "after": 50,
+    "shot": "late_accept"
+   },
+   {
+    "screen": "Screen",
+    "after": 30,
+    "shot": "late_accept_after"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ],
+  "join_after": 5
+ },
+ {
+  "name": "late_refuse",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Be nice to each other.",
+    "quiet": 2.0
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "press": "Disconnect",
+    "after": 50,
+    "shot": "late_refuse"
+   },
+   {
+    "screen": "Screen",
+    "after": 30,
+    "shot": "late_refuse_after"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ],
+  "join_after": 5
+ },
+ {
+  "name": "late_pack_yes",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "pack",
+    "hash": "good",
+    "prompt": "Use the pack?",
+    "quiet": 2.0
+   }
+  ],
+  "answers": [
+   {
+    "screen": "Confirm",
+    "press": 0,
+    "after": 50,
+    "shot": "late_pack_yes"
+   },
+   {
+    "screen": "Screen",
+    "after": 30,
+    "shot": "late_pack_yes_after"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ],
+  "join_after": 5
+ },
+ {
+  "name": "late_pack_no",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "pack",
+    "hash": "good",
+    "prompt": "Use the pack?",
+    "quiet": 2.0
+   }
+  ],
+  "answers": [
+   {
+    "screen": "Confirm",
+    "press": 1,
+    "after": 50,
+    "shot": "late_pack_no"
+   },
+   {
+    "screen": "Screen",
+    "after": 30,
+    "shot": "late_pack_no_after"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ],
+  "join_after": 5
+ },
+ {
+  "name": "late_dialog",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Before you join",
+     "body": {
+      "type": "minecraft:plain_message",
+      "contents": "Fixture text"
+     },
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:dynamic/custom",
+       "id": "fixture:go"
+      }
+     }
+    },
+    "quiet": 2.0
+   }
+  ],
+  "answers": [
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 50,
+    "shot": "late_dialog"
+   },
+   {
+    "screen": "Screen",
+    "after": 30,
+    "shot": "late_dialog_after"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ],
+  "join_after": 5
+ }
+]
