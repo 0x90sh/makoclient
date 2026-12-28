@@ -688,6 +688,9 @@ pub fn shadow_texture() -> Vec<u8> {
 /// The longest radius a display's shadow is drawn with (Minecraft Wiki, "Display").
 const MAX_SHADOW_RADIUS: f32 = 32.0;
 const MAX_SHADOW_DEPTH: i32 = 16;
+/// The most blocks looked at for one shadow. Only a display's can come near it: one over 15 blocks wide
+/// to each side reaches less far down.
+const MAX_SHADOW_BLOCKS: usize = 16_384;
 
 /// What casts a round shadow: a disk of `radius` blocks around the feet at `feet`, `strength`
 /// 1 for every entity but a display.
@@ -724,11 +727,18 @@ struct Ground<'a> {
 
 impl Ground<'_> {
     /// How much of a shadow the light over the block at `pos` leaves.
-    fn light(&self, world: &World, [x, y, z]: [i32; 3]) -> f32 {
-        let sky = world.sky_light(x, y, z).unwrap_or(15);
-        let block = world.block_light(x, y, z).unwrap_or(0);
+    fn light(&self, world: &World, pos: [i32; 3]) -> f32 {
+        let [sky, block] = light_in(world, pos);
         shadow_light(sky.saturating_sub(self.lost).max(block))
     }
+}
+
+/// The light of the sky and of blocks in a cell.
+fn light_in(world: &World, [x, y, z]: [i32; 3]) -> [u8; 2] {
+    [
+        world.sky_light(x, y, z).unwrap_or(15),
+        world.block_light(x, y, z).unwrap_or(0),
+    ]
 }
 
 /// The part of a shadow that light of `level` leaves: the brightness curve of the Minecraft Wiki
@@ -762,25 +772,25 @@ fn full_block(
 
 /// Draws `shadow` block by block: in every column under its disk, the part of the disk over the top of
 /// every full block at or under the feet, so that one behind glass shows too, each in the light over that
-/// block. With no blocks to look at, the ground is flat at the feet.
+/// block. With no blocks to look at, the ground is flat at the feet. Returns how many blocks it looked at.
 fn push_shadow(
     shadow: Shadow,
     camera: &Camera,
     ground: &Ground<'_>,
     boxes: &mut Vec<mako_physics_v774::Aabb>,
     mesh: &mut EntityMeshV774,
-) {
+) -> usize {
     let Shadow {
         feet,
         radius,
         strength,
     } = shadow;
     if radius <= 0.0 {
-        return;
+        return 0;
     }
     let weight = shadow_weight(strength, (feet - camera.eye()).length_squared() as f32);
     if weight <= 0.0 {
-        return;
+        return 0;
     }
     let radius = f64::from(radius.min(MAX_SHADOW_RADIUS));
     let origin = camera.render_origin().as_dvec3();
@@ -819,24 +829,36 @@ fn push_shadow(
     };
     let Some(blocks) = ground.blocks else {
         part([x0, x1], [z0, z1], feet.y, 1.0);
-        return;
+        return 0;
     };
-    let depth = ((2.0 * weight).ceil() as i32).min(MAX_SHADOW_DEPTH);
+    let across = |from: f64, to: f64| from.floor() as i32..to.ceil() as i32;
+    let columns = across(x0, x1).len() * across(z0, z1).len();
+    let depth = ((2.0 * weight).ceil() as i32)
+        .min(MAX_SHADOW_DEPTH)
+        .min((MAX_SHADOW_BLOCKS / columns.max(1)) as i32 - 1);
     let top = (feet.y + 1e-3).floor() as i32 - 1;
-    for bx in x0.floor() as i32..x1.ceil() as i32 {
-        for bz in z0.floor() as i32..z1.ceil() as i32 {
+    let mut looked_at = 0;
+    for bx in across(x0, x1) {
+        for bz in across(z0, z1) {
             for under in (top - depth..=top).rev() {
-                if full_block(blocks, [bx, under, bz], boxes) {
-                    part(
-                        [x0.max(f64::from(bx)), x1.min(f64::from(bx + 1))],
-                        [z0.max(f64::from(bz)), z1.min(f64::from(bz + 1))],
-                        f64::from(under + 1),
-                        ground.light(blocks.world, [bx, under + 1, bz]),
-                    );
+                looked_at += 1;
+                if !full_block(blocks, [bx, under, bz], boxes) {
+                    continue;
+                }
+                part(
+                    [x0.max(f64::from(bx)), x1.min(f64::from(bx + 1))],
+                    [z0.max(f64::from(bz)), z1.min(f64::from(bz + 1))],
+                    f64::from(under + 1),
+                    ground.light(blocks.world, [bx, under + 1, bz]),
+                );
+                // No light gets into this block: the ground under it is hidden or too dark.
+                if light_in(blocks.world, [bx, under, bz]) == [0, 0] {
+                    break;
                 }
             }
         }
     }
+    looked_at
 }
 
 /// How far a shadow reaches from the feet, in blocks.
@@ -4089,6 +4111,89 @@ mod tests {
         assert!(shadow_weight(1.0, 256.0) <= 0.0);
     }
 
+    /// Ground of `block` up to y 3 under seven by seven chunks, dark inside when no light gets into it.
+    fn shadow_ground(block: u16, dark: bool) -> (World, mako_world_v774::BlockRegistry) {
+        use mako_world_v774::{Column, LightSection, Section};
+        let report = br#"{"minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:stone": {"states": [{"id": 1, "default": true}]},
+            "minecraft:barrier": {"states": [{"id": 2, "default": true}]},
+            "minecraft:glass": {"states": [{"id": 3, "default": true}]}}"#;
+        let registry = mako_world_v774::BlockRegistry::from_blocks_report(report).unwrap();
+        let dimension = mako_world_v774::Dimension::OVERWORLD;
+        let mut world = World::new(dimension);
+        let (surface, layer) = dimension.light_section_index(3).unwrap();
+        let mut bytes = [0xff; 2048];
+        bytes[..(layer + 1) * 128].fill(0);
+        let sky: Vec<LightSection> = (0..dimension.sections() + 2)
+            .map(|section| match section.cmp(&surface) {
+                std::cmp::Ordering::Less if dark => LightSection::Uniform(0),
+                std::cmp::Ordering::Equal if dark => LightSection::from_bytes(&bytes).unwrap(),
+                _ => LightSection::Uniform(15),
+            })
+            .collect();
+        for x in -3..=3 {
+            for z in -3..=3 {
+                world.insert_column(
+                    x,
+                    z,
+                    Column {
+                        sections: vec![Section::Uniform(0); dimension.sections()],
+                        biomes: Vec::new(),
+                        sky_light: sky.clone(),
+                        block_light: vec![LightSection::Uniform(0); dimension.sections() + 2],
+                        block_entities: Default::default(),
+                    },
+                );
+            }
+        }
+        for x in -48..64 {
+            for z in -48..64 {
+                for y in -16..=3 {
+                    world.set_block(x, y, z, block.into());
+                }
+            }
+        }
+        (world, registry)
+    }
+
+    /// How many blocks a shadow at `feet` looks at, and how many parts it has.
+    fn shadow_cost(block: u16, dark: bool, shadow: Shadow) -> (usize, usize) {
+        let (world, registry) = shadow_ground(block, dark);
+        let table = mako_physics_v774::BlockPhysicsTable::new(&registry);
+        let ground = Ground {
+            blocks: Some(
+                &mako_physics_v774::WorldCollider::new(&world, &registry).with_table(&table),
+            ),
+            lost: 0,
+        };
+        let camera = Camera::new(Vec3::new(8.0, 9.0, 8.0), 0.0, 0.0);
+        let mut mesh = EntityMeshV774::default();
+        let looked_at = push_shadow(shadow, &camera, &ground, &mut Vec::new(), &mut mesh);
+        (looked_at, mesh.quad_count())
+    }
+
+    /// The largest shadow a server can ask for, on stone, on glass all the way down and in the air.
+    #[test]
+    fn a_shadow_looks_at_few_blocks() {
+        let widest = |height: f64| Shadow {
+            feet: DVec3::new(8.5, 4.0 + height, 8.5),
+            radius: f32::MAX,
+            strength: f32::MAX,
+        };
+        let columns = 65 * 65;
+        assert_eq!(shadow_cost(1, true, widest(0.0)), (columns, columns));
+        assert!(shadow_cost(3, false, widest(0.0)).0 <= MAX_SHADOW_BLOCKS);
+        assert!(shadow_cost(1, true, widest(30.0)).0 <= MAX_SHADOW_BLOCKS);
+        // A mob's reaches the floor from a jump, and stops there.
+        let mob = |height: f64| Shadow {
+            feet: DVec3::new(8.5, 4.0 + height, 8.5),
+            radius: 0.5,
+            strength: 1.0,
+        };
+        assert_eq!(shadow_cost(1, true, mob(0.0)), (1, 1));
+        assert_eq!(shadow_cost(1, true, mob(1.2)), (2, 1));
+    }
+
     /// Over a floor of stone: a barrier lets the shadow fall through, glass takes one and lets another
     /// through (`1.21.11-shots-shadow/shadow_blocks`, oracle run 52188320839).
     #[test]
@@ -4139,16 +4244,8 @@ mod tests {
     #[test]
     #[ignore = "a measurement, run with --release --ignored --nocapture"]
     fn time_the_shadows_of_200_mobs() {
-        let report = br#"{"minecraft:air": {"states": [{"id": 0, "default": true}]},
-            "minecraft:stone": {"states": [{"id": 1, "default": true}]}}"#;
-        let registry = mako_world_v774::BlockRegistry::from_blocks_report(report).unwrap();
+        let (world, registry) = shadow_ground(1, true);
         let table = mako_physics_v774::BlockPhysicsTable::new(&registry);
-        let mut world = mako_world_v774::World::new(mako_world_v774::Dimension::OVERWORLD);
-        for x in 0..48 {
-            for z in 0..48 {
-                world.set_block(x, 3, z, 1);
-            }
-        }
         let blocks = mako_physics_v774::WorldCollider::new(&world, &registry).with_table(&table);
         let camera = Camera::new(Vec3::new(8.0, 6.0, 8.0), 0.0, 0.0);
         let mut boxes = Vec::new();
@@ -4171,6 +4268,22 @@ mod tests {
             }
         }
         println!("200 shadows: {:?} a frame", start.elapsed() / 1000);
+        assert_eq!(mesh.quad_count(), 200);
+        let start = std::time::Instant::now();
+        for _ in 0..100 {
+            mesh.clear();
+            let widest = Shadow {
+                feet: DVec3::new(8.5, 4.0, 8.5),
+                radius: 32.0,
+                strength: 100.0,
+            };
+            let ground = Ground {
+                blocks: Some(&blocks),
+                lost: 0,
+            };
+            push_shadow(widest, &camera, &ground, &mut boxes, &mut mesh);
+        }
+        println!("the widest of a display: {:?}", start.elapsed() / 100);
     }
 
     #[test]
