@@ -1,0 +1,29 @@
+{
+ "name": "order_ab",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["forceload add 0 176 15 200", "summon minecraft:zombie 0.5 4 0.9 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:[\"a\"]}", "summon minecraft:zombie 0.7 4 1.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:[\"b\"]}", "summon minecraft:zombie 0.4 4 1.2 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:[\"c\"]}", "summon minecraft:zombie 0.8 4 0.7 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:[\"d\"]}"]},
+  {"tick": 6, "commands": ["tp @e[tag=a] 0.5 4 190", "tp @e[tag=b] 0.5 4 190"]},
+  {"tick": 30, "commands": ["tp @e[tag=a] 0.5 4 0.9", "tp @e[tag=b] 0.7 4 1.0", "tp @p 0.5 4 0.5"]},
+  {"tick": 34, "commands": ["tp @p 0.5 4 0.5"]},
+  {"tick": 37, "commands": ["tp @p 0.5 4 0.5"]},
+  {"tick": 40, "commands": ["tp @p 0.5 4 0.5"]},
+  {"tick": 43, "commands": ["tp @p 0.5 4 0.5"]},
+  {"tick": 46, "commands": ["tp @p 0.5 4 0.5"]},
+  {"tick": 49, "commands": ["tp @p 0.5 4 0.5"]}
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]", "fill -8 4 -8 8 12 40 minecraft:air"],
+ "steps": [
+  {"ticks": 60, "keys": ""}
+ ]
+}

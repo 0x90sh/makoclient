@@ -1,0 +1,712 @@
+{
+ "version": "1.21.11",
+ "scenarios": [
+  {
+   "name": "normal",
+   "connections": [
+    {
+     "port": 25599,
+     "events": [
+      {
+       "ms": 207,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "8606093132372e302e302e3163ff01"
+      },
+      {
+       "ms": 209,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": ""
+      },
+      {
+       "ms": 209,
+       "state": "login",
+       "dir": "out",
+       "kind": "status"
+      },
+      {
+       "ms": 225,
+       "state": "login",
+       "dir": "in",
+       "id": 1,
+       "hex": "0000000000002a3e"
+      },
+      {
+       "ms": 225,
+       "state": "login",
+       "dir": "out",
+       "kind": "pong"
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "127.0.0.1",
+      "port": 25599,
+      "intent": 1
+     },
+     "closed_by_client": true
+    }
+   ]
+  },
+  {
+   "name": "by_name",
+   "connections": [
+    {
+     "port": 25599,
+     "events": [
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "8606096c6f63616c686f737463ff01"
+      },
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": ""
+      },
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "out",
+       "kind": "status"
+      },
+      {
+       "ms": 4,
+       "state": "login",
+       "dir": "in",
+       "id": 1,
+       "hex": "0000000000005317"
+      },
+      {
+       "ms": 4,
+       "state": "login",
+       "dir": "out",
+       "kind": "pong"
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "localhost",
+      "port": 25599,
+      "intent": 1
+     },
+     "closed_by_client": true
+    }
+   ]
+  },
+  {
+   "name": "no_pong",
+   "connections": [
+    {
+     "port": 25599,
+     "events": [
+      {
+       "ms": 1,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "8606093132372e302e302e3163ff01"
+      },
+      {
+       "ms": 1,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": ""
+      },
+      {
+       "ms": 1,
+       "state": "login",
+       "dir": "out",
+       "kind": "status"
+      },
+      {
+       "ms": 4,
+       "state": "login",
+       "dir": "in",
+       "id": 1,
+       "hex": "0000000000007e49"
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "127.0.0.1",
+      "port": 25599,
+      "intent": 1
+     }
+    }
+   ]
+  },
+  {
+   "name": "wrong_pong",
+   "connections": [
+    {
+     "port": 25599,
+     "events": [
+      {
+       "ms": 1,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "8606093132372e302e302e3163ff01"
+      },
+      {
+       "ms": 2,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": ""
+      },
+      {
+       "ms": 2,
+       "state": "login",
+       "dir": "out",
+       "kind": "status"
+      },
+      {
+       "ms": 3,
+       "state": "login",
+       "dir": "in",
+       "id": 1,
+       "hex": "0000000000011af7"
+      },
+      {
+       "ms": 3,
+       "state": "login",
+       "dir": "out",
+       "kind": "pong"
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "127.0.0.1",
+      "port": 25599,
+      "intent": 1
+     },
+     "closed_by_client": true
+    }
+   ]
+  },
+  {
+   "name": "no_version",
+   "connections": [
+    {
+     "port": 25599,
+     "events": [
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "8606093132372e302e302e3163ff01"
+      },
+      {
+       "ms": 1,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": ""
+      },
+      {
+       "ms": 1,
+       "state": "login",
+       "dir": "out",
+       "kind": "status"
+      },
+      {
+       "ms": 2,
+       "state": "login",
+       "dir": "in",
+       "id": 1,
+       "hex": "0000000000014637"
+      },
+      {
+       "ms": 2,
+       "state": "login",
+       "dir": "out",
+       "kind": "pong"
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "127.0.0.1",
+      "port": 25599,
+      "intent": 1
+     },
+     "closed_by_client": true
+    }
+   ]
+  },
+  {
+   "name": "no_players",
+   "connections": [
+    {
+     "port": 25599,
+     "events": [
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "8606093132372e302e302e3163ff01"
+      },
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": ""
+      },
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "out",
+       "kind": "status"
+      },
+      {
+       "ms": 2,
+       "state": "login",
+       "dir": "in",
+       "id": 1,
+       "hex": "00000000000171c1"
+      },
+      {
+       "ms": 2,
+       "state": "login",
+       "dir": "out",
+       "kind": "pong"
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "127.0.0.1",
+      "port": 25599,
+      "intent": 1
+     },
+     "closed_by_client": true
+    }
+   ]
+  },
+  {
+   "name": "no_description",
+   "connections": [
+    {
+     "port": 25599,
+     "events": [
+      {
+       "ms": 63,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "8606093132372e302e302e3163ff01"
+      },
+      {
+       "ms": 63,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": ""
+      },
+      {
+       "ms": 63,
+       "state": "login",
+       "dir": "out",
+       "kind": "status"
+      },
+      {
+       "ms": 68,
+       "state": "login",
+       "dir": "in",
+       "id": 1,
+       "hex": "0000000000019d4f"
+      },
+      {
+       "ms": 68,
+       "state": "login",
+       "dir": "out",
+       "kind": "pong"
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "127.0.0.1",
+      "port": 25599,
+      "intent": 1
+     },
+     "closed_by_client": true
+    }
+   ]
+  },
+  {
+   "name": "odd_sample",
+   "connections": [
+    {
+     "port": 25599,
+     "events": [
+      {
+       "ms": 34,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "8606093132372e302e302e3163ff01"
+      },
+      {
+       "ms": 34,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": ""
+      },
+      {
+       "ms": 34,
+       "state": "login",
+       "dir": "out",
+       "kind": "status"
+      },
+      {
+       "ms": 39,
+       "state": "login",
+       "dir": "in",
+       "id": 1,
+       "hex": "000000000001c898"
+      },
+      {
+       "ms": 39,
+       "state": "login",
+       "dir": "out",
+       "kind": "pong"
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "127.0.0.1",
+      "port": 25599,
+      "intent": 1
+     },
+     "closed_by_client": true
+    }
+   ]
+  },
+  {
+   "name": "text_numbers",
+   "connections": [
+    {
+     "port": 25599,
+     "events": [
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "8606093132372e302e302e3163ff01"
+      },
+      {
+       "ms": 1,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": ""
+      },
+      {
+       "ms": 1,
+       "state": "login",
+       "dir": "out",
+       "kind": "status"
+      },
+      {
+       "ms": 5,
+       "state": "login",
+       "dir": "in",
+       "id": 1,
+       "hex": "000000000001f3c3"
+      },
+      {
+       "ms": 5,
+       "state": "login",
+       "dir": "out",
+       "kind": "pong"
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "127.0.0.1",
+      "port": 25599,
+      "intent": 1
+     },
+     "closed_by_client": true
+    }
+   ]
+  },
+  {
+   "name": "bad_favicon",
+   "connections": [
+    {
+     "port": 25599,
+     "events": [
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "8606093132372e302e302e3163ff01"
+      },
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": ""
+      },
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "out",
+       "kind": "status"
+      },
+      {
+       "ms": 6,
+       "state": "login",
+       "dir": "in",
+       "id": 1,
+       "hex": "0000000000021f17"
+      },
+      {
+       "ms": 6,
+       "state": "login",
+       "dir": "out",
+       "kind": "pong"
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "127.0.0.1",
+      "port": 25599,
+      "intent": 1
+     },
+     "closed_by_client": true
+    }
+   ]
+  },
+  {
+   "name": "empty_object",
+   "connections": [
+    {
+     "port": 25599,
+     "events": [
+      {
+       "ms": 3,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "8606093132372e302e302e3163ff01"
+      },
+      {
+       "ms": 3,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": ""
+      },
+      {
+       "ms": 3,
+       "state": "login",
+       "dir": "out",
+       "kind": "status"
+      },
+      {
+       "ms": 4,
+       "state": "login",
+       "dir": "in",
+       "id": 1,
+       "hex": "0000000000024a62"
+      },
+      {
+       "ms": 4,
+       "state": "login",
+       "dir": "out",
+       "kind": "pong"
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "127.0.0.1",
+      "port": 25599,
+      "intent": 1
+     },
+     "closed_by_client": true
+    }
+   ]
+  },
+  {
+   "name": "not_json",
+   "connections": [
+    {
+     "port": 25599,
+     "events": [
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "8606093132372e302e302e3163ff01"
+      },
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": ""
+      },
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "out",
+       "kind": "status"
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "127.0.0.1",
+      "port": 25599,
+      "intent": 1
+     },
+     "closed_by_client": true
+    },
+    {
+     "port": 25599,
+     "events": [],
+     "legacy": "fe01fa000b004d0043007c00500069006e00670048006f0073007400197f0009003100320037002e0030002e0030002e0031000063ff"
+    }
+   ]
+  },
+  {
+   "name": "closes",
+   "connections": [
+    {
+     "port": 25599,
+     "events": [
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "8606093132372e302e302e3163ff01"
+      },
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": ""
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "127.0.0.1",
+      "port": 25599,
+      "intent": 1
+     },
+     "closed_by_server": true
+    },
+    {
+     "port": 25599,
+     "events": [],
+     "legacy": "fe01fa000b004d0043007c00500069006e00670048006f0073007400197f0009003100320037002e0030002e0030002e0031000063ff"
+    }
+   ]
+  },
+  {
+   "name": "closes_without_legacy",
+   "connections": [
+    {
+     "port": 25599,
+     "events": [
+      {
+       "ms": 2,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "8606093132372e302e302e3163ff01"
+      },
+      {
+       "ms": 3,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": ""
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "127.0.0.1",
+      "port": 25599,
+      "intent": 1
+     },
+     "closed_by_server": true
+    },
+    {
+     "port": 25599,
+     "events": [],
+     "legacy": "fe01fa000b004d0043007c00500069006e00670048006f0073007400197f0009003100320037002e0030002e0030002e0031000063ff"
+    }
+   ]
+  },
+  {
+   "name": "other_version",
+   "connections": [
+    {
+     "port": 25599,
+     "events": [
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "8606093132372e302e302e3163ff01"
+      },
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": ""
+      },
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "out",
+       "kind": "status"
+      },
+      {
+       "ms": 2,
+       "state": "login",
+       "dir": "in",
+       "id": 1,
+       "hex": "000000000002f7ec"
+      },
+      {
+       "ms": 2,
+       "state": "login",
+       "dir": "out",
+       "kind": "pong"
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "127.0.0.1",
+      "port": 25599,
+      "intent": 1
+     },
+     "closed_by_client": true
+    }
+   ]
+  }
+ ]
+}

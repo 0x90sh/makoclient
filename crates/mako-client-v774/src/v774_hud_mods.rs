@@ -220,6 +220,8 @@ pub struct ModHud {
     use_held: bool,
     potions: Vec<PotionLine>,
     modern: ModernItems,
+    /// The preview's samples still wait for an icon.
+    sample_pending: bool,
     doll: bool,
     packs: Vec<String>,
 }
@@ -255,6 +257,7 @@ impl ModHud {
             use_held: false,
             potions: Vec::new(),
             modern: ModernItems::default(),
+            sample_pending: false,
             packs: Vec::new(),
         }
     }
@@ -418,10 +421,20 @@ impl ModHud {
     ) {
         let counted = modern_counter_item(&self.mods.config);
         if preview {
-            let sample = self
-                .modern
-                .sample
-                .get_or_insert_with(|| Box::new(sample_items(&mut *resolve)));
+            if self.sample_pending {
+                self.modern.sample = None;
+            }
+            let pending = &mut self.sample_pending;
+            let sample = self.modern.sample.get_or_insert_with(|| {
+                let mut missing = false;
+                let items = sample_items(&mut |name: &str| {
+                    let slot = resolve.icon(name);
+                    missing |= slot.is_none();
+                    slot
+                });
+                *pending = missing;
+                Box::new(items)
+            });
             sample.counter.icon = resolve.icon(counted);
         }
         let wanted = [

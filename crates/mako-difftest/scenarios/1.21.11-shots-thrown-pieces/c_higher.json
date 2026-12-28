@@ -1,0 +1,118 @@
+{
+ "name": "c_higher",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_draws": true,
+ "start": {
+  "x": 0.5,
+  "y": 24.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -6
+   ],
+   "to": [
+    14,
+    3,
+    30
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    0,
+    4,
+    0
+   ],
+   "to": [
+    0,
+    23,
+    0
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 12,
+   "keys": "",
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "pitch": 0.0
+  },
+  {
+   "ticks": 70,
+   "keys": "",
+   "pitch": 0.0
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 30.0,
+   "screenshot": "v0"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 40.0,
+   "screenshot": "v1"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 50.0,
+   "screenshot": "v2"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": -12.0,
+   "pitch": 45.0,
+   "screenshot": "v3"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "yaw": 12.0,
+   "pitch": 40.0,
+   "screenshot": "v4"
+  }
+ ],
+ "loose": true,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:fishing_rod",
+   "count": 1
+  }
+ ],
+ "remote_motion": true,
+ "window": [
+  1920,
+  1080
+ ],
+ "fov": 30
+}

@@ -78,6 +78,10 @@ pub struct MenuReply {
 pub trait ModMenuHost {
     fn is_open(&self) -> bool;
 
+    /// The server at `address` was joined: switches to the profile picked for it and gives that
+    /// profile's name.
+    fn server_joined(&mut self, address: &str, mods: &mut Mods) -> Option<String>;
+
     /// A menu page is up: the HUD behind it shows sample values. `false` in the HUD editor,
     /// which draws the widgets itself.
     fn shows_hud(&self) -> bool;
@@ -105,7 +109,8 @@ pub trait ModMenuHost {
     /// The menu is drawn over this part of the HUD.
     fn covers(&self, rect: Rect) -> bool;
 
-    /// The shot harness opens a page by name: `editor`, `mods` or a mod's id.
+    /// The shot harness opens a page by name: `editor`, `mods`, `settings`,
+    /// `settings_hud` or a mod's id.
     fn show(&mut self, page: &str);
 }
 
@@ -130,8 +135,15 @@ pub fn host() -> Option<Box<dyn ModMenuHost>> {
     HOST.get().map(|make| make())
 }
 
-/// The mods 1.21.11 has: its HUD widgets and the other mods its drawing reads.
+/// The mods 1.21.11 has: its HUD widgets and the other mods its drawing reads. Shaders are listed although they
+/// do not run in 1.21.11, so that their page can say so instead of the mod being missing.
 pub fn has(id: &str) -> bool {
     crate::v774_hud_mods::supported(id)
-        || [mako_mods::ZOOM, mako_mods::NAMETAG, mako_mods::TAB_LIST].contains(&id)
+        || [
+            mako_mods::ZOOM,
+            mako_mods::NAMETAG,
+            mako_mods::TAB_LIST,
+            mako_mods::SHADERS,
+        ]
+        .contains(&id)
 }

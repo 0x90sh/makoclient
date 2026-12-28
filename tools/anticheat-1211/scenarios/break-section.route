@@ -1,0 +1,29 @@
+# Dig a wall while other blocks of the same chunk section change every other tick, so the server sends the broken block together with them.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /fill 243 67 -88 243 69 -82 cobblestone
+3
+chat /give Bot iron_pickaxe 1
+10
+chat /tp Bot 241.5 67 -84.5 -90 0
+40
+chat /setblock 246 67 -88 observer[facing=east]
+chat /setblock 247 67 -88 observer[facing=west]
+2
+chat /setblock 246 67 -86 observer[facing=east]
+1
+chat /setblock 247 67 -86 observer[facing=west]
+5
+1 slot=0
+40 lhold
+1 pitch=25
+40 lhold
+1 pitch=0
+1 yaw=-60
+40 lhold
+1 yaw=-120
+40 lhold
+chat /fill 246 67 -88 247 67 -86 air
+5

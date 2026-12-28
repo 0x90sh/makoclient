@@ -1,0 +1,103 @@
+{
+ "name": "o8_own_swim",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "frame_times": true,
+ "start": {
+  "x": 0.5,
+  "y": 3,
+  "z": -4.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    1,
+    -8
+   ],
+   "to": [
+    6,
+    1,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    2,
+    -8
+   ],
+   "to": [
+    6,
+    5,
+    30
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -5,
+    2,
+    -7
+   ],
+   "to": [
+    5,
+    5,
+    29
+   ],
+   "state": "minecraft:water[level=0]"
+  }
+ ],
+ "swim": true,
+ "loose": true,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "gamemode creative @p"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "summon minecraft:pig 2.5 3.0 -0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],Tags:[\"p\"],NoGravity:1b}",
+    "summon minecraft:oak_boat -3.5 3.0 -1.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],Tags:[\"q\"],NoGravity:1b}"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "data modify entity @e[tag=p,limit=1] leash.UUID set from entity @p UUID",
+    "data modify entity @e[tag=q,limit=1] leash.UUID set from entity @p UUID"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "WR"
+  },
+  {
+   "ticks": 20,
+   "keys": "WR",
+   "screenshot": "first"
+  },
+  {
+   "ticks": 12,
+   "keys": "WR",
+   "f5": 1,
+   "yaw": 20,
+   "pitch": 15,
+   "screenshot": "back"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

@@ -55,6 +55,8 @@ const MAX_SHOWN_PAGES: usize = 200;
 #[derive(Debug, PartialEq)]
 pub enum BookAction {
     None,
+    /// An arrow turned the page.
+    Turned,
     Close,
     /// Close and send this.
     Edit(EditBook),
@@ -380,10 +382,12 @@ impl BookScreen {
         }
         if self.page > 0 && Self::arrow(size, false).contains(cursor) {
             self.go(self.page - 1);
+            return BookAction::Turned;
         } else if (self.page + 1 < self.count() || self.editing)
             && Self::arrow(size, true).contains(cursor)
         {
             self.next_page();
+            return BookAction::Turned;
         } else if let Some((_, events)) = self.hits.iter().find(|(r, _)| r.contains(cursor))
             && let Some(click) = &events.click
         {
@@ -691,10 +695,10 @@ mod tests {
         draw(&mut book);
         let forward = BookScreen::arrow(SIZE, true);
         let at = (forward.x + 1.0, forward.y + 1.0);
-        book.press(at, SIZE);
+        assert!(matches!(book.press(at, SIZE), BookAction::Turned));
         book.press(at, SIZE);
         assert_eq!(book.page, 2);
-        book.press(at, SIZE);
+        assert!(!matches!(book.press(at, SIZE), BookAction::Turned));
         assert_eq!(book.page, 2, "no page past the last in a written book");
         let back = BookScreen::arrow(SIZE, false);
         book.press((back.x + 1.0, back.y + 1.0), SIZE);

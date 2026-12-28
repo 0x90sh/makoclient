@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 
 use mako_inventory::text_edit::{Clipboard, TextEdit};
 use mako_protocol::Error;
-use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::configuration::Registry;
 use mako_protocol::v774::hud::ChatTypeBound;
 use mako_protocol::v774::hud::clientbound::{
@@ -20,8 +19,10 @@ use mako_protocol::v774::hud::{
 };
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::CommandNode;
+use mako_protocol::v774::screens::serverbound::CustomClickAction;
+use mako_protocol::v774::{PlayEvent, PlaySender};
 use mako_render::{Color, Ui, Weight, rgb, rgba};
-use mako_world_v774::RegistryLookups;
+use mako_world_v774::{BlockRegistry, RegistryLookups};
 use winit::keyboard::KeyCode;
 
 use crate::chat::Span;
@@ -29,11 +30,15 @@ use crate::chat_history::ChatHistory;
 use crate::clipboard::SystemClipboard;
 use crate::font::Format;
 use crate::game_options::{ChatVisibility, GameOptions};
+use crate::keybinds::Action;
 use crate::text_field;
 use crate::titles::ActionLine;
 use crate::v774_chat_events::{ClickEvent, SpanEvents, parse_events, same_events};
+pub use crate::v774_command_line::Doubt;
 use crate::v774_command_line::{CommandLine, Hint, KnownNames};
-use crate::v774_suggest::{CommandTree, Next, SuggestList};
+use crate::v774_offers::{Names, Offers, block_properties};
+use crate::v774_settings::ModernBind;
+use crate::v774_suggest::{CommandTree, SuggestList};
 
 const MAX_DEPTH: usize = 32;
 const MAX_CHAT_FORMATS: usize = 256;
@@ -41,6 +46,33 @@ const SENDER: i32 = 0;
 const TARGET: i32 = 1;
 const CONTENT: i32 = 2;
 const GRAY: u32 = 0xaaaaaa;
+/// The options of 1.8.9 that 1.21.11 has no key for.
+const OLD_KEYS: [Action; 4] = [
+    Action::StreamStartStop,
+    Action::StreamPauseUnpause,
+    Action::StreamCommercials,
+    Action::StreamToggleMic,
+];
+
+thread_local! {
+    /// What the player's keys are called, by the name of the key bind.
+    static KEY_NAMES: RefCell<HashMap<String, String>> = RefCell::default();
+}
+
+/// Tells the texts that name a key (`{"keybind":"key.jump"}`) which ones the player has set.
+pub fn name_keys(options: &GameOptions, lang: &HashMap<String, String>) {
+    let name = |bind| crate::v774_options::bind_name(bind, lang);
+    let shared = Action::ALL
+        .into_iter()
+        .filter(|action| !OLD_KEYS.contains(action))
+        .map(|action| (action.id(), name(options.keys.get(action))));
+    let modern = ModernBind::ALL
+        .iter()
+        .map(|bind| (bind.id().to_string(), name(options.modern.bind(*bind))));
+    let names = shared.chain(modern).collect();
+    KEY_NAMES.with(|keys| *keys.borrow_mut() = names);
+}
+
 const DELETED_KEY: &str = "chat.deleted_marker";
 const DELETED_TEXT: &str = "This chat message has been deleted by the server.";
 const MAX_SPANS: usize = 256;
@@ -100,10 +132,6 @@ const HOVER_MIN_WIDTH: f32 = 200.0;
 const TOOLTIP_PAD: f32 = 4.0;
 const TOOLTIP_PITCH: f32 = 10.0;
 const TOOLTIP_TITLE_GAP: f32 = 2.0;
-const PROMPT_MARGIN: f32 = 10.0;
-const PROMPT_BUTTON_WIDTH: f32 = 100.0;
-const PROMPT_BUTTON_GAP: f32 = 6.0;
-const PROMPT_BUTTON_HEIGHT: f32 = 20.0;
 
 const NAMED: [(&str, char, u32); 16] = [
     ("black", '0', 0x000000),
@@ -327,47 +355,15 @@ fn format_translation(
     out: &mut Vec<FlatSpan>,
 ) {
     let mut text = String::new();
-    let mut next = 0usize;
-    let mut chars = pattern.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c != '%' {
-            text.push(c);
-            continue;
-        }
-        let mut digits = String::new();
-        while let Some(d) = chars.peek().filter(|d| d.is_ascii_digit()) {
-            digits.push(*d);
-            chars.next();
-        }
-        if !digits.is_empty() && chars.peek() == Some(&'$') {
-            chars.next();
-        }
-        match chars.next() {
-            Some('s') | Some('d') => {
-                let index = digits
-                    .parse::<usize>()
-                    .ok()
-                    .and_then(|i| i.checked_sub(1))
-                    .unwrap_or_else(|| {
-                        next += 1;
-                        next - 1
-                    });
-                if let Some(arg) = args.get(index) {
-                    push_legacy(&text, style, out);
-                    text.clear();
-                    for span in arg.as_ref() {
-                        push_piece(&span.text, &style_of_span(span), out);
-                    }
-                }
+    fill_places(pattern, &mut text, |index, text| {
+        if let Some(arg) = args.get(index) {
+            push_legacy(text, style, out);
+            text.clear();
+            for span in arg.as_ref() {
+                push_piece(&span.text, &style_of_span(span), out);
             }
-            Some('%') => text.push('%'),
-            Some(other) => {
-                text.push('%');
-                text.push(other);
-            }
-            None => text.push('%'),
         }
-    }
+    });
     push_legacy(&text, style, out);
 }
 
@@ -389,6 +385,185 @@ fn arguments_needed(pattern: &str) -> usize {
     plain.max(numbered)
 }
 
+/// What a translated text shows: the text of the language, or the fallback the server gave, or the
+/// key itself (`1.21.11-network/signs`, runs 52197944324 and 52199719732).
+fn pattern_of<'a>(tag: &'a Nbt, key: &'a str, lang: &'a HashMap<String, String>) -> &'a str {
+    let known = lang.get(key).map(String::as_str);
+    known
+        .or_else(|| tag.get("fallback").and_then(Nbt::as_str))
+        .unwrap_or(key)
+}
+
+/// With too few arguments, or a place that is not a `%s`, the real client shows the pattern itself.
+fn shown_as_it_is(pattern: &str, args: usize) -> bool {
+    arguments_needed(pattern) > args || pattern.replace("%%", "").contains("%d")
+}
+
+/// The text of a component without its looks, letter for letter as the real client puts it into the
+/// sign editor: formatting codes stay, and what cannot be written has a name in brackets.
+pub fn bare_text(tag: &Nbt, lang: &HashMap<String, String>) -> String {
+    let mut steps = MAX_BARE_STEPS;
+    let mut out = String::new();
+    BareText {
+        lang,
+        steps: &mut steps,
+    }
+    .write(tag, 0, &mut out);
+    out
+}
+
+/// The most bytes a string of a packet has, whatever its letters are.
+const MAX_BARE_TEXT: usize = 3 * mako_protocol::codec::MAX_STRING_CHARS;
+/// The parts of a component and the letters of its translations that are looked at.
+const MAX_BARE_STEPS: usize = 65_536;
+
+/// The part of `text` that still fits into `room` bytes.
+fn beginning(text: &str, room: usize) -> &str {
+    let mut end = room.min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+fn push_bare(text: &str, out: &mut String) {
+    out.push_str(beginning(text, MAX_BARE_TEXT.saturating_sub(out.len())));
+}
+
+struct BareText<'a> {
+    lang: &'a HashMap<String, String>,
+    steps: &'a mut usize,
+}
+
+impl BareText<'_> {
+    fn spend(&mut self, steps: usize) -> bool {
+        let left = self.steps.checked_sub(steps);
+        *self.steps = left.unwrap_or(0);
+        left.is_some()
+    }
+
+    fn write(&mut self, tag: &Nbt, depth: usize, out: &mut String) {
+        if depth > MAX_DEPTH || out.len() >= MAX_BARE_TEXT || !self.spend(1) {
+            return;
+        }
+        match tag {
+            Nbt::String(text) => push_bare(text, out),
+            Nbt::Byte(number) => push_bare(&number.to_string(), out),
+            Nbt::Short(number) => push_bare(&number.to_string(), out),
+            Nbt::Int(number) => push_bare(&number.to_string(), out),
+            Nbt::Long(number) => push_bare(&number.to_string(), out),
+            Nbt::Float(number) => push_bare(&format!("{number:?}"), out),
+            Nbt::Double(number) => push_bare(&format!("{number:?}"), out),
+            Nbt::List(items) => {
+                for item in items {
+                    if *self.steps == 0 {
+                        break;
+                    }
+                    self.write(item, depth + 1, out);
+                }
+            }
+            Nbt::Compound(entries) if matches!(entries.as_slice(), [(name, _)] if name.is_empty()) =>
+            {
+                self.write(&entries[0].1, depth + 1, out);
+            }
+            Nbt::Compound(_) => {
+                self.write_content(tag, depth, out);
+                if let Some(extra) = tag.get("extra") {
+                    self.write(extra, depth + 1, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn write_content(&mut self, tag: &Nbt, depth: usize, out: &mut String) {
+        let named = |key: &str| tag.get(key).and_then(Nbt::as_str);
+        if let Some(text) = named("text") {
+            push_bare(text, out);
+        } else if let Some(key) = named("translate") {
+            self.write_translation(tag, key, depth, out);
+        } else if let Some(key) = named("keybind") {
+            KEY_NAMES.with_borrow(|names| {
+                push_bare(names.get(key).map_or(key, String::as_str), out);
+            });
+        } else if let Some(selector) = named("selector") {
+            push_bare(selector, out);
+        } else if let Some(sprite) = named("sprite") {
+            let short = |name: &str| {
+                let name = name.strip_prefix("minecraft:").unwrap_or(name);
+                beginning(name, MAX_BARE_TEXT).to_owned()
+            };
+            let atlas = named("atlas").map(short).filter(|atlas| atlas != "blocks");
+            let at = atlas.map(|atlas| format!("@{atlas}")).unwrap_or_default();
+            push_bare(&format!("[{}{at}]", short(sprite)), out);
+        } else if let Some(player) = tag.get("player") {
+            let name = player
+                .as_str()
+                .or_else(|| player.get("name").and_then(Nbt::as_str));
+            let name = beginning(name.unwrap_or("unknown player"), MAX_BARE_TEXT);
+            push_bare(&format!("[{name} head]"), out);
+        }
+    }
+
+    fn write_translation(&mut self, tag: &Nbt, key: &str, depth: usize, out: &mut String) {
+        let mut args = Vec::new();
+        if let Some(Nbt::List(items)) = tag.get("with") {
+            for item in items {
+                if *self.steps == 0 {
+                    break;
+                }
+                let mut arg = String::new();
+                self.write(item, depth + 1, &mut arg);
+                args.push(arg);
+            }
+        }
+        let pattern = beginning(pattern_of(tag, key, self.lang), MAX_BARE_TEXT);
+        if !self.spend(pattern.len()) {
+            return;
+        }
+        if shown_as_it_is(pattern, args.len()) {
+            push_bare(pattern, out);
+            return;
+        }
+        let mut filled = String::new();
+        fill_places(pattern, &mut filled, |index, filled| {
+            if let Some(arg) = args.get(index) {
+                push_bare(arg, filled);
+            }
+        });
+        push_bare(&filled, out);
+    }
+}
+
+/// Goes through a translation: its text goes to `out`, and `place` writes each argument there.
+fn fill_places<O: Extend<char>>(pattern: &str, out: &mut O, mut place: impl FnMut(usize, &mut O)) {
+    let mut next = 0;
+    let mut chars = pattern.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '%' {
+            out.extend([c]);
+            continue;
+        }
+        let mut digits = String::new();
+        while let Some(digit) = chars.next_if(char::is_ascii_digit) {
+            digits.push(digit);
+        }
+        if !digits.is_empty() {
+            chars.next_if_eq(&'$');
+        }
+        match chars.next() {
+            Some('s' | 'd') => {
+                let numbered = digits.parse::<usize>().ok().and_then(|i| i.checked_sub(1));
+                place(numbered.unwrap_or(next), out);
+                next += usize::from(numbered.is_none());
+            }
+            Some('%') => out.extend(['%']),
+            Some(other) => out.extend(['%', other]),
+            None => out.extend(['%']),
+        }
+    }
+}
+
 fn walk(
     tag: &Nbt,
     inherited: &Style,
@@ -401,10 +576,20 @@ fn walk(
     }
     match tag {
         Nbt::String(text) => push_legacy(text, inherited, out),
+        Nbt::Byte(number) => push_legacy(&number.to_string(), inherited, out),
+        Nbt::Short(number) => push_legacy(&number.to_string(), inherited, out),
+        Nbt::Int(number) => push_legacy(&number.to_string(), inherited, out),
+        Nbt::Long(number) => push_legacy(&number.to_string(), inherited, out),
+        Nbt::Float(number) => push_legacy(&format!("{number:?}"), inherited, out),
+        Nbt::Double(number) => push_legacy(&format!("{number:?}"), inherited, out),
         Nbt::List(items) => {
             for item in items {
                 walk(item, inherited, lang, depth + 1, out);
             }
+        }
+        // A list of mixed kinds arrives with each plain value wrapped under an empty name.
+        Nbt::Compound(entries) if matches!(entries.as_slice(), [(name, _)] if name.is_empty()) => {
+            walk(&entries[0].1, inherited, lang, depth + 1, out);
         }
         Nbt::Compound(_) => {
             let mut style = style_of(tag, inherited);
@@ -426,23 +611,21 @@ fn walk(
                         .collect(),
                     _ => Vec::new(),
                 };
-                match lang.get(key) {
-                    Some(pattern) if !spend_text(pattern.len()) => {}
-                    // Too few arguments: the real client shows the pattern as it is.
-                    Some(pattern) if arguments_needed(pattern) > args.len() => {
-                        push_legacy(pattern, style, out);
-                    }
-                    Some(pattern) => format_translation(pattern, &args, style, out),
-                    None => {
-                        push_legacy(key, style, out);
-                        for arg in &args {
-                            push_piece(" ", style, out);
-                            for span in arg {
-                                push_piece(&span.text, &style_of_span(span), out);
-                            }
-                        }
-                    }
+                let pattern = pattern_of(tag, key, lang);
+                if !spend_text(pattern.len()) {
+                    // The text is long enough already.
+                } else if shown_as_it_is(pattern, args.len()) {
+                    push_legacy(pattern, style, out);
+                } else {
+                    format_translation(pattern, &args, style, out);
                 }
+            }
+            if let Some(key) = tag.get("keybind").and_then(Nbt::as_str) {
+                KEY_NAMES.with(|names| {
+                    let names = names.borrow();
+                    let name = names.get(key).map_or(key, String::as_str);
+                    push_legacy(name, style, out);
+                });
             }
             if let Some(extra) = tag.get("extra") {
                 walk(extra, style, lang, depth + 1, out);
@@ -655,30 +838,27 @@ fn decorate(
     out
 }
 
-/// The message index each sender has reached. The real client disconnects with
-/// [`ORDER_ERROR`] when a player's message arrives with an index other than the next one
-/// (oracle run 50614914693: the first message of a player with index 5).
+/// The number of the next player message. The server counts them all together, from 0 with every
+/// Login (also after a new configuration and on the server of a transfer), and the real client
+/// leaves with [`ORDER_ERROR`] when one is missing or comes twice. It does not mind the number a
+/// message has among those of its sender (`chat_*` in `scenarios/1.21.11-network`).
 #[derive(Debug, Default)]
 pub struct ChatOrder {
-    next: HashMap<u128, i32>,
+    next: i32,
 }
 
 pub const ORDER_ERROR: &str = "Detected a missed or reordered chat message from the server";
 
 impl ChatOrder {
-    /// False when `index` is not the one expected from `sender`.
-    pub fn accept(&mut self, sender: u128, index: i32) -> bool {
-        let expected = self.next.entry(sender).or_insert(0);
-        if *expected != index {
-            return false;
+    /// False when the event is a player message out of order.
+    pub fn accept(&mut self, event: &PlayEvent) -> bool {
+        match event {
+            PlayEvent::Joined(_) => self.next = 0,
+            PlayEvent::PlayerChat(chat) if chat.global_index != self.next => return false,
+            PlayEvent::PlayerChat(_) => self.next = self.next.wrapping_add(1),
+            _ => {}
         }
-        *expected = index.wrapping_add(1);
         true
-    }
-
-    /// The player's chain starts again (new chat session, or the player left).
-    pub fn reset(&mut self, sender: u128) {
-        self.next.remove(&sender);
     }
 }
 
@@ -708,18 +888,17 @@ pub struct KeyOutcome {
     pub send: Option<Send>,
 }
 
-/// The open-link prompt: the URL and the three button rectangles of the last
-/// frame (x, y, width, height).
-struct LinkPrompt {
-    url: String,
-    buttons: [[f32; 4]; 3],
-}
-
-#[derive(Debug, Default, PartialEq, Eq)]
+/// What the game does after a click on the chat.
+#[derive(Debug, Default, PartialEq)]
 pub struct ClickOutcome {
     pub send: Option<Send>,
-    pub open_url: Option<String>,
+    /// Ask whether to open this address.
+    pub ask_url: Option<String>,
+    /// Ask whether to run this command.
+    pub ask_command: Option<(Doubt, String)>,
     pub open_file: Option<PathBuf>,
+    pub custom: Option<CustomClickAction>,
+    pub dialog: Option<Nbt>,
 }
 
 struct HoverLayout {
@@ -748,6 +927,29 @@ struct ActionBar {
     /// The same line as the Action bar mod's widget draws it.
     widget: Vec<Span>,
     at: Instant,
+    /// The now-playing line of a jukebox runs through the colours.
+    colourful: bool,
+}
+
+/// The colour of the now-playing line with `left` ticks to go, from twelve frames five ticks apart
+/// (`1.21.11-shots-subtitles-screens/10_jukebox`, run 52135612182): saturation 0.7, value 0.6 and a
+/// hue of a fiftieth per tick. In its first ten ticks, before the hue comes down to a full
+/// turn, the real client shows one bright green, as if green ran over there.
+fn now_playing_color(left: f32) -> u32 {
+    const HIGH: f32 = 0.6;
+    const LOW: f32 = HIGH * (1.0 - 0.7);
+    let hue = left / 50.0;
+    let level = |v: f32| (v * 255.0) as u32;
+    if hue >= 1.0 {
+        return (level(HIGH) << 16) | (0xff << 8) | level(LOW);
+    }
+    let sixth = hue.max(0.0) * 6.0;
+    let channel = |shift: f32| {
+        let place = (sixth + shift) % 6.0;
+        let ramp = (2.0 - (place - 3.0).abs()).clamp(0.0, 1.0);
+        level(HIGH - (HIGH - LOW) * ramp)
+    };
+    (channel(0.0) << 16) | (channel(4.0) << 8) | channel(2.0)
 }
 
 impl ActionBar {
@@ -763,7 +965,12 @@ impl ActionBar {
                 },
             })
             .collect();
-        Self { spans, widget, at }
+        Self {
+            spans,
+            widget,
+            at,
+            colourful: false,
+        }
     }
 
     fn alpha(&self, now: Instant) -> Option<f32> {
@@ -814,18 +1021,56 @@ struct InputState {
     edit: TextEdit,
     opened_at: Instant,
     list: Option<SuggestList>,
+    /// Suggestions that are not shown until Tab asks for them.
+    closed: Option<SuggestList>,
     /// The suggestions for a line out of the history. Only the first one's rest is shown.
     recalled: Option<SuggestList>,
-    pending: Option<(i32, String)>,
+    pending: Option<Pending>,
     /// What the command was last read for, with the cursor in characters and `offered`.
     command: Option<(String, usize, bool, CommandLine)>,
     /// There were suggestions for the line, also when Escape closed their list.
     offered: bool,
+    /// The suggestions for the line are known, also when there are none: Tab asks no more.
+    answered: bool,
     /// The first character shown when the line is wider than the box.
     scroll: usize,
 }
 
+/// The keys that move the cursor ask for suggestions also when it stays where it is.
+fn asks_again(code: KeyCode, ctrl: bool) -> bool {
+    use KeyCode::{ArrowLeft, ArrowRight, End, Home};
+    matches!(code, ArrowLeft | ArrowRight | End | Home) || (ctrl && code == KeyCode::KeyA)
+}
+
+/// A question the server has not answered yet.
+struct Pending {
+    id: i32,
+    line: String,
+    /// What the client offers itself.
+    offers: Offers,
+    place: Place,
+}
+
+/// Where the suggestions for a line go.
+#[derive(Clone, Copy, PartialEq)]
+enum Place {
+    Open,
+    Closed,
+    Recalled,
+}
+
 impl InputState {
+    fn offer(&mut self, line: &str, offers: Offers, place: Place) {
+        let list = word_choices(line, self.edit.text(), offers);
+        self.offered = list.is_some();
+        self.answered = !matches!(place, Place::Recalled);
+        match place {
+            Place::Open => self.list = list,
+            Place::Closed => self.closed = list,
+            Place::Recalled => self.recalled = list,
+        }
+    }
+
     /// Reads the line again when it or the cursor changed.
     fn read_command(
         &mut self,
@@ -869,14 +1114,14 @@ fn command_colours(command: &CommandLine, length: usize) -> Vec<(Range<usize>, u
     parts
 }
 
-/// The list of the words that fit at the end of `before`, the line's text up to the cursor.
-fn word_choices(before: &str, text: String, next: Next) -> Option<SuggestList> {
-    if next.literals.is_empty() {
+/// The list of what fits at the end of `before`, the line's text up to the cursor.
+fn word_choices(before: &str, text: String, offers: Offers) -> Option<SuggestList> {
+    if offers.items.is_empty() {
         return None;
     }
-    let start = units_of(&before[..next.start]);
-    let length = units_of(&before[next.start..]);
-    Some(SuggestList::new(text, start, length, next.literals)).filter(SuggestList::offers)
+    let start = units_of(&before[..offers.start]);
+    let length = units_of(&before[offers.start..]);
+    Some(SuggestList::new(text, start, length, offers.items)).filter(SuggestList::offers)
 }
 
 fn submit_line(history: &mut ChatHistory, input: &InputState) -> Option<Send> {
@@ -1050,15 +1295,14 @@ pub struct ChatOverlay {
     next_completion_id: i32,
     tree: Option<CommandTree>,
     known: KnownNames,
-    players: Vec<String>,
-    request: Option<Send>,
+    names: Names,
+    requests: VecDeque<Send>,
     /// The suggestion list's rows on screen, and where the cursor was last drawn.
     list_rect: Option<[f32; 4]>,
     cursor: (f32, f32),
     suggestions: Vec<String>,
     hover: Option<Arc<SpanEvents>>,
     hover_layout: Option<HoverLayout>,
-    prompt: Option<LinkPrompt>,
     /// The line left in the box when the chat was closed with Escape.
     draft: String,
     /// The Action bar mod draws the line, at the player's place.
@@ -1088,14 +1332,13 @@ impl ChatOverlay {
             next_completion_id: 0,
             tree: None,
             known: KnownNames::default(),
-            players: Vec::new(),
-            request: None,
+            names: Names::default(),
+            requests: VecDeque::new(),
             list_rect: None,
             cursor: (0.0, 0.0),
             suggestions: Vec::new(),
             hover: None,
             hover_layout: None,
-            prompt: None,
             draft: String::new(),
             action_bar_moved: false,
         }
@@ -1380,6 +1623,21 @@ impl ChatOverlay {
         }
     }
 
+    /// The line of a record that starts to play.
+    pub fn set_now_playing(&mut self, text: &Nbt, now: Instant) {
+        self.set_action_bar(text, now);
+        if let Some(bar) = &mut self.action_bar {
+            bar.colourful = true;
+        }
+    }
+
+    /// The player left the server or is configured again. The lines stay
+    /// (`state_reconfigure` in `scenarios/1.21.11-network`).
+    pub fn leave_server(&mut self) {
+        self.action_bar = None;
+        self.suggestions.clear();
+    }
+
     pub fn chat_suggestions(&mut self, packet: &ChatSuggestions) {
         match packet.action {
             CHAT_SUGGESTION_SET => {
@@ -1405,12 +1663,17 @@ impl ChatOverlay {
         let Some(input) = &mut self.input else {
             return;
         };
-        let Some((id, original)) = input.pending.take() else {
+        // The answer to an earlier question leaves the last one waiting.
+        let Some(pending) = input
+            .pending
+            .take_if(|pending| pending.id == packet.transaction_id)
+        else {
             return;
         };
-        if id != packet.transaction_id || input.edit.before_cursor() != original {
+        if input.edit.before_cursor() != pending.line {
             return;
         }
+        let (original, mut offers) = (pending.line, pending.offers);
         if packet.start < 0 || packet.length < 0 {
             return;
         }
@@ -1419,21 +1682,30 @@ impl ChatOverlay {
         if start > total || length > total - start {
             return;
         }
-        if char_index_at_units(&original, start).is_none()
-            || char_index_at_units(&original, start + length).is_none()
-        {
+        let (Some(from), Some(to)) = (
+            char_index_at_units(&original, start),
+            char_index_at_units(&original, start + length),
+        ) else {
             return;
-        }
-        let matches: Vec<String> = packet.matches.iter().map(|m| m.text.clone()).collect();
-        if !matches.is_empty() {
-            input.list = Some(SuggestList::new(input.edit.text(), start, length, matches))
-                .filter(SuggestList::offers);
-            input.offered = input.list.is_some();
-        }
+        };
+        let after = &original[byte_at(&original, to)..];
+        let matches = packet.matches.iter().map(|m| format!("{}{after}", m.text));
+        offers.add(&original, byte_at(&original, from), matches);
+        input.offer(&original, offers.finish(&original), pending.place);
     }
 
-    pub fn set_commands(&mut self, nodes: Vec<CommandNode>, root: i32, lookups: &RegistryLookups) {
+    pub fn set_commands(
+        &mut self,
+        nodes: Vec<CommandNode>,
+        root: i32,
+        lookups: &RegistryLookups,
+        blocks: &BlockRegistry,
+    ) {
         self.known = KnownNames::new(&nodes, lookups);
+        self.names.read(&nodes, lookups);
+        if self.names.properties.is_empty() {
+            self.names.properties = Arc::new(block_properties(blocks));
+        }
         if let Some(input) = &mut self.input {
             input.command = None;
         }
@@ -1441,18 +1713,51 @@ impl ChatOverlay {
     }
 
     pub fn set_players(&mut self, names: Vec<String>) {
-        self.players = names;
+        self.names.players = names;
+    }
+
+    pub fn set_teams(&mut self, names: Vec<String>) {
+        self.names.teams = names;
+    }
+
+    /// The dimensions of the server, from the join packet.
+    pub fn set_levels(&mut self, names: Vec<String>) {
+        self.names.levels = names;
+    }
+
+    /// The entries offered for the typed line and what they replace, in UTF-16 units, also while
+    /// their list waits for Tab.
+    pub fn offered(&self) -> Option<(usize, usize, &[String])> {
+        let input = self.input.as_ref()?;
+        let list = input.list.as_ref().or(input.closed.as_ref())?;
+        Some((list.start, list.length, &list.items))
+    }
+
+    /// The usage or error lines for the typed command, the lowest first.
+    pub fn hints(&mut self) -> Vec<String> {
+        let (Some(input), Some(tree)) = (&mut self.input, &self.tree) else {
+            return Vec::new();
+        };
+        input.read_command(tree, &self.known, &self.lang);
+        match input
+            .command
+            .as_ref()
+            .map(|(_, _, _, command)| &command.hint)
+        {
+            Some(Some(Hint::Usage { lines, .. } | Hint::Errors(lines))) => lines.clone(),
+            _ => Vec::new(),
+        }
     }
 
     /// The suggestion request the last edit asks for.
     pub fn take_request(&mut self) -> Option<Send> {
-        self.request.take()
+        self.requests.pop_front()
     }
 
     /// The shot harness's server does not answer the request, so nothing waits for it.
     #[cfg(feature = "dev")]
     pub fn drop_request(&mut self) {
-        self.request = None;
+        self.requests.clear();
         if let Some(input) = &mut self.input {
             input.pending = None;
         }
@@ -1465,54 +1770,79 @@ impl ChatOverlay {
             return;
         };
         input.list = None;
+        input.closed = None;
         input.recalled = None;
         input.pending = None;
         input.offered = false;
+        input.answered = false;
         let before = input.edit.before_cursor();
         if !before.starts_with('/') {
             if tab && !before.is_empty() {
-                input.list = word_list(&self.players, &self.suggestions, input);
+                input.list = word_list(&self.names.players, &self.suggestions, input);
             }
             return;
         }
-        if !(tab || self.look.suggest) {
-            return;
-        }
-        let next = self.tree.as_ref().map(|tree| tree.next(&before));
-        match next {
-            Some(next) if !next.ask => {
-                input.list = word_choices(&before, input.edit.text(), next);
-                input.offered = input.list.is_some();
-            }
-            None if !tab => {}
-            _ => {
-                let id = self.next_completion_id;
-                self.next_completion_id = id.wrapping_add(1);
-                input.pending = Some((id, before.clone()));
-                self.request = Some(Send::TabComplete { id, text: before });
-            }
+        // Without Command Suggestions the list waits for Tab, but the server is asked all the same.
+        let place = match tab || self.look.suggest {
+            true => Place::Open,
+            false => Place::Closed,
+        };
+        if self.tree.is_some() || tab {
+            self.complete(before, place);
         }
     }
 
+    fn complete(&mut self, line: String, place: Place) {
+        let Some(input) = &mut self.input else {
+            return;
+        };
+        let offers = match &self.tree {
+            Some(tree) => tree.offers(&self.known, &self.names, &line),
+            None => Offers {
+                ask: true,
+                ..Offers::default()
+            },
+        };
+        if !offers.ask {
+            return input.offer(&line, offers, place);
+        }
+        let id = self.next_completion_id;
+        self.next_completion_id = id.wrapping_add(1);
+        self.requests.push_back(Send::TabComplete {
+            id,
+            text: line.clone(),
+        });
+        input.pending = Some(Pending {
+            id,
+            line,
+            offers,
+            place,
+        });
+    }
+
     /// A line out of the history opens no list, but the rest of its first suggestion stands after
-    /// it (`1.21.11-shots-suggest`, oracle run 51062826608, frame `history_partial`). Only words
-    /// the client knows itself: whether the real one asks the server here was not recorded.
+    /// it (`1.21.11-shots-suggest`, oracle run 51062826608, frame `history_partial`).
     fn recall(&mut self) {
         let Some(input) = &mut self.input else {
             return;
         };
+        input.recalled = None;
+        input.closed = None;
         input.pending = None;
+        input.offered = false;
+        input.answered = false;
         let before = input.edit.before_cursor();
-        let next = match &self.tree {
-            Some(tree) if self.look.suggest && before.starts_with('/') => tree.next(&before),
-            _ => Next::default(),
-        };
-        input.recalled = if next.ask {
-            None
-        } else {
-            word_choices(&before, input.edit.text(), next)
-        };
-        input.offered = input.recalled.is_some();
+        if before.starts_with('/') && self.tree.is_some() {
+            self.complete(before.clone(), Place::Recalled);
+            // The real client asks twice for such a line (`13_keys`).
+            if self
+                .input
+                .as_ref()
+                .is_some_and(|input| input.pending.is_some())
+            {
+                self.complete(before, Place::Recalled);
+            }
+        }
     }
 
     /// Opens or closes the input from the dev shot harness; does nothing when it already is so.
@@ -1543,13 +1873,23 @@ impl ChatOverlay {
             edit,
             opened_at: now,
             list: None,
+            closed: None,
             recalled: None,
             pending: None,
             command: None,
             offered: false,
+            answered: false,
             scroll: 0,
         });
         self.suggest(false);
+    }
+
+    /// Closes the box when nothing is typed in it.
+    pub fn close_empty(&mut self) {
+        let empty = |input: &InputState| input.edit.text().is_empty();
+        if self.input.as_ref().is_some_and(empty) {
+            let _ = self.key(KeyCode::Escape, None, false, false, false);
+        }
     }
 
     /// Wheel notches on the open chat, up positive: seven rows a notch, one with Shift.
@@ -1587,12 +1927,6 @@ impl ChatOverlay {
         let Some(input) = &mut self.input else {
             return KeyOutcome::default();
         };
-        if self.prompt.is_some() {
-            if code == KeyCode::Escape && !repeat {
-                self.prompt = None;
-            }
-            return KeyOutcome::default();
-        }
         let mut outcome = KeyOutcome::default();
         let mut close = false;
         let before = (input.edit.text(), input.edit.cursor());
@@ -1602,7 +1936,7 @@ impl ChatOverlay {
         let mut paged = 0;
         match code {
             KeyCode::Escape if !repeat && input.list.is_some() => {
-                input.list = None;
+                input.closed = input.list.take();
                 recompute = false;
             }
             KeyCode::Escape if !repeat => {
@@ -1621,7 +1955,9 @@ impl ChatOverlay {
                         list.select(if shift { -1 } else { 1 });
                     }
                     apply_suggestion(list, &mut input.edit);
-                } else {
+                } else if input.closed.is_some() {
+                    input.list = input.closed.take();
+                } else if !input.answered {
                     reopen = true;
                 }
             }
@@ -1677,11 +2013,11 @@ impl ChatOverlay {
             self.hover = None;
             self.scrolled = 0;
             self.unseen = false;
-            self.request = None;
+            self.requests.clear();
             self.list_rect = None;
         } else if recompute
             && let Some(input) = &mut self.input
-            && (input.edit.text(), input.edit.cursor()) != before
+            && ((input.edit.text(), input.edit.cursor()) != before || asks_again(code, ctrl))
         {
             self.suggest(false);
         }
@@ -1695,26 +2031,12 @@ impl ChatOverlay {
         outcome
     }
 
-    /// A left click at `cursor` (screen units) on the open chat: a button of
-    /// the link prompt, or the click event of the text under the cursor as of
-    /// the last drawn frame. With `shift` held that text's insertion goes into the box instead,
+    /// A left click at `cursor` (screen units) on the open chat: the click event of the text
+    /// under the cursor as of the last drawn frame. With `shift` held that text's insertion goes into the box instead,
     /// and its click event does not run even without one (real run 51207127476).
     pub fn press(&mut self, cursor: (f32, f32), shift: bool) -> ClickOutcome {
         let mut outcome = ClickOutcome::default();
         if self.input.is_none() {
-            return outcome;
-        }
-        if let Some(prompt) = self.prompt.take() {
-            let hit = prompt
-                .buttons
-                .iter()
-                .position(|&rect| contains(rect, cursor));
-            match hit {
-                Some(0) => outcome.open_url = Some(prompt.url),
-                Some(1) => self.clipboard.set(&prompt.url),
-                Some(_) => {}
-                None => self.prompt = Some(prompt),
-            }
             return outcome;
         }
         if self.queue_rect.is_some_and(|rect| contains(rect, cursor)) {
@@ -1745,15 +2067,13 @@ impl ChatOverlay {
         }
         match events.click.as_ref() {
             Some(ClickEvent::OpenUrl(url)) if crate::links::is_allowed(url) => {
-                self.prompt = Some(LinkPrompt {
-                    url: url.clone(),
-                    buttons: [[0.0; 4]; 3],
-                });
+                outcome.ask_url = Some(url.clone());
             }
             Some(ClickEvent::RunCommand(command)) => {
-                let command = command.trim_start_matches('/');
-                if !command.is_empty() {
-                    outcome.send = Some(Send::Command(command.to_owned()));
+                let command = command.strip_prefix('/').unwrap_or(command).to_owned();
+                match self.doubt(&command) {
+                    Some(doubt) => outcome.ask_command = Some((doubt, command)),
+                    None => outcome.send = Some(Send::Command(command)),
                 }
             }
             Some(ClickEvent::SuggestCommand(text)) => {
@@ -1768,9 +2088,26 @@ impl ChatOverlay {
                 log::warn!("refusing to open {}", mako_auth::redact(url));
             }
             Some(ClickEvent::OpenFile(path)) => outcome.open_file = Some(path.clone()),
+            Some(ClickEvent::Custom { id, payload }) => {
+                outcome.custom = Some(CustomClickAction {
+                    id: id.clone(),
+                    payload: payload.clone(),
+                });
+            }
+            Some(ClickEvent::ShowDialog(dialog)) => outcome.dialog = Some(dialog.clone()),
             Some(ClickEvent::ChangePage(_)) | None => {}
         }
         outcome
+    }
+
+    /// What the real client asks before it runs this command for a click, if anything.
+    pub fn doubt(&self, command: &str) -> Option<Doubt> {
+        // Without a command tree every command is an unknown one (`no_tree_*` in
+        // `scenarios/1.21.11-network/camera_more.json`).
+        match &self.tree {
+            Some(tree) => tree.doubt(&self.known, command),
+            None => Some(Doubt::Unknown),
+        }
     }
 
     fn wrap(&mut self, ui: &mut Ui, now: Instant) {
@@ -1855,8 +2192,37 @@ impl ChatOverlay {
         Self::draw_piece(ui, TEXT_ORIGIN, bottom + 1.0, label, alpha);
     }
 
+    /// The chat lies over this line where they meet (`keybinds_more`, oracle run 52189755187).
+    fn draw_action_bar(&self, ui: &mut Ui, now: Instant) {
+        let (width, height) = ui.size();
+        if let Some(bar) = &self.action_bar
+            && !self.action_bar_moved
+            && let Some(bar_alpha) = bar.alpha(now)
+        {
+            let total = spans_width(ui, &bar.spans);
+            let mut pen = ((width - total) / 2.0).max(0.0);
+            let y = height - ACTION_BAR_BOTTOM;
+            let backdrop = self.look.backdrop.map(|a| a * bar_alpha);
+            crate::v774_titles::text_backdrop(ui, (pen, y), total, 1.0, backdrop);
+            let left = ACTION_BAR_SHOW.saturating_sub(now.saturating_duration_since(bar.at));
+            let colour = now_playing_color(left.as_secs_f32() * 20.0);
+            for piece in &bar.spans {
+                pen += if bar.colourful && piece.color == WHITE {
+                    let piece = FlatSpan {
+                        color: colour,
+                        ..piece.clone()
+                    };
+                    Self::draw_piece(ui, pen, y, &piece, bar_alpha)
+                } else {
+                    Self::draw_piece(ui, pen, y, piece, bar_alpha)
+                };
+            }
+        }
+    }
+
     pub fn draw(&mut self, ui: &mut Ui, now: Instant, cursor: (f32, f32)) {
         self.wrap(ui, now);
+        self.draw_action_bar(ui, now);
         let mut hovered: Option<Arc<SpanEvents>> = None;
         let (width, height) = ui.size();
         let open = self.input.is_some();
@@ -1924,10 +2290,8 @@ impl ChatOverlay {
             // top at 9 px rows and 3 at 13 px rows, which is `5/9 * row height - 4` rounded down.
             let y = y + (look.line_height * 5.0 / 9.0 - 4.0).floor();
             let row_top = bottom - (row + 1) as f32 * look.line_height;
-            let on_row = open
-                && self.prompt.is_none()
-                && line_cursor.1 >= row_top
-                && line_cursor.1 < row_top + look.line_height;
+            let on_row =
+                open && line_cursor.1 >= row_top && line_cursor.1 < row_top + look.line_height;
             let mut pen = TEXT_ORIGIN;
             for piece in &line.pieces {
                 let start = pen;
@@ -1940,7 +2304,7 @@ impl ChatOverlay {
         self.queue_rect = None;
         if show_queue {
             self.draw_queue(ui, bottom);
-            if open && self.prompt.is_none() {
+            if open {
                 self.queue_rect = Some(
                     [QUEUE_LEFT, bottom, chat_width - 2.0 * QUEUE_LEFT, LINE].map(|v| v * scale),
                 );
@@ -1952,19 +2316,6 @@ impl ChatOverlay {
             ui.scale_since(first_vertex, (-centre, centre), (scale, scale));
         }
         self.hover = hovered;
-        if let Some(bar) = &self.action_bar
-            && !self.action_bar_moved
-            && let Some(bar_alpha) = bar.alpha(now)
-        {
-            let total = spans_width(ui, &bar.spans);
-            let mut pen = ((width - total) / 2.0).max(0.0);
-            let y = height - ACTION_BAR_BOTTOM;
-            let backdrop = self.look.backdrop.map(|a| a * bar_alpha);
-            crate::v774_titles::text_backdrop(ui, (pen, y), total, 1.0, backdrop);
-            for piece in &bar.spans {
-                pen += Self::draw_piece(ui, pen, y, piece, bar_alpha);
-            }
-        }
         let Some(input) = &mut self.input else {
             return;
         };
@@ -2144,7 +2495,7 @@ impl ChatOverlay {
     }
 
     fn draw_overlays(&mut self, ui: &mut Ui, cursor: (f32, f32)) {
-        let (width, height) = ui.size();
+        let (width, _) = ui.size();
         if let Some(events) = self.hover.clone()
             && let Some(hover) = &events.hover
             && hover.item.is_none()
@@ -2169,67 +2520,6 @@ impl ChatOverlay {
             if let Some(layout) = &self.hover_layout {
                 draw_tooltip(ui, &layout.lines, cursor);
             }
-        }
-        let Some(prompt) = &mut self.prompt else {
-            return;
-        };
-        ui.rect(0.0, 0.0, width, height, rgba(0x000000, 0.7), 0.0);
-        let lang = &self.lang;
-        let label =
-            |key: &str, fallback: &'static str| lang.get(key).map_or(fallback, String::as_str);
-        let top = height / 2.0 - 40.0;
-        let lines = [
-            (
-                label(
-                    "chat.link.confirm",
-                    "Are you sure you want to open the following website?",
-                ),
-                top,
-                WHITE,
-            ),
-            (prompt.url.as_str(), top + 14.0, GRAY),
-            (
-                label(
-                    "chat.link.warning",
-                    "Never open links from people you don't trust!",
-                ),
-                top + 28.0,
-                0xff5555,
-            ),
-        ];
-        for (text, y, color) in lines {
-            let text_width = ui.text_width(text, TEXT_SIZE, Weight::Regular);
-            let x = ((width - text_width) / 2.0).max(PROMPT_MARGIN);
-            ui.set_clip(Some((PROMPT_MARGIN, y, width - 2.0 * PROMPT_MARGIN, LINE)));
-            ui.text(x, y, text, TEXT_SIZE, Weight::Regular, rgb(color));
-            ui.set_clip(None);
-        }
-        let labels = [
-            label("gui.yes", "Yes"),
-            label("chat.copy", "Copy to Clipboard"),
-            label("gui.no", "No"),
-        ];
-        let total = 3.0 * PROMPT_BUTTON_WIDTH + 2.0 * PROMPT_BUTTON_GAP;
-        let left = (width - total) / 2.0;
-        for (index, label) in labels.into_iter().enumerate() {
-            let x = left + index as f32 * (PROMPT_BUTTON_WIDTH + PROMPT_BUTTON_GAP);
-            let rect = [x, top + 48.0, PROMPT_BUTTON_WIDTH, PROMPT_BUTTON_HEIGHT];
-            prompt.buttons[index] = rect;
-            let shade = if contains(rect, cursor) {
-                0x6f6f6f
-            } else {
-                0x3f3f3f
-            };
-            ui.rect(rect[0], rect[1], rect[2], rect[3], rgb(shade), 0.0);
-            let label_width = ui.text_width(label, TEXT_SIZE, Weight::Regular);
-            ui.text(
-                x + (PROMPT_BUTTON_WIDTH - label_width) / 2.0,
-                rect[1] + (PROMPT_BUTTON_HEIGHT - LINE) / 2.0,
-                label,
-                TEXT_SIZE,
-                Weight::Regular,
-                rgb(WHITE),
-            );
         }
     }
 }
@@ -2450,7 +2740,7 @@ fn wrap_spans_with(
                 at_line_start = true;
                 continue;
             }
-            let advance = ui.text_width(c.to_string().as_str(), TEXT_SIZE, weight);
+            let advance = ui.text_width(c.encode_utf8(&mut [0; 4]), TEXT_SIZE, weight);
             if c == ' ' {
                 flush_word(
                     &mut word,
@@ -2470,7 +2760,7 @@ fn wrap_spans_with(
             word_width += advance;
             if word_width > wrap_width {
                 for wc in word.drain(..) {
-                    let advance = ui.text_width(wc.to_string().as_str(), TEXT_SIZE, weight);
+                    let advance = ui.text_width(wc.encode_utf8(&mut [0; 4]), TEXT_SIZE, weight);
                     if width + advance > wrap_width && !at_line_start {
                         push_wrapped(&mut piece, span, &mut lines);
                         lines.push(Vec::new());
@@ -2580,6 +2870,49 @@ mod tests {
         assert_eq!(marks, [MARK_ITALIC, MARK_ITALIC | MARK_STRIKE, 0]);
     }
 
+    /// `keybinds` and `keybinds_more`, oracle run 52189755187.
+    #[test]
+    fn a_text_names_the_players_own_key() {
+        let mut options = GameOptions::default();
+        let chat = ChatOverlay::new(lang());
+        let named = |chat: &ChatOverlay, key: &str| {
+            let line = compound(vec![
+                ("text", text("Press ")),
+                (
+                    "extra",
+                    Nbt::List(vec![compound(vec![("keybind", text(key))])]),
+                ),
+            ]);
+            spans_plain(&flatten(&line, chat.lang()))
+        };
+        assert_eq!(named(&chat, "key.jump"), "Press key.jump", "not told yet");
+        name_keys(&options, chat.lang());
+        for (key, name) in [
+            ("key.jump", "Space"),
+            ("key.sneak", "Left Shift"),
+            ("key.attack", "Left Button"),
+            ("key.use", "Right Button"),
+            ("key.hotbar.1", "1"),
+            ("key.inventory", "E"),
+            ("key.swapOffhand", "F"),
+            ("key.saveToolbarActivator", "C"),
+            ("key.spectatorOutlines", "Not Bound"),
+            ("key.quickActions", "G"),
+            ("key.playerlist", "Tab"),
+            ("key.chat", "T"),
+            ("key.none.such", "key.none.such"),
+            ("key.streamStartStop", "key.streamStartStop"),
+        ] {
+            assert_eq!(named(&chat, key), format!("Press {name}"));
+        }
+        options
+            .keys
+            .set(Action::Jump, crate::keybinds::Bind::Mouse(1))
+            .unwrap();
+        name_keys(&options, chat.lang());
+        assert_eq!(named(&chat, "key.jump"), "Press Right Button");
+    }
+
     #[test]
     fn flatten_reads_text_extra_colors_and_bold() {
         let component = compound(vec![
@@ -2623,6 +2956,31 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn flatten_keeps_wrapped_strings_and_numbers() {
+        let wrapped = |value: Nbt| compound(vec![("", value)]);
+        let component = compound(vec![
+            ("translate", text("swap")),
+            (
+                "with",
+                Nbt::List(vec![wrapped(text("a")), wrapped(Nbt::Int(6000))]),
+            ),
+            (
+                "extra",
+                Nbt::List(vec![
+                    wrapped(text("!")),
+                    compound(vec![("text", text("?"))]),
+                    wrapped(Nbt::Double(1.0)),
+                ]),
+            ),
+        ]);
+        let plain: String = flatten(&component, &lang())
+            .iter()
+            .map(|span| span.text.as_str())
+            .collect();
+        assert_eq!(plain, "6000 then a!?1.0");
     }
 
     #[test]
@@ -2727,16 +3085,60 @@ mod tests {
         assert_eq!(spans_plain(&flatten(&text("after"), &lang)), "after");
     }
 
+    /// Counted in steps, so a slow computer does not matter.
     #[test]
-    fn unknown_translation_keys_print_the_key_and_arguments() {
-        let component = compound(vec![
-            ("translate", text("some.missing.key")),
-            ("with", Nbt::List(vec![text("one"), text("two")])),
+    fn huge_components_give_a_short_bare_text_in_few_steps() {
+        let huge = "x".repeat(65_535);
+        let mut nested = compound(vec![("text", text(&huge))]);
+        for _ in 0..40 {
+            nested = compound(vec![
+                ("translate", text("no.such.key")),
+                ("fallback", text(&format!("%s{}", &huge[..65_000]))),
+                ("with", Nbt::List(vec![nested])),
+            ]);
+        }
+        let many = Nbt::List(vec![compound(vec![("text", text(""))]); 300_000]);
+        let places = compound(vec![
+            ("translate", text("no.such.key")),
+            ("fallback", text(&"%1$s".repeat(16_000))),
+            ("with", Nbt::List(vec![text(&huge)])),
         ]);
-        assert_eq!(
-            spans_plain(&flatten(&component, &lang())),
-            "some.missing.key one two"
-        );
+        let words = lang();
+        for tag in [
+            text(&huge),
+            nested,
+            many,
+            places,
+            text(&"\u{1f600}".repeat(16_000)),
+        ] {
+            let mut steps = MAX_BARE_STEPS;
+            let mut out = String::new();
+            let mut bare = BareText {
+                lang: &words,
+                steps: &mut steps,
+            };
+            bare.write(&tag, 0, &mut out);
+            assert!(out.len() <= MAX_BARE_TEXT, "{}", out.len());
+        }
+        assert_eq!(bare_text(&text(&huge), &words).len(), huge.len());
+        let twice = Nbt::List(vec![text(&huge), text(&huge)]);
+        assert_eq!(bare_text(&twice, &words).len(), MAX_BARE_TEXT);
+    }
+
+    #[test]
+    fn unknown_translation_keys_print_the_fallback_or_the_key() {
+        let shown = |fallback: Option<&str>| {
+            let mut entries = vec![
+                ("translate", text("some.missing.key")),
+                ("with", Nbt::List(vec![text("one"), text("two")])),
+            ];
+            entries.extend(fallback.map(|fallback| ("fallback", text(fallback))));
+            spans_plain(&flatten(&compound(entries), &lang()))
+        };
+        // Runs 52197944324 and 52199719732 (`1.21.11-network/signs`, `signs_more`).
+        assert_eq!(shown(None), "some.missing.key");
+        assert_eq!(shown(Some("%2$s, %s")), "two, one");
+        assert_eq!(shown(Some("%s %s %s")), "%s %s %s");
     }
 
     fn open_overlay() -> ChatOverlay {
@@ -2772,6 +3174,18 @@ mod tests {
         let mut bare = open_overlay();
         type_text(&mut bare, "/");
         assert_eq!(press(&mut bare, KeyCode::Enter).send, None);
+    }
+
+    #[test]
+    fn only_an_empty_box_closes_when_the_sleeper_gets_up() {
+        let mut overlay = open_overlay();
+        type_text(&mut overlay, "two");
+        overlay.close_empty();
+        assert!(overlay.is_open());
+        press(&mut overlay, KeyCode::Enter);
+        overlay.open("", Instant::now());
+        overlay.close_empty();
+        assert!(!overlay.is_open());
     }
 
     #[test]
@@ -2834,7 +3248,7 @@ mod tests {
             {"name": "gamemode", "children": [2]},
             {"name": "gamemode", "parser": 42, "run": true}
         ]));
-        overlay.set_commands(nodes, 0, &RegistryLookups::empty());
+        overlay.set_commands(nodes, 0, &RegistryLookups::empty(), &BlockRegistry::empty());
         for line in ["/gamemode c", "/gamemode creative"] {
             type_text(&mut overlay, line);
             press(&mut overlay, KeyCode::Enter);
@@ -2923,7 +3337,7 @@ mod tests {
             word("say", vec![]),
             word("seed", vec![]),
         ];
-        overlay.set_commands(nodes, 0, &RegistryLookups::empty());
+        overlay.set_commands(nodes, 0, &RegistryLookups::empty(), &BlockRegistry::empty());
         type_text(&mut overlay, "/s");
         let items = |overlay: &ChatOverlay| {
             let list = overlay.input.as_ref().unwrap().list.as_ref();
@@ -2951,7 +3365,7 @@ mod tests {
             {"name": "gamemode", "parser": 42, "run": true},
             {"name": "gamerule"}
         ]));
-        overlay.set_commands(nodes, 0, &RegistryLookups::empty());
+        overlay.set_commands(nodes, 0, &RegistryLookups::empty(), &BlockRegistry::empty());
         type_text(&mut overlay, "/gamemode ");
         let mut ui = Ui::new();
         let now = Instant::now();
@@ -3054,6 +3468,27 @@ mod tests {
         let line = overlay.action_line(now).unwrap();
         assert_eq!((line.spans[0].text.as_str(), line.alpha), ("hi", 1.0));
         assert!(overlay.action_line(now + ACTION_BAR_SHOW).is_none());
+    }
+
+    /// The recorded frames show 0.988 of these colours.
+    #[test]
+    fn the_now_playing_line_has_the_recorded_colours() {
+        for (left, real) in [
+            (55.0, [151, 252, 44]),
+            (50.0, [151, 252, 44]),
+            (45.0, [151, 44, 108]),
+            (40.0, [130, 44, 151]),
+            (35.0, [66, 44, 151]),
+            (30.0, [44, 86, 151]),
+            (25.0, [44, 149, 151]),
+            (20.0, [44, 151, 87]),
+        ] {
+            let ours = now_playing_color(left);
+            for (shift, real) in [16, 8, 0].into_iter().zip(real) {
+                let channel = (ours >> shift & 0xff) as i32;
+                assert!((channel - real).abs() <= 4, "{left}: {ours:06x} {real}");
+            }
+        }
     }
 
     #[test]
@@ -3495,8 +3930,8 @@ mod tests {
         options.chat_scale = 0.75;
         let three_quarters = draw_text(&options, " ");
         assert!(
-            // 266 chat pixels are screen pixel 598.5, snapped to 599, plus the soft edge.
-            (three_quarters[1] + three_quarters[3] - 200.0).abs() < 0.1,
+            // 266 chat pixels are screen pixel 598.5, snapped to 599.
+            (three_quarters[1] + three_quarters[3] - 599.0 / 3.0).abs() < 0.01,
             "{three_quarters:?}"
         );
         options.chat_scale = 0.0;
@@ -3641,7 +4076,8 @@ mod tests {
         assert!(overlay.hover.is_none());
         draw_at(&mut overlay, &mut ui, now, (TEXT_ORIGIN + ab + 0.5, y));
         let outcome = overlay.press((TEXT_ORIGIN + ab + 0.5, y), false);
-        assert_eq!(outcome.send, Some(Send::Command("go".into())));
+        // No command tree, so it asks.
+        assert_eq!(outcome.ask_command, Some((Doubt::Unknown, "go".into())));
     }
 
     #[test]
@@ -3750,76 +4186,94 @@ mod tests {
         }
     }
 
-    fn open_prompt(url: &str) -> (ChatOverlay, Ui, Instant) {
+    /// The outcome of a click on a chat line with this event.
+    fn click(event: &Nbt, tree: &[CommandNode]) -> ClickOutcome {
         let mut overlay = ChatOverlay::new(lang());
         overlay.set_chat_session(0, true);
+        overlay.set_commands(
+            tree.to_vec(),
+            0,
+            &RegistryLookups::empty(),
+            &BlockRegistry::empty(),
+        );
         let now = Instant::now();
-        overlay.system(&event_component("link", "open_url", "url", url), false, now);
+        overlay.system(event, false, now);
         overlay.open("", now);
         let mut ui = Ui::new();
         let at = (TEXT_ORIGIN + 1.0, row_y(0));
         draw_at(&mut overlay, &mut ui, now, at);
-        overlay.press(at, false);
-        draw_at(&mut overlay, &mut ui, now, (0.0, 0.0));
-        (overlay, ui, now)
-    }
-
-    fn button_center(overlay: &ChatOverlay, index: usize) -> (f32, f32) {
-        let rect = overlay.prompt.as_ref().unwrap().buttons[index];
-        (rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0)
+        let outcome = overlay.press(at, false);
+        assert!(overlay.is_open());
+        outcome
     }
 
     #[test]
     fn open_url_asks_before_anything_opens() {
-        let (mut overlay, _ui, _now) = open_prompt("https://example.com/a");
-        assert!(overlay.prompt.is_some());
-        let yes = button_center(&overlay, 0);
-        assert_eq!(
-            overlay.press(yes, false).open_url.as_deref(),
-            Some("https://example.com/a")
+        let url = "https://example.com/a";
+        let outcome = click(&event_component("link", "open_url", "url", url), &[]);
+        assert_eq!(outcome.ask_url.as_deref(), Some(url));
+        let file = event_component("x", "open_url", "url", "file:///etc/passwd");
+        assert_eq!(click(&file, &[]), ClickOutcome::default());
+    }
+
+    /// Recorded from the real client (`1.21.11-chat-clicks`, oracle run 52118228429).
+    #[test]
+    fn a_clicked_command_runs_only_when_nothing_speaks_against_it() {
+        let mut tree = crate::v774_command_line::nodes_from_json(&serde_json::json!([
+            {"name": "", "children": [1, 3, 5]},
+            {"name": "help", "run": true, "children": [2]},
+            {"name": "command", "parser": 5, "run": true},
+            {"name": "gamemode", "children": [4]},
+            {"name": "gamemode", "parser": 42, "run": true},
+            {"name": "say", "children": [6]},
+            {"name": "message", "parser": 20, "run": true}
+        ]));
+        tree[3].restricted = true;
+        tree[5].restricted = true;
+        let run = |command: &str| {
+            let event = event_component("x", "run_command", "command", command);
+            let outcome = click(&event, &tree);
+            (outcome.send, outcome.ask_command)
+        };
+        for command in ["help", "/help"] {
+            assert_eq!(run(command), (Some(Send::Command("help".into())), None));
+        }
+        for (command, doubt, rest) in [
+            ("gamemode creative", Doubt::Elevated, "gamemode creative"),
+            ("nothing here", Doubt::Unknown, "nothing here"),
+            ("/say hi", Doubt::Signed, "say hi"),
+            ("  help", Doubt::Unknown, "  help"),
+            ("", Doubt::Unknown, ""),
+            ("/", Doubt::Unknown, ""),
+            ("//help", Doubt::Unknown, "/help"),
+        ] {
+            assert_eq!(
+                run(command),
+                (None, Some((doubt, rest.into()))),
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
+    fn custom_clicks_and_dialogs_leave_the_chat_open() {
+        let event = |action: &str, rest: Vec<(&str, Nbt)>| {
+            let mut event = vec![("action", text(action))];
+            event.extend(rest);
+            compound(vec![("text", text("x")), ("click_event", compound(event))])
+        };
+        let custom = event(
+            "custom",
+            vec![("id", text("plain")), ("payload", text("a"))],
         );
-        assert!(overlay.prompt.is_none());
-    }
-
-    #[test]
-    fn the_prompt_can_be_declined_or_escaped() {
-        let (mut overlay, _ui, _now) = open_prompt("https://example.com/a");
-        let no = button_center(&overlay, 2);
-        assert_eq!(overlay.press(no, false), ClickOutcome::default());
-        assert!(overlay.prompt.is_none());
-        let (mut overlay, _ui, _now) = open_prompt("https://example.com/a");
-        assert_eq!(overlay.press((1.0, 1.0), false), ClickOutcome::default());
-        assert!(overlay.prompt.is_some());
-        let outcome = overlay.key(KeyCode::Escape, None, false, false, false);
-        assert!(!outcome.closed);
-        assert!(overlay.prompt.is_none());
-        assert!(overlay.is_open());
-    }
-
-    #[test]
-    fn copy_closes_the_prompt_without_opening() {
-        let (mut overlay, _ui, _now) = open_prompt("https://example.com/a");
-        let copy = button_center(&overlay, 1);
-        assert_eq!(overlay.press(copy, false), ClickOutcome::default());
-        assert!(overlay.prompt.is_none());
-    }
-
-    #[test]
-    fn links_that_are_not_web_addresses_never_prompt() {
-        let mut overlay = ChatOverlay::new(lang());
-        overlay.set_chat_session(0, true);
-        let now = Instant::now();
-        overlay.system(
-            &event_component("x", "open_url", "url", "file:///etc/passwd"),
-            false,
-            now,
-        );
-        overlay.open("", now);
-        let mut ui = Ui::new();
-        let at = (TEXT_ORIGIN + 1.0, row_y(0));
-        draw_at(&mut overlay, &mut ui, now, at);
-        assert_eq!(overlay.press(at, false), ClickOutcome::default());
-        assert!(overlay.prompt.is_none());
+        let expected = CustomClickAction {
+            id: "minecraft:plain".into(),
+            payload: Some(text("a")),
+        };
+        assert_eq!(click(&custom, &[]).custom, Some(expected));
+        let links = text("minecraft:server_links");
+        let dialog = event("show_dialog", vec![("dialog", links.clone())]);
+        assert_eq!(click(&dialog, &[]).dialog, Some(links));
     }
 
     #[test]
@@ -3880,18 +4334,6 @@ mod tests {
         draw(&mut overlay, &mut ui, now);
         overlay.delete(&delete_packet(3));
         assert_eq!(line_texts(&overlay), vec!["<Steve> stays".to_string()]);
-    }
-
-    #[test]
-    fn a_senders_messages_must_arrive_without_a_gap() {
-        let mut order = ChatOrder::default();
-        assert!(order.accept(1, 0));
-        assert!(order.accept(1, 1));
-        assert!(order.accept(2, 0), "another sender has its own count");
-        assert!(!order.accept(1, 3));
-        order.reset(1);
-        assert!(order.accept(1, 0));
-        assert!(!ChatOrder::default().accept(9, 5));
     }
 
     #[test]

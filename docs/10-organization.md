@@ -33,7 +33,7 @@ Since 2026-11-27 Eda is no longer part of the team: the founder owns every area 
 | --- | --- |
 | Code | Private GitHub repo `Jan1k1/mako-client` |
 | Tasks | GitHub Projects: Backlog → This week → In progress → Done |
-| CI | GitHub Actions (Windows + Linux, macOS later) |
+| CI | GitHub Actions (Windows, Linux, macOS) |
 | Team chat | Private Discord channel |
 | Docs | `docs/` in the repo, in English |
 | Decisions | [decisions.md](decisions.md) |

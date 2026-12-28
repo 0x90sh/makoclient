@@ -22,12 +22,30 @@ pub const fn layout_position(pass: usize, slot: usize) -> usize {
     FACE_SLOTS
 }
 
+const LAYOUT_MASKS: [[u8; 1 << FACE_SLOTS]; 3] = layout_masks();
+
+const fn layout_masks() -> [[u8; 1 << FACE_SLOTS]; 3] {
+    let mut masks = [[0; 1 << FACE_SLOTS]; 3];
+    let mut pass = 0;
+    while pass < masks.len() {
+        let mut mask = 0;
+        while mask < masks[pass].len() {
+            let mut slot = 0;
+            while slot < FACE_SLOTS {
+                if mask >> slot & 1 != 0 {
+                    masks[pass][mask] |= 1 << layout_position(pass, slot);
+                }
+                slot += 1;
+            }
+            mask += 1;
+        }
+        pass += 1;
+    }
+    masks
+}
+
 pub fn layout_mask(pass: usize, mask: u8) -> u8 {
-    PASS_SLOT_ORDER[pass]
-        .iter()
-        .enumerate()
-        .filter(|&(_, &slot)| mask >> slot & 1 != 0)
-        .fold(0, |out, (position, _)| out | (1 << position))
+    LAYOUT_MASKS[pass][usize::from(mask & ALL_FACES)]
 }
 
 pub fn facing_mask(eye: Vec3, min: Vec3, max: Vec3) -> u8 {
@@ -53,27 +71,36 @@ pub fn facing_mask(eye: Vec3, min: Vec3, max: Vec3) -> u8 {
     mask
 }
 
-pub fn for_each_run(counts: &[u32; FACE_SLOTS], mask: u8, mut f: impl FnMut(u32, u32)) {
+pub fn for_each_run(counts: &[u32; FACE_SLOTS], mask: u8, f: impl FnMut(u32, u32)) {
+    for_each_joined_run(counts, mask, 0, f);
+}
+
+/// Like `for_each_run`, but a run goes on over hidden faces with up to `gap` vertices together.
+/// Only for passes whose back faces the GPU drops.
+pub fn for_each_joined_run(
+    counts: &[u32; FACE_SLOTS],
+    mask: u8,
+    gap: u32,
+    mut f: impl FnMut(u32, u32),
+) {
     let mut position = 0;
-    let mut run_start = 0;
-    let mut run_len = 0;
+    let mut run: Option<(u32, u32)> = None;
     for (face, &count) in counts.iter().enumerate() {
-        if count == 0 {
-            continue;
+        let end = position + count;
+        if count > 0 && mask >> face & 1 != 0 {
+            run = match run {
+                Some((from, to)) if position - to <= gap => Some((from, end)),
+                Some((from, to)) => {
+                    f(from, to - from);
+                    Some((position, end))
+                }
+                None => Some((position, end)),
+            };
         }
-        if mask >> face & 1 != 0 {
-            if run_len == 0 {
-                run_start = position;
-            }
-            run_len += count;
-        } else if run_len > 0 {
-            f(run_start, run_len);
-            run_len = 0;
-        }
-        position += count;
+        position = end;
     }
-    if run_len > 0 {
-        f(run_start, run_len);
+    if let Some((from, to)) = run {
+        f(from, to - from);
     }
 }
 
@@ -98,6 +125,21 @@ mod tests {
         assert_eq!(runs([4, 4, 8, 0, 0, 0, 0], 0), vec![]);
         assert_eq!(runs([0, 0, 0, 0, 0, 0, 0], ALL_FACES), vec![]);
         assert_eq!(runs([4, 4, 8, 0, 0, 0, 4], ALL_FACES), vec![(0, 20)]);
+    }
+
+    #[test]
+    fn joined_runs_go_over_small_hidden_gaps() {
+        let joined = |gap| {
+            let mut out = Vec::new();
+            for_each_joined_run(&[0, 8, 4, 4, 0, 40, 12], 0b100_1010, gap, |s, l| {
+                out.push((s, l));
+            });
+            out
+        };
+        assert_eq!(joined(0), vec![(0, 8), (12, 4), (56, 12)]);
+        assert_eq!(joined(4), vec![(0, 16), (56, 12)]);
+        assert_eq!(joined(39), vec![(0, 16), (56, 12)]);
+        assert_eq!(joined(40), vec![(0, 68)]);
     }
 
     #[test]

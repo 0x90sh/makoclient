@@ -1,0 +1,35 @@
+{
+ "name": "c2_dry",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 8.0},
+ "blocks": [{"from": [-20, 3, -6], "to": [20, 3, 36], "state": "minecraft:stone"}],
+ "events": [
+  {"tick": 0, "commands": ["kill @e[type=!minecraft:player]"]},
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:cod -9.50 4.00 8.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:salmon -6.50 4.00 8.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:tropical_fish -3.50 4.00 8.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:tropical_fish -0.50 4.00 8.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Variant:65537}",
+    "summon minecraft:pufferfish 2.50 4.00 8.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],PuffState:0}",
+    "summon minecraft:pufferfish 4.00 5.50 8.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],PuffState:1}",
+    "summon minecraft:pufferfish 8.50 4.00 8.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],PuffState:2}",
+    "summon minecraft:dolphin 11.50 4.00 8.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:squid -9.50 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:glow_squid -6.50 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:tadpole -3.50 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:guardian -0.50 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:elder_guardian 2.50 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:axolotl 4.00 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:turtle 8.50 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:frog 11.50 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}"
+   ]
+  }
+ ],
+ "steps": [{"ticks": 40, "keys": "", "screenshot": "a"}],
+ "cleanup": ["kill @e[type=!minecraft:player]"]
+}

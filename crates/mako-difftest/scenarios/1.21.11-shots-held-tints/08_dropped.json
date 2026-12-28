@@ -1,0 +1,29 @@
+{
+ "name": "08_dropped",
+ "harness_tick_clock": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 10.0},
+ "blocks": [{"from": [-12, 3, -8], "to": [12, 3, 24], "state": "minecraft:white_concrete"}],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "clear @p",
+    "summon minecraft:item -3.00 4 4 {Item:{id:\"minecraft:grass_block\",count:1},PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item -1.80 4 4 {Item:{id:\"minecraft:oak_leaves\",count:1},PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item -0.60 4 4 {Item:{id:\"minecraft:short_grass\",count:1},PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item 0.60 4 4 {Item:{id:\"minecraft:vine\",count:1},PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item 1.80 4 4 {Item:{id:\"minecraft:potion\",count:1,components:{\"minecraft:potion_contents\":{potion:\"minecraft:healing\"}}},PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item 3.00 4 4 {Item:{id:\"minecraft:splash_potion\",count:1,components:{\"minecraft:potion_contents\":{custom_color:3381555}}},PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item -3.00 4 6 {Item:{id:\"minecraft:potion\",count:1},PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item -1.80 4 6 {Item:{id:\"minecraft:tipped_arrow\",count:1,components:{\"minecraft:potion_contents\":{potion:\"minecraft:poison\"}}},PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item -0.60 4 6 {Item:{id:\"minecraft:leather_chestplate\",count:1,components:{\"minecraft:dyed_color\":16711680}},PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item 0.60 4 6 {Item:{id:\"minecraft:leather_boots\",count:1},PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item 1.80 4 6 {Item:{id:\"minecraft:lily_pad\",count:1},PickupDelay:32767,Age:-32768}",
+    "summon minecraft:item 3.00 4 6 {Item:{id:\"minecraft:fern\",count:1},PickupDelay:32767,Age:-32768}"
+   ]
+  }
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]", "clear @p"],
+ "steps": [{"ticks": 30, "keys": "", "screenshot": "s"}]
+}

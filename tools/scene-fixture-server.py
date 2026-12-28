@@ -2,7 +2,8 @@
 """Offline 1.8.9 server that builds a screenshot scenario's world, for our side of the comparison.
 
 It reads a scenario from `crates/mako-difftest/scenarios/1.8.9-shots` (blocks, start pose, time,
-weather, hotbar items without enchantments or names), sends the chunks (sky light 15 and block light 0, except the cells of "light_probe"), the time of day, the weather
+weather, hotbar items without enchantments or names, and the players, dropped items and item
+frames of "entities"), sends the chunks (sky light 15 and block light 0, except the cells of "light_probe"), the time of day, the weather
 and the start position, and then only keeps the connection open.
 
     python3 tools/scene-fixture-server.py PORT scenario.json
@@ -87,6 +88,58 @@ def chunk(cx, cz, blocks):
     return frame(0x21, struct.pack(">ii?H", cx, cz, True, mask) + varint(len(data)) + data)
 
 
+def slot(stack):
+    if not stack:
+        return struct.pack(">h", -1)
+    return struct.pack(">hbhb", stack["item"], stack.get("count", 1), stack.get("damage", 0), 0)
+
+
+def fixed(entity):
+    return struct.pack(">iii", *(int(entity[axis] * 32) for axis in "xyz"))
+
+
+def hover(entity_id):
+    return ((entity_id * 2_654_435_761) & 0xFFFFFFFF) >> 8
+
+
+# Ids whose dropped item hovers and turns by almost nothing in our client, as the real client's is pinned.
+STILL = iter(sorted(range(1000, 200000), key=hover)[:16])
+
+
+def spawn_object(entity_id, kind, entity, data, index):
+    body = varint(entity_id) + struct.pack(">b", kind) + fixed(entity) + struct.pack(">bbihhh", 0, 0, data, 0, 0, 0)
+    if data == 0:
+        body = body[:-6]
+    metadata = varint(entity_id) + bytes([5 << 5 | index]) + slot(entity["stack"]) + b"\x7f"
+    return frame(0x0E, body) + frame(0x1C, metadata)
+
+
+def spawn_entities(sock):
+    """Sends the players and item frames once and returns the packets that keep dropped items new."""
+    dropped = b""
+    for number, entity in enumerate(scenario.get("entities", [])):
+        if entity.get("name") == "Item":
+            dropped += spawn_object(next(STILL), 2, entity, 1, 10)
+        elif entity.get("name") == "ItemFrame":
+            # Direction ids 2 to 5 (north, south, west, east) as the frame's horizontal index.
+            facing = {2: 2, 3: 0, 4: 1, 5: 3}[entity["facing"]]
+            sock.sendall(spawn_object(100 + number, 71, entity, facing, 8))
+        else:
+            entity_id = 100 + number
+            uuid = struct.pack(">QQ", 0, number + 1)
+            name = fx.string(f"target{number}")
+            sock.sendall(frame(0x38, varint(0) + varint(1) + uuid + name + varint(0) + varint(0) + varint(0) + b"\x00"))
+            yaw = int(entity.get("yaw", 0) * 256 / 360) & 255
+            sock.sendall(
+                frame(0x0C, varint(entity_id) + uuid + fixed(entity) + struct.pack(">BBh", yaw, 0, 0) + b"\x00\x00\x7f")
+            )
+            sock.sendall(frame(0x19, varint(entity_id) + bytes([yaw])))
+            for place, key in ((0, "held"), (4, "helmet")):
+                if key in entity:
+                    sock.sendall(frame(0x04, varint(entity_id) + struct.pack(">h", place) + slot(entity[key])))
+    return dropped
+
+
 def serve(sock):
     handshake = fx.read_frame(sock)
     if handshake[-1] != 2:
@@ -129,8 +182,11 @@ def serve(sock):
             stop.set()
 
     threading.Thread(target=drain, daemon=True).start()
+    dropped = spawn_entities(sock)
     while not stop.is_set():
-        time.sleep(0.5)
+        if dropped:
+            sock.sendall(dropped)
+        time.sleep(0.05 if dropped else 0.5)
 
 
 def main():

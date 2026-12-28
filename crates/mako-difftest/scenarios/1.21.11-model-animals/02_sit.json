@@ -1,0 +1,31 @@
+{
+ "name": "02_sit",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 8.0},
+ "blocks": [{"from": [-20, 3, -6], "to": [20, 3, 36], "state": "minecraft:stone"}],
+ "events": [
+  {"tick": 0, "commands": ["kill @e[type=!minecraft:player]"]},
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:wolf -5.00 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Owner:[I;1,2,3,4],Sitting:1b}",
+    "summon minecraft:wolf -3.00 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Sitting:1b}",
+    "summon minecraft:cat -1.00 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Sitting:1b}",
+    "summon minecraft:parrot 1.00 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Sitting:1b}",
+    "summon minecraft:fox 3.00 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Sitting:1b}",
+    "summon minecraft:fox 5.00 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Sleeping:1b}",
+    "summon minecraft:camel -5.00 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],LastPoseTick:-1L}",
+    "summon minecraft:wolf -3.00 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Owner:[I;1,2,3,4],Sitting:1b,Age:-24000}",
+    "summon minecraft:cat -1.00 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Sitting:1b,Age:-24000}",
+    "summon minecraft:fox 1.00 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Sitting:1b,Age:-24000}",
+    "summon minecraft:fox 3.00 4.00 12.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Sleeping:1b,Age:-24000}"
+   ]
+  }
+ ],
+ "steps": [{"ticks": 14, "keys": ""}],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "entity_state": false
+}

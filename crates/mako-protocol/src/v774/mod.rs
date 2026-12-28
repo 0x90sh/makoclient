@@ -1,31 +1,55 @@
 pub const PROTOCOL: i32 = 774;
 
+/// The reading half of a `Packet` impl, from one function over the body's bytes. `decode` runs it
+/// on the payload itself; only `decode_body` has to gather the bytes of its reader first.
+macro_rules! slice_body {
+    ($read:expr) => {
+        fn decode_body<R: std::io::Read>(r: &mut R) -> crate::error::Result<Self> {
+            crate::v774::configuration::whole_body(r, $read)
+        }
+
+        fn decode(payload: &[u8]) -> crate::error::Result<Self> {
+            crate::v774::configuration::whole_payload(payload, Self::ID, $read)
+        }
+    };
+}
+
+pub mod address;
 pub mod chat_sign;
 pub mod chunk;
+pub mod chunk_rate;
 pub mod command_sign;
 pub mod configuration;
 pub mod containers;
 pub mod debug;
+pub mod dimension_air;
 pub mod entities;
 pub mod hud;
+pub mod known_data;
 pub mod login;
 pub mod metadata;
 pub mod nbt;
+pub mod nbt_order;
 pub mod play;
 pub mod recipe_book;
 pub mod record;
 pub mod screens;
+pub mod seen_chat;
+pub mod server_list;
 pub mod session;
 pub mod slot;
+mod wire;
 
 pub use chat_sign::ChatKeys;
+pub use known_data::{KnownData, KnownDataHook};
 pub use session::{
-    ConfigPackHandler, ConfiguredSession, ConnectOptions, GameProfile, PackHook, PackReplies,
-    PlayEvent, PlaySender, PlaySession, SessionIo, SharedWriter, connect,
+    ConfigHandler, ConfigHook, ConfigRequest, ConfiguredSession, ConnectOptions, Cookies,
+    GameProfile, PlayEvent, PlaySender, PlaySession, SessionIo, SharedWriter, connect, log_in,
 };
 
-use crate::codec::{read_var_int, write_var_int};
+use crate::codec::write_var_int;
 use crate::error::{Error, Result};
+use wire::read_var_int;
 
 /// Reads the VarInt length of an array whose elements each take at least
 /// `min_bytes` bytes on the wire.

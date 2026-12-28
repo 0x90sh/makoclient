@@ -5,7 +5,9 @@
 use glam::Vec3;
 use mako_physics_v774::outline as outline_shapes;
 use mako_render::crack::{Crack, FaceCrack};
-use mako_render::outline::MAX_OUTLINE_BOXES;
+use mako_render::v774::block_entities::{ShapeQuad, banner_of, banner_quads};
+use mako_render::v774::block_things::{bell_quads, conduit_shell_quads};
+use mako_render::v774::golem_statue;
 use mako_render::v774::{ModelSetV774, V774Model};
 use mako_world_v774::position::outline_offset;
 use mako_world_v774::{BlockRegistry, BlockState};
@@ -35,10 +37,65 @@ fn drawn_models(
     single.into_iter().chain(placed.into_iter().flatten())
 }
 
+/// The faces of a block the entity pass draws a part of, in block units; `None` for any other. A
+/// decorated pot shows no crack in the real client, nor does a block with nothing to draw
+/// (`1.21.11-shots-crack-others`). A banner's crack rests with the flag's middle position.
+fn entity_faces(registry: &BlockRegistry, state: BlockState) -> Option<Vec<[[f32; 3]; 4]>> {
+    let name = registry.short_name(state)?;
+    let quads = match name {
+        "decorated_pot" | "end_portal" | "end_gateway" | "moving_piston" | "barrier" | "light"
+        | "structure_void" => Vec::new(),
+        "conduit" => conduit_shell_quads(),
+        "bell" => bell_quads(),
+        _ if name.ends_with("copper_golem_statue") => return Some(statue_faces(registry, state)),
+        _ => {
+            let (_, wall) = banner_of(name)?;
+            banner_quads(wall, &registry.state(state)?.properties)
+        }
+    };
+    let face = |quad: &ShapeQuad| quad.corners.map(|corner| corner.map(|v| v / 16.0));
+    let faces = quads.iter().map(face).collect();
+    Some(match name {
+        "bell" | "conduit" => wound_outward(faces),
+        _ => faces,
+    })
+}
+
+fn statue_faces(registry: &BlockRegistry, state: BlockState) -> Vec<[[f32; 3]; 4]> {
+    let property = |key| registry.property(state, key);
+    let mut quads = Vec::new();
+    golem_statue::quads(
+        property("copper_golem_pose").unwrap_or("standing"),
+        property("facing").unwrap_or("north"),
+        0,
+        Vec3::ZERO,
+        &mut quads,
+    );
+    let corners = quads
+        .iter()
+        .map(|quad| quad.corners.map(|corner| corner.to_array()));
+    wound_outward(corners.collect())
+}
+
+/// Winds the faces of boxes, six a box, counterclockwise seen from outside: the crack pass culls
+/// the other side.
+fn wound_outward(mut faces: Vec<[[f32; 3]; 4]>) -> Vec<[[f32; 3]; 4]> {
+    for cuboid in faces.chunks_mut(6) {
+        let corners = cuboid.iter().flatten().copied().map(Vec3::from_array);
+        let inside = corners.sum::<Vec3>() / 24.0;
+        for face in cuboid {
+            let [a, b, c, d] = face.map(Vec3::from_array);
+            if (b - a).cross(c - a).dot((a + b + c + d) / 4.0 - inside) < 0.0 {
+                face.swap(1, 3);
+            }
+        }
+    }
+    faces
+}
+
 /// The boxes to outline for a block state at `at`, in block units: the real client's outline
 /// shape, the same one the crosshair hits. Air and liquids have none and a block the table does
-/// not know is the full cube. A shape of more boxes than the renderer draws becomes the one box
-/// around all of them.
+/// not know is the full cube.
 pub fn shape_boxes(registry: &BlockRegistry, state: Option<BlockState>, at: [i32; 3]) -> Vec<Box3> {
     let Some(state) = state.filter(|&state| !registry.is_air(state)) else {
         return Vec::new();
@@ -48,30 +105,12 @@ pub fn shape_boxes(registry: &BlockRegistry, state: Option<BlockState>, at: [i32
     };
     let name = registry.short_name(state).unwrap_or_default();
     let shift = outline_offset(name, at[0], at[2]);
-    let parts: Vec<Box3> = outline_shapes::boxes(shape)
+    outline_shapes::boxes(shape)
         .iter()
         .map(|part| {
             let corner =
                 |from: usize| std::array::from_fn(|axis| (part[from + axis] + shift[axis]) as f32);
             [corner(0), corner(3)]
-        })
-        .collect();
-    if parts.len() > MAX_OUTLINE_BOXES {
-        return vec![bounds(&parts)];
-    }
-    parts
-}
-
-/// The world-space outline boxes of the block under the crosshair.
-pub fn outline(block: [i32; 3], shape: &[Box3]) -> Vec<(Vec3, Vec3)> {
-    let origin = Vec3::new(block[0] as f32, block[1] as f32, block[2] as f32);
-    shape
-        .iter()
-        .map(|[min, max]| {
-            (
-                origin + Vec3::from_array(*min),
-                origin + Vec3::from_array(*max),
-            )
         })
         .collect()
 }
@@ -119,6 +158,12 @@ pub fn crack(
             .map(|face| face.map(|corner| (Vec3::from_array(corner) + shift).to_array()))
             .collect()
     });
+    let parts = state.and_then(|state| entity_faces(registry, state));
+    let whole = parts.is_some();
+    let faces: Vec<_> = faces.into_iter().chain(parts.unwrap_or_default()).collect();
+    if faces.is_empty() && whole {
+        return None;
+    }
     if faces.is_empty() {
         let min = Vec3::new(block[0] as f32, block[1] as f32, block[2] as f32);
         return Some(BlockCrack::Cube(Crack {
@@ -140,6 +185,8 @@ pub fn crack(
 const MAX_BREAKERS: usize = 256;
 /// Ticks a stage is kept without news of its digger.
 const BREAKER_TICKS: f32 = 400.0;
+/// The real client looks for old ones this often (`1.21.11-shots-crack-others`, `02_rules`).
+const BREAKER_SWEEP: f32 = 20.0;
 /// How far from the camera a crack is drawn, to the block's centre.
 const CRACK_DISTANCE: f32 = 32.0;
 
@@ -192,11 +239,12 @@ impl Cracks {
         eye: Vec3,
         now: f32,
         state_at: impl Fn([i32; 3]) -> Option<BlockState>,
-        models: &ModelSetV774,
-        registry: &BlockRegistry,
+        moving: impl Fn([i32; 3]) -> Vec<[[f32; 3]; 4]>,
+        (models, registry): (&ModelSetV774, &BlockRegistry),
     ) -> Option<(&[Crack], &[FaceCrack])> {
+        let swept = (now / BREAKER_SWEEP).floor() * BREAKER_SWEEP;
         self.others
-            .retain(|other| now - other.seen <= BREAKER_TICKS);
+            .retain(|other| swept - other.seen <= BREAKER_TICKS);
         self.wanted.clear();
         let own = own.and_then(|(block, progress)| Some((block, crack_stage(progress)?)));
         let others = self.others.iter().map(|other| (other.block, other.stage));
@@ -210,7 +258,11 @@ impl Cracks {
                 None => self.wanted.push((block, stage, state_at(block))),
             }
         }
-        if self.wanted == self.drawn {
+        let still = self
+            .wanted
+            .iter()
+            .all(|&(block, ..)| moving(block).is_empty());
+        if self.wanted == self.drawn && still {
             return None;
         }
         self.drawn.clone_from(&self.wanted);
@@ -221,7 +273,10 @@ impl Cracks {
             let progress = (f32::from(stage) + 0.5) / f32::from(STAGES);
             match crack(Some((block, progress)), models, registry, state) {
                 Some(BlockCrack::Cube(cube)) => self.cubes.push(cube),
-                Some(BlockCrack::Faces(faces)) => self.faces.push(faces),
+                Some(BlockCrack::Faces(mut faces)) => {
+                    faces.faces.extend(moving(block));
+                    self.faces.push(faces);
+                }
                 None => {}
             }
         }
@@ -352,18 +407,12 @@ mod tests {
         let fx = fixture();
         assert_eq!(shape(&fx, 1), vec![CUBE]);
         assert_eq!(shape(&fx, 6), vec![CUBE]);
-        let (min, max) = outline([-3, 64, 7], &shape(&fx, 1))[0];
-        assert_eq!(min, Vec3::new(-3.0, 64.0, 7.0));
-        assert_eq!(max, Vec3::new(-2.0, 65.0, 8.0));
     }
 
     #[test]
     fn a_slab_outlines_its_half() {
         let fx = fixture();
         assert_eq!(shape(&fx, 2), vec![[[0.0; 3], [1.0, 0.5, 1.0]]]);
-        let (min, max) = outline([4, 70, 4], &shape(&fx, 2))[0];
-        assert_eq!(min, Vec3::new(4.0, 70.0, 4.0));
-        assert_eq!(max, Vec3::new(5.0, 70.5, 5.0));
     }
 
     #[test]
@@ -431,7 +480,14 @@ mod tests {
         let near = [1, 0, 0];
         let stages = |cracks: &mut Cracks, own, now| {
             cracks
-                .update(own, Vec3::ZERO, now, |_| Some(2), &fx.models, &fx.registry)
+                .update(
+                    own,
+                    Vec3::ZERO,
+                    now,
+                    |_| Some(2),
+                    |_| Vec::new(),
+                    (&fx.models, &fx.registry),
+                )
                 .map(|(cubes, faces)| {
                     assert!(cubes.is_empty());
                     faces.iter().map(|f| (f.block, f.stage)).collect::<Vec<_>>()
@@ -449,10 +505,33 @@ mod tests {
         assert_eq!(stages(&mut cracks, None, 3.0), Some(vec![(near, 3)]));
         let own = Some((near, 0.95));
         assert_eq!(stages(&mut cracks, own, 4.0), Some(vec![(near, 9)]));
-        assert_eq!(stages(&mut cracks, None, 401.0), Some(Vec::new()));
+        assert_eq!(stages(&mut cracks, None, 419.0), Some(vec![(near, 3)]));
+        assert_eq!(stages(&mut cracks, None, 420.0), Some(Vec::new()));
         for entity in 0..1000 {
             cracks.report(entity, near, 1, 500.0);
         }
         assert_eq!(cracks.others.len(), MAX_BREAKERS);
+    }
+
+    #[test]
+    fn a_statue_a_bell_and_a_conduit_crack_on_faces_that_look_outward() {
+        let report =
+            br#"{"minecraft:copper_golem_statue": {"states": [{"id": 0, "default": true}]},
+            "minecraft:bell": {"states": [{"id": 1, "default": true}]},
+            "minecraft:conduit": {"states": [{"id": 2, "default": true}]}}"#;
+        let registry = BlockRegistry::from_blocks_report(report).unwrap();
+        for (state, count) in [(0, 54), (1, 12), (2, 6)] {
+            let faces = entity_faces(&registry, state).unwrap();
+            assert_eq!(faces.len(), count);
+            for cuboid in faces.chunks(6) {
+                let corners = cuboid.iter().flatten().copied().map(Vec3::from_array);
+                let inside = corners.sum::<Vec3>() / 24.0;
+                for face in cuboid {
+                    let [a, b, c, d] = face.map(Vec3::from_array);
+                    let outward = (a + b + c + d) / 4.0 - inside;
+                    assert!((b - a).cross(c - a).dot(outward) > 0.0);
+                }
+            }
+        }
     }
 }

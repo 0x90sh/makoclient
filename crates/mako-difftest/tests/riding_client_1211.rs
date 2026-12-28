@@ -30,6 +30,7 @@ const SETS: &[&str] = &[
     "1.21.11-ride-finish-more",
     "1.21.11-ride-finish-last",
     "1.21.11-ride-grim",
+    "1.21.11-ride-boat-floors",
 ];
 const TICK: f32 = 0.05;
 /// The relative motion bits of Player Position.
@@ -90,6 +91,7 @@ fn physics_of(state: &str) -> Result<BlockPhysics> {
         friction,
         speed_factor,
         jump_factor,
+        ..BlockPhysics::SOLID
     };
     Ok(match short {
         "air" => BlockPhysics::AIR,
@@ -388,16 +390,13 @@ fn events<'a>(scenario: &'a Value, key: &str) -> VecDeque<&'a Value> {
 }
 
 /// Scenarios that are compared only up to a tick, each a known difference.
-const KNOWN: [(&str, usize); 9] = [
+const KNOWN: [(&str, usize); 7] = [
     // Boat against a pig or a boat in water: heights about 1e-9 apart.
     ("boat_into_pig", 98),
     ("boat_into_boat", 98),
-    // A boat in flowing water drifts 0.01 blocks differently across the flow.
+    // The river of this scene still spreads while the boat drifts and the recording does not say
+    // how; `boat_river_*` have rivers that have settled.
     ("boat_flow", 14),
-    // The real client also reports a horizontal collision while on honey.
-    ("boat_honey", 64),
-    // A boat bouncing on slime ends 0.02 blocks apart.
-    ("boat_slime", 67),
     // A flying happy ghast's position differs from the tenth decimal on.
     ("ghast_fly", 31),
     ("ghast_second", 31),

@@ -1,0 +1,40 @@
+{
+ "name": "attributes",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 10.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["summon minecraft:zombie 0.5 4 4.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Health:20f,attributes:[{id:\"minecraft:max_health\",base:1000}],Tags:[\"t\"],Health:1000f}"]},
+  {"tick": 24, "commands": ["attribute @p minecraft:movement_speed base set 0.2"]},
+  {"tick": 30, "commands": ["attribute @p minecraft:attack_speed base set 20"]},
+  {"tick": 36, "commands": ["attribute @p minecraft:entity_interaction_range base set 5"]},
+  {"tick": 48, "commands": ["attribute @p minecraft:movement_speed base set 0.05"]},
+  {"tick": 56, "commands": ["attribute @p minecraft:movement_speed base set 0.1"]},
+  {"tick": 60, "commands": ["attribute @p minecraft:attack_knockback base set 1"]},
+  {"tick": 66, "commands": ["attribute @p minecraft:entity_interaction_range base set 1"]},
+  {"tick": 76, "commands": ["attribute @p minecraft:attack_speed base set 1.6"]},
+  {"tick": 84, "commands": ["attribute @p minecraft:attack_speed base set 4", "attribute @p minecraft:entity_interaction_range base set 3", "attribute @p minecraft:attack_knockback base set 0"]},
+  {"tick": 90, "commands": ["attribute @p minecraft:gravity base set 0.04"]},
+  {"tick": 100, "commands": ["attribute @p minecraft:gravity base set 0.08"]},
+  {"tick": 106, "commands": ["effect give @p minecraft:speed 1 1 true"]},
+  {"tick": 110, "commands": ["effect give @p minecraft:slowness 1 3 true"]}
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]", "fill -8 4 -8 8 12 40 minecraft:air"],
+ "steps": [
+  {"ticks": 20, "keys": ""},
+  {"ticks": 20, "keys": "WC"},
+  {"ticks": 20, "keys": "WRC"},
+  {"ticks": 20, "keys": "SC"},
+  {"ticks": 20, "keys": "C"},
+  {"ticks": 20, "keys": "WRJ"},
+  {"ticks": 20, "keys": ""}
+ ]
+}

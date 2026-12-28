@@ -1,8 +1,10 @@
-//! The sections waiting for a new mesh, kept nearest-first around the
-//! camera's chunk without sorting or allocating every frame.
+//! The sections waiting for a new mesh, kept by column and nearest-first
+//! around the camera's chunk without sorting or allocating every frame.
+
+use std::ops::Range;
 
 use mako_world::SectionPos;
-use rustc_hash::FxHashSet;
+use rustc_hash::FxHashMap;
 
 /// Rings past this distance share the last bucket; their order is not worth
 /// keeping when the camera is that far from them.
@@ -10,98 +12,167 @@ const MAX_RING: usize = 64;
 
 #[derive(Default)]
 pub struct DirtyQueue {
-    members: FxHashSet<SectionPos>,
-    /// `rings[d]` holds the members whose column is `d` columns from
-    /// `center` (Chebyshev distance, capped at `MAX_RING`).
-    rings: Vec<Vec<SectionPos>>,
+    /// The section y of the waiting sections, by column. Never an empty list.
+    columns: FxHashMap<(i32, i32), Vec<i32>>,
+    /// `rings[d]` holds the waiting columns `d` columns from `center`
+    /// (Chebyshev distance, capped at `MAX_RING`). A column that no longer
+    /// waits stays in its ring until `nearest` passes it.
+    rings: Vec<Vec<(i32, i32)>>,
     center: (i32, i32),
-    /// No ring below this index holds a member.
+    /// No ring below this index holds a waiting column.
     first: usize,
-    scratch: Vec<SectionPos>,
 }
 
-fn ring(center: (i32, i32), pos: SectionPos) -> usize {
-    let d = (pos.x - center.0)
-        .unsigned_abs()
-        .max((pos.z - center.1).unsigned_abs());
+fn ring(center: (i32, i32), column: (i32, i32)) -> usize {
+    let d = column.0.abs_diff(center.0).max(column.1.abs_diff(center.1));
     (d as usize).min(MAX_RING)
+}
+
+fn place(
+    rings: &mut Vec<Vec<(i32, i32)>>,
+    first: &mut usize,
+    center: (i32, i32),
+    column: (i32, i32),
+) {
+    let d = ring(center, column);
+    if rings.len() <= d {
+        rings.resize_with(d + 1, Vec::new);
+    }
+    rings[d].push(column);
+    *first = (*first).min(d);
 }
 
 impl DirtyQueue {
     pub fn is_empty(&self) -> bool {
-        self.members.is_empty()
+        self.columns.is_empty()
     }
 
     #[cfg(test)]
     pub fn len(&self) -> usize {
-        self.members.len()
+        self.columns.values().map(Vec::len).sum()
     }
 
     /// Whether a section of the column is still waiting for its mesh.
     pub fn has_column(&self, x: i32, z: i32) -> bool {
-        self.members.iter().any(|pos| pos.x == x && pos.z == z)
+        self.columns.contains_key(&(x, z))
+    }
+
+    pub fn contains(&self, pos: SectionPos) -> bool {
+        self.columns
+            .get(&(pos.x, pos.z))
+            .is_some_and(|ys| ys.contains(&pos.y))
     }
 
     pub fn insert(&mut self, pos: SectionPos) {
-        if !self.members.insert(pos) {
-            return;
+        let column = (pos.x, pos.z);
+        let ys = self.columns.entry(column).or_default();
+        let new = ys.is_empty();
+        if !ys.contains(&pos.y) {
+            ys.push(pos.y);
         }
-        self.push(pos);
+        if new {
+            place(&mut self.rings, &mut self.first, self.center, column);
+        }
     }
 
-    fn push(&mut self, pos: SectionPos) {
-        let d = ring(self.center, pos);
-        if self.rings.len() <= d {
-            self.rings.resize_with(d + 1, Vec::new);
+    /// Every section of a column, from the lowest to the highest in `ys`.
+    pub fn insert_column(&mut self, x: i32, z: i32, ys: Range<i32>) {
+        if ys.is_empty() {
+            return;
         }
-        self.rings[d].push(pos);
-        self.first = self.first.min(d);
+        let waiting = self.columns.entry((x, z)).or_default();
+        let new = waiting.is_empty();
+        waiting.clear();
+        waiting.extend(ys);
+        if new {
+            place(&mut self.rings, &mut self.first, self.center, (x, z));
+        }
+    }
+
+    pub fn remove_column(&mut self, x: i32, z: i32) {
+        self.columns.remove(&(x, z));
+        self.forget_empty_rings();
+    }
+
+    /// Takes one section out of the queue; false when it was not waiting.
+    pub fn take(&mut self, pos: SectionPos) -> bool {
+        let column = (pos.x, pos.z);
+        let Some(ys) = self.columns.get_mut(&column) else {
+            return false;
+        };
+        let Some(at) = ys.iter().position(|&y| y == pos.y) else {
+            return false;
+        };
+        ys.remove(at);
+        if ys.is_empty() {
+            self.columns.remove(&column);
+            self.forget_empty_rings();
+        }
+        true
+    }
+
+    fn forget_empty_rings(&mut self) {
+        if self.columns.is_empty() {
+            self.clear();
+        }
     }
 
     pub fn clear(&mut self) {
-        self.members.clear();
+        self.columns.clear();
         for ring in &mut self.rings {
             ring.clear();
         }
         self.first = 0;
     }
 
-    pub fn retain(&mut self, mut keep: impl FnMut(&SectionPos) -> bool) {
-        self.members.retain(|pos| keep(pos));
-        for ring in &mut self.rings {
-            ring.retain(|pos| keep(pos));
-        }
-    }
-
-    /// Moves the queue's center; members are rebucketed only when the
+    /// Moves the queue's center; columns are rebucketed only when the
     /// camera enters another chunk column.
     pub fn set_center(&mut self, center: (i32, i32)) {
         if center == self.center {
             return;
         }
         self.center = center;
-        let mut moved = std::mem::take(&mut self.scratch);
         for ring in &mut self.rings {
-            moved.append(ring);
+            ring.clear();
         }
         self.first = self.rings.len();
-        for pos in moved.drain(..) {
-            self.push(pos);
+        for &column in self.columns.keys() {
+            place(&mut self.rings, &mut self.first, center, column);
         }
-        self.scratch = moved;
     }
 
-    /// The member nearest to the center, removed from the queue.
-    pub fn pop(&mut self) -> Option<SectionPos> {
+    /// The waiting column nearest to the center.
+    fn nearest(&mut self) -> Option<(i32, i32)> {
         while let Some(ring) = self.rings.get_mut(self.first) {
-            if let Some(pos) = ring.pop() {
-                self.members.remove(&pos);
-                return Some(pos);
+            while let Some(&column) = ring.last() {
+                if self.columns.contains_key(&column) {
+                    return Some(column);
+                }
+                ring.pop();
             }
             self.first += 1;
         }
         self.first = 0;
         None
+    }
+
+    /// A waiting section of the column nearest to the center, removed from the queue.
+    pub fn pop(&mut self) -> Option<SectionPos> {
+        let (x, z) = self.nearest()?;
+        let ys = self.columns.get_mut(&(x, z))?;
+        let y = ys.pop()?;
+        if ys.is_empty() {
+            self.columns.remove(&(x, z));
+        }
+        Some(SectionPos { x, y, z })
+    }
+
+    /// The waiting column nearest to the center with the y of its waiting sections, removed
+    /// from the queue.
+    pub fn pop_column(&mut self) -> Option<((i32, i32), Vec<i32>)> {
+        let column = self.nearest()?;
+        let ys = self.columns.remove(&column)?;
+        Some((column, ys))
     }
 }
 
@@ -205,14 +276,14 @@ mod tests {
     }
 
     #[test]
-    fn retain_and_clear_drop_members_everywhere() {
+    fn removing_a_column_and_clearing_drop_members_everywhere() {
         let mut queue = DirtyQueue::default();
         for x in 0..4 {
             for y in 0..3 {
                 queue.insert(pos(x, y, 0));
             }
         }
-        queue.retain(|p| p.x != 1);
+        queue.remove_column(1, 0);
         assert_eq!(queue.len(), 9);
         let order = drain(&mut queue);
         assert!(order.iter().all(|p| p.x != 1));
@@ -233,6 +304,63 @@ mod tests {
         queue.insert(pos(0, 0, 0));
         assert_eq!(queue.pop(), Some(pos(0, 0, 0)));
         assert_eq!(queue.pop(), None);
+    }
+
+    #[test]
+    fn a_whole_column_replaces_what_waited_of_it() {
+        let mut queue = DirtyQueue::default();
+        queue.insert(pos(2, 3, 2));
+        queue.insert_column(2, 2, -4..4);
+        queue.insert_column(5, 5, 0..0);
+        assert_eq!(queue.len(), 8);
+        assert!(queue.has_column(2, 2));
+        assert!(!queue.has_column(5, 5));
+        // The highest section comes first.
+        assert_eq!(queue.pop(), Some(pos(2, 3, 2)));
+        assert_eq!(drain(&mut queue).len(), 7);
+        assert!(!queue.has_column(2, 2));
+    }
+
+    #[test]
+    fn a_column_pops_with_all_its_sections() {
+        let mut queue = DirtyQueue::default();
+        queue.insert(pos(3, 1, 0));
+        queue.insert(pos(1, 7, 1));
+        queue.insert(pos(1, 2, 1));
+        assert!(queue.contains(pos(1, 7, 1)) && !queue.contains(pos(1, 7, 0)));
+        assert_eq!(queue.pop_column(), Some(((1, 1), vec![7, 2])));
+        assert!(!queue.contains(pos(1, 7, 1)));
+        assert_eq!(queue.pop_column(), Some(((3, 0), vec![1])));
+        assert_eq!(queue.pop_column(), None);
+    }
+
+    #[test]
+    fn a_taken_section_does_not_pop() {
+        let mut queue = DirtyQueue::default();
+        queue.insert(pos(0, 0, 0));
+        queue.insert(pos(0, 1, 0));
+        queue.insert(pos(4, 1, 0));
+        assert!(queue.take(pos(0, 0, 0)));
+        assert!(!queue.take(pos(0, 0, 0)));
+        assert!(!queue.take(pos(9, 0, 0)));
+        assert!(queue.take(pos(0, 1, 0)));
+        assert!(!queue.has_column(0, 0));
+        // Queued again after its ring entry went stale.
+        queue.insert(pos(0, 5, 0));
+        assert_eq!(drain(&mut queue), vec![pos(0, 5, 0), pos(4, 1, 0)]);
+        assert_eq!(queue.pop(), None);
+    }
+
+    #[test]
+    fn removed_columns_do_not_come_back_when_the_center_moves() {
+        let mut queue = DirtyQueue::default();
+        for x in 0..4 {
+            queue.insert(pos(x, 0, 0));
+        }
+        queue.remove_column(2, 0);
+        queue.set_center((3, 0));
+        let xs: Vec<i32> = drain(&mut queue).iter().map(|p| p.x).collect();
+        assert_eq!(xs, vec![3, 1, 0]);
     }
 
     fn sorted(queue: &mut DirtyQueue) -> Vec<SectionPos> {

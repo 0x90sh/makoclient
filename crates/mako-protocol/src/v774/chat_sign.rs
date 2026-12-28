@@ -16,7 +16,9 @@ use crate::error::{Error, Result};
 
 pub const LAST_SEEN_CAPACITY: usize = 20;
 pub const SIGNATURE_CACHE_CAPACITY: usize = 128;
-pub const DEFAULT_ACK_THRESHOLD: usize = 64;
+/// The real client says it has seen the messages after 65 of them (`seen_control` in
+/// `scenarios/1.21.11-network`).
+pub const DEFAULT_ACK_THRESHOLD: usize = 65;
 
 #[derive(Clone, Copy)]
 struct TrackedEntry {
@@ -633,7 +635,7 @@ mod tests {
         assert_eq!(after_ignore.acknowledged, [0, 0, 0]);
         assert!(after_sigs.is_empty());
 
-        // Fill all 20 slots cleanly and wrap around past 64 messages.
+        // Fill all 20 slots cleanly and wrap around past 65 messages.
         tracker.reset();
         for i in 0..DEFAULT_ACK_THRESHOLD {
             let s = sig_with((i as u8).wrapping_add(10), i as u8);

@@ -158,33 +158,42 @@ impl ItemUser {
         self.using.is_some()
     }
 
+    /// Counts the wait of a held use key down, once at the start of a client tick.
+    pub fn tick_delay(&mut self) {
+        self.delay = self.delay.saturating_sub(1);
+    }
+
+    /// Whether a held use key uses the item again this tick.
+    pub fn may_repeat(&self) -> bool {
+        self.using.is_none() && self.delay == 0
+    }
+
+    /// An attempt to use the item: a held key waits before the next one.
+    pub fn wait(&mut self) {
+        self.delay = USE_REPEAT_DELAY;
+    }
+
+    /// The use key was let go while using: the packet to send.
+    pub fn release(&mut self) -> PlayerAction {
+        self.using = None;
+        release_packet()
+    }
+
     /// Key handling at the start of a client tick. `down` is the use key's
     /// state, `clicked` a press since the last tick.
     pub fn key(&mut self, down: bool, clicked: bool) -> UseKey {
-        self.delay = self.delay.saturating_sub(1);
+        self.tick_delay();
         if self.using.is_some() {
             if down {
                 return UseKey::Nothing;
             }
-            self.using = None;
-            return UseKey::Release(release_packet());
+            return UseKey::Release(self.release());
         }
         if clicked || (down && self.delay == 0) {
-            self.delay = USE_REPEAT_DELAY;
+            self.wait();
             return UseKey::Use;
         }
         UseKey::Nothing
-    }
-
-    /// A press of the use key between ticks, handled at once. Vanilla
-    /// consumes the click in the next tick after counting the delay down, so
-    /// the retry delay starts one tick higher here.
-    pub fn click(&mut self) -> UseKey {
-        if self.using.is_some() {
-            return UseKey::Nothing;
-        }
-        self.delay = USE_REPEAT_DELAY + 1;
-        UseKey::Use
     }
 
     /// The held item started: it is in use until the key is released or the
@@ -197,6 +206,11 @@ impl ItemUser {
     pub fn start_blocking(&mut self, effects: UseEffects, block_delay: Option<u32>) {
         self.using = Some(effects);
         self.ticks = 0;
+        self.block_delay = block_delay;
+    }
+
+    /// The stack in use changed under the use: it blocks after `block_delay` ticks, or not at all.
+    pub fn set_block_delay(&mut self, block_delay: Option<u32>) {
         self.block_delay = block_delay;
     }
 
@@ -226,9 +240,9 @@ impl ItemUser {
     /// The server's "hand active" flag for this player. The server starts a
     /// use the client did not predict with `effects`, and ends one (a finished
     /// meal) by clearing the flag.
-    pub fn server_flag(&mut self, active: bool, effects: UseEffects) {
+    pub fn server_flag(&mut self, active: bool, effects: UseEffects, block_delay: Option<u32>) {
         match (active, self.using.is_some()) {
-            (true, false) => self.start(effects),
+            (true, false) => self.start_blocking(effects, block_delay),
             (false, true) => self.using = None,
             _ => {}
         }
@@ -385,15 +399,6 @@ mod tests {
     }
 
     #[test]
-    fn a_click_between_ticks_retries_on_the_same_tick_as_vanilla() {
-        let mut user = ItemUser::new();
-        assert_eq!(user.click(), UseKey::Use);
-        let retries: Vec<_> = (0..5).map(|_| user.key(true, false)).collect();
-        assert_eq!(retries[..4], [UseKey::Nothing; 4]);
-        assert_eq!(retries[4], UseKey::Use);
-    }
-
-    #[test]
     fn release_while_using_sends_release_use_item() {
         let mut user = ItemUser::new();
         assert_eq!(user.key(true, true), UseKey::Use);
@@ -445,7 +450,7 @@ mod tests {
         for _ in 0..31 {
             assert_eq!(user.key(true, false), UseKey::Nothing);
         }
-        user.server_flag(false, UseEffects::DEFAULT);
+        user.server_flag(false, UseEffects::DEFAULT, None);
         assert_eq!(user.key(true, false), UseKey::Use);
     }
 }

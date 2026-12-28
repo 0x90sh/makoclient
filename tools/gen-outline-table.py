@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turns the real client's outline shape of every block state (`block-probe.json`, written by the
 1.21.11 oracle for the `1.21.11-entity-use-probe` scenario) into the client's tables of outlines and of the faces
-that hold another block, and a sample record for `outlines_1211.rs`.
+that hold another block, of the blocks that push a body out, and a sample record for `outlines_1211.rs`.
 
     python3 -I tools/gen-outline-table.py <block-probe.json>
 """
@@ -16,6 +16,7 @@ from gen_table_common import by_property  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 TABLE = ROOT / "crates/mako-physics-v774/data/outlines.txt"
 STURDY = ROOT / "crates/mako-physics-v774/data/sturdy-faces.txt"
+SUFFOCATING = ROOT / "crates/mako-physics-v774/data/suffocating.txt"
 SAMPLE = ROOT / "crates/mako-difftest/traces/1.21.11-block-probe/outlines.txt"
 SAMPLE_EVERY = 17
 
@@ -42,6 +43,7 @@ def main():
     offsets = {name.removeprefix("minecraft:") for name in probe["offsets"]}
     shapes, seen_shapes = [], {}
     blocks, sturdy, ids = {}, {}, {}
+    pushing, stuck = set(probe["suffocating"]), {}
     for line in probe["states"]:
         state, shape, faces, _, _, text = line.split(" ", 5)
         name, props = re.match(r"Block\{minecraft:([a-z0-9_]+)\}(?:\[(.*)\])?$", text).groups()
@@ -52,6 +54,7 @@ def main():
             shapes.append(fixed)
         blocks.setdefault(name, []).append((props, shape))
         sturdy.setdefault(name, []).append((props, int(faces)))
+        stuck.setdefault(name, []).append((props, int(text in pushing)))
         ids[int(state)] = (name, props, int(shape))
 
     used, lines = {}, []
@@ -64,6 +67,12 @@ def main():
         described, picked = by_property(states)
         faces.append(f"{name}|{described}|{' '.join(map(str, picked))}")
     STURDY.write_text("\n".join(faces) + "\n")
+    pushes = []
+    for name, states in sorted(stuck.items()):
+        if any(value for _, value in states):
+            described, picked = by_property(states)
+            pushes.append(f"{name}|{described}|{' '.join(map(str, picked))}")
+    SUFFOCATING.write_text("\n".join(pushes) + "\n")
 
     header = [f"={shape}" for shape in used]
     TABLE.parent.mkdir(parents=True, exist_ok=True)

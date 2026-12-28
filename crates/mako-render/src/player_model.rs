@@ -64,11 +64,21 @@ const fn skin_box(
     }
 }
 
+static CLASSIC_BOXES: [SkinBox; 12] = boxes_with_arms(4.0);
+static SLIM_BOXES: [SkinBox; 12] = boxes_with_arms(3.0);
+
 pub fn skin_boxes(model: SkinModel) -> [SkinBox; 12] {
-    let arm = match model {
-        SkinModel::Classic => 4.0,
-        SkinModel::Slim => 3.0,
-    };
+    *skin_box_table(model)
+}
+
+pub(crate) fn skin_box_table(model: SkinModel) -> &'static [SkinBox; 12] {
+    match model {
+        SkinModel::Classic => &CLASSIC_BOXES,
+        SkinModel::Slim => &SLIM_BOXES,
+    }
+}
+
+const fn boxes_with_arms(arm: f32) -> [SkinBox; 12] {
     let right_arm_x = -arm + 1.0;
     use PartKind::*;
     [
@@ -343,11 +353,26 @@ impl Joint {
         }
     }
 
+    /// The move to the pivot, then the turns about z, y and x, multiplied out.
     pub fn matrix(&self) -> Mat4 {
-        Mat4::from_translation(self.pivot * PIXEL)
-            * Mat4::from_rotation_z(self.angles.z)
-            * Mat4::from_rotation_y(self.angles.y)
-            * Mat4::from_rotation_x(self.angles.x)
+        let (sx, cx) = turn(self.angles.x);
+        let (sy, cy) = turn(self.angles.y);
+        let (sz, cz) = turn(self.angles.z);
+        Mat4::from_cols(
+            Vec4::new(cz * cy, sz * cy, -sy, 0.0),
+            Vec4::new(cz * sy * sx - sz * cx, sz * sy * sx + cz * cx, cy * sx, 0.0),
+            Vec4::new(cz * sy * cx + sz * sx, sz * sy * cx - cz * sx, cy * cx, 0.0),
+            (self.pivot * PIXEL).extend(1.0),
+        )
+    }
+}
+
+/// Sine and cosine; most joints turn about one axis or none.
+fn turn(angle: f32) -> (f32, f32) {
+    if angle == 0.0 {
+        (0.0, 1.0)
+    } else {
+        angle.sin_cos()
     }
 }
 
@@ -390,6 +415,11 @@ pub struct Skeleton {
 impl Skeleton {
     pub fn joint(&self, part: PartKind) -> &Joint {
         &self.joints[part as usize]
+    }
+
+    /// The matrix of every part, in the order of `PARTS`.
+    pub(crate) fn matrices(&self, root: Mat4) -> [Mat4; 6] {
+        self.joints.map(|joint| root * joint.matrix())
     }
 
     fn joint_mut(&mut self, part: PartKind) -> &mut Joint {
@@ -686,8 +716,16 @@ pub fn inventory_light() -> glam::Mat3 {
         * glam::Mat3::from_diagonal(Vec3::new(1.0, -1.0, 1.0))
 }
 
-const LIGHT_AMBIENT: f32 = 0.4;
-const LIGHT_DIFFUSE: f32 = 0.6;
+pub(crate) const LIGHT_AMBIENT: f32 = 0.4;
+pub(crate) const LIGHT_DIFFUSE: f32 = 0.6;
+
+/// Where the two lamps that light every entity shine from.
+pub(crate) fn entity_lamps() -> [Vec3; 2] {
+    [
+        Vec3::new(0.2, 1.0, -0.7).normalize(),
+        Vec3::new(-0.2, 1.0, 0.7).normalize(),
+    ]
+}
 
 pub fn entity_shade(normal: Vec3) -> f32 {
     entity_lights(normal).0.min(1.0)
@@ -696,12 +734,8 @@ pub fn entity_shade(normal: Vec3) -> f32 {
 /// The light on a face with this normal and on the opposite one. A face turned to both lamps gets
 /// more than 1, which counts for a colour multiplied with it (see `lit`).
 pub(crate) fn entity_lights(normal: Vec3) -> (f32, f32) {
-    let lights = [
-        Vec3::new(0.2, 1.0, -0.7).normalize(),
-        Vec3::new(-0.2, 1.0, 0.7).normalize(),
-    ];
     let n = normal.normalize_or_zero();
-    let dots = lights.map(|l| n.dot(l));
+    let dots = entity_lamps().map(|l| n.dot(l));
     let light = |sign: f32| {
         let diffuse: f32 = dots.iter().map(|d| (sign * d).max(0.0)).sum();
         LIGHT_AMBIENT + LIGHT_DIFFUSE * diffuse
@@ -726,6 +760,26 @@ mod tests {
 
     fn close(a: Vec3, b: Vec3) -> bool {
         (a - b).length() < 1e-4
+    }
+
+    #[test]
+    fn a_joint_matrix_is_the_move_and_the_three_turns_in_order() {
+        for angles in [
+            Vec3::ZERO,
+            Vec3::new(0.7, 0.0, 0.0),
+            Vec3::new(0.0, -2.1, 0.0),
+            Vec3::new(-0.4, 0.9, 3.0),
+        ] {
+            let joint = Joint {
+                pivot: Vec3::new(5.0, -2.0, 1.5),
+                angles,
+            };
+            let steps = Mat4::from_translation(joint.pivot * PIXEL)
+                * Mat4::from_rotation_z(angles.z)
+                * Mat4::from_rotation_y(angles.y)
+                * Mat4::from_rotation_x(angles.x);
+            assert!(joint.matrix().abs_diff_eq(steps, 1e-6), "{angles}");
+        }
     }
 
     #[test]

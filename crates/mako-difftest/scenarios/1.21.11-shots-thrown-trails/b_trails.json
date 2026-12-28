@@ -1,0 +1,132 @@
+{
+ "name": "b_trails",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    32
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:small_fireball 5.0 8.5 9.0 {Motion:[-0.3,0.05,0.1]}"
+   ]
+  },
+  {
+   "tick": 26,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:fireball 5.0 8.5 9.0 {Motion:[-0.3,0.05,0.1]}"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:dragon_fireball 5.0 8.5 9.0 {Motion:[-0.3,0.05,0.1]}"
+   ]
+  },
+  {
+   "tick": 74,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:wither_skull 5.0 8.5 9.0 {Motion:[-0.3,0.05,0.1]}"
+   ]
+  },
+  {
+   "tick": 98,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:wind_charge 5.0 8.5 9.0 {Motion:[-0.3,0.05,0.1]}"
+   ]
+  },
+  {
+   "tick": 122,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:breeze_wind_charge 5.0 8.5 9.0 {Motion:[-0.3,0.05,0.1]}"
+   ]
+  },
+  {
+   "tick": 146,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:shulker_bullet 5.0 8.5 9.0 {Motion:[-0.3,0.05,0.1]}"
+   ]
+  },
+  {
+   "tick": 170,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:llama_spit 5.0 8.5 9.0 {Motion:[-0.3,0.05,0.1]}"
+   ]
+  },
+  {
+   "tick": 194,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:eye_of_ender 5.0 8.5 9.0 {Motion:[-0.3,0.05,0.1]}"
+   ]
+  },
+  {
+   "tick": 218,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:firework_rocket 5.0 8.5 9.0 {Motion:[-0.3,0.05,0.1],LifeTime:60,ShotAtAngle:1b}"
+   ]
+  },
+  {
+   "tick": 242,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:snowball 5.0 8.5 9.0 {Motion:[-0.3,0.05,0.1]}"
+   ]
+  },
+  {
+   "tick": 266,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:ominous_item_spawner 0.5 6.0 6.0 {spawn_item_after_ticks:200L,item:{id:\"minecraft:emerald\",count:1}}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 306,
+   "keys": ""
+  }
+ ],
+ "remote_motion": true,
+ "entity_state": true,
+ "loose": true,
+ "record_particles": true
+}

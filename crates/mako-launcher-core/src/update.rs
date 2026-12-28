@@ -105,11 +105,17 @@ impl Settings {
 pub enum InstallKind {
     Nsis,
     AppImage,
+    /// A macOS `.app` that this user can replace where it is.
+    App,
     Other,
 }
 
 impl InstallKind {
     pub fn detect() -> Self {
+        #[cfg(target_os = "macos")]
+        if crate::app_bundle::AppBundle::current().is_some_and(|app| app.replaceable()) {
+            return Self::App;
+        }
         let exe = std::env::current_exe().ok();
         Self::detect_from(exe.as_deref(), std::env::var_os("APPIMAGE").as_deref())
     }
@@ -132,6 +138,7 @@ pub fn can_self_update(kind: InstallKind, appimage_env: bool) -> bool {
     match kind {
         InstallKind::Nsis => cfg!(windows),
         InstallKind::AppImage => cfg!(target_os = "linux") && appimage_env,
+        InstallKind::App => cfg!(target_os = "macos"),
         InstallKind::Other => false,
     }
 }
@@ -351,6 +358,8 @@ pub fn take_install_confirmation(path: &Path, current_version: &str) -> Option<S
 }
 
 pub type Emitter = Box<dyn Fn(View) + Send + Sync>;
+/// Runs once, when the launcher has shown its window.
+pub type Confirm = Box<dyn Fn() + Send + Sync>;
 
 struct Inner {
     phase: Phase,
@@ -364,6 +373,7 @@ pub struct Updates {
     current_version: String,
     delta_dir: Option<PathBuf>,
     failed_version: Option<String>,
+    confirm: Option<Confirm>,
     start_confirmed: AtomicBool,
     superseded: AtomicBool,
     emitter: Arc<OnceLock<Emitter>>,
@@ -378,6 +388,7 @@ impl Updates {
             current_version,
             delta_dir: None,
             failed_version: None,
+            confirm: None,
             start_confirmed: AtomicBool::new(false),
             superseded: AtomicBool::new(false),
             emitter: Arc::new(OnceLock::new()),
@@ -392,6 +403,13 @@ impl Updates {
     pub fn with_delta_dir(mut self, install_dir: Option<PathBuf>) -> Self {
         self.failed_version = install_dir.as_deref().and_then(delta::failed_version);
         self.delta_dir = install_dir;
+        self
+    }
+
+    /// For installs that are replaced as a whole and can go back to the version before (`app_bundle`).
+    pub fn with_rollback(mut self, failed_version: Option<String>, confirm: Confirm) -> Self {
+        self.failed_version = failed_version;
+        self.confirm = Some(confirm);
         self
     }
 
@@ -413,6 +431,9 @@ impl Updates {
             && let Err(error) = delta::confirm(dir, &self.current_version)
         {
             eprintln!("Could not confirm the delta update: {error}");
+        }
+        if let Some(confirm) = &self.confirm {
+            confirm();
         }
     }
 
@@ -522,6 +543,7 @@ impl Updates {
             self.current_version.clone(),
         )
         .with_delta_dir(self.delta_dir.clone());
+        next.failed_version = next.failed_version.or_else(|| self.failed_version.clone());
         next.emitter = self.emitter.clone();
         next
     }
@@ -701,7 +723,7 @@ mod tests {
     }
 
     #[test]
-    fn only_nsis_and_appimage_installs_update_themselves() {
+    fn only_known_installs_update_themselves_and_only_on_their_system() {
         assert!(!can_self_update(InstallKind::Other, false));
         assert!(!can_self_update(InstallKind::Other, true));
         assert_eq!(can_self_update(InstallKind::Nsis, false), cfg!(windows));
@@ -710,6 +732,31 @@ mod tests {
             cfg!(target_os = "linux")
         );
         assert!(!can_self_update(InstallKind::AppImage, false));
+        assert_eq!(
+            can_self_update(InstallKind::App, false),
+            cfg!(target_os = "macos")
+        );
+        let exe = Path::new("/Applications/Mako Client.app/Contents/MacOS/mako-launcher");
+        assert_eq!(delta_install_dir(InstallKind::App, true, exe), None);
+    }
+
+    #[test]
+    fn a_rollback_is_confirmed_once_and_its_version_outlives_a_channel_change() {
+        let count = Arc::new(Mutex::new(0));
+        let sink = count.clone();
+        let updates = enabled().with_rollback(
+            Some("0.2.0".into()),
+            Box::new(move || {
+                if let Ok(mut count) = sink.lock() {
+                    *count += 1;
+                }
+            }),
+        );
+        updates.confirm_start();
+        updates.confirm_start();
+        assert_eq!(count.lock().map(|count| *count).ok(), Some(1));
+        let next = updates.for_channel_change();
+        assert_eq!(next.failed_version(), Some("0.2.0"));
     }
 
     #[test]

@@ -19,7 +19,7 @@ use mako_protocol::v774::hud::NumberFormat;
 use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::nbt::Nbt;
-use mako_render::entities::{LabelLine, NAME_TAG_SCALE, label_lift};
+use mako_render::entities::{NAME_TAG_SCALE, label_lift};
 use mako_render::{Camera, Color, EntityMesh, LabelStyle, TextStyle, Ui, Weight, rgb, rgba};
 use mako_world::SkinModel;
 use mako_world_v774::sizes::{baby_hitbox_scale, baby_metadata_index, entity_size};
@@ -91,13 +91,17 @@ const BOSS_LERP_SECONDS: f32 = 0.1;
 
 const NAME_TAG_RANGE: f64 = 64.0;
 const SNEAKING_NAME_TAG_RANGE: f64 = 32.0;
+/// The letters of a sneaking player and of a name behind a wall are half as strong (measured on
+/// black: 130 of 255, `1.21.11-sneak-names`); 1.8.9 has an eighth.
+const FAINT_NAME: f32 = 128.0 / 255.0;
 const BELOW_NAME_RANGE: f64 = 10.0;
 const NAME_TAG_LIFT: f64 = 0.5;
 // Vanilla 1.21 draws name tags at 0.025 blocks a pixel.
 const TAG_SCALE: f32 = 0.025 / NAME_TAG_SCALE;
 const BELOW_NAME_STEP: f32 = 9.0 * 1.15 * 0.025;
-const PLAYER: &str = "minecraft:player";
+pub const PLAYER: &str = "minecraft:player";
 const ARMOR_STAND: &str = "minecraft:armor_stand";
+const MANNEQUIN: &str = "minecraft:mannequin";
 // Entity metadata (Minecraft Wiki, Java Edition protocol: entity metadata).
 const META_FLAGS: u8 = 0;
 const META_CUSTOM_NAME: u8 = 2;
@@ -105,6 +109,8 @@ const META_NAME_VISIBLE: u8 = 3;
 #[cfg(test)]
 const META_POSE: u8 = 6;
 const META_STAND_FLAGS: u8 = 15;
+/// The line below a mannequin's name: a text, none, or left out for the usual "NPC".
+const META_DESCRIPTION: u8 = 19;
 const FLAG_CROUCHING: i8 = 0x02;
 const FLAG_INVISIBLE: i8 = 0x20;
 const STAND_SMALL: i8 = 0x01;
@@ -614,6 +620,7 @@ struct TabKey {
     board: u64,
     banners: u64,
     heads: u64,
+    faces: bool,
     width: u32,
     scale: u32,
     style: (bool, bool, bool),
@@ -624,6 +631,10 @@ pub struct TabSource<'a> {
     pub world: &'a World,
     pub lang: &'a Lang,
     pub heads: &'a TabHeads,
+    /// The players have their faces beside their names: in an own world and on a server that
+    /// encrypts. One that does not has narrower cells (854 x 480, `tab_list`: 104 pixels of the GUI
+    /// against 113).
+    pub faces: bool,
 }
 
 #[derive(Debug, Default)]
@@ -631,6 +642,7 @@ pub struct TabList {
     key: Option<TabKey>,
     entries: Vec<TabEntry>,
     hearts: Option<bool>,
+    faces: bool,
     /// The list objective's name (not its display name): it follows the number a crowded hearts row shows.
     hearts_label: String,
     max_name: f32,
@@ -694,6 +706,7 @@ impl TabList {
             board: world.ui.scoreboard.generation(),
             banners: world.ui.tab_generation,
             heads: source.heads.generation,
+            faces: source.faces,
             width: w.to_bits(),
             scale: ui.scale().to_bits(),
             style: (style.header, style.footer, style.ping_numbers),
@@ -731,6 +744,7 @@ impl TabList {
         let objective = board.display_objective(DISPLAY_SLOT_LIST);
         self.hearts = objective.map(|o| o.render_type == RENDER_HEARTS);
         self.hearts_label = objective.map(|o| o.name.clone()).unwrap_or_default();
+        self.faces = source.faces;
         self.entries.clear();
         self.max_name = 0.0;
         self.max_score = 0.0;
@@ -806,7 +820,7 @@ impl TabList {
         } else {
             0.0
         };
-        let per_cell = HEAD_ADVANCE + self.max_name + value + TAB_CELL_PADDING + ping;
+        let per_cell = self.name_left() + self.max_name + value + TAB_CELL_PADDING + ping;
         self.cell = ((cols as f32 * per_cell).min(w - TAB_SIDE_ROOM) / cols as f32).floor();
         let list = self.cell * cols as f32 + (cols - 1) as f32 * TAB_COLUMN_GAP;
         self.width = self
@@ -815,6 +829,11 @@ impl TabList {
             .chain(&self.footer)
             .map(|(_, width)| *width)
             .fold(list, f32::max);
+    }
+
+    /// Where a name begins in its cell.
+    fn name_left(&self) -> f32 {
+        if self.faces { HEAD_ADVANCE } else { 0.0 }
     }
 
     fn banner(
@@ -896,11 +915,13 @@ impl TabList {
                     src
                 }
             };
-            ui.sprite(x, cy, HEAD, HEAD, turned(entry.head.face), tint);
-            if let Some(hat) = entry.head.hat {
-                ui.sprite(x, cy, HEAD, HEAD, turned(hat), tint);
+            if self.faces {
+                ui.sprite(x, cy, HEAD, HEAD, turned(entry.head.face), tint);
+                if let Some(hat) = entry.head.hat {
+                    ui.sprite(x, cy, HEAD, HEAD, turned(hat), tint);
+                }
             }
-            let tx = x + HEAD_ADVANCE;
+            let tx = x + self.name_left();
             draw_spans(ui, (tx, cy), &entry.name, alpha, true);
             if let Some(hearts) = self.hearts
                 && !entry.spectator
@@ -1400,8 +1421,56 @@ impl BossBars {
 
 #[derive(Debug, Clone, PartialEq)]
 enum TagKey {
-    Player { board: u64, players: u64 },
-    Named { board: u64, name: Nbt },
+    Player {
+        board: u64,
+        players: u64,
+    },
+    Named {
+        board: u64,
+        name: Nbt,
+        below: Description<Nbt>,
+    },
+}
+
+/// What stands below the name of a mannequin.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Description<T> {
+    None,
+    Usual,
+    Text(T),
+}
+
+impl<'a> Description<&'a Nbt> {
+    fn of(kind: &str, entity: &'a Entity) -> Self {
+        match entity.metadata.get(&META_DESCRIPTION) {
+            _ if kind != MANNEQUIN => Self::None,
+            Some(EntityDataValue::OptionalComponent(Some(text))) => Self::Text(text),
+            Some(EntityDataValue::OptionalComponent(None)) => Self::None,
+            _ => Self::Usual,
+        }
+    }
+
+    fn is(self, kept: &Description<Nbt>) -> bool {
+        match (self, kept) {
+            (Self::Text(text), Description::Text(kept)) => text == kept,
+            (Self::None, Description::None) | (Self::Usual, Description::Usual) => true,
+            _ => false,
+        }
+    }
+
+    fn line(self, lang: &Lang) -> Option<Vec<Span>> {
+        let usual;
+        let text = match self {
+            Self::None => return None,
+            Self::Text(text) => text,
+            Self::Usual => {
+                let label = Nbt::String("entity.minecraft.mannequin.label".into());
+                usual = Nbt::Compound(vec![("translate".into(), label)]);
+                &usual
+            }
+        };
+        Some(spans_of(flatten(text, lang)))
+    }
 }
 
 #[derive(Debug)]
@@ -1444,7 +1513,9 @@ fn meta_byte(entity: &Entity, index: u8) -> i8 {
 /// (Minecraft Wiki entity pages).
 pub fn entity_height(kind: &str, entity: &Entity) -> f64 {
     match kind {
-        PLAYER => f64::from(mako_physics_v774::pose::remote_dimensions(entity, 1.0).height),
+        PLAYER | MANNEQUIN => {
+            f64::from(mako_physics_v774::pose::remote_dimensions(entity, 1.0).height)
+        }
         ARMOR_STAND => {
             let flags = meta_byte(entity, META_STAND_FLAGS);
             if flags & STAND_MARKER != 0 {
@@ -1468,7 +1539,7 @@ pub fn entity_height(kind: &str, entity: &Entity) -> f64 {
             if baby {
                 height * f64::from(baby_hitbox_scale(kind))
             } else {
-                height
+                height * f64::from(mako_physics_v774::grown_factor(kind, entity))
             }
         }
     }
@@ -1489,7 +1560,7 @@ pub fn tag_allowed(board: &Scoreboard, local: &str, target: &str) -> bool {
     }
 }
 
-fn sees_invisible(board: &Scoreboard, local: &str, target: &str) -> bool {
+pub fn sees_invisible(board: &Scoreboard, local: &str, target: &str) -> bool {
     match (board.team_of(local), board.team_of(target)) {
         (Some(mine), Some(theirs)) => {
             mine.name == theirs.name && theirs.flags & SEE_FRIENDLY_INVISIBLES != 0
@@ -1509,13 +1580,16 @@ pub struct TagScene<'a> {
     pub style: LabelStyle,
     /// The id of the scale attribute, which sizes a player's box (and so the tag's height).
     pub scale_attribute: Option<i32>,
+    /// From which distance on an entity of this type is not drawn, and its name neither.
+    pub reach: &'a dyn Fn(&Entity, &str) -> f64,
     /// The renderer's light curve: tag text is lit like the entity it belongs to.
     pub lighting: mako_render::Lighting,
 }
 
-/// The colour with the light at an entity's cell multiplied in.
-fn lit([r, g, b, a]: [f32; 4], light: [f32; 3]) -> [f32; 4] {
-    [r * light[0], g * light[1], b * light[2], a]
+/// The block light on a name in view. A standing player's never has less than 2: at night it shows
+/// as (88, 80, 125), a sneaking one's as the place is lit (`1.21.11-sneak-names`).
+fn name_glow(block: u8, sneaking: bool) -> u8 {
+    if sneaking { block } else { block.max(2) }
 }
 
 /// Name tags above players and named mobs, drawn with the jar's
@@ -1598,23 +1672,34 @@ impl NameTags {
                 return false;
             }
             let board_generation = board.generation();
+            let described = Description::of(kind, entity);
             let fresh = self.tags.get(&entity.id).is_some_and(|t| {
-                matches!(&t.key, TagKey::Named { board: b, name } if *b == board_generation && name == custom.as_ref())
+                matches!(&t.key, TagKey::Named { board: b, name, below }
+                    if *b == board_generation && name == custom.as_ref() && described.is(below))
             });
             if !fresh {
                 let owner = uuid_string(entity.uuid);
                 let name = spans_of(named_with_team(board, &owner, custom, scene.lang));
                 let width = bitmap_width(&self.font, &name);
+                let below = described.line(scene.lang).map(|line| {
+                    let width = bitmap_width(&self.font, &line);
+                    (line, width)
+                });
                 self.tags.insert(
                     entity.id,
                     Tag {
                         key: TagKey::Named {
                             board: board_generation,
                             name: custom.as_ref().clone(),
+                            below: match described {
+                                Description::None => Description::None,
+                                Description::Usual => Description::Usual,
+                                Description::Text(text) => Description::Text(text.clone()),
+                            },
                         },
                         name,
                         width,
-                        below: None,
+                        below,
                         seen: frame,
                     },
                 );
@@ -1647,6 +1732,8 @@ impl NameTags {
         let style = LabelStyle {
             scale: scene.style.scale * TAG_SCALE,
             modern_box: true,
+            faint: FAINT_NAME,
+            fog_behind_walls: false,
             ..scene.style
         };
         let mut shown = 0usize;
@@ -1671,20 +1758,30 @@ impl NameTags {
                 // A spectator is not drawn for players of other modes, name tag included.
                 if info.game_mode == GAME_MODE_SPECTATOR && !local_spectator
                     || !tag_allowed(board, scene.local_name, &info.name)
-                    || (invisible && !sees_invisible(board, scene.local_name, &info.name))
+                    || (invisible
+                        && !local_spectator
+                        && !sees_invisible(board, scene.local_name, &info.name))
                 {
                     continue;
                 }
             } else if kind == ARMOR_STAND {
                 // Armour stands show a visible custom name whatever the team's name tag rule says.
-            } else if invisible || !tag_allowed(board, scene.local_name, &uuid_string(entity.uuid))
-            {
-                continue;
+            } else {
+                let member = uuid_string(entity.uuid);
+                if (invisible
+                    && !local_spectator
+                    && !sees_invisible(board, scene.local_name, &member))
+                    || !tag_allowed(board, scene.local_name, &member)
+                {
+                    continue;
+                }
             }
+            let place = world.place_of(entity);
             let feet = scene
                 .motions
                 .sample(entity.id)
-                .map_or(entity.position, |pose| pose.position);
+                .filter(|_| place == entity.position)
+                .map_or(place, |pose| pose.position);
             let feet = DVec3::from_array(feet);
             let range = if sneaking {
                 SNEAKING_NAME_TAG_RANGE
@@ -1695,23 +1792,26 @@ impl NameTags {
             if distance >= range * range {
                 continue;
             }
-            let height = if kind == PLAYER {
-                // The pose's box height times the scale attribute.
-                let scale = scene
-                    .scale_attribute
-                    .and_then(|id| entity.attributes.get(&id))
-                    .map_or(1.0, |attribute| attribute.value());
-                entity_height(kind, entity) * scale
-            } else {
-                entity_height(kind, entity)
-            };
+            let reach = (scene.reach)(entity, kind);
+            if DVec3::from_array(place).distance_squared(eye) >= reach * reach {
+                continue;
+            }
+            let person = matches!(kind, PLAYER | MANNEQUIN);
+            // The height of its box, which grows with the scale attribute.
+            let scale = scene
+                .scale_attribute
+                .and_then(|id| entity.attributes.get(&id))
+                .map_or(1.0, |scale| {
+                    mako_physics_v774::attribute_value("scale", scale)
+                });
+            let height = entity_height(kind, entity) * scale;
             // A crouching player is drawn an eighth of a block lower, and its tag moves with it
             // (measured: the real tag sits 9 px, 0.125 blocks at 5 blocks, below ours without it).
-            let crouch_drop = if kind == PLAYER && sneaking {
-                0.125
-            } else {
-                0.0
-            };
+            // A mannequin crouches by its pose alone, and its tag stays bright.
+            let crouches = sneaking
+                || mako_physics_v774::pose::remote_pose(entity)
+                    == mako_physics_v774::Pose::Crouching;
+            let crouch_drop = if person && crouches { 0.125 } else { 0.0 };
             let anchor = feet + DVec3::Y * (height + NAME_TAG_LIFT - crouch_drop) - origin;
             if !self.refresh(scene, entity, kind) {
                 continue;
@@ -1725,8 +1825,9 @@ impl NameTags {
                 let (x, y, z) = (cell(feet.x, 0.0), cell(feet.y, 1.0), cell(feet.z, 0.0));
                 let sky = world.sky_light(x, y, z).unwrap_or(15);
                 let block = world.block_light(x, y, z).unwrap_or(0);
-                scene.lighting.light(sky, block)
+                scene.lighting.light(sky, name_glow(block, sneaking))
             };
+            let style = LabelStyle { light, ..style };
             let mut line = anchor.as_vec3() - up * label_lift(sneaking, style);
             if let Some((below, width)) = &tag.below
                 && distance < BELOW_NAME_RANGE * BELOW_NAME_RANGE
@@ -1736,12 +1837,8 @@ impl NameTags {
                     (right, up),
                     *width,
                     (
-                        colored_glyphs(&self.font, below)
-                            .map(move |(c, x, color, i)| (c, x, lit(color, light), i)),
-                        span_lines(&self.font, below).map(move |l| LabelLine {
-                            color: lit(l.color, light),
-                            ..l
-                        }),
+                        colored_glyphs(&self.font, below),
+                        span_lines(&self.font, below),
                     ),
                     (sneaking, false),
                     style,
@@ -1753,12 +1850,8 @@ impl NameTags {
                 (right, up),
                 tag.width,
                 (
-                    colored_glyphs(&self.font, &tag.name)
-                        .map(move |(c, x, color, i)| (c, x, lit(color, light), i)),
-                    span_lines(&self.font, &tag.name).map(move |l| LabelLine {
-                        color: lit(l.color, light),
-                        ..l
-                    }),
+                    colored_glyphs(&self.font, &tag.name),
+                    span_lines(&self.font, &tag.name),
                 ),
                 (sneaking, false),
                 style,
@@ -1866,6 +1959,13 @@ mod tests {
     }
 
     #[test]
+    fn only_a_standing_players_name_glows_in_the_dark() {
+        let glow = |sneaking| [0, 1, 2, 7].map(|block| name_glow(block, sneaking));
+        assert_eq!(glow(false), [2, 2, 2, 7]);
+        assert_eq!(glow(true), [0, 1, 2, 7]);
+    }
+
+    #[test]
     fn team_names_carry_the_team_colour_into_plain_parts() {
         let mut board = Scoreboard::default();
         team(&mut board, "red", 12, 0, &["Steve"]);
@@ -1930,11 +2030,40 @@ mod tests {
             seatings: 0,
             moves: 0,
             motions: 0,
+            power: None,
         };
         assert!((entity_height("minecraft:husk", &entity) - 1.95).abs() < 1e-6);
         assert!((entity_height("minecraft:pig", &entity) - 0.9).abs() < 1e-6);
         entity.metadata.insert(16, EntityDataValue::Boolean(true));
         assert!((entity_height("minecraft:husk", &entity) - 0.975).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_mannequin_is_an_npc_unless_the_server_says_otherwise() {
+        use mako_protocol::v774::entities::clientbound::SpawnEntity;
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        world.entities.spawn(&SpawnEntity {
+            entity_id: 1,
+            uuid: 1,
+            kind: 0,
+            position: [0.0; 3],
+            velocity: Default::default(),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        let entity = world.entities.get_mut(1).unwrap();
+        assert_eq!(Description::of(MANNEQUIN, entity), Description::Usual);
+        assert_eq!(Description::of("minecraft:husk", entity), Description::None);
+        let shop = Nbt::String("Shop".into());
+        for (sent, shown) in [(None, None), (Some(shop), Some("Shop"))] {
+            let sent = EntityDataValue::OptionalComponent(sent.map(Box::new));
+            entity.metadata.insert(META_DESCRIPTION, sent);
+            let line = Description::of(MANNEQUIN, entity).line(&lang());
+            let text: Option<String> = line.map(|line| line.iter().map(|s| &*s.text).collect());
+            assert_eq!(text.as_deref(), shown);
+        }
     }
 
     #[test]
@@ -2112,6 +2241,7 @@ mod tests {
             seatings: 0,
             moves: 0,
             motions: 0,
+            power: None,
         };
         assert!((entity_height(PLAYER, &entity) - 1.8).abs() < 1e-6);
         entity
@@ -2206,10 +2336,21 @@ mod tests {
             world: &world,
             lang: &lang(),
             heads: &heads,
+            faces: true,
         };
         let style = crate::ui_style::UiStyle::default().tab;
         tab.sync(&mut ui, &source, style, &mut |_, _| requested += 1);
         assert_eq!((tab.cols, tab.rows), (2, 15));
+        let (cell, bare) = (
+            tab.cell,
+            TabSource {
+                faces: false,
+                ..source
+            },
+        );
+        tab.sync(&mut ui, &bare, style, &mut |_, _| {});
+        assert_eq!(cell - tab.cell, HEAD_ADVANCE);
+        tab.sync(&mut ui, &source, style, &mut |_, _| {});
         assert_eq!(tab.entries.len(), 30);
         assert_eq!(tab.header.len(), 2);
         assert!(tab.footer.is_empty());

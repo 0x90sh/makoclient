@@ -1,6 +1,7 @@
 import { Theme, UiSound } from "theme.slint";
 import { Pressable, FocusTrap } from "pressable.slint";
 import { CloseButton } from "changelog.slint";
+import { PlayState } from "pages/play.slint";
 
 /// "Client Log" on the Play page opens this dialog: the last 16 KB of the game's output, read again every second
 /// while the dialog is open (the web launcher's log dialog).
@@ -61,7 +62,8 @@ component LiveDot inherits Rectangle {
     border-radius: 3.5px;
     background: Theme.good;
     // The web page pulses the dot with a 1.6 s animation; this only runs while the dialog is open.
-    opacity: 0.55 + 0.45 * abs(sin(animation-tick() / 1.6s * 180deg));
+    // Still while the window is not in use, so an open log redraws nothing next to the game.
+    opacity: PlayState.scene-awake ? 0.55 + 0.45 * abs(sin(animation-tick() / 1.6s * 180deg)) : 1;
 }
 
 export component LogDialog inherits Rectangle {

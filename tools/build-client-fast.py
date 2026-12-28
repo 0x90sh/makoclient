@@ -21,6 +21,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 EXE = '.exe' if os.name == 'nt' else ''
 V3_FLAGS = '-C target-cpu=x86-64-v3'
+# With a profile, LLVM builds code that never ran in training for small size instead of speed (PGSO). Training only
+# plays 1.8.9 offline, so that would cover the whole 1.21.11 game and multiplayer.
+PGO_FLAGS = '-C llvm-args=-pgso=false'
 TRAINING_RUNS = [
     ['--render-distance', '8', '--graphics', 'fast', '--smooth-lighting', 'off'],
     ['--render-distance', '16', '--graphics', 'fancy', '--smooth-lighting', 'max'],
@@ -72,7 +75,8 @@ def build_instrumented(features):
 
 
 def build_optimized(features, extra_flags):
-    run(['cargo', 'pgo', 'optimize', 'build', '--', '-p', 'mako-client', *feature_args(features)], environment(extra_flags))
+    flags = f'{PGO_FLAGS} {extra_flags}'.strip()
+    run(['cargo', 'pgo', 'optimize', 'build', '--', '-p', 'mako-client', *feature_args(features)], environment(flags))
     return target_directory() / host_triple() / 'release' / f'mako-client{EXE}'
 
 

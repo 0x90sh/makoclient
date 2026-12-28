@@ -14,8 +14,9 @@ use mako_protocol::v774::slot::Slot;
 use mako_world_v774::inventory::same_kind;
 use mako_world_v774::{BlockRegistry, BlockRenderClass, ItemRegistry, max_stack_size};
 
+use super::item_data::{Budget, from_saved, to_saved};
 use super::registries::ITEM_KIND;
-use super::save::{ItemPatch, SavedItemEntityV774, SavedItemV774};
+use super::save::SavedItemEntityV774;
 use super::server::{MAX_QUANTIZED_DELTA, quantized};
 use super::world::ServerWorld;
 
@@ -61,6 +62,11 @@ impl Rng {
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         self.0
+    }
+
+    /// The seed a sound is sent with.
+    pub fn seed(&mut self) -> i64 {
+        self.next() as i64
     }
 
     /// A number in `0..1`.
@@ -367,22 +373,14 @@ impl ItemEntities {
     pub fn restore(saved: &[SavedItemEntityV774], items: &ItemRegistry) -> Self {
         let mut entities = Self::new();
         for item in saved.iter().take(MAX_ITEMS) {
-            let Some(index) = items.index(&item.stack.item) else {
-                continue;
-            };
-            let Ok(count) = i32::try_from(item.stack.count) else {
+            let Some(stack) = from_saved(&item.stack, items) else {
                 continue;
             };
             let id = entities.allocate();
             let mut entity = ItemEntity::new(
                 id,
                 ItemDrop {
-                    stack: Slot {
-                        count,
-                        item_id: i32::from(index),
-                        added: Vec::new(),
-                        removed: Vec::new(),
-                    },
+                    stack,
                     position: item.position,
                     velocity: item.velocity,
                     pickup_delay: item.pickup_delay,
@@ -395,22 +393,16 @@ impl ItemEntities {
     }
 
     pub fn to_saved(&self, items: &ItemRegistry) -> Vec<SavedItemEntityV774> {
+        let mut budget = Budget::world();
         self.list
             .iter()
             .filter_map(|entity| {
-                let name = u16::try_from(entity.stack.item_id)
-                    .ok()
-                    .and_then(|id| items.name(id))?;
                 Some(SavedItemEntityV774 {
                     position: entity.position,
                     velocity: entity.velocity,
                     age: entity.age,
                     pickup_delay: entity.pickup_delay,
-                    stack: SavedItemV774 {
-                        item: name.to_string(),
-                        count: i64::from(entity.stack.count),
-                        patch: ItemPatch::default(),
-                    },
+                    stack: to_saved(&entity.stack, items, &mut budget)?,
                 })
             })
             .collect()
@@ -506,14 +498,14 @@ impl ItemEntities {
             let mut j = i + 1;
             while j < self.list.len() {
                 let (a, b) = (&self.list[i], &self.list[j]);
+                // Cheapest first: most pairs are apart, and the stack size is a lookup.
                 let close = (a.position[0] - b.position[0]).abs() < MERGE_REACH
                     && (a.position[2] - b.position[2]).abs() < MERGE_REACH
                     && (a.position[1] - b.position[1]).abs() < MERGE_REACH_Y;
-                let fits = a.stack.count + b.stack.count <= max_stack_size(items, a.stack.item_id);
-                if gone.contains(&a.id)
+                if !close
+                    || a.stack.count + b.stack.count > max_stack_size(items, a.stack.item_id)
+                    || gone.contains(&a.id)
                     || gone.contains(&b.id)
-                    || !close
-                    || !fits
                     || !same_kind(&a.stack, &b.stack)
                 {
                     j += 1;

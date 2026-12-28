@@ -5,28 +5,26 @@
 // between versions. Movement keys are held state; everything else is reported
 // back to the game loop as the actions a press or release triggered.
 
-use std::time::{Duration, Instant};
-
 use mako_physics_v774::Input;
 use mako_render::MoveInput;
 
 use crate::game_options::GameOptions;
 use crate::keybinds::{Action, Bind, KeyBinds};
-use crate::v774_settings::Setting;
+use crate::v774_settings::{ModernBind, Setting};
 
-// Vanilla starts sprinting when forward is pressed again within the Sprint
-// Window (7 ticks by default; 0 turns double-tap sprinting off).
-const TICK: Duration = Duration::from_millis(50);
-// Vanilla look scale: (sensitivity * 0.6 + 0.2)^3 * 8, times 0.15 degrees per pixel.
+// Vanilla look scale: (sensitivity * 0.6 + 0.2)^3 * 8, times 0.15 degrees per pixel. The real client
+// widens these two from single precision and works in double precision up to the last step
+// (`1.21.11-mouse-look`: any other mix misses the last bits of the look in some frames).
+const SENSITIVITY_FACTOR: f64 = 0.6f32 as f64;
+const SENSITIVITY_BASE: f64 = 0.2f32 as f64;
 const DEGREES_PER_UNIT: f32 = 0.15;
 
 #[derive(Debug, Clone)]
 pub struct Controls {
     binds: KeyBinds,
-    sensitivity: f32,
+    sensitivity: f64,
     invert: bool,
     invert_x: bool,
-    sprint_window: Duration,
     toggle_sneak: bool,
     toggle_sprint: bool,
     forward: bool,
@@ -36,8 +34,15 @@ pub struct Controls {
     jump: bool,
     sneak: bool,
     sprint_key: bool,
-    sprint_latch: bool,
-    last_forward: Option<Instant>,
+    toolbar_binds: [Bind; 2],
+    toolbar_held: [bool; 2],
+}
+
+/// What a hotbar key does to the saved hotbars while one of their keys is held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Toolbar {
+    Load,
+    Save,
 }
 
 impl Controls {
@@ -47,7 +52,6 @@ impl Controls {
             sensitivity: 0.5,
             invert: false,
             invert_x: false,
-            sprint_window: TICK * 7,
             toggle_sneak: false,
             toggle_sprint: false,
             forward: false,
@@ -57,8 +61,8 @@ impl Controls {
             jump: false,
             sneak: false,
             sprint_key: false,
-            sprint_latch: false,
-            last_forward: None,
+            toolbar_binds: [Bind::None; 2],
+            toolbar_held: [false; 2],
         };
         controls.apply_options(options);
         controls
@@ -66,13 +70,13 @@ impl Controls {
 
     pub fn apply_options(&mut self, options: &GameOptions) {
         self.binds = options.keys.clone();
-        self.sensitivity = options.sensitivity;
+        self.sensitivity = as_written(options.sensitivity);
         self.invert = options.invert_mouse;
         self.invert_x = options.modern.on(Setting::InvertMouseX);
-        let ticks = options.modern.int(Setting::SprintWindow).max(0) as u32;
-        self.sprint_window = TICK * ticks;
         self.toggle_sneak = options.modern.on(Setting::ToggleCrouch);
         self.toggle_sprint = options.modern.on(Setting::ToggleSprint);
+        self.toolbar_binds = [ModernBind::LoadToolbar, ModernBind::SaveToolbar]
+            .map(|bind| options.modern.bind(bind));
     }
 
     /// Releases every held key, for example when a screen takes the input.
@@ -84,13 +88,22 @@ impl Controls {
         self.jump = false;
         self.sneak = false;
         self.sprint_key = false;
-        self.sprint_latch = false;
+        self.toolbar_held = [false; 2];
+    }
+
+    /// Loading wins when both keys are held (`1.21.11-creative-hotbars`).
+    pub fn toolbar(&self) -> Option<Toolbar> {
+        match self.toolbar_held {
+            [true, _] => Some(Toolbar::Load),
+            [_, true] => Some(Toolbar::Save),
+            _ => None,
+        }
     }
 
     /// Applies the keys still physically held when the game takes the input back, like vanilla
     /// re-reading the keyboard on regaining focus. Only movement, sneak and sprint keys count;
     /// toggled sneak and sprint keep their state and attack, use and the rest are not re-fired.
-    pub fn resume(&mut self, held: &[Bind], now: Instant) {
+    pub fn resume(&mut self, held: &[Bind]) {
         for bind in held {
             if *bind == Bind::None {
                 continue;
@@ -101,7 +114,7 @@ impl Controls {
                 .collect();
             for action in actions {
                 match action {
-                    Action::Forward => self.set_forward(true, false, now),
+                    Action::Forward => self.forward = true,
                     Action::Back => self.back = true,
                     Action::Left => self.left = true,
                     Action::Right => self.right = true,
@@ -123,15 +136,14 @@ impl Controls {
 
     /// Records a key or mouse button change and returns the actions bound to it.
     /// Held movement keys update the state here; the caller handles the rest.
-    pub fn bind_changed(
-        &mut self,
-        bind: Bind,
-        pressed: bool,
-        repeat: bool,
-        now: Instant,
-    ) -> Vec<Action> {
+    pub fn bind_changed(&mut self, bind: Bind, pressed: bool, repeat: bool) -> Vec<Action> {
         if bind == Bind::None {
             return Vec::new();
+        }
+        for (at, toolbar) in self.toolbar_binds.into_iter().enumerate() {
+            if toolbar == bind {
+                self.toolbar_held[at] = pressed;
+            }
         }
         let actions: Vec<Action> = Action::ALL
             .into_iter()
@@ -139,7 +151,7 @@ impl Controls {
             .collect();
         for action in &actions {
             match action {
-                Action::Forward => self.set_forward(pressed, repeat, now),
+                Action::Forward => self.forward = pressed,
                 Action::Back => self.back = pressed,
                 Action::Left => self.left = pressed,
                 Action::Right => self.right = pressed,
@@ -165,26 +177,6 @@ impl Controls {
         }
     }
 
-    fn set_forward(&mut self, pressed: bool, repeat: bool, now: Instant) {
-        if repeat {
-            return;
-        }
-        if pressed {
-            if !self.forward
-                && self
-                    .last_forward
-                    .is_some_and(|last| now.duration_since(last) <= self.sprint_window)
-                && !self.sprint_window.is_zero()
-            {
-                self.sprint_latch = true;
-            }
-            self.last_forward = Some(now);
-        } else {
-            self.sprint_latch = false;
-        }
-        self.forward = pressed;
-    }
-
     pub fn input(&self) -> Input {
         Input {
             forward: self.forward,
@@ -193,7 +185,7 @@ impl Controls {
             right: self.right,
             jump: self.jump,
             shift: self.sneak,
-            sprint: self.sprint_key || self.sprint_latch,
+            sprint: self.sprint_key,
             using_item: false,
         }
     }
@@ -234,22 +226,27 @@ impl Controls {
         self.sprint_key
     }
 
-    pub fn degrees_per_pixel(&self) -> f32 {
-        let f = self.sensitivity * 0.6 + 0.2;
-        f * f * f * 8.0 * DEGREES_PER_UNIT
-    }
-
     /// Yaw and pitch change in degrees for a raw mouse movement in pixels.
     pub fn look(&self, dx: f64, dy: f64) -> (f32, f32) {
-        let scale = self.degrees_per_pixel();
+        let f = self.sensitivity * SENSITIVITY_FACTOR + SENSITIVITY_BASE;
+        let units = f * f * f * 8.0;
         let dy = if self.invert { -dy } else { dy };
         let dx = if self.invert_x { -dx } else { dx };
-        (dx as f32 * scale, dy as f32 * scale)
+        (
+            (dx * units) as f32 * DEGREES_PER_UNIT,
+            (dy * units) as f32 * DEGREES_PER_UNIT,
+        )
     }
 }
 
+/// The number the options file has for this value: 0.73, not the 0.7300000190734863 the single
+/// precision holds.
+fn as_written(value: f32) -> f64 {
+    value.to_string().parse().unwrap_or(f64::from(value))
+}
+
 /// How far one wheel event of `lines` turns a list or a page. Discrete Scrolling counts any
-/// event as one step; Scroll Sensitivity multiplies it (Minecraft Wiki, Options).
+/// event as one step; Scroll Sensitivity multiplies it (`1.21.11-screens-wheel`).
 pub fn scroll_amount(lines: f32, sensitivity: f32, discrete: bool) -> f32 {
     let lines = if discrete && lines != 0.0 {
         lines.signum()
@@ -413,11 +410,10 @@ mod tests {
     #[test]
     fn default_binds_drive_movement() {
         let mut c = controls();
-        let now = Instant::now();
-        let actions = c.bind_changed(Bind::Key(KeyCode::KeyW), true, false, now);
+        let actions = c.bind_changed(Bind::Key(KeyCode::KeyW), true, false);
         assert_eq!(actions, vec![Action::Forward]);
-        c.bind_changed(Bind::Key(KeyCode::Space), true, false, now);
-        c.bind_changed(Bind::Key(KeyCode::ShiftLeft), true, false, now);
+        c.bind_changed(Bind::Key(KeyCode::Space), true, false);
+        c.bind_changed(Bind::Key(KeyCode::ShiftLeft), true, false);
         let input = c.input();
         assert!(input.forward && input.jump && input.shift && !input.sprint);
     }
@@ -426,7 +422,7 @@ mod tests {
     fn resume_reapplies_held_movement_keys_only() {
         let mut c = controls();
         let held = [Bind::Key(winit::keyboard::KeyCode::KeyW), Bind::Mouse(0)];
-        c.resume(&held, Instant::now());
+        c.resume(&held);
         assert_eq!(c.movement().forward, 1.0);
         assert!(!c.input().shift);
     }
@@ -435,10 +431,7 @@ mod tests {
     fn resume_leaves_toggled_sneak_alone() {
         let mut c = controls();
         c.toggle_sneak = true;
-        c.resume(
-            &[Bind::Key(winit::keyboard::KeyCode::ShiftLeft)],
-            Instant::now(),
-        );
+        c.resume(&[Bind::Key(winit::keyboard::KeyCode::ShiftLeft)]);
         assert!(!c.sneak_toggled());
         assert!(!c.input().shift);
     }
@@ -446,45 +439,17 @@ mod tests {
     #[test]
     fn clear_releases_everything() {
         let mut c = controls();
-        let now = Instant::now();
-        c.bind_changed(Bind::Key(KeyCode::KeyW), true, false, now);
-        c.bind_changed(Bind::Key(KeyCode::ControlLeft), true, false, now);
+        c.bind_changed(Bind::Key(KeyCode::KeyW), true, false);
+        c.bind_changed(Bind::Key(KeyCode::ControlLeft), true, false);
         c.clear();
         assert_eq!(c.input(), Input::default());
     }
 
     #[test]
-    fn double_tap_forward_sprints_until_forward_is_released() {
-        let mut c = controls();
-        let w = Bind::Key(KeyCode::KeyW);
-        let start = Instant::now();
-        c.bind_changed(w, true, false, start);
-        c.bind_changed(w, false, false, start + Duration::from_millis(80));
-        assert!(!c.input().sprint);
-        c.bind_changed(w, true, false, start + Duration::from_millis(200));
-        assert!(c.input().sprint);
-        c.bind_changed(w, true, true, start + Duration::from_millis(600));
-        assert!(c.input().sprint, "key repeat keeps sprinting");
-        c.bind_changed(w, false, false, start + Duration::from_millis(900));
-        assert!(!c.input().sprint);
-    }
-
-    #[test]
-    fn slow_second_tap_does_not_sprint() {
-        let mut c = controls();
-        let w = Bind::Key(KeyCode::KeyW);
-        let start = Instant::now();
-        c.bind_changed(w, true, false, start);
-        c.bind_changed(w, false, false, start + Duration::from_millis(50));
-        c.bind_changed(w, true, false, start + Duration::from_millis(500));
-        assert!(!c.input().sprint);
-    }
-
-    #[test]
     fn default_sensitivity_matches_vanilla() {
         let c = controls();
-        assert!((c.degrees_per_pixel() - 0.15).abs() < 1e-6);
-        assert_eq!(c.look(10.0, 4.0), (1.5, 0.6));
+        // The widened 0.6 and 0.2 make it a little more than 0.15 degrees a pixel.
+        assert_eq!(c.look(10.0, 4.0), (1.500_000_2, 0.600_000_1));
     }
 
     #[test]
@@ -506,64 +471,25 @@ mod tests {
     }
 
     #[test]
-    fn sprint_window_follows_the_option() {
-        let w = Bind::Key(KeyCode::KeyW);
-        let mut options = GameOptions::default();
-        options.modern.set(Setting::SprintWindow, 2.0);
-        let mut c = Controls::new(&options);
-        let start = Instant::now();
-        c.bind_changed(w, true, false, start);
-        c.bind_changed(w, false, false, start + Duration::from_millis(20));
-        c.bind_changed(w, true, false, start + Duration::from_millis(200));
-        assert!(!c.input().sprint, "200 ms is outside a 2 tick window");
-        options.modern.set(Setting::SprintWindow, 0.0);
-        let mut c = Controls::new(&options);
-        c.bind_changed(w, true, false, start);
-        c.bind_changed(w, false, false, start + Duration::from_millis(10));
-        c.bind_changed(w, true, false, start + Duration::from_millis(20));
-        assert!(!c.input().sprint, "a zero window never sprints");
-    }
-
-    #[test]
-    fn the_sprint_window_counts_in_ticks() {
-        let w = Bind::Key(KeyCode::KeyW);
-        let mut options = GameOptions::default();
-        options.modern.set(Setting::SprintWindow, 4.0);
-        let start = Instant::now();
-        let second_tap = |gap_ms: u64| {
-            let mut c = Controls::new(&options);
-            c.bind_changed(w, true, false, start);
-            c.bind_changed(w, false, false, start + Duration::from_millis(10));
-            c.bind_changed(w, true, false, start + Duration::from_millis(gap_ms));
-            c.input().sprint
-        };
-        // Four ticks are 200 ms between the two presses.
-        assert!(second_tap(190));
-        assert!(second_tap(200));
-        assert!(!second_tap(210));
-    }
-
-    #[test]
     fn toggle_sprint_latches_until_the_next_press() {
         let r = Bind::Key(KeyCode::ControlLeft);
         let mut options = GameOptions::default();
         options.modern.toggle(Setting::ToggleSprint);
         let mut c = Controls::new(&options);
-        let now = Instant::now();
-        c.bind_changed(Bind::Key(KeyCode::KeyW), true, false, now);
-        c.bind_changed(r, true, false, now);
-        c.bind_changed(r, false, false, now);
+        c.bind_changed(Bind::Key(KeyCode::KeyW), true, false);
+        c.bind_changed(r, true, false);
+        c.bind_changed(r, false, false);
         assert!(c.input().sprint, "released but still on");
-        c.bind_changed(r, true, true, now);
+        c.bind_changed(r, true, true);
         assert!(c.input().sprint, "key repeat does not flip");
-        c.bind_changed(r, true, false, now);
+        c.bind_changed(r, true, false);
         assert!(!c.input().sprint);
         // Hold mode follows the key.
         let mut c = Controls::new(&GameOptions::default());
-        c.bind_changed(Bind::Key(KeyCode::KeyW), true, false, now);
-        c.bind_changed(r, true, false, now);
+        c.bind_changed(Bind::Key(KeyCode::KeyW), true, false);
+        c.bind_changed(r, true, false);
         assert!(c.input().sprint);
-        c.bind_changed(r, false, false, now);
+        c.bind_changed(r, false, false);
         assert!(!c.input().sprint);
     }
 
@@ -573,13 +499,12 @@ mod tests {
         let mut options = GameOptions::default();
         options.modern.toggle(Setting::ToggleCrouch);
         let mut c = Controls::new(&options);
-        let now = Instant::now();
-        c.bind_changed(shift, true, false, now);
-        c.bind_changed(shift, false, false, now);
+        c.bind_changed(shift, true, false);
+        c.bind_changed(shift, false, false);
         assert!(c.input().shift);
-        c.bind_changed(shift, true, true, now);
+        c.bind_changed(shift, true, true);
         assert!(c.input().shift, "key repeat does not flip");
-        c.bind_changed(shift, true, false, now);
+        c.bind_changed(shift, true, false);
         assert!(!c.input().shift);
     }
 
@@ -591,13 +516,12 @@ mod tests {
             .set(Action::Jump, Bind::Key(KeyCode::KeyJ))
             .unwrap();
         let mut c = Controls::new(&options);
-        let now = Instant::now();
         assert!(
-            c.bind_changed(Bind::Key(KeyCode::Space), true, false, now)
+            c.bind_changed(Bind::Key(KeyCode::Space), true, false)
                 .is_empty()
         );
         assert_eq!(
-            c.bind_changed(Bind::Key(KeyCode::KeyJ), true, false, now),
+            c.bind_changed(Bind::Key(KeyCode::KeyJ), true, false),
             vec![Action::Jump]
         );
         assert!(c.input().jump);
@@ -606,17 +530,16 @@ mod tests {
     #[test]
     fn mouse_binds_report_attack_and_use() {
         let mut c = controls();
-        let now = Instant::now();
         assert_eq!(
-            c.bind_changed(Bind::Mouse(0), true, false, now),
+            c.bind_changed(Bind::Mouse(0), true, false),
             vec![Action::Attack]
         );
         assert_eq!(
-            c.bind_changed(Bind::Mouse(1), true, false, now),
+            c.bind_changed(Bind::Mouse(1), true, false),
             vec![Action::Use]
         );
         assert_eq!(
-            c.bind_changed(Bind::Mouse(2), true, false, now),
+            c.bind_changed(Bind::Mouse(2), true, false),
             vec![Action::PickBlock]
         );
     }

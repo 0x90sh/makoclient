@@ -1,9 +1,9 @@
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, ensure};
 use mako_assets::ResourcePack;
+use mako_client_base::pack_cache::open_pack;
 use mako_client_base::pack_download::{MAX_DOWNLOAD, http_url};
 use reqwest::Url;
 
@@ -74,17 +74,14 @@ fn percent_decode(text: &str) -> Option<String> {
 }
 
 pub fn load_level(path: &Path) -> Result<ResourcePack> {
-    let file = std::fs::File::open(path).context("cannot open the world resource pack")?;
-    let mut bytes = Vec::new();
-    file.take(MAX_DOWNLOAD + 1)
-        .read_to_end(&mut bytes)
-        .context("cannot read the world resource pack")?;
+    let size = std::fs::metadata(path)
+        .context("cannot open the world resource pack")?
+        .len();
     ensure!(
-        bytes.len() as u64 <= MAX_DOWNLOAD,
-        "world resource pack exceeds the 50 MiB limit"
+        size <= MAX_DOWNLOAD,
+        "world resource pack exceeds the 250 MiB limit"
     );
-    ResourcePack::from_zip("Server Resource Pack".into(), bytes)
-        .context("cannot open the world resource pack")
+    open_pack(path).context("cannot open the world resource pack")
 }
 
 pub fn open_folder(path: &Path) -> std::io::Result<()> {

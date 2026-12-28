@@ -113,6 +113,25 @@ impl ChunkColumn {
             .count()
     }
 
+    // The blocks of one 16-block layer, in y, z, x order; `None` when it is all air.
+    pub fn section(&self, section_y: usize) -> Option<&[u16; SECTION_VOLUME]> {
+        let section = self.sections.get(section_y)?.as_ref()?;
+        Some(&section.blocks)
+    }
+
+    // Sets all 256 blocks of one height at once.
+    pub(crate) fn fill_layer(&mut self, y: usize, state: u16) {
+        if state == AIR || y >= SECTION_COUNT * 16 {
+            return;
+        }
+        let section = self.sections[y / 16].get_or_insert_with(Section::air);
+        let start = (y % 16) * 256;
+        let layer = &mut section.blocks[start..start + 256];
+        let filled = layer.iter().filter(|&&block| block != AIR).count() as u16;
+        layer.fill(state);
+        section.non_air = section.non_air - filled + 256;
+    }
+
     pub fn get(&self, x: i32, y: i32, z: i32) -> u16 {
         let Some(index) = local_index(self.cx, self.cz, x, y, z) else {
             return AIR;

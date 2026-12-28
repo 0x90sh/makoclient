@@ -22,9 +22,13 @@ pub mod first_person;
 pub mod frame_arena;
 pub mod frame_uniforms;
 pub mod frustum;
+mod glsl;
 pub mod gpu;
 pub mod gpu_timing;
 pub mod hearts;
+mod held_models;
+mod label_quads;
+mod lightmap;
 pub mod lod;
 pub mod lod_cache;
 pub mod lod_layout;
@@ -33,6 +37,7 @@ pub mod lod_voxel;
 pub mod mc_font;
 pub mod mesh_queue;
 pub mod mesher;
+mod metal;
 mod mob_crowd;
 pub mod mob_model;
 pub mod mob_parts;
@@ -48,13 +53,20 @@ mod quad_indices;
 pub mod queue_gate;
 mod render_scale;
 pub mod screen_overlay;
+pub mod shader_pack;
+mod shader_pipeline;
+mod shadow_pass;
 pub mod shadows;
 pub mod skin_mesh;
 pub mod sky;
 mod stars;
+mod still;
 pub mod tile_mesh;
+pub mod tile_worker;
 pub mod tiles;
 pub mod ui;
+mod upload_ring;
+mod upscale;
 pub mod v774;
 pub mod vertex;
 pub mod visibility;
@@ -71,7 +83,7 @@ pub use camera::{Camera, MoveInput, world_far};
 pub use clouds::{CloudSettings, Weather};
 pub use cosmetic_animation::Animation;
 pub use cosmetic_model::{Attach, CosmeticModel, ModelError};
-pub use daylight::{DayClock, Dimension, Lighting, SkyState, TorchFlicker, WeatherView};
+pub use daylight::{DayClock, Dimension, Lamp, Lighting, SkyState, TorchFlicker, WeatherView};
 pub use entities::{
     Armour, COSMETIC_TEXTURE_SIZE, COSMETIC_TEXTURES, Cape, EntityMesh, FrameContent,
     HD_CAPE_FRONT, HD_CAPE_HEIGHT, HD_CAPE_SCALE, HD_CAPE_WIDTH, HD_CAPES, HandArm, HeadItem,
@@ -80,6 +92,7 @@ pub use entities::{
     skull_gui_uv_shift,
 };
 pub use frustum::{Frustum, OriginFrustum};
+pub use glsl::ShaderPlayer;
 pub use gpu::{
     EarlyGpu, OpenedGpu, Presented, RenderError, RenderTimings, Renderer, Screenshot,
     backend_candidates, backend_candidates_preferring, gpu_timing_requested, instance_flags,
@@ -95,7 +108,7 @@ pub use mesh_queue::MeshQueue;
 pub use mesher::{
     Mesher, SectionMesh, TerrainSettings, mesh_sections, mesh_sections_with, sections_affected_by,
 };
-pub use mob_crowd::{MobBeam, MobCrowd, MobDraw};
+pub use mob_crowd::{MobBeam, MobCrowd, MobDraw, PlayerDraw};
 pub use mob_model::{MobInstance, MobKind, MobLook, mob_kind};
 pub use objects::{
     CartTilt, PAINTING_ART, StandInstance, arrow_direction, facing, painting_center,
@@ -107,9 +120,11 @@ pub use player_model::{
     ARMOUR_SLOTS, ArmPose, CAPE_SEGMENTS, CapeShape, CapeSwing, INVENTORY_MODEL_SCALE, PlayerPose,
     name_tag_anchor,
 };
+pub use shader_pipeline::ShaderFrame;
 pub use shadows::{ShadowCaster, ShadowRenderer, Shadows};
 pub use tile_mesh::{StaticMesh, TileBuilder, TileVertex};
-pub use ui::{Color, Particle, TextStyle, Ui, Weight, mc_factor, rgb, rgba};
+pub use tile_worker::TileMesher;
+pub use ui::{Color, Kept, Particle, TextStyle, Ui, Weight, mc_factor, rgb, rgba};
 pub use vertex::PackedVertex;
 pub use weather::{Bolt, RainColumn, WeatherState};
 pub use world_renderer::{WorldRenderer, WorldStats};

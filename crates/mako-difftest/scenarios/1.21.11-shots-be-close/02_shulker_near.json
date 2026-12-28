@@ -1,0 +1,88 @@
+{
+ "name": "be_shulker_near",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "cleanup": [
+  "gamemode survival @p",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 40.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -12
+   ],
+   "to": [
+    12,
+    3,
+    16
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    2
+   ],
+   "to": [
+    0,
+    4,
+    2
+   ],
+   "state": "minecraft:white_shulker_box[facing=up]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    1
+   ],
+   "to": [
+    -2,
+    4,
+    1
+   ],
+   "state": "minecraft:smooth_quartz"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 200,
+   "commands": [
+    "time set 18000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 150,
+   "keys": "",
+   "f1": true,
+   "screenshot": "day",
+   "yaw": 0.0,
+   "pitch": 40.0
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "screenshot": "night",
+   "yaw": 0.0,
+   "pitch": 40.0
+  }
+ ]
+}

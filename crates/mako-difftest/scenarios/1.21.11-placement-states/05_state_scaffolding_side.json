@@ -1,0 +1,240 @@
+{
+ "name": "state_scaffolding_side",
+ "creative": true,
+ "wire": true,
+ "held_state": true,
+ "predict": true,
+ "loose": true,
+ "sequence_from_trace": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -7,
+    2,
+    -7
+   ],
+   "to": [
+    7,
+    3,
+    7
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    3
+   ],
+   "to": [
+    0,
+    5,
+    3
+   ],
+   "state": "minecraft:scaffolding[distance=0]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    3
+   ],
+   "to": [
+    0,
+    4,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    5,
+    3
+   ],
+   "to": [
+    3,
+    5,
+    3
+   ],
+   "state": "minecraft:scaffolding[distance=0]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    3
+   ],
+   "to": [
+    3,
+    4,
+    3
+   ],
+   "state": "minecraft:scaffolding[distance=0]"
+  },
+  {
+   "from": [
+    -3,
+    5,
+    3
+   ],
+   "to": [
+    -3,
+    5,
+    3
+   ],
+   "state": "minecraft:scaffolding[distance=0]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    3
+   ],
+   "to": [
+    -3,
+    4,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    6,
+    3
+   ],
+   "to": [
+    -3,
+    6,
+    3
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:scaffolding",
+   "count": 64
+  }
+ ],
+ "probe": [
+  [
+   0,
+   5,
+   2
+  ],
+  [
+   0,
+   6,
+   2
+  ],
+  [
+   0,
+   5,
+   3
+  ],
+  [
+   3,
+   5,
+   2
+  ],
+  [
+   3,
+   6,
+   2
+  ],
+  [
+   3,
+   5,
+   3
+  ],
+  [
+   -3,
+   5,
+   2
+  ],
+  [
+   -3,
+   6,
+   2
+  ],
+  [
+   -3,
+   5,
+   3
+  ]
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 9.9262,
+   "pitch": 2.707,
+   "slot": 0
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 9.9262,
+   "pitch": 2.707
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 9.9262,
+   "pitch": 2.707
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": -45.7073,
+   "pitch": 1.9198,
+   "slot": 0
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -45.7073,
+   "pitch": 1.9198
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -45.7073,
+   "pitch": 1.9198
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 53.9726,
+   "pitch": 1.6172,
+   "slot": 0
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 53.9726,
+   "pitch": 1.6172
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 53.9726,
+   "pitch": 1.6172
+  }
+ ]
+}

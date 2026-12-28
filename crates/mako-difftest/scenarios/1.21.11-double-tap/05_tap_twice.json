@@ -1,0 +1,38 @@
+{
+ "name": "tap_twice",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 90], "state": "minecraft:stone"}
+ ],
+ "events": [],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 5, "keys": ""},
+  {"ticks": 1, "keys": "W"},
+  {"ticks": 5, "keys": ""},
+  {"ticks": 1, "keys": "W"},
+  {"ticks": 5, "keys": ""},
+  {"ticks": 6, "keys": "W"},
+  {"ticks": 12, "keys": ""},
+  {"ticks": 2, "keys": "W"},
+  {"ticks": 1, "keys": "S"},
+  {"ticks": 1, "keys": ""},
+  {"ticks": 6, "keys": "W"},
+  {"ticks": 10, "keys": ""},
+  {"ticks": 2, "keys": "W"},
+  {"ticks": 1, "keys": "WS"},
+  {"ticks": 6, "keys": "W"},
+  {"ticks": 10, "keys": ""},
+  {"ticks": 2, "keys": "A"},
+  {"ticks": 2, "keys": ""},
+  {"ticks": 6, "keys": "A"},
+  {"ticks": 8, "keys": ""}
+ ]
+}

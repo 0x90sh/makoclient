@@ -277,7 +277,7 @@ impl Controller {
                         app.global::<ServersState>().set_locked(busy);
                     });
                 }
-                std::thread::sleep(LOCK_POLL);
+                super::awake::wait(LOCK_POLL);
             }
         });
     }

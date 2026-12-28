@@ -1,8 +1,8 @@
 //! Banners, standing and on a wall: the base colour from the block, the pattern layers from
 //! Block Entity Data.
 //!
-//! A banner's cloth is built per banner: the jar's `entity/banner/base.png` with the flag
-//! tinted by the base dye, then each pattern's texture tinted by its dye and blended on top,
+//! A banner's texture is built per banner: the jar's `entity/banner_base.png` with the wood,
+//! `entity/banner/base.png` tinted by the base dye on the cloth, then each pattern's texture tinted by its dye and blended on top,
 //! like the real client does with its layers. The result is uploaded to one cell of the 1.21.11
 //! entity sheet; cells are reused least recently used first. Nothing from the jar is kept
 //! beyond the decoded patterns in memory. The shape comes from
@@ -11,7 +11,7 @@
 use std::hash::{Hash, Hasher};
 
 use glam::Vec3;
-use mako_assets::{Image, decode_png};
+use mako_assets::Image;
 use mako_protocol::v774::nbt::Nbt;
 use mako_render::v774::block_entities::{
     DYE_CLOTH, DYE_NAMES, ShapeQuad, banner_of, banner_quads_waving, banner_wave,
@@ -20,29 +20,34 @@ use mako_render::v774::{EntityMeshV774, MobQuad, SHEET_SLOTS};
 use mako_world_v774::{BlockRegistry, World};
 use rustc_hash::{FxHashMap, FxHasher};
 
-use super::entities::hanging_end;
+use super::near::{Kind, NearBlocks};
+use super::picture;
+use super::sheet::Area;
 
 const BASE_PATH: &str = "assets/minecraft/textures/entity/banner/base.png";
+/// The pole and the bar: the cloth's own picture has none.
+const WOOD_PATH: &str = "assets/minecraft/textures/entity/banner_base.png";
 const PATTERN_DIR: &str = "assets/minecraft/textures/entity/banner/";
 const TEXTURE: u32 = 64;
+/// A pack's finer cloth is laid together twice as fine, as large as a cell of the sheet.
+const FINE_TEXTURE: u32 = 2 * TEXTURE;
 /// The cloth part of the texture: the flag's faces lie inside it.
 const CLOTH: (u32, u32) = (42, 41);
 /// The front of the flag in the texture: 20 x 40 pixels from (1, 1).
 pub const FLAG_WIDTH: u32 = 20;
 pub const FLAG_HEIGHT: u32 = 40;
-/// Banners within this many blocks are drawn.
-const RANGE: f64 = 64.0;
 /// Banner textures in memory at once: base colour and patterns make a texture.
 pub const RING_SLOTS: usize = 24;
 const MAX_LAYERS: usize = 16;
 const MAX_PATTERNS_CACHED: usize = 64;
 
 pub fn banner_start() -> u16 {
-    hanging_end()
+    Area::Banners.start()
 }
 
 #[derive(Debug, Default)]
 pub struct Banners {
+    wood: Option<Image>,
     base: Option<Image>,
     patterns: FxHashMap<String, Option<Image>>,
     /// The texture key of each cell and the frame it was last drawn.
@@ -67,12 +72,12 @@ impl Banners {
         self.uploads.drain(..)
     }
 
-    /// Adds the banners near `eye` to `mesh`.
+    /// Adds the banners of `near` to `mesh`.
     pub fn fill(
         &mut self,
         world: &World,
         registry: &BlockRegistry,
-        eye: [f64; 3],
+        near: &NearBlocks,
         game_ticks: f64,
         mesh: &mut EntityMeshV774,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
@@ -80,25 +85,15 @@ impl Banners {
         debug_assert!(usize::from(banner_start()) + RING_SLOTS <= usize::from(SHEET_SLOTS));
         self.frame += 1;
         let origin = mesh.origin();
-        for (pos, entry) in world.block_entities_near(eye[0], eye[2], RANGE) {
-            let Some(state) = world.block(pos[0], pos[1], pos[2]) else {
-                continue;
-            };
+        for (pos, state) in near.of(Kind::Banner) {
             let (Some(block), Some(info)) = (registry.block(state), registry.state(state)) else {
                 continue;
             };
             let Some((base_dye, wall)) = banner_of(&block.short_name) else {
                 continue;
             };
-            let dy = f64::from(pos[1]) + 0.5 - eye[1];
-            let (dx, dz) = (
-                f64::from(pos[0]) + 0.5 - eye[0],
-                f64::from(pos[2]) + 0.5 - eye[2],
-            );
-            if dx * dx + dy * dy + dz * dz > RANGE * RANGE {
-                continue;
-            }
-            let layers = layers_of(entry.data.as_ref());
+            let entry = world.block_entity(pos[0], pos[1], pos[2]);
+            let layers = layers_of(entry.and_then(|entry| entry.data.as_ref()));
             let key = texture_key(base_dye, &layers);
             let Some(slot) = self.cell(key, base_dye, &layers, read) else {
                 continue;
@@ -114,8 +109,8 @@ impl Banners {
             self.quads.extend(quads.iter().map(|q| mob_quad(q, corner)));
             let sky = world.sky_light(pos[0], pos[1], pos[2]).unwrap_or(15);
             let block_light = world.block_light(pos[0], pos[1], pos[2]).unwrap_or(0);
-            let brightness = f32::from(sky.max(block_light)) / 15.0;
-            mesh.push(&self.quads, false, slot, [TEXTURE; 2], brightness, false);
+            let side = self.base.as_ref().map_or(TEXTURE, |base| base.width);
+            mesh.push_in_cell(&self.quads, slot, [side; 2], [sky, block_light]);
         }
     }
 
@@ -170,6 +165,7 @@ impl Banners {
             .map(|&(pattern, dye)| Layer { pattern, dye })
             .collect();
         let full = self.compose(base.min(DYE_CLOTH.len() - 1), &layers, read)?;
+        let full = picture::fitted(full, [TEXTURE; 2]);
         let mut rgba = Vec::with_capacity(FLAG_WIDTH as usize * FLAG_HEIGHT as usize * 4);
         for y in 0..FLAG_HEIGHT {
             let at = (((y + 1) * TEXTURE + 1) * 4) as usize;
@@ -189,11 +185,17 @@ impl Banners {
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) -> Option<Image> {
         if self.base.is_none() {
-            let image = decode_png(&read(BASE_PATH)?).ok()?;
-            self.base = (image.width == TEXTURE && image.height == TEXTURE).then_some(image);
+            let (coarse, fine) = picture::load_fine(BASE_PATH, [TEXTURE; 2], read)?;
+            let image = match fine {
+                Some(_) => picture::load(BASE_PATH, [FINE_TEXTURE; 2], read)?,
+                None => coarse,
+            };
+            self.wood = picture::load(WOOD_PATH, [image.width; 2], read);
+            self.base = Some(image);
         }
-        let mut image = self.base.clone()?;
-        tint(&mut image, DYE_CLOTH[base]);
+        let mut image = self.wood.clone()?;
+        let side = image.width;
+        blend(&mut image, self.base.as_ref()?, DYE_CLOTH[base]);
         for layer in layers {
             if self.patterns.len() >= MAX_PATTERNS_CACHED
                 && !self.patterns.contains_key(layer.pattern)
@@ -205,15 +207,43 @@ impl Banners {
                 .entry(layer.pattern.to_string())
                 .or_insert_with(|| {
                     let path = format!("{PATTERN_DIR}{}.png", layer.pattern);
-                    read(&path)
-                        .and_then(|bytes| decode_png(&bytes).ok())
-                        .filter(|p| p.width == TEXTURE && p.height == TEXTURE)
+                    picture::load(&path, [side; 2], read)
                 });
             if let Some(pattern) = pattern {
                 blend(&mut image, pattern, DYE_CLOTH[layer.dye]);
             }
         }
         Some(image)
+    }
+}
+
+/// How many colours a dye index can mean.
+pub(crate) const DYES: usize = DYE_CLOTH.len();
+
+/// The index of a dye by its name.
+pub(crate) fn dye_of(name: &str) -> Option<usize> {
+    DYE_NAMES.iter().position(|dye| *dye == name)
+}
+
+/// The texture of a banner of the dye `base` with `layers` (pattern, dye) on it.
+pub(crate) fn texture(
+    base: usize,
+    layers: &[(&str, usize)],
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+) -> Option<Image> {
+    let layers: Vec<Layer<'_>> = layers
+        .iter()
+        .map(|&(pattern, dye)| Layer { pattern, dye })
+        .collect();
+    Banners::default()
+        .compose(base, &layers, read)
+        .map(|image| picture::fitted(image, [TEXTURE; 2]))
+}
+
+/// Lays `pattern` in the colour `dye` over the whole of `image`, as shields do.
+pub(crate) fn lay_over(image: &mut Image, pattern: &Image, dye: usize) {
+    if (pattern.width, pattern.height) == (image.width, image.height) {
+        blend_where(image, pattern, DYE_CLOTH[dye], |_, _, _| true);
     }
 }
 
@@ -252,36 +282,29 @@ fn texture_key(base: usize, layers: &[Layer<'_>]) -> u64 {
     hasher.finish()
 }
 
-fn in_cloth(x: u32, y: u32) -> bool {
-    x < CLOTH.0 && y < CLOTH.1
+/// Whether a texel of a texture `side` wide is on the cloth.
+fn in_cloth(side: u32, x: u32, y: u32) -> bool {
+    x * TEXTURE < CLOTH.0 * side && y * TEXTURE < CLOTH.1 * side
 }
 
 fn channels(color: u32) -> [u32; 3] {
     [(color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff]
 }
 
-/// Multiplies the cloth part of `image` by `color`.
-fn tint(image: &mut Image, color: u32) {
-    let tint = channels(color);
-    for y in 0..CLOTH.1 {
-        for x in 0..CLOTH.0 {
-            let at = ((y * TEXTURE + x) * 4) as usize;
-            for (c, factor) in tint.iter().enumerate() {
-                image.rgba[at + c] = (u32::from(image.rgba[at + c]) * factor / 255) as u8;
-            }
-        }
-    }
-}
-
 /// Lays `pattern`, multiplied by `color`, over the cloth part of `image` by its alpha.
 fn blend(image: &mut Image, pattern: &Image, color: u32) {
+    blend_where(image, pattern, color, in_cloth);
+}
+
+fn blend_where(image: &mut Image, pattern: &Image, color: u32, inside: fn(u32, u32, u32) -> bool) {
     let tint = channels(color);
-    for y in 0..TEXTURE {
-        for x in 0..TEXTURE {
-            if !in_cloth(x, y) {
+    let side = image.width;
+    for y in 0..image.height {
+        for x in 0..image.width {
+            if !inside(side, x, y) {
                 continue;
             }
-            let at = ((y * TEXTURE + x) * 4) as usize;
+            let at = ((y * side + x) * 4) as usize;
             let alpha = u32::from(pattern.rgba[at + 3]);
             if alpha == 0 {
                 continue;
@@ -330,11 +353,34 @@ mod tests {
 
     #[test]
     fn the_base_dye_tints_the_cloth_and_leaves_the_pole() {
-        let mut cloth = image([255, 255, 255, 255]);
-        tint(&mut cloth, 0xb02e26);
+        let mut cloth = image([9, 9, 9, 255]);
+        blend(&mut cloth, &image([255, 255, 255, 255]), 0xb02e26);
         assert_eq!(&cloth.rgba[0..3], &[0xb0, 0x2e, 0x26]);
         let pole = ((TEXTURE * 10 + 50) * 4) as usize;
-        assert_eq!(&cloth.rgba[pole..pole + 3], &[255, 255, 255]);
+        assert_eq!(&cloth.rgba[pole..pole + 3], &[9, 9, 9]);
+    }
+
+    /// Real frame `changes-q2`, oracle run 52170127559: a wooden pole and bar behind a red cloth.
+    #[test]
+    fn the_pole_comes_from_a_picture_of_its_own() {
+        let png = |rgba: [u8; 4]| {
+            mako_assets::encode_png(&Image {
+                width: TEXTURE,
+                height: TEXTURE,
+                rgba: rgba.repeat((TEXTURE * TEXTURE) as usize),
+            })
+            .unwrap()
+        };
+        let mut read = |path: &str| match path {
+            BASE_PATH => Some(png([200, 200, 200, 255])),
+            WOOD_PATH => Some(png([98, 78, 48, 255])),
+            _ => None,
+        };
+        let image = Banners::default().compose(0, &[], &mut read).unwrap();
+        let at = |x: u32, y: u32| &image.rgba[((y * TEXTURE + x) * 4) as usize..][..4];
+        assert_eq!(at(46, 20), [98, 78, 48, 255]);
+        assert_eq!(at(10, 45), [98, 78, 48, 255]);
+        assert_ne!(at(10, 20), [98, 78, 48, 255]);
     }
 
     #[test]

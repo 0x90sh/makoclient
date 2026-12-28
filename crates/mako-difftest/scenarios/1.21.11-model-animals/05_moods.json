@@ -1,0 +1,52 @@
+{
+ "name": "05_moods",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 8.0},
+ "blocks": [{"from": [-20, 3, -6], "to": [20, 3, 36], "state": "minecraft:stone"}],
+ "events": [
+  {"tick": 0, "commands": ["kill @e[type=!minecraft:player]"]},
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:fox -6.00 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"creep\"]}",
+    "summon minecraft:fox -4.00 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"ask\"]}",
+    "summon minecraft:fox -2.00 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"face\"]}",
+    "summon minecraft:rabbit 0.00 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"hop\"]}",
+    "summon minecraft:rabbit 2.00 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"hop\"],Age:-24000}",
+    "summon minecraft:goat 4.00 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"ram\"]}",
+    "summon minecraft:parrot 6.00 5.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"par\"]}",
+    "summon minecraft:cat -4.00 4.00 11.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"lie\"]}",
+    "summon minecraft:cat 0.00 4.00 11.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"relax\"]}",
+    "summon minecraft:bee 4.00 5.00 11.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],Tags:[\"mad\"]}"
+   ]
+  },
+  {
+   "tick": 4,
+   "entity_data": [
+    {"tag": "creep", "index": 18, "value": "4"},
+    {"tag": "ask", "index": 18, "value": "8"},
+    {"tag": "face", "index": 18, "value": "64"},
+    {"tag": "lie", "index": 20, "value": "true"},
+    {"tag": "relax", "index": 21, "value": "true"}
+   ]
+  },
+  {"tick": 4, "entity_event": {"tag": "hop", "status": 1}},
+  {"tick": 4, "entity_event": {"tag": "ram", "status": 58}},
+  {
+   "tick": 24,
+   "entity_data": [
+    {"tag": "creep", "index": 18, "value": "0"},
+    {"tag": "ask", "index": 18, "value": "0"},
+    {"tag": "lie", "index": 20, "value": "false"},
+    {"tag": "relax", "index": 21, "value": "false"}
+   ]
+  },
+  {"tick": 26, "entity_event": {"tag": "ram", "status": 59}}
+ ],
+ "steps": [{"ticks": 38, "keys": ""}],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "entity_state": false
+}

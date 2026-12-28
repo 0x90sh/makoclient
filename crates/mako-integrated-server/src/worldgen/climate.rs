@@ -1,3 +1,5 @@
+use std::cell::OnceCell;
+
 use super::noise::Noise;
 
 pub const SEA: i32 = 63;
@@ -76,15 +78,63 @@ const RIVER_WIDTH: f32 = 0.02;
 const HILLS_LEVEL: f32 = 0.62;
 const PEAKS_LEVEL: f32 = 0.74;
 
-#[derive(Debug, Clone, Copy)]
-pub struct Climate {
-    pub land: f32,
-    pub temp: f32,
-    pub humid: f32,
-    pub mount: f32,
-    pub variety: f32,
-    pub river: f32,
-    pub mushroom: f32,
+// The climate of one column. Each value is computed the first time it is asked for, because
+// most biomes are decided by a few of them and every value costs several noise octaves.
+pub struct Climate<'a> {
+    g: &'a Gen,
+    wx: f32,
+    wz: f32,
+    land: OnceCell<f32>,
+    temp: OnceCell<f32>,
+    humid: OnceCell<f32>,
+    mount: OnceCell<f32>,
+    variety: OnceCell<f32>,
+}
+
+impl Climate<'_> {
+    pub fn land(&self) -> f32 {
+        *self.land.get_or_init(|| {
+            stretch(
+                self.g.land.fbm2(self.wx / 1100.0, self.wz / 1100.0, 4),
+                0.85,
+            )
+        })
+    }
+
+    fn temp(&self) -> f32 {
+        *self
+            .temp
+            .get_or_init(|| stretch(self.g.temp.fbm2(self.wx / 900.0, self.wz / 900.0, 3), 1.5))
+    }
+
+    fn humid(&self) -> f32 {
+        *self
+            .humid
+            .get_or_init(|| stretch(self.g.humid.fbm2(self.wx / 700.0, self.wz / 700.0, 3), 1.5))
+    }
+
+    fn mount(&self) -> f32 {
+        *self
+            .mount
+            .get_or_init(|| stretch(self.g.mount.fbm2(self.wx / 520.0, self.wz / 520.0, 3), 1.2))
+    }
+
+    fn variety(&self) -> f32 {
+        *self.variety.get_or_init(|| {
+            stretch(
+                self.g.variety.fbm2(self.wx / 260.0, self.wz / 260.0, 2),
+                1.2,
+            )
+        })
+    }
+
+    fn river(&self) -> f32 {
+        self.g.river.fbm2(self.wx / 460.0, self.wz / 460.0, 2).abs()
+    }
+
+    fn mushroom(&self) -> f32 {
+        self.g.mushroom.fbm2(self.wx / 280.0, self.wz / 280.0, 2)
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -145,17 +195,18 @@ impl Gen {
         }
     }
 
-    pub fn climate(&self, x: f32, z: f32) -> Climate {
+    pub fn climate(&self, x: f32, z: f32) -> Climate<'_> {
         let wx = x + self.warp_x.fbm2(x / 130.0, z / 130.0, 2) * 55.0;
         let wz = z + self.warp_z.fbm2(x / 130.0, z / 130.0, 2) * 55.0;
         Climate {
-            land: stretch(self.land.fbm2(wx / 1100.0, wz / 1100.0, 4), 0.85),
-            temp: stretch(self.temp.fbm2(wx / 900.0, wz / 900.0, 3), 1.5),
-            humid: stretch(self.humid.fbm2(wx / 700.0, wz / 700.0, 3), 1.5),
-            mount: stretch(self.mount.fbm2(wx / 520.0, wz / 520.0, 3), 1.2),
-            variety: stretch(self.variety.fbm2(wx / 260.0, wz / 260.0, 2), 1.2),
-            river: self.river.fbm2(wx / 460.0, wz / 460.0, 2).abs(),
-            mushroom: self.mushroom.fbm2(wx / 280.0, wz / 280.0, 2),
+            g: self,
+            wx,
+            wz,
+            land: OnceCell::new(),
+            temp: OnceCell::new(),
+            humid: OnceCell::new(),
+            mount: OnceCell::new(),
+            variety: OnceCell::new(),
         }
     }
 
@@ -179,69 +230,82 @@ fn hills_of(id: u8) -> u8 {
 }
 
 pub fn pick(c: &Climate) -> u8 {
-    if c.land < OCEAN_LEVEL {
-        if c.mushroom > 0.5 && c.land < OCEAN_LEVEL - 0.05 {
+    if c.land() < OCEAN_LEVEL {
+        if c.mushroom() > 0.5 && c.land() < OCEAN_LEVEL - 0.05 {
             return MUSHROOM_ISLAND;
         }
-        return if c.temp < 0.17 {
+        return if c.temp() < 0.17 {
             FROZEN_OCEAN
-        } else if c.land < DEEP_LEVEL {
+        } else if c.land() < DEEP_LEVEL {
             DEEP_OCEAN
         } else {
             OCEAN
         };
     }
-    if c.river < RIVER_WIDTH && c.land > OCEAN_LEVEL + 0.015 {
-        return if c.temp < 0.17 { FROZEN_RIVER } else { RIVER };
+    if c.river() < RIVER_WIDTH && c.land() > OCEAN_LEVEL + 0.015 {
+        return if c.temp() < 0.17 { FROZEN_RIVER } else { RIVER };
     }
-    if c.land < OCEAN_LEVEL + BEACH_WIDTH {
-        return if c.mount > HILLS_LEVEL {
+    if c.land() < OCEAN_LEVEL + BEACH_WIDTH {
+        return if c.mount() > HILLS_LEVEL {
             STONE_BEACH
-        } else if c.temp < 0.22 {
+        } else if c.temp() < 0.22 {
             COLD_BEACH
         } else {
             BEACH
         };
     }
     let base = climate_biome(c);
-    if c.mount > PEAKS_LEVEL && (0.2..0.72).contains(&c.temp) {
-        return if c.mount > PEAKS_LEVEL + 0.1 {
+    if c.mount() > PEAKS_LEVEL && (0.2..0.72).contains(&c.temp()) {
+        return if c.mount() > PEAKS_LEVEL + 0.1 {
             EXTREME_HILLS_PLUS
         } else {
             EXTREME_HILLS
         };
     }
-    if c.mount > HILLS_LEVEL {
+    if c.mount() > HILLS_LEVEL {
         return hills_of(base);
     }
     base
 }
 
 fn climate_biome(c: &Climate) -> u8 {
-    let (t, h, v) = (c.temp, c.humid, c.variety);
+    let t = c.temp();
     if t < 0.22 {
-        return if h < 0.45 { ICE_PLAINS } else { COLD_TAIGA };
+        return if c.humid() < 0.45 {
+            ICE_PLAINS
+        } else {
+            COLD_TAIGA
+        };
     }
+    let h = c.humid();
     if t < 0.42 {
         return if h < 0.28 {
             PLAINS
-        } else if h < 0.7 || v < 0.5 {
+        } else if h < 0.7 || c.variety() < 0.5 {
             TAIGA
         } else {
             FOREST
         };
     }
     if t < 0.68 {
-        let coastal = c.land < OCEAN_LEVEL + 0.1;
-        return if h > 0.66 && coastal && c.mount < 0.5 {
+        let coastal = c.land() < OCEAN_LEVEL + 0.1;
+        return if h > 0.66 && coastal && c.mount() < 0.5 {
             SWAMP
         } else if h < 0.3 {
             PLAINS
         } else if h < 0.52 {
-            if v < 0.5 { FOREST } else { BIRCH_FOREST }
+            if c.variety() < 0.5 {
+                FOREST
+            } else {
+                BIRCH_FOREST
+            }
         } else if h < 0.74 {
-            if v < 0.45 { FOREST } else { ROOFED_FOREST }
-        } else if v < 0.5 {
+            if c.variety() < 0.45 {
+                FOREST
+            } else {
+                ROOFED_FOREST
+            }
+        } else if c.variety() < 0.5 {
             ROOFED_FOREST
         } else {
             BIRCH_FOREST
@@ -252,7 +316,7 @@ fn climate_biome(c: &Climate) -> u8 {
     } else if h < 0.5 {
         SAVANNA
     } else if h < 0.6 {
-        if v < 0.5 { SAVANNA } else { PLAINS }
+        if c.variety() < 0.5 { SAVANNA } else { PLAINS }
     } else if h < 0.7 {
         JUNGLE_EDGE
     } else {
@@ -268,7 +332,7 @@ fn smoothstep(lo: f32, hi: f32, v: f32) -> f32 {
 pub fn shape_of(id: u8, c: &Climate) -> Shape {
     match id {
         OCEAN | DEEP_OCEAN | FROZEN_OCEAN => {
-            let depth = ((OCEAN_LEVEL - c.land) / 0.22).clamp(0.0, 1.0);
+            let depth = ((OCEAN_LEVEL - c.land()) / 0.22).clamp(0.0, 1.0);
             shape(
                 61.0 - 12.0 * smoothstep(0.0, 0.35, depth) - 14.0 * smoothstep(0.35, 1.0, depth),
                 2.5,

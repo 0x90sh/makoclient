@@ -1,0 +1,33 @@
+{
+ "name": "sprint_flicker_late",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 60], "state": "minecraft:stone"}
+ ],
+ "events": [],
+ "cleanup": ["kill @e[type=!minecraft:player]", "fill -8 4 -8 8 12 40 minecraft:air"],
+ "steps": [
+  {"ticks": 5, "keys": ""},
+  {"ticks": 2, "keys": "WR"},
+  {"ticks": 1, "keys": ""},
+  {"ticks": 3, "keys": "WR"},
+  {"ticks": 1, "keys": ""},
+  {"ticks": 1, "keys": "WR"},
+  {"ticks": 1, "keys": ""},
+  {"ticks": 8, "keys": "WR"},
+  {"ticks": 2, "keys": "W"},
+  {"ticks": 1, "keys": ""},
+  {"ticks": 4, "keys": "W"},
+  {"ticks": 2, "keys": "WR"},
+  {"ticks": 6, "keys": "W"},
+  {"ticks": 10, "keys": ""}
+ ],
+ "latency_ms": 170
+}

@@ -1,6 +1,8 @@
-use mako_mods::name_matches;
+use std::cell::RefCell;
+
+use mako_mods::{Placement, name_matches};
 use mako_render::badge::Badge;
-use mako_render::{Ui, rgb};
+use mako_render::{Kept, Ui, rgb};
 use mako_world::scoreboard::{SLOT_BELOW_NAME, Scoreboard};
 use mako_world::{Entity, World};
 use rustc_hash::FxHashMap;
@@ -12,7 +14,7 @@ use crate::net_types::UiEvent;
 use crate::scoreboard_ui::{Sidebar, TabList, formatted_name};
 use crate::text::LabelLayout;
 use crate::titles::{ActionBar, ActionLine, TitleState};
-use crate::ui_style::UiStyle;
+use crate::ui_style::{BoardStyle, UiStyle};
 
 const WHITE: u32 = 0xffffff;
 
@@ -166,6 +168,7 @@ pub struct ServerUi {
     pub boss: BossBar,
     pub tags: NameTags,
     pub sidebar: Sidebar,
+    sidebar_drawn: RefCell<Kept<(u64, BoardStyle, Option<Placement>)>>,
     tab: TabList,
     tab_down: bool,
     header: Vec<Span>,
@@ -316,6 +319,19 @@ impl ServerUi {
         }
     }
 
+    fn draw_sidebar(&self, ui: &mut Ui, font: &BitmapFont, placement: Option<Placement>) {
+        let style = self.style.board;
+        if self.sidebar.is_obfuscated() {
+            self.sidebar.draw(ui, font, style, placement);
+            return;
+        }
+        ui.keep(
+            &mut self.sidebar_drawn.borrow_mut(),
+            (self.sidebar.revision(), style, placement),
+            |ui| self.sidebar.draw(ui, font, style, placement),
+        );
+    }
+
     pub fn draw(
         &self,
         ui: &mut Ui,
@@ -328,7 +344,7 @@ impl ServerUi {
             let placement = layout
                 .filter(|_| self.style.board_editable)
                 .and_then(|(config, _)| config.saved_placement(mako_mods::SCOREBOARD));
-            self.sidebar.draw(ui, font, self.style.board, placement);
+            self.draw_sidebar(ui, font, placement);
         }
         if !self.style.boss_editable || !in_editor {
             let placement = layout
@@ -352,7 +368,9 @@ impl ServerUi {
 mod tests {
     use crate::chat::Format;
     use mako_protocol::play::server_ui::TitleAction;
-    use mako_world::scoreboard::{ObjectiveKind, ObjectiveMode, TeamAction, TeamInfo};
+    use mako_world::scoreboard::{
+        ObjectiveKind, ObjectiveMode, SLOT_SIDEBAR, TeamAction, TeamInfo,
+    };
     use mako_world::{PlayerInfo, PlayerListUpdate};
 
     use super::*;
@@ -494,6 +512,131 @@ mod tests {
         assert_eq!(ui.local_name(), "Me");
         ui.set_local_name("You");
         assert_eq!(ui.local_name(), "You");
+    }
+
+    fn sidebar_world(owner: &str) -> World {
+        let mut world = World::new();
+        let board = &mut world.scoreboard;
+        board.apply_objective(
+            "side",
+            ObjectiveMode::Create {
+                display_name: "Title".into(),
+                kind: ObjectiveKind::Integer,
+            },
+        );
+        board.set_display(SLOT_SIDEBAR, "side");
+        board.set_score(owner, "side", 3);
+        world
+    }
+
+    /// Every glyph fills its cell, so all of them are equally wide.
+    fn solid_font() -> BitmapFont {
+        BitmapFont::from_sheet(&mako_assets::Image {
+            width: 128,
+            height: 128,
+            rgba: vec![255; 128 * 128 * 4],
+        })
+    }
+
+    type Corner = (Option<[f32; 2]>, Option<mako_render::Color>);
+
+    fn picture(
+        scale: f32,
+        canvas: &mut Ui,
+        draw: impl FnOnce(&mut Ui),
+    ) -> (Option<[f32; 4]>, Vec<Corner>) {
+        canvas.begin(1280, 720, scale);
+        draw(canvas);
+        let corners = (0..canvas.vertex_count())
+            .map(|index| (canvas.vertex_uv(index), canvas.vertex_color(index)))
+            .collect();
+        (canvas.extent_since(0), corners)
+    }
+
+    #[test]
+    fn the_kept_sidebar_always_looks_like_a_new_one() {
+        let font = solid_font();
+        let lang = Translations::default();
+        let mut world = sidebar_world("Alice");
+        let mut ui = ServerUi::default();
+        let mut canvas = Ui::new();
+        let mut seen = Vec::new();
+        let mut check = |ui: &mut ServerUi, world: &World, scale: f32, placement| {
+            ui.sync(world, &font, &lang, 0.016, 427.0, |_| false);
+            let new = picture(scale, &mut Ui::new(), |canvas| {
+                ui.sidebar.draw(canvas, &font, ui.style.board, placement);
+            });
+            for _ in 0..2 {
+                let kept = picture(scale, &mut canvas, |canvas| {
+                    ui.draw_sidebar(canvas, &font, placement);
+                });
+                assert_eq!(kept, new);
+            }
+            assert!(!seen.contains(&new), "this change is visible");
+            seen.push(new);
+        };
+        check(&mut ui, &world, 2.0, None);
+        world.scoreboard.set_score("Alice", "side", 4);
+        check(&mut ui, &world, 2.0, None);
+        world.scoreboard.apply_objective(
+            "side",
+            ObjectiveMode::Update {
+                display_name: "§eOther".into(),
+                kind: ObjectiveKind::Integer,
+            },
+        );
+        check(&mut ui, &world, 2.0, None);
+        for prefix in ["§c", "§9"] {
+            world.scoreboard.apply_team(
+                "t",
+                TeamAction::Create {
+                    info: TeamInfo {
+                        prefix: prefix.into(),
+                        ..TeamInfo::default()
+                    },
+                    players: vec!["Alice".into()],
+                },
+            );
+            check(&mut ui, &world, 2.0, None);
+        }
+        check(&mut ui, &world, 3.0, None);
+        let mut style = UiStyle::default();
+        style.board.scale = 0.5;
+        ui.set_style(style);
+        check(&mut ui, &world, 3.0, None);
+        for x in [0.2, 0.4] {
+            let placement = Placement {
+                x,
+                y: 0.3,
+                scale: 1.0,
+            };
+            check(&mut ui, &world, 3.0, Some(placement));
+        }
+        style.board.hidden = true;
+        ui.set_style(style);
+        check(&mut ui, &world, 3.0, None);
+    }
+
+    #[test]
+    fn obfuscated_sidebar_text_changes_every_frame() {
+        let font = solid_font();
+        let world = sidebar_world("§kabcdefghijkl");
+        let mut ui = ServerUi::default();
+        ui.sync(
+            &world,
+            &font,
+            &Translations::default(),
+            0.016,
+            427.0,
+            |_| false,
+        );
+        let mut canvas = Ui::new();
+        let mut frame = || {
+            picture(2.0, &mut canvas, |canvas| {
+                ui.draw_sidebar(canvas, &font, None);
+            })
+        };
+        assert_ne!(frame(), frame());
     }
 
     #[test]

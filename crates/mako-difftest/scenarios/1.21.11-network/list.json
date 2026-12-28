@@ -1,0 +1,114 @@
+[
+ {
+  "name": "normal",
+  "stage": "list",
+  "status": "{\"version\": {\"name\": \"Fixture 1.21.11\", \"protocol\": 774}, \"players\": {\"max\": 20, \"online\": 3}, \"description\": \"A fixture\"}",
+  "end_ticks": 120,
+  "listen": 4
+ },
+ {
+  "name": "by_name",
+  "stage": "list",
+  "status": "{\"version\": {\"name\": \"Fixture 1.21.11\", \"protocol\": 774}, \"players\": {\"max\": 20, \"online\": 3}, \"description\": \"A fixture\"}",
+  "end_ticks": 120,
+  "listen": 4,
+  "address": "localhost:25599"
+ },
+ {
+  "name": "no_pong",
+  "stage": "list",
+  "status": "{\"version\": {\"name\": \"Fixture 1.21.11\", \"protocol\": 774}, \"players\": {\"max\": 20, \"online\": 3}, \"description\": \"A fixture\"}",
+  "end_ticks": 700,
+  "listen": 6,
+  "pong": "none"
+ },
+ {
+  "name": "wrong_pong",
+  "stage": "list",
+  "status": "{\"version\": {\"name\": \"Fixture 1.21.11\", \"protocol\": 774}, \"players\": {\"max\": 20, \"online\": 3}, \"description\": \"A fixture\"}",
+  "end_ticks": 120,
+  "listen": 4,
+  "pong": "wrong"
+ },
+ {
+  "name": "no_version",
+  "stage": "list",
+  "status": "{\"players\": {\"max\": 20, \"online\": 3}, \"description\": \"A fixture\"}",
+  "end_ticks": 120,
+  "listen": 4,
+  "legacy": "\u00a71\u0000127\u00001.8.8\u0000Old text\u00005\u000050"
+ },
+ {
+  "name": "no_players",
+  "stage": "list",
+  "status": "{\"version\": {\"name\": \"Fixture 1.21.11\", \"protocol\": 774}, \"description\": \"A fixture\"}",
+  "end_ticks": 120,
+  "listen": 4
+ },
+ {
+  "name": "no_description",
+  "stage": "list",
+  "status": "{\"version\": {\"name\": \"Fixture 1.21.11\", \"protocol\": 774}, \"players\": {\"max\": 20, \"online\": 3}}",
+  "end_ticks": 120,
+  "listen": 4
+ },
+ {
+  "name": "odd_sample",
+  "stage": "list",
+  "status": "{\"version\": {\"name\": \"Fixture 1.21.11\", \"protocol\": 774}, \"players\": {\"max\": 20, \"online\": 3, \"sample\": [{\"name\": \"x\", \"id\": \"not a uuid\"}, {\"name\": \"y\"}]}, \"description\": \"A fixture\"}",
+  "end_ticks": 120,
+  "listen": 4
+ },
+ {
+  "name": "text_numbers",
+  "stage": "list",
+  "status": "{\"version\": {\"name\": \"x\", \"protocol\": \"774\"}, \"players\": {\"max\": \"20\", \"online\": 3.5}, \"description\": {\"text\": \"A fixture\"}}",
+  "end_ticks": 120,
+  "listen": 4
+ },
+ {
+  "name": "bad_favicon",
+  "stage": "list",
+  "status": "{\"version\": {\"name\": \"Fixture 1.21.11\", \"protocol\": 774}, \"players\": {\"max\": 20, \"online\": 3}, \"description\": \"A fixture\", \"favicon\": \"data:image/png;base64,AAAA\"}",
+  "end_ticks": 120,
+  "listen": 4
+ },
+ {
+  "name": "empty_object",
+  "stage": "list",
+  "status": "{}",
+  "end_ticks": 120,
+  "listen": 4,
+  "legacy": "\u00a71\u0000127\u00001.8.8\u0000Old text\u00005\u000050"
+ },
+ {
+  "name": "not_json",
+  "stage": "list",
+  "status": "hello",
+  "end_ticks": 120,
+  "listen": 4,
+  "legacy": "\u00a71\u0000127\u00001.8.8\u0000Old text\u00005\u000050"
+ },
+ {
+  "name": "closes",
+  "stage": "list",
+  "status": null,
+  "end_ticks": 120,
+  "listen": 4,
+  "legacy": "\u00a71\u0000127\u00001.8.8\u0000Old text\u00005\u000050"
+ },
+ {
+  "name": "closes_without_legacy",
+  "stage": "list",
+  "status": null,
+  "end_ticks": 120,
+  "listen": 4
+ },
+ {
+  "name": "other_version",
+  "stage": "list",
+  "status": "{\"version\": {\"name\": \"Fixture 1.8.9\", \"protocol\": 47}, \"players\": {\"max\": 20, \"online\": 3}, \"description\": \"A fixture\"}",
+  "end_ticks": 120,
+  "listen": 4
+ }
+]

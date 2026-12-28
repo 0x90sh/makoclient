@@ -51,11 +51,11 @@ pub fn build(particles: &LauncherParticles) -> Option<Particles> {
 }
 
 thread_local! {
-    /// Once a second: particles and the animated scene sleep while the window is minimised or hidden.
+    /// Once a second: particles and the animated scene sleep while the window is minimised, hidden or unused.
     static AWAKE: slint::Timer = slint::Timer::default();
 }
 
-fn watch_awake(app: &AppWindow) {
+pub fn watch_awake(app: &AppWindow) {
     AWAKE.with(|timer| {
         if timer.running() {
             return;
@@ -67,13 +67,14 @@ fn watch_awake(app: &AppWindow) {
             move || {
                 let Some(app) = weak.upgrade() else { return };
                 let window = app.window();
-                // Asleep while the window is hidden, minimised or not the one in use: a themed launcher beside
-                // the Theme Studio or the game then costs nothing.
+                // Asleep while the window is hidden, minimised or not the one in use: a launcher beside the
+                // Theme Studio or the game then costs nothing.
                 let awake = window.is_visible()
                     && !window.is_minimized()
-                    && window
-                        .with_winit_window(|winit| winit.has_focus())
-                        .unwrap_or(true);
+                    && (!crate::pages::awake::idle_pause()
+                        || window
+                            .with_winit_window(|winit| winit.has_focus())
+                            .unwrap_or(true));
                 let state = app.global::<PlayState>();
                 if state.get_scene_awake() != awake {
                     state.set_scene_awake(awake);

@@ -1,0 +1,46 @@
+{
+ "name": "boat_feet",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 2, "commands": ["tp @p 0.5 4.0 0.5", "summon minecraft:oak_boat 0.5 3.60000 1.5875 {NoGravity:1b,Tags:[b]}"]},
+  {"tick": 8, "commands": ["kill @e[type=!minecraft:player]"]},
+  {"tick": 12, "commands": ["tp @p 0.5 4.0 0.5", "summon minecraft:oak_boat 0.5 3.80000 1.5875 {NoGravity:1b,Tags:[b]}"]},
+  {"tick": 18, "commands": ["kill @e[type=!minecraft:player]"]},
+  {"tick": 22, "commands": ["tp @p 0.5 4.0 0.5", "summon minecraft:oak_boat 0.5 3.90000 1.5875 {NoGravity:1b,Tags:[b]}"]},
+  {"tick": 28, "commands": ["kill @e[type=!minecraft:player]"]},
+  {"tick": 32, "commands": ["tp @p 0.5 4.0 0.5", "summon minecraft:oak_boat 0.5 3.98000 1.5875 {NoGravity:1b,Tags:[b]}"]},
+  {"tick": 38, "commands": ["kill @e[type=!minecraft:player]"]},
+  {"tick": 42, "commands": ["tp @p 0.5 4.0 0.5", "summon minecraft:oak_boat 0.5 3.98900 1.5875 {NoGravity:1b,Tags:[b]}"]},
+  {"tick": 48, "commands": ["kill @e[type=!minecraft:player]"]},
+  {"tick": 52, "commands": ["tp @p 0.5 4.0 0.5", "summon minecraft:oak_boat 0.5 3.99100 1.5875 {NoGravity:1b,Tags:[b]}"]},
+  {"tick": 58, "commands": ["kill @e[type=!minecraft:player]"]},
+  {"tick": 62, "commands": ["tp @p 0.5 4.0 0.5", "summon minecraft:oak_boat 0.5 3.99500 1.5875 {NoGravity:1b,Tags:[b]}"]},
+  {"tick": 68, "commands": ["kill @e[type=!minecraft:player]"]},
+  {"tick": 72, "commands": ["tp @p 0.5 4.0 0.5", "summon minecraft:oak_boat 0.5 3.99950 1.5875 {NoGravity:1b,Tags:[b]}"]},
+  {"tick": 78, "commands": ["kill @e[type=!minecraft:player]"]},
+  {"tick": 82, "commands": ["tp @p 0.5 4.0 0.5", "summon minecraft:oak_boat 0.5 4.00000 1.5875 {NoGravity:1b,Tags:[b]}"]},
+  {"tick": 88, "commands": ["kill @e[type=!minecraft:player]"]},
+  {"tick": 92, "commands": ["tp @p 0.5 4.0 0.5", "summon minecraft:oak_boat 0.5 4.00050 1.5875 {NoGravity:1b,Tags:[b]}"]},
+  {"tick": 98, "commands": ["kill @e[type=!minecraft:player]"]},
+  {"tick": 102, "commands": ["tp @p 0.5 4.0 0.5", "summon minecraft:oak_boat 0.5 4.00500 1.5875 {NoGravity:1b,Tags:[b]}"]},
+  {"tick": 108, "commands": ["kill @e[type=!minecraft:player]"]},
+  {"tick": 112, "commands": ["tp @p 0.5 4.0 0.5", "summon minecraft:oak_boat 0.5 4.02000 1.5875 {NoGravity:1b,Tags:[b]}"]},
+  {"tick": 118, "commands": ["kill @e[type=!minecraft:player]"]},
+  {"tick": 122, "commands": ["tp @p 0.5 4.0 0.5", "summon minecraft:oak_boat 0.5 4.10000 1.5875 {NoGravity:1b,Tags:[b]}"]},
+  {"tick": 128, "commands": ["kill @e[type=!minecraft:player]"]}
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]", "fill -8 4 -8 8 12 40 minecraft:air"],
+ "steps": [
+  {"ticks": 136, "keys": ""}
+ ]
+}

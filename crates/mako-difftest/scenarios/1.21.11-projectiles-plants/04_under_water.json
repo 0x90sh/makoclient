@@ -1,0 +1,201 @@
+{
+ "name": "under_water",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "projectiles": true,
+ "wire": true,
+ "food": 20,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:snowball",
+   "count": 4
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:splash_potion",
+   "count": 4
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:bow"
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:arrow",
+   "count": 64
+  },
+  {
+   "slot": 4,
+   "item": "minecraft:trident",
+   "ench": [
+    {
+     "id": "minecraft:loyalty",
+     "level": 2
+    }
+   ]
+  }
+ ],
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    -6,
+    9,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    9,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -6
+   ],
+   "to": [
+    5,
+    9,
+    -6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    30
+   ],
+   "to": [
+    5,
+    9,
+    30
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -5
+   ],
+   "to": [
+    5,
+    9,
+    29
+   ],
+   "state": "minecraft:water[level=0]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -20.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 0.0,
+   "pitch": -20.0
+  },
+  {
+   "ticks": 35,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -20.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -20.0,
+   "slot": 1
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 0.0,
+   "pitch": -20.0
+  },
+  {
+   "ticks": 35,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -20.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -20.0,
+   "slot": 2
+  },
+  {
+   "ticks": 25,
+   "keys": "U",
+   "yaw": 0.0,
+   "pitch": -20.0
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -20.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -20.0,
+   "slot": 4
+  },
+  {
+   "ticks": 15,
+   "keys": "U",
+   "yaw": 0.0,
+   "pitch": -20.0
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -20.0
+  }
+ ]
+}

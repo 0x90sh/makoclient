@@ -17,6 +17,7 @@ use mako_launcher_core::process::{self, Session, WindowControl};
 use mako_launcher_core::versions;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 
+use super::awake;
 use crate::launcher::{self, Files, Handle, Snapshot};
 use crate::ui::{AccountState, AppWindow, LaunchPhase, Page, PlayState, VersionCard};
 use model::{Model, Pending, Phase, Ui};
@@ -44,10 +45,17 @@ impl WindowControl for Window {
 
 pub fn hide(app: &AppWindow) {
     app.global::<PlayState>().set_scene_awake(false);
-    let _ = app.hide();
+    if app.hide().is_ok() {
+        awake::set_hidden(true);
+        if awake::idle_pause() {
+            crate::ui_sound::window_hidden(true);
+        }
+    }
 }
 
 pub fn show(app: &AppWindow) {
+    awake::set_hidden(false);
+    crate::ui_sound::window_hidden(false);
     crate::appearance::game_exited();
     app.global::<PlayState>().set_scene_awake(true);
     if app.show().is_ok() {
@@ -101,6 +109,7 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         sign_in_start: Mutex::new(process::Start::Multiplayer),
     });
     let _ = CONTROLLER.set(controller.clone());
+    crate::theme_particles::watch_awake(app);
     let state = app.global::<PlayState>();
     state.on_launch({
         let controller = controller.clone();
@@ -159,7 +168,7 @@ impl Controller {
                     drop(launcher);
                     controller.update(snapshot);
                 }
-                std::thread::sleep(POLL);
+                awake::wait(POLL);
             }
         });
     }

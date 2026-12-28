@@ -5,9 +5,14 @@
 //! `11_packet_shapes`, `01_packet_types`; see the checklist row and the difftest
 //! `particles_1211`). The random parts are fitted to the recorded ranges and medians.
 
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
 use mako_particles::spawn::{BLOCK_DUST, HEART, WATER_SPLASH, make as make_old};
-use mako_particles::{Anim, Behaviour, Particle, Rng, Sprite};
+use mako_particles::{Anim, Behaviour, Growth, Particle, Rng, Sprite};
 use mako_protocol::v774::metadata::{ParticleData, PositionSource};
+
+use crate::v774_registry_particles as registry;
 
 pub const ID_ANGRY_VILLAGER: i32 = 0;
 pub const ID_DUST: i32 = 14;
@@ -75,6 +80,7 @@ const COPPER_FIRE_CELL: usize = 251;
 const VAULT_CELL: usize = 384;
 const OMINOUS_CELL: usize = 385;
 const VIBRATION_CELL: usize = 386;
+const VIBRATION_FRAMES: usize = 7;
 const GENERIC_CELL: usize = 0;
 const FLAME_CELL: usize = 48;
 const GLITTER_FRAMES: i32 = 8;
@@ -82,6 +88,25 @@ const SOUL_FRAMES: i32 = 11;
 const GENERIC_FRAMES: i32 = 8;
 /// A server can ask for any duration; no particle outlives this.
 const MAX_GLIDE_TICKS: i32 = 600;
+
+/// The dust colour of every other block in its default state, for a `falling_dust` particle a
+/// server sends: read off the real client's particles, one of each block
+/// (`1.21.11-particles-dust`, run 52126191935). Grass, leaves and vines
+/// have one fixed colour here, not that of the biome.
+pub fn sent_dust_colour(block: &str) -> Option<[f32; 3]> {
+    static COLOURS: OnceLock<HashMap<&'static str, i32>> = OnceLock::new();
+    let colours = COLOURS.get_or_init(|| {
+        include_str!("v774_dust_colours.txt")
+            .lines()
+            .filter_map(|line| {
+                let (colour, blocks) = line.split_once(' ')?;
+                Some((i32::from_str_radix(colour, 16).ok()?, blocks))
+            })
+            .flat_map(|(colour, blocks)| blocks.split(' ').map(move |block| (block, colour)))
+            .collect()
+    });
+    colours.get(block).copied().map(rgb)
+}
 
 /// The dust colour of the blocks that keep their own (measured, `particles-events3/types_b`).
 pub fn dust_colour(block: &str) -> Option<[f32; 3]> {
@@ -129,8 +154,10 @@ pub fn sheet_cells() -> Vec<(usize, String)> {
         (COPPER_FIRE_CELL, "copper_fire_flame".to_string()),
         (VAULT_CELL, "vault_connection".to_string()),
         (OMINOUS_CELL, "ominous_spawning".to_string()),
-        (VIBRATION_CELL, "vibration".to_string()),
     ];
+    for frame in 0..VIBRATION_FRAMES {
+        cells.push((VIBRATION_CELL + frame, format!("vibration#{frame}")));
+    }
     for glyph in 0..SGA_GLYPHS {
         let letter = char::from(b'a' + glyph as u8);
         cells.push((SGA_CELL + glyph, format!("sga_{letter}")));
@@ -366,6 +393,71 @@ pub fn make(
     item: Option<&ItemTexture>,
     rng: &mut Rng,
 ) -> Option<Particle> {
+    let mut p = born(kind, pos, vel, data, item, rng)?;
+    let (growth, shine) = course(kind);
+    p.growth = growth;
+    match shine {
+        Shine::Lit => {}
+        Shine::Kindles => p.kindles = true,
+        Shine::Full => p.full_bright = true,
+    }
+    Some(p)
+}
+
+/// How a particle is lit.
+enum Shine {
+    /// Like a block at its place.
+    Lit,
+    /// Like that at first, and brighter with its age.
+    Kindles,
+    /// Always fully.
+    Full,
+}
+
+/// How each kind changes over its life, measured on frames by day and by night
+/// (`1.21.11-shots-particle-size`, runs 52199692134 and 52201015313, `1.21.11-shots-specks`, run
+/// 52197993384). The kinds that are not listed keep their size and are lit like blocks.
+fn course(kind: More) -> (Growth, Shine) {
+    match kind {
+        More::SoulFireFlame | More::SmallFlame | More::CopperFire => (Growth::Burn, Shine::Kindles),
+        More::Glow | More::WaxOn | More::WaxOff | More::Scrape | More::ElectricSpark => {
+            (Growth::None, Shine::Kindles)
+        }
+        More::Portal => (Growth::Swell, Shine::Lit),
+        More::ReversePortal => (Growth::Shrink, Shine::Lit),
+        More::Ash | More::WhiteAsh | More::WhiteSmoke | More::Sneeze => {
+            (Growth::Appear, Shine::Lit)
+        }
+        More::EndRod
+        | More::Totem
+        | More::Firework
+        | More::GlowSquidInk
+        | More::VaultConnection
+        | More::OminousSpawning
+        | More::Trail
+        | More::Vibration => (Growth::None, Shine::Full),
+        More::Registry(row) => {
+            let row = usize::from(row);
+            let growth = if registry::dwindles(row) {
+                Growth::Dwindle
+            } else {
+                Growth::None
+            };
+            let full = registry::is_bright(row);
+            (growth, if full { Shine::Full } else { Shine::Lit })
+        }
+        _ => (Growth::None, Shine::Lit),
+    }
+}
+
+fn born(
+    kind: More,
+    pos: [f64; 3],
+    vel: [f64; 3],
+    data: &ParticleData,
+    item: Option<&ItemTexture>,
+    rng: &mut Rng,
+) -> Option<Particle> {
     let mut p = match kind {
         More::Dust | More::DustTransition => {
             let (scale, from, to) = match data {
@@ -475,7 +567,6 @@ pub fn make(
             );
             p.scale = base_scale(rng) * if soul { 1.0 } else { 0.5 };
             p.max_age = life(rng, 8.0) + 4;
-            p.full_bright = true;
             p
         }
         More::Soul => {
@@ -753,7 +844,6 @@ pub fn make(
             let mut p = std(pos, v, 0.96, 0.0, Anim::None, COPPER_FIRE_CELL);
             p.scale = base_scale(rng);
             p.max_age = life(rng, 8.0) + 4;
-            p.full_bright = true;
             p
         }
         More::Portal | More::ReversePortal => {
@@ -795,7 +885,6 @@ pub fn make(
             let k = (0.4 + 0.6 * rng.unit()) as f32;
             p.colour = [k * 0.9, k * 0.9, k];
             p.alpha = 0.0;
-            p.full_bright = true;
             p
         }
         More::OminousSpawning => {
@@ -807,7 +896,6 @@ pub fn make(
             p.scale = ((0.2 + 0.5 * rng.unit()) * (3.0 + 2.0 * rng.unit())) as f32;
             p.max_age = 25 + rng.below(5) as i32;
             p.colour = from;
-            p.full_bright = true;
             p
         }
         More::Trail => {
@@ -827,26 +915,28 @@ pub fn make(
             p.scale = 2.6;
             p.max_age = (*duration).clamp(1, MAX_GLIDE_TICKS);
             p.colour = rgb(*color).map(|c| (c * (0.875 + 0.25 * rng.unit() as f32)).min(1.0));
-            p.full_bright = true;
             p
         }
         More::Vibration => {
-            // The game turns a target that is an entity into the trail's form, at its place now.
-            let (target, ticks) = match data {
-                ParticleData::Vibration {
-                    source: PositionSource::Block(at),
-                    ticks,
-                } => ([at.x, at.y, at.z].map(|v| f64::from(v) + 0.5), *ticks),
-                ParticleData::Trail {
-                    target, duration, ..
-                } if target.iter().all(|v| v.is_finite()) => (*target, *duration),
-                _ => return None,
+            let ParticleData::Vibration { source, ticks } = data else {
+                return None;
+            };
+            // An entity's place comes with the next `aim_signals`.
+            let (target, entity) = match source {
+                PositionSource::Block(at) => ([at.x, at.y, at.z].map(|v| f64::from(v) + 0.5), None),
+                PositionSource::Entity {
+                    entity_id,
+                    eye_height,
+                } => ([f64::NAN; 3], Some((*entity_id, *eye_height))),
             };
             let mut p = std(pos, [0.0; 3], 0.98, 0.0, Anim::None, VIBRATION_CELL);
-            p.behaviour = Behaviour::Glide { target };
+            p.behaviour = Behaviour::Signal {
+                target,
+                entity,
+                cell: VIBRATION_CELL as i32,
+            };
             p.scale = 3.0;
-            p.max_age = ticks.clamp(1, MAX_GLIDE_TICKS);
-            p.full_bright = true;
+            p.max_age = (*ticks).clamp(1, MAX_GLIDE_TICKS);
             p
         }
         More::FallingDust => {
@@ -904,30 +994,23 @@ pub fn make(
     Some(p)
 }
 
-/// The swirl colour of a mob effect by its registry name, `None` for the instant effects, which
-/// have no swirl, and for names it does not know.
-pub fn effect_colour(name: &str) -> Option<i32> {
-    if matches!(
-        name,
-        "minecraft:instant_health" | "minecraft:instant_damage" | "minecraft:saturation"
-    ) {
-        return None;
-    }
-    match crate::v774_effect_colors::effect_color(name) {
-        0 => None,
-        colour => i32::try_from(colour).ok(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::effect_colour;
-
     #[test]
-    fn swirls_take_the_colour_of_their_own_effect() {
-        assert_eq!(effect_colour("minecraft:hunger"), Some(0x58_7653));
-        assert_eq!(effect_colour("minecraft:night_vision"), Some(0xC2_FF66));
-        assert_eq!(effect_colour("minecraft:instant_health"), None);
-        assert_eq!(effect_colour("minecraft:unheard_of"), None);
+    fn a_sent_dust_has_the_colour_of_its_block() {
+        assert_eq!(
+            super::sent_dust_colour("oak_log"),
+            Some(super::rgb(0x8F7748))
+        );
+        assert_eq!(
+            super::sent_dust_colour("bedrock"),
+            Some(super::rgb(0x707070))
+        );
+        assert_eq!(super::sent_dust_colour("glass"), Some([0.0; 3]));
+        assert_eq!(
+            super::sent_dust_colour("grass_block"),
+            Some(super::rgb(0x7CBD6B))
+        );
+        assert_eq!(super::sent_dust_colour("some_mod_block"), None);
     }
 }

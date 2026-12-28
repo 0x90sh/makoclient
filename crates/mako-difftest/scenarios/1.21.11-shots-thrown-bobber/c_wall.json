@@ -1,0 +1,79 @@
+{
+ "name": "c_wall",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_draws": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    2,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    9
+   ],
+   "to": [
+    4,
+    9,
+    9
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 12,
+   "keys": "",
+   "pitch": -10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "pitch": -10.0
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "pitch": -10.0
+  }
+ ],
+ "loose": true,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:fishing_rod",
+   "count": 1
+  }
+ ],
+ "remote_motion": true,
+ "entity_state": true
+}

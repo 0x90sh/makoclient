@@ -1,0 +1,318 @@
+{
+ "name": "state_slabs_covered",
+ "creative": true,
+ "wire": true,
+ "held_state": true,
+ "predict": true,
+ "loose": true,
+ "sequence_from_trace": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -7,
+    2,
+    -7
+   ],
+   "to": [
+    7,
+    3,
+    7
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    3,
+    3
+   ],
+   "to": [
+    0,
+    3,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    3
+   ],
+   "to": [
+    0,
+    4,
+    3
+   ],
+   "state": "minecraft:stone_slab"
+  },
+  {
+   "from": [
+    0,
+    5,
+    3
+   ],
+   "to": [
+    0,
+    5,
+    3
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    3,
+    3,
+    3
+   ],
+   "to": [
+    3,
+    3,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    4,
+    3
+   ],
+   "to": [
+    3,
+    4,
+    3
+   ],
+   "state": "minecraft:stone_slab"
+  },
+  {
+   "from": [
+    3,
+    5,
+    2
+   ],
+   "to": [
+    3,
+    5,
+    2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    3,
+    3
+   ],
+   "to": [
+    -3,
+    3,
+    3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    3
+   ],
+   "to": [
+    -3,
+    4,
+    3
+   ],
+   "state": "minecraft:stone_slab"
+  },
+  {
+   "from": [
+    3,
+    3,
+    0
+   ],
+   "to": [
+    3,
+    3,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    3,
+    4,
+    0
+   ],
+   "to": [
+    3,
+    4,
+    0
+   ],
+   "state": "minecraft:stone_slab"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:stone_slab",
+   "count": 64
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:oak_slab",
+   "count": 64
+  }
+ ],
+ "probe": [
+  [
+   0,
+   4,
+   3
+  ],
+  [
+   0,
+   5,
+   3
+  ],
+  [
+   0,
+   4,
+   3
+  ],
+  [
+   3,
+   4,
+   3
+  ],
+  [
+   3,
+   5,
+   3
+  ],
+  [
+   3,
+   4,
+   3
+  ],
+  [
+   -3,
+   4,
+   3
+  ],
+  [
+   -3,
+   5,
+   3
+  ],
+  [
+   -3,
+   4,
+   3
+  ],
+  [
+   3,
+   4,
+   0
+  ],
+  [
+   3,
+   5,
+   0
+  ],
+  [
+   3,
+   4,
+   0
+  ]
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": -0.0,
+   "pitch": 20.4723,
+   "slot": 0
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -0.0,
+   "pitch": 20.4723
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -0.0,
+   "pitch": 20.4723
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": -45.0,
+   "pitch": 14.788,
+   "slot": 0
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -45.0,
+   "pitch": 14.788
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -45.0,
+   "pitch": 14.788
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 14.788,
+   "slot": 1
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": 45.0,
+   "pitch": 14.788
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 14.788
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 20.4723,
+   "slot": 0
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "yaw": -90.0,
+   "pitch": 20.4723
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "yaw": -90.0,
+   "pitch": 20.4723
+  }
+ ]
+}

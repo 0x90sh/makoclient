@@ -10,10 +10,11 @@
 use mako_physics_v774::collision::{BlockPhysicsTable, push_block_boxes};
 use mako_protocol::v774::metadata::ParticleData;
 use mako_protocol::v774::nbt::Nbt;
-use mako_world_v774::World;
 use mako_world_v774::registry::BlockRegistry;
+use mako_world_v774::{BiomeId, World};
 
 use crate::v774_effects::Effects;
+use crate::v774_game::near;
 use crate::v774_more_particles;
 
 use mako_world_v774::position::block_offset;
@@ -173,6 +174,8 @@ struct State {
     burns: bool,
     /// Lets drips through from above (every full block but glass and ice).
     glass: bool,
+    /// Its block entity makes particles, see `Ambient::block_entities`.
+    entity: bool,
 }
 
 /// What the sampler needs to know besides the world.
@@ -184,13 +187,28 @@ pub struct Sample<'a> {
     pub thundering: bool,
     /// The block a creative player holds, for the barrier and light markers.
     pub held: Option<&'a str>,
-    pub biome_name: &'a dyn Fn([i32; 3]) -> Option<&'a str>,
+    pub biome_name: &'a dyn Fn(BiomeId) -> Option<&'a str>,
 }
 
-#[derive(Default)]
+/// What every block state makes. Built with the assets: naming all of them takes longer than a
+/// frame.
 pub struct Ambient {
     states: Vec<State>,
-    ready: bool,
+}
+
+/// The particle and the chance of the air of each biome seen this tick.
+type Airs = Vec<(BiomeId, Option<(i32, f64)>)>;
+
+fn air_of(airs: &mut Airs, id: BiomeId, sample: &Sample<'_>) -> Option<(i32, f64)> {
+    if let Some(&(_, air)) = airs.iter().find(|(known, _)| *known == id) {
+        return air;
+    }
+    let air = (sample.biome_name)(id).and_then(|name| {
+        let &(_, particle, chance) = BIOMES.iter().find(|(biome, ..)| *biome == name)?;
+        Some((particle, chance))
+    });
+    airs.push((id, air));
+    air
 }
 
 fn side_index(name: Option<&str>) -> u8 {
@@ -329,11 +347,9 @@ fn classify_block(registry: &BlockRegistry, id: u32) -> Class {
 }
 
 impl Ambient {
-    fn classify(&mut self, registry: &BlockRegistry) {
-        self.ready = true;
-        let physics = BlockPhysicsTable::new(registry);
+    pub fn new(registry: &BlockRegistry, physics: &BlockPhysicsTable) -> Self {
         let mut boxes = Vec::new();
-        self.states = (0..registry.state_count())
+        let states = (0..registry.state_count())
             .map(|id| {
                 let id = id as u32;
                 let name = registry.short_name(id).unwrap_or_default();
@@ -374,9 +390,14 @@ impl Ambient {
                     .iter()
                     .any(|part| name.contains(part)),
                     glass: name.contains("glass") || name.ends_with("ice"),
+                    entity: matches!(
+                        name,
+                        "campfire" | "soul_campfire" | "spawner" | "trial_spawner" | "vault"
+                    ),
                 }
             })
             .collect();
+        Self { states }
     }
 
     fn state(&self, world: &World, at: [i32; 3]) -> Option<State> {
@@ -386,15 +407,13 @@ impl Ambient {
 
     /// One game tick of the sampler and of the block entities.
     pub fn tick(
-        &mut self,
+        &self,
         world: &World,
         registry: &BlockRegistry,
         effects: &mut Effects,
         sample: &Sample<'_>,
     ) {
-        if !self.ready {
-            self.classify(registry);
-        }
+        let mut airs = Airs::new();
         let centre = sample.feet.map(|v| v.floor() as i32);
         for reach in [SHORT, LONG] {
             for _ in 0..DRAWS {
@@ -402,13 +421,20 @@ impl Ambient {
                     let range = f64::from(reach);
                     c + (effects.unit() * range) as i32 - (effects.unit() * range) as i32
                 });
-                self.pick(world, effects, sample, at);
+                self.pick(world, effects, sample, &mut airs, at);
             }
         }
         self.block_entities(world, registry, effects, sample);
     }
 
-    fn pick(&self, world: &World, effects: &mut Effects, sample: &Sample<'_>, at: [i32; 3]) {
+    fn pick(
+        &self,
+        world: &World,
+        effects: &mut Effects,
+        sample: &Sample<'_>,
+        airs: &mut Airs,
+        at: [i32; 3],
+    ) {
         let Some(state) = self.state(world, at) else {
             return;
         };
@@ -436,8 +462,8 @@ impl Ambient {
             }
         }
         if !state.full
-            && let Some(name) = (sample.biome_name)(at)
-            && let Some(&(_, particle, chance)) = BIOMES.iter().find(|(biome, ..)| *biome == name)
+            && let Some(biome) = world.biome(at[0], at[1], at[2])
+            && let Some((particle, chance)) = air_of(airs, biome, sample)
             && effects.roll(chance)
         {
             let pos = random_in(effects, at);
@@ -964,12 +990,12 @@ impl Ambient {
         sample: &Sample<'_>,
     ) {
         let [px, py, pz] = sample.feet;
-        for (at, entry) in world.block_entities_near(px, pz, ENTITY_REACH) {
-            let Some(id) = world.block(at[0], at[1], at[2]) else {
-                continue;
-            };
+        near::walk(world, sample.feet, ENTITY_REACH, |at, id| {
+            if !self.states.get(id as usize).is_some_and(|s| s.entity) {
+                return;
+            }
             let Some(name) = registry.short_name(id) else {
-                continue;
+                return;
             };
             let [x, y, z] = at.map(f64::from);
             let near_player =
@@ -996,7 +1022,8 @@ impl Ambient {
                         }
                     }
                     let facing = side_index(registry.property(id, "facing"));
-                    for slot in food_slots(entry.data.as_ref()) {
+                    let entry = world.block_entity(at[0], at[1], at[2]);
+                    for slot in food_slots(entry.and_then(|entry| entry.data.as_ref())) {
                         if effects.roll(0.2) {
                             let [dx, dz] = food_corner(facing, slot);
                             let pos = [x + 0.5 + dx, y + 0.5, z + 0.5 + dz];
@@ -1063,7 +1090,7 @@ impl Ambient {
                 }
                 _ => {}
             }
-        }
+        });
     }
 }
 
@@ -1166,7 +1193,7 @@ mod tests {
 
     /// Particles per tick the sampler makes around a player at `feet` over `ticks` ticks.
     fn rate(world: &World, registry: &BlockRegistry, feet: [f64; 3], ticks: u32) -> f64 {
-        let mut ambient = Ambient::default();
+        let ambient = Ambient::new(registry, &BlockPhysicsTable::new(registry));
         let mut effects = Effects::new(11);
         let sample = Sample {
             feet,
@@ -1222,6 +1249,33 @@ mod tests {
         let got = rate(&world, &registry, [8.5, 64.0, 8.5], 40000);
         let want = 0.1 * picks([0; 3]);
         assert!((got - want).abs() < 0.004, "{got} against {want}");
+    }
+
+    #[test]
+    fn the_air_of_a_biome_is_named_once_a_tick() {
+        let asked = std::cell::Cell::new(0);
+        let name = |id: BiomeId| {
+            asked.set(asked.get() + 1);
+            (id == 3).then_some(BIOMES[0].0)
+        };
+        let sample = Sample {
+            feet: [0.0; 3],
+            night: false,
+            game_time: 0,
+            raining: false,
+            thundering: false,
+            held: None,
+            biome_name: &name,
+        };
+        let mut airs = Airs::new();
+        for _ in 0..3 {
+            assert_eq!(
+                air_of(&mut airs, 3, &sample),
+                Some((BIOMES[0].1, BIOMES[0].2))
+            );
+            assert_eq!(air_of(&mut airs, 4, &sample), None);
+        }
+        assert_eq!(asked.get(), 2);
     }
 
     #[test]

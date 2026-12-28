@@ -1,0 +1,18 @@
+{
+ "name": "04_hand",
+ "harness_tick_clock": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 10.0},
+ "blocks": [{"from": [-12, 3, -8], "to": [12, 3, 24], "state": "minecraft:white_concrete"}],
+ "events": [
+  {"tick": 0, "commands": ["time set 6000", "gamerule doDaylightCycle false", "kill @e[type=!minecraft:player]"]},
+  {
+   "tick": 2,
+   "commands": [
+    "item replace entity @p weapon.mainhand with minecraft:potion",
+    "item replace entity @p weapon.offhand with minecraft:tipped_arrow[minecraft:potion_contents={potion:\"minecraft:poison\"}]"
+   ]
+  }
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]", "clear @p"],
+ "steps": [{"ticks": 30, "keys": "", "screenshot": "s"}]
+}

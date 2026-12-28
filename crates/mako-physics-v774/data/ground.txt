@@ -1,0 +1,1166 @@
+acacia_button||0
+acacia_door||3
+acacia_fence||3
+acacia_fence_gate|open:false,true|3 1
+acacia_hanging_sign||1
+acacia_leaves||3
+acacia_log||7
+acacia_planks||7
+acacia_pressure_plate||1
+acacia_sapling||0
+acacia_shelf||3
+acacia_sign||1
+acacia_slab|type:bottom,double,top|1 7 3
+acacia_stairs||3
+acacia_trapdoor|half:bottom,top;open:false,true|1 3 3 3
+acacia_wall_hanging_sign||3
+acacia_wall_sign||1
+acacia_wood||7
+activator_rail||0
+air||0
+allium||0
+amethyst_block||7
+amethyst_cluster|facing:down,east,north,south,up,west|3 1 1 1 1 1
+ancient_debris||7
+andesite||7
+andesite_slab|type:bottom,double,top|1 7 3
+andesite_stairs||3
+andesite_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+anvil||3
+attached_melon_stem||0
+attached_pumpkin_stem||0
+azalea||2
+azalea_leaves||3
+azure_bluet||0
+bamboo||3
+bamboo_block||7
+bamboo_button||0
+bamboo_door||3
+bamboo_fence||3
+bamboo_fence_gate|open:false,true|3 1
+bamboo_hanging_sign||1
+bamboo_mosaic||7
+bamboo_mosaic_slab|type:bottom,double,top|1 7 3
+bamboo_mosaic_stairs||3
+bamboo_planks||7
+bamboo_pressure_plate||1
+bamboo_sapling||1
+bamboo_shelf||3
+bamboo_sign||1
+bamboo_slab|type:bottom,double,top|1 7 3
+bamboo_stairs||3
+bamboo_trapdoor|half:bottom,top;open:false,true|1 3 3 3
+bamboo_wall_hanging_sign||3
+bamboo_wall_sign||1
+barrel||7
+barrier||3
+basalt||7
+beacon||3
+bedrock||7
+bee_nest||7
+beehive||7
+beetroots||0
+bell|attachment:ceiling,double_wall,floor,single_wall|3 1 3 1
+big_dripleaf||0
+big_dripleaf_stem||0
+birch_button||0
+birch_door||3
+birch_fence||3
+birch_fence_gate|open:false,true|3 1
+birch_hanging_sign||1
+birch_leaves||3
+birch_log||7
+birch_planks||7
+birch_pressure_plate||1
+birch_sapling||0
+birch_shelf||3
+birch_sign||1
+birch_slab|type:bottom,double,top|1 7 3
+birch_stairs||3
+birch_trapdoor|half:bottom,top;open:false,true|1 3 3 3
+birch_wall_hanging_sign||3
+birch_wall_sign||1
+birch_wood||7
+black_banner||1
+black_bed||1
+black_candle||0
+black_candle_cake||1
+black_carpet||0
+black_concrete||7
+black_concrete_powder||7
+black_glazed_terracotta||7
+black_shulker_box||3
+black_stained_glass||3
+black_stained_glass_pane||3
+black_terracotta||7
+black_wall_banner||1
+black_wool||7
+blackstone||7
+blackstone_slab|type:bottom,double,top|1 7 3
+blackstone_stairs||3
+blackstone_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+blast_furnace||7
+blue_banner||1
+blue_bed||1
+blue_candle||0
+blue_candle_cake||1
+blue_carpet||0
+blue_concrete||7
+blue_concrete_powder||7
+blue_glazed_terracotta||7
+blue_ice||7
+blue_orchid||0
+blue_shulker_box||3
+blue_stained_glass||3
+blue_stained_glass_pane||3
+blue_terracotta||7
+blue_wall_banner||1
+blue_wool||7
+bone_block||7
+bookshelf||7
+brain_coral||0
+brain_coral_block||7
+brain_coral_fan||0
+brain_coral_wall_fan||0
+brewing_stand||1
+brick_slab|type:bottom,double,top|1 7 3
+brick_stairs||3
+brick_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+bricks||7
+brown_banner||1
+brown_bed||1
+brown_candle||0
+brown_candle_cake||1
+brown_carpet||0
+brown_concrete||7
+brown_concrete_powder||7
+brown_glazed_terracotta||7
+brown_mushroom||0
+brown_mushroom_block||7
+brown_shulker_box||3
+brown_stained_glass||3
+brown_stained_glass_pane||3
+brown_terracotta||7
+brown_wall_banner||1
+brown_wool||7
+bubble_column||0
+bubble_coral||0
+bubble_coral_block||7
+bubble_coral_fan||0
+bubble_coral_wall_fan||0
+budding_amethyst||7
+bush||0
+cactus||1
+cactus_flower||0
+cake||1
+calcite||7
+calibrated_sculk_sensor||1
+campfire||1
+candle||0
+candle_cake||1
+carrots||0
+cartography_table||7
+carved_pumpkin||7
+cauldron||3
+cave_air||0
+cave_vines||0
+cave_vines_plant||0
+chain_command_block||7
+cherry_button||0
+cherry_door||3
+cherry_fence||3
+cherry_fence_gate|open:false,true|3 1
+cherry_hanging_sign||1
+cherry_leaves||3
+cherry_log||7
+cherry_planks||7
+cherry_pressure_plate||1
+cherry_sapling||0
+cherry_shelf||3
+cherry_sign||1
+cherry_slab|type:bottom,double,top|1 7 3
+cherry_stairs||3
+cherry_trapdoor|half:bottom,top;open:false,true|1 3 3 3
+cherry_wall_hanging_sign||3
+cherry_wall_sign||1
+cherry_wood||7
+chest||1
+chipped_anvil||3
+chiseled_bookshelf||7
+chiseled_copper||7
+chiseled_deepslate||7
+chiseled_nether_bricks||7
+chiseled_polished_blackstone||7
+chiseled_quartz_block||7
+chiseled_red_sandstone||7
+chiseled_resin_bricks||7
+chiseled_sandstone||7
+chiseled_stone_bricks||7
+chiseled_tuff||7
+chiseled_tuff_bricks||7
+chorus_flower||2
+chorus_plant|up:false,true|0 2
+clay||7
+closed_eyeblossom||0
+coal_block||7
+coal_ore||7
+coarse_dirt||7
+cobbled_deepslate||7
+cobbled_deepslate_slab|type:bottom,double,top|1 7 3
+cobbled_deepslate_stairs||3
+cobbled_deepslate_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+cobblestone||7
+cobblestone_slab|type:bottom,double,top|1 7 3
+cobblestone_stairs||3
+cobblestone_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+cobweb||1
+cocoa||0
+command_block||7
+comparator||0
+composter||3
+conduit||1
+copper_bars||3
+copper_block||7
+copper_bulb||7
+copper_chain|axis:x,y,z|1 3 1
+copper_chest||1
+copper_door||3
+copper_golem_statue||0
+copper_grate||3
+copper_lantern||1
+copper_ore||7
+copper_torch||0
+copper_trapdoor|half:bottom,top;open:false,true|1 3 3 3
+copper_wall_torch||0
+cornflower||0
+cracked_deepslate_bricks||7
+cracked_deepslate_tiles||7
+cracked_nether_bricks||7
+cracked_polished_blackstone_bricks||7
+cracked_stone_bricks||7
+crafter||7
+crafting_table||7
+creaking_heart||7
+creeper_head||0
+creeper_wall_head||0
+crimson_button||0
+crimson_door||3
+crimson_fence||3
+crimson_fence_gate|open:false,true|3 1
+crimson_fungus||0
+crimson_hanging_sign||1
+crimson_hyphae||7
+crimson_nylium||7
+crimson_planks||7
+crimson_pressure_plate||1
+crimson_roots||0
+crimson_shelf||3
+crimson_sign||1
+crimson_slab|type:bottom,double,top|1 7 3
+crimson_stairs||3
+crimson_stem||7
+crimson_trapdoor|half:bottom,top;open:false,true|1 3 3 3
+crimson_wall_hanging_sign||3
+crimson_wall_sign||1
+crying_obsidian||7
+cut_copper||7
+cut_copper_slab|type:bottom,double,top|1 7 3
+cut_copper_stairs||3
+cut_red_sandstone||7
+cut_red_sandstone_slab|type:bottom,double,top|1 7 3
+cut_sandstone||7
+cut_sandstone_slab|type:bottom,double,top|1 7 3
+cyan_banner||1
+cyan_bed||1
+cyan_candle||0
+cyan_candle_cake||1
+cyan_carpet||0
+cyan_concrete||7
+cyan_concrete_powder||7
+cyan_glazed_terracotta||7
+cyan_shulker_box||3
+cyan_stained_glass||3
+cyan_stained_glass_pane||3
+cyan_terracotta||7
+cyan_wall_banner||1
+cyan_wool||7
+damaged_anvil||3
+dandelion||0
+dark_oak_button||0
+dark_oak_door||3
+dark_oak_fence||3
+dark_oak_fence_gate|open:false,true|3 1
+dark_oak_hanging_sign||1
+dark_oak_leaves||3
+dark_oak_log||7
+dark_oak_planks||7
+dark_oak_pressure_plate||1
+dark_oak_sapling||0
+dark_oak_shelf||3
+dark_oak_sign||1
+dark_oak_slab|type:bottom,double,top|1 7 3
+dark_oak_stairs||3
+dark_oak_trapdoor|half:bottom,top;open:false,true|1 3 3 3
+dark_oak_wall_hanging_sign||3
+dark_oak_wall_sign||1
+dark_oak_wood||7
+dark_prismarine||7
+dark_prismarine_slab|type:bottom,double,top|1 7 3
+dark_prismarine_stairs||3
+daylight_detector||1
+dead_brain_coral||1
+dead_brain_coral_block||7
+dead_brain_coral_fan||1
+dead_brain_coral_wall_fan||1
+dead_bubble_coral||1
+dead_bubble_coral_block||7
+dead_bubble_coral_fan||1
+dead_bubble_coral_wall_fan||1
+dead_bush||0
+dead_fire_coral||1
+dead_fire_coral_block||7
+dead_fire_coral_fan||1
+dead_fire_coral_wall_fan||1
+dead_horn_coral||1
+dead_horn_coral_block||7
+dead_horn_coral_fan||1
+dead_horn_coral_wall_fan||1
+dead_tube_coral||1
+dead_tube_coral_block||7
+dead_tube_coral_fan||1
+dead_tube_coral_wall_fan||1
+decorated_pot||3
+deepslate||7
+deepslate_brick_slab|type:bottom,double,top|1 7 3
+deepslate_brick_stairs||3
+deepslate_brick_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+deepslate_bricks||7
+deepslate_coal_ore||7
+deepslate_copper_ore||7
+deepslate_diamond_ore||7
+deepslate_emerald_ore||7
+deepslate_gold_ore||7
+deepslate_iron_ore||7
+deepslate_lapis_ore||7
+deepslate_redstone_ore||7
+deepslate_tile_slab|type:bottom,double,top|1 7 3
+deepslate_tile_stairs||3
+deepslate_tile_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+deepslate_tiles||7
+detector_rail||0
+diamond_block||7
+diamond_ore||7
+diorite||7
+diorite_slab|type:bottom,double,top|1 7 3
+diorite_stairs||3
+diorite_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+dirt||7
+dirt_path||1
+dispenser||7
+dragon_egg||3
+dragon_head||0
+dragon_wall_head||0
+dried_ghast||1
+dried_kelp_block||7
+dripstone_block||7
+dropper||7
+emerald_block||7
+emerald_ore||7
+enchanting_table||1
+end_gateway||0
+end_portal||0
+end_portal_frame|eye:false,true|1 3
+end_rod|facing:down,east,north,south,up,west|2 0 0 0 2 0
+end_stone||7
+end_stone_brick_slab|type:bottom,double,top|1 7 3
+end_stone_brick_stairs||3
+end_stone_brick_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+end_stone_bricks||7
+ender_chest||1
+exposed_chiseled_copper||7
+exposed_copper||7
+exposed_copper_bars||3
+exposed_copper_bulb||7
+exposed_copper_chain|axis:x,y,z|1 3 1
+exposed_copper_chest||1
+exposed_copper_door||3
+exposed_copper_golem_statue||0
+exposed_copper_grate||3
+exposed_copper_lantern||1
+exposed_copper_trapdoor|half:bottom,top;open:false,true|1 3 3 3
+exposed_cut_copper||7
+exposed_cut_copper_slab|type:bottom,double,top|1 7 3
+exposed_cut_copper_stairs||3
+exposed_lightning_rod|facing:down,east,north,south,up,west|3 1 1 1 3 1
+farmland||1
+fern||0
+fire||0
+fire_coral||0
+fire_coral_block||7
+fire_coral_fan||0
+fire_coral_wall_fan||0
+firefly_bush||0
+fletching_table||7
+flower_pot||0
+flowering_azalea||2
+flowering_azalea_leaves||3
+frogspawn||0
+frosted_ice||3
+furnace||7
+gilded_blackstone||7
+glass||3
+glass_pane||3
+glow_lichen||0
+glowstone||7
+gold_block||7
+gold_ore||7
+granite||7
+granite_slab|type:bottom,double,top|1 7 3
+granite_stairs||3
+granite_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+grass_block||7
+gravel||7
+gray_banner||1
+gray_bed||1
+gray_candle||0
+gray_candle_cake||1
+gray_carpet||0
+gray_concrete||7
+gray_concrete_powder||7
+gray_glazed_terracotta||7
+gray_shulker_box||3
+gray_stained_glass||3
+gray_stained_glass_pane||3
+gray_terracotta||7
+gray_wall_banner||1
+gray_wool||7
+green_banner||1
+green_bed||1
+green_candle||0
+green_candle_cake||1
+green_carpet||0
+green_concrete||7
+green_concrete_powder||7
+green_glazed_terracotta||7
+green_shulker_box||3
+green_stained_glass||3
+green_stained_glass_pane||3
+green_terracotta||7
+green_wall_banner||1
+green_wool||7
+grindstone|face:ceiling,floor,wall|3 3 1
+hanging_roots||0
+hay_block||7
+heavy_core||0
+heavy_weighted_pressure_plate||1
+honey_block||1
+honeycomb_block||7
+hopper||3
+horn_coral||0
+horn_coral_block||7
+horn_coral_fan||0
+horn_coral_wall_fan||0
+ice||3
+infested_chiseled_stone_bricks||7
+infested_cobblestone||7
+infested_cracked_stone_bricks||7
+infested_deepslate||7
+infested_mossy_stone_bricks||7
+infested_stone||7
+infested_stone_bricks||7
+iron_bars||3
+iron_block||7
+iron_chain|axis:x,y,z|1 3 1
+iron_door||3
+iron_ore||7
+iron_trapdoor|half:bottom,top;open:false,true|1 3 3 3
+jack_o_lantern||7
+jigsaw||7
+jukebox||7
+jungle_button||0
+jungle_door||3
+jungle_fence||3
+jungle_fence_gate|open:false,true|3 1
+jungle_hanging_sign||1
+jungle_leaves||3
+jungle_log||7
+jungle_planks||7
+jungle_pressure_plate||1
+jungle_sapling||0
+jungle_shelf||3
+jungle_sign||1
+jungle_slab|type:bottom,double,top|1 7 3
+jungle_stairs||3
+jungle_trapdoor|half:bottom,top;open:false,true|1 3 3 3
+jungle_wall_hanging_sign||3
+jungle_wall_sign||1
+jungle_wood||7
+kelp||0
+kelp_plant||0
+ladder||2
+lantern||1
+lapis_block||7
+lapis_ore||7
+large_amethyst_bud|facing:down,east,north,south,up,west|3 1 1 1 1 1
+large_fern||0
+lava||0
+lava_cauldron||3
+leaf_litter||0
+lectern||1
+lever||0
+light||0
+light_blue_banner||1
+light_blue_bed||1
+light_blue_candle||0
+light_blue_candle_cake||1
+light_blue_carpet||0
+light_blue_concrete||7
+light_blue_concrete_powder||7
+light_blue_glazed_terracotta||7
+light_blue_shulker_box||3
+light_blue_stained_glass||3
+light_blue_stained_glass_pane||3
+light_blue_terracotta||7
+light_blue_wall_banner||1
+light_blue_wool||7
+light_gray_banner||1
+light_gray_bed||1
+light_gray_candle||0
+light_gray_candle_cake||1
+light_gray_carpet||0
+light_gray_concrete||7
+light_gray_concrete_powder||7
+light_gray_glazed_terracotta||7
+light_gray_shulker_box||3
+light_gray_stained_glass||3
+light_gray_stained_glass_pane||3
+light_gray_terracotta||7
+light_gray_wall_banner||1
+light_gray_wool||7
+light_weighted_pressure_plate||1
+lightning_rod|facing:down,east,north,south,up,west|3 1 1 1 3 1
+lilac||0
+lily_of_the_valley||0
+lily_pad||0
+lime_banner||1
+lime_bed||1
+lime_candle||0
+lime_candle_cake||1
+lime_carpet||0
+lime_concrete||7
+lime_concrete_powder||7
+lime_glazed_terracotta||7
+lime_shulker_box||3
+lime_stained_glass||3
+lime_stained_glass_pane||3
+lime_terracotta||7
+lime_wall_banner||1
+lime_wool||7
+lodestone||7
+loom||7
+magenta_banner||1
+magenta_bed||1
+magenta_candle||0
+magenta_candle_cake||1
+magenta_carpet||0
+magenta_concrete||7
+magenta_concrete_powder||7
+magenta_glazed_terracotta||7
+magenta_shulker_box||3
+magenta_stained_glass||3
+magenta_stained_glass_pane||3
+magenta_terracotta||7
+magenta_wall_banner||1
+magenta_wool||7
+magma_block||7
+mangrove_button||0
+mangrove_door||3
+mangrove_fence||3
+mangrove_fence_gate|open:false,true|3 1
+mangrove_hanging_sign||1
+mangrove_leaves||3
+mangrove_log||7
+mangrove_planks||7
+mangrove_pressure_plate||1
+mangrove_propagule||0
+mangrove_roots||3
+mangrove_shelf||3
+mangrove_sign||1
+mangrove_slab|type:bottom,double,top|1 7 3
+mangrove_stairs||3
+mangrove_trapdoor|half:bottom,top;open:false,true|1 3 3 3
+mangrove_wall_hanging_sign||3
+mangrove_wall_sign||1
+mangrove_wood||7
+medium_amethyst_bud|facing:down,east,north,south,up,west|3 1 1 1 1 1
+melon||7
+melon_stem||0
+moss_block||7
+moss_carpet||0
+mossy_cobblestone||7
+mossy_cobblestone_slab|type:bottom,double,top|1 7 3
+mossy_cobblestone_stairs||3
+mossy_cobblestone_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+mossy_stone_brick_slab|type:bottom,double,top|1 7 3
+mossy_stone_brick_stairs||3
+mossy_stone_brick_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+mossy_stone_bricks||7
+moving_piston||1
+mud||7
+mud_brick_slab|type:bottom,double,top|1 7 3
+mud_brick_stairs||3
+mud_brick_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+mud_bricks||7
+muddy_mangrove_roots||7
+mushroom_stem||7
+mycelium||7
+nether_brick_fence||3
+nether_brick_slab|type:bottom,double,top|1 7 3
+nether_brick_stairs||3
+nether_brick_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+nether_bricks||7
+nether_gold_ore||7
+nether_portal||0
+nether_quartz_ore||7
+nether_sprouts||0
+nether_wart||0
+nether_wart_block||7
+netherite_block||7
+netherrack||7
+note_block||7
+oak_button||0
+oak_door||3
+oak_fence||3
+oak_fence_gate|open:false,true|3 1
+oak_hanging_sign||1
+oak_leaves||3
+oak_log||7
+oak_planks||7
+oak_pressure_plate||1
+oak_sapling||0
+oak_shelf||3
+oak_sign||1
+oak_slab|type:bottom,double,top|1 7 3
+oak_stairs||3
+oak_trapdoor|half:bottom,top;open:false,true|1 3 3 3
+oak_wall_hanging_sign||3
+oak_wall_sign||1
+oak_wood||7
+observer||7
+obsidian||7
+ochre_froglight||7
+open_eyeblossom||0
+orange_banner||1
+orange_bed||1
+orange_candle||0
+orange_candle_cake||1
+orange_carpet||0
+orange_concrete||7
+orange_concrete_powder||7
+orange_glazed_terracotta||7
+orange_shulker_box||3
+orange_stained_glass||3
+orange_stained_glass_pane||3
+orange_terracotta||7
+orange_tulip||0
+orange_wall_banner||1
+orange_wool||7
+oxeye_daisy||0
+oxidized_chiseled_copper||7
+oxidized_copper||7
+oxidized_copper_bars||3
+oxidized_copper_bulb||7
+oxidized_copper_chain|axis:x,y,z|1 3 1
+oxidized_copper_chest||1
+oxidized_copper_door||3
+oxidized_copper_golem_statue||0
+oxidized_copper_grate||3
+oxidized_copper_lantern||1
+oxidized_copper_trapdoor|half:bottom,top;open:false,true|1 3 3 3
+oxidized_cut_copper||7
+oxidized_cut_copper_slab|type:bottom,double,top|1 7 3
+oxidized_cut_copper_stairs||3
+oxidized_lightning_rod|facing:down,east,north,south,up,west|3 1 1 1 3 1
+packed_ice||7
+packed_mud||7
+pale_hanging_moss||0
+pale_moss_block||7
+pale_moss_carpet||0
+pale_oak_button||0
+pale_oak_door||3
+pale_oak_fence||3
+pale_oak_fence_gate|open:false,true|3 1
+pale_oak_hanging_sign||1
+pale_oak_leaves||3
+pale_oak_log||7
+pale_oak_planks||7
+pale_oak_pressure_plate||1
+pale_oak_sapling||0
+pale_oak_shelf||3
+pale_oak_sign||1
+pale_oak_slab|type:bottom,double,top|1 7 3
+pale_oak_stairs||3
+pale_oak_trapdoor|half:bottom,top;open:false,true|1 3 3 3
+pale_oak_wall_hanging_sign||3
+pale_oak_wall_sign||1
+pale_oak_wood||7
+pearlescent_froglight||7
+peony||0
+petrified_oak_slab|type:bottom,double,top|1 7 3
+piglin_head||0
+piglin_wall_head||0
+pink_banner||1
+pink_bed||1
+pink_candle||0
+pink_candle_cake||1
+pink_carpet||0
+pink_concrete||7
+pink_concrete_powder||7
+pink_glazed_terracotta||7
+pink_petals||0
+pink_shulker_box||3
+pink_stained_glass||3
+pink_stained_glass_pane||3
+pink_terracotta||7
+pink_tulip||0
+pink_wall_banner||1
+pink_wool||7
+piston|extended:false,true;facing:down,east,north,south,up,west|7 7 7 7 7 7 3 3 3 3 1 3
+piston_head||3
+pitcher_crop||0
+pitcher_plant||0
+player_head||0
+player_wall_head||0
+podzol||7
+pointed_dripstone|thickness:base,frustum,middle,tip,tip_merge;vertical_direction:down,up|3 3 3 3 3 3 3 1 3 3
+polished_andesite||7
+polished_andesite_slab|type:bottom,double,top|1 7 3
+polished_andesite_stairs||3
+polished_basalt||7
+polished_blackstone||7
+polished_blackstone_brick_slab|type:bottom,double,top|1 7 3
+polished_blackstone_brick_stairs||3
+polished_blackstone_brick_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+polished_blackstone_bricks||7
+polished_blackstone_button||0
+polished_blackstone_pressure_plate||1
+polished_blackstone_slab|type:bottom,double,top|1 7 3
+polished_blackstone_stairs||3
+polished_blackstone_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+polished_deepslate||7
+polished_deepslate_slab|type:bottom,double,top|1 7 3
+polished_deepslate_stairs||3
+polished_deepslate_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+polished_diorite||7
+polished_diorite_slab|type:bottom,double,top|1 7 3
+polished_diorite_stairs||3
+polished_granite||7
+polished_granite_slab|type:bottom,double,top|1 7 3
+polished_granite_stairs||3
+polished_tuff||7
+polished_tuff_slab|type:bottom,double,top|1 7 3
+polished_tuff_stairs||3
+polished_tuff_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+poppy||0
+potatoes||0
+potted_acacia_sapling||0
+potted_allium||0
+potted_azalea_bush||0
+potted_azure_bluet||0
+potted_bamboo||0
+potted_birch_sapling||0
+potted_blue_orchid||0
+potted_brown_mushroom||0
+potted_cactus||0
+potted_cherry_sapling||0
+potted_closed_eyeblossom||0
+potted_cornflower||0
+potted_crimson_fungus||0
+potted_crimson_roots||0
+potted_dandelion||0
+potted_dark_oak_sapling||0
+potted_dead_bush||0
+potted_fern||0
+potted_flowering_azalea_bush||0
+potted_jungle_sapling||0
+potted_lily_of_the_valley||0
+potted_mangrove_propagule||0
+potted_oak_sapling||0
+potted_open_eyeblossom||0
+potted_orange_tulip||0
+potted_oxeye_daisy||0
+potted_pale_oak_sapling||0
+potted_pink_tulip||0
+potted_poppy||0
+potted_red_mushroom||0
+potted_red_tulip||0
+potted_spruce_sapling||0
+potted_torchflower||0
+potted_warped_fungus||0
+potted_warped_roots||0
+potted_white_tulip||0
+potted_wither_rose||0
+powder_snow||0
+powder_snow_cauldron||3
+powered_rail||0
+prismarine||7
+prismarine_brick_slab|type:bottom,double,top|1 7 3
+prismarine_brick_stairs||3
+prismarine_bricks||7
+prismarine_slab|type:bottom,double,top|1 7 3
+prismarine_stairs||3
+prismarine_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+pumpkin||7
+pumpkin_stem||0
+purple_banner||1
+purple_bed||1
+purple_candle||0
+purple_candle_cake||1
+purple_carpet||0
+purple_concrete||7
+purple_concrete_powder||7
+purple_glazed_terracotta||7
+purple_shulker_box||3
+purple_stained_glass||3
+purple_stained_glass_pane||3
+purple_terracotta||7
+purple_wall_banner||1
+purple_wool||7
+purpur_block||7
+purpur_pillar||7
+purpur_slab|type:bottom,double,top|1 7 3
+purpur_stairs||3
+quartz_block||7
+quartz_bricks||7
+quartz_pillar||7
+quartz_slab|type:bottom,double,top|1 7 3
+quartz_stairs||3
+rail||0
+raw_copper_block||7
+raw_gold_block||7
+raw_iron_block||7
+red_banner||1
+red_bed||1
+red_candle||0
+red_candle_cake||1
+red_carpet||0
+red_concrete||7
+red_concrete_powder||7
+red_glazed_terracotta||7
+red_mushroom||0
+red_mushroom_block||7
+red_nether_brick_slab|type:bottom,double,top|1 7 3
+red_nether_brick_stairs||3
+red_nether_brick_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+red_nether_bricks||7
+red_sand||7
+red_sandstone||7
+red_sandstone_slab|type:bottom,double,top|1 7 3
+red_sandstone_stairs||3
+red_sandstone_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+red_shulker_box||3
+red_stained_glass||3
+red_stained_glass_pane||3
+red_terracotta||7
+red_tulip||0
+red_wall_banner||1
+red_wool||7
+redstone_block||7
+redstone_lamp||7
+redstone_ore||7
+redstone_torch||0
+redstone_wall_torch||0
+redstone_wire||0
+reinforced_deepslate||7
+repeater||0
+repeating_command_block||7
+resin_block||7
+resin_brick_slab|type:bottom,double,top|1 7 3
+resin_brick_stairs||3
+resin_brick_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 0 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+resin_bricks||7
+resin_clump||0
+respawn_anchor||7
+rooted_dirt||7
+rose_bush||0
+sand||7
+sandstone||7
+sandstone_slab|type:bottom,double,top|1 7 3
+sandstone_stairs||3
+sandstone_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+scaffolding||2
+sculk||7
+sculk_catalyst||7
+sculk_sensor||1
+sculk_shrieker||1
+sculk_vein||1
+sea_lantern||7
+sea_pickle||0
+seagrass||0
+short_dry_grass||0
+short_grass||0
+shroomlight||7
+shulker_box||3
+skeleton_skull||0
+skeleton_wall_skull||0
+slime_block||3
+small_amethyst_bud|facing:down,east,north,south,up,west|3 1 1 1 1 1
+small_dripleaf||0
+smithing_table||7
+smoker||7
+smooth_basalt||7
+smooth_quartz||7
+smooth_quartz_slab|type:bottom,double,top|1 7 3
+smooth_quartz_stairs||3
+smooth_red_sandstone||7
+smooth_red_sandstone_slab|type:bottom,double,top|1 7 3
+smooth_red_sandstone_stairs||3
+smooth_sandstone||7
+smooth_sandstone_slab|type:bottom,double,top|1 7 3
+smooth_sandstone_stairs||3
+smooth_stone||7
+smooth_stone_slab|type:bottom,double,top|1 7 3
+sniffer_egg||3
+snow|layers:1,2,3,4,5,6,7,8|0 0 0 0 0 0 0 6
+snow_block||7
+soul_campfire||1
+soul_fire||0
+soul_lantern||1
+soul_sand||7
+soul_soil||7
+soul_torch||0
+soul_wall_torch||0
+spawner||3
+sponge||7
+spore_blossom||0
+spruce_button||0
+spruce_door||3
+spruce_fence||3
+spruce_fence_gate|open:false,true|3 1
+spruce_hanging_sign||1
+spruce_leaves||3
+spruce_log||7
+spruce_planks||7
+spruce_pressure_plate||1
+spruce_sapling||0
+spruce_shelf||3
+spruce_sign||1
+spruce_slab|type:bottom,double,top|1 7 3
+spruce_stairs||3
+spruce_trapdoor|half:bottom,top;open:false,true|1 3 3 3
+spruce_wall_hanging_sign||3
+spruce_wall_sign||1
+spruce_wood||7
+sticky_piston|extended:false,true;facing:down,east,north,south,up,west|7 7 7 7 7 7 3 3 3 3 1 3
+stone||7
+stone_brick_slab|type:bottom,double,top|1 7 3
+stone_brick_stairs||3
+stone_brick_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+stone_bricks||7
+stone_button||0
+stone_pressure_plate||1
+stone_slab|type:bottom,double,top|1 7 3
+stone_stairs||3
+stonecutter||1
+stripped_acacia_log||7
+stripped_acacia_wood||7
+stripped_bamboo_block||7
+stripped_birch_log||7
+stripped_birch_wood||7
+stripped_cherry_log||7
+stripped_cherry_wood||7
+stripped_crimson_hyphae||7
+stripped_crimson_stem||7
+stripped_dark_oak_log||7
+stripped_dark_oak_wood||7
+stripped_jungle_log||7
+stripped_jungle_wood||7
+stripped_mangrove_log||7
+stripped_mangrove_wood||7
+stripped_oak_log||7
+stripped_oak_wood||7
+stripped_pale_oak_log||7
+stripped_pale_oak_wood||7
+stripped_spruce_log||7
+stripped_spruce_wood||7
+stripped_warped_hyphae||7
+stripped_warped_stem||7
+structure_block||7
+structure_void||0
+sugar_cane||0
+sunflower||0
+suspicious_gravel||7
+suspicious_sand||7
+sweet_berry_bush||0
+tall_dry_grass||0
+tall_grass||0
+tall_seagrass||0
+target||7
+terracotta||7
+test_block||7
+test_instance_block||3
+tinted_glass||3
+tnt||7
+torch||0
+torchflower||0
+torchflower_crop||0
+trapped_chest||1
+trial_spawner||3
+tripwire||0
+tripwire_hook||0
+tube_coral||0
+tube_coral_block||7
+tube_coral_fan||0
+tube_coral_wall_fan||0
+tuff||7
+tuff_brick_slab|type:bottom,double,top|1 7 3
+tuff_brick_stairs||3
+tuff_brick_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+tuff_bricks||7
+tuff_slab|type:bottom,double,top|1 7 3
+tuff_stairs||3
+tuff_wall|east:low,none,tall;north:low,none,tall;south:low,none,tall;up:false,true;west:low,none,tall|3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
+turtle_egg||1
+twisting_vines||0
+twisting_vines_plant||0
+vault||3
+verdant_froglight||7
+vine||0
+void_air||0
+wall_torch||0
+warped_button||0
+warped_door||3
+warped_fence||3
+warped_fence_gate|open:false,true|3 1
+warped_fungus||0
+warped_hanging_sign||1
+warped_hyphae||7
+warped_nylium||7
+warped_planks||7
+warped_pressure_plate||1
+warped_roots||0
+warped_shelf||3
+warped_sign||1
+warped_slab|type:bottom,double,top|1 7 3
+warped_stairs||3
+warped_stem||7
+warped_trapdoor|half:bottom,top;open:false,true|1 3 3 3
+warped_wall_hanging_sign||3
+warped_wall_sign||1
+warped_wart_block||7
+water||0
+water_cauldron||3
+waxed_chiseled_copper||7
+waxed_copper_bars||3
+waxed_copper_block||7
+waxed_copper_bulb||7
+waxed_copper_chain|axis:x,y,z|1 3 1
+waxed_copper_chest||1
+waxed_copper_door||3
+waxed_copper_golem_statue||0
+waxed_copper_grate||3
+waxed_copper_lantern||1
+waxed_copper_trapdoor|half:bottom,top;open:false,true|1 3 3 3
+waxed_cut_copper||7
+waxed_cut_copper_slab|type:bottom,double,top|1 7 3
+waxed_cut_copper_stairs||3
+waxed_exposed_chiseled_copper||7
+waxed_exposed_copper||7
+waxed_exposed_copper_bars||3
+waxed_exposed_copper_bulb||7
+waxed_exposed_copper_chain|axis:x,y,z|1 3 1
+waxed_exposed_copper_chest||1
+waxed_exposed_copper_door||3
+waxed_exposed_copper_golem_statue||0
+waxed_exposed_copper_grate||3
+waxed_exposed_copper_lantern||1
+waxed_exposed_copper_trapdoor|half:bottom,top;open:false,true|1 3 3 3
+waxed_exposed_cut_copper||7
+waxed_exposed_cut_copper_slab|type:bottom,double,top|1 7 3
+waxed_exposed_cut_copper_stairs||3
+waxed_exposed_lightning_rod|facing:down,east,north,south,up,west|3 1 1 1 3 1
+waxed_lightning_rod|facing:down,east,north,south,up,west|3 1 1 1 3 1
+waxed_oxidized_chiseled_copper||7
+waxed_oxidized_copper||7
+waxed_oxidized_copper_bars||3
+waxed_oxidized_copper_bulb||7
+waxed_oxidized_copper_chain|axis:x,y,z|1 3 1
+waxed_oxidized_copper_chest||1
+waxed_oxidized_copper_door||3
+waxed_oxidized_copper_golem_statue||0
+waxed_oxidized_copper_grate||3
+waxed_oxidized_copper_lantern||1
+waxed_oxidized_copper_trapdoor|half:bottom,top;open:false,true|1 3 3 3
+waxed_oxidized_cut_copper||7
+waxed_oxidized_cut_copper_slab|type:bottom,double,top|1 7 3
+waxed_oxidized_cut_copper_stairs||3
+waxed_oxidized_lightning_rod|facing:down,east,north,south,up,west|3 1 1 1 3 1
+waxed_weathered_chiseled_copper||7
+waxed_weathered_copper||7
+waxed_weathered_copper_bars||3
+waxed_weathered_copper_bulb||7
+waxed_weathered_copper_chain|axis:x,y,z|1 3 1
+waxed_weathered_copper_chest||1
+waxed_weathered_copper_door||3
+waxed_weathered_copper_golem_statue||0
+waxed_weathered_copper_grate||3
+waxed_weathered_copper_lantern||1
+waxed_weathered_copper_trapdoor|half:bottom,top;open:false,true|1 3 3 3
+waxed_weathered_cut_copper||7
+waxed_weathered_cut_copper_slab|type:bottom,double,top|1 7 3
+waxed_weathered_cut_copper_stairs||3
+waxed_weathered_lightning_rod|facing:down,east,north,south,up,west|3 1 1 1 3 1
+weathered_chiseled_copper||7
+weathered_copper||7
+weathered_copper_bars||3
+weathered_copper_bulb||7
+weathered_copper_chain|axis:x,y,z|1 3 1
+weathered_copper_chest||1
+weathered_copper_door||3
+weathered_copper_golem_statue||0
+weathered_copper_grate||3
+weathered_copper_lantern||1
+weathered_copper_trapdoor|half:bottom,top;open:false,true|1 3 3 3
+weathered_cut_copper||7
+weathered_cut_copper_slab|type:bottom,double,top|1 7 3
+weathered_cut_copper_stairs||3
+weathered_lightning_rod|facing:down,east,north,south,up,west|3 1 1 1 3 1
+weeping_vines||0
+weeping_vines_plant||0
+wet_sponge||7
+wheat||0
+white_banner||1
+white_bed||1
+white_candle||0
+white_candle_cake||1
+white_carpet||0
+white_concrete||7
+white_concrete_powder||7
+white_glazed_terracotta||7
+white_shulker_box||3
+white_stained_glass||3
+white_stained_glass_pane||3
+white_terracotta||7
+white_tulip||0
+white_wall_banner||1
+white_wool||7
+wildflowers||0
+wither_rose||0
+wither_skeleton_skull||0
+wither_skeleton_wall_skull||0
+yellow_banner||1
+yellow_bed||1
+yellow_candle||0
+yellow_candle_cake||1
+yellow_carpet||0
+yellow_concrete||7
+yellow_concrete_powder||7
+yellow_glazed_terracotta||7
+yellow_shulker_box||3
+yellow_stained_glass||3
+yellow_stained_glass_pane||3
+yellow_terracotta||7
+yellow_wall_banner||1
+yellow_wool||7
+zombie_head||0
+zombie_wall_head||0

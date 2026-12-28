@@ -19,9 +19,15 @@ pub const EAT_EVENT: &str = "entity.generic.eat";
 pub const DRINK_EVENT: &str = "entity.generic.drink";
 pub const DRINK_VOLUME: f32 = 0.5;
 pub const HURT_EVENT: &str = "entity.player.hurt";
+const DEATH_EVENT: &str = "entity.player.death";
 pub const HURT_VOLUME: f32 = 1.0;
 const PICKUP_EVENT: &str = "entity.item.pickup";
 const PICKUP_VOLUME: f32 = 0.2;
+const ORB_PICKUP_EVENT: &str = "entity.experience_orb.pickup";
+const ORB_PICKUP_VOLUME: f32 = 0.1;
+const END_FLASH_EVENT: &str = "weather.end_flash";
+/// A range no sound thins out over.
+const EVERYWHERE: f32 = 1.0e6;
 const THUNDER_EVENT: &str = "entity.lightning_bolt.thunder";
 const THUNDER_VOLUME: f32 = 10_000.0;
 const THUNDER_PITCH: f32 = 0.8;
@@ -217,15 +223,18 @@ impl Sounds {
 
     /// Notes the words of a sound, whatever the volume sliders say.
     fn hear(&self, request: &PlayRequest) {
-        let Some(at) = request.at else {
-            return;
-        };
         let Some(caption) = self.audio.caption(&request.event) else {
             return;
         };
-        let range = request
-            .range
-            .unwrap_or(caption.attenuation * request.volume.max(1.0));
+        // A sound of the interface has no place, and the arrow of its line points to where the
+        // world begins (`20_book`).
+        let (at, range) = match request.at {
+            Some(at) => {
+                let own = caption.attenuation * request.volume.max(1.0);
+                (at, request.range.unwrap_or(own))
+            }
+            None => ([0.0; 3], f32::INFINITY),
+        };
         if let Ok(mut heard) = self.heard.lock()
             && heard.len() < MAX_HEARD
         {
@@ -311,13 +320,19 @@ impl Sounds {
         });
     }
 
-    /// The soft pop of an item flying into a player's inventory.
-    pub fn on_item_pickup(&mut self, at: [f64; 3]) {
-        let pitch = pickup_pitch(self.roll(), self.roll());
+    /// The soft pop of an item flying into a player's inventory, or the ring of an experience orb.
+    pub fn on_pickup(&mut self, at: [f64; 3], orb: bool) {
+        let rolls = [self.roll(), self.roll()];
+        let (event, volume, pitch) = if orb {
+            (ORB_PICKUP_EVENT, ORB_PICKUP_VOLUME, orb_pitch(rolls))
+        } else {
+            let [a, b] = rolls;
+            (PICKUP_EVENT, PICKUP_VOLUME, pickup_pitch(a, b))
+        };
         self.play(PlayRequest {
-            event: PICKUP_EVENT.to_string(),
+            event: event.to_string(),
             at: Some(at),
-            volume: PICKUP_VOLUME,
+            volume,
             pitch,
             category: Some(Category::Player),
             seed: None,
@@ -335,6 +350,19 @@ impl Sounds {
             category: Some(Category::Weather),
             seed: None,
             range: None,
+        });
+    }
+
+    /// The rumble of a flash in the End's sky. It is as loud at any distance.
+    pub fn end_flash(&self, at: [f64; 3]) {
+        self.play(PlayRequest {
+            event: END_FLASH_EVENT.to_string(),
+            at: Some(at),
+            volume: 1.0,
+            pitch: 1.0,
+            category: Some(Category::Weather),
+            seed: None,
+            range: Some(EVERYWHERE),
         });
     }
 
@@ -417,6 +445,14 @@ impl Sounds {
         self.play_event(event, None, volume, 1.0, Category::Master);
     }
 
+    /// An arrow of a book, a quarter as loud as other interface sounds
+    /// (`1.21.11-shots-subtitles-screens/20_book`).
+    pub fn play_page_turn(&self) {
+        let volume = BUTTON_CLICK_VOLUME * self.ui;
+        let event = "minecraft:item.book.page_turn";
+        self.play_event(event, None, volume, 1.0, Category::Master);
+    }
+
     /// An interface sound, heard everywhere at the UI volume.
     pub fn play_ui(&self, event: &str) {
         self.play_event(event, None, self.ui, 1.0, Category::Master);
@@ -486,10 +522,17 @@ impl Sounds {
         }
     }
 
-    /// The grunt of the local player taking damage.
-    pub fn play_hurt(&mut self, at: [f64; 3]) {
+    /// The grunt of the local player taking damage of this kind.
+    pub fn play_hurt(&mut self, damage_type: Option<&str>, at: [f64; 3]) {
         let pitch = spread_pitch(self.roll(), self.roll());
-        self.play_player(HURT_EVENT, at, HURT_VOLUME, pitch);
+        self.play_player(hurt_event(damage_type), at, HURT_VOLUME, pitch);
+    }
+
+    /// The local player dies: its server sends the event, not the sound
+    /// (`1.21.11-own-death-sound`).
+    pub fn play_death(&mut self, at: [f64; 3]) {
+        let pitch = spread_pitch(self.roll(), self.roll());
+        self.play_player(DEATH_EVENT, at, HURT_VOLUME, pitch);
     }
 
     pub fn roll(&mut self) -> f32 {
@@ -518,6 +561,25 @@ fn category(source: i32) -> Category {
 }
 
 const BUTTON_CLICK_VOLUME: f32 = 0.25;
+
+/// The hurt sound of a damage type, by the `effects` in the game's `damage_type` files.
+fn hurt_event(damage_type: Option<&str>) -> &'static str {
+    match damage_type.map(|name| name.trim_start_matches("minecraft:")) {
+        Some("drown") => "entity.player.hurt_drown",
+        Some("freeze") => "entity.player.hurt_freeze",
+        Some("sweet_berry_bush") => "entity.player.hurt_sweet_berry_bush",
+        Some(
+            "campfire"
+            | "fireball"
+            | "hot_floor"
+            | "in_fire"
+            | "lava"
+            | "on_fire"
+            | "unattributed_fireball",
+        ) => "entity.player.hurt_on_fire",
+        _ => HURT_EVENT,
+    }
+}
 
 /// Pitch around 1 from two rolls in `0..1`, between 0.8 and 1.2.
 pub fn spread_pitch(a: f32, b: f32) -> f32 {
@@ -574,6 +636,12 @@ fn valid_resource_location(name: &str) -> bool {
         && path.bytes().all(|b| small(b) || b == b'/')
 }
 
+/// Between 0.55 and 1.25, most often near 0.9: 616 recorded ones lie between 0.574 and 1.205, half of
+/// them between 0.797 and 0.990 (`orb_pitches`, oracle runs 52194288487 and 52195349992).
+fn orb_pitch([a, b]: [f32; 2]) -> f32 {
+    (a - b) * 0.35 + 0.9
+}
+
 /// Between 0.6 and 3.4, most often near 2.
 fn pickup_pitch(a: f32, b: f32) -> f32 {
     ((a - b) * 0.7 + 1.0) * 2.0
@@ -583,6 +651,21 @@ fn pickup_pitch(a: f32, b: f32) -> f32 {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    /// Run 52141176816 and the files' `effects`.
+    #[test]
+    fn the_kind_of_damage_picks_the_hurt_sound() {
+        for (kind, event) in [
+            (Some("minecraft:drown"), "entity.player.hurt_drown"),
+            (Some("minecraft:lava"), "entity.player.hurt_on_fire"),
+            (Some("minecraft:freeze"), "entity.player.hurt_freeze"),
+            (Some("minecraft:fall"), HURT_EVENT),
+            (Some("minecraft:generic_kill"), HURT_EVENT),
+            (None, HURT_EVENT),
+        ] {
+            assert_eq!(hurt_event(kind), event, "{kind:?}");
+        }
+    }
 
     #[test]
     fn maps_protocol_sound_sources() {
@@ -600,6 +683,24 @@ mod tests {
         assert_eq!(category(-1), Category::Master);
         assert_eq!(category(11), Category::Master);
         assert_eq!(category(i32::MAX), Category::Master);
+    }
+
+    #[test]
+    fn orbs_ring_as_high_as_the_recorded_ones() {
+        let mut pitches: Vec<f32> = (0..101 * 101)
+            .map(|i| orb_pitch([(i % 101) as f32 / 100.0, (i / 101) as f32 / 100.0]))
+            .collect();
+        pitches.sort_by(f32::total_cmp);
+        let at = |part: f64| pitches[(pitches.len() as f64 * part) as usize];
+        for (part, recorded) in [
+            (0.05, 0.657),
+            (0.25, 0.797),
+            (0.5, 0.893),
+            (0.75, 0.990),
+            (0.95, 1.125),
+        ] {
+            assert!((at(part) - recorded).abs() < 0.02, "{part}: {}", at(part));
+        }
     }
 
     #[test]

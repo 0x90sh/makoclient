@@ -1,0 +1,45 @@
+{
+ "name": "l0_lava",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": ["effect clear @p", "time set 6000", "weather clear 1000000", "fillbiome -12 0 -12 12 36 12 minecraft:plains"],
+ "start": {"x": 0.5, "y": 4.0, "z": -15.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [
+  {"from": [-3, 3, -3], "to": [4, 9, 4], "state": "minecraft:white_concrete"},
+  {"from": [0, 4, 0], "to": [0, 8, 0], "state": "minecraft:lava"},
+  {"from": [-3, 3, -20], "to": [3, 3, -12], "state": "minecraft:white_concrete"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["fillbiome -12 0 -12 12 36 12 minecraft:plains", "time set 6000", "weather clear 1000000"]},
+  {"tick": 100, "commands": ["effect clear @p minecraft:fire_resistance", "tp @p 0.5 4 0.5 0 0"]},
+  {"tick": 129, "commands": ["effect give @p minecraft:night_vision infinite 0 true"]},
+  {"tick": 149, "commands": ["effect clear @p", "effect give @p minecraft:blindness infinite 0 true"]},
+  {"tick": 169, "commands": ["effect clear @p"]},
+  {"tick": 189, "commands": ["effect give @p minecraft:darkness infinite 0 true"]},
+  {"tick": 229, "commands": ["effect clear @p", "gamemode spectator @p"]},
+  {"tick": 249, "commands": ["effect give @p minecraft:night_vision infinite 0 true"]},
+  {"tick": 269, "commands": ["effect clear @p", "gamemode creative @p"]},
+  {"tick": 289, "commands": ["effect give @p minecraft:fire_resistance infinite 0 true"]}
+ ],
+ "steps": [
+  {"ticks": 100, "keys": "", "f1": true, "yaw": 0.0, "pitch": 0.0},
+  {"ticks": 1, "keys": "", "yaw": 0.0, "pitch": 0.0},
+  {"ticks": 20, "keys": "", "yaw": 0.0, "pitch": 0.0, "screenshot": "none"},
+  {"ticks": 4, "keys": "", "yaw": 0.0, "pitch": 60.0, "screenshot": "down"},
+  {"ticks": 4, "keys": "", "yaw": 0.0, "pitch": 0.0},
+  {"ticks": 20, "keys": "", "yaw": 0.0, "pitch": 0.0, "screenshot": "nv"},
+  {"ticks": 20, "keys": "", "yaw": 0.0, "pitch": 0.0, "screenshot": "blind"},
+  {"ticks": 20, "keys": "", "yaw": 0.0, "pitch": 0.0, "screenshot": "c1"},
+  {"ticks": 40, "keys": "", "yaw": 0.0, "pitch": 0.0, "screenshot": "dark"},
+  {"ticks": 20, "keys": "", "yaw": 0.0, "pitch": 0.0, "screenshot": "spec"},
+  {"ticks": 20, "keys": "", "yaw": 0.0, "pitch": 0.0, "screenshot": "specnv"},
+  {"ticks": 20, "keys": "", "yaw": 0.0, "pitch": 0.0, "screenshot": "crea"},
+  {"ticks": 20, "keys": "", "yaw": 0.0, "pitch": 0.0, "screenshot": "fr"},
+  {"ticks": 4, "keys": "", "yaw": 0.0, "pitch": 60.0, "screenshot": "frdown"}
+ ]
+}

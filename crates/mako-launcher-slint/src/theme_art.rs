@@ -283,7 +283,9 @@ fn show(app: &AppWindow, loaded: Loaded, keep_old: bool) {
 fn blurred(pixels: &Pixels, strength: f32) -> Pixels {
     const SHRINK: u32 = 4;
     let (width, height) = (pixels.width(), pixels.height());
-    let Some(source) = image::RgbaImage::from_raw(width, height, pixels.as_bytes().to_vec()) else {
+    let Some(source) =
+        image::ImageBuffer::<image::Rgba<u8>, &[u8]>::from_raw(width, height, pixels.as_bytes())
+    else {
         return pixels.clone();
     };
     let small =
@@ -453,7 +455,7 @@ fn decode(bytes: &[u8], max_width: u32, max_height: u32) -> Option<Pixels> {
     } else {
         picture
     };
-    let rgba = picture.to_rgba8();
+    let rgba = picture.into_rgba8();
     let mut pixels = Pixels::new(rgba.width(), rgba.height());
     pixels.make_mut_bytes().copy_from_slice(rgba.as_raw());
     Some(pixels)

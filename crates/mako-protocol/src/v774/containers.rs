@@ -2,12 +2,10 @@
 //! recipe declaration the stonecutter reads its choices from, and the beacon
 //! effect choice. Ids and layouts follow minecraft-data `pc/1.21.11`.
 
-use std::io::Read;
-
-use super::configuration::whole_body;
 use super::slot::{HolderSet, MAX_SLOT_DEPTH, RegistryHolder, Slot, TrimPatternData};
+use super::wire::{read_string, read_var_int};
 use super::{read_count, write_count};
-use crate::codec::{MAX_STRING_CHARS, read_string, read_var_int, write_string, write_var_int};
+use crate::codec::{MAX_STRING_CHARS, write_string, write_var_int};
 use crate::error::{Error, Result};
 use crate::packet::Packet;
 
@@ -171,35 +169,33 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                // A set is at least a name length and an item count.
-                let sets = read_count(s, 2)?;
-                let mut property_sets = Vec::with_capacity(sets.min(64));
-                for _ in 0..sets {
-                    let name = read_string(s, MAX_STRING_CHARS)?;
-                    let count = read_count(s, 1)?;
-                    let mut items = Vec::with_capacity(count.min(256));
-                    for _ in 0..count {
-                        items.push(read_var_int(s)?);
-                    }
-                    property_sets.push(PropertySet { name, items });
+        slice_body!(|s| {
+            // A set is at least a name length and an item count.
+            let sets = read_count(s, 2)?;
+            let mut property_sets = Vec::with_capacity(sets.min(64));
+            for _ in 0..sets {
+                let name = read_string(s, MAX_STRING_CHARS)?;
+                let count = read_count(s, 1)?;
+                let mut items = Vec::with_capacity(count.min(256));
+                for _ in 0..count {
+                    items.push(read_var_int(s)?);
                 }
-                // A recipe is at least a holder set and a slot display.
-                let recipes = read_count(s, 2)?;
-                let mut stonecutter = Vec::with_capacity(recipes.min(512));
-                for _ in 0..recipes {
-                    stonecutter.push(StonecutterRecipe {
-                        input: HolderSet::read(s)?,
-                        result: SlotDisplay::read(s)?,
-                    });
-                }
-                Ok(Self {
-                    property_sets,
-                    stonecutter,
-                })
+                property_sets.push(PropertySet { name, items });
+            }
+            // A recipe is at least a holder set and a slot display.
+            let recipes = read_count(s, 2)?;
+            let mut stonecutter = Vec::with_capacity(recipes.min(512));
+            for _ in 0..recipes {
+                stonecutter.push(StonecutterRecipe {
+                    input: HolderSet::read(s)?,
+                    result: SlotDisplay::read(s)?,
+                });
+            }
+            Ok(Self {
+                property_sets,
+                stonecutter,
             })
-        }
+        });
     }
 }
 
@@ -230,20 +226,18 @@ pub mod serverbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let read = |s: &mut &[u8]| -> Result<Option<i32>> {
-                    match crate::codec::read_bool(s)? {
-                        true => Ok(Some(read_var_int(s)?)),
-                        false => Ok(None),
-                    }
-                };
-                Ok(Self {
-                    primary: read(s)?,
-                    secondary: read(s)?,
-                })
+        slice_body!(|s| {
+            let read = |s: &mut &[u8]| -> Result<Option<i32>> {
+                match crate::codec::read_bool(s)? {
+                    true => Ok(Some(read_var_int(s)?)),
+                    false => Ok(None),
+                }
+            };
+            Ok(Self {
+                primary: read(s)?,
+                secondary: read(s)?,
             })
-        }
+        });
     }
 }
 

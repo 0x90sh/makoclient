@@ -1,263 +1,27 @@
 //! The passive and neutral mobs (horses, cats, fish, golems, ...): models from
 //! `mako_render::v774::passive_models`, drawn with layered, variant-dependent textures that are
-//! loaded from the player's jar on demand into a small region of the entity sheet.
-//!
-//! The region sits behind every other cell (banners last) and starts on a row, so the sniffer's
-//! 192 x 192 texture can take a 2 x 2 block of cells; everything else shares the other cells:
-//! textures up to 64 x 64 take a quarter of a cell, bigger ones a whole cell. A texture stays
-//! while it was used within the last frames; the cell with the oldest use is replaced.
+//! loaded from the player's jar on demand into the shared rows of the entity sheet (`sheet_pool`).
 
 use glam::{Mat4, Vec3};
-use mako_assets::{Image, decode_png};
+use mako_render::v774::farm_animals;
 use mako_render::v774::passive_models::{BASE, CAT_NAMES, PModel, WOLF_NAMES};
-use mako_render::v774::{EntityMeshV774, Look, MAX_PARTS, MobPose, MobQuad, SHEET_SLOTS};
+use mako_render::v774::{
+    DragonPose, EntityMeshV774, Look, MAX_PARTS, MobPose, MobQuad, PandaLook, drop_lower_lip,
+    is_dragon, keep_dragon_eyes, pose_dragon, state_model,
+};
 use mako_world_v774::Entity;
 use mako_world_v774::World;
-use rustc_hash::{FxHashMap, FxHashSet};
+use mako_world_v774::flight::dragon_sits;
+use rustc_hash::FxHashMap;
 
-use super::{EntitiesV774Client, EntityScene, entity_in_water};
-use crate::v774_game::banners::{RING_SLOTS as BANNER_SLOTS, banner_start};
+use super::kinds::ById;
+use super::mob_textures::{DISSOLVED, Textures};
+use super::visibility::Body;
+use super::{EntitiesV774Client, EntityScene, entity_in_water, holders};
+use crate::v774_game::sheet_pool::{DECORATION, SheetPool, Upload};
 
-/// Cells with four 64 x 64 quarters each.
-const SMALL_CELLS: usize = 8;
-/// Cells that hold one texture of up to 128 x 128.
-const BIG_CELLS: usize = 20;
-const CELL: u32 = 128;
-const QUARTER: u32 = 64;
-/// Slots of the region: two sheet rows.
-const REGION_SLOTS: u16 = 32;
-const COLUMNS: u16 = 16;
-
-/// The first cell of the region, a row start behind the banner ring.
-pub fn region_start() -> u16 {
-    (banner_start() + BANNER_SLOTS as u16).div_ceil(COLUMNS) * COLUMNS
-}
-
-/// The first cell after the region.
-pub fn region_end() -> u16 {
-    region_start() + REGION_SLOTS
-}
-
-/// Whether the region fits in the sheet (it is switched off when other cells grew into it).
-pub fn region_fits() -> bool {
-    usize::from(region_start() + REGION_SLOTS) <= usize::from(SHEET_SLOTS)
-}
-
-/// The slot of the `index`-th cell outside the sniffer block.
-fn pool_slot(index: usize) -> u16 {
-    let start = region_start();
-    if index < 14 {
-        start + 2 + index as u16
-    } else {
-        start + COLUMNS + 2 + (index - 14) as u16
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Placement {
-    slot: u16,
-    /// Where the texture starts inside its cell, in texels.
-    shift: [u32; 2],
-    size: [u32; 2],
-}
-
-#[derive(Default)]
-struct Textures {
-    resident: FxHashMap<&'static str, Placement>,
-    small: Vec<Option<(&'static str, u64)>>,
-    small_pixels: Vec<Vec<u8>>,
-    big: Vec<Option<(&'static str, u64)>>,
-    sniffer: Option<(&'static str, u64)>,
-    failed: FxHashSet<&'static str>,
-    uploads: Vec<(u16, Image)>,
-    frame: u64,
-}
-
-impl Textures {
-    fn begin(&mut self) {
-        self.frame += 1;
-        if self.small.is_empty() {
-            self.small = vec![None; SMALL_CELLS * 4];
-            self.small_pixels = vec![Vec::new(); SMALL_CELLS];
-            self.big = vec![None; BIG_CELLS];
-        }
-    }
-
-    fn touch(&mut self, path: &'static str, placement: Placement) {
-        let frame = self.frame;
-        let entry = if placement.size == [192, 192] {
-            Some(&mut self.sniffer)
-        } else if placement.size[0] <= QUARTER && placement.size[1] <= QUARTER {
-            let cell = usize::from(placement.slot - pool_slot(0));
-            let _ = cell;
-            self.small
-                .iter_mut()
-                .find(|e| e.as_ref().is_some_and(|(p, _)| *p == path))
-        } else {
-            self.big
-                .iter_mut()
-                .find(|e| e.as_ref().is_some_and(|(p, _)| *p == path))
-        };
-        if let Some(Some((_, used))) = entry {
-            *used = frame;
-        }
-    }
-
-    fn get(&self, path: &'static str) -> Option<Placement> {
-        self.resident.get(path).copied()
-    }
-
-    /// Makes `path` resident, loading it with `read` when it is not.
-    fn ensure(
-        &mut self,
-        path: &'static str,
-        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
-    ) -> Option<Placement> {
-        if let Some(placement) = self.resident.get(path).copied() {
-            self.touch(path, placement);
-            return Some(placement);
-        }
-        if self.failed.contains(path) {
-            return None;
-        }
-        let image = read(path).and_then(|bytes| decode_png(&bytes).ok());
-        let Some(image) = image else {
-            self.failed.insert(path);
-            return None;
-        };
-        let size = [image.width, image.height];
-        let frame = self.frame;
-        if size == [192, 192] {
-            if self.sniffer.is_some_and(|(_, used)| used >= frame) {
-                return None;
-            }
-            if let Some((old, _)) = self.sniffer.take() {
-                self.resident.remove(old);
-            }
-            let start = region_start();
-            // The four tiles of the texture: 128 x 128, 64 x 128, 128 x 64 and 64 x 64.
-            for (slot, x, y, w, h) in [
-                (start, 0, 0, 128, 128),
-                (start + 1, 128, 0, 64, 128),
-                (start + COLUMNS, 0, 128, 128, 64),
-                (start + COLUMNS + 1, 128, 128, 64, 64),
-            ] {
-                self.uploads.push((slot, crop(&image, x, y, w, h)));
-            }
-            self.sniffer = Some((path, frame));
-            let placement = Placement {
-                slot: start,
-                shift: [0, 0],
-                size,
-            };
-            self.resident.insert(path, placement);
-            return Some(placement);
-        }
-        if size[0] == 0 || size[1] == 0 || size[0] > CELL || size[1] > CELL {
-            self.failed.insert(path);
-            return None;
-        }
-        let placement = if size[0] <= QUARTER && size[1] <= QUARTER {
-            let index = (0..self.small.len())
-                .filter(|&i| self.small[i].is_none_or(|(_, used)| used < frame))
-                .min_by_key(|&i| self.small[i].map_or(0, |(_, used)| used))?;
-            if let Some((old, _)) = self.small[index].take() {
-                self.resident.remove(old);
-            }
-            let cell = index / 4;
-            let shift = [
-                (index % 2) as u32 * QUARTER,
-                (index / 2 % 2) as u32 * QUARTER,
-            ];
-            let pixels = &mut self.small_pixels[cell];
-            if pixels.is_empty() {
-                pixels.resize((CELL * CELL * 4) as usize, 0);
-            }
-            for row in 0..QUARTER {
-                let at = (((shift[1] + row) * CELL + shift[0]) * 4) as usize;
-                pixels[at..at + (QUARTER * 4) as usize].fill(0);
-            }
-            for row in 0..size[1] {
-                let from = (row * size[0] * 4) as usize;
-                let to = (((shift[1] + row) * CELL + shift[0]) * 4) as usize;
-                let len = (size[0] * 4) as usize;
-                pixels[to..to + len].copy_from_slice(&image.rgba[from..from + len]);
-            }
-            let slot = pool_slot(cell);
-            self.uploads.push((
-                slot,
-                Image {
-                    width: CELL,
-                    height: CELL,
-                    rgba: pixels.clone(),
-                },
-            ));
-            self.small[index] = Some((path, frame));
-            Placement { slot, shift, size }
-        } else {
-            let index = (0..self.big.len())
-                .filter(|&i| self.big[i].is_none_or(|(_, used)| used < frame))
-                .min_by_key(|&i| self.big[i].map_or(0, |(_, used)| used))?;
-            if let Some((old, _)) = self.big[index].take() {
-                self.resident.remove(old);
-            }
-            let slot = pool_slot(SMALL_CELLS + index);
-            self.uploads.push((slot, image));
-            self.big[index] = Some((path, frame));
-            Placement {
-                slot,
-                shift: [0, 0],
-                size,
-            }
-        };
-        self.resident.insert(path, placement);
-        Some(placement)
-    }
-}
-
-fn crop(image: &Image, x: u32, y: u32, w: u32, h: u32) -> Image {
-    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-    for row in 0..h {
-        let at = (((y + row) * image.width + x) * 4) as usize;
-        rgba.extend_from_slice(&image.rgba[at..at + (w * 4) as usize]);
-    }
-    Image {
-        width: w,
-        height: h,
-        rgba,
-    }
-}
-
-/// Where a rider sits on a mount, as the real client puts it (oracle run 50499818792, scenarios
-/// `1.21.11-shots-passive2/p2_rider*`, positions of rider and mount from the recorded entities):
-/// the seat height above the mount's feet for a rider with no vehicle offset (a villager) and
-/// how far it sits forward of the mount's centre (negative: behind).
-pub fn seat(vehicle: &str) -> Option<(f64, f64)> {
-    let short = vehicle.strip_prefix("minecraft:").unwrap_or(vehicle);
-    Some(match short {
-        "horse" => (1.44375, 0.0),
-        "donkey" => (1.1125, 0.0),
-        "mule" => (1.2125, 0.0),
-        "skeleton_horse" | "zombie_horse" => (1.31875, 0.0),
-        "camel" | "camel_husk" => (2.0, 0.5),
-        "llama" | "trader_llama" => (1.37, -0.3),
-        "pig" => (0.86875, 0.0),
-        "strider" => (1.7, 0.0),
-        _ => return None,
-    })
-}
-
-/// How far below the seat the feet of a rider hang: 0.7 for the undead humanoids and piglins
-/// (measured with zombie, skeleton and zombified piglin), nothing for a villager.
-pub fn rider_drop(rider: &str) -> f64 {
-    let short = rider.strip_prefix("minecraft:").unwrap_or(rider);
-    match short {
-        "zombie" | "husk" | "drowned" | "skeleton" | "stray" | "bogged" | "wither_skeleton"
-        | "zombified_piglin" | "piglin" | "piglin_brute" | "zombie_villager" | "parched" => 0.7,
-        "player" | "mannequin" => 0.6,
-        _ => 0.0,
-    }
-}
+/// The name that lets the wool of a sheep go through all colours.
+const RAINBOW: &str = "jeb_";
 
 /// The passive or vehicle model of the entity type `name`.
 pub fn model_of(name: &str) -> Option<&'static PModel> {
@@ -312,40 +76,64 @@ fn rail_lean(view: Option<&mako_physics_v774::WorldCollider<'_>>, at: [f64; 3], 
 #[derive(Default)]
 pub struct Passive {
     rowing: FxHashMap<i32, Rowing>,
-    textures: Textures,
-    /// (rider, mount) pairs of this frame.
-    riders: Vec<(i32, i32)>,
+    pub(super) textures: Textures,
+    models: ById<Option<&'static PModel>>,
+    /// The mount of each rider this frame.
+    riders: FxHashMap<i32, i32>,
     quads: Vec<MobQuad>,
     mats: Option<Box<[Mat4; MAX_PARTS]>>,
 }
 
 impl Passive {
+    /// Where the textures of the mobs and the pictures of paintings lie on the sheet.
+    pub fn pool(&mut self) -> &mut SheetPool {
+        &mut self.textures.pool
+    }
+
+    /// A new frame of the sheet. It comes before anything on the sheet is touched.
+    pub fn begin_frame(&mut self) {
+        self.textures.begin();
+    }
+
     /// Lists who rides what; call once per frame (the list is reused).
     pub fn collect_riders(&mut self, world: &World) {
         self.riders.clear();
         for entity in world.entities.iter() {
             for &rider in &entity.passengers {
-                self.riders.push((rider, entity.id));
+                self.riders.entry(rider).or_insert(entity.id);
             }
         }
     }
 
     /// The mount of `rider`, when it has one this frame.
     pub fn mount_of(&self, rider: i32) -> Option<i32> {
-        self.riders
-            .iter()
-            .find(|(r, _)| *r == rider)
-            .map(|&(_, vehicle)| vehicle)
+        self.riders.get(&rider).copied()
     }
 
-    pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
-        self.textures.uploads.drain(..)
+    pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, Upload> {
+        self.textures.drain_uploads()
+    }
+
+    /// Forgets the textures, which come from other packs now.
+    pub fn forget_textures(&mut self) {
+        self.textures = Textures::default();
     }
 }
 
-/// The `body_item` of a worn body item: horse armour 1 (leather) to 6 (copper), or a llama carpet
-/// 8 plus the dye index.
-fn body_item_of(item: &str) -> u8 {
+/// The equipment slot of body armour, carpets and harnesses.
+const BODY_SLOT: u8 = 6;
+
+/// The `body_item` of a body item worn by the mob `short`: horse armour 1 (leather) to 6 (copper),
+/// nautilus armour 1 (iron) to 5 (copper), or a llama's carpet or happy ghast's harness 8 plus the
+/// dye index.
+fn body_item_of(short: &str, item: &str) -> u8 {
+    const NAUTILUS_ARMOUR: [&str; 5] = [
+        "iron_nautilus_armor",
+        "golden_nautilus_armor",
+        "diamond_nautilus_armor",
+        "netherite_nautilus_armor",
+        "copper_nautilus_armor",
+    ];
     const ARMOUR: [&str; 6] = [
         "leather_horse_armor",
         "iron_horse_armor",
@@ -372,12 +160,44 @@ fn body_item_of(item: &str) -> u8 {
         "red",
         "black",
     ];
-    if let Some(i) = ARMOUR.iter().position(|a| *a == item) {
+    let armour: &[&str] = match short {
+        "nautilus" | "zombie_nautilus" => &NAUTILUS_ARMOUR,
+        _ => &ARMOUR,
+    };
+    if short == "wolf" {
+        return u8::from(item == "wolf_armor");
+    }
+    // An asset named by the stack itself is called `diamond`, not `diamond_horse_armor`.
+    if let Some(i) = armour
+        .iter()
+        .position(|a| *a == item || a.split_once('_').is_some_and(|(metal, _)| metal == item))
+    {
         return i as u8 + 1;
     }
-    item.strip_suffix("_carpet")
+    let dyed = if short == "happy_ghast" {
+        "_harness"
+    } else {
+        "_carpet"
+    };
+    item.strip_suffix(dyed)
         .and_then(|dye| DYES.iter().position(|d| *d == dye))
         .map_or(0, |i| i as u8 + 8)
+}
+
+/// The share of its health a living entity has lost, 0 while the server says nothing of it.
+pub(super) fn wounds(world: &World, entity: &Entity) -> f32 {
+    use mako_protocol::v774::metadata::EntityDataValue;
+    let most = world
+        .registries
+        .id("minecraft:attribute", "minecraft:max_health")
+        .and_then(|id| entity.attributes.get(&(id as i32)))
+        .map(|health| mako_physics_v774::attribute_value("max_health", health) as f32);
+    match (entity.metadata.get(&9), most) {
+        (Some(EntityDataValue::Float(health)), Some(most)) if most > 0.0 && health.is_finite() => {
+            (1.0 - health / most).clamp(0.0, 1.0)
+        }
+        _ => 0.0,
+    }
 }
 
 /// What the entity data of `entity` says about its look. The indices are those of the 1.21.11
@@ -398,7 +218,13 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
     let registry_name = |registry: &str, index: u8| -> Option<&str> {
         let id = match meta(index) {
             Some(
-                V::CatVariant(id) | V::WolfVariant(id) | V::FrogVariant(id) | V::PigVariant(id),
+                V::CatVariant(id)
+                | V::WolfVariant(id)
+                | V::FrogVariant(id)
+                | V::PigVariant(id)
+                | V::CowVariant(id)
+                | V::ChickenVariant(id)
+                | V::ZombieNautilusVariant(id),
             ) => *id,
             _ => return None,
         };
@@ -419,9 +245,11 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
     };
     look.saddled = worn(7).is_some();
     look.ridden = !entity.passengers.is_empty();
-    if let Some((item, stack)) = worn(6) {
+    let mut dyed = false;
+    if let Some((item, stack)) = worn(BODY_SLOT) {
         let item = item.strip_prefix("minecraft:").unwrap_or(item);
-        look.body_item = body_item_of(item);
+        look.body_item =
+            super::armour::body_item(item, stack).map_or(0, |item| body_item_of(short, &item));
         if let Some(rgb) = stack.added.iter().find_map(|c| match c {
             mako_protocol::v774::slot::DataComponent::DyedColor(rgb) => {
                 Some(*rgb as u32 & 0xff_ffff)
@@ -429,6 +257,7 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
             _ => None,
         }) {
             look.body_rgb = rgb;
+            dyed = true;
         }
     }
     look.chested = matches!(short, "llama" | "trader_llama" | "donkey" | "mule") && flag(18);
@@ -443,7 +272,6 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
             let flags = byte(17);
             look.sitting = flags & 1 != 0;
             look.tame = flags & 4 != 0;
-            look.lying = flag(20);
             if look.tame {
                 look.collar = int(22).unwrap_or(14).clamp(0, 15) as i8;
             }
@@ -459,11 +287,15 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
             look.variant = u8::from(int(17) == Some(1));
             look.sleeping = byte(18) & 0x20 != 0;
             look.sitting = byte(18) & 0x01 != 0;
+            look.creeps = byte(18) & 0x04 != 0;
+            look.dives = byte(18) & 0x10 != 0;
+            look.stuck = byte(18) & 0x40 != 0;
         }
         "bee" => {
             let flags = byte(17);
             look.angry = flags & 0x02 != 0;
             look.flag = flags & 0x08 != 0;
+            look.stung = flags & 0x04 != 0;
         }
         "horse" => {
             let v = int(18).unwrap_or(0);
@@ -489,6 +321,12 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
                 | u8::from(!matches!(meta(19), Some(V::Boolean(false)))) << 1;
         }
         "turtle" => look.flag = flag(17),
+        "dolphin" => {
+            let [x, _, z] = entity.velocity;
+            // The real one swims at a motion of 0.01 and rests at 0.001; up and down does not count
+            // (`1.21.11-model-dolphin/dolphin_motion`, oracle run 52185968192).
+            look.swims = x.hypot(z) > 0.003;
+        }
         "wolf" => {
             if let Some(name) = registry_name("minecraft:wolf_variant", 22) {
                 let short = name.strip_prefix("minecraft:").unwrap_or(name);
@@ -499,6 +337,8 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
             look.tame = byte(17) & 4 != 0;
             look.sitting = byte(17) & 1 != 0;
             look.angry = matches!(meta(21), Some(V::Long(t)) if *t > 0);
+            look.flag = dyed;
+            look.wounds = wounds(world, entity);
             if look.tame {
                 look.collar = int(20).unwrap_or(14).clamp(0, 15) as i8;
             }
@@ -516,7 +356,7 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
                 },
             };
         }
-        "axolotl" => look.variant = int(17).unwrap_or(1).clamp(0, 4) as u8,
+        "axolotl" => look.variant = int(17).unwrap_or(0).clamp(0, 4) as u8,
         "pufferfish" => look.puff = int(17).unwrap_or(0).clamp(0, 2) as u8,
         "tropical_fish" => {
             let v = int(17).unwrap_or(0);
@@ -524,6 +364,38 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
             look.marking = ((v >> 8) & 0xff).clamp(0, 5) as u8;
             look.body_colour = ((v >> 16) & 0xff).clamp(0, 15) as u8;
             look.pattern_colour = ((v >> 24) & 0xff).clamp(0, 15) as u8;
+        }
+        // The kinds are entries of a registry; one this client does not know looks like the common one.
+        "cow" | "chicken" => {
+            let registry = if short == "cow" {
+                "minecraft:cow_variant"
+            } else {
+                "minecraft:chicken_variant"
+            };
+            look.variant = match registry_name(registry, 17) {
+                Some(kind) if kind.ends_with("cold") => 0,
+                Some(kind) if kind.ends_with("warm") => 2,
+                _ => 1,
+            };
+        }
+        "sheep" => {
+            let wool = byte(17);
+            look.variant = wool as u8 & 0x0f;
+            look.flag = wool & 0x10 != 0;
+            // In motion its colours follow its age (`draw_passive`).
+            look.wool = match super::plain_name(entity) {
+                Some(RAINBOW) => farm_animals::rainbow_wool(1.0),
+                _ => farm_animals::wool(look.variant),
+            };
+        }
+        "shulker" => {
+            look.variant = match meta(18) {
+                Some(V::Byte(colour @ 0..=15)) => *colour as u8,
+                _ => 16,
+            };
+            if let Some(V::Direction(side @ 0..=5)) = meta(16) {
+                look.side = *side as u8;
+            }
         }
         "mooshroom" => look.variant = u8::from(int(17).unwrap_or(0) != 0),
         "panda" => {
@@ -549,6 +421,13 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
                 },
             };
         }
+        "zombie_nautilus" => {
+            // Measured: 1 is `warm`, the one with corals.
+            look.variant = match registry_name("minecraft:zombie_nautilus_variant", 20) {
+                Some(n) => u8::from(n.ends_with("warm")),
+                None => u8::from(matches!(meta(20), Some(V::ZombieNautilusVariant(1)))),
+            };
+        }
         "copper_golem" => {
             look.variant = match meta(16) {
                 Some(V::WeatheringCopperGolemState(v)) => (*v).clamp(0, 3) as u8,
@@ -568,6 +447,17 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
     look
 }
 
+fn is_baby(name: &str, entity: &Entity) -> bool {
+    mako_world_v774::sizes::baby_metadata_index(name).is_some_and(|index| {
+        matches!(
+            entity.metadata.get(&index),
+            Some(mako_protocol::v774::metadata::EntityDataValue::Boolean(
+                true
+            ))
+        )
+    })
+}
+
 impl EntitiesV774Client {
     /// Loads the textures the passive mobs within `range` of `center` need.
     pub fn prepare_passive(
@@ -577,34 +467,44 @@ impl EntitiesV774Client {
         range: f64,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
-        if !region_fits() {
-            return;
-        }
-        self.passive.textures.begin();
+        let textures = &mut self.passive.textures;
+        self.passive.models.begin();
         for entity in world.entities.iter() {
-            let Some(name) = world.entity_name(entity.id) else {
+            let name = || world.entity_kind_name(entity.kind);
+            let Some(Some(model)) = self.passive.models.get(entity.kind, name, model_of) else {
                 continue;
             };
-            let Some(model) = model_of(name) else {
-                continue;
-            };
-            let distance: f64 = entity
-                .position
-                .iter()
-                .zip(center)
-                .map(|(a, b)| (a - b) * (a - b))
-                .sum();
+            let away = entity.position.iter().zip(center);
+            let distance: f64 = away.map(|(a, b)| (a - b) * (a - b)).sum();
             if distance > range * range {
                 continue;
             }
+            // Near mobs keep their textures when there is no room for all.
+            let rank = (distance as u32).min(DECORATION - 1);
+            let Some(name) = name() else {
+                continue;
+            };
             let look = look_of(name, world, entity);
+            let model = state_model(model, &look, is_baby(name, entity));
             for layer in model.layers_of(&look).as_slice() {
-                let _ = self.passive.textures.ensure(layer.path, read);
+                textures.want(layer.path, layer.tex_size, rank);
+            }
+            if is_dragon(model)
+                && let Some(age) = self.motions.dying(entity.id)
+            {
+                textures.want_dissolved(age, rank);
             }
         }
+        self.want_fine_cells();
+        self.passive.textures.load(read);
     }
 
-    pub fn drain_passive_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
+    /// Loads the textures of the mobs again, from the packs the game has now.
+    pub fn forget_passive_textures(&mut self) {
+        self.passive.forget_textures();
+    }
+
+    pub fn drain_passive_uploads(&mut self) -> std::vec::Drain<'_, Upload> {
         self.passive.drain_uploads()
     }
 
@@ -619,30 +519,53 @@ impl EntitiesV774Client {
         motion: &mako_world_v774::EntityPose,
         position: Vec3,
         brightness: f32,
+        body: Body,
         mesh: &mut EntityMeshV774,
     ) {
-        if !region_fits() {
-            return;
-        }
         let world = scene.world;
         let mut look = look_of(name, world, entity);
         let swimming_water = scene
             .water
             .as_ref()
             .is_some_and(|blocks| entity_in_water(blocks, motion.position));
-        look.flop = look.flop && !swimming_water;
-        let baby = mako_world_v774::sizes::baby_metadata_index(name).is_some_and(|idx| {
-            matches!(
-                entity.metadata.get(&idx),
-                Some(mako_protocol::v774::metadata::EntityDataValue::Boolean(
-                    true
-                ))
-            )
-        });
+        let mood = self.motions.mood(entity.id);
+        (look.creep, look.ask, look.ram, look.hop) = (mood.creep, mood.ask, mood.ram, mood.hop);
+        look.flap = mood.flap;
+        (look.arms, look.tilt, look.roll) = (mood.arms, mood.tilt, mood.roll);
+        look.idle = mood.idle;
+        (look.rears, look.grazes, look.wags) = (mood.rears, mood.grazes, mood.wags);
+        look.chews = mood.chews;
+        let panda = mood.panda;
+        look.panda = PandaLook {
+            sits: panda.sits,
+            lies: panda.lies,
+            curls: panda.curls,
+            roll: panda.roll,
+            sneeze: panda.sneeze,
+            eats: panda.eats,
+            sulks: panda.sulks,
+        };
+        look.holds = mood.holds;
+        if name == "minecraft:copper_golem" {
+            let item = entity.equipment.get(&super::dropped::MAIN_HAND);
+            look.holds = f32::from(u8::from(item.is_some_and(|stack| !stack.is_empty())));
+        }
+        look.lid = mood.lid;
+        look.paddle = self.pictures as f32 * 0.937;
+        (look.lie, look.lie_tail, look.relax) = (mood.lie, mood.lie_tail, mood.relax);
+        if name == "minecraft:sheep" && super::plain_name(entity) == Some(RAINBOW) {
+            look.wool = farm_animals::rainbow_wool(motion.age);
+        }
+        let baby = is_baby(name, entity);
+        let model = state_model(model, &look, baby);
         let upside_down = super::upside_down(world, entity, name);
         let pose = MobPose {
             position,
-            body_yaw: motion.body_yaw,
+            body_yaw: if matches!(name, "minecraft:squid" | "minecraft:glow_squid") {
+                mood.yaw
+            } else {
+                motion.body_yaw
+            },
             // The head turns the other way on an upside-down body.
             head_yaw: if upside_down {
                 -motion.head_yaw
@@ -659,13 +582,20 @@ impl EntitiesV774Client {
             } else {
                 0.0
             },
-            limb_swing: motion.limb_swing,
+            limb_swing: motion.steps(baby),
             limb_amount: motion.limb_amount,
             age: motion.age,
             swing: motion.swing,
             swing_off_hand: motion.swing_off_hand,
             on_ground: entity.on_ground,
+            swim_in_water: swimming_water,
             baby,
+            scale: self.attribute_scale(entity)
+                * if name == "minecraft:salmon" {
+                    mako_physics_v774::grown_factor(name, entity)
+                } else {
+                    1.0
+                },
             ..MobPose::default()
         };
         let vehicle = mako_render::v774::is_vehicle(model).then(|| {
@@ -710,27 +640,74 @@ impl EntitiesV774Client {
             .passive
             .mats
             .get_or_insert_with(|| Box::new([Mat4::IDENTITY; MAX_PARTS]));
-        match &vehicle {
-            Some(vehicle) => mako_render::v774::pose_vehicle(model, vehicle, mats),
-            None => model.pose_parts(&pose, &look, mats),
+        let flight = self.motions.flight(entity.id).filter(|_| is_dragon(model));
+        match (&vehicle, flight) {
+            (Some(vehicle), _) => mako_render::v774::pose_vehicle(model, vehicle, mats),
+            (None, Some(flight)) => {
+                let flight = flight.sample(self.motions.partial());
+                let pose = DragonPose {
+                    position,
+                    flap: flight.flap,
+                    sitting: dragon_sits(entity),
+                    trail: flight.trail,
+                };
+                pose_dragon(&pose, mats);
+            }
+            (None, None) => model.pose_parts(&pose, &look, mats),
         }
         if vehicle.is_some()
             && let Some(opening) = mako_render::v774::hull_opening(model, mats)
         {
             mesh.push_water_mask(opening);
         }
+        // A dying dragon does not turn red (`1.21.11-shots-newmobs/dragon_die`).
+        let hurt = if is_dragon(model) {
+            self.motions
+                .get(entity.id)
+                .is_some_and(|m| m.hurt_time() > 0)
+        } else {
+            motion.hurt
+        };
+        let dying = is_dragon(model) && self.motions.dying(entity.id).is_some();
         let layers = model.layers_of(&look);
-        for layer in layers.as_slice() {
-            let Some(placement) = self.passive.textures.get(layer.path) else {
+        // Only recorded on a wolf (`1.21.11-shots-wolf-armour`).
+        let glints = name == "minecraft:wolf"
+            && entity.equipment.get(&BODY_SLOT).is_some_and(|stack| {
+                !stack.is_empty() && crate::v774_hud::glints(stack, &world.registries)
+            });
+        for (index, layer) in layers.as_slice().iter().enumerate() {
+            // A dying dragon's eyes no longer glow (`1.21.11-shots-dragon2/die_front`).
+            if dying && layer.emissive {
+                continue;
+            }
+            let see_through = body == Body::SeeThrough && index == 0;
+            // Not drawn, but part of the outline: a mooshroom's mushrooms, a snow golem's pumpkin.
+            let bare = body != Body::Shown && !layer.is_worn();
+            if bare && !see_through && !mesh.has_outline() {
+                continue;
+            }
+            let textures = &self.passive.textures;
+            let dissolved = if dying { textures.get(DISSOLVED) } else { None };
+            let Some(placement) = dissolved.or_else(|| textures.get(layer.path)) else {
                 continue;
             };
             model.emit(
                 mats,
                 layer.mask,
                 layer.grow,
-                placement.size,
+                layer.tex_size,
                 &mut self.passive.quads,
             );
+            let eye = scene.camera.eye_offset();
+            if model.two_sided {
+                drop_lower_lip(&mut self.passive.quads, eye);
+            }
+            // A thin part (a fin, a wing, a bristle) is lit as the side that is seen
+            // (`1.21.11-model-moves/a_fish_*`, oracle run 52124889723).
+            PModel::face_eye(&mut self.passive.quads, eye);
+            if glints && layer.is_worn() {
+                mesh.push_armour_glint(&self.passive.quads, super::glint_slot());
+            }
             let shift = [
                 placement.shift[0] as f32 / placement.size[0] as f32,
                 placement.shift[1] as f32 / placement.size[1] as f32,
@@ -743,23 +720,47 @@ impl EntitiesV774Client {
                     }
                 }
             }
-            if layer.emissive {
+            if see_through {
+                let light = if layer.emissive { 1.0 } else { brightness };
+                mesh.push_see_through(&self.passive.quads, placement.slot, placement.size, light);
+            }
+            if bare {
+                mesh.push_outline_only(&self.passive.quads, false, placement.slot, placement.size);
+            } else if layer.emissive {
+                if is_dragon(model) {
+                    keep_dragon_eyes(&mut self.passive.quads);
+                }
                 mesh.push_emissive(&self.passive.quads, placement.slot, placement.size);
             } else {
+                if layer.is_hidden_by_see_through() {
+                    mesh.toggle_worn();
+                }
                 mesh.push_tinted(
                     &self.passive.quads,
                     false,
                     placement.slot,
                     placement.size,
                     brightness,
-                    motion.hurt,
+                    hurt && !layer.is_worn(),
                     layer.tint,
                 );
+                if layer.is_hidden_by_see_through() {
+                    mesh.toggle_worn();
+                }
             }
         }
         let _ = BASE;
+        if holders::has_items(entity) {
+            let part = |part: &str| model.part_index(part).map(|i| mats[i]);
+            let hold = holders::passive_hold(name, part, &pose, &look);
+            if let Some(hold) = hold {
+                mesh.toggle_worn();
+                self.draw_passive_hold(world, entity, name, hold, brightness, mesh);
+                mesh.toggle_worn();
+            }
+        }
         if let Some(vehicle) = &vehicle
-            && let Some(block) = super::vehicles::content(name, entity)
+            && let Some(content) = super::vehicles::content(name, entity)
         {
             let matrix = mako_render::v774::vehicles::content_matrix(vehicle);
             if let Some(left) = self.falling.cart_fuse(entity.id) {
@@ -771,25 +772,37 @@ impl EntitiesV774Client {
                 self.dropped
                     .draw_primed(None, grown, [brightness; 3], white, mesh);
             } else {
-                self.dropped.draw_sprite(&block, matrix, brightness, mesh);
+                self.dropped.draw_content(content, matrix, brightness, mesh);
             }
         }
         // A leaning cart would show its flat shadow in mid-air.
-        if model.shadow > 0.0 && vehicle.as_ref().is_none_or(|v| v.pitch == 0.0) {
-            let radius = if baby {
-                model.shadow * 0.5
-            } else {
-                model.shadow
+        if !entity.is_invisible() && vehicle.as_ref().is_none_or(|v| v.pitch == 0.0) {
+            let short = name.strip_prefix("minecraft:").unwrap_or(name);
+            let radius = match super::shadow_size::recorded(short, baby) {
+                Some(radius) => radius,
+                None if short == "pufferfish" => super::shadow_size::pufferfish(look.puff),
+                None if baby => model.shadow * 0.5,
+                None => model.shadow,
             };
             let shadow = super::Shadow {
                 feet: position.as_dvec3() + scene.camera.render_origin().as_dvec3(),
-                radius,
+                // The size of a salmon leaves its shadow as it is.
+                radius: if super::grows_shadow(name) {
+                    radius * self.attribute_scale(entity)
+                } else {
+                    radius
+                },
                 strength: 1.0,
+                covered: false,
+                moved: glam::DVec3::ZERO,
             };
             super::push_shadow(
                 shadow,
                 scene.camera,
-                scene.water.as_ref(),
+                &super::Ground {
+                    blocks: scene.water.as_ref(),
+                    lost: self.sky_lost,
+                },
                 &mut self.shadow_boxes,
                 mesh,
             );
@@ -811,17 +824,247 @@ fn row_step() -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use mako_assets::Image;
 
+    use super::*;
+    use crate::v774_game::entities::mob_textures::fixed_placement;
+    use crate::v774_game::sheet::Area;
+    use crate::v774_game::sheet_pool::POOL_CELLS;
+
+    const WOODS: [&str; 10] = [
+        "oak", "spruce", "birch", "jungle", "acacia", "cherry", "dark_oak", "pale_oak", "mangrove",
+        "bamboo",
+    ];
+
+    /// Every texture that a mob or vehicle can show, with its size.
+    fn all_textures() -> Vec<(&'static str, [u32; 2])> {
+        let mut looks = vec![Look::default()];
+        let each = |set: &dyn Fn(&mut Look, u8), count: u8| {
+            (0..count)
+                .map(|n| {
+                    let mut look = Look::default();
+                    set(&mut look, n);
+                    look
+                })
+                .collect::<Vec<_>>()
+        };
+        looks.extend(each(&|look, n| look.marking = n, 8));
+        looks.extend(each(&|look, n| look.body_item = n, 32));
+        looks.extend(each(&|look, n| look.puff = n, 3));
+        looks.extend(each(&|look, n| look.wounds = f32::from(n) / 10.0, 11));
+        for n in 0..16 * 32 {
+            let bit = |bit: usize| n >> (bit + 4) & 1 != 0;
+            looks.push(Look {
+                variant: n as u8 & 15,
+                tame: bit(0),
+                angry: bit(1),
+                flag: bit(2),
+                sleeping: bit(3),
+                stung: bit(4),
+                saddled: bit(3),
+                chested: bit(1),
+                ridden: bit(2),
+                collar: if bit(0) { 14 } else { -1 },
+                ..Look::default()
+            });
+        }
+        for marking in 0..8 {
+            for variant in 0..16 {
+                looks.push(Look {
+                    variant,
+                    marking,
+                    ..Look::default()
+                });
+            }
+        }
+        let boats = WOODS.iter().flat_map(|wood| {
+            ["boat", "chest_boat", "raft", "chest_raft"]
+                .map(|kind| format!("minecraft:{wood}_{kind}"))
+        });
+        let carts = ["minecraft:minecart", "minecraft:chest_minecart"].map(String::from);
+        let mut textures = Vec::new();
+        let mut meet = |model: &'static PModel, look: &Look| {
+            for baby in [false, true] {
+                for layer in state_model(model, look, baby).layers_of(look).as_slice() {
+                    textures.push((layer.path, layer.tex_size));
+                }
+            }
+        };
+        for name in boats.chain(carts) {
+            if let Some((model, variant)) = mako_render::v774::vehicle_model(&name) {
+                meet(
+                    model,
+                    &Look {
+                        variant,
+                        ..Look::default()
+                    },
+                );
+            }
+        }
+        for model in mako_render::v774::passive_models::models() {
+            for look in &looks {
+                meet(model, look);
+            }
+        }
+        textures.sort_unstable();
+        textures.dedup_by_key(|(path, _)| *path);
+        textures.retain(|(path, _)| fixed_placement(path).is_none());
+        textures
+    }
+
+    /// All kinds and variants in view at once, in whatever order they come, and then again after others
+    /// have been there.
     #[test]
-    fn the_passive_region_fits_in_the_entity_sheet() {
-        // The region switches itself off when other cells grow into it; that must not happen
-        // silently, or every passive mob disappears.
-        assert!(
-            region_fits(),
-            "region {}..{} past {SHEET_SLOTS}",
-            region_start(),
-            region_start() + REGION_SLOTS
-        );
+    fn every_kind_and_variant_finds_room_at_once() {
+        let textures = all_textures();
+        assert!(textures.len() > 170, "{}", textures.len());
+        let mut pool = SheetPool::new(Area::Pool.start(), POOL_CELLS);
+        let mut state = 7u64;
+        for _ in 0..200 {
+            let mut order: Vec<usize> = (0..textures.len()).collect();
+            for i in (1..order.len()).rev() {
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1);
+                order.swap(i, (state >> 33) as usize % (i + 1));
+            }
+            // A few leave, others come, then all are there.
+            for shown in [
+                &order[..order.len() / 3],
+                &order[order.len() / 2..],
+                &order[..],
+            ] {
+                pool.begin();
+                for &i in shown {
+                    pool.touch(textures[i].0, 0);
+                }
+                for &i in shown {
+                    let (path, size) = textures[i];
+                    let there = pool.touch(path, 0) || pool.insert(path, size, 0).is_some();
+                    assert!(there, "{path} of {} textures", shown.len());
+                }
+            }
+        }
+    }
+
+    fn flat(size: [u32; 2]) -> Vec<u8> {
+        let [width, height] = size;
+        let rgba = vec![200; (width * height * 4) as usize];
+        mako_assets::encode_png(&Image {
+            width,
+            height,
+            rgba,
+        })
+        .unwrap()
+    }
+
+    /// Packs with every texture in one, two, four or eight times the size, everything in view.
+    #[test]
+    fn no_pack_takes_a_mob_its_body() {
+        let all = all_textures();
+        let files: FxHashMap<&str, Vec<u8>> = all
+            .iter()
+            .enumerate()
+            .map(|(i, &(path, size))| {
+                let times = [1, 2, 4, 3, 2, 4, 8][i % 7];
+                (path, flat(size.map(|side| (side * times).min(1024))))
+            })
+            .collect();
+        let mut textures = Textures::default();
+        let mut reads = 0;
+        let mut last = 0;
+        let mut there = vec![false; all.len()];
+        for frame in 0..900 {
+            textures.begin();
+            for (i, &(path, size)) in all.iter().enumerate() {
+                textures.want(path, size, (i * i) as u32);
+            }
+            textures.load(&mut |path| {
+                (reads, last) = (reads + 1, frame);
+                files.get(path).cloned()
+            });
+            for (there, &(path, _)) in there.iter_mut().zip(&all) {
+                let now = textures.get(path).is_some();
+                assert!(now || !*there, "{path} is gone in frame {frame}");
+                *there = now;
+            }
+        }
+        let lost: Vec<_> = all
+            .iter()
+            .zip(&there)
+            .filter(|(_, there)| !**there)
+            .collect();
+        assert!(lost.is_empty(), "{lost:?}");
+        assert!(last < 800, "still reading in frame {last}, {reads} reads");
+        // The nearest are as fine as the pack has them, up to the largest size there is.
+        for (i, &(path, size)) in all.iter().enumerate().take(4) {
+            let times = [1, 2, 4, 3][i];
+            assert_eq!(
+                textures.get(path).unwrap().size,
+                size.map(|side| side * times)
+            );
+        }
+        // Then only a few are left in view, and get finer.
+        for _ in 0..600 {
+            textures.begin();
+            for &(path, size) in all.iter().skip(100).take(7) {
+                textures.want(path, size, 9);
+            }
+            textures.load(&mut |path| files.get(path).cloned());
+        }
+        for (i, &(path, size)) in all.iter().enumerate().skip(100).take(7) {
+            let times = [1, 2, 4, 3, 2, 4, 8][i % 7];
+            let file = size.map(|side| (side * times).min(1024));
+            let shrunk = file[0].max(file[1]).div_ceil(256);
+            assert_eq!(
+                textures.get(path).unwrap().size,
+                file.map(|side| side / shrunk)
+            );
+        }
+    }
+
+    /// The finer copies for the mobs with cells of their own get what room is left, and no more.
+    #[test]
+    fn finer_copies_take_no_mob_its_body() {
+        let all = all_textures();
+        let copies: Vec<String> = (0..150).map(|n| format!("zombie {n}")).collect();
+        let sizes: FxHashMap<&str, [u32; 2]> =
+            all.iter().map(|&(path, size)| (path, size)).collect();
+        let mut textures = Textures::default();
+        let mut last = 0;
+        // Everything is in view, then only the copies are, then all of it again.
+        for frame in 0..2400 {
+            textures.begin();
+            let bodies = !(900..1500).contains(&frame);
+            if bodies {
+                for (i, &(path, size)) in all.iter().enumerate() {
+                    textures.want(path, size, (i * i) as u32);
+                }
+            }
+            for (i, path) in copies.iter().enumerate() {
+                textures.want_copy(path, [64, 64], (i * i) as u32);
+            }
+            textures.load(&mut |path| {
+                last = frame;
+                Some(match sizes.get(path) {
+                    Some(size) => flat(size.map(|side| side * 2)),
+                    None => flat([256, 256]),
+                })
+            });
+            if bodies && (frame == 899 || frame > 1520) {
+                let lost = all.iter().filter(|(path, _)| textures.get(path).is_none());
+                assert_eq!(lost.count(), 0, "frame {frame}");
+            }
+            if frame == 899 || frame == 2399 {
+                assert!(last < frame - 50, "still reading in frame {last}");
+            }
+            if frame == 1499 {
+                let there = copies.iter().filter(|path| textures.copy(path).is_some());
+                // 28 have room in the pack's size, 112 in half of it. The near ones get the first.
+                let there = there.count();
+                assert!((29..=112).contains(&there), "{there}");
+                assert_eq!(textures.copy(&copies[0]).unwrap().scale, [4.0, 4.0]);
+            }
+        }
     }
 }

@@ -1,0 +1,41 @@
+{
+ "name": "a2_mid",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 8.0},
+ "blocks": [{"from": [-20, 3, -6], "to": [20, 3, 36], "state": "minecraft:stone"}],
+ "events": [
+  {"tick": 0, "commands": ["kill @e[type=!minecraft:player]"]},
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:horse -8.50 4.00 11.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:donkey -6.50 4.00 11.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:mule -4.50 4.00 11.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:skeleton_horse -2.50 4.00 11.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:zombie_horse -0.50 4.00 11.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:llama 1.50 4.00 11.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:trader_llama 3.50 4.00 11.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:polar_bear 5.50 4.00 11.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:snow_golem 7.50 4.00 11.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:panda 9.50 4.00 11.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:goat -9.58 4.00 15.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:strider -7.34 4.00 15.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:mooshroom -5.10 4.00 15.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:wandering_trader -2.86 4.00 15.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:copper_golem -0.62 4.00 15.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:pig 1.62 4.00 15.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:cow 3.86 4.00 15.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:sheep 6.10 4.00 15.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:spider 8.34 4.00 15.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}",
+    "summon minecraft:cave_spider 10.58 4.00 15.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f]}"
+   ]
+  },
+  {"tick": 24, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~ ~ ~ ~40 15"]},
+  {"tick": 40, "commands": ["execute as @e[type=!minecraft:player] at @s run tp @s ~ ~ ~ ~-60 -10"]}
+ ],
+ "steps": [{"ticks": 22, "keys": "", "screenshot": "a"}, {"ticks": 34, "keys": "", "screenshot": "b"}],
+ "cleanup": ["kill @e[type=!minecraft:player]"]
+}

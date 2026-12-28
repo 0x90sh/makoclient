@@ -1,6 +1,8 @@
+use std::collections::HashMap;
+
 use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat3, Mat4, Vec3};
-use mako_assets::{BlockAtlas, GUI_ICONS_EXTRA_TOP, Image};
+use mako_assets::{BlockAtlas, GUI_ICONS_EXTRA_TOP, Image, UvRect};
 use mako_world::BlockState;
 use mako_world::blocks::render_tables;
 
@@ -14,7 +16,33 @@ use crate::world_renderer::MAX_TILES;
 
 pub const MAX_PARTICLES: usize = 4096;
 const INSTANCE_SIZE: u64 = std::mem::size_of::<ParticleInstance>() as u64;
-const LAYERS: usize = 4;
+/// How many textures particles are from: the sheet, the block atlas, the items and the footprint.
+pub(crate) const LAYERS: usize = 4;
+/// Of what the pipelines let through; anything fainter is not drawn.
+pub(crate) const PARTICLE_ALPHA_TEST: f32 = 0.004;
+
+/// What the particle pipelines take: a strip of four vertices for each instance.
+pub(crate) const PARTICLE_INSTANCES: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: INSTANCE_SIZE,
+    step_mode: wgpu::VertexStepMode::Instance,
+    attributes: &wgpu::vertex_attr_array![
+        0 => Float32x3,
+        1 => Float32,
+        2 => Float32x4,
+        3 => Unorm8x4,
+        4 => Unorm8x4,
+    ],
+};
+
+/// How a shader pack draws the particles.
+pub(crate) struct PackParticles<'a> {
+    pub pipeline: &'a wgpu::RenderPipeline,
+    /// Where the pipeline has the particles' own bind group.
+    pub group: u32,
+    /// The pack's bind group for each layer, and where the pipeline has it.
+    pub textures: &'a [wgpu::BindGroup],
+    pub textures_group: u32,
+}
 
 pub fn item_icon_uv(icon: [f32; 3]) -> [f32; 4] {
     let (w, h) = (SHEET_WIDTH as f32, SHEET_HEIGHT as f32);
@@ -50,6 +78,22 @@ impl ParticleInstance {
         let turn = (roll / std::f32::consts::TAU).rem_euclid(1.0);
         light[3] = 1 + (turn * 126.0).round() as u8;
         light
+    }
+
+    /// A bright square that lies along `way` and is turned about it by `roll` radians: the third
+    /// byte, 129 to 254, marks it and is the fine part of the turn, the first two are the way.
+    pub fn along(way: [f32; 3], roll: f32) -> [u8; 4] {
+        use std::f32::consts::{PI, TAU};
+        let [x, y, z] = way;
+        let yaw = (x.atan2(z) / TAU).rem_euclid(1.0);
+        let pitch = y.atan2(x.hypot(z)) / PI + 0.5;
+        let turn = (roll / TAU).rem_euclid(1.0) * 126.0;
+        [
+            ((yaw * 256.0).round() as u32 % 256) as u8,
+            (pitch * 254.0).round() as u8,
+            129 + (turn.fract() * 125.0).round() as u8,
+            1 + (turn as u8).min(125),
+        ]
     }
 
     pub fn flat(mut light: [u8; 4]) -> [u8; 4] {
@@ -106,10 +150,16 @@ pub struct BlockTiles {
 
 impl BlockTiles {
     pub fn new(atlas: &BlockAtlas) -> Self {
+        Self::from_tiles(&atlas.tiles)
+    }
+
+    /// From where the atlas has each texture.
+    pub fn from_tiles(tiles: &HashMap<String, UvRect>) -> Self {
         let tables = render_tables();
-        let (first_extra, extras) = crate::block_models::installed().map_or((0, &[][..]), |set| {
-            (set.first_extra_tile(), set.extra_textures())
-        });
+        let (first_extra, extras) = crate::block_models::installed_by_now()
+            .map_or((0, &[][..]), |set| {
+                (set.first_extra_tile(), set.extra_textures())
+            });
         let named = tables.texture_names().iter().enumerate().chain(
             extras
                 .iter()
@@ -119,7 +169,7 @@ impl BlockTiles {
         let total = tables.texture_names().len().max(first_extra + extras.len());
         let mut rects = vec![[0.0; 4]; total.min(MAX_TILES)];
         for (i, name) in named {
-            if let (Some(r), Some(slot)) = (atlas.tiles.get(name), rects.get_mut(i)) {
+            if let (Some(r), Some(slot)) = (tiles.get(name), rects.get_mut(i)) {
                 *slot = [r.u0, r.v0, r.u1, r.v1];
             }
         }
@@ -161,11 +211,12 @@ pub struct ParticleRenderer {
     uniform: wgpu::Buffer,
     instances: [Option<ArenaSlice>; LAYERS],
     groups: [Option<wgpu::BindGroup>; LAYERS],
+    views: [Option<wgpu::TextureView>; LAYERS],
     counts: [u32; LAYERS],
 }
 
 const SHEET: usize = 0;
-const ATLAS: usize = 1;
+pub(crate) const ATLAS: usize = 1;
 const ITEMS: usize = 2;
 const FOOTPRINT: usize = 3;
 
@@ -223,17 +274,7 @@ impl ParticleRenderer {
                         module: &shader,
                         entry_point: Some("vs_main"),
                         compilation_options: Default::default(),
-                        buffers: &[Some(wgpu::VertexBufferLayout {
-                            array_stride: INSTANCE_SIZE,
-                            step_mode: wgpu::VertexStepMode::Instance,
-                            attributes: &wgpu::vertex_attr_array![
-                                0 => Float32x3,
-                                1 => Float32,
-                                2 => Float32x4,
-                                3 => Unorm8x4,
-                                4 => Unorm8x4,
-                            ],
-                        })],
+                        buffers: &[Some(PARTICLE_INSTANCES)],
                     },
                     primitive: wgpu::PrimitiveState {
                         topology: wgpu::PrimitiveTopology::TriangleStrip,
@@ -277,6 +318,7 @@ impl ParticleRenderer {
             uniform: uniforms.buffer().clone(),
             instances: [None, None, None, None],
             groups: [None, None, None, None],
+            views: [None, None, None, None],
             counts: [0; LAYERS],
         }
     }
@@ -306,12 +348,17 @@ impl ParticleRenderer {
         })
     }
 
+    fn set_layer(&mut self, device: &wgpu::Device, layer: usize, view: &wgpu::TextureView) {
+        self.groups[layer] = Some(self.group(device, view));
+        self.views[layer] = Some(view.clone());
+    }
+
     pub fn set_atlas(&mut self, device: &wgpu::Device, atlas_view: &wgpu::TextureView) {
-        self.groups[ATLAS] = Some(self.group(device, atlas_view));
+        self.set_layer(device, ATLAS, atlas_view);
     }
 
     pub fn set_items(&mut self, device: &wgpu::Device, sheet_view: &wgpu::TextureView) {
-        self.groups[ITEMS] = Some(self.group(device, sheet_view));
+        self.set_layer(device, ITEMS, sheet_view);
     }
 
     pub fn set_sheet(&mut self, device: &wgpu::Device, queue: &GatedQueue, image: &Image) -> bool {
@@ -363,7 +410,7 @@ impl ParticleRenderer {
             },
             extent,
         );
-        self.groups[layer] = Some(self.group(device, &texture.create_view(&Default::default())));
+        self.set_layer(device, layer, &texture.create_view(&Default::default()));
         true
     }
 
@@ -408,6 +455,34 @@ impl ParticleRenderer {
             if self.instances[index].is_some() {
                 self.counts[index] = layer.len() as u32;
             }
+        }
+    }
+
+    pub(crate) fn layout(&self) -> &wgpu::BindGroupLayout {
+        &self.layout
+    }
+
+    /// The texture of each layer, where there is one.
+    pub(crate) fn views(&self) -> &[Option<wgpu::TextureView>; LAYERS] {
+        &self.views
+    }
+
+    pub(crate) fn is_active(&self) -> bool {
+        self.counts.iter().any(|count| *count > 0)
+    }
+
+    /// Draws with a pipeline of a shader pack, whose globals have to be bound already.
+    pub(crate) fn draw_pack(&self, pass: &mut wgpu::RenderPass<'_>, look: &PackParticles<'_>) {
+        pass.set_pipeline(look.pipeline);
+        let layers = self.groups.iter().zip(&self.instances).zip(&self.counts);
+        for (((group, instances), &count), textures) in layers.zip(look.textures) {
+            let (Some(group), Some(instances), true) = (group, instances, count > 0) else {
+                continue;
+            };
+            pass.set_bind_group(look.textures_group, textures, &[]);
+            pass.set_bind_group(look.group, group, &[]);
+            pass.set_vertex_buffer(0, instances.slice());
+            pass.draw(0..4, 0..count);
         }
     }
 

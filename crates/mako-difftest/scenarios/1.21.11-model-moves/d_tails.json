@@ -1,0 +1,32 @@
+{
+ "name": "d_tails",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 8.0},
+ "blocks": [{"from": [-20, 3, -6], "to": [20, 3, 36], "state": "minecraft:stone"}],
+ "events": [
+  {"tick": 0, "commands": ["kill @e[type=!minecraft:player]"]},
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:wolf -5.00 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[150f,0f],Tags:[\"w40\"],Owner:[I;1,2,3,4],Health:40f}",
+    "summon minecraft:wolf -3.00 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[150f,0f],Tags:[\"w30\"],Owner:[I;1,2,3,4],Health:30f}",
+    "summon minecraft:wolf -1.00 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[150f,0f],Tags:[\"w20\"],Owner:[I;1,2,3,4],Health:20f}",
+    "summon minecraft:wolf 1.00 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[150f,0f],Tags:[\"w10\"],Owner:[I;1,2,3,4],Health:10f}",
+    "summon minecraft:wolf 3.00 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[150f,0f],Tags:[\"w4\"],Owner:[I;1,2,3,4],Health:4f}",
+    "summon minecraft:wolf 5.00 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[150f,0f],Tags:[\"w0\"],AngerTime:400}",
+    "summon minecraft:fox -2.00 4.00 11.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[150f,40f],Tags:[\"p\"]}",
+    "summon minecraft:fox 0.00 4.00 11.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[150f,-40f],Tags:[\"p\"]}",
+    "summon minecraft:fox 2.00 4.00 11.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[150f,0f],Tags:[\"p\"]}"
+   ]
+  },
+  {"tick": 10, "entity_data": [{"tag": "p", "index": 18, "value": "16"}]},
+  {"tick": 5, "entity_data": [{"tag": "w0", "index": 21, "value": "99999999"}]},
+  {"tick": 40, "entity_data": [{"tag": "p", "index": 18, "value": "64"}]}
+ ],
+ "steps": [{"ticks": 24, "keys": "", "screenshot": "a"}, {"ticks": 40, "keys": "", "screenshot": "b"}],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "entity_state": true
+}

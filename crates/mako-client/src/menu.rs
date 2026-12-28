@@ -1,8 +1,9 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
+use std::hash::{BuildHasher, RandomState};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -18,7 +19,7 @@ use winit::keyboard::KeyCode;
 
 use crate::chat::{self, Span, Translations};
 use crate::chat_view::{draw_tooltip, draw_tooltip_above};
-use crate::coin_pill;
+use crate::coin_toast;
 use crate::coins;
 use crate::favicon;
 use crate::font::{BitmapFont, LINE};
@@ -30,6 +31,7 @@ use crate::net::Target;
 use crate::profile_chip::{self, Profile};
 use crate::scoreboard_ui::ping_icon;
 use crate::text::{draw_spans, spans_width, wrap_spans};
+use crate::version_chip::{self, Choice};
 use crate::widgets::{self, BUTTON_H, FIELD_H, Field, List, Rect, background, dim};
 use crate::world_screen::{Outcome, WorldScreen};
 use mako_inventory::text_edit::Clipboard;
@@ -45,6 +47,8 @@ const ICON_X: f32 = 3.0;
 const TEXT_X: f32 = 38.0;
 const DRAG_START: f32 = 4.0;
 const DEFAULT_ICON: &str = "";
+/// Server pictures decoded in one frame, so a long list opens without a stutter.
+const ICONS_PER_FRAME: usize = 4;
 const UNKNOWN_SERVER: &str = "assets/minecraft/textures/misc/unknown_server.png";
 const GRAY: u32 = 0xa0a0a0;
 const DARK_GRAY: u32 = 0x808080;
@@ -321,6 +325,7 @@ pub enum MenuEvent {
     ImportLater,
     Accounts,
     SwitchAccount(AccountInfo),
+    SwitchVersion(ProtocolVersion),
     AddAccount {
         code: bool,
     },
@@ -367,6 +372,8 @@ pub struct Menu {
     bar_drag: Option<(f32, f32)>,
     icons: Icons,
     icons_dirty: bool,
+    /// The slot of the connected server's picture, kept because the HUD asks for it every frame.
+    connected_icon: Option<Option<u16>>,
     default_icon: Option<u16>,
     import_offer: Option<String>,
     coin_toast: Option<(String, Instant)>,
@@ -379,6 +386,11 @@ pub struct Menu {
     look_inks: Option<((f32, f32), u64, TitleInks)>,
     /// The game version servers are pinged for and joined with.
     version: ProtocolVersion,
+    /// The versions of the switcher; it shows with two or more.
+    versions: Vec<Choice>,
+    versions_open: bool,
+    /// How wide the longest version is in the switcher.
+    version_text_w: f32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -392,31 +404,89 @@ struct Drag {
 
 #[derive(Default)]
 struct Icons {
-    slots: HashMap<String, u16>,
+    /// By the hash of the picture's data URL: the URL itself is up to 64 KB and already kept on the entry.
+    /// `None` is a picture that cannot be read, so it is not decoded again.
+    slots: HashMap<u64, Option<u16>>,
+    hasher: RandomState,
     pending: Vec<(u16, Image)>,
     next: u16,
     picture: Option<Image>,
     picture_tried: bool,
+    loading: Option<Receiver<Option<Image>>>,
+    /// How many more pictures may be decoded in this pass, and whether one had to wait for the next pass.
+    budget: usize,
+    waiting: bool,
 }
 
 impl Icons {
-    fn resolve(&mut self, key: &str) -> Option<u16> {
-        if let Some(&slot) = self.slots.get(key) {
-            return Some(slot);
+    fn begin_pass(&mut self, budget: usize) {
+        // A pass that continues the last one keeps the slots it already filled.
+        if !std::mem::take(&mut self.waiting) && self.full() {
+            self.clear();
         }
+        self.budget = budget;
+    }
+
+    fn resolve(&mut self, key: &str) -> Option<u16> {
+        let hash = self.hasher.hash_one(key);
+        if let Some(&slot) = self.slots.get(&hash) {
+            return slot;
+        }
+        if self.full() {
+            return None;
+        }
+        if self.budget == 0 {
+            self.waiting = true;
+            return None;
+        }
+        self.budget -= 1;
         let image = if key == DEFAULT_ICON {
+            if self.picture_loading() {
+                self.waiting = true;
+                return None;
+            }
             self.picture().cloned()
         } else {
             favicon::decode(key)
-        }?;
-        if self.next >= crate::importer::PEAKSTONE_ICON_BASE {
-            return None;
+        };
+        let slot = image.map(|image| {
+            let slot = self.next;
+            self.next += 1;
+            self.pending.push((slot, image));
+            slot
+        });
+        self.slots.insert(hash, slot);
+        slot
+    }
+
+    /// Reads the default picture from the game jar on its own thread, so opening the list does not wait for it.
+    fn preload_picture(&mut self) {
+        if self.picture_tried {
+            return;
         }
-        let slot = self.next;
-        self.next += 1;
-        self.slots.insert(key.to_string(), slot);
-        self.pending.push((slot, image));
-        Some(slot)
+        let (sender, receiver) = channel();
+        let spawned = std::thread::Builder::new()
+            .name("mako-server-icon".into())
+            .spawn(move || {
+                let _ = sender.send(load_default_icon());
+            });
+        if spawned.is_ok() {
+            self.picture_tried = true;
+            self.loading = Some(receiver);
+        }
+    }
+
+    fn picture_loading(&mut self) -> bool {
+        let Some(loading) = &self.loading else {
+            return false;
+        };
+        match loading.try_recv() {
+            Ok(picture) => self.picture = picture,
+            Err(TryRecvError::Empty) => return true,
+            Err(TryRecvError::Disconnected) => {}
+        }
+        self.loading = None;
+        false
     }
 
     fn picture(&mut self) -> Option<&Image> {
@@ -504,6 +574,8 @@ enum Action {
     AskRemove(usize),
     ConfirmRemove,
     KeepAccount,
+    Versions,
+    PickVersion(usize),
 }
 
 const PING_WORKERS: usize = 4;
@@ -544,10 +616,28 @@ fn ping_entry(entry: &ServerEntry, lang: &Translations, version: ProtocolVersion
         Ok(t) => t,
         Err(_) => return Ping::Failed("Can't resolve hostname".into()),
     };
-    let endpoint =
-        mako_protocol::resolve::resolve(&target.host, target.explicit_port.then_some(target.port));
-    match mako_protocol::status::ping_version(&endpoint.host, endpoint.port, PING_TIMEOUT, version)
-    {
+    let port = target.explicit_port.then_some(target.port);
+    let answer = match version {
+        ProtocolVersion::V1_8_9 => {
+            let endpoint = mako_protocol::resolve::resolve(&target.host, port);
+            mako_protocol::status::ping_version(
+                &endpoint.host,
+                endpoint.port,
+                PING_TIMEOUT,
+                version,
+            )
+        }
+        ProtocolVersion::V1_21_11 => {
+            let address = mako_protocol::v774::address::find(&target.host, port);
+            mako_protocol::v774::server_list::ping(
+                &address.endpoint,
+                &target.host,
+                target.port,
+                PING_TIMEOUT,
+            )
+        }
+    };
+    match answer {
         Ok(status) => {
             let json = serde_json::to_string(&status.description).unwrap_or_default();
             Ping::Online {
@@ -566,6 +656,7 @@ fn ping_entry(entry: &ServerEntry, lang: &Translations, version: ProtocolVersion
 
 impl Menu {
     pub fn new(username: &str) -> Self {
+        mako_protocol::v774::server_list::start_clock();
         let path = config_dir().map(|d| d.join("servers.json"));
         let servers = load_servers(path.as_deref());
         let (sender, results) = channel();
@@ -601,6 +692,9 @@ impl Menu {
             wallpaper: None,
             panorama: false,
             version: ProtocolVersion::V1_8_9,
+            versions: Vec::new(),
+            versions_open: false,
+            version_text_w: 0.0,
             lang: Arc::new(Translations::default()),
             lan: None,
             lan_tried: false,
@@ -609,6 +703,7 @@ impl Menu {
             bar_drag: None,
             icons: Icons::default(),
             icons_dirty: true,
+            connected_icon: None,
             default_icon: None,
             import_offer: None,
             coin_toast: None,
@@ -624,7 +719,7 @@ impl Menu {
     pub fn reload_servers(&mut self) {
         self.servers = load_servers(self.path.as_deref());
         self.sync_slots();
-        self.icons_dirty = true;
+        self.mark_icons_dirty();
         if matches!(self.page, Page::Servers { .. }) {
             let lang = Arc::clone(&self.lang);
             self.refresh(&lang);
@@ -676,6 +771,7 @@ impl Menu {
 
     pub fn set_connected_server(&mut self, address: &str) {
         self.last_server = Some(address.to_string());
+        self.connected_icon = None;
         self.reconnect_allowed = true;
     }
 
@@ -684,15 +780,30 @@ impl Menu {
     }
 
     pub fn connected_icon_slot(&mut self) -> Option<u16> {
+        if let Some(slot) = self.connected_icon {
+            return slot;
+        }
+        let slot = self.find_connected_icon();
+        self.connected_icon = Some(slot);
+        slot
+    }
+
+    fn find_connected_icon(&mut self) -> Option<u16> {
         let address = self.last_server.as_deref()?;
         let target = crate::net::Target::parse(address, "").ok()?;
         let icon = self.servers.iter().find_map(|entry| {
             let saved = crate::net::Target::parse(&entry.address, "").ok()?;
             (saved.host.eq_ignore_ascii_case(&target.host) && saved.port == target.port)
-                .then(|| entry.icon.clone())
+                .then_some(entry.icon.as_deref())
                 .flatten()
         })?;
-        self.icons.resolve(&icon)
+        self.icons.budget = self.icons.budget.max(1);
+        self.icons.resolve(icon)
+    }
+
+    fn mark_icons_dirty(&mut self) {
+        self.icons_dirty = true;
+        self.connected_icon = None;
     }
 
     fn connect_to(&mut self, address: String) -> Option<MenuEvent> {
@@ -710,6 +821,51 @@ impl Menu {
     /// the caller open its own world list for any version but 1.8.9.
     pub fn set_version(&mut self, version: ProtocolVersion) {
         self.version = version;
+        self.versions_open = false;
+    }
+
+    pub fn set_versions(&mut self, versions: Vec<Choice>) {
+        self.versions = versions;
+        self.versions_open = false;
+    }
+
+    fn versions_shown(&self) -> bool {
+        self.versions.len() > 1
+    }
+
+    /// The version switcher, left of the account chip.
+    fn version_chip(&self, w: f32) -> Rect {
+        let top = self.profile_top();
+        let right = if self.accounts_available {
+            profile_chip::rect(w, top, &self.username).x
+        } else {
+            w
+        };
+        version_chip::rect(right - PROFILE_GAP, top, self.version_text_w)
+    }
+
+    /// What a click can reach: only the switcher while its list is open.
+    fn targets(&self, size: (f32, f32)) -> Vec<Item> {
+        let items = self.items(size);
+        if !self.versions_open || self.page != Page::Title || self.notice.is_some() {
+            return items;
+        }
+        let list = version_chip::list(self.version_chip(size.0), self.versions.len());
+        items
+            .into_iter()
+            .filter(|item| item.id == Action::Versions)
+            .chain(
+                self.versions
+                    .iter()
+                    .enumerate()
+                    .map(|(index, choice)| Item {
+                        rect: version_chip::row(list, index),
+                        label: Cow::Borrowed(choice.version.game_version()),
+                        enabled: choice.installed,
+                        id: Action::PickVersion(index),
+                    }),
+            )
+            .collect()
     }
 
     pub fn set_panorama(&mut self, active: bool) {
@@ -804,7 +960,7 @@ impl Menu {
         let mut screen = WorldScreen::new(Saves::new(self.worlds_root.clone()));
         screen.set_cursor(self.cursor.0, self.cursor.1);
         self.icons.clear();
-        self.icons_dirty = true;
+        self.mark_icons_dirty();
         self.worlds = Some(screen);
     }
 
@@ -868,7 +1024,7 @@ impl Menu {
     }
 
     pub fn button_center(&self, size: (f32, f32), label: &str) -> Option<(f32, f32)> {
-        self.items(size)
+        self.targets(size)
             .into_iter()
             .find(|item| item.label == label)
             .map(|item| {
@@ -883,7 +1039,7 @@ impl Menu {
         if let Some(worlds) = &self.worlds {
             return worlds.button_hovered(size);
         }
-        self.items(size)
+        self.targets(size)
             .iter()
             .any(|i| i.enabled && i.rect.contains(self.cursor))
     }
@@ -917,23 +1073,29 @@ impl Menu {
     }
 
     pub fn poll(&mut self, now: Instant) {
-        while let Ok((generation, id, ping)) = self.results.try_recv() {
+        let mut new_icons = false;
+        while let Ok((generation, id, mut ping)) = self.results.try_recv() {
             if generation != self.generation {
                 continue;
             }
             let Some(index) = self.pings.iter().position(|slot| slot.id == id) else {
                 continue;
             };
-            if let Ping::Online { favicon, .. } = &ping
-                && self.servers.get(index).is_some_and(|e| e.icon != *favicon)
-            {
-                if let Some(entry) = self.servers.get_mut(index) {
-                    entry.icon = favicon.clone();
+            if let Ping::Online { favicon, .. } = &mut ping {
+                // The entry keeps the picture, so the ping does not hold a second copy.
+                let favicon = favicon.take();
+                if let Some(entry) = self.servers.get_mut(index)
+                    && entry.icon != favicon
+                {
+                    entry.icon = favicon;
+                    new_icons = true;
                 }
-                self.icons_dirty = true;
-                self.save();
             }
             self.pings[index].ping = ping;
+        }
+        if new_icons {
+            self.mark_icons_dirty();
+            self.save();
         }
         self.poll_lan(now);
         self.drag_autoscroll();
@@ -986,28 +1148,27 @@ impl Menu {
             });
         }
         self.pings.truncate(self.servers.len());
-        self.icons_dirty = true;
+        self.mark_icons_dirty();
     }
 
     pub fn reupload_icons(&mut self) {
         self.icons.clear();
-        self.icons_dirty = true;
+        self.mark_icons_dirty();
         if let Some(worlds) = &mut self.worlds {
             worlds.refresh();
         }
     }
 
     fn refresh_icons(&mut self) {
-        self.icons_dirty = false;
-        if self.icons.full() {
-            self.icons.clear();
-        }
+        self.connected_icon = None;
+        self.icons.begin_pass(ICONS_PER_FRAME);
         for (slot, entry) in self.pings.iter_mut().zip(&self.servers) {
             slot.icon = self
                 .icons
                 .resolve(entry.icon.as_deref().unwrap_or(DEFAULT_ICON));
         }
         self.default_icon = self.icons.resolve(DEFAULT_ICON);
+        self.icons_dirty = self.icons.waiting;
     }
 
     fn lan_games(&self) -> &[lan::Game] {
@@ -1201,6 +1362,14 @@ impl Menu {
                         label: Cow::Owned(format!("Account: {}", self.username)),
                         enabled: true,
                         id: Action::Accounts,
+                    });
+                }
+                if self.versions_shown() {
+                    items.push(Item {
+                        rect: self.version_chip(w),
+                        label: Cow::Owned(format!("Version: {}", self.version)),
+                        enabled: true,
+                        id: Action::Versions,
                     });
                 }
                 if self.import_offer.is_some() {
@@ -1548,7 +1717,7 @@ impl Menu {
     }
 
     fn title_layout(&self, (w, h): (f32, f32)) -> TitleLayout {
-        let top = if self.accounts_available {
+        let top = if self.accounts_available || self.versions_shown() {
             self.profile_top() + profile_chip::HEIGHT + 4.0
         } else {
             self.profile_top()
@@ -1674,6 +1843,7 @@ impl Menu {
         self.drag = None;
         self.bar_drag = None;
         self.scroll = 0.0;
+        self.icons.preload_picture();
         self.refresh(lang);
     }
 
@@ -1695,6 +1865,14 @@ impl Menu {
                 return Some(MenuEvent::Import);
             }
             (Action::DismissNotice, _) => self.notice = None,
+            (Action::Versions, _) => self.versions_open = !self.versions_open,
+            (Action::PickVersion(index), _) => {
+                self.versions_open = false;
+                let choice = self.versions.get(index)?;
+                if choice.installed && choice.version != self.version {
+                    return Some(MenuEvent::SwitchVersion(choice.version));
+                }
+            }
             (Action::Accounts, _) if self.accounts_available => {
                 self.open_accounts();
                 return Some(MenuEvent::Accounts);
@@ -1913,11 +2091,19 @@ impl Menu {
         }
         let cursor = self.cursor;
         if let Some(item) = self
-            .items(size)
+            .targets(size)
             .into_iter()
-            .find(|i| i.enabled && i.rect.contains(cursor))
+            .find(|i| i.rect.contains(cursor))
+            .filter(|i| i.enabled || self.versions_open)
         {
-            return self.act(item.id, lang);
+            return if item.enabled {
+                self.act(item.id, lang)
+            } else {
+                None
+            };
+        }
+        if std::mem::take(&mut self.versions_open) {
+            return None;
         }
         let fields = Self::fields(size, &self.page);
         if let Page::Edit { focus, .. } = &mut self.page
@@ -2053,7 +2239,10 @@ impl Menu {
         match code {
             KeyCode::Escape => {
                 let back = match self.page {
-                    Page::Title => return None,
+                    Page::Title => {
+                        self.versions_open = false;
+                        return None;
+                    }
                     Page::Connecting { .. } | Page::LoadingTerrain { .. } => Action::CancelConnect,
                     _ => Action::Back,
                 };
@@ -2158,6 +2347,15 @@ impl Menu {
         let (w, h) = size;
         let palette = Palette::new(accent);
         let title = self.page == Page::Title;
+        if !title {
+            self.versions_open = false;
+        } else if self.versions_shown() {
+            self.version_text_w = self
+                .versions
+                .iter()
+                .map(|choice| font.width(choice.version.game_version()))
+                .fold(0.0, f32::max);
+        }
         // The renderer draws the panorama behind the UI on these pages.
         let panorama = self.panorama && matches!(self.page, Page::Title | Page::Servers { .. });
         let look = self.look.clone();
@@ -2192,24 +2390,13 @@ impl Menu {
         match &self.page {
             Page::Title => {
                 let layout = self.title_layout(size);
-                if let Some(balance) = coins::balance() {
-                    let text = coins::label(balance);
-                    let right = if self.accounts_available {
-                        profile_chip::rect(w, self.profile_top(), &self.username).x - coin_pill::GAP
-                    } else {
-                        w - coin_pill::GAP
-                    };
-                    let top = self.profile_top();
-                    let pill = coin_pill::rect(right, top, font.width(&text));
-                    coin_pill::draw(ui, font, pill, &text);
-                    if let Some((toast, _)) = &self.coin_toast {
-                        let rect = coin_pill::toast_rect(
-                            pill.x + pill.w,
-                            top + coin_pill::HEIGHT + 4.0,
-                            font.width(toast),
-                        );
-                        coin_pill::draw_toast(ui, font, rect, toast);
-                    }
+                if let Some((toast, _)) = &self.coin_toast {
+                    let rect = coin_toast::rect(
+                        w - coin_toast::MARGIN,
+                        self.profile_top() + profile_chip::HEIGHT + 4.0,
+                        font.width(toast),
+                    );
+                    coin_toast::draw(ui, font, rect, toast);
                 }
                 let alpha = self.wallpaper.map_or(0.0, |(_, alpha)| alpha);
                 if let Some(pool) = look.as_ref().and_then(|look| look.particles.as_deref()) {
@@ -2628,21 +2815,29 @@ impl Menu {
                 rgba(WHITE, 0.42)
             },
         };
+        // Nothing behind the open version list lights up.
+        let cursor = if self.versions_open {
+            (-1.0, -1.0)
+        } else {
+            self.cursor
+        };
         for item in self.items(size) {
-            let hover = item.rect.contains(self.cursor);
+            let hover = item.rect.contains(cursor);
             if title && item.id == Action::Accounts {
-                profile_chip::draw(ui, font, item.rect, &self.profile, self.cursor);
+                profile_chip::draw(ui, font, item.rect, &self.profile, cursor);
+            } else if title && item.id == Action::Versions {
+                version_chip::draw(ui, font, item.rect, self.version, hover);
             } else if title
                 && vanilla
                 && let Some(glyph) = bar_glyph(item.id)
             {
-                widgets::button(ui, font, item.rect, "", true, self.cursor);
+                widgets::button(ui, font, item.rect, "", true, cursor);
                 vanilla_bar_icon(ui, item.rect, glyph, hover);
                 if hover {
                     tip = Some((item.rect, item.label));
                 }
             } else if title && vanilla && main_glyph(item.id).is_some() {
-                widgets::button(ui, font, item.rect, &item.label, item.enabled, self.cursor);
+                widgets::button(ui, font, item.rect, &item.label, item.enabled, cursor);
             } else if title && let Some(glyph) = main_glyph(item.id) {
                 main_button(ui, shape, item.rect, glyph, &item.label, hover);
             } else if title && let Some(glyph) = bar_glyph(item.id) {
@@ -2682,6 +2877,10 @@ impl Menu {
             } else {
                 bar_tooltip(ui, rect, &label);
             }
+        }
+        if self.versions_open {
+            let list = version_chip::list(self.version_chip(w), self.versions.len());
+            version_chip::draw_list(ui, font, list, &self.versions, self.version, self.cursor);
         }
     }
 
@@ -3793,6 +3992,82 @@ mod tests {
             m.key(KeyCode::Enter, None, false, &lang),
             Some(MenuEvent::PlayWorld("New World".into()))
         );
+    }
+
+    fn version_menu(installed: bool) -> Menu {
+        let mut m = menu();
+        m.set_versions(vec![
+            Choice {
+                version: ProtocolVersion::V1_8_9,
+                installed: true,
+            },
+            Choice {
+                version: ProtocolVersion::V1_21_11,
+                installed,
+            },
+        ]);
+        m
+    }
+
+    #[test]
+    fn the_version_switcher_offers_the_other_version() {
+        let size = (427.0, 240.0);
+        let lang = Arc::new(Translations::default());
+        let mut m = version_menu(true);
+        let pick = |m: &mut Menu, label: &str| {
+            let (x, y) = m.button_center(size, label).unwrap();
+            m.set_cursor(x, y);
+            m.click(size, &lang)
+        };
+        assert_eq!(pick(&mut m, "Version: 1.8.9"), None);
+        assert_eq!(
+            pick(&mut m, "1.21.11"),
+            Some(MenuEvent::SwitchVersion(ProtocolVersion::V1_21_11))
+        );
+        assert!(!m.versions_open);
+        m.set_version(ProtocolVersion::V1_21_11);
+        pick(&mut m, "Version: 1.21.11");
+        assert!(m.versions_open);
+        assert_eq!(pick(&mut m, "1.21.11"), None, "already plays");
+        assert!(!m.versions_open);
+    }
+
+    #[test]
+    fn the_open_version_list_keeps_clicks_from_the_screen_behind_it() {
+        let size = (427.0, 240.0);
+        let lang = Arc::new(Translations::default());
+        let mut m = version_menu(false);
+        click_label(&mut m, size, "Version: 1.8.9");
+        let (x, y) = m.button_center(size, "1.21.11").unwrap();
+        m.set_cursor(x, y);
+        assert!(!m.button_hovered(size));
+        assert_eq!(m.click(size, &lang), None, "not installed");
+        assert!(m.versions_open);
+        let quit = m.items(size).swap_remove(7);
+        assert_eq!(quit.id, Action::Quit);
+        m.set_cursor(quit.rect.x + 1.0, quit.rect.y + 1.0);
+        assert_eq!(m.click(size, &lang), None, "only closes the list");
+        assert!(!m.versions_open);
+        assert_eq!(m.click(size, &lang), Some(MenuEvent::Quit));
+        click_label(&mut m, size, "Version: 1.8.9");
+        assert_eq!(m.key(KeyCode::Escape, None, false, &lang), None);
+        assert!(!m.versions_open);
+    }
+
+    #[test]
+    fn the_version_switcher_fits_beside_the_account_and_hides_with_one_version() {
+        assert!(!has_label(&menu(), (427.0, 240.0), "Version: 1.8.9"));
+        for size in [(320.0, 184.0), (427.0, 240.0), (854.0, 480.0)] {
+            let mut m = version_menu(false);
+            m.version_text_w = 32.0;
+            m.set_accounts_available(true);
+            m.set_username("Sixteen_Letters_");
+            let items = m.items(size);
+            let find = |id| items.iter().find(|item| item.id == id).unwrap().rect;
+            let (chip, account) = (find(Action::Versions), find(Action::Accounts));
+            assert!(chip.x > 0.0 && chip.x + chip.w < account.x, "{size:?}");
+            assert!(chip.y + chip.h <= items[0].rect.y, "{size:?}");
+        }
     }
 
     #[test]

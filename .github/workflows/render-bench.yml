@@ -100,6 +100,20 @@ jobs:
             echo
             cat bench.md
           } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Entity mesh bench
+        working-directory: head
+        run: |
+          set -euo pipefail
+          cargo bench -p mako-render --bench crowd | tee ../crowd.txt
+          {
+            echo
+            echo "Entity meshes built on the CPU (\`cargo bench -p mako-render --bench crowd\`, $(nproc) cores):"
+            echo
+            echo '```'
+            cat ../crowd.txt
+            echo '```'
+          } > ../crowd.md
+          cat ../crowd.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -116,6 +130,6 @@ jobs:
             echo
             echo 'mako-bench, radius 12, 1280x720, software Vulkan (lavapipe) on a shared GitHub runner: draw counts are exact, times are not those of a real GPU. `base` is the pull request base, `head` is this pull request.'
             echo
-            cat bench.md
+            cat bench.md crowd.md
           } > comment.md
           gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --edit-last --create-if-none --body-file comment.md

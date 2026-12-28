@@ -1,0 +1,48 @@
+//! The game's jar, opened once with the assets and kept for everything that needs one more
+//! picture or model while playing. Opening it reads the list of its 28,000 files: that takes
+//! longer than a frame, and the list several megabytes.
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use mako_assets::{ResourcePack, VersionJar};
+
+#[derive(Clone)]
+pub struct GameFiles {
+    /// Empty only while a caller has it.
+    jar: Arc<Mutex<Option<VersionJar>>>,
+    packs: Arc<[ResourcePack]>,
+}
+
+impl GameFiles {
+    pub fn new(jar: VersionJar, packs: Vec<ResourcePack>) -> Self {
+        // This also drops the list of names the jar may have made for itself.
+        let jar = jar.with_packs(Vec::new());
+        Self {
+            jar: Arc::new(Mutex::new(Some(jar))),
+            packs: packs.into(),
+        }
+    }
+
+    /// The resource packs of the assets, bottom to top.
+    pub fn packs(&self) -> Arc<[ResourcePack]> {
+        Arc::clone(&self.packs)
+    }
+
+    /// What `work` makes of the jar with the resource packs of the assets on top. It must not ask
+    /// these files again.
+    pub fn packed<T>(&self, work: impl FnOnce(&mut VersionJar) -> Option<T>) -> Option<T> {
+        self.with(self.packs.to_vec(), work)
+    }
+
+    fn with<T>(
+        &self,
+        packs: Vec<ResourcePack>,
+        work: impl FnOnce(&mut VersionJar) -> Option<T>,
+    ) -> Option<T> {
+        let mut held = self.jar.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut jar = held.take()?.with_packs(packs);
+        let made = work(&mut jar);
+        *held = Some(jar);
+        made
+    }
+}

@@ -787,7 +787,11 @@ mod tests {
         crashing.record_session(true);
         let other = arguments(&crashing, None, Start::Multiplayer)?;
         assert!(other.iter().any(|arg| arg == "--safe-mode"));
-        assert!(other.iter().any(|arg| arg == "--prefer-backend"));
+        // A Mac has only Metal, so there is no other one to try.
+        assert_eq!(
+            other.iter().any(|arg| arg == "--prefer-backend"),
+            crate::preferences::GraphicsApi::offered().len() > 1
+        );
         Ok(())
     }
 }

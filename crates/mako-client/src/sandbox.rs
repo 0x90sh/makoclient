@@ -3,13 +3,11 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use mako_integrated_server::{BlockPos, BlockSink, ChunkColumn, ChunkStore, SavedChunk, Terrain};
+use mako_integrated_server::{ChunkColumn, ChunkStore, SavedChunk, Terrain};
 use mako_physics::floor_double;
 use mako_render::MeshQueue;
 use mako_world::light::light_alone;
-use mako_world::{
-    BlockState, Column, ColumnPos, SECTION_VOLUME, SECTIONS_PER_COLUMN, Section, SectionPos, World,
-};
+use mako_world::{BlockState, Column, ColumnPos, SECTION_VOLUME, Section, SectionPos, World};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::chunk_ram::{self, RamStats, RamStore};
@@ -80,7 +78,9 @@ impl Shared {
 pub struct Practice {
     terrain: Terrain,
     spawn: [f64; 3],
-    saved: ChunkStore,
+    saved: Arc<ChunkStore>,
+    /// The saved chunks as they were when the world was opened, for far terrain that is turned on later.
+    opened: Option<Arc<ChunkStore>>,
     center: (i32, i32),
     view: i32,
     full_radius: i32,
@@ -143,11 +143,16 @@ impl Practice {
     }
 
     pub fn saved_mut(&mut self) -> &mut ChunkStore {
-        &mut self.saved
+        Arc::make_mut(&mut self.saved)
+    }
+
+    /// The terrain and the saved chunks the world was opened with, given out once.
+    pub fn take_opened(&mut self) -> Option<(Terrain, Arc<ChunkStore>)> {
+        Some((self.terrain, self.opened.take()?))
     }
 
     pub fn keep_edited(&mut self, cx: i32, cz: i32, chunk: SavedChunk) {
-        self.saved.insert(cx, cz, chunk.clone());
+        self.saved_mut().insert(cx, cz, chunk.clone());
         self.evicted.push((cx, cz, chunk));
     }
 
@@ -279,9 +284,11 @@ pub fn open(
     let ram_cap = chunk_ram::cap_bytes(ram_mib, mako_sysmem::total_memory());
     shared.ram().set_cap(ram_cap);
     spawn_workers(terrain, &shared);
+    let saved = Arc::new(saved);
     let session = Practice {
         terrain,
         spawn,
+        opened: Some(Arc::clone(&saved)),
         saved,
         center: near,
         view: 12,
@@ -641,13 +648,20 @@ fn chunk_of(value: f64) -> i32 {
 }
 
 pub fn column_from_chunk(chunk: &ChunkColumn) -> Column {
-    let mut sink = ColumnSink {
-        blocks: std::array::from_fn(|_| None),
-    };
-    chunk.export_non_air(&mut sink);
     let mut column = Column::empty();
-    for (slot, blocks) in column.sections.iter_mut().zip(sink.blocks) {
-        *slot = blocks.map(Section::from_states);
+    let mut states = [BlockState::AIR; SECTION_VOLUME];
+    for (y, slot) in column.sections.iter_mut().enumerate() {
+        // A section that was filled and emptied again counts as missing.
+        let Some(blocks) = chunk
+            .section(y)
+            .filter(|blocks| blocks.iter().any(|&state| state != BlockState::AIR.0))
+        else {
+            continue;
+        };
+        for (state, block) in states.iter_mut().zip(blocks) {
+            *state = BlockState(*block);
+        }
+        *slot = Some(Section::pack(&states));
     }
     column
 }
@@ -661,25 +675,6 @@ pub fn world_from_arena(arena: &mako_integrated_server::PrewarmedArena) -> World
         world.insert_column(ColumnPos { x: cx, z: cz }, column_from_chunk(&chunk));
     });
     world
-}
-
-struct ColumnSink {
-    blocks: [Option<Box<[BlockState; SECTION_VOLUME]>>; SECTIONS_PER_COLUMN],
-}
-
-impl BlockSink for ColumnSink {
-    fn set_block(&mut self, pos: BlockPos, state: u16) {
-        if !(0..256).contains(&pos.y) {
-            return;
-        }
-        let blocks = self.blocks[(pos.y >> 4) as usize]
-            .get_or_insert_with(|| Box::new([BlockState::AIR; SECTION_VOLUME]));
-        blocks[Section::index(
-            pos.x.rem_euclid(16) as usize,
-            (pos.y & 15) as usize,
-            pos.z.rem_euclid(16) as usize,
-        )] = BlockState(state);
-    }
 }
 
 #[cfg(test)]
@@ -706,6 +701,36 @@ mod tests {
             render_distance: 4,
             kit: KitPreset::PvPStandard,
         }
+    }
+
+    #[test]
+    fn a_column_holds_the_blocks_of_its_chunk_and_no_empty_sections() {
+        let mut chunk = Terrain::new(0).chunk(-3, 5);
+        assert!(chunk.set(-3 * 16 + 2, 250, 5 * 16 + 9, 20 << 4));
+        let column = column_from_chunk(&chunk);
+        for (sy, section) in column.sections.iter().enumerate() {
+            let base = sy as i32 * 16;
+            let mut filled = false;
+            for y in base..base + 16 {
+                for lz in 0..16 {
+                    for lx in 0..16 {
+                        let state = chunk.get(-3 * 16 + lx, y, 5 * 16 + lz);
+                        filled |= state != 0;
+                        assert_eq!(
+                            block_in(&column, lx as usize, y, lz as usize),
+                            BlockState(state)
+                        );
+                    }
+                }
+            }
+            assert_eq!(section.is_some(), filled, "section {sy}");
+        }
+        assert!(
+            column_from_chunk(&ChunkColumn::air(0, 0))
+                .sections
+                .iter()
+                .all(Option::is_none)
+        );
     }
 
     #[test]
@@ -1041,10 +1066,27 @@ mod tests {
     }
 
     #[test]
+    fn the_chunks_the_world_was_opened_with_are_given_out_once_and_without_later_edits() {
+        let stored = |state| SavedChunk {
+            sections: vec![(4, Box::new([state; SECTION_VOLUME]))],
+        };
+        let mut saved = ChunkStore::default();
+        saved.insert(9, 9, stored(16));
+        let (mut session, _, _) = open(Terrain::new(0), saved, None);
+        session.keep_edited(9, 9, stored(32));
+        session.saved_mut().insert(8, 8, stored(32));
+        let (_, opened) = session.take_opened().unwrap();
+        assert_eq!(opened.get(9, 9), Some(&stored(16)));
+        assert_eq!(opened.len(), 1);
+        assert_eq!(session.saved.get(9, 9), Some(&stored(32)));
+        assert!(session.take_opened().is_none());
+    }
+
+    #[test]
     fn an_edited_column_comes_back_from_ram() {
         let (mut session, mut world, spawn, at) = edit_walk_away(0);
         let pos = (at[0].div_euclid(16), at[2].div_euclid(16));
-        assert!(session.saved.remove(pos.0, pos.1));
+        assert!(session.saved_mut().remove(pos.0, pos.1));
         let before = session.ram_stats();
         settle(&mut session, &mut world, spawn[0], spawn[2]);
         assert_eq!(world.block(at[0], at[1], at[2]), BlockState::new(20, 0));
@@ -1552,6 +1594,103 @@ mod tests {
                     .collect::<Vec<_>>()
                     .join(", ")
             );
+        }
+    }
+
+    /// Terrain drawn and terrain shown from the kept picture give the same pixels, with culling on
+    /// either side and at a lower render scale. New light shows at once.
+    #[test]
+    #[ignore = "draws with the graphics driver, run with --ignored"]
+    fn kept_terrain_looks_like_drawn_terrain() {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: mako_render::backend_candidates()[0],
+            flags: mako_render::instance_flags(),
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let mut renderer = pollster::block_on(mako_render::Renderer::offscreen(
+            &instance,
+            (854, 480),
+            &mako_render::checker_atlas(),
+        ))
+        .expect("offscreen renderer");
+        renderer.always_keep_terrain();
+        renderer.world_mut().set_render_distance(Some(6));
+        let mut queue = MeshQueue::default();
+        let (mut session, mut world, spawn) = open(Terrain::new(0), ChunkStore::default(), None);
+        session.set_view(6);
+        let eye = glam::Vec3::new(spawn[0] as f32, spawn[1] as f32 + 8.0, spawn[2] as f32);
+        let mut camera = mako_render::Camera::new(eye, 0.3, -0.25);
+        let initial: Vec<_> = world
+            .columns()
+            .flat_map(|(pos, _)| {
+                (0..16).map(move |y| mako_world::SectionPos {
+                    x: pos.x,
+                    y,
+                    z: pos.z,
+                })
+            })
+            .collect();
+        queue.push(&initial);
+        let mut relit = Vec::new();
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_secs(60)
+            && !(session.settled() && queue.is_empty())
+        {
+            session.grow(spawn[0], spawn[2]);
+            session.deliver(|(cx, cz, column)| {
+                world.insert_lit_column(ColumnPos { x: cx, z: cz }, column, &mut relit);
+                queue.push(&relit);
+                relit.clear();
+            });
+            queue.pump(&world, renderer.world_mut(), eye, Duration::from_millis(5));
+            renderer.render(&camera);
+        }
+        renderer.world_mut().set_gamma(0.0);
+        let calm = || std::thread::sleep(Duration::from_millis(260));
+        for (gpu_culling, scale) in [(false, 100), (true, 100), (true, 70), (false, 70)] {
+            let case = format!("culling on the GPU {gpu_culling}, scale {scale}");
+            renderer.world_mut().set_gpu_culling(gpu_culling);
+            renderer.set_render_scale(scale);
+            for _ in 0..4 {
+                camera.yaw += 0.1;
+                renderer.render(&camera);
+            }
+            // A picture can take longer than the view has to stand still, so it moves right before.
+            camera.yaw += 0.1;
+            let before = renderer.kept_terrain();
+            let drawn = renderer.capture(&camera).expect("a picture");
+            assert_eq!(renderer.kept_terrain(), before, "{case}: drawn");
+            calm();
+            // The hidden sections may take a few frames to be known.
+            for _ in 0..50 {
+                if renderer.kept_terrain().0 > before.0 {
+                    break;
+                }
+                renderer.render(&camera);
+            }
+            let kept = renderer.kept_terrain();
+            assert_eq!(kept.0, before.0 + 1, "{case}: kept");
+            let shown = renderer.capture(&camera).expect("a picture");
+            assert_eq!(
+                renderer.kept_terrain(),
+                (kept.0, kept.1 + 1),
+                "{case}: shown"
+            );
+            let differ = |a: &mako_assets::Image, b: &mako_assets::Image| {
+                a.rgba.iter().zip(&b.rgba).filter(|(a, b)| a != b).count()
+            };
+            assert_eq!(differ(&drawn, &shown), 0, "{case}: shown");
+
+            // The light changes while nobody moves.
+            renderer.world_mut().set_gamma(0.8);
+            let bright = renderer.capture(&camera).expect("a picture");
+            assert!(
+                differ(&shown, &bright) > drawn.rgba.len() / 10,
+                "{case}: new light"
+            );
+            renderer.world_mut().set_gamma(0.0);
+            let back = renderer.capture(&camera).expect("a picture");
+            assert_eq!(differ(&drawn, &back), 0, "{case}: old light");
         }
     }
 

@@ -4,15 +4,15 @@ use mako_world::{BlockState, Column, ColumnPos, FixedPos, ItemStack};
 
 use crate::chunk::{self, MAX_COLUMN_DATA};
 use crate::codec::{
-    MAX_STRING_CHARS, Position, read_bool, read_byte_array, read_f32, read_f64, read_i8, read_i16,
-    read_i32, read_i64, read_position, read_remaining, read_string, read_u8, read_u16, read_uuid,
-    read_var_int, write_bool, write_byte_array, write_f32, write_f64, write_i8, write_i16,
-    write_i32, write_i64, write_position, write_string, write_u8, write_u16, write_uuid,
-    write_var_int,
+    MAX_STRING_CHARS, Position, read_bool, read_byte_array, read_byte_slice, read_f32, read_f64,
+    read_i8, read_i16, read_i32, read_i64, read_position, read_remaining, read_string, read_u8,
+    read_u16, read_uuid, read_var_int, write_bool, write_byte_array, write_f32, write_f64,
+    write_i8, write_i16, write_i32, write_i64, write_position, write_string, write_u8, write_u16,
+    write_uuid, write_var_int,
 };
 use crate::error::{Error, Result};
 use crate::frame::MAX_DECOMPRESSED_LEN;
-use crate::packet::Packet;
+use crate::packet::{Packet, expect_end, packet_body};
 use crate::slot::{read_slot, write_slot};
 
 pub const MAX_BULK_COLUMNS: usize = 1024;
@@ -451,7 +451,30 @@ pub struct ChunkData {
     pub data: Vec<u8>,
 }
 
-impl ChunkData {
+/// A [`ChunkData`] packet that borrows its block data from the received packet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChunkDataView<'a> {
+    pub x: i32,
+    pub z: i32,
+    pub ground_up: bool,
+    pub mask: u16,
+    pub data: &'a [u8],
+}
+
+impl<'a> ChunkDataView<'a> {
+    pub fn decode(payload: &'a [u8]) -> Result<Self> {
+        let mut r = packet_body(payload, ChunkData::ID)?;
+        let view = Self {
+            x: read_i32(&mut r)?,
+            z: read_i32(&mut r)?,
+            ground_up: read_bool(&mut r)?,
+            mask: read_u16(&mut r)?,
+            data: read_byte_slice(&mut r, MAX_COLUMN_DATA)?,
+        };
+        expect_end(r)?;
+        Ok(view)
+    }
+
     pub fn pos(&self) -> ColumnPos {
         ColumnPos {
             x: self.x,
@@ -464,7 +487,7 @@ impl ChunkData {
     }
 
     pub fn column(&self, sky_light: bool) -> Result<Column> {
-        chunk::decode_column(&self.data, self.mask, self.ground_up, sky_light)
+        chunk::decode_column(self.data, self.mask, self.ground_up, sky_light)
     }
 
     /// The column to apply, tolerating a packet whose data is shorter than its mask says (some
@@ -479,6 +502,34 @@ impl ChunkData {
             Err(crate::error::Error::ChunkDataLength { .. }) => Ok(None),
             Err(error) => Err(error),
         }
+    }
+}
+
+impl ChunkData {
+    pub fn view(&self) -> ChunkDataView<'_> {
+        ChunkDataView {
+            x: self.x,
+            z: self.z,
+            ground_up: self.ground_up,
+            mask: self.mask,
+            data: &self.data,
+        }
+    }
+
+    pub fn pos(&self) -> ColumnPos {
+        self.view().pos()
+    }
+
+    pub fn is_unload(&self) -> bool {
+        self.view().is_unload()
+    }
+
+    pub fn column(&self, sky_light: bool) -> Result<Column> {
+        self.view().column(sky_light)
+    }
+
+    pub fn column_or_empty(&self, sky_light: bool) -> Result<Option<Column>> {
+        self.view().column_or_empty(sky_light)
     }
 
     pub fn from_column(pos: ColumnPos, column: &Column, ground_up: bool, sky_light: bool) -> Self {
@@ -645,24 +696,89 @@ pub struct MapChunkBulk {
     pub data: Vec<u8>,
 }
 
-impl MapChunkBulk {
-    pub fn columns(&self) -> Result<Vec<(ColumnPos, Column)>> {
-        let mut cursor = &self.data[..];
-        let mut columns = Vec::with_capacity(self.metas.len());
+/// A [`MapChunkBulk`] packet that borrows its block data from the received packet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MapChunkBulkView<'a> {
+    pub sky_light: bool,
+    pub metas: Vec<BulkColumnMeta>,
+    pub data: &'a [u8],
+}
+
+impl<'a> MapChunkBulkView<'a> {
+    pub fn decode(payload: &'a [u8]) -> Result<Self> {
+        let mut r = packet_body(payload, MapChunkBulk::ID)?;
+        let (sky_light, metas) = read_bulk_header(&mut r)?;
+        if r.len() > MAX_DECOMPRESSED_LEN {
+            return Err(Error::ArrayTooLong {
+                len: r.len(),
+                max: MAX_DECOMPRESSED_LEN,
+            });
+        }
+        Ok(Self {
+            sky_light,
+            metas,
+            data: r,
+        })
+    }
+
+    /// Decodes the columns one by one. The size of the whole packet is checked first, so a broken
+    /// packet is an error before any of its columns is handed out.
+    pub fn columns(&self) -> Result<impl Iterator<Item = Result<(ColumnPos, Column)>>> {
+        let mut left = self.data.len();
         for meta in &self.metas {
-            let column = chunk::decode_column_from(&mut cursor, meta.mask, true, self.sky_light)?;
-            columns.push((
-                ColumnPos {
-                    x: meta.x,
-                    z: meta.z,
-                },
-                column,
-            ));
+            let expected = chunk::column_data_len(meta.mask, true, self.sky_light);
+            left = left.checked_sub(expected).ok_or(Error::ChunkDataLength {
+                expected,
+                actual: left,
+            })?;
         }
-        if !cursor.is_empty() {
-            return Err(Error::TrailingBytes(cursor.len()));
+        if left > 0 {
+            return Err(Error::TrailingBytes(left));
         }
-        Ok(columns)
+        let mut cursor = self.data;
+        Ok(self.metas.iter().map(move |meta| {
+            let pos = ColumnPos {
+                x: meta.x,
+                z: meta.z,
+            };
+            chunk::decode_column_from(&mut cursor, meta.mask, true, self.sky_light)
+                .map(|column| (pos, column))
+        }))
+    }
+}
+
+fn read_bulk_header<R: Read>(r: &mut R) -> Result<(bool, Vec<BulkColumnMeta>)> {
+    let sky_light = read_bool(r)?;
+    let count = read_var_int(r)?;
+    let count = usize::try_from(count).map_err(|_| Error::NegativeLength(i64::from(count)))?;
+    if count > MAX_BULK_COLUMNS {
+        return Err(Error::TooManyEntries {
+            len: count,
+            max: MAX_BULK_COLUMNS,
+        });
+    }
+    let mut metas = Vec::with_capacity(count.min(64));
+    for _ in 0..count {
+        metas.push(BulkColumnMeta {
+            x: read_i32(r)?,
+            z: read_i32(r)?,
+            mask: read_u16(r)?,
+        });
+    }
+    Ok((sky_light, metas))
+}
+
+impl MapChunkBulk {
+    pub fn view(&self) -> MapChunkBulkView<'_> {
+        MapChunkBulkView {
+            sky_light: self.sky_light,
+            metas: self.metas.clone(),
+            data: &self.data,
+        }
+    }
+
+    pub fn columns(&self) -> Result<Vec<(ColumnPos, Column)>> {
+        self.view().columns()?.collect()
     }
 
     pub fn from_columns(sky_light: bool, columns: &[(ColumnPos, Column)]) -> Result<Self> {
@@ -713,23 +829,7 @@ impl Packet for MapChunkBulk {
     }
 
     fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-        let sky_light = read_bool(r)?;
-        let count = read_var_int(r)?;
-        let count = usize::try_from(count).map_err(|_| Error::NegativeLength(i64::from(count)))?;
-        if count > MAX_BULK_COLUMNS {
-            return Err(Error::TooManyEntries {
-                len: count,
-                max: MAX_BULK_COLUMNS,
-            });
-        }
-        let mut metas = Vec::with_capacity(count.min(64));
-        for _ in 0..count {
-            metas.push(BulkColumnMeta {
-                x: read_i32(r)?,
-                z: read_i32(r)?,
-                mask: read_u16(r)?,
-            });
-        }
+        let (sky_light, metas) = read_bulk_header(r)?;
         let data = read_remaining(r, MAX_DECOMPRESSED_LEN)?;
         Ok(Self {
             sky_light,

@@ -1,6 +1,3 @@
-use std::io::Read;
-
-use super::configuration::whole_body;
 use super::hud::{check_len, read_opt_nbt, read_opt_plus_one, write_opt_nbt, write_opt_plus_one};
 use super::nbt::{Nbt, read_network_nbt, write_network_nbt};
 use super::play::{BlockPos, GlobalPos};
@@ -8,10 +5,11 @@ use super::slot::{
     PaintingVariantData, RegistryHolder, ResolvableProfile, Slot, read_list, read_opt, write_list,
     write_opt,
 };
+use super::wire::{read_string, read_var_int, read_var_long};
 use crate::codec::{
-    MAX_STRING_CHARS, read_bool, read_f32, read_f64, read_i8, read_i32, read_i64, read_string,
-    read_u8, read_uuid, read_var_int, read_var_long, write_bool, write_f32, write_f64, write_i8,
-    write_i32, write_i64, write_string, write_u8, write_uuid, write_var_int, write_var_long,
+    MAX_STRING_CHARS, read_bool, read_f32, read_f64, read_i8, read_i32, read_i64, read_u8,
+    read_uuid, write_bool, write_f32, write_f64, write_i8, write_i32, write_i64, write_string,
+    write_u8, write_uuid, write_var_int, write_var_long,
 };
 use crate::error::{Error, Result};
 use crate::packet::Packet;
@@ -519,29 +517,27 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let entity_id = read_var_int(s)?;
-                let mut entries = Vec::new();
-                loop {
-                    let index = read_u8(s)?;
-                    if index == METADATA_END {
-                        break;
-                    }
-                    if entries.len() >= MAX_METADATA_ENTRIES {
-                        return Err(Error::TooManyEntries {
-                            len: entries.len() + 1,
-                            max: MAX_METADATA_ENTRIES,
-                        });
-                    }
-                    entries.push(EntityDataEntry {
-                        index,
-                        value: EntityDataValue::read(s)?,
+        slice_body!(|s| {
+            let entity_id = read_var_int(s)?;
+            let mut entries = Vec::new();
+            loop {
+                let index = read_u8(s)?;
+                if index == METADATA_END {
+                    break;
+                }
+                if entries.len() >= MAX_METADATA_ENTRIES {
+                    return Err(Error::TooManyEntries {
+                        len: entries.len() + 1,
+                        max: MAX_METADATA_ENTRIES,
                     });
                 }
-                Ok(Self { entity_id, entries })
-            })
-        }
+                entries.push(EntityDataEntry {
+                    index,
+                    value: EntityDataValue::read(s)?,
+                });
+            }
+            Ok(Self { entity_id, entries })
+        });
     }
 }
 

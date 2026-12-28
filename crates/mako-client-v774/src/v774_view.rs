@@ -3,6 +3,7 @@
 //! it would sit in. Nothing here changes what the player does or sends: the view only moves where
 //! the picture is taken from.
 
+use mako_physics_v774::collision::FluidState;
 use mako_physics_v774::{Aabb, CollisionWorld, WorldCollider, raycast_block_in, view_vector};
 
 /// How far the third-person camera sits from the eye in the open.
@@ -296,12 +297,21 @@ pub fn clipped_distance(
 /// Whether a point (the third-person camera) is in water: the block holds water and the point is
 /// below its surface.
 pub fn point_in_water(world: &impl CollisionWorld, at: [f64; 3]) -> bool {
+    point_in(at, |x, y, z| world.fluid_state(x, y, z))
+}
+
+/// The same for lava.
+pub fn point_in_lava(world: &impl CollisionWorld, at: [f64; 3]) -> bool {
+    point_in(at, |x, y, z| world.lava_state(x, y, z))
+}
+
+fn point_in(at: [f64; 3], fluid_at: impl Fn(i32, i32, i32) -> FluidState) -> bool {
     let [x, y, z] = at.map(|v| v.floor() as i32);
-    let fluid = world.fluid_state(x, y, z);
+    let fluid = fluid_at(x, y, z);
     if fluid.amount == 0 {
         return false;
     }
-    let height = if world.fluid_state(x, y + 1, z).amount == 0 {
+    let height = if fluid_at(x, y + 1, z).amount == 0 {
         f64::from(fluid.own_height())
     } else {
         1.0

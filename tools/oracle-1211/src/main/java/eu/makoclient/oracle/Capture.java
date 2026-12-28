@@ -235,6 +235,10 @@ public final class Capture {
 		if (packet.type().flow() != PacketFlow.CLIENTBOUND) {
 			return;
 		}
+		if (packet instanceof net.minecraft.network.protocol.BundlePacket<?> bundle) {
+			bundle.subPackets().forEach(Capture::received);
+			return;
+		}
 		traffic("clientbound", packet);
 	}
 
@@ -263,6 +267,7 @@ public final class Capture {
 		try {
 			String wire = wire(packet);
 			if (wire.length() / 2 > MAX_WIRE && !kind.endsWith("update_tags") && !kind.endsWith("update_advancements")
+					&& !kind.equals("minecraft:commands")
 					&& !kind.endsWith("recipe_book_add")) {
 				p.put("size", wire.length() / 2);
 			} else {

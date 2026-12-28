@@ -1,0 +1,166 @@
+{
+ "name": "st_ages",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 15.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -12
+   ],
+   "to": [
+    12,
+    3,
+    16
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    4
+   ],
+   "to": [
+    -4,
+    4,
+    4
+   ],
+   "state": "minecraft:copper_golem_statue[facing=north]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    4
+   ],
+   "to": [
+    -2,
+    4,
+    4
+   ],
+   "state": "minecraft:exposed_copper_golem_statue[facing=north]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    4
+   ],
+   "to": [
+    0,
+    4,
+    4
+   ],
+   "state": "minecraft:weathered_copper_golem_statue[facing=north]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    4
+   ],
+   "to": [
+    2,
+    4,
+    4
+   ],
+   "state": "minecraft:oxidized_copper_golem_statue[facing=north]"
+  },
+  {
+   "from": [
+    4,
+    4,
+    4
+   ],
+   "to": [
+    4,
+    4,
+    4
+   ],
+   "state": "minecraft:waxed_oxidized_copper_golem_statue[facing=north]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -3
+   ],
+   "to": [
+    -4,
+    4,
+    -3
+   ],
+   "state": "minecraft:copper_golem_statue[facing=south,copper_golem_pose=star]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    -3
+   ],
+   "to": [
+    -2,
+    4,
+    -3
+   ],
+   "state": "minecraft:copper_golem_statue[facing=south,copper_golem_pose=star]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 170,
+   "commands": [
+    "time set 18000",
+    "setblock 0 4 3 torch"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 150,
+   "keys": "",
+   "f1": true,
+   "screenshot": "front",
+   "yaw": 0.0,
+   "pitch": 15.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 180.0,
+   "screenshot": "back",
+   "pitch": 15.0
+  },
+  {
+   "ticks": 100,
+   "keys": "",
+   "yaw": 0.0,
+   "screenshot": "night",
+   "pitch": 15.0
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "f1": true,
+   "pitch": 5.0,
+   "screenshot": "outline",
+   "yaw": 0.0
+  }
+ ]
+}

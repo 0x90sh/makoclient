@@ -1,8 +1,10 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use mako_physics_v774::dig::{self, DigBlock, DigState};
-use mako_physics_v774::{Direction, placement_supported, snow_layer_target_override};
+use mako_physics_v774::{Direction, Spot};
 
 use super::drops;
 use super::items::{BLOCK_PICKUP_DELAY, ItemDrop, Rng, THROWN_PICKUP_DELAY};
@@ -52,8 +54,12 @@ use mako_world_v774::{
 };
 use thiserror::Error;
 
-use super::chests::{BlockKey, CHEST_SLOTS, ChestStore, MENU_CHEST, storage_title};
+use super::chests::{
+    CHEST_SLOTS, ChestStore, MENU_CHEST, MENU_DOUBLE_CHEST, Storage, stores_items,
+};
 use super::crafting::{Crafting, MODE_PICKUP, MODE_QUICK_MOVE};
+use super::doubled;
+use super::item_data;
 use super::mob_sounds::{GENERIC_BURN as SOUND_BURN, GENERIC_EXTINGUISH as SOUND_EXTINGUISH};
 use super::placement;
 use super::recipes::{RecipeBook, UnlockEvent};
@@ -72,8 +78,8 @@ const CORE_PACK_NAMESPACE: &str = "minecraft";
 const CORE_PACK_ID: &str = "core";
 const GAME_VERSION: &str = "1.21.11";
 const PREVIOUS_GAME_MODE_NONE: u8 = 255;
-const ABILITIES_CREATIVE: i8 = 0x0d;
-const ABILITIES_SURVIVAL: i8 = 0;
+/// The entity event of a death (run 52141176816).
+const EVENT_DEATH: i8 = 3;
 const GAME_EVENT_WAIT_FOR_CHUNKS: u8 = 13;
 const MAX_COORDINATE: f64 = 3.0e7;
 const ACTION_START_DESTROY: i32 = 0;
@@ -86,7 +92,12 @@ const ACTION_DROP_STACK: i32 = 3;
 const ACTION_DROP_ITEM: i32 = 4;
 const ACTION_PERFORM_RESPAWN: i32 = 0;
 mod held;
+#[cfg(test)]
+mod sign_tests;
+mod signs;
 
+/// The sneak key in Player Input (minecraft.wiki/w/Java_Edition_protocol).
+const INPUT_SNEAK: u8 = 0x20;
 const HOTBAR_MENU_FIRST: usize = 36;
 const MAIN_HAND: i32 = 0;
 const EYE_HEIGHT: f64 = 1.62;
@@ -154,16 +165,52 @@ pub enum SessionError {
     Closed,
 }
 
+/// How far around a player the server sends the world and lets it live, in chunks. The player's
+/// Render Distance and Simulation Distance change it while the server runs.
+#[derive(Debug)]
+pub struct Distances {
+    view: AtomicI32,
+    simulation: AtomicI32,
+}
+
+impl Distances {
+    pub fn new(view: i32, simulation: i32) -> Self {
+        Self {
+            view: AtomicI32::new(view),
+            simulation: AtomicI32::new(simulation),
+        }
+    }
+
+    pub fn set(&self, view: i32, simulation: i32) {
+        self.view.store(view, Ordering::Relaxed);
+        self.simulation.store(simulation, Ordering::Relaxed);
+    }
+}
+
+/// Chunks up to this far are sent the moment they are wanted, those beyond over the next ticks.
+const AT_ONCE: i32 = 8;
+/// How much of a tick the chunks beyond may take, and how many they are at most.
+const STREAM_TIME: Duration = Duration::from_millis(10);
+const STREAM_CHUNKS: usize = 64;
+
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
     pub brand: String,
     pub dimension: Dimension,
     pub view_distance: i32,
+    /// Takes the place of `view_distance` where the player sets the distances.
+    pub distances: Option<Arc<Distances>>,
     pub place_state: u32,
     pub item_blocks: HashMap<i32, u32>,
     pub motd: String,
     pub max_players: u32,
     pub game_mode: GameMode,
+    /// Who dies here can only look on.
+    pub hardcore: bool,
+    /// The world allows commands.
+    pub commands: bool,
+    /// Singleplayer: whoever plays goes on as the one player of the world.
+    pub one_player: bool,
     pub fall_reset_states: Arc<[u32]>,
     pub items: Arc<ItemRegistry>,
     pub blocks: Arc<BlockRegistry>,
@@ -180,11 +227,15 @@ impl Default for ServerConfig {
             brand: "mako".into(),
             dimension: Dimension::OVERWORLD,
             view_distance: 8,
+            distances: None,
             place_state: 1,
             item_blocks: HashMap::new(),
             motd: "Mako Client".into(),
             max_players: 8,
             game_mode: GameMode::Creative,
+            hardcore: false,
+            commands: false,
+            one_player: false,
             fall_reset_states: Arc::from([]),
             items: Arc::new(ItemRegistry::empty()),
             blocks: Arc::new(BlockRegistry::empty()),
@@ -192,6 +243,19 @@ impl Default for ServerConfig {
             chests: Arc::new(Mutex::new(ChestStore::new())),
             maps: Arc::default(),
         }
+    }
+}
+
+impl ServerConfig {
+    fn view(&self) -> i32 {
+        let live = self.distances.as_ref();
+        live.map_or(self.view_distance, |d| d.view.load(Ordering::Relaxed))
+    }
+
+    /// How far things live around a player.
+    pub fn simulation(&self) -> i32 {
+        let live = self.distances.as_ref();
+        live.map_or(self.view_distance, |d| d.simulation.load(Ordering::Relaxed))
     }
 }
 
@@ -223,6 +287,10 @@ impl Phase {
 #[cfg(test)]
 pub(super) mod bed_tests;
 mod beds;
+mod mode;
+mod orders;
+
+pub use mode::PlayerMode;
 
 pub use beds::SleepConditions;
 
@@ -232,10 +300,14 @@ pub struct Output {
     pub broadcast: Vec<Vec<u8>>,
     /// Items the player's actions put into the world.
     pub drops: Vec<ItemDrop>,
-    /// A `/difficulty` the player ran; the server applies it.
+    /// What the player typed after a slash; the server runs it.
+    pub command: Option<String>,
+    /// A difficulty the player chose in the options; the server applies it.
     pub difficulty: Option<super::mobs::Difficulty>,
     /// A bed the player used; the server knows the time and the monsters.
     pub bed: Option<BlockPos>,
+    /// A block the player broke; others may have its window open.
+    pub broken: Option<BlockPos>,
     /// Something hurt a sleeping player, who has to get up.
     pub woken: bool,
 }
@@ -280,6 +352,11 @@ pub struct Session {
     attacker: Option<(&'static str, u64)>,
     score: i32,
     sleep: Option<beds::Sleep>,
+    /// The world's game mode, or the one a command or a hardcore death gave the player.
+    mode: PlayerMode,
+    previous_mode: Option<PlayerMode>,
+    /// Whose player file this is, when it is not the one of the account.
+    file: Option<u128>,
     bed_spawn: Option<[i32; 3]>,
     phase: Phase,
     uuid: u128,
@@ -290,9 +367,11 @@ pub struct Session {
     position: [f64; 3],
     yaw: f32,
     pitch: f32,
+    sneaking: bool,
     on_ground: bool,
     center: (i32, i32),
     radius: i32,
+    simulation: i32,
     loaded: HashSet<(i32, i32)>,
     next_teleport: i32,
     inventory: InventoryState,
@@ -306,8 +385,10 @@ pub struct Session {
     had_save: bool,
     /// Hash of the item ids in the inventory, to notice a change.
     inventory_signature: u64,
-    chest: Option<(i32, BlockKey)>,
+    chest: Option<(i32, Storage)>,
     last_chest_id: i32,
+    /// The sign whose editor the player has open.
+    sign: Option<BlockPos>,
     vitals: Vitals,
     sprinting: bool,
     xp_total: i32,
@@ -334,9 +415,10 @@ impl Session {
     /// The message of the death screen (the language file resolves the keys). A mob that hurt
     /// the player in the last five seconds is named even when something else kills.
     fn death_message(&self, cause: i32, fall: f64) -> Nbt {
-        use super::mobs::{DAMAGE_EXPLOSION, DAMAGE_MOB_ATTACK, DAMAGE_MOB_PROJECTILE};
-        let text = |value: &str| Nbt::Compound(vec![("text".into(), Nbt::String(value.into()))]);
-        let victim = text(&self.name);
+        use super::mobs::{
+            DAMAGE_EXPLOSION, DAMAGE_LIGHTNING, DAMAGE_MOB_ATTACK, DAMAGE_MOB_PROJECTILE,
+        };
+        let victim = self.chat_name();
         let killer = self
             .attacker
             .filter(|&(_, at)| self.ticks.saturating_sub(at) <= KILL_CREDIT_TICKS)
@@ -366,6 +448,7 @@ impl Session {
                 ("death.attack.explosion.player".to_string(), true)
             }
             DAMAGE_EXPLOSION => ("death.attack.explosion".to_string(), false),
+            DAMAGE_LIGHTNING => ("death.attack.lightningBolt".to_string(), false),
             _ => {
                 let key = match hazard {
                     Some(Hazard::Fall) if fall > LONG_FALL => "death.fell.accident.generic",
@@ -378,6 +461,7 @@ impl Session {
                     Some(Hazard::Cactus) => "death.attack.cactus",
                     Some(Hazard::InWall) => "death.attack.inWall",
                     Some(Hazard::Void) => "death.attack.outOfWorld",
+                    None if cause == super::mobs::DAMAGE_GENERIC_KILL => "death.attack.genericKill",
                     None => "death.attack.generic",
                 };
                 (key.to_string(), false)
@@ -401,6 +485,10 @@ impl Session {
 
     fn send_death(&mut self, cause: i32, fall: f64, out: &mut Output) -> Result<(), SessionError> {
         let message = self.death_message(cause, fall);
+        out.send_all(&mako_protocol::v774::entities::clientbound::EntityEvent {
+            entity_id: self.entity_id,
+            status: EVENT_DEATH,
+        })?;
         out.send(&mako_protocol::v774::hud::clientbound::PlayerCombatKill {
             player_id: self.entity_id,
             message: message.clone(),
@@ -472,6 +560,7 @@ impl Session {
     }
 
     pub fn new(config: ServerConfig) -> Self {
+        let mode = PlayerMode::from(config.game_mode);
         Self {
             crafting: Crafting::new(config.maps.clone()),
             config,
@@ -479,6 +568,9 @@ impl Session {
             attacker: None,
             score: 0,
             sleep: None,
+            mode,
+            previous_mode: None,
+            file: None,
             bed_spawn: None,
             phase: Phase::Handshake,
             uuid: 0,
@@ -489,9 +581,11 @@ impl Session {
             position: [0.0; 3],
             yaw: 0.0,
             pitch: 0.0,
+            sneaking: false,
             on_ground: false,
             center: (0, 0),
             radius: 0,
+            simulation: 0,
             loaded: HashSet::new(),
             next_teleport: 1,
             inventory: InventoryState::default(),
@@ -502,6 +596,7 @@ impl Session {
             inventory_signature: 0,
             chest: None,
             last_chest_id: 0,
+            sign: None,
             vitals: Vitals::new(),
             sprinting: false,
             xp_total: 0,
@@ -579,9 +674,24 @@ impl Session {
 
     /// Whether this player can be hurt: survival and alive.
     pub fn vulnerable(&self) -> bool {
-        self.phase == Phase::Play
-            && self.config.game_mode == GameMode::Survival
-            && !self.vitals.dead
+        self.phase == Phase::Play && self.mode.mortal() && !self.vitals.dead
+    }
+
+    /// Whose player file this player goes on with.
+    pub fn file(&self) -> u128 {
+        self.file.unwrap_or(self.uuid)
+    }
+
+    pub fn set_file(&mut self, player: u128) {
+        self.file = Some(player);
+    }
+
+    pub fn is_spectator(&self) -> bool {
+        self.mode == PlayerMode::Spectator
+    }
+
+    pub fn mode(&self) -> PlayerMode {
+        self.mode
     }
 
     /// The name of the item in the main hand.
@@ -664,73 +774,6 @@ impl Session {
         ));
     }
 
-    /// Runs a typed command (without the slash). Only `difficulty <level>` exists.
-    fn run_command(&mut self, text: &str, out: &mut Output) -> Result<(), SessionError> {
-        let mut words = text.split_whitespace();
-        let content = match (words.next(), words.next(), words.next()) {
-            (Some("difficulty"), Some(level), None)
-                if let Some(difficulty) = super::mobs::Difficulty::from_name(level) =>
-            {
-                out.difficulty = Some(difficulty);
-                Nbt::Compound(vec![
-                    (
-                        "translate".into(),
-                        Nbt::String("commands.difficulty.success".into()),
-                    ),
-                    (
-                        "with".into(),
-                        Nbt::List(vec![Nbt::Compound(vec![(
-                            "translate".into(),
-                            Nbt::String(format!("options.difficulty.{}", difficulty.name())),
-                        )])]),
-                    ),
-                ])
-            }
-            _ => Nbt::Compound(vec![
-                (
-                    "translate".into(),
-                    Nbt::String("command.unknown.command".into()),
-                ),
-                ("color".into(), Nbt::String("red".into())),
-            ]),
-        };
-        out.send(&play_cb::SystemChat {
-            content,
-            action_bar: false,
-        })
-    }
-
-    /// The command tree the client completes against: `difficulty` and its four levels.
-    fn command_tree() -> play_cb::Commands {
-        use mako_protocol::v774::play::{
-            COMMAND_NODE_LITERAL, COMMAND_NODE_ROOT, CommandNode, CommandProperties,
-        };
-        let node = |kind, executable, children: Vec<i32>, name: Option<&str>| CommandNode {
-            kind,
-            executable,
-            restricted: false,
-            children,
-            redirect: None,
-            name: name.map(str::to_string),
-            parser: None,
-            properties: CommandProperties::None,
-            suggestion: None,
-        };
-        let mut nodes = vec![
-            node(COMMAND_NODE_ROOT, false, vec![1], None),
-            node(
-                COMMAND_NODE_LITERAL,
-                false,
-                vec![2, 3, 4, 5],
-                Some("difficulty"),
-            ),
-        ];
-        for level in ["peaceful", "easy", "normal", "hard"] {
-            nodes.push(node(COMMAND_NODE_LITERAL, true, Vec::new(), Some(level)));
-        }
-        play_cb::Commands { nodes, root: 0 }
-    }
-
     /// Armour points and toughness of what the player wears (menu slots 5 to 8).
     pub fn armour(&self) -> (f32, f32) {
         let mut total = (0.0, 0.0);
@@ -782,7 +825,7 @@ impl Session {
         if self.phase == Phase::Play {
             self.check_recipe_unlocks(out)?;
         }
-        if self.phase != Phase::Play || self.config.game_mode != GameMode::Survival {
+        if self.phase != Phase::Play || !self.mode.mortal() {
             return Ok(());
         }
         let change = self.vitals.tick(self.difficulty);
@@ -1049,8 +1092,10 @@ impl Session {
             dimension_type: 0,
             dimension: registries::OVERWORLD.into(),
             hashed_seed: 0,
-            game_mode: self.config.game_mode.id() as i8,
-            previous_game_mode: PREVIOUS_GAME_MODE_NONE,
+            game_mode: self.mode.id() as i8,
+            previous_game_mode: self
+                .previous_mode
+                .map_or(PREVIOUS_GAME_MODE_NONE, PlayerMode::id),
             debug: false,
             flat,
             death: None,
@@ -1060,25 +1105,31 @@ impl Session {
     }
 
     fn restore(&mut self, save: &SaveTarget) {
-        let Some(data) = save.load_player(self.uuid) else {
+        let Some(data) = save.load_player(self.file()) else {
+            self.vitals.dead = self.config.hardcore && save.meta.over;
+            if self.vitals.dead {
+                self.vitals.health = 0.0;
+            }
             return;
         };
         self.had_save = true;
+        let saved = data.mode.and_then(|id| PlayerMode::from_id(i32::from(id)));
+        if data.spectator && self.config.hardcore {
+            self.mode = PlayerMode::Spectator;
+        } else if let Some(mode) = saved {
+            self.mode = mode;
+        }
         self.saved_recipes = data.recipes.clone();
         if let Some(position) = &data.position {
             self.position = [position.x, position.y, position.z];
             self.yaw = position.yaw;
             self.pitch = position.pitch;
         }
-        if self.config.game_mode == GameMode::Survival
-            && let Some(vitals) = &data.vitals
-        {
+        if let Some(vitals) = &data.vitals {
             self.vitals = Vitals::from_saved(vitals, data.dead);
         }
-        if self.config.game_mode == GameMode::Survival {
-            self.xp_total = data.experience.clamp(0, MAX_EXPERIENCE);
-            self.score = data.score.max(0);
-        }
+        self.xp_total = data.experience.clamp(0, MAX_EXPERIENCE);
+        self.score = data.score.max(0);
         self.bed_spawn = data.bed;
         for slot in &data.inventory {
             let Ok(slot_index) = i32::try_from(slot.slot) else {
@@ -1087,18 +1138,9 @@ impl Session {
             let Some(menu) = player_inventory_slot_to_menu_index(slot_index) else {
                 continue;
             };
-            let Some(item) = save.items.index(&slot.stack.item) else {
-                continue;
-            };
-            let Ok(count) = i32::try_from(slot.stack.count) else {
-                continue;
-            };
-            self.inventory.player_slots[menu] = Slot {
-                count,
-                item_id: i32::from(item),
-                added: Vec::new(),
-                removed: Vec::new(),
-            };
+            if let Some(stack) = item_data::from_saved(&slot.stack, &save.items) {
+                self.inventory.player_slots[menu] = stack;
+            }
         }
         self.inventory.set_held_slot(data.selected as i32);
     }
@@ -1144,8 +1186,11 @@ impl Session {
         save: Option<&SaveTarget>,
         out: &mut Output,
     ) -> Result<(), SessionError> {
-        let client = i32::from(self.client_view_distance).max(2);
-        self.radius = self.config.view_distance.clamp(2, 32).min(client);
+        self.radius = self.wanted_radius();
+        self.simulation = match &self.config.distances {
+            Some(_) => self.config.simulation().clamp(2, 32),
+            None => self.radius,
+        };
         self.position = world.spawn_point();
         if let Some(save) = save {
             self.restore(save);
@@ -1157,11 +1202,11 @@ impl Session {
         );
         out.send(&play_cb::Login {
             entity_id: self.entity_id,
-            hardcore: false,
+            hardcore: self.config.hardcore,
             world_names: vec![registries::OVERWORLD.into()],
             max_players: 20,
             view_distance: self.radius,
-            simulation_distance: self.radius,
+            simulation_distance: self.simulation,
             reduced_debug_info: false,
             respawn_screen: true,
             limited_crafting: false,
@@ -1322,20 +1367,22 @@ impl Session {
         out: &mut Output,
     ) -> Result<(), SessionError> {
         let spawn = world.spawn_point();
-        out.send(&Self::command_tree())?;
+        out.send(&super::commands::tree(self.config.commands))?;
+        // Permission level 4 or 0, as the real server tells it (`1.21.11-own-commands`).
+        out.send(&EntityEvent {
+            entity_id: self.entity_id,
+            status: if self.config.commands { 28 } else { 24 },
+        })?;
         out.send(&mako_protocol::v774::hud::clientbound::ChangeDifficulty {
             difficulty: i32::from(self.difficulty),
             locked: false,
         })?;
         out.send(&play_cb::PlayerAbilities {
-            flags: match self.config.game_mode {
-                GameMode::Creative => ABILITIES_CREATIVE,
-                GameMode::Survival => ABILITIES_SURVIVAL,
-            },
+            flags: self.mode.abilities(false),
             flying_speed: 0.05,
             walking_speed: 0.1,
         })?;
-        if self.config.game_mode == GameMode::Survival {
+        if self.mode.mortal() {
             self.send_health(out)?;
             if self.score > 0 {
                 self.send_data(DATA_SCORE, EntityDataValue::Int(self.score), out)?;
@@ -1464,6 +1511,10 @@ impl Session {
         out: &mut Output,
     ) -> Result<(), SessionError> {
         self.vitals.respawn();
+        if self.config.hardcore {
+            self.previous_mode = Some(self.mode);
+            self.mode = PlayerMode::Spectator;
+        }
         self.frozen = 0;
         self.xp_total = 0;
         self.score = 0;
@@ -1496,6 +1547,64 @@ impl Session {
         })
     }
 
+    /// The distance the player set, or the server's, no more than the client asked for at login.
+    fn wanted_radius(&self) -> i32 {
+        let view = self.config.view().clamp(2, 32);
+        if self.config.distances.is_some() {
+            return view;
+        }
+        view.min(i32::from(self.client_view_distance).max(2))
+    }
+
+    /// Follows the player's distances and sends some of the chunks that are still missing.
+    pub fn follow_distances(
+        &mut self,
+        world: &mut ServerWorld,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        if self.phase != Phase::Play || self.config.distances.is_none() {
+            return Ok(());
+        }
+        let radius = self.wanted_radius();
+        if radius != self.radius {
+            self.radius = radius;
+            out.send(&play_cb::SetChunkCacheRadius {
+                view_distance: radius,
+            })?;
+            self.stream_chunks(world, out)?;
+        }
+        let simulation = self.config.simulation().clamp(2, 32);
+        if simulation != self.simulation {
+            self.simulation = simulation;
+            out.send(&play_cb::SetSimulationDistance {
+                distance: simulation,
+            })?;
+        }
+        let side = 2 * self.radius as usize + 1;
+        if self.loaded.len() >= side * side {
+            return Ok(());
+        }
+        let (cx, cz) = self.center;
+        let r = self.radius;
+        let mut missing: Vec<(i32, i32)> = (cx - r..=cx + r)
+            .flat_map(|x| (cz - r..=cz + r).map(move |z| (x, z)))
+            .filter(|chunk| !self.loaded.contains(chunk))
+            .collect();
+        missing.sort_by_key(|&(x, z)| (x - cx).pow(2) + (z - cz).pow(2));
+        let begun = Instant::now();
+        let mut size = 0;
+        out.send(&play_cb::ChunkBatchStart)?;
+        for (x, z) in missing.into_iter().take(STREAM_CHUNKS) {
+            out.send(&world.chunk_packet(x, z))?;
+            self.loaded.insert((x, z));
+            size += 1;
+            if begun.elapsed() >= STREAM_TIME {
+                break;
+            }
+        }
+        out.send(&play_cb::ChunkBatchFinished { size })
+    }
+
     fn stream_chunks(
         &mut self,
         world: &mut ServerWorld,
@@ -1525,6 +1634,7 @@ impl Session {
         let fresh: Vec<(i32, i32)> = wanted
             .into_iter()
             .filter(|c| !self.loaded.contains(c))
+            .filter(|&(x, z)| (x - cx).abs().max((z - cz).abs()) <= AT_ONCE)
             .collect();
         if fresh.is_empty() {
             return Ok(());
@@ -1587,7 +1697,7 @@ impl Session {
         if self.vitals.dead {
             return Ok(());
         }
-        if self.config.game_mode == GameMode::Survival {
+        if self.mode.mortal() {
             if let Some(from) = self.last_move {
                 let resets_fall = self.resetting_block(world, position);
                 let scale = self.landing_scale(world, position);
@@ -1626,6 +1736,19 @@ impl Session {
         world: &mut ServerWorld,
         out: &mut Output,
     ) -> Result<(), SessionError> {
+        // Who looks on touches nothing.
+        if self.is_spectator()
+            && matches!(
+                id,
+                PlayerAction::ID
+                    | ContainerClick::ID
+                    | play_sb::PlaceRecipe::ID
+                    | play_sb::SignUpdate::ID
+                    | UseItemOn::ID
+            )
+        {
+            return Ok(());
+        }
         match id {
             play_sb::MovePlayerPos::ID => {
                 let m = play_sb::MovePlayerPos::decode(payload)?;
@@ -1661,14 +1784,25 @@ impl Session {
                 out.difficulty = super::mobs::Difficulty::from_index(packet.difficulty);
                 Ok(())
             }
+            play_sb::ChangeGameMode::ID => {
+                let wanted = play_sb::ChangeGameMode::decode(payload)?.mode;
+                if self.config.commands
+                    && let Some(mode) = PlayerMode::from_id(wanted)
+                {
+                    out.command = Some(format!("gamemode {}", mode.name()));
+                }
+                Ok(())
+            }
             play_sb::ChatCommand::ID => {
                 let command = play_sb::ChatCommand::decode(payload)?;
-                self.run_command(&command.command, out)
+                out.command = Some(command.command);
+                Ok(())
             }
             mako_protocol::v774::hud::serverbound::ChatCommandSigned::ID => {
                 let command =
                     mako_protocol::v774::hud::serverbound::ChatCommandSigned::decode(payload)?;
-                self.run_command(&command.command, out)
+                out.command = Some(command.command);
+                Ok(())
             }
             play_sb::ClientCommand::ID => {
                 let command = play_sb::ClientCommand::decode(payload)?;
@@ -1686,7 +1820,7 @@ impl Session {
             }
             SetCreativeModeSlot::ID => {
                 let set = SetCreativeModeSlot::decode(payload)?;
-                if self.config.game_mode != GameMode::Creative {
+                if self.mode != PlayerMode::Creative {
                     return Ok(());
                 }
                 if let Some(menu) = usize::try_from(set.slot)
@@ -1697,6 +1831,11 @@ impl Session {
                     self.inventory.bump_state_id();
                     self.send_slot_update(menu, out)?;
                 }
+                Ok(())
+            }
+            play_sb::PlayerInput::ID => {
+                let input = play_sb::PlayerInput::decode(payload)?;
+                self.sneaking = input.inputs & INPUT_SNEAK != 0;
                 Ok(())
             }
             play_sb::SetHeldSlot::ID => {
@@ -1746,6 +1885,10 @@ impl Session {
                 }
                 self.place_block(&action, world, out)
             }
+            play_sb::SignUpdate::ID => {
+                let update = play_sb::SignUpdate::decode(payload)?;
+                self.write_sign(&update, world, out)
+            }
             PlayerCommand::ID => {
                 let command = PlayerCommand::decode(payload)?;
                 match command.action {
@@ -1765,6 +1908,12 @@ impl Session {
             play_sb::ChunkBatchReceived::ID => {
                 play_sb::ChunkBatchReceived::decode(payload)?;
                 Ok(())
+            }
+            mako_protocol::v774::hud::serverbound::PingRequest::ID => {
+                let ping = mako_protocol::v774::hud::serverbound::PingRequest::decode(payload)?;
+                out.send(&mako_protocol::v774::hud::clientbound::PongResponse {
+                    payload: ping.payload,
+                })
             }
             play_sb::KeepAlive::ID => {
                 play_sb::KeepAlive::decode(payload)?;
@@ -1919,11 +2068,55 @@ impl Session {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Opens the chest at `key` as a 9x3 menu whose lower rows mirror the
-    /// player's storage.
+    fn stored(&self, storage: Storage) -> Vec<Slot> {
+        let chests = self.chests();
+        storage.keys().flat_map(|key| chests.slots(key)).collect()
+    }
+
+    /// The storage whose window the player has open; a spectator does not lift the lid.
+    pub(super) fn open_storage(&self) -> Option<Storage> {
+        let (_, storage) = self.chest?;
+        (!self.is_spectator()).then_some(storage)
+    }
+
+    /// A use click on a chest or barrel. Under a full block a chest does not open.
+    fn use_storage(
+        &mut self,
+        pos: BlockPos,
+        state: u32,
+        world: &mut ServerWorld,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        let blocks = self.config.blocks.clone();
+        let name = blocks.short_name(state).unwrap_or_default();
+        let partner = doubled::partner(&blocks, world, pos, state);
+        let covered = |at: BlockPos| {
+            let above = world.block(at.x, at.y + 1, at.z);
+            above.is_some_and(|above| doubled::keeps_shut(&blocks, above))
+        };
+        if doubled::is_chest(name) && std::iter::once(pos).chain(partner).any(covered) {
+            return Ok(());
+        }
+        let key = |at: BlockPos| (at.x, at.y, at.z);
+        let storage = match partner.map(key) {
+            // The right half comes first.
+            Some(partner) if blocks.property(state, "type") == Some("left") => Storage {
+                first: partner,
+                second: Some(key(pos)),
+            },
+            second => Storage {
+                first: key(pos),
+                second,
+            },
+        };
+        self.open_chest(storage, storage.title(name), out)
+    }
+
+    /// Opens a chest as a menu of three rows, or six for a double one, whose lower rows mirror
+    /// the player's storage.
     fn open_chest(
         &mut self,
-        key: BlockKey,
+        storage: Storage,
         title: &str,
         out: &mut Output,
     ) -> Result<(), SessionError> {
@@ -1932,27 +2125,33 @@ impl Session {
         self.close_chest(out);
         self.last_chest_id = self.last_chest_id % 100 + 1;
         let id = self.last_chest_id;
-        self.chest = Some((id, key));
+        self.chest = Some((id, storage));
+        let kind = if storage.second.is_some() {
+            MENU_DOUBLE_CHEST
+        } else {
+            MENU_CHEST
+        };
+        let title = Nbt::Compound(vec![("translate".into(), Nbt::String(title.into()))]);
         self.inventory.open_container = Some(OpenContainer {
             id,
-            kind: MENU_CHEST,
-            title: Nbt::String(title.into()),
+            kind,
+            title: title.clone(),
             state_id: 0,
             slots: Vec::new(),
             properties: Default::default(),
         });
         out.send(&OpenScreen {
             container_id: id,
-            kind: MENU_CHEST,
-            title: Nbt::String(title.into()),
+            kind,
+            title,
         })?;
-        self.send_chest(key, out)
+        self.send_chest(storage, out)
     }
 
     /// Reloads the chest rows (another player may have changed them) and
     /// sends the whole menu.
-    fn send_chest(&mut self, key: BlockKey, out: &mut Output) -> Result<(), SessionError> {
-        let stored = self.chests().slots(key);
+    fn send_chest(&mut self, storage: Storage, out: &mut Output) -> Result<(), SessionError> {
+        let stored = self.stored(storage);
         let Some(open) = &mut self.inventory.open_container else {
             return Ok(());
         };
@@ -1971,10 +2170,10 @@ impl Session {
     fn click_chest(
         &mut self,
         click: &ContainerClick,
-        key: BlockKey,
+        storage: Storage,
         out: &mut Output,
     ) -> Result<(), SessionError> {
-        let stored = self.chests().slots(key);
+        let stored = self.stored(storage);
         let Some(open) = &mut self.inventory.open_container else {
             return Ok(());
         };
@@ -2009,11 +2208,13 @@ impl Session {
                 }
             }
             if let Some(open) = &self.inventory.open_container {
-                let rows = open.slots[..CHEST_SLOTS].to_vec();
-                self.chests().set(key, &rows);
+                let mut chests = self.chests();
+                for (key, rows) in storage.keys().zip(open.slots.chunks(CHEST_SLOTS)) {
+                    chests.set(key, rows);
+                }
             }
         }
-        self.send_chest(key, out)
+        self.send_chest(storage, out)
     }
 
     /// Leaves the chest menu; the carried stack goes back to the inventory.
@@ -2065,6 +2266,13 @@ impl Session {
                 block_state: state as i32,
             })?;
             out.send_all(&world.light_update(pos.x >> 4, pos.z >> 4))?;
+            for (at, single) in doubled::left_alone(&self.config.blocks, world, pos) {
+                world.set_block(at.x, at.y, at.z, single);
+                out.send_all(&play_cb::BlockUpdate {
+                    location: at,
+                    block_state: single as i32,
+                })?;
+            }
         }
         Ok(())
     }
@@ -2100,11 +2308,12 @@ impl Session {
                     data: state as i32,
                     global: false,
                 })?;
+                out.broken = Some(pos);
                 let stored = self.chests().take((pos.x, pos.y, pos.z));
                 for stack in stored {
                     self.drop_at(stack, pos, out);
                 }
-                if self.config.game_mode == GameMode::Survival {
+                if self.mode.mortal() {
                     self.vitals.broke_block();
                     if self.harvests(state) {
                         self.drop_block_items(state, pos, out);
@@ -2126,11 +2335,11 @@ impl Session {
         let ack = AcknowledgeBlockChange {
             sequence: action.sequence,
         };
-        match (self.config.game_mode, action.status) {
-            (GameMode::Creative, ACTION_START_DESTROY) => {
+        match (self.mode, action.status) {
+            (PlayerMode::Creative, ACTION_START_DESTROY) => {
                 self.break_block(pos, action.sequence, world, out)
             }
-            (GameMode::Survival, ACTION_START_DESTROY) => {
+            (PlayerMode::Survival, ACTION_START_DESTROY) => {
                 if self.dig_speed(pos, world) >= 1.0 {
                     self.digging = None;
                     return self.break_block(pos, action.sequence, world, out);
@@ -2138,7 +2347,7 @@ impl Session {
                 self.digging = Some((pos, self.ticks));
                 out.send(&ack)
             }
-            (GameMode::Survival, ACTION_STOP_DESTROY) => match self.digging.take() {
+            (PlayerMode::Survival, ACTION_STOP_DESTROY) => match self.digging.take() {
                 Some((started, since))
                     if started == pos
                         && (self.ticks - since) as f32 * self.dig_speed(pos, world)
@@ -2151,7 +2360,7 @@ impl Session {
                     out.send(&ack)
                 }
             },
-            (GameMode::Survival, ACTION_ABORT_DESTROY) => {
+            (PlayerMode::Survival, ACTION_ABORT_DESTROY) => {
                 if self.digging.is_some_and(|(started, _)| started == pos) {
                     self.digging = None;
                 }
@@ -2271,7 +2480,7 @@ impl Session {
 
     /// Puts a stack into the world in front of the player, thrown along the
     /// look direction.
-    fn throw(&mut self, stack: Slot, out: &mut Output) {
+    pub(super) fn throw(&mut self, stack: Slot, out: &mut Output) {
         let (yaw, pitch) = (self.yaw.to_radians(), self.pitch.to_radians());
         let (sin_yaw, cos_yaw) = (f64::from(yaw.sin()), f64::from(yaw.cos()));
         let (sin_pitch, cos_pitch) = (f64::from(pitch.sin()), f64::from(pitch.cos()));
@@ -2365,7 +2574,7 @@ impl Session {
 
     /// Whether the player can pick up items from the ground.
     pub fn can_collect(&self) -> bool {
-        self.phase == Phase::Play && !self.vitals.dead
+        self.phase == Phase::Play && !self.vitals.dead && !self.is_spectator()
     }
 
     /// Picks up as much of `stack` as fits and reports the changed slots.
@@ -2383,10 +2592,7 @@ impl Session {
 
     fn held_state(&self, hand: i32) -> Option<u32> {
         if self.config.item_blocks.is_empty() {
-            return match self.config.game_mode {
-                GameMode::Creative => Some(self.config.place_state),
-                GameMode::Survival => None,
-            };
+            return (self.mode == PlayerMode::Creative).then_some(self.config.place_state);
         }
         if hand != MAIN_HAND {
             return None;
@@ -2398,26 +2604,6 @@ impl Session {
         self.config.item_blocks.get(&held.item_id).copied()
     }
 
-    fn snow_layers(&self, state: u32) -> Option<u8> {
-        if self.config.blocks.short_name(state) != Some("snow") {
-            return None;
-        }
-        self.config.blocks.property(state, "layers")?.parse().ok()
-    }
-
-    fn stacked_snow_state(&self, clicked: Option<u32>, placed: u32) -> Option<u32> {
-        if self.config.blocks.short_name(placed) != Some("snow") {
-            return None;
-        }
-        let layers = self.snow_layers(clicked?)?;
-        if !(1..=7).contains(&layers) {
-            return None;
-        }
-        self.config
-            .blocks
-            .state_by_name(&format!("minecraft:snow[layers={}]", layers + 1))
-    }
-
     fn place_block(
         &mut self,
         action: &UseItemOn,
@@ -2425,14 +2611,17 @@ impl Session {
         out: &mut Output,
     ) -> Result<(), SessionError> {
         let clicked = world.block(action.location.x, action.location.y, action.location.z);
-        let storage = clicked
-            .and_then(|state| self.config.blocks.short_name(state))
-            .and_then(storage_title);
-        if let Some(title) = storage
+        // With sneak, the click is one of the item in the hand, if there is one.
+        let of_the_item = self.sneaking && self.held_ids() != [0, 0];
+        let storage = clicked.filter(|&state| {
+            let name = self.config.blocks.short_name(state);
+            name.is_some_and(stores_items)
+        });
+        if let Some(state) = storage
+            && !of_the_item
             && self.within_reach(action.location)
         {
-            let pos = action.location;
-            self.open_chest((pos.x, pos.y, pos.z), title, out)?;
+            self.use_storage(action.location, state, world, out)?;
             return out.send(&AcknowledgeBlockChange {
                 sequence: action.sequence,
             });
@@ -2442,6 +2631,20 @@ impl Session {
         {
             self.close_chest(out);
             self.open_crafting_table(out)?;
+            return out.send(&AcknowledgeBlockChange {
+                sequence: action.sequence,
+            });
+        }
+        let sign = clicked.filter(|&state| {
+            let name = self.config.blocks.short_name(state);
+            name.is_some_and(signs::is_sign)
+        });
+        if let Some(state) = sign
+            && action.hand == MAIN_HAND
+            && !(self.sneaking && self.held_ids() != [0, 0])
+            && self.within_reach(action.location)
+        {
+            self.use_sign(action.location, state, world, out)?;
             return out.send(&AcknowledgeBlockChange {
                 sequence: action.sequence,
             });
@@ -2458,60 +2661,50 @@ impl Session {
         let Some(face) = Direction::from_id(action.direction) else {
             return Ok(());
         };
-        let (dx, dy, dz) = face.offset();
         let state = self.held_state(action.hand);
-        if face == Direction::Up
-            && let Some(stacked) = state.and_then(|placed| self.stacked_snow_state(clicked, placed))
-            && self.within_reach(action.location)
-        {
-            self.change_block(action.location, stacked, world, out)?;
-            self.consume_held(out)?;
-            return out.send(&AcknowledgeBlockChange {
-                sequence: action.sequence,
-            });
-        }
-        // A snow layer item is the exception to one-layer snow replacement: clicking
-        // its top stacks it (`stack_snow_layer`), while a side click uses the ordinary
-        // neighbor cell (`stack_snow_layer_side`).
-        let use_clicked = state
-            .and_then(|placed| {
-                snow_layer_target_override(&self.config.blocks, face, clicked, placed)
-            })
-            .unwrap_or_else(|| {
-                clicked.is_some_and(|state| self.config.blocks.is_replaceable(state))
-            });
-        let target = if use_clicked {
-            action.location
-        } else {
+        let click = placement::PlacementClick {
+            clicked: action.location,
+            target: action.location,
+            face: action.direction,
+            cursor: action.cursor.map(f64::from),
+            yaw: self.yaw,
+            pitch: self.pitch,
+            sneaking: self.sneaking,
+        };
+        let blocks = &self.config.blocks;
+        let found =
+            state.and_then(|state| placement::find_target(blocks, None, world, state, click));
+        let (dx, dy, dz) = face.offset();
+        let target = found.map_or(
             BlockPos {
                 x: action.location.x + dx,
                 y: action.location.y + dy,
                 z: action.location.z + dz,
-            }
-        };
-        let placement = state.and_then(|state| {
-            placement::resolve(
-                &self.config.blocks,
-                world,
-                state,
-                placement::PlacementClick {
-                    clicked: action.location,
-                    target,
-                    face: action.direction,
-                    cursor: action.cursor.map(f64::from),
-                    yaw: self.yaw,
-                },
-            )
-        });
+            },
+            |found| found.at,
+        );
+        let placement = state
+            .zip(found)
+            .and_then(|(state, found)| match found.grown {
+                Some(grown) => Some(placement::Placement {
+                    cells: vec![(found.at, grown)],
+                }),
+                None => {
+                    let click = placement::PlacementClick { target, ..click };
+                    placement::resolve(blocks, None, world, state, click)
+                }
+            });
         let can_survive = state.is_some_and(|state| {
-            placement_supported(
-                &self.config.blocks,
-                |x, y, z| world.block(x, y, z),
-                state,
-                target.x,
-                target.y,
-                target.z,
-            )
+            Spot {
+                registry: &self.config.blocks,
+                tags: None,
+                at: [target.x, target.y, target.z],
+                // Only the sky's light is known here, lamps may add to it.
+                light: world.sky_light(target.x, target.y, target.z)..=15,
+                block_at: |x, y, z| world.block(x, y, z),
+                face,
+            }
+            .holds(state)
         });
         if let Some(plan) = placement
             && can_survive
@@ -2523,6 +2716,14 @@ impl Session {
         {
             for &(at, state) in &plan.cells {
                 self.change_block(at, state, world, out)?;
+                if self
+                    .config
+                    .blocks
+                    .short_name(state)
+                    .is_some_and(signs::is_sign)
+                {
+                    self.placed_sign(at, state, world, out)?;
+                }
             }
             self.consume_held(out)?;
         } else {
@@ -2534,9 +2735,13 @@ impl Session {
     }
 
     /// Vanilla refuses a solid block whose cell overlaps the player's
-    /// 0.6 x 1.8 box; plants, torches and other see-through blocks may go there.
+    /// 0.6 x 1.8 box; plants, torches, signs and other see-through blocks may go there.
     fn would_enclose_player(&self, target: BlockPos, state: u32) -> bool {
         use mako_world_v774::BlockRenderClass;
+        let name = self.config.blocks.short_name(state);
+        if name.is_some_and(signs::is_sign) {
+            return false;
+        }
         if !matches!(
             self.config.blocks.render_class(state),
             BlockRenderClass::Opaque | BlockRenderClass::Translucent
@@ -2554,7 +2759,7 @@ impl Session {
     }
 
     fn consume_held(&mut self, out: &mut Output) -> Result<(), SessionError> {
-        if self.config.game_mode != GameMode::Survival || self.config.item_blocks.is_empty() {
+        if !self.mode.mortal() || self.config.item_blocks.is_empty() {
             return Ok(());
         }
         let menu = HOTBAR_MENU_FIRST + usize::from(self.inventory.held_slot.min(8));
@@ -2632,7 +2837,7 @@ mod tests {
     }
 
     #[test]
-    fn the_difficulty_command_reaches_the_server_and_other_text_is_refused() {
+    fn commands_and_the_difficulty_button_reach_the_server() {
         let mut session = Session::new(ServerConfig::default());
         let mut world = world();
         let joined = join(&mut session, &mut world);
@@ -2647,8 +2852,8 @@ mod tests {
                 command: "difficulty hard".into(),
             },
         );
-        assert_eq!(out.difficulty, Some(super::super::mobs::Difficulty::Hard));
-        assert_eq!(ids(&out), vec![play_cb::SystemChat::ID]);
+        // The server runs it and answers (`tests/v774_commands.rs`).
+        assert_eq!(out.command.as_deref(), Some("difficulty hard"));
         // The Options page's Difficulty button sends the new level.
         let out = feed(
             &mut session,
@@ -2662,15 +2867,22 @@ mod tests {
             &mako_protocol::v774::hud::serverbound::ChangeDifficulty { difficulty: 9 },
         );
         assert_eq!(out.difficulty, None, "a wild level is ignored");
+    }
+
+    #[test]
+    fn a_ping_request_comes_back_with_its_number() {
+        let mut session = Session::new(ServerConfig::default());
+        let mut world = world();
+        join(&mut session, &mut world);
         let out = feed(
             &mut session,
             &mut world,
-            &play_sb::ChatCommand {
-                command: "difficulty impossible".into(),
-            },
+            &mako_protocol::v774::hud::serverbound::PingRequest { payload: -77 },
         );
-        assert_eq!(out.difficulty, None);
-        assert_eq!(ids(&out), vec![play_cb::SystemChat::ID]);
+        assert_eq!(
+            ids(&out),
+            [mako_protocol::v774::hud::clientbound::PongResponse::ID]
+        );
     }
 
     #[test]
@@ -2875,6 +3087,37 @@ mod tests {
             play_cb::Login::decode(&out.own[0]).unwrap().view_distance,
             3
         );
+        assert_eq!(session.loaded_chunks(), 7 * 7);
+    }
+
+    #[test]
+    fn the_players_distances_are_followed_while_playing() {
+        let distances = Arc::new(Distances::new(10, 5));
+        let mut session = Session::new(ServerConfig {
+            distances: Some(distances.clone()),
+            ..ServerConfig::default()
+        });
+        let mut world = world();
+        let out = join(&mut session, &mut world);
+        let login = play_cb::Login::decode(&out.own[0]).unwrap();
+        assert_eq!((login.view_distance, login.simulation_distance), (10, 5));
+        assert_eq!(session.loaded_chunks(), 17 * 17, "the near ones at once");
+        let run = |session: &mut Session, world: &mut ServerWorld| {
+            let mut out = Output::default();
+            session.follow_distances(world, &mut out).unwrap();
+            out
+        };
+        let mut turns = 0;
+        while session.loaded_chunks() < 21 * 21 {
+            run(&mut session, &mut world);
+            turns += 1;
+            assert!(turns <= 21 * 21);
+        }
+        assert!(run(&mut session, &mut world).own.is_empty());
+        distances.set(3, 7);
+        let ids = ids(&run(&mut session, &mut world));
+        assert_eq!(ids[0], play_cb::SetChunkCacheRadius::ID);
+        assert_eq!(*ids.last().unwrap(), play_cb::SetSimulationDistance::ID);
         assert_eq!(session.loaded_chunks(), 7 * 7);
     }
 
@@ -3655,7 +3898,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             play_cb::PlayerAbilities::decode(abilities).unwrap().flags,
-            ABILITIES_CREATIVE
+            0x0d
         );
     }
 
@@ -3842,6 +4085,45 @@ mod tests {
         let kill = PlayerCombatKill::decode(kill).unwrap();
         assert!(text(&kill).contains("death.attack.mob"), "{kill:?}");
         assert!(format!("{kill:?}").contains("entity.minecraft.zombie"));
+    }
+
+    #[test]
+    fn who_dies_in_a_hardcore_world_can_only_look_on() {
+        let mut session = Session::new(ServerConfig {
+            game_mode: GameMode::Survival,
+            hardcore: true,
+            ..ServerConfig::default()
+        });
+        let mut world = world();
+        let out = join(&mut session, &mut world);
+        let login = play_cb::Login::decode(&out.own[0]).unwrap();
+        assert!(login.hardcore);
+        assert_eq!(login.spawn.game_mode, 0);
+        assert!(session.vulnerable());
+        fatal_fall(&mut session, &mut world);
+        assert!(session.vitals().dead && !session.is_spectator());
+        let out = feed(
+            &mut session,
+            &mut world,
+            &play_sb::ClientCommand { action: 0 },
+        );
+        let respawn = play_cb::Respawn::decode(&out.own[0]).unwrap();
+        assert_eq!(respawn.spawn.game_mode, 3);
+        let abilities = out
+            .own
+            .iter()
+            .find(|p| packet_id(p).unwrap() == play_cb::PlayerAbilities::ID)
+            .unwrap();
+        let abilities = play_cb::PlayerAbilities::decode(abilities).unwrap();
+        assert_eq!(abilities.flags, 7);
+        assert!(session.is_spectator() && !session.vulnerable() && !session.can_collect());
+        let before = world.block(1, -61, 0);
+        for status in [0, 2] {
+            dig(&mut session, &mut world, pos(1, -61, 0), status);
+        }
+        assert_eq!(world.block(1, -61, 0), before);
+        fatal_fall(&mut session, &mut world);
+        assert!(!session.vitals().dead);
     }
 
     #[test]

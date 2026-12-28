@@ -10,22 +10,24 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use mako_assets::MinecraftDir;
-use mako_physics_v774::{BlockPhysicsTable, Input, WorldCollider};
+use mako_physics_v774::{BlockPhysicsTable, Input, InteractionPacket, WorldCollider};
 use mako_protocol::v774::PlayEvent;
 use mako_protocol::v774::play::serverbound::{CLIENT_COMMAND_RESPAWN, ClientCommand};
 use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, World};
 
 use crate::bot::route::{Frame, Route};
+use crate::game_options::GameOptions;
 use crate::net::Target;
+use crate::v774_controls::Controls;
+use crate::v774_game::mouse_look::{self, MouseLook};
 use crate::v774_game::{NetMessage, VERSION_ID, spawn_network};
 use crate::v774_join;
 use crate::v774_loading::{GAME_EVENT_WAIT_FOR_CHUNKS, LoadingBackdrop, LoadingScreen};
-use crate::v774_player::{LocalPlayer, Outgoing, pick_targets};
+use crate::v774_player::{Key, LocalPlayer, Outgoing};
 
 const TICK: Duration = Duration::from_millis(50);
 const SETTLE_TICKS: u32 = 60;
 const MOUSE_DEGREES_PER_COUNT: f32 = 0.15;
-const SENSITIVITY: f32 = 0.5;
 const ENTITY_PLAYER: &str = "minecraft:player";
 const TARGET_BODY_HEIGHT: f64 = 1.0;
 const CONNECTION_LOST: &str = "the 1.21.11 connection was lost";
@@ -33,6 +35,7 @@ const CONNECTION_LOST: &str = "the 1.21.11 connection was lost";
 struct Data {
     registry: BlockRegistry,
     physics: BlockPhysicsTable,
+    items: ItemRegistry,
 }
 
 fn load_data() -> Result<Data> {
@@ -42,12 +45,14 @@ fn load_data() -> Result<Data> {
     })?;
     let registry = BlockRegistry::from_file(&report)
         .map_err(|error| anyhow!("cannot read the blocks report: {error}"))?;
-    let _items = dir
+    let items = dir
         .items_report_path(VERSION_ID)
         .map(|path| ItemRegistry::from_file(&path))
         .transpose()
-        .map_err(|error| anyhow!("cannot read the items report: {error}"))?;
+        .map_err(|error| anyhow!("cannot read the items report: {error}"))?
+        .unwrap_or_default();
     Ok(Data {
+        items,
         physics: BlockPhysicsTable::new(&registry),
         registry,
     })
@@ -64,20 +69,24 @@ fn wrap_degrees(mut degrees: f32) -> f32 {
 }
 
 /// Whole mouse counts for a turn, like a real mouse at the default sensitivity.
-fn mouse_step() -> f32 {
-    let f = SENSITIVITY * 0.6 + 0.2;
+fn mouse_step(sensitivity: f32) -> f32 {
+    let f = sensitivity * 0.6 + 0.2;
     MOUSE_DEGREES_PER_COUNT * f * f * f * 8.0
 }
 
-fn counts(degrees: f32) -> f32 {
-    (degrees / mouse_step()).round()
+fn counts(degrees: f32, sensitivity: f32) -> f64 {
+    f64::from((degrees / mouse_step(sensitivity)).round())
 }
 
 const RIDE_TRACE_TICKS: u32 = 12;
 
 struct Bot {
+    items: ItemRegistry,
     world: World,
     local: LocalPlayer,
+    options: GameOptions,
+    controls: Controls,
+    look: MouseLook,
     outgoing: Vec<Outgoing>,
     name: String,
     attack_down: bool,
@@ -94,11 +103,29 @@ struct Bot {
     ultrawarm: bool,
 }
 
+impl mouse_look::Frame for Bot {
+    fn held(&self) -> bool {
+        true
+    }
+
+    fn first_person(&self) -> bool {
+        true
+    }
+
+    fn view(&mut self) -> (&mut MouseLook, &Controls, &mut LocalPlayer) {
+        (&mut self.look, &self.controls, &mut self.local)
+    }
+}
+
 impl Bot {
-    fn new(name: String) -> Self {
+    fn new(name: String, items: ItemRegistry) -> Self {
         Self {
+            items,
             world: World::new(Dimension::OVERWORLD),
             local: LocalPlayer::new(),
+            options: GameOptions::default(),
+            controls: Controls::new(&GameOptions::default()),
+            look: MouseLook::default(),
             outgoing: Vec::new(),
             name,
             attack_down: false,
@@ -169,7 +196,12 @@ impl Bot {
             })
     }
 
+    /// Moves the mouse. The view follows at the end of the next frame.
     fn steer(&mut self, frame: &Frame) {
+        if let Some(sensitivity) = frame.sensitivity {
+            self.options.sensitivity = sensitivity;
+            self.controls.apply_options(&self.options);
+        }
         let (yaw, pitch) = (self.local.yaw(), self.local.pitch());
         let (mut want_yaw, mut want_pitch) = (None, None);
         if frame.aim {
@@ -193,12 +225,44 @@ impl Bot {
         if yaw_delta == 0.0 && pitch_delta == 0.0 {
             return;
         }
-        let step = mouse_step();
-        self.local
-            .turn(counts(yaw_delta) * step, counts(pitch_delta) * step);
+        // Two reports, as a mouse sends several between two frames.
+        let sensitivity = self.options.sensitivity;
+        self.look.add(counts(yaw_delta, sensitivity), 0.0);
+        self.look.add(0.0, counts(pitch_delta, sensitivity));
+    }
+
+    /// The server's side of a dig, next to the `dig trace sent` lines.
+    fn log_blocks(&self, event: &PlayEvent) {
+        match event {
+            PlayEvent::AcknowledgeBlockChange(sequence) => {
+                log::info!("dig trace recv ack {sequence}");
+            }
+            PlayEvent::BlockUpdate(update) => {
+                let at = update.location;
+                log::info!(
+                    "dig trace recv block {} {} {} is {}",
+                    at.x,
+                    at.y,
+                    at.z,
+                    update.block_state
+                );
+            }
+            PlayEvent::SectionBlocksUpdate(update) => {
+                let blocks: Vec<_> = update
+                    .records
+                    .iter()
+                    .map(|change| (change.x, change.y, change.z, change.state))
+                    .collect();
+                log::info!("dig trace recv section {:?} {blocks:?}", update.section);
+            }
+            _ => {}
+        }
     }
 
     fn apply(&mut self, event: PlayEvent) {
+        if self.trace {
+            self.log_blocks(&event);
+        }
         if let PlayEvent::EntityMotion(motion) = &event {
             self.world.entities.set_velocity(motion);
         }
@@ -217,7 +281,9 @@ impl Bot {
         {
             self.loading.chunks_coming(Instant::now());
         }
-        if self.local.apply_event(&event, &mut self.outgoing) {
+        let consumed = self.local.apply_event(&event, &mut self.outgoing);
+        self.local.commit_spent(&mut self.world);
+        if consumed {
             return;
         }
         match event {
@@ -269,15 +335,15 @@ impl Bot {
                 let _ = self.world.apply_block_update(&update);
             }
             PlayEvent::SectionBlocksUpdate(update) => {
-                self.world.apply_section_blocks_update(&update);
+                self.local.apply_section_update(&mut self.world, &update);
             }
             PlayEvent::Chat { text, .. } => log::info!("chat: {text}"),
             PlayEvent::PlayerChat(chat) => log::info!("chat: {}", chat.plain_text()),
             PlayEvent::ContainerSetContent(content) => {
-                self.world.inventory.apply_content(&content);
+                self.world.inventory.apply_content(&content, &self.items);
             }
             PlayEvent::ContainerSetSlot(slot) => {
-                self.world.inventory.apply_slot(&slot);
+                self.world.inventory.apply_slot(&slot, &self.items);
             }
             PlayEvent::ContainerSetData(data) => {
                 self.world.inventory.apply_data(&data);
@@ -313,6 +379,7 @@ impl Bot {
                 self.world.entities.teleport(&p);
                 self.log_vehicle(p.entity_id, &format!("teleport motion {:?}", p.motion));
             }
+            PlayEvent::PlayerLookAt(p) => self.local.look_at(&p, &self.world),
             PlayEvent::Passengers(p) => {
                 log::info!(
                     "passengers of {}: {:?} (we are {}, kind name {:?})",
@@ -378,7 +445,12 @@ fn receive(bot: &mut Bot, message: NetMessage) -> Result<()> {
         NetMessage::Dimension(dimension) => bot.world.reset(dimension),
         NetMessage::Ultrawarm(flag) => bot.ultrawarm = flag,
         NetMessage::SkyLight(flag) => bot.world.set_has_sky_light(flag),
-        NetMessage::DimensionType(_) | NetMessage::ChatTypes(_) => {}
+        NetMessage::DimensionType(_)
+        | NetMessage::DimensionLight(_)
+        | NetMessage::DimensionAir(_)
+        | NetMessage::ChatTypes(_)
+        | NetMessage::Server(..)
+        | NetMessage::Config(_) => {}
         NetMessage::Registries(lookups) => {
             bot.world.registries = *lookups;
             // Only the local player's mount lookup gets the names: the rest of the bot keeps
@@ -386,6 +458,8 @@ fn receive(bot: &mut Bot, message: NetMessage) -> Result<()> {
             bot.local
                 .set_entity_names(crate::v774_game::report_entity_types());
         }
+        NetMessage::Transferring(to) => bail!("the server transfers the bot to {to}"),
+        NetMessage::Transferred(..) => {}
         NetMessage::Closed(reason) => bail!("the 1.21.11 connection ended: {reason}"),
     }
     Ok(())
@@ -411,15 +485,15 @@ fn receive_within(rx: &Receiver<NetMessage>, bot: &mut Bot, wait: Duration) -> R
 }
 
 pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) -> Result<()> {
-    let data = load_data()?;
+    let mut data = load_data()?;
     let (options, signing) = v774_join::connect_options(target);
     log::info!("connecting to {}:{}", target.host, target.port);
     let play = v774_join::connect(target, &options)?;
     let sender = play.sender();
     let (tx, rx) = mpsc::channel();
-    spawn_network(play, options, signing, tx)?;
+    spawn_network(play, target, options, signing, tx, None)?;
 
-    let mut bot = Bot::new(target.name.clone());
+    let mut bot = Bot::new(target.name.clone(), std::mem::take(&mut data.items));
     let trace = std::env::var_os("MAKO_BOT_TICKS").is_some();
     bot.trace = trace;
     let deadline = Instant::now() + Duration::from_secs(seconds);
@@ -525,29 +599,31 @@ fn run_tick(
     number: u64,
 ) -> Result<()> {
     if let Some(slot) = frame.slot {
-        bot.local.select_slot(i16::from(slot));
+        bot.local.press(Key::Hotbar(i16::from(slot)));
     }
     bot.steer(frame);
-    let collider = WorldCollider::new(&bot.world, &data.registry).with_table(&data.physics);
-    let targets = || pick_targets(&bot.world, bot.local.scale_attribute_id());
+    bot.local.set_charts(frame.tps_chart, frame.ping_chart);
+    if !frame.late {
+        // A frame without a tick, so that the tick has the new look.
+        mouse_look::frame(bot, |_| ());
+    }
     // A click is a press and a release before the tick; a hold keeps the key down.
     if frame.left_held || frame.left_click {
         if !bot.attack_down {
-            bot.local
-                .press_attack(&collider, targets(), &mut bot.outgoing);
+            bot.local.press(Key::Attack);
             bot.attack_down = true;
         }
         if !frame.left_held {
-            bot.local.release_attack(&mut bot.outgoing);
+            bot.local.release_attack();
             bot.attack_down = false;
         }
     } else if bot.attack_down {
-        bot.local.release_attack(&mut bot.outgoing);
+        bot.local.release_attack();
         bot.attack_down = false;
     }
     if frame.right_held || frame.right_click {
         if !bot.use_down {
-            bot.local.press_use(&collider, &mut bot.outgoing);
+            bot.local.press(Key::Use);
             bot.use_down = true;
         }
         if !frame.right_held {
@@ -560,14 +636,16 @@ fn run_tick(
     }
     let input = Bot::input_of(frame);
     bot.local.gather_pushers(&bot.world, &bot.name);
-    let collider = WorldCollider::new(&bot.world, &data.registry).with_table(&data.physics);
     let ride_before = if trace && bot.ride_ticks < RIDE_TRACE_TICKS {
         bot.local.ride_report()
     } else {
         None
     };
-    bot.local
-        .advance(TICK.as_secs_f32(), input, &collider, &mut bot.outgoing);
+    mouse_look::frame(bot, |bot| {
+        let collider = WorldCollider::new(&bot.world, &data.registry).with_table(&data.physics);
+        bot.local
+            .advance(TICK.as_secs_f32(), input, &collider, &mut bot.outgoing);
+    });
     if let Some(before) = ride_before {
         log::info!(
             "ride trace {number} before: {before} after: {}",
@@ -596,6 +674,24 @@ fn run_tick(
             && command.action == mako_physics_v774::mount::COMMAND_START_RIDING_JUMP
         {
             log::info!("mount jump sent {}", command.jump_boost);
+        }
+        match &packet {
+            Outgoing::PingRequest(ping) if trace => {
+                log::info!("ping {} sent in tick {number}", ping.payload);
+            }
+            Outgoing::TickTimes(on) => log::info!("tick times asked {on} in tick {number}"),
+            _ => {}
+        }
+        if trace && let Outgoing::Interact(InteractionPacket::Action(action)) = &packet {
+            let at = action.location;
+            log::info!(
+                "dig trace sent status {} at {} {} {} sequence {} in tick {number}",
+                action.status,
+                at.x,
+                at.y,
+                at.z,
+                action.sequence
+            );
         }
         packet
             .send(sender)
@@ -630,7 +726,7 @@ mod tests {
     #[test]
     fn waiting_ends_at_a_message_at_the_timeout_and_on_a_lost_connection() {
         let (tx, rx) = mpsc::channel();
-        let mut bot = Bot::new("Bot".into());
+        let mut bot = Bot::new("Bot".into(), ItemRegistry::empty());
         tx.send(NetMessage::Ultrawarm(true)).unwrap();
         let start = Instant::now();
         receive_within(&rx, &mut bot, Duration::from_secs(30)).unwrap();

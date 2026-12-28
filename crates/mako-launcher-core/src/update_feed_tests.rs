@@ -218,7 +218,10 @@ fn platform_keys_try_the_installer_key_first() {
         platform_keys(&Target::new("linux", "aarch64"), InstallKind::Other),
         ["linux-aarch64"]
     );
-    assert_eq!(Target::new("darwin", "aarch64").name(), "darwin-aarch64");
+    assert_eq!(
+        platform_keys(&Target::new("darwin", "aarch64"), InstallKind::App),
+        ["darwin-aarch64-app", "darwin-aarch64"]
+    );
 }
 
 #[test]
@@ -440,6 +443,11 @@ fn an_unreachable_server_is_offline_and_missing_manifests_are_not() {
         .expect_err("nothing served");
     assert!(matches!(empty, FeedError::ReleaseNotFound));
     assert!(!empty.is_offline());
+    server.put("/stable/latest.json", 503, b"", true);
+    let down = feed(&server, &keys, "0.1.0", InstallKind::Nsis)
+        .check(Channel::Stable)
+        .expect_err("server error");
+    assert!(down.is_offline());
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let port = listener.local_addr().expect("addr").port();
     drop(listener);
@@ -606,6 +614,11 @@ fn a_signed_file_of_the_wrong_kind_is_refused() {
     ));
     assert!(check_payload(InstallKind::AppImage, IMAGE).is_ok());
     assert!(check_payload(InstallKind::Nsis, INSTALLER).is_ok());
+    assert!(check_payload(InstallKind::App, b"\x1f\x8b\x08 app").is_ok());
+    assert!(matches!(
+        check_payload(InstallKind::App, IMAGE),
+        Err(FeedError::Format)
+    ));
     assert!(matches!(
         check_payload(InstallKind::Other, INSTALLER),
         Err(FeedError::Unsupported)
@@ -695,6 +708,41 @@ fn replacing_through_a_link_updates_the_real_file_and_keeps_the_link() {
     replace_file(&link, b"new").expect("replace");
     assert_eq!(fs::read(&real).expect("read"), b"new");
     assert!(fs::symlink_metadata(&link).expect("meta").is_symlink());
+}
+
+#[test]
+fn a_waiting_download_is_read_back_and_verified_again() {
+    let dir = tempfile::tempdir().expect("dir");
+    let waiting = Waiting::new(Some(dir.path().to_path_buf()), INSTALLER.to_vec());
+    assert!(matches!(waiting, Waiting::File(_)));
+    assert_eq!(waiting.read().expect("read"), INSTALLER);
+    let missing = Waiting::new(Some(dir.path().join("gone")), INSTALLER.to_vec());
+    assert!(matches!(missing, Waiting::Memory(_)));
+    assert_eq!(missing.read().expect("read"), INSTALLER);
+
+    let keys = Keys::new();
+    let changed = FullUpdate {
+        kind: InstallKind::Nsis,
+        version: "0.2.0".into(),
+        signature: keys.sign(INSTALLER, "0.2.0"),
+        pubkey: keys.pubkey(),
+        download: Waiting::new(Some(dir.path().to_path_buf()), b"MZ other".to_vec()),
+    };
+    assert!(matches!(changed.run(), Err(FeedError::Signature)));
+}
+
+#[test]
+fn a_missing_feed_means_no_update_on_macos_and_a_failure_elsewhere() {
+    let keys = Keys::new();
+    let server = Server::start();
+    let updates = updates_for(&server, &keys, true);
+    run_check(&updates, InstallKind::Other, Channel::Stable, true, true);
+    let phase = updates.view().phase;
+    if cfg!(target_os = "macos") {
+        assert_eq!(phase, Phase::UpToDate);
+    } else {
+        assert!(matches!(phase, Phase::Failed { .. }));
+    }
 }
 
 fn updates_for(server: &Server, keys: &Keys, can_install: bool) -> Arc<Updates> {

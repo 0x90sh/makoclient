@@ -54,6 +54,8 @@ pub enum WorldAction {
     Play(String),
     /// Show a world's folder in the system's file manager.
     OpenFolder(PathBuf),
+    /// Pack the world in this folder into a zip.
+    Backup(PathBuf),
     Quit,
 }
 
@@ -100,6 +102,8 @@ const WORLD_TYPES: [(&str, &str, Option<WorldTypeV774>); 5] = [
 ];
 
 const DIFFICULTIES: [&str; 4] = ["peaceful", "easy", "normal", "hard"];
+/// "Hardcore Mode" in the list (`w1_list`, run 52142243787).
+const HARDCORE: u32 = 0xff0000;
 const UNSUPPORTED: &str = "Not supported by this client yet";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,6 +115,8 @@ struct Draft {
     typing: bool,
     mode: Mode,
     difficulty: u8,
+    /// Whether commands are allowed, once the player has chosen.
+    commands: Option<bool>,
     world_type: usize,
 }
 
@@ -210,6 +216,7 @@ impl WorldScreen {
             typing: true,
             mode: Mode::Survival,
             difficulty: 2,
+            commands: None,
             world_type: 0,
         })
     }
@@ -264,7 +271,7 @@ impl WorldScreen {
     fn entry_rect(&self, width: f32, row: usize) -> Rect {
         Rect::new(
             (width / 2.0).floor() - ENTRY_W / 2.0,
-            LIST_TOP + 2.0 + row as f32 * ENTRY_H - self.scroll,
+            LIST_TOP + 2.0 + row as f32 * ENTRY_H - self.scroll.floor(),
             ENTRY_W,
             ENTRY_H,
         )
@@ -341,16 +348,14 @@ impl WorldScreen {
             (Page::List, Button::Delete) => self.selected.is_some(),
             (Page::List, Button::Edit | Button::Recreate) => self.selected_folder().is_some(),
             (Page::Edit(name), Button::Save) => !name.trim().is_empty(),
-            (
-                Page::Edit(_),
-                Button::ResetIcon | Button::Backup | Button::BackupsFolder | Button::Optimize,
-            ) => false,
+            (Page::Edit(_), Button::ResetIcon | Button::Optimize) => false,
             (Page::Create(draft), Button::Confirm) => draft.playable(),
-            (Page::Create(draft), Button::Difficulty) => draft.mode != Mode::Hardcore,
+            (Page::Create(draft), Button::Difficulty | Button::Commands) => {
+                draft.mode != Mode::Hardcore
+            }
             (
                 Page::Create(_),
-                Button::Commands
-                | Button::Customize
+                Button::Customize
                 | Button::Structures
                 | Button::BonusChest
                 | Button::GameRules
@@ -444,6 +449,15 @@ impl WorldScreen {
                 .selected_folder()
                 .and_then(|folder| self.saves.dir(&folder).ok())
                 .map_or(WorldAction::None, WorldAction::OpenFolder),
+            (Page::Edit(_), Button::Backup) => self
+                .selected_folder()
+                .and_then(|folder| self.saves.dir(&folder).ok())
+                .map_or(WorldAction::None, WorldAction::Backup),
+            (Page::Edit(_), Button::BackupsFolder) => self
+                .selected_folder()
+                .and_then(|folder| self.saves.dir(&folder).ok())
+                .and_then(|world| Some(crate::v774_world_backup::folder(world.parent()?)))
+                .map_or(WorldAction::None, WorldAction::OpenFolder),
             (Page::Edit(_), Button::Save) => {
                 self.rename();
                 WorldAction::None
@@ -459,6 +473,10 @@ impl WorldScreen {
             }
             (Page::Create(draft), Button::Difficulty) => {
                 draft.difficulty = (draft.difficulty + 1) % DIFFICULTIES.len() as u8;
+                WorldAction::None
+            }
+            (Page::Create(draft), Button::Commands) => {
+                draft.commands = Some(!draft.allows_commands());
                 WorldAction::None
             }
             (Page::Create(draft), Button::Type) => {
@@ -518,7 +536,8 @@ impl WorldScreen {
         } else {
             GameMode::Survival
         };
-        let difficulty = draft.difficulty;
+        let (difficulty, hardcore) = (draft.difficulty, draft.mode == Mode::Hardcore);
+        let commands = draft.allows_commands();
         let created = self.saves.create(
             draft.name.trim(),
             seed_of(&draft.seed),
@@ -527,7 +546,15 @@ impl WorldScreen {
             mako_integrated_server::now_ms(),
         );
         match created.and_then(|(folder, _)| {
-            self.saves.set_difficulty(&folder, difficulty)?;
+            let marked = if hardcore {
+                self.saves.set_hardcore(&folder)
+            } else {
+                self.saves
+                    .set_difficulty(&folder, difficulty)
+                    .and_then(|()| self.saves.set_commands(&folder, commands))
+            };
+            // A world that is not what was asked for does not stay in the list.
+            marked.inspect_err(|_| drop(self.saves.delete(&folder)))?;
             Ok(folder)
         }) {
             Ok(folder) => WorldAction::Play(folder),
@@ -620,8 +647,8 @@ impl WorldScreen {
 
     /// Half an entry a notch (measured with 5, 7 and 40 worlds, run 51050914126; the same frames
     /// give the scroll bar thumb: view squared over content, cut to whole pixels, at least 32).
-    pub fn scroll(&mut self, notches: i32, height: f32) {
-        let next = self.scroll - notches as f32 * ENTRY_H / 2.0;
+    pub fn scroll(&mut self, notches: f32, height: f32) {
+        let next = self.scroll - notches * ENTRY_H / 2.0;
         self.scroll = next.clamp(0.0, self.max_scroll(height));
     }
 
@@ -791,12 +818,12 @@ impl WorldScreen {
                 DIFFICULTIES[usize::from(draft.shown_difficulty())]
             ),
             Button::Mode => format!("selectWorld.gameMode.{}.info", draft.mode.key()),
+            Button::Commands => "selectWorld.allowCommands.info".into(),
             _ => String::new(),
         };
         let unavailable = !self.enabled(button) && button != Button::Difficulty;
         let text = match lang.get(&key) {
             _ if unavailable => UNSUPPORTED,
-            _ if button == Button::Mode && draft.mode == Mode::Hardcore => UNSUPPORTED,
             Some(text) => text,
             None => return,
         };
@@ -919,16 +946,30 @@ impl WorldScreen {
                 let played = fit(ui, &played, room);
                 draw_dated(ui, x, rect.y + 14.0, &played);
                 let mode = match meta.game_mode {
+                    _ if meta.hardcore => tr(lang, "gameMode.hardcore", "Hardcore Mode"),
                     GameMode::Survival => tr(lang, "gameMode.survival", "Survival Mode"),
                     GameMode::Creative => tr(lang, "gameMode.creative", "Creative Mode"),
                 };
+                let commands = if meta.allows_commands() {
+                    format!(", {}", tr(lang, "selectWorld.commands", "Commands"))
+                } else {
+                    String::new()
+                };
                 let line = format!(
-                    "{mode}, {} {}",
+                    "{mode}{commands}, {} {}",
                     tr(lang, "selectWorld.version", "Version:"),
                     GAME_VERSION,
                 );
                 let line = fit(ui, &line, room);
-                shadowed(ui, x, rect.y + 23.0, &line, GREY);
+                let red = if meta.hardcore && line.starts_with(mode) {
+                    mode.len()
+                } else {
+                    0
+                };
+                let (red, rest) = line.split_at(red);
+                shadowed(ui, x, rect.y + 23.0, red, HARDCORE);
+                let after = x + ui.text_width(red, TEXT_SIZE, Weight::Regular);
+                shadowed(ui, after, rect.y + 23.0, rest, GREY);
             }
             Err(error) => {
                 shadowed(ui, x, rect.y + 14.0, &entry.folder, GREY);
@@ -964,12 +1005,14 @@ impl WorldScreen {
                     tr(lang, &key, fallback)
                 );
             }
-            (Page::Create(_), Button::Commands) => {
-                return format!(
-                    "{}: {}",
-                    tr(lang, "selectWorld.allowCommands.new", "Allow Commands"),
+            (Page::Create(draft), Button::Commands) => {
+                let state = if draft.allows_commands() {
+                    tr(lang, "options.on", "ON")
+                } else {
                     tr(lang, "options.off", "OFF")
-                );
+                };
+                let name = tr(lang, "selectWorld.allowCommands.new", "Allow Commands");
+                return format!("{name}: {state}");
             }
             (Page::Create(draft), Button::Type) => {
                 let (key, fallback, _) = WORLD_TYPES[draft.world_type];
@@ -1014,6 +1057,7 @@ impl Draft {
     /// run 50995912492: same name, mode, type and seed).
     fn of(meta: &WorldMetaV774) -> Self {
         let mode = match meta.game_mode {
+            GameMode::Survival if meta.hardcore => Mode::Hardcore,
             GameMode::Survival => Mode::Survival,
             GameMode::Creative => Mode::Creative,
         };
@@ -1028,8 +1072,14 @@ impl Draft {
             typing: true,
             mode,
             difficulty: meta.difficulty.min(3),
+            commands: Some(meta.allows_commands()),
             world_type,
         }
+    }
+
+    /// Off in Hardcore, on in Creative until the player chooses (`1.21.11-worlds-more`).
+    fn allows_commands(&self) -> bool {
+        self.mode != Mode::Hardcore && self.commands.unwrap_or(self.mode == Mode::Creative)
     }
 
     /// Hardcore is always hard.
@@ -1042,9 +1092,7 @@ impl Draft {
     }
 
     fn playable(&self) -> bool {
-        !self.name.trim().is_empty()
-            && self.mode != Mode::Hardcore
-            && WORLD_TYPES[self.world_type].2.is_some()
+        !self.name.trim().is_empty() && WORLD_TYPES[self.world_type].2.is_some()
     }
 
     /// The text field of the tab being shown, while it has the keyboard.
@@ -1194,7 +1242,7 @@ fn draw_dated(ui: &mut Ui, x: f32, y: f32, line: &str) {
 }
 
 /// The grey italic word in an empty search box that does not have the keyboard.
-fn draw_hint(ui: &mut Ui, rect: Rect, text: &str) {
+pub(crate) fn draw_hint(ui: &mut Ui, rect: Rect, text: &str) {
     let hint = FlatSpan {
         events: None,
         text: text.to_owned(),
@@ -1430,6 +1478,42 @@ mod tests {
         (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0)
     }
 
+    /// The presses of `1.21.11-worlds-more`, `commands` and `creative`.
+    #[test]
+    fn commands_are_allowed_in_creative_until_the_player_chooses() {
+        let Page::Create(mut draft) = WorldScreen::create_page() else {
+            panic!("no create page");
+        };
+        assert!(!draft.allows_commands());
+        draft.mode = Mode::Creative;
+        assert!(draft.allows_commands());
+        draft.commands = Some(!draft.allows_commands());
+        assert!(!draft.allows_commands());
+        draft.mode = Mode::Survival;
+        assert!(!draft.allows_commands(), "the choice stays");
+        draft.commands = Some(true);
+        draft.mode = Mode::Hardcore;
+        assert!(!draft.allows_commands());
+        draft.mode = Mode::Creative;
+        assert!(draft.allows_commands());
+    }
+
+    #[test]
+    fn a_hardcore_world_is_hard_and_re_created_as_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut screen = screen(dir.path());
+        screen.press(centre_of(&screen, Button::Mode), SIZE);
+        assert!(matches!(
+            screen.key(KeyCode::Enter, None, SIZE.1),
+            WorldAction::Play(_)
+        ));
+        let worlds = SavesV774::new(Some(dir.path().join("saves-1.21.11"))).list();
+        let meta = worlds[0].meta.as_ref().unwrap();
+        assert_eq!((meta.hardcore, meta.difficulty), (true, 3));
+        assert_eq!(meta.game_mode, GameMode::Survival);
+        assert_eq!(Draft::of(meta).mode, Mode::Hardcore);
+    }
+
     #[test]
     fn a_typed_seed_and_difficulty_are_saved() {
         let dir = tempfile::tempdir().unwrap();
@@ -1456,13 +1540,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut screen = screen(dir.path());
         screen.press(centre_of(&screen, Button::Mode), SIZE);
-        assert!(!screen.enabled(Button::Confirm) && !screen.enabled(Button::Difficulty));
-        assert_eq!(screen.key(KeyCode::Enter, None, SIZE.1), WorldAction::None);
-        screen.press(centre_of(&screen, Button::Mode), SIZE);
+        assert!(screen.enabled(Button::Confirm) && !screen.enabled(Button::Difficulty));
         screen.press(tab_centre(1), SIZE);
         screen.press(centre_of(&screen, Button::Type), SIZE);
         screen.press(centre_of(&screen, Button::Type), SIZE);
         assert!(!screen.enabled(Button::Confirm));
+        assert_eq!(screen.key(KeyCode::Enter, None, SIZE.1), WorldAction::None);
     }
 
     #[test]

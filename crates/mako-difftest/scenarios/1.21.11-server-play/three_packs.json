@@ -1,0 +1,285 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "config": [],
+  "script": [],
+  "presses": [],
+  "steps": [],
+  "end": 6000,
+  "end_ticks": 60
+ },
+ {
+  "name": "three_at_once",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Use it?"
+   },
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 2,
+    "prompt": "Use it?"
+   },
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 3,
+    "prompt": "Use it?"
+   }
+  ],
+  "presses": [
+   0
+  ],
+  "end": 12000,
+  "end_ticks": 300
+ },
+ {
+  "name": "three_one_by_one",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Use it?"
+   },
+   {
+    "at": 3000,
+    "kind": "pack",
+    "id": 2,
+    "prompt": "Use it?"
+   },
+   {
+    "at": 6000,
+    "kind": "pack",
+    "id": 3,
+    "prompt": "Use it?"
+   },
+   {
+    "at": 9000,
+    "kind": "pop",
+    "id": 2
+   }
+  ],
+  "presses": [
+   0
+  ],
+  "end": 14000,
+  "end_ticks": 340
+ },
+ {
+  "name": "three_middle_bad",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Use it?"
+   },
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 2,
+    "prompt": "Use it?",
+    "hash": "bad"
+   },
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 3,
+    "prompt": "Use it?"
+   }
+  ],
+  "presses": [
+   0
+  ],
+  "end": 14000,
+  "end_ticks": 340
+ },
+ {
+  "name": "three_declined",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Use it?"
+   },
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 2,
+    "prompt": "Use it?"
+   },
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 3,
+    "prompt": "Use it?"
+   }
+  ],
+  "presses": [
+   1
+  ],
+  "end": 8000,
+  "end_ticks": 180
+ },
+ {
+  "name": "three_in_configuration",
+  "stage": "play",
+  "config": [
+   {
+    "at": 0,
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Use it?"
+   },
+   {
+    "at": 0,
+    "kind": "pack",
+    "id": 2,
+    "prompt": "Use it?"
+   },
+   {
+    "at": 0,
+    "kind": "pack",
+    "id": 3,
+    "prompt": "Use it?"
+   }
+  ],
+  "config_settle": 8,
+  "script": [],
+  "presses": [
+   0
+  ],
+  "end": 6000,
+  "end_ticks": 140
+ },
+ {
+  "name": "failed_toast",
+  "stage": "play",
+  "config": [],
+  "script": [
+   {
+    "at": 300,
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Use it?",
+    "hash": "bad"
+   }
+  ],
+  "presses": [
+   0
+  ],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "shot",
+    "name": "toast-40"
+   },
+   {
+    "tick": 60,
+    "do": "shot",
+    "name": "toast-60"
+   },
+   {
+    "tick": 80,
+    "do": "shot",
+    "name": "toast-80"
+   },
+   {
+    "tick": 100,
+    "do": "shot",
+    "name": "toast-100"
+   },
+   {
+    "tick": 120,
+    "do": "shot",
+    "name": "toast-120"
+   },
+   {
+    "tick": 140,
+    "do": "shot",
+    "name": "toast-140"
+   },
+   {
+    "tick": 160,
+    "do": "shot",
+    "name": "toast-160"
+   },
+   {
+    "tick": 180,
+    "do": "shot",
+    "name": "toast-180"
+   },
+   {
+    "tick": 200,
+    "do": "shot",
+    "name": "toast-200"
+   },
+   {
+    "tick": 220,
+    "do": "shot",
+    "name": "toast-220"
+   },
+   {
+    "tick": 240,
+    "do": "shot",
+    "name": "toast-240"
+   },
+   {
+    "tick": 260,
+    "do": "shot",
+    "name": "toast-260"
+   },
+   {
+    "tick": 280,
+    "do": "shot",
+    "name": "toast-280"
+   },
+   {
+    "tick": 300,
+    "do": "shot",
+    "name": "toast-300"
+   },
+   {
+    "tick": 320,
+    "do": "shot",
+    "name": "toast-320"
+   },
+   {
+    "tick": 340,
+    "do": "shot",
+    "name": "toast-340"
+   },
+   {
+    "tick": 360,
+    "do": "shot",
+    "name": "toast-360"
+   },
+   {
+    "tick": 380,
+    "do": "shot",
+    "name": "toast-380"
+   },
+   {
+    "tick": 400,
+    "do": "shot",
+    "name": "toast-400"
+   }
+  ],
+  "end": 24000,
+  "end_ticks": 460
+ }
+]

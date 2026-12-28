@@ -1,6 +1,6 @@
 //! Moving the frameless window by its top bar. A left press on the empty bar starts the system's own window move
-//! at once (`drag_window`), as native title bars do, so Windows, X11 and Wayland all move the window smoothly. A
-//! second press soon after on the same spot maximises or restores the window, as a double click on a title bar.
+//! at once (`drag_window`), as native title bars do, so Windows, macOS, X11 and Wayland all move the window
+//! smoothly. A second press soon after on the same spot is a double click on a title bar.
 
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -55,8 +55,7 @@ pub fn init(app: &AppWindow) {
         match classify(last.get(), now, spot) {
             Press::ToggleMaximized => {
                 last.set(None);
-                let window = app.window();
-                window.set_maximized(!window.is_maximized());
+                double_click(app.window());
             }
             Press::Move => {
                 last.set(Some((now, spot)));
@@ -64,7 +63,36 @@ pub fn init(app: &AppWindow) {
                 let _ = app
                     .window()
                     .with_winit_window(|window| window.drag_window());
+                #[cfg(target_os = "macos")]
+                release_pointer(&app);
             }
+        }
+    });
+}
+
+/// Maximises or restores the window, or does what the player chose for title bars in the settings of macOS.
+fn double_click(window: &slint::Window) {
+    #[cfg(target_os = "macos")]
+    match crate::macos::title_bar_double_click().as_deref() {
+        Some("Minimize") => return window.set_minimized(true),
+        Some("None") => return,
+        _ => {}
+    }
+    window.set_maximized(!window.is_maximized());
+}
+
+/// macOS keeps the mouse release of a window move to itself. Without one Slint would think the bar is still
+/// pressed and send it the next clicks. The spot is outside the window, so nothing there is clicked.
+#[cfg(target_os = "macos")]
+fn release_pointer(app: &AppWindow) {
+    let window = app.as_weak();
+    slint::Timer::single_shot(Duration::ZERO, move || {
+        if let Some(app) = window.upgrade() {
+            app.window()
+                .dispatch_event(slint::platform::WindowEvent::PointerReleased {
+                    position: slint::LogicalPosition::new(-1.0, -1.0),
+                    button: slint::platform::PointerEventButton::Left,
+                });
         }
     });
 }

@@ -35,6 +35,10 @@ impl JavaRandom {
         (i64::from(self.next(32)) << 32).wrapping_add(i64::from(self.next(32)))
     }
 
+    pub fn next_float(&mut self) -> f32 {
+        self.next(24) as f32 / (1 << 24) as f32
+    }
+
     /// `nextInt(bound)`; `bound` must be positive.
     pub fn next_int(&mut self, bound: i32) -> i32 {
         if bound & bound.wrapping_neg() == bound {

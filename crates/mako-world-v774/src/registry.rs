@@ -1,14 +1,22 @@
 use crate::environment::{self, Attributes, BiomeInfo};
+use crate::hanging::{PAINTING_VARIANTS, Painting};
+use std::borrow::{Borrow, Cow};
 use std::collections::BTreeMap;
+use std::fmt;
+use std::hash::Hash;
 use std::io::Read;
-use std::path::Path;
+use std::marker::PhantomData;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::SystemTime;
 
 use rustc_hash::FxHashMap;
 use serde::Deserialize;
+use serde::de::{Deserializer, IgnoredAny, MapAccess, Visitor};
 
 use mako_protocol::v774::ConfiguredSession;
 use mako_protocol::v774::configuration::{
-    MAX_REGISTRIES, MAX_REGISTRY_ENTRIES, MAX_TAG_ENTRIES, Registry, RegistryTags,
+    MAX_REGISTRIES, MAX_REGISTRY_ENTRIES, MAX_TAG_ENTRIES, Registry, RegistryEntry, RegistryTags,
 };
 use mako_protocol::v774::nbt::Nbt;
 
@@ -82,20 +90,131 @@ fn read_report_bytes(path: &Path) -> Result<Vec<u8>, RegistryError> {
     Ok(bytes)
 }
 
+/// A report as it was when it was read, so a changed one is read again.
+#[derive(PartialEq, Eq)]
+struct Stamp {
+    path: PathBuf,
+    len: u64,
+    modified: SystemTime,
+}
+
+impl Stamp {
+    fn of(path: &Path) -> Option<Self> {
+        let metadata = std::fs::metadata(path).ok()?;
+        Some(Self {
+            path: path.to_path_buf(),
+            len: metadata.len(),
+            modified: metadata.modified().ok()?,
+        })
+    }
+}
+
+/// The tables read from report files that are still in use. The game, its player and the world it
+/// hosts each ask for the same reports: they get one table.
+struct SharedTables<T>(Mutex<Vec<(Vec<Stamp>, Weak<T>)>>);
+
+impl<T> SharedTables<T> {
+    const fn new() -> Self {
+        Self(Mutex::new(Vec::new()))
+    }
+
+    fn get(
+        &self,
+        paths: &[&Path],
+        read: impl FnOnce() -> Result<T, RegistryError>,
+    ) -> Result<Arc<T>, RegistryError> {
+        let stamps: Option<Vec<Stamp>> = paths.iter().map(|path| Stamp::of(path)).collect();
+        let Some(stamps) = stamps else {
+            return read().map(Arc::new);
+        };
+        // Held while reading: who asks meanwhile waits for this table instead of making another.
+        let mut tables = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = tables
+            .iter()
+            .find(|(known, _)| *known == stamps)
+            .and_then(|(_, table)| table.upgrade());
+        if let Some(table) = known {
+            return Ok(table);
+        }
+        let table = Arc::new(read()?);
+        tables.retain(|(_, table)| table.strong_count() > 0);
+        tables.push((stamps, Arc::downgrade(&table)));
+        Ok(table)
+    }
+}
+
+const NAMESPACE: &str = "minecraft:";
+
+/// Looks up `name` as it is and, when it names no namespace, in `minecraft:`.
+fn find<'a, K, V>(map: &'a FxHashMap<K, V>, name: &str) -> Option<&'a V>
+where
+    K: Borrow<str> + Eq + Hash,
+{
+    if let Some(value) = map.get(name) {
+        return Some(value);
+    }
+    if name.contains(':') {
+        return None;
+    }
+    let len = NAMESPACE.len() + name.len();
+    let mut buffer = [0u8; 64];
+    match buffer.get_mut(..len) {
+        Some(full) => {
+            full[..NAMESPACE.len()].copy_from_slice(NAMESPACE.as_bytes());
+            full[NAMESPACE.len()..].copy_from_slice(name.as_bytes());
+            map.get(std::str::from_utf8(full).ok()?)
+        }
+        None => map.get(format!("{NAMESPACE}{name}").as_str()),
+    }
+}
+
 fn strip_minecraft_prefix(name: &str) -> &str {
     name.strip_prefix("minecraft:").unwrap_or(name)
 }
 
-/// The block a block-item places when its item id differs from the block id. These
-/// exceptions are oracle-pinned: `place_redstone`, `place_wheat_seeds` and `place_string`
-/// consume their main-hand item rather than passing to the offhand.
+/// Waterlogged blocks and the plants that always grow in water hold a water source.
+pub fn holds_water(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> bool {
+    holds_water_by(short_name, |key| {
+        properties
+            .iter()
+            .find(|(name, _)| name.as_ref() == key)
+            .map(|(_, value)| value.as_ref())
+    })
+}
+
+/// `holds_water` for a state whose properties `property` answers.
+pub fn holds_water_by<'a>(short_name: &str, property: impl Fn(&str) -> Option<&'a str>) -> bool {
+    matches!(
+        short_name,
+        "kelp" | "kelp_plant" | "seagrass" | "tall_seagrass"
+    ) || property("waterlogged") == Some("true")
+}
+
+/// The items that place a block of another name, all of them (`placement_support_1211.rs`).
+const PLACES_OTHER_BLOCK: [(&str, &str); 14] = [
+    ("beetroot_seeds", "beetroots"),
+    ("carrot", "carrots"),
+    ("cocoa_beans", "cocoa"),
+    ("glow_berries", "cave_vines"),
+    ("melon_seeds", "melon_stem"),
+    ("pitcher_pod", "pitcher_crop"),
+    ("potato", "potatoes"),
+    ("powder_snow_bucket", "powder_snow"),
+    ("pumpkin_seeds", "pumpkin_stem"),
+    ("redstone", "redstone_wire"),
+    ("string", "tripwire"),
+    ("sweet_berries", "sweet_berry_bush"),
+    ("torchflower_seeds", "torchflower_crop"),
+    ("wheat_seeds", "wheat"),
+];
+
+/// The block an item places.
 pub fn placed_block_name(item_name: &str) -> &str {
-    match strip_minecraft_prefix(item_name) {
-        "redstone" => "redstone_wire",
-        "wheat_seeds" => "wheat",
-        "string" => "tripwire",
-        short => short,
-    }
+    let short = strip_minecraft_prefix(item_name);
+    PLACES_OTHER_BLOCK
+        .iter()
+        .find(|(item, _)| *item == short)
+        .map_or(short, |(_, block)| block)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,35 +234,85 @@ pub struct BlockEntry {
     pub render_class: BlockRenderClass,
 }
 
+/// The properties of a block state by name. States of different blocks share equal lists.
+type Properties = Arc<[(Box<str>, Box<str>)]>;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlockStateInfo {
     pub block: u16,
-    pub properties: Box<[(Box<str>, Box<str>)]>,
-    pub variant_key: Box<str>,
+    pub properties: Properties,
+    pub variant_key: Arc<str>,
 }
 
+/// The blocks and their states. A clone shares the tables.
 #[derive(Debug, Clone, Default)]
 pub struct BlockRegistry {
+    /// By state id, beside the table because the mesher asks for every block.
+    classes: Arc<[BlockRenderClass]>,
+    table: Arc<BlockTable>,
+}
+
+#[derive(Debug, Default)]
+struct BlockTable {
     blocks: Vec<BlockEntry>,
     states: Vec<Option<BlockStateInfo>>,
+    classes: Arc<[BlockRenderClass]>,
     by_name: FxHashMap<String, u16>,
-    by_state_name: FxHashMap<String, BlockState>,
+    /// The states of the first block, then those of the second and so on, by variant key.
+    by_variant: Vec<BlockState>,
+    /// Where each block's states end in `by_variant`.
+    variants_end: Vec<u32>,
     protocol_ids: Vec<i32>,
 }
 
 #[derive(Deserialize)]
-struct RawBlock {
-    #[serde(default)]
-    states: Vec<RawState>,
+struct RawBlock<'a> {
+    #[serde(borrow, default)]
+    states: Vec<RawState<'a>>,
 }
 
 #[derive(Deserialize)]
-struct RawState {
+struct RawState<'a> {
     id: u32,
     #[serde(default)]
     default: bool,
-    #[serde(default)]
-    properties: BTreeMap<String, String>,
+    #[serde(borrow, default)]
+    properties: RawProperties<'a>,
+}
+
+/// A string of the report itself, copied only when it has escapes.
+#[derive(Deserialize)]
+struct RawText<'a>(#[serde(borrow)] Cow<'a, str>);
+
+/// Sorted by name, a repeated name with its last value.
+#[derive(Default)]
+struct RawProperties<'a>(Vec<(Cow<'a, str>, Cow<'a, str>)>);
+
+impl<'de: 'a, 'a> Deserialize<'de> for RawProperties<'a> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Pairs<'a>(PhantomData<&'a str>);
+
+        impl<'de: 'a, 'a> Visitor<'de> for Pairs<'a> {
+            type Value = RawProperties<'a>;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a map of block state properties")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut pairs: Vec<(Cow<'a, str>, Cow<'a, str>)> = Vec::new();
+                while let Some((name, value)) = map.next_entry::<RawText<'a>, RawText<'a>>()? {
+                    match pairs.binary_search_by(|(known, _)| known.cmp(&name.0)) {
+                        Ok(at) => pairs[at].1 = value.0,
+                        Err(at) => pairs.insert(at, (name.0, value.0)),
+                    }
+                }
+                Ok(RawProperties(pairs))
+            }
+        }
+
+        deserializer.deserialize_map(Pairs(PhantomData))
+    }
 }
 
 impl BlockRegistry {
@@ -151,15 +320,34 @@ impl BlockRegistry {
         Self::default()
     }
 
+    /// Reads the block report. Two registries of the same unchanged file share their tables.
     pub fn from_file(path: &Path) -> Result<Self, RegistryError> {
-        Self::from_blocks_report(&read_report_bytes(path)?)
+        static TABLES: SharedTables<BlockTable> = SharedTables::new();
+        TABLES
+            .get(&[path], || {
+                BlockTable::from_report(&read_report_bytes(path)?)
+            })
+            .map(Self::from_table)
     }
 
     pub fn from_blocks_report(bytes: &[u8]) -> Result<Self, RegistryError> {
+        BlockTable::from_report(bytes).map(|table| Self::from_table(Arc::new(table)))
+    }
+
+    fn from_table(table: Arc<BlockTable>) -> Self {
+        Self {
+            classes: table.classes.clone(),
+            table,
+        }
+    }
+}
+
+impl BlockTable {
+    fn from_report(bytes: &[u8]) -> Result<Self, RegistryError> {
         if bytes.len() > MAX_REPORT_BYTES {
             return Err(RegistryError::FileTooLarge(bytes.len() as u64));
         }
-        let raw: BTreeMap<String, RawBlock> = serde_json::from_slice(bytes)?;
+        let raw: BTreeMap<String, RawBlock<'_>> = serde_json::from_slice(bytes)?;
         if raw.len() > MAX_BLOCKS {
             return Err(RegistryError::TooManyBlocks(raw.len()));
         }
@@ -178,12 +366,15 @@ impl BlockRegistry {
 
         let mut blocks = Vec::with_capacity(raw.len());
         let mut by_name = FxHashMap::default();
-        let mut by_state_name = FxHashMap::default();
-        let mut states = if any_state {
+        let mut by_variant = Vec::new();
+        let mut variants_end = Vec::with_capacity(raw.len());
+        let mut states: Vec<Option<BlockStateInfo>> = if any_state {
             vec![None; max_id as usize + 1]
         } else {
             Vec::new()
         };
+        let mut shared: FxHashMap<Arc<str>, Properties> = FxHashMap::default();
+        let mut variant = String::new();
 
         for (name, raw_block) in raw {
             let Some(default_raw) = raw_block
@@ -205,31 +396,53 @@ impl BlockRegistry {
                 render_class,
             });
 
+            let first = by_variant.len();
             for state in raw_block.states {
                 let slot = &mut states[state.id as usize];
                 if slot.is_some() {
                     return Err(RegistryError::DuplicateState(state.id));
                 }
-                let variant_key = format_variant_key(&state.properties).into_boxed_str();
-                let block_name = &blocks[usize::from(block_index)].name;
-                let state_name = if variant_key.is_empty() {
-                    block_name.clone()
-                } else {
-                    format!("{block_name}[{variant_key}]")
+                write_variant_key(&mut variant, &state.properties);
+                let known = shared.get_key_value(variant.as_str());
+                let (variant_key, properties) = match known {
+                    Some((key, properties)) => (key.clone(), properties.clone()),
+                    None => {
+                        let key: Arc<str> = variant.as_str().into();
+                        let properties: Properties = state
+                            .properties
+                            .0
+                            .iter()
+                            .map(|(k, v)| (Box::<str>::from(&**k), Box::<str>::from(&**v)))
+                            .collect();
+                        shared.insert(key.clone(), properties.clone());
+                        (key, properties)
+                    }
                 };
-                by_state_name.insert(state_name, state.id);
-                let properties: Box<[(Box<str>, Box<str>)]> = state
-                    .properties
-                    .into_iter()
-                    .map(|(k, v)| (k.into_boxed_str(), v.into_boxed_str()))
-                    .collect();
+                by_variant.push(state.id);
                 *slot = Some(BlockStateInfo {
                     block: block_index,
                     properties,
                     variant_key,
                 });
             }
+            by_variant[first..]
+                .sort_by(|&a, &b| variant_key(&states, a).cmp(variant_key(&states, b)));
+            variants_end.push(by_variant.len() as u32);
         }
+
+        let classes = states
+            .iter()
+            .enumerate()
+            .map(|(id, info)| {
+                let entry = info
+                    .as_ref()
+                    .and_then(|info| blocks.get(usize::from(info.block)));
+                entry.map_or_else(
+                    || unknown_render_class(id as BlockState),
+                    |entry: &BlockEntry| entry.render_class,
+                )
+            })
+            .collect();
 
         // Block state ids are handed out in block registry order, so a
         // block's network id is its rank by lowest state id.
@@ -253,14 +466,44 @@ impl BlockRegistry {
         Ok(Self {
             blocks,
             states,
+            classes,
             by_name,
-            by_state_name,
+            by_variant,
+            variants_end,
             protocol_ids,
         })
     }
 
+    /// The states of a block, sorted by variant key.
+    fn variants(&self, block: usize) -> Option<&[BlockState]> {
+        let end = *self.variants_end.get(block)? as usize;
+        let start = match block.checked_sub(1) {
+            Some(before) => *self.variants_end.get(before)? as usize,
+            None => 0,
+        };
+        self.by_variant.get(start..end)
+    }
+}
+
+fn variant_key(states: &[Option<BlockStateInfo>], id: BlockState) -> &str {
+    states
+        .get(id as usize)
+        .and_then(Option::as_ref)
+        .map_or("", |info| &*info.variant_key)
+}
+
+/// The class of a state id the report does not have.
+fn unknown_render_class(id: BlockState) -> BlockRenderClass {
+    if id == AIR {
+        BlockRenderClass::Air
+    } else {
+        BlockRenderClass::Opaque
+    }
+}
+
+impl BlockRegistry {
     pub fn state(&self, id: BlockState) -> Option<&BlockStateInfo> {
-        self.states.get(id as usize)?.as_ref()
+        self.table.states.get(id as usize)?.as_ref()
     }
 
     pub fn property(&self, id: BlockState, key: &str) -> Option<&str> {
@@ -273,12 +516,12 @@ impl BlockRegistry {
 
     pub fn block(&self, id: BlockState) -> Option<&BlockEntry> {
         let info = self.state(id)?;
-        self.blocks.get(usize::from(info.block))
+        self.table.blocks.get(usize::from(info.block))
     }
 
     pub fn block_protocol_id(&self, id: BlockState) -> Option<i32> {
         let block = self.state(id)?.block;
-        self.protocol_ids.get(usize::from(block)).copied()
+        self.table.protocol_ids.get(usize::from(block)).copied()
     }
 
     pub fn block_name(&self, id: BlockState) -> Option<&str> {
@@ -289,14 +532,15 @@ impl BlockRegistry {
         self.block(id).map(|b| b.short_name.as_str())
     }
 
+    #[inline]
     pub fn render_class(&self, id: BlockState) -> BlockRenderClass {
-        match self.block(id) {
-            Some(entry) => entry.render_class,
-            None if id == AIR => BlockRenderClass::Air,
-            None => BlockRenderClass::Opaque,
+        match self.classes.get(id as usize) {
+            Some(&class) => class,
+            None => unknown_render_class(id),
         }
     }
 
+    #[inline]
     pub fn is_air(&self, id: BlockState) -> bool {
         self.render_class(id) == BlockRenderClass::Air
     }
@@ -313,8 +557,8 @@ impl BlockRegistry {
             Some(
                 "water" | "lava" | "bubble_column" | "bush" | "dead_bush" | "fern" | "large_fern"
                 | "fire" | "soul_fire" | "glow_lichen" | "hanging_roots" | "leaf_litter" | "light"
-                | "nether_sprouts" | "red_shrub" | "resin_clump" | "crimson_roots" | "warped_roots"
-                | "seagrass" | "tall_seagrass" | "short_dry_grass" | "short_grass"
+                | "nether_sprouts" | "red_shrub" | "resin_clump" | "sculk_vein" | "crimson_roots"
+                | "warped_roots" | "seagrass" | "tall_seagrass" | "short_dry_grass" | "short_grass"
                 | "tall_dry_grass" | "structure_void" | "tall_grass" | "vine",
             ) => true,
             Some("snow") => self.state(id).is_some_and(|info| {
@@ -326,21 +570,49 @@ impl BlockRegistry {
         }
     }
 
+    /// `state` with one property changed.
+    pub fn with_property(&self, state: BlockState, key: &str, value: &str) -> Option<BlockState> {
+        self.with_properties(state, &[(key, value)])
+    }
+
+    /// `state` with these properties changed.
+    pub fn with_properties(
+        &self,
+        state: BlockState,
+        changes: &[(&str, &str)],
+    ) -> Option<BlockState> {
+        let info = self.state(state)?;
+        let mut name = self.block_name(state)?.to_string();
+        for (index, (name_of, old)) in info.properties.iter().enumerate() {
+            let value = changes
+                .iter()
+                .find(|(key, _)| *key == name_of.as_ref())
+                .map_or(old.as_ref(), |(_, value)| value);
+            name.push(if index == 0 { '[' } else { ',' });
+            name.push_str(name_of);
+            name.push('=');
+            name.push_str(value);
+        }
+        if !info.properties.is_empty() {
+            name.push(']');
+        }
+        self.state_by_name(&name)
+    }
+
+    /// Whether placing `placed` replaces `current`. A plant does not replace its own kind.
+    pub fn can_replace(&self, current: BlockState, placed: BlockState) -> bool {
+        self.is_replaceable(current)
+            && (self.is_air(current) || self.block_name(current) != self.block_name(placed))
+    }
+
     pub fn default_state(&self, name: &str) -> Option<BlockState> {
-        let idx = if name.contains(':') {
-            self.by_name.get(name).copied()
-        } else {
-            self.by_name
-                .get(name)
-                .copied()
-                .or_else(|| self.by_name.get(&format!("minecraft:{name}")).copied())
-        }?;
-        Some(self.blocks[usize::from(idx)].default_state)
+        let block = *find(&self.table.by_name, name)?;
+        Some(self.table.blocks[usize::from(block)].default_state)
     }
 
     pub fn state_name(&self, id: BlockState) -> Option<String> {
         let info = self.state(id)?;
-        let name = &self.blocks[usize::from(info.block)].name;
+        let name = &self.table.blocks[usize::from(info.block)].name;
         if info.variant_key.is_empty() {
             Some(name.clone())
         } else {
@@ -349,36 +621,38 @@ impl BlockRegistry {
     }
 
     pub fn state_by_name(&self, name: &str) -> Option<BlockState> {
-        if !name.contains(':') {
-            return self.by_state_name.get(name).copied().or_else(|| {
-                self.by_state_name
-                    .get(&format!("minecraft:{name}"))
-                    .copied()
-            });
-        }
-        self.by_state_name.get(name).copied()
+        let (block, variant) = match name.split_once('[') {
+            Some((block, rest)) => (block, rest.strip_suffix(']').filter(|v| !v.is_empty())?),
+            None => (name, ""),
+        };
+        let states = &self.table.states;
+        let block = *find(&self.table.by_name, block)?;
+        let variants = self.table.variants(usize::from(block))?;
+        let after = variants.partition_point(|&id| variant_key(states, id) <= variant);
+        let id = *variants.get(after.checked_sub(1)?)?;
+        (variant_key(states, id) == variant).then_some(id)
     }
 
     pub fn state_count(&self) -> usize {
-        self.states.len()
+        self.table.states.len()
     }
 
     pub fn block_count(&self) -> usize {
-        self.blocks.len()
+        self.table.blocks.len()
     }
 }
 
-fn format_variant_key(properties: &BTreeMap<String, String>) -> String {
-    let mut out = String::new();
-    for (i, (k, v)) in properties.iter().enumerate() {
+/// Writes `a=1,b=2` for the properties to `out`, in place of what it held.
+fn write_variant_key(out: &mut String, properties: &RawProperties<'_>) {
+    out.clear();
+    for (i, (name, value)) in properties.0.iter().enumerate() {
         if i > 0 {
             out.push(',');
         }
-        out.push_str(k);
+        out.push_str(name);
         out.push('=');
-        out.push_str(v);
+        out.push_str(value);
     }
-    out
 }
 
 fn classify_render_class(short_name: &str) -> BlockRenderClass {
@@ -520,24 +794,28 @@ impl ItemEntry {
     /// names most of those translations `block.minecraft.*`; wheat shows why the registry-name
     /// match alone is not enough, because its crop block is also `minecraft:wheat` while
     /// the item translation is `item.minecraft.wheat`. Nether wart and resin clumps are
-    /// pinned exceptions with item translations that place their same-named blocks;
-    /// redstone, wheat seeds and string are pinned exceptions whose block ids differ
-    /// (`place_redstone`, `place_wheat_seeds` and `place_string`).
+    /// pinned exceptions with item translations that place their same-named blocks, and
+    /// [`placed_block_name`] knows the items that place a block of another name.
     pub fn is_block_item(&self) -> bool {
-        matches!(
-            self.short_name.as_str(),
-            "nether_wart" | "resin_clump" | "redstone" | "wheat_seeds" | "string"
-        ) || self
-            .components
-            .get("minecraft:item_name")
-            .and_then(|name| name.get("translate"))
-            .and_then(serde_json::Value::as_str)
-            .is_some_and(|key| key.starts_with("block.minecraft."))
+        matches!(self.short_name.as_str(), "nether_wart" | "resin_clump")
+            || placed_block_name(&self.short_name) != self.short_name
+            || self
+                .components
+                .get("minecraft:item_name")
+                .and_then(|name| name.get("translate"))
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|key| key.starts_with("block.minecraft."))
     }
 }
 
+/// The items and their components. A clone shares the table.
 #[derive(Debug, Clone, Default)]
 pub struct ItemRegistry {
+    table: Arc<ItemTable>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct ItemTable {
     items: Vec<ItemEntry>,
     by_name: FxHashMap<String, u16>,
 }
@@ -577,20 +855,100 @@ impl ItemRegistry {
 
     /// Reads `items.json` and, when `registries.json` sits next to it, puts
     /// the items in network id order. Without it the order is alphabetical.
+    /// Two registries of the same unchanged files share their table.
     pub fn from_file(path: &Path) -> Result<Self, RegistryError> {
-        let items = Self::from_items_report(&read_report_bytes(path)?)?;
+        static TABLES: SharedTables<ItemTable> = SharedTables::new();
         let registries = path.with_file_name("registries.json");
-        if !registries.is_file() {
-            return Ok(items);
-        }
-        let names = ReportNames::from_file(&registries, &[REGISTRY_ITEM])?;
-        Ok(match names.first() {
-            Some(order) if !order.is_empty() => items.in_network_order(order),
-            _ => items,
-        })
+        let table = if registries.is_file() {
+            TABLES.get(&[path, &registries], || {
+                let items = ItemTable::from_report(&read_report_bytes(path)?)?;
+                let names = ReportNames::from_file(&registries, &[REGISTRY_ITEM])?;
+                Ok(match names.first() {
+                    Some(order) if !order.is_empty() => items.in_network_order(order),
+                    _ => items,
+                })
+            })
+        } else {
+            TABLES.get(&[path], || {
+                ItemTable::from_report(&read_report_bytes(path)?)
+            })
+        };
+        table.map(|table| Self { table })
     }
 
     pub fn in_network_order(self, order: &ReportNames) -> Self {
+        Self {
+            table: Arc::new(Arc::unwrap_or_clone(self.table).in_network_order(order)),
+        }
+    }
+
+    pub fn from_items_report(bytes: &[u8]) -> Result<Self, RegistryError> {
+        let table = Arc::new(ItemTable::from_report(bytes)?);
+        Ok(Self { table })
+    }
+
+    /// Builds a registry from `(name, max stack size, components)` in network id order.
+    pub fn from_listing(
+        listing: impl IntoIterator<Item = (String, i32, serde_json::Map<String, serde_json::Value>)>,
+    ) -> Self {
+        let mut items = Vec::new();
+        let mut by_name = FxHashMap::default();
+        for (name, max_stack_size, components) in listing {
+            by_name.insert(name.clone(), items.len() as u16);
+            items.push(ItemEntry {
+                short_name: strip_minecraft_prefix(&name).to_string(),
+                name,
+                max_stack_size,
+                max_damage: component_i64(&components, "minecraft:max_damage")
+                    .and_then(|v| i32::try_from(v).ok())
+                    .unwrap_or(0),
+                is_food: false,
+                is_equippable: components.contains_key("minecraft:equippable"),
+                is_damageable: components.contains_key("minecraft:max_damage"),
+                tool: None,
+                components,
+            });
+        }
+        Self {
+            table: Arc::new(ItemTable { items, by_name }),
+        }
+    }
+
+    pub fn item(&self, index: u16) -> Option<&ItemEntry> {
+        self.table.items.get(usize::from(index))
+    }
+
+    pub fn name(&self, index: u16) -> Option<&str> {
+        self.item(index).map(|i| i.name.as_str())
+    }
+
+    pub fn index(&self, name: &str) -> Option<u16> {
+        find(&self.table.by_name, name).copied()
+    }
+
+    pub fn by_name(&self, name: &str) -> Option<&ItemEntry> {
+        self.item(self.index(name)?)
+    }
+
+    pub fn item_count(&self) -> usize {
+        self.table.items.len()
+    }
+
+    /// The item an item leaves behind when it is used up in a recipe (a
+    /// bucket for milk, a bowl for stew), from its `use_remainder` component.
+    pub fn use_remainder(&self, index: u16) -> Option<u16> {
+        let name = self
+            .item(index)?
+            .components
+            .get("minecraft:use_remainder")?
+            .get("id")?
+            .as_str()?;
+        self.index(name)
+    }
+}
+
+impl ItemTable {
+    fn in_network_order(self, order: &ReportNames) -> Self {
         let mut slots: Vec<Option<ItemEntry>> = self.items.into_iter().map(Some).collect();
         let mut items = Vec::with_capacity(slots.len());
         for name in order.names.iter().flatten() {
@@ -609,7 +967,7 @@ impl ItemRegistry {
         Self { items, by_name }
     }
 
-    pub fn from_items_report(bytes: &[u8]) -> Result<Self, RegistryError> {
+    fn from_report(bytes: &[u8]) -> Result<Self, RegistryError> {
         if bytes.len() > MAX_REPORT_BYTES {
             return Err(RegistryError::FileTooLarge(bytes.len() as u64));
         }
@@ -643,70 +1001,6 @@ impl ItemRegistry {
             });
         }
         Ok(Self { items, by_name })
-    }
-
-    /// Builds a registry from `(name, max stack size, components)` in network id order.
-    pub fn from_listing(
-        listing: impl IntoIterator<Item = (String, i32, serde_json::Map<String, serde_json::Value>)>,
-    ) -> Self {
-        let mut items = Vec::new();
-        let mut by_name = FxHashMap::default();
-        for (name, max_stack_size, components) in listing {
-            by_name.insert(name.clone(), items.len() as u16);
-            items.push(ItemEntry {
-                short_name: strip_minecraft_prefix(&name).to_string(),
-                name,
-                max_stack_size,
-                max_damage: component_i64(&components, "minecraft:max_damage")
-                    .and_then(|v| i32::try_from(v).ok())
-                    .unwrap_or(0),
-                is_food: false,
-                is_equippable: components.contains_key("minecraft:equippable"),
-                is_damageable: components.contains_key("minecraft:max_damage"),
-                tool: None,
-                components,
-            });
-        }
-        Self { items, by_name }
-    }
-
-    pub fn item(&self, index: u16) -> Option<&ItemEntry> {
-        self.items.get(usize::from(index))
-    }
-
-    pub fn name(&self, index: u16) -> Option<&str> {
-        self.item(index).map(|i| i.name.as_str())
-    }
-
-    pub fn index(&self, name: &str) -> Option<u16> {
-        if name.contains(':') {
-            self.by_name.get(name).copied()
-        } else {
-            self.by_name
-                .get(name)
-                .copied()
-                .or_else(|| self.by_name.get(&format!("minecraft:{name}")).copied())
-        }
-    }
-
-    pub fn by_name(&self, name: &str) -> Option<&ItemEntry> {
-        self.item(self.index(name)?)
-    }
-
-    pub fn item_count(&self) -> usize {
-        self.items.len()
-    }
-
-    /// The item an item leaves behind when it is used up in a recipe (a
-    /// bucket for milk, a bowl for stew), from its `use_remainder` component.
-    pub fn use_remainder(&self, index: u16) -> Option<u16> {
-        let name = self
-            .item(index)?
-            .components
-            .get("minecraft:use_remainder")?
-            .get("id")?
-            .as_str()?;
-        self.index(name)
     }
 }
 
@@ -816,14 +1110,7 @@ impl EntityTypeRegistry {
     }
 
     pub fn id(&self, name: &str) -> Option<u32> {
-        if name.contains(':') {
-            self.by_name.get(name).copied()
-        } else {
-            self.by_name
-                .get(name)
-                .copied()
-                .or_else(|| self.by_name.get(&format!("minecraft:{name}")).copied())
-        }
+        find(&self.by_name, name).copied()
     }
 
     pub fn by_name(&self, name: &str) -> Option<&EntityTypeEntry> {
@@ -924,6 +1211,29 @@ struct RawNamesSection {
     entries: BTreeMap<String, RawSoundEvent>,
 }
 
+/// Reads these registries of a report and skips the others.
+struct NamesOf<'r>(&'r [&'r str]);
+
+impl<'de> Visitor<'de> for NamesOf<'_> {
+    type Value = BTreeMap<String, RawNamesSection>;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a map of registries")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        let mut sections = BTreeMap::new();
+        while let Some(name) = map.next_key::<String>()? {
+            if self.0.contains(&name.as_str()) {
+                sections.insert(name, map.next_value::<RawNamesSection>()?);
+            } else {
+                map.next_value::<IgnoredAny>()?;
+            }
+        }
+        Ok(sections)
+    }
+}
+
 impl ReportNames {
     pub fn from_file(path: &Path, registries: &[&str]) -> Result<Vec<Self>, RegistryError> {
         Self::from_registries_report(&read_report_bytes(path)?, registries)
@@ -936,7 +1246,9 @@ impl ReportNames {
         if bytes.len() > MAX_REPORT_BYTES {
             return Err(RegistryError::FileTooLarge(bytes.len() as u64));
         }
-        let mut raw: BTreeMap<String, RawNamesSection> = serde_json::from_slice(bytes)?;
+        let mut report = serde_json::Deserializer::from_slice(bytes);
+        let mut raw = Deserializer::deserialize_map(&mut report, NamesOf(registries))?;
+        report.end()?;
         registries
             .iter()
             .map(|registry| {
@@ -990,11 +1302,19 @@ pub struct RegistryLookups {
     tags: FxHashMap<String, FxHashMap<String, Box<[i32]>>>,
     /// Highest level of each enchantment, by registry id, from the server's registry data.
     enchantment_max_levels: Vec<i32>,
+    /// What each enchantment adds to its wearer's attributes, by registry id.
+    enchantment_attributes: Vec<Box<[EnchantmentAttribute]>>,
     /// By biome registry id; `None` where the server sent no data.
     biomes: Vec<Option<BiomeInfo>>,
     /// By dimension type registry id.
     dimension_types: Vec<Attributes>,
+    /// By dialog registry id; `None` where the server sent no data.
+    dialogs: Vec<Option<Nbt>>,
+    /// By painting variant registry id.
+    paintings: Vec<Painting>,
 }
+
+pub const REGISTRY_DIALOG: &str = "minecraft:dialog";
 
 pub const REGISTRY_JUKEBOX_SONG: &str = "minecraft:jukebox_song";
 
@@ -1017,6 +1337,164 @@ fn jukebox_song(data: &Nbt) -> Option<JukeboxSong> {
     })
 }
 
+/// One entry of an enchantment's `minecraft:attributes` effect.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EnchantmentAttribute {
+    /// With its namespace.
+    pub attribute: String,
+    /// 0 adds the amount, 1 and 2 multiply.
+    pub operation: i32,
+    /// The equipment slot groups the enchantment works in (`mainhand`, `armor`, ...).
+    pub slots: Box<[String]>,
+    amount: LevelValue,
+}
+
+impl EnchantmentAttribute {
+    pub fn amount(&self, level: i32) -> f32 {
+        self.amount.at(level)
+    }
+}
+
+/// A value that depends on the level (Minecraft Wiki, "Enchantment definition", level-based
+/// values).
+#[derive(Debug, Clone, PartialEq)]
+enum LevelValue {
+    Constant(f32),
+    Linear {
+        base: f32,
+        more: f32,
+    },
+    Squared {
+        added: f32,
+    },
+    Clamped {
+        value: Box<Self>,
+        low: f32,
+        high: f32,
+    },
+    Fraction {
+        top: Box<Self>,
+        bottom: Box<Self>,
+    },
+    Exponent {
+        base: Box<Self>,
+        power: Box<Self>,
+    },
+    Lookup {
+        values: Box<[f32]>,
+        otherwise: Box<Self>,
+    },
+}
+
+impl LevelValue {
+    const MAX_DEPTH: u32 = 8;
+
+    fn read(value: &Nbt, depth: u32) -> Option<Self> {
+        if depth > Self::MAX_DEPTH {
+            return None;
+        }
+        if let Some(constant) = float(value) {
+            return Some(Self::Constant(constant));
+        }
+        let number = |key: &str| float(value.get(key)?);
+        let inner = |key: &str| Some(Box::new(Self::read(value.get(key)?, depth + 1)?));
+        Some(match strip_minecraft_prefix(value.get("type")?.as_str()?) {
+            "linear" => Self::Linear {
+                base: number("base")?,
+                more: number("per_level_above_first")?,
+            },
+            "levels_squared" => Self::Squared {
+                added: number("added")?,
+            },
+            "clamped" => Self::Clamped {
+                value: inner("value")?,
+                low: number("min")?,
+                high: number("max")?,
+            },
+            "fraction" => Self::Fraction {
+                top: inner("numerator")?,
+                bottom: inner("denominator")?,
+            },
+            "exponent" => Self::Exponent {
+                base: inner("base")?,
+                power: inner("power")?,
+            },
+            "lookup" => Self::Lookup {
+                values: match value.get("values")? {
+                    Nbt::List(list) => list.iter().filter_map(float).collect(),
+                    _ => return None,
+                },
+                otherwise: inner("fallback")?,
+            },
+            _ => return None,
+        })
+    }
+
+    fn at(&self, level: i32) -> f32 {
+        match self {
+            Self::Constant(value) => *value,
+            Self::Linear { base, more } => base + more * level.saturating_sub(1) as f32,
+            Self::Squared { added } => level.saturating_mul(level) as f32 + added,
+            Self::Clamped { value, low, high } => value.at(level).min(*high).max(*low),
+            Self::Fraction { top, bottom } => match bottom.at(level) {
+                0.0 => 0.0,
+                bottom => top.at(level) / bottom,
+            },
+            Self::Exponent { base, power } => base.at(level).powf(power.at(level)),
+            Self::Lookup { values, otherwise } => usize::try_from(level.saturating_sub(1))
+                .ok()
+                .and_then(|index| values.get(index).copied())
+                .unwrap_or_else(|| otherwise.at(level)),
+        }
+    }
+}
+
+fn float(value: &Nbt) -> Option<f32> {
+    Some(match value {
+        Nbt::Byte(v) => f32::from(*v),
+        Nbt::Short(v) => f32::from(*v),
+        Nbt::Int(v) => *v as f32,
+        Nbt::Long(v) => *v as f32,
+        Nbt::Float(v) => *v,
+        Nbt::Double(v) => *v as f32,
+        _ => return None,
+    })
+}
+
+fn enchantment_attributes_of(data: &Nbt) -> Box<[EnchantmentAttribute]> {
+    let slots: Box<[String]> = match data.get("slots") {
+        Some(Nbt::List(list)) => list
+            .iter()
+            .filter_map(|slot| slot.as_str().map(str::to_owned))
+            .collect(),
+        Some(Nbt::String(slot)) => Box::new([slot.clone()]),
+        _ => Box::default(),
+    };
+    let effects = data.get("effects");
+    let Some(Nbt::List(list)) = effects.and_then(|e| e.get("minecraft:attributes")) else {
+        return Box::default();
+    };
+    list.iter()
+        .filter_map(|entry| {
+            let attribute = entry.get("attribute")?.as_str()?;
+            Some(EnchantmentAttribute {
+                attribute: if attribute.contains(':') {
+                    attribute.to_owned()
+                } else {
+                    format!("minecraft:{attribute}")
+                },
+                operation: match entry.get("operation")?.as_str()? {
+                    "add_multiplied_base" => 1,
+                    "add_multiplied_total" => 2,
+                    _ => 0,
+                },
+                slots: slots.clone(),
+                amount: LevelValue::read(entry.get("amount")?, 0)?,
+            })
+        })
+        .collect()
+}
+
 impl RegistryLookups {
     /// What the server said about the biome with registry id `id`.
     pub fn biome_info(&self, id: i32) -> Option<&BiomeInfo> {
@@ -1025,6 +1503,11 @@ impl RegistryLookups {
 
     pub fn dimension_attributes(&self, id: i32) -> Option<&Attributes> {
         self.dimension_types.get(usize::try_from(id).ok()?)
+    }
+
+    /// The dialog with registry id `id`, as the server sent it.
+    pub fn dialog(&self, id: i32) -> Option<&Nbt> {
+        self.dialogs.get(usize::try_from(id).ok()?)?.as_ref()
     }
 
     /// The song with registry id `id`, `None` for an unknown id.
@@ -1050,8 +1533,11 @@ impl RegistryLookups {
         let mut orders = FxHashMap::default();
         let mut songs = Vec::new();
         let mut enchantment_max_levels = Vec::new();
+        let mut enchantment_attributes = Vec::new();
         let mut biomes = Vec::new();
         let mut dimension_types = Vec::new();
+        let mut dialogs = Vec::new();
+        let mut paintings = Vec::new();
         for registry in registries {
             if registry.id == "minecraft:enchantment" {
                 for entry in &registry.entries {
@@ -1066,6 +1552,8 @@ impl RegistryLookups {
                             _ => None,
                         });
                     enchantment_max_levels.push(max.unwrap_or(1));
+                    let attributes = entry.data.as_ref().map(enchantment_attributes_of);
+                    enchantment_attributes.push(attributes.unwrap_or_default());
                 }
             }
             if registry.entries.len() > MAX_REGISTRY_ENTRIES {
@@ -1089,6 +1577,16 @@ impl RegistryLookups {
                             .map(environment::attributes)
                             .unwrap_or_default()
                     })
+                    .collect();
+            }
+            if registry.id == PAINTING_VARIANTS {
+                paintings = registry.entries.iter().map(Painting::of_entry).collect();
+            }
+            if registry.id == REGISTRY_DIALOG {
+                dialogs = registry
+                    .entries
+                    .iter()
+                    .map(|entry| entry.data.clone())
                     .collect();
             }
             if registry.id == REGISTRY_JUKEBOX_SONG {
@@ -1138,9 +1636,23 @@ impl RegistryLookups {
             orders,
             tags: tag_map,
             enchantment_max_levels,
+            enchantment_attributes,
             biomes,
             dimension_types,
+            dialogs,
+            paintings,
         })
+    }
+
+    /// The dev shot harness gives a hosted world the paintings with it.
+    pub fn set_paintings(&mut self, entries: &[RegistryEntry]) {
+        let names: Vec<String> = entries.iter().map(|entry| entry.id.clone()).collect();
+        self.set_names(PAINTING_VARIANTS, &names);
+        self.paintings = entries.iter().map(Painting::of_entry).collect();
+    }
+
+    pub fn painting(&self, variant: i32) -> Option<&Painting> {
+        self.paintings.get(usize::try_from(variant).ok()?)
     }
 
     /// Replaces the names of one registry, in id order. The dev shot harness uses it to give a
@@ -1155,6 +1667,31 @@ impl RegistryLookups {
                 .collect(),
         };
         self.orders.insert(registry.to_string(), order);
+    }
+
+    /// Update Tags during play: the tags of each registry in it replace the ones it had.
+    pub fn update_tags(&mut self, registries: &[RegistryTags]) {
+        for registry in registries.iter().take(MAX_REGISTRIES) {
+            // A registry nobody has heard of would only be kept forever.
+            if !self.tags.contains_key(&registry.registry)
+                && !self.orders.contains_key(&registry.registry)
+            {
+                continue;
+            }
+            let sets = registry
+                .tags
+                .iter()
+                .take(MAX_REGISTRY_ENTRIES)
+                .filter(|tag| tag.entries.len() <= MAX_TAG_ENTRIES)
+                .map(|tag| (tag.name.clone(), tag.entries.as_slice().into()))
+                .collect();
+            self.tags.insert(registry.registry.clone(), sets);
+        }
+    }
+
+    /// The one song the dev shot harness plays; the small integrated server sends none.
+    pub fn set_song(&mut self, song: JukeboxSong) {
+        self.songs = vec![song];
     }
 
     /// Sets the contents of one tag (registry ids, in the tag's order). The dev shot harness
@@ -1180,20 +1717,18 @@ impl RegistryLookups {
     }
 
     pub fn id(&self, registry: &str, name: &str) -> Option<u32> {
-        let order = self.orders.get(registry)?;
-        if name.contains(':') {
-            order.by_name.get(name).copied()
-        } else {
-            order.by_name.get(name).copied().or_else(|| {
-                order
-                    .by_name
-                    .get(format!("minecraft:{name}").as_str())
-                    .copied()
-            })
-        }
+        find(&self.orders.get(registry)?.by_name, name).copied()
     }
 
     /// The highest level of enchantment `id`, if the server sent it.
+    /// What the enchantment with registry id `id` adds to attributes.
+    pub fn enchantment_attributes(&self, id: i32) -> &[EnchantmentAttribute] {
+        usize::try_from(id)
+            .ok()
+            .and_then(|id| self.enchantment_attributes.get(id))
+            .map_or(&[], |list| list)
+    }
+
     pub fn enchantment_max_level(&self, id: i32) -> Option<i32> {
         self.enchantment_max_levels
             .get(usize::try_from(id).ok()?)
@@ -1225,14 +1760,27 @@ impl RegistryLookups {
     }
 
     pub fn tag(&self, registry: &str, name: &str) -> Option<&[i32]> {
-        let sets = self.tags.get(registry)?;
-        let tag = if name.contains(':') {
-            sets.get(name)
-        } else {
-            sets.get(name)
-                .or_else(|| sets.get(&format!("minecraft:{name}")))
-        }?;
-        Some(tag.as_ref())
+        find(self.tags.get(registry)?, name).map(AsRef::as_ref)
+    }
+
+    /// Every tag of a registry with the ids it holds.
+    pub fn tags(&self, registry: &str) -> impl Iterator<Item = (&str, &[i32])> {
+        let sets = self.tags.get(registry).into_iter().flatten();
+        sets.map(|(name, ids)| (name.as_str(), ids.as_ref()))
+    }
+
+    /// The names of the tags of `registry` that hold `id`, sorted.
+    pub fn tags_of(&self, registry: &str, id: i32) -> Vec<&str> {
+        let mut names: Vec<&str> = self
+            .tags
+            .get(registry)
+            .into_iter()
+            .flatten()
+            .filter(|(_, ids)| ids.contains(&id))
+            .map(|(name, _)| name.as_str())
+            .collect();
+        names.sort_unstable();
+        names
     }
 
     pub fn item_tag(&self, name: &str) -> Option<&[i32]> {
@@ -1263,7 +1811,7 @@ impl RegistryLookups {
 
 #[cfg(test)]
 mod tests {
-    use mako_protocol::v774::configuration::{RegistryEntry, TagSet};
+    use mako_protocol::v774::configuration::TagSet;
 
     use super::*;
 
@@ -1362,6 +1910,56 @@ mod tests {
             let name = reg.state_name(id).unwrap();
             assert_eq!(reg.state_by_name(&name), Some(id));
         }
+    }
+
+    #[test]
+    fn equal_property_lists_are_stored_once_whatever_their_order() {
+        let reg = BlockRegistry::from_blocks_report(
+            br#"{
+                "minecraft:oak_slab": {"states": [
+                    {"id": 1, "properties": {"type": "top", "waterlogged": "true"}},
+                    {"id": 2, "default": true, "properties": {"type": "bottom", "waterlogged": "true"}}
+                ]},
+                "minecraft:stone_slab": {"states": [
+                    {"id": 3, "properties": {"waterlogged": "true", "type": "t\u006fp"}},
+                    {"id": 4, "properties": {"type": "bottom", "waterlogged": "true"}}
+                ]}
+            }"#,
+        )
+        .unwrap();
+        let info = |id| reg.state(id).unwrap();
+        assert_eq!(info(3).properties, info(1).properties);
+        assert!(Arc::ptr_eq(&info(1).properties, &info(3).properties));
+        assert!(Arc::ptr_eq(&info(2).variant_key, &info(4).variant_key));
+        assert_eq!(reg.property(3, "type"), Some("top"));
+        assert_eq!(
+            reg.state_by_name("stone_slab[type=bottom,waterlogged=true]"),
+            Some(4)
+        );
+        assert_eq!(
+            reg.state_by_name("oak_slab[type=top,waterlogged=true]"),
+            Some(1)
+        );
+        assert_eq!(
+            reg.state_by_name("oak_slab[type=left,waterlogged=true]"),
+            None
+        );
+        assert_eq!(reg.state_by_name("oak_slab[]"), None);
+        assert_eq!(reg.default_state("stone_slab"), Some(3));
+    }
+
+    #[test]
+    fn registries_of_one_unchanged_file_share_their_tables() {
+        let path = std::env::temp_dir().join(format!("mako-blocks-{}.json", std::process::id()));
+        std::fs::write(&path, SAMPLE_REPORT).unwrap();
+        let first = BlockRegistry::from_file(&path).unwrap();
+        let second = BlockRegistry::from_file(&path).unwrap();
+        assert!(Arc::ptr_eq(&first.table, &second.table));
+        std::fs::write(&path, br#"{"minecraft:air": {"states": [{"id": 0}]}}"#).unwrap();
+        let changed = BlockRegistry::from_file(&path).unwrap();
+        assert_eq!(changed.block_count(), 1);
+        assert_eq!(first.block_count(), 6);
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]
@@ -1480,7 +2078,41 @@ mod tests {
         assert_eq!(ordered.name(1), Some("minecraft:diamond_pickaxe"));
         assert_eq!(ordered.name(2), Some("minecraft:stick"));
         assert!(ordered.by_name("diamond_pickaxe").unwrap().tool.is_some());
+        let again = ItemRegistry::from_file(&dir.join("items.json")).unwrap();
+        assert!(Arc::ptr_eq(&again.table, &ordered.table));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn names_are_read_from_the_registries_asked_for() {
+        let report = br#"{
+            "minecraft:block": {"entries": {"minecraft:air": {"protocol_id": 0}}},
+            "minecraft:potion": {"default": "x", "entries": {"minecraft:b": {"protocol_id": 1},
+                "minecraft:a": {"protocol_id": 0}}, "protocol_id": 4}
+        }"#;
+        let names = ReportNames::from_registries_report(report, &["minecraft:potion", "a:b"]);
+        let names = names.unwrap();
+        assert_eq!(names[0].name(1), Some("minecraft:b"));
+        assert_eq!(names[0].len(), 2);
+        assert!(names[1].is_empty());
+        assert!(ReportNames::from_registries_report(b"{} x", &[]).is_err());
+    }
+
+    #[test]
+    fn long_and_foreign_names_are_found_as_they_are() {
+        let long = "a".repeat(90);
+        let map: FxHashMap<String, u8> = [
+            (format!("minecraft:{long}"), 1),
+            ("minecraft:stone".to_string(), 2),
+            ("other:stone".to_string(), 3),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(find(&map, &long), Some(&1));
+        assert_eq!(find(&map, "stone"), Some(&2));
+        assert_eq!(find(&map, "other:stone"), Some(&3));
+        assert_eq!(find(&map, "mod:dirt"), None);
+        assert_eq!(find(&map, ""), None);
     }
 
     const ITEMS_REPORT: &[u8] = br#"{

@@ -1,0 +1,180 @@
+{
+ "name": "be_pot_bell",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "cleanup": [
+  "gamemode survival @p",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 25.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -12
+   ],
+   "to": [
+    12,
+    3,
+    16
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    3
+   ],
+   "to": [
+    -2,
+    4,
+    3
+   ],
+   "state": "minecraft:decorated_pot[facing=north]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    2
+   ],
+   "to": [
+    0,
+    4,
+    2
+   ],
+   "state": "minecraft:decorated_pot[facing=north]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    3
+   ],
+   "to": [
+    2,
+    4,
+    3
+   ],
+   "state": "minecraft:bell[attachment=floor,facing=north]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    -2
+   ],
+   "to": [
+    -2,
+    4,
+    -2
+   ],
+   "state": "minecraft:bell[attachment=floor,facing=east]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    -3
+   ],
+   "to": [
+    2,
+    4,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    5,
+    -3
+   ],
+   "to": [
+    2,
+    5,
+    -3
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    5,
+    -2
+   ],
+   "to": [
+    2,
+    5,
+    -2
+   ],
+   "state": "minecraft:bell[attachment=single_wall,facing=north]"
+  },
+  {
+   "from": [
+    0,
+    6,
+    -2
+   ],
+   "to": [
+    0,
+    6,
+    -2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    5,
+    -2
+   ],
+   "to": [
+    0,
+    5,
+    -2
+   ],
+   "state": "minecraft:bell[attachment=ceiling,facing=north]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 150,
+   "keys": "",
+   "f1": true,
+   "screenshot": "front",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 45.0,
+   "screenshot": "near"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 10.0,
+   "screenshot": "back"
+  }
+ ]
+}

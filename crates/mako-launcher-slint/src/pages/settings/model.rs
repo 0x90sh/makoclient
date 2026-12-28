@@ -68,6 +68,7 @@ pub fn api_name(api: GraphicsApi) -> &'static str {
         GraphicsApi::Dx12 => "DirectX 12",
         GraphicsApi::Vulkan => "Vulkan",
         GraphicsApi::Gl => "OpenGL",
+        GraphicsApi::Metal => "Metal",
     }
 }
 
@@ -343,7 +344,7 @@ mod tests {
 
     #[test]
     fn graphics_choices_are_the_ones_this_system_offers() {
-        let api = GraphicsApi::offered()[1];
+        let api = GraphicsApi::offered()[GraphicsApi::offered().len() - 1];
         let preferences = Preferences {
             graphics_api: Some(api),
             ..Preferences::default()

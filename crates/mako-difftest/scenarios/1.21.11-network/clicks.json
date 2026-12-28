@@ -1,0 +1,554 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "click_static",
+  "stage": "play",
+  "track": true,
+  "end": 2500,
+  "end_ticks": 450,
+  "script": [
+   {
+    "at": 500,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Click",
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:custom",
+       "id": "fixture:plain"
+      }
+     }
+    }
+   }
+  ],
+  "answers": [
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 20
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "click_static_payload",
+  "stage": "play",
+  "track": true,
+  "end": 2500,
+  "end_ticks": 450,
+  "script": [
+   {
+    "at": 500,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Click",
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:custom",
+       "id": "fixture:data",
+       "payload": {
+        "k": 7,
+        "name": "x"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "answers": [
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 20
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "click_static_text",
+  "stage": "play",
+  "track": true,
+  "end": 2500,
+  "end_ticks": 450,
+  "script": [
+   {
+    "at": 500,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Click",
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:custom",
+       "id": "fixture:text",
+       "payload": "words"
+      }
+     }
+    }
+   }
+  ],
+  "answers": [
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 20
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "click_dynamic",
+  "stage": "play",
+  "track": true,
+  "end": 2500,
+  "end_ticks": 450,
+  "script": [
+   {
+    "at": 500,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Click",
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:dynamic/custom",
+       "id": "fixture:dynamic"
+      }
+     }
+    }
+   }
+  ],
+  "answers": [
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 20
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "click_dynamic_additions",
+  "stage": "play",
+  "track": true,
+  "end": 2500,
+  "end_ticks": 450,
+  "script": [
+   {
+    "at": 500,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Click",
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:dynamic/custom",
+       "id": "fixture:dynamic",
+       "additions": {
+        "a": 1
+       }
+      }
+     }
+    }
+   }
+  ],
+  "answers": [
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 20
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "reconfigure_long",
+  "stage": "play",
+  "track": true,
+  "end": 45000,
+  "end_ticks": 1300,
+  "script": [
+   {
+    "at": 1000,
+    "kind": "reconfigure",
+    "quiet": 1.0,
+    "config": [
+     {
+      "kind": "ping",
+      "id": 1,
+      "quiet": 18
+     },
+     {
+      "kind": "ping",
+      "id": 2,
+      "quiet": 18
+     }
+    ],
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "answers": [
+   {
+    "screen": "Reconfig",
+    "press": null,
+    "after": 100,
+    "shot": "reconfigure-100"
+   },
+   {
+    "screen": "Reconfig",
+    "press": null,
+    "after": 100,
+    "shot": "reconfigure-200"
+   },
+   {
+    "screen": "Reconfig",
+    "press": null,
+    "after": 100,
+    "shot": "reconfigure-300"
+   },
+   {
+    "screen": "Reconfig",
+    "press": null,
+    "after": 100,
+    "shot": "reconfigure-400"
+   },
+   {
+    "screen": "Reconfig",
+    "press": null,
+    "after": 100,
+    "shot": "reconfigure-500"
+   },
+   {
+    "screen": "Reconfig",
+    "press": null,
+    "after": 100,
+    "shot": "reconfigure-600"
+   },
+   {
+    "screen": "Reconfig",
+    "press": null,
+    "after": 100,
+    "shot": "reconfigure-700"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ }
+]

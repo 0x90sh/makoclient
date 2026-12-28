@@ -1,0 +1,60 @@
+{
+ "name": "m8_ghast_turned",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "frame_times": true,
+ "start": {
+  "x": 0.5,
+  "y": 14,
+  "z": -17.5,
+  "yaw": 0,
+  "pitch": 38
+ },
+ "blocks": [
+  {
+   "from": [
+    -22,
+    3,
+    -22
+   ],
+   "to": [
+    22,
+    3,
+    22
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "spectator": true,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:happy_ghast 0.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[50f,0f],UUID:[I;7,7,7,1]}",
+    "summon minecraft:oak_boat 6.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[130f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:horse 7.4575 4.0 5.555 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[130f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:llama 2.3541 4.0 6.2063 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[130f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:camel -2.1575 4.0 8.6791 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[130f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:sniffer -4.3541 4.0 4.0267 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[130f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:cow -8.1 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[130f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:pig -4.3541 4.0 -3.0267 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[130f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:donkey -2.1575 4.0 -7.6791 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[130f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:strider 2.3541 4.0 -5.2063 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[130f,0f],leash:{UUID:[I;7,7,7,1]}}",
+    "summon minecraft:iron_golem 7.4575 4.0 -4.555 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[130f,0f],leash:{UUID:[I;7,7,7,1]}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

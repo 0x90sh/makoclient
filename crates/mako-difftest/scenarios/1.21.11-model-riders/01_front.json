@@ -1,0 +1,35 @@
+{
+ "name": "01_front",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 8.0},
+ "blocks": [{"from": [-20, 3, -6], "to": [20, 3, 36], "state": "minecraft:stone"}],
+ "events": [
+  {"tick": 0, "commands": ["kill @e[type=!minecraft:player]"]},
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:horse -5.50 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Passengers:[{id:\"minecraft:zombie\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b}]}",
+    "summon minecraft:pig -3.10 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Passengers:[{id:\"minecraft:skeleton\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b}]}",
+    "summon minecraft:camel -0.70 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Passengers:[{id:\"minecraft:husk\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b}]}",
+    "summon minecraft:strider 1.70 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Passengers:[{id:\"minecraft:zombified_piglin\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b}]}",
+    "summon minecraft:spider 4.10 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Passengers:[{id:\"minecraft:stray\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b}]}",
+    "summon minecraft:llama 6.50 4.00 7.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Passengers:[{id:\"minecraft:villager\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b}]}",
+    "summon minecraft:ravager -5.50 4.00 13.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Passengers:[{id:\"minecraft:pillager\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b}]}",
+    "summon minecraft:horse -3.10 4.00 13.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Passengers:[{id:\"minecraft:enderman\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b}]}",
+    "summon minecraft:horse -0.70 4.00 13.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Passengers:[{id:\"minecraft:piglin\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b}]}",
+    "summon minecraft:donkey 1.70 4.00 13.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Passengers:[{id:\"minecraft:witch\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b}]}",
+    "summon minecraft:minecart 4.10 4.00 13.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Passengers:[{id:\"minecraft:zombie\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b}]}",
+    "summon minecraft:oak_boat 6.50 4.00 13.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Passengers:[{id:\"minecraft:skeleton\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b}]}"
+   ]
+  },
+  {"tick": 15, "commands": ["execute as @e[type=!minecraft:player] unless data entity @s Passengers[0] at @s run rotate @s ~50 20"]},
+  {"tick": 29, "commands": ["execute as @e[type=!minecraft:player] if data entity @s Passengers[0] at @s run rotate @s ~30 0"]}
+ ],
+ "steps": [{"ticks": 14, "keys": "", "screenshot": "a"}, {"ticks": 14, "keys": "", "screenshot": "b"}, {"ticks": 16, "keys": "", "screenshot": "c"}],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "entity_state": false,
+ "remote_motion": true
+}

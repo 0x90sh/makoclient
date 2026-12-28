@@ -23,6 +23,17 @@ pub enum Direction {
 }
 
 impl Direction {
+    pub fn opposite(self) -> Self {
+        match self {
+            Self::Down => Self::Up,
+            Self::Up => Self::Down,
+            Self::North => Self::South,
+            Self::South => Self::North,
+            Self::West => Self::East,
+            Self::East => Self::West,
+        }
+    }
+
     pub fn id(self) -> i32 {
         match self {
             Self::Down => 0,

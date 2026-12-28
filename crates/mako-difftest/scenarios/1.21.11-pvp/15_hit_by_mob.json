@@ -1,0 +1,41 @@
+{
+ "name": "hit_by_mob",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
+ ],
+ "hotbar": [
+  {"slot": 0, "item": "minecraft:diamond_sword"}
+ ],
+ "offhand": {"slot": 0, "item": "minecraft:shield"},
+ "events": [
+  {"tick": 0, "commands": ["summon minecraft:zombie 0.5 4 9.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Health:20f,attributes:[{id:\"minecraft:max_health\",base:1000}],Tags:[\"t\"],Health:1000f}"]},
+  {"tick": 15, "commands": ["damage @p 1 minecraft:mob_attack by @e[tag=t,limit=1]"]},
+  {"tick": 23, "commands": ["damage @p 1 minecraft:mob_attack by @e[tag=t,limit=1]"]},
+  {"tick": 30, "commands": ["damage @p 1 minecraft:mob_attack by @e[tag=t,limit=1]"]},
+  {"tick": 42, "commands": ["damage @p 1 minecraft:mob_attack by @e[tag=t,limit=1]"]},
+  {"tick": 55, "commands": ["damage @p 1 minecraft:mob_attack by @e[tag=t,limit=1]"]},
+  {"tick": 66, "commands": ["damage @p 1 minecraft:mob_attack by @e[tag=t,limit=1]"]},
+  {"tick": 78, "commands": ["damage @p 1 minecraft:mob_attack by @e[tag=t,limit=1]"]},
+  {"tick": 90, "commands": ["damage @p 1 minecraft:mob_attack by @e[tag=t,limit=1]"]}
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 10, "keys": ""},
+  {"ticks": 12, "keys": "WR"},
+  {"ticks": 1, "keys": "WRC"},
+  {"ticks": 12, "keys": "WR"},
+  {"ticks": 12, "keys": "SR"},
+  {"ticks": 12, "keys": "WRJ"},
+  {"ticks": 12, "keys": "U"},
+  {"ticks": 12, "keys": "WU"},
+  {"ticks": 20, "keys": ""}
+ ]
+}

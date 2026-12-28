@@ -1,0 +1,22 @@
+{
+ "name": "boat_soul_cross",
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": -90.0, "pitch": 0.0},
+ "all_packets": true,
+ "wire": true,
+ "blocks": [
+  {"from": [-14, 3, -14], "to": [30, 3, 14], "state": "minecraft:stone"},
+  {"from": [8, 3, -4], "to": [14, 3, 4], "state": "minecraft:soul_sand"}
+ ],
+ "events": [
+  {"tick": 2, "server_vehicle": {"type": "object", "name": "minecraft:oak_boat", "x": 5.5, "y": 4.0, "z": 0.5, "yaw": -90.0}},
+  {"tick": 14, "server_ride": true}
+ ],
+ "steps": [
+  {"ticks": 20, "keys": ""},
+  {"ticks": 60, "keys": "W"},
+  {"ticks": 10, "keys": ""},
+  {"ticks": 30, "keys": "WA"},
+  {"ticks": 20, "keys": "S"},
+  {"ticks": 20, "keys": ""}
+ ]
+}

@@ -1,0 +1,105 @@
+{
+ "name": "die_front",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 9,
+  "z": 36.5,
+  "yaw": 180.0,
+  "pitch": -8
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -6
+   ],
+   "to": [
+    10,
+    3,
+    24
+   ],
+   "state": "minecraft:obsidian"
+  },
+  {
+   "from": [
+    -1,
+    8,
+    35
+   ],
+   "to": [
+    1,
+    8,
+    38
+   ],
+   "state": "minecraft:barrier"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamemode creative @p",
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:ender_dragon 0.5 6 9.5 {Silent:1b,DragonPhase:5,Rotation:[180f,0f]}"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "data merge entity @e[type=minecraft:ender_dragon,limit=1] {Health:0f}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 18,
+   "keys": "",
+   "screenshot": "alive"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "t10"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "t30"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t60"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t90"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t120"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t150"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "t170"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "t190"
+  }
+ ]
+}

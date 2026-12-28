@@ -125,7 +125,7 @@ impl Launcher {
         let mut launcher = Self::with_parts(&folders, client_path()?, accounts.clone())?;
         launcher.updates = boot.updates;
         launcher.updated_to = boot.updated_to;
-        accounts.restore();
+        accounts.restore_in_background();
         Ok(launcher)
     }
 

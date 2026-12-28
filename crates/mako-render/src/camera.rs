@@ -50,6 +50,12 @@ impl Camera {
         Vec3::new(-sin_yaw * cos_pitch, sin_pitch, -cos_yaw * cos_pitch)
     }
 
+    /// The directions right and up on the screen.
+    pub fn sideways(&self) -> [Vec3; 2] {
+        let right = self.flat_right();
+        [right, right.cross(self.forward())]
+    }
+
     fn flat_forward(&self) -> Vec3 {
         let (sin_yaw, cos_yaw) = self.yaw.sin_cos();
         Vec3::new(-sin_yaw, 0.0, -cos_yaw)
@@ -111,6 +117,14 @@ impl Camera {
     pub fn relative_view_proj_reaching(&self, aspect: f32, eye: Mat4, far: f32) -> Mat4 {
         let proj = Mat4::perspective_rh(self.fov_y, aspect.max(0.01), NEAR, far);
         proj * eye * self.orientation() * Mat4::from_translation(-self.eye_offset())
+    }
+
+    /// The two halves of `relative_view_proj_reaching`.
+    pub fn relative_view_and_proj(&self, aspect: f32, eye: Mat4, far: f32) -> (Mat4, Mat4) {
+        (
+            eye * self.orientation() * Mat4::from_translation(-self.eye_offset()),
+            Mat4::perspective_rh(self.fov_y, aspect.max(0.01), NEAR, far),
+        )
     }
 
     /// The camera-relative view-projection with the default far plane, the
@@ -257,6 +271,15 @@ mod tests {
     }
 
     #[test]
+    fn sideways_is_right_and_up_on_the_screen() {
+        let camera = Camera::new(Vec3::ZERO, 0.7, -0.4);
+        let [right, up] = camera.sideways();
+        let point = ndc(&camera, camera.forward() * 5.0 + right + up);
+        assert!(point.x > 0.0 && point.y > 0.0);
+        assert!((right.cross(up) + camera.forward()).length() < 1e-5);
+    }
+
+    #[test]
     fn looking_straight_down_does_not_flip() {
         for yaw in [0.0, 1.3, -2.4] {
             let mut camera = Camera::new(Vec3::ZERO, yaw, 0.0);
@@ -332,6 +355,15 @@ mod tests {
             );
             assert!((a - b).abs().max_element() < 1e-4, "{point}: {a} != {b}");
         }
+    }
+
+    #[test]
+    fn view_and_projection_halves_multiply_to_the_whole() {
+        let camera = far_camera();
+        let bob = Mat4::from_rotation_z(0.1);
+        let (view, proj) = camera.relative_view_and_proj(1.5, bob, 1000.0);
+        let whole = camera.relative_view_proj_reaching(1.5, bob, 1000.0);
+        assert!((proj * view).abs_diff_eq(whole, 1e-5));
     }
 
     #[test]

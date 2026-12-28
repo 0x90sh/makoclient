@@ -1,0 +1,143 @@
+{
+ "name": "slab_wet_soul_sand",
+ "start": {
+  "x": 0.5,
+  "y": 5.5,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "swim": true,
+ "fall": true,
+ "settle": 2,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    6
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    -6,
+    8,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    8,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -6
+   ],
+   "to": [
+    5,
+    8,
+    -6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    6
+   ],
+   "to": [
+    5,
+    8,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -5
+   ],
+   "to": [
+    5,
+    4,
+    5
+   ],
+   "state": "minecraft:stone_slab[type=bottom,waterlogged=true]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 25,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 30,
+   "keys": "W",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 10,
+   "keys": "J",
+   "yaw": 90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 15,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 30,
+   "keys": "WR",
+   "yaw": 180.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 25,
+   "keys": "WRJ",
+   "yaw": -90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 15,
+   "keys": "WN",
+   "yaw": 45.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 45.0,
+   "pitch": 0.0
+  }
+ ]
+}

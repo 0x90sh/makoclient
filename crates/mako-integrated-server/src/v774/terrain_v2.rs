@@ -8,7 +8,7 @@ use mako_protocol::v774::chunk::SECTION_BLOCKS;
 use mako_world_v774::{AIR, BlockRegistry, BlockState, Dimension, Section};
 
 use super::registries::BIOME_NAMES;
-use crate::chunk::{ChunkColumn, SECTION_COUNT};
+use crate::chunk::{BlockPos, BlockSink, ChunkColumn, SECTION_COUNT};
 use crate::legacy_terrain::LegacyTerrain;
 use crate::worldgen::TerrainV2;
 
@@ -274,28 +274,53 @@ impl V2 {
     pub(super) fn generate(&self, dimension: Dimension, cx: i32, cz: i32) -> Vec<Section> {
         let column = self.terrain.chunk(cx, cz);
         let palette = &self.palette;
-        let mut cells = Box::new([AIR; SECTION_BLOCKS]);
+        // Only the generator's blocks are translated: most of a column is air.
+        let mut legacy = LegacyCells {
+            column: &column,
+            palette,
+            sections: std::array::from_fn(|_| None),
+        };
+        column.export_non_air(&mut legacy);
         (0..dimension.sections())
             .map(|section| {
                 let base = dimension.min_y + section as i32 * 16;
-                if base >= SECTION_COUNT as i32 * 16 {
-                    return Section::Uniform(AIR);
-                }
                 if base < 0 {
-                    cells.fill(palette.deepslate);
-                    if base == dimension.min_y {
-                        cells[..256].fill(palette.bedrock);
+                    if base != dimension.min_y {
+                        return Section::Uniform(palette.deepslate);
                     }
-                } else {
-                    for (index, cell) in cells.iter_mut().enumerate() {
-                        let x = cx * 16 + (index & 15) as i32;
-                        let z = cz * 16 + ((index >> 4) & 15) as i32;
-                        *cell = palette.state(&column, x, base + (index >> 8) as i32, z);
-                    }
+                    let mut cells = Box::new([palette.deepslate; SECTION_BLOCKS]);
+                    cells[..256].fill(palette.bedrock);
+                    return Section::from_states(&cells);
                 }
-                Section::from_states(&cells)
+                legacy
+                    .sections
+                    .get(base as usize / 16)
+                    .and_then(Option::as_deref)
+                    .map_or(Section::Uniform(AIR), Section::from_states)
             })
             .collect()
+    }
+}
+
+/// The translated sections of a generated column; `None` where it is all air.
+struct LegacyCells<'a> {
+    column: &'a ChunkColumn,
+    palette: &'a Palette,
+    sections: [Option<Box<[BlockState; SECTION_BLOCKS]>>; SECTION_COUNT],
+}
+
+impl BlockSink for LegacyCells<'_> {
+    fn set_block(&mut self, pos: BlockPos, _: u16) {
+        let (x, y, z) = (pos.x, pos.y, pos.z);
+        let Some(section) = usize::try_from(y / 16)
+            .ok()
+            .and_then(|index| self.sections.get_mut(index))
+        else {
+            return;
+        };
+        let cells = section.get_or_insert_with(|| Box::new([AIR; SECTION_BLOCKS]));
+        let index = ((y & 15) as usize) << 8 | ((z & 15) as usize) << 4 | (x & 15) as usize;
+        cells[index] = self.palette.state(self.column, x, y, z);
     }
 }
 

@@ -1,0 +1,93 @@
+{
+ "name": "static",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    5
+   ],
+   "to": [
+    8,
+    10,
+    5
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "item replace entity @p hotbar.0 with minecraft:crossbow[charged_projectiles=[{id:\"minecraft:arrow\"}]]",
+    "item replace entity @p hotbar.1 with minecraft:crossbow[charged_projectiles=[{id:\"minecraft:firework_rocket\"}]]",
+    "item replace entity @p hotbar.2 with minecraft:crossbow",
+    "item replace entity @p hotbar.3 with minecraft:elytra[damage=431]",
+    "item replace entity @p hotbar.4 with minecraft:elytra[damage=430]",
+    "item replace entity @p hotbar.5 with minecraft:wolf_armor",
+    "item replace entity @p hotbar.6 with minecraft:wolf_armor[dyed_color=255]",
+    "item replace entity @p hotbar.7 with minecraft:spyglass",
+    "item replace entity @p armor.chest with minecraft:elytra[damage=431]",
+    "item replace entity @p weapon.offhand with minecraft:crossbow[charged_projectiles=[{id:\"minecraft:arrow\"}]]",
+    "item replace entity @p inventory.0 with minecraft:compass",
+    "item replace entity @p inventory.1 with minecraft:clock",
+    "item replace entity @p inventory.2 with minecraft:recovery_compass",
+    "item replace entity @p inventory.3 with minecraft:shield",
+    "item replace entity @p inventory.4 with minecraft:goat_horn"
+   ]
+  },
+  {
+   "tick": 40,
+   "ui": {
+    "open": "inventory"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "hotbar"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "inventory"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "clear @p"
+ ]
+}

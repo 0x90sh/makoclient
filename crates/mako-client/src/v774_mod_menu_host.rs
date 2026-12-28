@@ -4,7 +4,9 @@ use mako_render::Ui;
 
 use crate::clipboard::SystemClipboard;
 use crate::hud_mods::{DollSpot, HudFrame};
-use crate::mod_menu::{Handled, Held, ModMenu, Page, Viewport};
+use mako_inventory::text_edit::Clipboard;
+
+use crate::mod_menu::{ClipboardRequest, Handled, Held, ModMenu, Page, Viewport};
 use crate::mods::Mods;
 use crate::v774_mod_menu::{MenuInput, MenuReply, MenuScreen, ModMenuHost};
 use crate::widgets::Rect;
@@ -18,6 +20,11 @@ impl Host {
     pub(crate) fn new() -> Self {
         let mut menu = ModMenu::new();
         menu.limit_to(crate::v774_mod_menu::has);
+        // The renderer runs no shader pack in 1.21.11; the Shaders page says so.
+        menu.set_shader_state(crate::mod_menu::ShaderState {
+            unavailable: true,
+            ..Default::default()
+        });
         Self {
             menu,
             clipboard: SystemClipboard::new(),
@@ -36,6 +43,10 @@ fn view(screen: MenuScreen) -> Viewport {
 impl ModMenuHost for Host {
     fn is_open(&self) -> bool {
         self.menu.is_open()
+    }
+
+    fn server_joined(&mut self, address: &str, mods: &mut Mods) -> Option<String> {
+        self.menu.profile_server_joined(address, mods)
     }
 
     fn shows_hud(&self) -> bool {
@@ -62,10 +73,18 @@ impl ModMenuHost for Host {
         frame: &HudFrame,
     ) -> MenuReply {
         let held = Held { shift, ctrl };
-        match self
+        let handled = self
             .menu
-            .handle(input, view(screen), mods, frame, held, &mut self.clipboard)
-        {
+            .handle(input, view(screen), mods, frame, held, &mut self.clipboard);
+        match self.menu.take_clipboard_request() {
+            Some(ClipboardRequest::Copy(text)) => self.clipboard.set(&text),
+            Some(ClipboardRequest::Paste) => {
+                let text = self.clipboard.get().unwrap_or_default();
+                self.menu.paste_profile_code(&text, mods);
+            }
+            Some(ClipboardRequest::PasteTheme) | None => {}
+        }
+        match handled {
             Handled::Outcome(outcome) => MenuReply {
                 click: outcome.click,
                 closed: outcome.closed,
@@ -95,6 +114,11 @@ impl ModMenuHost for Host {
         match page {
             "editor" => {}
             "mods" => self.menu.show(Page::Mods),
+            "settings" => self.menu.show(Page::Settings),
+            "settings_hud" => {
+                self.menu.show(Page::Settings);
+                self.menu.show_section("HUD");
+            }
             id => {
                 if let Some(index) = mako_mods::BUILTIN.iter().position(|info| info.id == id) {
                     self.menu.show(Page::Mod(index));
@@ -102,5 +126,22 @@ impl ModMenuHost for Host {
             }
         }
         self.menu.skip_animation();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_shaders_page_of_1_21_11_says_they_do_not_run_there() {
+        assert!(crate::v774_mod_menu::has(mako_mods::SHADERS));
+        let host = Host::new();
+        let mods = Mods::new(mako_mods::ModConfig::default(), None);
+        let (text, error) = host.menu.shader_status_text(&mods);
+        assert!(
+            !error && text.contains("not available in 1.21.11"),
+            "{text}"
+        );
     }
 }

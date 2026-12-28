@@ -12,6 +12,8 @@ use mako_render::v774::{LoneBlockLight, ModelSetV774, SideLights, primed};
 use mako_world_v774::{BlockRegistry, BlockState, Entity, TICK_SECONDS, World};
 use rustc_hash::FxHashMap;
 
+use super::kinds::ById;
+
 const TNT: &str = "minecraft:tnt";
 const FALLING_BLOCK: &str = "minecraft:falling_block";
 const TNT_CART: &str = "minecraft:tnt_minecart";
@@ -30,6 +32,8 @@ pub const TNT_EYE: f32 = 0.15;
 const MAX_CATCH_UP_TICKS: u32 = 10;
 /// Face shading of the terrain, by face: up, down, north, south, east, west.
 const FACE_SHADE: [f32; 6] = [1.0, 0.5, 0.8, 0.8, 0.6, 0.6];
+/// What the Nether shades tops and undersides with.
+const NETHER_LEVEL_SHADE: f32 = 0.9;
 
 /// The registries the light on a falling block needs.
 #[derive(Clone, Copy)]
@@ -64,11 +68,14 @@ struct Block {
     /// of their cell (dripstone).
     start: [i32; 3],
     shift: [f32; 3],
+    /// Which of the state's models its start cell picks (sand is turned four ways).
+    variant: usize,
     hidden: bool,
 }
 
 #[derive(Default)]
 pub struct FallingBlocks {
+    kinds: ById<Option<Kind>>,
     blocks: FxHashMap<i32, Block>,
     /// Lit TNT carts: their UUID and the ticks left at the last tick and at this one.
     carts: FxHashMap<i32, (u128, [i32; 2])>,
@@ -103,13 +110,26 @@ fn primed_block(entity: &Entity) -> Option<i32> {
     }
 }
 
-/// The block an entity of type `kind` is drawn with: `Some(None)` is the TNT model, `None` no
-/// entity of this module.
-pub fn block_of(kind: &str, entity: &Entity) -> Option<Option<i32>> {
-    match kind {
-        TNT => Some(primed_block(entity)),
-        FALLING_BLOCK => Some(Some(entity.data)),
+/// The entity types of this module.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Tnt,
+    Block,
+}
+
+pub fn kind_of(name: &str) -> Option<Kind> {
+    match name {
+        TNT => Some(Kind::Tnt),
+        FALLING_BLOCK => Some(Kind::Block),
         _ => None,
+    }
+}
+
+/// The state of the block an entity of this module is drawn with, `None` for the TNT model.
+pub fn block_of(kind: Kind, entity: &Entity) -> Option<i32> {
+    match kind {
+        Kind::Tnt => primed_block(entity),
+        Kind::Block => Some(entity.data),
     }
 }
 
@@ -127,6 +147,7 @@ impl Block {
             return;
         };
         self.shift = looks.models.offset(looks.registry, state, self.start);
+        self.variant = looks.models.choice_at(state, self.start);
         let [x, y, z] = self.motion.position();
         let cell = |y: f64| [x.floor() as i32, y.floor() as i32, z.floor() as i32];
         let [cx, cy, cz] = cell(y);
@@ -163,23 +184,32 @@ impl FallingBlocks {
         let same = |id: &i32, uuid: u128| world.entities.get(*id).is_some_and(|e| e.uuid == uuid);
         self.blocks.retain(|id, block| same(id, block.uuid));
         self.carts.retain(|id, (uuid, _)| same(id, *uuid));
+        self.kinds.begin();
         for entity in world.entities.iter() {
+            let name = || world.entity_kind_name(entity.kind);
+            let Some(Some(kind)) = self.kinds.get(entity.kind, name, kind_of) else {
+                continue;
+            };
             if self.blocks.contains_key(&entity.id) {
                 continue;
             }
-            let fuse = match world.entity_name(entity.id) {
-                Some(TNT) => Some([fuse_of(entity); 2]),
-                Some(FALLING_BLOCK) => None,
-                _ => continue,
+            let fuse = match kind {
+                Kind::Tnt => Some([fuse_of(entity); 2]),
+                Kind::Block => None,
             };
             let mut block = Block {
                 uuid: entity.uuid,
-                motion: Falling::new(server_state(entity)),
+                motion: if fuse.is_some() {
+                    Falling::new(server_state(entity)).carried_by_water()
+                } else {
+                    Falling::new(server_state(entity))
+                },
                 fuse,
                 lit_from: None,
                 light: None,
                 start: entity.position.map(|v| v.floor() as i32),
                 shift: [0.0; 3],
+                variant: 0,
                 hidden: false,
             };
             block.settle(entity, world, looks);
@@ -273,6 +303,11 @@ impl FallingBlocks {
         Some((block.light.as_ref()?, block.shift))
     }
 
+    /// Which model of its state the falling block `id` shows.
+    pub fn variant(&self, id: i32) -> usize {
+        self.blocks.get(&id).map_or(0, |block| block.variant)
+    }
+
     /// The ticks left on a lit TNT cart.
     pub fn cart_fuse(&self, id: i32) -> Option<f32> {
         let (_, fuse) = self.carts.get(&id)?;
@@ -309,6 +344,7 @@ pub fn corner_colors(
     normal: Vec3,
     sides: &SideLights,
     lighting: &Lighting,
+    nether: bool,
 ) -> [[f32; 3]; 4] {
     let size = normal.abs();
     let (axis, face) = if size.y >= size.x && size.y >= size.z {
@@ -322,7 +358,11 @@ pub fn corner_colors(
     let flush = corners.iter().all(|c| (c[axis] - side).abs() < 1e-3);
     // Slanted quads (the cross of a dripstone) are not shaded.
     let shade = if size.max_element() > 0.99 {
-        FACE_SHADE[face]
+        if nether && face < 2 {
+            NETHER_LEVEL_SHADE
+        } else {
+            FACE_SHADE[face]
+        }
     } else {
         1.0
     };

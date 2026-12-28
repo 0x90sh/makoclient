@@ -1,12 +1,13 @@
 use std::io::Read;
 
+use super::wire;
 use crate::codec::{
-    MAX_STRING_CHARS, read_bool, read_byte_array, read_remaining, read_string, read_uuid,
+    MAX_STRING_CHARS, read_bool, read_byte_array, read_remaining, read_string, read_u16, read_uuid,
     read_var_int, write_bool, write_byte_array, write_string, write_uuid, write_var_int,
 };
 use crate::error::{Error, Result};
 use crate::frame::MAX_FRAME_LEN;
-use crate::packet::Packet;
+use crate::packet::{Handshake, NextState, Packet};
 
 pub const MAX_KEY_BYTES: usize = 1024;
 pub const MAX_COOKIE_BYTES: usize = 5120;
@@ -14,6 +15,40 @@ pub const MAX_PROFILE_PROPERTIES: usize = 16;
 const MAX_PROPERTY_NAME: usize = 64;
 const MAX_PROPERTY_SIGNATURE: usize = 1024;
 const MAX_SERVER_ID: usize = 20;
+
+/// The next state of a connection a Transfer packet asked for (protocol wiki, Handshake).
+const NEXT_STATE_TRANSFER: i32 = 3;
+
+/// The handshake of a client another server sent here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransferHandshake(pub Handshake);
+
+impl Packet for TransferHandshake {
+    const ID: i32 = Handshake::ID;
+
+    fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+        self.0.encode_body(out)?;
+        // Login and transfer both take one byte.
+        out.pop();
+        write_var_int(out, NEXT_STATE_TRANSFER);
+        Ok(())
+    }
+
+    fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
+        let protocol_version = read_var_int(r)?;
+        let server_address = read_string(r, 255)?;
+        let server_port = read_u16(r)?;
+        match read_var_int(r)? {
+            NEXT_STATE_TRANSFER => Ok(Self(Handshake {
+                protocol_version,
+                server_address,
+                server_port,
+                next_state: NextState::Login,
+            })),
+            other => Err(Error::InvalidNextState(other)),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoginStart {
@@ -74,11 +109,11 @@ pub struct ProfileProperty {
     pub signature: Option<String>,
 }
 
-pub(super) fn read_properties_bounded<R: Read>(
-    r: &mut R,
+pub(super) fn read_properties_bounded(
+    r: &mut &[u8],
     max_props: usize,
 ) -> Result<Vec<ProfileProperty>> {
-    let count = read_var_int(r)?;
+    let count = wire::read_var_int(r)?;
     let count = usize::try_from(count).map_err(|_| Error::NegativeLength(i64::from(count)))?;
     if count > max_props {
         return Err(Error::TooManyEntries {
@@ -88,10 +123,10 @@ pub(super) fn read_properties_bounded<R: Read>(
     }
     let mut properties = Vec::with_capacity(count);
     for _ in 0..count {
-        let name = read_string(r, MAX_PROPERTY_NAME)?;
-        let value = read_string(r, MAX_STRING_CHARS)?;
+        let name = wire::read_string(r, MAX_PROPERTY_NAME)?;
+        let value = wire::read_string(r, MAX_STRING_CHARS)?;
         let signature = if read_bool(r)? {
-            Some(read_string(r, MAX_PROPERTY_SIGNATURE)?)
+            Some(wire::read_string(r, MAX_PROPERTY_SIGNATURE)?)
         } else {
             None
         };
@@ -143,16 +178,16 @@ impl Packet for LoginSuccess {
         write_properties_bounded(out, &self.properties, MAX_PROFILE_PROPERTIES)
     }
 
-    fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-        let uuid = read_uuid(r)?;
-        let name = read_string(r, 16)?;
-        let properties = read_properties_bounded(r, MAX_PROFILE_PROPERTIES)?;
+    slice_body!(|s| {
+        let uuid = read_uuid(s)?;
+        let name = wire::read_string(s, 16)?;
+        let properties = read_properties_bounded(s, MAX_PROFILE_PROPERTIES)?;
         Ok(Self {
             uuid,
             name,
             properties,
         })
-    }
+    });
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

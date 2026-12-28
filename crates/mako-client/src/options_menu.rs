@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use mako_audio::Volumes;
 use mako_render::{Ui, rgb};
 use winit::event::MouseButton;
@@ -44,6 +46,7 @@ enum Id {
     LowLatency,
     PerfRecord,
     RenderScale,
+    AutoQuality,
     InactivityFps,
     Fullscreen,
     FullscreenMode,
@@ -73,6 +76,24 @@ enum Id {
     Fixed,
 }
 
+/// A place on these screens that the menu search can jump to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Spot {
+    page: Page,
+    id: Option<Id>,
+    sound: Option<mako_audio::Category>,
+}
+
+pub struct Found {
+    pub spot: Spot,
+    pub name: String,
+    pub screen: &'static str,
+    pub detail: String,
+    pub keywords: &'static str,
+}
+
+const SPOT_SECONDS: f32 = 3.0;
+
 #[derive(Debug, Clone)]
 struct Widget {
     rect: Rect,
@@ -90,6 +111,7 @@ enum VideoItem {
     LowLatency,
     PerfRecord,
     RenderScale,
+    AutoQuality,
     InactivityFps,
     Fullscreen,
     FullscreenMode,
@@ -105,7 +127,7 @@ enum VideoItem {
     Fixed(&'static str),
 }
 
-const VIDEO: [VideoItem; 23] = [
+const VIDEO: [VideoItem; 24] = [
     VideoItem::Graphics,
     VideoItem::Slider(Slider::RenderDistance),
     VideoItem::SmoothLighting,
@@ -129,6 +151,7 @@ const VIDEO: [VideoItem; 23] = [
     VideoItem::InactivityFps,
     VideoItem::PerfRecord,
     VideoItem::RenderScale,
+    VideoItem::AutoQuality,
 ];
 
 type Cell = (Id, &'static str);
@@ -198,6 +221,7 @@ pub struct OptionsMenu {
     entries: Vec<Entry>,
     languages: Vec<(String, String)>,
     languages_loaded: bool,
+    spot: Option<(Spot, Instant)>,
 }
 
 impl Default for OptionsMenu {
@@ -250,6 +274,7 @@ impl OptionsMenu {
             entries: key_entries(),
             languages: default_languages(),
             languages_loaded: false,
+            spot: None,
         }
     }
 
@@ -295,9 +320,132 @@ impl OptionsMenu {
         self.scroll = 0.0;
         self.waiting = None;
         self.reserved_hint = false;
+        self.spot = None;
         if page == Page::Sound {
             self.sound.open();
         }
+    }
+
+    /// Everything on these screens, read from the screens themselves so the two cannot drift apart.
+    pub fn search_entries(options: &GameOptions) -> Vec<Found> {
+        const PAGES: [(Page, &str); 6] = [
+            (Page::Main, "Options"),
+            (Page::Video, "Video Settings"),
+            (Page::Controls, "Controls"),
+            (Page::Skin, "Skin Customization"),
+            (Page::Chat, "Chat Settings"),
+            (Page::Language, "Language"),
+        ];
+        let found = |page, id, sound, name: String, screen, detail, keywords| Found {
+            spot: Spot { page, id, sound },
+            name,
+            screen,
+            detail,
+            keywords,
+        };
+        let mut out = vec![found(
+            Page::Main,
+            None,
+            None,
+            "Options".to_owned(),
+            "Minecraft",
+            String::new(),
+            "minecraft game settings",
+        )];
+        let mut menu = Self::new();
+        for (page, screen) in PAGES {
+            menu.page = Some(page);
+            for widget in menu.widgets((1000.0, 1000.0), options) {
+                let name = widget.label.split(':').next().unwrap_or_default();
+                let name = name.trim_end_matches('.').to_owned();
+                let mut detail = String::new();
+                let (target, id, name, keywords) = match widget.id {
+                    Id::Done | Id::Fixed | Id::ResetBind(_) | Id::Difficulty => continue,
+                    Id::LanguageRow(_) => continue,
+                    Id::Sound => (Page::Sound, None, name, "audio volume"),
+                    Id::Video => (Page::Video, None, name, "graphics display"),
+                    Id::Controls => (Page::Controls, None, name, "keys keybinds mouse"),
+                    Id::Skin => (Page::Skin, None, name, "cape layers"),
+                    Id::Chat => (Page::Chat, None, name, "messages"),
+                    Id::Language => (Page::Language, None, name, "translation"),
+                    Id::Bind(action) => {
+                        detail = format!("Bound to {}", widget.label);
+                        (page, Some(widget.id), action.label(), "key bind keybind")
+                    }
+                    Id::Slider(Slider::Fov) => (page, Some(widget.id), name, "field of view"),
+                    Id::Slider(Slider::MaxFps) => (page, Some(widget.id), name, "fps limit"),
+                    Id::Slider(Slider::Gamma) => (page, Some(widget.id), name, "gamma"),
+                    Id::Slider(Slider::Sensitivity) | Id::Invert => {
+                        (page, Some(widget.id), name, "mouse")
+                    }
+                    Id::Vsync => (page, Some(widget.id), name, "vsync tearing"),
+                    Id::SkinPart(_) => (page, Some(widget.id), name, "skin layer"),
+                    _ => (page, Some(widget.id), name, ""),
+                };
+                out.push(found(target, id, None, name, screen, detail, keywords));
+            }
+        }
+        for category in mako_audio::Category::ALL {
+            out.push(found(
+                Page::Sound,
+                None,
+                Some(category),
+                category.label().to_owned(),
+                "Music & Sounds",
+                String::new(),
+                "sound volume audio",
+            ));
+        }
+        out
+    }
+
+    /// Shows the screen the spot is on, scrolls to it and lights it up.
+    pub fn reveal(&mut self, spot: Spot, size: (f32, f32), options: &GameOptions) {
+        self.show(spot.page);
+        self.spot = Some((spot, Instant::now()));
+        let Some(list) = self.list(size) else {
+            return;
+        };
+        if let Some(widget) = self
+            .widgets(size, options)
+            .into_iter()
+            .find(|w| Some(w.id) == spot.id && w.in_list)
+        {
+            self.scroll = list.clamp(widget.rect.y - list.top - 2.0 * list.slot);
+        }
+    }
+
+    fn spot_rect(&self, size: (f32, f32), items: &[Widget]) -> Option<(Rect, f32)> {
+        let (spot, since) = self.spot?;
+        let shown = (SPOT_SECONDS - since.elapsed().as_secs_f32()).clamp(0.0, 1.0);
+        if shown <= 0.0 || self.page != Some(spot.page) {
+            return None;
+        }
+        let rect = match spot.sound {
+            Some(category) => {
+                crate::options::layout(size)
+                    .0
+                    .into_iter()
+                    .find(|(c, _)| *c == category)?
+                    .1
+            }
+            None => {
+                let widget = items.iter().find(|w| Some(w.id) == spot.id)?;
+                let visible = self.list(size).is_none_or(|list| {
+                    !widget.in_list || list.holds(widget.rect.y + widget.rect.h / 2.0)
+                });
+                visible.then_some(widget.rect)?
+            }
+        };
+        Some((rect, shown))
+    }
+
+    fn draw_spot(&self, ui: &mut Ui, items: &[Widget]) {
+        let Some((Rect { x, y, w, h }, shown)) = self.spot_rect(ui.size(), items) else {
+            return;
+        };
+        let color = mako_render::rgba(YELLOW, shown);
+        ui.stroke(x - 3.0, y - 3.0, w + 6.0, h + 6.0, color, 2.0, 2.0);
     }
 
     fn close_all(&mut self) -> Outcome {
@@ -441,12 +589,16 @@ impl OptionsMenu {
                         VideoItem::RenderScale => {
                             (Id::RenderScale, options.render_scale_label(), true)
                         }
+                        VideoItem::AutoQuality => {
+                            (Id::AutoQuality, options.auto_quality_label(), true)
+                        }
                         VideoItem::InactivityFps => {
                             (Id::InactivityFps, options.inactivity_fps_label(), true)
                         }
                         VideoItem::Fullscreen => (Id::Fullscreen, options.fullscreen_label(), true),
                         VideoItem::FullscreenMode => {
-                            (Id::FullscreenMode, options.fullscreen_mode_label(), true)
+                            let offered = mako_client_base::platform_input::EXCLUSIVE_FULLSCREEN;
+                            (Id::FullscreenMode, options.fullscreen_mode_label(), offered)
                         }
                         VideoItem::Graphics => (Id::Graphics, options.graphics_label(), true),
                         VideoItem::SmoothLighting => {
@@ -791,6 +943,10 @@ impl OptionsMenu {
                 options.cycle_render_scale();
                 outcome.video = true;
             }
+            Id::AutoQuality => {
+                options.cycle_auto_quality();
+                outcome.video = true;
+            }
             Id::InactivityFps => options.cycle_inactivity_fps(),
             Id::PerfRecord => options.perf_record = !options.perf_record,
             Id::Fullscreen => {
@@ -946,6 +1102,7 @@ impl OptionsMenu {
         let cx = (size.0 / 2.0).floor();
         if page == Page::Sound {
             self.sound.draw(ui, font, volumes, self.in_game);
+            self.draw_spot(ui, &[]);
             return;
         }
         let items = self.widgets(size, options);
@@ -991,6 +1148,7 @@ impl OptionsMenu {
         if page == Page::Controls && self.reserved_hint {
             font.draw_centered(ui, cx + 80.0, 48.0, RESERVED_HINT, rgb(RED));
         }
+        self.draw_spot(ui, &items);
     }
 
     fn draw_key_labels(&self, ui: &mut Ui, font: &BitmapFont, list: List, cx: f32) {
@@ -1299,6 +1457,30 @@ mod tests {
         );
         click(&mut menu, &mut options, Id::RenderScale);
         assert_eq!(options.render_scale, 60);
+    }
+
+    #[test]
+    fn auto_quality_cycles_next_to_the_render_scale() {
+        let mut menu = OptionsMenu::new();
+        let mut options = GameOptions::default();
+        menu.open(false, None);
+        click(&mut menu, &mut options, Id::Video);
+        menu.wheel(-20, SIZE);
+        assert_eq!(
+            label(&menu, &options, "Auto Quality: OFF").id,
+            Id::AutoQuality
+        );
+        assert!(click(&mut menu, &mut options, Id::AutoQuality).video);
+        assert_eq!(options.auto_quality_fps, 30);
+        assert_eq!(
+            label(&menu, &options, "Auto Quality: 30 FPS").id,
+            Id::AutoQuality
+        );
+        let (scale, auto) = (
+            find(&menu, &options, Id::RenderScale),
+            find(&menu, &options, Id::AutoQuality),
+        );
+        assert_eq!(scale.y, auto.y);
     }
 
     #[test]

@@ -3,18 +3,19 @@ use std::collections::HashMap;
 
 use crate::v774_locator::{Locator, LocatorView};
 use mako_assets::{Image, VersionJar, decode_png};
-use mako_protocol::v774::slot::{BannerPatternLayer, DataComponent, RegistryHolder, Slot};
+use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::{Renderer, Ui, Weight, rgb, rgba};
 use mako_world_v774::{InventoryState, ItemRegistry, PLAYER_MENU_SLOTS, RegistryLookups};
 
-use crate::held_name::{self, HeldName};
+use crate::held_name;
+use crate::v774_held_name::HeldName;
 
 pub mod bundle_tooltip;
 pub mod item_bars;
 pub use item_bars::ItemBar;
 
 use crate::v774_chat::{FlatSpan, spans_width};
-use crate::v774_containers::{ContainerTextures, Sprite as ContainerSprite};
+use crate::v774_containers::{ContainerTextures, Sprite as ContainerSprite, digits};
 use crate::v774_player::{LocalPlayer, MAX_AIR_SUPPLY};
 use crate::v774_server_hud::{draw_spans, team_rgb};
 use crate::v774_spectator_menu::{Entry, Member, Menu, SLOTS};
@@ -46,17 +47,18 @@ fn level_number(ui: &mut Ui, width: f32, height: f32, level: i32) {
     if level <= 0 {
         return;
     }
-    let text = level.to_string();
-    let advance = ui.text_width(&text, COUNT_SIZE, Weight::Regular);
+    let mut buf = [0u8; 12];
+    let text = digits(level, &mut buf);
+    let advance = ui.text_width(text, COUNT_SIZE, Weight::Regular);
     let [tx, ty] = level_origin(width, height, advance);
     // A black outline one pixel to each side, no drop shadow.
     for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
-        ui.text(tx + dx, ty + dy, &text, COUNT_SIZE, Weight::Regular, rgb(0));
+        ui.text(tx + dx, ty + dy, text, COUNT_SIZE, Weight::Regular, rgb(0));
     }
     ui.text(
         tx,
         ty,
-        &text,
+        text,
         COUNT_SIZE,
         Weight::Regular,
         rgb(XP_LEVEL_GREEN),
@@ -129,8 +131,8 @@ const COUNT_RIGHT: f32 = 17.0;
 const COUNT_CENTER_Y: f32 = 12.5;
 const COUNT_SHADOW: u32 = 0x3f3f3f;
 /// Where the inventory's player stands (its feet) and where it looks, in panel pixels.
-pub const INV_PREVIEW_FEET: (f32, f32) = (50.5, 71.0);
-pub const INV_PREVIEW_LOOK: (f32, f32) = (51.0, 25.0);
+pub const INV_PREVIEW_FEET: (f32, f32) = (50.5, 71.8);
+pub const INV_PREVIEW_LOOK: (f32, f32) = (51.0, 42.0);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlotIcon {
     pub rgb: u32,
@@ -148,6 +150,9 @@ pub struct SlotIcon {
 pub trait IconSource {
     /// The icon atlas slot of an item by its full name.
     fn icon(&mut self, name: &str) -> Option<u16>;
+
+    /// The next icon is the one of this slot of a window (0 the player's, -1 the cursor).
+    fn at(&mut self, _window: i32, _slot: usize) {}
 
     /// How much of a cooldown group's cooldown is left, from 1 to 0.
     fn cooldown(&self, _group: &str) -> f32 {
@@ -220,9 +225,12 @@ pub fn slot_icon(
     if slot.is_empty() {
         return SlotIcon::EMPTY;
     }
-    let mut icon = banner_slot_icon(slot, lookups, resolve)
+    let mut icon = look_slot_icon(slot, lookups, resolve)
+        .or_else(|| special_slot_icon(slot, lookups, resolve))
+        .or_else(|| head_slot_icon(slot, lookups, resolve))
         .or_else(|| lodestone_slot_icon(slot, lookups, resolve))
-        .or_else(|| potion_slot_icon(slot, lookups, resolve))
+        .or_else(|| coloured_slot_icon(slot, lookups, resolve))
+        .or_else(|| state_slot_icon(slot, lookups, resolve))
         .unwrap_or_else(|| item_icon(slot.item_id, slot.count, lookups, items, resolve));
     icon.glint = glints(slot, lookups);
     icon.bar = item_bars::bar(slot, items);
@@ -235,12 +243,15 @@ pub fn slot_icon(
 /// its glint override is on, or it is an item that always glints.
 pub fn glints(slot: &Slot, lookups: &RegistryLookups) -> bool {
     let mut glint = None;
+    let compass = lookups.item_name(slot.item_id) == Some("minecraft:compass");
     for component in &slot.added {
         match component {
             DataComponent::EnchantmentGlintOverride(on) => return *on,
             DataComponent::Enchantments(list) | DataComponent::StoredEnchantments(list) => {
                 glint = Some(glint.unwrap_or(false) || !list.is_empty());
             }
+            // Real frames `lodestones-*` of oracle run 52139258582.
+            DataComponent::LodestoneTracker(_) if compass => glint = Some(true),
             _ => {}
         }
     }
@@ -252,92 +263,167 @@ pub fn glints(slot: &Slot, lookups: &RegistryLookups) -> bool {
                     | "minecraft:experience_bottle"
                     | "minecraft:enchanted_book"
                     | "minecraft:nether_star"
+                    | "minecraft:debug_stick"
             )
         )
     })
 }
 
-/// A potion or tipped arrow is asked for as `minecraft:potion|tint:RRGGBB`, so its liquid shows
-/// the colour of its effects.
-fn potion_slot_icon(
+/// A stack that shows another model than its item's, chosen by the server or a resource pack.
+fn look_slot_icon(
     slot: &Slot,
     lookups: &RegistryLookups,
     resolve: IconResolver,
 ) -> Option<SlotIcon> {
-    use std::fmt::Write;
+    let look = crate::v774_item_looks::look(slot, lookups, mako_assets::Place::Gui)?;
+    Some(SlotIcon {
+        rgb: color_of(look.as_bytes()),
+        count: slot.count,
+        slot: resolve.icon(&look),
+        ..SlotIcon::EMPTY
+    })
+}
+
+/// A light or test block with a state of its own is asked for as `minecraft:light|state:level=7`.
+fn state_slot_icon(
+    slot: &Slot,
+    lookups: &RegistryLookups,
+    resolve: IconResolver,
+) -> Option<SlotIcon> {
     let name = lookups.item_name(slot.item_id)?;
-    if !matches!(
-        name,
-        "minecraft:potion"
-            | "minecraft:splash_potion"
-            | "minecraft:lingering_potion"
-            | "minecraft:tipped_arrow"
-    ) {
+    if !matches!(name, "minecraft:light" | "minecraft:test_block") {
         return None;
     }
-    let contents = slot.added.iter().find_map(|c| match c {
-        DataComponent::PotionContents(contents) => Some(contents),
+    let state = slot.added.iter().find_map(|component| match component {
+        DataComponent::BlockState(state) => state.first(),
+        _ => None,
+    });
+    let (key, value) = match state {
+        Some((key, value)) => (key.as_str(), value.as_str()),
+        // A light without a state shows the brightest one (oracle run 52116537840).
+        None if name == "minecraft:light" => ("level", "15"),
+        None => return None,
+    };
+    Some(keyed_icon(
+        name,
+        format_args!("|state:{key}={value}"),
+        slot.count,
+        resolve,
+    ))
+}
+
+/// A player head with a profile is asked for as `minecraft:player_head` and `|texture:<path>` for a
+/// texture of its own, which counts first, `|head:<index>:<textures>` for the value of the profile's
+/// `textures` property and the default skin that stands in for it, or `|skin:<index>` for one of the
+/// default skins.
+fn head_slot_icon(
+    slot: &Slot,
+    lookups: &RegistryLookups,
+    resolve: IconResolver,
+) -> Option<SlotIcon> {
+    use crate::v774_game::entities::{default_skin_index, default_skin_index_of};
+    use mako_protocol::v774::slot::ProfileKind;
+    const STEVE: usize = 15;
+    let name = lookups.item_name(slot.item_id)?;
+    if name != "minecraft:player_head" {
+        return None;
+    }
+    let profile = slot.added.iter().find_map(|c| match c {
+        DataComponent::Profile(profile) => Some(profile),
         _ => None,
     })?;
-    let color = crate::v774_tooltip::potion_color(contents, lookups);
-    let found = BANNER_KEY.with(|key| {
+    let (uuid, properties) = match &profile.profile {
+        ProfileKind::Partial {
+            uuid, properties, ..
+        } => (*uuid, properties),
+        ProfileKind::Complete {
+            uuid, properties, ..
+        } => (Some(*uuid), properties),
+    };
+    let own = profile.skin_patch.body.as_deref();
+    let default = own.and_then(default_skin_index_of);
+    if let Some(path) = own.filter(|_| default.is_none()) {
+        let rest = format_args!("|texture:{path}");
+        return Some(keyed_icon(name, rest, slot.count, resolve));
+    }
+    let textures = properties.iter().find(|p| p.name == "textures");
+    if let Some(textures) = textures.filter(|_| default.is_none()) {
+        let index = uuid.map_or(STEVE, default_skin_index);
+        let rest = format_args!("|head:{index}:{}", textures.value);
+        return Some(keyed_icon(name, rest, slot.count, resolve));
+    }
+    let index = default.or_else(|| uuid.map(default_skin_index))?;
+    let rest = format_args!("|skin:{index}");
+    Some(keyed_icon(name, rest, slot.count, resolve))
+}
+
+/// The icon of a stack under its item's name and what sets it apart. The key is built in a reused
+/// buffer.
+fn keyed_icon(
+    name: &str,
+    rest: std::fmt::Arguments,
+    count: i32,
+    resolve: IconResolver,
+) -> SlotIcon {
+    use std::fmt::Write;
+    let found = ICON_KEY.with(|key| {
         let mut key = key.borrow_mut();
         key.clear();
         key.push_str(name);
-        let _ = write!(key, "|tint:{color:06x}");
+        let _ = key.write_fmt(rest);
         resolve.icon(&key)
     });
-    Some(SlotIcon {
+    SlotIcon {
         rgb: color_of(name.as_bytes()),
-        count: slot.count,
+        count,
         slot: found,
         glint: false,
         bar: None,
         cooldown: 0,
-    })
+    }
 }
 
-thread_local! {
-    static BANNER_KEY: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
-}
-
-/// A banner is asked for as `minecraft:red_banner|pattern:dye,...` (the
-/// layers' names and dye ids), so the icon shows its flag. The key is built in a reused buffer.
-fn banner_slot_icon(
+/// A potion, tipped arrow or piece of dyed leather is asked for as `minecraft:potion|tint:RRGGBB`, so
+/// it shows the colour of its effects or its dye; armour with a trim with its material; a loaded
+/// crossbow under the name of its model.
+fn coloured_slot_icon(
     slot: &Slot,
     lookups: &RegistryLookups,
     resolve: IconResolver,
 ) -> Option<SlotIcon> {
-    use std::fmt::Write;
-    let layers: &[BannerPatternLayer] = slot
-        .added
-        .iter()
-        .find_map(|c| match c {
-            DataComponent::BannerPatterns(layers) => Some(layers.as_slice()),
-            _ => None,
-        })
-        .unwrap_or(&[]);
     let name = lookups.item_name(slot.item_id)?;
-    if !name.ends_with("_banner") {
+    let model = crate::v774_hand::state_model(name, slot, |id| lookups.item_name(id));
+    let look = crate::v774_hand::StackLook::of(name, slot, lookups);
+    if model.is_none() && look.is_plain() {
         return None;
     }
-    let found = BANNER_KEY.with(|key| {
+    let model = model.unwrap_or(name);
+    Some(keyed_icon(
+        model,
+        format_args!("{look}"),
+        slot.count,
+        resolve,
+    ))
+}
+
+thread_local! {
+    static ICON_KEY: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// A banner or shield with patterns, a pot with sherds or a statue in a pose: its icon has what the
+/// stack changes behind the item's name.
+fn special_slot_icon(
+    slot: &Slot,
+    lookups: &RegistryLookups,
+    resolve: IconResolver,
+) -> Option<SlotIcon> {
+    let name = lookups.item_name(slot.item_id)?;
+    let found = ICON_KEY.with(|key| {
         let mut key = key.borrow_mut();
         key.clear();
         key.push_str(name);
-        key.push('|');
-        for (index, layer) in layers.iter().enumerate() {
-            let pattern = match &layer.pattern {
-                RegistryHolder::Registry(id) => lookups.name("minecraft:banner_pattern", *id),
-                RegistryHolder::Direct(data) => Some(data.asset_id.as_str()),
-            }?;
-            if index > 0 {
-                key.push(',');
-            }
-            let pattern = pattern.strip_prefix("minecraft:").unwrap_or(pattern);
-            let _ = write!(key, "{pattern}:{}", layer.color);
-        }
-        Some(resolve.icon(&key))
+        crate::v774_special_items::write_state(name, slot, lookups, &mut key)
+            .then(|| resolve.icon(&key))
     })?;
     Some(SlotIcon {
         rgb: color_of(name.as_bytes()),
@@ -361,16 +447,20 @@ fn lodestone_slot_icon(
     if name != "minecraft:compass" {
         return None;
     }
-    let target = slot.added.iter().find_map(|c| match c {
-        DataComponent::LodestoneTracker(tracker) => tracker.target.as_ref(),
+    let tracker = slot.added.iter().find_map(|c| match c {
+        DataComponent::LodestoneTracker(tracker) => Some(tracker),
         _ => None,
     })?;
-    let at = target.block_pos();
-    let found = BANNER_KEY.with(|key| {
+    // A lodestone that is gone leaves a tracker without a target: a needle that is lost.
+    let (dimension, x, z) = tracker.target.as_ref().map_or(("none", 0, 0), |target| {
+        let at = target.block_pos();
+        (target.dimension.as_str(), at.x, at.z)
+    });
+    let found = ICON_KEY.with(|key| {
         let mut key = key.borrow_mut();
         key.clear();
         key.push_str(name);
-        let _ = write!(key, "|lode:{}:{}:{}", target.dimension, at.x, at.z);
+        let _ = write!(key, "|lode:{dimension}:{x}:{z}");
         resolve.icon(&key)
     })?;
     Some(SlotIcon {
@@ -390,7 +480,9 @@ pub fn menu_icons(
     resolve: IconResolver,
 ) -> [SlotIcon; PLAYER_MENU_SLOTS] {
     let mut icons = [SlotIcon::EMPTY; PLAYER_MENU_SLOTS];
-    for (icon, slot) in icons.iter_mut().zip(&inventory.player_slots) {
+    let slots = icons.iter_mut().zip(&inventory.player_slots);
+    for (menu, (icon, slot)) in slots.enumerate() {
+        resolve.at(0, menu);
         *icon = slot_icon(slot, lookups, items, resolve);
     }
     icons
@@ -483,7 +575,8 @@ pub fn draw_stack(ui: &mut Ui, x: f32, y: f32, icon: SlotIcon) {
     }
     item_bars::draw(ui, x, y, &icon);
     if icon.count > 1 {
-        draw_count(ui, x, y, &icon.count.to_string(), 1.0);
+        let mut buf = [0u8; 12];
+        draw_count(ui, x, y, digits(icon.count, &mut buf), 1.0);
     }
 }
 
@@ -562,7 +655,7 @@ pub struct Backdrop<'a> {
     pub textures: Option<&'a ContainerTextures>,
     pub language: Option<&'a HashMap<String, String>>,
     /// The title the server gave the open crafting table.
-    pub title: Option<&'a str>,
+    pub title: Option<&'a [FlatSpan]>,
 }
 
 impl Backdrop<'_> {
@@ -1409,8 +1502,8 @@ pub fn selection_rect(width: f32, height: f32, slot: i16) -> (f32, f32) {
 
 pub fn crosshair_pos(width: f32, height: f32) -> (f32, f32) {
     (
-        ((width - CROSSHAIR_SIZE) / 2.0).floor(),
-        ((height - CROSSHAIR_SIZE) / 2.0).floor(),
+        ((width.ceil() - CROSSHAIR_SIZE) / 2.0).floor(),
+        ((height.ceil() - CROSSHAIR_SIZE) / 2.0).floor(),
     )
 }
 
@@ -1792,9 +1885,7 @@ enum Bar {
 #[derive(Default)]
 pub struct Hud {
     vitals: Vitals,
-    held: HeldName,
-    held_title: Vec<FlatSpan>,
-    held_seen: Slot,
+    pub held: HeldName,
     /// The theme's crosshair and hotbar colours; empty draws the vanilla sprites untinted.
     colors: mako_mods::HudColors,
     pub locator: Locator,
@@ -1809,27 +1900,7 @@ impl Hud {
         self.colors = colors;
     }
 
-    /// Called every frame with the main hand stack; `name` runs only when the
-    /// stack changed, so a frame with the same item allocates nothing.
-    pub fn set_held(&mut self, slot: &Slot, name: impl FnOnce() -> Vec<FlatSpan>) {
-        if *slot == self.held_seen {
-            return;
-        }
-        self.held_seen.clone_from(slot);
-        let spans = if slot.is_empty() { Vec::new() } else { name() };
-        if spans.is_empty() {
-            self.held_title.clear();
-            self.held.change(None);
-            return;
-        }
-        let text: String = spans.iter().map(|span| span.text.as_str()).collect();
-        let key = u16::try_from(slot.item_id).unwrap_or(u16::MAX);
-        self.held.change(Some((key, text)));
-        self.held_title = spans;
-    }
-
     pub fn advance(&mut self, dt: f32, input: &HudInput) {
-        self.held.advance(dt);
         self.locator.advance(dt);
         if !bars_visible(input.game_mode) {
             return;
@@ -1895,10 +1966,7 @@ impl Hud {
             self.hearts(ui, width, height, input, rows);
             self.armor(ui, width, height, input.armor, rows);
             let mount_rows = match input.mount_health {
-                Some((_, max)) => {
-                    self.mount_hearts(ui, width, height, input);
-                    mount_heart_rows(max)
-                }
+                Some((_, max)) => mount_heart_rows(max),
                 None => {
                     self.food(ui, width, height, input);
                     0
@@ -1906,6 +1974,9 @@ impl Hud {
             };
             self.air(ui, width, height, input, mount_rows);
         }
+        // A creative player has no bars of their own but sees those of the mount
+        // (`1.21.11-shots-mount-hud/creative_*`, oracle run 52189755187).
+        self.mount_hearts(ui, width, height, input);
         self.held_name(ui, width, height, input);
         self.effects(ui, width, input);
     }
@@ -1915,7 +1986,7 @@ impl Hud {
     /// the mount's jump bar or the experience bar.
     fn contextual_bar(&self, input: &HudInput) -> Option<Bar> {
         let bars = bars_visible(input.game_mode);
-        if let Some((scale, resting)) = input.jump_bar.filter(|_| bars)
+        if let Some((scale, resting)) = input.jump_bar
             && (resting || scale > 0.0)
         {
             return Some(Bar::Jump);
@@ -1926,12 +1997,10 @@ impl Hud {
             } else {
                 Bar::Locator
             })
-        } else if !bars {
-            None
         } else if input.jump_bar.is_some() {
             Some(Bar::Jump)
         } else {
-            Some(Bar::Experience)
+            bars.then_some(Bar::Experience)
         }
     }
 
@@ -1939,10 +2008,10 @@ impl Hud {
         let Some(alpha) = self.held.alpha() else {
             return;
         };
-        let text_width = spans_width(ui, &self.held_title);
+        let text_width = spans_width(ui, self.held.spans());
         let x = ((width - text_width) / 2.0).floor();
         let y = held_name::name_top(height, bars_visible(input.game_mode));
-        draw_spans(ui, (x, y), &self.held_title, alpha, true);
+        draw_spans(ui, (x, y), self.held.spans(), alpha, true);
     }
 
     fn experience(&self, ui: &mut Ui, width: f32, height: f32, input: &HudInput) {
@@ -2193,63 +2262,17 @@ impl Hud {
 mod tests {
     use mako_protocol::v774::play::clientbound::SetHealth;
 
+    use mako_protocol::v774::slot::{BannerPatternLayer, RegistryHolder};
+
     use super::*;
 
     const WIDTH: f32 = 427.0;
     const HEIGHT: f32 = 240.0;
 
-    fn stack(item_id: i32, count: i32) -> Slot {
-        Slot {
-            count,
-            item_id,
-            added: Vec::new(),
-            removed: Vec::new(),
-        }
-    }
-
-    fn span(text: &str) -> Vec<FlatSpan> {
-        vec![FlatSpan {
-            text: text.to_string(),
-            color: 0xffffff,
-            bold: false,
-            marks: 0,
-            events: None,
-        }]
-    }
-
     #[test]
     fn the_level_number_sits_where_the_real_client_draws_it() {
         // Real 1.21.11 at 854x480, scale 2: "30" starts at GUI (207, 205).
         assert_eq!(level_origin(427.0, 240.0, 12.0), [207.0, 205.0]);
-    }
-
-    #[test]
-    fn the_held_name_is_built_only_when_the_stack_changes() {
-        let mut hud = Hud::default();
-        let mut builds = 0;
-        let frames = [
-            stack(1, 1),
-            stack(1, 1),
-            stack(1, 1),
-            stack(2, 1),
-            stack(2, 1),
-        ];
-        for slot in &frames {
-            hud.set_held(slot, || {
-                builds += 1;
-                span("Item")
-            });
-        }
-        assert_eq!(builds, 2);
-        // A count change is a new stack too (the name may carry it).
-        hud.set_held(&stack(2, 3), || {
-            builds += 1;
-            span("Item")
-        });
-        assert_eq!(builds, 3);
-        // Emptying the hand never asks for a name.
-        hud.set_held(&Slot::empty(), || panic!("empty hand has no name"));
-        hud.set_held(&Slot::empty(), || panic!("still empty"));
     }
 
     fn input() -> HudInput {
@@ -2313,6 +2336,26 @@ mod tests {
         assert_eq!(mount_heart_count(15.0), 7);
         assert_eq!(mount_heart_count(100.0), 30);
         assert_eq!(mount_heart_rows(30.0), 2);
+    }
+
+    /// `creative_horse` and `creative_pig`, oracle run 52189755187.
+    #[test]
+    fn a_creative_rider_sees_the_bars_of_the_mount_alone() {
+        let creative = HudInput {
+            game_mode: 1,
+            ..input()
+        };
+        let plain = quads(&creative, 427, 240, 1.0);
+        let pig = HudInput {
+            mount_health: Some((10.0, 10.0)),
+            ..creative.clone()
+        };
+        assert_eq!(quads(&pig, 427, 240, 1.0), plain + 2 * 5);
+        let horse = HudInput {
+            jump_bar: Some((0.5, false)),
+            ..pig
+        };
+        assert_eq!(quads(&horse, 427, 240, 1.0), plain + 2 * 5 + 2);
     }
 
     #[test]
@@ -2458,6 +2501,7 @@ mod tests {
         assert_eq!(crosshair_pos(WIDTH, HEIGHT), (206.0, 112.0));
         assert_eq!(crosshair_pos(320.0, 240.0), (152.0, 112.0));
         assert_eq!(crosshair_pos(854.0, 480.0), (419.0, 232.0));
+        assert_eq!(crosshair_pos(1280.0 / 3.0, 320.0), (206.0, 152.0));
     }
 
     #[test]
@@ -2955,6 +2999,63 @@ mod tests {
         }
     }
 
+    /// Oracle runs 52172422578 (`heads_both`) and 52142511949 (`heads`).
+    #[test]
+    fn a_head_wears_its_own_texture_before_the_skin_of_its_profile() {
+        use mako_protocol::v774::login::ProfileProperty;
+        use mako_protocol::v774::slot::{PlayerSkinPatch, ProfileKind, ResolvableProfile};
+        let items = ItemRegistry::from_items_report(br#"{"minecraft:player_head": {}}"#).unwrap();
+        let mut lookups = RegistryLookups::empty();
+        lookups.set_names("minecraft:item", &["minecraft:player_head".to_string()]);
+        let asked = |body: Option<&str>, value: Option<&str>, uuid| {
+            let property = |value: &str| ProfileProperty {
+                name: "textures".into(),
+                value: value.into(),
+                signature: None,
+            };
+            let profile = ResolvableProfile {
+                profile: ProfileKind::Partial {
+                    name: None,
+                    uuid,
+                    properties: value.map(property).into_iter().collect(),
+                },
+                skin_patch: PlayerSkinPatch {
+                    body: body.map(str::to_string),
+                    ..Default::default()
+                },
+            };
+            let slot = Slot {
+                count: 1,
+                item_id: 0,
+                added: vec![DataComponent::Profile(Box::new(profile))],
+                removed: Vec::new(),
+            };
+            let mut asked = String::new();
+            let _ = slot_icon(&slot, &lookups, &items, &mut |name: &str| {
+                asked = name.to_string();
+                None
+            });
+            asked
+                .trim_start_matches("minecraft:player_head")
+                .to_string()
+        };
+        let alex = Some("minecraft:entity/player/slim/alex");
+        assert_eq!(asked(alex, Some("dmFsdWU="), Some(5)), "|skin:0");
+        assert_eq!(asked(alex, None, Some(5)), "|skin:0");
+        assert_eq!(
+            asked(
+                Some("minecraft:block/gold_block"),
+                Some("dmFsdWU="),
+                Some(5)
+            ),
+            "|texture:minecraft:block/gold_block"
+        );
+        assert_eq!(asked(None, Some("dmFsdWU="), Some(5)), "|head:5:dmFsdWU=");
+        assert_eq!(asked(None, Some("dmFsdWU="), None), "|head:15:dmFsdWU=");
+        assert_eq!(asked(None, None, Some(5)), "|skin:5");
+        assert_eq!(asked(None, None, None), "");
+    }
+
     #[test]
     fn icons_resolve_names_from_the_network_then_the_items_report() {
         let report = br#"{"minecraft:stone": {}, "minecraft:dirt": {}, "minecraft:snowball": {}}"#;
@@ -3018,6 +3119,92 @@ mod tests {
         assert_eq!(asked, vec!["minecraft:dirt".to_string()]);
     }
 
+    /// The pictures of the real slots, frames and the inventory (`1.21.11-use-icons`, `static` and
+    /// `frames`, oracle run 52168178421).
+    #[test]
+    fn a_slot_shows_the_state_of_its_stack() {
+        let mut lookups = RegistryLookups::empty();
+        let names = [
+            "air",
+            "crossbow",
+            "arrow",
+            "firework_rocket",
+            "elytra",
+            "wolf_armor",
+            "shield",
+            "trident",
+            "spyglass",
+            "iron_boots",
+            "leather_boots",
+        ];
+        let names: Vec<String> = names.map(|name| format!("minecraft:{name}")).into();
+        lookups.set_names("minecraft:item", &names);
+        let id = |name: &str| names.iter().position(|n| n[10..] == *name).unwrap() as i32;
+        let items = ItemRegistry::empty();
+        let stack = |name: &str, added: Vec<DataComponent>| Slot {
+            item_id: id(name),
+            count: 1,
+            added,
+            ..Slot::default()
+        };
+        let charge = |with: Option<&str>| {
+            let stacks = with.map(|name| stack(name, Vec::new()));
+            vec![DataComponent::ChargedProjectiles(
+                stacks.into_iter().collect(),
+            )]
+        };
+        lookups.set_names("minecraft:trim_material", &["minecraft:quartz".into()]);
+        let trim = || {
+            vec![DataComponent::Trim(Box::new(
+                mako_protocol::v774::slot::ArmorTrim {
+                    material: RegistryHolder::Registry(0),
+                    pattern: RegistryHolder::Registry(0),
+                },
+            ))]
+        };
+        for (name, added, shown) in [
+            ("crossbow", Vec::new(), "crossbow"),
+            ("crossbow", charge(None), "crossbow"),
+            ("crossbow", charge(Some("arrow")), "crossbow_arrow"),
+            (
+                "crossbow",
+                charge(Some("firework_rocket")),
+                "crossbow_firework",
+            ),
+            ("elytra", vec![DataComponent::Damage(430)], "elytra"),
+            ("elytra", vec![DataComponent::Damage(431)], "elytra_broken"),
+            ("wolf_armor", Vec::new(), "wolf_armor"),
+            (
+                "wolf_armor",
+                vec![DataComponent::DyedColor(255)],
+                "wolf_armor_dyed|tint:0000ff",
+            ),
+            ("iron_boots", trim(), "iron_boots|trim:minecraft:quartz"),
+            (
+                "leather_boots",
+                [trim(), vec![DataComponent::DyedColor(255)]].concat(),
+                "leather_boots|trim:minecraft:quartz|tint:0000ff",
+            ),
+            ("shield", Vec::new(), "shield"),
+            // Only armour has pictures of a trim; a server may put one on anything.
+            ("spyglass", trim(), "spyglass"),
+            (
+                "crossbow",
+                [trim(), charge(Some("arrow"))].concat(),
+                "crossbow_arrow",
+            ),
+            ("trident", vec![DataComponent::Damage(249)], "trident"),
+            ("spyglass", Vec::new(), "spyglass"),
+        ] {
+            let mut asked = Vec::new();
+            slot_icon(&stack(name, added), &lookups, &items, &mut |name: &str| {
+                asked.push(name.to_string());
+                Some(3)
+            });
+            assert_eq!(asked, [format!("minecraft:{shown}")]);
+        }
+    }
+
     #[test]
     fn a_patterned_banner_asks_for_its_own_icon_key() {
         let mut lookups = RegistryLookups::empty();
@@ -3046,14 +3233,14 @@ mod tests {
         };
         let icon = slot_icon(&banner, &lookups, &items, &mut resolve);
         assert_eq!(icon.slot, Some(3));
-        // A plain banner asks for its bare flag.
+        // A plain banner asks for the item.
         banner.added.clear();
         let _ = slot_icon(&banner, &lookups, &items, &mut resolve);
         assert_eq!(
             *asked.borrow(),
             [
-                "minecraft:red_banner|stripe_top:11",
-                "minecraft:red_banner|"
+                "minecraft:red_banner|banner::stripe_top.11,",
+                "minecraft:red_banner"
             ]
         );
     }

@@ -1,0 +1,38 @@
+{
+ "name": "40_spectator_behind",
+ "record_model": false,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 6.0},
+ "blocks": [
+  {"from": [-14, 3, -8], "to": [14, 3, 14], "state": "minecraft:white_concrete"},
+  {"from": [-14, 4, 14], "to": [14, 14, 14], "state": "minecraft:light_blue_concrete"},
+  {"from": [-14, 13, -8], "to": [14, 13, 13], "state": "minecraft:sea_lantern"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["kill @e[type=!minecraft:player]"]},
+  {"tick": 3, "commands": ["gamemode spectator @p"]},
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:zombie -3.5 4 7.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f]}",
+    "summon minecraft:mannequin -3.0 4 4.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],hide_description:1b}",
+    "summon minecraft:mannequin -0.6 4 4.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],hide_description:1b}",
+    "summon minecraft:zombie -1.0 4 7.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f]}",
+    "summon minecraft:mannequin 1.6 4 4.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],hide_description:1b}",
+    "summon minecraft:mannequin 1.7 4 6.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],hide_description:1b,equipment:{head:{id:\"minecraft:iron_helmet\",count:1},chest:{id:\"minecraft:iron_chestplate\",count:1},legs:{id:\"minecraft:iron_leggings\",count:1},feet:{id:\"minecraft:iron_boots\",count:1}}}",
+    "summon minecraft:mannequin 3.6 4 4.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],Invisible:1b,active_effects:[{id:\"minecraft:invisibility\",duration:99999,show_particles:0b}],hide_description:1b,equipment:{head:{id:\"minecraft:golden_helmet\",count:1},chest:{id:\"minecraft:golden_chestplate\",count:1},legs:{id:\"minecraft:golden_leggings\",count:1},feet:{id:\"minecraft:golden_boots\",count:1}}}",
+    "summon minecraft:pig 4.2 4 7.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f]}",
+    "summon minecraft:item -2.2 4.5 6.0 {NoGravity:1b,PickupDelay:32767,Item:{id:\"minecraft:diamond_block\",count:1}}",
+    "summon minecraft:item_display 0.1 5.2 6 {item:{id:\"minecraft:gold_block\",count:1}}",
+    "setblock 1 4 7 minecraft:chest",
+    "setblock 2 4 8 minecraft:red_stained_glass",
+    "setblock -1 4 6 minecraft:water",
+    "setblock 5 4 6 minecraft:red_stained_glass"
+   ]
+  }
+ ],
+ "steps": [{"ticks": 50, "keys": "", "screenshot": "s"}],
+ "cleanup": ["kill @e[type=!minecraft:player]", "fill -14 4 -8 14 6 13 minecraft:air", "gamemode survival @p", "fill -14 4 -8 14 6 13 minecraft:air"]
+}

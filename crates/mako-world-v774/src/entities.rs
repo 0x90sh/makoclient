@@ -1,3 +1,4 @@
+use mako_protocol::v774::debug::clientbound::ProjectilePower;
 use mako_protocol::v774::entities::clientbound::{
     ACTION_ADD_PLAYER, ACTION_UPDATE_DISPLAY_NAME, ACTION_UPDATE_GAME_MODE, ACTION_UPDATE_HAT,
     ACTION_UPDATE_LATENCY, ACTION_UPDATE_LIST_ORDER, ACTION_UPDATE_LISTED, AttachEntity,
@@ -25,9 +26,13 @@ const REL_DY: u32 = 1 << 6;
 const REL_DZ: u32 = 1 << 7;
 
 /// A relative move: the client rounds where it thinks the entity is to 1/4096 of a block and
-/// adds the packet's delta to that (`pig_walk`: 5.9 and a delta of 2458 give 6.5, not 6.5001).
+/// adds the packet's delta to that (`pig_walk`: 5.9 and a delta of 2458 give 6.5, not 6.5001). An
+/// axis without a delta stays as exact as it was (`b_rocket_placed`: 4.15; `c_flow`: 4.3).
 fn moved(position: [f64; 3], dx: i16, dy: i16, dz: i16) -> [f64; 3] {
-    let step = |p: f64, d: i16| ((p * 4096.0 + 0.5).floor() + f64::from(d)) / 4096.0;
+    let step = |p: f64, d: i16| match d {
+        0 => p,
+        d => ((p * 4096.0 + 0.5).floor() + f64::from(d)) / 4096.0,
+    };
     [
         step(position[0], dx),
         step(position[1], dy),
@@ -42,24 +47,27 @@ fn byte_angle(b: i8) -> f32 {
 #[derive(Debug, Clone, PartialEq)]
 pub struct AttributeInstance {
     pub base: f64,
-    pub modifiers: FxHashMap<String, (f64, i8)>,
+    /// Id, amount and operation in the order the packet lists them. With up to four of them the real
+    /// client adds them up in that order (`order` in `1.21.11-attribute-values`), which shows in the
+    /// last bit.
+    pub modifiers: Vec<(String, (f64, i8))>,
 }
 
 impl AttributeInstance {
     pub fn value(&self) -> f64 {
         let mut d0 = self.base;
-        for &(amount, op) in self.modifiers.values() {
+        for &(_, (amount, op)) in &self.modifiers {
             if op == 0 {
                 d0 += amount;
             }
         }
         let mut d1 = d0;
-        for &(amount, op) in self.modifiers.values() {
+        for &(_, (amount, op)) in &self.modifiers {
             if op == 1 {
                 d1 += d0 * amount;
             }
         }
-        for &(amount, op) in self.modifiers.values() {
+        for &(_, (amount, op)) in &self.modifiers {
             if op == 2 {
                 d1 *= 1.0 + amount;
             }
@@ -103,6 +111,8 @@ pub struct Entity {
     pub places: u32,
     /// How many times the server has set this entity's motion.
     pub motions: u32,
+    /// How much a fireball, skull or wind charge pushes itself each tick, once the server said it.
+    pub power: Option<f64>,
     /// How many times the server has listed who sits on it.
     pub seatings: u32,
 }
@@ -115,8 +125,16 @@ impl Entity {
         }
     }
 
+    pub fn is_glowing(&self) -> bool {
+        matches!(self.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 0x40 != 0)
+    }
+
     pub fn is_invisible(&self) -> bool {
         matches!(self.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 0x20 != 0)
+    }
+
+    pub fn is_sprinting(&self) -> bool {
+        matches!(self.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 0x08 != 0)
     }
 }
 
@@ -136,6 +154,28 @@ fn angle(degrees: f32) -> f32 {
 #[derive(Debug, Clone, Default)]
 pub struct EntityStore {
     entities: FxHashMap<i32, Entity>,
+    /// Numbers the entities in the order the server added them.
+    arrivals: FxHashMap<i32, u64>,
+    arrived: u64,
+    /// The item an entity had in its hand when the server said that it uses it.
+    used: FxHashMap<i32, i32>,
+}
+
+/// The living flags entry: bit 0 says the entity uses its item, bit 1 that it is in the off hand.
+pub(crate) const LIVING_FLAGS: u8 = 8;
+
+/// The item in the hand that the living flags say is in use.
+pub(crate) fn flagged_item(entity: &Entity) -> Option<i32> {
+    let hand = match entity.metadata.get(&LIVING_FLAGS) {
+        Some(EntityDataValue::Byte(flags)) if flags & 1 != 0 => u8::from(flags & 2 != 0),
+        _ => return None,
+    };
+    let stack = entity.equipment.get(&hand)?;
+    (stack.count > 0).then_some(stack.item_id)
+}
+
+fn is_flagged(entity: &Entity) -> bool {
+    matches!(entity.metadata.get(&LIVING_FLAGS), Some(EntityDataValue::Byte(flags)) if flags & 1 != 0)
 }
 
 impl EntityStore {
@@ -143,7 +183,15 @@ impl EntityStore {
         Self::default()
     }
 
+    /// The place of an entity in the order the server added them.
+    pub fn arrival(&self, id: i32) -> u64 {
+        self.arrivals.get(&id).copied().unwrap_or(0)
+    }
+
     pub fn spawn(&mut self, p: &SpawnEntity) {
+        self.arrived += 1;
+        self.arrivals.insert(p.entity_id, self.arrived);
+        self.used.remove(&p.entity_id);
         self.entities.insert(
             p.entity_id,
             Entity {
@@ -166,6 +214,7 @@ impl EntityStore {
                 teleports: 0,
                 moves: 0,
                 motions: 0,
+                power: None,
                 places: 0,
                 seatings: 0,
             },
@@ -175,6 +224,8 @@ impl EntityStore {
     pub fn remove(&mut self, p: &RemoveEntities) -> usize {
         let mut removed = 0;
         for id in &p.entity_ids {
+            self.arrivals.remove(id);
+            self.used.remove(id);
             if self.entities.remove(id).is_some() {
                 removed += 1;
             }
@@ -306,6 +357,14 @@ impl EntityStore {
         true
     }
 
+    pub fn set_power(&mut self, p: &ProjectilePower) -> bool {
+        let Some(e) = self.entities.get_mut(&p.entity_id) else {
+            return false;
+        };
+        e.power = p.power.is_finite().then_some(p.power);
+        true
+    }
+
     /// Puts an entity the local player moves itself (the boat it steers) where it went.
     pub fn place(&mut self, id: i32, position: [f64; 3], yaw: f32) -> bool {
         let Some(e) = self.entities.get_mut(&id) else {
@@ -339,10 +398,11 @@ impl EntityStore {
             return false;
         };
         for attr in &p.attributes {
-            let mut modifiers = FxHashMap::default();
-            for m in &attr.modifiers {
-                modifiers.insert(m.id.clone(), (m.amount, m.operation));
-            }
+            let modifiers = attr
+                .modifiers
+                .iter()
+                .map(|m| (m.id.clone(), (m.amount, m.operation)))
+                .collect();
             e.attributes.insert(
                 attr.id,
                 AttributeInstance {
@@ -380,8 +440,17 @@ impl EntityStore {
         let Some(e) = self.entities.get_mut(&p.entity_id) else {
             return false;
         };
+        let used = self.used.get(&p.entity_id).copied();
+        let going = used.is_some() && used == flagged_item(e);
         for entry in &p.entries {
             e.metadata.insert(entry.index, entry.value.clone());
+        }
+        let flags_came = p.entries.iter().any(|entry| entry.index == LIVING_FLAGS);
+        if flags_came && !(going && is_flagged(e)) {
+            match flagged_item(e) {
+                Some(item) => self.used.insert(p.entity_id, item),
+                None => self.used.remove(&p.entity_id),
+            };
         }
         true
     }
@@ -393,7 +462,20 @@ impl EntityStore {
         for (slot, item) in &p.slots {
             e.equipment.insert(*slot, item.clone());
         }
+        if self.used.get(&p.entity_id).copied() != flagged_item(e) {
+            self.used.remove(&p.entity_id);
+        }
         true
+    }
+
+    /// The item an entity is seen to use. The real client looks into the hand when the flag comes,
+    /// not later: somebody who already used an item when they came into view had nothing in the hand
+    /// yet, and is not seen to use it until they begin anew. Another item in the hand ends the use,
+    /// also when the flags go over to the other hand, until they come again (`1.21.11-seen-use`,
+    /// oracle runs 52200222255, 52212396493 and 52215062590).
+    pub fn item_in_use(&self, id: i32) -> Option<i32> {
+        let used = self.used.get(&id).copied()?;
+        (flagged_item(self.entities.get(&id)?) == Some(used)).then_some(used)
     }
 
     pub fn get_mut(&mut self, id: i32) -> Option<&mut Entity> {
@@ -408,7 +490,7 @@ impl EntityStore {
         lookups.entity_type_name(self.entities.get(&id)?.kind)
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = &Entity> {
+    pub fn iter(&self) -> impl Iterator<Item = &Entity> + Clone {
         self.entities.values()
     }
 
@@ -422,6 +504,7 @@ impl EntityStore {
 
     pub fn clear(&mut self) {
         self.entities.clear();
+        self.used.clear();
     }
 }
 
@@ -566,10 +649,83 @@ mod tests {
     use mako_protocol::v774::entities::clientbound::{
         AttributeModifier, EntityAttribute, MinecartStep, PlayerInfoEntry,
     };
+    use mako_protocol::v774::metadata::EntityDataEntry;
 
     use crate::{Dimension, World};
 
     use super::*;
+
+    /// `1.21.11-seen-use/a9_shield_enters` and `a10_shield_changes`, oracle run 52200222255.
+    #[test]
+    fn an_item_is_in_use_if_the_hand_held_it_when_the_flag_came() {
+        const SHIELD: i32 = 9;
+        const SWORD: i32 = 4;
+        const BOW: i32 = 5;
+        let mut store = EntityStore::new();
+        store.spawn(&SpawnEntity {
+            entity_id: 7,
+            uuid: 7,
+            kind: 1,
+            position: [0.0; 3],
+            velocity: LpVec3([0.0; 3]),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        let flags = |store: &mut EntityStore, flags: i8| {
+            store.apply_metadata(&SetEntityData {
+                entity_id: 7,
+                entries: vec![EntityDataEntry {
+                    index: LIVING_FLAGS,
+                    value: EntityDataValue::Byte(flags),
+                }],
+            });
+            store.item_in_use(7)
+        };
+        let hold = |store: &mut EntityStore, hand: u8, item_id: i32| {
+            let stack = Slot {
+                count: i32::from(item_id != 0),
+                item_id,
+                ..Slot::default()
+            };
+            store.apply_equipment(&SetEquipment {
+                entity_id: 7,
+                slots: vec![(hand, stack)],
+            });
+            store.item_in_use(7)
+        };
+        // Coming into view with the shield up: the flag is there before the shield.
+        assert_eq!(flags(&mut store, 3), None);
+        assert_eq!(hold(&mut store, 1, SHIELD), None);
+        assert_eq!(flags(&mut store, 0), None);
+        assert_eq!(flags(&mut store, 3), Some(SHIELD));
+        // Another shield goes on, a sword or an empty hand ends it for good.
+        assert_eq!(hold(&mut store, 1, SHIELD), Some(SHIELD));
+        assert_eq!(hold(&mut store, 0, SWORD), Some(SHIELD));
+        assert_eq!(hold(&mut store, 1, SWORD), None);
+        assert_eq!(hold(&mut store, 1, SHIELD), None);
+        flags(&mut store, 0);
+        assert_eq!(flags(&mut store, 1), Some(SWORD));
+        assert_eq!(hold(&mut store, 0, 0), None);
+        // From the bow to the shield in the other hand without a pause: neither is used, until the
+        // flags come again (`a14_hand_switch`).
+        flags(&mut store, 0);
+        hold(&mut store, 0, BOW);
+        hold(&mut store, 1, SHIELD);
+        assert_eq!(flags(&mut store, 1), Some(BOW));
+        assert_eq!(flags(&mut store, 3), None);
+        assert_eq!(flags(&mut store, 1), Some(BOW));
+        assert_eq!(flags(&mut store, 3), None);
+        assert_eq!(flags(&mut store, 3), Some(SHIELD));
+        // The same item in the other hand goes on.
+        hold(&mut store, 0, SHIELD);
+        assert_eq!(flags(&mut store, 1), Some(SHIELD));
+        // Flags and another item within one tick (`a16_item_and_use`).
+        assert_eq!(flags(&mut store, 1), Some(SHIELD));
+        assert_eq!(hold(&mut store, 0, BOW), None);
+        assert_eq!(flags(&mut store, 1), Some(BOW));
+    }
 
     #[test]
     fn entity_store_tracks_spawn_moves_teleports_passengers_attributes_and_effects() {

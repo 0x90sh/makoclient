@@ -1,0 +1,1628 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [],
+  "input": []
+ },
+ {
+  "name": "aim_entity_survival",
+  "stage": "play",
+  "track": true,
+  "end": 9000,
+  "end_ticks": 300,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     0.5,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 310,
+    "kind": "spawn",
+    "id": 51,
+    "type": 150,
+    "pos": [
+     0.5,
+     4.0,
+     9.5
+    ]
+   },
+   {
+    "at": 320,
+    "kind": "spawn",
+    "id": 52,
+    "type": 150,
+    "pos": [
+     0.5,
+     4.0,
+     2.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 6000,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 14,
+    "keys": "C"
+   },
+   {
+    "tick": 15
+   },
+   {
+    "tick": 40,
+    "keys": "C"
+   },
+   {
+    "tick": 41
+   },
+   {
+    "tick": 54,
+    "keys": "V"
+   },
+   {
+    "tick": 55
+   },
+   {
+    "tick": 60,
+    "keys": "M"
+   },
+   {
+    "tick": 61
+   },
+   {
+    "tick": 64,
+    "keys": "F"
+   },
+   {
+    "tick": 65
+   },
+   {
+    "tick": 70,
+    "keys": "L"
+   },
+   {
+    "tick": 80
+   },
+   {
+    "tick": 84,
+    "keys": "U"
+   },
+   {
+    "tick": 94
+   },
+   {
+    "tick": 104,
+    "keys": "CCC"
+   },
+   {
+    "tick": 105
+   },
+   {
+    "tick": 150,
+    "keys": "C"
+   },
+   {
+    "tick": 151
+   }
+  ]
+ },
+ {
+  "name": "aim_block_survival",
+  "stage": "play",
+  "track": true,
+  "end": 9000,
+  "end_ticks": 300,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     0.5,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 400,
+    "kind": "rotate_entity",
+    "id": 50,
+    "look": [
+     0,
+     64
+    ],
+    "ground": true
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 6000,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 10,
+    "turn": [
+     90,
+     60
+    ]
+   },
+   {
+    "tick": 14,
+    "keys": "C"
+   },
+   {
+    "tick": 15
+   },
+   {
+    "tick": 40,
+    "keys": "C"
+   },
+   {
+    "tick": 41
+   },
+   {
+    "tick": 54,
+    "keys": "V"
+   },
+   {
+    "tick": 55
+   },
+   {
+    "tick": 60,
+    "keys": "M"
+   },
+   {
+    "tick": 61
+   },
+   {
+    "tick": 64,
+    "keys": "F"
+   },
+   {
+    "tick": 65
+   },
+   {
+    "tick": 70,
+    "keys": "L"
+   },
+   {
+    "tick": 80
+   },
+   {
+    "tick": 84,
+    "keys": "U"
+   },
+   {
+    "tick": 94
+   },
+   {
+    "tick": 104,
+    "keys": "CCC"
+   },
+   {
+    "tick": 105
+   },
+   {
+    "tick": 150,
+    "keys": "C"
+   },
+   {
+    "tick": 151
+   }
+  ]
+ },
+ {
+  "name": "aim_entity_creative",
+  "stage": "play",
+  "track": true,
+  "end": 9000,
+  "end_ticks": 300,
+  "game_mode": 1,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 13,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     0.5,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 310,
+    "kind": "spawn",
+    "id": 51,
+    "type": 150,
+    "pos": [
+     0.5,
+     4.0,
+     9.5
+    ]
+   },
+   {
+    "at": 320,
+    "kind": "spawn",
+    "id": 52,
+    "type": 150,
+    "pos": [
+     0.5,
+     4.0,
+     2.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 6000,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 14,
+    "keys": "C"
+   },
+   {
+    "tick": 15
+   },
+   {
+    "tick": 40,
+    "keys": "C"
+   },
+   {
+    "tick": 41
+   },
+   {
+    "tick": 54,
+    "keys": "V"
+   },
+   {
+    "tick": 55
+   },
+   {
+    "tick": 60,
+    "keys": "M"
+   },
+   {
+    "tick": 61
+   },
+   {
+    "tick": 64,
+    "keys": "F"
+   },
+   {
+    "tick": 65
+   },
+   {
+    "tick": 70,
+    "keys": "L"
+   },
+   {
+    "tick": 80
+   },
+   {
+    "tick": 84,
+    "keys": "U"
+   },
+   {
+    "tick": 94
+   },
+   {
+    "tick": 104,
+    "keys": "CCC"
+   },
+   {
+    "tick": 105
+   },
+   {
+    "tick": 150,
+    "keys": "C"
+   },
+   {
+    "tick": 151
+   }
+  ]
+ },
+ {
+  "name": "aim_block_creative",
+  "stage": "play",
+  "track": true,
+  "end": 9000,
+  "end_ticks": 300,
+  "game_mode": 1,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 13,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     0.5,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 400,
+    "kind": "rotate_entity",
+    "id": 50,
+    "look": [
+     0,
+     64
+    ],
+    "ground": true
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 6000,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 10,
+    "turn": [
+     90,
+     60
+    ]
+   },
+   {
+    "tick": 14,
+    "keys": "C"
+   },
+   {
+    "tick": 15
+   },
+   {
+    "tick": 40,
+    "keys": "C"
+   },
+   {
+    "tick": 41
+   },
+   {
+    "tick": 54,
+    "keys": "V"
+   },
+   {
+    "tick": 55
+   },
+   {
+    "tick": 60,
+    "keys": "M"
+   },
+   {
+    "tick": 61
+   },
+   {
+    "tick": 64,
+    "keys": "F"
+   },
+   {
+    "tick": 65
+   },
+   {
+    "tick": 70,
+    "keys": "L"
+   },
+   {
+    "tick": 80
+   },
+   {
+    "tick": 84,
+    "keys": "U"
+   },
+   {
+    "tick": 94
+   },
+   {
+    "tick": 104,
+    "keys": "CCC"
+   },
+   {
+    "tick": 105
+   },
+   {
+    "tick": 150,
+    "keys": "C"
+   },
+   {
+    "tick": 151
+   }
+  ]
+ },
+ {
+  "name": "aim_entity_spectator",
+  "stage": "play",
+  "track": true,
+  "end": 9000,
+  "end_ticks": 300,
+  "game_mode": 3,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 7,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     0.5,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 310,
+    "kind": "spawn",
+    "id": 51,
+    "type": 150,
+    "pos": [
+     0.5,
+     4.0,
+     9.5
+    ]
+   },
+   {
+    "at": 320,
+    "kind": "spawn",
+    "id": 52,
+    "type": 150,
+    "pos": [
+     0.5,
+     4.0,
+     2.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 6000,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 14,
+    "keys": "C"
+   },
+   {
+    "tick": 15
+   },
+   {
+    "tick": 40,
+    "keys": "C"
+   },
+   {
+    "tick": 41
+   },
+   {
+    "tick": 54,
+    "keys": "V"
+   },
+   {
+    "tick": 55
+   },
+   {
+    "tick": 60,
+    "keys": "M"
+   },
+   {
+    "tick": 61
+   },
+   {
+    "tick": 64,
+    "keys": "F"
+   },
+   {
+    "tick": 65
+   },
+   {
+    "tick": 70,
+    "keys": "L"
+   },
+   {
+    "tick": 80
+   },
+   {
+    "tick": 84,
+    "keys": "U"
+   },
+   {
+    "tick": 94
+   },
+   {
+    "tick": 104,
+    "keys": "CCC"
+   },
+   {
+    "tick": 105
+   },
+   {
+    "tick": 150,
+    "keys": "C"
+   },
+   {
+    "tick": 151
+   }
+  ]
+ },
+ {
+  "name": "aim_block_spectator",
+  "stage": "play",
+  "track": true,
+  "end": 9000,
+  "end_ticks": 300,
+  "game_mode": 3,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 7,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     0.5,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 400,
+    "kind": "rotate_entity",
+    "id": 50,
+    "look": [
+     0,
+     64
+    ],
+    "ground": true
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 6000,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 10,
+    "turn": [
+     90,
+     60
+    ]
+   },
+   {
+    "tick": 14,
+    "keys": "C"
+   },
+   {
+    "tick": 15
+   },
+   {
+    "tick": 40,
+    "keys": "C"
+   },
+   {
+    "tick": 41
+   },
+   {
+    "tick": 54,
+    "keys": "V"
+   },
+   {
+    "tick": 55
+   },
+   {
+    "tick": 60,
+    "keys": "M"
+   },
+   {
+    "tick": 61
+   },
+   {
+    "tick": 64,
+    "keys": "F"
+   },
+   {
+    "tick": 65
+   },
+   {
+    "tick": 70,
+    "keys": "L"
+   },
+   {
+    "tick": 80
+   },
+   {
+    "tick": 84,
+    "keys": "U"
+   },
+   {
+    "tick": 94
+   },
+   {
+    "tick": 104,
+    "keys": "CCC"
+   },
+   {
+    "tick": 105
+   },
+   {
+    "tick": 150,
+    "keys": "C"
+   },
+   {
+    "tick": 151
+   }
+  ]
+ },
+ {
+  "name": "aim_own_survival",
+  "stage": "play",
+  "track": true,
+  "end": 8000,
+  "end_ticks": 300,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     0.5,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 320,
+    "kind": "spawn",
+    "id": 52,
+    "type": 150,
+    "pos": [
+     0.5,
+     4.0,
+     2.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 6000,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 14,
+    "keys": "C"
+   },
+   {
+    "tick": 15
+   },
+   {
+    "tick": 40,
+    "keys": "C"
+   },
+   {
+    "tick": 41
+   },
+   {
+    "tick": 54,
+    "keys": "V"
+   },
+   {
+    "tick": 55
+   },
+   {
+    "tick": 60,
+    "keys": "M"
+   },
+   {
+    "tick": 61
+   },
+   {
+    "tick": 64,
+    "keys": "F"
+   },
+   {
+    "tick": 65
+   },
+   {
+    "tick": 70,
+    "keys": "L"
+   },
+   {
+    "tick": 80
+   },
+   {
+    "tick": 84,
+    "keys": "U"
+   },
+   {
+    "tick": 94
+   },
+   {
+    "tick": 104,
+    "keys": "CCC"
+   },
+   {
+    "tick": 105
+   }
+  ]
+ },
+ {
+  "name": "running_survival",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 260,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     0.5,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 4000,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 14,
+    "keys": "WR"
+   },
+   {
+    "tick": 120
+   }
+  ]
+ },
+ {
+  "name": "jumping_survival",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 260,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     0.5,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 4000,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 14,
+    "keys": "JN"
+   },
+   {
+    "tick": 60,
+    "keys": "J"
+   },
+   {
+    "tick": 120
+   }
+  ]
+ },
+ {
+  "name": "flying_spectator",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 260,
+  "game_mode": 3,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 7,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     0.5,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 4000,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 14,
+    "keys": "WJ"
+   },
+   {
+    "tick": 120
+   }
+  ]
+ },
+ {
+  "name": "flying_creative",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 260,
+  "game_mode": 1,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 13,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 150,
+    "kind": "abilities",
+    "flags": 15,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     0.5,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 350,
+    "kind": "teleport",
+    "id": 9,
+    "pos": [
+     0.5,
+     9.0,
+     0.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 4000,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 14,
+    "keys": "W"
+   },
+   {
+    "tick": 60,
+    "keys": "N"
+   },
+   {
+    "tick": 120
+   }
+  ]
+ },
+ {
+  "name": "pushed_survival",
+  "stage": "play",
+  "track": true,
+  "end": 6000,
+  "end_ticks": 240,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     0.5,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 1000,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 2000,
+    "kind": "teleport",
+    "id": 9,
+    "pos": [
+     0.5,
+     6.0,
+     0.5
+    ],
+    "motion": [
+     0.4,
+     0.3,
+     0.0
+    ]
+   },
+   {
+    "at": 4000,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": []
+ }
+]

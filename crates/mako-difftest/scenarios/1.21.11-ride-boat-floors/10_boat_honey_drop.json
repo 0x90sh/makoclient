@@ -1,0 +1,20 @@
+{
+ "name": "boat_honey_drop",
+ "start": {"x": 10.5, "y": 4.0, "z": 6.5, "yaw": -90.0, "pitch": 0.0},
+ "all_packets": true,
+ "wire": true,
+ "blocks": [
+  {"from": [-14, 3, -14], "to": [30, 3, 14], "state": "minecraft:stone"},
+  {"from": [8, 3, -4], "to": [14, 3, 4], "state": "minecraft:honey_block"}
+ ],
+ "events": [
+  {"tick": 2, "server_vehicle": {"type": "object", "name": "minecraft:oak_boat", "x": 10.5, "y": 7.0, "z": 0.5, "yaw": -90.0}},
+  {"tick": 14, "server_ride": true}
+ ],
+ "steps": [
+  {"ticks": 40, "keys": ""},
+  {"ticks": 20, "keys": "W"},
+  {"ticks": 20, "keys": "WD"},
+  {"ticks": 20, "keys": ""}
+ ]
+}

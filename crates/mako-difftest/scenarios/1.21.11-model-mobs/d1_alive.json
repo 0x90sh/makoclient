@@ -1,0 +1,44 @@
+{
+ "name": "d1_alive",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 8.0},
+ "blocks": [{"from": [-20, 3, -6], "to": [20, 3, 36], "state": "minecraft:stone"}],
+ "events": [
+  {"tick": 0, "commands": ["kill @e[type=!minecraft:player]"]},
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:chicken -8.40 4.00 7.00 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:movement_speed\",base:0.0d},{id:\"minecraft:flying_speed\",base:0.0d}]}",
+    "summon minecraft:parrot -6.00 4.00 7.00 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:movement_speed\",base:0.0d},{id:\"minecraft:flying_speed\",base:0.0d}]}",
+    "summon minecraft:bee -3.60 4.00 7.00 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:movement_speed\",base:0.0d},{id:\"minecraft:flying_speed\",base:0.0d}]}",
+    "summon minecraft:rabbit -1.20 4.00 7.00 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:movement_speed\",base:0.0d},{id:\"minecraft:flying_speed\",base:0.0d}]}",
+    "summon minecraft:cat 1.20 4.00 7.00 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:movement_speed\",base:0.0d},{id:\"minecraft:flying_speed\",base:0.0d}]}",
+    "summon minecraft:ocelot 3.60 4.00 7.00 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:movement_speed\",base:0.0d},{id:\"minecraft:flying_speed\",base:0.0d}]}",
+    "summon minecraft:fox 6.00 4.00 7.00 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:movement_speed\",base:0.0d},{id:\"minecraft:flying_speed\",base:0.0d}]}",
+    "summon minecraft:wolf 8.40 4.00 7.00 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:movement_speed\",base:0.0d},{id:\"minecraft:flying_speed\",base:0.0d}]}",
+    "summon minecraft:bat -8.40 4.00 11.00 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:movement_speed\",base:0.0d},{id:\"minecraft:flying_speed\",base:0.0d}]}",
+    "summon minecraft:allay -6.00 4.00 11.00 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:movement_speed\",base:0.0d},{id:\"minecraft:flying_speed\",base:0.0d}]}",
+    "summon minecraft:frog -3.60 4.00 11.00 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:movement_speed\",base:0.0d},{id:\"minecraft:flying_speed\",base:0.0d}]}",
+    "summon minecraft:armadillo -1.20 4.00 11.00 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:movement_speed\",base:0.0d},{id:\"minecraft:flying_speed\",base:0.0d}]}",
+    "summon minecraft:axolotl 1.20 4.00 11.00 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:movement_speed\",base:0.0d},{id:\"minecraft:flying_speed\",base:0.0d}]}",
+    "summon minecraft:turtle 3.60 4.00 11.00 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:movement_speed\",base:0.0d},{id:\"minecraft:flying_speed\",base:0.0d}]}",
+    "summon minecraft:goat 6.00 4.00 11.00 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:movement_speed\",base:0.0d},{id:\"minecraft:flying_speed\",base:0.0d}]}",
+    "summon minecraft:horse 8.40 4.00 11.00 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:movement_speed\",base:0.0d},{id:\"minecraft:flying_speed\",base:0.0d}]}",
+    "summon minecraft:llama -8.40 4.00 15.00 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:movement_speed\",base:0.0d},{id:\"minecraft:flying_speed\",base:0.0d}]}",
+    "summon minecraft:camel -6.00 4.00 15.00 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:movement_speed\",base:0.0d},{id:\"minecraft:flying_speed\",base:0.0d}]}",
+    "summon minecraft:sniffer -3.60 4.00 15.00 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:movement_speed\",base:0.0d},{id:\"minecraft:flying_speed\",base:0.0d}]}",
+    "summon minecraft:panda -1.20 4.00 15.00 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:movement_speed\",base:0.0d},{id:\"minecraft:flying_speed\",base:0.0d}]}",
+    "summon minecraft:polar_bear 1.20 4.00 15.00 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:movement_speed\",base:0.0d},{id:\"minecraft:flying_speed\",base:0.0d}]}",
+    "summon minecraft:strider 3.60 4.00 15.00 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:movement_speed\",base:0.0d},{id:\"minecraft:flying_speed\",base:0.0d}]}",
+    "summon minecraft:breeze 6.00 4.00 15.00 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:movement_speed\",base:0.0d},{id:\"minecraft:flying_speed\",base:0.0d}]}",
+    "summon minecraft:creaking 8.40 4.00 15.00 {Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[200f,0f],attributes:[{id:\"minecraft:movement_speed\",base:0.0d},{id:\"minecraft:flying_speed\",base:0.0d}]}"
+   ]
+  }
+ ],
+ "steps": [{"ticks": 100, "keys": "", "screenshot": "a"}],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "entity_state": true
+}

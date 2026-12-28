@@ -1,0 +1,88 @@
+{
+ "name": "04_holders_front",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 12.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    20
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:witch -6 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:potion\",count:1,components:{\"minecraft:potion_contents\":{potion:\"minecraft:healing\"}}}}}",
+    "summon minecraft:villager -4 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:potion\",count:1,components:{\"minecraft:potion_contents\":{potion:\"minecraft:healing\"}}}}}",
+    "summon minecraft:wandering_trader -2 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:potion\",count:1,components:{\"minecraft:potion_contents\":{potion:\"minecraft:healing\"}}}}}",
+    "summon minecraft:panda 0 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:potion\",count:1,components:{\"minecraft:potion_contents\":{potion:\"minecraft:healing\"}}}}}",
+    "summon minecraft:iron_golem 2 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:potion\",count:1,components:{\"minecraft:potion_contents\":{potion:\"minecraft:healing\"}}}}}",
+    "summon minecraft:snow_golem 4 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:potion\",count:1,components:{\"minecraft:potion_contents\":{potion:\"minecraft:healing\"}}}}}",
+    "summon minecraft:evoker 6 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:potion\",count:1,components:{\"minecraft:potion_contents\":{potion:\"minecraft:healing\"}}}}}",
+    "summon minecraft:witch -6 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:emerald\",count:1}}}",
+    "summon minecraft:villager -4 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:emerald\",count:1}}}",
+    "summon minecraft:wandering_trader -2 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:emerald\",count:1}}}",
+    "summon minecraft:panda 0 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:emerald\",count:1}}}",
+    "summon minecraft:iron_golem 2 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:emerald\",count:1}}}",
+    "summon minecraft:snow_golem 4 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:emerald\",count:1}}}",
+    "summon minecraft:evoker 6 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:emerald\",count:1}}}",
+    "summon minecraft:witch -6 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:stone\",count:1}}}",
+    "summon minecraft:villager -4 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:stone\",count:1}}}",
+    "summon minecraft:wandering_trader -2 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:stone\",count:1}}}",
+    "summon minecraft:panda 0 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:stone\",count:1}}}",
+    "summon minecraft:iron_golem 2 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:stone\",count:1}}}",
+    "summon minecraft:snow_golem 4 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:stone\",count:1}}}",
+    "summon minecraft:evoker 6 4 11 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:stone\",count:1}}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

@@ -1,0 +1,186 @@
+{
+ "name": "08_walls",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+  "kill @e[tag=v]",
+  "kill @e[type=!minecraft:player]",
+  "effect clear @p"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -10
+   ],
+   "to": [
+    24,
+    3,
+    46
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -24,
+    4,
+    47
+   ],
+   "to": [
+    24,
+    24,
+    47
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    6
+   ],
+   "to": [
+    -4,
+    8,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    6
+   ],
+   "to": [
+    -2,
+    8,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    6
+   ],
+   "to": [
+    2,
+    8,
+    6
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    4,
+    4,
+    6
+   ],
+   "to": [
+    6,
+    5,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    7,
+    4,
+    6
+   ],
+   "to": [
+    9,
+    8,
+    6
+   ],
+   "state": "minecraft:red_stained_glass"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "summon minecraft:armor_stand -5.5 4 9 {Tags:[\"v\",\"a\"],Rotation:[180f,0f],NoBasePlate:1b,Glowing:1b}",
+    "summon minecraft:armor_stand -1.6 4 9 {Tags:[\"v\",\"a\"],Rotation:[180f,0f],NoBasePlate:1b,Glowing:1b}",
+    "summon minecraft:armor_stand 1.5 4 9 {Tags:[\"v\",\"a\"],Rotation:[180f,0f],NoBasePlate:1b,Glowing:1b}",
+    "summon minecraft:armor_stand 5.2 4 9 {Tags:[\"v\",\"a\"],Rotation:[180f,0f],NoBasePlate:1b,Glowing:1b}",
+    "summon minecraft:armor_stand 8.2 4 9 {Tags:[\"v\",\"a\"],Rotation:[180f,0f],NoBasePlate:1b,Glowing:1b}",
+    "summon minecraft:armor_stand -3 4 9 {Tags:[\"v\",\"a\"],Rotation:[180f,0f],NoBasePlate:1b,Glowing:1b}"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "kill @e[tag=v]",
+    "summon minecraft:armor_stand -5.5 4 12 {Tags:[\"v\",\"a\"],Rotation:[180f,0f],NoBasePlate:1b,Glowing:1b}",
+    "summon minecraft:armor_stand 1 4 30 {Tags:[\"v\",\"a\"],Rotation:[180f,0f],NoBasePlate:1b,Glowing:1b}",
+    "summon minecraft:armor_stand -1.8 4 9 {Tags:[\"v\",\"a\"],Rotation:[180f,0f],NoBasePlate:1b,Glowing:1b}",
+    "summon minecraft:zombie -1.8 4 7.5 {Tags:[\"v\",\"b\"],NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f]}"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "kill @e[tag=v]",
+    "kill @e[type=!minecraft:player]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "a"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0,
+   "screenshot": "mixed"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 8.0
+  }
+ ]
+}

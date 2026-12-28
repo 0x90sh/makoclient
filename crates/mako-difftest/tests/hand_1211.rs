@@ -15,14 +15,16 @@ use serde_json::Value;
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
 const SET: &str = "1.21.11-hand";
+/// A sword taken by the server's Set Held Slot, with its frames.
+const SLOT_SET: &str = "1.21.11-shots-held-name";
 const TRACE_HINT: &str = "record it with tools/oracle-1211 (see docs/17-minecraft-1-21-11.md)";
 /// Ticks the model runs before the first recorded tick, so it starts raised.
 const WARMUP: usize = 40;
 
-fn dir() -> PathBuf {
+fn dir(set: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("traces")
-        .join(SET)
+        .join(set)
 }
 
 fn float(v: &Value) -> Result<f32> {
@@ -32,8 +34,8 @@ fn float(v: &Value) -> Result<f32> {
     )?))
 }
 
-fn load(name: &str) -> Result<Vec<Value>> {
-    let path = dir().join(format!("{name}.json"));
+fn load(set: &str, name: &str) -> Result<Vec<Value>> {
+    let path = dir(set).join(format!("{name}.json"));
     let text = fs::read_to_string(&path)
         .map_err(|e| format!("cannot read {}: {e}; {TRACE_HINT}", path.display()))?;
     let trace: Value = serde_json::from_str(&text)?;
@@ -108,8 +110,8 @@ fn text<'a>(hand: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 /// Replays the inputs of a trace through the model and compares every tick.
-fn replay(name: &str) -> Result {
-    let ticks = load(name)?;
+fn replay(set: &str, name: &str) -> Result {
+    let ticks = load(set, name)?;
     let mut ids = Ids::default();
     let mut motion = HandMotion::default();
     let mut attacks = 0u32;
@@ -206,7 +208,7 @@ macro_rules! scenario {
         $(
             #[test]
             fn $test() -> Result {
-                replay($name)
+                replay(SET, $name)
             }
         )*
     };
@@ -224,4 +226,9 @@ scenario! {
     view_sway_matches_vanilla => "sway",
     off_hand_matches_vanilla => "offhand",
     paddling_a_boat_matches_vanilla => "boat_paddle",
+}
+
+#[test]
+fn a_slot_change_by_the_server_matches_vanilla() -> Result {
+    replay(SLOT_SET, "02_server_sword")
 }

@@ -355,6 +355,12 @@ impl PanoramaRenderer {
         })
     }
 
+    /// Frees the screen-sized blur textures while no panorama is shown; `draw` makes them again.
+    /// Costs nothing when they are gone already, so every frame without a panorama may call it.
+    pub fn release_targets(&mut self) {
+        self.blur = None;
+    }
+
     pub fn draw(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
@@ -418,7 +424,7 @@ impl PanoramaRenderer {
                 pass.draw(start..start + VERTICES_PER_FACE, 0..1);
             }
         }
-        blur.draw(encoder, output, true, false);
+        blur.draw(encoder, output, true);
         // The 1.21.11 screen darkens the panorama itself, with its menu background texture.
         if plain {
             return;
@@ -526,11 +532,7 @@ mod tests {
         assert!(!panorama.set_textures(&short));
     }
 
-    #[test]
-    fn draws_two_frames_into_a_target() {
-        let (device, queue) = noop_device();
-        let mut panorama = PanoramaRenderer::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
-        assert!(panorama.set_textures(&std::array::from_fn(|_| face(2, 2))));
+    fn target_view(device: &wgpu::Device) -> wgpu::TextureView {
         let target = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("panorama test target"),
             size: wgpu::Extent3d {
@@ -545,7 +547,41 @@ mod tests {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
-        let view = target.create_view(&Default::default());
+        target.create_view(&Default::default())
+    }
+
+    #[test]
+    fn the_blur_textures_come_back_with_the_next_menu() {
+        let (device, queue) = noop_device();
+        let mut panorama = PanoramaRenderer::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+        assert!(panorama.set_textures(&std::array::from_fn(|_| face(2, 2))));
+        let view = target_view(&device);
+        let gated = GatedQueue::new(queue.clone(), Default::default());
+        for _ in 0..2 {
+            let mut encoder = device.create_command_encoder(&Default::default());
+            panorama.draw(
+                &mut encoder,
+                &view,
+                (64, 48),
+                &plain_view_proj(8.0, 64.0 / 48.0),
+                true,
+                &gated,
+            );
+            assert!(panorama.blur.is_some());
+            // The frame that used the textures is still on its way.
+            panorama.release_targets();
+            panorama.release_targets();
+            assert!(panorama.blur.is_none());
+            queue.submit(Some(encoder.finish()));
+        }
+    }
+
+    #[test]
+    fn draws_two_frames_into_a_target() {
+        let (device, queue) = noop_device();
+        let mut panorama = PanoramaRenderer::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+        assert!(panorama.set_textures(&std::array::from_fn(|_| face(2, 2))));
+        let view = target_view(&device);
         let gated = GatedQueue::new(queue.clone(), Default::default());
         let mut encoder = device.create_command_encoder(&Default::default());
         panorama.draw(

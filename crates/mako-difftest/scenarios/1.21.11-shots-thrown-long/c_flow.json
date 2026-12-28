@@ -1,0 +1,156 @@
+{
+ "name": "c_flow",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_draws": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    32
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    8
+   ],
+   "to": [
+    8,
+    5,
+    8
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    10
+   ],
+   "to": [
+    8,
+    5,
+    10
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    8,
+    4,
+    9
+   ],
+   "to": [
+    8,
+    5,
+    9
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    7,
+    4,
+    9
+   ],
+   "to": [
+    7,
+    4,
+    9
+   ],
+   "state": "minecraft:water"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:small_fireball 5.5 4.3 9.5 {Motion:[-0.1,0.0,0.0]}"
+   ]
+  },
+  {
+   "tick": 18,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:wither_skull 5.5 4.3 9.5 {Motion:[-0.1,0.0,0.0]}"
+   ]
+  },
+  {
+   "tick": 32,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:wind_charge 5.5 4.3 9.5 {Motion:[-0.1,0.0,0.0]}"
+   ]
+  },
+  {
+   "tick": 46,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:shulker_bullet 5.5 4.3 9.5 {Motion:[-0.1,0.0,0.0]}"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:llama_spit 5.5 4.3 9.5 {Motion:[-0.1,0.0,0.0]}"
+   ]
+  },
+  {
+   "tick": 74,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:eye_of_ender 5.5 4.3 9.5 {Motion:[-0.1,0.0,0.0]}"
+   ]
+  },
+  {
+   "tick": 88,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:firework_rocket 5.5 4.3 9.5 {Motion:[-0.1,0.0,0.0],ShotAtAngle:1b,LifeTime:60}"
+   ]
+  },
+  {
+   "tick": 102,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:firework_rocket 5.5 4.3 9.5 {Motion:[-0.05,0.0,0.0],LifeTime:60}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 118,
+   "keys": ""
+  }
+ ],
+ "remote_motion": true,
+ "entity_state": true,
+ "loose": true
+}

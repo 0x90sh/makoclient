@@ -7,6 +7,7 @@ pub const DEFAULT_CAP_MIB: u32 = 512;
 pub const MAX_CAP_MIB: u32 = 16_384;
 const MIB: usize = 1 << 20;
 const SECTION_BYTES: usize = SECTION_VOLUME * 2;
+const DROPPED_PER_PUT: usize = 64;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RamStats {
@@ -51,6 +52,9 @@ impl RamStore {
         self.order.insert(seq, pos);
         self.entries.insert(pos, Entry { seq, data });
         self.trim();
+        if mako_sysmem::memory_is_short() {
+            self.give_way();
+        }
     }
 
     pub fn take(&mut self, pos: (i32, i32), seq: u64) -> Option<Box<[u8]>> {
@@ -79,14 +83,27 @@ impl RamStore {
     }
 
     fn trim(&mut self) {
-        while self.bytes > self.cap {
-            let Some((_, pos)) = self.order.pop_first() else {
+        while self.bytes > self.cap && self.drop_oldest() {}
+    }
+
+    /// When the machine runs out of memory, only a quarter of the store stays. Every call drops a
+    /// few columns, so nobody waits long for the lock around the store.
+    fn give_way(&mut self) {
+        for _ in 0..DROPPED_PER_PUT {
+            if self.bytes <= self.cap / 4 || !self.drop_oldest() {
                 break;
-            };
-            if let Some(entry) = self.entries.remove(&pos) {
-                self.bytes -= entry.data.len();
             }
         }
+    }
+
+    fn drop_oldest(&mut self) -> bool {
+        let Some((_, pos)) = self.order.pop_first() else {
+            return false;
+        };
+        if let Some(entry) = self.entries.remove(&pos) {
+            self.bytes -= entry.data.len();
+        }
+        true
     }
 }
 
@@ -193,6 +210,25 @@ mod tests {
                 misses: 2
             }
         );
+    }
+
+    #[test]
+    fn a_short_machine_keeps_the_newest_quarter() {
+        let mut store = RamStore::default();
+        store.set_cap(400);
+        for x in 0..400 {
+            store.put((x, 0), x as u64, vec![0].into());
+        }
+        while store.stats().bytes > 100 {
+            let before = store.stats().columns;
+            store.give_way();
+            assert!(before - store.stats().columns <= DROPPED_PER_PUT);
+            assert!(store.stats().columns < before);
+        }
+        store.give_way();
+        assert_eq!(store.stats().columns, 100);
+        assert!(store.take((399, 0), 399).is_some());
+        assert!(store.take((299, 0), 299).is_none());
     }
 
     #[test]

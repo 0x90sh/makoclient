@@ -1,0 +1,150 @@
+{
+ "name": "wet_light_honey",
+ "start": {
+  "x": 0.5,
+  "y": 6.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "probe": [
+  [
+   0,
+   4,
+   0
+  ]
+ ],
+ "swim": true,
+ "fall": true,
+ "settle": 2,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    6
+   ],
+   "state": "minecraft:honey_block"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -6
+   ],
+   "to": [
+    -6,
+    10,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    6,
+    4,
+    -6
+   ],
+   "to": [
+    6,
+    10,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -6
+   ],
+   "to": [
+    5,
+    10,
+    -6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    6
+   ],
+   "to": [
+    5,
+    10,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -5
+   ],
+   "to": [
+    5,
+    7,
+    5
+   ],
+   "state": "minecraft:light[level=0,waterlogged=true]"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 25,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 30,
+   "keys": "W",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 15,
+   "keys": "J",
+   "yaw": 90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 30,
+   "keys": "W",
+   "yaw": 90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 20,
+   "keys": "WR",
+   "yaw": 180.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 20,
+   "keys": "WN",
+   "yaw": -90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 10,
+   "keys": "J",
+   "yaw": -90.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 30,
+   "keys": "WR",
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ]
+}

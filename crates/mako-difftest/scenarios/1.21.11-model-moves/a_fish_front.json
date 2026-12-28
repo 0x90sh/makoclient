@@ -1,0 +1,30 @@
+{
+ "name": "a_fish_front",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 20.0},
+ "blocks": [{"from": [-20, 3, -6], "to": [20, 3, 36], "state": "minecraft:stone"}],
+ "events": [
+  {"tick": 0, "commands": ["kill @e[type=!minecraft:player]"]},
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:cod -1.90 4.00 3.20 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f]}",
+    "summon minecraft:salmon -0.50 4.00 3.40 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f]}",
+    "summon minecraft:tropical_fish 0.90 4.00 3.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Variant:0}",
+    "summon minecraft:tropical_fish 1.80 4.00 3.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Variant:1}",
+    "summon minecraft:tadpole 2.50 4.00 3.00 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f]}",
+    "summon minecraft:pufferfish 0.10 4.00 4.60 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],PuffState:2}",
+    "summon minecraft:pufferfish 1.40 4.00 4.60 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],PuffState:1}",
+    "summon minecraft:pufferfish 2.40 4.00 4.40 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],PuffState:0}",
+    "summon minecraft:bat -1.50 4.00 4.80 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f]}",
+    "summon minecraft:armadillo 3.70 4.00 4.60 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f]}"
+   ]
+  }
+ ],
+ "steps": [{"ticks": 24, "keys": "", "screenshot": "a"}],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "entity_state": false
+}

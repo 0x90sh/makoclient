@@ -1,0 +1,90 @@
+{
+ "name": "a_power",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    32
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:wind_charge 6.0 6.5 9.0 {Motion:[-0.2,0.1,0.05]}"
+   ]
+  },
+  {
+   "tick": 28,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:fireball 6.0 6.5 9.0 {Motion:[-0.2,0.1,0.05]}"
+   ]
+  },
+  {
+   "tick": 54,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:fireball 6.0 6.5 9.0 {Motion:[-0.2,0.1,0.05],acceleration_power:0.25d}"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:small_fireball 6.0 6.5 9.0 {Motion:[-0.2,0.1,0.05]}"
+   ]
+  },
+  {
+   "tick": 106,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:wither_skull 6.0 6.5 9.0 {Motion:[-0.2,0.1,0.05],acceleration_power:0.02d}"
+   ]
+  },
+  {
+   "tick": 132,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:wind_charge 6.0 6.5 9.0 {Motion:[-0.2,0.1,0.05],acceleration_power:0.0d}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 158,
+   "keys": ""
+  }
+ ],
+ "remote_motion": true,
+ "entity_state": true,
+ "loose": true,
+ "received_wire": true
+}

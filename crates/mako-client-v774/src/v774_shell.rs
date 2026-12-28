@@ -1,8 +1,9 @@
 // The 1.21.11 game inside the title screen's window. The title screen keeps
-// the window; this loads the 1.21.11 assets on a thread from the start,
+// the window; this loads the 1.21.11 assets on threads once it is on screen,
 // joins servers on a thread so the menu never stalls, and builds the game
 // once both are ready.
 
+use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread::JoinHandle;
 
@@ -12,6 +13,8 @@ use crate::net_types::Target;
 use crate::v774_game::{self, Assets, Game, Net, Start};
 
 enum AssetState {
+    /// Not begun: the title screen needs the processor first.
+    Waiting,
     Loading(JoinHandle<Result<Assets>>),
     Ready(Box<Assets>),
     Failed(String),
@@ -35,19 +38,43 @@ pub enum Polled {
     Failed(String),
 }
 
+static LOAD_GATE: OnceLock<fn()> = OnceLock::new();
+
+/// Sets what a load waits for on its thread before it reads anything, so a small machine can draw the title screen
+/// first.
+pub fn set_load_gate(gate: fn()) {
+    let _ = LOAD_GATE.set(gate);
+}
+
 fn load() -> AssetState {
-    AssetState::Loading(std::thread::spawn(v774_game::load_assets))
+    AssetState::Loading(std::thread::spawn(|| {
+        if let Some(gate) = LOAD_GATE.get() {
+            gate();
+        }
+        v774_game::load_assets()
+    }))
+}
+
+impl Default for Shell {
+    fn default() -> Self {
+        Self {
+            assets: AssetState::Waiting,
+            pending: None,
+        }
+    }
 }
 
 impl Shell {
-    pub fn start() -> Self {
-        Self {
-            assets: load(),
-            pending: None,
+    /// Starts loading the assets, if nobody did yet. Loading takes every core, which would hold up
+    /// the first frame of the title screen.
+    pub fn load(&mut self) {
+        if matches!(self.assets, AssetState::Waiting) {
+            self.assets = load();
         }
     }
 
     pub fn connect(&mut self, target: Target) {
+        self.load();
         let (sender, receiver) = channel();
         let join = target.clone();
         std::thread::spawn(move || {
@@ -57,6 +84,7 @@ impl Shell {
     }
 
     pub fn open_worlds(&mut self, player: Target) {
+        self.load();
         self.pending = Some(Pending::Worlds(player));
     }
 

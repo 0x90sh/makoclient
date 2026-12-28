@@ -1,0 +1,810 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "click_orders",
+  "stage": "play",
+  "track": true,
+  "end": 11800,
+  "end_ticks": 636,
+  "script": [
+   {
+    "at": 500,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Click",
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:custom",
+       "id": "fixture:o0",
+       "payload": {
+        "k": 7,
+        "name": "x"
+       }
+      }
+     }
+    }
+   },
+   {
+    "at": 1200,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Click",
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:custom",
+       "id": "fixture:o1",
+       "payload": {
+        "name": "x",
+        "k": 7
+       }
+      }
+     }
+    }
+   },
+   {
+    "at": 1900,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Click",
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:custom",
+       "id": "fixture:o2",
+       "payload": {
+        "f": 1,
+        "e": 2,
+        "d": 3,
+        "c": 4,
+        "b": 5,
+        "a": 6
+       }
+      }
+     }
+    }
+   },
+   {
+    "at": 2600,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Click",
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:custom",
+       "id": "fixture:o3",
+       "payload": {
+        "x": 1,
+        "y": 2,
+        "z": 3,
+        "pos": 4,
+        "id": 5,
+        "action": 6,
+        "target": 7,
+        "value": 8
+       }
+      }
+     }
+    }
+   },
+   {
+    "at": 3300,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Click",
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:custom",
+       "id": "fixture:o4",
+       "payload": {
+        "alpha": 1,
+        "beta": 2,
+        "gamma": 3,
+        "delta": 4,
+        "epsilon": 5,
+        "zeta": 6,
+        "eta": 7,
+        "theta": 8,
+        "iota": 9,
+        "kappa": 10,
+        "lambda": 11
+       }
+      }
+     }
+    }
+   },
+   {
+    "at": 4000,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Click",
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:custom",
+       "id": "fixture:o5",
+       "payload": {
+        "alpha": 1,
+        "beta": 2,
+        "gamma": 3,
+        "delta": 4,
+        "epsilon": 5,
+        "zeta": 6,
+        "eta": 7,
+        "theta": 8,
+        "iota": 9,
+        "kappa": 10,
+        "lambda": 11,
+        "mu": 12
+       }
+      }
+     }
+    }
+   },
+   {
+    "at": 4700,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Click",
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:custom",
+       "id": "fixture:o6",
+       "payload": {
+        "alpha": 1,
+        "beta": 2,
+        "gamma": 3,
+        "delta": 4,
+        "epsilon": 5,
+        "zeta": 6,
+        "eta": 7,
+        "theta": 8,
+        "iota": 9,
+        "kappa": 10,
+        "lambda": 11,
+        "mu": 12,
+        "nu": 13
+       }
+      }
+     }
+    }
+   },
+   {
+    "at": 5400,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Click",
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:custom",
+       "id": "fixture:o7",
+       "payload": {
+        "alpha": 1,
+        "beta": 2,
+        "gamma": 3,
+        "delta": 4,
+        "epsilon": 5,
+        "zeta": 6,
+        "eta": 7,
+        "theta": 8,
+        "iota": 9,
+        "kappa": 10,
+        "lambda": 11,
+        "mu": 12,
+        "nu": 13,
+        "xi": 14,
+        "omicron": 15,
+        "pi": 16,
+        "rho": 17,
+        "sigma": 18,
+        "tau": 19,
+        "upsilon": 20,
+        "phi": 21,
+        "chi": 22,
+        "psi": 23,
+        "omega": 24
+       }
+      }
+     }
+    }
+   },
+   {
+    "at": 6100,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Click",
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:custom",
+       "id": "fixture:o8",
+       "payload": {
+        "alpha": 1,
+        "beta": 2,
+        "gamma": 3,
+        "delta": 4,
+        "epsilon": 5,
+        "zeta": 6,
+        "eta": 7,
+        "theta": 8,
+        "iota": 9,
+        "kappa": 10,
+        "lambda": 11,
+        "mu": 12,
+        "nu": 13,
+        "xi": 14,
+        "omicron": 15,
+        "pi": 16,
+        "rho": 17,
+        "sigma": 18,
+        "tau": 19,
+        "upsilon": 20,
+        "phi": 21,
+        "chi": 22,
+        "psi": 23,
+        "omega": 24,
+        "x": 25
+       }
+      }
+     }
+    }
+   },
+   {
+    "at": 6800,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Click",
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:custom",
+       "id": "fixture:o9",
+       "payload": {
+        "alpha": 1,
+        "beta": 2,
+        "gamma": 3,
+        "delta": 4,
+        "epsilon": 5,
+        "zeta": 6,
+        "eta": 7,
+        "theta": 8,
+        "iota": 9,
+        "kappa": 10,
+        "lambda": 11,
+        "mu": 12,
+        "nu": 13,
+        "xi": 14,
+        "omicron": 15,
+        "pi": 16,
+        "rho": 17,
+        "sigma": 18,
+        "tau": 19,
+        "upsilon": 20,
+        "phi": 21,
+        "chi": 22,
+        "psi": 23,
+        "omega": 24,
+        "x": 25,
+        "y": 26,
+        "z": 27,
+        "pos": 28,
+        "id": 29,
+        "name": 30,
+        "k": 31,
+        "v": 32,
+        "action": 33,
+        "target": 34,
+        "value": 35,
+        "count": 36,
+        "slot": 37,
+        "item": 38,
+        "page": 39,
+        "player": 40,
+        "world": 41,
+        "server": 42,
+        "uuid": 43,
+        "type": 44,
+        "kind": 45,
+        "text": 46,
+        "amount": 47,
+        "price": 48
+       }
+      }
+     }
+    }
+   },
+   {
+    "at": 7500,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Click",
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:custom",
+       "id": "fixture:o10",
+       "payload": {
+        "Aa": 1,
+        "BB": 2
+       }
+      }
+     }
+    }
+   },
+   {
+    "at": 8200,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Click",
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:custom",
+       "id": "fixture:o11",
+       "payload": {
+        "BB": 1,
+        "Aa": 2
+       }
+      }
+     }
+    }
+   },
+   {
+    "at": 8900,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Click",
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:custom",
+       "id": "fixture:o12",
+       "payload": {
+        "AaAa": 1,
+        "BBBB": 2,
+        "AaBB": 3,
+        "BBAa": 4,
+        "q": 5
+       }
+      }
+     }
+    }
+   },
+   {
+    "at": 9600,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Click",
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:custom",
+       "id": "fixture:o13",
+       "payload": {
+        "outer": {
+         "k": 7,
+         "name": "x",
+         "z": 1,
+         "a": 2
+        },
+        "b": [
+         {
+          "k": 1,
+          "name": "y"
+         },
+         {
+          "name": "z",
+          "k": 2
+         }
+        ]
+       }
+      }
+     }
+    }
+   },
+   {
+    "at": 10300,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Click",
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:custom",
+       "id": "fixture:o14",
+       "payload": {
+        "Gr\u00f6\u00dfe": 1,
+        "\u043a\u043b\u044e\u0447": 2,
+        "\u540d": 3,
+        "a.b": 4,
+        "a b": 5,
+        "A": 6,
+        "a": 7,
+        "": 8
+       }
+      }
+     }
+    }
+   }
+  ],
+  "answers": [
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 5
+   },
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 5
+   },
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 5
+   },
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 5
+   },
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 5
+   },
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 5
+   },
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 5
+   },
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 5
+   },
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 5
+   },
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 5
+   },
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 5
+   },
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 5
+   },
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 5
+   },
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 5
+   },
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 5
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "click_dynamic_orders",
+  "stage": "play",
+  "track": true,
+  "end": 4100,
+  "end_ticks": 482,
+  "script": [
+   {
+    "at": 500,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Click",
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:dynamic/custom",
+       "id": "fixture:d0",
+       "additions": {
+        "k": 7,
+        "name": "x"
+       }
+      }
+     },
+     "inputs": [
+      {
+       "type": "minecraft:boolean",
+       "key": "b1",
+       "label": "b1"
+      }
+     ]
+    }
+   },
+   {
+    "at": 1200,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Click",
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:dynamic/custom",
+       "id": "fixture:d1",
+       "additions": {
+        "zeta": 1,
+        "alpha": 2
+       }
+      }
+     },
+     "inputs": [
+      {
+       "type": "minecraft:boolean",
+       "key": "name",
+       "label": "name"
+      },
+      {
+       "type": "minecraft:boolean",
+       "key": "k",
+       "label": "k"
+      }
+     ]
+    }
+   },
+   {
+    "at": 1900,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Click",
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:dynamic/custom",
+       "id": "fixture:d2",
+       "additions": {
+        "alpha": 1,
+        "beta": 2,
+        "gamma": 3,
+        "delta": 4,
+        "epsilon": 5,
+        "zeta": 6,
+        "eta": 7
+       }
+      }
+     },
+     "inputs": [
+      {
+       "type": "minecraft:boolean",
+       "key": "pos",
+       "label": "pos"
+      },
+      {
+       "type": "minecraft:boolean",
+       "key": "uuid",
+       "label": "uuid"
+      },
+      {
+       "type": "minecraft:boolean",
+       "key": "x",
+       "label": "x"
+      }
+     ]
+    }
+   },
+   {
+    "at": 2600,
+    "kind": "dialog",
+    "dialog": {
+     "type": "minecraft:notice",
+     "title": "Click",
+     "action": {
+      "label": "Go on",
+      "action": {
+       "type": "minecraft:dynamic/custom",
+       "id": "fixture:d3",
+       "additions": {
+        "name": "x"
+       }
+      }
+     },
+     "inputs": [
+      {
+       "type": "minecraft:boolean",
+       "key": "k",
+       "label": "k"
+      },
+      {
+       "type": "minecraft:boolean",
+       "key": "name",
+       "label": "name"
+      }
+     ]
+    }
+   }
+  ],
+  "answers": [
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 5
+   },
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 5
+   },
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 5
+   },
+   {
+    "screen": "Dialog",
+    "press": "Go on",
+    "after": 5
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ }
+]

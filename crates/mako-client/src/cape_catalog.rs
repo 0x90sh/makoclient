@@ -173,7 +173,10 @@ pub fn start() {
     let dir = crate::menu::config_dir().map(|dir| dir.join("cosmetics"));
     let spawned = std::thread::Builder::new()
         .name("mako-capes".into())
-        .spawn(move || run(dir));
+        .spawn(move || {
+            crate::startup::wait_for_first_frame();
+            run(dir);
+        });
     if let Err(error) = spawned {
         log::warn!("cannot start the cape catalog thread: {error}");
     }
@@ -563,15 +566,15 @@ fn model_item(
 }
 
 fn check_frames(bytes: &[u8]) -> Result<()> {
-    let image = mako_assets::decode_png(bytes)?;
+    // Only the header: the file has its SHA-256, and the pixels are decoded when the cape is seen.
+    let (width, height) =
+        mako_assets::png_size(bytes).ok_or_else(|| anyhow::anyhow!("HD art is not a PNG"))?;
     let (front_w, front_h) = mako_render::HD_CAPE_FRONT;
     ensure!(
-        image.width % front_w == 0 && image.height % front_h == 0,
-        "HD frames are {}x{}, not whole {front_w}x{front_h} faces",
-        image.width,
-        image.height
+        width % front_w == 0 && height % front_h == 0,
+        "HD frames are {width}x{height}, not whole {front_w}x{front_h} faces"
     );
-    let frames = (image.width / front_w) * (image.height / front_h);
+    let frames = (width / front_w) * (height / front_h);
     ensure!(
         (1..=MAX_HD_FRAMES).contains(&frames),
         "HD art has {frames} frames"

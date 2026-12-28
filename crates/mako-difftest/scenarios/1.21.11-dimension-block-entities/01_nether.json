@@ -1,0 +1,282 @@
+{
+ "name": "bn_nether",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "dimension": "minecraft:the_nether",
+ "start": {
+  "x": 400.5,
+  "y": 212.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    392,
+    211,
+    -8
+   ],
+   "to": [
+    408,
+    218,
+    10
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    391,
+    211,
+    -9
+   ],
+   "to": [
+    409,
+    211,
+    11
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    396,
+    212,
+    4
+   ],
+   "to": [
+    396,
+    212,
+    4
+   ],
+   "state": "minecraft:chest[facing=north]"
+  },
+  {
+   "from": [
+    397,
+    212,
+    4
+   ],
+   "to": [
+    397,
+    212,
+    4
+   ],
+   "state": "minecraft:white_shulker_box[facing=up]"
+  },
+  {
+   "from": [
+    398,
+    212,
+    4
+   ],
+   "to": [
+    398,
+    212,
+    4
+   ],
+   "state": "minecraft:oak_sign[rotation=8]"
+  },
+  {
+   "from": [
+    399,
+    212,
+    4
+   ],
+   "to": [
+    399,
+    212,
+    4
+   ],
+   "state": "minecraft:red_bed[part=head,facing=north]"
+  },
+  {
+   "from": [
+    400,
+    212,
+    4
+   ],
+   "to": [
+    400,
+    212,
+    4
+   ],
+   "state": "minecraft:skeleton_skull[rotation=8]"
+  },
+  {
+   "from": [
+    401,
+    212,
+    4
+   ],
+   "to": [
+    401,
+    212,
+    4
+   ],
+   "state": "minecraft:white_banner[rotation=8]"
+  },
+  {
+   "from": [
+    402,
+    212,
+    4
+   ],
+   "to": [
+    402,
+    212,
+    4
+   ],
+   "state": "minecraft:bell[facing=north,attachment=floor]"
+  },
+  {
+   "from": [
+    403,
+    212,
+    4
+   ],
+   "to": [
+    403,
+    212,
+    4
+   ],
+   "state": "minecraft:decorated_pot[facing=north]"
+  },
+  {
+   "from": [
+    404,
+    212,
+    4
+   ],
+   "to": [
+    404,
+    212,
+    4
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    395,
+    212,
+    -4
+   ],
+   "to": [
+    395,
+    212,
+    -4
+   ],
+   "state": "minecraft:chest[facing=south]"
+  },
+  {
+   "from": [
+    397,
+    212,
+    -4
+   ],
+   "to": [
+    397,
+    212,
+    -4
+   ],
+   "state": "minecraft:white_shulker_box[facing=up]"
+  },
+  {
+   "from": [
+    399,
+    212,
+    -4
+   ],
+   "to": [
+    399,
+    212,
+    -4
+   ],
+   "state": "minecraft:oak_sign[rotation=0]"
+  },
+  {
+   "from": [
+    401,
+    212,
+    -4
+   ],
+   "to": [
+    401,
+    212,
+    -4
+   ],
+   "state": "minecraft:red_bed[part=head,facing=south]"
+  },
+  {
+   "from": [
+    403,
+    212,
+    -4
+   ],
+   "to": [
+    403,
+    212,
+    -4
+   ],
+   "state": "minecraft:skeleton_skull[rotation=0]"
+  },
+  {
+   "from": [
+    405,
+    212,
+    -4
+   ],
+   "to": [
+    405,
+    212,
+    -4
+   ],
+   "state": "minecraft:white_banner[rotation=0]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 230,
+   "commands": [
+    "execute in minecraft:the_nether run setblock 400 212 2 minecraft:glowstone"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 200,
+   "keys": "",
+   "f1": true,
+   "screenshot": "front",
+   "yaw": 0.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 30.0,
+   "screenshot": "left",
+   "pitch": 20.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 180.0,
+   "screenshot": "back",
+   "pitch": 20.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 35.0,
+   "screenshot": "front_high"
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "pitch": 20.0,
+   "screenshot": "lit",
+   "yaw": 0.0
+  }
+ ]
+}

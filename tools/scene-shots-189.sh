@@ -43,8 +43,9 @@ PY
     python3 "$root/tools/scene-fixture-server.py" $port "$scenario" > "$out/$name.server.log" 2>&1 &
   server=$!
   sleep 1
+  view=$(python3 -c 'import json,sys;print({1:"back",2:"front"}.get(json.load(open(sys.argv[1])).get("perspective"),"first"))' "$scenario")
   MAKO_CONFIG_DIR=$scen_cfg xvfb-run -a -s "-screen 0 854x480x24" nice -n 10 timeout 180 \
-    "$client" --connect 127.0.0.1:$port --capture "$out/$name-view.png" --capture-after "${FRAMES:-240}" \
+    "$client" --connect 127.0.0.1:$port --capture "$out/$name-view.png" --capture-after "${FRAMES:-240}" --capture-view "$view" \
     > "$out/$name.client.log" 2>&1
   rm -rf "$scen_cfg"
   kill $server 2>/dev/null

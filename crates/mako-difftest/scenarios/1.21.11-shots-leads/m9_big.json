@@ -1,0 +1,113 @@
+{
+ "name": "m9_big",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "frame_times": true,
+ "start": {
+  "x": 0.5,
+  "y": 12,
+  "z": -9.5,
+  "yaw": 0,
+  "pitch": 35
+ },
+ "blocks": [
+  {
+   "from": [
+    -22,
+    3,
+    -14
+   ],
+   "to": [
+    24,
+    3,
+    28
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    3
+   ],
+   "to": [
+    -4,
+    4,
+    3
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    6,
+    4,
+    3
+   ],
+   "to": [
+    6,
+    4,
+    3
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    16,
+    4,
+    3
+   ],
+   "to": [
+    16,
+    4,
+    3
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    14
+   ],
+   "to": [
+    -4,
+    4,
+    14
+   ],
+   "state": "minecraft:oak_fence"
+  }
+ ],
+ "spectator": true,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:happy_ghast -7.5 4.0 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:[I;-4,4,3],UUID:[I;6,6,6,0]}",
+    "summon minecraft:chicken -11.5 4.0 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;6,6,6,0]}}",
+    "summon minecraft:oak_boat -7.5 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;6,6,6,0]}}",
+    "summon minecraft:ghast 2.5 4.0 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:[I;6,4,3],UUID:[I;6,6,6,1]}",
+    "summon minecraft:chicken -1.5 4.0 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;6,6,6,1]}}",
+    "summon minecraft:oak_boat 2.5 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;6,6,6,1]}}",
+    "summon minecraft:giant 12.5 4.0 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:[I;16,4,3],UUID:[I;6,6,6,2]}",
+    "summon minecraft:chicken 8.5 4.0 3.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;6,6,6,2]}}",
+    "summon minecraft:oak_boat 12.5 4.0 7.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;6,6,6,2]}}",
+    "summon minecraft:happy_ghast -7.5 4.0 14.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[130f,0f],leash:[I;-4,4,14],UUID:[I;6,6,6,3]}",
+    "summon minecraft:chicken -11.5 4.0 14.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;6,6,6,3]}}",
+    "summon minecraft:oak_boat -7.5 4.0 18.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;6,6,6,3]}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

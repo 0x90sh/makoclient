@@ -22,8 +22,10 @@ use mako_protocol::v774::slot::{Slot, clientbound::SetEquipment};
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, ItemRegistry};
 
 mod husbandry;
+mod lightning;
 
 pub use husbandry::{Husbandry, ItemUse};
+pub(crate) use lightning::DAMAGE_LIGHTNING;
 
 use super::items::{ItemDrop, Rng};
 use super::mob_path::{self as path, Shapes};
@@ -460,12 +462,12 @@ pub fn armour_piece(name: &str) -> (f32, f32) {
     (points, toughness)
 }
 
-/// Whether armour softens this kind of damage: mob blows, arrows and explosions do; falls and
-/// fire do not.
+/// Whether armour softens this kind of damage: mob blows, arrows, explosions and
+/// lightning do; falls and fire do not.
 pub fn armour_applies(damage_type: i32) -> bool {
     matches!(
         damage_type,
-        DAMAGE_MOB_ATTACK | DAMAGE_MOB_PROJECTILE | DAMAGE_EXPLOSION
+        DAMAGE_MOB_ATTACK | DAMAGE_MOB_PROJECTILE | DAMAGE_EXPLOSION | DAMAGE_LIGHTNING
     )
 }
 
@@ -571,6 +573,26 @@ fn slipperiness(blocks: &BlockRegistry, state: u32) -> f64 {
         Some("blue_ice") => 0.989,
         Some("slime_block") => 0.8,
         _ => GROUND_FRICTION,
+    }
+}
+
+/// The light a lamp gives off; 0 for everything else.
+fn emission(blocks: &BlockRegistry, state: u32) -> i32 {
+    match blocks.short_name(state) {
+        Some("torch" | "wall_torch" | "lantern" | "campfire" | "fire") => 14,
+        Some(
+            "glowstone"
+            | "sea_lantern"
+            | "lava"
+            | "jack_o_lantern"
+            | "shroomlight"
+            | "redstone_lamp"
+            | "ochre_froglight"
+            | "verdant_froglight"
+            | "pearlescent_froglight",
+        ) => 15,
+        Some("soul_torch" | "soul_wall_torch" | "soul_lantern") => 10,
+        _ => 0,
     }
 }
 
@@ -1019,7 +1041,7 @@ impl Mob {
         self.death_time > 0
     }
 
-    fn uuid(&self) -> u128 {
+    pub fn uuid(&self) -> u128 {
         UUID_PREFIX | self.id as u128
     }
 
@@ -1498,6 +1520,7 @@ pub struct Mobs {
     rng: Option<Rng>,
     populated: std::collections::HashSet<(i32, i32)>,
     pending_loot: Vec<PendingLoot>,
+    bolts: Vec<lightning::Bolt>,
     spawn_time: i64,
     /// The `doMobSpawning` rule turned off.
     no_spawning: bool,
@@ -1888,23 +1911,13 @@ impl Mobs {
     }
 
     fn sky_exposed(ctx: &mut World, x: i32, y: i32, z: i32) -> bool {
-        let top = ctx.world.dimension().min_y + ctx.world.dimension().height as i32;
-        let mut cell = y + 1;
-        while cell < top {
-            match ctx.world.block(x, cell, z) {
-                Some(state)
-                    if state != AIR
-                        && ctx.blocks.render_class(state) != BlockRenderClass::Cutout
-                        && !is_water(ctx.blocks, state)
-                        && is_solid(ctx.blocks, state) =>
-                {
-                    return false;
-                }
-                _ => {}
-            }
-            cell += 1;
-        }
-        true
+        let blocks = ctx.blocks;
+        !ctx.world.any_from(x, y.saturating_add(1), z, &|state| {
+            state != AIR
+                && blocks.render_class(state) != BlockRenderClass::Cutout
+                && !is_water(blocks, state)
+                && is_solid(blocks, state)
+        })
     }
 
     /// A zombie on Hard that keeps walking into a wooden door breaks it after a while (iron doors
@@ -2874,6 +2887,35 @@ impl Mobs {
         }
     }
 
+    /// Moves a mob, as `/tp` does. Everybody hears of it with its next movement.
+    pub fn put(&mut self, id: i32, position: [f64; 3]) {
+        if let Some(mob) = self.list.iter_mut().find(|mob| mob.id == id) {
+            mob.position = position;
+            mob.velocity = [0.0; 3];
+        }
+    }
+
+    /// Ends a mob as `/kill` does.
+    pub fn end(&mut self, id: i32) -> MobOutput {
+        let mut out = MobOutput::default();
+        if let Some(index) = self.list.iter().position(|mob| mob.id == id) {
+            let mut mob = std::mem::replace(
+                &mut self.list[index],
+                Mob::new(0, MobKind::Pig, [0.0; 3], 0.0, 1),
+            );
+            self.damage_mob(
+                &mut mob,
+                f32::MAX,
+                DAMAGE_GENERIC_KILL,
+                None,
+                None,
+                &mut out,
+            );
+            self.list[index] = mob;
+        }
+        out
+    }
+
     /// Applies damage to a mob. Returns (damage applied, died).
     fn damage_mob(
         &mut self,
@@ -3368,6 +3410,13 @@ impl Mobs {
     /// is over 7 within 7 or 8 blocks).
     fn lit(ctx: &mut World, x: i32, y: i32, z: i32, least: i32) -> bool {
         let reach = (15 - least).max(0);
+        let blocks = ctx.blocks;
+        // Most places have no lamp anywhere near; the sections' palettes say so without
+        // visiting thousands of cells.
+        let lamp = |state: u32| state != AIR && emission(blocks, state) >= least;
+        if !ctx.world.may_hold_near([x, y, z], reach, &lamp) {
+            return false;
+        }
         for dx in -reach..=reach {
             let across = reach - dx.abs();
             for dy in -across..=across {
@@ -3380,23 +3429,7 @@ impl Mobs {
                     if state == AIR {
                         continue;
                     }
-                    let level = match ctx.blocks.short_name(state) {
-                        Some("torch" | "wall_torch" | "lantern" | "campfire" | "fire") => 14,
-                        Some(
-                            "glowstone"
-                            | "sea_lantern"
-                            | "lava"
-                            | "jack_o_lantern"
-                            | "shroomlight"
-                            | "redstone_lamp"
-                            | "ochre_froglight"
-                            | "verdant_froglight"
-                            | "pearlescent_froglight",
-                        ) => 15,
-                        Some("soul_torch" | "soul_wall_torch" | "soul_lantern") => 10,
-                        _ => 0,
-                    };
-                    if level - distance >= least {
+                    if emission(blocks, state) - distance >= least {
                         return true;
                     }
                 }
@@ -3673,7 +3706,7 @@ mod tests {
         "minecraft:dirt": {}, "minecraft:wheat": {}, "minecraft:bucket": {}, "minecraft:egg": {}
     }"#;
 
-    struct Fixture {
+    pub(super) struct Fixture {
         world: ServerWorld,
         blocks: BlockRegistry,
         items: ItemRegistry,
@@ -3681,7 +3714,7 @@ mod tests {
     }
 
     impl Fixture {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             let blocks = BlockRegistry::from_blocks_report(BLOCKS).unwrap();
             let flat = FlatBlocks::from_registry(&blocks);
             Self {
@@ -3692,7 +3725,7 @@ mod tests {
             }
         }
 
-        fn surface(&mut self) -> f64 {
+        pub(super) fn surface(&mut self) -> f64 {
             f64::from(self.world.surface_y())
         }
 
@@ -3705,9 +3738,25 @@ mod tests {
             };
             mobs.tick(&mut ctx, players, time, out);
         }
+
+        pub(super) fn lightning(
+            &mut self,
+            mobs: &mut Mobs,
+            players: &[PlayerRef],
+            storm: bool,
+            out: &mut MobOutput,
+        ) {
+            let mut ctx = World {
+                world: &mut self.world,
+                blocks: &self.blocks,
+                items: &self.items,
+                physics: &self.physics,
+            };
+            mobs.tick_lightning(&mut ctx, players, storm, out);
+        }
     }
 
-    fn player(at: [f64; 3]) -> PlayerRef {
+    pub(super) fn player(at: [f64; 3]) -> PlayerRef {
         PlayerRef {
             peer: 1,
             entity_id: 1,
@@ -3734,7 +3783,7 @@ mod tests {
         }
     }
 
-    fn quiet() -> Mobs {
+    pub(super) fn quiet() -> Mobs {
         let mut mobs = Mobs::new(7);
         mobs.set_spawning(false);
         mobs.mark_populated((-40..40).flat_map(|x| (-40..40).map(move |z| (x, z))));

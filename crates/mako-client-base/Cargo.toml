@@ -31,10 +31,17 @@ serde.workspace = true
 serde_json.workspace = true
 sha1 = "0.11"
 tempfile = "3"
+wgpu.workspace = true
 winit.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 arboard = { workspace = true, features = ["wayland-data-control"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSResponder", "objc2-core-graphics"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGEvent", "CGEventTypes"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSObject", "NSObjCRuntime", "NSProcessInfo", "NSString", "NSUserDefaults"] }
 
 [features]
 dev = []

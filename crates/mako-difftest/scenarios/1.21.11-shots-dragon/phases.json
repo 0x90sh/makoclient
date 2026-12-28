@@ -1,0 +1,180 @@
+{
+ "name": "phases",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": -11.5,
+  "y": 12,
+  "z": -5.5,
+  "yaw": -40.0,
+  "pitch": 20
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -6
+   ],
+   "to": [
+    10,
+    3,
+    24
+   ],
+   "state": "minecraft:obsidian"
+  },
+  {
+   "from": [
+    -13,
+    11,
+    -7
+   ],
+   "to": [
+    -11,
+    11,
+    -5
+   ],
+   "state": "minecraft:barrier"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamemode creative @p",
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:ender_dragon 0.5 6 9.5 {Silent:1b,NoAI:1b,DragonPhase:0,Rotation:[180f,0f]}"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "data merge entity @e[type=minecraft:ender_dragon,limit=1] {DragonPhase:1}"
+   ]
+  },
+  {
+   "tick": 32,
+   "commands": [
+    "data merge entity @e[type=minecraft:ender_dragon,limit=1] {DragonPhase:2}"
+   ]
+  },
+  {
+   "tick": 44,
+   "commands": [
+    "data merge entity @e[type=minecraft:ender_dragon,limit=1] {DragonPhase:3}"
+   ]
+  },
+  {
+   "tick": 56,
+   "commands": [
+    "data merge entity @e[type=minecraft:ender_dragon,limit=1] {DragonPhase:4}"
+   ]
+  },
+  {
+   "tick": 68,
+   "commands": [
+    "data merge entity @e[type=minecraft:ender_dragon,limit=1] {DragonPhase:5}"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "data merge entity @e[type=minecraft:ender_dragon,limit=1] {DragonPhase:6}"
+   ]
+  },
+  {
+   "tick": 92,
+   "commands": [
+    "data merge entity @e[type=minecraft:ender_dragon,limit=1] {DragonPhase:7}"
+   ]
+  },
+  {
+   "tick": 104,
+   "commands": [
+    "data merge entity @e[type=minecraft:ender_dragon,limit=1] {DragonPhase:8}"
+   ]
+  },
+  {
+   "tick": 116,
+   "commands": [
+    "data merge entity @e[type=minecraft:ender_dragon,limit=1] {DragonPhase:10}"
+   ]
+  },
+  {
+   "tick": 128,
+   "commands": [
+    "data merge entity @e[type=minecraft:ender_dragon,limit=1] {DragonPhase:3}"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "data merge entity @e[type=minecraft:ender_dragon,limit=1] {DragonPhase:9}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 18,
+   "keys": "",
+   "screenshot": "p0"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "p1"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "p2"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "p3"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "p4"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "p5"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "p6"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "p7"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "p8"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "p10"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "p3b"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "screenshot": "p9"
+  }
+ ]
+}

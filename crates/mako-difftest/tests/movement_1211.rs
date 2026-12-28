@@ -1,3 +1,4 @@
+use mako_world_v774::registry::holds_water;
 use std::collections::HashMap;
 use std::error::Error;
 use std::fs;
@@ -47,6 +48,8 @@ const SETS: &[&str] = &[
     "1.21.11-creative-flight",
     "1.21.11-swim",
     "1.21.11-swim-more",
+    "1.21.11-water-plants",
+    "1.21.11-floor-speed",
     "1.21.11-flow",
     "1.21.11-poses",
     "1.21.11-eye",
@@ -122,10 +125,14 @@ fn physics_of(state: &str) -> Result<BlockPhysics> {
         friction,
         speed_factor,
         jump_factor,
+        ..BlockPhysics::SOLID
     };
     Ok(match short {
         "air" => BlockPhysics::AIR,
         "stone" | "obsidian" | "sand" | "dirt" => BlockPhysics::SOLID,
+        "kelp" | "kelp_plant" | "seagrass" | "tall_seagrass" | "tube_coral" | "light" => {
+            kind(BlockKind::Passable)
+        }
         "water" => kind(BlockKind::Water),
         "bubble_column" => kind(if prop("drag") == Some("true") {
             BlockKind::BubbleColumnDown
@@ -177,7 +184,7 @@ fn physics_of(state: &str) -> Result<BlockPhysics> {
                 1.0,
             )
         }
-        "stone_stairs" => BlockPhysics {
+        "stone_stairs" | "oak_stairs" => BlockPhysics {
             kind: BlockKind::Stairs(
                 StairShape::from_properties(
                     prop("facing").ok_or("stairs facing")?,
@@ -221,7 +228,20 @@ fn fluid_of(state: &str) -> FluidState {
         }
         None if short == "water" => FluidState::SOURCE,
         _ if short.starts_with("bubble_column") => FluidState::SOURCE,
-        _ => FluidState::NONE,
+        wet => {
+            let (name, props) = wet.unwrap_or((short, ""));
+            let props: Vec<(Box<str>, Box<str>)> = props
+                .trim_end_matches(']')
+                .split(',')
+                .filter_map(|p| p.split_once('='))
+                .map(|(k, v)| (k.into(), v.into()))
+                .collect();
+            if holds_water(name, &props) {
+                FluidState::SOURCE
+            } else {
+                FluidState::NONE
+            }
+        }
     }
 }
 
@@ -689,7 +709,7 @@ fn compare_tick(
 }
 
 /// An effect level (amplifier + 1, 0 = none) on the physics player, as the client keeps it.
-fn set_effect(player: &mut Player, id: &str, level: u8) {
+fn set_effect(player: &mut Player, id: &str, level: u16) {
     let effects = &mut player.effects;
     match id.strip_prefix("minecraft:").unwrap_or(id) {
         "speed" => effects.speed = level,
@@ -727,7 +747,7 @@ fn apply_effect_events(scenario: &Value, tick: usize, player: &mut Player) -> Re
         if let Some(effect) = event.get("effect") {
             let id = effect["effect"].as_str().ok_or("effect")?;
             let level =
-                u8::try_from(effect.get("amplifier").map(int).transpose()?.unwrap_or(0) + 1)?;
+                u16::try_from(effect.get("amplifier").map(int).transpose()?.unwrap_or(0) + 1)?;
             set_effect(player, id, level);
         }
         if let Some(id) = event.get("remove_effect").and_then(Value::as_str) {
@@ -787,7 +807,7 @@ fn build_player(initial: &Value) -> Result<Player> {
     }
     for effect in initial["effects"].as_array().into_iter().flatten() {
         let id = effect["id"].as_str().ok_or("effect id")?;
-        let level = u8::try_from(int(&effect["amplifier"])? + 1)?;
+        let level = u16::try_from(int(&effect["amplifier"])? + 1)?;
         set_effect(&mut player, id, level);
     }
     let last = &initial["last_sent"];
@@ -982,6 +1002,7 @@ impl Combat {
                     size.width,
                     size.height,
                 ),
+                order: (0, 0, 0),
             });
         }
         let mut hotbar = HashMap::new();
@@ -1055,7 +1076,7 @@ impl Combat {
 
     /// An axe hit on the raised shield: the server ends the use and sends the cooldown.
     fn shield_disabled(&mut self) {
-        self.user.server_flag(false, UseEffects::DEFAULT);
+        self.user.server_flag(false, UseEffects::DEFAULT, None);
         self.cooldowns.set("minecraft:shield", SHIELD_DISABLE_TICKS);
     }
 
@@ -1153,7 +1174,7 @@ impl Combat {
             && matches!(item.action, UseAction::Consume { .. })
             && self.use_ticks >= CONSUME_TICKS
         {
-            self.user.server_flag(false, UseEffects::DEFAULT);
+            self.user.server_flag(false, UseEffects::DEFAULT, None);
             self.food_level = (self.food_level + item.nutrition).min(20);
             if let Some(remainder) = item.remainder {
                 if self.using_offhand {

@@ -3,14 +3,16 @@
 //! A node is a column cell plus the height of the floor in it (a half slab makes a floor at .5).
 //! Moves go one cell sideways (or diagonally when both cells beside are open), up at most one
 //! block (the mob jumps) and down at most three. A cell with a fence, a wall or a lone block in
-//! the mob's way is closed. Nothing here allocates per node beyond the open set and the cell map.
+//! the mob's way is closed. Nothing here allocates per node beyond the open set and the two maps.
 
 use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::BinaryHeap;
+use std::collections::hash_map::Entry;
 
 use mako_physics_v774::collision::push_block_boxes;
 use mako_physics_v774::{Aabb, BlockPhysicsTable};
 use mako_world_v774::BlockRegistry;
+use rustc_hash::FxHashMap;
 
 use super::world::ServerWorld;
 
@@ -95,6 +97,14 @@ impl PartialOrd for Open {
     }
 }
 
+/// A reached cell: its floor, the cost to get there and where it was reached from.
+#[derive(Clone, Copy)]
+struct Node {
+    floor: f64,
+    cost: f64,
+    came: (i32, i32, i32),
+}
+
 const SIDES: [(i32, i32); 8] = [
     (1, 0),
     (-1, 0),
@@ -117,11 +127,17 @@ pub fn find(shapes: &mut Shapes, start: [f64; 3], goal: [f64; 2]) -> Vec<[f64; 2
     }
     let level = |f: f64| (f * 2.0).round() as i32;
     let start_key = (sx, sz, level(start[1]));
-    let mut floors: HashMap<(i32, i32, i32), f64> = HashMap::new();
-    floors.insert(start_key, start[1]);
-    let mut came: HashMap<(i32, i32, i32), (i32, i32, i32)> = HashMap::new();
-    let mut cost: HashMap<(i32, i32, i32), f64> = HashMap::new();
-    cost.insert(start_key, 0.0);
+    let mut nodes: FxHashMap<(i32, i32, i32), Node> = FxHashMap::default();
+    nodes.insert(
+        start_key,
+        Node {
+            floor: start[1],
+            cost: 0.0,
+            came: start_key,
+        },
+    );
+    // A column is looked at from up to eight neighbours; the world does not change meanwhile.
+    let mut floors: FxHashMap<(i32, i32, i32), Option<f64>> = FxHashMap::default();
     let heuristic = |x: i32, z: i32| f64::from(x - gx).hypot(f64::from(z - gz));
     let mut open = BinaryHeap::new();
     open.push(Open {
@@ -141,12 +157,19 @@ pub fn find(shapes: &mut Shapes, start: [f64; 3], goal: [f64; 2]) -> Vec<[f64; 2
         if opened > MAX_NODES {
             break;
         }
-        let here = floors[&key];
-        let here_cost = cost[&key];
+        let Node {
+            floor: here,
+            cost: here_cost,
+            ..
+        } = nodes[&key];
         let mut side_open = [false; 4];
         for (index, (dx, dz)) in SIDES.iter().enumerate() {
             let (nx, nz) = (x + dx, z + dz);
-            let Some(floor) = shapes.floor(nx, nz, here.floor() as i32, &mut scratch) else {
+            let from_y = here.floor() as i32;
+            let found = *floors
+                .entry((nx, nz, from_y))
+                .or_insert_with(|| shapes.floor(nx, nz, from_y, &mut scratch));
+            let Some(floor) = found else {
                 continue;
             };
             if floor > here + MAX_STEP_UP + 1.0e-6 || floor < here - MAX_DROP {
@@ -174,12 +197,20 @@ pub fn find(shapes: &mut Shapes, start: [f64; 3], goal: [f64; 2]) -> Vec<[f64; 2
             };
             let climb = if floor > here + 0.6 { 0.5 } else { 0.0 };
             let new_cost = here_cost + step + climb;
-            if cost.get(&next).is_some_and(|c| *c <= new_cost) {
-                continue;
+            let node = Node {
+                floor,
+                cost: new_cost,
+                came: key,
+            };
+            match nodes.entry(next) {
+                Entry::Occupied(entry) if entry.get().cost <= new_cost => continue,
+                Entry::Occupied(mut entry) => {
+                    entry.insert(node);
+                }
+                Entry::Vacant(entry) => {
+                    entry.insert(node);
+                }
             }
-            cost.insert(next, new_cost);
-            floors.insert(next, floor);
-            came.insert(next, key);
             let h = heuristic(nx, nz);
             if h < best.0 {
                 best = (h, next);
@@ -195,10 +226,10 @@ pub fn find(shapes: &mut Shapes, start: [f64; 3], goal: [f64; 2]) -> Vec<[f64; 2
     let mut at = end;
     while at != start_key {
         path.push([f64::from(at.0) + 0.5, f64::from(at.1) + 0.5]);
-        let Some(&previous) = came.get(&at) else {
+        let Some(node) = nodes.get(&at) else {
             break;
         };
-        at = previous;
+        at = node.came;
     }
     path.reverse();
     // The last waypoint of a complete path is the goal itself, not its cell's middle.

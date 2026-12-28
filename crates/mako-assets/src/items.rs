@@ -5,6 +5,9 @@ use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use serde_json::Value;
 
+use crate::item_definitions::{
+    MISSING_MODEL, is_model_texture, look_parts, missing_texture, special_item,
+};
 use crate::{
     Blockstate, DecodedBlocks, GUI_ICONS_EXTRA_HEIGHT, GUI_ICONS_EXTRA_TOP, Image, Result,
     VersionJar, bake_variants, blockstate_path,
@@ -52,6 +55,8 @@ pub enum ItemModel {
 }
 
 pub const TINT_NONE: u8 = 255;
+/// The tint of the faces of a [`HeldSprite`] that take the colour of the stack.
+pub const TINT_STACK: u8 = 254;
 const THICKNESS: f32 = 1.0 / 16.0;
 const SLAB_BACK: f32 = 0.5 - THICKNESS / 2.0;
 const SLAB_FRONT: f32 = 0.5 + THICKNESS / 2.0;
@@ -178,17 +183,11 @@ pub(crate) fn place_icons_with_blocks(
         .unwrap_or_default();
     let block_dir = decoded_blocks.map(|d| d.dir);
 
-    let mut sorted: Vec<String> = jar
-        .entry_names()
-        .iter()
-        .filter(|n| {
-            ICON_DIRS
-                .iter()
-                .any(|(dir, _)| icon_key(n, dir, "").is_some())
-        })
-        .cloned()
-        .collect();
-    sorted.sort();
+    let sorted = jar.names_matching(|n| {
+        ICON_DIRS
+            .iter()
+            .any(|(dir, _)| icon_key(n, dir, "").is_some())
+    });
     let mut icons = HashMap::new();
     let mut packer = IconPacker::new(size, top);
     let mut pending_raw: Vec<(usize, Vec<u8>)> = Vec::new();
@@ -217,7 +216,14 @@ pub(crate) fn place_icons_with_blocks(
 
     let decoded_raw: Vec<(usize, Option<Image>)> = pending_raw
         .into_par_iter()
-        .map(|(slot, bytes)| (slot, crate::decode_png(&bytes).ok().and_then(icon_strip)))
+        .map(|(slot, bytes)| {
+            let animated = is_animated(&entries[slot].0);
+            let image = crate::decode_png(&bytes)
+                .ok()
+                .and_then(icon_strip)
+                .map(|image| trim_icon(image, animated));
+            (slot, image)
+        })
         .collect();
     let mut decoded_slots: Vec<Option<Image>> = vec![None; entries.len()];
     for (slot, img) in decoded_raw {
@@ -225,8 +231,11 @@ pub(crate) fn place_icons_with_blocks(
     }
     for (slot, (_, cached)) in entries.iter().enumerate() {
         if cached.is_none() && decoded_slots[slot].is_none() {
+            let animated = is_animated(&entries[slot].0);
             decoded_slots[slot] = jar
-                .usable_image(names[slot], icon_strip)
+                .usable_image(names[slot], |image| {
+                    icon_strip(image).map(|image| trim_icon(image, animated))
+                })
                 .inspect_err(|error| log::warn!("skipping icon {}: {error}", names[slot]))
                 .ok();
         }
@@ -293,6 +302,44 @@ pub(crate) fn place_icons_with_blocks(
     Ok(icons)
 }
 
+fn is_animated(key: &str) -> bool {
+    key.strip_prefix("items/")
+        .is_some_and(|stem| ANIMATED_ICONS.contains(&stem))
+}
+
+/// Keeps only what the atlas samples of an item picture: the first frame (every frame of the
+/// compass and the clock), at most `MAX_ICON_SIZE` wide. Each kept pixel is the one the blit
+/// would have taken from the full picture, so a high-resolution pack is not held whole.
+fn trim_icon(image: Image, animated: bool) -> Image {
+    let width = image.width as usize;
+    let side = width.min(MAX_ICON_SIZE as usize);
+    let frames = if animated {
+        (image.height / image.width).min(MAX_FRAMES) as usize
+    } else {
+        1
+    };
+    if image.rgba.len() != width * image.height as usize * 4
+        || (side == width && image.height as usize == frames * side)
+    {
+        return image;
+    }
+    let mut rgba = Vec::with_capacity(side * side * frames * 4);
+    for frame in 0..frames {
+        for y in 0..side {
+            let row = (frame * width + y * width / side) * width;
+            for x in 0..side {
+                let at = (row + x * width / side) * 4;
+                rgba.extend_from_slice(&image.rgba[at..at + 4]);
+            }
+        }
+    }
+    Image {
+        width: side as u32,
+        height: (side * frames) as u32,
+        rgba,
+    }
+}
+
 /// An item picture is a square or a strip of them.
 fn icon_strip(image: Image) -> Option<Image> {
     (image.width > 0 && image.height >= image.width).then_some(image)
@@ -331,17 +378,24 @@ impl VersionJar {
         atlas_size: u32,
     ) -> ItemModels {
         let names: Vec<String> = self
-            .entry_names()
+            .names_matching(|n| n.starts_with(ITEM_MODELS) && n.ends_with(".json"))
             .iter()
             .filter_map(|n| n.strip_prefix(ITEM_MODELS)?.strip_suffix(".json"))
             .filter(|n| !n.contains('/'))
             .map(str::to_string)
             .collect();
+        let baked: Vec<_> = names
+            .par_iter()
+            .with_min_len(crate::READS_PER_JOB)
+            .map_init(
+                || (self.clone(), FxHashMap::default()),
+                |(jar, json_cache), name| jar.bake_item(name, icons, atlas, atlas_size, json_cache),
+            )
+            .collect();
         let mut models = HashMap::new();
         let mut held = HashMap::new();
-        let mut json_cache: FxHashMap<String, Arc<Value>> = FxHashMap::default();
-        for name in names {
-            match self.bake_item(&name, icons, atlas, atlas_size, &mut json_cache) {
+        for (name, item) in names.into_iter().zip(baked) {
+            match item {
                 Ok(Some((model, hand))) => {
                     held.insert(name.clone(), hand);
                     models.insert(name, model);
@@ -420,6 +474,8 @@ impl VersionJar {
             for layer in &layers {
                 extrude_icon(atlas, atlas_size, layer.icon, layer.tint, &mut quads);
             }
+            // The models stay for the whole run.
+            quads.shrink_to_fit();
             let held = HeldModel {
                 quads,
                 block: false,
@@ -451,6 +507,9 @@ impl VersionJar {
             bake_held_element(element, &textures, icons, ICON as f32, &mut held_quads);
         }
         quads.sort_by(|a, b| a.1.total_cmp(&b.1));
+        held_quads.shrink_to_fit();
+        let mut quads: Vec<GuiQuad> = quads.into_iter().map(|(q, _)| q).collect();
+        quads.shrink_to_fit();
         let held = HeldModel {
             quads: held_quads,
             block: true,
@@ -459,10 +518,7 @@ impl VersionJar {
             first_person,
             head: display("head"),
         };
-        Ok(Some((
-            ItemModel::Block(quads.into_iter().map(|(q, _)| q).collect()),
-            held,
-        )))
+        Ok(Some((ItemModel::Block(quads), held)))
     }
 }
 
@@ -823,19 +879,9 @@ pub(crate) fn bake_held_element(
     }
 }
 
-fn extrude_icon(atlas: &[u8], size: u32, icon: [f32; 3], tint: u8, out: &mut Vec<HeldQuad>) {
-    let (ix, iy) = (icon[0] as u32, icon[1] as u32);
-    let span = icon[2].max(1.0);
-    let n = span as i32;
-    let solid = |px: i32, py: i32| -> bool {
-        if !(0..n).contains(&px) || !(0..n).contains(&py) {
-            return false;
-        }
-        let at = (((iy + py as u32) * size + ix + px as u32) * 4 + 3) as usize;
-        atlas.get(at).is_some_and(|a| *a > OPAQUE_ALPHA)
-    };
+/// The front and the back of a flat item.
+fn push_icon_faces([left, top, span]: [f32; 3], tint: u8, out: &mut Vec<HeldQuad>) {
     let corner = |x: f32, y: f32, z: f32| -> [f32; 3] { [x, y, z] };
-    let (left, top) = (ix as f32, iy as f32);
     out.push(HeldQuad {
         corners: [
             corner(0.0, 1.0, SLAB_FRONT),
@@ -868,6 +914,108 @@ fn extrude_icon(atlas: &[u8], size: u32, icon: [f32; 3], tint: u8, out: &mut Vec
         normal: [0.0, 0.0, -1.0],
         tint,
     });
+}
+
+/// [`extrude_icon`] with one face for each straight piece of the outline: a fine texture has an
+/// outline of hundreds of texels.
+fn extrude_outline(atlas: &[u8], size: u32, icon: [f32; 3], tint: u8, out: &mut Vec<HeldQuad>) {
+    /// So that no face reaches the texel after its last one.
+    const INSET: f32 = 1.0 / 64.0;
+    let [left, top, span] = icon;
+    let n = span as i32;
+    let solid = |x: i32, y: i32| -> bool {
+        if !(0..n).contains(&x) || !(0..n).contains(&y) {
+            return false;
+        }
+        let at = (((top as u32 + y as u32) * size + left as u32 + x as u32) * 4 + 3) as usize;
+        atlas.get(at).is_some_and(|alpha| *alpha > OPAQUE_ALPHA)
+    };
+    push_icon_faces(icon, tint, out);
+    let (b, f) = (SLAB_BACK, SLAB_FRONT);
+    // The side to look at, whether its pieces run down, and which way its texels are open.
+    let sides = [
+        ([-1.0, 0.0, 0.0], true, -1),
+        ([1.0, 0.0, 0.0], true, 1),
+        ([0.0, 1.0, 0.0], false, -1),
+        ([0.0, -1.0, 0.0], false, 1),
+    ];
+    for (normal, down, open) in sides {
+        for line in 0..n {
+            let edge = |i: i32| {
+                let (x, y) = if down { (line, i) } else { (i, line) };
+                let (ox, oy) = if down {
+                    (line + open, i)
+                } else {
+                    (i, line + open)
+                };
+                solid(x, y) && !solid(ox, oy)
+            };
+            let mut i = 0;
+            while i < n {
+                if !edge(i) {
+                    i += 1;
+                    continue;
+                }
+                let first = i;
+                while i < n && edge(i) {
+                    i += 1;
+                }
+                let (from, to) = (first as f32, i as f32);
+                let (near, far) = (from + INSET, to - INSET);
+                let at = (line + i32::from(open > 0)) as f32 / span;
+                let middle = line as f32 + 0.5;
+                let (corners, uv) = if down {
+                    let (high, low) = (1.0 - from / span, 1.0 - to / span);
+                    let (first, second) = if open > 0 { (f, b) } else { (b, f) };
+                    let (u, v0, v1) = (left + middle, top + near, top + far);
+                    (
+                        [
+                            [at, high, first],
+                            [at, high, second],
+                            [at, low, second],
+                            [at, low, first],
+                        ],
+                        [[u, v0], [u, v0], [u, v1], [u, v1]],
+                    )
+                } else {
+                    let (x0, x1, y) = (from / span, to / span, 1.0 - at);
+                    let (first, second) = if open > 0 { (f, b) } else { (b, f) };
+                    let (v, u0, u1) = (top + middle, left + near, left + far);
+                    (
+                        [
+                            [x0, y, first],
+                            [x1, y, first],
+                            [x1, y, second],
+                            [x0, y, second],
+                        ],
+                        [[u0, v], [u1, v], [u1, v], [u0, v]],
+                    )
+                };
+                out.push(HeldQuad {
+                    corners,
+                    uv,
+                    normal,
+                    tint,
+                });
+            }
+        }
+    }
+}
+
+fn extrude_icon(atlas: &[u8], size: u32, icon: [f32; 3], tint: u8, out: &mut Vec<HeldQuad>) {
+    let (ix, iy) = (icon[0] as u32, icon[1] as u32);
+    let span = icon[2].max(1.0);
+    let n = span as i32;
+    let solid = |px: i32, py: i32| -> bool {
+        if !(0..n).contains(&px) || !(0..n).contains(&py) {
+            return false;
+        }
+        let at = (((iy + py as u32) * size + ix + px as u32) * 4 + 3) as usize;
+        atlas.get(at).is_some_and(|a| *a > OPAQUE_ALPHA)
+    };
+    let corner = |x: f32, y: f32, z: f32| -> [f32; 3] { [x, y, z] };
+    let (left, top) = (ix as f32, iy as f32);
+    push_icon_faces([left, top, span], tint, out);
     let (b, f) = (SLAB_BACK, SLAB_FRONT);
     for py in 0..n {
         for px in 0..n {
@@ -938,6 +1086,174 @@ const HELD_COLUMNS: u32 = 6;
 /// Edge of the private texture atlas of a held 1.21 item, in pixels.
 pub const HELD_ATLAS: u32 = HELD_COLUMNS * CELL;
 const MAX_DEFINITION_DEPTH: u8 = 8;
+/// The longest side the texture of an item in the world keeps. The first person shows [`ICON`].
+pub const FINEST: u32 = 64;
+
+/// The picture in another size, each texel one of its own, so that edges stay hard.
+pub fn fitted(image: &Image, [width, height]: [u32; 2]) -> Image {
+    if [image.width, image.height] == [width, height] {
+        return image.clone();
+    }
+    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let from =
+                |at: u32, side: u32, of: u32| u64::from(at) * u64::from(side) / u64::from(of);
+            let at = from(y, image.height, height) * u64::from(image.width)
+                + from(x, image.width, width);
+            let at = at as usize * 4;
+            rgba.extend(image.rgba.get(at..at + 4).unwrap_or(&[0; 4]));
+        }
+    }
+    Image {
+        width,
+        height,
+        rgba,
+    }
+}
+
+/// The private atlas of a sprite: a grid of cells, each for one texture with a texel around it.
+struct Cells {
+    cell: u32,
+    rgba: Vec<u8>,
+}
+
+impl Cells {
+    fn new(spans: impl Iterator<Item = u32>, finest: u32) -> Self {
+        // In the size of the game's own textures the atlas is always as large.
+        let largest = spans.max().filter(|_| finest > ICON).unwrap_or(ICON);
+        let cell = CELL.max(largest + 2);
+        let side = (HELD_COLUMNS * cell) as usize;
+        Self {
+            cell,
+            rgba: vec![0; side * side * 4],
+        }
+    }
+
+    fn side(&self) -> u32 {
+        HELD_COLUMNS * self.cell
+    }
+
+    /// Puts a square texture into the cell `index`. Where its first texel is, and its side.
+    fn put(&mut self, index: usize, image: &Image) -> [f32; 3] {
+        let (index, span) = (index as u32, image.width);
+        let (left, top) = (
+            index % HELD_COLUMNS * self.cell,
+            index / HELD_COLUMNS * self.cell,
+        );
+        let side = self.side();
+        for y in 0..span + 2 {
+            let sy = y.saturating_sub(1).min(span - 1);
+            for x in 0..span + 2 {
+                let sx = x.saturating_sub(1).min(span - 1);
+                let from = (sy * span + sx) as usize * 4;
+                let to = ((top + y) * side + left + x) as usize * 4;
+                if let (Some(from), Some(to)) = (
+                    image.rgba.get(from..from + 4),
+                    self.rgba.get_mut(to..to + 4),
+                ) {
+                    to.copy_from_slice(from);
+                }
+            }
+        }
+        [(left + 1) as f32, (top + 1) as f32, span as f32]
+    }
+
+    fn into_image(self) -> Image {
+        Image {
+            width: self.side(),
+            height: self.side(),
+            rgba: self.rgba,
+        }
+    }
+}
+
+/// The side a texture of `side` texels has in the atlas: its own, or a half, a third and so on of
+/// it, so that it is at most `finest`. Never less than the game's own.
+fn span_of(side: u32, finest: u32) -> u32 {
+    if finest <= ICON || side <= ICON {
+        return ICON;
+    }
+    (side / side.div_ceil(finest)).max(ICON)
+}
+
+/// A texture (`minecraft:item/apple`) for a model, of an animated one its first frame, as a square
+/// of the side it has in the atlas. A model may have 36 textures of 64 MiB each, so none of them
+/// may stay in its own size until the last one is read.
+fn model_texture(
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    name: &str,
+    finest: u32,
+) -> Option<Image> {
+    let (namespace, path) = name.split_once(':')?;
+    let path = format!("assets/{namespace}/textures/{path}.png");
+    let image = crate::decode_png(&read(&path)?).ok()?;
+    if image.width == 0 || image.height == 0 {
+        return None;
+    }
+    let meta = read(&format!("{path}.mcmeta"));
+    // What is higher than wide and has no frames shows its first square.
+    let [left, top, width, height] = meta.and_then(|meta| first_frame(&meta, &image)).unwrap_or([
+        0,
+        0,
+        image.width,
+        image.height.min(image.width),
+    ]);
+    // The model's faces map the whole frame, whatever its shape.
+    let span = span_of(width.max(height), finest);
+    let mut rgba = Vec::with_capacity((span * span * 4) as usize);
+    for y in 0..span {
+        let row = (top + y * height / span) as usize * image.width as usize;
+        for x in 0..span {
+            let at = (row + (left + x * width / span) as usize) * 4;
+            rgba.extend(image.rgba.get(at..at + 4).unwrap_or(&[0; 4]));
+        }
+    }
+    Some(Image {
+        width: span,
+        height: span,
+        rgba,
+    })
+}
+
+/// Where the first frame lies that an animation shows: left, top, width and height. Frames lie in
+/// rows from the top left.
+fn first_frame(meta: &[u8], image: &Image) -> Option<[u32; 4]> {
+    let meta: Value = serde_json::from_slice(meta).ok()?;
+    let animation = meta.get("animation")?;
+    let number = |value: &Value| u32::try_from(value.as_u64()?).ok().filter(|n| *n > 0);
+    let own = |key: &str| animation.get(key).and_then(number);
+    let square = image.width.min(image.height);
+    let (width, height) = match (own("width"), own("height")) {
+        (None, None) => (square, square),
+        (width, height) => (width.unwrap_or(image.width), height.unwrap_or(image.height)),
+    };
+    let columns = image.width / width;
+    if columns == 0 || height > image.height {
+        return None;
+    }
+    let first = animation.get("frames").and_then(|frames| frames.get(0));
+    let index = first.and_then(|frame| frame.get("index").unwrap_or(frame).as_u64());
+    let index = u32::try_from(index.unwrap_or(0)).ok()?;
+    let top = u64::from(index / columns) * u64::from(height);
+    Some(if top + u64::from(height) > u64::from(image.height) {
+        [0, 0, width, height]
+    } else {
+        [index % columns * width, top as u32, width, height]
+    })
+}
+
+/// `shop:item/sword` for a name with or without a namespace, if a file can have it.
+fn full_id(name: &str) -> Option<String> {
+    let (namespace, path) = name.split_once(':').unwrap_or(("minecraft", name));
+    let fits = |part: &str, more: &[u8]| {
+        let plain = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_-.".contains(&b);
+        !part.is_empty() && part.bytes().all(|b| plain(b) || more.contains(&b))
+    };
+    let folders = |path: &str| path.split('/').all(|part| !matches!(part, "" | "." | ".."));
+    let safe = fits(namespace, b"") && folders(namespace) && fits(path, b"/") && folders(path);
+    safe.then(|| format!("{namespace}:{path}"))
+}
 
 /// A 1.21 item baked for first person: its quads and the small texture atlas
 /// they sample (`HELD_ATLAS` pixels square, RGBA).
@@ -948,17 +1264,32 @@ pub struct HeldSprite {
     /// file: `model` then has no quads and only its displays.
     pub special: Option<SpecialItem>,
     pub atlas: Image,
+    /// Where the item's and block's textures lie in `atlas`; empty when it holds an entity's.
+    pub textures: Arc<[HeldTexture]>,
     /// The model's own first-person left-hand display, when it has one (`firstperson_lefthand`).
     pub first_person_left: Option<ItemDisplay>,
     pub contexts: Box<ContextDisplays>,
+    /// The colour of the faces with [`TINT_STACK`] when the stack has none of its own.
+    pub stack_colour: u32,
 }
 
-/// The model's `ground`, `fixed`, `gui` and `thirdperson_lefthand` displays, for item displays.
+/// One texture (`minecraft:item/apple`) in the atlas of a [`HeldSprite`]: its first texel and how
+/// many it is drawn over.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeldTexture {
+    pub name: String,
+    pub at: [f32; 2],
+    pub span: f32,
+}
+
+/// The model's `ground`, `fixed`, `gui`, `on_shelf` and `thirdperson_lefthand` displays, for item
+/// displays.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ContextDisplays {
     pub ground: ItemDisplay,
     pub fixed: ItemDisplay,
     pub gui: ItemDisplay,
+    pub on_shelf: ItemDisplay,
     pub third_person_left: Option<ItemDisplay>,
 }
 
@@ -971,6 +1302,7 @@ pub struct SpecialItem {
     pub ground: ItemDisplay,
     pub fixed: ItemDisplay,
     pub gui: ItemDisplay,
+    pub on_shelf: ItemDisplay,
 }
 
 fn without_namespace(name: &str) -> &str {
@@ -980,13 +1312,13 @@ fn without_namespace(name: &str) -> &str {
 /// The model an item definition (`items/<name>.json`) shows by default:
 /// plain models, the fallback or first case of selects, conditions and range
 /// dispatches, and the first part of composites. Special (entity-drawn)
-/// models have none.
-fn definition_model(value: &Value, depth: u8) -> Option<&str> {
+/// models have none. With it comes the object that names it, which also lists its tints.
+fn definition_model(value: &Value, depth: u8) -> Option<(&Value, &str)> {
     if depth > MAX_DEFINITION_DEPTH {
         return None;
     }
     match value.get("model") {
-        Some(Value::String(model)) => return Some(model),
+        Some(Value::String(model)) => return Some((value, model)),
         Some(nested @ Value::Object(_)) => {
             if let Some(model) = definition_model(nested, depth + 1) {
                 return Some(model);
@@ -1021,7 +1353,20 @@ fn safe_name(name: &str) -> bool {
 
 /// Bakes the first-person model of a 1.21 item through `read`, which returns
 /// the bytes of a jar file by path. Item textures come from the same jar.
-fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> Option<HeldSprite> {
+/// `iron_boots|trim:minecraft:quartz` is a trimmed item, whose definition picks the model by the trim.
+/// No texture is finer than `finest` texels.
+fn bake_held_v774(
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    item: &str,
+    finest: u32,
+) -> Option<HeldSprite> {
+    if let Some(parts) = look_parts(item) {
+        return bake_look(read, parts, finest);
+    }
+    let (item, trim) = match item.split_once("|trim:") {
+        Some((item, trim)) => (item, Some(trim)),
+        None => (item, None),
+    };
     let item = without_namespace(item);
     if !safe_name(item) {
         return None;
@@ -1037,7 +1382,7 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
     // A spear is a large sprite of its own in the hand and the usual flat one everywhere else,
     // which its definition lists as its fallback.
     if item.ends_with("_spear") || item.ends_with("_spear_in_hand") {
-        return bake_model_v774(read, &format!("item/{item}"));
+        return bake_model_v774(read, &format!("item/{item}"), finest);
     }
     // The models an item definition picks while its item is in use or loaded.
     if matches!(
@@ -1053,43 +1398,284 @@ fn bake_held_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, item: &str) -> 
             | "brush_brushing_0"
             | "brush_brushing_1"
             | "brush_brushing_2"
+            | "fishing_rod_cast"
+            | "elytra_broken"
             | "tooting_goat_horn"
+            // Its definition lists the one in the hand as its fallback, like a spear's.
+            | "spyglass"
+            | "spyglass_in_hand"
     ) {
-        return bake_model_v774(read, &format!("item/{item}"));
+        return bake_model_v774(read, &format!("item/{item}"), finest);
     }
+    let dyed_wolf = item == "wolf_armor_dyed";
+    let item = if dyed_wolf { "wolf_armor" } else { item };
     let definition: Value =
         serde_json::from_slice(&read(&format!("{ITEM_DEFINITIONS}{item}.json"))?).ok()?;
-    if let Some(sprite) = bake_special_head(read, &definition) {
+    let model = definition.get("model");
+    let special = model.and_then(|model| own_special(model, item, 0));
+    if let Some(sprite) = special.and_then(|node| bake_special_head(read, node)) {
         return Some(sprite);
     }
-    let model = without_namespace(definition_model(&definition, 0)?).to_string();
-    let mut sprite = bake_model_v774(read, &model)?;
-    tint_map_layers(&mut sprite.atlas, &definition);
+    let dyed = crate::dyed_case(&definition).filter(|_| dyed_wolf);
+    let trimmed = trim.and_then(|trim| crate::trimmed_case(&definition, trim));
+    let picked = dyed.or(trimmed).unwrap_or(&definition);
+    let (node, model) = definition_model(picked, 0)?;
+    let mut sprite = bake_model_v774(read, model, finest)?;
+    let tints = definition_tints(read, node);
+    tint_faces(&mut sprite, &tints);
     Some(sprite)
 }
 
-/// A filled map's markings layer is grey in the jar: the item definition gives its map colour.
-/// Layer `n` of a flat item sits in atlas cell `n`.
-fn tint_map_layers(atlas: &mut Image, definition: &Value) {
-    let tints = definition
-        .pointer("/model/tints")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten();
-    for (layer, tint) in (0..HELD_COLUMNS * HELD_COLUMNS).zip(tints) {
-        let kind = tint.get("type").and_then(Value::as_str);
-        let Some(colour) = tint.get("default").and_then(Value::as_i64) else {
-            continue;
-        };
-        if kind.map(without_namespace) != Some("map_color") {
+/// Bakes the models a look lists into one sprite. It takes the displays of the first.
+fn bake_look<'a>(
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    parts: impl Iterator<Item = (&'a str, Vec<Option<u32>>)>,
+    finest: u32,
+) -> Option<HeldSprite> {
+    let mut whole: Option<HeldSprite> = None;
+    for (model, tints) in parts {
+        if let Some(item) = model.strip_prefix('=') {
+            match (&mut whole, bake_held_v774(read, item, finest)) {
+                (None, baked) => whole = baked,
+                (Some(whole), Some(baked)) => add_sprite(whole, baked),
+                (Some(_), None) => {}
+            }
             continue;
         }
-        let (x0, y0) = (layer % HELD_COLUMNS * CELL, layer / HELD_COLUMNS * CELL);
-        let [_, red, green, blue] = (colour as u32).to_be_bytes();
-        for y in y0..y0 + CELL {
-            for x in x0..x0 + CELL {
-                let at = (y * atlas.width + x) as usize * 4;
-                let Some(pixel) = atlas.rgba.get_mut(at..at + 3) else {
+        let baked = (model != MISSING_MODEL)
+            .then(|| bake_model_with(read, model, true, finest))
+            .flatten();
+        let Some(mut sprite) = baked.or_else(missing_model) else {
+            continue;
+        };
+        let shown = |quad: &HeldQuad| tints.get(usize::from(quad.tint)) != Some(&None);
+        sprite.model.quads.retain(shown);
+        let tints: Vec<Tint> = tints
+            .into_iter()
+            .map(|tint| Tint::Fixed(tint.unwrap_or(WHITE)))
+            .collect();
+        tint_faces(&mut sprite, &tints);
+        match &mut whole {
+            None => whole = Some(sprite),
+            Some(whole) => add_sprite(whole, sprite),
+        }
+    }
+    whole
+}
+
+/// A block with the missing texture on every side, without any display.
+fn missing_model() -> Option<HeldSprite> {
+    let face = r##"{"texture":"#all"}"##;
+    let model = format!(
+        r#"{{"textures":{{"all":"block/missing"}},"elements":[{{"from":[0,0,0],"to":[16,16,16],"faces":{{
+            "down":{face},"up":{face},"north":{face},"south":{face},"west":{face},"east":{face}}}}}]}}"#
+    );
+    let mut read = |path: &str| {
+        (path == "assets/minecraft/models/missing.json").then(|| model.clone().into_bytes())
+    };
+    bake_model_with(&mut read, "missing", true, ICON)
+}
+
+fn cell_side(atlas: &Image) -> u32 {
+    atlas.width / HELD_COLUMNS
+}
+
+fn cell_of([x, y]: [f32; 2], side: u32) -> u32 {
+    y as u32 / side * HELD_COLUMNS + x as u32 / side
+}
+
+fn cell_corner(cell: u32, side: u32) -> [u32; 2] {
+    [cell % HELD_COLUMNS * side, cell / HELD_COLUMNS * side]
+}
+
+fn move_uv([x, y]: [f32; 2], from: [u32; 2], to: [u32; 2]) -> [f32; 2] {
+    [
+        x - from[0] as f32 + to[0] as f32,
+        y - from[1] as f32 + to[1] as f32,
+    ]
+}
+
+fn copy_cell(to: &mut Image, to_cell: u32, from: &Image, from_cell: u32) {
+    let side = cell_side(from);
+    let [from_x, from_y] = cell_corner(from_cell, side);
+    let [to_x, to_y] = cell_corner(to_cell, cell_side(to));
+    let len = side as usize * 4;
+    for row in 0..side {
+        let source = ((from_y + row) * from.width + from_x) as usize * 4;
+        let target = ((to_y + row) * to.width + to_x) as usize * 4;
+        to.rgba[target..target + len].copy_from_slice(&from.rgba[source..source + len]);
+    }
+}
+
+/// Gives every cell of the atlas `side` texels, where it has fewer.
+fn widen(sprite: &mut HeldSprite, side: u32) {
+    let old = cell_side(&sprite.atlas);
+    if old >= side {
+        return;
+    }
+    let width = HELD_COLUMNS * side;
+    let blank = Image {
+        width,
+        height: width,
+        rgba: vec![0; (width * width * 4) as usize],
+    };
+    let atlas = std::mem::replace(&mut sprite.atlas, blank);
+    for cell in 0..HELD_COLUMNS * HELD_COLUMNS {
+        copy_cell(&mut sprite.atlas, cell, &atlas, cell);
+    }
+    let corners = |at: [f32; 2]| {
+        let cell = cell_of(at, old);
+        (cell_corner(cell, old), cell_corner(cell, side))
+    };
+    for quad in &mut sprite.model.quads {
+        let (from, to) = corners(low_uv(quad));
+        quad.uv = quad.uv.map(|uv| move_uv(uv, from, to));
+    }
+    let textures = sprite.textures.iter().map(|texture| {
+        let (from, to) = corners(texture.at);
+        HeldTexture {
+            at: move_uv(texture.at, from, to),
+            ..texture.clone()
+        }
+    });
+    sprite.textures = textures.collect();
+}
+
+/// The first texel of a quad's texture.
+fn low_uv(quad: &HeldQuad) -> [f32; 2] {
+    quad.uv.iter().fold([f32::MAX; 2], |low, uv| {
+        [low[0].min(uv[0]), low[1].min(uv[1])]
+    })
+}
+
+/// Puts the quads of `more` with those of `whole`, and its textures into the free cells after
+/// them. Quads whose texture finds no room are left out.
+fn add_sprite(whole: &mut HeldSprite, more: HeldSprite) {
+    widen(whole, cell_side(&more.atlas));
+    let (side, from_side) = (cell_side(&whole.atlas), cell_side(&more.atlas));
+    let used = |sprite: &HeldSprite| {
+        let cell = cell_side(&sprite.atlas);
+        let cells = sprite.model.quads.iter().map(|q| cell_of(low_uv(q), cell));
+        cells.max().map_or(0, |last| last + 1)
+    };
+    let first = used(whole);
+    let room = (HELD_COLUMNS * HELD_COLUMNS)
+        .saturating_sub(first)
+        .min(used(&more));
+    for cell in 0..room {
+        copy_cell(&mut whole.atlas, first + cell, &more.atlas, cell);
+    }
+    let moved = |cell: u32, uv: [f32; 2]| {
+        let from = cell_corner(cell, from_side);
+        move_uv(uv, from, cell_corner(first + cell, side))
+    };
+    whole
+        .model
+        .quads
+        .extend(more.model.quads.into_iter().filter_map(|mut quad| {
+            let cell = cell_of(low_uv(&quad), from_side);
+            quad.uv = quad.uv.map(|uv| moved(cell, uv));
+            (cell < room).then_some(quad)
+        }));
+    let textures = more.textures.iter().filter_map(|texture| {
+        let cell = cell_of(texture.at, from_side);
+        (cell < room).then(|| HeldTexture {
+            at: moved(cell, texture.at),
+            ..texture.clone()
+        })
+    });
+    whole.textures = whole.textures.iter().cloned().chain(textures).collect();
+}
+
+const WHITE: u32 = 0xff_ffff;
+
+/// What an item definition gives a tint index of its model.
+enum Tint {
+    Fixed(u32),
+    /// The colour the stack itself carries (a potion's, a dye's), or this one.
+    Stack(u32),
+}
+
+/// The tints an item definition lists, white where nobody can work out the colour here.
+fn definition_tints(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, node: &Value) -> Vec<Tint> {
+    let colour = |tint: &Value, key: &str| {
+        let value = tint.get(key)?;
+        match value.as_array() {
+            Some(parts) => parts.iter().take(3).try_fold(0, |all, part| {
+                Some(all << 8 | (part.as_f64()? * 255.0).round() as u32)
+            }),
+            None => value.as_i64().map(|value| value as u32 & WHITE),
+        }
+    };
+    let tints = node.get("tints").and_then(Value::as_array);
+    tints
+        .into_iter()
+        .flatten()
+        .map(|tint| {
+            let kind = tint.get("type").and_then(Value::as_str).unwrap_or_default();
+            let default = || colour(tint, "default").unwrap_or(WHITE);
+            match without_namespace(kind) {
+                "constant" => Tint::Fixed(colour(tint, "value").unwrap_or(WHITE)),
+                "grass" => {
+                    let climate = |key| tint.get(key).and_then(Value::as_f64).unwrap_or(0.5);
+                    let grass = grass_colour(read, climate("temperature"), climate("downfall"));
+                    Tint::Fixed(grass.unwrap_or(WHITE))
+                }
+                "potion" | "dye" | "firework" => Tint::Stack(default()),
+                _ => Tint::Fixed(default()),
+            }
+        })
+        .collect()
+}
+
+/// The pixel of the grass colour map for a climate (Minecraft Wiki, "Block colors").
+fn grass_colour(
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    temperature: f64,
+    downfall: f64,
+) -> Option<u32> {
+    let map = read("assets/minecraft/textures/colormap/grass.png")?;
+    let map = crate::decode_png(&map).ok()?;
+    let warm = temperature.clamp(0.0, 1.0);
+    let wet = downfall.clamp(0.0, 1.0) * warm;
+    let x = ((1.0 - warm) * 255.0) as usize;
+    let y = ((1.0 - wet) * 255.0) as usize;
+    let at = (y * map.width as usize + x) * 4;
+    match map.rgba.get(at..at + 3)? {
+        [red, green, blue] => Some(u32::from_be_bytes([0, *red, *green, *blue])),
+        _ => None,
+    }
+}
+
+/// Colours the cells of the atlas that faces with a fixed tint take their texture from, and marks
+/// the faces that take the colour of the stack.
+fn tint_faces(sprite: &mut HeldSprite, tints: &[Tint]) {
+    let mut done = [false; (HELD_COLUMNS * HELD_COLUMNS) as usize];
+    for quad in &mut sprite.model.quads {
+        let index = usize::from(std::mem::replace(&mut quad.tint, TINT_NONE));
+        let tint = match tints.get(index) {
+            Some(Tint::Fixed(tint)) => tint,
+            Some(Tint::Stack(default)) => {
+                quad.tint = TINT_STACK;
+                sprite.stack_colour = *default;
+                continue;
+            }
+            None => continue,
+        };
+        let [x, y] = low_uv(quad);
+        let cell = cell_side(&sprite.atlas);
+        let (column, row) = (x as u32 / cell, y as u32 / cell);
+        let Some(done) = done.get_mut((row * HELD_COLUMNS + column) as usize) else {
+            continue;
+        };
+        if std::mem::replace(done, true) {
+            continue;
+        }
+        let [_, red, green, blue] = tint.to_be_bytes();
+        for y in row * cell..(row + 1) * cell {
+            for x in column * cell..(column + 1) * cell {
+                let at = (y * sprite.atlas.width + x) as usize * 4;
+                let Some(pixel) = sprite.atlas.rgba.get_mut(at..at + 3) else {
                     continue;
                 };
                 for (channel, by) in pixel.iter_mut().zip([red, green, blue]) {
@@ -1111,9 +1697,10 @@ fn bake_held_trident(
     ))?)
     .ok()?;
     let texture = crate::decode_png(&read("assets/minecraft/textures/entity/trident.png")?).ok()?;
-    if texture.width > HELD_ATLAS || texture.height > HELD_ATLAS {
+    if texture.width == 0 || texture.height == 0 {
         return None;
     }
+    let texture = fitted(&texture, [32; 2]);
     let mut rgba = vec![0u8; (HELD_ATLAS * HELD_ATLAS * 4) as usize];
     let row = texture.width as usize * 4;
     for (y, from) in texture.rgba.chunks_exact(row).enumerate() {
@@ -1123,6 +1710,8 @@ fn bake_held_trident(
     let display =
         |key: &str| ItemDisplay::from_json(model.get("display").and_then(|table| table.get(key)));
     Some(HeldSprite {
+        textures: Arc::default(),
+        stack_colour: WHITE,
         model: HeldModel {
             quads: Vec::new(),
             block: false,
@@ -1136,6 +1725,7 @@ fn bake_held_trident(
             ground: display("ground"),
             fixed: display("fixed"),
             gui: display("gui"),
+            on_shelf: display("on_shelf"),
         }),
         atlas: Image {
             width: HELD_ATLAS,
@@ -1150,6 +1740,7 @@ fn bake_held_trident(
             ground: display("ground"),
             fixed: display("fixed"),
             gui: display("gui"),
+            on_shelf: display("on_shelf"),
             third_person_left: model
                 .get("display")
                 .and_then(|table| table.get("thirdperson_lefthand"))
@@ -1158,24 +1749,66 @@ fn bake_held_trident(
     })
 }
 
+/// The special model in an item definition that draws the item itself. A resource pack may have put
+/// models of its own around it.
+fn own_special<'a>(node: &'a Value, item: &str, depth: u8) -> Option<&'a Value> {
+    if depth > MAX_DEFINITION_DEPTH {
+        return None;
+    }
+    let kind = node.get("type").and_then(Value::as_str);
+    if kind.map(without_namespace) == Some("special") {
+        let drawn = special_item(node.get("model")?)?;
+        return (without_namespace(&drawn) == item).then_some(node);
+    }
+    let inner = |node: &'a Value| own_special(node, item, depth + 1);
+    let single = ["fallback", "on_false", "on_true"];
+    let listed = ["cases", "entries", "models"];
+    let listed = listed.iter().filter_map(|key| node.get(key)?.as_array());
+    single
+        .iter()
+        .filter_map(|key| node.get(key))
+        .chain(
+            listed
+                .flatten()
+                .map(|entry| entry.get("model").unwrap_or(entry)),
+        )
+        .find_map(inner)
+}
+
 /// A skull item (`type: special` with a `head` or `player_head` model): no quads, the display
 /// transforms of its `base` model (`item/template_skull`, `item/dragon_head`) and the kind.
 fn bake_special_head(
     read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
-    definition: &Value,
+    node: &Value,
 ) -> Option<HeldSprite> {
-    let node = definition.get("model")?;
-    if node.get("type")?.as_str()? != "minecraft:special" {
-        return None;
-    }
     let drawn = node.get("model")?;
     let kind = match without_namespace(drawn.get("type")?.as_str()?) {
         "player_head" => "player_head".to_string(),
         "head" => format!("head:{}", drawn.get("kind")?.as_str()?),
         _ => return None,
     };
+    let mut sprite = bake_base_v774(read, node.get("base")?.as_str()?)?;
+    let ContextDisplays {
+        ground,
+        fixed,
+        gui,
+        on_shelf,
+        ..
+    } = *std::mem::take(&mut sprite.contexts);
+    sprite.special = Some(SpecialItem {
+        kind,
+        ground,
+        fixed,
+        gui,
+        on_shelf,
+    });
+    Some(sprite)
+}
+
+/// A sprite with the displays of a model file and nothing to draw yet.
+fn bake_base_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, base: &str) -> Option<HeldSprite> {
     let mut chain: Vec<Value> = Vec::new();
-    let mut next = Some(without_namespace(node.get("base")?.as_str()?).to_string());
+    let mut next = Some(without_namespace(base).to_string());
     while let Some(path) = next.take() {
         if chain.len() >= MAX_PARENTS || !safe_name(&path) {
             break;
@@ -1188,13 +1821,17 @@ fn bake_special_head(
             .map(|p| without_namespace(p).to_string());
         chain.push(model);
     }
-    let display = |keys: &[&str]| {
-        ItemDisplay::from_json(chain.iter().find_map(|m| {
+    let own = |keys: &[&str]| {
+        chain.iter().find_map(|m| {
             let table = m.get("display")?;
             keys.iter().find_map(|key| table.get(key))
-        }))
+        })
     };
+    let display = |keys: &[&str]| ItemDisplay::from_json(own(keys));
+    let left = |key: &str| own(&[key]).map(|value| ItemDisplay::from_json(Some(value)));
     Some(HeldSprite {
+        textures: Arc::default(),
+        stack_colour: WHITE,
         model: HeldModel {
             quads: Vec::new(),
             block: true,
@@ -1203,19 +1840,20 @@ fn bake_special_head(
             first_person: display(&["firstperson_righthand", "firstperson"]),
             head: display(&["head"]),
         },
-        special: Some(SpecialItem {
-            kind,
-            ground: display(&["ground"]),
-            fixed: display(&["fixed"]),
-            gui: display(&["gui"]),
-        }),
+        special: None,
         atlas: Image {
             width: HELD_ATLAS,
             height: HELD_ATLAS,
             rgba: vec![0; (HELD_ATLAS * HELD_ATLAS * 4) as usize],
         },
-        first_person_left: None,
-        contexts: Box::default(),
+        first_person_left: left("firstperson_lefthand"),
+        contexts: Box::new(ContextDisplays {
+            ground: display(&["ground"]),
+            fixed: display(&["fixed"]),
+            gui: display(&["gui"]),
+            on_shelf: display(&["on_shelf"]),
+            third_person_left: left("thirdperson_lefthand"),
+        }),
     })
 }
 
@@ -1223,13 +1861,23 @@ fn bake_special_head(
 fn bake_model_v774(
     read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     model: &str,
+    finest: u32,
 ) -> Option<HeldSprite> {
-    let model = model.to_string();
-    if !safe_name(&model) {
-        return None;
-    }
-    let mut model_json = |path: &str| -> Option<Arc<Value>> {
-        let bytes = read(&format!("assets/minecraft/models/{path}.json"))?;
+    bake_model_with(read, model, false, finest)
+}
+
+/// [`bake_model_v774`]; with `stand_in`, a texture that is not there shows the missing one instead
+/// of leaving its faces out.
+fn bake_model_with(
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    model: &str,
+    stand_in: bool,
+    finest: u32,
+) -> Option<HeldSprite> {
+    let model = full_id(model)?;
+    let mut model_json = |model: &str| -> Option<Arc<Value>> {
+        let (namespace, path) = model.split_once(':')?;
+        let bytes = read(&format!("assets/{namespace}/models/{path}.json"))?;
         serde_json::from_slice(&bytes).ok().map(Arc::new)
     };
     let mut chain = vec![model_json(&model)?];
@@ -1238,21 +1886,19 @@ fn bake_model_v774(
             .last()
             .and_then(|m| m.get("parent"))
             .and_then(Value::as_str)
-            .map(|p| without_namespace(p).to_string())
         else {
             break;
         };
-        match parent.as_str() {
-            "builtin/generated" => break,
-            "builtin/entity" => return None,
-            path if safe_name(path) => chain.push(model_json(path)?),
-            _ => return None,
+        match full_id(parent)?.as_str() {
+            "minecraft:builtin/generated" => break,
+            "minecraft:builtin/entity" => return None,
+            parent => chain.push(model_json(parent)?),
         }
     }
     let mut textures = merged_textures(&chain);
     for value in textures.values_mut() {
         if !value.starts_with('#') {
-            *value = without_namespace(value).to_string();
+            *value = full_id(value)?;
         }
     }
     let elements = chain
@@ -1290,31 +1936,40 @@ fn bake_model_v774(
     if wanted.is_empty() || wanted.len() > (HELD_COLUMNS * HELD_COLUMNS) as usize {
         return None;
     }
-    let mut rgba = vec![0u8; (HELD_ATLAS * HELD_ATLAS * 4) as usize];
+    // The spears' in-hand textures are twice the usual size, and only they keep it in the first
+    // person: whoever reads an item's icon from the sheet takes 16 by 16.
+    let large = elements.is_none() && wanted.len() == 1 && model.ends_with("_spear_in_hand");
+    let finest = if large { finest.max(2 * ICON) } else { finest };
+    let images: Vec<Option<Image>> = wanted
+        .iter()
+        .map(|name| {
+            (!stand_in || is_model_texture(name))
+                .then(|| model_texture(read, name, finest))
+                .flatten()
+                .or_else(|| stand_in.then(missing_texture))
+        })
+        .collect();
+    let spans = images.iter().flatten().map(|image| image.width);
+    let mut cells = if large && finest == 2 * ICON {
+        Cells::new(std::iter::empty(), ICON)
+    } else {
+        Cells::new(spans, finest)
+    };
     let mut icons = HashMap::new();
-    for (index, name) in wanted.iter().enumerate() {
-        let Some(image) = read(&format!("assets/minecraft/textures/{name}.png"))
-            .and_then(|bytes| crate::decode_png(&bytes).ok())
-            .filter(|image| image.width > 0 && image.height >= image.width)
-        else {
+    let mut held_textures = Vec::new();
+    for (index, (name, image)) in wanted.iter().zip(&images).enumerate() {
+        let Some(image) = image else {
             continue;
         };
-        let x0 = (index as u32 % HELD_COLUMNS) * CELL;
-        let y0 = (index as u32 / HELD_COLUMNS) * CELL;
-        // The spears' in-hand textures are twice the usual size. Only they keep it: whoever
-        // reads an item's icon from the sheet takes 16 by 16.
-        let large = elements.is_none() && wanted.len() == 1 && model.ends_with("_spear_in_hand");
-        let span = if large {
-            image.width.clamp(ICON, 2 * ICON)
-        } else {
-            ICON
-        };
-        blit_padded_sized(&mut rgba, HELD_ATLAS, &image, x0, y0, span);
-        icons.insert(
-            (*name).to_string(),
-            [(x0 + 1) as f32, (y0 + 1) as f32, span as f32],
-        );
+        let icon = cells.put(index, image);
+        icons.insert((*name).to_string(), icon);
+        held_textures.push(HeldTexture {
+            name: (*name).to_string(),
+            at: [icon[0], icon[1]],
+            span: icon[2],
+        });
     }
+    let atlas = cells.into_image();
     let mut quads = Vec::new();
     match elements {
         Some(elements) => {
@@ -1325,7 +1980,12 @@ fn bake_model_v774(
         None => {
             for (index, layer) in layers.iter().enumerate() {
                 if let Some(icon) = icons.get(*layer) {
-                    extrude_icon(&rgba, HELD_ATLAS, *icon, index as u8, &mut quads);
+                    let extrude = if finest > 2 * ICON && icon[2] > ICON as f32 {
+                        extrude_outline
+                    } else {
+                        extrude_icon
+                    };
+                    extrude(&atlas.rgba, atlas.width, *icon, index as u8, &mut quads);
                 }
             }
         }
@@ -1343,12 +2003,15 @@ fn bake_model_v774(
         ground: display(["ground", "ground"]),
         fixed: display(["fixed", "fixed"]),
         gui: display(["gui", "gui"]),
+        on_shelf: display(["on_shelf", "on_shelf"]),
         third_person_left: chain
             .iter()
             .find_map(|m| m.get("display")?.get("thirdperson_lefthand"))
             .map(|value| ItemDisplay::from_json(Some(value))),
     });
     Some(HeldSprite {
+        textures: held_textures.into(),
+        stack_colour: WHITE,
         contexts,
         model: HeldModel {
             quads,
@@ -1358,11 +2021,7 @@ fn bake_model_v774(
             first_person: display(["firstperson_righthand", "firstperson"]),
             head: display(["head", "head"]),
         },
-        atlas: Image {
-            width: HELD_ATLAS,
-            height: HELD_ATLAS,
-            rgba,
-        },
+        atlas,
         special: None,
         first_person_left: chain
             .iter()
@@ -1377,13 +2036,23 @@ fn bake_state_v774(
     read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     block: &str,
     properties: &[(&str, &str)],
+    choice: usize,
+    finest: u32,
 ) -> Option<HeldSprite> {
     let block = without_namespace(block);
     if !safe_name(block) {
         return None;
     }
     let state = Blockstate::parse(&read(&blockstate_path(block))?)?;
-    let baked = bake_variants(read, &state.resolve(properties))?;
+    let mut variants = state.resolve(properties);
+    if choice > 0
+        && let Some(parts) = state.choices(properties)
+        && let Some(&(_, picked)) = parts.first().and_then(|part| part.get(choice))
+        && let Some(first) = variants.first_mut()
+    {
+        *first = picked;
+    }
+    let baked = bake_variants(read, &variants)?;
     let tint = default_block_tint(block, properties);
     let mut wanted: Vec<(&str, bool)> = Vec::new();
     for quad in &baked.quads {
@@ -1395,30 +2064,41 @@ fn bake_state_v774(
     if wanted.is_empty() || wanted.len() > (HELD_COLUMNS * HELD_COLUMNS) as usize {
         return None;
     }
-    let mut rgba = vec![0u8; (HELD_ATLAS * HELD_ATLAS * 4) as usize];
-    let mut icons = Vec::with_capacity(wanted.len());
-    for (index, &(name, tinted)) in wanted.iter().enumerate() {
+    let mut images = Vec::with_capacity(wanted.len());
+    for &(name, tinted) in &wanted {
         let image = safe_name(name)
-            .then(|| read(&format!("assets/minecraft/textures/block/{name}.png")))
-            .flatten()
-            .and_then(|bytes| crate::decode_png(&bytes).ok())
-            .filter(|image| image.width > 0 && image.height >= image.width);
-        let Some(mut image) = image else {
-            icons.push(None);
-            continue;
-        };
-        if let Some(colour) = tint.filter(|_| tinted) {
-            for texel in image.rgba.as_chunks_mut::<4>().0 {
-                for (channel, factor) in texel.iter_mut().zip(colour) {
-                    *channel = (u16::from(*channel) * u16::from(factor) / 255) as u8;
+            .then(|| model_texture(read, &format!("minecraft:block/{name}"), finest))
+            .flatten();
+        images.push(image.map(|mut image| {
+            if let Some(colour) = tint.filter(|_| tinted) {
+                for texel in image.rgba.as_chunks_mut::<4>().0 {
+                    for (channel, factor) in texel.iter_mut().zip(colour) {
+                        *channel = (u16::from(*channel) * u16::from(factor) / 255) as u8;
+                    }
                 }
             }
-        }
-        let x0 = (index as u32 % HELD_COLUMNS) * CELL;
-        let y0 = (index as u32 / HELD_COLUMNS) * CELL;
-        blit_padded(&mut rgba, HELD_ATLAS, &image, x0, y0);
-        icons.push(Some([(x0 + 1) as f32, (y0 + 1) as f32]));
+            image
+        }));
     }
+    let spans = images.iter().flatten().map(|image| image.width);
+    let mut cells = Cells::new(spans, finest);
+    let icons: Vec<Option<[f32; 3]>> = images
+        .iter()
+        .enumerate()
+        .map(|(index, image)| {
+            let image = image.as_ref()?;
+            Some(cells.put(index, image))
+        })
+        .collect();
+    let textures = wanted.iter().zip(&icons).filter_map(|((name, _), icon)| {
+        let [x, y, span] = (*icon)?;
+        Some(HeldTexture {
+            name: format!("minecraft:block/{name}"),
+            at: [x, y],
+            span,
+        })
+    });
+    let textures: Arc<[HeldTexture]> = textures.collect();
     let quads: Vec<HeldQuad> = baked
         .quads
         .iter()
@@ -1431,7 +2111,7 @@ fn bake_state_v774(
             Some(HeldQuad {
                 corners: order.map(|i| quad.positions[i].map(|v| v / 16.0)),
                 uv: order.map(|i| {
-                    let [u, v] = quad.uvs[i].map(|c| c.clamp(0.0, 16.0) / 16.0 * ICON as f32);
+                    let [u, v] = quad.uvs[i].map(|c| c.clamp(0.0, 16.0) / 16.0 * icon[2]);
                     [icon[0] + u, icon[1] + v]
                 }),
                 normal: d,
@@ -1443,6 +2123,8 @@ fn bake_state_v774(
         return None;
     }
     Some(HeldSprite {
+        textures,
+        stack_colour: WHITE,
         model: HeldModel {
             quads,
             block: true,
@@ -1451,11 +2133,7 @@ fn bake_state_v774(
             first_person: ItemDisplay::default(),
             head: ItemDisplay::default(),
         },
-        atlas: Image {
-            width: HELD_ATLAS,
-            height: HELD_ATLAS,
-            rgba,
-        },
+        atlas: cells.into_image(),
         special: None,
         first_person_left: None,
         contexts: Box::default(),
@@ -1501,9 +2179,10 @@ fn bake_shield(
         "assets/minecraft/textures/entity/shield_base_nopattern.png",
     )?)
     .ok()?;
-    if texture.width != 64 || texture.height != 64 {
+    if texture.width == 0 || texture.height == 0 {
         return None;
     }
+    let texture = fitted(&texture, [64; 2]);
     let mut rgba = vec![0u8; (HELD_ATLAS * HELD_ATLAS * 4) as usize];
     for y in 0..64usize {
         let from = y * 64 * 4;
@@ -1531,6 +2210,8 @@ fn bake_shield(
         push_box(origin, size, uv, &mut quads);
     }
     Some(HeldSprite {
+        textures: Arc::default(),
+        stack_colour: WHITE,
         model: HeldModel {
             quads,
             block: true,
@@ -1550,6 +2231,7 @@ fn bake_shield(
             ground: ItemDisplay::from_json(display("ground")),
             fixed: ItemDisplay::from_json(display("fixed")),
             gui: ItemDisplay::from_json(display("gui")),
+            on_shelf: ItemDisplay::from_json(display("on_shelf")),
             third_person_left: display("thirdperson_lefthand")
                 .map(|v| ItemDisplay::from_json(Some(v))),
         }),
@@ -1607,29 +2289,319 @@ fn push_box(origin: Vec3, size: Vec3, uv: [f32; 2], out: &mut Vec<HeldQuad>) {
 }
 
 impl VersionJar {
-    /// The first-person model of a 1.21 item (`minecraft:apple` or `apple`),
-    /// or `None` for items drawn by special renderers and unknown items.
-    pub fn held_state_v774(
+    /// The model of a block state, the `choice`th of those a block's position picks between. No
+    /// texture is finer than `finest` texels.
+    pub fn held_choice_v774(
         &mut self,
         block: &str,
         properties: &[(&str, &str)],
+        choice: usize,
+        finest: u32,
     ) -> Option<HeldSprite> {
-        bake_state_v774(&mut |path| self.read(path).ok(), block, properties)
+        let read = &mut |path: &str| self.read(path).ok();
+        bake_state_v774(read, block, properties, choice, finest)
     }
 
-    pub fn held_item_v774(&mut self, item: &str) -> Option<HeldSprite> {
-        bake_held_v774(&mut |path| self.read(path).ok(), item)
+    /// The first-person model of a 1.21 item (`minecraft:apple` or `apple`),
+    /// or `None` for items drawn by special renderers and unknown items.
+    pub fn held_item_v774(&mut self, item: &str, finest: u32) -> Option<HeldSprite> {
+        let mut read = |path: &str| self.read(path).ok();
+        bake_held_v774(
+            &mut |path| crate::read_with_trims(&mut read, path),
+            item,
+            finest,
+        )
+    }
+
+    /// A sprite with the displays of a model file and nothing to draw yet, for an item whose shape
+    /// is in no model file.
+    pub fn held_base_v774(&mut self, base: &str) -> Option<HeldSprite> {
+        bake_base_v774(&mut |path| self.read(path).ok(), base)
     }
 
     /// A model file of the jar (`block/hopper`) baked the same way, for blocks an entity carries.
-    pub fn held_model_v774(&mut self, model: &str) -> Option<HeldSprite> {
-        bake_model_v774(&mut |path| self.read(path).ok(), without_namespace(model))
+    pub fn held_model_v774(&mut self, model: &str, finest: u32) -> Option<HeldSprite> {
+        bake_model_v774(&mut |path| self.read(path).ok(), model, finest)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A picture whose texels all differ, with a hole and a notch in its outline.
+    fn blade(width: u32, height: u32) -> Image {
+        let texel = |x: u32, y: u32| {
+            let hole = (width / 4..width / 2).contains(&x) && y == x;
+            let notch = x > width * 3 / 4 && y > height * 2 / 3;
+            [x as u8, y as u8, 7, if hole || notch { 0 } else { 255 }]
+        };
+        let texels = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
+        Image {
+            width,
+            height,
+            rgba: texels.flat_map(|(x, y)| texel(x, y)).collect(),
+        }
+    }
+
+    /// Files of a pack that replaces the picture and the model of an apple.
+    fn pack(picture: &Image, meta: Option<&str>) -> HashMap<String, Vec<u8>> {
+        let generated = r#"{"parent":"builtin/generated"}"#;
+        let files = [
+            (
+                "minecraft/items/apple.json",
+                r#"{"model":{"type":"model","model":"shop:item/fruit"}}"#,
+            ),
+            (
+                "shop/models/item/fruit.json",
+                r#"{"parent":"minecraft:item/generated","textures":{"layer0":"shop:item/fruit"}}"#,
+            ),
+            ("minecraft/models/item/generated.json", generated),
+        ];
+        let mut files: HashMap<String, Vec<u8>> = files
+            .map(|(name, text)| (format!("assets/{name}"), text.into()))
+            .into();
+        let path = "assets/shop/textures/item/fruit.png";
+        files.insert(path.into(), crate::encode_png(picture).unwrap());
+        if let Some(meta) = meta {
+            files.insert(format!("{path}.mcmeta"), meta.into());
+        }
+        files
+    }
+
+    fn baked(files: &HashMap<String, Vec<u8>>, finest: u32) -> HeldSprite {
+        bake_held_v774(
+            &mut |path| files.get(path).cloned(),
+            "minecraft:apple",
+            finest,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_pack_may_have_textures_of_any_size_and_models_of_its_own() {
+        for (side, shown) in [
+            (8, 16),
+            (16, 16),
+            (24, 24),
+            (32, 32),
+            (64, 64),
+            (100, 50),
+            (128, 64),
+            (512, 64),
+        ] {
+            let sprite = baked(&pack(&blade(side, side), None), FINEST);
+            let texture = &sprite.textures[0];
+            assert_eq!(
+                (texture.name.as_str(), texture.span),
+                ("shop:item/fruit", shown as f32),
+                "{side}"
+            );
+            // The middle texel of the picture lies in the middle of its place.
+            let at = |i: usize| texture.at[i] as u32 + shown / 2;
+            let texel = ((at(1) * sprite.atlas.width + at(0)) * 4) as usize;
+            assert_eq!(
+                sprite.atlas.rgba[texel],
+                (shown / 2 * side / shown) as u8,
+                "{side}"
+            );
+            // The first person keeps the size of the game's own.
+            let held = baked(&pack(&blade(side, side), None), ICON);
+            assert_eq!(
+                (held.textures[0].span, held.atlas.width),
+                (ICON as f32, HELD_ATLAS)
+            );
+        }
+    }
+
+    /// A small file can hold a very large picture, and a model can have 36 of them.
+    #[test]
+    fn a_texture_is_made_small_before_the_next_one_is_read() {
+        let plain = |width: u32, height: u32| Image {
+            width,
+            height,
+            rgba: [9, 8, 7, 255].repeat((width * height) as usize),
+        };
+        let strip = r#"{"animation":{"width":1,"height":4096}}"#;
+        for (picture, meta) in [
+            (plain(4096, 4096), None),
+            (plain(1, 4096), Some(strip)),
+            (plain(4096, 1), Some(r#"{"animation":{"width":4096}}"#)),
+        ] {
+            let files = pack(&picture, meta);
+            for finest in [ICON, 2 * ICON, FINEST] {
+                let read = &mut |path: &str| files.get(path).cloned();
+                let image = model_texture(read, "shop:item/fruit", finest).unwrap();
+                assert_eq!([image.width, image.height], [finest; 2]);
+                assert_eq!(
+                    image.rgba,
+                    [9, 8, 7, 255].repeat((finest * finest) as usize)
+                );
+            }
+        }
+        // As many as a model may have.
+        let mut files = pack(&plain(1024, 1024), None);
+        let picture = files["assets/shop/textures/item/fruit.png"].clone();
+        let mut textures = serde_json::Map::new();
+        for n in 0..36 {
+            let path = format!("assets/shop/textures/item/fruit_{n}.png");
+            files.insert(path, picture.clone());
+            textures.insert(n.to_string(), format!("shop:item/fruit_{n}").into());
+        }
+        let element = |n: u32| {
+            serde_json::json!({
+                "from": [0, 0, 0],
+                "to": [16, 16, 16],
+                "faces": { "north": { "texture": format!("#{n}") } },
+            })
+        };
+        let elements: Vec<_> = (0..36).map(element).collect();
+        let model = serde_json::json!({ "textures": textures, "elements": elements });
+        let path = "assets/shop/models/item/fruit.json";
+        files.insert(path.into(), model.to_string().into());
+        let sprite = baked(&files, FINEST);
+        assert_eq!(sprite.atlas.width, HELD_COLUMNS * (FINEST + 2));
+        assert_eq!(sprite.textures.len(), 36);
+        assert!(sprite.textures.iter().all(|texture| texture.span == 64.0));
+    }
+
+    #[test]
+    fn an_animated_texture_shows_the_first_frame_of_its_list() {
+        let strip = blade(16, 64);
+        let top = |meta: &str| {
+            let sprite = baked(&pack(&strip, Some(meta)), FINEST);
+            let [x, y] = sprite.textures[0].at.map(|c| c as u32);
+            sprite.atlas.rgba[((y * sprite.atlas.width + x) * 4 + 1) as usize]
+        };
+        assert_eq!(top(r#"{"animation":{"frametime":2}}"#), 0);
+        assert_eq!(top(r#"{"animation":{"frames":[2,0]}}"#), 32);
+        assert_eq!(
+            top(r#"{"animation":{"frames":[{"index":3,"time":4}]}}"#),
+            48
+        );
+        assert_eq!(
+            top(r#"{"animation":{"width":8,"height":8,"frames":[1]}}"#),
+            0
+        );
+        // Frames that are not there.
+        assert_eq!(top(r#"{"animation":{"frames":[99999999]}}"#), 0);
+        assert_eq!(top(r#"{"animation":{"height":4000000000}}"#), 0);
+    }
+
+    #[test]
+    fn the_outline_has_the_edges_of_every_texel_in_fewer_faces() {
+        let image = blade(24, 24);
+        let icon = [0.0, 0.0, 24.0];
+        let (mut texels, mut pieces) = (Vec::new(), Vec::new());
+        extrude_icon(&image.rgba, 24, icon, 0, &mut texels);
+        extrude_outline(&image.rgba, 24, icon, 0, &mut pieces);
+        assert_eq!(texels[..2], pieces[..2]);
+        assert!(pieces.len() * 3 < texels.len());
+        // Every edge of a texel lies on one piece that looks the same way and has its colour there.
+        let middle =
+            |points: [[f32; 3]; 4]| [0, 1].map(|i| points.iter().map(|p| p[i]).sum::<f32>() / 4.0);
+        for texel in &texels[2..] {
+            let [x, y] = middle(texel.corners);
+            let along = usize::from(texel.normal[0] != 0.0);
+            let holds = pieces[2..].iter().filter(|piece| {
+                let range = |i: usize| {
+                    let of = |pick: fn(f32, f32) -> f32| {
+                        piece
+                            .corners
+                            .map(|c| c[i])
+                            .into_iter()
+                            .reduce(pick)
+                            .unwrap()
+                    };
+                    of(f32::min) - 1e-4..=of(f32::max) + 1e-4
+                };
+                let uv = piece.uv.map(|uv| uv[along]);
+                let (low, high) = (uv[0].min(uv[2]), uv[0].max(uv[2]));
+                piece.normal == texel.normal
+                    && range(0).contains(&x)
+                    && range(1).contains(&y)
+                    && piece.uv[0][1 - along] == texel.uv[0][1 - along]
+                    && (low..high).contains(&texel.uv[0][along])
+            });
+            assert_eq!(holds.count(), 1, "{texel:?}");
+        }
+    }
+
+    #[test]
+    fn names_that_leave_their_folder_are_no_files() {
+        assert_eq!(full_id("apple").as_deref(), Some("minecraft:apple"));
+        assert_eq!(
+            full_id("shop:item/a-1.b").as_deref(),
+            Some("shop:item/a-1.b")
+        );
+        for name in [
+            "", "../a", "a/../b", "a//b", "..:a", ":a", "a:", "A", "a\\b", "a:b:c",
+        ] {
+            assert_eq!(full_id(name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_look_joins_models_of_any_namespace_and_colours_each() {
+        let flat = |texture: &str| {
+            format!(
+                r#"{{"parent":"minecraft:item/generated","textures":{{"layer0":"{texture}"}}}}"#
+            )
+        };
+        let files = HashMap::from([
+            ("assets/shop/models/item/a.json", flat("shop:item/a")),
+            ("assets/minecraft/models/item/b.json", flat("item/b")),
+            (
+                "assets/minecraft/models/item/generated.json",
+                r#"{"parent":"builtin/generated"}"#.to_string(),
+            ),
+        ]);
+        let png = crate::encode_png(&Image {
+            width: 16,
+            height: 16,
+            rgba: vec![255; 16 * 16 * 4],
+        })
+        .unwrap();
+        let mut read = |path: &str| {
+            let picture = path.ends_with("textures/item/a.png") || path.ends_with("item/b.png");
+            files
+                .get(path)
+                .map(|json| json.clone().into_bytes())
+                .or_else(|| picture.then(|| png.clone()))
+        };
+        let look = "look:shop:item/a#ff0000+minecraft:item/b#0000ff";
+        let sprite = bake_held_v774(&mut read, look, ICON).unwrap();
+        let names: Vec<&str> = sprite.textures.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["shop:item/a", "minecraft:item/b"]);
+        let colour_at = |[x, y]: [f32; 2]| {
+            let at = (y as u32 * HELD_ATLAS + x as u32) as usize * 4;
+            [0, 1, 2].map(|channel| sprite.atlas.rgba[at + channel])
+        };
+        assert_eq!(colour_at(sprite.textures[0].at), [255, 0, 0]);
+        assert_eq!(colour_at(sprite.textures[1].at), [0, 0, 255]);
+        let half = sprite.model.quads.len() / 2;
+        for (first, second) in sprite.model.quads[..half]
+            .iter()
+            .zip(&sprite.model.quads[half..])
+        {
+            assert_eq!(first.corners, second.corners);
+            assert_eq!(colour_at(low_uv(first)), [255, 0, 0]);
+            assert_eq!(colour_at(low_uv(second)), [0, 0, 255]);
+        }
+        assert!(bake_held_v774(&mut read, "look:", ICON).is_none());
+        let lost = bake_held_v774(&mut read, "look:minecraft:builtin/missing", ICON).unwrap();
+        assert_eq!(lost.model.quads.len(), 6);
+        let at = |[x, y]: [f32; 2]| (y as u32 * HELD_ATLAS + x as u32) as usize * 4;
+        let first = at(lost.textures[0].at);
+        assert_eq!(lost.atlas.rgba[first..first + 4], [0, 0, 0, 255]);
+        assert_eq!(lost.atlas.rgba[first + 32..first + 36], [248, 0, 248, 255]);
+        let many = format!("look:{}", vec!["shop:item/a"; 40].join("+"));
+        let sprite = bake_held_v774(&mut read, &many, ICON).unwrap();
+        assert_eq!(
+            sprite.textures.len(),
+            (HELD_COLUMNS * HELD_COLUMNS) as usize
+        );
+    }
 
     #[test]
     fn a_block_state_takes_its_variant_and_turns_it() {
@@ -1662,8 +2634,9 @@ mod tests {
             let quad = &sprite.model.quads[0];
             (quad.corners[0][1], quad.normal[1])
         };
-        let bottom = bake_state_v774(&mut read, "oak_slab", &[("type", "bottom")]).unwrap();
-        let top = bake_state_v774(&mut read, "oak_slab", &[("type", "top")]).unwrap();
+        let bottom =
+            bake_state_v774(&mut read, "oak_slab", &[("type", "bottom")], 0, ICON).unwrap();
+        let top = bake_state_v774(&mut read, "oak_slab", &[("type", "top")], 0, ICON).unwrap();
         assert_eq!(face(bottom), (0.5, 1.0));
         assert_eq!(face(top), (0.5, -1.0));
     }
@@ -1957,24 +2930,33 @@ mod tests {
     }
 
     fn bake(map: &HashMap<String, Vec<u8>>, item: &str) -> Option<HeldSprite> {
-        bake_held_v774(&mut |path| map.get(path).cloned(), item)
+        bake_held_v774(&mut |path| map.get(path).cloned(), item, ICON)
     }
 
     #[test]
     fn definitions_resolve_plain_fallback_and_first_case_models() {
         let parse = |text: &str| serde_json::from_str::<Value>(text).unwrap();
         let plain = parse(r#"{"model":{"type":"minecraft:model","model":"minecraft:item/stick"}}"#);
-        assert_eq!(definition_model(&plain, 0), Some("minecraft:item/stick"));
+        assert_eq!(
+            definition_model(&plain, 0).map(|found| found.1),
+            Some("minecraft:item/stick")
+        );
         let select = parse(
             r#"{"model":{"type":"minecraft:select","cases":[{"when":"a","model":{"type":"minecraft:model","model":"item/a"}}],"fallback":{"type":"minecraft:model","model":"item/b"}}}"#,
         );
-        assert_eq!(definition_model(&select, 0), Some("item/b"));
+        assert_eq!(
+            definition_model(&select, 0).map(|found| found.1),
+            Some("item/b")
+        );
         let cases = parse(
             r#"{"model":{"type":"minecraft:select","cases":[{"when":"a","model":{"type":"minecraft:model","model":"item/a"}}]}}"#,
         );
-        assert_eq!(definition_model(&cases, 0), Some("item/a"));
+        assert_eq!(
+            definition_model(&cases, 0).map(|found| found.1),
+            Some("item/a")
+        );
         let special = parse(r#"{"model":{"type":"minecraft:special","base":"item/chest"}}"#);
-        assert_eq!(definition_model(&special, 0), None);
+        assert_eq!(definition_model(&special, 0).map(|found| found.1), None);
     }
 
     #[test]
@@ -2003,6 +2985,56 @@ mod tests {
         };
         assert_eq!(pixel(0), [255; 4]);
         assert_eq!(pixel(1), [0x46, 0x40, 0x2e, 255]);
+    }
+
+    #[test]
+    fn a_potion_leaves_its_colour_to_the_stack_and_a_block_only_tints_the_faces_that_ask_for_it() {
+        let mut map = files(&[
+            (
+                "assets/minecraft/items/potion.json",
+                r#"{"model":{"type":"minecraft:model","model":"minecraft:item/potion","tints":[{"type":"minecraft:potion","default":-13083194}]}}"#,
+            ),
+            (
+                "assets/minecraft/models/item/potion.json",
+                r#"{"parent":"builtin/generated","textures":{"layer0":"item/overlay","layer1":"item/bottle"}}"#,
+            ),
+            (
+                "assets/minecraft/items/turf.json",
+                r#"{"model":{"type":"minecraft:model","model":"minecraft:block/turf","tints":[{"type":"minecraft:grass","downfall":1.0,"temperature":0.5}]}}"#,
+            ),
+            (
+                "assets/minecraft/models/block/turf.json",
+                r##"{"elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{"up":{"texture":"#top","tintindex":0},"down":{"texture":"#dirt"}}}],"textures":{"top":"block/top","dirt":"block/dirt"}}"##,
+            ),
+        ]);
+        let white = png(16, 16, &[255; 16 * 16 * 4]);
+        for name in ["item/overlay", "item/bottle", "block/top", "block/dirt"] {
+            map.insert(
+                format!("assets/minecraft/textures/{name}.png"),
+                white.clone(),
+            );
+        }
+        let mut climate = vec![0; 256 * 256 * 4];
+        climate[(127 * 256 + 127) * 4..][..4].copy_from_slice(&[10, 200, 30, 255]);
+        map.insert(
+            "assets/minecraft/textures/colormap/grass.png".into(),
+            png(256, 256, &climate),
+        );
+        let colour = |sprite: &HeldSprite, quad: usize| {
+            let uv = sprite.model.quads[quad].uv[0];
+            let (x, y) = (uv[0] as u32 / CELL, uv[1] as u32 / CELL);
+            let at = (((y * CELL + 1) * sprite.atlas.width + x * CELL + 1) * 4) as usize;
+            sprite.atlas.rgba[at..at + 3].to_vec()
+        };
+        let plain = bake(&map, "potion").expect("a potion bakes");
+        assert_eq!(colour(&plain, 0), [255; 3], "the picture stays as it is");
+        assert_eq!(plain.model.quads[0].tint, TINT_STACK);
+        assert_eq!(plain.stack_colour, 0x38_5dc6);
+        let last = plain.model.quads.len() - 1;
+        assert_eq!(plain.model.quads[last].tint, TINT_NONE, "the glass");
+        let turf = bake(&map, "turf").expect("a block bakes");
+        let tinted: Vec<_> = (0..2).map(|quad| colour(&turf, quad)).collect();
+        assert!(tinted.contains(&vec![10, 200, 30]) && tinted.contains(&vec![255; 3]));
     }
 
     #[test]

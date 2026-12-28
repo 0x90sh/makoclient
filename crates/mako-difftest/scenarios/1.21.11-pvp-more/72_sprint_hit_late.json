@@ -1,0 +1,35 @@
+{
+ "name": "sprint_hit_late",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 10.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
+ ],
+ "hotbar": [
+  {"slot": 0, "item": "minecraft:diamond_sword"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["summon minecraft:zombie 0.5 4 9.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Health:20f,attributes:[{id:\"minecraft:max_health\",base:1000}],Tags:[\"t\"],Health:1000f}"]},
+  {"tick": 24, "commands": ["damage @p 1 minecraft:mob_attack by @e[tag=t,limit=1]"]},
+  {"tick": 40, "commands": ["damage @p 1 minecraft:mob_attack by @e[tag=t,limit=1]"]}
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]", "fill -8 4 -8 8 12 40 minecraft:air"],
+ "steps": [
+  {"ticks": 10, "keys": ""},
+  {"ticks": 16, "keys": "WR"},
+  {"ticks": 1, "keys": "WRC"},
+  {"ticks": 9, "keys": "WR"},
+  {"ticks": 1, "keys": "WRC"},
+  {"ticks": 12, "keys": "WR"},
+  {"ticks": 1, "keys": "WRC"},
+  {"ticks": 14, "keys": "WR"},
+  {"ticks": 10, "keys": ""}
+ ],
+ "latency_ms": 170
+}

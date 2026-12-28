@@ -65,6 +65,7 @@ impl StreamBuffer {
 enum Source {
     Sample {
         sample: Arc<Sample>,
+        frames: usize,
         pos: f64,
     },
     Stream {
@@ -82,7 +83,7 @@ pub struct Voice {
     volume: f32,
     category: Category,
     spatial: Option<Spatial>,
-    event: Option<Box<str>>,
+    event: Option<Arc<str>>,
     last_gains: Option<[f32; 2]>,
 }
 
@@ -105,7 +106,11 @@ impl Voice {
     ) -> Self {
         let step = f64::from(sample.rate) / f64::from(out_rate) * f64::from(clamp_pitch(pitch));
         Self {
-            source: Source::Sample { sample, pos: 0.0 },
+            source: Source::Sample {
+                frames: sample.frames(),
+                sample,
+                pos: 0.0,
+            },
             step,
             volume,
             category,
@@ -150,8 +155,12 @@ impl Voice {
         }
     }
 
-    pub fn named(mut self, event: &str) -> Self {
-        self.event = Some(Box::from(event));
+    pub fn named(self, event: &str) -> Self {
+        self.named_shared(Arc::from(event))
+    }
+
+    pub(crate) fn named_shared(mut self, event: Arc<str>) -> Self {
+        self.event = Some(event);
         self
     }
 
@@ -184,8 +193,12 @@ enum Pulled {
 impl Source {
     fn pull(&mut self, step: f64) -> Pulled {
         match self {
-            Source::Sample { sample, pos } => {
-                let frames = sample.frames();
+            Source::Sample {
+                sample,
+                frames,
+                pos,
+            } => {
+                let frames = *frames;
                 let index = *pos as usize;
                 if index >= frames {
                     return Pulled::Done;
@@ -338,6 +351,27 @@ impl Mixer {
             voice.last_gains = Some(target);
             let inv = 1.0 / frames.max(1) as f32;
             let mut finished = false;
+            // Out of earshot or muted: move on without reading the samples.
+            let silent = from == [0.0; 2] && target == [0.0; 2];
+            if silent
+                && let Source::Sample {
+                    frames: len, pos, ..
+                } = &mut voice.source
+            {
+                for _ in 0..frames {
+                    if *pos as usize >= *len {
+                        finished = true;
+                        break;
+                    }
+                    *pos += voice.step;
+                }
+                if finished {
+                    self.voices.swap_remove(index);
+                } else {
+                    index += 1;
+                }
+                continue;
+            }
             for (n, frame) in out.chunks_exact_mut(channels).enumerate() {
                 let t = (n + 1) as f32 * inv;
                 let gl = from[0] + (target[0] - from[0]) * t;

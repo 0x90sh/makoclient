@@ -1,0 +1,163 @@
+[
+  {
+    "scenario": "normal",
+    "label": "list",
+    "motd": "A fixture",
+    "status": "3/20",
+    "version": "Fixture 1.21.11",
+    "protocol": 774,
+    "answered": true,
+    "players": "3/20",
+    "state": "SUCCESSFUL"
+  },
+  {
+    "scenario": "by_name",
+    "label": "list",
+    "motd": "A fixture",
+    "status": "3/20",
+    "version": "Fixture 1.21.11",
+    "protocol": 774,
+    "answered": true,
+    "players": "3/20",
+    "state": "SUCCESSFUL"
+  },
+  {
+    "scenario": "no_pong",
+    "label": "list",
+    "motd": "A fixture",
+    "status": "3/20",
+    "version": "Fixture 1.21.11",
+    "protocol": 774,
+    "answered": true,
+    "players": "3/20",
+    "state": "PINGING"
+  },
+  {
+    "scenario": "wrong_pong",
+    "label": "list",
+    "motd": "A fixture",
+    "status": "3/20",
+    "version": "Fixture 1.21.11",
+    "protocol": 774,
+    "answered": true,
+    "players": "3/20",
+    "state": "SUCCESSFUL"
+  },
+  {
+    "scenario": "no_version",
+    "label": "list",
+    "motd": "A fixture",
+    "status": "3/20",
+    "version": "Old",
+    "protocol": 0,
+    "answered": true,
+    "players": "3/20",
+    "state": "INCOMPATIBLE"
+  },
+  {
+    "scenario": "no_players",
+    "label": "list",
+    "motd": "A fixture",
+    "status": "???",
+    "version": "Fixture 1.21.11",
+    "protocol": 774,
+    "answered": true,
+    "state": "SUCCESSFUL"
+  },
+  {
+    "scenario": "no_description",
+    "label": "list",
+    "motd": "",
+    "status": "3/20",
+    "version": "Fixture 1.21.11",
+    "protocol": 774,
+    "answered": true,
+    "players": "3/20",
+    "state": "SUCCESSFUL"
+  },
+  {
+    "scenario": "odd_sample",
+    "label": "list",
+    "motd": "A fixture",
+    "status": "3/20",
+    "version": "Fixture 1.21.11",
+    "protocol": 774,
+    "answered": true,
+    "players": "3/20",
+    "state": "SUCCESSFUL"
+  },
+  {
+    "scenario": "text_numbers",
+    "label": "list",
+    "motd": "A fixture",
+    "status": "???",
+    "version": "Old",
+    "protocol": 0,
+    "answered": true,
+    "state": "INCOMPATIBLE"
+  },
+  {
+    "scenario": "bad_favicon",
+    "label": "list",
+    "motd": "A fixture",
+    "status": "3/20",
+    "version": "Fixture 1.21.11",
+    "protocol": 774,
+    "answered": true,
+    "players": "3/20",
+    "state": "SUCCESSFUL"
+  },
+  {
+    "scenario": "empty_object",
+    "label": "list",
+    "motd": "",
+    "status": "???",
+    "version": "Old",
+    "protocol": 0,
+    "answered": true,
+    "state": "INCOMPATIBLE"
+  },
+  {
+    "scenario": "not_json",
+    "label": "list",
+    "motd": "Old text",
+    "status": "5/50",
+    "version": "1.8.8",
+    "protocol": 774,
+    "answered": true,
+    "players": "5/50",
+    "state": "INCOMPATIBLE"
+  },
+  {
+    "scenario": "closes",
+    "label": "list",
+    "motd": "Old text",
+    "status": "5/50",
+    "version": "1.8.8",
+    "protocol": 774,
+    "answered": true,
+    "players": "5/50",
+    "state": "INCOMPATIBLE"
+  },
+  {
+    "scenario": "closes_without_legacy",
+    "label": "list",
+    "motd": "Can\u0027t connect to server",
+    "status": "",
+    "version": "1.21.11",
+    "protocol": 774,
+    "answered": true,
+    "state": "PINGING"
+  },
+  {
+    "scenario": "other_version",
+    "label": "list",
+    "motd": "A fixture",
+    "status": "3/20",
+    "version": "Fixture 1.8.9",
+    "protocol": 47,
+    "answered": true,
+    "players": "3/20",
+    "state": "INCOMPATIBLE"
+  }
+]

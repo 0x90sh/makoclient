@@ -66,7 +66,7 @@ The client sends its brand (`minecraft:brand`), its client information and its k
 ### Registries and data-component sync
 
 - Registry Data carries one registry per packet (dimension types, biomes, damage types, painting variants, wolf variants and so on) as network NBT (nameless root compound). Entries may have no data when the client says it knows the pack.
-- Known Packs: the client tells the server which data packs it already has. Slice 1 sends an empty list, so the server sends all data. Later we can send `minecraft:core` and read the data from the player's install to save bandwidth at join.
+- Known Packs: the client tells the server which data packs it already has. Like the real client it confirms exactly `minecraft:core` 1.21.11 out of the server's offer; the server then sends names only, and the data comes from `data/minecraft` in the player's own jar (`v774_known_data.rs`). Without a readable jar the answer is empty and the server sends everything.
 - Update Tags sends tag sets per registry (ids as VarInts into the registry order, so registries must be kept in order).
 - Item stacks use data components instead of NBT (count, item id, components added and removed). This replaces `mako-protocol::slot` and the item parts of `mako-world::inventory` for this version.
 
@@ -152,7 +152,7 @@ The test world maps block names to physics by hand (stone, air, water, lava, cob
 
 The founder asked for a separate place for the 1.21.11 world and left the details to the agent. Chosen: option B for now.
 
-- New crate `crates/mako-world-v774` holds the 1.21.11 world: block state ids as plain `u32`, per-dimension minimum y and height, sections stored as one value when uniform, else a palette with one byte per block (or full ids past 256 states).
+- New crate `crates/mako-world-v774` holds the 1.21.11 world: block state ids as plain `u32`, per-dimension minimum y and height, sections stored as one value when uniform, else a palette with 1, 2, 4 or 8 bits per block (one byte per block until 2026-12-27), or full ids past 256 states. A light layer with one level takes one byte.
 - `mako-world`, `mako-physics` and the 1.8.9 mesher stay unchanged, so the 1.8.9 closed beta (early December 2026) carries no risk from this work.
 - Cost, as before: the renderer, physics and features that read the world will need a second path for 1.21.11. When 1.21.11 is playable, merging both worlds (old option A) is decided again with real numbers.
 

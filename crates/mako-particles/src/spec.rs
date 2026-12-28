@@ -79,9 +79,17 @@ pub enum Behaviour {
         origin: [f64; 3],
         from: [f32; 3],
     },
-    /// Trail and vibration (1.21.11): each tick one part in the ticks left of the way to `target`.
+    /// Trail (1.21.11): each tick one part in the ticks left of the way to `target`.
     Glide {
         target: [f64; 3],
+    },
+    /// Vibration (1.21.11): glides like the trail, flat along its way and swinging about it.
+    /// `entity` is what it flies to and how high its eyes are, if that can move; without a finite
+    /// `target` it ends at its next tick. `cell` is the first of its pictures.
+    Signal {
+        target: [f64; 3],
+        entity: Option<(i32, f32)>,
+        cell: i32,
     },
     /// Falling dust (1.21.11): the move, then 0.003 more speed down, at most 0.14 a tick.
     /// Turns by `spin` radians every tick while it is in the air.
@@ -282,7 +290,35 @@ fn animate(p: &mut Particle, anim: Anim) {
     p.set_index(first + if reverse { frames - 1 - step } else { step });
 }
 
-pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: &mut Rng) -> bool {
+/// The pictures of the vibration, one a tick for all of them together.
+pub(crate) const SIGNAL_FRAMES: i32 = 7;
+
+fn glide(p: &mut Particle, target: [f64; 3]) {
+    let left = f64::from((p.max_age - p.age).max(1));
+    p.pos = std::array::from_fn(|i| p.pos[i] + (target[i] - p.pos[i]) / left);
+}
+
+/// The turn of a vibration about its way at an age, in radians. Fitted to 99 frames of five
+/// particles (`1.21.11-vibration`, run 52130947974): 1.99 sin(0.051 (age - 5.5)), and these round
+/// numbers fit as well as the frames can tell.
+fn signal_swing(age: i32) -> f32 {
+    2.0 * (0.05 * (age as f32 - 6.0)).sin()
+}
+
+pub(crate) fn tick(
+    p: &mut Particle,
+    world: &World,
+    water: Option<&dyn Fn(i32, i32, i32) -> bool>,
+    boxes: &mut Vec<Aabb>,
+    rng: &mut Rng,
+) -> bool {
+    let floats = |pos: [f64; 3]| match water {
+        Some(water) => {
+            let [x, y, z] = pos.map(|v| v.floor() as i32);
+            water(x, y, z)
+        }
+        None => water_at(world, pos),
+    };
     match p.behaviour {
         Behaviour::Fade { friction, from, to } => {
             let dead = aged_out(p);
@@ -377,10 +413,16 @@ pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: 
             p.colour = from.map(|c| c + (1.0 - c) * t);
             !dead
         }
+        Behaviour::Signal { target, .. } => {
+            let dead = aged_out(p) || !target.iter().all(|v| v.is_finite());
+            glide(p, target);
+            p.prev_roll = signal_swing(p.age - 1);
+            p.roll = signal_swing(p.age);
+            !dead
+        }
         Behaviour::Glide { target } => {
             let dead = aged_out(p);
-            let left = f64::from((p.max_age - p.age).max(1));
-            p.pos = std::array::from_fn(|i| p.pos[i] + (target[i] - p.pos[i]) / left);
+            glide(p, target);
             !dead
         }
         Behaviour::FallingDust { spin } => {
@@ -549,7 +591,7 @@ pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: 
             p.vel[1] -= 0.04 * f64::from(p.gravity);
             move_by(p, world, boxes);
             scale_velocity(p, f64::from(friction));
-            !dead && water_at(world, p.pos)
+            !dead && floats(p.pos)
         }
         Behaviour::Current => {
             let dead = aged_out(p);
@@ -558,7 +600,7 @@ pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: 
             p.vel[2] = 0.07 * p.vel[2] + 0.042 * f64::from(mako_physics::sin(angle));
             p.vel[1] = -0.05;
             move_by(p, world, boxes);
-            !dead && water_at(world, p.pos)
+            !dead && floats(p.pos)
         }
         Behaviour::Still { anim } => {
             let dead = aged_out(p);
@@ -740,12 +782,12 @@ pub(crate) fn tick(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: 
             p.vel[1] += 0.002;
             move_by(p, world, boxes);
             scale_velocity(p, f64::from(0.85f32));
-            let alive = water_at(world, p.pos);
+            let alive = floats(p.pos);
             !counted_out(p) && alive
         }
         Behaviour::Suspended => {
             move_by(p, world, boxes);
-            let alive = water_at(world, p.pos);
+            let alive = floats(p.pos);
             !counted_out(p) && alive
         }
         Behaviour::Drip { lava, hang } => {

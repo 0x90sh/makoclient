@@ -76,8 +76,11 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.protocol.game.ClientboundBlockDestructionPacket;
+import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
 import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
 import net.minecraft.network.protocol.game.ClientboundTrackedWaypointPacket;
+import net.minecraft.network.protocol.game.ClientboundUpdateAttributesPacket;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
@@ -181,6 +184,7 @@ public final class Oracle {
 	private float yaw;
 	/** The mouse turned the player: leave the rotation alone until a step sets one. */
 	private boolean freeLook;
+	private LookRecorder look;
 	private float pitch;
 	private List<Map<String, Object>> packets = new ArrayList<>();
 	private boolean capturing;
@@ -192,6 +196,7 @@ public final class Oracle {
 	private GameType modeNow = GameType.SURVIVAL;
 	private boolean abilitiesTouched;
 	private final List<Object[]> modifiersAdded = new ArrayList<>();
+	private Map<String, Object> lastChatLine = Map.of();
 	private ItemStack lastHeld;
 	private final List<Entity> serverMobs = new CopyOnWriteArrayList<>();
 	private Entity serverVehicle;
@@ -232,6 +237,20 @@ public final class Oracle {
 		}
 	}
 
+	private static void copyPacks(Minecraft mc, java.nio.file.Path src) throws IOException {
+		java.nio.file.Path dst = mc.gameDirectory.toPath().resolve("saves").resolve(WORLD).resolve("datapacks");
+		try (java.util.stream.Stream<java.nio.file.Path> walk = Files.walk(src)) {
+			for (java.nio.file.Path from : (Iterable<java.nio.file.Path>) walk::iterator) {
+				java.nio.file.Path to = dst.resolve(src.relativize(from).toString());
+				if (Files.isDirectory(from)) {
+					Files.createDirectories(to);
+				} else {
+					Files.copy(from, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+				}
+			}
+		}
+	}
+
 	/**
 	 * A folder {@code datapack/<name>} next to the scenario files is copied into the world's datapacks folder, found
 	 * with /reload and turned on with /datapack enable, so the real server sends that pack's advancement tree (or
@@ -250,17 +269,7 @@ public final class Oracle {
 		datapackTicks++;
 		try {
 			if (datapackStage == 0) {
-				java.nio.file.Path dst = mc.gameDirectory.toPath().resolve("saves").resolve(WORLD).resolve("datapacks");
-				try (java.util.stream.Stream<java.nio.file.Path> walk = Files.walk(src)) {
-					for (java.nio.file.Path from : (Iterable<java.nio.file.Path>) walk::iterator) {
-						java.nio.file.Path to = dst.resolve(src.relativize(from).toString());
-						if (Files.isDirectory(from)) {
-							Files.createDirectories(to);
-						} else {
-							Files.copy(from, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-						}
-					}
-				}
+				copyPacks(mc, src);
 				server.execute(() -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "reload"));
 				datapackStage = 1;
 				datapackTicks = 0;
@@ -363,10 +372,20 @@ public final class Oracle {
 			int[] size = scenario != null && scenario.window != null ? scenario.window : new int[] {854, 480};
 			if (mc.getWindow().getScreenWidth() != size[0] || mc.getWindow().getScreenHeight() != size[1]) {
 				mc.getWindow().setWindowed(size[0], size[1]);
+			} else if (scenario != null && scenario.options.containsKey("guiScale")) {
+				// The option takes only what the window holds, so a larger window has to be there first.
+				int wanted = (int) Math.round(scenario.options.get("guiScale"));
+				if (mc.options.guiScale().get() != wanted) {
+					mc.options.guiScale().set(wanted);
+					log("option guiScale = " + wanted + " in a " + size[0] + "x" + size[1] + " window (now " + mc.options.guiScale().get() + ")");
+				}
 			}
 		}
 		mc.options.fovEffectScale().set(scenario != null && scenario.fovEffects != null ? scenario.fovEffects : 1.0);
 		mc.options.glintSpeed().set(scenario != null && scenario.glintSpeed != null ? scenario.glintSpeed : 0.5);
+		if (shots) {
+			mc.options.fov().set(scenario != null && scenario.fov != null ? scenario.fov : 70);
+		}
 		switch (phase) {
 			case HOP:
 				if (++waited > MAX_WAIT_TICKS) {
@@ -435,8 +454,10 @@ public final class Oracle {
 					packets = new ArrayList<>();
 					runStart = System.nanoTime();
 					capturing = true;
+					Latency.set(scenario.latencyMs);
 					Capture.recordSounds(true);
 					ModelRecorder.start(scenario.recordModel);
+					DrawRecorder.start(scenario.recordDraws, scenario.recordDrawFrames);
 					phase = Phase.RUN;
 				}
 				break;
@@ -461,6 +482,10 @@ public final class Oracle {
 					state.put("frame", frames);
 					state.put("millis", (tickStart - runStart) / 1_000_000L);
 					putFrameView(mc, state);
+				}
+				if (!scenario.attributeValues.isEmpty()) {
+					state.put("attribute_values", attributeValues(mc.player, scenario.attributeValues));
+					state.put("effects", effectsState(mc.player));
 				}
 				if (scenario.fovTrace || scenario.shotAfterFrame) {
 					state.put("fov_modifier", floatField(mc.gameRenderer, "fovModifier"));
@@ -532,7 +557,8 @@ public final class Oracle {
 								|| type.equals("minecraft:spectral_arrow") || type.equals("minecraft:snowball")
 								|| type.equals("minecraft:egg") || type.equals("minecraft:ender_pearl")
 								|| type.equals("minecraft:splash_potion") || type.equals("minecraft:lingering_potion")
-								|| type.equals("minecraft:experience_bottle") || type.equals("minecraft:fishing_bobber")) {
+								|| type.equals("minecraft:experience_bottle") || type.equals("minecraft:fishing_bobber")
+								|| scenario.items && (type.equals("minecraft:item") || type.equals("minecraft:experience_orb"))) {
 							Map<String, Object> entry = riddenState(e);
 							if (e instanceof net.minecraft.world.entity.projectile.arrow.AbstractArrow arrow) {
 								entry.put("ground_time", groundTime(arrow));
@@ -549,6 +575,13 @@ public final class Oracle {
 					mine.put("anim_o", floatBits(mc.player.oAttackAnim));
 					state.put("own_swing", mine);
 				}
+				if (scenario.chatLine) {
+					Map<String, Object> line = mc.screen instanceof ChatScreen ? ChatLineRecorder.take(mc.screen, scenario.chatLineMax) : Map.of();
+					if (!line.equals(lastChatLine)) {
+						state.put("chat_line", line);
+						lastChatLine = line;
+					}
+				}
 				if (scenario.music) {
 					state.put("music", Capture.musicState(mc.getMusicManager()));
 				}
@@ -559,6 +592,12 @@ public final class Oracle {
 					state.put("models", ModelRecorder.take());
 					state.put("submitted", ModelRecorder.takeSubmitted());
 					state.put("glint", ModelRecorder.glint(mc.options.glintSpeed().get()));
+				}
+				if (scenario.recordDraws) {
+					state.put("draws", DrawRecorder.take());
+				}
+				if (scenario.recordDrawFrames) {
+					state.put("draw_frames", DrawRecorder.takeFrames());
 				}
 				if (scenario.recordHand) {
 					state.put("hand", HandRecorder.take());
@@ -589,8 +628,16 @@ public final class Oracle {
 					// The loading and death screens are screens of their own: the tick they close is data.
 					state.put("screen", mc.screen == null ? "" : mc.screen.getClass().getSimpleName());
 				}
+				if (look != null) {
+					state.put("look", look.take());
+				}
 				trace.add(state);
 				tick++;
+				if (tick < scenario.totalTicks() && scenario.inputAt(tick).early) {
+					Input next = scenario.inputAt(tick);
+					click(mc.options.keyUse, next.useClicks);
+					click(mc.options.keyAttack, next.attackClicks);
+				}
 				packets = new ArrayList<>();
 				capturing = tick < scenario.totalTicks();
 				if (shots) {
@@ -644,6 +691,25 @@ public final class Oracle {
 	}
 
 	@SuppressWarnings({"unchecked", "rawtypes"})
+	/** Puts these lines into options.txt and lets the client read the file and lay its window out again. */
+	private void loadOptions(Minecraft mc, List<String> lines) {
+		mc.options.save();
+		java.nio.file.Path file = mc.gameDirectory.toPath().resolve("options.txt");
+		try {
+			List<String> kept = new ArrayList<>(Files.readAllLines(file, StandardCharsets.UTF_8));
+			for (String line : lines) {
+				String key = line.substring(0, line.indexOf(':') + 1);
+				kept.removeIf(old -> old.startsWith(key));
+				kept.add(line);
+			}
+			Files.write(file, kept, StandardCharsets.UTF_8);
+		} catch (IOException e) {
+			throw new IllegalStateException("cannot write options.txt", e);
+		}
+		mc.options.load();
+		mc.resizeDisplay();
+	}
+
 	private void applyOptions(Minecraft mc, Scenario target) {
 		mc.options.getSoundSourceOptionInstance(SoundSource.MASTER)
 				.set(target.masterVolume == null ? 0.0 : target.masterVolume);
@@ -689,7 +755,8 @@ public final class Oracle {
 				log("skin part " + part + " off");
 			}
 		}
-		if (!hiddenParts.isEmpty() || target.options.containsKey("chatVisibility")) {
+		if (!hiddenParts.isEmpty() || target.options.containsKey("chatVisibility")
+				|| target.options.containsKey("mainHand")) {
 			// The chat, hand, particle and listing options tell the server through Client Information only when
 			// the options screen is done: do what its Done button does.
 			try {
@@ -732,7 +799,16 @@ public final class Oracle {
 				log("cannot restore option " + entry.getKey() + ": " + e);
 			}
 		}
+		boolean mainHand = savedOptions.containsKey("mainHand");
 		savedOptions.clear();
+		if (mainHand) {
+			// The server holds the main hand the next scenario is drawn with.
+			try {
+				Options.class.getMethod("broadcastOptions").invoke(mc.options);
+			} catch (ReflectiveOperationException | RuntimeException e) {
+				log("cannot broadcast the options: " + e);
+			}
+		}
 		if (!hiddenParts.isEmpty()) {
 			hiddenParts.forEach(part -> mc.options.setModelPart(part, true));
 			hiddenParts.clear();
@@ -746,6 +822,11 @@ public final class Oracle {
 	}
 
 	private void finishScenario(Minecraft mc) {
+		if (look != null) {
+			look.stop(mc);
+			look = null;
+		}
+		Latency.set(0);
 		Capture.recordSounds(false);
 		mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
 		mc.options.hideGui = false;
@@ -754,6 +835,9 @@ public final class Oracle {
 			mc.player.closeContainer();
 			mc.setScreen(null);
 		}
+		if (scenario.entityRange) {
+			writeExtra("entity-range-" + scenario.name + ".json", EntityRangeProbe.run(mc));
+		}
 		restoreOptions(mc);
 		if (scenario.entityUseProbe) {
 			writeExtra("entity-use-probe.json", EntityUseProbe.run(mc));
@@ -761,6 +845,9 @@ public final class Oracle {
 		}
 		if (scenario.blockUseProbe) {
 			writeExtra("block-use-probe.json", BlockUseProbe.run(mc));
+		}
+		if (scenario.blockPlaceProbe) {
+			writeExtra("block-place-probe.json", BlockPlaceProbe.run(mc, scenario.blockPlaceItems));
 		}
 		removeTargets(mc);
 		removeMount(mc);
@@ -791,6 +878,13 @@ public final class Oracle {
 	/** Called once the frame is drawn: what the player holds now is what that frame shows. */
 	public void afterFrame(Minecraft mc) {
 		frames++;
+		if (capturing && scenario != null && scenario.look != null && mc.player != null) {
+			if (look == null) {
+				look = new LookRecorder(mc, scenario.look);
+				look.start(mc);
+			}
+			look.frame(mc, tick, packets.size());
+		}
 		if (lateShots.isEmpty() || mc.player == null) {
 			return;
 		}
@@ -981,6 +1075,13 @@ public final class Oracle {
 				state.put("crystal_time", crystal.time);
 			}
 		}
+		if (scenario.optionsFile) {
+			mc.options.save();
+			state.put("options", optionLines(mc));
+			state.put("gui_scale", (double) mc.getWindow().getGuiScale());
+			state.put("gui_size", new int[] {mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight()});
+			state.put("gui_auto", mc.getWindow().calculateScale(0, mc.isEnforceUnicode()));
+		}
 		if (scenario.lightProbe.length > 0) {
 			state.put("light", probedLight(mc));
 		}
@@ -1111,6 +1212,14 @@ public final class Oracle {
 		}
 		File saves = new File(mc.gameDirectory, "saves/" + WORLD);
 		deleteTree(saves);
+		java.nio.file.Path worldPacks = java.nio.file.Path.of(System.getProperty("mako.oracle.scenarios", "."), "worldpack");
+		if (Files.isDirectory(worldPacks)) {
+			try {
+				copyPacks(mc, worldPacks);
+			} catch (IOException e) {
+				throw new IllegalStateException("cannot copy the world's packs", e);
+			}
+		}
 		LevelSettings info = new LevelSettings(WORLD, GameType.SURVIVAL, Boolean.getBoolean("mako.oracle.hardcore"),
 				Boolean.getBoolean("mako.oracle.hardcore") ? Difficulty.HARD : Difficulty.NORMAL, true,
 				new GameRules(FeatureFlags.VANILLA_SET), WorldDataConfiguration.DEFAULT);
@@ -1378,6 +1487,32 @@ public final class Oracle {
 	private static final EquipmentSlot[] ARMOR_SLOTS = {
 			EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD};
 
+	/** Puts entity ids into a packet body: {player}, or {tag} for the entity carrying it. */
+	private static String withIds(Minecraft mc, String hex) {
+		StringBuilder out = new StringBuilder();
+		int from = 0;
+		for (int open = hex.indexOf('{'); open >= 0; open = hex.indexOf('{', from)) {
+			int close = hex.indexOf('}', open);
+			String name = hex.substring(open + 1, close);
+			int id = mc.player.getId();
+			if (!name.equals("player")) {
+				for (var entity : mc.getSingleplayerServer().overworld().getAllEntities()) {
+					if (entity.getTags().contains(name)) {
+						id = entity.getId();
+					}
+				}
+			}
+			FriendlyByteBuf bytes = new FriendlyByteBuf(Unpooled.buffer());
+			bytes.writeVarInt(id);
+			out.append(hex, from, open);
+			while (bytes.isReadable()) {
+				out.append(String.format("%02x", bytes.readByte()));
+			}
+			from = close + 1;
+		}
+		return out.append(hex.substring(from)).toString();
+	}
+
 	private static RegistryFriendlyByteBuf body(Minecraft mc, String hex) {
 		return new RegistryFriendlyByteBuf(Unpooled.wrappedBuffer(java.util.HexFormat.of().parseHex(hex)),
 				mc.level.registryAccess());
@@ -1394,6 +1529,18 @@ public final class Oracle {
 			}
 			for (String hex : event.clientWaypoint) {
 				ClientboundTrackedWaypointPacket.STREAM_CODEC.decode(body(mc, hex)).handle(mc.getConnection());
+			}
+			for (String hex : event.clientCrack) {
+				ClientboundBlockDestructionPacket.STREAM_CODEC.decode(body(mc, hex)).handle(mc.getConnection());
+			}
+			for (String hex : event.clientParticles) {
+				ClientboundLevelParticlesPacket.STREAM_CODEC.decode(body(mc, withIds(mc, hex))).handle(mc.getConnection());
+			}
+			for (String hex : event.clientAttributes) {
+				// Over the server's connection, so that the client treats an error in it as it would online.
+				ClientboundUpdateAttributesPacket sent = ClientboundUpdateAttributesPacket.STREAM_CODEC
+						.decode(body(mc, withIds(mc, hex)));
+				server.execute(() -> serverPlayer(mc).connection.send(sent));
 			}
 			for (String hex : event.clientExperience) {
 				ClientboundSetExperiencePacket.STREAM_CODEC.decode(body(mc, hex)).handle(mc.getConnection());
@@ -1415,6 +1562,17 @@ public final class Oracle {
 					var type = (net.minecraft.core.particles.SimpleParticleType) BuiltInRegistries.PARTICLE_TYPE.getValue(Identifier.parse(spec.type));
 					server.overworld().sendParticles(type, spec.force, spec.always, spec.pos[0], spec.pos[1], spec.pos[2],
 							spec.count, spec.spread[0], spec.spread[1], spec.spread[2], spec.speed);
+				});
+			}
+			if (!event.entityData.isEmpty()) {
+				server.execute(() -> {
+					for (Scenario.EntityDataSpec spec : event.entityData) {
+						try {
+							EntityDataSetter.apply(server, spec);
+						} catch (RuntimeException e) {
+							log("entity data " + spec.tag + ": " + e);
+						}
+					}
 				});
 			}
 			if (event.entityEvent != null) {
@@ -1693,6 +1851,25 @@ public final class Oracle {
 					menu.broadcastChanges();
 				});
 			}
+			if (event.send != null) {
+				Scenario.Send send = event.send;
+				server.execute(() -> sendStacks(serverPlayer(mc), send));
+			}
+			if (event.mobUse != null) {
+				Scenario.Swing use = event.mobUse;
+				server.execute(() -> {
+					for (var entity : server.overworld().getAllEntities()) {
+						if (!(entity instanceof net.minecraft.world.entity.LivingEntity mob) || !entity.getTags().contains(use.tag)) {
+							continue;
+						}
+						if (use.hand.equals("stop")) {
+							mob.stopUsingItem();
+						} else {
+							mob.startUsingItem(use.hand.equals("off") ? net.minecraft.world.InteractionHand.OFF_HAND : net.minecraft.world.InteractionHand.MAIN_HAND);
+						}
+					}
+				});
+			}
 			if (event.serverClose) {
 				server.execute(() -> serverPlayer(mc).closeContainer());
 			}
@@ -1700,6 +1877,9 @@ public final class Oracle {
 				Scenario.Cooldown cooldown = event.cooldown;
 				server.execute(() -> serverPlayer(mc).getCooldowns()
 						.addCooldown(new ItemStack(item(cooldown.item)), cooldown.ticks));
+			}
+			if (!event.loadOptions.isEmpty()) {
+				loadOptions(mc, event.loadOptions);
 			}
 			if (event.command != null) {
 				String command = event.command;
@@ -1762,6 +1942,31 @@ public final class Oracle {
 				Identifier.parse(name)));
 	}
 
+	private static void sendStacks(ServerPlayer player, Scenario.Send send) {
+		AbstractContainerMenu menu = send.container ? player.containerMenu : player.inventoryMenu;
+		RegistryAccess access = player.level().registryAccess();
+		if (send.kind.equals("content")) {
+			List<ItemStack> all = new ArrayList<>();
+			menu.getItems().forEach(s -> all.add(s.copy()));
+			for (Scenario.Stack spec : send.items) {
+				all.set(spec.slot, stack(spec, access));
+			}
+			player.connection.send(new net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket(
+					menu.containerId, menu.incrementStateId(), all, menu.getCarried().copy()));
+			return;
+		}
+		for (Scenario.Stack spec : send.items) {
+			ItemStack stack = stack(spec, access);
+			player.connection.send(switch (send.kind) {
+				case "slot" -> new net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket(
+						menu.containerId, menu.incrementStateId(), spec.slot, stack);
+				case "inventory" -> new net.minecraft.network.protocol.game.ClientboundSetPlayerInventoryPacket(spec.slot, stack);
+				case "cursor" -> new net.minecraft.network.protocol.game.ClientboundSetCursorItemPacket(stack);
+				default -> throw new IllegalStateException("unknown send kind " + send.kind);
+			});
+		}
+	}
+
 	private static ItemStack stack(Scenario.Stack spec, RegistryAccess registryAccess) {
 		ItemStack stack = new ItemStack(item(spec.item), spec.count);
 		for (Scenario.Ench ench : spec.ench) {
@@ -1769,6 +1974,9 @@ public final class Oracle {
 					.lookupOrThrow(Registries.ENCHANTMENT)
 					.getOrThrow(ResourceKey.create(Registries.ENCHANTMENT, Identifier.parse(ench.id)));
 			stack.enchant(holder, ench.level);
+		}
+		if (spec.maxStack != null) {
+			stack.set(DataComponents.MAX_STACK_SIZE, spec.maxStack);
 		}
 		if (spec.damage != null) {
 			stack.setDamageValue(spec.damage);
@@ -2061,7 +2269,7 @@ public final class Oracle {
 	}
 
 	/** A key press as the window reports it (the handler's method is private). */
-	private static void pressKey(Minecraft mc, int key) {
+	static void pressKey(Minecraft mc, int key) {
 		try {
 			for (java.lang.reflect.Method method : mc.keyboardHandler.getClass().getDeclaredMethods()) {
 				Class<?>[] types = method.getParameterTypes();
@@ -2075,6 +2283,12 @@ public final class Oracle {
 			throw new IllegalStateException("no key handler found");
 		} catch (ReflectiveOperationException e) {
 			throw new IllegalStateException("cannot press a key", e);
+		}
+	}
+
+	private static void click(KeyMapping key, int times) {
+		for (int i = 0; i < times; i++) {
+			KeyMapping.click(key.getDefaultKey());
 		}
 	}
 
@@ -2093,11 +2307,11 @@ public final class Oracle {
 		o.keyPlayerList.setDown(input.tab);
 		if (input.chat && mc.screen == null) {
 			KeyMapping.click(o.keyChat.getDefaultKey());
-		} else if (!input.chat && mc.screen instanceof ChatScreen) {
+		} else if (!input.chat && !scenario.keepChat && mc.screen instanceof ChatScreen) {
 			mc.setScreen(null);
 		}
-		if (input.useClick) {
-			KeyMapping.click(o.keyUse.getDefaultKey());
+		if (!input.early) {
+			click(o.keyUse, input.useClicks);
 		}
 		for (int i = 0; input.scroll != null && i < input.scroll.length; i++) {
 			scroll(mc, input.scroll[i]);
@@ -2126,8 +2340,8 @@ public final class Oracle {
 		if (input.swap) {
 			KeyMapping.click(o.keySwapOffhand.getDefaultKey());
 		}
-		if (input.click) {
-			KeyMapping.click(o.keyAttack.getDefaultKey());
+		if (!input.early) {
+			click(o.keyAttack, input.attackClicks);
 		}
 		if (input.pick) {
 			KeyMapping.click(o.keyPickItem.getDefaultKey());
@@ -2591,6 +2805,13 @@ public final class Oracle {
 		packets.add(p);
 	}
 
+	/** A packet that changes the own player or its blocks. */
+	public void receivedPlay(String name, Packet<?> packet) {
+		if (scenario != null && scenario.playPackets) {
+			receivedEntity(name, packet);
+		}
+	}
+
 	/** An entity move, teleport or head packet the client handled, in order with the ticks. */
 	public void receivedEntity(String name, Packet<?> packet) {
 		Minecraft mc = Minecraft.getInstance();
@@ -2838,6 +3059,18 @@ public final class Oracle {
 			e.put("amplifier", effect.getAmplifier());
 			e.put("duration", effect.getDuration());
 			out.add(e);
+		}
+		return out;
+	}
+
+	private static Map<String, Object> attributeValues(LocalPlayer p, List<String> names) {
+		Map<String, Object> out = new LinkedHashMap<>();
+		for (String name : names) {
+			AttributeInstance instance = p.getAttribute(BuiltInRegistries.ATTRIBUTE.getOrThrow(
+					ResourceKey.create(Registries.ATTRIBUTE, Identifier.parse(name))));
+			if (instance != null) {
+				out.put(name, bits(instance.getValue()));
+			}
 		}
 		return out;
 	}
@@ -3450,6 +3683,7 @@ public final class Oracle {
 		writeExtra("sound-devices.json", scenario.dumpSoundDevices ? soundDevices() : null);
 		writeExtra("particle-types.json", scenario.dumpParticleTypes ? Capture.particleTypes() : null);
 		writeExtra("data-serializer-users.json", scenario.dumpDataSerializers ? Capture.dataSerializerUsers() : null);
+		writeExtra("command-names.json", scenario.chatLine ? ChatLineRecorder.names() : null);
 		writeExtra("eye-heights.json", scenario.dumpEyes ? Capture.eyeHeights() : null);
 		writeExtra("registry-biomes.json", scenario.dumpBiomes ? Capture.biomeRegistry() : null);
 		writeExtra("net-fixtures.json", scenario.netFixtures ? Capture.netFixtures() : null);
@@ -3464,6 +3698,14 @@ public final class Oracle {
 		writeItems();
 	}
 
+	private static List<String> optionLines(Minecraft mc) {
+		try {
+			return Files.readAllLines(new File(mc.gameDirectory, "options.txt").toPath(), StandardCharsets.UTF_8);
+		} catch (IOException e) {
+			throw new IllegalStateException("cannot read options.txt", e);
+		}
+	}
+
 	/** The devices the Device button offers, and the line options.txt gets for each. */
 	private static List<Map<String, Object>> soundDevices() {
 		Minecraft mc = Minecraft.getInstance();
@@ -3476,15 +3718,10 @@ public final class Oracle {
 			mc.options.save();
 			Map<String, Object> entry = new LinkedHashMap<>();
 			entry.put("device", device);
-			try {
-				for (String line : Files.readAllLines(new File(mc.gameDirectory, "options.txt").toPath(),
-						StandardCharsets.UTF_8)) {
-					if (line.startsWith("soundDevice")) {
-						entry.put("line", line);
-					}
+			for (String line : optionLines(mc)) {
+				if (line.startsWith("soundDevice")) {
+					entry.put("line", line);
 				}
-			} catch (IOException e) {
-				throw new IllegalStateException("cannot read options.txt", e);
 			}
 			out.add(entry);
 		}
@@ -4083,7 +4320,7 @@ public final class Oracle {
 				applyData(menu, window.kind, window.data);
 			}
 			return menu;
-		}, Component.literal(window.title)));
+		}, window.title == null ? Component.literal("Container") : FakePlayer.parseText(window.title.toString())));
 	}
 
 	/**

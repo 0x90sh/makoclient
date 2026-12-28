@@ -1,0 +1,2090 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "void_teleports",
+  "stage": "play",
+  "track": true,
+  "end": 4000,
+  "end_ticks": 480,
+  "no_chunk": true,
+  "y": 400.0,
+  "script": [
+   {
+    "at": 300,
+    "kind": "ping",
+    "id": 1
+   },
+   {
+    "at": 500,
+    "kind": "teleport",
+    "id": 2,
+    "pos": [
+     0.5,
+     400.0,
+     0.5
+    ]
+   },
+   {
+    "at": 501,
+    "kind": "ping",
+    "id": 2
+   },
+   {
+    "at": 1000,
+    "kind": "teleport",
+    "id": 3,
+    "pos": [
+     0.5,
+     9.0,
+     0.5
+    ]
+   },
+   {
+    "at": 1001,
+    "kind": "ping",
+    "id": 3
+   },
+   {
+    "at": 1500,
+    "kind": "teleport",
+    "id": 4,
+    "pos": [
+     0.5,
+     9.0,
+     0.5
+    ]
+   },
+   {
+    "at": 2000,
+    "kind": "ping",
+    "id": 4
+   }
+  ],
+  "keep_alive_every": 1
+ },
+ {
+  "name": "no_event_teleports",
+  "stage": "play",
+  "track": true,
+  "end": 6000,
+  "end_ticks": 520,
+  "no_chunk": true,
+  "no_wait_event": true,
+  "y": 100.0,
+  "keep_alive_every": 1,
+  "script": [
+   {
+    "at": 300,
+    "kind": "ping",
+    "id": 1
+   },
+   {
+    "at": 500,
+    "kind": "teleport",
+    "id": 2,
+    "pos": [
+     0.5,
+     100.0,
+     0.5
+    ]
+   },
+   {
+    "at": 501,
+    "kind": "ping",
+    "id": 2
+   },
+   {
+    "at": 1000,
+    "kind": "teleport",
+    "id": 3,
+    "pos": [
+     0.5,
+     9.0,
+     0.5
+    ]
+   },
+   {
+    "at": 1001,
+    "kind": "ping",
+    "id": 3
+   },
+   {
+    "at": 4000,
+    "kind": "teleport",
+    "id": 4,
+    "pos": [
+     0.5,
+     9.0,
+     0.5
+    ]
+   }
+  ]
+ },
+ {
+  "name": "falling",
+  "stage": "play",
+  "track": true,
+  "end": 5000,
+  "end_ticks": 500,
+  "y": 200.0,
+  "script": [
+   {
+    "at": 1000,
+    "kind": "teleport",
+    "id": 2,
+    "pos": [
+     0.5,
+     200.0,
+     0.5
+    ]
+   },
+   {
+    "at": 1001,
+    "kind": "ping",
+    "id": 1
+   },
+   {
+    "at": 1500,
+    "kind": "teleport",
+    "id": 3,
+    "pos": [
+     8.5,
+     250.0,
+     8.5
+    ]
+   },
+   {
+    "at": 1501,
+    "kind": "teleport",
+    "id": 4,
+    "pos": [
+     8.5,
+     260.0,
+     8.5
+    ]
+   },
+   {
+    "at": 3000,
+    "kind": "teleport",
+    "id": 5,
+    "pos": [
+     0.5,
+     100.0,
+     0.5
+    ],
+    "motion": [
+     0.1,
+     0.5,
+     -0.1
+    ]
+   }
+  ],
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "falling_no_event",
+  "stage": "play",
+  "track": true,
+  "end": 5000,
+  "end_ticks": 500,
+  "y": 200.0,
+  "no_wait_event": true,
+  "script": [
+   {
+    "at": 1000,
+    "kind": "teleport",
+    "id": 2,
+    "pos": [
+     0.5,
+     200.0,
+     0.5
+    ]
+   }
+  ],
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "teleport_flags",
+  "stage": "play",
+  "track": true,
+  "end": 4000,
+  "end_ticks": 480,
+  "script": [
+   {
+    "at": 500,
+    "kind": "teleport",
+    "id": 2,
+    "pos": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "relative": 1
+   },
+   {
+    "at": 1000,
+    "kind": "teleport",
+    "id": 3,
+    "pos": [
+     0.0,
+     2.0,
+     0.0
+    ],
+    "relative": 511,
+    "look": [
+     30,
+     10
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "teleport",
+    "id": 4,
+    "pos": [
+     0.5,
+     8.0,
+     0.5
+    ],
+    "motion": [
+     0.0,
+     0.3,
+     0.0
+    ],
+    "relative": 224
+   },
+   {
+    "at": 2000,
+    "kind": "teleport",
+    "id": 5,
+    "pos": [
+     0.5,
+     8.0,
+     0.5
+    ],
+    "look": [
+     400,
+     120
+    ]
+   },
+   {
+    "at": 2500,
+    "kind": "teleport",
+    "id": 6,
+    "pos": [
+     0.5,
+     4.0,
+     0.5
+    ],
+    "look": [
+     -190,
+     -95
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "speeds",
+  "stage": "play",
+  "track": true,
+  "end": 5000,
+  "end_ticks": 500,
+  "y": 100.0,
+  "script": [
+   {
+    "at": 500,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.0,
+    "walk": 0.0
+   },
+   {
+    "at": 1200,
+    "kind": "abilities",
+    "flags": 2,
+    "fly": 0.0,
+    "walk": 0.0
+   },
+   {
+    "at": 2000,
+    "kind": "abilities",
+    "flags": 6,
+    "fly": 0.0,
+    "walk": 0.0
+   },
+   {
+    "at": 2800,
+    "kind": "abilities",
+    "flags": 4,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 3500,
+    "kind": "abilities",
+    "flags": 7,
+    "fly": 0.05,
+    "walk": 0.1
+   }
+  ],
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "ride_before_spawn",
+  "stage": "play",
+  "track": true,
+  "end": 6000,
+  "end_ticks": 520,
+  "script": [
+   {
+    "at": 500,
+    "kind": "passengers",
+    "vehicle": 50,
+    "riders": [
+     1
+    ]
+   },
+   {
+    "at": 501,
+    "kind": "ping",
+    "id": 1
+   },
+   {
+    "at": 1000,
+    "kind": "spawn",
+    "id": 50,
+    "type": 71,
+    "pos": [
+     0.5,
+     6.0,
+     0.5
+    ]
+   },
+   {
+    "at": 1001,
+    "kind": "ping",
+    "id": 2
+   },
+   {
+    "at": 1500,
+    "kind": "passengers",
+    "vehicle": 50,
+    "riders": [
+     1
+    ]
+   },
+   {
+    "at": 1501,
+    "kind": "ping",
+    "id": 3
+   },
+   {
+    "at": 2200,
+    "kind": "remove",
+    "ids": [
+     50
+    ]
+   },
+   {
+    "at": 2201,
+    "kind": "ping",
+    "id": 4
+   },
+   {
+    "at": 2800,
+    "kind": "spawn",
+    "id": 51,
+    "type": 5,
+    "pos": [
+     2.5,
+     4.0,
+     0.5
+    ]
+   },
+   {
+    "at": 3000,
+    "kind": "passengers",
+    "vehicle": 51,
+    "riders": [
+     1
+    ]
+   },
+   {
+    "at": 3500,
+    "kind": "sync_entity",
+    "id": 51,
+    "pos": [
+     4.5,
+     6.0,
+     0.5
+    ]
+   },
+   {
+    "at": 3800,
+    "kind": "teleport",
+    "id": 9,
+    "pos": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   {
+    "at": 4200,
+    "kind": "passengers",
+    "vehicle": 51,
+    "riders": []
+   },
+   {
+    "at": 4201,
+    "kind": "ping",
+    "id": 5
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "ride_in_limbo",
+  "stage": "play",
+  "track": true,
+  "end": 6000,
+  "end_ticks": 520,
+  "y": 9.0,
+  "script": [
+   {
+    "at": 500,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.0,
+    "walk": 0.0
+   },
+   {
+    "at": 600,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "spawn",
+      "id": 50,
+      "type": 71,
+      "pos": [
+       0.5,
+       9.0,
+       0.5
+      ]
+     },
+     {
+      "kind": "passengers",
+      "vehicle": 50,
+      "riders": [
+       1
+      ]
+     }
+    ]
+   },
+   {
+    "at": 1000,
+    "kind": "teleport",
+    "id": 2,
+    "pos": [
+     0.5,
+     9.0,
+     0.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "teleport",
+    "id": 3,
+    "pos": [
+     0.5,
+     9.0,
+     0.5
+    ]
+   },
+   {
+    "at": 3000,
+    "kind": "passengers",
+    "vehicle": 50,
+    "riders": []
+   },
+   {
+    "at": 3500,
+    "kind": "teleport",
+    "id": 4,
+    "pos": [
+     0.5,
+     9.0,
+     0.5
+    ]
+   }
+  ],
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "own_entity",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 540,
+  "script": [
+   {
+    "at": 500,
+    "kind": "teleport_entity",
+    "id": 1,
+    "pos": [
+     2.5,
+     6.0,
+     0.5
+    ],
+    "look": [
+     45,
+     20
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "sync_entity",
+    "id": 1,
+    "pos": [
+     -2.5,
+     7.0,
+     1.5
+    ],
+    "look": [
+     90,
+     10
+    ],
+    "motion": [
+     0.0,
+     0.2,
+     0.0
+    ]
+   },
+   {
+    "at": 2500,
+    "kind": "move_entity",
+    "id": 1,
+    "by": [
+     4096,
+     8192,
+     0
+    ]
+   },
+   {
+    "at": 3500,
+    "kind": "move_entity",
+    "id": 1,
+    "by": [
+     -4096,
+     4096,
+     0
+    ],
+    "look": [
+     64,
+     16
+    ]
+   },
+   {
+    "at": 4500,
+    "kind": "rotate_entity",
+    "id": 1,
+    "look": [
+     32,
+     8
+    ]
+   },
+   {
+    "at": 5000,
+    "kind": "teleport_entity",
+    "id": 1,
+    "pos": [
+     1.0,
+     1.0,
+     0.0
+    ],
+    "look": [
+     10,
+     5
+    ],
+    "relative": 511
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "bundles",
+  "stage": "play",
+  "track": true,
+  "end": 4000,
+  "end_ticks": 480,
+  "script": [
+   {
+    "at": 500,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "bundle"
+     },
+     {
+      "kind": "teleport",
+      "id": 2,
+      "pos": [
+       2.5,
+       5.0,
+       0.5
+      ]
+     },
+     {
+      "kind": "ping",
+      "id": 1
+     },
+     {
+      "kind": "bundle"
+     }
+    ]
+   },
+   {
+    "at": 1000,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "bundle"
+     },
+     {
+      "kind": "bundle"
+     },
+     {
+      "kind": "ping",
+      "id": 2
+     }
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "bundle"
+   },
+   {
+    "at": 1600,
+    "kind": "ping",
+    "id": 3
+   },
+   {
+    "at": 2500,
+    "kind": "bundle"
+   },
+   {
+    "at": 2600,
+    "kind": "ping",
+    "id": 4
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "reconfigure",
+  "stage": "play",
+  "track": true,
+  "end": 6000,
+  "end_ticks": 520,
+  "script": [
+   {
+    "at": 1500,
+    "kind": "reconfigure",
+    "quiet": 1.0,
+    "config": [
+     {
+      "kind": "ping",
+      "id": 5
+     },
+     {
+      "kind": "keep_alive",
+      "id": 6
+     }
+    ],
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "reconfigure_new_packs",
+  "stage": "play",
+  "track": true,
+  "end": 6000,
+  "end_ticks": 520,
+  "script": [
+   {
+    "at": 1500,
+    "kind": "reconfigure",
+    "known_packs": [],
+    "registries": false,
+    "tags": false,
+    "features": false,
+    "quiet": 3.0,
+    "y": 9.0,
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "respawn_late_teleport",
+  "stage": "play",
+  "track": true,
+  "end": 6000,
+  "end_ticks": 520,
+  "script": [
+   {
+    "at": 1500,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "respawn",
+      "no_position": true
+     },
+     {
+      "kind": "chunk",
+      "floor": true,
+      "chunks": [
+       [
+        -1,
+        -1
+       ],
+       [
+        -1,
+        0
+       ],
+       [
+        -1,
+        1
+       ],
+       [
+        0,
+        -1
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        0,
+        1
+       ],
+       [
+        1,
+        -1
+       ],
+       [
+        1,
+        0
+       ],
+       [
+        1,
+        1
+       ]
+      ]
+     }
+    ]
+   },
+   {
+    "at": 3000,
+    "kind": "teleport",
+    "id": 2,
+    "pos": [
+     2.5,
+     4.0,
+     2.5
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "respawn_no_event",
+  "stage": "play",
+  "track": true,
+  "end": 5000,
+  "end_ticks": 500,
+  "script": [
+   {
+    "at": 1500,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "respawn",
+      "no_wait_event": true
+     },
+     {
+      "kind": "chunk",
+      "floor": true,
+      "chunks": [
+       [
+        -1,
+        -1
+       ],
+       [
+        -1,
+        0
+       ],
+       [
+        -1,
+        1
+       ],
+       [
+        0,
+        -1
+       ],
+       [
+        0,
+        0
+       ],
+       [
+        0,
+        1
+       ],
+       [
+        1,
+        -1
+       ],
+       [
+        1,
+        0
+       ],
+       [
+        1,
+        1
+       ]
+      ]
+     }
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "respawn_no_chunks",
+  "stage": "play",
+  "track": true,
+  "end": 5000,
+  "end_ticks": 500,
+  "script": [
+   {
+    "at": 1500,
+    "kind": "respawn"
+   },
+   {
+    "at": 3000,
+    "kind": "teleport",
+    "id": 2,
+    "pos": [
+     0.5,
+     400.0,
+     0.5
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "join_late_position",
+  "stage": "play",
+  "track": true,
+  "end": 6000,
+  "end_ticks": 520,
+  "no_position": true,
+  "script": [
+   {
+    "at": 3000,
+    "kind": "teleport",
+    "id": 2,
+    "pos": [
+     2.5,
+     4.0,
+     2.5
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "join_never_positioned",
+  "stage": "play",
+  "track": true,
+  "end": 4000,
+  "end_ticks": 480,
+  "no_position": true,
+  "no_chunk": true
+ },
+ {
+  "name": "chunk_batches",
+  "stage": "play",
+  "track": true,
+  "end": 4000,
+  "end_ticks": 480,
+  "script": [
+   {
+    "at": 500,
+    "kind": "chunk_batch_end",
+    "size": 1
+   },
+   {
+    "at": 800,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "chunk_batch_start"
+     },
+     {
+      "kind": "chunk_batch_end",
+      "size": 0
+     }
+    ]
+   },
+   {
+    "at": 1100,
+    "kind": "chunk",
+    "chunks": [
+     [
+      5,
+      5
+     ]
+    ]
+   },
+   {
+    "at": 1400,
+    "kind": "one_chunk",
+    "x": 6,
+    "z": 6
+   },
+   {
+    "at": 1700,
+    "kind": "chunk",
+    "chunks": [
+     [
+      7,
+      0
+     ],
+     [
+      8,
+      0
+     ],
+     [
+      9,
+      0
+     ]
+    ]
+   },
+   {
+    "at": 1800,
+    "kind": "chunk",
+    "chunks": [
+     [
+      7,
+      1
+     ],
+     [
+      8,
+      1
+     ],
+     [
+      9,
+      1
+     ]
+    ]
+   },
+   {
+    "at": 1900,
+    "kind": "chunk",
+    "chunks": [
+     [
+      7,
+      2
+     ],
+     [
+      8,
+      2
+     ],
+     [
+      9,
+      2
+     ]
+    ]
+   },
+   {
+    "at": 2000,
+    "kind": "chunk",
+    "chunks": [
+     [
+      7,
+      3
+     ],
+     [
+      8,
+      3
+     ],
+     [
+      9,
+      3
+     ]
+    ]
+   },
+   {
+    "at": 2100,
+    "kind": "chunk",
+    "chunks": [
+     [
+      7,
+      4
+     ],
+     [
+      8,
+      4
+     ],
+     [
+      9,
+      4
+     ]
+    ]
+   },
+   {
+    "at": 2200,
+    "kind": "chunk",
+    "chunks": [
+     [
+      7,
+      5
+     ],
+     [
+      8,
+      5
+     ],
+     [
+      9,
+      5
+     ]
+    ]
+   },
+   {
+    "at": 2300,
+    "kind": "chunk",
+    "chunks": [
+     [
+      7,
+      6
+     ],
+     [
+      8,
+      6
+     ],
+     [
+      9,
+      6
+     ]
+    ]
+   },
+   {
+    "at": 2400,
+    "kind": "chunk",
+    "chunks": [
+     [
+      7,
+      7
+     ],
+     [
+      8,
+      7
+     ],
+     [
+      9,
+      7
+     ]
+    ]
+   },
+   {
+    "at": 2500,
+    "kind": "chunk",
+    "chunks": [
+     [
+      7,
+      8
+     ],
+     [
+      8,
+      8
+     ],
+     [
+      9,
+      8
+     ]
+    ]
+   },
+   {
+    "at": 2600,
+    "kind": "chunk",
+    "chunks": [
+     [
+      7,
+      9
+     ],
+     [
+      8,
+      9
+     ],
+     [
+      9,
+      9
+     ]
+    ]
+   },
+   {
+    "at": 2700,
+    "kind": "chunk",
+    "chunks": [
+     [
+      7,
+      10
+     ],
+     [
+      8,
+      10
+     ],
+     [
+      9,
+      10
+     ]
+    ]
+   },
+   {
+    "at": 2800,
+    "kind": "chunk",
+    "chunks": [
+     [
+      7,
+      11
+     ],
+     [
+      8,
+      11
+     ],
+     [
+      9,
+      11
+     ]
+    ]
+   },
+   {
+    "at": 2900,
+    "kind": "chunk",
+    "chunks": [
+     [
+      7,
+      12
+     ],
+     [
+      8,
+      12
+     ],
+     [
+      9,
+      12
+     ]
+    ]
+   },
+   {
+    "at": 3000,
+    "kind": "chunk",
+    "chunks": [
+     [
+      7,
+      13
+     ],
+     [
+      8,
+      13
+     ],
+     [
+      9,
+      13
+     ]
+    ]
+   },
+   {
+    "at": 3100,
+    "kind": "chunk",
+    "chunks": [
+     [
+      7,
+      14
+     ],
+     [
+      8,
+      14
+     ],
+     [
+      9,
+      14
+     ]
+    ]
+   },
+   {
+    "at": 3200,
+    "kind": "chunk",
+    "chunks": [
+     [
+      7,
+      15
+     ],
+     [
+      8,
+      15
+     ],
+     [
+      9,
+      15
+     ]
+    ]
+   },
+   {
+    "at": 3300,
+    "kind": "chunk",
+    "chunks": [
+     [
+      7,
+      16
+     ],
+     [
+      8,
+      16
+     ],
+     [
+      9,
+      16
+     ]
+    ]
+   },
+   {
+    "at": 3400,
+    "kind": "chunk",
+    "chunks": [
+     [
+      7,
+      17
+     ],
+     [
+      8,
+      17
+     ],
+     [
+      9,
+      17
+     ]
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "camera_nobody",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "script": [
+   {
+    "at": 500,
+    "kind": "camera",
+    "id": 99
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "spectator_void",
+  "stage": "play",
+  "track": true,
+  "end": 4000,
+  "end_ticks": 480,
+  "game_mode": 3,
+  "y": 400.0,
+  "script": [
+   {
+    "at": 1000,
+    "kind": "teleport",
+    "id": 2,
+    "pos": [
+     0.5,
+     100.0,
+     0.5
+    ]
+   }
+  ],
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ }
+]

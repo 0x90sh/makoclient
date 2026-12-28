@@ -5,16 +5,16 @@
 //! Every list and string a server sends is capped here, so no packet from a
 //! hostile server can make us reserve memory or hand a screen a huge text.
 
-use std::io::Read;
-
 use super::configuration::whole_body;
 use super::nbt::{Nbt, read_network_nbt, write_network_nbt};
+use super::nbt_order::as_sent;
 use super::play::BlockPos;
 use super::slot::Slot;
+use super::wire::{read_byte_array, read_string, read_var_int};
 use super::{read_count, write_count};
 use crate::codec::{
-    read_bool, read_f32, read_i32, read_i64, read_string, read_var_int, write_bool, write_f32,
-    write_i32, write_i64, write_string, write_var_int,
+    MAX_STRING_CHARS, read_bool, read_f32, read_i32, read_i64, write_bool, write_byte_array,
+    write_f32, write_i32, write_i64, write_string, write_var_int,
 };
 use crate::error::{Error, Result};
 use crate::packet::Packet;
@@ -31,6 +31,8 @@ pub const MAX_REQUIREMENT_GROUPS: usize = 256;
 pub const MAX_SERVER_LINKS: usize = 256;
 const MAX_ID_CHARS: usize = 512;
 pub const MAX_URL_CHARS: usize = 4096;
+const MAX_CLICK_PAYLOAD: usize = 1 << 20;
+const TAG_END: u8 = 0;
 
 /// Where a dialog comes from: a registry entry the server sent in
 /// configuration, or the dialog itself.
@@ -63,14 +65,12 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    pos: BlockPos::from_packed(read_i64(s)?),
-                    front: read_bool(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                pos: BlockPos::from_packed(read_i64(s)?),
+                front: read_bool(s)?,
             })
-        }
+        });
     }
 
     /// Open Book: the written book in `hand` (0 main, 1 off hand).
@@ -87,13 +87,11 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    hand: read_var_int(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                hand: read_var_int(s)?,
             })
-        }
+        });
     }
 
     /// Show Dialog (play): a registry id plus one, or 0 and the dialog as NBT.
@@ -116,17 +114,15 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let raw = read_var_int(s)?;
-                let dialog = match raw {
-                    0 => DialogRef::Inline(read_network_nbt(s)?),
-                    n if n > 0 => DialogRef::Registry(n - 1),
-                    n => return Err(Error::NegativeLength(i64::from(n))),
-                };
-                Ok(Self { dialog })
-            })
-        }
+        slice_body!(|s| {
+            let raw = read_var_int(s)?;
+            let dialog = match raw {
+                0 => DialogRef::Inline(read_network_nbt(s)?),
+                n if n > 0 => DialogRef::Registry(n - 1),
+                n => return Err(Error::NegativeLength(i64::from(n))),
+            };
+            Ok(Self { dialog })
+        });
     }
 
     /// Clear Dialog: close whatever dialog the server opened.
@@ -140,9 +136,7 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |_| Ok(Self))
-        }
+        slice_body!(|_| Ok(Self));
     }
 
     /// One entry of Server Links: a known label id or a custom text component.
@@ -216,9 +210,7 @@ pub mod clientbound {
             self.write(out)
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, Self::read)
-        }
+        slice_body!(Self::read);
     }
 
     /// Select Advancements Tab: the server opens (or clears) a tab.
@@ -238,17 +230,15 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    id: if read_bool(s)? {
-                        Some(read_id(s)?)
-                    } else {
-                        None
-                    },
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                id: if read_bool(s)? {
+                    Some(read_id(s)?)
+                } else {
+                    None
+                },
             })
-        }
+        });
     }
 
     pub const FRAME_TASK: i32 = 0;
@@ -364,101 +354,100 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let reset = read_bool(s)?;
-                let n = capped_count(s, 4, MAX_ADVANCEMENTS)?;
-                let mut added = Vec::with_capacity(n.min(64));
-                for _ in 0..n {
-                    let id = read_id(s)?;
-                    let parent = if read_bool(s)? {
+        slice_body!(|s| {
+            let reset = read_bool(s)?;
+            let n = capped_count(s, 4, MAX_ADVANCEMENTS)?;
+            let mut added = Vec::with_capacity(n.min(64));
+            for _ in 0..n {
+                let id = read_id(s)?;
+                let parent = if read_bool(s)? {
+                    Some(read_id(s)?)
+                } else {
+                    None
+                };
+                let display = if read_bool(s)? {
+                    let title = read_network_nbt(s)?;
+                    let description = read_network_nbt(s)?;
+                    let icon = Slot::read(s)?;
+                    let frame = read_var_int(s)?;
+                    let flags = read_i32(s)?;
+                    let background = if flags & FLAG_BACKGROUND != 0 {
                         Some(read_id(s)?)
                     } else {
                         None
                     };
-                    let display = if read_bool(s)? {
-                        let title = read_network_nbt(s)?;
-                        let description = read_network_nbt(s)?;
-                        let icon = Slot::read(s)?;
-                        let frame = read_var_int(s)?;
-                        let flags = read_i32(s)?;
-                        let background = if flags & FLAG_BACKGROUND != 0 {
-                            Some(read_id(s)?)
-                        } else {
-                            None
-                        };
-                        Some(AdvancementDisplay {
-                            title,
-                            description,
-                            icon,
-                            frame,
-                            flags,
-                            background,
-                            x: read_f32(s)?,
-                            y: read_f32(s)?,
-                        })
+                    Some(AdvancementDisplay {
+                        title,
+                        description,
+                        icon,
+                        frame,
+                        flags,
+                        background,
+                        x: read_f32(s)?,
+                        y: read_f32(s)?,
+                    })
+                } else {
+                    None
+                };
+                let groups = capped_count(s, 1, MAX_REQUIREMENT_GROUPS)?;
+                let mut requirements = Vec::with_capacity(groups.min(16));
+                for _ in 0..groups {
+                    let m = capped_count(s, 1, MAX_CRITERIA)?;
+                    let mut group = Vec::with_capacity(m.min(16));
+                    for _ in 0..m {
+                        group.push(read_id(s)?);
+                    }
+                    requirements.push(group);
+                }
+                added.push(Advancement {
+                    id,
+                    parent,
+                    display,
+                    requirements,
+                    sends_telemetry: read_bool(s)?,
+                });
+            }
+            let n = capped_count(s, 1, MAX_ADVANCEMENTS)?;
+            let mut removed = Vec::with_capacity(n.min(64));
+            for _ in 0..n {
+                removed.push(read_id(s)?);
+            }
+            let n = capped_count(s, 2, MAX_ADVANCEMENTS)?;
+            let mut progress = Vec::with_capacity(n.min(64));
+            for _ in 0..n {
+                let id = read_id(s)?;
+                let m = capped_count(s, 2, MAX_CRITERIA)?;
+                let mut criteria = Vec::with_capacity(m.min(16));
+                for _ in 0..m {
+                    let criterion = read_id(s)?;
+                    let obtained = if read_bool(s)? {
+                        Some(read_i64(s)?)
                     } else {
                         None
                     };
-                    let groups = capped_count(s, 1, MAX_REQUIREMENT_GROUPS)?;
-                    let mut requirements = Vec::with_capacity(groups.min(16));
-                    for _ in 0..groups {
-                        let m = capped_count(s, 1, MAX_CRITERIA)?;
-                        let mut group = Vec::with_capacity(m.min(16));
-                        for _ in 0..m {
-                            group.push(read_id(s)?);
-                        }
-                        requirements.push(group);
-                    }
-                    added.push(Advancement {
-                        id,
-                        parent,
-                        display,
-                        requirements,
-                        sends_telemetry: read_bool(s)?,
+                    criteria.push(CriterionProgress {
+                        criterion,
+                        obtained,
                     });
                 }
-                let n = capped_count(s, 1, MAX_ADVANCEMENTS)?;
-                let mut removed = Vec::with_capacity(n.min(64));
-                for _ in 0..n {
-                    removed.push(read_id(s)?);
-                }
-                let n = capped_count(s, 2, MAX_ADVANCEMENTS)?;
-                let mut progress = Vec::with_capacity(n.min(64));
-                for _ in 0..n {
-                    let id = read_id(s)?;
-                    let m = capped_count(s, 2, MAX_CRITERIA)?;
-                    let mut criteria = Vec::with_capacity(m.min(16));
-                    for _ in 0..m {
-                        let criterion = read_id(s)?;
-                        let obtained = if read_bool(s)? {
-                            Some(read_i64(s)?)
-                        } else {
-                            None
-                        };
-                        criteria.push(CriterionProgress {
-                            criterion,
-                            obtained,
-                        });
-                    }
-                    progress.push(AdvancementProgress { id, criteria });
-                }
-                Ok(Self {
-                    reset,
-                    added,
-                    removed,
-                    progress,
-                    show: read_bool(s)?,
-                })
+                progress.push(AdvancementProgress { id, criteria });
+            }
+            Ok(Self {
+                reset,
+                added,
+                removed,
+                progress,
+                show: read_bool(s)?,
             })
-        }
+        });
     }
 }
 
 pub mod serverbound {
     use super::*;
 
-    /// Update Sign: the four lines the player typed.
+    /// Update Sign: the four lines of the editor. The real client sends more than the 384 characters
+    /// a server reads.
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct UpdateSign {
         pub pos: BlockPos,
@@ -473,22 +462,20 @@ pub mod serverbound {
             write_i64(out, self.pos.to_packed());
             write_bool(out, self.front);
             for line in &self.lines {
-                write_string(out, line, MAX_SIGN_LINE_CHARS)?;
+                write_string(out, line, MAX_STRING_CHARS)?;
             }
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let pos = BlockPos::from_packed(read_i64(s)?);
-                let front = read_bool(s)?;
-                let mut lines: [String; 4] = Default::default();
-                for line in &mut lines {
-                    *line = read_string(s, MAX_SIGN_LINE_CHARS)?;
-                }
-                Ok(Self { pos, front, lines })
-            })
-        }
+        slice_body!(|s| {
+            let pos = BlockPos::from_packed(read_i64(s)?);
+            let front = read_bool(s)?;
+            let mut lines: [String; 4] = Default::default();
+            for line in &mut lines {
+                *line = read_string(s, MAX_SIGN_LINE_CHARS)?;
+            }
+            Ok(Self { pos, front, lines })
+        });
     }
 
     /// Edit Book: the pages and, when signing, the title.
@@ -516,32 +503,32 @@ pub mod serverbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let slot = read_var_int(s)?;
-                let n = read_count(s, 1)?;
-                if n > MAX_BOOK_PAGES {
-                    return Err(Error::TooManyEntries {
-                        len: n,
-                        max: MAX_BOOK_PAGES,
-                    });
-                }
-                let mut pages = Vec::with_capacity(n);
-                for _ in 0..n {
-                    pages.push(read_string(s, MAX_BOOK_PAGE_CHARS)?);
-                }
-                let title = if read_bool(s)? {
-                    Some(read_string(s, MAX_BOOK_TITLE_CHARS)?)
-                } else {
-                    None
-                };
-                Ok(Self { slot, pages, title })
-            })
-        }
+        slice_body!(|s| {
+            let slot = read_var_int(s)?;
+            let n = read_count(s, 1)?;
+            if n > MAX_BOOK_PAGES {
+                return Err(Error::TooManyEntries {
+                    len: n,
+                    max: MAX_BOOK_PAGES,
+                });
+            }
+            let mut pages = Vec::with_capacity(n);
+            for _ in 0..n {
+                pages.push(read_string(s, MAX_BOOK_PAGE_CHARS)?);
+            }
+            let title = if read_bool(s)? {
+                Some(read_string(s, MAX_BOOK_TITLE_CHARS)?)
+            } else {
+                None
+            };
+            Ok(Self { slot, pages, title })
+        });
     }
 
     /// Custom Click Action: a dialog button with the `custom` action. The
-    /// same layout is sent in play (0x41) and in configuration (0x08).
+    /// same layout is sent in play (0x41) and in configuration (0x08). The payload has its
+    /// length in front; none is a single end tag (`click_*` in `scenarios/1.21.11-network`). Its
+    /// fields go out in the order of [`as_sent`].
     #[derive(Debug, Clone, PartialEq)]
     pub struct CustomClickAction {
         pub id: String,
@@ -553,19 +540,20 @@ pub mod serverbound {
     impl CustomClickAction {
         pub fn write(&self, out: &mut Vec<u8>) -> Result<()> {
             write_string(out, &self.id, MAX_ID_CHARS)?;
-            write_bool(out, self.payload.is_some());
-            if let Some(tag) = &self.payload {
-                write_network_nbt(out, tag)?;
+            let mut payload = Vec::new();
+            match &self.payload {
+                Some(tag) => write_network_nbt(&mut payload, &as_sent(tag))?,
+                None => payload.push(TAG_END),
             }
-            Ok(())
+            write_byte_array(out, &payload, MAX_CLICK_PAYLOAD)
         }
 
         pub fn read(s: &mut &[u8]) -> Result<Self> {
             let id = read_id(s)?;
-            let payload = if read_bool(s)? {
-                Some(read_network_nbt(s)?)
-            } else {
-                None
+            let payload = read_byte_array(s, MAX_CLICK_PAYLOAD)?;
+            let payload = match payload.as_slice() {
+                [TAG_END] => None,
+                mut tag => Some(whole_body(&mut tag, read_network_nbt)?),
             };
             Ok(Self { id, payload })
         }
@@ -578,9 +566,7 @@ pub mod serverbound {
             self.write(out)
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, Self::read)
-        }
+        slice_body!(Self::read);
     }
 
     /// Seen Advancements: the player opened a tab or closed the screen.
@@ -604,13 +590,11 @@ pub mod serverbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| match read_var_int(s)? {
-                0 => Ok(Self::Open(read_id(s)?)),
-                1 => Ok(Self::Close),
-                _ => Err(Error::InvalidNbt("unknown advancement tab action")),
-            })
-        }
+        slice_body!(|s| match read_var_int(s)? {
+            0 => Ok(Self::Open(read_id(s)?)),
+            1 => Ok(Self::Close),
+            _ => Err(Error::InvalidNbt("unknown advancement tab action")),
+        });
     }
 }
 
@@ -706,13 +690,19 @@ mod tests {
             payload: Some(Nbt::Compound(vec![("k".into(), Nbt::Byte(1))])),
         };
         let wire = p.encode().unwrap();
-        assert_eq!(wire[..6], [0x41, 3, b'a', b':', b'b', 1]);
+        assert_eq!(
+            wire,
+            [0x41, 3, b'a', b':', b'b', 7, 10, 1, 0, 1, b'k', 1, 0]
+        );
         assert_eq!(CustomClickAction::decode(&wire).unwrap(), p);
         let none = CustomClickAction {
             id: "a:b".into(),
             payload: None,
         };
-        assert_eq!(none.encode().unwrap(), [0x41, 3, b'a', b':', b'b', 0]);
+        let wire = none.encode().unwrap();
+        assert_eq!(wire, [0x41, 3, b'a', b':', b'b', 1, 0]);
+        assert_eq!(CustomClickAction::decode(&wire).unwrap(), none);
+        assert!(CustomClickAction::decode(&[0x41, 1, b'a', 9, 0]).is_err());
     }
 
     #[test]

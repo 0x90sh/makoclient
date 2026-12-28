@@ -5,7 +5,9 @@
 
 use mako_particles::Rng;
 use mako_physics_v774::InteractionPacket;
-use mako_physics_v774::{Aabb, CollisionWorld, collide_swept};
+use mako_physics_v774::aabb::COLLISION_EPSILON;
+use mako_physics_v774::math::floor_double;
+use mako_physics_v774::{Aabb, CollisionWorld};
 use mako_render::{ParticleBatch, ParticleInstance};
 
 use crate::v774_player::Outgoing;
@@ -24,6 +26,7 @@ const LIFETIME: f64 = 4.0;
 const QUAD_HALF: f32 = 0.1;
 const FACE_AXIS: [usize; 6] = [1, 1, 2, 2, 0, 0];
 const ACTION_START_DESTROY: i32 = 0;
+const ACTION_CANCEL_DESTROY: i32 = 1;
 const ACTION_STOP_DESTROY: i32 = 2;
 
 type Box3 = [[f32; 3]; 2];
@@ -53,7 +56,8 @@ struct Particle {
 /// The blocks the player breaks with the packets of this tick, for the break
 /// particles (the server does not send Level Event 2001 to the breaker). A
 /// block breaks with Stop Destroy, or with Start Destroy alone when no dig
-/// goes on afterwards (a block that breaks on the first tick).
+/// goes on afterwards (a block that breaks on the first tick) and no later packet stopped it (a
+/// key let go in the tick of its click aborts the dig at once).
 pub fn broken_blocks(packets: &[Outgoing], digging: bool) -> Vec<[i32; 3]> {
     broken_blocks_sequenced(packets, digging)
         .into_iter()
@@ -69,13 +73,15 @@ pub fn broken_blocks_sequenced(packets: &[Outgoing], digging: bool) -> Vec<([i32
         let Outgoing::Interact(InteractionPacket::Action(action)) = packet else {
             continue;
         };
-        let stop_follows = matches!(
-            packets.get(index + 1),
-            Some(Outgoing::Interact(InteractionPacket::Action(next)))
-                if next.status == ACTION_STOP_DESTROY && next.location == action.location
-        );
+        let ends_later = || {
+            packets[index + 1..].iter().any(|packet| {
+                matches!(packet, Outgoing::Interact(InteractionPacket::Action(next))
+                    if matches!(next.status, ACTION_CANCEL_DESTROY | ACTION_STOP_DESTROY)
+                        && next.location == action.location)
+            })
+        };
         let breaks = action.status == ACTION_STOP_DESTROY
-            || (action.status == ACTION_START_DESTROY && !digging && !stop_follows);
+            || (action.status == ACTION_START_DESTROY && !digging && !ends_later());
         if breaks {
             broken.push((
                 [action.location.x, action.location.y, action.location.z],
@@ -106,6 +112,56 @@ pub fn tint_of(short_name: &str, mesher_rgb: Option<u32>) -> [f32; 3] {
         }
         _ => [1.0; 3],
     }
+}
+
+/// How far `aabb` gets along `step`: `collide_swept` without stepping up, into a kept buffer.
+/// The shared call makes a new list of boxes each time, here once per particle and tick.
+fn sweep(
+    aabb: &Aabb,
+    step: [f64; 3],
+    world: &impl CollisionWorld,
+    boxes: &mut Vec<Aabb>,
+) -> [f64; 3] {
+    let [mut x, mut y, mut z] = step;
+    let query = aabb.expand_towards(x, y, z);
+    let low =
+        [query.min_x, query.min_y, query.min_z].map(|v| floor_double(v - COLLISION_EPSILON) - 1);
+    let high =
+        [query.max_x, query.max_y, query.max_z].map(|v| floor_double(v + COLLISION_EPSILON) + 1);
+    boxes.clear();
+    for by in low[1]..=high[1] {
+        for bz in low[2]..=high[2] {
+            for bx in low[0]..=high[0] {
+                world.block_boxes(bx, by, bz, boxes);
+            }
+        }
+    }
+    let mut moved = *aabb;
+    if y != 0.0 {
+        for other in boxes.iter() {
+            y = other.collide_y(&moved, y);
+        }
+        moved = moved.offset(0.0, y, 0.0);
+    }
+    let z_first = z.abs() > x.abs();
+    if z_first && z != 0.0 {
+        for other in boxes.iter() {
+            z = other.collide_z(&moved, z);
+        }
+        moved = moved.offset(0.0, 0.0, z);
+    }
+    if x != 0.0 {
+        for other in boxes.iter() {
+            x = other.collide_x(&moved, x);
+        }
+        moved = moved.offset(x, 0.0, 0.0);
+    }
+    if !z_first && z != 0.0 {
+        for other in boxes.iter() {
+            z = other.collide_z(&moved, z);
+        }
+    }
+    [x, y, z]
 }
 
 impl Particle {
@@ -147,33 +203,18 @@ impl Particle {
 
     /// One game tick: age, gravity, collision, drag and friction. `false`
     /// once the particle has lived its time.
-    fn step(&mut self, world: &impl CollisionWorld) -> bool {
+    fn step(&mut self, world: &impl CollisionWorld, boxes: &mut Vec<Aabb>) -> bool {
         self.prev = self.pos;
         if self.age >= self.max_age {
             return false;
         }
         self.age += 1;
         self.vel[1] -= GRAVITY;
-        let moved = collide_swept(
-            &self.bounds(),
-            self.vel[0],
-            self.vel[1],
-            self.vel[2],
-            0.0,
-            false,
-            world,
-        );
-        self.pos = [
-            self.pos[0] + moved.dx,
-            self.pos[1] + moved.dy,
-            self.pos[2] + moved.dz,
-        ];
-        self.on_ground = moved.collided_y && self.vel[1] < 0.0;
-        for (velocity, collided) in
-            self.vel
-                .iter_mut()
-                .zip([moved.collided_x, moved.collided_y, moved.collided_z])
-        {
+        let moved = sweep(&self.bounds(), self.vel, world, boxes);
+        let collided = [0, 1, 2].map(|i| (moved[i] - self.vel[i]).abs() > COLLISION_EPSILON);
+        self.pos = [0, 1, 2].map(|i| self.pos[i] + moved[i]);
+        self.on_ground = collided[1] && self.vel[1] < 0.0;
+        for (velocity, collided) in self.vel.iter_mut().zip(collided) {
             if collided {
                 *velocity = 0.0;
             }
@@ -189,6 +230,7 @@ impl Particle {
 
 pub struct BlockParticles {
     items: Vec<Particle>,
+    boxes: Vec<Aabb>,
     cursor: usize,
     rng: Rng,
 }
@@ -197,13 +239,14 @@ impl BlockParticles {
     pub fn new(seed: u64) -> Self {
         Self {
             items: Vec::new(),
+            boxes: Vec::new(),
             cursor: 0,
             rng: Rng::new(seed),
         }
     }
 
     pub fn clear(&mut self) {
-        self.items.clear();
+        self.items = Vec::new();
         self.cursor = 0;
     }
 
@@ -262,11 +305,18 @@ impl BlockParticles {
     /// Advances every particle one game tick. `light` gives the sky and block
     /// light at a block position.
     pub fn tick(&mut self, world: &impl CollisionWorld, light: impl Fn(i32, i32, i32) -> [u8; 2]) {
+        let boxes = &mut self.boxes;
+        // Neighbouring pieces mostly share a block, so the last answer is kept.
+        let mut lit: Option<([i32; 3], [u8; 2])> = None;
         self.items.retain_mut(|particle| {
-            let alive = particle.step(world);
+            let alive = particle.step(world, boxes);
             if alive {
-                let [x, y, z] = particle.pos.map(|v| v.floor() as i32);
-                particle.light = light(x, y, z);
+                let cell = particle.pos.map(|v| v.floor() as i32);
+                particle.light = match lit {
+                    Some((last, value)) if last == cell => value,
+                    _ => light(cell[0], cell[1], cell[2]),
+                };
+                lit = Some((cell, particle.light));
             }
             alive
         });
@@ -420,6 +470,7 @@ mod tests {
         let instant = [action(0, 2)];
         assert_eq!(broken_blocks(&instant, false), [[2, 64, 0]]);
         assert!(broken_blocks(&instant, true).is_empty());
+        assert!(broken_blocks(&[action(0, 2), action(1, 2)], false).is_empty());
         assert!(broken_blocks(&[action(1, 2)], false).is_empty());
         assert!(broken_blocks(&[], false).is_empty());
     }
@@ -498,10 +549,30 @@ mod tests {
     }
 
     #[test]
+    fn the_kept_buffer_sweep_moves_like_the_shared_collision() {
+        let world = Floor { top: 5 };
+        let mut rng = Rng::new(17);
+        let mut boxes = Vec::new();
+        for _ in 0..500 {
+            let mut p = Particle::new(&mut rng, [0.5, 5.0, 0.5], [0.0; 3], STONE);
+            p.pos[1] += rng.unit() * 0.5;
+            let vel = [rng.signed(), rng.signed(), rng.signed()];
+            let bounds = p.bounds();
+            let shared = mako_physics_v774::collide_swept(
+                &bounds, vel[0], vel[1], vel[2], 0.0, false, &world,
+            );
+            assert_eq!(
+                sweep(&bounds, vel, &world, &mut boxes),
+                [shared.dx, shared.dy, shared.dz]
+            );
+        }
+    }
+
+    #[test]
     fn a_tick_applies_gravity_then_drag() {
         let mut p = Particle::new(&mut Rng::new(1), [0.5, 10.0, 0.5], [0.0; 3], STONE);
         p.vel = [0.1, 0.2, 0.0];
-        assert!(p.step(&Floor { top: 0 }));
+        assert!(p.step(&Floor { top: 0 }, &mut Vec::new()));
         assert!((p.vel[1] - (0.2 - 0.04) * 0.98).abs() < 1e-12);
         assert!((p.vel[0] - 0.1 * 0.98).abs() < 1e-12);
         assert!((p.pos[1] - (10.0 + 0.2 - 0.04)).abs() < 1e-9);
@@ -516,15 +587,16 @@ mod tests {
         let mut p = Particle::new(&mut Rng::new(1), [0.5, 5.3, 0.5], [0.0; 3], STONE);
         p.vel = [0.1, 0.0, 0.0];
         p.max_age = 12;
+        let mut boxes = Vec::new();
         for _ in 0..8 {
-            assert!(p.step(&world));
+            assert!(p.step(&world, &mut boxes));
         }
         assert!(p.on_ground);
         assert!((p.pos[1] - 5.0).abs() < 1e-9, "{}", p.pos[1]);
         let before = p.vel[0];
-        assert!(p.step(&world));
+        assert!(p.step(&world, &mut boxes));
         assert!((p.vel[0] - before * 0.98 * 0.7).abs() < 1e-12);
-        while p.step(&world) {}
+        while p.step(&world, &mut boxes) {}
         assert_eq!(p.age, 12);
     }
 

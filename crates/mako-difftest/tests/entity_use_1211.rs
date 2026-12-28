@@ -301,8 +301,13 @@ impl Target {
         let entity = entities
             .get(self.id)
             .ok_or_else(|| format!("missing stored entity {}", self.id))?;
-        PickTarget::from_entity(&self.name, entity, Some(SCALE_ATTRIBUTE_ID))
-            .ok_or_else(|| format!("no size for {}", self.name).into())
+        PickTarget::from_entity(
+            &self.name,
+            entity,
+            entity.position,
+            Some(SCALE_ATTRIBUTE_ID),
+        )
+        .ok_or_else(|| format!("no size for {}", self.name).into())
     }
 }
 

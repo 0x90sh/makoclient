@@ -318,6 +318,7 @@ fn options_scene(scene: &Scene) -> Option<OptionsMenu> {
         "options-skin" => (Page::Skin, true),
         "options-chat" => (Page::Chat, true),
         "options-language" => (Page::Language, true),
+        "options-found" => (Page::Video, true),
         _ => return None,
     };
     let mut menu = OptionsMenu::new();
@@ -341,6 +342,13 @@ fn options_scene(scene: &Scene) -> Option<OptionsMenu> {
         } else {
             installed
         });
+    }
+    if scene.name == Some("options-found") {
+        let options = GameOptions::default();
+        let found = OptionsMenu::search_entries(&options)
+            .into_iter()
+            .find(|found| found.name == "Particles")?;
+        menu.reveal(found.spot, (427.0, 240.0), &options);
     }
     if let Some(scroll) = scene.scroll {
         menu.set_scroll(scroll);
@@ -878,6 +886,15 @@ fn peakstone_scene_catalog() -> Vec<mako_peakstone::mods::ModView> {
             true,
         ),
         peakstone_scene_mod(
+            "zoom-plus",
+            "Zoom Plus",
+            "Peakstone",
+            "Smooth zoom with the scroll wheel.",
+            &["Camera"],
+            (Some("0.9.0"), None),
+            false,
+        ),
+        peakstone_scene_mod(
             "combo-sounds",
             "Combo Sounds",
             "mako_dev",
@@ -894,15 +911,6 @@ fn peakstone_scene_catalog() -> Vec<mako_peakstone::mods::ModView> {
             &["HUD", "PvP", "Utility", "Extra"],
             (Some("1.1.0"), Some("1.0.0")),
             true,
-        ),
-        peakstone_scene_mod(
-            "zoom-plus",
-            "Zoom Plus",
-            "Peakstone",
-            "Smooth zoom with the scroll wheel.",
-            &["Camera"],
-            (Some("0.9.0"), None),
-            false,
         ),
         peakstone_scene_mod(
             "old-radar",
@@ -927,14 +935,13 @@ fn peakstone_scene_catalog() -> Vec<mako_peakstone::mods::ModView> {
 
 fn peakstone_scene_icons() -> Vec<(String, mako_assets::Image)> {
     let size = mako_render::ui::ICON_SIZE;
-    let tint = |base: [u8; 3], top: [u8; 3]| {
+    let tint = |base: [u8; 3], top: [u8; 3], shape: fn(i32, i32, i32) -> bool| {
         let mut rgba = Vec::with_capacity((size * size * 4) as usize);
         for y in 0..size {
             for x in 0..size {
-                let centre = size as i32 / 2;
-                let diamond =
-                    (x as i32 - centre).abs() + (y as i32 - centre).abs() < size as i32 / 4;
-                let colour = if diamond { top } else { base };
+                let half = size as i32 / 2;
+                let drawn = shape(x as i32 - half, y as i32 - half, half);
+                let colour = if drawn { top } else { base };
                 let fade = 255 - (y * 70 / size) as u8;
                 rgba.extend_from_slice(&[
                     (u16::from(colour[0]) * u16::from(fade) / 255) as u8,
@@ -950,18 +957,31 @@ fn peakstone_scene_icons() -> Vec<(String, mako_assets::Image)> {
             rgba,
         }
     };
+    let compass: fn(i32, i32, i32) -> bool = |x, y, half| {
+        let far = x * x + y * y;
+        let ring = far < half * half * 9 / 16 && far > half * half * 3 / 8;
+        ring || (x.abs() + y.abs() / 3 < half / 6)
+    };
+    let bars: fn(i32, i32, i32) -> bool = |x, y, half| {
+        let column = (x + half * 5 / 8).div_euclid(half / 3);
+        let tall = [1, 3, 4, 2].get(column as usize);
+        let gap = (x + half * 5 / 8).rem_euclid(half / 3) < half / 5;
+        tall.is_some_and(|tall| gap && y.abs() < half * tall / 8)
+    };
+    let hourglass: fn(i32, i32, i32) -> bool =
+        |x, y, half| y.abs() < half * 5 / 8 && x.abs() < y.abs() * 3 / 4 + half / 10;
     vec![
         (
             "nether-coords".to_owned(),
-            tint([0x8e, 0x2b, 0x2b], [0xf5, 0xb0, 0x5a]),
+            tint([0x8e, 0x2b, 0x2b], [0xf5, 0xb0, 0x5a], compass),
         ),
         (
             "combo-sounds".to_owned(),
-            tint([0x2b, 0x4e, 0x8e], [0x7d, 0xd3, 0xfc]),
+            tint([0x2b, 0x4e, 0x8e], [0x7d, 0xd3, 0xfc], bars),
         ),
         (
             "potion-timer".to_owned(),
-            tint([0x3b, 0x7a, 0x3b], [0xd9, 0xf2, 0x9a]),
+            tint([0x3b, 0x7a, 0x3b], [0xd9, 0xf2, 0x9a], hourglass),
         ),
     ]
 }
@@ -1098,9 +1118,10 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
     };
     let page = match name {
         "mods-hud" | "inventory-hud" | "mods-glass" => None,
-        "peakstone-catalog" => Some(ModPage::Peakstone),
+        "peakstone-catalog" | "peakstone-empty" | "peakstone-loading" => Some(ModPage::Peakstone),
         "mods-hub" | "mods-menu" | "mods-menu-icons" | "mods-mixed" | "mods-hover"
-        | "mods-server" | "mods-sakura" | "mods-sidebar" | "mods-profiles" => Some(ModPage::Mods),
+        | "mods-server" | "mods-sakura" | "mods-sidebar" | "mods-slide-0" | "mods-slide-50"
+        | "mods-slide-100" | "mods-search" | "mods-profiles" => Some(ModPage::Mods),
         section if section.starts_with("settings-") => Some(ModPage::Settings),
         later if later.starts_with("mods-menu-icons-") => Some(ModPage::Mods),
         "crosshair-editor" | "crosshair-settings" => Some(ModPage::Mod(
@@ -1342,7 +1363,13 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         if name == "peakstone-catalog" {
             peakstone_scene_menu(&mut menu);
         }
+        if name == "peakstone-empty" {
+            menu.peakstone_view().reach = Some(mako_peakstone::mods::Reach::Fresh);
+        }
         menu.pin_sidebar(name == "mods-sidebar");
+        if let Some(percent) = name.strip_prefix("mods-slide-") {
+            menu.hold_sidebar(percent.parse().unwrap_or(0.0) / 100.0);
+        }
         menu.set_crosshair_editor(name == "crosshair-editor");
         if help {
             menu.show_help_now();
@@ -1350,8 +1377,11 @@ fn mods_scene(scene: &Scene) -> Option<(Mods, Option<ModMenu>)> {
         if let Some(section) = name.strip_prefix("settings-") {
             menu.show_section(section);
         }
+        if name == "mods-search" {
+            menu.set_search_query("sh");
+        }
         if name == "settings-search" {
-            menu.set_settings_query("shadow");
+            menu.set_search_query("shadow");
         }
         if name.starts_with("import") {
             menu.show_section("Import");
@@ -3277,7 +3307,7 @@ fn objects_scene(renderer: &mut Renderer, icons: &ItemIcons, name: &str, texture
                 Vec3::new(x + 5.0, y - 1.9, z + 5.0),
             );
             pig.body_yaw = 150.0;
-            pig.light = day;
+            pig.light = day.into();
             mesh.mob(&pig);
             mesh.leash(
                 knot + Vec3::Y * 0.4,
@@ -3383,7 +3413,7 @@ fn objects_scene(renderer: &mut Renderer, icons: &ItemIcons, name: &str, texture
                 let at = Vec3::new(x - 2.5 + i as f32 * 2.5, lift, z + 5.0);
                 let mut mob = MobInstance::new(kind, MobLook::default(), at);
                 mob.body_yaw = 170.0;
-                mob.light = light;
+                mob.light = light.into();
                 mesh.mob(&mob);
                 let (w, h) = if kind == MobKind::Pig {
                     (0.9, 0.9)
@@ -3428,7 +3458,7 @@ fn mobs_scene(renderer: &mut Renderer, icons: &ItemIcons, name: &str) {
         let dx = (i as f32 - (count - 1.0) / 2.0) * spacing;
         let mut instance = MobInstance::new(kind, look, Vec3::new(x + dx, y, z + distance));
         instance.body_yaw = 160.0 + (i % 3) as f32 * 20.0;
-        instance.light = light;
+        instance.light = light.into();
         instance.age = 10.0;
         if kind == MobKind::Wolf {
             instance.shake = 0.3;
@@ -4118,7 +4148,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         info.position = Some((player.x, player.y, player.z));
         info.yaw = player.yaw;
         info.pitch = player.pitch;
-        info.chunks = world.columns().count();
+        info.chunks = world.column_count();
         info.entities = world.entities.len();
         info.server = Some("127.0.0.1:25570".into());
         info.debug = crate::debug_screen::DebugInfo::sample(crate::debug_screen::DebugSample {
@@ -4397,12 +4427,14 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     }
     if tiles_scene {
         let mut view = crate::tile_view::TileView::load(&atlas, &renderer);
+        view.build_at_once();
         view.sync(
             &world,
             &mut renderer,
             0.5,
             (camera.position.to_array(), glam::IVec3::ZERO),
-            font.unicode().map(|u| &**u),
+            font.unicode(),
+            None,
         );
         let reader = camera.position.to_array();
         let start = std::time::Instant::now();
@@ -4417,7 +4449,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
             reader,
             textured,
             |owner| skins.skull(owner),
-            |_| [1.0; 3],
+            |_| [1.0; 3].into(),
         );
         if head_scene {
             head_scene_entities(&mut renderer, &icons, textured);
@@ -4524,6 +4556,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
                 | "title-import"
                 | "title-safe-mode"
                 | "title-software-renderer"
+                | "title-versions"
         )
     ) || (scene.name == Some("title-panorama") && !panorama_ready)
     {
@@ -4840,6 +4873,7 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         | "title-import"
         | "title-safe-mode"
         | "title-software-renderer"
+        | "title-versions"
         | "servers"
         | "servers-drag"
         | "servers-hover"
@@ -4867,6 +4901,28 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
         title.set_button_style(mako_mods::ButtonStyle::Vanilla);
         if name == "title-modern" {
             title.set_button_style(mako_mods::ButtonStyle::Modern);
+        }
+        if name == "title-versions" {
+            let size = (width as f32 / scale, height as f32 / scale);
+            title.set_accounts_available(true);
+            title.set_face(None, SkinModel::Classic);
+            title.set_versions(
+                mako_protocol::ProtocolVersion::ALL
+                    .into_iter()
+                    .map(|version| crate::version_chip::Choice {
+                        version,
+                        installed: true,
+                    })
+                    .collect(),
+            );
+            for label in ["Version: 1.8.9", "1.21.11"] {
+                if let Some((x, y)) = title.button_center(size, label) {
+                    title.set_cursor(x, y);
+                    if label != "1.21.11" {
+                        title.click(size, &lang);
+                    }
+                }
+            }
         }
         if name == "title-import" {
             title.set_import_offer(Some(

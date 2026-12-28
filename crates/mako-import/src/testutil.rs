@@ -16,14 +16,30 @@ impl TempDir {
         Self(path)
     }
 
+    /// The place of a file named the way Windows and Linux lay them out. A Mac keeps the same
+    /// folders in its own spot, and the game folder there has no dot.
+    pub fn path(&self, relative: &str) -> PathBuf {
+        if cfg!(target_os = "macos") {
+            let base = self.0.join("Library/Application Support");
+            if let Some(rest) = relative.strip_prefix(".minecraft") {
+                return base.join(format!("minecraft{rest}"));
+            }
+            if [".dawn", ".badlion", "Badlion Client"]
+                .iter()
+                .any(|folder| relative.starts_with(folder))
+            {
+                return base.join(relative);
+            }
+        }
+        self.0.join(relative)
+    }
+
     pub fn write(&self, relative: &str, content: &str) {
-        let path = self.0.join(relative);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, content).unwrap();
+        self.write_bytes(relative, content.as_bytes());
     }
 
     pub fn write_bytes(&self, relative: &str, content: &[u8]) {
-        let path = self.0.join(relative);
+        let path = self.path(relative);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, content).unwrap();
     }
@@ -31,7 +47,7 @@ impl TempDir {
     pub fn set_modified(&self, relative: &str, time: std::time::SystemTime) {
         let file = std::fs::OpenOptions::new()
             .write(true)
-            .open(self.0.join(relative))
+            .open(self.path(relative))
             .unwrap();
         file.set_modified(time).unwrap();
     }

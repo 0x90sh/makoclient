@@ -1,5 +1,5 @@
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, Default)]
 pub struct Env {
@@ -29,16 +29,24 @@ impl Env {
         }
     }
 
-    pub(crate) fn config_base(&self) -> Option<&Path> {
+    pub(crate) fn config_base(&self) -> Option<PathBuf> {
         if cfg!(windows) {
-            self.appdata.as_deref()
+            self.appdata.clone()
+        } else if cfg!(target_os = "macos") {
+            let home = self.home.as_ref()?;
+            Some(home.join("Library/Application Support"))
         } else {
-            self.home.as_deref()
+            self.home.clone()
         }
     }
 
     pub(crate) fn standard_minecraft(&self) -> Option<PathBuf> {
-        self.config_base().map(|base| base.join(".minecraft"))
+        let folder = if cfg!(target_os = "macos") {
+            "minecraft"
+        } else {
+            ".minecraft"
+        };
+        self.config_base().map(|base| base.join(folder))
     }
 
     pub(crate) fn vanilla_minecraft(&self) -> Option<PathBuf> {

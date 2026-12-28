@@ -258,7 +258,8 @@ export component LauncherShell inherits Rectangle {
         }
 
         Brand {
-            x: root.inline;
+            // Clear of the traffic lights.
+            x: Theme.native-title-bar ? max(root.inline, 84px) : root.inline;
             height: parent.height;
             clicked => { root.page = Page.play; }
         }
@@ -310,7 +311,7 @@ export component LauncherShell inherits Rectangle {
         // 0.25rem margin and 1rem gap.
         side := HorizontalLayout {
             visible: !root.bare;
-            x: root.width - 138px - 0.25 * Theme.rem - Theme.rem - self.preferred-width;
+            x: root.width - (Theme.native-title-bar ? 0px : 138px) - 0.25 * Theme.rem - Theme.rem - self.preferred-width;
             y: (title-bar.height - 2.5 * Theme.rem) / 2;
             width: self.preferred-width;
             height: 2.5 * Theme.rem;
@@ -337,7 +338,7 @@ export component LauncherShell inherits Rectangle {
             }
         }
 
-        HorizontalLayout {
+        if !Theme.native-title-bar: HorizontalLayout {
             x: root.width - self.preferred-width;
             y: 0;
             height: 32px;

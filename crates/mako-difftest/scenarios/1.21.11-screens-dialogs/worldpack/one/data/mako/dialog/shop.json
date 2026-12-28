@@ -1,0 +1,14 @@
+{
+ "type": "minecraft:confirmation",
+ "title": "Open the shop?",
+ "yes": {
+  "label": "Yes",
+  "action": {
+   "type": "minecraft:show_dialog",
+   "dialog": "mako:rules"
+  }
+ },
+ "no": {
+  "label": "No"
+ }
+}

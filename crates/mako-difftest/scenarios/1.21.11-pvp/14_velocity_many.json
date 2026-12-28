@@ -1,0 +1,36 @@
+{
+ "name": "velocity_many",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 4.5, "yaw": 0.0, "pitch": 0.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["summon minecraft:zombie 0.5 4 2.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Health:20f,attributes:[{id:\"minecraft:max_health\",base:1000}],Tags:[\"t\"]}"]},
+  {"tick": 12, "server_motion": [0.4, 0.36, 0.4]},
+  {"tick": 12, "server_motion": [-0.4, 0.36, 0.1]},
+  {"tick": 12, "server_motion": [0.1, 0.1, -0.5]},
+  {"tick": 34, "server_motion": [0.0, 0.4, -0.6]},
+  {"tick": 35, "server_motion": [0.0, 0.4, -0.6]},
+  {"tick": 44, "server_motion": [0.0005, 0.0001, 0.0005]},
+  {"tick": 56, "server_motion": [0.3, 0.42, 0.0]},
+  {"tick": 70, "server_motion": [0.4, 0.0, 0.0]},
+  {"tick": 90, "commands": ["damage @p 1 minecraft:mob_attack by @e[tag=t,limit=1]", "damage @p 2 minecraft:mob_attack by @e[tag=t,limit=1]", "damage @p 5 minecraft:mob_attack by @e[tag=t,limit=1]"]},
+  {"tick": 95, "commands": ["damage @p 8 minecraft:mob_attack by @e[tag=t,limit=1]"]}
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 10, "keys": ""},
+  {"ticks": 20, "keys": "W"},
+  {"ticks": 20, "keys": "WR"},
+  {"ticks": 12, "keys": "WRJ"},
+  {"ticks": 20, "keys": "N"},
+  {"ticks": 20, "keys": ""}
+ ]
+}

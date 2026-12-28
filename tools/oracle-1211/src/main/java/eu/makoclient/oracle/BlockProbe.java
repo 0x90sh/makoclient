@@ -53,6 +53,7 @@ final class BlockProbe {
 		Map<String, Object> offsets = new LinkedHashMap<>();
 		Map<String, Object> variants = new LinkedHashMap<>();
 		List<String> holding = new ArrayList<>();
+		List<String> suffocating = new ArrayList<>();
 		ItemStack held = mc.player.getMainHandItem().copy();
 		for (BlockState state : Block.BLOCK_STATE_REGISTRY) {
 			BlockPos zero = BlockPos.ZERO;
@@ -73,6 +74,9 @@ final class BlockProbe {
 					}
 					bit++;
 				}
+			}
+			if (state.isSuffocating(EmptyBlockGetter.INSTANCE, zero)) {
+				suffocating.add(state.toString());
 			}
 			String name = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
 			states.add(Block.getId(state) + " " + shape + " " + sturdy + " " + (state.hasOffsetFunction() ? 1 : 0)
@@ -119,6 +123,7 @@ final class BlockProbe {
 		out.put("offsets", offsets);
 		out.put("variants", variants);
 		out.put("holding", holding);
+		out.put("suffocating", suffocating);
 		return out;
 	}
 

@@ -1,0 +1,159 @@
+{
+ "name": "sd_dust",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": -15.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    8
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    7
+   ],
+   "to": [
+    6,
+    14,
+    7
+   ],
+   "state": "minecraft:gray_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "particle minecraft:falling_dust{block_state:\"minecraft:stone\"} 3.70 8.40 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:oak_planks\"} 2.98 8.40 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:oak_log\"} 2.26 8.40 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:bedrock\"} 1.54 8.40 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:white_wool\"} 0.82 8.40 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:red_wool\"} 0.10 8.40 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:lime_wool\"} -0.62 8.40 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:blue_wool\"} -1.34 8.40 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:yellow_concrete\"} -2.06 8.40 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:magenta_terracotta\"} -2.78 8.40 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:netherrack\"} 3.70 7.60 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:crimson_planks\"} 2.98 7.60 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:warped_planks\"} 2.26 7.60 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:deepslate\"} 1.54 7.60 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:gold_block\"} 0.82 7.60 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:diamond_block\"} 0.10 7.60 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:emerald_block\"} -0.62 7.60 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:lapis_block\"} -1.34 7.60 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:redstone_block\"} -2.06 7.60 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:iron_block\"} -2.78 7.60 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:snow_block\"} 3.70 6.80 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:clay\"} 2.98 6.80 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:bricks\"} 2.26 6.80 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:prismarine\"} 1.54 6.80 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:sea_lantern\"} 0.82 6.80 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:oxidized_copper\"} 0.10 6.80 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:exposed_copper\"} -0.62 6.80 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:weathered_copper\"} -1.34 6.80 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:copper_block\"} -2.06 6.80 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:purpur_block\"} -2.78 6.80 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:end_stone\"} 3.70 6.00 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:grass_block\"} 2.98 6.00 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:oak_leaves\"} 2.26 6.00 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:glass\"} 1.54 6.00 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:sand\"} 0.82 6.00 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:red_sand\"} 0.10 6.00 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:gravel\"} -0.62 6.00 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:dirt\"} -1.34 6.00 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:white_concrete_powder\"} -2.06 6.00 5.5 0 0 0 0 12 force @a",
+    "particle minecraft:falling_dust{block_state:\"minecraft:dragon_egg\"} -2.78 6.00 5.5 0 0 0 0 12 force @a"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 61,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": -15.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d00",
+   "yaw": 0.0,
+   "pitch": -15.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d01",
+   "yaw": 0.0,
+   "pitch": -15.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d02",
+   "yaw": 0.0,
+   "pitch": -15.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d03",
+   "yaw": 0.0,
+   "pitch": -15.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d04",
+   "yaw": 0.0,
+   "pitch": -15.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d05",
+   "yaw": 0.0,
+   "pitch": -15.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d06",
+   "yaw": 0.0,
+   "pitch": -15.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "d07",
+   "yaw": 0.0,
+   "pitch": -15.0
+  }
+ ]
+}

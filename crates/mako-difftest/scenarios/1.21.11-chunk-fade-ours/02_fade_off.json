@@ -1,0 +1,160 @@
+{
+ "name": "cf_ours_off",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "options": {
+  "chunkSectionFadeInTime": 0.0
+ },
+ "start": {
+  "x": 15.5,
+  "y": 64.0,
+  "z": -7.5,
+  "yaw": 0.0,
+  "pitch": 12.0
+ },
+ "blocks": [
+  {
+   "from": [
+    15,
+    63,
+    -8
+   ],
+   "to": [
+    15,
+    63,
+    -8
+   ],
+   "state": "minecraft:barrier"
+  },
+  {
+   "from": [
+    -16,
+    20,
+    -16
+   ],
+   "to": [
+    47,
+    20,
+    95
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "fill -16 60 0 47 60 63 minecraft:white_concrete",
+    "fill -16 60 64 47 60 95 minecraft:black_concrete",
+    "fill -14 61 20 -13 70 21 minecraft:red_concrete",
+    "fill -6 61 44 -5 70 45 minecraft:red_concrete",
+    "fill 2 61 68 3 70 69 minecraft:red_concrete",
+    "fill 10 61 92 11 70 93 minecraft:red_concrete",
+    "fill 18 61 20 19 70 21 minecraft:red_concrete",
+    "fill 26 61 44 27 70 45 minecraft:red_concrete",
+    "fill 34 61 68 35 70 69 minecraft:red_concrete",
+    "fill 42 61 92 43 70 93 minecraft:red_concrete"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "f1": true,
+   "pitch": 12.0,
+   "yaw": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "a00",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "a01",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "a02",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "a03",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "a04",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "a05",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "a06",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "a07",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "a08",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "a09",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "a10",
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "a11",
+   "yaw": 0.0,
+   "pitch": 12.0
+  }
+ ]
+}

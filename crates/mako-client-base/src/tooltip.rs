@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use mako_inventory::items::{DYES, block_language_key, language_key};
@@ -741,8 +742,37 @@ pub fn has_subtypes(item: u16) -> bool {
     )
 }
 
+struct Kept {
+    stack: ItemStack,
+    lang: u64,
+    advanced: bool,
+    lines: Vec<Line>,
+}
+
+/// A hovered item asks every frame, so the last answer is kept: building it parses the item's
+/// tag and translates each line.
 pub fn lines(stack: &ItemStack, lang: &Translations) -> Vec<Line> {
-    lines_with(stack, lang, advanced())
+    thread_local! {
+        static LAST: RefCell<Option<Kept>> = const { RefCell::new(None) };
+    }
+    let advanced = advanced();
+    LAST.with_borrow_mut(|last| {
+        if let Some(kept) = last
+            && kept.lang == lang.generation()
+            && kept.advanced == advanced
+            && kept.stack == *stack
+        {
+            return kept.lines.clone();
+        }
+        let lines = lines_with(stack, lang, advanced);
+        *last = Some(Kept {
+            stack: stack.clone(),
+            lang: lang.generation(),
+            advanced,
+            lines: lines.clone(),
+        });
+        lines
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

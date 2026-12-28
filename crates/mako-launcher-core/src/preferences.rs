@@ -22,11 +22,14 @@ pub enum GraphicsApi {
     Dx12,
     Vulkan,
     Gl,
+    Metal,
 }
 
 impl GraphicsApi {
     pub const fn offered() -> &'static [Self] {
-        if cfg!(windows) {
+        if cfg!(target_os = "macos") {
+            &[Self::Metal]
+        } else if cfg!(windows) {
             &[Self::Dx12, Self::Vulkan]
         } else {
             &[Self::Vulkan, Self::Gl]
@@ -38,6 +41,7 @@ impl GraphicsApi {
             Self::Dx12 => "dx12",
             Self::Vulkan => "vulkan",
             Self::Gl => "gl",
+            Self::Metal => "metal",
         }
     }
 
@@ -46,6 +50,7 @@ impl GraphicsApi {
             Self::Dx12 => "DirectX 12",
             Self::Vulkan => "Vulkan",
             Self::Gl => "OpenGL",
+            Self::Metal => "Metal",
         }
     }
 
@@ -226,6 +231,9 @@ impl Preferences {
         if self.safe_mode {
             // Mods and settings are ruled out, so what is left is the graphics API and its driver.
             let api = self.graphics_api.unwrap_or(GraphicsApi::offered()[0]);
+            if api.after() == api {
+                return Recovery::default();
+            }
             self.graphics_api = Some(api.after());
             return Recovery {
                 next_api: self.graphics_api,
@@ -523,8 +531,15 @@ mod tests {
 
     #[test]
     fn a_crash_in_safe_mode_moves_to_the_other_graphics_api_which_stays() {
+        // macOS has one API, so there is nothing to move to.
         let [first, second] = GraphicsApi::offered() else {
-            panic!("two graphics APIs are offered");
+            let mut preferences = Preferences {
+                safe_mode: true,
+                ..Preferences::default()
+            };
+            assert_eq!(preferences.record_session(true), Recovery::default());
+            assert_eq!(preferences.graphics_api, None);
+            return;
         };
         let mut preferences = Preferences::default();
         preferences.record_session(true);
@@ -583,6 +598,8 @@ mod tests {
     #[test]
     fn graphics_apis_from_other_systems_fall_back_to_automatic() -> Result<()> {
         let foreign = if cfg!(windows) { "gl" } else { "dx12" };
+        let metal: Preferences = serde_json::from_str(r#"{"graphics_api":"metal"}"#)?;
+        assert_eq!(metal.validate().is_ok(), cfg!(target_os = "macos"));
         let mut preferences = Preferences {
             graphics_api: serde_json::from_str(&format!("\"{foreign}\""))?,
             ..Preferences::default()
@@ -592,7 +609,7 @@ mod tests {
         assert_eq!(preferences.graphics_api, None);
         let old: Preferences = serde_json::from_str(r#"{"player_name":"Jan1k"}"#)?;
         assert_eq!(old.graphics_api, None);
-        assert!(serde_json::from_str::<Preferences>(r#"{"graphics_api":"metal"}"#).is_err());
+        assert!(serde_json::from_str::<Preferences>(r#"{"graphics_api":"glide"}"#).is_err());
         Ok(())
     }
 

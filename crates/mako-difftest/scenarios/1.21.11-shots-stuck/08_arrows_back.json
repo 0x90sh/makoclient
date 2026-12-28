@@ -1,0 +1,131 @@
+{
+ "name": "08_arrows_back",
+ "harness_first_entity_id": 735,
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 12.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    20
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:mannequin -4.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[20f,0f],Tags:[\"a1\"],hide_description:1b}",
+    "summon minecraft:mannequin -3 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[20f,0f],Tags:[\"a2\"],hide_description:1b}",
+    "summon minecraft:mannequin -1.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[20f,0f],Tags:[\"a3\"],hide_description:1b}",
+    "summon minecraft:mannequin 0 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[20f,0f],Tags:[\"a5\"],hide_description:1b}",
+    "summon minecraft:mannequin 1.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[20f,0f],Tags:[\"a20\"],hide_description:1b}",
+    "summon minecraft:mannequin 3 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[20f,0f],Tags:[\"a1\"],hide_description:1b}",
+    "summon minecraft:mannequin 4.5 4 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[20f,0f],Tags:[\"a1\"],hide_description:1b}",
+    "summon minecraft:mannequin -4.5 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"b1\"],hide_description:1b}",
+    "summon minecraft:mannequin -3 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"b2\"],hide_description:1b}",
+    "summon minecraft:mannequin -1.5 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"b3\"],hide_description:1b}",
+    "summon minecraft:mannequin 0 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"b5\"],hide_description:1b}",
+    "summon minecraft:mannequin 1.5 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"b1\"],hide_description:1b}",
+    "summon minecraft:mannequin 3 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[110f,0f],Tags:[\"b1\"],hide_description:1b}"
+   ]
+  },
+  {
+   "tick": 14,
+   "entity_data": [
+    {
+     "tag": "a1",
+     "index": 12,
+     "value": "1"
+    },
+    {
+     "tag": "a2",
+     "index": 12,
+     "value": "2"
+    },
+    {
+     "tag": "a3",
+     "index": 12,
+     "value": "3"
+    },
+    {
+     "tag": "a5",
+     "index": 12,
+     "value": "5"
+    },
+    {
+     "tag": "a20",
+     "index": 12,
+     "value": "20"
+    },
+    {
+     "tag": "b1",
+     "index": 13,
+     "value": "1"
+    },
+    {
+     "tag": "b2",
+     "index": 13,
+     "value": "2"
+    },
+    {
+     "tag": "b3",
+     "index": 13,
+     "value": "3"
+    },
+    {
+     "tag": "b5",
+     "index": 13,
+     "value": "5"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

@@ -1,5 +1,7 @@
 mod effects;
 pub mod firework;
+#[cfg(test)]
+mod kinds_189;
 mod rng;
 pub mod spawn;
 mod spec;
@@ -41,11 +43,48 @@ pub struct Particle {
     pub on_ground: bool,
     pub collides: bool,
     pub full_bright: bool,
+    pub growth: Growth,
+    /// It lights up over its life, from the light around it to full brightness.
+    pub kindles: bool,
     pub light: [u8; 2],
     pub light_cell: [i32; 3],
     /// How far the square is turned about the line of sight, radians, and a tick ago.
     pub roll: f32,
     pub prev_roll: f32,
+}
+
+/// What part of its size a 1.21.11 particle is drawn with, by the share `f` of its life. Fitted to
+/// frames of the real client next to its particle list (`1.21.11-shots-particle-size`,
+/// `1.21.11-shots-specks`). 1.8.9 has none of these: its particles are [`Growth::None`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Growth {
+    #[default]
+    None,
+    /// Full size after a 32nd of the life.
+    Appear,
+    /// From nothing to full size, slower towards the end (portals).
+    Swell,
+    /// Down to a third (reverse portals).
+    Shrink,
+    /// Down to a half, slowly first (flames).
+    Burn,
+    /// Down to nothing, slowly first (lava sparks).
+    Dwindle,
+    /// As large as a block, whatever size it was born with (block markers).
+    Block,
+}
+
+impl Growth {
+    pub fn at(self, f: f32) -> f32 {
+        match self {
+            Self::None | Self::Block => 1.0,
+            Self::Appear => (f * 32.0).min(1.0),
+            Self::Swell => 1.0 - (1.0 - f) * (1.0 - f),
+            Self::Shrink => 1.0 - f / 1.5,
+            Self::Burn => 1.0 - f * f * 0.5,
+            Self::Dwindle => 1.0 - f * f,
+        }
+    }
 }
 
 /// The request kind of the smoke a 1.21.11 lava spark leaves.
@@ -93,6 +132,8 @@ impl Particle {
             on_ground: false,
             collides: true,
             full_bright: false,
+            growth: Growth::None,
+            kindles: false,
             light: [15, 0],
             light_cell: [i32::MIN; 3],
             roll: 0.0,
@@ -148,6 +189,8 @@ pub struct ParticleSystem {
     pub spark_cell: Option<i32>,
     /// Firework sparks ignore the Particles option (1.21.11).
     pub sparks_always: bool,
+    /// Ticks since the start, for the picture of the vibrations.
+    clock: i32,
     boxes: Vec<Aabb>,
     requests: Vec<SpawnRequest>,
     emitters: Vec<Emitter>,
@@ -159,13 +202,14 @@ pub struct ParticleSystem {
 impl ParticleSystem {
     pub fn new(seed: u64) -> Self {
         Self {
-            items: Vec::with_capacity(CAP),
+            items: Vec::new(),
             cursor: 0,
             rng: Rng::new(seed),
             setting: Setting::All,
             sheet_rows: 16,
             spark_cell: None,
             sparks_always: false,
+            clock: 0,
             boxes: Vec::with_capacity(16),
             requests: Vec::with_capacity(32),
             emitters: Vec::new(),
@@ -242,7 +286,7 @@ impl ParticleSystem {
 
     pub fn clear(&mut self) {
         self.pending.clear();
-        self.items.clear();
+        self.items = Vec::new();
         self.emitters.clear();
         self.cursor = 0;
     }
@@ -283,33 +327,67 @@ impl ParticleSystem {
         count.clamp(0, MAX_PER_PACKET) as usize
     }
 
+    /// Turns the vibrations on their way to an entity to its eyes; `at` finds its feet.
+    pub fn aim_signals(&mut self, mut at: impl FnMut(i32) -> Option<[f64; 3]>) {
+        for p in &mut self.items {
+            if let Behaviour::Signal {
+                target,
+                entity: Some((entity, eyes)),
+                ..
+            } = &mut p.behaviour
+                && let Some([x, y, z]) = at(*entity)
+            {
+                *target = [x, y + f64::from(*eyes), z];
+            }
+        }
+    }
+
     pub fn tick(&mut self, world: &World) {
-        self.run(world, None);
+        self.run(world, None, None);
     }
 
-    pub fn tick_with_light(&mut self, world: &World, light: impl Fn(i32, i32, i32) -> [u8; 2]) {
-        self.run(world, Some(&light));
+    /// A tick in a world this crate does not know: `light` and `water` say what is in a cell.
+    pub fn tick_with(
+        &mut self,
+        world: &World,
+        light: impl Fn(i32, i32, i32) -> [u8; 2],
+        water: impl Fn(i32, i32, i32) -> bool,
+    ) {
+        self.run(world, Some(&light), Some(&water));
     }
 
-    fn run(&mut self, world: &World, light: Option<&dyn Fn(i32, i32, i32) -> [u8; 2]>) {
+    fn run(
+        &mut self,
+        world: &World,
+        light: Option<&dyn Fn(i32, i32, i32) -> [u8; 2]>,
+        water: Option<&dyn Fn(i32, i32, i32) -> bool>,
+    ) {
         profiling::scope!("particles tick");
+        self.clock = (self.clock + 1) % spec::SIGNAL_FRAMES;
         self.tick_emitters();
         self.tick_pending();
         let mut i = 0;
+        // Neighbouring particles mostly share a block, so the last light answer is kept.
+        let mut lit: Option<([i32; 3], [u8; 2])> = None;
         while i < self.items.len() {
-            let alive = step(&mut self.items[i], world, &mut self.boxes, &mut self.rng);
+            let item = &mut self.items[i];
+            let alive = step_in(item, world, water, &mut self.boxes, &mut self.rng);
             if let Some(request) = self.items[i].spawn.take() {
                 self.requests.push(request);
             }
             if alive {
-                let p = self.items[i];
-                if firework::trails(&p) {
-                    self.spawned.push(firework::trail_spark(&p, &mut self.rng));
+                let p = &self.items[i];
+                if firework::trails(p) {
+                    self.spawned.push(firework::trail_spark(p, &mut self.rng));
                 }
                 if let Some(light) = light {
                     let p = &mut self.items[i];
-                    let [x, y, z] = p.pos.map(|v| v.floor() as i32);
-                    p.light = light(x, y, z);
+                    let cell = p.pos.map(|v| v.floor() as i32);
+                    p.light = match lit {
+                        Some((last, value)) if last == cell => value,
+                        _ => light(cell[0], cell[1], cell[2]),
+                    };
+                    lit = Some((cell, p.light));
                 }
                 i += 1;
             } else {
@@ -344,11 +422,31 @@ impl ParticleSystem {
             let position: [f32; 3] = std::array::from_fn(|i| {
                 (p.prev[i] + (p.pos[i] - p.prev[i]) * t - origin[i]) as f32
             });
-            let mut light = if p.full_bright {
+            // The sparks of 1.21.11 rockets glow in the dark.
+            let spark = self.spark_cell.is_some() && matches!(p.behaviour, Behaviour::Burst { .. });
+            let mut light = if p.full_bright || spark {
                 ParticleInstance::FULL_BRIGHT
             } else {
                 ParticleInstance::lit(p.light[0], p.light[1])
             };
+            let mut half_size = 0.1 * p.scale;
+            if p.growth != Growth::None || p.kindles {
+                let share = (p.age as f32 + t as f32) / p.max_age.max(1) as f32;
+                let share = share.clamp(0.0, 1.0);
+                half_size *= p.growth.at(share);
+                if p.growth == Growth::Block {
+                    half_size = 0.5;
+                }
+                if p.kindles {
+                    light[1] = light[1].saturating_add((share * 255.0) as u8);
+                }
+            }
+            if let Behaviour::Signal { target, .. } = p.behaviour {
+                let way: [f32; 3] =
+                    std::array::from_fn(|i| (target[i] - origin[i]) as f32 - position[i]);
+                let roll = p.prev_roll + (p.roll - p.prev_roll) * t as f32;
+                light = ParticleInstance::along(way, roll);
+            }
             let mut alpha = p.alpha;
             let (uv, layer) = match p.sprite {
                 Sprite::Sheet { mut cell } => {
@@ -356,6 +454,10 @@ impl ParticleSystem {
                         && matches!(p.behaviour, Behaviour::Burst { .. })
                     {
                         let index = first + cell[1] * 16 + cell[0] - 160;
+                        cell = [index % 16, index / 16];
+                    }
+                    if let Behaviour::Signal { cell: first, .. } = p.behaviour {
+                        let index = first + self.clock;
                         cell = [index % 16, index / 16];
                     }
                     (sheet_uv_rows(cell, self.sheet_rows), &mut batch.sheet)
@@ -374,7 +476,7 @@ impl ParticleSystem {
             }
             layer.push(ParticleInstance {
                 position,
-                half_size: 0.1 * p.scale,
+                half_size,
                 uv,
                 color: [
                     (p.colour[0].clamp(0.0, 1.0) * 255.0) as u8,
@@ -398,8 +500,18 @@ fn footprint_alpha(p: &Particle, partial: f64) -> f32 {
 }
 
 pub fn step(p: &mut Particle, world: &World, boxes: &mut Vec<Aabb>, rng: &mut Rng) -> bool {
+    step_in(p, world, None, boxes, rng)
+}
+
+fn step_in(
+    p: &mut Particle,
+    world: &World,
+    water: Option<&dyn Fn(i32, i32, i32) -> bool>,
+    boxes: &mut Vec<Aabb>,
+    rng: &mut Rng,
+) -> bool {
     p.prev = p.pos;
-    let alive = spec::tick(p, world, boxes, rng);
+    let alive = spec::tick(p, world, water, boxes, rng);
     if alive {
         refresh_light(p, world);
     }
@@ -545,5 +657,162 @@ mod fill_tests {
             frames: 200,
         };
         assert!(footprint_alpha(&old, 0.0) < 0.2 * 0.2);
+    }
+
+    /// `1.21.11-vibration/03_targets`, run 52142083810: to an entity the client never knew it is
+    /// gone at its first tick; one that dies on the way does not stop it.
+    #[test]
+    fn a_vibration_needs_a_target_only_at_its_start() {
+        let mut rng = Rng::new(1);
+        let mut p = make(spawn::HEART, [0.0; 3], [0.0; 3], None, &mut rng).unwrap();
+        p.max_age = 40;
+        p.behaviour = Behaviour::Signal {
+            target: [f64::NAN; 3],
+            entity: Some((7, 1.0)),
+            cell: 386,
+        };
+        let world = World::default();
+        let mut unknown = ParticleSystem::new(1);
+        unknown.push(p);
+        unknown.aim_signals(|_| None);
+        unknown.tick(&world);
+        assert!(unknown.is_empty());
+        let mut killed = ParticleSystem::new(1);
+        killed.push(p);
+        for tick in 0..39 {
+            killed.aim_signals(|_| (tick < 12).then_some([-6.0, -1.0, 0.0]));
+            killed.tick(&world);
+        }
+        assert!((killed.items[0].pos[0] + 6.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_vibration_lies_along_its_way_and_turns_to_a_moving_target() {
+        let mut system = ParticleSystem::new(1);
+        let mut rng = Rng::new(1);
+        let mut p = make(spawn::HEART, [0.0; 3], [0.0; 3], None, &mut rng).unwrap();
+        p.max_age = 40;
+        p.behaviour = Behaviour::Signal {
+            target: [0.0; 3],
+            entity: Some((7, 1.5)),
+            cell: 386,
+        };
+        system.push(p);
+        let batch_of = |system: &ParticleSystem| {
+            let mut batch = ParticleBatch::default();
+            system.fill(&mut batch, 1.0);
+            batch.sheet[0]
+        };
+        let world = World::default();
+        system.aim_signals(|id| (id == 7).then_some([0.0, 0.0, 10.0]));
+        system.tick(&world);
+        let ahead = batch_of(&system);
+        assert!((129..255).contains(&ahead.light[2]));
+        assert_eq!(ahead.light[0], 0);
+        assert!(ahead.light[1] > 127);
+        system.aim_signals(|_| Some([10.0, -1.5, 0.0]));
+        system.tick(&world);
+        let aside = batch_of(&system);
+        assert!((62..=65).contains(&aside.light[0]), "{:?}", aside.light);
+        assert_ne!(ahead.uv, aside.uv);
+    }
+}
+
+#[cfg(test)]
+mod growth_tests {
+    use super::*;
+
+    /// The share of its size a particle of the real client was drawn with, by tenths or fifths of its
+    /// life (`1.21.11-shots-particle-size`, runs 52199692134 and 52201015313; portals
+    /// `1.21.11-shots-specks`, run 52197993384).
+    #[test]
+    fn particles_grow_and_shrink_like_in_the_real_client() {
+        let seen: [(Growth, &[(f32, f32)]); 5] = [
+            (
+                Growth::Burn,
+                &[
+                    (0.05, 1.0),
+                    (0.25, 0.97),
+                    (0.45, 0.9),
+                    (0.65, 0.8),
+                    (0.75, 0.72),
+                    (0.95, 0.54),
+                ],
+            ),
+            (
+                Growth::Swell,
+                &[
+                    (0.05, 0.18),
+                    (0.25, 0.46),
+                    (0.45, 0.72),
+                    (0.65, 0.88),
+                    (0.95, 0.99),
+                ],
+            ),
+            (
+                Growth::Shrink,
+                &[(0.1, 0.94), (0.5, 0.66), (0.7, 0.56), (0.9, 0.41)],
+            ),
+            (
+                Growth::Dwindle,
+                &[(0.03, 1.0), (0.64, 0.57), (0.75, 0.42), (0.94, 0.15)],
+            ),
+            // Picture and list are a part of a tick apart, which matters in the first ticks.
+            (
+                Growth::Appear,
+                &[(0.009, 0.3), (0.021, 0.73), (0.036, 1.03), (0.5, 1.0)],
+            ),
+        ];
+        for (growth, points) in seen {
+            for &(f, size) in points {
+                let ours = growth.at(f);
+                assert!(
+                    (ours - size).abs() < 0.09,
+                    "{growth:?} at {f}: {ours} {size}"
+                );
+            }
+        }
+        assert_eq!(Growth::None.at(0.3), 1.0);
+    }
+
+    /// Not a test: prints how long a frame of 4,000 particles takes, without and with a course.
+    #[test]
+    #[ignore = "a measurement, run with --release --ignored --nocapture"]
+    fn time_a_frame_of_4000_particles() {
+        for (growth, kindles) in [(Growth::None, false), (Growth::Burn, true)] {
+            let mut system = ParticleSystem::new(1);
+            for i in 0..4000 {
+                let mut p = Particle::new([f64::from(i), 0.0, 0.0], [0.0; 3], Behaviour::Falling);
+                (p.age, p.max_age, p.growth, p.kindles) = (i % 40, 40, growth, kindles);
+                system.push(p);
+            }
+            let mut batch = ParticleBatch::default();
+            let mut best = std::time::Duration::MAX;
+            for frame in 0..2000 {
+                let start = std::time::Instant::now();
+                system.fill(&mut batch, f64::from(frame % 10) / 10.0);
+                best = best.min(start.elapsed());
+            }
+            println!("{growth:?}: {best:?} a frame, {}", batch.len());
+        }
+    }
+
+    #[test]
+    fn a_flame_lights_up_and_shrinks_and_an_old_particle_does_not() {
+        let mut system = ParticleSystem::new(1);
+        let mut flame = Particle::new([0.0; 3], [0.0; 3], Behaviour::Falling);
+        (flame.max_age, flame.age, flame.scale) = (10, 5, 1.0);
+        flame.light = [0, 2];
+        let old = flame;
+        flame.growth = Growth::Burn;
+        flame.kindles = true;
+        system.push(flame);
+        system.push(old);
+        let mut batch = ParticleBatch::default();
+        system.fill(&mut batch, 0.0);
+        let [flame, old] = [batch.sheet[0], batch.sheet[1]];
+        assert_eq!((old.half_size, old.light), (0.1, [0, 34, 0, 0]));
+        assert!((flame.half_size - 0.0875).abs() < 1e-6);
+        assert_eq!(flame.light, [0, 34 + 127, 0, 0]);
     }
 }

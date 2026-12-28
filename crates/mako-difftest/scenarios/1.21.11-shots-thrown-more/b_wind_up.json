@@ -1,0 +1,140 @@
+{
+ "name": "b_wind_up",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_draws": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    5
+   ],
+   "to": [
+    8,
+    11,
+    5
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    1
+   ],
+   "to": [
+    8,
+    3,
+    5
+   ],
+   "state": "minecraft:black_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:wind_charge 0.5 4.6 1.8 {NoGravity:1b,Rotation:[40f,25f]}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 9,
+   "keys": "",
+   "pitch": 35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t10",
+   "harness_partial": -2.66
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t11",
+   "harness_partial": -2.88
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t12"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t13",
+   "harness_partial": -2.42
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t14"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t15",
+   "harness_partial": -2.66
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t16",
+   "harness_partial": -2.14
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t17",
+   "harness_partial": -2.16
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t18"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t19",
+   "harness_partial": -2.9
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t20"
+  }
+ ]
+}

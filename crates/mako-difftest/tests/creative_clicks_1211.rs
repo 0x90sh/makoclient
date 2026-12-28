@@ -20,7 +20,9 @@ use mako_client_v774::v774_settings::{ModernBind, ModernOptions};
 use mako_protocol::Packet;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::entities::serverbound::ContainerClick;
-use mako_protocol::v774::slot::clientbound::{ContainerSetSlot, SetCursorItem, SetPlayerInventory};
+use mako_protocol::v774::slot::clientbound::{
+    ContainerSetContent, ContainerSetSlot, SetCursorItem, SetPlayerInventory,
+};
 use mako_protocol::v774::slot::serverbound::{SelectBundleItem, SetCreativeModeSlot};
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::{InventoryState, ItemRegistry, RegistryLookups, bundle};
@@ -37,7 +39,11 @@ const ORIGIN: (f32, f32) = (116.0, 52.0);
 /// screen and on the survival inventory.
 const KEYS_SET: &str = "1.21.11-menu-keys";
 /// Bundle tooltips, the wheel over a bundle and clicks that fill and empty one.
+/// Recorded in a game session of its own, where the client first tells the server every slot.
+const ALONE: &str = "110_right_outside_every_tab";
 const BUNDLE_SET: &str = "1.21.11-bundle-tooltip";
+/// Stacks with a `max_stack_size` of their own.
+const BIG_SET: &str = "1.21.11-creative-big-stacks";
 const GLFW_E: i64 = 69;
 
 fn dir(kind: &str, set: &str) -> PathBuf {
@@ -300,9 +306,12 @@ fn recorded(tick: &Value) -> Result<Vec<Sent>> {
     Ok(out)
 }
 
-fn select(out: &mut Vec<Sent>, creative: bool, selection: Option<bundle::Selection>) {
+fn select(out: &mut Vec<Sent>, creative: Option<&Creative>, selection: Option<bundle::Selection>) {
     if let Some((menu, index)) = selection {
-        let slot = if creative { 0 } else { i32::from(menu) };
+        let slot = match creative {
+            Some(screen) => screen.bundle_slot_id(menu as usize),
+            None => i32::from(menu),
+        };
         out.push(Sent::Select(slot, index));
     }
 }
@@ -319,6 +328,8 @@ struct Player<'a> {
     /// What the real client sends a tick after the move that caused it.
     later: Vec<Sent>,
     is_creative: bool,
+    /// The operator tab is shown.
+    operator: bool,
     binds: Binds,
 }
 
@@ -335,7 +346,12 @@ impl Player<'_> {
             return self.act_survival(ui);
         }
         if ui["open"].as_str() == Some("inventory") {
-            self.screen = Some(Creative::new(self.items, &HashMap::new()));
+            let mut screen = Creative::new(self.items, &HashMap::new());
+            screen.set_operator(self.operator);
+            if self.operator {
+                screen.resolve_variants(self.lookups, &|_| String::new());
+            }
+            self.screen = Some(screen);
             let writes = self.inventory.creative_changes();
             push(&mut out, writes);
             return Ok(out);
@@ -361,18 +377,18 @@ impl Player<'_> {
         let button = i8::try_from(ui["button"].as_i64().unwrap_or(0))?;
         let shift = ui["shift"].as_bool().unwrap_or(false);
         let inventory = &mut self.inventory;
-        let hovered = screen.survival_menu_at(point, SIZE).map(|menu| menu as i16);
+        let hovered = screen.bundle_menu_at(point, SIZE).map(|menu| menu as i16);
         // Otherwise only the recording needs a move: the real client takes a
         // mouse bind's slot from the pointer.
         if ui["mouse"].as_str() == Some("move") {
             self.pointer = hovered;
             let followed = bundle::follow_pointer(inventory, self.items, hovered);
-            select(&mut self.later, true, followed);
+            select(&mut self.later, Some(screen), followed);
             return Ok(out);
         }
         if let Some(notches) = ui["scroll"].as_i64() {
             let (_, picked) = bundle::wheel(inventory, self.items, hovered, notches as i32);
-            select(&mut out, true, picked);
+            select(&mut out, Some(screen), picked);
             return Ok(out);
         }
         if let Some(mouse) = ui["mouse"].as_str()
@@ -425,7 +441,7 @@ impl Player<'_> {
         if ui["mouse"].as_str() == Some("press") {
             bundle::after_click(inventory, hovered);
             let followed = bundle::follow_pointer(inventory, self.items, self.pointer);
-            select(&mut out, true, followed);
+            select(&mut out, Some(screen), followed);
         }
         Ok(out)
     }
@@ -439,7 +455,7 @@ impl Player<'_> {
             self.survival = None;
             out.push(Sent::Close);
             let left = bundle::close(&mut self.inventory, self.items);
-            select(&mut out, false, left);
+            select(&mut out, None, left);
             return Ok(out);
         }
         let (left, top) = inventory_origin(SIZE.0, SIZE.1);
@@ -463,12 +479,12 @@ impl Player<'_> {
         if ui["mouse"].as_str() == Some("move") {
             self.pointer = hovered;
             let followed = bundle::follow_pointer(inventory, self.items, hovered);
-            select(&mut self.later, false, followed);
+            select(&mut self.later, None, followed);
             return Ok(out);
         }
         if let Some(notches) = ui["scroll"].as_i64() {
             let (_, picked) = bundle::wheel(inventory, self.items, hovered, notches as i32);
-            select(&mut out, false, picked);
+            select(&mut out, None, picked);
             return Ok(out);
         }
         let clicks = match ui["mouse"].as_str() {
@@ -504,7 +520,7 @@ impl Player<'_> {
         for mut click in clicks {
             if matches!(click.mode, 1 | 2) {
                 let left = bundle::before_move(inventory, self.items, click.slot);
-                select(&mut out, false, left);
+                select(&mut out, None, left);
             }
             click.state_id = 0;
             sort_components(&mut click);
@@ -516,7 +532,7 @@ impl Player<'_> {
         if ui["mouse"].as_str() == Some("press") {
             bundle::after_click(inventory, hovered);
             let followed = bundle::follow_pointer(inventory, self.items, self.pointer);
-            select(&mut out, false, followed);
+            select(&mut out, None, followed);
         }
         Ok(out)
     }
@@ -533,6 +549,13 @@ fn creative_clicks_and_keys_match_the_real_client() -> Result {
 fn bundle_selection_and_clicks_match_the_real_client() -> Result {
     let (scenarios, packets) = replay(BUNDLE_SET)?;
     assert!(scenarios == 33 && packets > 40, "{scenarios} {packets}");
+    Ok(())
+}
+
+#[test]
+fn stacks_with_a_limit_of_their_own_match_the_real_client() -> Result {
+    let (scenarios, packets) = replay(BIG_SET)?;
+    assert!(scenarios == 10 && packets > 200, "{scenarios} {packets}");
     Ok(())
 }
 
@@ -576,6 +599,7 @@ fn replay(set: &str) -> Result<(usize, usize)> {
         pointer: None,
         later: Vec::new(),
         is_creative: true,
+        operator: false,
         binds: Binds::default(),
     };
     let mut failures = Vec::new();
@@ -591,7 +615,7 @@ fn replay(set: &str) -> Result<(usize, usize)> {
             let stack = bundle::bundle_at(&player.inventory, &items, menu)?;
             Some((menu, index, stack.clone()))
         });
-        if set == BUNDLE_SET {
+        if set == BUNDLE_SET || name == ALONE {
             player.inventory = InventoryState::default();
         }
         set_inventory(
@@ -620,11 +644,16 @@ fn replay(set: &str) -> Result<(usize, usize)> {
                 match p["type"].as_str().ok_or("type")? {
                     "recv_container_set_slot" => {
                         let packet = body::<ContainerSetSlot>(p["wire"].as_str().ok_or("wire")?)?;
-                        player.inventory.apply_slot(&packet);
+                        player.inventory.apply_slot(&packet, player.items);
                         if player.screen.is_some() {
                             let writes = player.inventory.creative_changes();
                             push(&mut ours, writes);
                         }
+                    }
+                    "recv_container_set_content" if set == BIG_SET => {
+                        let packet =
+                            body::<ContainerSetContent>(p["wire"].as_str().ok_or("wire")?)?;
+                        player.inventory.apply_content(&packet, player.items);
                     }
                     "recv_set_player_inventory" => {
                         let packet = body::<SetPlayerInventory>(p["wire"].as_str().ok_or("wire")?)?;
@@ -656,4 +685,59 @@ fn replay(set: &str) -> Result<(usize, usize)> {
     println!("{set}: {} scenarios, {packets} packets", names.len());
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
     Ok((names.len(), packets))
+}
+
+/// Lights and test blocks out of the operator tab carry their state (`081_operator_stacks`, oracle
+/// run 52121792510): number keys put full stacks into the hotbar.
+#[test]
+fn stacks_of_the_operator_tab_carry_their_state() -> Result {
+    const SCENE: &str = "081_operator_stacks.json";
+    const SHOTS: &str = "1.21.11-shots-item-icons";
+    // Before it the client empties what another scene had left in the inventory. The last key takes
+    // a painting, whose variants the recording does not name.
+    const TAB_CLICKED: i64 = 11;
+    const PAINTING: i64 = 30;
+    let read = |kind: &str| -> Result<Value> {
+        Ok(serde_json::from_slice(&fs::read(
+            dir(kind, SHOTS).join(SCENE),
+        )?)?)
+    };
+    let (scenario, trace) = (read("scenarios")?, read("traces")?);
+    let traces = dir("traces", SET);
+    let (items, _) = registry(&traces.join("items.json"))?;
+    let lookups = lookups(&traces.join("enchantments.json"))?;
+    let mut player = Player {
+        items: &items,
+        lookups: &lookups,
+        inventory: InventoryState::default(),
+        screen: None,
+        survival: None,
+        pointer: None,
+        later: Vec::new(),
+        is_creative: true,
+        operator: true,
+        binds: Binds::of(&scenario)?,
+    };
+    let events = scenario["events"].as_array().ok_or("events")?;
+    let (mut packets, mut states) = (0, 0);
+    for tick in trace["ticks"].as_array().ok_or("ticks")?.iter().skip(1) {
+        let number = tick["tick"].as_i64().ok_or("tick")?;
+        let mut ours = std::mem::take(&mut player.later);
+        for event in events.iter().filter(|event| event["tick"] == number) {
+            if event["ui"].is_object() {
+                ours.extend(player.act(&event["ui"])?);
+            }
+        }
+        if number <= TAB_CLICKED || number == PAINTING {
+            continue;
+        }
+        let real = recorded(tick)?;
+        assert_eq!(ours, real, "tick {number}");
+        packets += real.len();
+        let with_state =
+            |sent: &&Sent| matches!(sent, Sent::Slot(_, item) if !item.added.is_empty());
+        states += real.iter().filter(with_state).count();
+    }
+    assert_eq!((packets, states), (8, 5));
+    Ok(())
 }

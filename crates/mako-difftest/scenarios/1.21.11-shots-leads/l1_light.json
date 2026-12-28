@@ -1,0 +1,1326 @@
+{
+ "name": "l1_light",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "frame_times": true,
+ "start": {
+  "x": 0.5,
+  "y": 12,
+  "z": -9.5,
+  "yaw": 0,
+  "pitch": 35
+ },
+ "blocks": [
+  {
+   "from": [
+    -22,
+    3,
+    -14
+   ],
+   "to": [
+    24,
+    3,
+    28
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -13,
+    4,
+    0
+   ],
+   "to": [
+    -13,
+    5,
+    0
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -12,
+    5,
+    -1
+   ],
+   "to": [
+    -12,
+    5,
+    -1
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -12,
+    6,
+    -1
+   ],
+   "to": [
+    -12,
+    6,
+    -1
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    0
+   ],
+   "to": [
+    -8,
+    5,
+    0
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -11,
+    4,
+    1
+   ],
+   "to": [
+    -11,
+    4,
+    1
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    0
+   ],
+   "to": [
+    -3,
+    5,
+    0
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    1
+   ],
+   "to": [
+    -6,
+    4,
+    1
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    -5,
+    8,
+    0
+   ],
+   "to": [
+    -2,
+    8,
+    1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    2,
+    4,
+    0
+   ],
+   "to": [
+    2,
+    5,
+    0
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    0,
+    6,
+    -2
+   ],
+   "to": [
+    0,
+    6,
+    -2
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    0,
+    7,
+    -2
+   ],
+   "to": [
+    0,
+    7,
+    -2
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    7,
+    4,
+    0
+   ],
+   "to": [
+    7,
+    5,
+    0
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    4,
+    4,
+    1
+   ],
+   "to": [
+    4,
+    4,
+    1
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    4,
+    5,
+    1
+   ],
+   "to": [
+    4,
+    5,
+    1
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    5,
+    8,
+    0
+   ],
+   "to": [
+    8,
+    8,
+    1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    12,
+    4,
+    0
+   ],
+   "to": [
+    12,
+    5,
+    0
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    10,
+    4,
+    -2
+   ],
+   "to": [
+    10,
+    4,
+    -2
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    17,
+    4,
+    0
+   ],
+   "to": [
+    17,
+    5,
+    0
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    15,
+    4,
+    -2
+   ],
+   "to": [
+    15,
+    4,
+    -2
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    15,
+    8,
+    0
+   ],
+   "to": [
+    18,
+    8,
+    1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -13,
+    4,
+    5
+   ],
+   "to": [
+    -13,
+    5,
+    5
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -15,
+    4,
+    3
+   ],
+   "to": [
+    -15,
+    4,
+    3
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -15,
+    5,
+    3
+   ],
+   "to": [
+    -15,
+    5,
+    3
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    5
+   ],
+   "to": [
+    -8,
+    5,
+    5
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -11,
+    4,
+    6
+   ],
+   "to": [
+    -11,
+    4,
+    6
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -11,
+    5,
+    6
+   ],
+   "to": [
+    -11,
+    5,
+    6
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    5
+   ],
+   "to": [
+    -3,
+    5,
+    5
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -4,
+    5,
+    6
+   ],
+   "to": [
+    -4,
+    5,
+    6
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -4,
+    6,
+    6
+   ],
+   "to": [
+    -4,
+    6,
+    6
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    2,
+    4,
+    5
+   ],
+   "to": [
+    2,
+    5,
+    5
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    3,
+    4,
+    6
+   ],
+   "to": [
+    3,
+    4,
+    6
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    7,
+    4,
+    5
+   ],
+   "to": [
+    7,
+    5,
+    5
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    4,
+    5,
+    4
+   ],
+   "to": [
+    4,
+    5,
+    4
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    4,
+    6,
+    4
+   ],
+   "to": [
+    4,
+    6,
+    4
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    5,
+    8,
+    5
+   ],
+   "to": [
+    8,
+    8,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    12,
+    4,
+    5
+   ],
+   "to": [
+    12,
+    5,
+    5
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    11,
+    5,
+    6
+   ],
+   "to": [
+    11,
+    5,
+    6
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    11,
+    6,
+    6
+   ],
+   "to": [
+    11,
+    6,
+    6
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    17,
+    4,
+    5
+   ],
+   "to": [
+    17,
+    5,
+    5
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    14,
+    5,
+    4
+   ],
+   "to": [
+    14,
+    5,
+    4
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    14,
+    6,
+    4
+   ],
+   "to": [
+    14,
+    6,
+    4
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    15,
+    8,
+    5
+   ],
+   "to": [
+    18,
+    8,
+    6
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -13,
+    4,
+    10
+   ],
+   "to": [
+    -13,
+    5,
+    10
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -12,
+    6,
+    11
+   ],
+   "to": [
+    -12,
+    6,
+    11
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -12,
+    7,
+    11
+   ],
+   "to": [
+    -12,
+    7,
+    11
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    10
+   ],
+   "to": [
+    -8,
+    5,
+    10
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    11
+   ],
+   "to": [
+    -9,
+    4,
+    11
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    10
+   ],
+   "to": [
+    -3,
+    5,
+    10
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    8
+   ],
+   "to": [
+    -5,
+    4,
+    8
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    2,
+    4,
+    10
+   ],
+   "to": [
+    2,
+    5,
+    10
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    3,
+    5,
+    11
+   ],
+   "to": [
+    3,
+    5,
+    11
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    3,
+    6,
+    11
+   ],
+   "to": [
+    3,
+    6,
+    11
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    0,
+    8,
+    10
+   ],
+   "to": [
+    3,
+    8,
+    11
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    7,
+    4,
+    10
+   ],
+   "to": [
+    7,
+    5,
+    10
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    4,
+    5,
+    9
+   ],
+   "to": [
+    4,
+    5,
+    9
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    4,
+    6,
+    9
+   ],
+   "to": [
+    4,
+    6,
+    9
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    5,
+    8,
+    10
+   ],
+   "to": [
+    8,
+    8,
+    11
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    12,
+    4,
+    10
+   ],
+   "to": [
+    12,
+    5,
+    10
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    10,
+    5,
+    8
+   ],
+   "to": [
+    10,
+    5,
+    8
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    10,
+    6,
+    8
+   ],
+   "to": [
+    10,
+    6,
+    8
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    10,
+    8,
+    10
+   ],
+   "to": [
+    13,
+    8,
+    11
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    17,
+    4,
+    10
+   ],
+   "to": [
+    17,
+    5,
+    10
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    18,
+    5,
+    11
+   ],
+   "to": [
+    18,
+    5,
+    11
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    18,
+    6,
+    11
+   ],
+   "to": [
+    18,
+    6,
+    11
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    -13,
+    4,
+    15
+   ],
+   "to": [
+    -13,
+    5,
+    15
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -16,
+    5,
+    16
+   ],
+   "to": [
+    -16,
+    5,
+    16
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -16,
+    6,
+    16
+   ],
+   "to": [
+    -16,
+    6,
+    16
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    15
+   ],
+   "to": [
+    -8,
+    5,
+    15
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -10,
+    5,
+    13
+   ],
+   "to": [
+    -10,
+    5,
+    13
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -10,
+    6,
+    13
+   ],
+   "to": [
+    -10,
+    6,
+    13
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    -10,
+    8,
+    15
+   ],
+   "to": [
+    -7,
+    8,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    15
+   ],
+   "to": [
+    -3,
+    5,
+    15
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -6,
+    6,
+    14
+   ],
+   "to": [
+    -6,
+    6,
+    14
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -6,
+    7,
+    14
+   ],
+   "to": [
+    -6,
+    7,
+    14
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    2,
+    4,
+    15
+   ],
+   "to": [
+    2,
+    5,
+    15
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    3,
+    6,
+    16
+   ],
+   "to": [
+    3,
+    6,
+    16
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    3,
+    7,
+    16
+   ],
+   "to": [
+    3,
+    7,
+    16
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    0,
+    8,
+    15
+   ],
+   "to": [
+    3,
+    8,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    7,
+    4,
+    15
+   ],
+   "to": [
+    7,
+    5,
+    15
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    4,
+    6,
+    14
+   ],
+   "to": [
+    4,
+    6,
+    14
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    4,
+    7,
+    14
+   ],
+   "to": [
+    4,
+    7,
+    14
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    5,
+    8,
+    15
+   ],
+   "to": [
+    8,
+    8,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    12,
+    4,
+    15
+   ],
+   "to": [
+    12,
+    5,
+    15
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    13,
+    4,
+    14
+   ],
+   "to": [
+    13,
+    4,
+    14
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    13,
+    5,
+    14
+   ],
+   "to": [
+    13,
+    5,
+    14
+   ],
+   "state": "minecraft:soul_torch"
+  },
+  {
+   "from": [
+    17,
+    4,
+    15
+   ],
+   "to": [
+    17,
+    5,
+    15
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    15,
+    6,
+    13
+   ],
+   "to": [
+    15,
+    6,
+    13
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    15,
+    7,
+    13
+   ],
+   "to": [
+    15,
+    7,
+    13
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    15,
+    8,
+    15
+   ],
+   "to": [
+    18,
+    8,
+    16
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -13,
+    4,
+    20
+   ],
+   "to": [
+    -13,
+    5,
+    20
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    21
+   ],
+   "to": [
+    -12,
+    4,
+    21
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -12,
+    5,
+    21
+   ],
+   "to": [
+    -12,
+    5,
+    21
+   ],
+   "state": "minecraft:torch"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    20
+   ],
+   "to": [
+    -8,
+    5,
+    20
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    -7,
+    6,
+    19
+   ],
+   "to": [
+    -7,
+    6,
+    19
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -7,
+    7,
+    19
+   ],
+   "to": [
+    -7,
+    7,
+    19
+   ],
+   "state": "minecraft:soul_torch"
+  }
+ ],
+ "spectator": true,
+ "light_boxes": [
+  [
+   -17,
+   3,
+   -2,
+   22,
+   10,
+   24
+  ]
+ ],
+ "cleanup": [
+  "time set noon",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set midnight",
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:iron_golem -14.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[40f,0f],leash:[I;-13,5,0]}",
+    "summon minecraft:camel -9.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:[I;-8,5,0]}",
+    "summon minecraft:horse -4.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],leash:[I;-3,5,0]}",
+    "summon minecraft:cow 0.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:[I;2,5,0]}",
+    "summon minecraft:pig 5.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],leash:[I;7,5,0]}",
+    "summon minecraft:chicken 10.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:[I;12,5,0]}",
+    "summon minecraft:llama 15.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:[I;17,5,0]}",
+    "summon minecraft:oak_boat -14.5 4.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[40f,0f],leash:[I;-13,5,5]}",
+    "summon minecraft:skeleton_horse -9.5 4.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:[I;-8,5,5]}",
+    "summon minecraft:goat -4.5 4.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:[I;-3,5,5]}",
+    "summon minecraft:iron_golem 0.5 4.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[40f,0f],leash:[I;2,5,5]}",
+    "summon minecraft:camel 5.5 4.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],leash:[I;7,5,5]}",
+    "summon minecraft:horse 10.5 4.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:[I;12,5,5]}",
+    "summon minecraft:cow 15.5 4.0 5.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[40f,0f],leash:[I;17,5,5]}",
+    "summon minecraft:pig -14.5 4.0 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],leash:[I;-13,5,10]}",
+    "summon minecraft:chicken -9.5 4.0 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[40f,0f],leash:[I;-8,5,10]}",
+    "summon minecraft:llama -4.5 4.0 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],leash:[I;-3,5,10]}",
+    "summon minecraft:oak_boat 0.5 4.0 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],leash:[I;2,5,10]}",
+    "summon minecraft:skeleton_horse 5.5 4.0 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:[I;7,5,10]}",
+    "summon minecraft:goat 10.5 4.0 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:[I;12,5,10]}",
+    "summon minecraft:iron_golem 15.5 4.0 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],leash:[I;17,5,10]}",
+    "summon minecraft:camel -14.5 4.0 15.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[40f,0f],leash:[I;-13,5,15]}",
+    "summon minecraft:horse -9.5 4.0 15.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:[I;-8,5,15]}",
+    "summon minecraft:cow -4.5 4.0 15.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],leash:[I;-3,5,15]}",
+    "summon minecraft:pig 0.5 4.0 15.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[40f,0f],leash:[I;2,5,15]}",
+    "summon minecraft:chicken 5.5 4.0 15.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[40f,0f],leash:[I;7,5,15]}",
+    "summon minecraft:llama 10.5 4.0 15.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:[I;12,5,15]}",
+    "summon minecraft:oak_boat 15.5 4.0 15.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],leash:[I;17,5,15]}",
+    "summon minecraft:skeleton_horse -14.5 4.0 20.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:[I;-13,5,20]}",
+    "summon minecraft:goat -9.5 4.0 20.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],leash:[I;-8,5,20]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}

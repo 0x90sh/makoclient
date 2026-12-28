@@ -1,0 +1,327 @@
+{
+ "name": "lm_vision",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "cleanup": [
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+  "effect clear @p"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 32.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 90.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -36,
+    3,
+    -15
+   ],
+   "to": [
+    36,
+    3,
+    12
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -33,
+    3,
+    -12
+   ],
+   "to": [
+    32,
+    3,
+    8
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -33,
+    4,
+    -12
+   ],
+   "to": [
+    32,
+    4,
+    8
+   ],
+   "state": "minecraft:tinted_glass"
+  },
+  {
+   "from": [
+    -33,
+    5,
+    -8
+   ],
+   "to": [
+    32,
+    5,
+    8
+   ],
+   "state": "minecraft:tinted_glass"
+  },
+  {
+   "from": [
+    -32,
+    4,
+    -12
+   ],
+   "to": [
+    -30,
+    4,
+    7
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -28,
+    4,
+    -12
+   ],
+   "to": [
+    -26,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=1]"
+  },
+  {
+   "from": [
+    -24,
+    4,
+    -12
+   ],
+   "to": [
+    -22,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=2]"
+  },
+  {
+   "from": [
+    -20,
+    4,
+    -12
+   ],
+   "to": [
+    -18,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=3]"
+  },
+  {
+   "from": [
+    -16,
+    4,
+    -12
+   ],
+   "to": [
+    -14,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=4]"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    -12
+   ],
+   "to": [
+    -10,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=5]"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    -12
+   ],
+   "to": [
+    -6,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=6]"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    -12
+   ],
+   "to": [
+    -2,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=7]"
+  },
+  {
+   "from": [
+    0,
+    4,
+    -12
+   ],
+   "to": [
+    2,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=8]"
+  },
+  {
+   "from": [
+    4,
+    4,
+    -12
+   ],
+   "to": [
+    6,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=9]"
+  },
+  {
+   "from": [
+    8,
+    4,
+    -12
+   ],
+   "to": [
+    10,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=10]"
+  },
+  {
+   "from": [
+    12,
+    4,
+    -12
+   ],
+   "to": [
+    14,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=11]"
+  },
+  {
+   "from": [
+    16,
+    4,
+    -12
+   ],
+   "to": [
+    18,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=12]"
+  },
+  {
+   "from": [
+    20,
+    4,
+    -12
+   ],
+   "to": [
+    22,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=13]"
+  },
+  {
+   "from": [
+    24,
+    4,
+    -12
+   ],
+   "to": [
+    26,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=14]"
+  },
+  {
+   "from": [
+    28,
+    4,
+    -12
+   ],
+   "to": [
+    30,
+    4,
+    7
+   ],
+   "state": "minecraft:light[level=15]"
+  },
+  {
+   "from": [
+    0,
+    31,
+    0
+   ],
+   "to": [
+    0,
+    31,
+    0
+   ],
+   "state": "minecraft:barrier"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 36 12 minecraft:desert",
+    "weather clear 1000000",
+    "time set 6000",
+    "effect give @p minecraft:night_vision 1000 0 true"
+   ]
+  },
+  {
+   "tick": 260,
+   "commands": [
+    "time set 18000"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 260,
+   "keys": "",
+   "f1": true,
+   "pitch": 90.0,
+   "screenshot": "t06000",
+   "yaw": 0.0
+  },
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "t18000",
+   "yaw": 0.0,
+   "pitch": 90.0
+  }
+ ]
+}

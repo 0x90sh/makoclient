@@ -1,0 +1,106 @@
+{
+ "name": "p1_mannequins",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "frame_times": true,
+ "start": {
+  "x": 0.5,
+  "y": 12,
+  "z": -9.5,
+  "yaw": 0,
+  "pitch": 35
+ },
+ "blocks": [
+  {
+   "from": [
+    -22,
+    3,
+    -14
+   ],
+   "to": [
+    24,
+    3,
+    30
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "spectator": true,
+ "entity_state": true,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:mannequin -11.5 4.0 0.5 {UUID:[I;8,8,8,1],Rotation:[0f,0f],pose:\"standing\",main_hand:\"right\",hide_description:1b}",
+    "summon minecraft:chicken -9.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,1]}}",
+    "summon minecraft:mannequin -5.5 4.0 0.5 {UUID:[I;8,8,8,2],Rotation:[130f,0f],pose:\"standing\",main_hand:\"right\",hide_description:1b}",
+    "summon minecraft:chicken -3.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,2]}}",
+    "summon minecraft:mannequin 0.5 4.0 0.5 {UUID:[I;8,8,8,3],Rotation:[0f,45f],pose:\"standing\",main_hand:\"right\",hide_description:1b}",
+    "summon minecraft:chicken 2.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,3]}}",
+    "summon minecraft:mannequin 6.5 4.0 0.5 {UUID:[I;8,8,8,4],Rotation:[60f,-50f],pose:\"standing\",main_hand:\"right\",hide_description:1b}",
+    "summon minecraft:chicken 8.5 4.0 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,4]}}",
+    "summon minecraft:mannequin -11.5 4.0 4.5 {UUID:[I;8,8,8,5],Rotation:[0f,0f],pose:\"standing\",main_hand:\"left\",hide_description:1b}",
+    "summon minecraft:chicken -9.5 4.0 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,5]}}",
+    "summon minecraft:mannequin -5.5 4.0 4.5 {UUID:[I;8,8,8,6],Rotation:[130f,0f],pose:\"standing\",main_hand:\"left\",hide_description:1b}",
+    "summon minecraft:chicken -3.5 4.0 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,6]}}",
+    "summon minecraft:mannequin 0.5 4.0 4.5 {UUID:[I;8,8,8,7],Rotation:[0f,45f],pose:\"standing\",main_hand:\"left\",hide_description:1b}",
+    "summon minecraft:chicken 2.5 4.0 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,7]}}",
+    "summon minecraft:mannequin 6.5 4.0 4.5 {UUID:[I;8,8,8,8],Rotation:[60f,-50f],pose:\"standing\",main_hand:\"left\",hide_description:1b}",
+    "summon minecraft:chicken 8.5 4.0 4.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,8]}}",
+    "summon minecraft:mannequin -11.5 4.0 8.5 {UUID:[I;8,8,8,9],Rotation:[0f,0f],pose:\"crouching\",main_hand:\"right\",hide_description:1b}",
+    "summon minecraft:chicken -9.5 4.0 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,9]}}",
+    "summon minecraft:mannequin -5.5 4.0 8.5 {UUID:[I;8,8,8,10],Rotation:[130f,0f],pose:\"crouching\",main_hand:\"right\",hide_description:1b}",
+    "summon minecraft:chicken -3.5 4.0 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,10]}}",
+    "summon minecraft:mannequin 0.5 4.0 8.5 {UUID:[I;8,8,8,11],Rotation:[0f,45f],pose:\"crouching\",main_hand:\"right\",hide_description:1b}",
+    "summon minecraft:chicken 2.5 4.0 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,11]}}",
+    "summon minecraft:mannequin 6.5 4.0 8.5 {UUID:[I;8,8,8,12],Rotation:[60f,-50f],pose:\"crouching\",main_hand:\"right\",hide_description:1b}",
+    "summon minecraft:chicken 8.5 4.0 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,12]}}",
+    "summon minecraft:mannequin -11.5 4.0 12.5 {UUID:[I;8,8,8,13],Rotation:[0f,0f],pose:\"swimming\",main_hand:\"right\",hide_description:1b}",
+    "summon minecraft:chicken -9.5 4.0 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,13]}}",
+    "summon minecraft:mannequin -5.5 4.0 12.5 {UUID:[I;8,8,8,14],Rotation:[130f,0f],pose:\"swimming\",main_hand:\"right\",hide_description:1b}",
+    "summon minecraft:chicken -3.5 4.0 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,14]}}",
+    "summon minecraft:mannequin 0.5 4.0 12.5 {UUID:[I;8,8,8,15],Rotation:[0f,45f],pose:\"swimming\",main_hand:\"right\",hide_description:1b}",
+    "summon minecraft:chicken 2.5 4.0 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,15]}}",
+    "summon minecraft:mannequin 6.5 4.0 12.5 {UUID:[I;8,8,8,16],Rotation:[60f,-50f],pose:\"swimming\",main_hand:\"right\",hide_description:1b}",
+    "summon minecraft:chicken 8.5 4.0 12.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,16]}}",
+    "summon minecraft:mannequin -11.5 4.0 16.5 {UUID:[I;8,8,8,17],Rotation:[0f,0f],pose:\"fall_flying\",main_hand:\"right\",hide_description:1b}",
+    "summon minecraft:chicken -9.5 4.0 16.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,17]}}",
+    "summon minecraft:mannequin -5.5 4.0 16.5 {UUID:[I;8,8,8,18],Rotation:[130f,0f],pose:\"fall_flying\",main_hand:\"right\",hide_description:1b}",
+    "summon minecraft:chicken -3.5 4.0 16.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,18]}}",
+    "summon minecraft:mannequin 0.5 4.0 16.5 {UUID:[I;8,8,8,19],Rotation:[0f,45f],pose:\"fall_flying\",main_hand:\"right\",hide_description:1b}",
+    "summon minecraft:chicken 2.5 4.0 16.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,19]}}",
+    "summon minecraft:mannequin 6.5 4.0 16.5 {UUID:[I;8,8,8,20],Rotation:[60f,-50f],pose:\"fall_flying\",main_hand:\"right\",hide_description:1b}",
+    "summon minecraft:chicken 8.5 4.0 16.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,20]}}",
+    "summon minecraft:mannequin -11.5 4.0 20.5 {UUID:[I;8,8,8,21],Rotation:[0f,0f],pose:\"standing\",main_hand:\"right\",hide_description:1b,attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:chicken -9.5 4.0 20.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,21]}}",
+    "summon minecraft:mannequin -5.5 4.0 20.5 {UUID:[I;8,8,8,22],Rotation:[130f,0f],pose:\"standing\",main_hand:\"right\",hide_description:1b,attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:chicken -3.5 4.0 20.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,22]}}",
+    "summon minecraft:mannequin 0.5 4.0 20.5 {UUID:[I;8,8,8,23],Rotation:[0f,45f],pose:\"standing\",main_hand:\"right\",hide_description:1b,attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:chicken 2.5 4.0 20.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,23]}}",
+    "summon minecraft:mannequin 6.5 4.0 20.5 {UUID:[I;8,8,8,24],Rotation:[60f,-50f],pose:\"standing\",main_hand:\"right\",hide_description:1b,attributes:[{id:\"minecraft:scale\",base:1.6d}]}",
+    "summon minecraft:chicken 8.5 4.0 20.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,24]}}",
+    "summon minecraft:mannequin -11.5 4.0 24.5 {UUID:[I;8,8,8,25],Rotation:[0f,0f],pose:\"sleeping\",main_hand:\"right\",hide_description:1b}",
+    "summon minecraft:chicken -9.5 4.0 24.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,25]}}",
+    "summon minecraft:mannequin -5.5 4.0 24.5 {UUID:[I;8,8,8,26],Rotation:[130f,0f],pose:\"sleeping\",main_hand:\"right\",hide_description:1b}",
+    "summon minecraft:chicken -3.5 4.0 24.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,26]}}",
+    "summon minecraft:mannequin 0.5 4.0 24.5 {UUID:[I;8,8,8,27],Rotation:[0f,45f],pose:\"sleeping\",main_hand:\"right\",hide_description:1b}",
+    "summon minecraft:chicken 2.5 4.0 24.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,27]}}",
+    "summon minecraft:mannequin 6.5 4.0 24.5 {UUID:[I;8,8,8,28],Rotation:[60f,-50f],pose:\"sleeping\",main_hand:\"right\",hide_description:1b}",
+    "summon minecraft:chicken 8.5 4.0 24.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],leash:{UUID:[I;8,8,8,28]}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

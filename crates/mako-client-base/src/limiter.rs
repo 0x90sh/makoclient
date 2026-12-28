@@ -1,3 +1,4 @@
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use winit::event::WindowEvent;
@@ -185,14 +186,82 @@ pub fn effective_limit(option: Option<u32>, menu: bool, unfocused: bool) -> Opti
     }
 }
 
+const START_MARGIN: Duration = Duration::from_millis(1);
+const MIN_MARGIN: Duration = Duration::from_micros(100);
+const MAX_MARGIN: Duration = Duration::from_millis(2);
+const FIXED_MARGIN: Duration = Duration::from_micros(1500);
+const MARGIN_SLACK: Duration = Duration::from_micros(50);
+/// A wake this late is a stall of the machine, not the timer's precision.
+const STALL: Duration = Duration::from_millis(5);
+const MARGIN_DECAY: u32 = 32;
+
+/// What the event loop should do until the next frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pace {
+    Draw,
+    /// Sleep (`ControlFlow::WaitUntil`) until then and ask again.
+    Sleep(Instant),
+    /// The frame is nearer than the timer can be trusted: poll events and ask again.
+    Spin,
+}
+
+/// `MAKO_ADAPTIVE_PACING=0` always spins the last 1.5 ms instead of what the timer needs.
+fn adaptive() -> bool {
+    static ADAPTIVE: OnceLock<bool> = OnceLock::new();
+    *ADAPTIVE.get_or_init(|| std::env::var_os("MAKO_ADAPTIVE_PACING").is_none_or(|v| v != "0"))
+}
+
+/// How late the next sleep may wake: the worst recent wake, forgotten slowly.
+fn learned_margin(margin: Duration, late: Duration) -> Duration {
+    if late > STALL {
+        return margin;
+    }
+    let seen = (late + MARGIN_SLACK).clamp(MIN_MARGIN, MAX_MARGIN);
+    if seen >= margin {
+        seen
+    } else {
+        margin - (margin - seen) / MARGIN_DECAY
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct FrameLimiter {
     next: Option<Instant>,
+    asleep: Option<Instant>,
+    margin: Option<Duration>,
 }
 
 impl FrameLimiter {
     pub fn reset(&mut self) {
         self.next = None;
+        self.asleep = None;
+    }
+
+    /// `wait_until` for an event loop: sleeps short of the frame by as much as this system's
+    /// timer has been waking late, and polls the rest.
+    pub fn pace(&mut self, now: Instant, fps: Option<u32>) -> Pace {
+        if let Some(asked) = self.asleep
+            && now >= asked
+        {
+            let margin = self.margin.unwrap_or(START_MARGIN);
+            self.margin = Some(learned_margin(margin, now - asked));
+        }
+        self.asleep = None;
+        let Some(deadline) = self.wait_until(now, fps) else {
+            return Pace::Draw;
+        };
+        let margin = if adaptive() {
+            self.margin.unwrap_or(START_MARGIN)
+        } else {
+            FIXED_MARGIN
+        };
+        match deadline.checked_sub(margin).filter(|&at| at > now) {
+            Some(at) => {
+                self.asleep = Some(at);
+                Pace::Sleep(at)
+            }
+            None => Pace::Spin,
+        }
     }
 
     pub fn wait_until(&mut self, now: Instant, fps: Option<u32>) -> Option<Instant> {
@@ -460,6 +529,33 @@ mod tests {
         let stalled = start + step * 10;
         assert_eq!(limiter.wait_until(stalled, Some(10)), None);
         assert_eq!(limiter.wait_until(stalled, Some(10)), Some(stalled + step));
+    }
+
+    #[test]
+    fn pacing_sleeps_short_of_the_frame_and_polls_the_rest() {
+        let mut limiter = FrameLimiter::default();
+        let start = Instant::now();
+        let step = Duration::from_millis(100);
+        assert_eq!(limiter.pace(start, Some(10)), Pace::Draw);
+        let Pace::Sleep(at) = limiter.pace(start, Some(10)) else {
+            panic!("a frame 100 ms away is slept for");
+        };
+        assert!(at < start + step && at >= start + step - MAX_MARGIN);
+        let near = start + step - Duration::from_micros(10);
+        assert_eq!(limiter.pace(near, Some(10)), Pace::Spin);
+        assert_eq!(limiter.pace(start + step, Some(10)), Pace::Draw);
+        assert_eq!(limiter.pace(start, None), Pace::Draw);
+    }
+
+    #[test]
+    fn the_margin_grows_at_once_and_shrinks_slowly() {
+        let late = Duration::from_micros(700);
+        let grown = learned_margin(MIN_MARGIN, late);
+        assert_eq!(grown, late + MARGIN_SLACK);
+        let after = learned_margin(grown, Duration::ZERO);
+        assert!(after < grown && after > grown - Duration::from_micros(50));
+        assert_eq!(learned_margin(grown, Duration::from_millis(40)), grown);
+        assert_eq!(learned_margin(grown, Duration::from_millis(4)), MAX_MARGIN);
     }
 
     #[test]

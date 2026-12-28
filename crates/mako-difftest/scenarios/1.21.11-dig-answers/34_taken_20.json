@@ -1,0 +1,26 @@
+{
+ "name": "taken_20",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 4, -8], "to": [8, 8, 40], "state": "minecraft:air"},
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"},
+  {"from": [-3, 4, 3], "to": [3, 6, 4], "state": "minecraft:dirt"}
+ ],
+ "events": [
+  {"tick": 20, "commands": ["setblock 0 5 3 minecraft:air", "setblock 6 4 10 minecraft:stone"]}
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]"],
+ "steps": [
+  {"ticks": 6, "keys": ""},
+  {"ticks": 90, "keys": "L"},
+  {"ticks": 4, "keys": ""}
+ ],
+ "latency_ms": 60
+}

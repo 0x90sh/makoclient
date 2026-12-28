@@ -2,13 +2,16 @@
 //! player skin and the held item, both in view space.
 
 use glam::{Mat3, Mat4, Vec3};
-use mako_assets::{HeldModel, ItemDisplay};
+use mako_assets::{HeldModel, ItemDisplay, TINT_STACK};
 use mako_world::SkinModel;
 
 use super::mob_models::MobQuad;
 use crate::player_model::{ArmPose, PIXEL, PartKind, PlayerPose, box_faces, skin_boxes};
 
 const SKIN_SIZE: f32 = 64.0;
+
+/// The part name of a held item's faces that take the colour of the stack.
+pub const COLOURED_PART: &str = "held_item_coloured";
 
 /// The right arm of a 64 x 64 skin under `matrix`, with its sleeve layer
 /// when `sleeve` is set. `light` turns normals into the space the shading
@@ -109,7 +112,11 @@ pub fn held_quads(
                 .map(|corner| matrix.transform_point3(Vec3::from(corner))),
             uvs: quad.uv.map(|[u, v]| [u / atlas_size, v / atlas_size]),
             normal: (normals * Vec3::from(quad.normal)).normalize_or_zero(),
-            part: "held_item",
+            part: if quad.tint == TINT_STACK {
+                COLOURED_PART
+            } else {
+                "held_item"
+            },
             overlay: false,
             translucent: false,
         });
