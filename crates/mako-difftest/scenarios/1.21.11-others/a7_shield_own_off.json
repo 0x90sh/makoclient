@@ -1,0 +1,33 @@
+{
+ "name": "a7_shield_own_off",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 8,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "record_model": true,
+ "offhand": {"slot": 0, "item": "minecraft:shield", "count": 1},
+ "blocks": [
+  {"from": [-14, 3, -14], "to": [14, 3, 40], "state": "minecraft:white_concrete"},
+  {"from": [-14, 4, 10], "to": [14, 12, 10], "state": "minecraft:light_blue_concrete"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["time set 6000", "kill @e[type=!minecraft:player]"]}
+ ],
+ "steps": [
+  {"ticks": 20, "keys": "", "screenshot": "down", "f5": 1},
+  {"ticks": 1, "keys": "U", "screenshot": "up1"},
+  {"ticks": 1, "keys": "U", "screenshot": "up2"},
+  {"ticks": 3, "keys": "U", "screenshot": "up5"},
+  {"ticks": 10, "keys": "U", "screenshot": "up"},
+  {"ticks": 10, "keys": "UN", "screenshot": "sneak"},
+  {"ticks": 1, "keys": "", "screenshot": "low1"},
+  {"ticks": 1, "keys": "", "screenshot": "low2"},
+  {"ticks": 10, "keys": "", "screenshot": "low"},
+  {"ticks": 3, "keys": "U", "f5": 1},
+  {"ticks": 12, "keys": "U", "screenshot": "front"},
+  {"ticks": 10, "keys": "UN", "screenshot": "front_sneak"},
+  {"ticks": 8, "keys": "U", "yaw": 0, "pitch": 40, "screenshot": "front_down"}
+ ],
+ "cleanup": ["clear @p", "team remove red", "team remove blue"]
+}
