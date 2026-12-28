@@ -948,6 +948,8 @@ pub struct Mob {
     aggressive: bool,
     /// Ticks spent walking at the target since it last stood still or hit.
     chase_ticks: u32,
+    /// The tick in which a zombie last began to go for its target.
+    chase_began: Option<u64>,
     sent_living_flags: i8,
     sent_mob_flags: i8,
     sent_climbing: i8,
@@ -980,6 +982,11 @@ const CREEPER_CANCEL: f64 = 7.0;
 const CREEPER_POWER: f64 = 3.0;
 const MELEE_COOLDOWN: u32 = 20;
 const MELEE_STOP_DISTANCE: f64 = 1.3;
+/// A zombie that has caught up begins anew, at the earliest this long after the last time, and is
+/// ready to hit at once: after the first blow the second comes 10 or 11 ticks later, all others 20
+/// (12 zombies in `1.21.11-mobs-ai`, `-ai2`, `-ai3` and `1.21.11-mob-gear-3/a_weapons`).
+const CHASE_AGAIN: u64 = 20;
+const QUICKEST_BLOW: u32 = 10;
 const SKELETON_RANGE: f64 = 15.0;
 
 impl Mob {
@@ -1036,6 +1043,7 @@ impl Mob {
             jockey: Jockey::default(),
             aggressive: false,
             chase_ticks: 0,
+            chase_began: None,
             sent_living_flags: 0,
             sent_mob_flags: 0,
             sent_climbing: 0,
@@ -2329,10 +2337,18 @@ impl Mobs {
                     // `1.21.11-mobs-ai3`: 1.26 and 1.31 at the stops) and its walk dies down.
                     let flat = (player.position[0] - mob.position[0])
                         .hypot(player.position[2] - mob.position[2]);
+                    let began = *mob.chase_began.get_or_insert(self.ticks);
                     if flat <= MELEE_STOP_DISTANCE {
                         intent.walk_to = None;
                         intent.hold = true;
                         mob.chase_ticks = 0;
+                        if mob.kind == MobKind::Zombie
+                            && self.ticks - began >= CHASE_AGAIN
+                            && mob.attack_cooldown <= MELEE_COOLDOWN - QUICKEST_BLOW
+                        {
+                            mob.chase_began = Some(self.ticks);
+                            mob.attack_cooldown = 0;
+                        }
                     } else {
                         mob.chase_ticks += 1;
                         if mob.chase_ticks > ARMS_DELAY && mob.kind == MobKind::Zombie {
@@ -2390,6 +2406,7 @@ impl Mobs {
         mob.forget();
         mob.aggressive = false;
         mob.chase_ticks = 0;
+        mob.chase_began = None;
         mob.bow.drawing = None;
         mob.bow.seen = 0;
         mob.bow.strafing = -1;
@@ -4659,12 +4676,12 @@ mod tests {
             f64::from(real_motions) / f64::from(real_moves),
             motions as f64 / moves as f64
         );
-        // The hits come every 20 to 25 ticks in both.
-        let gap = |h: &[i64]| (h[3] - h[0]) as f64 / 3.0;
-        assert!(
-            (gap(&real_hits) - gap(&hits)).abs() < 5.0,
-            "{real_hits:?} {hits:?}"
-        );
+        // The second blow comes after 11 ticks, the others after 19 to 21.
+        assert!(hits.len() >= 6, "{hits:?}");
+        for (real, ours) in real_hits.windows(2).zip(hits.windows(2)) {
+            let (real, ours) = (real[1] - real[0], ours[1] - ours[0]);
+            assert!((real - ours).abs() <= 2, "{real_hits:?} {hits:?}");
+        }
         let real_share = f64::from(real_motions) / f64::from(real_moves);
         assert!((real_share - motions as f64 / moves as f64).abs() < 0.15);
     }
