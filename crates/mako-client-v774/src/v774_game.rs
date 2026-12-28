@@ -7085,6 +7085,7 @@ impl Game {
                 yaw: 180.0 - self.view_cam.yaw.to_degrees(),
                 pitch: -self.view_cam.pitch.to_degrees(),
                 fov_y: self.camera.fov_y,
+                chunks: self.render_distance,
             };
             if let Some(scale) = self.shot_jump.filter(|_| input.mount_health.is_some()) {
                 input.jump_bar = Some((scale, self.shot_jump_rest));

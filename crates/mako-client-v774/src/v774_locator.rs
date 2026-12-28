@@ -272,6 +272,8 @@ pub struct LocatorView {
     pub pitch: f32,
     /// The vertical field of view, radians.
     pub fov_y: f32,
+    /// How many chunks far the player sees.
+    pub chunks: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -595,14 +597,32 @@ fn wrap_degrees(angle: f32) -> f32 {
     wrapped
 }
 
-/// Whether the point is above or below the picture.
+/// How deep in the picture the arrows change their rule: 64 blocks for each chunk of the render
+/// distance, at least 1024. Oracle run 52367083429: at 4, 8, 16 and 32 chunks between 800 and 1030,
+/// 1000 and 1050, 1021 and 1027, 2042 and 2054 blocks.
+fn far_end(chunks: u32) -> f64 {
+    f64::from(chunks.saturating_mul(64).max(1024))
+}
+
+/// The arrows over and under a dot. In front of the player they say that the point is above or
+/// below the picture. Behind the player and past [`far_end`], where the picture shows nothing, the
+/// real client has them the other way round there, and also for a point between the middle of the
+/// picture and its edge (`1.21.11-shots-locator-far`, oracle runs 52350896948 and 52367083429).
 fn arrows(to: [f64; 3], view: &LocatorView) -> (bool, bool) {
     let (sin_yaw, cos_yaw) = f64::from(view.yaw).to_radians().sin_cos();
     let (sin_pitch, cos_pitch) = f64::from(view.pitch).to_radians().sin_cos();
     let forward = -sin_yaw * cos_pitch * to[0] - sin_pitch * to[1] + cos_yaw * cos_pitch * to[2];
     let up = -sin_yaw * sin_pitch * to[0] + cos_pitch * to[1] + cos_yaw * sin_pitch * to[2];
-    let edge = forward.abs() * f64::from(view.fov_y / 2.0).tan();
-    (up > edge, -up > edge)
+    // Seen through the middle of the picture when behind; 1 is the upper edge, -1 the lower one.
+    let height = up / (forward * f64::from(view.fov_y / 2.0).tan());
+    if forward > 0.0 && forward <= far_end(view.chunks) {
+        (height > 1.0, height < -1.0)
+    } else {
+        (
+            height < -1.0 || height > 0.0 && height <= 1.0,
+            height > 1.0 || height < 0.0 && height >= -1.0,
+        )
+    }
 }
 
 /// The public Java `hashCode` of the string or UUID.

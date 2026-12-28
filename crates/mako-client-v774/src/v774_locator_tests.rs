@@ -294,6 +294,135 @@ fn an_arrow_points_at_what_is_above_or_below_the_picture() {
     );
 }
 
+/// The arrows of twelve waypoints from left to right, up, down or none, as read from the pictures of
+/// the real client (oracle runs 52350896948 and 52367083429): far ones at each render distance, at
+/// several heights and view angles, and ones behind the player.
+#[test]
+fn arrows_of_far_waypoints_are_as_in_the_real_client() {
+    let recorded: &[(&str, &[&str])] = &[
+        (
+            include_str!("../../mako-difftest/scenarios/1.21.11-shots-locator-far/01_view2.json"),
+            &["............", "...DDDDDDDDD", "DDDDDDDDDDDD"],
+        ),
+        (
+            include_str!("../../mako-difftest/scenarios/1.21.11-shots-locator-far/02_view8.json"),
+            &["............", "...DDDDDDDDD", "DDDDDDDDDDDD"],
+        ),
+        (
+            include_str!("../../mako-difftest/scenarios/1.21.11-shots-locator-far/03_view16.json"),
+            &["............", "...DDDDDDDDD", "DDDDDDDDDDDD"],
+        ),
+        (
+            include_str!("../../mako-difftest/scenarios/1.21.11-shots-locator-far/04_heights.json"),
+            &[
+                "...UUUUUUUUU",
+                "...DDDDDDDDD",
+                "UUUDDDDDDDDD",
+                "DDDUUUUUUUUU",
+                "UUUUUUUUUUUU",
+                "DDDDDDDDDDDD",
+                "DDDDDDDDDDDD",
+                "UUUUUUUUUUUU",
+            ],
+        ),
+        (
+            include_str!("../../mako-difftest/scenarios/1.21.11-shots-locator-far/05_pitch.json"),
+            &[
+                "...UUUUUUUUU",
+                "...DDDDDDDDD",
+                "UUUUUUUUDDDD",
+                "DDDDDDDDUUUU",
+                "UUUUUUUUUUUU",
+                "DDDDDDDDDDDD",
+                "DDDDDDDDDDDD",
+                "UUUUUUUUUUUU",
+            ],
+        ),
+        (
+            include_str!("../../mako-difftest/scenarios/1.21.11-shots-locator-far/06_chunks.json"),
+            &["............", "............", "DDDDDDDDDDDD"],
+        ),
+        (
+            include_str!("../../mako-difftest/scenarios/1.21.11-shots-locator-far/10_rd4.json"),
+            &["...........D", "...........D", "...........U"],
+        ),
+        (
+            include_str!("../../mako-difftest/scenarios/1.21.11-shots-locator-far/11_rd8.json"),
+            &[
+                "...........D",
+                "...........D",
+                "...........U",
+                "UUUUUUUUUUUU",
+                "DDDDDDDDDDDD",
+            ],
+        ),
+        (
+            include_str!("../../mako-difftest/scenarios/1.21.11-shots-locator-far/12_rd16.json"),
+            &[".....DDDDDDD", ".....DDDDDDD", ".....UUUUUUU"],
+        ),
+        (
+            include_str!("../../mako-difftest/scenarios/1.21.11-shots-locator-far/13_rd32.json"),
+            &[".......DDDDD", ".......DDDDD", ".......UUUUU"],
+        ),
+        (
+            include_str!("../../mako-difftest/scenarios/1.21.11-shots-locator-far/14_behind.json"),
+            &[
+                "DDDDDDDDDDDD",
+                "UUUUUUUUUUUU",
+                "DDDDDDDDDDDD",
+                "DDDDDDDDDDDD",
+                "UUUUUUUUUUUU",
+                "UUUUUUUUUUUU",
+                "DDDDDDDDDDDD",
+                "UUUUUUUUUUUU",
+                "UUUUUUUUUUUU",
+                "DDDDDDDDDDDD",
+            ],
+        ),
+    ];
+    for (scene, pictures) in recorded {
+        let scene: Value = serde_json::from_str(scene).unwrap();
+        let events = scene["events"].as_array().unwrap();
+        let mut locator = locator();
+        let mut pictures = pictures.iter();
+        let mut start = 0;
+        let mut view = LocatorView {
+            feet: [0.5, 4.0, 0.5],
+            eye: [0.5, 5.62, 0.5],
+            chunks: scene["options"]["renderDistance"].as_u64().unwrap_or(12) as u32,
+            ..view(0.0)
+        };
+        for step in scene["steps"].as_array().unwrap() {
+            let end = start + step["ticks"].as_u64().unwrap();
+            for event in events {
+                if (start..end).contains(&event["tick"].as_u64().unwrap()) {
+                    hear(&mut locator, event);
+                }
+            }
+            start = end;
+            if let Some(pitch) = step["pitch"].as_f64() {
+                view.pitch = pitch as f32;
+            }
+            if step["screenshot"].is_null() {
+                continue;
+            }
+            let mut found = dots(&locator, &view);
+            found.sort_by(|a, b| a.left.total_cmp(&b.left));
+            let arrows: String = found
+                .iter()
+                .map(|dot| match (dot.up, dot.down) {
+                    (true, _) => 'U',
+                    (_, true) => 'D',
+                    _ => '.',
+                })
+                .collect();
+            let name = format!("{} {}", scene["name"], step["screenshot"]);
+            assert_eq!(arrows, *pictures.next().unwrap(), "{name}");
+        }
+        assert_eq!(pictures.next(), None);
+    }
+}
+
 #[test]
 fn a_loaded_entity_near_its_waypoint_takes_the_dot_along() {
     let mut locator = locator();
