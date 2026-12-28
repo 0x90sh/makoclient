@@ -53,9 +53,10 @@ pub fn bob(age: f32, phase: f32) -> f32 {
     (age / BOB_TICKS + phase).sin() * BOB_AMPLITUDE + BOB_AMPLITUDE
 }
 
-/// Measured against the real client (66 frames of a resting sword, centre 4.4 px lower in ours at
-/// 114 px per block): about 0.04 block lower than the real item, so lift by this.
-const REST_FIT: f32 = 0.05;
+/// How high the lowest point of an item rests above the ground when it bobs lowest: with 0.05 all of
+/// 17 items were 0.011 to 0.015 block lower than in the real client (oracle run 52201436892, shot
+/// run 52204031113, 18 pictures each).
+const REST_FIT: f32 = 0.0625;
 
 /// The spin angle in radians: one turn every 40 pi ticks, about 6 seconds.
 pub fn spin(age: f32, phase: f32) -> f32 {
