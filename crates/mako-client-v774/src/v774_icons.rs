@@ -451,8 +451,8 @@ fn slot_shade(normal: Vec3, front_light: bool) -> f32 {
 }
 
 /// The side a face of a turned element is lit as: the one it looks at most. Halfway between two it is
-/// the one that comes first here: down, north, west, up, south, east (72 cubes seen from five sides,
-/// oracle runs 52344878181, `turned_cubes`, and 52349799732, `turned_sides`).
+/// the one that comes first here: down, north, west, up, south, east (72 cubes, each of the twelve
+/// pairs, oracle runs 52344878181, `turned_cubes`, and 52349799732, `turned_sides`).
 fn lit_side(outward: Vec3) -> Vec3 {
     const SIDES: [Vec3; 6] = [
         [0.0, -1.0, 0.0],
