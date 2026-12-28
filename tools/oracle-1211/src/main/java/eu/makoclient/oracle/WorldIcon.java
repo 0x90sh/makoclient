@@ -66,6 +66,20 @@ final class WorldIcon {
 		return CHANGES;
 	}
 
+	/** Puts a picture of its own in the place of the world's, 64 x 64 and all green. */
+	static void put(Minecraft mc, String world) {
+		java.awt.image.BufferedImage image =
+				new java.awt.image.BufferedImage(64, 64, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+		for (int at = 0; at < 64 * 64; at++) {
+			image.setRGB(at % 64, at / 64, 0xff00ff00);
+		}
+		try {
+			javax.imageio.ImageIO.write(image, "png", file(mc, world).toFile());
+		} catch (IOException e) {
+			throw new IllegalStateException("cannot write the world's icon", e);
+		}
+	}
+
 	static void delete(Minecraft mc, String world) {
 		try {
 			Files.deleteIfExists(file(mc, world));

@@ -1530,6 +1530,9 @@ public final class Oracle {
 			if (event.deleteWorldIcon) {
 				WorldIcon.delete(mc, WORLD);
 			}
+			if (event.putWorldIcon) {
+				WorldIcon.put(mc, WORLD);
+			}
 			if (!event.commands.isEmpty()) {
 				runCommands(mc, event.commands);
 			}

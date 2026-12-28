@@ -439,6 +439,9 @@ final class Scenario {
 		/** Deletes the picture the world list shows of this world. */
 		@SerializedName("delete_world_icon")
 		boolean deleteWorldIcon;
+		/** Puts a green picture in its place. */
+		@SerializedName("put_world_icon")
+		boolean putWorldIcon;
 		/** Vanilla commands run on the integrated server at this tick, such as "effect give @p minecraft:poison 1000". */
 		List<String> commands = new ArrayList<>();
 		/** A real screen action: open the inventory, press, drag or release a mouse button on a slot, press a key. */
