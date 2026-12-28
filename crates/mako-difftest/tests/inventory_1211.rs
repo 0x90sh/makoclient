@@ -276,9 +276,10 @@ impl Replay<'_> {
             }
             return Ok(Vec::new());
         }
-        // The pointer lies where a slot would be that this window does not have.
-        let at = ui["slot"].as_i64().or(ui["hover"].as_i64());
-        if at
+        // The pointer lies where a slot would be that this window does not have. Keys go through: the
+        // recorder names their slot to the game without the pointer.
+        if ui["slot"]
+            .as_i64()
             .and_then(|slot| usize::try_from(slot).ok())
             .is_some_and(|slot| !layout.shows(slot))
         {
