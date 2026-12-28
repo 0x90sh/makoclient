@@ -128,21 +128,23 @@ fn block_texel(texel: vec2<f32>, packed: vec2<u32>) -> vec4<f32> {
     // Near faces, most of the picture, read the texture itself.
     let longest = max(steps.x, steps.y);
     let extent = max(width.x, width.y);
-    if longest <= 1.0 && (filter_mode == 0u || extent <= 1.0) {
+    // From here to twice as far RGSS goes from the one read to the four: a pixel over one to two
+    // texels, half of that when there are no smaller copies (runs 52327583205 and 52321877514).
+    let start = select(1.0, 0.5, last == 0.0);
+    if longest <= 1.0 && (filter_mode == 0u || extent <= start) {
         let at = clamp(sharp, tile.first + 0.5, tile.end - 0.5);
         return textureSampleLevel(atlas, atlas_sampler, at * size, 0.0);
     }
     let level = clamp(0.5 * log2(longest), 0.0, last);
-    if filter_mode == 0u || extent <= 1.0 {
+    if filter_mode == 0u || extent <= start {
         return tile_texel(tile, sharp, level);
     }
     let middle = clamp(0.25 * log2(max(steps.x * steps.y, 1e-12)), 0.0, last);
     let four = four_texels(tile, texel, middle);
-    // One pixel over one to two texels: from the one read to the four.
-    if extent >= 2.0 {
+    if extent >= 2.0 * start {
         return four;
     }
-    return mix(tile_texel(tile, sharp, level), four, smoothstep(1.0, 2.0, extent));
+    return mix(tile_texel(tile, sharp, level), four, smoothstep(start, 2.0 * start, extent));
 }
 
 @fragment

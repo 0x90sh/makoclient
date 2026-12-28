@@ -11,6 +11,11 @@
   "weather clear 1000000",
   "kill @e[type=!minecraft:player]"
  ],
+ "options": {
+  "mipmapLevels": 1,
+  "textureFiltering": 1
+ },
+ "language": "en_us",
  "start": {
   "x": 0.5,
   "y": 4,
@@ -165,49 +170,48 @@
    ]
   },
   {
-   "tick": 160,
+   "tick": 440,
    "commands": [
-    "tp @p 10.5 4 -1.5 0 12"
+    "tp @p -29.5 4 -1.5 0 12"
    ]
   },
   {
-   "tick": 172,
+   "tick": 452,
    "commands": [
-    "setblock 10 9 -3 minecraft:barrier",
-    "tp @p 10.5 10 -2.5 0 35"
+    "setblock -30 9 -3 minecraft:barrier",
+    "tp @p -29.5 10 -2.5 0 35"
    ]
   },
   {
-   "tick": 184,
+   "tick": 464,
    "commands": [
-    "tp @p 20.5 4 -1.5 0 12"
+    "tp @p -19.5 4 -1.5 0 12"
    ]
   },
   {
-   "tick": 196,
+   "tick": 476,
    "commands": [
-    "setblock 20 9 -3 minecraft:barrier",
-    "tp @p 20.5 10 -2.5 0 35"
+    "setblock -20 9 -3 minecraft:barrier",
+    "tp @p -19.5 10 -2.5 0 35"
    ]
   },
   {
-   "tick": 208,
+   "tick": 488,
    "commands": [
-    "setblock 30 3 -2 minecraft:barrier",
-    "tp @p 30.5 4 -1.5 0 12"
+    "tp @p 0.5 4 -1.5 0 12"
    ]
   },
   {
-   "tick": 220,
+   "tick": 500,
    "commands": [
-    "setblock 30 9 -3 minecraft:barrier",
-    "tp @p 30.5 10 -2.5 0 35"
+    "setblock 0 9 -3 minecraft:barrier",
+    "tp @p 0.5 10 -2.5 0 35"
    ]
   }
  ],
  "steps": [
   {
-   "ticks": 160,
+   "ticks": 440,
    "keys": "",
    "yaw": 0.0,
    "pitch": 0.0,
@@ -224,7 +228,7 @@
    "keys": "",
    "yaw": 0.0,
    "pitch": 12.0,
-   "screenshot": "4n"
+   "screenshot": "0n"
   },
   {
    "ticks": 8,
@@ -237,7 +241,7 @@
    "keys": "",
    "yaw": 0.0,
    "pitch": 35.0,
-   "screenshot": "4h"
+   "screenshot": "0h"
   },
   {
    "ticks": 8,
@@ -250,7 +254,7 @@
    "keys": "",
    "yaw": 0.0,
    "pitch": 12.0,
-   "screenshot": "5n"
+   "screenshot": "1n"
   },
   {
    "ticks": 8,
@@ -263,7 +267,7 @@
    "keys": "",
    "yaw": 0.0,
    "pitch": 35.0,
-   "screenshot": "5h"
+   "screenshot": "1h"
   },
   {
    "ticks": 8,
@@ -276,7 +280,7 @@
    "keys": "",
    "yaw": 0.0,
    "pitch": 12.0,
-   "screenshot": "6n"
+   "screenshot": "3n"
   },
   {
    "ticks": 8,
@@ -289,7 +293,7 @@
    "keys": "",
    "yaw": 0.0,
    "pitch": 35.0,
-   "screenshot": "6h"
+   "screenshot": "3h"
   },
   {
    "ticks": 4,
