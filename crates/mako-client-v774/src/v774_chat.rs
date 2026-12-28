@@ -34,7 +34,7 @@ use crate::game_options::{ChatVisibility, GameOptions};
 use crate::keybinds::Action;
 use crate::text_field;
 use crate::titles::ActionLine;
-use crate::v774_chat_events::{ClickEvent, SpanEvents, parse_events, same_events};
+use crate::v774_chat_events::{ClickEvent, HoverEvent, SpanEvents, parse_events, same_events};
 pub use crate::v774_command_line::Doubt;
 use crate::v774_command_line::{CommandLine, Hint, KnownNames};
 use crate::v774_offers::{Names, Offers, block_properties};
@@ -1469,6 +1469,42 @@ impl ChatOverlay {
         let mut spans = vec![plain(before), link, plain(after)];
         spans.retain(|span| !span.text.is_empty());
         self.push_now(spans, false, now);
+    }
+
+    /// The line that says the own world is open to the network (real frames `lan_start-started` and, with the
+    /// tooltip over the port, `lan_chat-over_port`). The tooltip says that a click copies the port.
+    pub fn world_opened(&mut self, port: u16, now: Instant) {
+        let port = port.to_string();
+        let translated = |key: &str, english: &'static str| {
+            let text = self.lang.get(key);
+            text.map_or_else(|| english.to_owned(), String::clone)
+        };
+        let template = translated("commands.publish.started", "Local game hosted on port %s");
+        let (before, after) = template.split_once("%s").unwrap_or((&template, ""));
+        let plain = |text: String| FlatSpan {
+            text,
+            color: WHITE,
+            bold: false,
+            marks: 0,
+            events: None,
+        };
+        let hover = translated("chat.copy.click", "Click to Copy to Clipboard");
+        let mut number = plain(port.clone());
+        number.color = 0x55ff55;
+        number.events = Some(Arc::new(SpanEvents {
+            click: Some(ClickEvent::CopyToClipboard(port.clone())),
+            hover: Some(HoverEvent {
+                lines: vec![vec![plain(hover)]],
+                item: None,
+            }),
+            insertion: Some(port),
+        }));
+        let spans = vec![
+            plain(format!("{before}[")),
+            number,
+            plain(format!("]{after}")),
+        ];
+        self.push_now(spans, true, now);
     }
 
     /// The "[Debug]:" line of an F3 combination; `key` is its text in the language file.

@@ -9,12 +9,14 @@ use mako_physics_v774::{Direction, Spot};
 use super::drops;
 use super::items::{BLOCK_PICKUP_DELAY, ItemDrop, Rng, THROWN_PICKUP_DELAY};
 use super::maps::MapStore;
+use super::server::Guests;
 use mako_protocol::Error as ProtocolError;
 use mako_protocol::codec::{read_string, write_string};
 use mako_protocol::packet::{
     Handshake, NextState, Packet, Ping, Pong, StatusRequest, StatusResponse, packet_id,
 };
 use mako_protocol::v774::PROTOCOL;
+use mako_protocol::v774::address::offline_uuid;
 use mako_protocol::v774::chunk::UnloadChunk;
 use mako_protocol::v774::configuration::KnownPack;
 use mako_protocol::v774::configuration::clientbound as cfg_cb;
@@ -189,8 +191,10 @@ impl Distances {
 
 /// Chunks up to this far are sent the moment they are wanted, those beyond over the next ticks.
 const AT_ONCE: i32 = 8;
+const GUEST_AT_ONCE: i32 = 1;
 /// How much of a tick the chunks beyond may take, and how many they are at most.
 const STREAM_TIME: Duration = Duration::from_millis(10);
+const GUEST_STREAM_TIME: Duration = Duration::from_millis(5);
 const STREAM_CHUNKS: usize = 64;
 
 #[derive(Debug, Clone)]
@@ -346,6 +350,8 @@ pub fn experience_level(total: i32) -> (i32, f32) {
 #[derive(Debug)]
 pub struct Session {
     config: ServerConfig,
+    /// Joined through the open door of somebody else's world.
+    guest: bool,
     /// The world's difficulty, for the join stream.
     difficulty: u8,
     /// The mob that last hurt the player (entity type name, such as `zombie`) and when.
@@ -559,9 +565,39 @@ impl Session {
         self.difficulty = difficulty.min(3);
     }
 
+    /// Somebody who joined the open world of another player.
+    pub fn guest(mut config: ServerConfig, guests: Guests) -> Self {
+        config.one_player = false;
+        config.commands = guests.commands;
+        Self {
+            mode: guests.mode,
+            guest: true,
+            ..Self::new(config)
+        }
+    }
+
+    pub fn is_guest(&self) -> bool {
+        self.guest
+    }
+
+    pub fn one_player(&self) -> bool {
+        self.config.one_player
+    }
+
+    pub fn may_command(&self) -> bool {
+        self.config.commands
+    }
+
+    /// Whether this player has the name, or the saved player that a guest of that name would get.
+    pub fn goes_by(&self, name: &str) -> bool {
+        self.phase != Phase::Status
+            && (self.name.eq_ignore_ascii_case(name) || self.file() == offline_uuid(name))
+    }
+
     pub fn new(config: ServerConfig) -> Self {
         let mode = PlayerMode::from(config.game_mode);
         Self {
+            guest: false,
             crafting: Crafting::new(config.maps.clone()),
             config,
             difficulty: 2,
@@ -999,11 +1035,16 @@ impl Session {
             _ => Err(self.unexpected(id)),
         }
     }
+
     fn login(&mut self, id: i32, payload: &[u8], out: &mut Output) -> Result<(), SessionError> {
         if id != LoginStart::ID {
             return Err(self.unexpected(id));
         }
-        let start = LoginStart::decode(payload)?;
+        let mut start = LoginStart::decode(payload)?;
+        if self.guest {
+            // The id a guest sends could be anybody's, also that of the world's owner.
+            start.uuid = offline_uuid(&start.name);
+        }
         out.send(&LoginSuccess {
             uuid: start.uuid,
             name: start.name.clone(),
@@ -1550,7 +1591,7 @@ impl Session {
     /// The distance the player set, or the server's, no more than the client asked for at login.
     fn wanted_radius(&self) -> i32 {
         let view = self.config.view().clamp(2, 32);
-        if self.config.distances.is_some() {
+        if self.config.distances.is_some() && !self.guest {
             return view;
         }
         view.min(i32::from(self.client_view_distance).max(2))
@@ -1591,6 +1632,11 @@ impl Session {
             .filter(|chunk| !self.loaded.contains(chunk))
             .collect();
         missing.sort_by_key(|&(x, z)| (x - cx).pow(2) + (z - cz).pow(2));
+        let time = if self.guest {
+            GUEST_STREAM_TIME
+        } else {
+            STREAM_TIME
+        };
         let begun = Instant::now();
         let mut size = 0;
         out.send(&play_cb::ChunkBatchStart)?;
@@ -1598,7 +1644,7 @@ impl Session {
             out.send(&world.chunk_packet(x, z))?;
             self.loaded.insert((x, z));
             size += 1;
-            if begun.elapsed() >= STREAM_TIME {
+            if begun.elapsed() >= time {
                 break;
             }
         }
@@ -1631,10 +1677,16 @@ impl Session {
             self.loaded.remove(&(x, z));
             out.send(&UnloadChunk { x, z })?;
         }
+        // A guest can be anywhere with every packet, so most of its chunks come tick by tick.
+        let at_once = if self.guest && self.config.distances.is_some() {
+            GUEST_AT_ONCE
+        } else {
+            AT_ONCE
+        };
         let fresh: Vec<(i32, i32)> = wanted
             .into_iter()
             .filter(|c| !self.loaded.contains(c))
-            .filter(|&(x, z)| (x - cx).abs().max((z - cz).abs()) <= AT_ONCE)
+            .filter(|&(x, z)| (x - cx).abs().max((z - cz).abs()) <= at_once)
             .collect();
         if fresh.is_empty() {
             return Ok(());
@@ -1781,7 +1833,9 @@ impl Session {
             mako_protocol::v774::hud::serverbound::ChangeDifficulty::ID => {
                 let packet =
                     mako_protocol::v774::hud::serverbound::ChangeDifficulty::decode(payload)?;
-                out.difficulty = super::mobs::Difficulty::from_index(packet.difficulty);
+                if !self.guest || self.config.commands {
+                    out.difficulty = super::mobs::Difficulty::from_index(packet.difficulty);
+                }
                 Ok(())
             }
             play_sb::ChangeGameMode::ID => {
@@ -2661,7 +2715,9 @@ impl Session {
         let Some(face) = Direction::from_id(action.direction) else {
             return Ok(());
         };
-        let state = self.held_state(action.hand);
+        let state = self
+            .held_state(action.hand)
+            .filter(|_| self.mode != PlayerMode::Adventure);
         let click = placement::PlacementClick {
             clicked: action.location,
             target: action.location,

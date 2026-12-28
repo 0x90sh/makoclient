@@ -4,13 +4,16 @@ use std::io::BufReader;
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
-use mako_integrated_server::v774::{FlatBlocks, HostConfig, LocalServer, ServerConfig, TcpHost};
+use mako_integrated_server::v774::{
+    FlatBlocks, Guests, HostConfig, LocalServer, PlayerMode, ServerConfig, TcpHost,
+};
 use mako_physics_v774::{
     Direction, InteractionPacket, Interactor, PlayerAttributes, WorldCollider, raycast_pick_block,
     view_vector,
 };
 use mako_protocol::frame::FrameCodec;
-use mako_protocol::packet::{Handshake, NextState, Packet, packet_id};
+use mako_protocol::packet::{Handshake, LoginDisconnect, NextState, Packet, packet_id};
+use mako_protocol::v774::address::offline_uuid;
 use mako_protocol::v774::chunk::ChunkData;
 use mako_protocol::v774::configuration::clientbound as cfg_cb;
 use mako_protocol::v774::configuration::serverbound as cfg_sb;
@@ -320,5 +323,60 @@ fn digging_and_placing_blocks_work_over_a_real_tcp_session() {
         Some(place_state),
         "the placed block must be present on the server"
     );
+    host.stop().unwrap();
+}
+
+/// Logs in at `port` and returns the server's first answer.
+fn log_in(port: u16, name: &str, uuid: u128) -> (TcpStream, Vec<u8>) {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream.set_read_timeout(Some(WAIT)).unwrap();
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    send(
+        &mut stream,
+        &Handshake {
+            protocol_version: PROTOCOL,
+            server_address: "localhost".into(),
+            server_port: port,
+            next_state: NextState::Login,
+        },
+    );
+    send(
+        &mut stream,
+        &LoginStart {
+            name: name.into(),
+            uuid,
+        },
+    );
+    let answer = read(&mut reader);
+    (stream, answer)
+}
+
+#[test]
+fn a_guest_of_an_open_world_gets_neither_the_name_nor_the_id_of_the_owner() {
+    let host = host(HostConfig::localhost(0));
+    let (_owner, answer) = log_in(host.local_addr().port(), "Owner", 7);
+    assert_eq!(LoginSuccess::decode(&answer).unwrap().uuid, 7);
+
+    let guests = Guests {
+        mode: PlayerMode::Adventure,
+        commands: false,
+    };
+    // Only this computer can reach the test's door.
+    let door = host
+        .open_to_lan(HostConfig::localhost(0), guests, "Owner - World")
+        .unwrap();
+    assert_ne!(door.port(), host.local_addr().port());
+    for name in ["Owner", "oWNER"] {
+        let (_stream, answer) = log_in(door.port(), name, 7);
+        let refusal = LoginDisconnect::decode(&answer).unwrap();
+        assert!(refusal.reason.contains("name_taken"), "{}", refusal.reason);
+    }
+    let (_guest, answer) = log_in(door.port(), "Friend", 7);
+    let guest = LoginSuccess::decode(&answer).unwrap();
+    assert_eq!(guest.uuid, offline_uuid("Friend"));
+
+    let port = door.port();
+    drop(door);
+    assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
     host.stop().unwrap();
 }

@@ -1560,6 +1560,10 @@ impl OptionsScreen {
         self.difficulty = difficulty.min(3);
     }
 
+    pub fn lang(&self) -> &Lang {
+        &self.lang
+    }
+
     pub fn tr<'a>(&'a self, key: &str, fallback: &'a str) -> &'a str {
         tr(&self.lang, key, fallback)
     }
