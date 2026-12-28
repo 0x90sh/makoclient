@@ -1,0 +1,26 @@
+{
+ "name": "00_all",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": ["effect clear @p", "time set 6000", "weather clear 1000000", "fillbiome -12 0 -12 12 36 12 minecraft:plains", "kill @e[type=!minecraft:player]"],
+ "start": {"x": 0.5, "y": 4.0, "z": -0.5, "yaw": 0.0, "pitch": -5.0},
+ "blocks": [
+  {"from": [-7, 3, -6], "to": [7, 3, 8], "state": "minecraft:white_concrete"},
+  {"from": [-7, 4, 6], "to": [7, 10, 6], "state": "minecraft:white_concrete"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["fillbiome -12 0 -12 12 36 12 minecraft:plains", "time set 6000", "weather clear 1000000"]},
+  {"tick": 100, "commands": ["summon minecraft:item_frame 2 7 5 {Facing:2b,Item:{id:\"minecraft:spyglass\",count:1}}", "summon minecraft:item_frame 1 7 5 {Facing:2b,Item:{id:\"minecraft:shield\",count:1}}", "summon minecraft:item_frame 0 7 5 {Facing:2b,Item:{id:\"minecraft:trident\",count:1}}", "summon minecraft:item_frame -1 7 5 {Facing:2b,Item:{id:\"minecraft:diamond_spear\",count:1}}", "summon minecraft:item_display 2.5 5.6 4.5 {item:{id:\"minecraft:spyglass\",count:1},item_display:\"fixed\"}", "summon minecraft:item_display 1.2 5.6 4.5 {item:{id:\"minecraft:spyglass\",count:1},item_display:\"ground\"}", "summon minecraft:item_display -0.10000000000000009 5.6 4.5 {item:{id:\"minecraft:spyglass\",count:1},item_display:\"gui\"}", "summon minecraft:item_display -1.4000000000000004 5.6 4.5 {item:{id:\"minecraft:spyglass\",count:1},item_display:\"thirdperson_righthand\"}", "summon minecraft:mannequin 3.6 4 3.5 {Rotation:[180f,0f],equipment:{mainhand:{id:\"minecraft:spyglass\"}}}", "summon minecraft:mannequin -3.0 4 3.5 {Rotation:[140f,0f],equipment:{offhand:{id:\"minecraft:spyglass\"},mainhand:{id:\"minecraft:shield\"}}}"]},
+  {"tick": 130, "commands": ["kill @e[type=!minecraft:player]"]}
+ ],
+ "steps": [
+  {"ticks": 100, "keys": "", "f1": true, "yaw": 0.0, "pitch": -5.0},
+  {"ticks": 30, "keys": "", "yaw": 0.0, "pitch": -5.0, "screenshot": "a"},
+  {"ticks": 4, "keys": "", "yaw": 0.0, "pitch": -5.0}
+ ]
+}

@@ -15,8 +15,8 @@ use mako_physics_v774::{
     Glide, Input, InteractionPacket, Interactor, ItemCooldowns, ItemUser, JumpCharge, MAIN_HAND,
     MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pose,
     Posture, Pusher, Rear, SpinTarget, Spot, UseAction, UseContext, Viewer, WithEntityBoxes,
-    WorldCollider, attack_knocks_back, boat_seat, clamp_to_boat, classify_block, click,
-    entity_hit_point, floats, held_item_key, mob_seat, movement_flags, passenger_attachment,
+    WorldCollider, attack_knocks_back, attribute_value, boat_seat, clamp_to_boat, classify_block,
+    click, entity_hit_point, floats, held_item_key, mob_seat, movement_flags, passenger_attachment,
     pick_entity, pick_in_reach, raycast_pick_block_in, raycast_still_water, rider_keys,
     seat_offset, turn_with_boat, vehicle, view_vector, wire_state,
 };
@@ -27,6 +27,9 @@ use mako_protocol::v774::entities::clientbound::{
 use mako_protocol::v774::entities::serverbound::PlayerCommand;
 use mako_protocol::v774::entities::serverbound::{Interact, InteractKind, PlayerAction};
 use mako_protocol::v774::hud::clientbound::PlayerRotation;
+use mako_protocol::v774::hud::serverbound::{
+    DEBUG_TICK_TIMES, DebugSubscriptionRequest, PingRequest,
+};
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::play::BlockPos;
@@ -41,14 +44,17 @@ use mako_protocol::v774::play::serverbound::{
 use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::first_person::{Bobbing, HandUse};
+use mako_world_v774::hanging::Hanging;
 use mako_world_v774::{
-    AttributeInstance, Entity, ItemRegistry, Motions, RegistryLookups, ReportNames, Team, Tool,
-    World, motion_rules_for, placed_block_name, player_inventory_slot_to_menu_index, sizes,
+    AttributeInstance, BlockRegistry, Entity, ItemRegistry, Motions, RegistryLookups, ReportNames,
+    Team, Tool, World, motion_rules_for, placed_block_name, player_inventory_slot_to_menu_index,
+    registry::holds_water, sizes,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
 
 use crate::ride_ready::{WALK_STEPS, Waiting, camel_pose, horse_standing};
+use crate::v774_adventure;
 use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
 use crate::v774_item_attack::{self, HeldAttack};
@@ -128,6 +134,12 @@ const EFFECT_FLAG_PARTICLES: u8 = 0x02;
 const EFFECT_FLAG_BLEND: u8 = 0x08;
 const EFFECT_INFINITE: i32 = -1;
 
+/// A brush throws crumbs in the fifth tick of its use and every ten ticks from then on
+/// (`1.21.11-particles-brush`, oracle run 52174212061). `used` does not count the running tick.
+fn brush_stroke_due(used: u32) -> bool {
+    used % 10 == 4
+}
+
 /// A mob effect on the local player as the Update Mob Effect packet describes it.
 /// A bite of food the local player takes: the pieces it throws are made by the game, which knows
 /// the item's colours.
@@ -138,6 +150,15 @@ pub struct EatCrumbs {
     pub pitch: f32,
     pub count: usize,
     pub item_id: i32,
+}
+
+/// A stroke of the local player's brush over a block, which throws pieces of it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BrushStroke {
+    pub hit: BlockHit,
+    pub yaw: f32,
+    /// The left arm holds the brush: the off hand of somebody right-handed.
+    pub left_arm: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -173,12 +194,21 @@ impl TickClock {
     }
 }
 
+/// Milliseconds since the program started, which a ping carries there and back. The real client's
+/// count from its start too: 26993 in the first ping 27 seconds after it (oracle run 52142511949).
+pub fn clock_millis() -> i64 {
+    i64::try_from(mako_client_base::startup::elapsed().as_millis()).unwrap_or(i64::MAX)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Outgoing {
     Input(PlayerInput),
     Move(MovePacket),
     Abilities(PlayerAbilities),
     TickEnd(ClientTickEnd),
+    /// The debug charts: whether the server's tick times are wanted.
+    TickTimes(bool),
+    PingRequest(PingRequest),
     Interact(InteractionPacket),
     Command(ClientCommand),
     PlayerCommand(PlayerCommand),
@@ -203,6 +233,14 @@ impl Outgoing {
             Self::Move(MovePacket::StatusOnly(packet)) => sender.send(packet),
             Self::Abilities(packet) => sender.send(packet),
             Self::TickEnd(packet) => sender.send(packet),
+            Self::TickTimes(on) => sender.send(&DebugSubscriptionRequest {
+                samples: if *on {
+                    vec![DEBUG_TICK_TIMES]
+                } else {
+                    Vec::new()
+                },
+            }),
+            Self::PingRequest(packet) => sender.send(packet),
             Self::Interact(InteractionPacket::Attack(packet)) => sender.send(packet),
             Self::Interact(InteractionPacket::Swing(packet)) => sender.send(packet),
             Self::Interact(InteractionPacket::Action(packet)) => sender.send(packet),
@@ -453,6 +491,17 @@ impl DigData {
         v774_item_attack::patched(base, slot)
     }
 
+    fn stack_of(&self, name: &str, count: i32, lookups: &RegistryLookups) -> Option<Slot> {
+        let id = (0..)
+            .map_while(|id| self.item_name(id, lookups))
+            .position(|item| item == name)?;
+        Some(Slot {
+            count,
+            item_id: i32::try_from(id).ok()?,
+            ..Slot::empty()
+        })
+    }
+
     /// What stays in the hand when the last of `slot` is used up.
     fn remainder(&self, slot: &Slot, lookups: &RegistryLookups) -> Slot {
         let own = slot.added.iter().find_map(|component| match component {
@@ -463,14 +512,7 @@ impl DigData {
             let (name, count) = self
                 .remainders
                 .get(self.item_name(slot.item_id, lookups)?)?;
-            let id = (0..)
-                .map_while(|id| self.item_name(id, lookups))
-                .position(|item| item == &**name)?;
-            Some(Slot {
-                count: *count,
-                item_id: i32::try_from(id).ok()?,
-                ..Slot::empty()
-            })
+            self.stack_of(name, *count, lookups)
         })
         .unwrap_or_else(Slot::empty)
     }
@@ -520,9 +562,9 @@ impl DigData {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct DigEffects {
-    haste: u8,
-    conduit_power: u8,
-    mining_fatigue: u8,
+    haste: u16,
+    conduit_power: u16,
+    mining_fatigue: u16,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -652,6 +694,8 @@ fn tool_use(item: &str, block: &str) -> Option<(Option<i32>, &'static str)> {
 }
 
 pub struct LocalPlayer {
+    charts: (bool, bool),
+    tick_times_asked: bool,
     /// The portal and nausea distortion, `[last tick, this tick]` of each, 0 to 1.
     portal: [f32; 2],
     nausea: [f32; 2],
@@ -691,6 +735,8 @@ pub struct LocalPlayer {
     /// The hotbar slot the server last heard about. A tick starts by telling it a new one, so a
     /// number key, handled inside a tick, is told one tick later (`1.21.11-held-key`).
     sent_slot: i16,
+    /// The slot whose name is shown: the one selected when the tick began.
+    named_slot: i16,
     /// The ticks the HUD has not counted yet.
     hud_ticks: u32,
     /// The main-hand stack at the end of the last tick. A change restarts the attack charge.
@@ -773,6 +819,8 @@ pub struct LocalPlayer {
     motion_scratch: Vec<MotionKind>,
     motion_sounds: Vec<MotionSound>,
     eat_crumbs: Vec<EatCrumbs>,
+    brush_strokes: Vec<BrushStroke>,
+    left_handed: bool,
     tick_count: u64,
     /// The loading terrain screen is up: ticks send only Client Tick End (see `begin_loading`).
     loading: bool,
@@ -1079,6 +1127,12 @@ struct Mount<'a> {
     count: usize,
 }
 
+/// Whether the player list has this player in spectator mode.
+fn is_spectating(world: &World, entity: &mako_world_v774::Entity) -> bool {
+    let info = world.players.get(entity.uuid);
+    info.is_some_and(|info| info.game_mode == PLAYER_SPECTATOR)
+}
+
 /// Entities further than this on x or z cannot reach the player's box.
 const PUSH_REACH: f64 = 4.0;
 /// How far past its box a boat pushes: 0.199 to the side does, 0.2005 does not, and a head must be
@@ -1086,6 +1140,7 @@ const PUSH_REACH: f64 = 4.0;
 const BOAT_PUSH_REACH: [f64; 3] = [0.2, -0.01, 0.2];
 /// Boats and mobs this near on x or z are followed until the player sits on one.
 const WATCH_REACH: f64 = 16.0;
+const GAME_MODE_ADVENTURE: i8 = 2;
 const GAME_MODE_SPECTATOR: i8 = 3;
 const PLAYER_SPECTATOR: i32 = 3;
 const LIVING_HEALTH: u8 = 9;
@@ -1257,7 +1312,7 @@ impl LocalPlayer {
             if name == "minecraft:player"
                 && let Some(info) = world.players.get(entity.uuid)
             {
-                if info.game_mode == PLAYER_SPECTATOR {
+                if is_spectating(world, entity) {
                     continue;
                 }
                 let mine = *mine.get_or_insert_with(|| board.team_of(local_name));
@@ -1331,7 +1386,7 @@ impl LocalPlayer {
                 .dig_data
                 .scale_attribute
                 .and_then(|id| entity.attributes.get(&id))
-                .map_or(1.0, |attribute| attribute.value() as f32);
+                .map_or(1.0, |scale| attribute_value("scale", scale) as f32);
             let dims = mako_physics_v774::pose::remote_dimensions(entity, scale);
             (dims.width, dims.height)
         } else {
@@ -1344,12 +1399,7 @@ impl LocalPlayer {
         let Some(size) = sizes::entity_size(name) else {
             return;
         };
-        if name == "minecraft:player"
-            && world
-                .players
-                .get(entity.uuid)
-                .is_some_and(|info| info.game_mode == PLAYER_SPECTATOR)
-        {
+        if name == "minecraft:player" && is_spectating(world, entity) {
             return;
         }
         let [x, y, z] = self.place_of(entity);
@@ -1392,15 +1442,15 @@ impl LocalPlayer {
             }
         }
         let [speed_id, jump_id, step_id, _] = self.dig_data.mount_attributes;
-        let attribute = |id: Option<i32>| {
+        let attribute = |id: Option<i32>, name: &str| {
             id.and_then(|id| entity.attributes.get(&id))
-                .map(AttributeInstance::value)
+                .map(|instance| attribute_value(name, instance))
         };
         let (defaults, _) = mako_physics_v774::default_stats(name)?;
         let stats = MountStats {
-            speed: attribute(speed_id).unwrap_or(defaults.speed),
-            jump_strength: attribute(jump_id).unwrap_or(defaults.jump_strength),
-            step_height: attribute(step_id).unwrap_or(defaults.step_height),
+            speed: attribute(speed_id, "movement_speed").unwrap_or(defaults.speed),
+            jump_strength: attribute(jump_id, "jump_strength").unwrap_or(defaults.jump_strength),
+            step_height: attribute(step_id, "step_height").unwrap_or(defaults.step_height),
         };
         let size = sizes::entity_size(name)?;
         let int_data = |index: u8| match entity.metadata.get(&index) {
@@ -1628,7 +1678,7 @@ impl LocalPlayer {
         };
         let sent = self.dig_data.mount_attributes[3]
             .and_then(|id| entity.attributes.get(&id))
-            .map(|attribute| attribute.value() as f32);
+            .map(|health| attribute_value("max_health", health) as f32);
         let max = sent.or_else(|| {
             let name = world.registries.entity_type_name(entity.kind)?;
             mako_physics_v774::default_stats(name).map(|(_, health)| health)
@@ -1679,6 +1729,8 @@ impl LocalPlayer {
 
     pub fn new() -> Self {
         Self {
+            charts: (false, false),
+            tick_times_asked: false,
             portal: [0.0; 2],
             nausea: [0.0; 2],
             sight: SightState::default(),
@@ -1705,6 +1757,7 @@ impl LocalPlayer {
             held_use: HeldUse::default(),
             held_attack: HeldAttack::default(),
             sent_slot: 0,
+            named_slot: 0,
             hud_ticks: 0,
             held: Slot::empty(),
             dig_tool: Slot::empty(),
@@ -1762,6 +1815,8 @@ impl LocalPlayer {
             motion_scratch: Vec::new(),
             motion_sounds: Vec::new(),
             eat_crumbs: Vec::new(),
+            brush_strokes: Vec::new(),
+            left_handed: false,
             tick_count: 0,
             loading: false,
             view: None,
@@ -1978,6 +2033,11 @@ impl LocalPlayer {
         self.player.pitch
     }
 
+    /// The ticks since `take_hud_ticks`, also those of a dead or loading player.
+    pub fn ticks(&self) -> u32 {
+        self.hud_ticks
+    }
+
     pub(crate) fn ticks_and_clock(&self) -> (u64, u32) {
         (self.tick_count, self.clock.micros)
     }
@@ -2057,8 +2117,10 @@ impl LocalPlayer {
     /// Turns by whole degrees; the caller applies mouse sensitivity.
     pub fn turn(&mut self, yaw: f32, pitch: f32) {
         self.player.yaw += yaw;
+        // Whole turns go first, then the ends: a jump by -12000 degrees from 89.7 leads to -30.3 and
+        // not to -90 (`near_ends_0` in `1.21.11-mouse-look-more`).
         self.player.pitch =
-            (self.player.pitch + pitch).clamp(-MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
+            ((self.player.pitch + pitch) % 360.0).clamp(-MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
         self.limit_look_on_boat();
     }
 
@@ -2258,6 +2320,11 @@ impl LocalPlayer {
 
     pub fn air_supply(&self) -> i32 {
         self.air
+    }
+
+    /// The swing of the cape in step with the walk, in degrees.
+    pub fn cape_step(&self) -> f32 {
+        self.view_bob.cape_swing(self.tick_fraction())
     }
 
     /// The view bob for this frame, before the View Bobbing option applies.
@@ -2604,7 +2671,7 @@ impl LocalPlayer {
     /// The slot whose item the name above the hotbar is of: a key's change reaches it one tick
     /// after the hotbar (`1.21.11-shots-held-name`).
     pub fn named_slot(&self) -> i16 {
-        self.sent_slot
+        self.named_slot
     }
 
     /// The ticks run since the last call.
@@ -2721,9 +2788,7 @@ impl LocalPlayer {
                     .map(|m| (m.id.clone(), (m.amount, m.operation)))
                     .collect(),
             };
-            let Some(exact) = mako_physics_v774::attribute_in_range(name, instance.value()) else {
-                continue;
-            };
+            let exact = attribute_value(name, &instance);
             let value = exact as f32;
             let attributes = &mut self.player.attributes;
             match name {
@@ -2820,7 +2885,7 @@ impl LocalPlayer {
         }
     }
 
-    fn effect_slot(&mut self, effect_id: i32) -> Option<&mut u8> {
+    fn effect_slot(&mut self, effect_id: i32) -> Option<&mut u16> {
         match self.dig_data.effects.name(effect_id)? {
             "minecraft:haste" => Some(&mut self.dig_effects.haste),
             "minecraft:conduit_power" => Some(&mut self.dig_effects.conduit_power),
@@ -2838,14 +2903,12 @@ impl LocalPlayer {
     }
 
     fn apply_effect(&mut self, packet: &UpdateMobEffect) {
-        let level = packet
-            .amplifier
-            .saturating_add(1)
-            .clamp(0, i32::from(u8::MAX)) as u8;
+        // Whatever is sent, the real client keeps 0 to 255 (`1.21.11-attribute-values`).
+        let amplifier = packet.amplifier.clamp(0, i32::from(u8::MAX));
         self.status.insert(
             packet.effect_id,
             ActiveEffect {
-                amplifier: packet.amplifier,
+                amplifier,
                 duration: packet.duration,
                 ambient: packet.flags & EFFECT_FLAG_AMBIENT != 0,
                 show_icon: packet.flags & EFFECT_FLAG_ICON != 0,
@@ -2860,7 +2923,7 @@ impl LocalPlayer {
             }
         }
         if let Some(slot) = self.effect_slot(packet.effect_id) {
-            *slot = level;
+            *slot = amplifier as u16 + 1;
         }
     }
 
@@ -3043,6 +3106,11 @@ impl LocalPlayer {
     }
 
     pub fn crosshair_hit(&self, world: &impl CollisionWorld) -> Option<BlockHit> {
+        self.look_ray(world, self.player.attributes.block_interaction_range)
+    }
+
+    /// The block the player looks at within `reach`.
+    pub fn look_ray(&self, world: &impl CollisionWorld, reach: f64) -> Option<BlockHit> {
         if !self.positioned {
             return None;
         }
@@ -3051,9 +3119,21 @@ impl LocalPlayer {
             world,
             eye,
             direction,
-            self.player.attributes.block_interaction_range,
+            reach,
             &mut self.raycast_scratch.borrow_mut(),
         )
+    }
+
+    /// The id of the entity under the crosshair.
+    pub fn looked_entity(
+        &self,
+        world: &mako_world_v774::World,
+        collider: &impl CollisionWorld,
+    ) -> Option<i32> {
+        let block = self.crosshair_hit(collider);
+        let targets = self.targets_in_reach(world);
+        self.crosshair_entity(block.as_ref(), targets)
+            .map(|entity| entity.id)
     }
 
     fn interact(&mut self, packets: Vec<InteractionPacket>, out: &mut Vec<Outgoing>) {
@@ -3096,6 +3176,11 @@ impl LocalPlayer {
         let Aim { block, entity, .. } = aim;
         // The block another click of this tick broke is air now (`click_twice_dig`).
         let gone = block.is_some_and(|hit| self.broken_now == Some(hit.pos));
+        // A click on a block that may not be broken only swings, and the charge stays (`dig_hand`).
+        if entity.is_none() && !gone && block.is_some_and(|hit| !self.may_break(world, hit.pos)) {
+            out.push(Outgoing::Interact(self.interactor.swing_in(MAIN_HAND)));
+            return;
+        }
         let block = block.filter(|_| !gone);
         let speed = if entity.is_some() {
             0.0
@@ -3153,10 +3238,40 @@ impl LocalPlayer {
         })
     }
 
-    /// A spectator starts no dig. One that ran when the game mode changed goes on while the
-    /// crosshair is on its block, waits over another block and ends over air or an entity
+    /// Whether the game mode lets the main hand break the block at `at`: in Adventure Mode only with
+    /// an item whose `can_break` names it (`dig_*`, `instant_*`).
+    fn may_break(&self, world: &impl CollisionWorld, at: [i32; 3]) -> bool {
+        match self.game_mode {
+            GAME_MODE_SPECTATOR => false,
+            GAME_MODE_ADVENTURE => self.works_on(world, &self.held, at, v774_adventure::can_break),
+            _ => true,
+        }
+    }
+
+    /// Whether `stack` may be used on the block at `at`: in Adventure Mode only when its
+    /// `can_place_on` names it (`use_stone`, `use_water`, `use_flint`).
+    fn may_use_on(&self, world: &impl CollisionWorld, stack: &Slot, at: [i32; 3]) -> bool {
+        self.game_mode != GAME_MODE_ADVENTURE
+            || self.works_on(world, stack, at, v774_adventure::can_place_on)
+    }
+
+    fn works_on(
+        &self,
+        world: &impl CollisionWorld,
+        stack: &Slot,
+        at: [i32; 3],
+        rule: fn(&Slot, mako_world_v774::BlockState, &BlockRegistry, &RegistryLookups) -> bool,
+    ) -> bool {
+        world.dig_world().is_some_and(|view| {
+            self.block_now(&view, at)
+                .is_some_and(|state| rule(stack, state, view.registry, &view.world.registries))
+        })
+    }
+
+    /// Who may not break the block starts no dig. One that ran when the game mode changed goes on
+    /// while the crosshair is on its block, waits over another block and ends over air or an entity
     /// (`spectator_dig`, `spectator_turn`, `spectator_away`, `spectator_mob`).
-    fn spectator_digs(&mut self, aim: Aim, out: &mut Vec<Outgoing>) -> bool {
+    fn goes_on_digging(&mut self, aim: Aim, out: &mut Vec<Outgoing>) -> bool {
         let Some(hit) = aim.block.filter(|_| aim.entity.is_none()) else {
             if let Some(packet) = self.interactor.interrupt() {
                 self.interactor.reset_attack();
@@ -3164,6 +3279,9 @@ impl LocalPlayer {
             }
             return false;
         };
+        // Nor does it go on with another item in the hand (`switch_item`).
+        self.send_selected_before(out.len(), out);
+        self.check_dig_tool();
         self.interactor.is_target(&hit)
     }
 
@@ -3192,7 +3310,15 @@ impl LocalPlayer {
         if self.miss_delay > 0 || self.item_user.is_using() {
             return;
         }
-        if self.game_mode == GAME_MODE_SPECTATOR && !self.spectator_digs(aim, out) {
+        // Over air an adventurer's dig ends too, unlike one in survival (`walk_match`).
+        let kept_out = match self.game_mode {
+            GAME_MODE_SPECTATOR => true,
+            GAME_MODE_ADVENTURE => {
+                aim.entity.is_none() && aim.block.is_none_or(|hit| !self.may_break(world, hit.pos))
+            }
+            _ => false,
+        };
+        if kept_out && !self.goes_on_digging(aim, out) {
             return;
         }
         if aim.entity.is_some() {
@@ -3246,6 +3372,7 @@ impl LocalPlayer {
     where
         T: Fn() -> I,
         I: IntoIterator<Item = PickTarget>,
+        I::IntoIter: Clone,
     {
         if !self.positioned
             || self.attack_strength() < 1.0
@@ -3308,28 +3435,51 @@ impl LocalPlayer {
         }
     }
 
-    /// Where the client has an entity: it walks toward the place the server gave it in three
-    /// ticks, and the crosshair and pushing go by that (`1.21.11-pvp-moving`).
+    /// Where the client has an entity: a mob walks toward the place the server gave it in three
+    /// ticks, and the crosshair and pushing go by that (`1.21.11-pvp-moving`). Objects jump there
+    /// (`1.21.11-every-type`).
     fn place_of(&self, entity: &mako_world_v774::Entity) -> [f64; 3] {
         self.others
             .get(entity.id)
-            .map_or(entity.position, |motion| motion.position())
+            .map_or(entity.position, |motion| motion.place(entity))
     }
 
-    /// The entities the crosshair may target whose box can come within `reach` of `at`.
+    /// The entities the crosshair may target whose box can come within `reach` of `at`. Not among
+    /// them: players in spectator mode, the own mount, and whoever rides it too (`bot_spectator`,
+    /// `mount_horse_55`, `boat_passenger_180`).
     fn targets_near<'a>(
         &'a self,
         world: &'a World,
         at: [f64; 3],
         reach: f64,
-    ) -> impl Iterator<Item = PickTarget> + use<'a> {
+    ) -> impl Iterator<Item = PickTarget> + Clone + use<'a> {
         let scale = self.scale_attribute_id();
+        let mount = self.vehicle_id();
+        let riders = mount.and_then(|id| world.entities.get(id));
+        let riders = riders.map_or(&[][..], |mount| &mount.passengers);
         world.entities.iter().filter_map(move |entity| {
             let name = world.registries.entity_type_name(entity.kind)?;
             let place = self.place_of(entity);
-            PickTarget::may_reach(name, entity, place, scale, at, reach)
-                .then(|| PickTarget::from_entity(name, entity, place, scale))
-                .flatten()
+            let left_out = !PickTarget::may_reach(name, entity, place, scale, at, reach)
+                || Some(entity.id) == mount
+                || riders.contains(&entity.id)
+                || name == "minecraft:player" && is_spectating(world, entity);
+            if left_out {
+                return None;
+            }
+            let target = match Hanging::of(name, &world.registries, entity) {
+                Some(Hanging { min, max, .. }) => PickTarget {
+                    id: entity.id,
+                    bounds: Aabb::new(min[0], min[1], min[2], max[0], max[1], max[2]),
+                    order: Default::default(),
+                },
+                None => PickTarget::from_entity(name, entity, place, scale)?,
+            };
+            let order = self.others.get(entity.id).map(|motion| motion.order());
+            Some(PickTarget {
+                order: order.unwrap_or_default(),
+                ..target
+            })
         })
     }
 
@@ -3376,13 +3526,44 @@ impl LocalPlayer {
         self.pushers = pushers;
     }
 
+    /// Whether the block under the crosshair gets its outline (`1.21.11-shots-outline`, oracle run
+    /// 52132018792): not behind an entity, for a spectator only when it opens a screen, and in
+    /// Adventure Mode only when the held item works on it.
+    pub fn outline_shown(
+        &self,
+        world: &mako_world_v774::World,
+        registry: &mako_world_v774::BlockRegistry,
+        block: &BlockHit,
+    ) -> bool {
+        let Some(state) = world.block(block.pos[0], block.pos[1], block.pos[2]) else {
+            return false;
+        };
+        let shown = match self.game_mode {
+            GAME_MODE_SPECTATOR => registry.block_name(state).is_some_and(|name| {
+                spectator_opens_block(name, registry.property(state, "has_book"))
+            }),
+            GAME_MODE_ADVENTURE => crate::v774_adventure::works_on(
+                world.inventory.hotbar_item(self.selected_slot()),
+                state,
+                registry,
+                &world.registries,
+            ),
+            _ => true,
+        };
+        // Looked at last, and only at entities near enough to be hit.
+        shown
+            && self
+                .crosshair_entity(Some(block), self.targets_in_reach(world))
+                .is_none()
+    }
+
     /// The entity under the crosshair: nearer than the block under it and within the
     /// entity interaction range. The own player is never a target.
-    fn crosshair_entity(
-        &self,
-        block: Option<&BlockHit>,
-        targets: impl IntoIterator<Item = PickTarget>,
-    ) -> Option<EntityHit> {
+    fn crosshair_entity<T>(&self, block: Option<&BlockHit>, targets: T) -> Option<EntityHit>
+    where
+        T: IntoIterator<Item = PickTarget>,
+        T::IntoIter: Clone,
+    {
         let (eye, direction) = self.view_ray();
         let block_distance = block.map(|hit| self.block_distance(hit));
         let own = self.entity_id;
@@ -3394,6 +3575,7 @@ impl LocalPlayer {
         let body = seen.then(|| PickTarget {
             id: own,
             bounds: self.player.aabb(),
+            order: (0, 0, 0),
         });
         pick_entity(
             eye,
@@ -3414,7 +3596,7 @@ impl LocalPlayer {
     pub fn targets_in_reach<'a>(
         &'a self,
         world: &'a World,
-    ) -> impl Iterator<Item = PickTarget> + use<'a> {
+    ) -> impl Iterator<Item = PickTarget> + Clone + use<'a> {
         let hands = self.player.attributes.entity_interaction_range.abs();
         let weapon = self.held_attack.range.map_or(0.0, |range| {
             let [min, max] = self.reach(range).map(f64::from);
@@ -3521,6 +3703,10 @@ impl LocalPlayer {
         } else {
             None
         };
+        // The block still answers (a chest opens), the item does nothing to it.
+        if !(reacts && !bypass_actions) && !self.may_use_on(world, slot, hit.pos) {
+            return HitUseResult::Pass;
+        }
         // A crystal that cannot stand there ends the click.
         if item_name == Some(END_CRYSTAL)
             && (clicked.is_none() || !reacts && !self.crystal_fits(&view, hit.pos))
@@ -3534,6 +3720,10 @@ impl LocalPlayer {
             Some(Click::Consume) => Some(HitUseResult::Consume),
             None => None,
         };
+        // Fire that cannot burn there ends the click as well (`use_flint_match`).
+        if takes.is_none() && item_name.is_some_and(v774_item_use::lights_fire) {
+            return HitUseResult::Fail;
+        }
         let block_item = !slot.is_empty()
             && self
                 .dig_data
@@ -3698,17 +3888,34 @@ impl LocalPlayer {
         // player's box overlaps the full-block target cell.
         boxes.is_empty()
             || (!boxes.iter().any(|block| player.intersects(block))
-                && !boxes.iter().any(|block| {
-                    // The boxes of a block stay within 2 blocks of its middle.
-                    let middle = [x, y, z].map(|v| f64::from(v) + 0.5);
-                    self.targets_near(view.world, middle, 2.0).any(|target| {
-                        target.id != self.entity_id && target.bounds.intersects(block)
-                    })
-                }))
+                && !self.somebody_in(view.world, [x, y, z], &boxes))
+    }
+
+    /// Whether an entity is in the way of a block with these boxes. That is another question than
+    /// whether it can be hit: a frame is not, the own mount is (`1.21.11-place-into`).
+    fn somebody_in(&self, world: &World, cell: [i32; 3], boxes: &[Aabb]) -> bool {
+        let scale = self.scale_attribute_id();
+        // The boxes of a block stay within 2 blocks of its middle.
+        let middle = cell.map(|v| f64::from(v) + 0.5);
+        world.entities.iter().any(|entity| {
+            let Some(name) = world.registries.entity_type_name(entity.kind) else {
+                return false;
+            };
+            let place = self.place_of(entity);
+            if entity.id == self.entity_id
+                || !sizes::entity_size(name).is_some_and(|size| size.obstructs)
+                || !PickTarget::may_reach(name, entity, place, scale, middle, 2.0)
+                || name == "minecraft:player" && is_spectating(world, entity)
+            {
+                return false;
+            }
+            PickTarget::from_entity(name, entity, place, scale)
+                .is_some_and(|body| boxes.iter().any(|block| body.bounds.intersects(block)))
+        })
     }
 
     /// A lily pad or frogspawn goes on top of the still water or ice the player looks at.
-    fn float_succeeds(&self, world: &impl CollisionWorld, item: &str) -> bool {
+    fn float_succeeds(&self, world: &impl CollisionWorld, stack: &Slot, item: &str) -> bool {
         let Some(view) = world.dig_world() else {
             return false;
         };
@@ -3728,7 +3935,10 @@ impl LocalPlayer {
             .world
             .block(at[0], at[1], at[2])
             .is_some_and(|current| view.registry.can_replace(current, state));
-        if !free || !self.can_stand(&view, state, at, Dir::Up) {
+        if !free
+            || !self.can_stand(&view, state, at, Dir::Up)
+            || !self.may_use_on(world, stack, hit.pos)
+        {
             return false;
         }
         self.placed.set(Some((state, at)));
@@ -3779,7 +3989,7 @@ impl LocalPlayer {
             let plan = std::mem::take(&mut *self.placed_plan.borrow_mut());
             for (cell, at) in plan {
                 self.predicted_placements.push((cell, at, sequence));
-                self.predicted_cells.push(at);
+                self.predicted_cells.push((cell, at));
             }
             self.motion_sounds.push(MotionSound {
                 kind: MotionKind::Place { state },
@@ -3855,7 +4065,7 @@ impl LocalPlayer {
                     }
                 }
             }
-            if self.use_in_air(world, offhand, hit.is_some(), out) {
+            if self.use_in_air(world, offhand, hit.map(|hit| hit.pos), out) {
                 return;
             }
         }
@@ -3899,7 +4109,7 @@ impl LocalPlayer {
         &mut self,
         world: &impl CollisionWorld,
         offhand: bool,
-        on_block: bool,
+        on_block: Option<[i32; 3]>,
         out: &mut Vec<Outgoing>,
     ) -> bool {
         let (stack, held, hand) = if offhand {
@@ -3926,26 +4136,38 @@ impl LocalPlayer {
                 .item_name(stack.item_id, &view.world.registries)
         });
         let thrown = name.is_some_and(v774_item_use::is_thrown);
-        let pours = on_block && name.is_some_and(v774_item_use::pours_fluid);
+        let pours = on_block.is_some_and(|at| self.may_use_on(world, stack, at))
+            && name.is_some_and(v774_item_use::pours_fluid);
         let rocket = held.action == UseAction::Rocket && self.player.fall_flying;
         let used_up = name.is_some_and(v774_item_use::is_used_up);
-        if name.is_some_and(|item| floats(item) && self.float_succeeds(world, item)) {
+        if name.is_some_and(|item| floats(item) && self.float_succeeds(world, stack, item)) {
             out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
             self.show_placed(sequence, offhand);
             return true;
         }
+        let bucket = pours
+            .then(|| {
+                let lookups = &world.dig_world()?.world.registries;
+                self.dig_data.stack_of("minecraft:bucket", 1, lookups)
+            })
+            .flatten();
         // Whatever works at once swings and leaves the other hand alone (`use_hold`, `mace_wind`,
         // `water_bucket_floor`).
         if thrown || pours || rocket {
             out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
             self.hand_motion.used(offhand);
-            if used_up {
+            if used_up || pours {
                 self.spend(offhand);
+            }
+            // The empty bucket is in the hand at once (`use_water_match`).
+            if let Some(bucket) = bucket {
+                self.leave(offhand, bucket);
             }
             return true;
         }
+        // A brush works on blocks only (`air`, `wall_far`).
         let context = self.use_context(world);
-        if held.action.starts(context) {
+        if held.action.starts(context) && held.tool != Some(HeldTool::Brush) {
             self.start_use(offhand);
             return true;
         }
@@ -4025,7 +4247,7 @@ impl LocalPlayer {
                 .dig_data
                 .max_health_attribute
                 .and_then(|id| entity.attributes.get(&id))
-                .map(|attribute| attribute.value() as f32);
+                .map(|health| attribute_value("max_health", health) as f32);
             Some((
                 name,
                 EntityUseState::from_entity(name, entity, max_health, viewer),
@@ -4052,7 +4274,7 @@ impl LocalPlayer {
             if consumed {
                 return;
             }
-            if !viewer.spectator && self.use_in_air(world, offhand, false, out) {
+            if !viewer.spectator && self.use_in_air(world, offhand, None, out) {
                 return;
             }
         }
@@ -4097,6 +4319,7 @@ impl LocalPlayer {
     pub fn settle_slot(&mut self, slot: i16) {
         self.select_slot(slot);
         self.sent_slot = self.selected_slot();
+        self.named_slot = self.sent_slot;
     }
 
     /// Puts the held-slot packet at `at` in `out` when the server does not know the selection:
@@ -4173,23 +4396,21 @@ impl LocalPlayer {
         }) {
             return;
         }
-        // The dig of a spectator ends, but its block stays (`spectator_finish`).
-        if self.game_mode == GAME_MODE_SPECTATOR {
-            return;
-        }
         let digging = self.dig_progress().is_some();
         for (at, sequence) in v774_particles::broken_blocks_sequenced(out, digging) {
+            // Such a dig ends, but its block stays (`spectator_finish`, `mode_late`).
+            if !self.may_break(world, at) {
+                continue;
+            }
             let replacement = world
                 .dig_world()
                 .and_then(|view| {
                     let state = view.world.block(at[0], at[1], at[2])?;
-                    let info = view.registry.state(state)?;
-                    // A waterlogged block leaves its water behind.
-                    info.properties
-                        .iter()
-                        .any(|(name, value)| {
-                            name.as_ref() == "waterlogged" && value.as_ref() == "true"
-                        })
+                    let name = &view.registry.block(state)?.short_name;
+                    let properties = &view.registry.state(state)?.properties;
+                    // Kelp, seagrass and waterlogged blocks leave their water behind
+                    // (`1.21.11-dig-wet`).
+                    holds_water(name, properties)
                         .then(|| view.registry.default_state("water"))
                         .flatten()
                 })
@@ -4240,6 +4461,26 @@ impl LocalPlayer {
         self.player.camera_eye_height_at(self.tick_fraction())
     }
 
+    /// The debug charts on screen: the server's tick times (F3+2) and the ping (F3+3).
+    pub fn set_charts(&mut self, tick_times: bool, ping: bool) {
+        self.charts = (tick_times, ping);
+    }
+
+    /// The real client asks for the tick times once, on the first tick with the chart, and says when
+    /// it is gone. With the ping chart it sends a ping every tick, before it moves (oracle run
+    /// 52142511949, scenarios `ping` and `f3_ping`).
+    fn tick_charts(&mut self, out: &mut Vec<Outgoing>) {
+        let (tick_times, ping) = self.charts;
+        if ping {
+            out.push(Outgoing::PingRequest(PingRequest {
+                payload: clock_millis(),
+            }));
+        }
+        if std::mem::replace(&mut self.tick_times_asked, tick_times) != tick_times {
+            out.push(Outgoing::TickTimes(tick_times));
+        }
+    }
+
     fn play_tick(
         &mut self,
         input: Input,
@@ -4248,15 +4489,28 @@ impl LocalPlayer {
         out: &mut Vec<Outgoing>,
     ) {
         self.sleep_tick();
+        self.tick_charts(out);
         // A change made by the wheel, by a key in the last tick or by the server goes out here, at
         // the start of the tick (`1.21.11-held-key`, `1.21.11-held-slot`, `1.21.11-wheel`).
         self.send_selected_before(out.len(), out);
+        self.named_slot = self.sent_slot;
         self.handle_keys(world, moving, out);
         self.stop_changed_use();
+        self.stop_brushing(world);
         let held_ticks = self.item_user.use_ticks();
         if self.item_user.is_using() {
             self.hand_motion.allow_shrink();
             let held = self.active_use();
+            if held.tool == Some(HeldTool::Brush)
+                && brush_stroke_due(held_ticks)
+                && let Some(hit) = self.crosshair_hit(world)
+            {
+                self.brush_strokes.push(BrushStroke {
+                    hit,
+                    yaw: self.player.yaw,
+                    left_arm: self.using_offhand != self.left_handed,
+                });
+            }
             if matches!(held.action, UseAction::Consume { .. })
                 && v774_motion_sounds::consume_due(held.consume_ticks, held_ticks)
             {
@@ -4573,6 +4827,10 @@ impl LocalPlayer {
         self.block_predictions.acknowledge(world, sequence)
     }
 
+    pub fn drain_brush_strokes(&mut self) -> std::vec::Drain<'_, BrushStroke> {
+        self.brush_strokes.drain(..)
+    }
+
     pub fn drain_eat_crumbs(&mut self) -> std::vec::Drain<'_, EatCrumbs> {
         self.eat_crumbs.drain(..)
     }
@@ -4604,6 +4862,11 @@ impl LocalPlayer {
 
     /// Whether rain falls on the player now, worked out by the game from the weather, the
     /// biome and the sky above.
+    /// The Main Hand setting.
+    pub fn set_left_handed(&mut self, left: bool) {
+        self.left_handed = left;
+    }
+
     pub fn set_in_rain(&mut self, raining: bool) {
         self.in_rain = raining;
     }
@@ -4673,18 +4936,21 @@ fn spectator_opens_entity(name: &str) -> bool {
         || name.ends_with("_chest_raft")
 }
 
-/// The cells of the placements the owner of the world has not committed yet.
+/// A block and the place it was put in this tick.
+type PlacedCell = (mako_world_v774::BlockState, [i32; 3]);
+
+/// The placements the owner of the world has not committed yet.
 #[derive(Debug, Default)]
 struct PlacedCells {
     /// Whether `cells` holds any, so that looking into the usual empty list takes no lock.
     any: AtomicBool,
-    cells: Mutex<Vec<[i32; 3]>>,
+    cells: Mutex<Vec<PlacedCell>>,
 }
 
 impl PlacedCells {
-    fn push(&self, at: [i32; 3]) {
+    fn push(&self, cell: PlacedCell) {
         if let Ok(mut cells) = self.cells.lock() {
-            cells.push(at);
+            cells.push(cell);
             self.any.store(true, Ordering::Relaxed);
         }
     }
@@ -4696,13 +4962,19 @@ impl PlacedCells {
         }
     }
 
-    fn contains(&self, at: [i32; 3]) -> bool {
-        self.any.load(Ordering::Relaxed) && self.cells.lock().is_ok_and(|cells| cells.contains(&at))
+    fn at(&self, place: [i32; 3]) -> Option<mako_world_v774::BlockState> {
+        if !self.any.load(Ordering::Relaxed) {
+            return None;
+        }
+        let cells = self.cells.lock().ok()?;
+        let last = cells.iter().rev().find(|(_, at)| *at == place)?;
+        Some(last.0)
     }
 }
 
-/// `world` with plain full cubes at `cells`: placements the player made that the owner of the
-/// world has not committed yet.
+/// `world` with the blocks in `cells`: placements the player made that the owner of the world has
+/// not committed yet. They have their own shape for the move of the same tick
+/// (`1.21.11-place-tick`).
 struct PredictedCells<'a, W> {
     world: &'a W,
     cells: &'a PlacedCells,
@@ -4724,26 +4996,31 @@ enum ChunkAck {
     WaitingForPing(u8),
 }
 
-impl<W> PredictedCells<'_, W> {
-    fn has_cell(&self, x: i32, y: i32, z: i32) -> bool {
-        self.cells.contains([x, y, z])
+impl<W: CollisionWorld> PredictedCells<'_, W> {
+    /// The block placed at this place in the tick and the world that knows its shape.
+    fn placed(
+        &self,
+        x: i32,
+        y: i32,
+        z: i32,
+    ) -> Option<(mako_world_v774::BlockState, WorldCollider<'_>)> {
+        let state = self.cells.at([x, y, z])?;
+        Some((state, self.world.dig_world()?))
     }
 }
 
 impl<W: CollisionWorld> CollisionWorld for PredictedCells<'_, W> {
     fn block_physics(&self, x: i32, y: i32, z: i32) -> mako_physics_v774::BlockPhysics {
-        if self.has_cell(x, y, z) {
-            mako_physics_v774::BlockPhysics::SOLID
-        } else {
-            self.world.block_physics(x, y, z)
+        match self.placed(x, y, z) {
+            Some((state, view)) => view.physics_of(state),
+            None => self.world.block_physics(x, y, z),
         }
     }
 
     fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
-        if self.has_cell(x, y, z) {
-            push_block_boxes(mako_physics_v774::BlockPhysics::SOLID, x, y, z, out);
-        } else {
-            self.world.block_boxes(x, y, z, out);
+        match self.placed(x, y, z) {
+            Some((state, view)) => push_block_boxes(view.physics_of(state), x, y, z, out),
+            None => self.world.block_boxes(x, y, z, out),
         }
     }
 
@@ -4755,24 +5032,24 @@ impl<W: CollisionWorld> CollisionWorld for PredictedCells<'_, W> {
         z: i32,
         out: &mut Vec<Aabb>,
     ) {
-        if self.has_cell(x, y, z) {
-            push_block_boxes(mako_physics_v774::BlockPhysics::SOLID, x, y, z, out);
-        } else {
-            self.world.boxes_of(physics, x, y, z, out);
+        match self.placed(x, y, z) {
+            Some((state, view)) => push_block_boxes(view.physics_of(state), x, y, z, out),
+            None => self.world.boxes_of(physics, x, y, z, out),
         }
     }
 
     fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
-        if self.has_cell(x, y, z) {
-            push_block_boxes(mako_physics_v774::BlockPhysics::SOLID, x, y, z, out);
-        } else {
-            self.world.pick_boxes(x, y, z, out);
+        match self.placed(x, y, z) {
+            Some((state, view)) => view.push_outline_of(state, [x, y, z], out),
+            None => self.world.pick_boxes(x, y, z, out),
         }
     }
 
     fn suffocates(&self, x: i32, y: i32, z: i32) -> bool {
-        // A block that would hold the player cannot be placed into them.
-        !self.has_cell(x, y, z) && self.world.suffocates(x, y, z)
+        match self.placed(x, y, z) {
+            Some((state, view)) => view.state_suffocates(state),
+            None => self.world.suffocates(x, y, z),
+        }
     }
 
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool {
@@ -4780,18 +5057,16 @@ impl<W: CollisionWorld> CollisionWorld for PredictedCells<'_, W> {
     }
 
     fn fluid_state(&self, x: i32, y: i32, z: i32) -> mako_physics_v774::collision::FluidState {
-        if self.has_cell(x, y, z) {
-            mako_physics_v774::collision::FluidState::NONE
-        } else {
-            self.world.fluid_state(x, y, z)
+        match self.placed(x, y, z) {
+            Some((state, view)) => view.fluid_of(state),
+            None => self.world.fluid_state(x, y, z),
         }
     }
 
     fn lava_state(&self, x: i32, y: i32, z: i32) -> mako_physics_v774::collision::FluidState {
-        if self.has_cell(x, y, z) {
-            mako_physics_v774::collision::FluidState::NONE
-        } else {
-            self.world.lava_state(x, y, z)
+        match self.placed(x, y, z) {
+            Some(_) => mako_physics_v774::collision::FluidState::NONE,
+            None => self.world.lava_state(x, y, z),
         }
     }
 
@@ -6729,6 +7004,47 @@ mod tests {
         );
     }
 
+    /// Oracle run 52162028973 (`1.21.11-shots-held-name-click`): a click in the tick of the slot key
+    /// tells the server the slot a tick sooner, but the name comes when it does without the click.
+    #[test]
+    fn a_click_does_not_bring_the_held_name_sooner() {
+        for (key, click, told, named) in [
+            (true, None, 1, 1),
+            (true, Some(Key::Use), 0, 1),
+            (false, None, 0, 0),
+            (false, Some(Key::Use), 0, 0),
+        ] {
+            let (mut local, _) = joined();
+            local.player.pitch = 90.0;
+            let mut out = Vec::new();
+            local.advance(0.05, Input::default(), &world(), &mut out);
+            if key {
+                local.press(Key::Hotbar(3));
+            } else {
+                local.select_slot(3);
+            }
+            let clicked = click.is_some();
+            if let Some(click) = click {
+                local.press(click);
+            }
+            let (mut told_at, mut named_at) = (None, None);
+            for tick in 0..4 {
+                out.clear();
+                local.advance(0.05, Input::default(), &world(), &mut out);
+                let tells = out.iter().any(|packet| {
+                    matches!(packet, Outgoing::Interact(InteractionPacket::HeldSlot(_)))
+                });
+                told_at = told_at.or(tells.then_some(tick));
+                named_at = named_at.or((local.named_slot() == 3).then_some(tick));
+            }
+            assert_eq!(
+                (told_at, named_at),
+                (Some(told), Some(named)),
+                "{key} {clicked}"
+            );
+        }
+    }
+
     /// `1.21.11-wheel`: a wheel turn is told at the start of the next tick, before what the tick
     /// does with it.
     #[test]
@@ -7282,6 +7598,122 @@ mod tests {
         assert_eq!(state_at(&world), Some(0));
     }
 
+    fn world_with(kind: &str, position: [f64; 3], data: i32) -> World {
+        let mut world = empty_world();
+        let kinds = [mako_protocol::v774::configuration::Registry {
+            id: "minecraft:entity_type".into(),
+            entries: vec![mako_protocol::v774::configuration::RegistryEntry {
+                id: kind.into(),
+                data: None,
+            }],
+        }];
+        world.registries = RegistryLookups::from_registries(&kinds, &[]).unwrap();
+        world
+            .entities
+            .spawn(&mako_protocol::v774::entities::clientbound::SpawnEntity {
+                entity_id: 10,
+                uuid: 10,
+                kind: 0,
+                position,
+                velocity: Default::default(),
+                pitch: 0,
+                yaw: 0,
+                head_yaw: 0,
+                data,
+            });
+        world
+    }
+
+    #[test]
+    fn a_long_weapon_still_finds_targets_past_the_reach_of_the_hand() {
+        let world = world_with("minecraft:zombie", [0.0, 0.0, 20.0], 0);
+        let mut local = LocalPlayer::new();
+        assert_eq!(local.targets_in_reach(&world).count(), 0);
+        local.held_attack.range = Some(v774_item_attack::AttackRange {
+            survival: [0.0, 24.0],
+            creative: [0.0, 24.0],
+            margin: 0.0,
+        });
+        assert_eq!(local.targets_in_reach(&world).count(), 1);
+    }
+
+    /// Their box is up to a block away from the block the server sends.
+    #[test]
+    fn what_hangs_is_found_up_to_the_full_reach() {
+        for (kind, facing, far_side) in [
+            ("minecraft:leash_knot", 0, 0.6875),
+            ("minecraft:item_frame", 1, 0.875),
+            ("minecraft:glow_item_frame", 0, 0.875),
+            ("minecraft:painting", 4, 1.0),
+        ] {
+            let world = world_with(kind, [0.0, 64.0, 0.0], facing);
+            let mut local = LocalPlayer::new();
+            local.player.attributes.entity_interaction_range = 5.0;
+            for axis in [0, 2] {
+                local.player.position = [0.5, 64.0, 0.5];
+                local.player.position[axis] = far_side + 4.9;
+                assert_eq!(local.targets_in_reach(&world).count(), 1, "{kind} {axis}");
+            }
+        }
+    }
+
+    /// A painting of four blocks can be hit at its edge, as far from the block it hangs in as F3+B
+    /// shows it.
+    #[test]
+    fn a_large_painting_is_a_target_all_over() {
+        use mako_protocol::v774::slot::{PaintingVariantData, RegistryHolder};
+        let mut world = world_with("minecraft:painting", [0.0, 64.0, 0.0], 3);
+        let mut local = LocalPlayer::new();
+        local.player.attributes.entity_interaction_range = 5.0;
+        local.player.position = [2.25, 64.0, 2.0];
+        local.player.yaw = 180.0;
+        let width = |world: &World, local: &LocalPlayer| {
+            let targets: Vec<_> = local.targets_in_reach(world).collect();
+            assert_eq!(targets.len(), 1);
+            targets[0].bounds.max_x - targets[0].bounds.min_x
+        };
+        assert_eq!(width(&world, &local), 1.0);
+        let picture = PaintingVariantData {
+            width: 4,
+            height: 4,
+            asset_id: "minecraft:pointer".into(),
+            title: None,
+            author: None,
+        };
+        let variant = RegistryHolder::Direct(Box::new(picture));
+        let painting = world.entities.get_mut(10).unwrap();
+        painting
+            .metadata
+            .insert(9, EntityDataValue::PaintingVariant(Box::new(variant)));
+        assert_eq!(width(&world, &local), 4.0);
+    }
+
+    #[test]
+    fn sizes_that_are_no_numbers_do_not_catch_every_click() {
+        let place = [0.0, 0.0, 3.0];
+        let mut world = world_with("minecraft:zombie", place, 0);
+        let zombie = world.entities.get_mut(10).unwrap();
+        let bounds = |entity: &mako_world_v774::Entity| {
+            PickTarget::from_entity("minecraft:zombie", entity, place, Some(5)).map(|t| t.bounds)
+        };
+        let mut smallest = zombie.clone();
+        let scale = AttributeInstance {
+            base: 0.0625,
+            modifiers: Default::default(),
+        };
+        smallest.attributes.insert(5, scale);
+        let broken = AttributeInstance {
+            base: f64::NAN,
+            modifiers: Default::default(),
+        };
+        zombie.attributes.insert(5, broken);
+        assert_eq!(bounds(zombie), bounds(&smallest));
+
+        zombie.metadata.insert(8, EntityDataValue::Float(f32::NAN));
+        let target = PickTarget::from_entity("minecraft:interaction", zombie, place, None);
+        assert_eq!(target, None);
+    }
+
     #[test]
     fn a_spectator_has_no_hand() {
         let mut local = LocalPlayer::new();
@@ -7296,5 +7728,46 @@ mod tests {
         local.game_mode = GAME_MODE_SPECTATOR;
         local.select_slot(3);
         assert_eq!(local.selected_slot(), 0);
+    }
+
+    #[test]
+    fn a_ping_carries_the_time_since_the_program_started() {
+        let before = i64::try_from(mako_client_base::startup::elapsed().as_millis()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert!(clock_millis() >= before + 30);
+    }
+
+    /// Seen in oracle runs 52142511949 and 52145570307; the ping goes out before the
+    /// movement, and before the end of the tick times when both change.
+    #[test]
+    fn the_charts_send_what_the_real_client_sends() {
+        let mut local = settled();
+        let mut tick = |tick_times, ping| {
+            let mut out = Vec::new();
+            local.set_charts(tick_times, ping);
+            local.tick(Input::default(), &world(), &world(), &mut out);
+            out.iter()
+                .filter_map(|packet| match packet {
+                    Outgoing::TickTimes(on) => Some(if *on { "ask" } else { "end" }),
+                    Outgoing::PingRequest(_) => Some("ping"),
+                    Outgoing::Move(_) => Some("move"),
+                    Outgoing::TickEnd(_) => Some("tick"),
+                    _ => None,
+                })
+                .filter(|kind| *kind != "move")
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(tick(false, false), ["tick"]);
+        assert_eq!(tick(true, false), ["ask", "tick"]);
+        assert_eq!(tick(true, false), ["tick"]);
+        assert_eq!(tick(false, true), ["ping", "end", "tick"]);
+        assert_eq!(tick(false, true), ["ping", "tick"]);
+        assert_eq!(tick(false, false), ["tick"]);
+        assert_eq!(tick(true, false), ["ask", "tick"]);
+        // 75 seconds with the chart in oracle run 52172422578, `minute`.
+        for _ in 0..1500 {
+            assert_eq!(tick(true, false), ["tick"]);
+        }
+        assert_eq!(tick(false, false), ["end", "tick"]);
     }
 }

@@ -17,6 +17,7 @@ pub use mako_client_base::{
 
 pub mod ride_ready;
 pub mod v774_advancements;
+pub mod v774_adventure;
 pub mod v774_ambient;
 pub mod v774_bob;
 pub mod v774_book;
@@ -34,6 +35,8 @@ pub mod v774_creative;
 pub mod v774_credits;
 pub mod v774_death;
 pub mod v774_debug;
+mod v774_debug_charts;
+mod v774_debug_options;
 mod v774_debug_world;
 pub mod v774_dialog;
 pub mod v774_displays;

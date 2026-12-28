@@ -2000,6 +2000,34 @@ pub mod serverbound {
         pub payload: i64,
     }
 
+    /// The number of the server tick times in [`DebugSubscriptionRequest`] (recorded from the real
+    /// client, oracle run 52142511949).
+    pub const DEBUG_TICK_TIMES: i32 = 0;
+
+    /// The debug samples the client wants from now on; an empty list ends them.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct DebugSubscriptionRequest {
+        pub samples: Vec<i32>,
+    }
+
+    impl Packet for DebugSubscriptionRequest {
+        const ID: i32 = 0x16;
+
+        fn encode_body(&self, out: &mut Vec<u8>) -> Result<()> {
+            write_count(out, self.samples.len())?;
+            for sample in &self.samples {
+                write_var_int(out, *sample);
+            }
+            Ok(())
+        }
+
+        slice_body!(|s| {
+            let count = read_count(s, 1)?;
+            let samples = (0..count).map(|_| read_var_int(s)).collect::<Result<_>>()?;
+            Ok(Self { samples })
+        });
+    }
+
     impl Packet for PingRequest {
         const ID: i32 = 0x25;
 
@@ -2493,6 +2521,16 @@ mod tests {
 
         round_trip(sb::ClientInformation(Default::default()));
         round_trip(sb::PingRequest { payload: -77 });
+        let charts = sb::DebugSubscriptionRequest {
+            samples: vec![sb::DEBUG_TICK_TIMES],
+        };
+        let mut body = Vec::new();
+        charts.encode_body(&mut body).unwrap();
+        assert_eq!(body, [1, 0]);
+        round_trip(charts);
+        round_trip(sb::DebugSubscriptionRequest {
+            samples: Vec::new(),
+        });
     }
 
     #[test]

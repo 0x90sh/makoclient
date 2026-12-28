@@ -1978,6 +1978,22 @@ impl Renderer {
             .write_texture(&self.queue, slot, tex_size, rgba)
     }
 
+    /// Writes a picture anywhere on the sheet of the 1.21.11 entities.
+    pub fn write_entity_v774_region(&self, at: [u32; 2], image: &Image) -> bool {
+        self.entities_v774_renderer
+            .write_region(&self.queue, at, image)
+    }
+
+    /// Whether the crumbs of items take their texels from the 1.21.11 sheet, not from 1.8.9's.
+    pub fn set_modern_crumbs(&mut self, modern: bool) {
+        let sheet = if modern {
+            self.entities_v774_renderer.sheet_view()
+        } else {
+            self.entity_renderer.sheet_view()
+        };
+        self.particles.set_items(&self.device, &sheet);
+    }
+
     pub fn gui_entities_mut(&mut self) -> &mut EntityMesh {
         &mut self.gui_entities
     }
@@ -2763,20 +2779,22 @@ impl Renderer {
             self.outline.draw(&mut pass);
             timer.mark(&mut pass, Section::BlockEntities);
             self.entities_v774_renderer.draw_water_masks(&mut pass);
-            let beams_first = self.world.see_through_hides();
-            if beams_first {
-                self.tiles.draw_beams(&mut pass);
+            // Lightning is seen through stained glass, ice and water; rain is not.
+            let bolts_first = self.world.see_through_hides();
+            if bolts_first {
+                self.weather_renderer.draw_bolts(&mut pass);
             }
             self.world.draw_translucent(&mut pass);
             timer.mark(&mut pass, Section::Translucent);
-            self.weather_renderer.draw(&mut pass);
+            self.weather_renderer.draw_rain(&mut pass);
+            if !bolts_first {
+                self.weather_renderer.draw_bolts(&mut pass);
+            }
             timer.mark(&mut pass, Section::Weather);
             self.clouds.draw(&mut pass);
             timer.mark(&mut pass, Section::Clouds);
             self.particles.draw(&mut pass);
-            if !beams_first {
-                self.tiles.draw_beams(&mut pass);
-            }
+            self.tiles.draw_beams(&mut pass);
             timer.mark(&mut pass, Section::Particles);
             if self.entity_renderer.has_hand() || self.entities_v774_renderer.has_hand() {
                 self.entity_renderer.reset_depth(&mut pass);

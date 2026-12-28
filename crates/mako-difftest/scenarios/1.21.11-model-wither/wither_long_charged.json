@@ -1,0 +1,188 @@
+{
+ "name": "wither_long_charged",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": -8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    22
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    12
+   ],
+   "to": [
+    14,
+    14,
+    12
+   ],
+   "state": "minecraft:black_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:wither 0.5 4 6.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[205f,0f],Health:100f}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "t030"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t044"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t058"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t072"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t086"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t100"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t114"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t128"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t142"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t156"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t170"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t184"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t198"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t212"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t226"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t240"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t254"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t268"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t282"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t296"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t310"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t324"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t338"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t352"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t366"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

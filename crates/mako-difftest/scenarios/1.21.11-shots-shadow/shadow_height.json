@@ -1,0 +1,104 @@
+{
+ "name": "shadow_height",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -1.5,
+  "yaw": 0.0,
+  "pitch": 25.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -6
+   ],
+   "to": [
+    14,
+    3,
+    16
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    4,
+    1,
+    5
+   ],
+   "to": [
+    4,
+    3,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    3,
+    0,
+    4
+   ],
+   "to": [
+    5,
+    0,
+    6
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    6,
+    4,
+    5
+   ],
+   "to": [
+    6,
+    4,
+    5
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:text_display -5.5 4 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "summon minecraft:text_display -3.5 4.25 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "summon minecraft:text_display -1.5 4.5 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "summon minecraft:text_display 0.5 5 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "summon minecraft:text_display 2.5 5.5 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "summon minecraft:text_display 4.5 4 5.5 {text:\"\",shadow_radius:0.45f,shadow_strength:1.0f}",
+    "summon minecraft:text_display 6.0 5 5.5 {text:\"\",shadow_radius:0.9f,shadow_strength:1.0f}",
+    "summon minecraft:text_display -3.5 4 9.5 {text:\"\",shadow_radius:2.5f,shadow_strength:1.0f}",
+    "summon minecraft:text_display 3.5 5 9.5 {text:\"\",shadow_radius:2.5f,shadow_strength:3.0f}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

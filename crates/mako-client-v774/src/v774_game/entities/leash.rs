@@ -286,8 +286,10 @@ impl EntitiesV774Client {
         let entity = scene.world.entities.get(id)?;
         let name = scene.world.entity_name(id)?;
         let (feet, yaw) = match self.motions.sample(id) {
-            Some(motion) => (DVec3::from_array(motion.position), motion.body_yaw),
-            None => (DVec3::from_array(entity.position), entity.yaw),
+            Some(motion) if name != LEASH_KNOT => {
+                (DVec3::from_array(motion.position), motion.body_yaw)
+            }
+            _ => (DVec3::from_array(scene.world.place_of(entity)), entity.yaw),
         };
         let yaw = Some(name)
             .filter(|name| is_boat(name))

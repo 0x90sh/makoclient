@@ -183,6 +183,7 @@ public final class Oracle {
 	private float yaw;
 	/** The mouse turned the player: leave the rotation alone until a step sets one. */
 	private boolean freeLook;
+	private LookRecorder look;
 	private float pitch;
 	private List<Map<String, Object>> packets = new ArrayList<>();
 	private boolean capturing;
@@ -474,6 +475,10 @@ public final class Oracle {
 					state.put("millis", (tickStart - runStart) / 1_000_000L);
 					putFrameView(mc, state);
 				}
+				if (!scenario.attributeValues.isEmpty()) {
+					state.put("attribute_values", attributeValues(mc.player, scenario.attributeValues));
+					state.put("effects", effectsState(mc.player));
+				}
 				if (scenario.fovTrace || scenario.shotAfterFrame) {
 					state.put("fov_modifier", floatField(mc.gameRenderer, "fovModifier"));
 				}
@@ -611,6 +616,9 @@ public final class Oracle {
 					// The loading and death screens are screens of their own: the tick they close is data.
 					state.put("screen", mc.screen == null ? "" : mc.screen.getClass().getSimpleName());
 				}
+				if (look != null) {
+					state.put("look", look.take());
+				}
 				trace.add(state);
 				tick++;
 				if (tick < scenario.totalTicks() && scenario.inputAt(tick).early) {
@@ -671,6 +679,25 @@ public final class Oracle {
 	}
 
 	@SuppressWarnings({"unchecked", "rawtypes"})
+	/** Puts these lines into options.txt and lets the client read the file and lay its window out again. */
+	private void loadOptions(Minecraft mc, List<String> lines) {
+		mc.options.save();
+		java.nio.file.Path file = mc.gameDirectory.toPath().resolve("options.txt");
+		try {
+			List<String> kept = new ArrayList<>(Files.readAllLines(file, StandardCharsets.UTF_8));
+			for (String line : lines) {
+				String key = line.substring(0, line.indexOf(':') + 1);
+				kept.removeIf(old -> old.startsWith(key));
+				kept.add(line);
+			}
+			Files.write(file, kept, StandardCharsets.UTF_8);
+		} catch (IOException e) {
+			throw new IllegalStateException("cannot write options.txt", e);
+		}
+		mc.options.load();
+		mc.resizeDisplay();
+	}
+
 	private void applyOptions(Minecraft mc, Scenario target) {
 		mc.options.getSoundSourceOptionInstance(SoundSource.MASTER)
 				.set(target.masterVolume == null ? 0.0 : target.masterVolume);
@@ -783,6 +810,10 @@ public final class Oracle {
 	}
 
 	private void finishScenario(Minecraft mc) {
+		if (look != null) {
+			look.stop(mc);
+			look = null;
+		}
 		Latency.set(0);
 		Capture.recordSounds(false);
 		mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
@@ -835,6 +866,13 @@ public final class Oracle {
 	/** Called once the frame is drawn: what the player holds now is what that frame shows. */
 	public void afterFrame(Minecraft mc) {
 		frames++;
+		if (capturing && scenario != null && scenario.look != null && mc.player != null) {
+			if (look == null) {
+				look = new LookRecorder(mc, scenario.look);
+				look.start(mc);
+			}
+			look.frame(mc, tick, packets.size());
+		}
 		if (lateShots.isEmpty() || mc.player == null) {
 			return;
 		}
@@ -1028,6 +1066,9 @@ public final class Oracle {
 		if (scenario.optionsFile) {
 			mc.options.save();
 			state.put("options", optionLines(mc));
+			state.put("gui_scale", (double) mc.getWindow().getGuiScale());
+			state.put("gui_size", new int[] {mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight()});
+			state.put("gui_auto", mc.getWindow().calculateScale(0, mc.isEnforceUnicode()));
 		}
 		if (scenario.lightProbe.length > 0) {
 			state.put("light", probedLight(mc));
@@ -1800,6 +1841,9 @@ public final class Oracle {
 				server.execute(() -> serverPlayer(mc).getCooldowns()
 						.addCooldown(new ItemStack(item(cooldown.item)), cooldown.ticks));
 			}
+			if (!event.loadOptions.isEmpty()) {
+				loadOptions(mc, event.loadOptions);
+			}
 			if (event.command != null) {
 				String command = event.command;
 				server.execute(() -> {
@@ -2160,7 +2204,7 @@ public final class Oracle {
 	}
 
 	/** A key press as the window reports it (the handler's method is private). */
-	private static void pressKey(Minecraft mc, int key) {
+	static void pressKey(Minecraft mc, int key) {
 		try {
 			for (java.lang.reflect.Method method : mc.keyboardHandler.getClass().getDeclaredMethods()) {
 				Class<?>[] types = method.getParameterTypes();
@@ -2950,6 +2994,18 @@ public final class Oracle {
 			e.put("amplifier", effect.getAmplifier());
 			e.put("duration", effect.getDuration());
 			out.add(e);
+		}
+		return out;
+	}
+
+	private static Map<String, Object> attributeValues(LocalPlayer p, List<String> names) {
+		Map<String, Object> out = new LinkedHashMap<>();
+		for (String name : names) {
+			AttributeInstance instance = p.getAttribute(BuiltInRegistries.ATTRIBUTE.getOrThrow(
+					ResourceKey.create(Registries.ATTRIBUTE, Identifier.parse(name))));
+			if (instance != null) {
+				out.put(name, bits(instance.getValue()));
+			}
 		}
 		return out;
 	}

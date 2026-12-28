@@ -55,7 +55,7 @@ jobs:
           set -euo pipefail
           assets="$HOME/.minecraft/assets"
           id="$(jq -r .assetIndex.id "$HOME/.minecraft/versions/1.21.11/1.21.11.json")"
-          for name in sounds.json resourcepacks/high_contrast.zip resourcepacks/programmer_art.zip textures/gui/title/background/panorama_{0..5}.png lang/{de_de,ja_jp}.json; do
+          for name in sounds.json resourcepacks/high_contrast.zip resourcepacks/programmer_art.zip textures/gui/title/background/panorama_{0..5}.png lang/{de_de,ja_jp}.json font/{unifont,unifont_jp,unifont_pua}.zip font/include/{unifont,unifont_pua}.json; do
             hash="$(jq -r --arg n "minecraft/$name" '.objects[$n].hash' "$assets/indexes/$id.json")"
             mkdir -p "$assets/objects/${hash:0:2}"
             curl -fsSL "https://resources.download.minecraft.net/${hash:0:2}/$hash" -o "$assets/objects/${hash:0:2}/$hash"

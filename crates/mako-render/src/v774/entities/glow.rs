@@ -515,6 +515,9 @@ mod tests {
         });
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
         let (device, _) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+        // Background builds are skipped once the last renderer of the process, here one of another
+        // test, is gone.
+        crate::deferred::renderer_opened(wgpu::Backend::Noop);
         let color = wgpu::TextureFormat::Bgra8Unorm;
         let depth = wgpu::TextureFormat::Depth32Float;
         let uniforms = crate::frame_uniforms::FrameUniforms::new(&device);
@@ -531,6 +534,7 @@ mod tests {
         assert!(outline.targets.is_some());
         let mut picture = GlowOutline::new(color, depth);
         assert!(picture.prepare(&device, &entities, (64, 32), true));
+        crate::deferred::renderer_closed();
     }
 
     #[test]
