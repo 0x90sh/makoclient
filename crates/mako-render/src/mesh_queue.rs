@@ -317,7 +317,8 @@ impl MeshQueue {
                                 let pos = snap.pos;
                                 mesher.set_settings(settings);
                                 let slot = mako_sysmem::background::slot();
-                                let mesh = mesher.mesh_snapshot(&snap);
+                                let mut mesh = mesher.mesh_snapshot(&snap);
+                                mesh.digest = mesh.contents();
                                 drop(slot);
                                 drop(snap);
                                 done.lock()

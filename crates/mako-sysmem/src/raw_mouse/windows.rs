@@ -9,15 +9,14 @@ use std::time::{Duration, Instant};
 
 use windows_sys::Win32::System::Threading::{
     CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW, INFINITE, SetWaitableTimer,
-    TIMER_ALL_ACCESS,
+    TIMER_ALL_ACCESS, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::Input::{
     GetRawInputBuffer, GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTHEADER, RAWMOUSE, RID_INPUT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DefWindowProcW, GetQueueStatus, GetSystemMetrics, MSG, MWMO_INPUTAVAILABLE,
-    MsgWaitForMultipleObjectsEx, QS_ALLINPUT, QS_HOTKEY, QS_KEY, QS_MOUSEBUTTON, QS_MOUSEMOVE,
-    QS_RAWINPUT, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN, SM_CYVIRTUALSCREEN, WM_INPUT,
+    DefWindowProcW, GetQueueStatus, GetSystemMetrics, MSG, QS_HOTKEY, QS_KEY, QS_MOUSEBUTTON,
+    SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN, SM_CYVIRTUALSCREEN, WM_INPUT,
 };
 
 use super::{HEADER_WORDS, REPORT_WORDS, RawMouse, is_mouse};
@@ -38,7 +37,6 @@ const HEADER_SIZE: u32 = size_of::<RAWINPUTHEADER>() as u32;
 const BUFFER_WORDS: usize = 512 * REPORT_WORDS;
 /// Input whose order with the movement matters.
 const KEYS_AND_CLICKS: u32 = QS_KEY | QS_MOUSEBUTTON | QS_HOTKEY;
-const ALL_BUT_MOVEMENT: u32 = QS_ALLINPUT & !(QS_RAWINPUT | QS_MOUSEMOVE);
 
 /// A message hook for winit that collects the movement of the mouse in `mouse`. winit then sends no mouse
 /// `DeviceEvent` for these reports; clicks, the wheel and the cursor come as messages of the window as before.
@@ -127,7 +125,9 @@ impl Reader {
         size_of_val(self.buffer.as_slice()) as u32
     }
 
-    /// Sleeps for `pause`. Everything but mouse movement ends it early.
+    /// Sleeps for `pause`. A click waits for the end of it too: the next frame, which would show it, does not begin
+    /// before. `MsgWaitForMultipleObjectsEx` could end early for a click, but raw input ends it as well, whatever its
+    /// mask says (26,600 of 26,800 waits were over at once, run 52189156323).
     fn wait(&self, pause: Duration) {
         let Some(timer) = &self.timer else {
             return;
@@ -139,11 +139,8 @@ impl Reader {
         if unsafe { SetWaitableTimer(timer, &due, 0, None, null(), 0) } == 0 {
             return;
         }
-        // SAFETY: the pointer is to one open handle, as the count says. Messages that were seen before count too,
-        // so one that already waits ends the call at once.
-        unsafe {
-            MsgWaitForMultipleObjectsEx(1, &timer, INFINITE, ALL_BUT_MOVEMENT, MWMO_INPUTAVAILABLE)
-        };
+        // SAFETY: `timer` is an open handle, and the call above set it off.
+        unsafe { WaitForSingleObject(timer, INFINITE) };
     }
 }
 

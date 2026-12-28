@@ -379,6 +379,7 @@ impl<'a> Reference<'a> {
             connectivity,
             tints,
             sorted: false,
+            digest: 0,
         }
     }
 }

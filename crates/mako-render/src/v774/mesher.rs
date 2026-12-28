@@ -579,6 +579,7 @@ impl MesherV774 {
             connectivity,
             tints: self.tinter.palette(),
             sorted,
+            digest: 0,
         }
     }
 }

@@ -176,20 +176,23 @@ impl Recent {
 }
 
 pub struct Readback {
-    parts: [Option<(wgpu::Buffer, Arc<AtomicU8>)>; 2],
+    parts: [Option<(wgpu::Buffer, Arc<AtomicU8>)>; 3],
 }
 
 impl Readback {
     pub(crate) fn new(buffer: wgpu::Buffer, state: Arc<AtomicU8>) -> Self {
         Self {
-            parts: [Some((buffer, state)), None],
+            parts: [Some((buffer, state)), None, None],
         }
     }
 
     pub(crate) fn join(first: Option<Self>, second: Option<Self>) -> Option<Self> {
         match (first, second) {
             (Some(mut first), Some(second)) => {
-                first.parts[1] = second.parts.into_iter().flatten().next();
+                let free = first.parts.iter_mut().filter(|part| part.is_none());
+                for (free, part) in free.zip(second.parts.into_iter().flatten()) {
+                    *free = Some(part);
+                }
                 Some(first)
             }
             (first, second) => first.or(second),
@@ -440,7 +443,7 @@ impl GpuTimer {
         Some(Readback::new(slot.readback.clone(), slot.state.clone()))
     }
 
-    fn collect(&mut self) {
+    pub(crate) fn collect(&mut self) {
         let Some(queries) = &self.queries else {
             return;
         };

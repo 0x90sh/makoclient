@@ -46,6 +46,8 @@ def client_scene(help_text, warmup, seconds, size, distance, extra=(), cpus=None
 
 CLIENT_SCENES = {
     "gpu": client_scene("1920x1080, 16 chunks: fill and vertex cost", 4, 5, "1920x1080", 16),
+    "still": {**client_scene("1920x1080, 16 chunks, standing still: the finished terrain is kept", 4, 5, "1920x1080", 16),
+              "keep_terrain": True},
     "cpu": client_scene("640x360, 24 chunks: CPU per frame", 6, 5, "640x360", 24),
     "entities": client_scene("1280x720, 8 chunks with mobs: entity cost", 4, 6, "1280x720", 8, mobs=True),
     "weak": client_scene("two cores, 640x360, 8 chunks, fast graphics", 6, 5, "640x360", 8, cpus=2,
@@ -310,6 +312,9 @@ def client_run(side, scene, out, tag, options):
     command = [side["binary"], "--benchmark", "--no-crash-reports", "--warmup", str(warmup), "--seconds",
                str(seconds), "--result", result, *scene["args"], *side["args"]]
     env = {"MAKO_CONFIG_DIR": config, "RUST_LOG": "info,wgpu_hal=off,wgpu_core=warn"}
+    # The camera of the scenes stands still. Kept terrain would hide what drawing it costs.
+    if not scene.get("keep_terrain"):
+        env["MAKO_STILL_TERRAIN"] = "0"
     cpus = weak_cpus(scene["cpus"]) if scene["cpus"] else None
     if cpus:
         env["RAYON_NUM_THREADS"] = str(len(cpus))
@@ -381,7 +386,7 @@ def modern_run(side, scene, out, tag, config, warmup, seconds):
                *side["args"]]
     env = {"MAKO_CONFIG_DIR": config, "RUST_LOG": "info,wgpu_hal=off,wgpu_core=warn", "MAKO_FRAME_STATS": "1",
            "MAKO_FRAME_STATS_SCENE": "still", "MAKO_FRAME_STATS_WARMUP": str(warmup),
-           "MAKO_FRAME_STATS_SECONDS": str(seconds), "MAKO_FRAME_STATS_WINDOW": scene["size"]}
+           "MAKO_FRAME_STATS_SECONDS": str(seconds), "MAKO_FRAME_STATS_WINDOW": scene["size"], "MAKO_STILL_TERRAIN": "0"}
     env.update(side["env"])
     # The warm-up starts once the world is in, so allow for a slow start on top.
     _, stderr, sampler = run_process(command, clean_env(env), None, warmup + seconds + 150,
