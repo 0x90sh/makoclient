@@ -17,7 +17,9 @@ use mako_world_v774::{BlockRegistry, Entity, EntityPose, EntityStore, RegistryLo
 use rustc_hash::FxHashMap;
 
 use super::kinds::{Kind, Role};
-use super::{EntitiesV774Client, EntityScene};
+use super::{
+    EntitiesV774Client, EntityScene, VILLAGER_PLAINS_INDEX, VILLAGER_PROFESSIONS, VILLAGER_TYPES,
+};
 use crate::v774_game::near::{self, NearBlocks};
 
 /// Edge of the space a mob is shrunk into when it is larger than a block.
@@ -364,21 +366,22 @@ fn entity_data(name: &str, data: &Nbt, registries: &RegistryLookups) -> Vec<Enti
         // A zombie villager's is found by what it is, not by its number.
         "villager" | "zombie_villager" => {
             let of = |key: &str| data.get("VillagerData")?.get(key);
-            let id = |registry: &str, key: &str| known(registry, of(key)?.as_str()?);
-            if let Some(kind) =
-                id("villager_type", "type").or_else(|| known("villager_type", "plains"))
-            {
-                let profession = id("villager_profession", "profession").unwrap_or(0);
-                let level = of("level").and_then(whole).unwrap_or(1);
-                add(
-                    18,
-                    Some(V::VillagerData {
-                        kind,
-                        profession,
-                        level,
-                    }),
-                );
-            }
+            let place = |pictures: &[&str], key: &str| {
+                let name = of(key)?.as_str()?.trim_start_matches("minecraft:");
+                let shows = |path: &&str| path.ends_with(&format!("/{name}.png"));
+                i32::try_from(pictures.iter().position(shows)?).ok()
+            };
+            // No server names these two registries; the pictures are in their order, and 0 is no
+            // profession.
+            let kind = place(&VILLAGER_TYPES, "type").unwrap_or(VILLAGER_PLAINS_INDEX as i32);
+            let profession = place(&VILLAGER_PROFESSIONS, "profession").map_or(0, |at| at + 1);
+            let level = of("level").and_then(whole).unwrap_or(1);
+            let data = V::VillagerData {
+                kind,
+                profession,
+                level,
+            };
+            add(18, Some(data));
         }
         _ => {}
     }
@@ -651,8 +654,6 @@ mod tests {
             ("entity_type", &["zombie"]),
             ("item", &["air", "iron_chestplate"]),
             ("pig_variant", &["cold", "temperate", "warm"]),
-            ("villager_type", &["desert", "jungle", "plains"]),
-            ("villager_profession", &["none", "librarian"]),
             ("enchantment", &["mending", "protection"]),
             ("trim_material", &["amethyst", "gold"]),
             ("trim_pattern", &["bolt", "coast"]),
@@ -672,12 +673,15 @@ mod tests {
             ("level", Nbt::Int(3)),
         ]);
         let (_, librarian) = one("minecraft:villager", &[("VillagerData", work)]);
-        let expected = V::VillagerData {
-            kind: 0,
-            profession: 1,
-            level: 3,
+        let villager = |kind, profession, level| V::VillagerData {
+            kind,
+            profession,
+            level,
         };
-        assert_eq!(librarian, expected);
+        assert_eq!(librarian, villager(0, 9, 3));
+        for data in [vec![], vec![("VillagerData", text("odd"))]] {
+            assert_eq!(one("minecraft:zombie_villager", &data).1, villager(2, 0, 1));
+        }
 
         let look = compound(&[
             (
@@ -729,7 +733,7 @@ mod tests {
         assert!(names.len() > 150 && names.contains(&"player") && names.contains(&"wither"));
         let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
         world.registries = registries(&[("entity_type", &names)]);
-        let camera = mako_render::Camera::new(Vec3::new(0.5, 1.6, -3.0), 0.0, 0.0);
+        let camera = mako_render::Camera::new(Vec3::new(0.5, 1.6, 4.0), 0.0, 0.0);
         let mut drawn = Vec::new();
         for name in names {
             for data in [
