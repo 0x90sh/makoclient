@@ -60,6 +60,7 @@ const SETS: &[&str] = &[
     "1.21.11-pvp-answers",
     "1.21.11-pvp-screens",
     "1.21.11-mount-look",
+    "1.21.11-mount-turning",
     "1.21.11-mouse-look",
     "1.21.11-mouse-look-clicks",
     "1.21.11-mouse-look-more",
@@ -888,7 +889,7 @@ fn input_of(step: &Value) -> Input {
 /// the look counts.
 fn look_only(scenario: &Value) -> bool {
     let name = scenario["name"].as_str().unwrap_or("");
-    let mounts = ["click_", "ride_", "turned_"];
+    let mounts = ["click_", "ride_", "turned_", "turning_"];
     let others = ["boat", "z1_teleport", "z4_boat", "z6_spectate"];
     scenario["free_look"] == true
         && (others.contains(&name) || mounts.iter().any(|kind| name.starts_with(kind)))
