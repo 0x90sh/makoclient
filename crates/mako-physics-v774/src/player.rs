@@ -1572,7 +1572,7 @@ impl Player {
     fn apply_elytra_travel(&mut self) {
         let look = view_vector(self.yaw, self.pitch);
         let pitch_rad = self.pitch * DEG_TO_RAD;
-        let cos_pitch = f64::from(pitch_rad).cos();
+        let cos_pitch = libm::cos(f64::from(pitch_rad));
         let cos_sq = cos_pitch * cos_pitch;
         let horiz_look = (look[0] * look[0] + look[2] * look[2]).sqrt();
         let horiz_vel =
@@ -2022,7 +2022,7 @@ impl Player {
         if wanted_sq < MIN_LENGTH_SQ {
             return false;
         }
-        ((g * dx + h * dz) / (wanted_sq * moved_sq).sqrt()).acos() < MAX_ANGLE
+        libm::acos((g * dx + h * dz) / (wanted_sq * moved_sq).sqrt()) < MAX_ANGLE
     }
 
     fn back_off_from_edge(

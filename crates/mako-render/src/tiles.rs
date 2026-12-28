@@ -704,6 +704,7 @@ impl TileRenderer {
         view_proj: &Mat4,
         light: [f32; 4],
         extra: [f32; 4],
+        boss: f32,
     ) {
         let offset = uniforms.offset(self.origin);
         self.statics
@@ -715,7 +716,7 @@ impl TileRenderer {
             view_proj: view_proj.to_cols_array_2d(),
             light,
             extra,
-            origin: offset.extend(0.0).to_array(),
+            origin: offset.extend(boss).to_array(),
         };
         uniforms.set(Slot::Tiles, bytemuck::bytes_of(&uniform));
     }

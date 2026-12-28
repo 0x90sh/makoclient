@@ -1,0 +1,76 @@
+{
+ "name": "ender_flowers",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "cleanup": [
+  "clear @p",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "record_model": true,
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "clear @p",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:enderman -6.5 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[0f,0f],carriedBlockState:{Name:\"minecraft:poppy\"}}",
+    "summon minecraft:enderman -4.64 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[45f,0f],carriedBlockState:{Name:\"minecraft:poppy\"}}",
+    "summon minecraft:enderman -2.78 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],carriedBlockState:{Name:\"minecraft:poppy\"}}",
+    "summon minecraft:enderman -0.92 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[135f,0f],carriedBlockState:{Name:\"minecraft:poppy\"}}",
+    "summon minecraft:enderman 0.94 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],carriedBlockState:{Name:\"minecraft:poppy\"}}",
+    "summon minecraft:enderman 2.8 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[225f,0f],carriedBlockState:{Name:\"minecraft:poppy\"}}",
+    "summon minecraft:enderman 4.66 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[270f,0f],carriedBlockState:{Name:\"minecraft:poppy\"}}",
+    "summon minecraft:enderman 6.52 4 5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[315f,0f],carriedBlockState:{Name:\"minecraft:poppy\"}}",
+    "summon minecraft:enderman -8.4 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],carriedBlockState:{Name:\"minecraft:red_mushroom\"}}",
+    "summon minecraft:enderman -6.0 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],carriedBlockState:{Name:\"minecraft:brown_mushroom\"}}",
+    "summon minecraft:enderman -3.6 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],carriedBlockState:{Name:\"minecraft:dandelion\"}}",
+    "summon minecraft:enderman -1.2 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],carriedBlockState:{Name:\"minecraft:azure_bluet\"}}",
+    "summon minecraft:enderman 1.2 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],carriedBlockState:{Name:\"minecraft:cactus_flower\"}}",
+    "summon minecraft:enderman 3.6 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],carriedBlockState:{Name:\"minecraft:crimson_roots\"}}",
+    "summon minecraft:enderman 6.0 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],carriedBlockState:{Name:\"minecraft:warped_fungus\"}}",
+    "summon minecraft:enderman 8.4 4 8 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],carriedBlockState:{Name:\"minecraft:allium\"}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ]
+}

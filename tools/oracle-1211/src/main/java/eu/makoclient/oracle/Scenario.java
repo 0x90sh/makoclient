@@ -537,6 +537,8 @@ final class Scenario {
 		String use;
 		/** Skin texture hash from textures.minecraft.net (otherwise the default skin of the id). */
 		String skin;
+		/** Cape texture hash, likewise. */
+		String cape;
 		boolean slim;
 	}
 

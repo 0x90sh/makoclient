@@ -25,7 +25,8 @@ use mako_render::{Color, Ui, Weight, rgb, rgba};
 use mako_world_v774::{BlockRegistry, RegistryLookups};
 use winit::keyboard::KeyCode;
 
-use crate::chat::Span;
+pub use crate::chat::named;
+use crate::chat::{NAMED, Span};
 use crate::chat_history::ChatHistory;
 use crate::clipboard::SystemClipboard;
 use crate::font::Format;
@@ -61,7 +62,7 @@ thread_local! {
 
 /// Tells the texts that name a key (`{"keybind":"key.jump"}`) which ones the player has set.
 pub fn name_keys(options: &GameOptions, lang: &HashMap<String, String>) {
-    let name = |bind| crate::v774_options::bind_name(bind, lang);
+    let name = |bind| crate::v774_key_names::bind_name(bind, lang);
     let shared = Action::ALL
         .into_iter()
         .filter(|action| !OLD_KEYS.contains(action))
@@ -133,25 +134,6 @@ const TOOLTIP_PAD: f32 = 4.0;
 const TOOLTIP_PITCH: f32 = 10.0;
 const TOOLTIP_TITLE_GAP: f32 = 2.0;
 
-const NAMED: [(&str, char, u32); 16] = [
-    ("black", '0', 0x000000),
-    ("dark_blue", '1', 0x0000aa),
-    ("dark_green", '2', 0x00aa00),
-    ("dark_aqua", '3', 0x00aaaa),
-    ("dark_red", '4', 0xaa0000),
-    ("dark_purple", '5', 0xaa00aa),
-    ("gold", '6', 0xffaa00),
-    ("gray", '7', 0xaaaaaa),
-    ("dark_gray", '8', 0x555555),
-    ("blue", '9', 0x5555ff),
-    ("green", 'a', 0x55ff55),
-    ("aqua", 'b', 0x55ffff),
-    ("red", 'c', 0xff5555),
-    ("light_purple", 'd', 0xff55ff),
-    ("yellow", 'e', 0xffff55),
-    ("white", 'f', 0xffffff),
-];
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FlatSpan {
     pub text: String,
@@ -189,16 +171,6 @@ fn style_of_span(span: &FlatSpan) -> Style {
         marks: span.marks,
         events: span.events.clone(),
     }
-}
-
-pub fn named(name: &str) -> Option<u32> {
-    if let Some(hex) = name.strip_prefix('#') {
-        return u32::from_str_radix(hex, 16).ok().filter(|v| *v <= WHITE);
-    }
-    NAMED
-        .iter()
-        .find(|(n, _, _)| *n == name)
-        .map(|(_, _, c)| *c)
 }
 
 fn apply_code(code: char, state: &Style, base: &Style) -> Style {
