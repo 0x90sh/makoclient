@@ -392,7 +392,8 @@ impl BlockThings {
                 }
                 "enchanting_table" => self.tables.push(pos),
                 "end_portal" => {
-                    for corners in portal_faces(false, corner) {
+                    let eye = (view.eye - origin.as_dvec3()).as_vec3();
+                    for corners in portal_faces(false, corner).filter(|face| faces(face, eye)) {
                         mesh.push_starfield(corners, false);
                     }
                 }
@@ -861,6 +862,12 @@ fn portal_faces(gateway: bool, corner: Vec3) -> impl Iterator<Item = [Vec3; 4]> 
         .map(move |face| face.map(|at| corner + Vec3::from_array(at)))
 }
 
+/// Whether `eye` sees the outer side of a face from `portal_faces`. The real client shows nothing of the
+/// others: the lower side of an end portal's sheet is not there from above (run 52210774408, `kpr-portal`).
+fn faces([a, b, _, d]: &[Vec3; 4], eye: Vec3) -> bool {
+    (*d - *a).cross(*b - *a).dot(eye - *a) > 0.0
+}
+
 /// Where tile `index` of the pot cell starts, in texels.
 fn tile_origin(index: usize) -> [f32; 2] {
     [
@@ -975,6 +982,22 @@ mod tests {
         assert_eq!(statue_age("waxed_oxidized_copper_golem_statue"), Some(3));
         assert_eq!(statue_age("copper_block"), None);
         assert_eq!(statue_age("old_copper_golem_statue"), None);
+    }
+
+    #[test]
+    fn a_portal_shows_the_sides_that_look_at_the_eye() {
+        let at = Vec3::new(4.0, 64.0, -7.0);
+        let seen = |gateway: bool, eye: [f32; 3]| {
+            portal_faces(gateway, at)
+                .map(|face| faces(&face, at + Vec3::from(eye)))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(seen(false, [3.0, 2.0, 0.5]), [true, false]);
+        assert_eq!(seen(false, [0.5, 0.2, 0.5]), [false, true]);
+        assert_eq!(seen(false, [3.0, 0.5, 0.5]), [false, false]);
+        let corner = seen(true, [2.0, 2.0, 2.0]);
+        assert_eq!(corner, [true, false, true, false, true, false]);
+        assert_eq!(seen(true, [0.5; 3]), [false; 6]);
     }
 
     #[test]

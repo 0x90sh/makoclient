@@ -6717,6 +6717,7 @@ impl Game {
                 &self.local,
                 &conduits::View {
                     camera: self.view_cam.sideways(),
+                    eye,
                     partial: (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0),
                     game_ticks: self.shot_world_time.unwrap_or(game_ticks),
                 },

@@ -371,6 +371,20 @@ pub(super) fn turned_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) 
     quads
 }
 
+/// The mirror image of `quads` in x, where `twice` is two times the place of the mirror.
+fn mirror(quads: &mut [ShapeQuad], twice: f32) {
+    for quad in quads {
+        quad.corners = quad.corners.map(|[x, y, z]| [twice - x, y, z]);
+        quad.corners.reverse();
+        quad.uvs.reverse();
+        quad.direction = match quad.direction {
+            EAST => WEST,
+            WEST => EAST,
+            other => other,
+        };
+    }
+}
+
 /// The chest: a body 10 high, a lid 5 high resting on it and a latch on the
 /// front. A double chest half is 15 wide with no side face where it joins
 /// its other half (the right half's east side, the left half's west side).
@@ -1018,8 +1032,11 @@ pub const DRAGON_TILE: &str = "entity/enderdragon/dragon";
 pub const DRAGON_TEXTURE: f32 = 256.0;
 /// How big the head is drawn against the model (the skull renderer's scale).
 const DRAGON_SCALE: f32 = 0.75;
-/// The height of the model's origin above the block's floor, in block pixels.
+/// The height of the model's origin above the floor of the head frame, in block pixels.
 const DRAGON_LIFT: f32 = 7.3;
+/// As a block the head stands on the floor: of all heights the outlines of the real frames fit one of
+/// 5.9 to 6.0 best (run 52208216984, `vfd-k6v0` to `vfd-k6v3`).
+const DRAGON_BLOCK_LIFT: f32 = 6.0;
 
 /// The tile of the default player head, Steve.
 pub const PLAYER_TILE: &str = "entity/player/wide/steve";
@@ -1052,6 +1069,9 @@ struct DragonBox {
     uv: [f32; 2],
     size: [f32; 3],
     jaw: bool,
+    /// The right one of a pair shows the left one's pictures in a mirror (real frames with a marked
+    /// pack, run 52210774408).
+    mirrored: bool,
 }
 
 const DRAGON_BOXES: [DragonBox; 7] = [
@@ -1061,36 +1081,42 @@ const DRAGON_BOXES: [DragonBox; 7] = [
         uv: [176.0, 44.0],
         size: [12.0, 5.0, 16.0],
         jaw: false,
+        mirrored: false,
     },
     DragonBox {
         min: [-8.0, -8.0, -10.0],
         uv: [112.0, 30.0],
         size: [16.0, 16.0, 16.0],
         jaw: false,
+        mirrored: false,
     },
     DragonBox {
         min: [-5.0, -12.0, -4.0],
         uv: [0.0, 0.0],
         size: [2.0, 4.0, 6.0],
         jaw: false,
+        mirrored: false,
     },
     DragonBox {
         min: [3.0, -12.0, -4.0],
         uv: [0.0, 0.0],
         size: [2.0, 4.0, 6.0],
         jaw: false,
+        mirrored: true,
     },
     DragonBox {
         min: [-5.0, -3.0, -22.0],
         uv: [112.0, 0.0],
         size: [2.0, 2.0, 4.0],
         jaw: false,
+        mirrored: false,
     },
     DragonBox {
         min: [3.0, -3.0, -22.0],
         uv: [112.0, 0.0],
         size: [2.0, 2.0, 4.0],
         jaw: false,
+        mirrored: true,
     },
     // jaw, hinged at (0, 4, -8)
     DragonBox {
@@ -1098,6 +1124,7 @@ const DRAGON_BOXES: [DragonBox; 7] = [
         uv: [176.0, 65.0],
         size: [12.0, 4.0, 16.0],
         jaw: true,
+        mirrored: false,
     },
 ];
 const DRAGON_JAW_PIVOT: [f32; 3] = [0.0, 4.0, -8.0];
@@ -1123,19 +1150,8 @@ pub fn worn_dragon_quads(jaw: f32) -> Vec<ShapeQuad> {
             part.size[1],
             part.size[2],
         );
-        // The model's front is at minus z and ours at plus z, so the strip's top and bottom
-        // squares run the other way along the box: turned over here (the tongue patch of the
-        // jaw lies at the hinge end, as the real client shows in the open mouth).
-        for quad in boxed
-            .iter_mut()
-            .filter(|q| q.direction == UP || q.direction == DOWN)
-        {
-            let (low, high) = quad.uvs.iter().fold((f32::MAX, f32::MIN), |(l, h), uv| {
-                (l.min(uv[1]), h.max(uv[1]))
-            });
-            for uv in &mut quad.uvs {
-                uv[1] = low + high - uv[1];
-            }
+        if part.mirrored {
+            mirror(&mut boxed, 2.0 * min[0] + part.size[0]);
         }
         if part.jaw && jaw != 0.0 {
             let pivot = [
@@ -1174,7 +1190,10 @@ pub fn dragon_head_quads(
             .collect()
     } else {
         let angle = rotation_degrees(properties) + 180.0;
-        quads.into_iter().map(|q| rotate(q, angle)).collect()
+        place(quads, 1.0, [0.0, DRAGON_BLOCK_LIFT - DRAGON_LIFT, 0.0])
+            .into_iter()
+            .map(|q| rotate(q, angle))
+            .collect()
     }
 }
 
@@ -1423,8 +1442,12 @@ fn bed(head: bool) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
     let max = [16.0, BED_TOP, 16.0];
     let (u, v) = if head { (0.0, 0.0) } else { (0.0, 22.0) };
     let (w, d) = (16.0, BED_SLAB);
-    // The outer end is the far end from the other half.
-    let outer = if head { SOUTH } else { NORTH };
+    // The strip's first square is the south end, the second the north end. The one that meets the other
+    // half is drawn, too, and shows while that half is missing (marked pack, run 52210774408).
+    let end = |side: u8, from: f32| {
+        let square = [from, v, from + w, v + d];
+        face(min, max, side, map(square, X, true, Y, false))
+    };
     let mut quads = vec![
         face(
             min,
@@ -1444,25 +1467,8 @@ fn bed(head: bool) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
                 true,
             ),
         ),
-        // Only the outer end has a picture: the head's in the first square
-        // of the strip, the foot's in the second (the other is empty), with
-        // the wooden frame along the bottom.
-        face(
-            min,
-            max,
-            outer,
-            map(
-                if head {
-                    [u + d, v, u + d + w, v + d]
-                } else {
-                    [u + d + w, v, u + d + 2.0 * w, v + d]
-                },
-                X,
-                true,
-                Y,
-                false,
-            ),
-        ),
+        end(SOUTH, u + d),
+        end(NORTH, u + d + w),
         face(
             min,
             max,
@@ -1960,15 +1966,47 @@ mod tests {
         );
     }
 
+    /// The end between the halves of a bed is there, too: real frames with a marked pack, run
+    /// 52210774408, `vfe-k4v0` and `vfe-k5v1`.
     #[test]
-    fn only_the_outer_end_of_a_bed_half_has_a_picture() {
-        let head = shape_of("red_bed", &props(&[("facing", "south"), ("part", "head")])).unwrap();
-        let foot = shape_of("red_bed", &props(&[("facing", "south"), ("part", "foot")])).unwrap();
-        let end = |shape: &Shape, direction: u8| {
-            shape.quads[..5].iter().any(|q| q.direction == direction)
+    fn both_ends_of_a_bed_half_have_a_picture() {
+        for (part, v) in [("head", 0.0), ("foot", 22.0)] {
+            let bed = shape_of("red_bed", &props(&[("facing", "south"), ("part", part)])).unwrap();
+            for (side, u) in [(SOUTH, 6.0), (NORTH, 22.0)] {
+                let end = bed.quads[..6].iter().find(|q| q.direction == side).unwrap();
+                let low = |i: usize| end.uvs.iter().fold(f32::MAX, |l, uv| l.min(uv[i]));
+                assert_eq!([low(0), low(1)], [u, v], "{part} {side}");
+            }
+        }
+    }
+
+    /// Real frames with a marked pack, run 52210774408, `vfd-k6v0` and `vfd-k6v1`.
+    #[test]
+    fn a_dragons_right_scale_and_nostril_mirror_the_left_ones() {
+        let quads = worn_dragon_quads(0.0);
+        let at = |min: [f32; 3]| {
+            let part = DRAGON_BOXES
+                .iter()
+                .position(|part| part.min == min)
+                .unwrap();
+            &quads[part * 6..part * 6 + 6]
         };
-        assert!(end(&head, SOUTH) && !end(&head, NORTH));
-        assert!(end(&foot, NORTH) && !end(&foot, SOUTH));
+        for (left, right) in [
+            (at([-5.0, -12.0, -4.0]), at([3.0, -12.0, -4.0])),
+            (at([-5.0, -3.0, -22.0]), at([3.0, -3.0, -22.0])),
+        ] {
+            for (a, b) in left.iter().zip(right) {
+                for i in 0..4 {
+                    let [x, y, z] = a.corners[i];
+                    assert_eq!(b.corners[3 - i], [16.0 - x, y, z]);
+                    assert_eq!(b.uvs[3 - i], a.uvs[i]);
+                }
+            }
+        }
+        // The tongue lies at the hinge: the jaw's upper side starts on the picture at its back.
+        let tongue = quads[36..].iter().find(|q| q.direction == UP).unwrap();
+        let back = |i: usize| tongue.corners[i][2] < 8.0 + 12.0;
+        assert!((0..4).all(|i| tongue.uvs[i][1] == if back(i) { 65.0 } else { 81.0 }));
     }
 
     #[test]
