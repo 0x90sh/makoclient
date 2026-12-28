@@ -181,6 +181,8 @@ pub struct Look {
     pub sitting: bool,
     pub sleeping: bool,
     pub hanging: bool,
+    /// A dolphin moves, as the server says.
+    pub swims: bool,
     /// A bee that has lost its sting.
     pub stung: bool,
     /// A fox about to pounce or stuck with its nose in the snow: its body follows its pitch.
@@ -246,6 +248,7 @@ impl Default for Look {
             sitting: false,
             sleeping: false,
             hanging: false,
+            swims: false,
             stung: false,
             dives: false,
             stuck: false,

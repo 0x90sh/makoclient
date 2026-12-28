@@ -488,6 +488,23 @@ pub fn squid(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
     }
 }
 
+/// A dolphin points where it looks and waves its body, tail and fluke up and down while it swims. Exact
+/// in 149 frames of a dolphin that a lead pulls (`1.21.11-shots-leads/m7_ghast0`, three oracle runs).
+pub fn dolphin(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
+    let wave = (pose.age * 0.3).cos();
+    rig.with("body", |j| {
+        j.angles.x = pose.head_pitch.to_radians();
+        j.angles.y = pose.head_yaw.to_radians();
+        if look.swims {
+            j.angles.x -= 0.05 + 0.05 * wave;
+        }
+    });
+    if look.swims {
+        rig.with("tail", |j| j.angles.x = -0.1 * wave);
+        rig.with("tail_fin", |j| j.angles.x = -0.2 * wave);
+    }
+}
+
 pub fn tadpole(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
     rig.with("tail", |j| j.angles.y = tail_beat(pose, 0.3, 0.25));
 }

@@ -311,6 +311,12 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
                 | u8::from(!matches!(meta(19), Some(V::Boolean(false)))) << 1;
         }
         "turtle" => look.flag = flag(17),
+        "dolphin" => {
+            let [x, _, z] = entity.velocity;
+            // The real one swims at a motion of 0.01 and rests at 0.001; up and down does not count
+            // (`1.21.11-model-dolphin/dolphin_motion`, oracle run 52185968192).
+            look.swims = x.hypot(z) > 0.003;
+        }
         "wolf" => {
             if let Some(name) = registry_name("minecraft:wolf_variant", 22) {
                 let short = name.strip_prefix("minecraft:").unwrap_or(name);
