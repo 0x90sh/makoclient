@@ -408,11 +408,16 @@ impl Bot {
 
     /// What the hands hold, for the log.
     fn held_name(&self) -> String {
-        let (inventory, lookups) = (&self.world.inventory, &self.world.registries);
+        let inventory = &self.world.inventory;
         let slot = inventory.hotbar_item(self.local.selected_slot());
         let [main, off] = [slot, inventory.offhand_item()].map(|stack| {
-            let name = (!stack.is_empty()).then(|| lookups.item_name(stack.item_id));
-            name.flatten().unwrap_or("nothing")
+            if stack.is_empty() {
+                return "nothing";
+            }
+            let index = u16::try_from(stack.item_id).ok();
+            index
+                .and_then(|index| self.items.name(index))
+                .unwrap_or("something unknown")
         });
         format!("{main} and {off}")
     }
@@ -765,5 +770,20 @@ mod tests {
 
         drop(tx);
         assert!(receive_within(&rx, &mut bot, Duration::from_secs(30)).is_err());
+    }
+
+    /// The server does not send the names of the items, so they have to come from the bot's own list.
+    #[test]
+    fn the_log_names_what_the_hands_hold() {
+        let bucket = ("minecraft:bucket".into(), 0, serde_json::Map::new());
+        let mut bot = Bot::new("Bot".into(), ItemRegistry::from_listing([bucket]));
+        let slots = &mut bot.world.inventory.player_slots;
+        for (slot, item_id) in [(36, 0), (45, 7)] {
+            slots[slot].item_id = item_id;
+            slots[slot].count = 1;
+        }
+        assert_eq!(bot.held_name(), "minecraft:bucket and something unknown");
+        bot.world.inventory.player_slots[45].count = 0;
+        assert_eq!(bot.held_name(), "minecraft:bucket and nothing");
     }
 }

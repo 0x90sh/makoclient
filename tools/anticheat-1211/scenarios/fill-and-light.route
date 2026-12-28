@@ -3,6 +3,8 @@
 # expect-log: click with minecraft:bucket and nothing: use_item_on use_item swing
 # expect-log: click with minecraft:glass_bottle and nothing: use_item_on use_item swing
 # expect-log: click with minecraft:stick and minecraft:bucket: use_item_on use_item use_item_on use_item swing_off
+# The lava was really taken: the server finds the full bucket in the hand.
+# expect-log: chat: commands.execute.conditional.pass
 # expect-log: click with minecraft:flint_and_steel and nothing: use_item_on swing
 # expect-log: click with minecraft:fire_charge and nothing: use_item_on swing
 # expect-log: click with minecraft:stick and minecraft:flint_and_steel: use_item_on use_item use_item_on swing_off
@@ -40,12 +42,16 @@ chat /item replace entity Bot weapon.offhand with bucket
 15
 chat /item replace entity Bot weapon.offhand with air
 3
+chat /fill 233 66 -42 235 66 -40 stone
+5
 chat /fill 233 66 -42 235 66 -40 lava
 5
 chat /item replace entity Bot weapon.mainhand with bucket
 10
 1 rclick
 15
+chat /execute if items entity Bot weapon.mainhand lava_bucket
+5
 chat /fill 233 66 -42 235 66 -40 powder_snow
 5
 chat /item replace entity Bot weapon.mainhand with bucket
