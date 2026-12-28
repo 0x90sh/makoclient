@@ -269,12 +269,14 @@ fn placed_blocks_and_their_neighbours_are_as_in_1_21_11() -> Result {
             for (other, theirs) in (0..states).zip(&expected) {
                 let mut stands = other;
                 // A corner with no stairs around it straightens on the real client as soon as a
-                // block is placed beside it, and the wall takes the straight one.
-                if setup.block == "cobblestone_wall"
-                    && game
-                        .registry
-                        .short_name(other)
-                        .is_some_and(|n| n.ends_with("_stairs"))
+                // block is placed beside it, and walls and carpets take the straight one.
+                if matches!(
+                    setup.block.as_str(),
+                    "cobblestone_wall" | "pale_moss_carpet"
+                ) && game
+                    .registry
+                    .short_name(other)
+                    .is_some_and(|n| n.ends_with("_stairs"))
                 {
                     stands = game
                         .registry

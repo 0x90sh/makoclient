@@ -84,6 +84,10 @@ fn climbed(registry: &BlockRegistry, other: BlockState, face: Direction) -> bool
     if is_sturdy(registry, other, face) {
         return true;
     }
+    // Ours stops the player like a full block, but the real one holds no carpet.
+    if registry.short_name(other) == Some("moving_piston") {
+        return false;
+    }
     let mut boxes = Vec::new();
     push_block_boxes(classify_block(registry, other), 0, 0, 0, &mut boxes);
     boxes.iter().any(|b| {
