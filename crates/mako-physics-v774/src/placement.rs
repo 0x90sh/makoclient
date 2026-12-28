@@ -54,8 +54,7 @@ where
     ))
 }
 
-/// Whether a wire reaches to the block in direction `to` of it (minecraft.wiki/w/Redstone_Dust,
-/// not measured: only wire and solid neighbours are in the recordings).
+/// Whether a wire reaches to the block in direction `to` of it (`1.21.11-placement-wire`).
 fn wire_joins(registry: &BlockRegistry, state: BlockState, to: &str) -> bool {
     let Some(name) = registry.short_name(state) else {
         return false;

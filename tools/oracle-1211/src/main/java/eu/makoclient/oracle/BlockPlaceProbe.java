@@ -16,6 +16,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -151,6 +152,12 @@ final class BlockPlaceProbe {
 		out.put("own_in_stone", own(items, "d", "stone", "u", "stone", "n", "stone", "s", "stone", "w", "stone", "e", "stone"));
 		log("own", items.size());
 		out.put("looks", looks(items));
+		if (items.contains(Items.REDSTONE)) {
+			out.put("wire", wire(all));
+		}
+		if (items.contains(Items.CHORUS_PLANT)) {
+			out.put("chorus", chorus());
+		}
 		log("done", codes.size());
 		out.put("codes", new ArrayList<>(codes.keySet()));
 
@@ -237,6 +244,47 @@ final class BlockPlaceProbe {
 		}
 		Map<String, Object> out = new LinkedHashMap<>();
 		out.put("groups", grouped(groups));
+		return out;
+	}
+
+	/** A wire placed on stone with each state to the north, east, south and west of it. */
+	private Map<String, String> wire(List<BlockState> all) {
+		ItemStack stack = new ItemStack(Items.REDSTONE);
+		Map<String, String> lines = new LinkedHashMap<>();
+		for (Direction side : Direction.Plane.HORIZONTAL) {
+			surroundings("d", "stone");
+			int[] answers = new int[all.size()];
+			for (int i = 0; i < answers.length; i++) {
+				scene[NAMES.indexOf(cellName(side))] = all.get(i);
+				answers[i] = code(click(stack, Blocks.REDSTONE_WIRE, Direction.UP, 0.5, 0.0, 0.5));
+			}
+			lines.put(side.getName(), packed(answers));
+		}
+		return lines;
+	}
+
+	/** A chorus plant with every mix of blocks below, above, north, below the northern one and east. */
+	private List<String> chorus() {
+		ItemStack stack = new ItemStack(Items.CHORUS_PLANT);
+		String[] under = {"air", "stone", "end_stone", "chorus_plant"};
+		String[] beside = {"air", "stone", "chorus_plant"};
+		BlockPos extra = T.below().north();
+		List<String> out = new ArrayList<>();
+		for (String below : under) {
+			for (String above : beside) {
+				for (String north : beside) {
+					for (String belowNorth : under) {
+						for (String east : beside) {
+							surroundings("d", below, "u", above, "n", north, "e", east);
+							mc.level.setBlock(extra, named(belowNorth), 18);
+							out.add(String.join(" ", below, above, north, belowNorth, east) + "|"
+									+ click(stack, Blocks.CHORUS_PLANT, Direction.UP, 0.5, 0.5, 0.5));
+						}
+					}
+				}
+			}
+		}
+		mc.level.setBlock(extra, air, 18);
 		return out;
 	}
 
