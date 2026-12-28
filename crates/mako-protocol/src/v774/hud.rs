@@ -2021,13 +2021,11 @@ pub mod serverbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let count = read_count(s, 1)?;
-                let samples = (0..count).map(|_| read_var_int(s)).collect::<Result<_>>()?;
-                Ok(Self { samples })
-            })
-        }
+        slice_body!(|s| {
+            let count = read_count(s, 1)?;
+            let samples = (0..count).map(|_| read_var_int(s)).collect::<Result<_>>()?;
+            Ok(Self { samples })
+        });
     }
 
     impl Packet for PingRequest {
