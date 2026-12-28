@@ -36,6 +36,10 @@ const TICK: Duration = Duration::from_millis(50);
 const KEEP_ALIVE_TICKS: u64 = 300;
 const AUTOSAVE_TICKS: u64 = 900;
 const TIME_SYNC_TICKS: u64 = 20;
+/// How often columns nobody is near are dropped, and how far past the view distance they stay
+/// (mobs and lamp searches reach a little beyond it).
+const EVICT_TICKS: u64 = 200;
+const EVICT_MARGIN: i32 = 4;
 // New worlds start at sunrise + 1000 ticks, like vanilla's first morning.
 const START_TIME_OF_DAY: i64 = 1000;
 const POSITION_QUANTUM: f64 = 4096.0;
@@ -932,7 +936,7 @@ impl State {
             return Ok(());
         };
         let mut dirty = false;
-        for (cx, cz) in self.world.chunk_positions() {
+        for (cx, cz) in self.world.take_unsaved() {
             let Some(diff) = self.world.chunk_diff(cx, cz) else {
                 continue;
             };
@@ -1147,10 +1151,27 @@ impl State {
                 self.broadcast(&[payload]);
             }
         }
+        if self.tick.is_multiple_of(EVICT_TICKS) {
+            self.evict_chunks();
+        }
         if self.tick.is_multiple_of(AUTOSAVE_TICKS) && self.save.is_some() {
             let result = self.save_world();
             self.record_save_result(result);
         }
+    }
+
+    fn evict_chunks(&mut self) {
+        let centres: Vec<(i32, i32)> = self
+            .peers
+            .values()
+            .filter(|peer| peer.session.phase() == Phase::Play)
+            .map(|peer| {
+                let [x, _, z] = peer.session.position();
+                ((x.floor() as i32) >> 4, (z.floor() as i32) >> 4)
+            })
+            .collect();
+        let keep = self.config.view_distance.clamp(2, 32) + EVICT_MARGIN;
+        self.world.evict_far(&centres, keep);
     }
 
     fn handle(&mut self, message: Inbound) -> bool {

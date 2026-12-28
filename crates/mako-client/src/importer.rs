@@ -60,8 +60,14 @@ struct Scan {
     saved: SavedFiles,
 }
 
+enum Found {
+    Clients(Box<Scan>),
+    /// The offer was answered in an earlier run, so nobody needs the other clients yet.
+    Skipped(HintState),
+}
+
 enum Job {
-    Scan(Receiver<Scan>),
+    Scan(Receiver<Found>),
     Apply(Receiver<Result<LiveApplied, String>>, ImportPlan),
     Undo(Receiver<Result<Restored, String>>),
 }
@@ -90,6 +96,8 @@ pub struct Importer {
     pub backups: Vec<Backup>,
     pub hint: HintState,
     pub scanned: bool,
+    /// Whether a scan really looked for other clients.
+    looked: bool,
     pub plan: Option<ImportPlan>,
     pub selected: HashSet<String>,
     pub show_unchanged: bool,
@@ -408,6 +416,7 @@ impl Importer {
             backups: Vec::new(),
             hint: HintState::Open,
             scanned: false,
+            looked: false,
             plan: None,
             selected: HashSet::new(),
             show_unchanged: false,
@@ -486,14 +495,28 @@ impl Importer {
         matches!(self.job, Some(Job::Apply(..) | Job::Undo(..)))
     }
 
+    /// Looks for other clients on a thread. The scan of the start is only for the offer on the title screen: it waits
+    /// for the first frame and stops there when the player answered the offer before.
     pub fn scan(&mut self) {
         if self.busy() {
             return;
         }
+        let for_offer = !self.scanned && self.hint == HintState::Open;
+        self.scanned &= self.looked;
         let (sender, receiver) = channel();
         let dir = self.dir.clone();
         std::thread::spawn(move || {
-            let _ = sender.send(scan(dir));
+            if for_offer {
+                crate::startup::wait_for_first_frame();
+                let hint = dir
+                    .as_deref()
+                    .map_or(HintState::Shown, mako_import::load_hint);
+                if hint != HintState::Open {
+                    let _ = sender.send(Found::Skipped(hint));
+                    return;
+                }
+            }
+            let _ = sender.send(Found::Clients(Box::new(scan(dir))));
         });
         if !self.scanned {
             self.status = Status::Working("Looking for other clients…");
@@ -689,7 +712,19 @@ impl Importer {
         let job = self.job.take()?;
         match job {
             Job::Scan(receiver) => match receiver.try_recv() {
-                Ok(scan) => {
+                Ok(Found::Skipped(hint)) => {
+                    if self.hint == HintState::Open {
+                        self.hint = hint;
+                        self.scanned = true;
+                        self.status = Status::Idle;
+                    } else {
+                        // The Import page was opened in the meantime.
+                        self.scan();
+                    }
+                    None
+                }
+                Ok(Found::Clients(scan)) => {
+                    self.looked = true;
                     self.sources = scan.sources;
                     self.icons = scan.icons;
                     self.icons_sent = 0;
@@ -868,6 +903,7 @@ impl Importer {
             },
         );
         importer.scanned = true;
+        importer.looked = true;
         if name == "import-empty" {
             return importer;
         }
@@ -999,6 +1035,48 @@ mod tests {
         assert_eq!(ModConfig::load(&alex_path).unwrap(), alex_config);
         assert_eq!(ModConfig::load(&steve_path).unwrap(), steve_config);
         assert_eq!(restored.config, Some(steve_config));
+    }
+
+    #[test]
+    fn an_answered_offer_is_not_scanned_for_until_the_page_opens() {
+        let dir = tempfile::tempdir().unwrap();
+        mako_import::mark_hint(dir.path(), HintState::Shown).unwrap();
+        crate::startup::first_frame_drawn();
+        let player = Player {
+            uuid: None,
+            name: "Alex".into(),
+        };
+        let mut importer = Importer::new(Some(dir.path().to_path_buf()), player);
+        importer.scan();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while importer.busy() && Instant::now() < deadline {
+            assert_eq!(importer.poll(), None);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(importer.scanned && !importer.looked);
+        assert_eq!(importer.hint, HintState::Shown);
+        assert_eq!(importer.status, Status::Idle);
+
+        importer.mark_hint(HintState::Dismissed);
+        importer.scan();
+        assert!(!importer.scanned);
+        assert!(matches!(importer.status, Status::Working(_)));
+    }
+
+    #[test]
+    fn a_page_opened_before_the_start_scan_ends_gets_a_full_scan() {
+        let player = Player {
+            uuid: None,
+            name: "Alex".into(),
+        };
+        let mut importer = Importer::new(None, player);
+        let (sender, receiver) = channel();
+        importer.job = Some(Job::Scan(receiver));
+        importer.hint = HintState::Dismissed;
+        sender.send(Found::Skipped(HintState::Dismissed)).unwrap();
+        assert_eq!(importer.poll(), None);
+        assert!(importer.busy());
+        assert!(!importer.scanned);
     }
 
     #[test]

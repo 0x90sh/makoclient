@@ -72,12 +72,7 @@ fn full_cube(blocks: &BlockRegistry, state: BlockState) -> bool {
 }
 
 fn open_to_sky(world: &mut ServerWorld, [x, y, z]: [i32; 3]) -> bool {
-    let top = world.dimension().min_y + world.dimension().height as i32;
-    (y..top).all(|y| {
-        world
-            .block(x, y, z)
-            .is_none_or(|state| state == mako_world_v774::AIR)
-    })
+    !world.any_from(x, y, z, &|state| state != mako_world_v774::AIR)
 }
 
 pub fn surroundings(

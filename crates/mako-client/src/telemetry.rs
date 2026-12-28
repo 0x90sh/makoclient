@@ -1,8 +1,10 @@
 use std::fs::{File, TryLockError};
+use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use reqwest::header::CONTENT_TYPE;
@@ -149,35 +151,42 @@ static HAS_RUN: AtomicBool = AtomicBool::new(false);
 static HEARTBEAT_STATE: AtomicU8 = AtomicU8::new(2);
 static HEARTBEAT_LAST_SECS: AtomicU64 = AtomicU64::new(0);
 static START_INSTANT: OnceLock<Instant> = OnceLock::new();
-static MARKER_WRITER: OnceLock<Sender<MarkerWrite>> = OnceLock::new();
+static MARKER_WRITER: OnceLock<Sender<(Marker, String)>> = OnceLock::new();
 static HELD_LOCK: OnceLock<File> = OnceLock::new();
 static OTHER_RUNNING: AtomicBool = AtomicBool::new(false);
 static STARTED_BY: OnceLock<StartedBy> = OnceLock::new();
+static STARTING: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
-enum MarkerWrite {
-    Write(PathBuf, String),
-    Remove(PathBuf),
+/// The running marker, kept open: a start writes it at every stage, and opening it anew each time is slow with a virus
+/// scanner or a busy disk.
+#[derive(Clone)]
+struct Marker(Arc<Mutex<File>>);
+
+impl Marker {
+    fn create(path: &Path) -> std::io::Result<Self> {
+        Ok(Self(Arc::new(Mutex::new(File::create(path)?))))
+    }
+
+    fn write(&self, text: &str) -> std::io::Result<()> {
+        let mut file = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        file.seek(SeekFrom::Start(0))?;
+        file.write_all(text.as_bytes())?;
+        file.set_len(text.len() as u64)
+    }
 }
 
 fn monotonic_secs() -> u64 {
     START_INSTANT.get_or_init(Instant::now).elapsed().as_secs()
 }
 
-fn marker_writer() -> Option<&'static Sender<MarkerWrite>> {
+fn marker_writer() -> Option<&'static Sender<(Marker, String)>> {
     if MARKER_WRITER.get().is_none() {
-        let (tx, rx) = mpsc::channel::<MarkerWrite>();
+        let (tx, rx) = mpsc::channel::<(Marker, String)>();
         if std::thread::Builder::new()
             .name("mako-telemetry-marker".into())
             .spawn(move || {
-                while let Ok(msg) = rx.recv() {
-                    match msg {
-                        MarkerWrite::Write(path, text) => {
-                            let _ = std::fs::write(path, text);
-                        }
-                        MarkerWrite::Remove(path) => {
-                            let _ = std::fs::remove_file(path);
-                        }
-                    }
+                for (marker, text) in rx {
+                    let _ = marker.write(&text);
                 }
             })
             .is_ok()
@@ -287,7 +296,7 @@ impl Note {
 }
 
 struct Run {
-    marker: PathBuf,
+    marker: Marker,
     note: Note,
     written: std::time::Instant,
 }
@@ -297,7 +306,7 @@ impl Run {
     fn write_now(&mut self) {
         self.note.alive = unix_now();
         self.written = std::time::Instant::now();
-        let _ = std::fs::write(&self.marker, self.note.text());
+        let _ = self.marker.write(&self.note.text());
     }
 }
 
@@ -326,6 +335,10 @@ fn started_by() -> StartedBy {
 
 /// Writes how far the start got into the running marker, at once: what comes next may end the process.
 pub fn reached(phase: Phase) {
+    if phase == Phase::FirstFrame {
+        crate::startup::first_frame_drawn();
+    }
+    settle();
     let Ok(mut run) = RUN.lock() else {
         return;
     };
@@ -399,12 +412,11 @@ fn update_note(change: impl FnOnce(&mut Note)) {
     }
     run.note.alive = unix_now();
     run.written = std::time::Instant::now();
-    let path = run.marker.clone();
     let text = run.note.text();
     if let Some(writer) = marker_writer() {
-        let _ = writer.send(MarkerWrite::Write(path, text));
+        let _ = writer.send((run.marker.clone(), text));
     } else {
-        let _ = std::fs::write(&path, text);
+        let _ = run.marker.write(&text);
     }
 }
 
@@ -412,6 +424,8 @@ pub fn gpu() -> Gpu {
     GPU.get().cloned().unwrap_or_default()
 }
 
+/// The files of the last run are looked through on a thread of their own, so the start does not wait for the disk.
+/// [`settle`] waits for it.
 pub fn start(consent: Consent) {
     let _ = CONSENT.set(consent);
     if !SENDS {
@@ -420,30 +434,67 @@ pub fn start(consent: Consent) {
     let Some(dir) = dir() else {
         return;
     };
-    match claim(&dir) {
+    let folder = dir.clone();
+    let thread = std::thread::Builder::new()
+        .name("mako-telemetry-start".into())
+        .spawn(move || start_in(&folder, consent));
+    match thread {
+        Ok(thread) => *STARTING.lock().unwrap_or_else(PoisonError::into_inner) = Some(thread),
+        Err(_) => start_in(&dir, consent),
+    }
+}
+
+/// Waits until [`start`] has written this run's marker.
+fn settle() {
+    let thread = STARTING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    if let Some(thread) = thread
+        && thread.thread().id() != std::thread::current().id()
+    {
+        let _ = thread.join();
+    }
+}
+
+fn start_in(dir: &Path, consent: Consent) {
+    match claim(dir) {
         Some(lock) => {
             if let Some(lock) = lock {
                 let _ = HELD_LOCK.set(lock);
             }
-            prepare(&dir, consent);
+            prepare(dir, consent);
             time_the_start();
         }
         None => {
             OTHER_RUNNING.store(true, Ordering::Relaxed);
-            apply_consent(&dir, consent);
+            apply_consent(dir, consent);
         }
     }
     if consent.analytics || consent.crash_reports || consent.daily_count {
         let outbox = dir.join(OUTBOX);
         let _ = std::thread::Builder::new()
             .name("mako-telemetry".into())
-            .spawn(move || send_outbox(&outbox, ENDPOINT));
+            .spawn(move || {
+                mako_sysmem::background::lower_current_thread();
+                // A game that crashes in every start never gets to its first frame: its reports go at once.
+                if !holds_crash(&outbox) {
+                    crate::startup::wait_for_first_frame();
+                }
+                send_outbox(&outbox, ENDPOINT);
+            });
     }
     if consent.daily_count {
         let _ = std::thread::Builder::new()
             .name("mako-online".into())
             .spawn(|| online_loop(ENDPOINT));
     }
+}
+
+fn holds_crash(outbox: &Path) -> bool {
+    entries(outbox)
+        .iter()
+        .any(|path| kind_of(path) == Some("crash"))
 }
 
 /// The "playing now" count: while the game is open it says so every 5 minutes, under the same setting as
@@ -453,17 +504,12 @@ fn online_loop(endpoint: &str) {
     let Some(session) = random_hex() else {
         return;
     };
-    let Some(client) = http_client() else {
-        return;
-    };
+    mako_sysmem::background::lower_current_thread();
     let url = format!("{endpoint}/v1/online");
     std::thread::sleep(ONLINE_FIRST);
     loop {
-        let _ = client
-            .post(&url)
-            .header(CONTENT_TYPE, "application/json")
-            .body(online_body(&session, activity()))
-            .send();
+        // A client of its own each time: one kept for the session holds the system's certificates and a thread.
+        let _ = post_json(&url, online_body(&session, activity()));
         std::thread::sleep(ONLINE_EVERY);
     }
 }
@@ -560,8 +606,10 @@ fn prepare(dir: &Path, consent: Consent) {
             ..Note::default()
         };
         if consent.crash_reports {
-            let _ = std::fs::write(&marker, note.text());
-            if let Ok(mut run) = RUN.lock() {
+            if let Ok(marker) = Marker::create(&marker)
+                && let Ok(mut run) = RUN.lock()
+            {
+                let _ = marker.write(&note.text());
                 *run = Some(Run {
                     marker,
                     note,
@@ -656,15 +704,12 @@ pub fn deliberate_exit() {
 }
 
 fn remove_marker(dir: &Path) {
+    settle();
     end_run();
     if OTHER_RUNNING.load(Ordering::Relaxed) {
         return;
     }
-    let marker = dir.join(MARKER);
-    if let Some(writer) = MARKER_WRITER.get() {
-        let _ = writer.send(MarkerWrite::Remove(marker.clone()));
-    }
-    let _ = std::fs::remove_file(marker);
+    let _ = std::fs::remove_file(dir.join(MARKER));
 }
 
 fn queue_startup_error(outbox: &Path, error: &str) {
@@ -1507,10 +1552,24 @@ mod tests {
         prepare(dir.path(), consent);
         let queued = entries(&dir.path().join(OUTBOX));
         assert_eq!(queued.len(), 1);
+        assert!(holds_crash(&dir.path().join(OUTBOX)));
         let body: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&queued[0]).unwrap()).unwrap();
         assert_eq!(body["kind"], "unexpected_exit");
         assert!(body.get("install").is_none());
+    }
+
+    #[test]
+    fn a_shorter_note_leaves_nothing_of_the_longer_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(MARKER);
+        let marker = Marker::create(&path).unwrap();
+        marker.write("started=5\ngpu_name=a long name\n").unwrap();
+        marker.write("started=7\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "started=7\n");
+        std::fs::remove_file(&path).unwrap();
+        marker.write("started=9\n").unwrap();
+        assert!(!path.exists());
     }
 
     #[test]

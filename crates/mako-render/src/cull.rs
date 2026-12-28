@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use bytemuck::{Pod, Zeroable};
@@ -9,11 +9,15 @@ use rayon::prelude::*;
 use crate::deferred::Deferred;
 use crate::frame_uniforms::{FrameUniforms, Slot};
 use crate::gpu_timing::Readback;
+use crate::mesher::FACE_SLOTS;
 use crate::queue_gate::GatedQueue;
 
-pub const RECORD_BYTES: u64 = 128;
+pub const RECORD_BYTES: u64 = size_of::<Record>() as u64;
 const COMMAND_BYTES: u64 = 20;
 const ENTRY_BYTES: u64 = 16;
+const ORDER_BYTES: u64 = 4;
+/// Fewer listed sections than this are sorted without waking other threads.
+const SORT_TOGETHER: usize = 1 << 12;
 const STAT_WORDS: u64 = 4;
 const GROUP: u32 = 256;
 const PAGE_GROUP: u32 = 64;
@@ -31,6 +35,7 @@ const IN_FLIGHT: u8 = 1;
 const READY: u8 = 2;
 const FAILED: u8 = 3;
 const NO_PAGE: u32 = u32::MAX;
+const UNTOUCHED: [u32; 2] = [u32::MAX, 0];
 const SORT_EVERY: Duration = Duration::from_millis(250);
 const HIZ_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 const HIZ_MAX_LEVELS: usize = 16;
@@ -38,6 +43,9 @@ const SINGLE: usize = 2;
 const PROBE_EVERY: Duration = Duration::from_secs(1);
 const OCCLUDED_SHARE: u32 = 8;
 
+/// The level sizes of the depth pyramid. Level 0 has half the depth buffer's size and is only worked
+/// out on the way to level 1: hardly any section is so small on the screen that it would be tested
+/// there.
 type LevelSizes = [[u32; 4]; HIZ_MAX_LEVELS / 2];
 
 fn hiz_level_sizes(depth: (u32, u32)) -> Vec<(u32, u32)> {
@@ -62,11 +70,13 @@ fn pack_level_sizes(sizes: &[(u32, u32)]) -> LevelSizes {
 #[derive(Clone, Copy, Pod, Zeroable, Default)]
 pub struct Record {
     pub min: [f32; 3],
-    pub page: u32,
     pub offset: u32,
-    pub counts: [u32; 3],
-    pub faces: [u32; 21],
     pub bounds: [u32; 2],
+    /// The opaque vertices. The cutout ones follow them.
+    pub opaque_len: u32,
+    pub solid_len: u32,
+    /// The opaque quads of each face in the low half, the cutout quads in the high half.
+    pub faces: [u32; FACE_SLOTS],
     pub pad: u32,
 }
 
@@ -162,6 +172,7 @@ struct Kernels {
 
 pub struct GpuCull {
     device: wgpu::Device,
+    ready: Arc<AtomicBool>,
     kernels: Kernels,
     layout: wgpu::BindGroupLayout,
     reduce: [Deferred<wgpu::ComputePipeline>; 4],
@@ -171,6 +182,8 @@ pub struct GpuCull {
     places: wgpu::Buffer,
     pub(crate) commands: wgpu::Buffer,
     pub(crate) counts: wgpu::Buffer,
+    /// The listed slots, page by page. The GPU keeps its notes for each in `entries`.
+    order: wgpu::Buffer,
     entries: wgpu::Buffer,
     blocks: wgpu::Buffer,
     slot_cap: u32,
@@ -183,6 +196,9 @@ pub struct GpuCull {
     place_dirty: bool,
     lists: Vec<Vec<u32>>,
     unsorted: Vec<bool>,
+    /// Per page the part of its list that changed since the last upload, as start and end.
+    touched: Vec<[u32; 2]>,
+    any_touched: bool,
     list_at: Vec<u32>,
     list_place: Vec<[u32; 2]>,
     list_dirty: bool,
@@ -192,8 +208,9 @@ pub struct GpuCull {
     last_eye: Vec3,
     sort_now: bool,
     sorted_at: Instant,
-    sort_entries: Vec<[u32; 4]>,
     info: Vec<[u32; 8]>,
+    /// The depth buffer and its size.
+    depth: Option<(wgpu::TextureView, (u32, u32))>,
     hiz: Option<Hiz>,
     bind_group: Option<wgpu::BindGroup>,
     slots: u32,
@@ -315,6 +332,21 @@ fn distance_key(min: Vec3, eye: Vec3) -> u32 {
     (min + Vec3::splat(8.0) - eye).length_squared().to_bits()
 }
 
+/// Sections equally far stay in the order of their slots. The distances are worked out once, not
+/// for every comparison.
+fn sort_near_first(list: &mut [u32], mins: &[Vec3], eye: Vec3, keys: &mut Vec<u64>) {
+    keys.clear();
+    keys.extend(
+        list.iter().map(|&slot| {
+            (u64::from(distance_key(mins[slot as usize], eye)) << 32) | u64::from(slot)
+        }),
+    );
+    keys.sort_unstable();
+    for (slot, &key) in list.iter_mut().zip(keys.iter()) {
+        *slot = key as u32;
+    }
+}
+
 fn section_of(eye: Vec3) -> IVec3 {
     (eye / 16.0).floor().as_ivec3()
 }
@@ -344,6 +376,7 @@ impl GpuCull {
                 texture_entry(6, wgpu::TextureSampleType::Float { filterable: false }),
                 storage_entry(7, false),
                 storage_entry(8, false),
+                storage_entry(9, true),
             ],
         });
         let phased = |entry| {
@@ -400,6 +433,7 @@ impl GpuCull {
             .collect();
         let mut cull = Self {
             device: device.clone(),
+            ready: Arc::new(AtomicBool::new(true)),
             kernels,
             layout,
             reduce,
@@ -409,6 +443,7 @@ impl GpuCull {
             places: storage(device, "cull pages", 16, wgpu::BufferUsages::empty()),
             commands: storage(device, "cull draws", 16, wgpu::BufferUsages::INDIRECT),
             counts: storage(device, "cull counts", 16, wgpu::BufferUsages::INDIRECT),
+            order: storage(device, "cull order", 16, wgpu::BufferUsages::empty()),
             entries: storage(device, "cull entries", 16, wgpu::BufferUsages::empty()),
             blocks: storage(device, "cull blocks", 16, wgpu::BufferUsages::empty()),
             slot_cap: 0,
@@ -421,6 +456,8 @@ impl GpuCull {
             place_dirty: true,
             lists: Vec::new(),
             unsorted: Vec::new(),
+            touched: Vec::new(),
+            any_touched: false,
             list_at: Vec::new(),
             list_place: Vec::new(),
             list_dirty: true,
@@ -430,8 +467,8 @@ impl GpuCull {
             last_eye: Vec3::NAN,
             sort_now: true,
             sorted_at: Instant::now(),
-            sort_entries: Vec::new(),
             info: Vec::new(),
+            depth: None,
             hiz: None,
             bind_group: None,
             slots: 0,
@@ -449,6 +486,35 @@ impl GpuCull {
         cull.grow_pages(MIN_PAGES);
         cull.grow_slots(MIN_SLOTS);
         cull
+    }
+
+    /// For a renderer that is already drawing: `ready` stays false until every shader is compiled,
+    /// so no frame has to wait for one.
+    pub fn compiled_ahead(device: &wgpu::Device) -> Self {
+        let mut cull = Self::new(device);
+        let ready = Arc::new(AtomicBool::new(false));
+        cull.ready = Arc::clone(&ready);
+        let kernels = &cull.kernels;
+        let pipelines: Vec<Deferred<wgpu::ComputePipeline>> = kernels
+            .test
+            .iter()
+            .chain([&kernels.scan_blocks])
+            .chain(&kernels.scan_pages)
+            .chain(&kernels.write)
+            .chain(&cull.reduce)
+            .cloned()
+            .collect();
+        let _compiling = Deferred::after_first_frame(move || {
+            for pipeline in &pipelines {
+                let _: &wgpu::ComputePipeline = pipeline;
+            }
+            ready.store(true, Ordering::Release);
+        });
+        cull
+    }
+
+    pub fn ready(&self) -> bool {
+        self.ready.load(Ordering::Acquire)
     }
 
     pub fn needs_slots(&self, slots: u32) -> bool {
@@ -489,6 +555,7 @@ impl GpuCull {
         self.sections.resize(cap as usize, [0; 2]);
         self.lists.resize_with(cap as usize, Vec::new);
         self.unsorted.resize(cap as usize, true);
+        self.touched.resize(cap as usize, UNTOUCHED);
         self.list_place.resize(cap as usize, [0; 2]);
         self.list_dirty = true;
         self.place = vec![[0; 2]; 2 * cap as usize];
@@ -508,27 +575,45 @@ impl GpuCull {
         self.bind_group = None;
     }
 
-    pub fn records(&self) -> &wgpu::Buffer {
-        &self.records
+    /// Back to the buffers of a new instance, for when no section is left.
+    pub fn release(&mut self) {
+        self.slot_cap = 0;
+        self.page_cap = 0;
+        self.command_cap = 0;
+        self.entry_cap = 0;
+        self.blocks_used = 0;
+        self.sections = Vec::new();
+        self.lists = Vec::new();
+        self.unsorted = Vec::new();
+        self.touched = Vec::new();
+        self.any_touched = false;
+        self.list_at = Vec::new();
+        self.list_place = Vec::new();
+        self.mins = Vec::new();
+        self.info = Vec::new();
+        self.commands = self.empty("cull draws", wgpu::BufferUsages::INDIRECT);
+        self.order = self.empty("cull order", wgpu::BufferUsages::empty());
+        self.entries = self.empty("cull entries", wgpu::BufferUsages::empty());
+        self.blocks = self.empty("cull blocks", wgpu::BufferUsages::empty());
+        self.grow_pages(MIN_PAGES);
+        self.grow_slots(MIN_SLOTS);
+        self.forget();
     }
 
-    pub fn write_record(&self, queue: &GatedQueue, slot: u32, record: &Record) {
+    fn empty(&self, label: &str, usage: wgpu::BufferUsages) -> wgpu::Buffer {
+        storage(&self.device, label, 0, usage)
+    }
+
+    pub fn write_records(&self, queue: &GatedQueue, first: u32, records: &[Record]) {
         self.changed();
         queue.write_buffer(
             &self.records,
-            u64::from(slot) * RECORD_BYTES,
-            bytemuck::bytes_of(record),
+            u64::from(first) * RECORD_BYTES,
+            bytemuck::cast_slice(records),
         );
     }
 
-    pub fn add_section(
-        &mut self,
-        queue: &GatedQueue,
-        slot: u32,
-        page: u32,
-        counts: [u32; 3],
-        min: Vec3,
-    ) {
+    pub fn add_section(&mut self, slot: u32, page: u32, counts: [u32; 3], min: Vec3) {
         if counts[0] + counts[1] == 0 {
             return;
         }
@@ -555,15 +640,13 @@ impl GpuCull {
         self.list_at[slot as usize] = at;
         list.push(slot);
         self.unsorted[page as usize] = true;
-        let [start, room] = self.list_place[page as usize];
-        if at >= room {
+        if at >= self.list_place[page as usize][1] {
             self.list_dirty = true;
-        } else if !self.list_dirty {
-            self.write_entry(queue, start + at, slot);
         }
+        self.touch(page, at);
     }
 
-    pub fn remove_section(&mut self, queue: &GatedQueue, slot: u32, page: u32, counts: [u32; 3]) {
+    pub fn remove_section(&mut self, slot: u32, page: u32, counts: [u32; 3]) {
         if counts[0] + counts[1] == 0 {
             return;
         }
@@ -585,19 +668,46 @@ impl GpuCull {
         list.swap_remove(at as usize);
         if let Some(&moved) = list.get(at as usize) {
             self.list_at[moved as usize] = at;
-            if !self.list_dirty {
-                self.write_entry(queue, self.list_place[page as usize][0] + at, moved);
-            }
+            self.touch(page, at);
         }
         self.unsorted[page as usize] = true;
     }
 
-    fn write_entry(&self, queue: &GatedQueue, at: u32, slot: u32) {
+    fn touch(&mut self, page: u32, at: u32) {
+        let [start, end] = &mut self.touched[page as usize];
+        *start = (*start).min(at);
+        *end = (*end).max(at + 1);
+        self.any_touched = true;
+    }
+
+    /// Writes the list entries that changed and were not part of a sorted list, in one piece per
+    /// page.
+    fn write_touched(&mut self, queue: &GatedQueue) {
+        if !std::mem::take(&mut self.any_touched) {
+            return;
+        }
         self.changed();
+        for page in 0..self.lists.len() {
+            let [from, to] = std::mem::replace(&mut self.touched[page], UNTOUCHED);
+            let [start, room] = self.list_place[page];
+            let to = to.min(self.lists[page].len() as u32).min(room);
+            if from < to {
+                self.write_order(queue, page, start, from..to);
+            }
+        }
+    }
+
+    fn write_order(
+        &self,
+        queue: &GatedQueue,
+        page: usize,
+        start: u32,
+        range: std::ops::Range<u32>,
+    ) {
         queue.write_buffer(
-            &self.entries,
-            u64::from(at) * ENTRY_BYTES,
-            bytemuck::bytes_of(&[slot, 0, 0, 0]),
+            &self.order,
+            u64::from(start + range.start) * ORDER_BYTES,
+            bytemuck::cast_slice(&self.lists[page][range.start as usize..range.end as usize]),
         );
     }
 
@@ -620,15 +730,21 @@ impl GpuCull {
         self.changed();
         let key_eye = self.sort_eye;
         let mins = &self.mins;
-        self.lists
-            .par_iter_mut()
-            .zip(self.unsorted.par_iter())
-            .filter(|(list, unsorted)| **unsorted && list.len() > 1)
-            .for_each(|(list, _)| {
-                list.sort_unstable_by_key(|&slot| {
-                    (distance_key(mins[slot as usize], key_eye), slot)
+        let listed: usize = self.lists.iter().map(Vec::len).sum();
+        if listed < SORT_TOGETHER {
+            let mut keys = Vec::with_capacity(listed);
+            for (list, _) in self.lists.iter_mut().zip(&self.unsorted).filter(|l| *l.1) {
+                sort_near_first(list, mins, key_eye, &mut keys);
+            }
+        } else {
+            self.lists
+                .par_iter_mut()
+                .zip(self.unsorted.par_iter())
+                .filter(|(_, unsorted)| **unsorted)
+                .for_each_init(Vec::new, |keys, (list, _)| {
+                    sort_near_first(list, mins, key_eye, keys);
                 });
-            });
+        }
         for page in 0..self.lists.len() {
             if !std::mem::replace(&mut self.unsorted[page], false) {
                 continue;
@@ -637,18 +753,12 @@ impl GpuCull {
             for (at, &slot) in list.iter().enumerate() {
                 self.list_at[slot as usize] = at as u32;
             }
-            let [start, room] = self.list_place[page];
-            if room == 0 {
-                continue;
+            self.touched[page] = UNTOUCHED;
+            let len = list.len() as u32;
+            let [start, _] = self.list_place[page];
+            if len > 0 {
+                self.write_order(queue, page, start, 0..len);
             }
-            self.sort_entries.clear();
-            self.sort_entries
-                .extend(list.iter().map(|&slot| [slot, 0, 0, 0]));
-            queue.write_buffer(
-                &self.entries,
-                u64::from(start) * ENTRY_BYTES,
-                bytemuck::cast_slice(&self.sort_entries),
-            );
         }
     }
 
@@ -696,6 +806,12 @@ impl GpuCull {
             }
             if start > self.entry_cap {
                 self.entry_cap = start.next_power_of_two().max(GROUP);
+                self.order = storage(
+                    &self.device,
+                    "cull order",
+                    u64::from(self.entry_cap) * ORDER_BYTES,
+                    wgpu::BufferUsages::empty(),
+                );
                 self.entries = storage(
                     &self.device,
                     "cull entries",
@@ -748,19 +864,32 @@ impl GpuCull {
         self.info.truncate(self.info.len() - before);
     }
 
+    /// The pyramid for it is made when the GPU next culls.
     pub fn set_depth(&mut self, depth: &wgpu::TextureView, width: u32, height: u32) {
         self.changed();
-        let sizes = hiz_level_sizes((width, height));
-        let levels = sizes.len() as u32;
-        let size = sizes.first().copied().unwrap_or((1, 1));
+        self.depth = Some((depth.clone(), (width, height)));
+        self.hiz = None;
+        self.bind_group = None;
+    }
+
+    pub fn has_depth(&self) -> bool {
+        self.depth.is_some()
+    }
+
+    fn build_hiz(&self, depth: &wgpu::TextureView, size: (u32, u32)) -> Hiz {
+        let mut sizes = hiz_level_sizes(size);
+        if sizes.len() < 2 {
+            sizes.push((1, 1));
+        }
+        let kept = &sizes[1..];
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("hiz"),
             size: wgpu::Extent3d {
-                width: size.0,
-                height: size.1,
+                width: kept[0].0,
+                height: kept[0].1,
                 depth_or_array_layers: 1,
             },
-            mip_level_count: levels,
+            mip_level_count: kept.len() as u32,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: HIZ_FORMAT,
@@ -774,8 +903,8 @@ impl GpuCull {
                 ..Default::default()
             })
         };
-        let views: Vec<wgpu::TextureView> = (0..levels).map(level).collect();
-        let steps = hiz_steps(levels as usize)
+        let views: Vec<wgpu::TextureView> = (0..kept.len() as u32).map(level).collect();
+        let steps = hiz_steps(kept.len())
             .into_iter()
             .map(|(reduce, mip)| {
                 let source = match mip.checked_sub(1) {
@@ -811,22 +940,17 @@ impl GpuCull {
                         layout: &self.reduce_layouts[reduce],
                         entries: &entries,
                     }),
-                    size: sizes[last],
+                    size: kept[last],
                 }
             })
             .collect();
-        self.hiz = Some(Hiz {
-            size: (width, height),
-            levels,
+        Hiz {
+            size,
+            levels: sizes.len() as u32,
             sizes,
             full: texture.create_view(&Default::default()),
             steps,
-        });
-        self.bind_group = None;
-    }
-
-    pub fn has_depth(&self) -> bool {
-        self.hiz.is_some()
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -849,8 +973,14 @@ impl GpuCull {
         self.pages = pages;
         self.lay_out(queue);
         self.sort_lists(queue, eye);
+        self.write_touched(queue);
         self.collect_stats();
         self.occlusion = occlusion && self.gate.wanted(Instant::now());
+        if self.hiz.is_none()
+            && let Some((depth, size)) = &self.depth
+        {
+            self.hiz = Some(self.build_hiz(depth, *size));
+        }
         let Some(hiz) = &self.hiz else {
             return;
         };
@@ -875,6 +1005,7 @@ impl GpuCull {
                     },
                     buffer(7, &self.entries),
                     buffer(8, &self.blocks),
+                    buffer(9, &self.order),
                 ],
             }));
         }
@@ -919,9 +1050,13 @@ impl GpuCull {
         self.run
     }
 
+    /// The GPU does not cull this frame. The pyramid is made again when it does.
     pub fn forget(&mut self) {
         self.culled = None;
         self.run = true;
+        if self.hiz.take().is_some() {
+            self.bind_group = None;
+        }
     }
 
     fn select(&self, pass: &mut wgpu::ComputePass<'_>, phase: usize) {
@@ -1113,6 +1248,28 @@ mod tests {
         gate.measured(sample(300, 2), probe + PROBE_EVERY * 5);
         assert!(!gate.wanted(probe + PROBE_EVERY * 5));
         assert!(gate.wanted(probe + PROBE_EVERY * 6));
+    }
+
+    #[test]
+    fn lists_are_sorted_near_first_and_then_by_slot() {
+        let mins: Vec<Vec3> = (0..300)
+            .map(|i| Vec3::new((i * 37 % 19) as f32, 0.0, (i * 53 % 7) as f32) * 16.0)
+            .collect();
+        let eye = Vec3::new(70.0, 20.0, 33.0);
+        let mut list: Vec<u32> = (0..300)
+            .rev()
+            .filter(|slot: &u32| !slot.is_multiple_of(5))
+            .collect();
+        let mut expected = list.clone();
+        expected.sort_by_key(|&slot| (distance_key(mins[slot as usize], eye), slot));
+        sort_near_first(&mut list, &mins, eye, &mut Vec::new());
+        assert_eq!(list, expected);
+    }
+
+    #[test]
+    fn records_have_the_size_the_shader_reads() {
+        assert_eq!(RECORD_BYTES, 64);
+        const { assert!(crate::world_renderer::MAX_QUADS_PER_SECTION <= 0xFFFF) };
     }
 
     #[test]
