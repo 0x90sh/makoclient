@@ -1976,6 +1976,43 @@ mod tests {
         assert!(pose.age > 1.0 && pose.age < 2.0, "{pose:?}");
     }
 
+    /// A pig that the server moved in a frozen world was seen at its old place until the world went
+    /// on (`moved_seen`, oracle run 52309040229). Whoever rides or plays goes on.
+    #[test]
+    fn a_frozen_world_leaves_everything_where_its_last_tick_ended() {
+        let mut store = EntityStore::new();
+        let mut motions = Motions::default();
+        for id in [7, 8] {
+            store.spawn(&spawn(id, 1, 0.0, 64.0, 0.0, 0));
+        }
+        motions.track(&store);
+        for entity_id in [7, 8] {
+            assert!(store.move_rel(&MoveEntityPos {
+                entity_id,
+                dx: 3 * 4096,
+                dy: 0,
+                dz: 0,
+                on_ground: false,
+            }));
+        }
+        let tick = TICK_SECONDS as f32;
+        let seen = |motions: &Motions| {
+            [7, 8].map(|id| (motions.sample(id).unwrap().position[0] * 1000.0).round() / 1000.0)
+        };
+        motions.advance(tick, &store);
+        motions.freeze(true, &store, |entity| entity.id == 8);
+        assert_eq!(seen(&motions), [1.0, 0.0]);
+        motions.advance(tick, &store);
+        motions.freeze(true, &store, |entity| entity.id == 8);
+        assert_eq!(seen(&motions), [1.0, 1.0]);
+        motions.freeze(false, &store, |_| true);
+        assert_eq!(seen(&motions), [1.0, 1.0]);
+        motions.advance(tick, &store);
+        assert_eq!(seen(&motions), [1.0, 2.0]);
+        motions.advance(tick, &store);
+        assert_eq!(seen(&motions), [2.0, 3.0]);
+    }
+
     #[test]
     fn yaw_lerp_takes_the_short_way_around() {
         assert_eq!(wrap_degrees(190.0), -170.0);
