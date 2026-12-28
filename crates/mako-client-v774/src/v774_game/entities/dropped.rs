@@ -1825,8 +1825,10 @@ mod tests {
     /// What found no room is forgotten with the models: its number means another one now, or none.
     #[test]
     fn a_change_of_packs_on_a_full_sheet_forgets_what_found_no_room() {
-        let mut items = DroppedItems::default();
-        items.frame = 1;
+        let mut items = DroppedItems {
+            frame: 1,
+            ..Default::default()
+        };
         let small = &mut |_: &str| Bake::done(Some(sprite(false)));
         for n in 0..686 {
             items.ensure(&format!("minecraft:item_{n}"), small);
