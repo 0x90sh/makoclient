@@ -363,7 +363,8 @@ pub(super) fn entity_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) 
 /// A box of the chest model: [`model_box`] turned over its x axis, so its front looks north and
 /// its pictures stand on their heads (the latch's mark is right under the lid on real frames,
 /// `1.21.11-shots-double-chest`). Top and bottom have the strip's upper edge at the chest's front,
-/// where an open trapped chest shows its red mark on the rim.
+/// where an open trapped chest shows its red mark on the rim, and the sides meet the front at the
+/// strip's seams, which [`model_box`] has mirrored (the uneven sides of ender and copper chests).
 fn chest_box(min: [f32; 3], w: f32, h: f32, d: f32, v: f32) -> Vec<ShapeQuad> {
     let mut quads = model_box(min, 0.0, v, w, h, d);
     for quad in &mut quads {
@@ -380,6 +381,12 @@ fn chest_box(min: [f32; 3], w: f32, h: f32, d: f32, v: f32) -> Vec<ShapeQuad> {
         if matches!(quad.direction, UP | DOWN) {
             quad.uvs = quad.uvs.map(|[u, down]| [u, 2.0 * v + d - down]);
         }
+        let mirror = match quad.direction {
+            WEST => d,
+            EAST => 3.0 * d + 2.0 * w,
+            _ => continue,
+        };
+        quad.uvs = quad.uvs.map(|[u, down]| [mirror - u, down]);
     }
     quads
 }
@@ -1726,6 +1733,31 @@ mod tests {
             let [x, z, far_x, far_z] = outline;
             assert_eq!(shape.boxes, vec![[[x, 0.0, z], [far_x, 14.0, far_z]]]);
         }
+    }
+
+    /// Around the box the strip runs on without a break, from the front over the east side to the
+    /// back and over the west side to the front again. `dc_single-ender_side`, run 52195007996, shows
+    /// the ender chest's uneven side that way round.
+    #[test]
+    fn the_sides_of_a_chest_go_on_where_its_front_ends() {
+        let shape = shape_of("ender_chest", &props(&[("facing", "south")])).unwrap();
+        let side = |direction: u8| {
+            let mut quads = shape.quads.iter().filter(|q| q.direction == direction);
+            *quads.next().unwrap()
+        };
+        let u_at = |quad: ShapeQuad, x: f32, z: f32| {
+            let at = quad.corners.iter().position(|c| c[0] == x && c[2] == z);
+            quad.uvs[at.unwrap()][0]
+        };
+        let (front, back, west, east) = (side(SOUTH), side(NORTH), side(WEST), side(EAST));
+        assert_eq!(u_at(front, 15.0, 15.0), 42.0);
+        assert_eq!(u_at(east, 15.0, 15.0), 42.0);
+        assert_eq!(u_at(east, 15.0, 1.0), 28.0);
+        assert_eq!(u_at(back, 15.0, 1.0), 28.0);
+        assert_eq!(u_at(back, 1.0, 1.0), 14.0);
+        assert_eq!(u_at(west, 1.0, 1.0), 14.0);
+        assert_eq!(u_at(west, 1.0, 15.0), 0.0);
+        assert_eq!(u_at(front, 1.0, 15.0), 56.0);
     }
 
     #[test]
