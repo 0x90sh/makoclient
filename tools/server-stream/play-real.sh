@@ -15,6 +15,7 @@ own_words() {
 # Without CI in its environment Loom takes our screen instead of one of its own.
 real() {
   cp "$here/options.txt" "$root/tools/oracle-1211/run/options.txt"
+  case "$1" in end_words*) sed -i "s/guiScale:2/guiScale:1/" "$root/tools/oracle-1211/run/options.txt" ;; esac
   case "$1" in end*) own_words "$root/tools/oracle-1211/run" "$root/tools/oracle-1211/run/options.txt" "${1%-*}" ;; esac
   printf '[{"name":"stream","stage":"play","end_ticks":12000}]' > "$out/scene.json"
   (cd "$root/tools/oracle-1211" && env -u CI timeout 900 ./gradlew --no-daemon runClient \

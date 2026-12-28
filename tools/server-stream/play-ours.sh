@@ -11,6 +11,7 @@ export MAKO_HW_DEFAULTS=0 MAKO_AUTO_QUALITY=0
 failed=0
 for set in "$@"; do
   cp "$here/options.txt" "$MAKO_CONFIG_DIR/options.txt"
+  case "$set" in end_words*) sed -i "s/guiScale:2/guiScale:1/" "$MAKO_CONFIG_DIR/options.txt" ;; esac
   case "$set" in
     end*)
       python3 "$here/text_pack.py" "$MAKO_MINECRAFT_DIR/resourcepacks/words.zip" "$set"

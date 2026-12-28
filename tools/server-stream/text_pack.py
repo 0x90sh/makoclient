@@ -33,6 +33,11 @@ if sys.argv[2:] == ["end_hand"]:
     CREDITS = [{"section": "Only section", "disciplines": [{"discipline": "", "titles": [{"title": "Title", "names": ["Name 1", "Name 2"]}, {"title": "", "names": ["Name 3"]}]}]}]
     AFTER = ["§fA sentence after everything, long enough to be broken into two or three rows in every window that we use for this. §7- Nobody", "", "The very last line."]
 
+if sys.argv[2:] == ["end_words"]:
+    # How long the scrambled words are, one after the other.
+    POEM = [f"§2{n:02} {SCRAMBLED}|" for n in range(1, 13)]
+    CREDITS, AFTER = [], ["§2 00 " + SCRAMBLED + "|", "§2 00 " + SCRAMBLED + "|"]
+
 META = {"pack": {"description": "Our own words", "min_format": 1, "max_format": 999, "pack_format": 75, "supported_formats": [1, 999]}}
 os.makedirs(os.path.dirname(os.path.abspath(sys.argv[1])), exist_ok=True)
 with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as pack:
