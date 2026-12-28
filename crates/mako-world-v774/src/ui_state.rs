@@ -327,26 +327,40 @@ impl TitleState {
     }
 }
 
+/// How the world border moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BorderMove {
+    Stands,
+    Shrinks,
+    Grows,
+}
+
+/// The world border as the client shows it. It moves by ticks, not by the clock, and the time in
+/// the packets is in ticks (`1.21.11-border`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WorldBorder {
-    pub center_x: f64,
-    pub center_z: f64,
-    pub old_diameter: f64,
-    pub new_diameter: f64,
-    pub lerp_time_ms: i64,
+    pub center: [f64; 2],
+    /// The diameter the move began with.
+    from: f64,
+    /// The diameter it ends with, or has when it stands.
+    target: f64,
+    /// The ticks the move takes; none when it stands.
+    duration: i64,
+    elapsed: i64,
     pub portal_teleport_boundary: i32,
     pub warning_blocks: i32,
+    /// In the unit of the packet.
     pub warning_time: i32,
 }
 
 impl Default for WorldBorder {
     fn default() -> Self {
         Self {
-            center_x: 0.0,
-            center_z: 0.0,
-            old_diameter: DEFAULT_BORDER_DIAMETER,
-            new_diameter: DEFAULT_BORDER_DIAMETER,
-            lerp_time_ms: 0,
+            center: [0.0, 0.0],
+            from: DEFAULT_BORDER_DIAMETER,
+            target: DEFAULT_BORDER_DIAMETER,
+            duration: 0,
+            elapsed: 0,
             portal_teleport_boundary: DEFAULT_BORDER_PORTAL,
             warning_blocks: 5,
             warning_time: 15,
@@ -356,31 +370,23 @@ impl Default for WorldBorder {
 
 impl WorldBorder {
     pub fn apply_initialize(&mut self, p: &InitializeBorder) {
-        self.center_x = p.center_x;
-        self.center_z = p.center_z;
-        self.old_diameter = p.old_diameter;
-        self.new_diameter = p.new_diameter;
-        self.lerp_time_ms = p.lerp_time;
+        self.center = [p.center_x, p.center_z];
+        self.resize(p.old_diameter, p.new_diameter, p.lerp_time);
         self.portal_teleport_boundary = p.portal_teleport_boundary;
         self.warning_blocks = p.warning_blocks;
         self.warning_time = p.warning_time;
     }
 
     pub fn apply_center(&mut self, p: &SetBorderCenter) {
-        self.center_x = p.x;
-        self.center_z = p.z;
+        self.center = [p.x, p.z];
     }
 
     pub fn apply_lerp_size(&mut self, p: &SetBorderLerpSize) {
-        self.old_diameter = p.old_diameter;
-        self.new_diameter = p.new_diameter;
-        self.lerp_time_ms = p.lerp_time;
+        self.resize(p.old_diameter, p.new_diameter, p.lerp_time);
     }
 
     pub fn apply_size(&mut self, p: &SetBorderSize) {
-        self.old_diameter = p.diameter;
-        self.new_diameter = p.diameter;
-        self.lerp_time_ms = 0;
+        self.resize(p.diameter, p.diameter, 0);
     }
 
     pub fn apply_warning_delay(&mut self, p: &SetBorderWarningDelay) {
@@ -389,6 +395,80 @@ impl WorldBorder {
 
     pub fn apply_warning_distance(&mut self, p: &SetBorderWarningDistance) {
         self.warning_blocks = p.warning_blocks;
+    }
+
+    fn resize(&mut self, from: f64, target: f64, ticks: i64) {
+        let moves = ticks > 0 && from != target;
+        self.from = if moves { from } else { target };
+        self.target = target;
+        self.duration = if moves { ticks } else { 0 };
+        self.elapsed = 0;
+    }
+
+    /// One tick of the client.
+    pub fn tick(&mut self) {
+        if self.duration == 0 {
+            return;
+        }
+        self.elapsed += 1;
+        if self.elapsed >= self.duration {
+            self.resize(self.target, self.target, 0);
+        }
+    }
+
+    fn size_after(&self, ticks: i64) -> f64 {
+        if self.duration == 0 {
+            return self.target;
+        }
+        let progress = ticks.max(0) as f64 / self.duration as f64;
+        self.from + progress * (self.target - self.from)
+    }
+
+    /// The diameter: 0 is the one of the tick before, 1 the one of this tick.
+    pub fn size(&self, partial: f32) -> f64 {
+        let (before, now) = (
+            self.size_after(self.elapsed - 1),
+            self.size_after(self.elapsed),
+        );
+        before + f64::from(partial) * (now - before)
+    }
+
+    /// The smallest x and z and the largest x and z inside.
+    pub fn edges(&self, partial: f32) -> [f64; 4] {
+        let half = self.size(partial) / 2.0;
+        let [x, z] = self.center;
+        [x - half, z - half, x + half, z + half]
+    }
+
+    pub fn moves(&self) -> BorderMove {
+        match self.duration {
+            0 => BorderMove::Stands,
+            _ if self.target < self.from => BorderMove::Shrinks,
+            _ => BorderMove::Grows,
+        }
+    }
+
+    /// How much the diameter changes in a tick, never negative.
+    pub fn speed(&self) -> f64 {
+        match self.duration {
+            0 => 0.0,
+            ticks => (self.target - self.from).abs() / ticks as f64,
+        }
+    }
+
+    pub fn target(&self) -> f64 {
+        self.target
+    }
+
+    /// The ticks until it stands.
+    pub fn ticks_left(&self) -> i64 {
+        self.duration - self.elapsed
+    }
+
+    /// How far the nearest edge is from a place, negative outside.
+    pub fn distance_to(&self, [x, z]: [f64; 2], partial: f32) -> f64 {
+        let [min_x, min_z, max_x, max_z] = self.edges(partial);
+        (x - min_x).min(max_x - x).min(z - min_z).min(max_z - z)
     }
 }
 
@@ -789,10 +869,11 @@ mod tests {
             .apply_warning_delay(&SetBorderWarningDelay { warning_time: 5 });
         ui.border
             .apply_warning_distance(&SetBorderWarningDistance { warning_blocks: 3 });
-        assert_eq!(ui.border.new_diameter, 100.0);
+        assert_eq!(ui.border.target(), 100.0);
+        assert_eq!(ui.border.moves(), BorderMove::Shrinks);
         ui.border.apply_size(&SetBorderSize { diameter: 64.0 });
-        assert_eq!(ui.border.old_diameter, 64.0);
-        assert_eq!(ui.border.lerp_time_ms, 0);
+        assert_eq!(ui.border.size(0.0), 64.0);
+        assert_eq!(ui.border.moves(), BorderMove::Stands);
 
         ui.apply_difficulty(&ChangeDifficulty {
             difficulty: 3,
@@ -895,6 +976,34 @@ mod tests {
             ),
             (8, 9, 10)
         );
+    }
+
+    /// `shrink_seconds` in `1.21.11-border`: from 16 to 6 in 100 ticks.
+    #[test]
+    fn the_border_moves_by_ticks_like_the_real_one() {
+        let mut border = WorldBorder::default();
+        border.apply_center(&SetBorderCenter { x: 0.5, z: 0.5 });
+        border.apply_lerp_size(&SetBorderLerpSize {
+            old_diameter: 16.0,
+            new_diameter: 6.0,
+            lerp_time: 100,
+        });
+        assert_eq!(border.size(1.0), 16.0);
+        border.tick();
+        assert_eq!([border.size(1.0), border.edges(0.0)[3]], [15.9, 8.5]);
+        assert_eq!(border.edges(0.25)[3], 8.4875);
+        assert_eq!((border.ticks_left(), border.speed()), (99, 0.1));
+        for _ in 0..55 {
+            border.tick();
+        }
+        assert_eq!(border.size(1.0), 10.399_999_999_999_999);
+        assert_eq!(border.moves(), BorderMove::Shrinks);
+        for _ in 0..44 {
+            border.tick();
+        }
+        assert_eq!(border.moves(), BorderMove::Stands);
+        assert_eq!(border.edges(0.0), [-2.5, -2.5, 3.5, 3.5]);
+        assert_eq!(border.distance_to([0.5, 6.5], 1.0), -3.0);
     }
 
     #[test]
