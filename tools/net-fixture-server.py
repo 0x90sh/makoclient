@@ -13,7 +13,7 @@ and, in "then", the ones that follow it (after a transfer). Keys of a connection
 (milliseconds after the join). "end": how long play runs. "known_packs": the list to offer as [namespace, id,
 version], or null to send none. "registries", "tags", "features": false leaves them out. "no_position",
 "no_wait_event", "no_chunk", "chunks", "floor", "y", "game_mode": the join, as in the pack server; "enforce":
-false says that secure chat is not enforced.
+false says that secure chat is not enforced; "join_after": seconds between the configuration and the join.
 "then": the next connections. "stage": "list" answers server list pings instead: "status" is the JSON to send
 (text, or null to close at once), "pong": "ok"|"wrong"|"none", "silent": true to take the question and never answer, "legacy": the text to answer a 0xFE ping with.
 
@@ -376,6 +376,7 @@ def configure(conn, spec, recorded, extra):
 def join(conn, spec, extra):
     # The real client drops out when chunks come before it has switched its own side to play.
     time.sleep(0.1)
+    conn.listen(spec.get("join_after", 0))
     conn.started = time.monotonic()
     body = struct.pack(">i", 1) + b"\x00" + varint(1) + string("minecraft:overworld")
     body += varint(1) + varint(8) + varint(8) + b"\x00\x01\x00"
