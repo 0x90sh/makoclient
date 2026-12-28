@@ -106,7 +106,7 @@ fn made(name: &str, ticks: u32) -> Vec<Particle> {
             held: None,
             biome_name: &|_| None,
         };
-        ambient.tick(&world, &registry, &mut effects, &sample);
+        ambient.tick(&world, &registry, &mut effects, &sample, &mut Vec::new());
         out.extend_from_slice(effects.particles());
     }
     out

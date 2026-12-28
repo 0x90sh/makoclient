@@ -713,10 +713,6 @@ impl Game {
                     .acknowledge_block_changes(&mut self.world, sequence);
             }
             PlayEvent::PlayerLookAt(p) => self.local.look_at(&p, &self.world),
-            PlayEvent::InitializeBorder(p) => self.world.ui.border.apply_initialize(&p),
-            PlayEvent::BorderCenter(p) => self.world.ui.border.apply_center(&p),
-            PlayEvent::BorderLerpSize(p) => self.world.ui.border.apply_lerp_size(&p),
-            PlayEvent::BorderSize(p) => self.world.ui.border.apply_size(&p),
             PlayEvent::Passengers(p) => {
                 self.local.passengers_changed(p.entity_id, &p.passengers);
                 entities.set_passengers(&p);
@@ -737,7 +733,9 @@ impl Game {
             PlayEvent::SetPlayerInventory(p) => {
                 self.world.inventory.apply_player_inventory(&p);
             }
-            _ => {}
+            other => {
+                self.world.ui.border.apply(&other);
+            }
         }
     }
 
