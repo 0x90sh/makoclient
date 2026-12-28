@@ -6309,6 +6309,9 @@ impl Game {
         let bundle_hover = self.bundle_hovered();
         let in_harness = self.in_harness();
         let sky_lost = self.sky_lost();
+        if self.social.is_some() && self.social_players != self.world.players.generation() {
+            self.fill_social();
+        }
         if let Some(gfx) = &mut self.gfx {
             // The sky's void darkening counts from the world floor (y 0 in
             // 1.8.9, the dimension's minimum here).
@@ -7365,9 +7368,6 @@ impl Game {
                 &self.assets.items,
                 &mut resolve,
             );
-            if self.social.is_some() && self.social_players != self.world.players.generation() {
-                self.fill_social();
-            }
             if self.advancements.needs_icons() {
                 let lookups = &self.world.registries;
                 let items = &self.assets.items;
