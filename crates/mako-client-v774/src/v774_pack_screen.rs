@@ -288,6 +288,13 @@ fn wrap(ui: &mut Ui, spans: &[FlatSpan], room: f32) -> Vec<Line> {
         .collect()
 }
 
+/// The same for a text in the usual looks.
+pub fn wrap_text(ui: &mut Ui, text: &str, room: f32) -> Vec<String> {
+    let lines = wrap(ui, &plain_spans(text.to_owned()), room).into_iter();
+    let text = |line: Line| line.spans.into_iter().map(|span| span.text).collect();
+    lines.map(text).collect()
+}
+
 /// "Do you want this server's pack?" Yes / No, or Proceed / Disconnect for a required pack.
 ///
 /// Texts and layout are from the real 1.21.11 screen (oracle pack server mode, scenarios
