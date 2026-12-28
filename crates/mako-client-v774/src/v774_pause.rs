@@ -1008,16 +1008,15 @@ fn draw_stats_tabs(ui: &mut Ui, x: f32, labels: &[String; 3], chosen: usize, ena
         let selected = index == chosen;
         let top = if selected { 0.0 } else { 4.0 };
         let bottom = if selected { 23.0 } else { 22.0 };
-        if !selected {
-            ui.rect(
-                left + 2.0,
-                6.0,
-                TAB_W - 4.0,
-                16.0,
-                rgba(0x000000, 0.85),
-                0.0,
-            );
-        }
+        // The chosen tab is shaded inside like the list below it, the others are nearly black
+        // (run 52215333049).
+        let (inside, alpha) = if selected {
+            (Rect::new(left + 2.0, 2.0, TAB_W - 4.0, 22.0), MENU_SHADE)
+        } else {
+            (Rect::new(left + 2.0, 6.0, TAB_W - 4.0, 16.0), 0.85)
+        };
+        let color = rgba(0x000000, alpha);
+        ui.rect(inside.x, inside.y, inside.w, inside.h, color, 0.0);
         ui.rect(left, top, TAB_W, 1.0, dark, 0.0);
         ui.rect(left + 1.0, top + 1.0, TAB_W - 2.0, 1.0, light, 0.0);
         for (side, inner) in [(left, left + 1.0), (left + TAB_W - 1.0, left + TAB_W - 2.0)] {
@@ -1396,7 +1395,9 @@ mod tests {
             let shades = (0..ui.vertex_count())
                 .filter(|vertex| ui.vertex_color(*vertex) == Some(rgba(0, MENU_SHADE)))
                 .count();
-            assert_eq!(shades, 4, "{page:?}");
+            // The chosen tab lies above the shade of the statistics and has its own.
+            let areas = if page == Page::Statistics { 2 } else { 1 };
+            assert_eq!(shades, areas * 4, "{page:?}");
         }
     }
 
