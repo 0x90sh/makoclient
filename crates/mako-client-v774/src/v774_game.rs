@@ -4732,9 +4732,14 @@ impl Game {
                     {
                         self.dust_texture(state as BlockState)
                     }
-                    ParticleData::BlockState(state) => {
-                        let [x, y, z] = packet.position.map(|v| v.floor() as i32);
-                        self.crumb_texture(state as BlockState, [x, y, z])
+                    ParticleData::BlockState(state) => self.particle_texture(state as BlockState),
+                    _ => None,
+                };
+                let tinted = match packet.particle.data {
+                    ParticleData::BlockState(state)
+                        if packet.particle.id != v774_more_particles::ID_FALLING_DUST =>
+                    {
+                        block.and_then(|block| self.crumb_tint(state as BlockState, &block))
                     }
                     _ => None,
                 };
@@ -4746,8 +4751,14 @@ impl Game {
                         .and_then(|name| self.item_particle_texture_named(name)),
                 };
                 self.ready_effects();
-                self.effects
-                    .on_packet_with_item(&packet, [eye.x, eye.y, eye.z], |_| block, item);
+                let (world, blend) = (&self.world, self.biome_blend);
+                self.effects.on_packet_with(
+                    &packet,
+                    [eye.x, eye.y, eye.z],
+                    |_| block,
+                    |at| tinted.map(|kind| v774_particles::rgb(block_tint(world, kind, at, blend))),
+                    item,
+                );
                 let (own, entities) = (&self.local, &self.world.entities);
                 self.effects
                     .aim_signals(|entity| own.feet_of(entity, entities));
@@ -9085,17 +9096,18 @@ impl Game {
 
     /// The texture of the pieces that fly off a block, in the colour its faces have at `at`.
     fn crumb_texture(&self, state: BlockState, at: [i32; 3]) -> Option<Texture> {
-        let texture = self.particle_texture(state)?;
-        let kind = self.assets.models.model(state)?.tint_kind;
-        // White stays white: some tinted blocks have pieces without a tint.
-        if kind == TintKind::None || texture.tint == [1.0; 3] {
-            return Some(texture);
+        let mut texture = self.particle_texture(state)?;
+        if let Some(kind) = self.crumb_tint(state, &texture) {
+            let rgb = block_tint(&self.world, kind, at, self.biome_blend);
+            texture.tint = v774_particles::rgb(rgb);
         }
-        let rgb = block_tint(&self.world, kind, at, self.biome_blend);
-        Some(Texture {
-            tint: v774_particles::rgb(rgb),
-            ..texture
-        })
+        Some(texture)
+    }
+
+    /// What tints the pieces of a block, `None` for white ones: those of some tinted blocks are.
+    fn crumb_tint(&self, state: BlockState, texture: &Texture) -> Option<TintKind> {
+        let kind = self.assets.models.model(state)?.tint_kind;
+        (kind != TintKind::None && texture.tint != [1.0; 3]).then_some(kind)
     }
 
     /// The particle texture of a block state and its tint without a biome, `None` for air,
