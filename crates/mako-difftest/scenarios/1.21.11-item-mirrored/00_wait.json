@@ -1,0 +1,50 @@
+{
+ "name": "00_wait",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 8,
+ "harness_tick_clock": true,
+ "creative": true,
+ "options": {
+  "cloudStatus": 0,
+  "particles": 2
+ },
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -20
+   ],
+   "to": [
+    20,
+    3,
+    20
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "kill @e[type=!minecraft:player]",
+    "clear @p"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 300,
+   "keys": ""
+  }
+ ]
+}
