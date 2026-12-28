@@ -135,6 +135,53 @@ const SLOT_GROUPS: [&str; 11] = [
     "saddle",
 ];
 const EXPLOSIONS: [&str; 5] = ["small_ball", "large_ball", "star", "creeper", "burst"];
+const USES: [&str; 12] = [
+    "none",
+    "eat",
+    "drink",
+    "block",
+    "bow",
+    "trident",
+    "crossbow",
+    "spyglass",
+    "toot_horn",
+    "brush",
+    "bundle",
+    "spear",
+];
+const SWINGS: [&str; 3] = ["none", "whack", "stab"];
+const WORN_ON: [&str; 8] = [
+    "mainhand", "feet", "legs", "chest", "head", "offhand", "body", "saddle",
+];
+const AXOLOTLS: [&str; 5] = ["lucy", "wild", "gold", "cyan", "blue"];
+const FOXES: [&str; 2] = ["red", "snow"];
+const HORSES: [&str; 7] = [
+    "white",
+    "creamy",
+    "chestnut",
+    "brown",
+    "black",
+    "gray",
+    "dark_brown",
+];
+const LLAMAS: [&str; 4] = ["creamy", "white", "brown", "gray"];
+const MOOSHROOMS: [&str; 2] = ["red", "brown"];
+const PARROTS: [&str; 5] = ["red_blue", "blue", "green", "yellow_blue", "gray"];
+const RABBITS: [&str; 6] = ["brown", "white", "black", "white_splotched", "gold", "salt"];
+const EVIL_RABBIT: i32 = 99;
+const SALMONS: [&str; 3] = ["small", "medium", "large"];
+/// The small shapes of tropical fish, then the large ones.
+const FISH: [[&str; 6]; 2] = [
+    ["kob", "sunstreak", "snooper", "dasher", "brinely", "spotty"],
+    [
+        "flopper",
+        "stripey",
+        "glitter",
+        "blockfish",
+        "betty",
+        "clayfish",
+    ],
+];
 
 fn one_of(names: &[&str], index: i32) -> Option<Form> {
     names
@@ -314,6 +361,12 @@ impl Names<'_> {
                     .done(),
             ),
         }
+    }
+
+    /// A sound that is left out where it is the usual one.
+    fn sound_unless(&self, usual: &str, sound: &SoundHolder) -> Option<Option<Form>> {
+        let sound = self.sound(sound)?;
+        Some((sound != Form::from(usual)).then_some(sound))
     }
 
     fn effect(&self, effect: &PotionEffect) -> Option<Form> {
@@ -872,7 +925,152 @@ pub fn form(component: &DataComponent, lookups: &RegistryLookups) -> Option<Form
                 .collect::<Option<_>>()?,
         ),
         DataComponent::BreakSound(sound) => names.sound(sound)?,
-        _ => return None,
+        DataComponent::UseEffects(effects) => fields()
+            .unless(false, "can_sprint", effects.can_sprint)
+            .unless(true, "interact_vibrations", effects.interact_vibrations)
+            .unless(0.2, "speed_multiplier", effects.speed_multiplier)
+            .done(),
+        DataComponent::DamageType(kind) => {
+            names.either(kind, |&id| names.of("minecraft:damage_type", id))?
+        }
+        DataComponent::Consumable(eaten) => fields()
+            .unless(1.6, "consume_seconds", eaten.consume_seconds)
+            .maybe(
+                "animation",
+                (eaten.animation != 1)
+                    .then(|| one_of(&USES, eaten.animation))
+                    .flatten(),
+            )
+            .maybe(
+                "sound",
+                names.sound_unless("minecraft:entity.generic.eat", &eaten.sound)?,
+            )
+            .unless(true, "has_consume_particles", eaten.makes_particles)
+            .some("on_consume_effects", names.consume_effects(&eaten.effects)?)
+            .done(),
+        DataComponent::AttackRange(range) => fields()
+            .unless(0.0, "min_reach", range.min_range)
+            .unless(3.0, "max_reach", range.max_range)
+            .unless(0.0, "min_creative_reach", range.min_creative_range)
+            .unless(5.0, "max_creative_reach", range.max_creative_range)
+            .unless(0.3, "hitbox_margin", range.hitbox_margin)
+            .unless(1.0, "mob_factor", range.mob_factor)
+            .done(),
+        DataComponent::Equippable(worn) => {
+            let entities = optional(&worn.allowed_entities, |set| {
+                names.set("minecraft:entity_type", set)
+            })?;
+            fields()
+                .with("slot", one_of(&WORN_ON, worn.slot)?)
+                .maybe(
+                    "equip_sound",
+                    names.sound_unless("minecraft:item.armor.equip_generic", &worn.sound)?,
+                )
+                .maybe("asset_id", worn.model.as_ref())
+                .maybe("camera_overlay", worn.camera_overlay.as_ref())
+                .maybe("allowed_entities", entities)
+                .unless(true, "dispensable", worn.dispensable)
+                .unless(true, "swappable", worn.swappable)
+                .unless(true, "damage_on_hurt", worn.damageable)
+                .unless(false, "equip_on_interact", worn.equip_on_interact)
+                .unless(false, "can_be_sheared", worn.shearable)
+                .maybe(
+                    "shearing_sound",
+                    names.sound_unless("minecraft:item.shears.snip", &worn.shearing_sound)?,
+                )
+                .done()
+        }
+        DataComponent::BlocksAttacks(shield) => {
+            let reduction = |base: f32, factor: f32, angle: f32, kind: Option<Form>| {
+                fields()
+                    .maybe("type", kind)
+                    .with("base", base)
+                    .with("factor", factor)
+                    .unless(90.0, "horizontal_blocking_angle", angle)
+                    .done()
+            };
+            let reductions = shield
+                .damage_reductions
+                .iter()
+                .map(|part| {
+                    let kind = optional(&part.kind, |set| names.set("minecraft:damage_type", set))?;
+                    Some(reduction(
+                        part.base,
+                        part.factor,
+                        part.horizontal_blocking_angle,
+                        kind,
+                    ))
+                })
+                .collect::<Option<Vec<_>>>()?;
+            let wear = &shield.item_damage;
+            let wear = (wear.threshold, wear.base, wear.factor);
+            let usual_wear = wear == (0.0, 0.0, 1.5);
+            let wear = fields()
+                .with("threshold", wear.0)
+                .with("base", wear.1)
+                .with("factor", wear.2);
+            let block_sound = optional(&shield.block_sound, |s| names.sound(s))?;
+            let disabled_sound = optional(&shield.disable_sound, |s| names.sound(s))?;
+            fields()
+                .unless(0.0, "block_delay_seconds", shield.block_delay_seconds)
+                .unless(1.0, "disable_cooldown_scale", shield.disable_cooldown_scale)
+                .maybe(
+                    "damage_reductions",
+                    (reductions != [reduction(0.0, 1.0, 90.0, None)])
+                        .then_some(Form::List(reductions)),
+                )
+                .maybe("item_damage", (!usual_wear).then_some(wear))
+                .maybe(
+                    "bypassed_by",
+                    shield
+                        .bypassed_by
+                        .as_ref()
+                        .map(|tag| Form::Text(format!("#{tag}"))),
+                )
+                .maybe("block_sound", block_sound)
+                .maybe("disabled_sound", disabled_sound)
+                .done()
+        }
+        DataComponent::SwingAnimation(swing) => fields()
+            .maybe(
+                "type",
+                (swing.kind != 1)
+                    .then(|| one_of(&SWINGS, swing.kind))
+                    .flatten(),
+            )
+            .unless(6, "duration", swing.duration)
+            .done(),
+        DataComponent::VillagerVariant(id) => names.of("minecraft:villager_type", *id)?,
+        DataComponent::WolfVariant(id) => names.of("minecraft:wolf_variant", *id)?,
+        DataComponent::WolfSoundVariant(id) => names.of("minecraft:wolf_sound_variant", *id)?,
+        DataComponent::PigVariant(id) => names.of("minecraft:pig_variant", *id)?,
+        DataComponent::CowVariant(id) => names.of("minecraft:cow_variant", *id)?,
+        DataComponent::FrogVariant(id) => names.of("minecraft:frog_variant", *id)?,
+        DataComponent::CatVariant(id) => names.of("minecraft:cat_variant", *id)?,
+        DataComponent::ChickenVariant(kind) => {
+            names.either(kind, |&id| names.of("minecraft:chicken_variant", id))?
+        }
+        DataComponent::ZombieNautilusVariant(kind) => names.either(kind, |&id| {
+            names.of("minecraft:zombie_nautilus_variant", id)
+        })?,
+        DataComponent::PaintingVariant(painting) => {
+            names.holder("minecraft:painting_variant", painting, |_| None)?
+        }
+        DataComponent::FoxVariant(id) => one_of(&FOXES, *id)?,
+        DataComponent::SalmonSize(id) => one_of(&SALMONS, *id)?,
+        DataComponent::ParrotVariant(id) => one_of(&PARROTS, *id)?,
+        DataComponent::MooshroomVariant(id) => one_of(&MOOSHROOMS, *id)?,
+        DataComponent::RabbitVariant(EVIL_RABBIT) => "evil".into(),
+        DataComponent::RabbitVariant(id) => one_of(&RABBITS, *id)?,
+        DataComponent::HorseVariant(id) => one_of(&HORSES, *id)?,
+        DataComponent::LlamaVariant(id) => one_of(&LLAMAS, *id)?,
+        DataComponent::AxolotlVariant(id) => one_of(&AXOLOTLS, *id)?,
+        DataComponent::TropicalFishPattern(id) => {
+            let shapes = FISH.get(usize::try_from(id & 0xff).ok()?)?;
+            one_of(shapes, id >> 8)?
+        }
+        // Never written; what the real client hashes is not known.
+        DataComponent::MapPostProcessing(_) => return None,
     })
 }
 
