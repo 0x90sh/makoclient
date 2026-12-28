@@ -3600,6 +3600,7 @@ impl EntitiesV774Client {
         .flatten()
         .and_then(|blocks| crate::v774_view::bed_facing_yaw(blocks, absolute.to_array()));
         let carried_block = carried_block(name, entity);
+        let mob_spear = using::mob_spear(world, entity, name, left_handed, pose.using);
         let mob_pose = MobPose {
             carries_block: carried_block.is_some(),
             lying,
@@ -3614,7 +3615,8 @@ impl EntitiesV774Client {
             } else {
                 [main_item, off_item]
             },
-            stabs: humanoid && pose.stabs,
+            stabs: (humanoid || mob_spear.is_some()) && pose.stabs,
+            mob_spear,
             uses: settled(
                 if left_main { [uses[1], uses[0]] } else { uses },
                 usize::from(left_main),
@@ -4048,7 +4050,7 @@ impl EntitiesV774Client {
                 if name == "minecraft:vex" {
                     matrix = holders::vex_fist(matrix, left);
                 }
-                if humanoid {
+                if humanoid || mob_spear.is_some() {
                     let stab = (mob_pose.stabs && mob_pose.swing_off_hand == left)
                         .then_some(mob_pose.swing.min(1.0));
                     let using = using::spear_in_use(world, entity, hand, pose.using);

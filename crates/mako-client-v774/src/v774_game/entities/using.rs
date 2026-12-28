@@ -4,6 +4,7 @@
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
 use mako_render::first_person::HandUse;
+use mako_render::v774::spear_mobs::MobSpear;
 use mako_render::v774::use_arms::{ArmUse, SpearUse};
 use mako_world_v774::{Entity, World};
 
@@ -46,6 +47,38 @@ pub fn spear_in_use(
     let stack = entity.equipment.get(&hand)?;
     let windows = spear_windows(world.item_name(stack.item_id)?, stack)?;
     Some(spear_use(windows, ticks))
+}
+
+/// The spear in the main hand of a mob, `None` for a mob whose arms take no notice of it (a vindicator and a
+/// pillager: `1.21.11-mobs28c`, oracle run 52307558600).
+pub fn mob_spear(
+    world: &World,
+    entity: &Entity,
+    name: &str,
+    left_handed: bool,
+    using: Option<f32>,
+) -> Option<MobSpear> {
+    let crossed = match name {
+        "minecraft:zombie" | "minecraft:husk" | "minecraft:drowned" => true,
+        "minecraft:zombie_villager"
+        | "minecraft:zombified_piglin"
+        | "minecraft:piglin"
+        | "minecraft:piglin_brute"
+        | "minecraft:skeleton"
+        | "minecraft:stray"
+        | "minecraft:bogged"
+        | "minecraft:parched"
+        | "minecraft:wither_skeleton" => false,
+        _ => return None,
+    };
+    let stack = entity.equipment.get(&MAIN_HAND)?;
+    spear_windows(world.item_name(stack.item_id)?, stack)?;
+    let charge = spear_in_use(world, entity, MAIN_HAND, using);
+    Some(MobSpear {
+        crossed,
+        used: charge.is_some(),
+        using: charge.filter(|_| !left_handed),
+    })
 }
 
 /// The arm of `hand` and the model its item shows instead of its own while it is used. `using` is

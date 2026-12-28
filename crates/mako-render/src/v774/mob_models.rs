@@ -7,6 +7,7 @@ use mako_assets::{Image, VersionJar};
 use super::animal_poses::{Line, along};
 use super::by_name::ByName;
 use super::spear_arm::stab;
+use super::spear_mobs::{MobSpear, hold_spear, strikes_its_own_way};
 use super::swim_stroke;
 use super::use_arms::{ArmUse, used_arm};
 pub use crate::mob_parts::MAX_PARTS;
@@ -1240,6 +1241,8 @@ pub struct MobPose {
     pub carries_block: bool,
     /// What a player uses the items in the right and the left arm for.
     pub uses: [ArmUse; 2],
+    /// The spear a mob holds.
+    pub mob_spear: Option<MobSpear>,
     /// A player's arm that holds a spyglass to the eye: right, left.
     pub spyglass: [bool; 2],
     /// The mob is attacking someone: zombies lift their arms higher, skeletons raise them or
@@ -1332,6 +1335,7 @@ impl Default for MobPose {
             stabs: false,
             carries_block: false,
             uses: [ArmUse::None; 2],
+            mob_spear: None,
             spyglass: [false; 2],
             sneaking: false,
             riding: false,
@@ -1391,7 +1395,7 @@ fn triangle(p: f32, q: f32) -> f32 {
 /// A rider's legs (pitch, spread, roll) and the pitch added to its arms, as recorded in
 /// `1.21.11-model-riders`.
 const RIDING_LEG: Vec3 = Vec3::new(-1.4137, 0.3142, 0.0785);
-const RIDING_ARM: f32 = -0.6283;
+pub(super) const RIDING_ARM: f32 = -0.6283;
 /// The arm of an attacking piglin that holds a melee weapon (`1.21.11-model-pose`).
 const PIGLIN_WEAPON_ARM: f32 = -1.8;
 /// How far an admiring piglin bows its head.
@@ -1783,6 +1787,8 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             );
         }
     }
+    let step = (stride + PI).cos() * amount;
+    hold_spear(joints, parts, pose, [bob, sway], step);
 }
 
 const SPYGLASS_ARM_RAISE: f32 = PI * 2.0 / 3.0;
@@ -1840,7 +1846,7 @@ pub fn carried_block(body: Mat4) -> Mat4 {
 impl MobPose {
     /// Whether a piglin in this state attacks with the weapon in its main hand.
     fn piglin_fights(&self) -> bool {
-        self.aggressive && self.holding[usize::from(self.left_handed)]
+        self.aggressive && self.mob_spear.is_none() && self.holding[usize::from(self.left_handed)]
     }
 }
 
@@ -1850,7 +1856,7 @@ fn wing_turn(pose: &MobPose, side: f32) -> Vec3 {
 }
 
 /// The joints of a model in one state: the walk and idle motion, the attack, then the stroke.
-fn pose_joints(joints: &mut [Joint], parts: &[MobPart], walk: &MobPose, pose: &MobPose) {
+pub(super) fn pose_joints(joints: &mut [Joint], parts: &[MobPart], walk: &MobPose, pose: &MobPose) {
     animate(joints, parts, walk);
     attack_swing(joints, parts, pose);
     swim_limbs(joints, parts, pose);
@@ -1901,7 +1907,9 @@ fn attack_swing(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     joints[left].pivot.x = cos * 5.0;
     let arm = if pose.swing_off_hand { left } else { right };
     if pose.stabs {
-        joints[arm].angles.x += stab(progress).to_radians();
+        if !strikes_its_own_way(&parts[arm], pose) {
+            joints[arm].angles.x += stab(progress).to_radians();
+        }
         return;
     }
     if !raised(right) {
