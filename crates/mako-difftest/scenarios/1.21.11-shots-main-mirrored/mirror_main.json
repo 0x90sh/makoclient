@@ -1,0 +1,136 @@
+{
+ "name": "mirror_main",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 8,
+ "harness_tick_clock": true,
+ "creative": true,
+ "options": {
+  "cloudStatus": 0,
+  "particles": 2
+ },
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -20
+   ],
+   "to": [
+    20,
+    3,
+    20
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "kill @e[type=!minecraft:player]",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "item replace entity @p hotbar.0 with minecraft:stick[item_model=\"mako:mirror_closed\"]",
+    "item replace entity @p hotbar.1 with minecraft:stick[item_model=\"mako:mirror_open\"]",
+    "item replace entity @p hotbar.2 with minecraft:stick[item_model=\"mako:mirror_flat\"]",
+    "item replace entity @p hotbar.3 with minecraft:stick[item_model=\"mako:plain_closed\"]",
+    "item replace entity @p hotbar.4 with minecraft:stick[item_model=\"mako:plain_open\"]",
+    "item replace entity @p hotbar.5 with minecraft:stick[item_model=\"mako:plain_flat\"]",
+    "item replace entity @p hotbar.6 with minecraft:stick[item_model=\"mako:skull\"]",
+    "item replace entity @p hotbar.7 with minecraft:stick[item_model=\"minecraft:player_head\"]",
+    "item replace entity @p hotbar.8 with minecraft:stick[item_model=\"minecraft:dragon_head\"]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": ""
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "hotbar_keys": [
+    1
+   ],
+   "screenshot": "m0"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "hotbar_keys": [
+    2
+   ],
+   "screenshot": "m1"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "hotbar_keys": [
+    3
+   ],
+   "screenshot": "m2"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "hotbar_keys": [
+    4
+   ],
+   "screenshot": "m3"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "hotbar_keys": [
+    5
+   ],
+   "screenshot": "m4"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "hotbar_keys": [
+    6
+   ],
+   "screenshot": "m5"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "hotbar_keys": [
+    7
+   ],
+   "screenshot": "m6"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "hotbar_keys": [
+    8
+   ],
+   "screenshot": "m7"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "hotbar_keys": [
+    9
+   ],
+   "screenshot": "m8"
+  }
+ ]
+}

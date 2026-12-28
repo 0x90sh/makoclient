@@ -1,0 +1,149 @@
+{
+ "name": "mirror_off",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 8,
+ "harness_tick_clock": true,
+ "creative": true,
+ "options": {
+  "cloudStatus": 0,
+  "particles": 2
+ },
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -20
+   ],
+   "to": [
+    20,
+    3,
+    20
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "kill @e[type=!minecraft:player]",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "item replace entity @p weapon.offhand with minecraft:stick[item_model=\"mako:mirror_closed\"]"
+   ]
+  },
+  {
+   "tick": 54,
+   "commands": [
+    "item replace entity @p weapon.offhand with minecraft:stick[item_model=\"mako:mirror_open\"]"
+   ]
+  },
+  {
+   "tick": 68,
+   "commands": [
+    "item replace entity @p weapon.offhand with minecraft:stick[item_model=\"mako:mirror_flat\"]"
+   ]
+  },
+  {
+   "tick": 82,
+   "commands": [
+    "item replace entity @p weapon.offhand with minecraft:stick[item_model=\"mako:plain_closed\"]"
+   ]
+  },
+  {
+   "tick": 96,
+   "commands": [
+    "item replace entity @p weapon.offhand with minecraft:stick[item_model=\"mako:plain_open\"]"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "item replace entity @p weapon.offhand with minecraft:stick[item_model=\"mako:plain_flat\"]"
+   ]
+  },
+  {
+   "tick": 124,
+   "commands": [
+    "item replace entity @p weapon.offhand with minecraft:stick[item_model=\"mako:skull\"]"
+   ]
+  },
+  {
+   "tick": 138,
+   "commands": [
+    "item replace entity @p weapon.offhand with minecraft:stick[item_model=\"minecraft:player_head\"]"
+   ]
+  },
+  {
+   "tick": 152,
+   "commands": [
+    "item replace entity @p weapon.offhand with minecraft:stick[item_model=\"minecraft:dragon_head\"]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": ""
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "o0"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "o1"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "o2"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "o3"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "o4"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "o5"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "o6"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "o7"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "o8"
+  }
+ ]
+}
