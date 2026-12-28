@@ -969,6 +969,9 @@ const STILL_SWING_TYPES: &[&str] = &[
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Motion {
     uuid: u128,
+    /// It takes no ticks, and is drawn at the end of its last one until the next.
+    frozen: bool,
+    settled: bool,
     seen: ([f64; 3], f32, f32),
     target: [f64; 3],
     target_yaw: f32,
@@ -1060,6 +1063,8 @@ impl Motion {
             .map(|p| if p.abs() > CAPE_SNAP { 0.0 } else { p });
         Self {
             uuid: entity.uuid,
+            frozen: false,
+            settled: false,
             seen: (entity.position, entity.yaw, entity.pitch),
             seen_teleports: entity.teleports,
             seen_places: entity.places,
@@ -1620,6 +1625,7 @@ pub struct Motions {
     accumulator: f64,
     /// How many ticks have run.
     ticks: u64,
+    frozen: bool,
     motions: FxHashMap<i32, Motion>,
     flights: FxHashMap<i32, Flight>,
     moods: FxHashMap<i32, Moods>,
@@ -1718,6 +1724,19 @@ impl Motions {
         }
     }
 
+    /// While the server's world stands still, only what `runs` says moves on. The rest stays where
+    /// its last tick ended.
+    pub fn freeze(&mut self, frozen: bool, entities: &EntityStore, runs: impl Fn(&Entity) -> bool) {
+        if !frozen && !std::mem::replace(&mut self.frozen, frozen) {
+            return;
+        }
+        self.frozen = frozen;
+        for (id, motion) in &mut self.motions {
+            motion.frozen = frozen && !entities.get(*id).is_some_and(&runs);
+            motion.settled |= motion.frozen;
+        }
+    }
+
     /// The entities that used an item in the ticks since the last call, once for every tick, with the
     /// ticks of use at its end. The first tick is 0.
     pub fn drain_used(&mut self) -> std::vec::Drain<'_, (i32, u32)> {
@@ -1747,7 +1766,8 @@ impl Motions {
             }
             self.ticks += 1;
             for (id, motion) in &mut self.motions {
-                if let Some(entity) = entities.get(*id) {
+                if let Some(entity) = entities.get(*id).filter(|_| !motion.frozen) {
+                    motion.settled = false;
                     // Nobody sends the own model's data, its hand and its flags change together.
                     let item = if motion.exact {
                         flagged_item(entity)
@@ -1773,16 +1793,23 @@ impl Motions {
             }
             self.seat_riders(entities);
             for (id, flight) in &mut self.flights {
-                if let (Some(entity), Some(motion)) = (entities.get(*id), self.motions.get(id)) {
+                if let (Some(entity), Some(motion)) = (entities.get(*id), self.motions.get(id))
+                    && !motion.frozen
+                {
                     flight.tick(entity, motion.prev_yaw, motion.prev_pos[1]);
                 }
             }
             for (id, moods) in &mut self.moods {
-                if let Some(entity) = entities.get(*id) {
+                if let Some(entity) = entities.get(*id)
+                    && !self.motions.get(id).is_some_and(|motion| motion.frozen)
+                {
                     moods.tick(entity);
                 }
             }
             for (id, motion) in &mut self.motions {
+                if motion.frozen {
+                    continue;
+                }
                 motion.follow_cape();
                 motion.change_section(self.ticks, entities.arrival(*id));
             }
@@ -1794,6 +1821,7 @@ impl Motions {
         self.rides.clear();
         for (id, motion) in &self.motions {
             if motion.seat.is_some()
+                && !motion.frozen
                 && let Some(entity) = entities.get(*id)
             {
                 let riders = &entity.passengers;
@@ -1853,6 +1881,14 @@ impl Motions {
         (self.accumulator / TICK_SECONDS).clamp(0.0, 1.0) as f32
     }
 
+    /// Where between its last two ticks an entity is drawn.
+    pub fn partial_of(&self, id: i32) -> f32 {
+        match self.motions.get(&id) {
+            Some(motion) if motion.settled => 1.0,
+            _ => self.partial(),
+        }
+    }
+
     pub fn get(&self, id: i32) -> Option<&Motion> {
         self.motions.get(&id)
     }
@@ -1864,7 +1900,8 @@ impl Motions {
     }
 
     pub fn sample(&self, id: i32) -> Option<EntityPose> {
-        self.motions.get(&id).map(|m| m.sample(self.partial()))
+        let partial = self.partial_of(id);
+        self.motions.get(&id).map(|m| m.sample(partial))
     }
 
     /// The dust of a sprint does not leave the block the body was in at the last move packet while the
@@ -1884,13 +1921,13 @@ impl Motions {
     /// How many ticks the entity has been dying, `None` while it lives.
     pub fn dying(&self, id: i32) -> Option<f32> {
         let ticks = self.motions.get(&id)?.death_time;
-        (ticks > 0).then(|| ticks as f32 + self.partial())
+        (ticks > 0).then(|| ticks as f32 + self.partial_of(id))
     }
 
     pub fn mood(&self, id: i32) -> Mood {
         self.moods
             .get(&id)
-            .map_or_else(Mood::default, |moods| moods.sample(self.partial()))
+            .map_or_else(Mood::default, |moods| moods.sample(self.partial_of(id)))
     }
 
     /// Where a dragon has been.
@@ -1901,7 +1938,7 @@ impl Motions {
     /// The entity's own yaw at the partial tick (a boat or a minecart is drawn at it).
     pub fn sample_yaw(&self, id: i32) -> Option<f32> {
         let m = self.motions.get(&id)?;
-        Some(lerp_angle(m.prev_yaw, m.yaw, self.partial()))
+        Some(lerp_angle(m.prev_yaw, m.yaw, self.partial_of(id)))
     }
 
     #[cfg(test)]
@@ -2039,6 +2076,66 @@ mod tests {
         let pose = motions.sample(7).unwrap();
         assert!((pose.position[0] - 1.0).abs() < 1e-9, "{pose:?}");
         assert!(pose.age > 1.0 && pose.age < 2.0, "{pose:?}");
+    }
+
+    /// A pig that the server moved in a frozen world was seen at its old place until the world went
+    /// on (`moved_seen`, oracle run 52309040229). Whoever rides or plays goes on.
+    #[test]
+    fn a_frozen_world_leaves_everything_where_its_last_tick_ended() {
+        let mut store = EntityStore::new();
+        let mut motions = Motions::default();
+        for id in [7, 8] {
+            store.spawn(&spawn(id, 1, 0.0, 64.0, 0.0, 0));
+        }
+        motions.track(&store);
+        for entity_id in [7, 8] {
+            assert!(store.move_rel(&MoveEntityPos {
+                entity_id,
+                dx: 3 * 4096,
+                dy: 0,
+                dz: 0,
+                on_ground: false,
+            }));
+        }
+        let tick = TICK_SECONDS as f32;
+        let seen = |motions: &Motions| {
+            [7, 8].map(|id| (motions.sample(id).unwrap().position[0] * 1000.0).round() / 1000.0)
+        };
+        motions.advance(tick, &store);
+        motions.freeze(true, &store, |entity| entity.id == 8);
+        assert_eq!(seen(&motions), [1.0, 0.0]);
+        motions.advance(tick, &store);
+        motions.freeze(true, &store, |entity| entity.id == 8);
+        assert_eq!(seen(&motions), [1.0, 1.0]);
+        motions.freeze(false, &store, |_| true);
+        assert_eq!(seen(&motions), [1.0, 1.0]);
+        motions.advance(tick, &store);
+        assert_eq!(seen(&motions), [1.0, 2.0]);
+        motions.advance(tick, &store);
+        assert_eq!(seen(&motions), [2.0, 3.0]);
+    }
+
+    #[test]
+    fn a_frozen_world_holds_dropped_items() {
+        let mut store = EntityStore::new();
+        store.spawn(&spawn(7, 1, 0.0, 64.0, 0.0, 0));
+        let mut motions = Motions::default();
+        motions.track_rules(&store, |_| motion_rules("minecraft:item"));
+        let mut height = 64.0;
+        let mut fall = |motions: &mut Motions| {
+            let mut asked = 0;
+            motions.advance_with(TICK_SECONDS as f32, &store, |_| {
+                height -= 1.0;
+                asked += 1;
+                Some([0.0, height, 0.0])
+            });
+            (asked, motions.get(7).unwrap().position()[1])
+        };
+        assert_eq!(fall(&mut motions), (1, 63.0));
+        motions.freeze(true, &store, |_| false);
+        assert_eq!(fall(&mut motions), (0, 63.0));
+        motions.freeze(false, &store, |_| true);
+        assert_eq!(fall(&mut motions), (1, 62.0));
     }
 
     #[test]
