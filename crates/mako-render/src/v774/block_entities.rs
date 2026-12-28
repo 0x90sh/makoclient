@@ -1256,18 +1256,21 @@ const HAT_GROW: f32 = 4.25 / 4.0;
 /// side of the head and tilted out). The box sizes and texture offsets are the
 /// islands of `entity/piglin/piglin.png` in the jar; the positions are measured on
 /// real frames (oracle scenario 35). An ear's hinge and tilt are fitted to 49 rows of a head four
-/// times as large (`1.21.11-shots-displays5/07_ears`, oracle run 52351350761): 4.499 and 6.000
-/// sixteenths and 0.7009 radians, half a pixel off at most.
+/// times as large (`1.21.11-shots-displays5/07_ears`, oracle run 52351350761), half a pixel off at
+/// most. 95 of 100 fits to a part of the rows lie between 4.490 and 4.506, 5.990 and 6.010, 0.698
+/// and 0.703.
 fn piglin_parts() -> Vec<ShapeQuad> {
-    const EAR_TILT: f32 = 0.7 * 180.0 / std::f32::consts::PI;
+    const EAR_HINGE: f32 = 4.499;
+    const EAR_TILT: f32 = 0.7009;
     let mut quads = model_box([6.0, 0.0, 12.0], 31.0, 1.0, 4.0, 4.0, 1.0);
     quads.extend(model_box([5.0, 0.0, 12.0], 2.0, 0.0, 1.0, 2.0, 1.0));
     quads.extend(model_box([10.0, 0.0, 12.0], 2.0, 4.0, 1.0, 2.0, 1.0));
     for (side, u) in [(-1.0_f32, 39.0), (1.0, 51.0)] {
-        let x = if side < 0.0 { 2.5 } else { 12.5 };
+        let x = 7.5 + (EAR_HINGE + 0.5) * side;
         let ear = model_box([x, 1.0, 6.0], u, 6.0, 1.0, 5.0, 4.0);
-        let pivot = [8.0 + 4.5 * side, 6.0, 8.0];
-        quads.extend(ear.into_iter().map(|q| tilt_z(q, pivot, EAR_TILT * side)));
+        let pivot = [8.0 + EAR_HINGE * side, 6.0, 8.0];
+        let tilt = EAR_TILT.to_degrees() * side;
+        quads.extend(ear.into_iter().map(|q| tilt_z(q, pivot, tilt)));
     }
     quads
 }
