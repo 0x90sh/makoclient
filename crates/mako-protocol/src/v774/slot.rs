@@ -2,9 +2,7 @@ use super::hud::{
     SoundHolder, bounded_count, check_len, read_opt_nbt, write_opt_nbt, write_plus_one,
 };
 use super::login::{ProfileProperty, read_properties_bounded, write_properties_bounded};
-use super::nbt::{
-    Nbt, read_network_nbt, read_optional_network_nbt, write_network_nbt, write_optional_network_nbt,
-};
+use super::nbt::{Nbt, read_network_nbt, write_network_nbt};
 use super::play::GlobalPos;
 use super::read_count;
 use super::wire::{read_string, read_var_int};
@@ -657,7 +655,10 @@ impl KineticCondition {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PropertyValue {
     Exact(String),
-    Range { min: String, max: String },
+    Range {
+        min: Option<String>,
+        max: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -719,14 +720,14 @@ impl BlockPredicate {
                     PropertyValue::Exact(read_string(s, MAX_STRING_CHARS)?)
                 } else {
                     PropertyValue::Range {
-                        min: read_string(s, MAX_STRING_CHARS)?,
-                        max: read_string(s, MAX_STRING_CHARS)?,
+                        min: read_opt(s, |s| read_string(s, MAX_STRING_CHARS))?,
+                        max: read_opt(s, |s| read_string(s, MAX_STRING_CHARS))?,
                     }
                 };
                 Ok(PropertyMatcher { name, value })
             })
         })?;
-        let nbt = read_optional_network_nbt(r)?;
+        let nbt = read_opt_nbt(r)?;
         let components = DataComponentMatchers::read_depth(r, depth)?;
         Ok(Self {
             blocks,
@@ -748,13 +749,17 @@ impl BlockPredicate {
                     }
                     PropertyValue::Range { min, max } => {
                         write_bool(o, false);
-                        write_string(o, min, MAX_STRING_CHARS)?;
-                        write_string(o, max, MAX_STRING_CHARS)
+                        for bound in [min, max] {
+                            write_opt(o, bound.as_ref(), |v, o| {
+                                write_string(o, v, MAX_STRING_CHARS)
+                            })?;
+                        }
+                        Ok(())
                     }
                 }
             })
         })?;
-        write_optional_network_nbt(out, self.nbt.as_ref())?;
+        write_opt_nbt(out, self.nbt.as_ref())?;
         self.components.write_depth(out, depth)
     }
 }
@@ -1361,7 +1366,7 @@ impl DataComponent {
                 pages: read_list(r, |s| {
                     Ok(FilterableNbt {
                         raw: read_network_nbt(s)?,
-                        filtered: read_optional_network_nbt(s)?,
+                        filtered: read_opt_nbt(s)?,
                     })
                 })?,
                 resolved: read_bool(r)?,
@@ -1695,7 +1700,7 @@ impl DataComponent {
                 write_var_int(out, book.generation);
                 write_list(out, &book.pages, |p, o| {
                     write_network_nbt(o, &p.raw)?;
-                    write_optional_network_nbt(o, p.filtered.as_ref())
+                    write_opt_nbt(o, p.filtered.as_ref())
                 })?;
                 write_bool(out, book.resolved);
                 Ok(())
@@ -2577,8 +2582,8 @@ mod tests {
                 PropertyMatcher {
                     name: "stage".into(),
                     value: PropertyValue::Range {
-                        min: "0".into(),
-                        max: "5".into(),
+                        min: Some("0".into()),
+                        max: None,
                     },
                 },
             ]),
@@ -2964,8 +2969,8 @@ mod tests {
             properties: Some(vec![PropertyMatcher {
                 name: "p".into(),
                 value: PropertyValue::Range {
-                    min: "1".into(),
-                    max: "2".into(),
+                    min: Some("1".into()),
+                    max: Some("2".into()),
                 },
             }]),
             nbt: Some(Nbt::Compound(Vec::new())),
@@ -2981,7 +2986,9 @@ mod tests {
         predicate.write_depth(&mut out, 0).unwrap();
         assert_eq!(
             out,
-            [0, 1, 1, 1, b'p', 0, 1, b'1', 1, b'2', 10, 0, 0, 1, 4, 10, 0]
+            [
+                0, 1, 1, 1, b'p', 0, 1, 1, b'1', 1, 1, b'2', 1, 10, 0, 0, 1, 4, 10, 0
+            ]
         );
         let mut r = &out[..];
         assert_eq!(BlockPredicate::read_depth(&mut r, 0).unwrap(), predicate);
@@ -2993,7 +3000,7 @@ mod tests {
         };
         let mut out = Vec::new();
         absent.write_depth(&mut out, 0).unwrap();
-        assert_eq!(out[10], 0);
+        assert_eq!(out[12], 0);
         assert_eq!(
             BlockPredicate::read_depth(&mut &out[..], 0).unwrap(),
             absent
@@ -3011,6 +3018,27 @@ mod tests {
         bees.write_depth(&mut out, 0).unwrap();
         assert_eq!(out, [75, 1, 11, 10, 0, 1, 2]);
         assert_eq!(DataComponent::read_depth(&mut &out[..], 0).unwrap(), bees);
+    }
+
+    /// `can_place_on` with a range and `can_break` with stored data, as the real server sent them
+    /// (`1.21.11-item-hashes`, `h4_more_components`, run 52309773949).
+    #[test]
+    fn recorded_block_predicates_decode_and_encode_back() {
+        for wire in [
+            "0e02010231010104617869730001017801017900000001020900000000",
+            "0f010000010a0300016100000001000000",
+        ] {
+            let bytes: Vec<u8> = (0..wire.len())
+                .step_by(2)
+                .map(|at| u8::from_str_radix(&wire[at..at + 2], 16).unwrap())
+                .collect();
+            let mut r = &bytes[..];
+            let component = DataComponent::read_depth(&mut r, 0).unwrap();
+            assert!(r.is_empty(), "{component:?}");
+            let mut out = Vec::new();
+            component.write_depth(&mut out, 0).unwrap();
+            assert_eq!(out, bytes);
+        }
     }
 
     #[test]

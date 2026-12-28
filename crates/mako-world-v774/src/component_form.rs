@@ -466,9 +466,10 @@ impl Names<'_> {
                     .map(|property| {
                         let value = match &property.value {
                             PropertyValue::Exact(value) => value.into(),
-                            PropertyValue::Range { min, max } => {
-                                fields().with("min", min).with("max", max).done()
-                            }
+                            PropertyValue::Range { min, max } => fields()
+                                .maybe("min", min.as_ref())
+                                .maybe("max", max.as_ref())
+                                .done(),
                         };
                         (property.name.clone(), value)
                     })
