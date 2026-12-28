@@ -3102,7 +3102,10 @@ impl EntitiesV774Client {
             if entity.is_invisible() {
                 continue;
             }
-            let position = (DVec3::from_array(flight.position(partial)) - origin).as_vec3();
+            let at = DVec3::from_array(flight.position(partial));
+            let from = DVec3::from_array(flight.from());
+            let moved = at - from;
+            let position = (at - origin).as_vec3();
             let (brightness, tint) = flight.light;
             mesh.set_light_tint(Some(tint));
             if let Some((kind, pose)) = flight.shot {
@@ -3120,31 +3123,42 @@ impl EntitiesV774Client {
                 let axes = hanging::camera_axes(scene.camera.forward());
                 self.hanging
                     .draw_orb(entity, position, flight.age, axes, flight.light, mesh);
-            } else if name == dropped::ITEM_ENTITY {
-                if self.draw_item(scene.world, entity, position, flight.age, brightness, mesh) {
-                    let from = DVec3::from_array(flight.from());
-                    let shadow = Shadow {
-                        feet: from,
-                        radius: dropped::SHADOW_RADIUS,
-                        strength: dropped::SHADOW_STRENGTH,
-                        moved: DVec3::from_array(flight.position(partial)) - from,
-                        covered: false,
-                    };
-                    push_shadow(
-                        shadow,
-                        scene.camera,
-                        &Ground {
-                            blocks: scene.water.as_ref(),
-                            lost: self.sky_lost,
-                        },
-                        &mut self.shadow_boxes,
-                        mesh,
-                    );
-                }
+                self.push_small_shadow(scene, from, moved, mesh);
+            } else if name == dropped::ITEM_ENTITY
+                && self.draw_item(scene.world, entity, position, flight.age, brightness, mesh)
+            {
+                self.push_small_shadow(scene, from, moved, mesh);
             }
         }
         mesh.set_light_tint(None);
         self.pickups = pickups;
+    }
+
+    /// The ground shadow of a dropped item or an experience orb.
+    fn push_small_shadow(
+        &mut self,
+        scene: &EntityScene<'_>,
+        feet: DVec3,
+        moved: DVec3,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let shadow = Shadow {
+            feet,
+            radius: dropped::SHADOW_RADIUS,
+            strength: dropped::SHADOW_STRENGTH,
+            covered: false,
+            moved,
+        };
+        push_shadow(
+            shadow,
+            scene.camera,
+            &Ground {
+                blocks: scene.water.as_ref(),
+                lost: self.sky_lost,
+            },
+            &mut self.shadow_boxes,
+            mesh,
+        );
     }
 
     /// Draws a dropped item and says whether it holds anything.
@@ -3473,6 +3487,7 @@ impl EntitiesV774Client {
                         );
                         self.hanging
                             .draw_orb(entity, position, age, axes, light, mesh);
+                        self.push_small_shadow(scene, absolute, DVec3::ZERO, mesh);
                     }
                 }
                 continue;
@@ -3830,23 +3845,7 @@ impl EntitiesV774Client {
         }
         if let Role::Item = kind.role {
             if self.draw_item(world, entity, position, pose.age, brightness, mesh) {
-                let shadow = Shadow {
-                    feet: absolute,
-                    radius: dropped::SHADOW_RADIUS,
-                    strength: dropped::SHADOW_STRENGTH,
-                    covered: false,
-                    moved: DVec3::ZERO,
-                };
-                push_shadow(
-                    shadow,
-                    camera,
-                    &Ground {
-                        blocks: scene.water.as_ref(),
-                        lost: self.sky_lost,
-                    },
-                    &mut self.shadow_boxes,
-                    mesh,
-                );
+                self.push_small_shadow(scene, absolute, DVec3::ZERO, mesh);
             }
             return;
         }
