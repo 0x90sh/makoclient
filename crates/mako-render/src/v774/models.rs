@@ -899,11 +899,19 @@ fn light_flags(name: &str, properties: &[(Box<str>, Box<str>)]) -> u8 {
     if emits { EMITS } else { 0 }
 }
 
-/// Full collision cubes that are not opaque but still darken corners, glass excepted.
+/// Full collision cubes that are not opaque or whose sides have holes, but still darken corners,
+/// glass excepted.
 fn shades_though_clear(name: &str) -> bool {
     matches!(
         name,
-        "ice" | "frosted_ice" | "slime_block" | "beacon" | "spawner" | "trial_spawner" | "vault"
+        "ice"
+            | "frosted_ice"
+            | "slime_block"
+            | "beacon"
+            | "spawner"
+            | "trial_spawner"
+            | "vault"
+            | "chiseled_bookshelf"
     )
 }
 
