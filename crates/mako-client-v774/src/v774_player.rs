@@ -3591,7 +3591,8 @@ impl LocalPlayer {
             let part = parts.as_ref()?[index];
             let [x, y, z] = part.feet;
             Some(PickTarget {
-                id: entity.id + 1 + index as i32,
+                // The server chooses the id, so it may be the last there is.
+                id: entity.id.wrapping_add(1 + index as i32),
                 bounds: Aabb::from_feet(x, y, z, part.width, part.height),
                 order: order.unwrap_or_default(),
             })

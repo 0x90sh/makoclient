@@ -49,6 +49,14 @@ fn check(name: &str, phase: i32) -> Result {
     let mut compared = 0;
     for (tick, pair) in ticks.windows(2).enumerate() {
         let [before, now] = pair else { continue };
+        if let (Some(phase), Some(health)) = (now["phase"].as_i64(), now["health"].as_f64()) {
+            dragon
+                .metadata
+                .insert(16, EntityDataValue::Int(phase as i32));
+            dragon
+                .metadata
+                .insert(9, EntityDataValue::Float(health as f32));
+        }
         flight.tick(dragon, yaw(&before["yaw"])?, double(&before["y"])?);
         if tick < WARM_UP {
             continue;
@@ -88,4 +96,11 @@ fn a_flying_dragons_boxes_are_the_real_ones() -> Result {
 #[test]
 fn a_sitting_dragons_boxes_are_the_real_ones() -> Result {
     check("03_sit.json", 7)
+}
+
+/// Its boxes rise with it, all as they were when it died. The recording says for each tick in
+/// which phase it is and how much health the server has told of.
+#[test]
+fn a_dying_dragons_boxes_are_the_real_ones() -> Result {
+    check("05_dying.json", 10)
 }
