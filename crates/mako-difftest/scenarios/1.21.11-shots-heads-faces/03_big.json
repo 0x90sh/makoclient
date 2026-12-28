@@ -1,0 +1,121 @@
+{
+ "name": "03_big",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "cleanup": [
+  "time set 6000",
+  "weather clear 1000000",
+  "kill @e[type=!minecraft:player]",
+  "clear @p"
+ ],
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    12
+   ],
+   "state": "minecraft:light_gray_concrete"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    12
+   ],
+   "to": [
+    12,
+    14,
+    12
+   ],
+   "state": "minecraft:light_gray_concrete"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -3
+   ],
+   "to": [
+    3,
+    7,
+    -3
+   ],
+   "state": "minecraft:light_gray_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000",
+    "kill @e[type=!minecraft:player]",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "summon minecraft:block_display 4.0 4.6 8.0 {block_state:{Name:\"minecraft:dragon_head\",Properties:{rotation:\"8\"}},Rotation:[90f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-1.5f,0f,-1.5f],scale:[3f,3f,3f]}}",
+    "summon minecraft:block_display -4.0 4.6 8.0 {block_state:{Name:\"minecraft:dragon_head\",Properties:{rotation:\"8\"}},Rotation:[200f,0f],transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[-1.5f,0f,-1.5f],scale:[3f,3f,3f]}}"
+   ]
+  },
+  {
+   "tick": 142,
+   "commands": [
+    "summon minecraft:item_frame 1 5 -2 {Facing:3b,ItemRotation:0b,Item:{id:\"minecraft:piglin_head\",count:1}}",
+    "summon minecraft:item_frame 0 5 -2 {Facing:3b,ItemRotation:0b,Item:{id:\"minecraft:dragon_head\",count:1}}",
+    "summon minecraft:item_frame -1 5 -2 {Facing:3b,ItemRotation:2b,Item:{id:\"minecraft:dragon_head\",count:1}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "keys": "",
+   "ticks": 100,
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "f1": true
+  },
+  {
+   "keys": "",
+   "ticks": 40,
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "f1": true,
+   "screenshot": "dragons"
+  },
+  {
+   "keys": "",
+   "ticks": 40,
+   "yaw": 180.0,
+   "pitch": 0.0,
+   "f1": true,
+   "screenshot": "frames"
+  },
+  {
+   "keys": "",
+   "ticks": 60,
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ]
+}
