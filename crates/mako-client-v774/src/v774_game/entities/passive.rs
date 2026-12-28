@@ -785,6 +785,7 @@ impl EntitiesV774Client {
                 },
                 strength: 1.0,
                 covered: false,
+                moved: glam::DVec3::ZERO,
             };
             super::push_shadow(
                 shadow,

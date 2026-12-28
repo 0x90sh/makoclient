@@ -217,6 +217,9 @@ final class Scenario {
 	/** Writes what the renderer was given for every entity that is not alive. */
 	@SerializedName("record_draws")
 	boolean recordDraws;
+	/** Writes for every frame where each of those entities was from the camera, and how far into the tick. */
+	@SerializedName("record_draw_frames")
+	boolean recordDrawFrames;
 	/** Writes the first-person item matrix of every frame drawn since the last tick. */
 	@SerializedName("record_hand")
 	boolean recordHand;

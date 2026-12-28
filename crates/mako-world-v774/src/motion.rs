@@ -1632,6 +1632,7 @@ fn section_number(position: [f64; 3]) -> i64 {
 #[derive(Debug, Default)]
 pub struct Motions {
     accumulator: f64,
+    /// How many ticks have run.
     ticks: u64,
     motions: FxHashMap<i32, Motion>,
     flights: FxHashMap<i32, Flight>,
@@ -1837,6 +1838,10 @@ impl Motions {
                 carrier.carrying = true;
             }
         }
+    }
+
+    pub fn ticks(&self) -> u64 {
+        self.ticks
     }
 
     pub fn partial(&self) -> f32 {

@@ -450,7 +450,7 @@ public final class Oracle {
 					Latency.set(scenario.latencyMs);
 					Capture.recordSounds(true);
 					ModelRecorder.start(scenario.recordModel);
-					DrawRecorder.start(scenario.recordDraws);
+					DrawRecorder.start(scenario.recordDraws, scenario.recordDrawFrames);
 					phase = Phase.RUN;
 				}
 				break;
@@ -588,6 +588,9 @@ public final class Oracle {
 				}
 				if (scenario.recordDraws) {
 					state.put("draws", DrawRecorder.take());
+				}
+				if (scenario.recordDrawFrames) {
+					state.put("draw_frames", DrawRecorder.takeFrames());
 				}
 				if (scenario.recordHand) {
 					state.put("hand", HandRecorder.take());

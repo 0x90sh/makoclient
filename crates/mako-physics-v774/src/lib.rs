@@ -17,6 +17,7 @@ pub mod item_use;
 pub mod math;
 pub mod mount;
 pub mod outline;
+pub mod pickup;
 pub mod placement;
 pub mod player;
 pub mod pose;
@@ -55,6 +56,7 @@ pub use mount::{
     JumpCharge, Mount, MountKind, MountStats, Posture, Rear, RiderKeys, default_stats, mob_seat,
     rider_keys,
 };
+pub use pickup::Pickup;
 pub use placement::{one_more, snow_layer_target_override, wire_state};
 pub use player::SPRINT_SPEED_MODIFIER;
 pub use player::{

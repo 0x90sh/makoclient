@@ -20,6 +20,7 @@ mod loose;
 mod mob_textures;
 mod outline;
 pub(super) mod passive;
+mod pickups;
 pub(crate) mod projectiles;
 mod shadow_size;
 pub(super) mod shot_objects;
@@ -704,6 +705,8 @@ struct Shadow {
     strength: f32,
     /// The body stands on it: the part right under the feet does not show.
     covered: bool,
+    /// How far it is drawn from where it falls: that of something picked up flies along.
+    moved: DVec3,
 }
 
 /// How near the feet a surface is for the body to stand on it.
@@ -801,6 +804,7 @@ fn push_shadow(
         radius,
         strength,
         covered,
+        moved,
     } = shadow;
     if radius <= 0.0 {
         return 0;
@@ -820,7 +824,7 @@ fn push_shadow(
         }
         // On the block's face, a hair nearer to the eye: what stands on the block covers it.
         let corner = |x: f64, z: f64| {
-            let place = DVec3::new(x, surface, z);
+            let place = DVec3::new(x, surface, z) + moved;
             (place + (camera.eye() - place) * SHADOW_NEARER - origin).as_vec3()
         };
         let uv = |x: f64, z: f64| {
@@ -1676,6 +1680,9 @@ pub struct EntitiesV774Client {
     bobbers: fishing::Bobbers,
     falling: falling::FallingBlocks,
     loose: loose::Loose,
+    pickups: pickups::Pickups,
+    /// The own player, wherever it is.
+    own_place: Option<Collector>,
     hanging: Hanging,
     crystals: end_crystal::Crystals,
     leashes: leash::Leashes,
@@ -1993,6 +2000,7 @@ impl EntitiesV774Client {
                 radius: shadow_radius(END_CRYSTAL, false, 0),
                 strength: 1.0,
                 covered: false,
+                moved: DVec3::ZERO,
             };
             push_shadow(
                 shadow,
@@ -2024,6 +2032,8 @@ impl EntitiesV774Client {
         self.bobbers.clear();
         self.falling.clear();
         self.loose.clear();
+        self.pickups.clear();
+        self.own_place = None;
         self.hanging.clear();
         self.known_maps.clear();
     }
@@ -2998,9 +3008,148 @@ impl EntitiesV774Client {
         });
     }
 
-    /// Where the own player is. `attracts`: orbs fly to it.
+    /// Where the own player is, for orbs and for what it picks up. `attracts`: orbs fly to it.
     pub fn set_own_place(&mut self, world: &World, own: Collector, attracts: bool) {
+        self.own_place = Some(own);
         self.loose.look_around(world, &self.motions, own, attracts);
+    }
+
+    /// An entity was picked up: it flies to the one who took it. Says where it was and whether it
+    /// is an experience orb.
+    pub fn take(&mut self, world: &World, taken: i32, collector: i32) -> Option<([f64; 3], bool)> {
+        let entity = world.entities.get(taken)?;
+        let name = world.entity_kind_name(entity.kind)?;
+        let shot = self.projectiles.sample(taken);
+        let from = shot
+            .map(|(_, pose)| pose.position)
+            .or_else(|| self.loose.place_now(entity))
+            .or_else(|| self.motions.get(taken).map(|motion| motion.position()))
+            .unwrap_or(entity.position);
+        let orb = name == hanging::EXPERIENCE_ORB;
+        let light = if orb {
+            let [x, y, z] = from.map(|v| v.floor() as i32);
+            let block = world.block_light(x, y, z).unwrap_or(0);
+            let sky = world.sky_light(x, y, z).unwrap_or(15);
+            self.light_levels(sky, hanging::orb_light(block))
+        } else {
+            let eye = 0.85 * crate::v774_server_hud::entity_height(name, entity) as f32;
+            self.light_at(world, DVec3::from_array(from).as_vec3(), eye)
+        };
+        self.pickups.take(
+            world,
+            &self.motions,
+            self.own_place,
+            entity,
+            from,
+            collector,
+            light,
+            shot,
+        );
+        Some((from, orb))
+    }
+
+    /// Draws what is on its way to the one who picked it up.
+    fn draw_pickups(&mut self, scene: &EntityScene<'_>, mesh: &mut EntityMeshV774) {
+        let partial = self.motions.partial();
+        let origin = scene.camera.render_origin().as_dvec3();
+        let pickups = std::mem::take(&mut self.pickups);
+        for flight in pickups.flights() {
+            let entity = &flight.entity;
+            let Some(name) = scene.world.entity_kind_name(entity.kind) else {
+                continue;
+            };
+            if entity.is_invisible() {
+                continue;
+            }
+            let position = (DVec3::from_array(flight.position(partial)) - origin).as_vec3();
+            let (brightness, tint) = flight.light;
+            mesh.set_light_tint(Some(tint));
+            if let Some((kind, pose)) = flight.shot {
+                self.projectiles.draw_model(
+                    kind,
+                    name,
+                    entity,
+                    &pose,
+                    position,
+                    projectile_start(),
+                    brightness,
+                    mesh,
+                );
+            } else if name == hanging::EXPERIENCE_ORB {
+                let axes = hanging::camera_axes(scene.camera.forward());
+                self.hanging
+                    .draw_orb(entity, position, flight.age, axes, flight.light, mesh);
+            } else if name == dropped::ITEM_ENTITY {
+                let shown =
+                    self.draw_item(scene.world, entity, position, flight.age, brightness, mesh);
+                if let Some(count) = shown {
+                    let from = DVec3::from_array(flight.from());
+                    let shadow = Shadow {
+                        feet: from,
+                        radius: dropped::shadow_radius(count),
+                        strength: 1.0,
+                        moved: DVec3::from_array(flight.position(partial)) - from,
+                        covered: false,
+                    };
+                    push_shadow(
+                        shadow,
+                        scene.camera,
+                        &Ground {
+                            blocks: scene.water.as_ref(),
+                            lost: self.sky_lost,
+                        },
+                        &mut self.shadow_boxes,
+                        mesh,
+                    );
+                }
+            }
+        }
+        mesh.set_light_tint(None);
+        self.pickups = pickups;
+    }
+
+    /// Draws a dropped item and says how many it shows, `None` when it holds nothing.
+    fn draw_item(
+        &mut self,
+        world: &World,
+        entity: &mako_world_v774::Entity,
+        position: Vec3,
+        age: f32,
+        brightness: f32,
+        mesh: &mut EntityMeshV774,
+    ) -> Option<i32> {
+        let stack = stack_of(entity)?;
+        let item = item_look(world, stack)?;
+        let item = item.as_ref();
+        let look = ItemLook {
+            count: stack.count,
+            uuid: entity.uuid,
+            position,
+            age,
+            brightness,
+        };
+        if let Some(skull) = self.dropped.skull(item) {
+            for copy in 0..5 {
+                let Some(matrix) = self.dropped.skull_ground(item, &look, copy) else {
+                    break;
+                };
+                self.draw_skull_item(
+                    skull,
+                    matrix,
+                    entity.uuid,
+                    Some(stack),
+                    brightness,
+                    false,
+                    mesh,
+                );
+            }
+        } else {
+            self.dropped.draw(item, &look, mesh);
+            if crate::v774_hud::glints(stack, &world.registries) {
+                self.dropped.draw_glint(mesh);
+            }
+        }
+        Some(stack.count)
     }
 
     pub fn fill(&mut self, scene: &EntityScene<'_>, mesh: &mut EntityMeshV774) {
@@ -3041,10 +3190,12 @@ impl EntitiesV774Client {
             left -= 0.4;
         }
         self.advance_motions(left, scene);
+        self.pickups.advance(world, &self.motions, self.own_place);
         self.passive.collect_riders(world);
         if self.own.active {
             self.draw_own(scene, mesh);
         }
+        self.draw_pickups(scene, mesh);
         if world.entities.is_empty() {
             return;
         }
@@ -3396,6 +3547,7 @@ impl EntitiesV774Client {
             radius: FALLING_SHADOW,
             strength: 1.0,
             covered: false,
+            moved: DVec3::ZERO,
         };
         push_shadow(
             shadow,
@@ -3447,6 +3599,7 @@ impl EntitiesV774Client {
             radius: base.shadow_radius,
             strength: base.shadow_strength,
             covered: false,
+            moved: DVec3::ZERO,
         };
         push_shadow(
             shadow,
@@ -3641,43 +3794,14 @@ impl EntitiesV774Client {
             return;
         }
         if let Role::Item = kind.role {
-            if let Some(stack) = stack_of(entity)
-                && let Some(item) = item_look(world, stack)
-            {
-                let item = item.as_ref();
-                let look = ItemLook {
-                    count: stack.count,
-                    uuid: entity.uuid,
-                    position,
-                    age: pose.age,
-                    brightness,
-                };
-                if let Some(skull) = self.dropped.skull(item) {
-                    for copy in 0..5 {
-                        let Some(matrix) = self.dropped.skull_ground(item, &look, copy) else {
-                            break;
-                        };
-                        self.draw_skull_item(
-                            skull,
-                            matrix,
-                            entity.uuid,
-                            Some(stack),
-                            brightness,
-                            false,
-                            mesh,
-                        );
-                    }
-                } else {
-                    self.dropped.draw(item, &look, mesh);
-                    if crate::v774_hud::glints(stack, &world.registries) {
-                        self.dropped.draw_glint(mesh);
-                    }
-                }
+            let shown = self.draw_item(world, entity, position, pose.age, brightness, mesh);
+            if let Some(count) = shown {
                 let shadow = Shadow {
                     feet: absolute,
-                    radius: dropped::shadow_radius(stack.count),
+                    radius: dropped::shadow_radius(count),
                     strength: 1.0,
                     covered: false,
+                    moved: DVec3::ZERO,
                 };
                 push_shadow(
                     shadow,
@@ -4389,6 +4513,7 @@ impl EntitiesV774Client {
                 strength: 1.0,
                 // The skin of a slime hides what is behind it.
                 covered: model.name == "minecraft:slime",
+                moved: DVec3::ZERO,
             };
             push_shadow(
                 shadow,
@@ -4986,6 +5111,7 @@ mod tests {
             radius: f32::MAX,
             strength: f32::MAX,
             covered: false,
+            moved: DVec3::ZERO,
         };
         let columns = 65 * 65;
         assert_eq!(shadow_cost(1, true, widest(0.0)), (columns, columns));
@@ -4997,6 +5123,7 @@ mod tests {
             radius: 0.5,
             strength: 1.0,
             covered: false,
+            moved: DVec3::ZERO,
         };
         assert_eq!(shadow_cost(1, true, mob(0.0)), (1, 1));
         assert_eq!(shadow_cost(1, true, mob(1.2)), (2, 1));
@@ -5018,6 +5145,7 @@ mod tests {
                     radius,
                     strength,
                     covered: false,
+                    moved: DVec3::ZERO,
                 };
                 shadow_cost(1, true, shadow).1
             };
@@ -5062,6 +5190,7 @@ mod tests {
                 radius: 0.4,
                 strength: 1.0,
                 covered: false,
+                moved: DVec3::ZERO,
             };
             let ground = Ground {
                 blocks: Some(&blocks),
@@ -5139,6 +5268,7 @@ mod tests {
                     radius: 0.5,
                     strength: 1.0,
                     covered: false,
+                    moved: DVec3::ZERO,
                 };
                 let ground = Ground {
                     blocks: Some(&blocks),
@@ -5157,6 +5287,7 @@ mod tests {
                 radius: 32.0,
                 strength: 100.0,
                 covered: false,
+                moved: DVec3::ZERO,
             };
             let ground = Ground {
                 blocks: Some(&blocks),

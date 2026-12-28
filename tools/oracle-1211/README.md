@@ -189,6 +189,9 @@ tint and pose matrix. It records no vertices or texture coordinates: sizes are m
 texture files. Scenarios: `crates/mako-difftest/scenarios/1.21.11-shots-thrown` and the
 `1.21.11-shots-thrown-*` folders next to it.
 
+`"record_draw_frames": true` records `draw_frames`: for every frame and not only the last one of a tick,
+where each of those entities was from the camera and how far into the tick (`partial_tick`).
+
 `"fov": 50` sets the field of view of a screenshot run (70 without it). A fake player's
 `"use": "main"|"off"` in an `update` makes it use the item in that hand once, for example to cast a
 fishing rod.
