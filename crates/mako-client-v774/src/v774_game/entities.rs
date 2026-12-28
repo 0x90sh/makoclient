@@ -978,12 +978,10 @@ fn sheet_texture(location: &str) -> Option<(u16, [u32; 2])> {
 }
 
 /// A texture of the jar or a pack named by a resource location, as the cells of [`trims`] know it.
-fn pack_texture(location: &str) -> Option<String> {
+/// `kind` is [`trims::TEXTURE`] or [`trims::SKIN`].
+fn pack_texture(location: &str, kind: &str) -> Option<String> {
     let (namespace, name) = custom_armour::split(location)?;
-    Some(format!(
-        "{}assets/{namespace}/textures/{name}.png",
-        trims::TEXTURE
-    ))
+    Some(format!("{kind}assets/{namespace}/textures/{name}.png"))
 }
 
 fn pack_look(key: &str) -> trims::TrimLook<'_> {
@@ -2353,11 +2351,9 @@ impl EntitiesV774Client {
                 .filter(|l| default_skin_index_of(l).is_none());
             let others = [patch.cape.as_deref(), patch.elytra.as_deref()]
                 .map(|named| named.filter(|l| sheet_texture(l).is_none()));
-            for key in [skin, others[0], others[1]]
-                .into_iter()
-                .flatten()
-                .filter_map(pack_texture)
-            {
+            let skin = skin.and_then(|l| pack_texture(l, trims::SKIN));
+            let others = others.map(|l| pack_texture(l?, trims::TEXTURE));
+            for key in skin.into_iter().chain(others.into_iter().flatten()) {
                 self.trims.ensure(pack_look(&key), read);
             }
         }
@@ -3955,12 +3951,14 @@ impl EntitiesV774Client {
                 // `profile: {texture, model}`) name one of the jar's default skins.
                 let patch = &resolvable.skin_patch;
                 let trims = &self.trims;
-                let packed = |location: &str, size| {
-                    let key = pack_texture(location)?;
-                    Some((trims.cell(pack_look(&key))?, size))
+                let packed = |location: &str, kind| {
+                    let key = pack_texture(location, kind)?;
+                    trims.cell(pack_look(&key))
                 };
                 let named = |location: &str| {
-                    sheet_texture(location).or_else(|| packed(location, CAPE_TEX_SIZE))
+                    sheet_texture(location).or_else(|| {
+                        packed(location, trims::TEXTURE).map(|cell| (cell, CAPE_TEX_SIZE))
+                    })
                 };
                 cape = match cape_url.filter(shows_cape) {
                     Some(url) => self.textures.cape_slot(url).map(|slot| (slot, [64, 64])),
@@ -3970,10 +3968,10 @@ impl EntitiesV774Client {
                 if let Some(index) = patch.body.as_deref().and_then(default_skin_index_of) {
                     slot = Some(default_skin_slot(index));
                     slim = index < 9;
-                } else if let Some((cell, _)) = patch
+                } else if let Some(cell) = patch
                     .body
                     .as_deref()
-                    .and_then(|location| packed(location, [64, 64]))
+                    .and_then(|location| packed(location, trims::SKIN))
                 {
                     slot = Some(cell);
                     slim = false;

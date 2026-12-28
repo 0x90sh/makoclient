@@ -17,11 +17,15 @@ pub fn trim_start() -> u16 {
 /// Materials that have a darker palette for armour of their own material.
 const DARKER: [&str; 5] = ["copper", "diamond", "gold", "iron", "netherite"];
 
-/// Before the path of a texture that is taken as it is, in place of a pattern.
+/// Before the path of a texture that is taken as it is, in place of a pattern: armour, a cape or
+/// wings, whose models are all made for a texture of the same size.
 pub const TEXTURE: &str = "texture:";
 
-/// The size of a skin, which a texture as high as wide is drawn at.
-const SKIN: [u32; 2] = [64, 64];
+/// The same before the path of a skin.
+pub const SKIN: &str = "skin:";
+
+/// The size a skin is drawn at.
+const SKIN_SIZE: [u32; 2] = [64, 64];
 
 /// The size of an armour texture; bigger ones of a pack are drawn at this size.
 const ARMOUR: [u32; 2] = mako_render::v774::ARMOUR_TEX_SIZE;
@@ -156,11 +160,11 @@ impl Trims {
 }
 
 fn bake(look: TrimLook<'_>, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<Image> {
-    if let Some(path) = look.pattern.strip_prefix(TEXTURE) {
-        return decode_png(&read(path)?).ok().and_then(|image| {
-            let square = image.height == image.width;
-            fitted(&image, if square { SKIN } else { ARMOUR })
-        });
+    for (prefix, size) in [(TEXTURE, ARMOUR), (SKIN, SKIN_SIZE)] {
+        if let Some(path) = look.pattern.strip_prefix(prefix) {
+            let image = decode_png(&read(path)?).ok()?;
+            return fitted(&image, size);
+        }
     }
     let (namespace, name) = look
         .pattern
@@ -267,6 +271,50 @@ mod tests {
         };
         paint_trim(&mut trim, &mut read, "armor_trims", "resin").unwrap();
         assert_eq!(trim.rgba, [200, 0, 0, 255, 0, 200, 0, 255, 20, 20, 20, 0]);
+    }
+
+    /// A pack may draw its textures in any shape. The model decides how big they have to be, or half
+    /// of the texture would be missing.
+    #[test]
+    fn the_use_of_a_texture_decides_its_size_and_not_its_shape() {
+        use super::super::custom_armour::CustomArmour;
+        use super::super::{pack_look, pack_texture};
+        // The lower half of every picture is green.
+        let picture = |width: u32, height: u32| {
+            let green = |i: u32| if i / width < height / 2 { 0 } else { 200 };
+            let image = Image {
+                width,
+                height,
+                rgba: (0..width * height)
+                    .flat_map(|i| [0, green(i), 0, 255])
+                    .collect(),
+            };
+            mako_assets::encode_png(&image).ok()
+        };
+        let mut read = |path: &str| match path {
+            "assets/pack/equipment/suit.json" => {
+                Some(br#"{"layers":{"humanoid":[{"texture":"pack:suit"}]}}"#.to_vec())
+            }
+            "assets/pack/textures/skin.png" => picture(64, 32),
+            _ => picture(64, 64),
+        };
+        let mut armour = CustomArmour::default();
+        armour.ensure("pack:suit", &mut read);
+        let suit = armour.layers("pack:suit", mako_render::v774::ArmourPiece::Chest);
+        let cape = pack_texture("pack:cape", TEXTURE).unwrap();
+        let skin = pack_texture("pack:skin", SKIN).unwrap();
+        for (look, size) in [
+            (suit[0].look(), [64, 32]),
+            (pack_look(&cape), [64, 32]),
+            (pack_look(&skin), [64, 64]),
+        ] {
+            let baked = bake(look, &mut read).unwrap();
+            assert_eq!([baked.width, baked.height], size, "{look:?}");
+            let row = |y: u32| baked.rgba[(y * 64 * 4) as usize + 1];
+            let middle = size[1] / 2;
+            let rows = [0, middle - 1, middle, size[1] - 1].map(row);
+            assert_eq!(rows, [0, 0, 200, 200], "{look:?}");
+        }
     }
 
     /// A pack may draw its trims finer; they are drawn at the size the armour's texture places are for.
