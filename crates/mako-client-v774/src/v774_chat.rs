@@ -419,7 +419,11 @@ const MAX_BARE_STEPS: usize = 65_536;
 
 /// The part of `text` that still fits into `room` bytes.
 fn beginning(text: &str, room: usize) -> &str {
-    &text[..text.floor_char_boundary(room)]
+    let mut end = room.min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
 }
 
 fn push_bare(text: &str, out: &mut String) {
