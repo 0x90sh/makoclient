@@ -198,8 +198,6 @@ const KEEP_PLACE_AND_MOTION: u32 = 0x01 | 0x02 | 0x04 | 0x20 | 0x40 | 0x80;
 const MIN_Y: i32 = -64;
 const SECTIONS: usize = 24;
 const BIOME_CELLS: usize = 64;
-/// The render distance of most recordings, for one that does not tell its own.
-const RECORDER_VIEW_DISTANCE: i32 = 16;
 
 /// The picture of the oracle's `palette` map: every colour code from 0 to 247 in 8 x 8 pixel
 /// cells, left to right and top to bottom (`createMap` in the oracle's `Oracle.java`).
@@ -819,7 +817,7 @@ pub struct Shots {
     normal_world: bool,
     sent_ahead: bool,
     /// The real run's render distance in chunks (`recorder_view_distance`).
-    view_distance: i32,
+    view_distance: Option<i32>,
     player_name: String,
     /// `harness_death`: the death message and score the real server would send.
     death_message: Option<Nbt>,
@@ -1944,7 +1942,9 @@ impl Shots {
                     crate::v774_game::entities::SHOT_SKY_LIFT
                         .store(-Y_SHIFT, std::sync::atomic::Ordering::Relaxed);
                 }
-                text.push_str(&format!("renderDistance:{view_distance}\n"));
+                if let Some(chunks) = view_distance {
+                    text.push_str(&format!("renderDistance:{chunks}\n"));
+                }
                 // Only for layer pairing shots: pin one warden spots layer.
                 if let Some(force) = json["harness_spot_force"].as_u64() {
                     crate::v774_game::entities::SPOT_FORCE
@@ -6670,14 +6670,20 @@ impl Shots {
 
 /// The render distance of the real run: the scenario's option, or what `shot-scenarios.yml` found
 /// in the run's log (`<scenario>.view-distance` beside its state). The real client picks 12 or 16
-/// when it starts and keeps it. `harness_view_distance` is not read: the recorder does not know it.
-fn recorder_view_distance(scenario: &Value, recorded: Option<&str>) -> i32 {
+/// when it starts and keeps it. Without either, the scenario's `harness_view_distance`, which the
+/// recorder does not read and which is often wrong.
+fn recorder_view_distance(scenario: &Value, recorded: Option<&str>) -> Option<i32> {
     let option = scenario["options"]["renderDistance"].as_f64();
-    option
+    let known = option
         .map(|chunks| chunks.round() as i32)
         .or_else(|| recorded?.trim().parse().ok())
-        .filter(|chunks| (2..=32).contains(chunks))
-        .unwrap_or(RECORDER_VIEW_DISTANCE)
+        .filter(|chunks| (2..=32).contains(chunks));
+    if known.is_none() {
+        log::warn!(
+            "the recording does not tell its render distance: the sky and the fog can differ"
+        );
+    }
+    known.or_else(|| Some(scenario["harness_view_distance"].as_i64()? as i32))
 }
 
 /// The biome of the recorder's world, an index of the hosted server's biome registry: the game's
@@ -6962,7 +6968,7 @@ impl Shots {
 
     fn place_world(&self, ctx: &FrameContext, out: &mut Vec<PlayEvent>) {
         self.generated_chunks(ctx, out);
-        out.push(PlayEvent::ViewDistance(self.view_distance));
+        out.extend(self.view_distance.map(PlayEvent::ViewDistance));
         for (from, to, state) in &self.boxes {
             for x in from[0].min(to[0])..=from[0].max(to[0]) {
                 for y in from[1].min(to[1])..=from[1].max(to[1]) {
@@ -7490,10 +7496,11 @@ mod tests {
         let named = serde_json::json!({"harness_view_distance": 8});
         let set =
             serde_json::json!({"harness_view_distance": 16, "options": {"renderDistance": 4.0}});
-        assert_eq!(recorder_view_distance(&named, None), 16);
-        assert_eq!(recorder_view_distance(&named, Some("12\n")), 12);
-        assert_eq!(recorder_view_distance(&named, Some("900")), 16);
-        assert_eq!(recorder_view_distance(&set, Some("12")), 4);
+        assert_eq!(recorder_view_distance(&named, Some("12\n")), Some(12));
+        assert_eq!(recorder_view_distance(&set, Some("12")), Some(4));
+        assert_eq!(recorder_view_distance(&named, None), Some(8));
+        assert_eq!(recorder_view_distance(&named, Some("900")), Some(8));
+        assert_eq!(recorder_view_distance(&serde_json::json!({}), None), None);
         let biome = |dimension, normal_world| {
             let id = recorder_biome(dimension, normal_world) as usize;
             mako_integrated_server::v774::BIOME_NAMES[id]
