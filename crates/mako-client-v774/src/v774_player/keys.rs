@@ -5,6 +5,7 @@
 use mako_physics_v774::combat::{EntityHit, entity_reach_distance};
 use mako_physics_v774::interact::HOTBAR_SLOTS;
 use mako_protocol::v774::play::serverbound::{PickItemFromBlock, PickItemFromEntity};
+use mako_world_v774::bundle::{self, BundleSound};
 
 use super::*;
 
@@ -371,7 +372,7 @@ impl LocalPlayer {
         self.keep(offhand);
         out.push(Outgoing::Interact(self.interactor.swing_in(MAIN_HAND)));
         self.click_sounds.push(v774_click_sounds::on_bundle(
-            bundle::BundleSound::Remove,
+            BundleSound::Remove,
             self.player.position,
         ));
     }
