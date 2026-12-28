@@ -1,0 +1,39 @@
+# The server ticks more slowly, then stands still: the client ticks at the server's rate, and goes on
+# at 20 ticks a second in a frozen world.
+# expect-log: tick rate 5 frozen false
+# expect-log: tick rate 10 frozen false
+# expect-log: tick rate 20 frozen true
+# expect-log: tick rate 20 frozen false
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 212.5 67 -40.5 90 0
+30
+chat /tick rate 10
+10
+15 forward sprint
+15 forward sprint jump
+5
+chat /tick rate 5
+5
+8 forward
+8 forward sprint
+8 forward sprint jump
+4
+chat /tick rate 20
+20
+chat /tp Bot 212.5 67 -40.5 90 0
+30
+chat /tick freeze
+10
+20 forward
+20 forward sprint
+30 forward sprint jump
+10
+chat /tick step 20
+30 back
+chat /tick unfreeze
+20
+20 forward sprint jump
+10

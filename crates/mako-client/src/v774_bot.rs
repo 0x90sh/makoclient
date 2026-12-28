@@ -363,6 +363,11 @@ impl Bot {
                 self.log_vehicle(p.entity_id, &format!("teleport motion {:?}", p.motion));
             }
             PlayEvent::PlayerLookAt(p) => self.local.look_at(&p, &self.world),
+            PlayEvent::TickingState(p) => {
+                log::info!("tick rate {} frozen {}", p.tick_rate, p.is_frozen);
+                self.world.ui.apply_ticking_state(&p);
+            }
+            PlayEvent::TickingStep(p) => self.world.ui.apply_ticking_step(&p),
             PlayEvent::Passengers(p) => {
                 log::info!(
                     "passengers of {}: {:?} (we are {}, kind name {:?})",
@@ -507,9 +512,11 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
             }
             continue;
         }
-        next_tick += TICK;
-        if next_tick + TICK * 5 < Instant::now() {
-            next_tick = Instant::now() + TICK;
+        let tick = TICK.div_f64(f64::from(bot.world.ui.ticking.own(1.0)));
+        bot.world.ui.ticking.world(TICK.as_secs_f32());
+        next_tick += tick;
+        if next_tick + tick * 5 < Instant::now() {
+            next_tick = Instant::now() + tick;
         }
         let at = bot.local.position();
         let loaded = bot
