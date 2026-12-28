@@ -49,6 +49,9 @@ fn between(points: &[(f32, f32)], at: f32) -> f32 {
 }
 
 fn lift(ticks: f32) -> f32 {
+    if ticks <= 0.0 {
+        return 0.0;
+    }
     let at = (ticks * 2.0).clamp(0.0, LIFT.len() as f32 - 1.0);
     let i = (at as usize).min(LIFT.len() - 2);
     let t = at - i as f32;
