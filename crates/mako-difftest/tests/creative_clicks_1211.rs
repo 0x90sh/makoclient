@@ -734,6 +734,7 @@ fn stacks_of_the_operator_tab_carry_their_state() -> Result {
         is_creative: true,
         operator: true,
         binds: Binds::of(&scenario)?,
+        bundle_sounds: Vec::new(),
     };
     let events = scenario["events"].as_array().ok_or("events")?;
     let (mut packets, mut states) = (0, 0);
