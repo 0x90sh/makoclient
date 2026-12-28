@@ -6,7 +6,7 @@ use rustc_hash::FxHashMap;
 use serde_json::Value;
 
 use crate::item_definitions::{
-    MISSING_MODEL, full_id, is_model_texture, look_parts, missing_texture, special_item,
+    MISSING_MODEL, is_model_texture, look_parts, missing_texture, special_item,
 };
 use crate::{
     Blockstate, DecodedBlocks, GUI_ICONS_EXTRA_HEIGHT, GUI_ICONS_EXTRA_TOP, Image, Result,
