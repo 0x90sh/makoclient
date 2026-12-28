@@ -740,6 +740,13 @@ impl Session {
         self.config.items.name(index).map(str::to_owned)
     }
 
+    /// The level of an enchantment, by its number in the client's list, on the item in the main hand.
+    pub fn held_enchantment(&self, enchantment: i32) -> i32 {
+        let list = self.inventory.held_item().enchantments();
+        let found = list.and_then(|list| list.iter().find(|(id, _)| *id == enchantment));
+        found.map_or(0, |(_, level)| *level)
+    }
+
     pub fn is_sprinting(&self) -> bool {
         self.sprinting
     }
