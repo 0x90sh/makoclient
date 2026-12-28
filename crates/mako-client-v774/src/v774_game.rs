@@ -716,8 +716,8 @@ fn refresh_player_preview(
         .filter(|stack| !stack.is_empty())
         .and_then(|stack| world.item_name(stack.item_id));
     if let Some(name) = held {
-        entities.item_icon_origin(name, &mut |name| {
-            files.plain(|jar| crate::v774_special_items::held_item(jar, name))
+        entities.item_icon_place(name, &mut |name| {
+            files.packed(|jar| item_baker::bake(jar, name, &item_baker::Source::Item))
         });
     }
     let Some(place) = input.place else {
@@ -1445,6 +1445,7 @@ impl Game {
             assets.icons.spread_builds();
         }
         let pool = threads.then(MeshPool::start).flatten();
+        let item_baker = item_baker::ItemBaker::with_packs(assets.files.packs());
         let mut game = Game {
             target_name,
             net,
@@ -1521,7 +1522,7 @@ impl Game {
             hurt_view: HurtView::default(),
             cursor: (0.0, 0.0),
             entities: EntitiesV774Client::default(),
-            item_baker: Default::default(),
+            item_baker,
             highlights_players: false,
             inventory_open: false,
             creative: None,
@@ -4911,26 +4912,19 @@ impl Game {
     /// Sheet UVs of the four quarters of an item's icon, from a texture cell it is given now.
     fn item_texels(&mut self, name: &str) -> Option<[[f32; 4]; 4]> {
         let (registry, files) = (&self.assets.registry, &self.assets.files);
-        let (x, y) = self.entities.item_icon_origin(name, &mut |name| {
-            files.plain(|jar| {
-                if let Some(model) = name.strip_prefix("model:") {
-                    jar.held_model_v774(model)
-                } else if let Some(state) = name.strip_prefix("state:") {
-                    let short = registry.short_name(state.parse().ok()?)?;
-                    jar.held_model_v774(&format!("block/{short}"))
-                } else {
-                    crate::v774_special_items::held_item(jar, name)
-                }
-            })
+        let ([x, y], span) = self.entities.item_icon_place(name, &mut |name| {
+            let source = item_source(name, registry)?;
+            files.packed(|jar| item_baker::bake(jar, name, &source))
         })?;
+        let half = span / 2.0;
         let (w, h) = (
             mako_render::v774::SHEET_SIZE as f32,
             mako_render::v774::SHEET_HEIGHT as f32,
         );
         Some(std::array::from_fn(|q| {
-            let u = (x + (q as u32 % 2) * 8) as f32;
-            let v = (y + (q as u32 / 2) * 8) as f32;
-            [u / w, v / h, (u + 8.0) / w, (v + 8.0) / h]
+            let u = x as f32 + (q % 2) as f32 * half;
+            let v = y as f32 + (q / 2) as f32 * half;
+            [u / w, v / h, (u + half) / w, (v + half) / h]
         }))
     }
 
@@ -6502,8 +6496,8 @@ impl Game {
                 let files = &self.assets.files;
                 let bake = |name: &str| {
                     files.packed(|jar| match crate::v774_dynamic_icons::frame_model(name) {
-                        Some(model) => jar.held_model_v774(&model),
-                        None => crate::v774_special_items::held_item(jar, name),
+                        Some(model) => jar.held_model_v774(&model, mako_assets::ICON),
+                        None => crate::v774_special_items::held_item(jar, name, mako_assets::ICON),
                     })
                 };
                 let uploads = if let Some(id) = held_map {
@@ -8692,6 +8686,8 @@ impl Game {
         self.hand.forget_items();
         self.entities.forget_hanging_pictures();
         self.entities.forget_passive_textures();
+        self.entities.forget_items();
+        self.item_baker = item_baker::ItemBaker::with_packs(self.assets.files.packs());
         self.sounds.reload(stack);
         let locale = v774_settings::locale(&self.options);
         let lang = if locale == "en_us" {
@@ -12168,9 +12164,15 @@ fn held_shape(
     image: &mako_assets::Image,
 ) -> Option<mako_assets::HeldSprite> {
     const SIZE: u32 = mako_assets::HELD_ATLAS;
-    if image.width == 0 || image.width > SIZE || image.height > SIZE {
+    if image.width == 0 || image.height == 0 {
         return None;
     }
+    // A pack may have it larger than the atlas.
+    let times = image.width.max(image.height).div_ceil(SIZE);
+    let image = &mako_assets::fitted(
+        image,
+        [image.width, image.height].map(|c| (c / times).max(1)),
+    );
     let mut rgba = vec![0; (SIZE * SIZE * 4) as usize];
     let row = image.width as usize * 4;
     for (from, to) in image

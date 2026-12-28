@@ -127,7 +127,8 @@ fn each(
 }
 
 impl EntitiesV774Client {
-    /// Gives the items in the blocks of `near` a texture cell, see `prepare_items`.
+    /// Gives the items in the blocks of `near` a texture cell, after `prepare_items`. They are the last
+    /// of a frame, so that then one that is coarser than its pack has it may get finer.
     pub fn prepare_laid(
         &mut self,
         world: &World,
@@ -141,6 +142,7 @@ impl EntitiesV774Client {
             let away = (at.as_dvec3() + 0.5).distance_squared(center);
             self.dropped.ensure_from(name, away as f32, bake);
         });
+        self.dropped.refine();
     }
 
     /// Draws the items in the blocks of `near`; one without a cell waits for the next frame.

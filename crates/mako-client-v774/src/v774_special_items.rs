@@ -223,8 +223,8 @@ fn picture_of(read: &mut Read<'_>, name: &str) -> Option<Image> {
 }
 
 /// An item of the game as hands, frames and the ground draw it: a special one from its shape,
-/// another from its model.
-pub fn held_item(jar: &mut VersionJar, look: &str) -> Option<HeldSprite> {
+/// another from its model with textures of at most `finest` texels.
+pub fn held_item(jar: &mut VersionJar, look: &str, finest: u32) -> Option<HeldSprite> {
     let item = split(look).0;
     // Heads have quads of their own, with the skin of their profile.
     let head = item.ends_with("_head") || item.ends_with("_skull");
@@ -235,7 +235,7 @@ pub fn held_item(jar: &mut VersionJar, look: &str) -> Option<HeldSprite> {
     {
         return Some(sprite);
     }
-    jar.held_item_v774(model_look(look))
+    jar.held_item_v774(model_look(look), finest)
 }
 
 /// `look` without what [`write_state`] added: a trim stays, it is a model of its own.
@@ -411,7 +411,7 @@ fn quad(
 
 #[cfg(test)]
 mod tests {
-    use mako_assets::{HeldModel, MinecraftDir, encode_png};
+    use mako_assets::{HeldModel, ICON, MinecraftDir, encode_png};
     use mako_protocol::v774::slot::{BannerPatternData, BannerPatternLayer};
 
     use super::*;
@@ -696,7 +696,7 @@ mod tests {
         for file in names {
             let name = &file["assets/minecraft/items/".len()..file.len() - ".json".len()];
             let look = format!("minecraft:{name}");
-            let Some(sprite) = held_item(&mut jar, &look) else {
+            let Some(sprite) = held_item(&mut jar, &look, ICON) else {
                 missing.push(format!("{name}: nothing"));
                 continue;
             };
@@ -718,11 +718,11 @@ mod tests {
                 }
             }
         }
-        let trimmed = held_item(&mut jar, "minecraft:iron_boots|trim:minecraft:quartz");
+        let trimmed = held_item(&mut jar, "minecraft:iron_boots|trim:minecraft:quartz", ICON);
         assert!(trimmed.is_some());
         assert_ne!(
             trimmed,
-            held_item(&mut jar, "minecraft:iron_boots"),
+            held_item(&mut jar, "minecraft:iron_boots", ICON),
             "the trim is lost"
         );
         // Air has a definition too, and nothing to show.
