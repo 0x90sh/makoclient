@@ -319,6 +319,67 @@ final class BlockPlaceProbe {
 		return out;
 	}
 
+	/**
+	 * One line for each case: the answer of the click, then every cell up to two blocks away that is
+	 * another one afterwards, with its place from the target cell.
+	 */
+	static List<String> cases(Minecraft mc, List<Scenario.PlaceCase> cases) {
+		return new BlockPlaceProbe(mc).probeCases(cases);
+	}
+
+	private List<String> probeCases(List<Scenario.PlaceCase> cases) {
+		ItemStack held = player.getMainHandItem().copy();
+		ItemStack off = player.getOffhandItem().copy();
+		float yaw = player.getYRot();
+		float pitch = player.getXRot();
+		player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+		Map<String, BlockState> states = new LinkedHashMap<>();
+		for (BlockState state : Block.BLOCK_STATE_REGISTRY) {
+			states.put(text(state), state);
+		}
+		Map<String, BlockPos> cells = new LinkedHashMap<>();
+		for (int y = -2; y <= 2; y++) {
+			for (int z = -2; z <= 2; z++) {
+				for (int x = -2; x <= 2; x++) {
+					cells.put(x + " " + y + " " + z, new BlockPos(T.getX() + x, T.getY() + y, T.getZ() + z));
+				}
+			}
+		}
+		List<String> out = new ArrayList<>();
+		for (Scenario.PlaceCase one : cases) {
+			if (!cells.keySet().containsAll(one.blocks.keySet()) || !states.keySet().containsAll(one.blocks.values())) {
+				throw new IllegalStateException("unknown cell or state in " + one.blocks);
+			}
+			cells.forEach((cell, at) -> mc.level.setBlock(at, states.getOrDefault(one.blocks.get(cell), air), 18));
+			look(one.yaw, one.pitch);
+			Item item = BuiltInRegistries.ITEM.getValue(Identifier.parse("minecraft:" + one.item));
+			StringBuilder line = new StringBuilder(
+					use(new ItemStack(item), side(one.face), T, 0.5, 0.5, 0.5));
+			cells.forEach((cell, at) -> {
+				String now = text(mc.level.getBlockState(at));
+				if (!now.equals(one.blocks.getOrDefault(cell, "air"))) {
+					line.append('|').append(cell).append(' ').append(now);
+				}
+			});
+			out.add(line.toString());
+		}
+		cells.values().forEach(at -> mc.level.setBlock(at, air, 18));
+		player.setItemInHand(InteractionHand.MAIN_HAND, held);
+		player.setItemInHand(InteractionHand.OFF_HAND, off);
+		look(yaw, pitch);
+		log("cases", out.size());
+		return out;
+	}
+
+	private static Direction side(String name) {
+		for (Direction side : Direction.values()) {
+			if (side.getName().equals(name)) {
+				return side;
+			}
+		}
+		throw new IllegalStateException("unknown side " + name);
+	}
+
 	private static void log(String what, int count) {
 		System.out.println("[mako-oracle] block place probe: " + what + " " + count);
 	}
@@ -721,6 +782,28 @@ final class BlockPlaceProbe {
 
 	private String click(ItemStack stack, Block own, Direction face, BlockPos at, double x, double y, double z) {
 		restore();
+		StringBuilder out = new StringBuilder(use(stack, face, at, x, y, z));
+		for (int i = 0; i < CELLS.length; i++) {
+			BlockState now = mc.level.getBlockState(CELLS[i]);
+			if (now != scene[i]) {
+				out.append(' ').append(NAMES.charAt(i)).append(':');
+				if (now.getBlock() != scene[i].getBlock()) {
+					out.append(own(now.getBlock(), own));
+				}
+				String text = text(now);
+				int bracket = text.indexOf('[');
+				if (bracket >= 0) {
+					String properties = text.substring(bracket);
+					out.append(randomAge(now.getBlock()) ? properties.replaceAll("age=\\d+", "age=?") : properties);
+				}
+			}
+			live[i] = now;
+		}
+		return out.toString();
+	}
+
+	/** The click itself, answered with S, SS, C, F, P or E. */
+	private String use(ItemStack stack, Direction face, BlockPos at, double x, double y, double z) {
 		player.setItemInHand(InteractionHand.MAIN_HAND, stack.copy());
 		StringBuilder out = new StringBuilder();
 		try {
@@ -738,22 +821,6 @@ final class BlockPlaceProbe {
 			}
 		} catch (RuntimeException e) {
 			out.append("E");
-		}
-		for (int i = 0; i < CELLS.length; i++) {
-			BlockState now = mc.level.getBlockState(CELLS[i]);
-			if (now != scene[i]) {
-				out.append(' ').append(NAMES.charAt(i)).append(':');
-				if (now.getBlock() != scene[i].getBlock()) {
-					out.append(own(now.getBlock(), own));
-				}
-				String text = text(now);
-				int bracket = text.indexOf('[');
-				if (bracket >= 0) {
-					String properties = text.substring(bracket);
-					out.append(randomAge(now.getBlock()) ? properties.replaceAll("age=\\d+", "age=?") : properties);
-				}
-			}
-			live[i] = now;
 		}
 		if (player.hasContainerOpen() || mc.screen != null) {
 			mc.setScreen(null);
