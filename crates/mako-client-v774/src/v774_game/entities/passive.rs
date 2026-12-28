@@ -927,7 +927,7 @@ impl EntitiesV774Client {
                 layer.tex_size,
                 &mut self.passive.quads,
             );
-            let eye = scene.camera.eye_offset();
+            let eye = self.eye(scene);
             if model.two_sided {
                 drop_lower_lip(&mut self.passive.quads, eye);
             }

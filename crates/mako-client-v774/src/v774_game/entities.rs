@@ -1557,8 +1557,7 @@ pub struct EntitiesV774Client {
     bobbers: fishing::Bobbers,
     falling: falling::FallingBlocks,
     pub cages: cages::Cages,
-    /// The sky and block light everything is lit with, whatever is where it stands.
-    cell_light: Option<[u8; 2]>,
+    in_cage: Option<cages::InCage>,
     hanging: Hanging,
     crystals: end_crystal::Crystals,
     leashes: leash::Leashes,
@@ -3203,7 +3202,8 @@ impl EntitiesV774Client {
             // The real client reads the light at the eye: a pig (eye 0.6) and a zombie (1.74)
             // standing at the same spot read different cells (`probe_pig`, `probe_zombie`).
             let eye = 0.85 * kind.height(name, entity) as f32;
-            let (brightness, tint) = if let Some([sky, block]) = self.cell_light {
+            let (brightness, tint) = if let Some(cage) = &self.in_cage {
+                let [sky, block] = cage.light;
                 self.light_levels(sky, block)
             } else if name == "minecraft:glow_squid" {
                 self.glow_squid_light(world, entity, absolute.as_vec3() + Vec3::Y * eye)
@@ -3599,7 +3599,7 @@ impl EntitiesV774Client {
                 GuardianPose {
                     tail: mood.tail,
                     spikes: mood.spikes,
-                    eye: guardian_pupil(camera.eye_offset() - eye, pose.body_yaw + pose.head_yaw),
+                    eye: guardian_pupil(self.eye(scene) - eye, pose.body_yaw + pose.head_yaw),
                 }
             } else {
                 GuardianPose::default()
@@ -3660,7 +3660,7 @@ impl EntitiesV774Client {
             // shades that face as if it looked at the camera (dark under a crouching wing,
             // `1.21.11-shots-shadows/rest_side`).
             if accessories & 2 != 0 {
-                let eye = (scene.camera.eye() - scene.camera.render_origin().as_dvec3()).as_vec3();
+                let eye = self.eye(scene);
                 for quad in &mut self.accessory_quads {
                     if quad.normal.dot(eye - quad.corners[0]) < 0.0 {
                         quad.normal = -quad.normal;
@@ -3697,10 +3697,7 @@ impl EntitiesV774Client {
             }
         }
         if model.name == "minecraft:creaking" {
-            mako_render::v774::passive_models::PModel::face_eye(
-                &mut self.quads,
-                camera.eye_offset(),
-            );
+            mako_render::v774::passive_models::PModel::face_eye(&mut self.quads, self.eye(scene));
         }
         if only_head && body == Body::SeeThrough {
             self.quads.retain(|quad| quad.part == "head");
@@ -3898,7 +3895,7 @@ impl EntitiesV774Client {
             self.draw_worn_head(world, entity, part, brightness, mesh);
         }
         if humanoid {
-            self.draw_stuck(entity, model, camera.eye_offset(), brightness, mesh);
+            self.draw_stuck(entity, model, self.eye(scene), brightness, mesh);
         }
         if !entity.is_invisible() {
             let shadow = Shadow {

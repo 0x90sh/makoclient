@@ -58,6 +58,14 @@ struct Cage {
     seen: u32,
 }
 
+/// What drawing the mob of a cage needs to know of the world around it.
+pub(super) struct InCage {
+    /// The sky and block light of the spawner's block.
+    pub light: [u8; 2],
+    /// The camera's eye, seen from the mob as it stands before it is put into the cage.
+    pub eye: Vec3,
+}
+
 #[derive(Default)]
 pub struct Cages {
     cages: FxHashMap<[i32; 3], Cage>,
@@ -291,6 +299,14 @@ fn shrink(name: &str, kind: &Kind, mob: &Entity) -> f32 {
 }
 
 impl EntitiesV774Client {
+    /// The camera's eye in the space the quads are made in.
+    pub(super) fn eye(&self, scene: &EntityScene<'_>) -> Vec3 {
+        match &self.in_cage {
+            Some(cage) => cage.eye,
+            None => scene.camera.eye_offset(),
+        }
+    }
+
     /// Draws the mobs in the cages, `partial` of a tick after the last one.
     pub fn draw_cages(&mut self, scene: &EntityScene<'_>, partial: f32, mesh: &mut EntityMeshV774) {
         if self.cages.cages.is_empty() {
@@ -314,17 +330,19 @@ impl EntitiesV774Client {
                 continue;
             }
             let turn = cage.turn[0] + (cage.turn[1] - cage.turn[0]) * partial;
-            mesh.set_pose(Some(
-                Mat4::from_translation(corner + Vec3::new(0.5, LIFT, 0.5))
-                    * Mat4::from_rotation_y(turn.to_radians())
-                    * Mat4::from_rotation_x(LEAN.to_radians())
-                    * Mat4::from_scale(Vec3::splat(shrink(&cage.name, &cage.kind, mob))),
-            ));
+            let place = Mat4::from_translation(corner + Vec3::new(0.5, LIFT, 0.5))
+                * Mat4::from_rotation_y(turn.to_radians())
+                * Mat4::from_rotation_x(LEAN.to_radians())
+                * Mat4::from_scale(Vec3::splat(shrink(&cage.name, &cage.kind, mob)));
+            mesh.set_pose(Some(place));
             let [x, y, z] = *at;
-            self.cell_light = Some([
-                scene.world.sky_light(x, y, z).unwrap_or(15),
-                scene.world.block_light(x, y, z).unwrap_or(0),
-            ]);
+            self.in_cage = Some(InCage {
+                light: [
+                    scene.world.sky_light(x, y, z).unwrap_or(15),
+                    scene.world.block_light(x, y, z).unwrap_or(0),
+                ],
+                eye: place.inverse().transform_point3(eye),
+            });
             let middle = DVec3::from(at.map(|v| f64::from(v) + 0.5));
             let pose = standing(mob.position, partial);
             self.draw_living(
@@ -338,7 +356,7 @@ impl EntitiesV774Client {
                 mesh,
             );
         }
-        self.cell_light = None;
+        self.in_cage = None;
         mesh.set_pose(None);
         mesh.hide_shadows(self.shadows_off);
         mesh.set_light_tint(None);
