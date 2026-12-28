@@ -1,0 +1,38 @@
+{
+ "name": "00_warm",
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "slot_rules": true,
+ "cleanup": [
+  "ride @p dismount",
+  "kill @e[tag=h]"
+ ],
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [],
+ "steps": [
+  {
+   "ticks": 120,
+   "keys": ""
+  }
+ ]
+}
