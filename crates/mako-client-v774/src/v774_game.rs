@@ -620,7 +620,7 @@ struct PreviewInput {
 
 const OFF_HAND_MENU: usize = 45;
 /// How large a mob stands in the window of its inventory, in GUI pixels to the block, and how much
-/// lower than its middle in the middle of the frame, in blocks. The outlines of 14 mobs (oracle runs
+/// lower than its middle in the middle of the frame, in blocks. The outlines of 13 mobs (oracle runs
 /// 52211941181 and 52213236892) are off by 1.7 % of their pixels, and by 5 % and more when the mobs
 /// are 2 % larger or smaller or half a GUI pixel higher or lower.
 const MOUNT_SCALE: f32 = 17.0;
