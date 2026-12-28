@@ -392,11 +392,12 @@ pub fn ensure_game_files(handle: &Handle) -> Result<bool> {
         )
     };
     let files = resolve_game_files(&own_dir, &version_id);
+    let next = download::next_download(&own_dir, &version_id).to_owned();
     let mut launcher = lock(handle)?;
     let missing = files == download::GameFiles::Missing && launcher.needs_game_files();
     launcher.game_files_ready = !missing;
     if missing && !launcher.downloader.running() {
-        launcher.downloader.start(own_dir, version_id)?;
+        launcher.downloader.start(own_dir, next)?;
     }
     Ok(!missing)
 }

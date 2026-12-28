@@ -538,11 +538,28 @@ fn version_1_21_11_is_ready_only_with_its_reports() {
     assert!(!is_version_installed(&dir, id));
     fs::write(reports.join("items.json"), b"{}").unwrap();
     assert!(is_version_installed(&dir, id));
+    assert_eq!(next_download(&empty, id), id);
+
+    // The title screen needs 1.8.9 in the same folder.
+    assert_eq!(
+        resolve_version(Some(&existing), &empty, id),
+        GameFiles::Missing
+    );
+    assert_eq!(resolve_version(None, &dir, id), GameFiles::Missing);
+    assert_eq!(next_download(&dir, id), VERSION);
+    let legacy = dir.join("versions").join(VERSION);
+    fs::create_dir_all(&legacy).unwrap();
+    fs::write(legacy.join(format!("{VERSION}.jar")), jar_bytes()).unwrap();
+    fs::write(indexes.join("1.8.json"), b"{}").unwrap();
     assert_eq!(
         resolve_version(Some(&existing), &empty, id),
         GameFiles::Existing
     );
+    assert_eq!(resolve_version(None, &dir, id), GameFiles::Missing);
+    fs::write(legacy.join(COMPLETE_MARKER), b"").unwrap();
     assert_eq!(resolve_version(None, &dir, id), GameFiles::Own(dir.clone()));
+    assert_eq!(next_download(&empty, VERSION), VERSION);
+    assert_eq!(next_download(&dir, VERSION), VERSION);
     for dir in [dir, empty] {
         let _ = fs::remove_dir_all(dir);
     }
