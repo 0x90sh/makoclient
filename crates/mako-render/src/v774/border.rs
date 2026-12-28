@@ -18,9 +18,9 @@ pub const GROWS: [u8; 3] = [64, 255, 128];
 /// Blocks a tile of the texture covers, and the seconds in which it moves by one.
 const TILE: f64 = 2.0;
 const SCROLL_SECONDS: f64 = 3.0;
-/// How many tiles the texture lies further down than sideways: 0.69 in 74 pictures of two runs, with
+/// How many tiles the texture lies further down than sideways: 0.19 in 74 pictures of two runs, with
 /// the eye between -108 and 192, at 8, 12 and 16 chunks.
-const DOWN: f64 = 0.692;
+const DOWN: f64 = 0.192;
 /// How far the wall goes up and down from the eye. In the real client it goes on for more than
 /// 1700 blocks.
 const HEIGHT: f64 = 2048.0;
@@ -91,14 +91,12 @@ impl BorderView {
             if !(distance.abs() < self.reach && from < to) {
                 return None;
             }
-            // Where the texture begins: at the corner, or at an even block when that is out of
-            // reach, so that it stays in place while the eye moves.
-            let begins = match back {
-                false if from == first => from,
-                false => (from / TILE).floor() * TILE,
-                true if to == last => to,
-                true => (to / TILE).ceil() * TILE,
-            };
+            // The texture begins at one end of the wall, half a tile further when the low end is in
+            // an odd block. So it stays in place while the eye moves, and jumps by half a tile when
+            // the corners of a moving border pass a block (`06_small-moving4` and `-moving5` in
+            // `1.21.11-shots-border3`).
+            let begins = if back { to } else { from };
+            let moved = moved + 0.5 * from.floor().rem_euclid(2.0);
             let corner = |along: f64, up: bool| {
                 let (y, v) = if up { (high, top) } else { (low, bottom) };
                 let (x, z) = if along_z { (at, along) } else { (along, at) };
@@ -392,9 +390,13 @@ mod tests {
         for eye in [0.3, 1.0, 1.7, 5.9] {
             assert!((place(&far, eye, 0, 10.5) - first).abs() < 1.0e-3, "{eye}");
         }
-        let small = border([-7.5, -7.5, 8.5, 8.5], 12.0);
-        for (wall, corner) in [(0, -7.5), (1, -7.5), (2, 8.5), (3, 8.5)] {
-            assert!(place(&small, 0.5, wall, corner).abs() < 1.0e-3, "{wall}");
+        // Recorded while a border shrank around the player.
+        for (low, high, recorded) in [(-7.045, 8.045, 0.0), (-6.945, 7.945, 0.5)] {
+            let small = border([low, low, high, high], 12.0);
+            for (wall, corner) in [(0, low), (1, low), (2, high), (3, high)] {
+                let u = place(&small, 0.5, wall, corner);
+                assert!((u - recorded).abs() < 1.0e-3, "{low} {wall}: {u}");
+            }
         }
     }
 
