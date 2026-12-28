@@ -2868,6 +2868,7 @@ impl Renderer {
             &view_proj,
             [lit, gamma, ambient, self.started.elapsed().as_secs_f32()],
             self.world.light_extra(),
+            self.world.boss_darken(),
         );
         self.sky.prepare(
             &mut self.frame_uniforms,
@@ -2992,6 +2993,7 @@ impl Renderer {
             camera,
             &view_proj,
             [self.world.light_params(), self.world.light_extra()],
+            self.world.boss_darken(),
             &fog,
             &self.particle_batch,
         );

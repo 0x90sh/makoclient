@@ -53,7 +53,7 @@ pub fn roll_degrees(time: i32, partial: f32) -> f32 {
     if f < 0.0 {
         return 0.0;
     }
-    -(f.powi(4) * PI).sin() * TILT_DEGREES
+    -libm::sinf(f.powi(4) * PI) * TILT_DEGREES
 }
 
 /// Direction of a hit from `source` on an entity at `position` looking along `yaw`, in
@@ -61,7 +61,7 @@ pub fn roll_degrees(time: i32, partial: f32) -> f32 {
 pub fn source_direction(source: [f64; 3], position: [f64; 3], yaw: f32) -> f32 {
     let dx = source[0] - position[0];
     let dz = source[2] - position[2];
-    (dz.atan2(dx) * 180.0 / std::f64::consts::PI - f64::from(yaw)) as f32
+    (libm::atan2(dz, dx) * 180.0 / std::f64::consts::PI - f64::from(yaw)) as f32
 }
 
 #[cfg(test)]

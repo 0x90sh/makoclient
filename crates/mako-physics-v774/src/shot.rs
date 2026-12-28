@@ -326,11 +326,14 @@ impl Shot {
         let [x, y, z] = self.velocity;
         let sideways = (x * x + z * z).sqrt();
         let to = if matches!(self.kind, ShotKind::LlamaSpit | ShotKind::Rocket) {
-            [x.atan2(z).to_degrees(), y.atan2(sideways).to_degrees()]
+            [
+                libm::atan2(x, z).to_degrees(),
+                libm::atan2(y, sideways).to_degrees(),
+            ]
         } else if length(self.velocity) > 0.0 {
             [
-                z.atan2(x).to_degrees() + 90.0,
-                sideways.atan2(y).to_degrees() - 90.0,
+                libm::atan2(z, x).to_degrees() + 90.0,
+                libm::atan2(sideways, y).to_degrees() - 90.0,
             ]
         } else {
             return;
