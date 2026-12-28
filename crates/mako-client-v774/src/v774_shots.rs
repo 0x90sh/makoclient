@@ -198,6 +198,9 @@ const KEEP_PLACE_AND_MOTION: u32 = 0x01 | 0x02 | 0x04 | 0x20 | 0x40 | 0x80;
 const MIN_Y: i32 = -64;
 const SECTIONS: usize = 24;
 const BIOME_CELLS: usize = 64;
+/// The game's default render distance, which the recorder does not change. The horizon of its
+/// pictures shows it: 181, 208, 255 is the fog of 12 chunks (184, 210, 255 with 16).
+const RECORDER_VIEW_DISTANCE: i32 = 12;
 
 /// The picture of the oracle's `palette` map: every colour code from 0 to 247 in 8 x 8 pixel
 /// cells, left to right and top to bottom (`createMap` in the oracle's `Oracle.java`).
@@ -816,8 +819,8 @@ pub struct Shots {
     /// player goes ahead (`sent_ahead`) and the scene's blocks follow after them.
     normal_world: bool,
     sent_ahead: bool,
-    /// `harness_view_distance`: the real run's render distance in chunks.
-    view_distance: Option<i32>,
+    /// The real run's render distance in chunks: the scenario's option, or the game's default.
+    view_distance: i32,
     player_name: String,
     /// `harness_death`: the death message and score the real server would send.
     death_message: Option<Nbt>,
@@ -833,8 +836,10 @@ pub struct Shots {
     /// The team each named member joined, for `team leave`.
     team_of: HashMap<String, String>,
     /// The biome of every 4x4x4 cell of the chunks `fillbiome` changed (24 sections of 64
-    /// cells, ids of the hosted server's biome registry); chunks not here are all plains.
+    /// cells, ids of the hosted server's biome registry); the others are all `biome`.
     biome_cells: HashMap<(i32, i32), Vec<[i32; BIOME_CELLS]>>,
+    /// The biome of the recorder's world.
+    biome: i32,
 }
 
 /// The yellow system line a vanilla server broadcasts when a player joins or leaves.
@@ -1757,7 +1762,11 @@ impl Shots {
             })
             .collect();
         let normal_world = json["harness_normal_world"].as_bool().unwrap_or(false);
-        let view_distance = json["harness_view_distance"].as_i64().map(|n| n as i32);
+        // `harness_view_distance` is not read: the recorder does not know it, and 650 scenes name a
+        // distance there that the real run did not have.
+        let view_distance = json["options"]["renderDistance"]
+            .as_f64()
+            .map_or(RECORDER_VIEW_DISTANCE, |chunks| chunks.round() as i32);
         // Models are picked by position: pick them as at the oracle's height.
         mako_render::v774::models::PICK_Y_OFFSET
             .store(-Y_SHIFT, std::sync::atomic::Ordering::Relaxed);
@@ -1937,9 +1946,7 @@ impl Shots {
                     crate::v774_game::entities::SHOT_SKY_LIFT
                         .store(-Y_SHIFT, std::sync::atomic::Ordering::Relaxed);
                 }
-                if let Some(chunks) = view_distance {
-                    text.push_str(&format!("renderDistance:{chunks}\n"));
-                }
+                text.push_str(&format!("renderDistance:{view_distance}\n"));
                 // Only for layer pairing shots: pin one warden spots layer.
                 if let Some(force) = json["harness_spot_force"].as_u64() {
                     crate::v774_game::entities::SPOT_FORCE
@@ -2041,6 +2048,7 @@ impl Shots {
             highlights: false,
             team_of: HashMap::new(),
             biome_cells: HashMap::new(),
+            biome: recorder_biome(json["dimension"].as_str(), normal_world),
         })
     }
 
@@ -6662,6 +6670,21 @@ impl Shots {
     }
 }
 
+/// The biome of the recorder's world, an index of the hosted server's biome registry: the game's
+/// flat preset "The Void" has the biome of that name. Its other worlds and dimensions stay plains.
+fn recorder_biome(dimension: Option<&str>, normal_world: bool) -> i32 {
+    let flat = !normal_world && dimension.is_none_or(|name| name == "minecraft:overworld");
+    let name = if flat {
+        "minecraft:the_void"
+    } else {
+        "minecraft:plains"
+    };
+    mako_integrated_server::v774::BIOME_NAMES
+        .iter()
+        .position(|known| *known == name)
+        .unwrap_or(0) as i32
+}
+
 /// A biome section as the Chunk Biomes packet carries it: 8 bits per cell, no palette.
 fn biome_container(
     ids: &[i32; BIOME_CELLS],
@@ -6679,6 +6702,18 @@ fn biome_container(
 }
 
 impl Shots {
+    /// The biomes of a chunk as the recorder's world has them; our hosted server says plains.
+    pub fn chunk_biomes(&self, x: i32, z: i32) -> Result<mako_protocol::v774::chunk::ChunkBiomes> {
+        let biomes = match self.biome_cells.get(&(x, z)) {
+            Some(sections) => sections.iter().map(biome_container).collect(),
+            None => {
+                biome_container(&[self.biome; BIOME_CELLS]).map(|section| vec![section; SECTIONS])
+            }
+        }?;
+        let chunks = vec![mako_protocol::v774::chunk::ChunkBiomeData { x, z, biomes }];
+        Ok(mako_protocol::v774::chunk::ChunkBiomes { chunks })
+    }
+
     /// `fillbiome x1 y1 z1 x2 y2 z2 <biome>`: the cells from the corner's cell to the other
     /// corner's cell get the biome, and the changed chunks go out as a Chunk Biomes packet, as a
     /// vanilla server does.
@@ -6705,7 +6740,7 @@ impl Shots {
                 let sections = self
                     .biome_cells
                     .entry(chunk)
-                    .or_insert_with(|| vec![[0; BIOME_CELLS]; SECTIONS]);
+                    .or_insert_with(|| vec![[self.biome; BIOME_CELLS]; SECTIONS]);
                 for qy in ((y1 - MIN_Y) >> 2)..=((y2 - MIN_Y) >> 2) {
                     let Some(section) = usize::try_from(qy >> 2)
                         .ok()
@@ -6723,11 +6758,7 @@ impl Shots {
         }
         let mut chunks = Vec::new();
         for (x, z) in touched {
-            let biomes = self.biome_cells[&(x, z)]
-                .iter()
-                .map(biome_container)
-                .collect::<Result<Vec<_>>>()?;
-            chunks.push(mako_protocol::v774::chunk::ChunkBiomeData { x, z, biomes });
+            chunks.extend(self.chunk_biomes(x, z)?.chunks);
         }
         Ok(Some(PlayEvent::ChunkBiomes(Box::new(
             mako_protocol::v774::chunk::ChunkBiomes { chunks },
@@ -6921,7 +6952,7 @@ impl Shots {
 
     fn place_world(&self, ctx: &FrameContext, out: &mut Vec<PlayEvent>) {
         self.generated_chunks(ctx, out);
-        out.extend(self.view_distance.map(PlayEvent::ViewDistance));
+        out.push(PlayEvent::ViewDistance(self.view_distance));
         for (from, to, state) in &self.boxes {
             for x in from[0].min(to[0])..=from[0].max(to[0]) {
                 for y in from[1].min(to[1])..=from[1].max(to[1]) {
