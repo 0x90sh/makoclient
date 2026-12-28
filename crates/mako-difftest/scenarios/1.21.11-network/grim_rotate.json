@@ -1,0 +1,90 @@
+[
+ {
+  "name": "rotate_0",
+  "stage": "play",
+  "end_ticks": 3000,
+  "track": true,
+  "input": [
+   {
+    "tick": 1,
+    "keys": ""
+   },
+   {
+    "tick": 120,
+    "keys": "W"
+   },
+   {
+    "tick": 170,
+    "keys": ""
+   },
+   {
+    "tick": 200,
+    "keys": "WR"
+   },
+   {
+    "tick": 250,
+    "keys": ""
+   },
+   {
+    "tick": 280,
+    "keys": "WRJ"
+   },
+   {
+    "tick": 330,
+    "keys": ""
+   },
+   {
+    "tick": 360,
+    "keys": "W"
+   },
+   {
+    "tick": 400,
+    "keys": ""
+   }
+  ]
+ },
+ {
+  "name": "rotate_1",
+  "stage": "play",
+  "end_ticks": 3000,
+  "track": true,
+  "input": [
+   {
+    "tick": 1,
+    "keys": ""
+   },
+   {
+    "tick": 120,
+    "keys": "W"
+   },
+   {
+    "tick": 170,
+    "keys": ""
+   },
+   {
+    "tick": 200,
+    "keys": "WR"
+   },
+   {
+    "tick": 250,
+    "keys": ""
+   },
+   {
+    "tick": 280,
+    "keys": "WRJ"
+   },
+   {
+    "tick": 330,
+    "keys": ""
+   },
+   {
+    "tick": 360,
+    "keys": "W"
+   },
+   {
+    "tick": 400,
+    "keys": ""
+   }
+  ]
+ }
+]
