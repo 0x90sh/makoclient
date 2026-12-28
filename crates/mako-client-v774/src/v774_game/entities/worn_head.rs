@@ -149,6 +149,13 @@ impl Default for WornHeads {
 }
 
 impl WornHeads {
+    /// The lowest point of the skull `kind` as an item placed by `matrix`.
+    pub fn lowest(&self, kind: HeadKind, matrix: &Mat4) -> f32 {
+        let corners = self.models[kind as usize].iter().flat_map(|q| q.corners);
+        let points = corners.map(|corner| Vec3::from(sunk(kind, corner)) / 16.0);
+        super::dropped::lowest_point(matrix, points).unwrap_or_default()
+    }
+
     /// Adds the skull `kind` on a head part with the matrix `head`; `tex` is the size of its
     /// texture cell.
     #[allow(clippy::too_many_arguments)]
@@ -186,21 +193,9 @@ impl WornHeads {
         slot: u16,
         tex: [u32; 2],
         brightness: f32,
-        framed: bool,
         mesh: &mut EntityMeshV774,
     ) {
-        // In an item frame the real client (`skull_items`) shows the dragon head with its horns
-        // to the bottom where a zombie head's top is, a half turn about the front axis; in a
-        // hand it stands upright like the others.
-        let turn = kind == HeadKind::Dragon && framed;
-        let to_item = |p: [f32; 3]| {
-            let p = if turn {
-                [16.0 - p[0], 16.0 - p[1], p[2]]
-            } else {
-                sunk(kind, p)
-            };
-            matrix.transform_point3(Vec3::from(p) / 16.0)
-        };
+        let to_item = |p: [f32; 3]| matrix.transform_point3(Vec3::from(sunk(kind, p)) / 16.0);
         let centre = to_item(CENTRE);
         self.push(kind, &to_item, centre, slot, tex, brightness, false, mesh);
     }
@@ -222,6 +217,16 @@ impl WornHeads {
         for quad in &mut out[start..] {
             quad.normal = light * quad.normal;
         }
+    }
+
+    /// The lowest and the highest point of the skull `kind` in its block model, in blocks.
+    pub fn reach(&self, kind: HeadKind) -> [f32; 2] {
+        self.models[kind as usize]
+            .iter()
+            .flat_map(|quad| quad.corners)
+            .fold([f32::MAX, f32::MIN], |[low, high], corner| {
+                [low.min(corner[1] / 16.0), high.max(corner[1] / 16.0)]
+            })
     }
 
     /// The faces of the skull `kind` mapped by `to` (a point of the block model to the world of
@@ -402,7 +407,6 @@ mod tests {
             0,
             [64, 64],
             1.0,
-            false,
             &mut mesh,
         );
         assert_eq!(heads.quads.len(), 6);

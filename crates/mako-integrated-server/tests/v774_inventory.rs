@@ -126,7 +126,9 @@ impl Client {
                 }
                 PlayEvent::ContainerSetContent(packet) => {
                     if let Some(world) = &mut world {
-                        world.inventory.apply_content(&packet);
+                        world
+                            .inventory
+                            .apply_content(&packet, &ItemRegistry::empty());
                     }
                     content = Some(packet);
                 }
@@ -160,7 +162,9 @@ impl Client {
                     let _ = self.world.apply_block_update(&update);
                 }
                 PlayEvent::ContainerSetSlot(packet) => {
-                    self.world.inventory.apply_slot(&packet);
+                    self.world
+                        .inventory
+                        .apply_slot(&packet, &ItemRegistry::empty());
                     slots.push(*packet);
                 }
                 PlayEvent::AcknowledgeBlockChange(ack) if ack == sequence => return slots,
@@ -183,7 +187,9 @@ impl Client {
                 "timed out waiting for the picked up item"
             );
             if let PlayEvent::ContainerSetSlot(packet) = play.next_event(options).unwrap() {
-                self.world.inventory.apply_slot(&packet);
+                self.world
+                    .inventory
+                    .apply_slot(&packet, &ItemRegistry::empty());
                 return *packet;
             }
         }
@@ -321,7 +327,10 @@ fn the_survival_inventory_loop_works_over_a_real_tcp_session() {
         );
         match play.next_event(&options).unwrap() {
             PlayEvent::ContainerSetSlot(packet) => {
-                client.world.inventory.apply_slot(&packet);
+                client
+                    .world
+                    .inventory
+                    .apply_slot(&packet, &ItemRegistry::empty());
                 if packet.slot as usize == MENU_HOTBAR_FIRST {
                     slot_count = Some(packet.item.count);
                 }
@@ -357,7 +366,10 @@ fn the_survival_inventory_loop_works_over_a_real_tcp_session() {
         );
         match play.next_event(&options).unwrap() {
             PlayEvent::ContainerSetSlot(packet) => {
-                client.world.inventory.apply_slot(&packet);
+                client
+                    .world
+                    .inventory
+                    .apply_slot(&packet, &ItemRegistry::empty());
                 if packet.slot as usize == MENU_HOTBAR_FIRST {
                     assert_eq!(
                         packet.item.count, 64,
@@ -422,7 +434,10 @@ fn creative_give_flows_to_the_client_over_a_real_tcp_session() {
             "timed out waiting for the creative slot update"
         );
         if let PlayEvent::ContainerSetSlot(packet) = play.next_event(&options).unwrap() {
-            client.world.inventory.apply_slot(&packet);
+            client
+                .world
+                .inventory
+                .apply_slot(&packet, &ItemRegistry::empty());
             assert_eq!(packet.slot, 36);
             assert_eq!(packet.item.item_id, 2);
             assert_eq!(packet.item.count, 17);

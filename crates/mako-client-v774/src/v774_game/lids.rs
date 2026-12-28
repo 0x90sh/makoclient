@@ -6,9 +6,9 @@
 //! chest's own jar texture in a fixed cell of the entity sheet. When the lid is shut again the
 //! chunk mesh gets the whole chest back. Chests nobody opened are never touched.
 
+use super::picture;
 use super::sheet::Area;
 use glam::Vec3;
-use mako_assets::{Image, decode_png};
 use mako_render::v774::block_entities::{
     ChestLid, ShapeQuad, ShulkerLid, chest_lid_of, is_chest, is_shulker, lid_quads_into,
     shulker_lid_of, shulker_lid_quads_into,
@@ -49,10 +49,16 @@ struct Cells {
     /// Each cell's texture and the frame it was last drawn in.
     worn: Vec<(String, u64)>,
     frame: u64,
-    uploads: Vec<(u16, Image)>,
+    uploads: Vec<picture::Upload>,
 }
 
 impl Cells {
+    /// The resource packs have changed: the textures are read again.
+    fn forget(&mut self) {
+        self.worn.clear();
+        self.uploads.clear();
+    }
+
     /// The cell with `texture`, loaded if it is new. `None` when every cell is in use this frame.
     fn cell(
         &mut self,
@@ -76,8 +82,10 @@ impl Cells {
                 };
                 self.worn[index].0 = texture.to_string();
                 let path = format!("assets/minecraft/textures/{texture}.png");
-                match read(&path).and_then(|bytes| decode_png(&bytes).ok()) {
-                    Some(image) => self.uploads.push((lid_start() + index as u16, image)),
+                match picture::load_fine(&path, [TEXTURE as u32; 2], read) {
+                    Some((image, fine)) => {
+                        self.uploads.push((lid_start() + index as u16, image, fine));
+                    }
                     None => log::warn!("lid texture {path} not readable"),
                 }
                 index
@@ -104,7 +112,12 @@ impl Lids {
         self.cells = Cells::default();
     }
 
-    pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
+    /// The resource packs have changed: the textures are read again.
+    pub fn forget_pictures(&mut self) {
+        self.cells.forget();
+    }
+
+    pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, picture::Upload> {
         self.cells.uploads.drain(..)
     }
 
@@ -233,6 +246,7 @@ impl Lids {
             self.quads.clear();
             self.quads
                 .extend(self.shape.iter().map(|q| mob_quad(q, corner)));
+            mesh.set_near(corner.length_squared() as u32);
             let sky = world.sky_light(at[0], at[1], at[2]).unwrap_or(15);
             let block = world.block_light(at[0], at[1], at[2]).unwrap_or(0);
             mesh.push_in_cell(&self.quads, slot, [TEXTURE as u32; 2], [sky, block]);
