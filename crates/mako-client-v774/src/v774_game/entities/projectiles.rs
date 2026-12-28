@@ -188,6 +188,8 @@ fn arrow_cell(name: &str, entity: &Entity) -> u16 {
 struct Flight {
     uuid: u128,
     projectile: Projectile,
+    /// How often the server had named its place.
+    places: u32,
     ticks: u32,
     /// Ticks the arrow has sat in the ground (0 on the first), which a stuck arrow's trail runs on.
     stuck_ticks: u32,
@@ -249,6 +251,7 @@ impl Projectiles {
                 Flight {
                     uuid: entity.uuid,
                     projectile,
+                    places: entity.places,
                     ticks: 0,
                     stuck_ticks: 0,
                 },
@@ -281,6 +284,9 @@ impl Projectiles {
                 };
                 flight.ticks = flight.ticks.saturating_add(1);
                 flight.projectile.sync(server_state(entity));
+                if std::mem::replace(&mut flight.places, entity.places) != entity.places {
+                    flight.projectile.turn(entity.yaw, entity.pitch);
+                }
                 let owner = entity.data;
                 let owner_eye = if owner == local.0 {
                     Some(local.1)

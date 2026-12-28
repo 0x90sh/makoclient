@@ -49,7 +49,8 @@ const SET: &str = "1.21.11-projectiles";
 const PLANT_SET: &str = "1.21.11-projectiles-plants";
 const PLANTS: &[&str] = &["throw_kelp", "throw_wet", "under_kelp", "under_water"];
 
-/// An arrow and a snowball in free fall that the server teleports three times.
+/// An arrow and a snowball in free fall that the server teleports three times, and two summoned
+/// arrows whose turn has nothing to do with their flight.
 const SYNC_SET: &str = "1.21.11-projectile-sync";
 const VERBOSE: bool = false;
 /// A flight between server corrections: the numbers are the client's own f64 values and the same
@@ -63,6 +64,9 @@ const RETURN: f64 = 2e-3;
 const SYNC: f64 = 2e-3;
 /// The same when the projectile has just stuck in a block.
 const STUCK_SYNC: f64 = 6e-2;
+/// The most an arrow may be turned away from the real one, in degrees. Most are within 0.0001;
+/// `arrow_full_up30` drifts by 0.0024 in 37 ticks.
+const TURN: f32 = 5e-3;
 /// Ticks after a hit during which the server moves the projectile by more.
 const AFTER_HIT: usize = 3;
 
@@ -609,6 +613,99 @@ fn an_arrow_takes_the_servers_position_and_then_steps() -> Result {
 #[test]
 fn a_snowball_takes_the_servers_position_and_then_steps() -> Result {
     assert_eq!(server_moves("snowball_sync")?, [15, 25, 36, 46]);
+    Ok(())
+}
+
+/// The most degrees an arrow or a trident is turned away from the real one, and in how many ticks,
+/// until it hits something that lives (the server throws it back then).
+fn turns(name: &str) -> Result<(f32, usize)> {
+    let arena = Arena::load(name)?;
+    let mut store = EntityStore::default();
+    let mut flown: BTreeMap<i32, (Projectile, u32)> = BTreeMap::new();
+    let mut scratch = Vec::new();
+    let (mut worst, mut compared) = (0.0f32, 0);
+    for (index, tick) in trace(name)?.iter().enumerate() {
+        for packet in tick["packets"].as_array().into_iter().flatten() {
+            let (Some(kind), Some(wire)) = (packet["type"].as_str(), packet["wire"].as_str())
+            else {
+                continue;
+            };
+            let body = hex_bytes(wire)?;
+            let mut r = body.as_slice();
+            match (kind, packet["class"].as_str().unwrap_or("")) {
+                ("recv_add_entity", _) => store.spawn(&SpawnEntity::decode_body(&mut r)?),
+                ("recv_move_entity", "Pos") => {
+                    store.move_rel(&MoveEntityPos::decode_body(&mut r)?);
+                }
+                ("recv_move_entity", "PosRot") => {
+                    store.move_rel_rot(&MoveEntityPosRot::decode_body(&mut r)?);
+                }
+                ("recv_entity_position_sync", _) => {
+                    store.sync_position(&SyncEntityPosition::decode_body(&mut r)?);
+                }
+                ("recv_set_entity_motion", _) => {
+                    store.set_velocity(&SetEntityMotion::decode_body(&mut r)?);
+                }
+                _ => {}
+            }
+        }
+        for real in tick["projectiles"].as_array().into_iter().flatten() {
+            let kind = real["type"].as_str().and_then(ProjectileKind::of_entity);
+            let kind = kind.ok_or("type")?;
+            if kind.is_item() {
+                continue;
+            }
+            let id = real["id"].as_i64().ok_or("id")? as i32;
+            let entity = store.get(id).ok_or("no spawn packet")?;
+            let now = seen(real)?;
+            let server = ServerState {
+                position: entity.position,
+                velocity: entity.velocity,
+                ..state(now)
+            };
+            let (p, places) = flown.entry(id).or_insert_with(|| {
+                let p = Projectile::new(kind, server, entity.yaw, entity.pitch);
+                (p, entity.places)
+            });
+            p.sync(ServerState {
+                in_ground: false,
+                ..server
+            });
+            if std::mem::replace(places, entity.places) != entity.places {
+                p.turn(entity.yaw, entity.pitch);
+            }
+            p.tick(&arena, None, &mut scratch);
+            let ours = p.sample(1.0);
+            let wrap = |degrees: f32| (degrees + 540.0).rem_euclid(360.0) - 180.0;
+            let off = wrap(ours.yaw - f32_bits(&real["yaw"])?)
+                .abs()
+                .max(wrap(ours.pitch - f32_bits(&real["pitch"])?).abs());
+            if VERBOSE || off > TURN {
+                println!("{name} {id} tick {index}: {off} degrees off");
+            }
+            worst = worst.max(off);
+            compared += 1;
+        }
+    }
+    Ok((worst, compared))
+}
+
+#[test]
+fn arrows_and_tridents_turn_into_their_flight() -> Result {
+    for (name, least) in [
+        ("arrow_turn_sync", 100),
+        ("arrow_sync", 40),
+        ("arrow_full_flat", 5),
+        ("arrow_full_up30", 30),
+        ("arrow_mid_down10", 4),
+        ("arrow_weak_up20", 14),
+        ("trident_plain_wall", 8),
+    ] {
+        let (worst, ticks) = turns(name)?;
+        println!("{name}: {ticks} ticks, at most {worst} degrees off");
+        assert!(worst < TURN, "{name}: {worst} degrees off");
+        assert!(ticks >= least, "{name}: only {ticks} ticks");
+    }
     Ok(())
 }
 
