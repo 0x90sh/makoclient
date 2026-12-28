@@ -3002,13 +3002,13 @@ static RAVAGER_PARTS: [MobPart; 10] = [
     part("neck", &RAVAGER_NECK, [0.0, -7.0, 5.5]),
     part("head", &RAVAGER_HEAD, [0.0, 16.0, -17.0]).of(1).look(),
     part("right_horn", &RAVAGER_HORN_R, [-10.0, -14.0, -8.0])
-        .rot(1.099_557_4, 0.0, 0.0)
+        .rot(1.0996, 0.0, 0.0)
         .of(2),
     part("left_horn", &RAVAGER_HORN_L, [8.0, -14.0, -8.0])
-        .rot(1.099_557_4, 0.0, 0.0)
+        .rot(1.0996, 0.0, 0.0)
         .of(2),
     part("mouth", &RAVAGER_MOUTH, [0.0, -2.0, 2.0])
-        .rot(0.031_416, 0.0, 0.0)
+        .rot(0.0314, 0.0, 0.0)
         .of(2),
     part("right_hind_leg", &RAVAGER_LEG_R, [-8.0, -13.0, 18.0]).limb(0.0, 0.4),
     part("left_hind_leg", &RAVAGER_LEG_L, [8.0, -13.0, 18.0]).limb(PI, 0.4),
