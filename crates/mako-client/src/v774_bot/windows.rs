@@ -352,7 +352,7 @@ impl Windows {
     fn press(&mut self, inventory: &mut InventoryState, hands: &Hands<'_>) -> Vec<ContainerPacket> {
         let button = hands.button as i8;
         if hands.button > 1 {
-            let input = bound(Bind::Mouse(hands.button.into()), hands);
+            let input = bound(Bind::Mouse(hands.button), hands);
             let slot = self.slot(inventory);
             let creative = hands.player.creative;
             let click =
@@ -386,7 +386,7 @@ impl Windows {
     ) -> Vec<ContainerPacket> {
         let button = hands.button as i8;
         if hands.button > 1 {
-            let input = bound(Bind::Mouse(hands.button.into()), hands);
+            let input = bound(Bind::Mouse(hands.button), hands);
             let slot = self.slot(inventory);
             return clicks(
                 self.screen
@@ -460,8 +460,8 @@ fn clicks(clicks: impl IntoIterator<Item = ContainerClick>) -> Vec<ContainerPack
 #[cfg(test)]
 mod tests {
     use mako_client_v774::v774_containers::ContainerPacket::{Click, Close};
-    use mako_protocol::nbt::Nbt;
     use mako_protocol::v774::entities::clientbound::OpenScreen;
+    use mako_protocol::v774::nbt::Nbt;
     use mako_protocol::v774::slot::clientbound::{ContainerSetContent, ContainerSetSlot};
     use mako_world_v774::Dimension;
 
@@ -671,16 +671,13 @@ mod tests {
             ]
         );
         assert!(!game.windows.is_open());
-        game.play("1 inventory\n1 click=37\n1 down=9 over=10 up=11 button=1\n1 inventory")
+        game.play("1 inventory\n1 click=37\n1 down=9 over=10 up=11 button=1")
             .unwrap();
         let slots = &game.world.inventory.player_slots;
         assert!((9..12).all(|slot| slots[slot] == stack("cobblestone", 1)));
-        assert!(
-            game.windows
-                .said
-                .iter()
-                .any(|line| line == "window opened: own inventory")
-        );
+        assert_eq!(game.windows.said[0], "window opened: kind 2");
+        assert!(game.windows.is_open());
+        game.play("1 inventory").unwrap();
         assert!(!game.windows.is_open());
     }
 
