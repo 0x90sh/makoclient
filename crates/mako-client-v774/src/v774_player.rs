@@ -44,6 +44,7 @@ use mako_protocol::v774::play::serverbound::{
 use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::first_person::{Bobbing, HandUse};
+use mako_world_v774::hanging::Hanging;
 use mako_world_v774::{
     AttributeInstance, BlockRegistry, Entity, ItemRegistry, Motions, RegistryLookups, ReportNames,
     Team, Tool, World, motion_rules_for, placed_block_name, player_inventory_slot_to_menu_index,
@@ -3437,7 +3438,14 @@ impl LocalPlayer {
             if left_out {
                 return None;
             }
-            let target = PickTarget::from_entity(name, entity, place, scale)?;
+            let target = match Hanging::of(name, &world.registries, entity) {
+                Some(Hanging { min, max, .. }) => PickTarget {
+                    id: entity.id,
+                    bounds: Aabb::new(min[0], min[1], min[2], max[0], max[1], max[2]),
+                    order: Default::default(),
+                },
+                None => PickTarget::from_entity(name, entity, place, scale)?,
+            };
             let order = self.others.get(entity.id).map(|motion| motion.order());
             Some(PickTarget {
                 order: order.unwrap_or_default(),
@@ -7599,6 +7607,37 @@ mod tests {
                 assert_eq!(local.targets_in_reach(&world).count(), 1, "{kind} {axis}");
             }
         }
+    }
+
+    /// A painting of four blocks can be hit at its edge, as far from the block it hangs in as F3+B
+    /// shows it.
+    #[test]
+    fn a_large_painting_is_a_target_all_over() {
+        use mako_protocol::v774::slot::{PaintingVariantData, RegistryHolder};
+        let mut world = world_with("minecraft:painting", [0.0, 64.0, 0.0], 3);
+        let mut local = LocalPlayer::new();
+        local.player.attributes.entity_interaction_range = 5.0;
+        local.player.position = [2.25, 64.0, 2.0];
+        local.player.yaw = 180.0;
+        let width = |world: &World, local: &LocalPlayer| {
+            let targets: Vec<_> = local.targets_in_reach(world).collect();
+            assert_eq!(targets.len(), 1);
+            targets[0].bounds.max_x - targets[0].bounds.min_x
+        };
+        assert_eq!(width(&world, &local), 1.0);
+        let picture = PaintingVariantData {
+            width: 4,
+            height: 4,
+            asset_id: "minecraft:pointer".into(),
+            title: None,
+            author: None,
+        };
+        let variant = RegistryHolder::Direct(Box::new(picture));
+        let painting = world.entities.get_mut(10).unwrap();
+        painting
+            .metadata
+            .insert(9, EntityDataValue::PaintingVariant(Box::new(variant)));
+        assert_eq!(width(&world, &local), 4.0);
     }
 
     #[test]
