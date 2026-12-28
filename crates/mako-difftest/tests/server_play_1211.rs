@@ -146,8 +146,8 @@ fn serve(pack: Vec<u8>) -> String {
             let Ok(mut stream) = stream else { return };
             let mut request = [0u8; 2048];
             let read = stream.read(&mut request).unwrap_or(0);
-            // As `broken_pack` of `tools/pack-fixture-server.py`: no archive, and one without a
-            // `pack.mcmeta`.
+            // Like `broken_pack` of `tools/pack-fixture-server.py`: no archive, and one without a
+            // `pack.mcmeta` (the recorded one holds a text file, this one nothing).
             let pack = if request[..read].starts_with(b"GET /broken/text.zip") {
                 b"This is not an archive.\n"
             } else if request[..read].starts_with(b"GET /broken/empty.zip") {
