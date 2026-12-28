@@ -673,8 +673,8 @@ mod tests {
     #[test]
     fn a_new_kind_with_a_large_picture_takes_no_other_its_body() {
         // Three rows of eight large ones, and two rows of 32 small ones in what is left below them.
-        let fine = (0..24).map(|n| (format!("fine {n}"), 256));
-        let plain = (0..64).map(|n| (format!("plain {n}"), 64));
+        let fine = (0..24).map(|n| (format!("assets/fine {n}"), 256));
+        let plain = (0..64).map(|n| (format!("assets/plain {n}"), 64));
         let far: Vec<(String, u32)> = fine.chain(plain).collect();
         let mut textures = Textures::default();
         for frame in 0..100 {
@@ -687,19 +687,19 @@ mod tests {
                     let size = textures.get(path).map(|place| place.size);
                     assert_eq!(size, Some([*side; 2]), "{path}");
                 }
-                textures.want("near", [64, 64], 1);
+                textures.want("assets/near", [64, 64], 1);
             }
             textures.load(&mut |path| {
                 let kind = path.split(' ').next();
                 let side = match kind {
-                    Some("near") => 1024,
-                    Some("fine") => 256,
+                    Some("assets/near") => 1024,
+                    Some("assets/fine") => 256,
                     _ => 64,
                 };
                 Some(png(side))
             });
         }
-        assert!(textures.get("near").is_some());
+        assert!(textures.get("assets/near").is_some());
         for (path, _) in &far {
             assert!(textures.get(path).is_some(), "{path}");
         }
@@ -712,17 +712,17 @@ mod tests {
         for frame in 0..4 {
             if frame == 1 {
                 // It has to be read again.
-                textures.pool.remove("cow");
+                textures.pool.remove("assets/cow");
                 side = 512;
             }
             textures.begin();
-            textures.want("cow", [64, 64], 0);
+            textures.want("assets/cow", [64, 64], 0);
             textures.load(&mut |_| Some(png(side)));
             for (_, image) in textures.drain_uploads() {
                 assert_eq!(image.width, if frame == 0 { 64 } else { 256 });
             }
         }
-        assert_eq!(textures.get("cow").unwrap().size, [256, 256]);
+        assert_eq!(textures.get("assets/cow").unwrap().size, [256, 256]);
     }
 
     /// One frame of `mobs` and of `pictures`, each with its size in the game and its rank.
