@@ -1,0 +1,7 @@
+{
+ "pack": {
+  "description": "Things only a server's data pack has",
+  "min_format": 94,
+  "max_format": 94
+ }
+}

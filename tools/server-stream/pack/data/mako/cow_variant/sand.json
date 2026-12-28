@@ -1,0 +1,5 @@
+{
+ "asset_id": "minecraft:entity/cow/warm_cow",
+ "model": "warm",
+ "spawn_conditions": []
+}
