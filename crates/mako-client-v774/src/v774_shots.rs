@@ -313,8 +313,9 @@ pub struct FrameContext<'a> {
     pub blocks: &'a BlockRegistry,
     /// The world as loaded so far.
     pub world: &'a World,
-    /// The width of the interface in GUI pixels, as the last frame had it.
+    /// The size of the interface in whole GUI pixels, as the last frame had it.
     pub gui_width: f32,
+    pub gui_height: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -587,6 +588,8 @@ struct Timed {
     blocks: Vec<([i32; 3], String)>,
     /// Block events the server sends at this tick (`server_block_event`: position, event, parameter).
     block_events: Vec<([i32; 3], String, u8, u8)>,
+    /// What the server puts into slots of the open window (`send` of kind `slot`).
+    window_slots: Vec<(i16, String, i32)>,
     /// Server screens the oracle's real server opens: `harness_dialog`, `harness_sign`,
     /// `harness_advancement` and `harness_open_book` events.
     screens: Vec<ScreenEvent>,
@@ -1342,6 +1345,18 @@ impl Shots {
                     )])
                 })
                 .unwrap_or_default();
+            let send = &event["send"];
+            let window_slots: Vec<(i16, String, i32)> = send["items"]
+                .as_array()
+                .filter(|_| send["kind"] == "slot" && send["container"] == true)
+                .into_iter()
+                .flatten()
+                .filter_map(|item| {
+                    let slot = i16::try_from(item["slot"].as_i64()?).ok()?;
+                    let count = item["count"].as_i64().unwrap_or(1) as i32;
+                    Some((slot, item["item"].as_str()?.to_string(), count))
+                })
+                .collect();
             let block_events: Vec<([i32; 3], String, u8, u8)> = event["server_block_event"]
                 .as_object()
                 .and_then(|b| {
@@ -1644,6 +1659,7 @@ impl Shots {
                 || key.is_some()
                 || !presses.is_empty()
                 || !inputs.is_empty()
+                || !window_slots.is_empty()
                 || scroll.is_some()
                 || close
                 || close_screens
@@ -1677,6 +1693,7 @@ impl Shots {
                     commands,
                     blocks,
                     block_events,
+                    window_slots,
                     screens,
                 });
             }
@@ -2308,6 +2325,20 @@ impl Shots {
                     .events
                     .extend(Self::block_action(ctx.blocks, at, &block, kind, param));
             }
+            for (slot, item, count) in
+                std::mem::take(&mut self.events[self.next_event].window_slots)
+            {
+                if let Some(item) = Self::item_slot(items, &item, count) {
+                    frame.events.push(PlayEvent::ContainerSetSlot(Box::new(
+                        slot_cb::ContainerSetSlot {
+                            container_id: self.window_id,
+                            state_id: 2,
+                            slot,
+                            item,
+                        },
+                    )));
+                }
+            }
             self.next_event += 1;
             let screen = self.events[self.next_event - 1].screen.take();
             if let Some(menu) = self.events[self.next_event - 1].menu.take() {
@@ -2321,6 +2352,13 @@ impl Shots {
             frame.screenshot_message = self.events[self.next_event - 1].screenshot_message.take();
             let centered = self.events[self.next_event - 1].centered;
             let middle = ctx.gui_width / 2.0;
+            // Where a centred panel starts: the corner is on a whole GUI pixel.
+            let corner = |width: f32, height: f32| {
+                let start = |all: f32, own: f32| ((all - own) / 2.0).floor();
+                (start(ctx.gui_width, width), start(ctx.gui_height, height))
+            };
+            let window = corner(176.0, 166.0);
+            let creative_panel = corner(195.0, 136.0);
             frame.close_inventory |= self.events[self.next_event - 1].close;
             frame.close_screens |= self.events[self.next_event - 1].close_screens;
             // An open book pushes a 176x166 window 77 to the right.
@@ -2335,37 +2373,35 @@ impl Shots {
                 frame.click_right = self.events[self.next_event - 1].click_right;
                 frame.click_shift = self.events[self.next_event - 1].click_shift;
                 if self.window_opened {
-                    // A 176x166 window, centred in the 427x240 GUI with integer halves.
                     self.clicks_made += 1;
                     frame.container_clicks.push((
-                        125.0 + shift + click.0,
-                        37.0 + click.1,
+                        window.0 + shift + click.0,
+                        window.1 + click.1,
                         self.events[self.next_event - 1].click_right,
                     ));
                 } else if centered {
                     frame.clicks.push((middle + click.0, click.1));
                 } else if self.recipes || !self.creative {
                     // The oracle's x and y are relative to the panel's corner; only the creative
-                    // panel (195x136 in the 427x240 GUI) is clicked this way.
+                    // panel is clicked this way.
                     frame.panel_clicks.push(click);
                 } else {
-                    frame.clicks.push((click.0 + 116.0, click.1 + 52.0));
+                    let (left, top) = creative_panel;
+                    frame.clicks.push((left + click.0, top + click.1));
                 }
             }
             if centered && let Some(drag) = self.events[self.next_event - 1].drag {
                 frame.drags.push(drag.map(|(x, y)| (middle + x, y)));
             }
             if let Some((x, y)) = self.events[self.next_event - 1].hover {
-                // The 176x166 panel is centred in the 427x240 GUI with integer halves, the
-                // creative panel is 195x136.
                 let at = if centered {
                     (middle + x, y)
                 } else if self.creative && !self.window_opened {
-                    (116.0 + x, 52.0 + y)
+                    (creative_panel.0 + x, creative_panel.1 + y)
                 } else if self.window_opened {
-                    (125.0 + shift + x, 37.0 + y)
+                    (window.0 + shift + x, window.1 + y)
                 } else {
-                    (125.0 + x, 37.0 + y)
+                    (window.0 + x, window.1 + y)
                 };
                 self.cursor = Some(at);
                 frame.cursor = Some(at);

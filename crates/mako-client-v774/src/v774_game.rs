@@ -9775,14 +9775,15 @@ impl Game {
     /// The oracle screenshot harness: applies the scenario's packets and asks for the frames.
     #[cfg(feature = "dev")]
     fn drive_shots(&mut self, event_loop: &ActiveEventLoop, now: Instant) {
-        let gui_width = self.gui_geometry().0.0.ceil();
+        let (gui_width, gui_height) = self.gui_geometry().0;
         let Some(shots) = &mut self.shots else {
             return;
         };
         let mut frame = shots.frame(
             now,
             &crate::v774_shots::FrameContext {
-                gui_width,
+                gui_width: gui_width.ceil(),
+                gui_height: gui_height.ceil(),
                 entity_id: self.local.entity_id(),
                 items: &self.assets.items,
                 blocks: &self.assets.registry,
