@@ -6,7 +6,7 @@ use mako_assets::{
     glyph_advance, glyph_for, glyph_widths,
 };
 pub use mako_assets::{Glyph, sheet_code};
-use mako_render::{Color, Ui, Weight};
+use mako_render::{Color, McFont, Ui, Weight};
 
 use mako_assets::UnicodeFont;
 
@@ -34,6 +34,7 @@ pub struct BitmapFont {
     galactic: [u8; 256],
     loaded: bool,
     unicode: Option<Arc<UnicodeFont>>,
+    wide: Option<Arc<McFont>>,
     generation: u64,
 }
 
@@ -107,6 +108,7 @@ impl BitmapFont {
                 galactic: widths,
                 loaded: false,
                 unicode: None,
+                wide: None,
                 generation,
             };
         }
@@ -115,6 +117,7 @@ impl BitmapFont {
             galactic: Self::sheet_widths(rgba, GUI_GALACTIC),
             loaded: true,
             unicode: None,
+            wide: None,
             generation,
         }
     }
@@ -164,6 +167,24 @@ impl BitmapFont {
         self.unicode = unicode.map(Arc::new);
         self.generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
         self
+    }
+
+    /// Draws what is not plain ASCII with `wide`, the 1.21.x font.
+    pub fn with_wide(mut self, wide: Arc<McFont>) -> Self {
+        self.wide = Some(wide);
+        self
+    }
+
+    /// The font, advance and bold offset of `c` when the wide font draws it.
+    fn wide_choice(&self, c: char) -> Option<(&Arc<McFont>, f32, f32)> {
+        let wide = self.wide.as_ref()?;
+        if self.loaded && matches!(c, ' '..='~') {
+            return None;
+        }
+        let measured = wide
+            .measure(c)
+            .or_else(|| (!self.loaded).then(|| (McFont::missing().advance, 1.0)));
+        measured.map(|(advance, bold)| (wide, advance, bold))
     }
 
     pub fn generation(&self) -> u64 {
@@ -253,11 +274,14 @@ impl BitmapFont {
     }
 
     pub fn char_advance(&self, c: char) -> f32 {
-        self.styled_advance(self.glyph(c), false)
+        self.char_advance_styled(c, false)
     }
 
     pub fn char_advance_styled(&self, c: char, bold: bool) -> f32 {
-        self.styled_advance(self.glyph(c), bold)
+        match self.wide_choice(c) {
+            Some((_, advance, offset)) => advance + if bold { offset } else { 0.0 },
+            None => self.styled_advance(self.glyph(c), bold),
+        }
     }
 
     fn draw_page_glyph(
@@ -307,13 +331,22 @@ impl BitmapFont {
         format: Format,
         shadow_pass: bool,
     ) -> f32 {
-        if !self.loaded {
+        if !self.loaded && self.wide.is_none() {
             let size = FALLBACK_SIZE * scale;
             let top = y + CAPS_MIDDLE * scale - ui.cap_middle(0.0, size, Weight::Regular);
             return ui.text(x, top, text, size, Weight::Regular, color);
         }
         let mut pen = x;
         for c in text.chars() {
+            if let Some((wide, advance, offset)) = self.wide_choice(c) {
+                let passes = if format.bold { 2 } else { 1 };
+                for pass in 0..passes {
+                    let at = pen + pass as f32 * offset * scale;
+                    ui.wide_glyph(wide, c, (at, y), scale, format.italic, color);
+                }
+                pen += (advance + if format.bold { offset } else { 0.0 }) * scale;
+                continue;
+            }
             let glyph = match self.glyph(c) {
                 Glyph::Sheet(code) if format.obfuscated => Glyph::Sheet(self.scrambled(code)),
                 glyph => glyph,
@@ -363,7 +396,7 @@ impl BitmapFont {
     }
 
     pub fn rendered_width(&self, ui: &mut Ui, text: &str) -> f32 {
-        if self.loaded {
+        if self.loaded || self.wide.is_some() {
             self.width(text)
         } else {
             ui.text_width(text, FALLBACK_SIZE, Weight::Regular)
@@ -426,6 +459,7 @@ impl BitmapFont {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
     use mako_assets::{GLYPH_COUNT, GlyphSizes, Image};
@@ -585,6 +619,24 @@ mod tests {
             .with_unicode(Some(unicode_font(&[(0x0041, 0x0f)])));
         assert_eq!(font.glyph('😀'), Glyph::Empty);
         assert_eq!(font.width("i😀i"), font.width("ii"));
+    }
+
+    #[test]
+    fn the_wide_font_draws_what_is_not_plain_ascii() {
+        let json = r#"{"providers":[{"type":"space","advances":{"i":9,"Á":9,"😀":9}}]}"#;
+        let mut read = |_: &str| Some(json.as_bytes().to_vec());
+        let wide = Arc::new(McFont::load(&mut read).unwrap());
+        let classic = BitmapFont::from_atlas(&atlas_with_glyph(b'i', 1))
+            .with_unicode(Some(unicode_font(&[])));
+        let font = classic.clone().with_wide(Arc::clone(&wide));
+        assert_eq!(font.char_advance('i'), classic.char_advance('i'));
+        assert_eq!(font.char_advance('Á'), 9.0);
+        assert_eq!(font.char_advance('😀'), 9.0);
+        assert_eq!(font.char_advance_styled('😀', true), 10.0);
+        assert_eq!(font.char_advance('Ж'), classic.char_advance('Ж'));
+        assert_eq!(classic.char_advance('😀'), 0.0);
+        let without_sheet = BitmapFont::from_atlas(&[]).with_wide(wide);
+        assert_eq!(without_sheet.char_advance('i'), 9.0);
     }
 
     #[test]

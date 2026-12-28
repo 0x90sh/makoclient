@@ -490,7 +490,8 @@ impl Hex {
         }
     }
 
-    fn glyph(&self, c: char) -> Option<GlyphInfo> {
+    /// Bytes of one row, the row data and the first and last column drawn.
+    fn columns(&self, c: char) -> Option<(usize, &[u8], usize, usize)> {
         let cp = c as u32;
         let at = self
             .index
@@ -503,13 +504,11 @@ impl Hex {
         }
         let bits = &self.bits[start..start + columns * HEX_ROWS];
         let width = columns * 8;
-        let inked =
-            |row: usize, col: usize| bits[row * columns + col / 8] & (0x80 >> (col % 8)) != 0;
         let mut left = width;
         let mut right = 0;
         for row in 0..HEX_ROWS {
             for col in 0..width {
-                if inked(row, col) {
+                if inked(bits, columns, row, col) {
                     left = left.min(col);
                     right = right.max(col);
                 }
@@ -527,17 +526,22 @@ impl Hex {
             left = (o.left as usize).min(width - 1);
             right = (o.right as usize).clamp(left, width - 1);
         }
+        Some((columns, bits, left, right))
+    }
+
+    fn glyph(&self, c: char) -> Option<GlyphInfo> {
+        let (stride, bits, left, right) = self.columns(c)?;
         let columns = right - left + 1;
         let mut alpha = vec![0u8; columns * HEX_ROWS];
         for row in 0..HEX_ROWS {
             for col in 0..columns {
-                if inked(row, left + col) {
+                if inked(bits, stride, row, left + col) {
                     alpha[row * columns + col] = 255;
                 }
             }
         }
         Some(GlyphInfo {
-            advance: (columns as f32 * HEX_SCALE).floor() + 1.0,
+            advance: hex_advance(columns),
             ink: Some(Ink {
                 width: columns as f32 * HEX_SCALE,
                 height: HEX_ROWS as f32 * HEX_SCALE,
@@ -550,6 +554,14 @@ impl Hex {
             }),
         })
     }
+}
+
+fn inked(bits: &[u8], stride: usize, row: usize, col: usize) -> bool {
+    bits[row * stride + col / 8] & (0x80 >> (col % 8)) != 0
+}
+
+fn hex_advance(columns: usize) -> f32 {
+    (columns as f32 * HEX_SCALE).floor() + 1.0
 }
 
 enum Layer {
@@ -752,6 +764,19 @@ impl McFont {
             }
         }
         None
+    }
+
+    /// The advance of `c` and how much wider it is when bold, without building its picture.
+    pub fn measure(&self, c: char) -> Option<(f32, f32)> {
+        self.layers.iter().find_map(|layer| match layer {
+            Layer::Map(map) => map.get(&c).map(|source| match *source {
+                Source::Space(advance) => (advance, 1.0),
+                Source::Cell(cell) => (bitmap_advance(cell.width, cell.scale), 1.0),
+            }),
+            Layer::Hex(hex) => hex
+                .columns(c)
+                .map(|(_, _, left, right)| (hex_advance(right - left + 1), HEX_SCALE)),
+        })
     }
 
     fn resolve(&self, source: Source) -> GlyphInfo {
@@ -1057,6 +1082,9 @@ mod tests {
         let x = font.glyph('x').unwrap();
         assert_eq!(x.ink.unwrap().bitmap.w, 4);
         assert_eq!(x.advance, 3.0);
+        assert_eq!(font.measure('x'), Some((3.0, 0.5)));
+        assert_eq!(font.measure('a'), Some((3.0, 1.0)));
+        assert_eq!(font.measure('\u{4e2d}'), None);
         // An empty hex glyph keeps its whole width.
         assert!(font.glyph('A').unwrap().advance > 1.0);
         assert_eq!(font.glyph('a').unwrap().advance, 3.0);
