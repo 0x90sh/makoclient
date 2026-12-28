@@ -14,7 +14,10 @@ type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 fn ours(block: &str, properties: &HashMap<&str, &str>, item: Option<&str>) -> String {
     let property = |key: &str| properties.get(key).copied();
-    if click_on(block, property, item) != Some(Click::Swing) {
+    let click = click_on(block, property, item);
+    // The probe's blocks had free ground beside them, so a fire always found its place.
+    let lights = click.is_none() && item == Some("flint_and_steel");
+    if click != Some(Click::Swing) && !lights {
         return String::new();
     }
     let reacts = click_on(block, property, Some("stick")).is_some();

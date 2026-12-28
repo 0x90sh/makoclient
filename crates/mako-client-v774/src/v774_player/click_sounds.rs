@@ -1,6 +1,6 @@
 //! Queues what the own player's clicks sound like, see `v774_click_sounds`.
 
-use mako_physics_v774::raycast_source;
+use mako_physics_v774::{Direction, is_sturdy, raycast_source};
 
 use super::*;
 use crate::v774_click_sounds::{self, ClickSound, ItemSounds, Place};
@@ -77,6 +77,36 @@ impl LocalPlayer {
             manner: sound.manner,
             at,
         });
+    }
+
+    /// Flint and steel lights a fire beside the block at `hit`, if that block has no answer of its
+    /// own and the ground there carries a fire.
+    pub(super) fn sound_of_lighting(
+        &mut self,
+        world: &impl CollisionWorld,
+        hit: &BlockHit,
+        offhand: bool,
+        bypass_actions: bool,
+    ) {
+        let Some(view) = world.dig_world() else {
+            return;
+        };
+        let item = self.heard_item(&view.world.registries, offhand);
+        if item.is_none_or(|(name, _)| name != "minecraft:flint_and_steel") {
+            return;
+        }
+        let answers = !bypass_actions
+            && self
+                .block_now(&view, hit.pos)
+                .is_none_or(|state| click(view.registry, state, Some("stick")).is_some());
+        let [x, y, z] = beside(hit);
+        let free = self.block_now(&view, [x, y, z]) == Some(mako_world_v774::AIR);
+        let carried = self
+            .block_now(&view, [x, y - 1, z])
+            .is_some_and(|ground| is_sturdy(view.registry, ground, Direction::Up));
+        if !answers && free && carried {
+            self.sound_on_block(world, hit, offhand, bypass_actions);
+        }
     }
 
     /// A mob took the click.
@@ -176,6 +206,7 @@ impl LocalPlayer {
             &mut self.raycast_scratch.borrow_mut(),
         );
         let sound = hit
+            .filter(|hit| self.may_use_on(world, self.hand(offhand), hit.pos))
             .and_then(|hit| self.block_now(&view, hit.pos))
             .and_then(|state| {
                 let block = view.registry.short_name(state)?;
