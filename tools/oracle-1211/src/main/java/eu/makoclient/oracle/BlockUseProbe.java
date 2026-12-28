@@ -27,7 +27,8 @@ import net.minecraft.world.phys.Vec3;
  * items. The call is the one MultiPlayerGameMode makes after it has sent Use Item On. A code is S
  * (the client swings), SS (the server swings), C (consumed, no swing), F (fail) or P (pass), then
  * t and the new state of the clicked cell if it changed, then n and the state that appeared in the
- * cell beside the face ("*" when it is the held item's own block).
+ * cell beside the face ("*" when it is the held item's own block). The same lines are written for
+ * the sounds the client starts by itself in that click ("*" is the placed block's own sound).
  */
 final class BlockUseProbe {
 	private static final BlockPos AT = new BlockPos(0, 4, 3);
@@ -65,16 +66,19 @@ final class BlockUseProbe {
 					: new ItemStack(BuiltInRegistries.ITEM.getValue(Identifier.parse("minecraft:" + name))));
 		}
 		BlockState before = mc.level.getBlockState(AT);
+		SoundTap.open(AT.getX(), AT.getY(), AT.getZ());
+		List<String> allSounds = new ArrayList<>();
+		List<String> stateSounds = new ArrayList<>();
 		List<String> all = new ArrayList<>();
 		for (Block block : BuiltInRegistries.BLOCK) {
 			BlockState state = block.defaultBlockState();
 			for (Direction face : new Direction[] {Direction.NORTH, Direction.UP}) {
-				all.add(line(mc, state, face, stacks));
+				line(mc, state, face, stacks, all, allSounds);
 			}
 		}
 		List<String> states = new ArrayList<>();
 		for (BlockState state : Block.BLOCK_STATE_REGISTRY) {
-			states.add(line(mc, state, Direction.NORTH, few));
+			line(mc, state, Direction.NORTH, few, states, stateSounds);
 		}
 		mc.level.setBlock(AT, before, 18);
 		player.setItemInHand(InteractionHand.MAIN_HAND, heldMain);
@@ -85,15 +89,64 @@ final class BlockUseProbe {
 		out.put("few", fewNames);
 		out.put("blocks", all);
 		out.put("states", states);
+		out.put("block_sounds", allSounds);
+		out.put("state_sounds", stateSounds);
+		out.put("item_sounds", itemSounds(mc, names, stacks));
+		out.put("sounds", SoundTap.close());
 		return out;
 	}
 
 	/** "state|face|the most common code|code index,index;code index": the items by their code. */
-	private static String line(Minecraft mc, BlockState state, Direction face, List<ItemStack> stacks) {
+	private static void line(Minecraft mc, BlockState state, Direction face, List<ItemStack> stacks, List<String> out,
+			List<String> sounds) {
 		Map<String, List<Integer>> codes = new LinkedHashMap<>();
+		Map<String, List<Integer>> heard = new LinkedHashMap<>();
 		for (int i = 0; i < stacks.size(); i++) {
-			codes.computeIfAbsent(click(mc, state, face, stacks.get(i)), k -> new ArrayList<>()).add(i);
+			ItemStack stack = stacks.get(i);
+			codes.computeIfAbsent(click(mc, state, face, stack), k -> new ArrayList<>()).add(i);
+			heard.computeIfAbsent(SoundTap.take(placeSound(stack)), k -> new ArrayList<>()).add(i);
 		}
+		out.add(join(state, face, codes));
+		if (heard.size() > 1 || !heard.containsKey("")) {
+			sounds.add(join(state, face, heard));
+		}
+	}
+
+	private static String placeSound(ItemStack stack) {
+		if (stack.getItem() instanceof net.minecraft.world.item.BlockItem item) {
+			String id = Capture.soundId(item.getBlock().defaultBlockState().getSoundType().getPlaceSound());
+			return id.startsWith("minecraft:") ? id.substring(10) : id;
+		}
+		return null;
+	}
+
+	/** What a right click into the air sounds like, for every item with a sound of its own. */
+	private static Map<String, String> itemSounds(Minecraft mc, List<String> names, List<ItemStack> stacks) {
+		LocalPlayer player = mc.player;
+		Map<String, String> out = new LinkedHashMap<>();
+		for (int i = 0; i < stacks.size(); i++) {
+			ItemStack stack = stacks.get(i).copy();
+			player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+			String code;
+			try {
+				stack.use(mc.level, player, InteractionHand.MAIN_HAND);
+				code = SoundTap.take(null);
+			} catch (RuntimeException e) {
+				SoundTap.take(null);
+				code = "E";
+			}
+			player.stopUsingItem();
+			if (mc.screen != null) {
+				mc.setScreen(null);
+			}
+			if (!code.isEmpty()) {
+				out.put(names.get(i), code);
+			}
+		}
+		return out;
+	}
+
+	private static String join(BlockState state, Direction face, Map<String, List<Integer>> codes) {
 		String common = "";
 		int most = -1;
 		for (Map.Entry<String, List<Integer>> code : codes.entrySet()) {
