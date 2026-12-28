@@ -3338,6 +3338,19 @@ impl ContainerScreen {
         }
     }
 
+    /// The upper left corner of the open window's panel at a GUI size.
+    pub fn corner(&self, size: (f32, f32)) -> Option<(f32, f32)> {
+        let (_, frame) = self.frame()?;
+        Some(origin(&frame, self.layout_size(size)))
+    }
+
+    /// The middle of a slot of the open window, from the panel's corner.
+    pub fn slot_middle(&self, menu: usize) -> Option<(f32, f32)> {
+        let (kind, frame) = self.frame()?;
+        let (x, y) = slot_pos(kind, &frame, menu)?;
+        Some((x + 8.0, y + 8.0))
+    }
+
     /// The pointer moved with a button held: adds the slot under it to a drag.
     pub fn drag_over(&mut self, inventory: &InventoryState, items: &ItemRegistry) {
         let slot = self.pointer_slot();
