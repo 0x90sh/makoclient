@@ -92,7 +92,7 @@ use crate::v774_effects::{self, Effects};
 use crate::v774_elder;
 use crate::v774_entity_events::{self, Body};
 use crate::v774_event_particles::{self, BoneMeal, EventBlock};
-use crate::v774_hand::{self, Blow, Hand, HandItem, HandScene, SWING_TICKS};
+use crate::v774_hand::{self, Blow, Hand, HandItem, HandScene};
 use crate::v774_hud::bundle_tooltip::{self, BundleView};
 use crate::v774_hud::{
     AttackIndicator, Backdrop, Hud, HudInput, IconSource, MENU_HOTBAR_END, MENU_HOTBAR_FIRST,
@@ -11787,7 +11787,7 @@ fn own_blow(world: &World, local: &LocalPlayer, off_hand: bool) -> Blow {
     let stab = stack
         .and_then(|stack| crate::v774_item_use::stab_ticks(world.item_name(stack.item_id), stack));
     Blow {
-        ticks: stab.unwrap_or(SWING_TICKS),
+        ticks: stab.unwrap_or_else(|| local.blow_ticks()),
         stabs: stab.is_some(),
     }
 }

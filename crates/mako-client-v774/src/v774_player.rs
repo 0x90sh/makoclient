@@ -51,6 +51,7 @@ use serde_json::Value;
 
 use crate::ride_ready::{WALK_STEPS, Waiting, camel_pose, horse_standing};
 use crate::v774_bob::{BobTick, ViewBob};
+use crate::v774_hand::SWING_TICKS;
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
 use crate::v774_item_attack::{self, HeldAttack};
 use crate::v774_item_use::{self, HeldTool, HeldUse};
@@ -527,6 +528,18 @@ struct DigEffects {
     haste: u8,
     conduit_power: u8,
     mining_fatigue: u8,
+}
+
+impl DigEffects {
+    /// Read off the hand in ten scenes with a sword (`1.21.11-shots-blow/h_*`, oracle run 52324386624).
+    fn blow_ticks(self) -> i32 {
+        let haste = i32::from(self.haste.max(self.conduit_power));
+        if haste > 0 {
+            (SWING_TICKS - haste).max(1)
+        } else {
+            SWING_TICKS + 2 * i32::from(self.mining_fatigue)
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -3026,6 +3039,11 @@ impl LocalPlayer {
         !short.ends_with("_sword")
             && !short.ends_with("_spear")
             && !matches!(short, "trident" | "mace" | "debug_stick")
+    }
+
+    /// How many ticks an own blow takes that is not a stab.
+    pub fn blow_ticks(&self) -> i32 {
+        self.dig_effects.blow_ticks()
     }
 
     fn dig_speed(&self, world: &impl CollisionWorld, hit: Option<&BlockHit>) -> f32 {
@@ -6167,6 +6185,30 @@ mod tests {
     #[test]
     fn scale_attribute_network_id_is_resolved_with_the_report_names() {
         assert_eq!(dig_data().scale_attribute, Some(25));
+    }
+
+    /// `1.21.11-shots-blow/h_*`, oracle run 52324386624; with haste V the hand did not move at all.
+    #[test]
+    fn blows_take_as_long_as_recorded_under_haste_and_fatigue() {
+        for (haste, conduit_power, mining_fatigue, ticks) in [
+            (0, 0, 0, 6),
+            (1, 0, 0, 5),
+            (2, 0, 0, 4),
+            (3, 0, 0, 3),
+            (5, 0, 0, 1),
+            (0, 0, 1, 8),
+            (0, 0, 3, 12),
+            (0, 1, 0, 5),
+            (2, 0, 1, 4),
+            (1, 3, 0, 3),
+        ] {
+            let effects = DigEffects {
+                haste,
+                conduit_power,
+                mining_fatigue,
+            };
+            assert_eq!(effects.blow_ticks(), ticks, "{effects:?}");
+        }
     }
 
     #[test]
