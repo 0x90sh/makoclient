@@ -1,0 +1,133 @@
+{
+ "name": "nautilus_flow",
+ "start": {
+  "x": 0.5,
+  "y": 5.0,
+  "z": 0.5,
+  "yaw": -90.0,
+  "pitch": 0.0
+ },
+ "all_packets": true,
+ "wire": true,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -12
+   ],
+   "to": [
+    36,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -2
+   ],
+   "to": [
+    14,
+    6,
+    -2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    2
+   ],
+   "to": [
+    14,
+    6,
+    2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -1
+   ],
+   "to": [
+    -6,
+    6,
+    1
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -1
+   ],
+   "to": [
+    -5,
+    4,
+    1
+   ],
+   "state": "minecraft:water[level=0]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "server_vehicle": {
+    "type": "mob",
+    "name": "minecraft:nautilus",
+    "x": 4.5,
+    "y": 4.0,
+    "z": 0.5,
+    "yaw": -90.0,
+    "saddled": true
+   }
+  },
+  {
+   "tick": 6,
+   "commands": [
+    "data modify entity @e[type=minecraft:nautilus,limit=1,sort=nearest] Owner set from entity @p UUID"
+   ]
+  },
+  {
+   "tick": 20,
+   "server_ride": true
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 20,
+   "keys": "W"
+  },
+  {
+   "ticks": 20,
+   "keys": "S"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 11,
+   "keys": "J"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ]
+}
