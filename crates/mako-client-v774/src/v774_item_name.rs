@@ -10,11 +10,12 @@
 
 use std::collections::HashMap;
 
-use mako_protocol::v774::slot::{DataComponent, Slot};
+use mako_protocol::v774::slot::{DataComponent, ProfileKind, Slot};
 use mako_world_v774::{ItemRegistry, RegistryLookups};
 use serde_json::Value;
 
 use crate::v774_chat::{FlatSpan, MARK_ITALIC, flatten_in, flatten_marked};
+use crate::v774_tooltip::DYES;
 
 type Lang = HashMap<String, String>;
 
@@ -190,6 +191,31 @@ fn base_potion(name: &str) -> &str {
         .unwrap_or(name)
 }
 
+/// The name a stack's own data gives its item: a coloured shield, a compass bound to a lodestone, the
+/// head of a player with a name and a book with a title.
+fn state_name(slot: &Slot, item: &str, lang: &Lang) -> Option<String> {
+    slot.added.iter().find_map(|component| match component {
+        DataComponent::BaseColor(dye) if item == "shield" => {
+            let dye = usize::try_from(*dye).ok().and_then(|dye| DYES.get(dye))?;
+            translated(lang, &format!("item.minecraft.shield.{dye}"))
+        }
+        DataComponent::LodestoneTracker(_) if item == "compass" => {
+            translated(lang, "item.minecraft.lodestone_compass")
+        }
+        DataComponent::Profile(profile) if item == "player_head" => {
+            let name = match &profile.profile {
+                ProfileKind::Partial { name, .. } => name.as_deref()?,
+                ProfileKind::Complete { name, .. } => name.as_str(),
+            };
+            translated(lang, "block.minecraft.player_head.named").map(|t| t.replace("%s", name))
+        }
+        DataComponent::WrittenBookContent(book) if !book.title.raw.is_empty() => {
+            Some(book.title.raw.clone())
+        }
+        _ => None,
+    })
+}
+
 /// The stack's name as coloured spans; empty for an empty slot.
 pub fn display_name(
     slot: &Slot,
@@ -221,6 +247,7 @@ pub fn display_name(
     let item = registry_name(slot, lookups, items).unwrap_or("");
     let path = item.trim_start_matches("minecraft:");
     let text = potion_name(slot, path, lookups, lang)
+        .or_else(|| state_name(slot, path, lang))
         .or_else(|| {
             defaults(slot, lookups, items)
                 .and_then(|map| map.get("minecraft:item_name"))
@@ -385,6 +412,59 @@ mod tests {
         let spans = display_name(&bare, &RegistryLookups::empty(), &items, &lang());
         assert_eq!(text(&spans), "Uncraftable Potion");
         assert_eq!(base_potion("strong_swiftness"), "swiftness");
+    }
+
+    /// Oracle run 52210191627.
+    #[test]
+    fn a_stack_can_name_itself_by_what_it_carries() {
+        use mako_protocol::v774::slot::{FilterableString, ResolvableProfile, WrittenBookContent};
+        let items = registry();
+        let words = [
+            ("item.minecraft.shield.red", "Red Shield"),
+            ("item.minecraft.lodestone_compass", "Lodestone Compass"),
+            ("block.minecraft.player_head.named", "%s's Head"),
+        ];
+        let words = words.map(|(key, text)| (key.to_string(), text.to_string()));
+        let words: Lang = words.into_iter().collect();
+        let name = |item: &str, component: DataComponent| {
+            let mut slot = stack(&items, "minecraft:stone");
+            slot.added = vec![component];
+            state_name(&slot, item, &words)
+        };
+        let red = || DataComponent::BaseColor(14);
+        assert_eq!(name("shield", red()).as_deref(), Some("Red Shield"));
+        assert_eq!(name("shield", DataComponent::BaseColor(99)), None);
+        assert_eq!(name("stone", red()), None);
+        let profile = |name: Option<&str>| {
+            DataComponent::Profile(Box::new(ResolvableProfile {
+                profile: ProfileKind::Partial {
+                    name: name.map(str::to_string),
+                    uuid: None,
+                    properties: Vec::new(),
+                },
+                skin_patch: Default::default(),
+            }))
+        };
+        let head = name("player_head", profile(Some("Ann")));
+        assert_eq!(head.as_deref(), Some("Ann's Head"));
+        assert_eq!(name("player_head", profile(None)), None);
+        let book = |title: &str| {
+            DataComponent::WrittenBookContent(Box::new(WrittenBookContent {
+                title: FilterableString {
+                    raw: title.to_string(),
+                    filtered: None,
+                },
+                author: "Ann".to_string(),
+                generation: 0,
+                pages: Vec::new(),
+                resolved: true,
+            }))
+        };
+        assert_eq!(
+            name("written_book", book("My Tale")).as_deref(),
+            Some("My Tale")
+        );
+        assert_eq!(name("written_book", book("")), None);
     }
 
     #[test]
