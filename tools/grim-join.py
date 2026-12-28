@@ -33,6 +33,11 @@ KINDS = ("hole", "open", "stays")
 HOLDS = (0, 0.07)
 EXPLODE = 0x24
 FEET = (-100.5, 100, -100.5)
+# The first teleport of the route "fall-damage", again and again (--falls). Back at the start the client waits
+# for a moment or for so long that the server has unloaded the far chunks too.
+FALL_FROM = (288.6850330622161, 67.0, -90.5, -90, 19.95)
+FALL_TO = (200.5, 79.0, 185.5, -90, 0)
+WAITS = (3, 14)
 
 
 def varint_at(data, at):
@@ -170,6 +175,26 @@ def blasts(join, rounds):
     return answers
 
 
+def falls(join, rounds):
+    """What Grim says to each far teleport into the air, and where in the events it is."""
+    answers = []
+    for number in range(rounds):
+        for wait in WAITS:
+            for place, stay in ((FALL_FROM, wait), (FALL_TO, 3)):
+                before, _ = flags(0)
+                first = len(join.events)
+                rcon(args.rcon, args.password, [f"effect give {join.name} minecraft:instant_health 1 5",
+                                                f"tp {join.name} " + " ".join(map(str, place))])
+                if join.over.wait(stay):
+                    return answers
+                after, _ = flags(0)
+                answers.append({"to": place[:3], "waited": wait, "first": first, "last": len(join.events),
+                                "flags": after[len(before):]})
+                if place is FALL_TO:
+                    print(args.client, number, wait, after[len(before):], flush=True)
+    return answers
+
+
 parser = argparse.ArgumentParser()
 for name in ("--listen", "--server", "--rcon"):
     parser.add_argument(name, type=int, required=True)
@@ -178,6 +203,7 @@ for name in ("--out", "--password", "--log", "--client"):
 parser.add_argument("--command")
 parser.add_argument("--hops", type=int, default=0, help="join this often and teleport between HOPS instead")
 parser.add_argument("--blasts", type=int, default=0, help="this many rounds of blasts in each of the --hops joins")
+parser.add_argument("--falls", type=int, default=0, help="this many rounds of far falls in each of the --hops joins")
 args = parser.parse_args()
 
 listener = socket.create_server(("127.0.0.1", args.listen))
@@ -195,7 +221,10 @@ for number, place in enumerate([None] * args.hops or [None, *PLACES]):
     join.run()
     join.moved.wait(60)
     join.over.wait(STAY)
-    if args.blasts:
+    if args.falls:
+        answers = falls(join, args.falls)
+        rcon(args.rcon, args.password, [f"kick {join.name} done"])
+    elif args.blasts:
         answers = blasts(join, args.blasts)
         rcon(args.rcon, args.password, [f"kick {join.name} done"])
     elif args.hops:
