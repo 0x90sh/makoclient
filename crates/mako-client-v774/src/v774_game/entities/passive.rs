@@ -465,7 +465,7 @@ impl EntitiesV774Client {
     ) {
         let textures = &mut self.passive.textures;
         self.passive.models.begin();
-        for entity in world.entities.iter() {
+        for entity in world.entities.iter().chain(self.cages.mobs.iter()) {
             let name = || world.entity_kind_name(entity.kind);
             let Some(Some(model)) = self.passive.models.get(entity.kind, name, model_of) else {
                 continue;
@@ -519,6 +519,7 @@ impl EntitiesV774Client {
         mesh: &mut EntityMeshV774,
     ) {
         let world = scene.world;
+        let eye = self.eye(scene);
         let mut look = look_of(name, world, entity);
         let swimming_water = scene
             .water
@@ -640,7 +641,7 @@ impl EntitiesV774Client {
         match (&vehicle, flight) {
             (Some(vehicle), _) => mako_render::v774::pose_vehicle(model, vehicle, mats),
             (None, Some(flight)) => {
-                let flight = flight.sample(self.motions.partial());
+                let flight = flight.sample(self.motions.partial_of(entity.id));
                 let pose = DragonPose {
                     position,
                     flap: flight.flap,
@@ -694,7 +695,6 @@ impl EntitiesV774Client {
                 layer.tex_size,
                 &mut self.passive.quads,
             );
-            let eye = scene.camera.eye_offset();
             if model.two_sided {
                 drop_lower_lip(&mut self.passive.quads, eye);
             }

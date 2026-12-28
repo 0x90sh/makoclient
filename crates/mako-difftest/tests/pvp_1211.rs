@@ -25,7 +25,10 @@ use mako_protocol::v774::entities::clientbound::{
     RotateHead, SetEntityMotion, SetPassengers, SpawnEntity, SyncEntityPosition, TeleportEntity,
     UpdateAttributes, UpdateMobEffect,
 };
-use mako_protocol::v774::hud::clientbound::{Animate, PlayerRotation};
+use mako_protocol::v774::hud::clientbound::{
+    Animate, InitializeBorder, PlayerRotation, SetBorderCenter, SetBorderLerpSize, SetBorderSize,
+    TickingState,
+};
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::play::clientbound::{
     BlockUpdate, Explosion, GameEvent, PlayerAbilities, PlayerLookAt, SectionBlocksUpdate,
@@ -66,6 +69,10 @@ const SETS: &[&str] = &[
     "1.21.11-place-into",
     "1.21.11-pvp-answers",
     "1.21.11-pvp-screens",
+    "1.21.11-border",
+    "1.21.11-border-more",
+    "1.21.11-border-rule",
+    "1.21.11-border-side",
     "1.21.11-adventure",
     "1.21.11-place-tick",
     "1.21.11-current-edge",
@@ -84,6 +91,7 @@ const SETS: &[&str] = &[
     "1.21.11-spectator-switch",
     "1.21.11-attribute-limits",
     "1.21.11-fill-swing",
+    "1.21.11-tick",
 ];
 const TICK: f32 = 0.05;
 /// The hands start lowered in the test; by this tick both clients have raised them.
@@ -164,6 +172,7 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (912, "minecraft:wooden_shovel", shovel),
         (913, "minecraft:wooden_pickaxe", speed(2.0)),
         (934, "minecraft:iron_axe", json!({})),
+        (931, "minecraft:iron_sword", no_creative()),
         (936, "minecraft:diamond_sword", no_creative()),
         (1055, "minecraft:spyglass", json!({})),
         (946, "minecraft:stick", json!({})),
@@ -509,6 +518,11 @@ impl Game {
         let creative = scenario["creative"].as_bool().unwrap_or(false);
         let id = int(&initial["entity_id"])?;
         self.local.join(id, i8::from(creative), false);
+        // The packet with the centre came before the first recorded tick.
+        if let Some(x) = ticks[1]["border"].get("getCenterX") {
+            let z = hex64(&ticks[1]["border"]["getCenterZ"])?;
+            self.world.ui.border.center = [hex64(x)?, z].map(f64::from_bits);
+        }
         self.local.replace_physics(build_player(initial)?);
         let mut attributes = vec![(
             ATTACK_SPEED,
@@ -604,6 +618,16 @@ impl Game {
             ("recv_player_rotation", _) => {
                 PlayEvent::PlayerRotation(body::<PlayerRotation>(packet)?)
             }
+            ("recv_initialize_border", _) => {
+                PlayEvent::InitializeBorder(Box::new(body::<InitializeBorder>(packet)?))
+            }
+            ("recv_set_border_center", _) => {
+                PlayEvent::BorderCenter(body::<SetBorderCenter>(packet)?)
+            }
+            ("recv_set_border_lerp_size", _) => {
+                PlayEvent::BorderLerpSize(body::<SetBorderLerpSize>(packet)?)
+            }
+            ("recv_set_border_size", _) => PlayEvent::BorderSize(body::<SetBorderSize>(packet)?),
             ("recv_player_look_at", _) => PlayEvent::PlayerLookAt(body::<PlayerLookAt>(packet)?),
             ("recv_player_abilities", _) => PlayEvent::Abilities(body::<PlayerAbilities>(packet)?),
             ("recv_set_held_slot", _) => PlayEvent::HeldSlot(body::<SetHeldSlot>(packet)?.slot),
@@ -641,6 +665,9 @@ impl Game {
     }
 
     fn apply(&mut self, event: PlayEvent) {
+        if let PlayEvent::EntityMotion(motion) = &event {
+            self.world.entities.set_velocity(motion);
+        }
         let consumed = self.local.apply_event(&event, &mut self.out);
         self.local.commit_spent(&mut self.world);
         if consumed {
@@ -717,7 +744,9 @@ impl Game {
             PlayEvent::SetPlayerInventory(p) => {
                 self.world.inventory.apply_player_inventory(&p);
             }
-            _ => {}
+            other => {
+                self.world.ui.border.apply(&other);
+            }
         }
     }
 
@@ -726,12 +755,18 @@ impl Game {
         let collider = WorldCollider::new(&self.world, &self.blocks).with_table(&self.table);
         self.local.advance(TICK, input, &collider, &mut self.out);
         self.local.commit_predicted_placements(&mut self.world);
+        self.world.ui.border.tick();
     }
 
     /// The keys the recorder pressed in a tick (`Input.java`).
     fn press(&mut self, step: &Value, first: bool) -> Result {
         let keys = step["keys"].as_str().unwrap_or("");
         let has = |key: char| keys.contains(key);
+        if let Some(push) = step["velocity"].as_array().filter(|_| first) {
+            let mut player = self.local.physics().clone();
+            player.velocity = [num(&push[0])?, num(&push[1])?, num(&push[2])?];
+            self.local.replace_physics(player);
+        }
         let down = first && step["still_held"] != true;
         for key in step["hotbar_keys"].as_array().into_iter().flatten() {
             if first {
@@ -978,6 +1013,8 @@ fn sent(out: &[Outgoing]) -> Result<Vec<String>> {
                     format!("held_item {}", p.slot)
                 }
                 Outgoing::PlayerCommand(p) => format!("action {}", hex(p)?),
+                Outgoing::MoveVehicle(p) => format!("steer {}", hex(p)?),
+                Outgoing::SteerBoat(p) => format!("paddle {}", hex(p)?),
                 Outgoing::PickBlock(_) => "ServerboundPickItemFromBlockPacket".into(),
                 Outgoing::PickEntity(_) => "ServerboundPickItemFromEntityPacket".into(),
                 Outgoing::ConfirmTeleport(_) => "ServerboundAcceptTeleportationPacket".into(),
@@ -1017,7 +1054,7 @@ fn recorded(want: &Value) -> Result<Vec<String>> {
             )),
             "look" => list.push(format!("look {} {} {flags}", b32("yaw")?, b32("pitch")?)),
             "ground" => list.push(format!("ground {flags}")),
-            "use_entity" | "dig" | "use_item" | "use" | "action" => {
+            "use_entity" | "dig" | "use_item" | "use" | "action" | "steer" | "paddle" => {
                 list.push(format!("{kind} {}", string(&p["wire"])));
             }
             "swing" => list.push(format!("swing {}", string(&p["hand"]))),
@@ -1098,6 +1135,25 @@ struct Replay<'a> {
     clicks_only: bool,
     yaw: f32,
     pitch: f32,
+    freezes: Vec<(usize, bool)>,
+}
+
+/// When `/tick freeze` and `/tick unfreeze` reach the client: the ticks of these traces hold no
+/// packet for them. Runs 52300922664, 52302366612, 52306916348 and 52309040229 also list what
+/// arrives: each packet in the tick of its command, so the next tick handles it.
+fn freezes(scenario: &Value) -> Vec<(usize, bool)> {
+    let mut out = Vec::new();
+    for event in scenario["events"].as_array().into_iter().flatten() {
+        let tick = event["tick"].as_u64().unwrap_or(0) as usize;
+        for command in event["commands"].as_array().into_iter().flatten() {
+            match command.as_str() {
+                Some("tick freeze") => out.push((tick + 1, true)),
+                Some("tick unfreeze") => out.push((tick + 1, false)),
+                _ => {}
+            }
+        }
+    }
+    out
 }
 
 /// A tick of the recording that is still to come, with the packets that arrive in its frame.
@@ -1151,6 +1207,7 @@ impl<'a> Replay<'a> {
             clicks_only: clicks_only(scenario)?,
             yaw: num(&scenario["start"]["yaw"])? as f32,
             pitch: num(&scenario["start"]["pitch"])? as f32,
+            freezes: freezes(scenario),
         })
     }
 
@@ -1164,6 +1221,12 @@ impl<'a> Replay<'a> {
         }
         for packet in now.packets {
             game.receive(packet)?;
+        }
+        for (_, is_frozen) in self.freezes.iter().filter(|(tick, _)| *tick == now.tick) {
+            game.world.ui.apply_ticking_state(&TickingState {
+                tick_rate: 20.0,
+                is_frozen: *is_frozen,
+            });
         }
         let turns = step["yaw"].is_number() || step["pitch"].is_number();
         self.yaw = step["yaw"].as_f64().map_or(self.yaw, |yaw| yaw as f32);

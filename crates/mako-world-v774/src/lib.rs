@@ -67,7 +67,7 @@ pub use rider::rider_body_yaw;
 pub use section::{PackedCells, Section};
 pub use tool::{BlockSet, Tool, ToolRule};
 pub use ui_state::{
-    BossBar, DISPLAY_SLOT_BELOW_NAME, DISPLAY_SLOT_LIST, DISPLAY_SLOT_SIDEBAR,
+    BorderMove, BossBar, DISPLAY_SLOT_BELOW_NAME, DISPLAY_SLOT_LIST, DISPLAY_SLOT_SIDEBAR,
     DISPLAY_SLOT_TEAM_FIRST, Objective, ScoreEntry, Scoreboard, Team, TickingState, TitleState,
     UiState, WorldBorder,
 };
@@ -502,6 +502,18 @@ impl World {
             return false;
         };
         self.registries.entity_type_in_tag(tag, entity.kind)
+    }
+
+    /// Whether an entity goes on while the server's world stands still: players do, and what they
+    /// ride (Minecraft Wiki, Commands/tick). `own` is the player who is not among the entities.
+    pub fn runs_frozen(&self, entity: &Entity, own: i32) -> bool {
+        let player =
+            |entity: &Entity| self.entity_kind_name(entity.kind) == Some("minecraft:player");
+        player(entity)
+            || entity
+                .passengers
+                .iter()
+                .any(|rider| *rider == own || self.entities.get(*rider).is_some_and(player))
     }
 
     pub fn item_name(&self, item_id: i32) -> Option<&str> {
