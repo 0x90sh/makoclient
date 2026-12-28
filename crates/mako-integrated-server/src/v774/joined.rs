@@ -5,6 +5,7 @@
 use mako_physics_v774::collision::{classify_block, push_block_boxes};
 use mako_physics_v774::{Aabb, Direction, is_sturdy, is_tagged, outline};
 use mako_protocol::v774::play::BlockPos;
+use mako_world_v774::position::outline_offset;
 use mako_world_v774::{AIR, BlockRegistry, BlockState, RegistryLookups};
 
 use super::placement::{PlacementWorld, beside};
@@ -82,33 +83,47 @@ fn reaches(registry: &BlockRegistry, own: Kind, other: BlockState, face: Directi
 }
 
 /// The boxes of the block above a wall that reach down to it: the ones to bump into, and the
-/// outline, which knows the feet of a bed. Only what both cover counts.
+/// outline, which knows the feet of a bed. Only what both cover counts. A dripstone stands beside the
+/// middle of its cell, another way in each column (`above|sw|` in the recording).
 struct Lid {
     solid: Vec<Aabb>,
     outline: &'static [[f64; 6]],
+    corner: [f64; 2],
+    shift: [f64; 2],
 }
 
 impl Lid {
-    fn of(registry: &BlockRegistry, above: BlockState) -> Self {
+    fn of(registry: &BlockRegistry, above: BlockState, at: BlockPos) -> Self {
         let mut solid = Vec::new();
-        push_block_boxes(classify_block(registry, above), 0, 0, 0, &mut solid);
+        push_block_boxes(classify_block(registry, above), at.x, 0, at.z, &mut solid);
         solid.retain(|b| b.min_y <= 0.0);
         let outline = outline::of_state(registry, above).map_or(&[][..], outline::boxes);
-        Self { solid, outline }
+        let name = registry.short_name(above).unwrap_or_default();
+        let [x, _, z] = outline_offset(name, at.x, at.z);
+        Self {
+            solid,
+            outline,
+            corner: [f64::from(at.x), f64::from(at.z)],
+            shift: [x, z],
+        }
     }
 
     fn covers(&self, [min_x, max_x, min_z, max_z]: [i32; 4]) -> bool {
         let middle = |at: i32| (f64::from(at) + 0.5) / 16.0;
+        let solid = |x: f64, z: f64| {
+            let (x, z) = (x + self.corner[0], z + self.corner[1]);
+            let mut boxes = self.solid.iter();
+            boxes.any(|b| b.min_x < x && x < b.max_x && b.min_z < z && z < b.max_z)
+        };
+        let outlined = |x: f64, z: f64| {
+            let (x, z) = (x - self.shift[0], z - self.shift[1]);
+            let mut boxes = self.outline.iter();
+            boxes.any(|b| b[1] <= 0.0 && b[0] < x && x < b[3] && b[2] < z && z < b[5])
+        };
         (min_x..max_x).all(|x| {
             (min_z..max_z).all(|z| {
                 let (x, z) = (middle(x), middle(z));
-                self.solid
-                    .iter()
-                    .any(|b| b.min_x < x && x < b.max_x && b.min_z < z && z < b.max_z)
-                    && self
-                        .outline
-                        .iter()
-                        .any(|b| b[1] <= 0.0 && b[0] < x && x < b[3] && b[2] < z && z < b[5])
+                solid(x, z) && outlined(x, z)
             })
         })
     }
@@ -118,11 +133,11 @@ impl Lid {
 fn wall(
     registry: &BlockRegistry,
     tags: Option<&RegistryLookups>,
-    state: BlockState,
+    (at, state): (BlockPos, BlockState),
     joined: [bool; 4],
     above: BlockState,
 ) -> BlockState {
-    let lid = Lid::of(registry, above);
+    let lid = Lid::of(registry, above, at);
     let mut tall = [false; 4];
     for (index, arm) in ARMS.into_iter().enumerate() {
         tall[index] = joined[index] && lid.covers(arm);
@@ -206,7 +221,7 @@ fn updated(
         }
     }
     if own == Kind::Wall {
-        return wall(registry, tags, state, joined, above);
+        return wall(registry, tags, (at, state), joined, above);
     }
     let mut state = state;
     for (index, (_, key)) in SIDES.into_iter().enumerate() {
