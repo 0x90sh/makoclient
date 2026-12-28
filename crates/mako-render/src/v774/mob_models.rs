@@ -609,6 +609,9 @@ const CAPE_REST: f32 = 6.0 * PI / 180.0;
 // The wings hang from the model's root, not from the body: these are their own offsets and turns,
 // read from the real client's elytra model (model recorder, oracle run 51050258324).
 const WING_SNEAK_DROP: f32 = 3.0;
+/// How far below its feet a crouching player is drawn, in blocks (`mannequins`, oracle run
+/// 52325879995).
+pub const CROUCH_DROP: f32 = 0.125;
 /// How far forward a player holds a spear's arm: 43 to 47 degrees in real frames (oracle run
 /// 51038635567, `hold_side`), where any other item's arm is at 18.
 const SPEAR_ARM: f32 = FRAC_PI_4;
@@ -1264,7 +1267,8 @@ pub struct MobPose {
     pub piglin_arms: PiglinArms,
     /// The yaw of the bed a sleeper lies in: the body is on its back, head towards it.
     pub lying: Option<f32>,
-    /// A player crouching: the body leans, the arms and legs follow.
+    /// A player crouching: the body leans, the arms and legs follow. Its position is `CROUCH_DROP`
+    /// below its feet.
     pub sneaking: bool,
     /// A rider on a mount: the legs are bent forward and spread, the arms follow a little.
     pub riding: bool,
@@ -3767,8 +3771,14 @@ mod tests {
                     } else {
                         wide
                     };
+                    let drop = if flag("isCrouching") {
+                        CROUCH_DROP
+                    } else {
+                        0.0
+                    };
+                    let feet = Vec3::new(number("x"), number("y"), number("z"));
                     let pose = MobPose {
-                        position: Vec3::new(number("x"), number("y"), number("z")) - camera,
+                        position: feet - Vec3::Y * drop - camera,
                         body_yaw: number("bodyRot"),
                         head_yaw: number("yRot"),
                         head_pitch: number("xRot"),

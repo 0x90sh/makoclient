@@ -53,10 +53,10 @@ use mako_protocol::v774::slot::Slot;
 use mako_render::v774::stuck::{STING_TEX_SIZE, Stuck, stuck_matrices, stuck_quads};
 use mako_render::v774::use_arms::{ArmUse, settled};
 use mako_render::v774::{
-    ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, GlowKind,
-    GuardianPose, MAX_PARTS, MOB_MODELS, MobModel, MobPose, PROJECTILE_TEX_SIZE, PartAnim,
-    PiglinArms, SHEET_SLOTS, SOLID_ALPHA, VILLAGER_TEX_SIZE, flame_quads, glide, is_dragon,
-    is_vehicle, mob_model, villager_layer_quads,
+    ARMOUR_TEX_SIZE, ArmourPiece, CROUCH_DROP, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE,
+    GlowKind, GuardianPose, MAX_PARTS, MOB_MODELS, MobModel, MobPose, PROJECTILE_TEX_SIZE,
+    PartAnim, PiglinArms, SHEET_SLOTS, SOLID_ALPHA, VILLAGER_TEX_SIZE, flame_quads, glide,
+    is_dragon, is_vehicle, mob_model, villager_layer_quads,
 };
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
@@ -4177,9 +4177,8 @@ impl EntitiesV774Client {
                 if left_main { [uses[1], uses[0]] } else { uses },
                 usize::from(left_main),
             ),
-            // A crouching player is drawn an eighth of a block lower.
             position: if sneaking {
-                position - Vec3::Y * 0.125
+                position - Vec3::Y * CROUCH_DROP
             } else {
                 position
             },
