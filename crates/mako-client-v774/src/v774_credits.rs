@@ -30,13 +30,19 @@ const GAME_VERSION: &str = "1.21.11";
 const BANNER: &str = "============";
 
 /// A logo tile: a square piece of the jar picture drawn through an icon slot.
-struct Tile {
+pub(crate) struct Tile {
     image: Arc<Image>,
     key: String,
-    slot: Option<u16>,
+    pub slot: Option<u16>,
     /// Where the piece goes, in GUI pixels from the logo's top left, and how big it is drawn.
-    at: (f32, f32),
-    size: f32,
+    pub at: (f32, f32),
+    pub size: f32,
+}
+
+impl Tile {
+    pub fn resolve(&mut self, resolve: &mut dyn FnMut(&str, &Image) -> Option<u16>) {
+        self.slot = resolve(&self.key, &self.image);
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,7 +112,7 @@ impl CreditsRoll {
     /// Gives the logo pieces their icon slots (`resolve` uploads on first use).
     pub fn resolve_icons(&mut self, resolve: &mut dyn FnMut(&str, &Image) -> Option<u16>) {
         for tile in self.logo.iter_mut().chain(self.edition.iter_mut()) {
-            tile.slot = resolve(&tile.key, &tile.image);
+            tile.resolve(resolve);
         }
     }
 
@@ -185,7 +191,7 @@ impl CreditsRoll {
 }
 
 /// Cuts the first `rows` rows of a picture into `cell` square tiles drawn `size` wide each.
-fn tiles(image: &Image, name: &str, cell: u32, rows: u32, size: f32) -> Vec<Tile> {
+pub(crate) fn tiles(image: &Image, name: &str, cell: u32, rows: u32, size: f32) -> Vec<Tile> {
     let mut out = Vec::new();
     let (columns, bands) = (image.width / cell, image.height.div_ceil(cell));
     for band in 0..bands {
