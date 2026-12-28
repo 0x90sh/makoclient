@@ -52,7 +52,7 @@ fn burns(registry: &BlockRegistry, state: BlockState) -> bool {
 
 /// In the order of the alphabet. A dry block is lit on its side by a click there. Gates, lecterns and TNT take
 /// that click themselves, so an oak gate, a lectern and TNT were tried with a click beside them (run
-/// 52342936759). The other gates and the wooden shelves are from the Minecraft Wiki (Flammability).
+/// 52342936759). The other gates and the wooden shelves are from the Minecraft Wiki (Fire).
 const BURNING: [&str; 206] = [
     "acacia_fence",
     "acacia_fence_gate",
