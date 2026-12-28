@@ -3,7 +3,8 @@
 //! conduct. Resource pack questions and dialogs use their own screens on top.
 //!
 //! Texts and places are those of the real screens (`conduct_accept`, `reconfigure_screen`,
-//! `connect_held` in `scenarios/1.21.11-network`, 854x480 at GUI scale 2).
+//! `connect_held` in `scenarios/1.21.11-network`, 854x480 at GUI scale 2). The keys are those of
+//! `conduct_focus` (oracle run 52337432377).
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -12,12 +13,14 @@ use std::time::{Duration, Instant};
 
 use mako_protocol::v774::{ConfigHandler, ConfigRequest};
 use mako_render::{Ui, Weight, rgb};
+use winit::keyboard::KeyCode;
 
 use crate::v774_game::NetMessage;
 use crate::v774_game::chunks::GameMessage;
 use crate::v774_loading::Label;
 use crate::v774_options::{Lang, checkbox_sprite, draw_button, shadowed};
 use crate::v774_pack_screen::wrap;
+use crate::v774_server_screens::nearest;
 use crate::widgets::Rect;
 
 /// What the thread that joins waits for.
@@ -75,6 +78,16 @@ const BOX_FREE: f32 = 100.0;
 const BAR_W: f32 = 6.0;
 const MIN_THUMB: f32 = 32.0;
 
+/// What the keyboard can point at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Spot {
+    Text,
+    Check,
+    Accept,
+    Refuse,
+    Leave,
+}
+
 struct Conduct {
     text: String,
     checked: bool,
@@ -123,7 +136,14 @@ impl Conduct {
         self.scroll.set(to.clamp(0.0, max));
     }
 
-    fn draw(&self, ui: &mut Ui, cursor: (f32, f32), lang: &Lang, check_width: &Cell<f32>) {
+    fn draw(
+        &self,
+        ui: &mut Ui,
+        cursor: (f32, f32),
+        focus: Option<Spot>,
+        lang: &Lang,
+        check_width: &Cell<f32>,
+    ) {
         let (w, h) = ui.size();
         let tr = |key: &str, english: &'static str| {
             lang.get(key).cloned().unwrap_or_else(|| english.into())
@@ -154,7 +174,12 @@ impl Conduct {
         }
 
         let area = layout.text;
-        ui.rect(area.x, area.y, area.w, area.h, rgb(0xa0a0a0), 0.0);
+        let frame = if focus == Some(Spot::Text) {
+            WHITE
+        } else {
+            0xa0a0a0
+        };
+        ui.rect(area.x, area.y, area.w, area.h, rgb(frame), 0.0);
         ui.rect(
             area.x + 1.0,
             area.y + 1.0,
@@ -189,7 +214,8 @@ impl Conduct {
         }
 
         let check = layout.check;
-        if let Some(sprite) = checkbox_sprite(self.checked, check.contains(cursor)) {
+        let lit = check.contains(cursor) || focus == Some(Spot::Check);
+        if let Some(sprite) = checkbox_sprite(self.checked, lit) {
             ui.sprite(check.x, check.y, CHECKBOX, CHECKBOX, sprite, rgb(WHITE));
         }
         shadowed(
@@ -203,8 +229,10 @@ impl Conduct {
             tr("gui.acknowledge", "Acknowledge"),
             tr("menu.disconnect", "Disconnect"),
         ];
-        for (rect, label) in layout.buttons.into_iter().zip(&labels) {
-            draw_button(ui, rect, label, true, rect.contains(cursor), TEXT);
+        let spots = [Spot::Accept, Spot::Refuse];
+        for ((rect, label), spot) in layout.buttons.into_iter().zip(&labels).zip(spots) {
+            let lit = rect.contains(cursor) || focus == Some(spot);
+            draw_button(ui, rect, label, true, lit, TEXT);
         }
     }
 }
@@ -239,6 +267,7 @@ pub struct Waiting {
     server: String,
     conduct: Option<Conduct>,
     check_width: Cell<f32>,
+    focus: Option<Spot>,
 }
 
 impl Waiting {
@@ -249,6 +278,7 @@ impl Waiting {
             server: server.to_ascii_lowercase(),
             conduct: None,
             check_width: Cell::new(0.0),
+            focus: None,
         }
     }
 
@@ -264,6 +294,7 @@ impl Waiting {
             grabbed: None,
             lines: RefCell::new((0.0, Vec::new())),
         });
+        self.focus = None;
         false
     }
 
@@ -290,7 +321,7 @@ impl Waiting {
 
     pub fn draw(&self, ui: &mut Ui, cursor: (f32, f32), lang: &Lang) {
         if let Some(conduct) = &self.conduct {
-            conduct.draw(ui, cursor, lang, &self.check_width);
+            conduct.draw(ui, cursor, self.focus, lang, &self.check_width);
             return;
         }
         let rect = self.leave_button(ui.size());
@@ -304,7 +335,7 @@ impl Waiting {
             rect,
             label,
             self.may_leave(),
-            rect.contains(cursor),
+            rect.contains(cursor) || self.focus == Some(Spot::Leave),
             TEXT,
         );
     }
@@ -314,34 +345,101 @@ impl Waiting {
         self.conduct.is_some()
     }
 
+    /// A left click. It moves the focus, except beside everything.
     pub fn press(&mut self, cursor: (f32, f32), size: (f32, f32)) -> Option<Answer> {
-        let Some(conduct) = &mut self.conduct else {
-            let leaves = self.may_leave() && self.leave_button(size).contains(cursor);
-            return leaves.then_some(Answer::Leave);
+        if let Some(conduct) = &mut self.conduct {
+            let layout = conduct.layout(size, self.check_width.get());
+            let area = layout.text;
+            let bar = Rect::new(area.x + area.w, area.y, BAR_W, area.h);
+            if layout.content > area.h && bar.contains(cursor) {
+                conduct.grabbed = Some(cursor.1);
+                self.focus = Some(Spot::Text);
+                return None;
+            }
+        }
+        let spots = self.spots(size);
+        let (spot, _) = spots.into_iter().find(|(_, rect)| rect.contains(cursor))?;
+        self.focus = Some(spot);
+        self.activate()
+    }
+
+    /// A key while the screen is up. Escape, Page Up and Down, Home and End do nothing.
+    pub fn key(&mut self, code: KeyCode, shift: bool, size: (f32, f32)) -> Option<Answer> {
+        match code {
+            KeyCode::Tab => self.tab(shift, size),
+            KeyCode::ArrowUp | KeyCode::ArrowDown if self.focus == Some(Spot::Text) => {
+                self.scroll(if code == KeyCode::ArrowUp { 1 } else { -1 }, size);
+            }
+            KeyCode::ArrowUp | KeyCode::ArrowDown | KeyCode::ArrowLeft | KeyCode::ArrowRight => {
+                let spots = self.spots(size);
+                match spots.iter().find(|(spot, _)| Some(*spot) == self.focus) {
+                    Some(&(_, from)) => {
+                        if let Some((spot, _)) = nearest(&spots, from, code) {
+                            self.focus = Some(spot);
+                        }
+                    }
+                    None => {
+                        self.tab(matches!(code, KeyCode::ArrowUp | KeyCode::ArrowLeft), size);
+                    }
+                }
+            }
+            KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => return self.activate(),
+            _ => {}
+        }
+        None
+    }
+
+    /// What can have the focus, in the order of Tab.
+    fn spots(&self, size: (f32, f32)) -> Vec<(Spot, Rect)> {
+        let Some(conduct) = &self.conduct else {
+            let leave = (Spot::Leave, self.leave_button(size));
+            return self.may_leave().then_some(leave).into_iter().collect();
         };
         let layout = conduct.layout(size, self.check_width.get());
-        let area = layout.text;
-        let bar = Rect::new(area.x + area.w, area.y, BAR_W, area.h);
-        if layout.content > area.h && bar.contains(cursor) {
-            conduct.grabbed = Some(cursor.1);
-            return None;
-        }
-        if layout.check.contains(cursor) {
-            conduct.checked = !conduct.checked;
-            return None;
-        }
         let [accept, refuse] = layout.buttons;
-        if refuse.contains(cursor) {
-            return Some(Answer::RefuseConduct);
+        vec![
+            (Spot::Text, layout.text),
+            (Spot::Check, layout.check),
+            (Spot::Accept, accept),
+            (Spot::Refuse, refuse),
+        ]
+    }
+
+    fn tab(&mut self, back: bool, size: (f32, f32)) {
+        let spots = self.spots(size);
+        let count = spots.len();
+        let at = spots.iter().position(|(spot, _)| Some(*spot) == self.focus);
+        let next = match (at, back) {
+            (None, false) => 0,
+            (None, true) => count.saturating_sub(1),
+            (Some(at), false) => (at + 1) % count,
+            (Some(at), true) => (at + count - 1) % count,
+        };
+        self.focus = spots.get(next).map(|(spot, _)| *spot);
+    }
+
+    /// A click, Enter or Space on what has the focus.
+    fn activate(&mut self) -> Option<Answer> {
+        match self.focus? {
+            Spot::Text => {}
+            Spot::Check => {
+                if let Some(conduct) = &mut self.conduct {
+                    conduct.checked = !conduct.checked;
+                }
+            }
+            Spot::Accept => {
+                if let Some(conduct) = self.conduct.take()
+                    && conduct.checked
+                {
+                    remember_conduct(&self.server, &conduct.text);
+                }
+                self.focus = None;
+                return Some(Answer::AcceptConduct);
+            }
+            Spot::Refuse => return Some(Answer::RefuseConduct),
+            Spot::Leave => return Some(Answer::Leave),
         }
-        if !accept.contains(cursor) {
-            return None;
-        }
-        if conduct.checked {
-            remember_conduct(&self.server, &conduct.text);
-        }
-        self.conduct = None;
-        Some(Answer::AcceptConduct)
+        None
     }
 
     pub fn scroll(&mut self, notches: i32, size: (f32, f32)) {
@@ -505,5 +603,93 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn state(waiting: &Waiting) -> (Option<Spot>, f32, bool) {
+        let conduct = waiting.conduct.as_ref().unwrap();
+        (waiting.focus, conduct.scroll.get(), conduct.checked)
+    }
+
+    /// `focus_keys` and `focus_short`, oracle run 52337432377: what each key leaves behind.
+    #[test]
+    fn the_keys_move_the_focus_like_the_real_ones() {
+        let size = (427.0, 240.0);
+        let mut waiting = Waiting::new(Label::Joining, "");
+        waiting.check_width.set(246.0);
+        waiting.conduct = Some(conduct(40));
+        assert_eq!(state(&waiting), (None, 0.0, false));
+        for (code, focus, scroll, checked) in [
+            (KeyCode::Tab, Spot::Text, 0.0, false),
+            (KeyCode::ArrowDown, Spot::Text, 9.0, false),
+            (KeyCode::ArrowDown, Spot::Text, 18.0, false),
+            (KeyCode::PageDown, Spot::Text, 18.0, false),
+            (KeyCode::End, Spot::Text, 18.0, false),
+            (KeyCode::ArrowDown, Spot::Text, 27.0, false),
+            (KeyCode::Home, Spot::Text, 27.0, false),
+            (KeyCode::Tab, Spot::Check, 27.0, false),
+            (KeyCode::Space, Spot::Check, 27.0, true),
+            (KeyCode::Enter, Spot::Check, 27.0, false),
+            (KeyCode::ArrowDown, Spot::Accept, 27.0, false),
+            (KeyCode::ArrowUp, Spot::Check, 27.0, false),
+            (KeyCode::Tab, Spot::Accept, 27.0, false),
+            (KeyCode::ArrowRight, Spot::Refuse, 27.0, false),
+            (KeyCode::Tab, Spot::Text, 27.0, false),
+            (KeyCode::Tab, Spot::Check, 27.0, false),
+            (KeyCode::Escape, Spot::Check, 27.0, false),
+        ] {
+            assert_eq!(waiting.key(code, false, size), None);
+            assert_eq!(state(&waiting), (Some(focus), scroll, checked), "{code:?}");
+        }
+        waiting.key(KeyCode::Tab, false, size);
+        let answer = waiting.key(KeyCode::Enter, false, size);
+        assert_eq!(answer, Some(Answer::AcceptConduct));
+        assert!(waiting.conduct.is_none());
+
+        waiting.conduct = Some(conduct(3));
+        waiting.key(KeyCode::ArrowDown, false, size);
+        assert_eq!(waiting.focus, Some(Spot::Text));
+    }
+
+    /// `focus_click`, the same run: a click moves the focus, one beside everything leaves it.
+    #[test]
+    fn a_click_moves_the_focus_like_the_real_one() {
+        let size = (427.0, 240.0);
+        let mut waiting = Waiting::new(Label::Joining, "");
+        waiting.check_width.set(246.0);
+        waiting.conduct = Some(conduct(40));
+        for (at, focus, checked) in [
+            ((200.0, 100.0), Spot::Text, false),
+            ((100.0, 200.0), Spot::Check, true),
+            ((20.0, 120.0), Spot::Check, true),
+            ((200.0, 100.0), Spot::Text, true),
+            ((20.0, 120.0), Spot::Text, true),
+        ] {
+            assert_eq!(waiting.press(at, size), None);
+            waiting.release();
+            assert_eq!(state(&waiting), (Some(focus), 0.0, checked), "{at:?}");
+        }
+        waiting.key(KeyCode::Tab, false, size);
+        assert_eq!(waiting.focus, Some(Spot::Check));
+        waiting.press((380.0, 150.0), size);
+        assert_eq!(state(&waiting), (Some(Spot::Text), 0.0, true));
+    }
+
+    /// `focus_join`, the same run, and a "Disconnect" that is still grey.
+    #[test]
+    fn the_only_button_can_have_the_focus_once_it_works() {
+        let size = (427.0, 240.0);
+        let mut waiting = Waiting::new(Label::Joining, "");
+        for _ in 0..2 {
+            waiting.key(KeyCode::Tab, false, size);
+            assert_eq!(waiting.focus, Some(Spot::Leave));
+        }
+        assert_eq!(
+            waiting.key(KeyCode::Enter, false, size),
+            Some(Answer::Leave)
+        );
+        let mut waiting = Waiting::new(Label::Reconfiguring, "");
+        assert_eq!(waiting.key(KeyCode::Tab, false, size), None);
+        assert_eq!(waiting.key(KeyCode::Enter, false, size), None);
+        assert_eq!(waiting.focus, None);
     }
 }

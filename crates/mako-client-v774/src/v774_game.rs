@@ -11913,6 +11913,14 @@ impl ApplicationHandler for Game {
                     return;
                 }
                 if self.waits_alone() {
+                    let (size, _) = self.gui_geometry();
+                    let shift = self.shift;
+                    if pressed
+                        && let Some(waiting) = &mut self.waiting
+                        && let Some(answer) = waiting.key(code, shift, size)
+                    {
+                        self.waiting_answer(answer);
+                    }
                     return;
                 }
                 if self.consent.is_some() || self.pack_screen.is_some() {

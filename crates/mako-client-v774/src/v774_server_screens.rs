@@ -728,31 +728,13 @@ impl DialogScreen {
         self.focus_on(spots[next].0, spots[next].1, true);
     }
 
-    /// The arrow keys go to the nearest widget on that side; sideways only within the row.
     fn arrow(&mut self, code: KeyCode) {
         let spots = self.spots();
         let Some(&(_, from)) = spots.iter().find(|(spot, _)| Some(*spot) == self.focus) else {
             self.tab(matches!(code, KeyCode::ArrowUp | KeyCode::ArrowLeft));
             return;
         };
-        let centre = |r: Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
-        let (x, y) = centre(from);
-        let best = spots
-            .iter()
-            .filter_map(|&(spot, rect)| {
-                let (cx, cy) = centre(rect);
-                let level = rect.y < from.y + from.h && from.y < rect.y + rect.h;
-                let (gap, aside) = match code {
-                    KeyCode::ArrowDown => (rect.y - (from.y + from.h), (cx - x).abs()),
-                    KeyCode::ArrowUp => (from.y - (rect.y + rect.h), (cx - x).abs()),
-                    KeyCode::ArrowRight if level => (rect.x - (from.x + from.w), (cy - y).abs()),
-                    KeyCode::ArrowLeft if level => (from.x - (rect.x + rect.w), (cy - y).abs()),
-                    _ => return None,
-                };
-                (gap >= 0.0).then_some((gap, aside, spot, rect))
-            })
-            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
-        if let Some((_, _, spot, rect)) = best {
+        if let Some((spot, rect)) = nearest(&spots, from, code) {
             self.focus_on(spot, rect, false);
         }
     }
@@ -783,6 +765,29 @@ impl DialogScreen {
             _ => Activated::Nothing,
         }
     }
+}
+
+/// Where an arrow key goes from `from`: to the nearest widget on that side, sideways only within
+/// the row.
+pub fn nearest<S: Copy>(spots: &[(S, Rect)], from: Rect, code: KeyCode) -> Option<(S, Rect)> {
+    let centre = |r: Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    let (x, y) = centre(from);
+    spots
+        .iter()
+        .filter_map(|&(spot, rect)| {
+            let (cx, cy) = centre(rect);
+            let level = rect.y < from.y + from.h && from.y < rect.y + rect.h;
+            let (gap, aside) = match code {
+                KeyCode::ArrowDown => (rect.y - (from.y + from.h), (cx - x).abs()),
+                KeyCode::ArrowUp => (from.y - (rect.y + rect.h), (cx - x).abs()),
+                KeyCode::ArrowRight if level => (rect.x - (from.x + from.w), (cy - y).abs()),
+                KeyCode::ArrowLeft if level => (from.x - (rect.x + rect.w), (cy - y).abs()),
+                _ => return None,
+            };
+            (gap >= 0.0).then_some((gap, aside, spot, rect))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)))
+        .map(|(_, _, spot, rect)| (spot, rect))
 }
 
 enum Activated {
