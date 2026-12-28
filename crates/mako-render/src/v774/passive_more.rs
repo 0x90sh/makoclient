@@ -661,7 +661,7 @@ static ARMADILLO_PARTS: [PPart; 14] = [
     pp("left_hind_leg", &ARMA_LEG_HL, [2.0, 21.0, 4.0]),
     pp("right_front_leg", &ARMA_LEG_FR, [-2.0, 21.0, -4.0]),
     pp("left_front_leg", &ARMA_LEG_FL, [2.0, 21.0, -4.0]),
-    pp("cube", &ARMA_CUBE, [0.43, 24.45, 0.52]).mask(STATE_A),
+    pp("cube", &ARMA_CUBE, [0.0, 24.0, 0.0]).mask(STATE_A),
 ];
 
 fn armadillo_layers(look: &Look, out: &mut Layers) {

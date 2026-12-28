@@ -232,10 +232,9 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                     })
                     .into_iter()
                     .fold(0.0, f32::max);
-                // Rolling out turns parts by 1000 degrees a second, and the real client counts whole
-                // milliseconds.
+                // These turn parts by 700 to 1000 degrees a second, so a millisecond is a degree.
                 let fast = match (kind, look.deed) {
-                    ("minecraft:armadillo", 3) => "rolling out: ",
+                    ("minecraft:armadillo", 3) | ("minecraft:frog", 9) => "fast: ",
                     _ => "",
                 };
                 let place = format!("{fast}{kind} {part} tick {}", tick["tick"]);
@@ -254,7 +253,7 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
     worst.sort_by(|a, b| b.0.total_cmp(&a.0));
     // The walks that are lines between fitted points are off by a little more.
     let allowed = |place: &str| match place.split(' ').next() {
-        Some("rolling") => 0.35,
+        Some("fast:") => 0.25,
         Some("minecraft:creaking") => 0.2,
         Some("minecraft:frog" | "minecraft:bat") => 0.1,
         Some("minecraft:sniffer" | "minecraft:armadillo" | "minecraft:camel") => 0.15,
