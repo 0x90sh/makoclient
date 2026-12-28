@@ -1,0 +1,120 @@
+# Stacks with components in an anvil: two enchanted and worn swords, the first one named, become one, and a book goes on it. A bundle and a filled shulker box lie in the first slot in between.
+# This server answers the name and the click at an anvil with the whole window, first as it was before the click, so the bot's count of corrected and repeated windows stays in the log and is not expected to be 0. The server itself says what it holds instead, once the window is closed.
+# expect-log: window opened: kind 8
+# expect-log: window click: slot 0 button 0 mode 0
+# expect-log: window click: slot 1 button 0 mode 0
+# expect-log: window click: slot 2 button 0 mode 0
+# expect-log: window click: slot 36 button 0 mode 0
+# expect-log: window click: slot 32 button 0 mode 1
+# expect-log: window click: slot 0 button 0 mode 1
+# expect-log: window click: slot 33 button 0 mode 0
+# expect-log: window click: slot 36 button 0 mode 1
+# expect-log: window click: slot 35 button 0 mode 1
+# expect-log: window click: slot 2 button 0 mode 1
+# expect-log: window click: slot 20 button 40 mode 2
+# expect-log: window click: slot 33 button 0 mode 1
+# expect-log: window clicks: 17
+# expect-log: chat: server: two swords became one
+# expect-log: chat: server: nothing came back into the hotbar
+# expect-log: chat: server: nothing came back into the inventory
+# expect-log: chat: server: the book went on the sword
+# expect-log: chat: server: the bundle lies where the click put it
+# expect-log: chat: server: the book is used up
+# expect-log: chat: server: the box came back out of the anvil
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /xp set Bot 30 levels
+3
+chat /fill 201 67 -10 206 69 -10 air
+3
+chat /setblock 203 67 -10 anvil[facing=north]
+3
+chat /give Bot diamond_sword[damage=700,enchantments={sharpness:3},custom_name='Edge'] 1
+3
+chat /give Bot diamond_sword[damage=500,enchantments={sharpness:3,unbreaking:2}] 1
+3
+chat /give Bot bundle[bundle_contents=[{id:"minecraft:apple",count:2},{id:"minecraft:stone",count:5}],custom_name='Bag'] 1
+3
+chat /give Bot shulker_box[container=[{slot:0,item:{id:"minecraft:stone",count:3}},{slot:4,item:{id:"minecraft:diamond_sword",count:1,components:{"minecraft:damage":7}}}]] 1
+3
+chat /give Bot raw_iron 20
+3
+chat /give Bot enchanted_book[stored_enchantments={mending:1}] 1
+10
+chat /tp Bot 201.5 67 -9.5 -90 40
+40
+# Two swords become one.
+1 slot=8 rclick
+15
+1 click=30
+6
+1 click=0
+6
+1 click=31
+6
+1 click=1
+10
+1 click=2
+6
+1 click=36
+10
+1 close
+20
+# What the server still holds in the left or right slot or on the cursor comes back when the window closes, so it would lie in a free slot now.
+chat /execute if items entity Bot hotbar.6 diamond_sword[!damage|damage=0,custom_name='Edge',enchantments={sharpness:4,unbreaking:2},repair_cost=1] run tellraw Bot "server: two swords became one"
+3
+chat /execute unless items entity Bot hotbar.0 * unless items entity Bot hotbar.1 * unless items entity Bot hotbar.7 * unless items entity Bot hotbar.8 * run tellraw Bot "server: nothing came back into the hotbar"
+3
+chat /execute unless items entity Bot inventory.* * run tellraw Bot "server: nothing came back into the inventory"
+3
+# Bundle and box lie in the first slot for a moment, the book goes on the sword, then the off-hand key over an empty slot with an empty off hand. The box stays in the anvil when the window closes.
+# In a shulker box this server answered that key with slot 45 of the own inventory, although nothing changed. A normal server never did in 104 recorded cases. The cause was not looked into.
+1 slot=8 rclick
+15
+1 click=32 shift
+6
+1 click=0 shift
+6
+1 click=33
+6
+1 click=0
+6
+1 click=panel
+6
+1 click=0
+6
+1 click=33
+6
+1 click=36 shift
+6
+1 click=35 shift
+10
+1 click=2 shift
+10
+1 over=20 key=offhand
+10
+1 click=33 shift
+10
+1 close
+20
+chat /execute if items entity Bot hotbar.8 diamond_sword[!damage|damage=0,custom_name='Edge',enchantments={sharpness:4,unbreaking:2,mending:1},repair_cost=3] run tellraw Bot "server: the book went on the sword"
+3
+chat /execute if items entity Bot inventory.0 bundle run tellraw Bot "server: the bundle lies where the click put it"
+3
+chat /execute unless items entity Bot hotbar.* enchanted_book unless items entity Bot inventory.* enchanted_book run tellraw Bot "server: the book is used up"
+3
+# The box shows that the anvil gives back what lies in it. Either place is right.
+chat /execute if items entity Bot hotbar.* shulker_box run tellraw Bot "server: the box came back out of the anvil"
+3
+chat /execute if items entity Bot inventory.* shulker_box run tellraw Bot "server: the box came back out of the anvil"
+3
+chat /setblock 203 67 -10 air
+3
+chat /kill @e[type=item]
+3
+chat /clear Bot
+3
+chat /xp set Bot 0 levels
+10
