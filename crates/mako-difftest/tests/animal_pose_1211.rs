@@ -115,10 +115,12 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                 swim_in_water: flag("isInWater"),
                 holding: [flag("isHoldingItem"); 2],
                 nose_rate: (number_of("entityId") % 10.0) * 0.01,
-                beat: phantom_beat(
-                    i32::try_from(frame["id"].as_i64().ok_or("id")?)?,
-                    number(&state["ageInTicks"])?,
-                ),
+                beat: if kind == "minecraft:phantom" {
+                    let id = frame["id"].as_i64().ok_or("id")?;
+                    phantom_beat(i32::try_from(id)?, number(&state["ageInTicks"])?)
+                } else {
+                    0.0
+                },
                 ..MobPose::default()
             };
             let look = Look {
