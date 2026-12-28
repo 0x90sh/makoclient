@@ -474,7 +474,8 @@ fn packs_asked_together_are_settled_together_like_the_real_client() {
                 .iter()
                 .find(|s| s["name"] == name)
                 .unwrap();
-            let left = real["closed_by_client"] == true;
+            // The recorder itself ends a session without packs.
+            let left = real["closed_by_client"] == true && name != "warmup";
             let real: Vec<(u128, i64)> = real["statuses"]
                 .as_array()
                 .unwrap()
