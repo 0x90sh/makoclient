@@ -2517,6 +2517,13 @@ fn load_panorama(
     crate::v774_loading::shrink_panorama(faces.try_into().ok()?)
 }
 
+/// The game's own font for the server list, also while another version is selected.
+pub fn load_list_font() -> Option<Arc<mako_render::McFont>> {
+    let dir = MinecraftDir::locate().ok()?;
+    let mut jar = dir.version(VERSION_ID).ok()?;
+    load_text_font(&mut jar, &dir, &[])
+}
+
 /// The game's own font, from the font JSON in the jar and the unifont files in
 /// the asset index. `None` keeps the stand-in font.
 fn load_text_font(
