@@ -181,6 +181,8 @@ struct Replay<'a> {
     trade_list: TradeList,
     /// The slot under the mouse, for the scenes that move it and press the buttons alone.
     under_mouse: Option<i16>,
+    /// The own inventory opens in this tick.
+    opening: bool,
 }
 
 impl Replay<'_> {
@@ -247,6 +249,12 @@ impl Replay<'_> {
 
     /// The slot at a place in the own inventory or in a chest of three rows.
     fn slot_at(&self, ui: &Value) -> Result<Option<i16>> {
+        // The recorder moved the mouse here before the screen it just opened had its place: every
+        // click after such a move names this slot, not the one at `x` and `y`.
+        const BEFORE_LAYOUT: i16 = 13;
+        if self.opening {
+            return Ok(Some(BEFORE_LAYOUT));
+        }
         const SIZE: (f32, f32) = (427.0, 240.0);
         let (x, y) = (ui["x"].as_f64().ok_or("x")?, ui["y"].as_f64().ok_or("y")?);
         if self.inventory.open_container.is_none() {
@@ -469,6 +477,7 @@ fn replay(
         pointer: MenuPointer::new(),
         trade_list: TradeList::default(),
         under_mouse: None,
+        opening: false,
     };
     let curse = lookups.id("minecraft:enchantment", "minecraft:binding_curse");
     replay.inventory.binding_curse = curse.map(|id| id as i32);
@@ -490,7 +499,9 @@ fn replay(
             }
         }
         let mut ours = Vec::new();
-        for event in events.iter().filter(|e| e["tick"].as_i64() == Some(number)) {
+        let now = || events.iter().filter(|e| e["tick"].as_i64() == Some(number));
+        replay.opening = now().any(|e| e["ui"]["open"].is_string());
+        for event in now() {
             if replay.layout().is_none() && replay.inventory.open_container.is_some() {
                 replayed = false;
             }
@@ -797,6 +808,7 @@ fn lectern_buttons_match_the_real_client() -> Result {
         pointer: MenuPointer::new(),
         trade_list: TradeList::default(),
         under_mouse: None,
+        opening: false,
     };
     let events = scenario["events"].as_array().ok_or("events")?;
     let mut pressed = 0;
