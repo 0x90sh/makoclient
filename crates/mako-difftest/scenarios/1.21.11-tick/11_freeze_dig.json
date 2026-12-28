@@ -104,5 +104,8 @@
    5,
    4
   ]
- ]
+ ],
+ "combat": true,
+ "settle": 20,
+ "fall": true
 }
