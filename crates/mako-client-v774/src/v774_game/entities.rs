@@ -2893,7 +2893,14 @@ impl EntitiesV774Client {
                     }
                     hanging::Kind::Orb => {
                         let axes = hanging::camera_axes(camera.forward());
-                        self.hanging.draw_orb(entity, position, age, axes, mesh);
+                        let [x, y, z] = absolute.floor().as_ivec3().to_array();
+                        let block = world.block_light(x, y, z).unwrap_or(0);
+                        let light = self.light_levels(
+                            world.sky_light(x, y, z).unwrap_or(15),
+                            hanging::orb_light(block),
+                        );
+                        self.hanging
+                            .draw_orb(entity, position, age, axes, light, mesh);
                     }
                 }
                 continue;
