@@ -82,6 +82,7 @@ ride-pig 20
 ride-strider 20
 riptide-rain 18
 riptide-water 17
+run-gap 42
 shield-block 43
 shield-sword 30
 slabs 13
