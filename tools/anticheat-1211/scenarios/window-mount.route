@@ -41,7 +41,7 @@ chat /attribute @e[type=minecraft:donkey,limit=1,sort=nearest] minecraft:movemen
 6
 1 click=panel
 6
-1 down=5 over=6 over=7 up=7
+1 down=5 over=5 over=6 over=7 up=7
 6
 1 click=panel button=3
 6
