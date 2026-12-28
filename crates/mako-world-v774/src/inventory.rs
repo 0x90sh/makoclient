@@ -161,7 +161,11 @@ pub struct OpenContainer {
 pub struct InventoryState {
     pub player_slots: Vec<Slot>,
     pub player_state_id: i32,
+    /// On the cursor in the open window.
     pub cursor: Slot,
+    /// What the player's own menu holds on its cursor while a window of the server is open. It is
+    /// there again after that window (`1.21.11-close-held/24_opened_over_held`).
+    own_cursor: Slot,
     /// The integrated server's. The client's selected slot is its player's, and this stays 0 there.
     pub held_slot: u8,
     pub open_container: Option<OpenContainer>,
@@ -187,6 +191,7 @@ impl Default for InventoryState {
             player_slots: vec![Slot::empty(); PLAYER_MENU_SLOTS],
             player_state_id: 0,
             cursor: Slot::empty(),
+            own_cursor: Slot::empty(),
             held_slot: 0,
             open_container: None,
             cooldowns: FxHashMap::default(),
@@ -229,6 +234,7 @@ impl InventoryState {
     /// A new player entity (join, respawn): nothing on the cursor, nothing told.
     pub fn new_player(&mut self) {
         self.cursor = Slot::empty();
+        self.own_cursor = Slot::empty();
         self.creative_sent.fill(Slot::empty());
     }
 
@@ -246,6 +252,10 @@ impl InventoryState {
     pub fn open_screen(&mut self, p: &OpenScreen) {
         self.trades.clear();
         self.selected_trade = None;
+        let held = std::mem::take(&mut self.cursor);
+        if self.open_container.is_none() {
+            self.own_cursor = held;
+        }
         self.open_container = Some(OpenContainer {
             id: p.container_id,
             kind: p.kind,
@@ -274,8 +284,8 @@ impl InventoryState {
         {
             self.open_container = None;
             // What the window held on the cursor goes with it: the server puts the stack into the
-            // inventory and says nothing about the cursor (`1.21.11-panel-clicks`).
-            self.cursor = Slot::empty();
+            // inventory and says nothing about the cursor (`22_close_held_chest`).
+            self.cursor = std::mem::take(&mut self.own_cursor);
             self.trades.clear();
             self.selected_trade = None;
             return true;
@@ -306,7 +316,11 @@ impl InventoryState {
             for dst in self.player_slots.iter_mut().skip(p.items.len()) {
                 *dst = Slot::empty();
             }
-            self.cursor = p.carried_item.clone();
+            if self.open_container.is_some() {
+                self.own_cursor = p.carried_item.clone();
+            } else {
+                self.cursor = p.carried_item.clone();
+            }
             return true;
         }
         if let Some(open) = &mut self.open_container
@@ -1239,14 +1253,11 @@ mod tests {
             kind: 0,
             title: Nbt::String("Hopper".into()),
         });
-        // The next window starts with nothing on the cursor.
-        world.inventory.cursor = item(12, 5);
         assert!(
             world
                 .inventory
                 .close_container(&CloseContainer { container_id: 4 })
         );
-        assert!(world.inventory.cursor.is_empty());
 
         world.inventory.apply_cooldown(&Cooldown {
             cooldown_group: "minecraft:ender_pearl".into(),
@@ -1257,6 +1268,36 @@ mod tests {
         assert_eq!(world.inventory.cooldown("minecraft:ender_pearl"), 1);
         world.inventory.tick_cooldowns();
         assert_eq!(world.inventory.cooldown("minecraft:ender_pearl"), 0);
+    }
+
+    /// What the real client's next click carries after a window closes (`1.21.11-close-held`,
+    /// oracle run 52341096392): nothing of the window (`22_close_held_chest`), and what the own
+    /// inventory held before the server opened a window over it (`24_opened_over_held`).
+    #[test]
+    fn every_window_has_a_cursor_of_its_own() {
+        let mut inventory = InventoryState::default();
+        let open = |inventory: &mut InventoryState, id: i32| {
+            inventory.open_screen(&OpenScreen {
+                container_id: id,
+                kind: 2,
+                title: Nbt::String("Chest".into()),
+            });
+        };
+        open(&mut inventory, 1);
+        inventory.cursor = item(12, 5);
+        assert!(!inventory.close_container(&CloseContainer { container_id: 9 }));
+        assert_eq!(inventory.cursor, item(12, 5));
+        assert!(inventory.close_container(&CloseContainer { container_id: 1 }));
+        assert!(inventory.cursor.is_empty());
+
+        inventory.cursor = item(10, 9);
+        open(&mut inventory, 2);
+        assert!(inventory.cursor.is_empty());
+        inventory.cursor = item(12, 5);
+        assert!(inventory.close_container(&CloseContainer { container_id: 2 }));
+        assert_eq!(inventory.cursor, item(10, 9));
+        inventory.new_player();
+        assert!(inventory.cursor.is_empty());
     }
 
     #[test]
