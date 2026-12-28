@@ -6,8 +6,8 @@
 //! `particle` texture. Icons are 64x64 and live in the UI icon atlas.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, SendError, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use mako_assets::{Image, decode_png};
@@ -1332,22 +1332,23 @@ const MAX_READY: usize = 256;
 /// An icon and the textures it is made of ([`flat_layers`]).
 type Built = (Image, Vec<String>);
 
+/// Paints an icon from the game's files, on the thread or in the frame.
+pub type Painter = Box<dyn FnOnce(&mut Reader) -> Option<Image> + Send>;
+
 struct Spread {
-    jobs: Sender<String>,
+    jobs: Sender<(String, Painter)>,
     done: Receiver<(String, Option<Built>)>,
     pending: HashSet<String>,
     ready: HashMap<String, Option<Built>>,
     spent: Duration,
 }
 
-fn lock(read: &Mutex<Reader>) -> MutexGuard<'_, Reader> {
-    read.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 /// Item icons by name, uploaded lazily into the UI icon atlas. When the atlas
 /// is full the least recently drawn icon that was not used this frame goes.
 pub struct ItemIcons {
-    read: Arc<Mutex<Reader>>,
+    read: Reader,
+    /// Makes a reader for the thread, so that the frame never waits for an icon it paints.
+    another_reader: Box<dyn Fn() -> Reader + Send>,
     spread: Option<Spread>,
     quarters: HashMap<String, Option<[[f32; 3]; 4]>>,
     entries: HashMap<String, Entry>,
@@ -1361,16 +1362,17 @@ pub struct ItemIcons {
 }
 
 impl ItemIcons {
-    pub fn new(read: impl FnMut(&str) -> Option<Vec<u8>> + Send + 'static) -> Self {
+    pub fn new(read: impl FnMut(&str) -> Option<Vec<u8>> + Clone + Send + 'static) -> Self {
         Self::with_capacity(read, ICON_SLOTS)
     }
 
     fn with_capacity(
-        read: impl FnMut(&str) -> Option<Vec<u8>> + Send + 'static,
+        read: impl FnMut(&str) -> Option<Vec<u8>> + Clone + Send + 'static,
         slots: u16,
     ) -> Self {
         Self {
-            read: Arc::new(Mutex::new(Box::new(read))),
+            read: Box::new(read.clone()),
+            another_reader: Box::new(move || Box::new(read.clone())),
             spread: None,
             quarters: HashMap::new(),
             entries: HashMap::new(),
@@ -1400,27 +1402,27 @@ impl ItemIcons {
         if let Some(known) = self.quarters.get(item) {
             return *known;
         }
-        let colours = build_icon(&mut lock(&self.read), item).and_then(|image| quarters_of(&image));
+        let colours = build_icon(&mut self.read, item).and_then(|image| quarters_of(&image));
         self.quarters.insert(item.to_string(), colours);
         colours
     }
 
-    /// From now on [`Self::slot`] stops building once a frame has spent [`FRAME_BUDGET`] on
-    /// icons and hands the rest to a thread: it answers `None` until the icon is ready, so
-    /// callers must ask again. `MAKO_ICON_THREAD=0` keeps every build on the frame.
+    /// From now on [`Self::slot`] and [`Self::slot_later`] stop building once a frame has spent
+    /// [`FRAME_BUDGET`] on icons, and hand the rest to a thread: they answer `None` until the
+    /// icon is ready, so callers must ask again. `MAKO_ICON_THREAD=0` keeps every build on the
+    /// frame.
     pub fn spread_builds(&mut self) {
         if std::env::var_os("MAKO_ICON_THREAD").is_some_and(|value| value == "0") {
             return;
         }
-        let (jobs, queue) = channel::<String>();
+        let (jobs, queue) = channel::<(String, Painter)>();
         let (ready, done) = channel();
-        let read = Arc::clone(&self.read);
+        let mut read = (self.another_reader)();
         let spawned = std::thread::Builder::new()
             .name("item-icons".into())
             .spawn(move || {
-                for item in queue {
-                    let built =
-                        with_layers(&mut lock(&read), &item, |read| build_icon(read, &item));
+                for (item, paint) in queue {
+                    let built = with_layers(&mut read, &item, paint);
                     if ready.send((item, built)).is_err() {
                         break;
                     }
@@ -1465,6 +1467,20 @@ impl ItemIcons {
     /// The atlas slot of the item's icon, uploading it with `upload` first
     /// when needed. `None` keeps the colored square fallback.
     pub fn slot(&mut self, item: &str, upload: &mut dyn FnMut(u16, &Image) -> bool) -> Option<u16> {
+        self.slot_later(item, upload, || {
+            let item = item.to_string();
+            Box::new(move |read| build_icon(read, &item))
+        })
+    }
+
+    /// Like `slot`, for an icon with a look of its own (a trim, a dye, a head) under the key
+    /// `item`. `painter` is asked only for an icon that is not there yet.
+    pub fn slot_later(
+        &mut self,
+        item: &str,
+        upload: &mut dyn FnMut(u16, &Image) -> bool,
+        painter: impl FnOnce() -> Painter,
+    ) -> Option<u16> {
         if !self.entries.contains_key(item)
             && let Some(spread) = &mut self.spread
         {
@@ -1474,18 +1490,28 @@ impl ItemIcons {
             if spread.pending.contains(item) {
                 return None;
             }
-            // While the thread works it holds the jar, so the frame queues instead of waiting.
-            if (spread.spent >= FRAME_BUDGET || !spread.pending.is_empty())
-                && spread.jobs.send(item.to_string()).is_ok()
-            {
-                spread.pending.insert(item.to_string());
-                return None;
+            if spread.spent >= FRAME_BUDGET || !spread.pending.is_empty() {
+                return match spread.jobs.send((item.to_string(), painter())) {
+                    Ok(()) => {
+                        spread.pending.insert(item.to_string());
+                        None
+                    }
+                    Err(SendError((_, paint))) => self.slot_with(item, upload, paint),
+                };
             }
         }
-        self.slot_with(item, upload, |read| build_icon(read, item))
+        self.slot_with(item, upload, |read| painter()(read))
     }
 
-    /// Like `slot`, for an icon `make` draws itself (a banner with its patterns) under `key`.
+    /// Whether the thread still has to paint the icon.
+    pub fn waits_for(&self, item: &str) -> bool {
+        self.spread
+            .as_ref()
+            .is_some_and(|spread| spread.pending.contains(item))
+    }
+
+    /// Like `slot`, for an icon `make` draws itself (a banner with its patterns) under `item`,
+    /// always in this frame.
     pub fn slot_with(
         &mut self,
         item: &str,
@@ -1510,7 +1536,7 @@ impl ItemIcons {
             None => {}
         }
         let start = self.spread.is_some().then(Instant::now);
-        let made = make(&mut lock(&self.read));
+        let made = make(&mut self.read);
         if let (Some(start), Some(spread)) = (start, &mut self.spread) {
             spread.spent += start.elapsed();
         }
@@ -1875,5 +1901,51 @@ mod tests {
             icons.slot("minecraft:apple", &mut upload)
         });
         assert!(ready.is_some());
+    }
+
+    #[test]
+    fn a_look_is_painted_on_the_thread_and_shown_only_under_its_own_name() {
+        let mut icons = ItemIcons::new(|_| None);
+        icons.spread_builds();
+        icons.spread.as_mut().unwrap().spent = FRAME_BUDGET;
+        let frame = std::thread::current().id();
+        let paint = |shade: u8| -> Painter {
+            Box::new(move |_| {
+                assert_ne!(std::thread::current().id(), frame);
+                std::thread::sleep(Duration::from_millis(20));
+                Some(Image {
+                    width: 1,
+                    height: 1,
+                    rgba: vec![shade; 4],
+                })
+            })
+        };
+        let drawn = RefCell::new(Vec::new());
+        let mut upload = |slot: u16, image: &Image| {
+            drawn.borrow_mut().push((slot, image.rgba[0]));
+            true
+        };
+        let looks = [("boots|trim:a", 1), ("boots|trim:b", 2)];
+        for (look, shade) in looks {
+            assert_eq!(icons.slot_later(look, &mut upload, || paint(shade)), None);
+            assert!(icons.waits_for(look));
+        }
+        let mut slots = [None; 2];
+        for _ in 0..1000 {
+            std::thread::sleep(Duration::from_millis(5));
+            icons.begin_frame();
+            // Asked for again, it is neither ordered nor painted a second time.
+            slots = looks.map(|(look, _)| {
+                icons.slot_later(look, &mut upload, || unreachable!("{look} is on its way"))
+            });
+            for ((look, _), slot) in looks.iter().zip(slots) {
+                assert!(slot.is_none() || !icons.waits_for(look));
+            }
+            if slots.iter().all(Option::is_some) {
+                break;
+            }
+        }
+        let expected = [(slots[0].unwrap(), 1), (slots[1].unwrap(), 2)];
+        assert_eq!(*drawn.borrow(), expected);
     }
 }

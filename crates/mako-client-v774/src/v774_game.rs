@@ -611,13 +611,12 @@ const OFF_HAND_MENU: usize = 45;
 type Place = Option<(String, [i32; 3])>;
 
 /// A player head in the default skin of this index.
-fn default_head_icon(
-    read: &mut crate::v774_icons::Reader,
-    index: &str,
-) -> Option<mako_assets::Image> {
-    let skin = read(&entities::default_skin_path(index.parse().unwrap_or(15)))?;
-    let skin = mako_assets::decode_png(&skin).ok()?;
-    crate::v774_icons::build_head_icon(read, &skin)
+fn default_head_painter(index: &str) -> crate::v774_icons::Painter {
+    let path = entities::default_skin_path(index.parse().unwrap_or(15));
+    Box::new(move |read| {
+        let skin = mako_assets::decode_png(&read(&path)?).ok()?;
+        crate::v774_icons::build_head_icon(read, &skin)
+    })
 }
 
 fn death_place(spawn: &mako_protocol::v774::play::SpawnInfo) -> Place {
@@ -7023,42 +7022,45 @@ impl Game {
                     Some((_, state)) if state.starts_with("state:") => {
                         icon_cache.slot(name, &mut upload)
                     }
-                    // The default skin stands in while the head's own loads.
+                    // The default skin stands in while the head's own loads and its icon is
+                    // painted.
                     Some((item, layers)) if layers.starts_with("head:") => {
                         let (index, textures) = layers["head:".len()..].split_once(':')?;
-                        match head_icons.skin(textures) {
-                            Some((hash, skin)) => {
-                                let key = format!("{item}|skin:{hash}");
-                                icon_cache.slot_with(&key, &mut upload, |read| {
-                                    crate::v774_icons::build_head_icon(read, skin)
+                        if let Some((hash, skin)) = head_icons.skin(textures) {
+                            let key = format!("{item}|skin:{hash}");
+                            let icon = icon_cache.slot_later(&key, &mut upload, || {
+                                let skin = skin.clone();
+                                Box::new(move |read| {
+                                    crate::v774_icons::build_head_icon(read, &skin)
                                 })
-                            }
-                            None => {
-                                let key = format!("{item}|default:{index}");
-                                icon_cache.slot_with(&key, &mut upload, |read| {
-                                    default_head_icon(read, index)
-                                })
+                            });
+                            if !icon_cache.waits_for(&key) {
+                                return icon;
                             }
                         }
+                        let key = format!("{item}|default:{index}");
+                        icon_cache.slot_later(&key, &mut upload, || default_head_painter(index))
                     }
                     Some((item, layers)) if layers.starts_with("skin:") => {
                         let index = &layers["skin:".len()..];
                         let key = format!("{item}|default:{index}");
-                        icon_cache
-                            .slot_with(&key, &mut upload, |read| default_head_icon(read, index))
+                        icon_cache.slot_later(&key, &mut upload, || default_head_painter(index))
                     }
                     Some((_, layers)) if layers.starts_with("texture:") => {
-                        icon_cache.slot_with(name, &mut upload, |read| {
-                            crate::v774_icons::build_textured_head_icon(
-                                read,
-                                &layers["texture:".len()..],
-                            )
+                        icon_cache.slot_later(name, &mut upload, || {
+                            let texture = layers["texture:".len()..].to_string();
+                            Box::new(move |read| {
+                                crate::v774_icons::build_textured_head_icon(read, &texture)
+                            })
                         })
                     }
                     Some((_, look)) if look.starts_with("tint:") || look.starts_with("trim:") => {
-                        icon_cache.slot_with(name, &mut upload, |read| {
-                            let (item, colour) = v774_hand::split_colour(name);
-                            crate::v774_icons::build_icon_tinted(read, item, colour)
+                        icon_cache.slot_later(name, &mut upload, || {
+                            let look = name.to_string();
+                            Box::new(move |read| {
+                                let (item, colour) = v774_hand::split_colour(&look);
+                                crate::v774_icons::build_icon_tinted(read, item, colour)
+                            })
                         })
                     }
                     Some((item, layers)) => icon_cache.slot_with(name, &mut upload, |read| {
