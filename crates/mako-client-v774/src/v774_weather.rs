@@ -7,7 +7,8 @@
 //! world: heights come from the 1.21.11 block states, and whether a column
 //! gets rain, snow or nothing comes from the name of its biome.
 
-use mako_physics_v774::{Aabb, BlockKind, BlockPhysicsTable, push_block_boxes};
+use mako_physics_v774::collision::push_block_boxes;
+use mako_physics_v774::{Aabb, BlockKind, BlockPhysicsTable};
 use mako_render::v774::fog::rain_haze;
 use mako_render::{RainColumn, WeatherState, WeatherView};
 use mako_world_v774::{BlockRegistry, Section, World};
@@ -494,7 +495,7 @@ impl Weather {
             .map(|b| b.max_y)
             .fold(fluid, f64::max);
         let hot = match registry.short_name(state) {
-            Some("magma_block") => true,
+            Some("magma_block" | "lava") => true,
             Some("campfire" | "soul_campfire") => registry.property(state, "lit") == Some("true"),
             _ => false,
         };
@@ -797,7 +798,7 @@ mod tests {
     }
 
     /// Where 20 kinds of ground stop the drops, and on how much of the block, in run 52342146405
-    /// (`1.21.11-rain-splashes`, `r4_tops`).
+    /// (`1.21.11-rain-splashes`, `r4_tops`); lava and the soul campfire in 52348848430 (`5_lava`).
     #[test]
     fn drops_land_on_the_shape_of_the_block() {
         let report = br#"{
@@ -827,14 +828,18 @@ mod tests {
                 "waterlogged": "false"}}]},
             "minecraft:oak_leaves": {"states": [{"id": 12, "default": true, "properties": {
                 "distance": "7", "persistent": "true", "waterlogged": "false"}}]},
-            "minecraft:white_carpet": {"states": [{"id": 13, "default": true}]}
+            "minecraft:white_carpet": {"states": [{"id": 13, "default": true}]},
+            "minecraft:lava": {"states": [{"id": 14, "default": true, "properties": {"level": "0"}}]},
+            "minecraft:soul_campfire": {"states": [
+                {"id": 15, "default": true, "properties": {"facing": "north", "lit": "true",
+                    "signal_fire": "false", "waterlogged": "false"}}]}
         }"#;
         let registry = BlockRegistry::from_blocks_report(report).unwrap();
         let physics = BlockPhysicsTable::new(&registry);
         let mut weather = Weather::default();
         // The state, what the drops make, and the share of them at each height.
         type Heights = [(f64, f32); 2];
-        let cases: [(u32, Drop, Heights); 13] = [
+        let cases: [(u32, Drop, Heights); 15] = [
             (1, Drop::Splash, [(0.5, 1.0), (0.0, 0.0)]),
             (2, Drop::Splash, [(1.0, 1.0), (0.0, 0.0)]),
             (3, Drop::Splash, [(8.0 / 9.0, 1.0), (0.0, 0.0)]),
@@ -848,6 +853,8 @@ mod tests {
             (11, Drop::Splash, [(1.0, 0.524), (0.5, 0.476)]),
             (12, Drop::Splash, [(1.0, 1.0), (0.0, 0.0)]),
             (0, Drop::Splash, [(0.0, 1.0), (0.0, 0.0)]),
+            (14, Drop::Smoke, [(8.0 / 9.0, 1.0), (0.0, 0.0)]),
+            (15, Drop::Smoke, [(0.4375, 1.0), (0.0, 0.0)]),
         ];
         for (state, expected, heights) in cases {
             let mut world = two_biomes("minecraft:plains", "minecraft:plains").0;
