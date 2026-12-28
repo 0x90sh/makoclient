@@ -4116,6 +4116,126 @@ mod tests {
         assert!(shadow_weight(1.0, 256.0) <= 0.0);
     }
 
+    /// Not a test: prints how long 200 mobs of 40 kinds take, when they come into view and after that.
+    /// Needs the game's jar.
+    #[test]
+    #[ignore = "a measurement, run with --release --ignored --nocapture"]
+    fn time_200_mobs_of_many_kinds() {
+        use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+        use std::time::{Duration, Instant};
+        const KINDS: [&str; 40] = [
+            "cat",
+            "wolf",
+            "rabbit",
+            "fox",
+            "bee",
+            "horse",
+            "donkey",
+            "mule",
+            "skeleton_horse",
+            "zombie_horse",
+            "camel",
+            "goat",
+            "turtle",
+            "polar_bear",
+            "iron_golem",
+            "snow_golem",
+            "sniffer",
+            "armadillo",
+            "strider",
+            "allay",
+            "bat",
+            "squid",
+            "glow_squid",
+            "dolphin",
+            "cod",
+            "salmon",
+            "tadpole",
+            "ocelot",
+            "happy_ghast",
+            "nautilus",
+            "llama",
+            "trader_llama",
+            "parrot",
+            "axolotl",
+            "frog",
+            "pig",
+            "mooshroom",
+            "panda",
+            "tropical_fish",
+            "pufferfish",
+        ];
+        let entries = KINDS.map(|kind| RegistryEntry {
+            id: format!("minecraft:{kind}"),
+            data: None,
+        });
+        let registries = [Registry {
+            id: "minecraft:entity_type".into(),
+            entries: entries.into(),
+        }];
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        world.registries =
+            mako_world_v774::RegistryLookups::from_registries(&registries, &[]).unwrap();
+        for i in 0..200 {
+            let (x, z) = (
+                f64::from(i % 20) * 1.5 - 14.0,
+                f64::from(i / 20) * 2.0 + 4.0,
+            );
+            world
+                .entities
+                .spawn(&spawn(i + 1, i as u128, i % 40, x, 64.0, z));
+        }
+        let camera = Camera::new(Vec3::new(0.0, 70.0, -6.0), std::f32::consts::PI, -0.3);
+        #[allow(unused_mut, unused_variables)]
+        let mut jar: Option<mako_assets::VersionJar> = None;
+        let mut client = EntitiesV774Client::default();
+        let mut mesh = EntityMeshV774::default();
+        let mut times = Vec::new();
+        let mut uploads = 0;
+        for _ in 0..3000 {
+            let start = Instant::now();
+            client.prepare_passive(&world, [0.0, 70.0, -6.0], 144.0, &mut |path| {
+                if jar.is_none() {
+                    jar = mako_assets::MinecraftDir::locate()
+                        .ok()?
+                        .version("1.21.11")
+                        .ok();
+                }
+                jar.as_mut()?.read(path).ok()
+            });
+            let prepared = start.elapsed();
+            uploads += client.drain_passive_uploads().count();
+            let scene = EntityScene {
+                world: &world,
+                camera: &camera,
+                aspect: 16.0 / 9.0,
+                dt: 0.005,
+                local_id: 9999,
+                viewer: Viewer::default(),
+                render_distance: 8,
+                water: None,
+            };
+            client.fill(&scene, &mut mesh);
+            times.push((start.elapsed(), prepared));
+        }
+        assert!(mesh.quad_count() > 1_000, "{}", mesh.quad_count());
+        let worst = *times.iter().max().unwrap();
+        let first: Duration = times[..30].iter().map(|time| time.0).sum();
+        let steady = &mut times[1000..];
+        steady.sort();
+        let middle = steady[steady.len() / 2];
+        let slow = steady[steady.len() * 99 / 100];
+        println!(
+            "worst frame {:?} (textures {:?}), the first 30 together {first:?}",
+            worst.0, worst.1
+        );
+        println!(
+            "after that {:?} a frame (textures {:?}), 99 of 100 under {:?}",
+            middle.0, middle.1, slow.0
+        );
+        println!("{uploads} uploads, {} quads", mesh.quad_count());
+    }
+
     /// Not a test: prints how long the shadows of 200 mobs take.
     #[test]
     #[ignore = "a measurement, run with --release --ignored --nocapture"]
