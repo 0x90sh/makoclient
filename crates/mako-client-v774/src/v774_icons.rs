@@ -522,6 +522,19 @@ fn fill_patch(canvas: &mut Canvas, depth: &mut [f32], patch: &Patch) {
     }
 }
 
+/// The way a face looks that has its top left corner at `a`, with its texture running to `b` and
+/// down to `c`.
+fn wound(a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
+    let [u, v] = [b, c].map(|p| [p[0] - a[0], p[1] - a[1], p[2] - a[2]]);
+    let n = [
+        v[1] * u[2] - v[2] * u[1],
+        v[2] * u[0] - v[0] * u[2],
+        v[0] * u[1] - v[1] * u[0],
+    ];
+    let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+    n.map(|part| part / length.max(f32::MIN_POSITIVE))
+}
+
 /// Draws the model's elements the way the GUI does: the `display.gui` turn, an orthographic
 /// view and a depth buffer, so slabs, carpets, stairs and fences look like their blocks.
 fn draw_elements(
@@ -610,6 +623,7 @@ fn draw_elements(
                         )
                     })
                 });
+            let framed = frame.is_some();
             let Some((corner0, u_step, v_step)) = frame.or_else(|| face_frame(name, from, to))
             else {
                 continue;
@@ -659,7 +673,14 @@ fn draw_elements(
                 "up" => [0.0, 1.0, 0.0],
                 _ => [0.0, -1.0, 0.0],
             };
-            let outward = normal_to_view(outward);
+            // A box that ends before it begins shows its inside, as in the spawner's model: the
+            // winding of the face says which way it looks.
+            let inside_out = !framed && (0..3).any(|axis| to[axis] < from[axis]);
+            let outward = if inside_out {
+                wound(a, b, c)
+            } else {
+                normal_to_view(outward)
+            };
             let shade = slot_shade(outward, model.front_light);
             // Screen: x right, y down, z toward the viewer.
             let screen = |p: Vec3| [32.5 + SIZE as f32 * p[0], 32.5 - SIZE as f32 * p[1], p[2]];

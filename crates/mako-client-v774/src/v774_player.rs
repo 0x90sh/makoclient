@@ -67,6 +67,7 @@ mod keys;
 
 pub use keys::Key;
 use keys::{Aim, Clicks, Screen, same_item};
+use mako_world_v774::flight::{DRAGON_PARTS, dragon_sits};
 
 const TICK_US: u32 = 50_000;
 const TICK_SECONDS: f32 = 0.05;
@@ -3539,7 +3540,7 @@ impl LocalPlayer {
         let mount = self.vehicle_id();
         let riders = mount.and_then(|id| world.entities.get(id));
         let riders = riders.map_or(&[][..], |mount| &mount.passengers);
-        world.entities.iter().filter_map(move |entity| {
+        let one = move |entity: &mako_world_v774::Entity| {
             let name = world.registries.entity_type_name(entity.kind)?;
             let place = self.place_of(entity);
             let left_out = !PickTarget::may_reach(name, entity, place, scale, at, reach)
@@ -3561,6 +3562,38 @@ impl LocalPlayer {
             Some(PickTarget {
                 order: order.unwrap_or_default(),
                 ..target
+            })
+        };
+        world.entities.iter().flat_map(move |entity| {
+            let name = world.registries.entity_type_name(entity.kind);
+            let targets = if name == Some("minecraft:ender_dragon") {
+                self.dragon_targets(entity)
+            } else {
+                let mut targets = [None; DRAGON_PARTS];
+                targets[0] = one(entity);
+                targets
+            };
+            targets.into_iter().flatten()
+        })
+    }
+
+    /// The dragon itself is never hit, its parts are: a click names the part's own id.
+    fn dragon_targets(
+        &self,
+        entity: &mako_world_v774::Entity,
+    ) -> [Option<PickTarget>; DRAGON_PARTS] {
+        let parts = self.others.get(entity.id).and_then(|motion| {
+            let flight = self.others.flight(entity.id)?;
+            flight.parts(self.place_of(entity), motion.raw().yaw, dragon_sits(entity))
+        });
+        let order = self.others.get(entity.id).map(|motion| motion.order());
+        std::array::from_fn(|index| {
+            let part = parts.as_ref()?[index];
+            let [x, y, z] = part.feet;
+            Some(PickTarget {
+                id: entity.id + 1 + index as i32,
+                bounds: Aabb::from_feet(x, y, z, part.width, part.height),
+                order: order.unwrap_or_default(),
             })
         })
     }
