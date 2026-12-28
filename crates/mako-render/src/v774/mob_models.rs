@@ -2299,7 +2299,13 @@ impl MobModel {
                     part.translucent,
                 );
             };
-            for cube in part.cubes {
+            let mane = PartAnim::Hostile(HostileAnim::HoglinMane);
+            let cubes = if pose.baby && part.anim == mane {
+                &HOGLIN_YOUNG_MANE
+            } else {
+                part.cubes
+            };
+            for cube in cubes {
                 if part.hollow {
                     // The insides first: only faces seen from the front are drawn, and what is drawn
                     // later covers them.
@@ -2391,6 +2397,8 @@ pub enum HostileAnim {
     HoglinLeg(f32),
     /// A hoglin's ear, 1 for the left one: it flaps with the steps.
     HoglinEar(f32),
+    /// A hoglin's mane: a young one's hangs from another place (`HOGLIN_YOUNG_MANE`).
+    HoglinMane,
     /// The ring of a silverfish or an endermite with this number, and how far it turns and moves aside.
     Wiggle(u8, f32, f32),
 }
@@ -2435,6 +2443,11 @@ fn hostile_anim(kind: HostileAnim, joint: &mut Joint, pose: &MobPose) {
         }
         HostileAnim::HoglinEar(side) => {
             joint.angles.z = side * (HOGLIN_EAR + pose.limb_amount * pose.limb_swing.sin());
+        }
+        HostileAnim::HoglinMane => {
+            if pose.baby {
+                joint.pivot.z += HOGLIN_YOUNG_MANE_BACK;
+            }
         }
         // From the same run: every ring of 73 frames within 0.0001 radians and pixels.
         HostileAnim::Wiggle(ring, turn, aside) => {
@@ -2586,6 +2599,16 @@ static PILLAGER_PARTS: [MobPart; 7] = [
 
 const HOGLIN_BODY: [Cube; 1] = [c([1.0, 1.0], [-8.0, -7.0, -13.0], [16.0, 14.0, 26.0])];
 const HOGLIN_MANE: [Cube; 1] = [c([90.0, 33.0], [0.0, 0.0, 0.0], [0.0, 10.0, 19.0]).grow(0.001)];
+/// How much further back a young one's mane hangs (the recorded parts of oracle run 52117287179). Its box
+/// starts as much further forward: in the pictures of that run (`a4_baby`) it is in the same place on the
+/// body as a grown one's.
+const HOGLIN_YOUNG_MANE_BACK: f32 = 4.0;
+const HOGLIN_YOUNG_MANE: [Cube; 1] = [c(
+    [90.0, 33.0],
+    [0.0, 0.0, -HOGLIN_YOUNG_MANE_BACK],
+    [0.0, 10.0, 19.0],
+)
+.grow(0.001)];
 const HOGLIN_HEAD: [Cube; 1] = [c([61.0, 1.0], [-7.0, -3.0, -19.0], [14.0, 6.0, 19.0])];
 const HOGLIN_EAR_R: [Cube; 1] = [c([1.0, 1.0], [-6.0, -1.0, -2.0], [6.0, 1.0, 4.0])];
 const HOGLIN_EAR_L: [Cube; 1] = [c([1.0, 6.0], [0.0, -1.0, -2.0], [6.0, 1.0, 4.0])];
@@ -2609,7 +2632,9 @@ const fn hoglin_leg(
 
 static HOGLIN_PARTS: [MobPart; 11] = [
     part("body", &HOGLIN_BODY, [0.0, 7.0, 0.0]),
-    part("mane", &HOGLIN_MANE, [0.0, -14.0, -7.0]).of(0),
+    part("mane", &HOGLIN_MANE, [0.0, -14.0, -7.0])
+        .of(0)
+        .anim(PartAnim::Hostile(HostileAnim::HoglinMane)),
     part("head", &HOGLIN_HEAD, [0.0, 2.0, -12.0])
         .rot(0.872_664_6, 0.0, 0.0)
         .anim(PartAnim::Hostile(HostileAnim::LookFrom(0.872_664_6)))
@@ -3031,8 +3056,12 @@ const RAVAGER_HEAD: [Cube; 2] = [
 const RAVAGER_HORN_R: [Cube; 1] = [c([74.0, 55.0], [0.0, -14.0, -2.0], [2.0, 14.0, 4.0])];
 const RAVAGER_HORN_L: [Cube; 1] = [c([74.0, 55.0], [0.0, -14.0, -2.0], [2.0, 14.0, 4.0]).flip()];
 const RAVAGER_MOUTH: [Cube; 1] = [c([0.0, 36.0], [-8.0, 0.0, -16.0], [16.0, 3.0, 16.0])];
-const RAVAGER_LEG_R: [Cube; 1] = [c([96.0, 0.0], [-4.0, 0.0, -4.0], [8.0, 37.0, 8.0])];
-const RAVAGER_LEG_L: [Cube; 1] = [c([64.0, 0.0], [-4.0, 0.0, -4.0], [8.0, 37.0, 8.0])];
+// Hind and front legs have a drawing each, and a left leg is its right one mirrored: counted for both
+// drawings, plain and mirrored, on each leg's pixels in the five pictures of that run.
+const RAVAGER_HIND_R: [Cube; 1] = [c([96.0, 0.0], [-4.0, 0.0, -4.0], [8.0, 37.0, 8.0])];
+const RAVAGER_HIND_L: [Cube; 1] = [RAVAGER_HIND_R[0].flip()];
+const RAVAGER_FRONT_R: [Cube; 1] = [c([64.0, 0.0], [-4.0, 0.0, -4.0], [8.0, 37.0, 8.0])];
+const RAVAGER_FRONT_L: [Cube; 1] = [RAVAGER_FRONT_R[0].flip()];
 
 static RAVAGER_PARTS: [MobPart; 10] = [
     part("body", &RAVAGER_BODY, [0.0, 1.0, 2.0]).rot(1.570_796_4, 0.0, 0.0),
@@ -3047,10 +3076,10 @@ static RAVAGER_PARTS: [MobPart; 10] = [
     part("mouth", &RAVAGER_MOUTH, [0.0, -2.0, 2.0])
         .rot(0.0314, 0.0, 0.0)
         .of(2),
-    part("right_hind_leg", &RAVAGER_LEG_R, [-8.0, -13.0, 18.0]).limb(0.0, 0.4),
-    part("left_hind_leg", &RAVAGER_LEG_L, [8.0, -13.0, 18.0]).limb(PI, 0.4),
-    part("right_front_leg", &RAVAGER_LEG_R, [-8.0, -13.0, -5.0]).limb(PI, 0.4),
-    part("left_front_leg", &RAVAGER_LEG_L, [8.0, -13.0, -5.0]).limb(0.0, 0.4),
+    part("right_hind_leg", &RAVAGER_HIND_R, [-8.0, -13.0, 18.0]).limb(0.0, 0.4),
+    part("left_hind_leg", &RAVAGER_HIND_L, [8.0, -13.0, 18.0]).limb(PI, 0.4),
+    part("right_front_leg", &RAVAGER_FRONT_R, [-8.0, -13.0, -5.0]).limb(PI, 0.4),
+    part("left_front_leg", &RAVAGER_FRONT_L, [8.0, -13.0, -5.0]).limb(0.0, 0.4),
 ];
 
 // ---- Wither (texture 64x64; every box 100 % on the texture) ----------------------------------
@@ -5080,6 +5109,65 @@ mod tests {
                 );
             }
             assert!(!model.quads(&pose()).is_empty(), "{name}");
+        }
+    }
+
+    /// Hind and front legs of a ravager have a drawing each and a left leg is its right one mirrored
+    /// (`1.21.11-shots-walks`, oracle run 52352827673, five pictures: 72,251 of the legs' 72,965 visible
+    /// pixels agree; with one drawing for the right side and one for the left it was 57,639).
+    #[test]
+    fn a_ravagers_legs_wear_the_recorded_drawings() {
+        let quads = build_quads("minecraft:ravager", &MobPose::default()).unwrap();
+        let leg = |name: &str| -> Vec<_> { quads.iter().filter(|q| q.part == name).collect() };
+        let across = |at: Vec3| Vec3::new(-at.x, at.y, at.z);
+        for (right, left, first) in [
+            ("right_hind_leg", "left_hind_leg", 96.0),
+            ("right_front_leg", "left_front_leg", 64.0),
+        ] {
+            let (right, left) = (leg(right), leg(left));
+            assert_eq!((right.len(), left.len()), (6, 6));
+            let columns = || right.iter().flat_map(|q| q.uvs).map(|uv| uv[0] * 128.0);
+            assert_eq!(columns().fold(f32::MAX, f32::min), first);
+            assert_eq!(columns().fold(0.0, f32::max), first + 32.0);
+            for quad in &right {
+                let normal = across(quad.normal);
+                let other = left.iter().find(|q| q.normal.distance(normal) < 1e-3);
+                let other = other.expect("a side across the body");
+                for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
+                    let mut corners = other.corners.iter().zip(other.uvs);
+                    assert!(
+                        corners.any(|(at, texel)| {
+                            at.distance(across(*corner)) < 1e-3 && texel == uv
+                        })
+                    );
+                }
+            }
+            // Which way round the right one is: the last column of its net is on its outer side.
+            let back = &right[1];
+            let outer = (0..4).max_by(|&a, &b| {
+                let [a, b] = [a, b].map(|i: usize| back.corners[i].x.abs());
+                a.total_cmp(&b)
+            });
+            assert_eq!(back.uvs[outer.unwrap()][0] * 128.0, first + 32.0);
+        }
+    }
+
+    /// A young hoglin's mane hangs from a joint further back and still lies where a grown one's lies on
+    /// the body (`1.21.11-model-mobs/a4_baby`, oracle run 52117287179).
+    #[test]
+    fn a_young_hoglins_mane_lies_where_a_grown_ones_does() {
+        let from_body = |baby: bool| {
+            let pose = MobPose {
+                baby,
+                ..MobPose::default()
+            };
+            let quads = build_quads("minecraft:hoglin", &pose).unwrap();
+            let first = |name: &str| quads.iter().find(|q| q.part == name).unwrap().corners;
+            let (body, mane) = (first("body"), first("mane"));
+            mane.map(|corner| corner - body[0])
+        };
+        for (grown, young) in from_body(false).into_iter().zip(from_body(true)) {
+            assert!(grown.distance(young * 2.0) < 1e-4, "{grown} {young}");
         }
     }
 }
