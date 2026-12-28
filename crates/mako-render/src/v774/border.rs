@@ -25,6 +25,11 @@ const DOWN: f64 = 0.192;
 /// 1700 blocks.
 const HEIGHT: f64 = 2048.0;
 
+/// Where two walls meet, the one behind shines through the one in front for three pixels, however
+/// steep they are (`06_small-out90` and `-tiny` in `1.21.11-shots-border3`): a depth offset by the
+/// slope.
+const NEARER: f32 = -3.0;
+
 const WALLS: usize = 4;
 const CORNERS: usize = 6;
 
@@ -243,7 +248,10 @@ impl BorderRenderer {
                     depth_write_enabled: Some(true),
                     depth_compare: Some(wgpu::CompareFunction::LessEqual),
                     stencil: Default::default(),
-                    bias: Default::default(),
+                    bias: wgpu::DepthBiasState {
+                        slope_scale: NEARER,
+                        ..Default::default()
+                    },
                 }),
                 multisample: Default::default(),
                 fragment: Some(wgpu::FragmentState {
