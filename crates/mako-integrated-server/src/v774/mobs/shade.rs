@@ -137,8 +137,8 @@ impl Mobs {
 
 #[cfg(test)]
 mod tests {
-    use super::super::MobOutput;
     use super::super::tests::{Fixture, player, quiet};
+    use super::super::{Goal, MobOutput};
     use super::*;
 
     const NOON: i64 = 6000;
@@ -205,7 +205,10 @@ mod tests {
                         states.remove(0);
                     }
                     states.push(format!(
-                        "{:.2} {:.2} {:.3} {:.3} {:?} {:?} path {:?} blocked {} shade {} hold {}",
+                        "{:?} yaw {:.0} head {:.0} {:.2} {:.2} {:.3} {:.3} {:?} {:?} path {:?} blocked {} shade {} hold {}",
+                        mob.kind,
+                        mob.yaw,
+                        mob.head_yaw,
                         mob.position[0],
                         mob.position[2],
                         mob.velocity[0],
@@ -248,6 +251,52 @@ mod tests {
         let mean = f64::from(shade.clone().sum::<u32>()) / shade.count() as f64;
         assert!((50.0..95.0).contains(&mean), "in the shade after {mean}");
         assert!(seen.iter().all(|s| !s.left), "none of them comes out again");
+    }
+
+    /// Recorded: with the head turned as far as it goes, a strolling mob still walks where its body points
+    /// (`1.21.11-mobs-sun` and `1.21.11-mobs-ai`: head and body up to 75 degrees apart).
+    #[test]
+    fn a_mob_that_looks_aside_still_walks_to_its_goal() {
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        for angle in [100.0f64, 140.0, 180.0, 220.0, 260.0] {
+            let mut mobs = quiet();
+            let (id, _) = mobs.spawn(MobKind::Skeleton, [0.5, ground, 0.5], 0.0);
+            let mob = mobs.list.iter_mut().find(|mob| mob.id == id).unwrap();
+            mob.goal = Goal::Wander {
+                target: [0.5, 8.5],
+                ticks: 200,
+                speed: 1.0,
+            };
+            mob.look_ticks = 200;
+            let (sin, cos) = angle.to_radians().sin_cos();
+            mob.look_target = Some([0.5 - sin * 500.0, ground + 1.74, 0.5 + cos * 500.0]);
+            for tick in 1..=30 {
+                fx.tick(
+                    &mut mobs,
+                    &[player([0.5, ground, -60.5])],
+                    18_000,
+                    &mut MobOutput::default(),
+                );
+                let mob = mobs.get(id).unwrap();
+                println!(
+                    "DEBUG2 {angle} {tick} at {:.2} {:.2} v {:.3} {:.3} yaw {:.1} head {:.1}",
+                    mob.position[0],
+                    mob.position[2],
+                    mob.velocity[0],
+                    mob.velocity[2],
+                    mob.yaw,
+                    mob.head_yaw
+                );
+            }
+            let mob = mobs.get(id).unwrap();
+            assert!(
+                (mob.position[0] - 0.5).abs() < 0.1,
+                "{angle}: {:?}",
+                mob.position
+            );
+            assert!(mob.position[2] > 3.0, "{angle}: {:?}", mob.position);
+        }
     }
 
     #[test]
