@@ -1,0 +1,27 @@
+{
+ "name": "use_villager_snowball_in",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 1.3000000000000003, "yaw": 0.0, "pitch": 25.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
+ ],
+ "hotbar": [
+  {"slot": 0, "item": "minecraft:snowball"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["worldborder damage amount 0", "worldborder center 0.5 0.5", "worldborder set 5.6", "summon minecraft:villager 0.5 4 3.2 {NoAI:1b,NoGravity:1b,Silent:1b}"]}
+ ],
+ "cleanup": ["attribute @p minecraft:scale base set 1", "worldborder center 0 0", "worldborder set 59999968", "gamemode survival @p", "kill @e[type=!minecraft:player]", "fill -8 4 -8 8 12 40 minecraft:air", "tp @p 0.5 4 0.5"],
+ "steps": [
+  {"ticks": 15, "keys": ""},
+  {"ticks": 1, "keys": "V"},
+  {"ticks": 20, "keys": ""}
+ ],
+ "border_state": true
+}
