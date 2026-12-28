@@ -1,0 +1,97 @@
+{
+ "name": "column_down",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "projectiles": true,
+ "items": true,
+ "wire": true,
+ "received_wire": true,
+ "loose": true,
+ "food": 20,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    24
+   ],
+   "state": "minecraft:obsidian"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    9
+   ],
+   "to": [
+    2,
+    9,
+    13
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    10
+   ],
+   "to": [
+    1,
+    9,
+    12
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    0,
+    3,
+    11
+   ],
+   "to": [
+    0,
+    3,
+    11
+   ],
+   "state": "minecraft:magma_block"
+  }
+ ],
+ "events": [
+  {
+   "tick": 60,
+   "commands": [
+    "summon minecraft:item 0.5 8.5 11.5 {Item:{id:'minecraft:diamond',count:1},Motion:[0d,0d,0d],PickupDelay:2000s,Health:30000s}",
+    "summon minecraft:item -0.5 8 10.5 {Item:{id:'minecraft:stone',count:1},Motion:[0d,0d,0d],PickupDelay:2000s,Health:30000s}"
+   ]
+  },
+  {
+   "tick": 65,
+   "commands": [
+    "summon minecraft:experience_orb 0.5 8.5 11.5 {Value:5s,Health:30000s}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "clear @a",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 150,
+   "keys": ""
+  }
+ ],
+ "creative": true,
+ "spectator": true
+}

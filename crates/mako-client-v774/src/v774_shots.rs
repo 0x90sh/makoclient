@@ -2960,6 +2960,9 @@ impl Shots {
         if text.contains("enchantment_glint_override\":true") {
             slot.added
                 .push(DataComponent::EnchantmentGlintOverride(true));
+        } else if text.contains("enchantment_glint_override=false") {
+            slot.added
+                .push(DataComponent::EnchantmentGlintOverride(false));
         }
     }
 
@@ -4819,6 +4822,7 @@ impl Shots {
                     Self::item_slot(items, &format!("{item}{lodestone}"), count)
                         .context("unknown item")?
                 };
+                Self::glint_override(&mut stack, components);
                 stack.added.extend(camera_overlay_component(components));
                 stack.added.extend(state_components(items, components));
                 stack.added.extend(adventure_components(components, blocks));
