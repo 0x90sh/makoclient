@@ -7,8 +7,7 @@ use std::sync::Arc;
 
 use glam::{Mat3, Mat4, Vec3};
 use mako_assets::{
-    Displays, HELD_ATLAS, HeldModel, HeldQuad, HeldSprite, HeldTexture, Image, ItemDisplay, Place,
-    TINT_STACK,
+    Displays, HELD_ATLAS, HeldModel, HeldQuad, HeldSprite, HeldTexture, Image, Place, TINT_STACK,
 };
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
@@ -1533,6 +1532,8 @@ fn context_matrix(displays: &Displays, context: u8) -> Mat4 {
 
 #[cfg(test)]
 mod tests {
+    use mako_assets::ItemDisplay;
+
     use super::*;
 
     fn sprite(block: bool) -> HeldSprite {
