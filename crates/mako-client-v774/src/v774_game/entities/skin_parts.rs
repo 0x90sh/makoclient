@@ -23,11 +23,25 @@ pub fn shows_cape(name: &str, entity: &Entity) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use mako_protocol::v774::entities::{LpVec3, clientbound::SpawnEntity};
+
     use super::*;
 
     #[test]
     fn a_missing_value_shows_nothing_on_a_player_and_all_on_a_mannequin() {
-        let mut entity = Entity::default();
+        let mut store = mako_world_v774::EntityStore::new();
+        store.spawn(&SpawnEntity {
+            entity_id: 1,
+            uuid: 1,
+            kind: 0,
+            position: [0.0; 3],
+            velocity: LpVec3([0.0; 3]),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        let mut entity = store.get(1).unwrap().clone();
         assert_eq!(shown_layers("minecraft:player", &entity), 0);
         assert!(!shows_cape("minecraft:player", &entity));
         assert_eq!(shown_layers("minecraft:mannequin", &entity), 0x7f);
