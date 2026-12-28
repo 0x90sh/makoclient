@@ -9044,6 +9044,10 @@ impl Game {
     /// else the tint of its pieces. Blocks without a model drop none.
     fn dust_texture(&self, state: BlockState) -> Option<Texture> {
         let texture = self.particle_texture(state)?;
+        let model = self.assets.models.model(state)?;
+        if matches!(model.tint_kind, TintKind::State(_)) {
+            return Some(texture);
+        }
         let name = self
             .assets
             .registry

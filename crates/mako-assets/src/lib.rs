@@ -3,6 +3,7 @@
 mod animation;
 mod atlas;
 mod block_models;
+mod block_tints;
 mod font_glyphs;
 mod install;
 mod items;
@@ -44,6 +45,7 @@ pub use font_glyphs::{
 pub use install::{ASSET_INDEX, GAME_VERSION, MISSING_FILES_EXIT_CODE};
 pub use trim_textures::{dyed_case, paint_trim, read_with_trims, trimmed_case};
 
+pub use block_tints::state_tint;
 pub use items::{
     ContextDisplays, FINEST, GuiQuad, HELD_ATLAS, HeldModel, HeldQuad, HeldSprite, HeldTexture,
     ICON, ItemDisplay, ItemModel, ItemModels, Layer, SpecialItem, TINT_NONE, TINT_STACK, fitted,
