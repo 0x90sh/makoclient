@@ -67,8 +67,10 @@ impl SpawnLists {
     pub fn read<'a>(files: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> Self {
         let mut lists = Self::default();
         for (name, file) in files {
-            let known = |biome: &&str| biome.strip_prefix("minecraft:") == Some(name);
-            let Some(index) = BIOME_NAMES.iter().position(|biome| known(biome)) else {
+            let Some(index) = BIOME_NAMES
+                .iter()
+                .position(|biome| biome.strip_prefix("minecraft:") == Some(name))
+            else {
                 continue;
             };
             match serde_json::from_slice(file) {
