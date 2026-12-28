@@ -829,6 +829,7 @@ impl State {
             sprinting: peer.session.is_sprinting(),
             falling: peer.session.is_falling(),
             since_last_attack: tick.saturating_sub(peer.last_attack),
+            looting: peer.session.held_enchantment(super::mobs::LOOTING),
         };
         peer.last_attack = tick;
         let (_, out) =
@@ -1022,7 +1023,7 @@ impl State {
         if let Err(error) = target.write_item_entities(&self.items.to_saved(&self.config.items)) {
             first_error.get_or_insert(error);
         }
-        if let Err(error) = target.write_mobs(&self.mobs.to_saved()) {
+        if let Err(error) = target.write_mobs(&self.mobs.to_saved(&self.config.items)) {
             first_error.get_or_insert(error);
         }
         let containers = self
@@ -1324,7 +1325,7 @@ fn thread_main(
         lids: lids::Lids::new(),
     };
     if let Some(target) = &state.save {
-        state.mobs.restore(&target.mobs);
+        state.mobs.restore(&target.mobs, &state.config.items);
         state.mobs.set_difficulty(
             super::mobs::Difficulty::from_index(i32::from(target.meta.difficulty))
                 .unwrap_or_default(),
