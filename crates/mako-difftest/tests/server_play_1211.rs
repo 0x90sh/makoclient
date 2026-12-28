@@ -19,7 +19,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use mako_client_base::pack_download::download;
-use mako_client_base::server_packs::{Flow, Offer, REQUIRED_DISCONNECT, Step};
+use mako_client_base::server_packs::{FetchError, Flow, Offer, REQUIRED_DISCONNECT, Step};
 use mako_client_v774::mods::Mods;
 use mako_client_v774::v774_hud_mods::ModHud;
 use mako_client_v774::v774_server_screens::ServerScreens;
@@ -135,6 +135,9 @@ fn unhex(text: &str) -> Vec<u8> {
         .collect()
 }
 
+/// An archive that ends at once.
+const EMPTY_ARCHIVE: &[u8] = b"PK\x05\x06\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
+
 fn serve(pack: Vec<u8>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -142,13 +145,22 @@ fn serve(pack: Vec<u8>) -> String {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { return };
             let mut request = [0u8; 2048];
-            let _ = stream.read(&mut request);
+            let read = stream.read(&mut request).unwrap_or(0);
+            // As `broken_pack` of `tools/pack-fixture-server.py`: no archive, and one without a
+            // `pack.mcmeta`.
+            let pack = if request[..read].starts_with(b"GET /broken/text.zip") {
+                b"This is not an archive.\n"
+            } else if request[..read].starts_with(b"GET /broken/empty.zip") {
+                EMPTY_ARCHIVE
+            } else {
+                &pack[..]
+            };
             let head = format!(
                 "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/zip\r\nConnection: close\r\n\r\n",
                 pack.len()
             );
             let _ = stream.write_all(head.as_bytes());
-            let _ = stream.write_all(&pack);
+            let _ = stream.write_all(pack);
         }
     });
     format!("http://127.0.0.1:{port}")
@@ -160,7 +172,9 @@ fn offer_of(event: &Value, base: &str, sha1: &str) -> Offer {
     let id = event["id"].as_u64().unwrap_or(1);
     let mut bytes = b"makoPack".to_vec();
     bytes.extend(id.to_be_bytes());
-    let hash = if event["hash"] == "bad" {
+    let hash = if event["broken"].is_string() {
+        String::new()
+    } else if event["hash"] == "bad" {
         "0123456789abcdef0123456789abcdef01234567".to_owned()
     } else {
         sha1.to_owned()
@@ -169,6 +183,8 @@ fn offer_of(event: &Value, base: &str, sha1: &str) -> Offer {
         uuid: u128::from_be_bytes(bytes.try_into().unwrap()),
         url: if event["url"] == "bad" {
             "not a url".into()
+        } else if let Some(kind) = event["broken"].as_str() {
+            format!("{base}/broken/{kind}.zip")
         } else {
             format!("{base}/pack.zip")
         },
@@ -233,7 +249,7 @@ fn run(scenario: &Value, base: &str, sha1: &str) -> Outcome {
                     Step::Download(offer) => {
                         let result =
                             download(&offer.url, &offer.hash, None, &cancelled, &|_, _| {})
-                                .map_err(|error| format!("{error:#}"));
+                                .map_err(FetchError::from);
                         next.extend(flow.downloaded(offer.uuid, result));
                     }
                     Step::Reload => next.extend(flow.reloaded(true)),
@@ -436,7 +452,7 @@ fn two_packs_asked_together_answer_like_the_real_client() {
     while !sink.downloads.is_empty() {
         let offer = sink.downloads.remove(0);
         let result = download(&offer.url, &offer.hash, None, &cancelled, &|_, _| {})
-            .map_err(|error| format!("{error:#}"));
+            .map_err(FetchError::from);
         sink.take(flow.downloaded(offer.uuid, result));
     }
     assert!(std::mem::take(&mut sink.reload));
@@ -470,6 +486,7 @@ fn packs_asked_together_are_settled_together_like_the_real_client() {
         "required_packs",
         "pack_prompts",
         "pack_answers",
+        "unloadable_packs",
     ] {
         let recording = json(&format!("traces/1.21.11-server-play/{file}.json"));
         let scripts = json(&format!("scenarios/1.21.11-server-play/{file}.json"));
@@ -505,7 +522,8 @@ fn packs_asked_together_are_settled_together_like_the_real_client() {
             }
             // The real client lost its connection here before the first pack ("Pipeline has no outbound
             // protocol configured"), so the session says nothing about packs.
-            if name == "declined_then_optional_then_required" {
+            if name == "declined_then_optional_then_required" || name == "good_after_required_text"
+            {
                 assert!(statuses.is_empty(), "{name}");
                 lost += 1;
                 continue;
@@ -520,7 +538,7 @@ fn packs_asked_together_are_settled_together_like_the_real_client() {
             seen += 1;
         }
     }
-    assert_eq!((seen, stuck, lost, asked), (60, 4, 1, 27));
+    assert_eq!((seen, stuck, lost, asked), (70, 4, 2, 27));
 }
 
 const ACCEPTED: i64 = 3;
@@ -600,7 +618,7 @@ fn replay(script: &Value, base: &str, sha1: &str) -> Replay {
                     Step::Download(offer) => {
                         let result =
                             download(&offer.url, &offer.hash, None, &cancelled, &|_, _| {})
-                                .map_err(|error| format!("{error:#}"));
+                                .map_err(FetchError::from);
                         queue.extend(flow.downloaded(offer.uuid, result));
                     }
                     Step::Reload => queue.extend(flow.reloaded(true)),
@@ -649,7 +667,7 @@ fn a_play_pack_after_a_configuration_pack_answers_like_the_real_client() {
                     Step::Download(offer) => {
                         let result =
                             download(&offer.url, &offer.hash, None, &cancelled, &|_, _| {})
-                                .map_err(|error| format!("{error:#}"));
+                                .map_err(FetchError::from);
                         next.extend(flow.downloaded(offer.uuid, result));
                     }
                     Step::Reload => next.extend(flow.reloaded(true)),

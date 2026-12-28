@@ -14,7 +14,7 @@ use mako_assets::ResourcePack;
 use mako_protocol::v774::nbt::Nbt;
 use reqwest::Url;
 
-use crate::pack_download::http_url;
+use crate::pack_download::{NoPack, http_url};
 
 /// Resource Pack Response result codes (minecraft.wiki, Java Edition protocol).
 pub const LOADED: i32 = 0;
@@ -63,11 +63,31 @@ pub enum Step {
     Disconnect(String),
 }
 
+/// Why there is no pack after a download.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FetchError {
+    /// The download failed or is not what the server announced.
+    Failed(String),
+    /// The file arrived, but it is no pack.
+    NoPack,
+}
+
+impl From<anyhow::Error> for FetchError {
+    fn from(error: anyhow::Error) -> Self {
+        if error.is::<NoPack>() {
+            Self::NoPack
+        } else {
+            Self::Failed(format!("{error:#}"))
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {
     Asking,
     Downloading,
-    /// This download has ended, others that were asked for with it have not.
+    /// This download has ended, others that were asked for with it have not. Without a pack the
+    /// file was none.
     Fetched,
     Failed,
     /// Downloaded and waiting for the reload that brings it in.
@@ -311,7 +331,11 @@ impl Flow {
     }
 
     /// The download of a pack ended.
-    pub fn downloaded(&mut self, uuid: u128, result: Result<ResourcePack, String>) -> Vec<Step> {
+    pub fn downloaded(
+        &mut self,
+        uuid: u128,
+        result: Result<ResourcePack, FetchError>,
+    ) -> Vec<Step> {
         let mut steps = Vec::new();
         let stale = match self.running {
             Some(running) if running.uuid == uuid => {
@@ -333,19 +357,29 @@ impl Flow {
     /// `three_at_once`, `three_middle_bad` and `failed_packs.json`). Packs that are on the stack
     /// already stay, and so does the player, even without a pack the server requires
     /// (`lone_required_bad` in `pack_prompts.json`, `configuration_lone_required_bad` in
-    /// `pack_answers.json`).
+    /// `pack_answers.json`). A file that is no pack fails when it is loaded, and with it all packs
+    /// of the same question (`unloadable_packs.json`).
     fn settle_downloads(&mut self, steps: &mut Vec<Step>) {
         let has = |state| self.entries.iter().any(|entry| entry.state == state);
         if has(State::Downloading) {
             return;
         }
         if !has(State::Failed) {
-            for entry in &mut self.entries {
-                if entry.state == State::Fetched {
+            let fetched = |entry: &&mut Entry| entry.state == State::Fetched;
+            let mut whole = true;
+            for entry in self.entries.iter_mut().filter(fetched) {
+                steps.push(Step::Reply(entry.offer.uuid, DOWNLOADED));
+                whole &= entry.pack.is_some();
+            }
+            // One that is no pack spoils the loading of all it was asked for with.
+            for entry in self.entries.iter_mut().filter(fetched) {
+                if whole {
                     entry.state = State::Applying;
-                    steps.push(Step::Reply(entry.offer.uuid, DOWNLOADED));
+                } else {
+                    steps.push(Step::Reply(entry.offer.uuid, FAILED_RELOAD));
                 }
             }
+            self.entries.retain(|entry| entry.state != State::Fetched);
             return;
         }
         let (settled, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.entries)
@@ -372,7 +406,7 @@ impl Flow {
         }
     }
 
-    fn finish_download(&mut self, uuid: u128, result: Result<ResourcePack, String>) {
+    fn finish_download(&mut self, uuid: u128, result: Result<ResourcePack, FetchError>) {
         let Some(i) = self.position(uuid) else {
             return;
         };
@@ -389,7 +423,9 @@ impl Flow {
             if kept.saturating_add(pack.archive_size()) <= self.max_bytes {
                 Ok(pack)
             } else {
-                Err("too many resource pack bytes".to_owned())
+                Err(FetchError::Failed(
+                    "too many resource pack bytes".to_owned(),
+                ))
             }
         });
         match result {
@@ -397,7 +433,8 @@ impl Flow {
                 self.entries[i].pack = Some(pack);
                 self.entries[i].state = State::Fetched;
             }
-            Err(_) => self.entries[i].state = State::Failed,
+            Err(FetchError::NoPack) => self.entries[i].state = State::Fetched,
+            Err(FetchError::Failed(_)) => self.entries[i].state = State::Failed,
         }
     }
 
@@ -421,12 +458,9 @@ impl Flow {
                 self.entries[i].state = State::Active;
                 steps.push(Step::Reply(id, LOADED));
             } else {
-                let offer = self.entries.remove(i).offer;
+                // The player stays, even if the server requires the pack.
+                self.entries.remove(i);
                 steps.push(Step::Reply(id, FAILED_RELOAD));
-                // Not recorded: what the real client does without a required pack it cannot load.
-                if offer.forced {
-                    steps.push(Step::Disconnect(REQUIRED_DISCONNECT.into()));
-                }
             }
         }
         steps
@@ -508,6 +542,10 @@ mod tests {
         .unwrap()
     }
 
+    fn failed(why: &str) -> FetchError {
+        FetchError::Failed(why.into())
+    }
+
     fn replies(steps: &[Step]) -> Vec<i32> {
         steps
             .iter()
@@ -557,7 +595,7 @@ mod tests {
         flow.push(offer(false, "https://example.com/p.zip"));
         flow.answer(7, true);
         assert_eq!(
-            replies(&flow.downloaded(7, Err("hash".into()))),
+            replies(&flow.downloaded(7, Err(failed("hash")))),
             [FAILED_DOWNLOAD]
         );
         let mut flow = Flow::new();
@@ -591,6 +629,23 @@ mod tests {
         assert!(flow.pop(None).is_empty());
     }
 
+    /// `required_text_beside_a_good_one` in `unloadable_packs.json`.
+    #[test]
+    fn a_file_that_is_no_pack_spoils_the_packs_of_its_question() {
+        let mut flow = Flow::new();
+        flow.push(required(1));
+        flow.push(required(2));
+        flow.answer(2, true);
+        assert!(replies(&flow.downloaded(1, Ok(pack()))).is_empty());
+        let steps = flow.downloaded(2, Err(FetchError::NoPack));
+        let both = |status| [Step::Reply(1, status), Step::Reply(2, status)];
+        assert_eq!(steps, [both(DOWNLOADED), both(FAILED_RELOAD)].concat());
+        assert!(flow.pending_ids().is_empty());
+        // The player is still there, and the next pack is not asked about.
+        assert_eq!(replies(&flow.push(required(3))), [ACCEPTED]);
+        assert!(flow.downloaded(3, Ok(pack())).contains(&Step::Reload));
+    }
+
     fn numbered(uuid: u128) -> Offer {
         Offer {
             uuid,
@@ -608,7 +663,7 @@ mod tests {
     fn allowed(mut flow: Flow) -> Flow {
         flow.push(numbered(1000));
         flow.answer(1000, true);
-        flow.downloaded(1000, Err("skipped".into()));
+        flow.downloaded(1000, Err(failed("skipped")));
         flow
     }
 
@@ -646,7 +701,7 @@ mod tests {
         flow.push(required(1));
         flow.answer(1, true);
         for uuid in [1, 2] {
-            let steps = flow.downloaded(uuid, Err("hash".into()));
+            let steps = flow.downloaded(uuid, Err(failed("hash")));
             assert_eq!(steps, [Step::Reply(uuid, FAILED_DOWNLOAD)]);
             flow.push(required(uuid + 1));
         }
@@ -679,7 +734,7 @@ mod tests {
         let steps = flow.downloaded(1, Ok(pack()));
         assert!(replies(&steps).is_empty());
         assert_eq!(downloads(&steps), [2]);
-        let steps = flow.downloaded(2, Err("x".into()));
+        let steps = flow.downloaded(2, Err(failed("x")));
         assert!(replies(&steps).is_empty());
         assert_eq!(downloads(&steps), [3]);
         let steps = flow.downloaded(3, Ok(pack()));
@@ -763,7 +818,7 @@ mod tests {
         assert_eq!(replies(&steps), [DISCARDED, ACCEPTED]);
         assert!(downloads(&steps).is_empty());
         assert!(flow.download_abandoned());
-        let steps = flow.downloaded(1, Err("cancelled".into()));
+        let steps = flow.downloaded(1, Err(failed("cancelled")));
         assert!(replies(&steps).is_empty());
         assert_eq!(downloads(&steps), [1]);
         assert!(!flow.download_abandoned());
