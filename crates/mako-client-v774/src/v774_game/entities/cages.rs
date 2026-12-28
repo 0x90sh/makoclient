@@ -87,7 +87,7 @@ impl Cage {
 
     /// One tick less to the next mob; how far the cage turns in it.
     fn count_down(&mut self) -> f32 {
-        self.delay = (self.delay - 1).max(0);
+        self.delay = self.delay.saturating_sub(1).max(0);
         turn_in_a_tick(self.delay)
     }
 
@@ -443,6 +443,9 @@ mod tests {
             assert!((turn_in_a_tick(delay) - recorded).abs() < 0.3, "{delay}");
         }
         assert_eq!(turn_in_a_tick(-5), 50.0);
+        let mut cage = Cage::new();
+        cage.delay = i32::MIN;
+        assert_eq!(cage.count_down(), 50.0);
     }
 
     /// The turn in frames of `1.21.11-shots-spawner-mob/01_turn`, ticks after the spawner appeared
