@@ -4243,12 +4243,16 @@ mod tests {
         let mut ui = Ui::new();
         draw_at(&mut overlay, &mut ui, now, (0.0, 0.0));
         assert!(overlay.lines.len() > 2);
+        // The space in front of a row that goes on is no part of the text (`indent_hover`, oracle run
+        // 52357834822).
+        let indent = ui.text_width(" ", TEXT_SIZE, Weight::Regular);
         for row in 0..3 {
             draw_at(&mut overlay, &mut ui, now, (TEXT_ORIGIN + 1.0, row_y(row)));
+            assert!(overlay.hover.is_none(), "row {row}");
+            let word = TEXT_ORIGIN + indent + 1.0;
+            draw_at(&mut overlay, &mut ui, now, (word, row_y(row)));
             assert!(overlay.hover.is_some(), "row {row}");
         }
-        draw_at(&mut overlay, &mut ui, now, (TEXT_ORIGIN + 1.0, row_y(0)));
-        assert!(overlay.hover.is_some());
     }
 
     #[test]
