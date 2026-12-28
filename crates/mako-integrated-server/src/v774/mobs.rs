@@ -3387,7 +3387,7 @@ impl Mobs {
         players: &[PlayerRef],
         out: &mut MobOutput,
     ) {
-        let Some((kind, pack)) = self.pick(biome, false) else {
+        let Some(herd) = self.pick(biome, false) else {
             return;
         };
         let x = f64::from(chunk.0 * 16) + 2.0 + self.rng().unit() * 12.0;
@@ -3395,7 +3395,7 @@ impl Mobs {
         let Some(y) = self.surface(ctx, x, z, ctx.world.surface_y() + 64, 128) else {
             return;
         };
-        self.spawn_pack(ctx, kind, pack, [x, f64::from(y), z], players, false, out);
+        self.spawn_pack(ctx, herd, [x, f64::from(y), z], players, false, out);
     }
 
     /// Draws a mob of the biome's list and how many of it appear together, from least to most.
@@ -3527,8 +3527,7 @@ impl Mobs {
     fn spawn_pack(
         &mut self,
         ctx: &mut World,
-        kind: MobKind,
-        (low, high): (u32, u32),
+        (kind, (low, high)): (MobKind, (u32, u32)),
         origin: [f64; 3],
         players: &[PlayerRef],
         hostile_rules: bool,
@@ -3628,11 +3627,11 @@ impl Mobs {
                         continue;
                     };
                     let biome = ctx.world.biome_at(x.floor() as i32, z.floor() as i32);
-                    let Some((kind, pack)) = self.pick(biome, true) else {
+                    let Some(monsters) = self.pick(biome, true) else {
                         continue;
                     };
                     let at = [x, f64::from(y), z];
-                    if self.spawn_pack(ctx, kind, pack, at, players, true, out) > 0 {
+                    if self.spawn_pack(ctx, monsters, at, players, true, out) > 0 {
                         break;
                     }
                 }
@@ -3647,9 +3646,9 @@ impl Mobs {
                 let z = player.position[2] + angle.sin() * distance;
                 if let Some(y) = self.surface(ctx, x, z, player.position[1] as i32 + 24, 48) {
                     let biome = ctx.world.biome_at(x.floor() as i32, z.floor() as i32);
-                    if let Some((kind, pack)) = self.pick(biome, false) {
+                    if let Some(herd) = self.pick(biome, false) {
                         let at = [x, f64::from(y), z];
-                        self.spawn_pack(ctx, kind, pack, at, players, false, out);
+                        self.spawn_pack(ctx, herd, at, players, false, out);
                     }
                 }
             }
