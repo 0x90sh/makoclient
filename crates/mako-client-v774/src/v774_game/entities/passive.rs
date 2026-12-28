@@ -1021,7 +1021,11 @@ impl EntitiesV774Client {
             let shadow = super::Shadow {
                 feet: position.as_dvec3() + scene.camera.render_origin().as_dvec3(),
                 // The size of a salmon leaves its shadow as it is.
-                radius: radius * self.attribute_scale(entity),
+                radius: if super::grows_shadow(name) {
+                    radius * self.attribute_scale(entity)
+                } else {
+                    radius
+                },
                 strength: 1.0,
             };
             super::push_shadow(

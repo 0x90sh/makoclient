@@ -5379,7 +5379,11 @@ impl Shots {
                         value: EntityDataValue::Boolean(true),
                     });
                 }
-                if let Some(at) = line.find("Size:") {
+                // A phantom saves it in small letters.
+                if let Some(at) = line
+                    .find("Size:")
+                    .or_else(|| line.find(",size:").map(|at| at + 1))
+                {
                     let rest_nbt = &line[at + 5..];
                     let digits: String = rest_nbt
                         .chars()
@@ -5388,7 +5392,12 @@ impl Shots {
                     if let Ok(nbt_size) = digits.parse::<i32>() {
                         meta.push(EntityDataEntry {
                             index: 16,
-                            value: EntityDataValue::Int((nbt_size + 1).max(1)),
+                            // A slime saves one less than its size, a phantom the size itself.
+                            value: EntityDataValue::Int(if raw_type == "minecraft:phantom" {
+                                nbt_size
+                            } else {
+                                (nbt_size + 1).max(1)
+                            }),
                         });
                     }
                 }
