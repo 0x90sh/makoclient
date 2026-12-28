@@ -101,6 +101,11 @@ const BABY_ZOMBIE_EXPERIENCE: i32 = 12;
 const NIGHT_DARKENING: i32 = 11;
 const ANIMAL_LIGHT: i32 = 9;
 const HOSTILE_CAP: usize = 70;
+/// How likely the sun sets a monster on fire in a tick (`1.21.11-mob-gear-2/d_sun`, Oracle run
+/// 52342336122: 10 zombies after 23.5 ticks on average, and 30 helmets worn 740 times in 38,790
+/// ticks, which happens every second time).
+const SUNBURN_CHANCE: f64 = 0.04;
+const BURN_TICKS: u32 = 160;
 const PASSIVE_CAP: usize = 10;
 const IDLE_BEFORE_DESPAWN: u32 = 600;
 /// A kill counts as the player's this long after their last hit.
@@ -1863,15 +1868,31 @@ impl Mobs {
         let z = mob.position[2].floor() as i32;
         let head_y = (mob.position[1] + height).floor() as i32;
         let in_water = water_at(ctx.world, ctx.blocks, x, mob.position[1].floor() as i32, z);
-        if mob.kind.burns() && sunny && !in_water && Self::sky_exposed(ctx, x, head_y, z) {
-            mob.burning = mob.burning.max(160);
+        if mob.kind.burns()
+            && sunny
+            && !in_water
+            && Self::sky_exposed(ctx, x, head_y, z)
+            && mob.rng.unit() < SUNBURN_CHANCE
+        {
+            // A helmet keeps the fire off and wears down instead, half as often.
+            if mob.gear.as_ref().is_some_and(Gear::has_helmet) {
+                if mob.rng.unit() < 0.5
+                    && let Some(gear) = &mut mob.gear
+                {
+                    let id = mob.id;
+                    out.broadcast.extend(gear.wear_helmet(id, ctx.items));
+                }
+            } else {
+                mob.burning = mob.burning.max(BURN_TICKS);
+            }
         }
         if in_water {
             mob.burning = 0;
         }
         if mob.burning > 0 {
+            let hurts = mob.burning.is_multiple_of(20);
             mob.burning -= 1;
-            if mob.age.is_multiple_of(20) {
+            if hurts {
                 self.damage_mob(mob, 1.0, DAMAGE_ON_FIRE, None, None, out);
                 if mob.is_dead() {
                     return false;

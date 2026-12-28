@@ -2,7 +2,8 @@
 //!
 //! The chances are those of the Wiki (Difficulty, Zombie, Skeleton, Enchanting mechanics); the costs
 //! and weights of the enchantments are those of the game's data files. Both were compared with
-//! 73,800 monsters of the real server (`1.21.11-mob-gear`, Oracle run 52335942700).
+//! 76,050 monsters of the real server (`1.21.11-mob-gear` and `-2`, Oracle runs 52335942700 and
+//! 52342336122).
 
 use mako_protocol::Packet;
 use mako_protocol::v774::slot::clientbound::SetEquipment;
@@ -284,6 +285,20 @@ impl Gear {
         self.worn[HEAD].is_some()
     }
 
+    /// Wears the helmet down by one, or takes it away when it is worn out, and tells the clients.
+    pub fn wear_helmet(&mut self, entity_id: i32, items: &ItemRegistry) -> Option<Vec<u8>> {
+        let mut worn = std::mem::take(&mut self.worn);
+        worn[HEAD] = worn[HEAD].take().and_then(|mut piece| {
+            let damage = piece.damage().unwrap_or(0) + 1;
+            set_damage(&mut piece, damage);
+            (damage < durability(&piece, items)).then_some(piece)
+        });
+        *self = Self::of(worn, items);
+        let helmet = self.worn[HEAD].clone().unwrap_or(Slot::empty());
+        let slots = vec![(SLOTS[HEAD], helmet)];
+        (SetEquipment { entity_id, slots }).encode().ok()
+    }
+
     /// What it adds to the damage of a blow.
     pub fn attack(&self, items: &ItemRegistry) -> f32 {
         let Some(weapon) = &self.worn[HAND] else {
@@ -360,15 +375,21 @@ fn level(piece: &Slot, enchantment: i32) -> i32 {
 
 /// A dropped piece is worn: a random share of a random share of its durability is left.
 pub fn wear(piece: &mut Slot, items: &ItemRegistry, rng: &mut Rng) {
-    let entry = u16::try_from(piece.item_id).ok();
-    let most = entry
-        .and_then(|id| items.item(id))
-        .map_or(0, |entry| entry.max_damage);
+    let most = durability(piece, items);
     if most <= 0 {
         return;
     }
     let share = 1 + below(rng, (most - 3).max(1).unsigned_abs());
-    let damage = most - below(rng, share) as i32;
+    set_damage(piece, most - below(rng, share) as i32);
+}
+
+fn durability(piece: &Slot, items: &ItemRegistry) -> i32 {
+    let entry = u16::try_from(piece.item_id).ok();
+    let entry = entry.and_then(|id| items.item(id));
+    entry.map_or(0, |entry| entry.max_damage)
+}
+
+fn set_damage(piece: &mut Slot, damage: i32) {
     piece
         .added
         .retain(|part| !matches!(part, DataComponent::Damage(_)));
@@ -380,6 +401,7 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
     use std::error::Error;
 
+    use super::super::{DAMAGE_PLAYER_ATTACK, Mob, MobOutput, Mobs};
     use super::*;
 
     const TOOLS: [&str; 4] = ["bow", "iron_sword", "iron_spear", "iron_shovel"];
@@ -557,5 +579,52 @@ mod tests {
             );
         }
         Ok(())
+    }
+
+    /// What a player's blow of 4, 8 and 16 costs a zombie in no armour, five materials and iron with
+    /// Protection IV (`1.21.11-mob-gear-2/e_armour`, Oracle run 52342336122, two zombies each).
+    #[test]
+    fn armour_softens_a_blow_as_on_the_real_server() {
+        const REAL: [(&str, i32, [f32; 3]); 7] = [
+            ("", 0, [3.936, 7.872, 15.744]),
+            ("leather", 0, [2.88, 6.4, 14.848]),
+            ("copper", 0, [2.4, 5.44, 13.44]),
+            ("golden", 0, [2.24, 5.12, 12.8]),
+            ("iron", 0, [1.6, 3.84, 10.24]),
+            ("diamond", 0, [0.8, 1.6, 4.48]),
+            ("iron", 4, [0.576, 1.3824, 3.6864]),
+        ];
+        let items = items();
+        let mut mobs = Mobs::new(1);
+        for (material, protection, real) in REAL {
+            let mut worn: [Option<Slot>; 5] = Default::default();
+            for (at, piece) in PIECES.iter().enumerate().skip(1) {
+                let index = items.index(&format!("minecraft:{material}_{piece}"));
+                worn[at] = index.map(|index| Slot {
+                    count: 1,
+                    item_id: i32::from(index),
+                    added: vec![DataComponent::Enchantments(vec![(PROTECTION, protection)])],
+                    removed: Vec::new(),
+                });
+            }
+            for (amount, real) in [4.0, 8.0, 16.0].into_iter().zip(real) {
+                let mut zombie = Mob::new(5, MobKind::Zombie, [0.0; 3], 0.0, 1);
+                zombie.gear = Some(Gear::of(worn.clone(), &items));
+                let mut out = MobOutput::default();
+                mobs.damage_mob(
+                    &mut zombie,
+                    amount,
+                    DAMAGE_PLAYER_ATTACK,
+                    None,
+                    None,
+                    &mut out,
+                );
+                let lost = 20.0 - zombie.health;
+                assert!(
+                    (lost - real).abs() < 1e-4,
+                    "{material} {amount}: {lost}, real {real}"
+                );
+            }
+        }
     }
 }
