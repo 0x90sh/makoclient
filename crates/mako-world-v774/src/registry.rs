@@ -670,6 +670,14 @@ fn classify_render_class(short_name: &str) -> BlockRenderClass {
     {
         return BlockRenderClass::Translucent;
     }
+    // Full cubes that stop light in the real client (oracle run 52352274960), whatever their names
+    // end with.
+    if matches!(
+        short_name,
+        "jack_o_lantern" | "muddy_mangrove_roots" | "sea_lantern"
+    ) {
+        return BlockRenderClass::Opaque;
+    }
     if short_name.starts_with("potted_")
         || [
             "_leaves",
@@ -1838,6 +1846,20 @@ mod tests {
             "states": [{"id": 22, "default": true, "properties": {"level": "0"}}]
         }
     }"#;
+
+    #[test]
+    fn a_full_cube_is_opaque_though_it_is_called_a_lantern_or_roots() {
+        for name in ["jack_o_lantern", "muddy_mangrove_roots", "sea_lantern"] {
+            assert_eq!(classify_render_class(name), BlockRenderClass::Opaque);
+        }
+        for name in ["lantern", "soul_lantern", "mangrove_roots", "warped_roots"] {
+            assert_eq!(
+                classify_render_class(name),
+                BlockRenderClass::Cutout,
+                "{name}"
+            );
+        }
+    }
 
     #[test]
     fn parses_blocks_report_and_sorts_variant_keys() {
