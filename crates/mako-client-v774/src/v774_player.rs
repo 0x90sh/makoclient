@@ -1602,7 +1602,6 @@ impl LocalPlayer {
         }
     }
 
-    /// The entity id of the vehicle the player sits on, if any.
     /// Asks the server for the inventory of what the player rides.
     pub fn ask_vehicle_inventory(&self) -> PlayerCommand {
         PlayerCommand {
@@ -1612,6 +1611,7 @@ impl LocalPlayer {
         }
     }
 
+    /// The entity id of the vehicle the player sits on, if any.
     pub fn vehicle_id(&self) -> Option<i32> {
         self.riding.as_ref().map(|riding| riding.vehicle_id)
     }

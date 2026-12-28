@@ -91,6 +91,8 @@ pub mod v774_server_screens;
 pub mod v774_shell;
 pub mod v774_shot_trails;
 #[cfg(feature = "dev")]
+mod v774_shot_mounts;
+#[cfg(feature = "dev")]
 pub mod v774_shots;
 #[cfg(feature = "dev")]
 mod v774_shots_snbt;

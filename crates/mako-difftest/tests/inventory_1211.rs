@@ -235,8 +235,13 @@ impl Replay<'_> {
                 );
                 self.pointer.reset();
             }
-            // The trader of a scene, which no slot depends on.
-            "recv_add_entity" | "recv_set_entity_data" | "recv_move_entity" | "recv_sound" => {}
+            // The trader or mount of a scene, which no slot depends on.
+            "recv_add_entity"
+            | "recv_set_entity_data"
+            | "recv_move_entity"
+            | "recv_entity_position_sync"
+            | "recv_set_passengers"
+            | "recv_sound" => {}
             other => return Err(format!("unhandled {other}").into()),
         }
         Ok(())
@@ -269,6 +274,14 @@ impl Replay<'_> {
             {
                 return Ok(vec![Sent::Select(i32::try_from(index)?)]);
             }
+            return Ok(Vec::new());
+        }
+        // The pointer lies where a slot would be that this window does not have.
+        let at = ui["slot"].as_i64().or(ui["hover"].as_i64());
+        if at
+            .and_then(|slot| usize::try_from(slot).ok())
+            .is_some_and(|slot| !layout.shows(slot))
+        {
             return Ok(Vec::new());
         }
         let mut ops: Vec<ClickOp> = Vec::new();
@@ -781,6 +794,7 @@ fn lectern_buttons_match_the_real_client() -> Result {
         inventory: initial_inventory(&scenario, &ids, &lookups)?,
         pointer: MenuPointer::new(),
         trade_list: TradeList::default(),
+        mount: None,
     };
     let events = scenario["events"].as_array().ok_or("events")?;
     let mut pressed = 0;

@@ -169,6 +169,19 @@ impl Layout {
         max
     }
 
+    /// Whether the window shows `menu`. A mount without a saddle or armour of its own leaves that slot
+    /// out, and the pointer cannot reach it (oracle run 52212888706).
+    pub fn shows(self, menu: usize) -> bool {
+        match self {
+            Self::Mount { saddle, body, .. } => match menu {
+                0 => saddle,
+                1 => body.is_some(),
+                _ => true,
+            },
+            _ => true,
+        }
+    }
+
     pub fn may_place(self, items: &ItemRegistry, menu: usize, stack: &Slot) -> bool {
         if self.result() == Some(menu) {
             return false;

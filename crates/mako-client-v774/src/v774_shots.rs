@@ -50,6 +50,7 @@ use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, ReportNames, World
 use serde_json::Value;
 
 use crate::v774_edit::Mods;
+use crate::v774_shot_mounts::MountWindow;
 
 /// The window the oracle uses too (its Gradle run passes `--width 854 --height 480`).
 pub const WINDOW: (u32, u32) = (854, 480);
@@ -779,6 +780,8 @@ pub struct Shots {
     /// spawned, its entity id.
     mount: Option<(String, [f64; 3], bool)>,
     mount_id: Option<i32>,
+    /// What the server puts into the windows of the summoned mobs that have one.
+    mount_windows: HashMap<i32, MountWindow>,
     /// Summon commands for the scenario's `entities`, which the oracle puts into its own
     /// world.
     listed_entities: Vec<String>,
@@ -1861,6 +1864,7 @@ impl Shots {
                 )
             }),
             mount_id: None,
+            mount_windows: HashMap::new(),
             jump_scale: None,
             bob: None,
             asleep: false,
@@ -2192,7 +2196,15 @@ impl Shots {
                 frame.events.extend(self.screen_event(event, items));
             }
             match screen {
-                Some(Screen::Inventory) => frame.open_inventory = true,
+                Some(Screen::Inventory) => {
+                    let mount = self.mount_id.and_then(|id| self.mount_windows.get(&id));
+                    if let Some((id, window)) = self.mount_id.zip(mount) {
+                        window.open(id, &mut frame.events);
+                        self.window_opened = true;
+                    } else {
+                        frame.open_inventory = true;
+                    }
+                }
                 Some(Screen::Debug) => frame.toggle_debug = true,
                 Some(Screen::HideGui) => frame.toggle_hud = true,
                 Some(screen) => {
@@ -4969,6 +4981,10 @@ impl Shots {
                     },
                 })));
                 self.tie_summoned(line, entity_id, &mut out);
+                let item = |name: &str, count| Self::item_slot(items, name, count);
+                if let Some(window) = MountWindow::of(raw_type, line, item) {
+                    self.mount_windows.insert(entity_id, window);
+                }
                 // Fangs without a warmup bite at once.
                 if raw_type == "minecraft:evoker_fangs" && line.contains("Warmup:0") {
                     out.push(PlayEvent::EntityEvent(entity_cb::EntityEvent {
