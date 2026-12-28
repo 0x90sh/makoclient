@@ -63,6 +63,11 @@ impl Rng {
         self.0
     }
 
+    /// The seed a sound is sent with.
+    pub fn seed(&mut self) -> i64 {
+        self.next() as i64
+    }
+
     /// A number in `0..1`.
     pub fn unit(&mut self) -> f64 {
         (self.next() >> 11) as f64 / (1u64 << 53) as f64

@@ -1,10 +1,16 @@
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::Arc;
 
 use mako_protocol::codec::{write_i16, write_i64, write_u8, write_var_int};
 use mako_protocol::v774::chunk::{ChunkData, LIGHT_ARRAY_BYTES, LightData, SECTION_BLOCKS};
+use mako_protocol::v774::nbt::Nbt;
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState, Dimension, Section};
+
+use super::block_data::{BlockDataStore, kind_of};
+use super::chests::BlockKey;
+use crate::save::SaveError;
 
 const DIRECT_BITS: u8 = 15;
 const MAX_INDIRECT_PALETTE: usize = 256;
@@ -498,14 +504,33 @@ fn light_data(dimension: Dimension, mut sky: Vec<Vec<u8>>) -> LightData {
 }
 
 #[allow(clippy::large_enum_variant)] // one world per server, boxing buys nothing
-pub enum ServerWorld {
+pub struct ServerWorld {
+    ground: Ground,
+    block_data: BlockDataStore,
+    registry: Option<Arc<BlockRegistry>>,
+    /// The world has a block data file that this version cannot read and must not replace.
+    foreign_block_data: bool,
+}
+
+enum Ground {
     Flat(FlatWorld),
-    Generated(super::terrain::TerrainWorld),
+    Generated(Box<super::terrain::TerrainWorld>),
+}
+
+impl From<Ground> for ServerWorld {
+    fn from(ground: Ground) -> Self {
+        Self {
+            ground,
+            block_data: BlockDataStore::default(),
+            registry: None,
+            foreign_block_data: false,
+        }
+    }
 }
 
 impl ServerWorld {
     pub fn flat(dimension: Dimension, blocks: FlatBlocks) -> Self {
-        Self::Flat(FlatWorld::new(dimension, blocks.classic_layers()))
+        Ground::Flat(FlatWorld::new(dimension, blocks.classic_layers())).into()
     }
 
     pub fn generated(
@@ -513,18 +538,18 @@ impl ServerWorld {
         blocks: super::terrain::TerrainBlocks,
         seed: i64,
     ) -> Self {
-        Self::Generated(super::terrain::TerrainWorld::new(dimension, blocks, seed))
+        let world = super::terrain::TerrainWorld::new(dimension, blocks, seed);
+        Ground::Generated(Box::new(world)).into()
     }
 
     /// A generated world of the current generator.
     pub fn generated_current(dimension: Dimension, registry: &BlockRegistry, seed: i64) -> Self {
-        Self::Generated(super::terrain::TerrainWorld::current(
-            dimension, registry, seed,
-        ))
+        let world = super::terrain::TerrainWorld::current(dimension, registry, seed);
+        Ground::Generated(Box::new(world)).into()
     }
 
     pub fn is_flat(&self) -> bool {
-        matches!(self, Self::Flat(_))
+        matches!(self.ground, Ground::Flat(_))
     }
 
     /// Fresh sky light for one chunk column, sent after a block change.
@@ -542,23 +567,23 @@ impl ServerWorld {
     }
 
     pub fn set_light_opacity(&mut self, opacity: LightOpacity) {
-        match self {
-            Self::Flat(world) => world.set_light_opacity(opacity),
-            Self::Generated(world) => world.set_light_opacity(opacity),
+        match &mut self.ground {
+            Ground::Flat(world) => world.set_light_opacity(opacity),
+            Ground::Generated(world) => world.set_light_opacity(opacity),
         }
     }
 
     pub fn dimension(&self) -> Dimension {
-        match self {
-            Self::Flat(world) => world.dimension(),
-            Self::Generated(world) => world.dimension(),
+        match &self.ground {
+            Ground::Flat(world) => world.dimension(),
+            Ground::Generated(world) => world.dimension(),
         }
     }
 
     /// Whether what falls on this column is rain: deserts and savannas stay dry and cold
     /// biomes get snow.
     pub fn rains_at(&self, x: i32, z: i32) -> bool {
-        let Self::Generated(world) = self else {
+        let Ground::Generated(world) = &self.ground else {
             return true;
         };
         super::registries::BIOME_NAMES
@@ -571,74 +596,131 @@ impl ServerWorld {
     }
 
     pub fn surface_y(&self) -> i32 {
-        match self {
-            Self::Flat(world) => world.surface_y(),
-            Self::Generated(world) => world.surface_y(),
+        match &self.ground {
+            Ground::Flat(world) => world.surface_y(),
+            Ground::Generated(world) => world.surface_y(),
         }
     }
 
     /// Where players appear: feet position in the middle of the spawn block.
     pub fn spawn_point(&self) -> [f64; 3] {
-        let (x, y, z) = match self {
-            Self::Flat(world) => (0, world.surface_y(), 0),
-            Self::Generated(world) => world.spawn_block(),
+        let (x, y, z) = match &self.ground {
+            Ground::Flat(world) => (0, world.surface_y(), 0),
+            Ground::Generated(world) => world.spawn_block(),
         };
         [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5]
     }
 
     pub fn loaded_chunks(&self) -> usize {
-        match self {
-            Self::Flat(world) => world.loaded_chunks(),
-            Self::Generated(world) => world.loaded_chunks(),
+        match &self.ground {
+            Ground::Flat(world) => world.loaded_chunks(),
+            Ground::Generated(world) => world.loaded_chunks(),
         }
     }
 
     pub fn block(&mut self, x: i32, y: i32, z: i32) -> Option<BlockState> {
-        match self {
-            Self::Flat(world) => world.block(x, y, z),
-            Self::Generated(world) => world.block(x, y, z),
+        match &mut self.ground {
+            Ground::Flat(world) => world.block(x, y, z),
+            Ground::Generated(world) => world.block(x, y, z),
         }
     }
 
     pub fn set_block(&mut self, x: i32, y: i32, z: i32, state: BlockState) -> bool {
-        match self {
-            Self::Flat(world) => world.set_block(x, y, z, state),
-            Self::Generated(world) => world.set_block(x, y, z, state),
+        let set = match &mut self.ground {
+            Ground::Flat(world) => world.set_block(x, y, z, state),
+            Ground::Generated(world) => world.set_block(x, y, z, state),
+        };
+        if set {
+            let block = self.registry.as_ref().and_then(|r| r.short_name(state));
+            self.block_data.block_changed((x, y, z), block);
         }
+        set
+    }
+
+    /// The names of the blocks, without which no block keeps data.
+    pub fn set_registry(&mut self, registry: Arc<BlockRegistry>) {
+        self.registry = Some(registry);
+    }
+
+    pub fn block_data(&self, key: BlockKey) -> Option<&Nbt> {
+        self.block_data.get(key)
+    }
+
+    /// Gives the block at `key` its data; the type to send it with, or `None` when it was refused.
+    pub fn set_block_data(&mut self, key: BlockKey, data: Nbt) -> Option<i32> {
+        let state = self.block(key.0, key.1, key.2)?;
+        let block = self.registry.as_ref()?.short_name(state)?;
+        let kind = kind_of(block)?;
+        self.block_data.set(key, block, data).then_some(kind)
+    }
+
+    /// Takes over the saved data of the blocks that are still there.
+    pub fn load_block_data(&mut self, dir: &Path) {
+        let mut saved = match BlockDataStore::load(dir) {
+            Ok(saved) => saved,
+            Err(error) => {
+                log::error!("the texts of signs are not loaded: {error}");
+                self.foreign_block_data = true;
+                return;
+            }
+        };
+        let edited: HashSet<(i32, i32)> = self.chunk_positions().into_iter().collect();
+        let registry = self.registry.clone();
+        saved.retain(|(x, y, z), block| {
+            // Only a changed chunk can hold one, and asking would make any other one.
+            let state = edited
+                .contains(&(x >> 4, z >> 4))
+                .then(|| self.block(x, y, z))
+                .flatten();
+            let there = state
+                .zip(registry.as_ref())
+                .and_then(|(s, r)| r.short_name(s));
+            there == Some(block)
+        });
+        self.block_data = saved;
+    }
+
+    pub fn save_block_data(&self, dir: &Path) -> Result<(), SaveError> {
+        if self.foreign_block_data {
+            return Ok(());
+        }
+        self.block_data.save(dir)
     }
 
     pub fn sky_light(&mut self, x: i32, y: i32, z: i32) -> u8 {
-        match self {
-            Self::Flat(world) => world.sky_light(x, y, z),
-            Self::Generated(world) => world.sky_light(x, y, z),
+        match &mut self.ground {
+            Ground::Flat(world) => world.sky_light(x, y, z),
+            Ground::Generated(world) => world.sky_light(x, y, z),
         }
     }
 
     pub fn chunk_packet(&mut self, cx: i32, cz: i32) -> ChunkData {
-        match self {
-            Self::Flat(world) => world.chunk_packet(cx, cz),
-            Self::Generated(world) => world.chunk_packet(cx, cz),
-        }
+        let mut chunk = match &mut self.ground {
+            Ground::Flat(world) => world.chunk_packet(cx, cz),
+            Ground::Generated(world) => world.chunk_packet(cx, cz),
+        };
+        chunk.block_entities = self.block_data.in_chunk(cx, cz);
+        chunk
     }
 
     pub fn chunk_positions(&self) -> Vec<(i32, i32)> {
-        match self {
-            Self::Flat(world) => world.chunk_positions().collect(),
-            Self::Generated(world) => world.chunk_positions().collect(),
+        match &self.ground {
+            Ground::Flat(world) => world.chunk_positions().collect(),
+            Ground::Generated(world) => world.chunk_positions().collect(),
         }
     }
 
     pub fn chunk_diff(&self, cx: i32, cz: i32) -> Option<Vec<(u8, Section)>> {
-        match self {
-            Self::Flat(world) => world.chunk_diff(cx, cz),
-            Self::Generated(world) => world.chunk_diff(cx, cz),
+        match &self.ground {
+            Ground::Flat(world) => world.chunk_diff(cx, cz),
+            Ground::Generated(world) => world.chunk_diff(cx, cz),
         }
     }
 
     pub fn apply_chunk(&mut self, cx: i32, cz: i32, sections: &[(u8, Section)]) -> bool {
-        match self {
-            Self::Flat(world) => world.apply_chunk(cx, cz, sections),
-            Self::Generated(world) => world.apply_chunk(cx, cz, sections),
+        match &mut self.ground {
+            Ground::Flat(world) => world.apply_chunk(cx, cz, sections),
+            Ground::Generated(world) => world.apply_chunk(cx, cz, sections),
         }
     }
 }
