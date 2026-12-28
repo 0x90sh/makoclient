@@ -1,0 +1,102 @@
+{
+ "name": "1_cubes",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "glint_speed": 0.0,
+ "window": [
+  1280,
+  960
+ ],
+ "options": {
+  "guiScale": 4,
+  "glintSpeed": 0.0
+ },
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -4,
+    3,
+    -4
+   ],
+   "to": [
+    4,
+    3,
+    4
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    -4,
+    4,
+    4
+   ],
+   "to": [
+    4,
+    9,
+    4
+   ],
+   "state": "minecraft:black_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "item replace entity @p hotbar.0 with minecraft:stone",
+    "item replace entity @p hotbar.1 with minecraft:oak_planks",
+    "item replace entity @p hotbar.2 with minecraft:furnace",
+    "item replace entity @p hotbar.3 with minecraft:grass_block",
+    "item replace entity @p hotbar.4 with minecraft:crafting_table",
+    "item replace entity @p hotbar.5 with minecraft:tnt",
+    "item replace entity @p hotbar.6 with minecraft:glass",
+    "item replace entity @p hotbar.7 with minecraft:white_stained_glass",
+    "item replace entity @p hotbar.8 with minecraft:slime_block"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "item replace entity @p hotbar.0 with minecraft:stone[enchantment_glint_override=true]",
+    "item replace entity @p hotbar.1 with minecraft:oak_planks[enchantment_glint_override=true]",
+    "item replace entity @p hotbar.2 with minecraft:furnace[enchantment_glint_override=true]",
+    "item replace entity @p hotbar.3 with minecraft:grass_block[enchantment_glint_override=true]",
+    "item replace entity @p hotbar.4 with minecraft:crafting_table[enchantment_glint_override=true]",
+    "item replace entity @p hotbar.5 with minecraft:tnt[enchantment_glint_override=true]",
+    "item replace entity @p hotbar.6 with minecraft:glass[enchantment_glint_override=true]",
+    "item replace entity @p hotbar.7 with minecraft:white_stained_glass[enchantment_glint_override=true]",
+    "item replace entity @p hotbar.8 with minecraft:slime_block[enchantment_glint_override=true]"
+   ]
+  }
+ ],
+ "cleanup": [
+  "clear @p"
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": ""
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "plain"
+  },
+  {
+   "ticks": 45,
+   "keys": ""
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "shine"
+  }
+ ]
+}

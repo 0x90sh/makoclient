@@ -1,0 +1,180 @@
+{
+ "name": "6_stops",
+ "loose": true,
+ "record_particles": true,
+ "harness_gamma": 0.5,
+ "creative": true,
+ "options": {
+  "particles": 0
+ },
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 40.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:smooth_stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamerule random_tick_speed 0",
+    "fillbiome -14 0 -14 14 31 14 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000",
+    "fill -10 4 -10 -10 4 -6 minecraft:cobweb strict",
+    "fill -9 4 -10 -9 4 -6 minecraft:powder_snow strict",
+    "fill -8 4 -10 -8 4 -6 minecraft:sweet_berry_bush[age=3] strict",
+    "fill -7 4 -10 -7 4 -6 minecraft:vine[south=true] strict",
+    "fill -6 4 -10 -6 4 -6 minecraft:scaffolding[distance=0,bottom=false] strict",
+    "fill -5 4 -10 -5 4 -6 minecraft:pointed_dripstone[vertical_direction=up,thickness=tip] strict",
+    "fill -4 4 -10 -4 4 -6 minecraft:ladder[facing=north] strict",
+    "fill -3 4 -10 -3 4 -6 minecraft:candle[candles=4] strict",
+    "fill -2 4 -10 -2 4 -6 minecraft:sea_pickle[pickles=4,waterlogged=false] strict",
+    "fill -1 4 -10 -1 4 -6 minecraft:heavy_core strict",
+    "fill 0 4 -10 0 4 -6 minecraft:azalea strict",
+    "fill 1 4 -10 1 4 -6 minecraft:snow[layers=1] strict",
+    "fill 2 4 -10 2 4 -6 minecraft:snow[layers=2] strict",
+    "fill 3 4 -10 3 4 -6 minecraft:snow[layers=5] strict",
+    "fill 4 4 -10 4 4 -6 minecraft:snow[layers=7] strict",
+    "fill 5 4 -10 5 4 -6 minecraft:snow[layers=8] strict",
+    "fill 6 4 -10 6 4 -6 minecraft:repeater strict",
+    "fill 7 4 -10 7 4 -6 minecraft:comparator strict",
+    "fill 8 4 -10 8 4 -6 minecraft:flower_pot strict",
+    "fill 9 4 -10 9 4 -6 minecraft:cocoa[age=2] strict",
+    "fill 10 4 -10 10 4 -6 minecraft:end_rod strict",
+    "fill -10 4 -4 -10 4 -1 minecraft:lantern strict",
+    "fill -9 4 -4 -9 4 -1 minecraft:iron_chain strict",
+    "fill -8 4 -4 -8 4 -1 minecraft:torch strict",
+    "fill -7 4 -4 -7 4 -1 minecraft:lever[face=floor] strict",
+    "fill -6 4 -4 -6 4 -1 minecraft:stone_button[face=floor] strict",
+    "fill -5 4 -4 -5 4 -1 minecraft:stone_pressure_plate strict",
+    "fill -4 4 -4 -4 4 -1 minecraft:oak_sign strict",
+    "fill -3 4 -4 -3 4 -1 minecraft:oak_wall_sign strict",
+    "fill -2 4 -4 -2 4 -1 minecraft:oak_hanging_sign strict",
+    "fill -1 4 -4 -1 4 -1 minecraft:white_banner strict",
+    "fill 0 4 -4 0 4 -1 minecraft:skeleton_skull strict",
+    "fill 1 4 -4 1 4 -1 minecraft:rail strict",
+    "fill 2 4 -4 2 4 -1 minecraft:redstone_wire strict",
+    "fill 3 4 -4 3 4 -1 minecraft:tripwire strict",
+    "fill 4 4 -4 4 4 -1 minecraft:oak_sapling strict",
+    "fill 5 4 -4 5 4 -1 minecraft:big_dripleaf strict",
+    "fill 6 4 -4 6 4 -1 minecraft:small_dripleaf[half=upper,waterlogged=false] strict",
+    "fill 7 4 -4 7 4 -1 minecraft:moss_carpet strict",
+    "fill 8 4 -4 8 4 -1 minecraft:pale_moss_carpet[bottom=true] strict",
+    "fill 9 4 -4 9 4 -1 minecraft:glow_lichen[down=true] strict",
+    "fill 10 4 -4 10 4 -1 minecraft:turtle_egg[eggs=4] strict",
+    "fill -10 4 2 -10 4 5 minecraft:frogspawn strict",
+    "fill -9 4 2 -9 4 5 minecraft:conduit[waterlogged=false] strict",
+    "fill -8 4 2 -8 4 5 minecraft:bell[attachment=floor] strict",
+    "fill -7 4 2 -7 4 5 minecraft:cake strict",
+    "fill -6 4 2 -6 4 5 minecraft:brewing_stand strict",
+    "fill -5 4 2 -5 4 5 minecraft:enchanting_table strict",
+    "fill -4 4 2 -4 4 5 minecraft:hopper strict",
+    "fill -3 4 2 -3 4 5 minecraft:cauldron strict",
+    "fill -2 4 2 -2 4 5 minecraft:composter strict",
+    "fill -1 4 2 -1 4 5 minecraft:bamboo[leaves=none] strict",
+    "fill 0 4 2 0 4 5 minecraft:sugar_cane strict",
+    "fill 1 4 2 1 4 5 minecraft:cactus strict",
+    "fill 2 4 2 2 4 5 minecraft:chorus_plant strict",
+    "fill 3 4 2 3 4 5 minecraft:amethyst_cluster strict",
+    "fill 4 4 2 4 4 5 minecraft:kelp strict",
+    "fill 5 4 2 5 4 5 minecraft:seagrass strict",
+    "fill 6 4 2 6 4 5 minecraft:tube_coral_fan[waterlogged=false] strict",
+    "fill 7 4 2 7 4 5 minecraft:dead_tube_coral[waterlogged=false] strict",
+    "fill 8 4 2 8 4 5 minecraft:decorated_pot strict",
+    "fill 9 4 2 9 4 5 minecraft:dragon_egg strict",
+    "fill 10 4 2 10 4 5 minecraft:end_portal_frame strict",
+    "fill -10 4 6 -10 4 10 minecraft:grindstone[face=floor] strict",
+    "fill -9 4 6 -9 4 10 minecraft:lectern strict",
+    "fill -8 4 6 -8 4 10 minecraft:stonecutter strict",
+    "fill -7 4 6 -7 4 10 minecraft:oak_fence_gate[open=true] strict",
+    "fill -6 4 6 -6 4 10 minecraft:oak_fence_gate strict",
+    "fill -5 4 6 -5 4 10 minecraft:oak_door[open=true] strict",
+    "fill -4 4 6 -4 4 10 minecraft:sniffer_egg strict",
+    "fill -3 4 6 -3 4 10 minecraft:barrier strict",
+    "fill -2 4 6 -2 4 10 minecraft:structure_void strict",
+    "fill -1 4 6 -1 4 10 minecraft:mangrove_propagule strict",
+    "fill 0 4 6 0 4 10 minecraft:fire strict",
+    "fill 1 4 6 1 4 10 minecraft:nether_portal strict",
+    "fill 2 4 6 2 4 10 minecraft:honey_block strict",
+    "fill 3 4 6 3 4 10 minecraft:soul_sand strict",
+    "fill 4 4 6 4 4 10 minecraft:dirt_path strict",
+    "fill 5 4 6 5 4 10 minecraft:smooth_stone_slab[waterlogged=true] strict",
+    "fill 6 4 6 6 4 10 minecraft:waxed_copper_grate[waterlogged=true] strict",
+    "fill 7 4 6 7 4 10 minecraft:oak_trapdoor[half=top] strict",
+    "fill 8 4 6 8 4 10 minecraft:white_bed strict",
+    "fill 9 4 6 9 4 10 minecraft:cobblestone_wall[up=true] strict",
+    "fill 10 4 6 10 4 10 minecraft:piston_head[facing=up] strict"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "weather rain 1000000"
+   ]
+  }
+ ],
+ "cleanup": [
+  "weather clear 1000000",
+  "gamerule random_tick_speed 3",
+  "fill -14 4 -14 14 6 14 minecraft:air strict",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 40.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 40.0,
+   "screenshot": "south"
+  },
+  {
+   "ticks": 19,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 40.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 40.0,
+   "screenshot": "north"
+  },
+  {
+   "ticks": 180,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 40.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 40.0,
+   "screenshot": "end"
+  }
+ ]
+}
