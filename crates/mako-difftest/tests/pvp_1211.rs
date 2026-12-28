@@ -8,7 +8,11 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use mako_client_v774::game_options::GameOptions;
+use mako_client_v774::v774_controls::Controls;
+use mako_client_v774::v774_game::mouse_look::MouseLook;
 use mako_client_v774::v774_player::{Key, LocalPlayer, Outgoing};
+use mako_client_v774::v774_settings::Setting;
 use mako_physics_v774::{
     BlockPhysicsTable, Input, InteractionPacket, Interactor, MovePacket, Player, Pose, SentState,
     WorldCollider,
@@ -63,10 +67,15 @@ const SETS: &[&str] = &[
     "1.21.11-pvp-answers",
     "1.21.11-pvp-screens",
     "1.21.11-adventure",
-    "1.21.11-brush",
     "1.21.11-place-tick",
     "1.21.11-current-edge",
     "1.21.11-current-edge-more",
+    "1.21.11-brush",
+    "1.21.11-mount-look",
+    "1.21.11-mouse-look",
+    "1.21.11-mouse-look-clicks",
+    "1.21.11-mouse-look-more",
+    "1.21.11-mouse-look-slow",
     "1.21.11-spectator-more",
     "1.21.11-spectator-switch",
     "1.21.11-attribute-limits",
@@ -147,6 +156,7 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (913, "minecraft:wooden_pickaxe", speed(2.0)),
         (934, "minecraft:iron_axe", json!({})),
         (936, "minecraft:diamond_sword", no_creative()),
+        (1055, "minecraft:spyglass", json!({})),
         (946, "minecraft:stick", json!({})),
         (986, "minecraft:golden_apple", apple),
         (892, "minecraft:bowl", json!({})),
@@ -963,8 +973,11 @@ fn recorded(want: &Value) -> Result<Vec<String>> {
             }
             "swing" => list.push(format!("swing {}", string(&p["hand"]))),
             "held_item" => list.push(format!("held_item {}", p["slot"])),
-            // The recorder's own server, not the fight.
-            "other" if p["class"] != "ServerboundChunkBatchReceivedPacket" => {
+            // The recorder's own server and options, not the fight.
+            "other"
+                if p["class"] != "ServerboundChunkBatchReceivedPacket"
+                    && p["class"] != "ServerboundClientInformationPacket" =>
+            {
                 list.push(string(&p["class"]));
             }
             _ => {}
@@ -995,13 +1008,133 @@ fn clicks_only(scenario: &Value) -> Result<bool> {
     Ok(name.starts_with("spec_") || rides.iter().any(|kind| name.starts_with(kind)))
 }
 
+/// `riding_client_1211` compares rides: here only the look counts.
+fn look_only(scenario: &Value) -> bool {
+    let name = scenario["name"].as_str().unwrap_or("");
+    let mounts = ["click_", "ride_", "turned_"];
+    scenario["free_look"] == true
+        && (name == "boat" || mounts.iter().any(|kind| name.starts_with(kind)))
+}
+
 fn replay(scenario: &Value, trace: &Value) -> Result<Option<String>> {
     let clicks_only = clicks_only(scenario)?;
+    let look_only = look_only(scenario);
     let compare = |game: &Game, want: &Value| {
+        if look_only {
+            let ours = [game.local.yaw(), game.local.pitch()].map(f32::to_bits);
+            let real = [hex32(&want["yaw"])?, hex32(&want["pitch"])?];
+            let show = |look: [u32; 2]| look.map(f32::from_bits);
+            return Ok((ours != real)
+                .then(|| format!("look: ours {:?} vs vanilla {:?}", show(ours), show(real))));
+        }
         let diffs = game.compare(want, clicks_only)?;
         Ok((!diffs.is_empty()).then(|| diffs.join("\n    ")))
     };
     play(scenario, trace, compare)
+}
+
+/// The mouse of a scenario with a `look` block, and the reports the recorder fed frame by frame.
+struct Mouse<'a> {
+    look: MouseLook,
+    controls: Controls,
+    script: &'a Value,
+    fed: bool,
+    held: bool,
+}
+
+impl<'a> Mouse<'a> {
+    fn new(script: &'a Value) -> Self {
+        let mut options = GameOptions::default();
+        options.sensitivity = script["sensitivity"].as_f64().unwrap_or(0.5) as f32;
+        options.invert_mouse = script["invert_y"] == true;
+        if script["invert_x"] == true {
+            options.modern.toggle(Setting::InvertMouseX);
+        }
+        Self {
+            look: MouseLook::default(),
+            controls: Controls::new(&options),
+            script,
+            fed: false,
+            held: true,
+        }
+    }
+
+    /// The frames before a tick: each ends with the turn, and its look must be the real client's
+    /// down to the last bit. What is fed after it belongs to the next frame. `packets` are those of
+    /// the tick; the ones that came before a frame are taken off.
+    fn frames(
+        &mut self,
+        game: &mut Game,
+        want: &Value,
+        packets: &mut &[Value],
+    ) -> Result<Option<String>> {
+        let count = packets.len();
+        for frame in want["look"].as_array().into_iter().flatten() {
+            let come = usize::try_from(frame["packets"].as_u64().unwrap_or(0))?;
+            let (now, later) = packets.split_at(come - (count - packets.len()));
+            *packets = later;
+            for packet in now {
+                game.receive(packet)?;
+            }
+            let real = [hex32(&frame["yaw"])?, hex32(&frame["pitch"])?];
+            let held = frame["grabbed"] == true;
+            if held && !self.held {
+                self.look.hold();
+            }
+            self.held = held;
+            if !self.fed {
+                self.look.clear();
+                set_look(&mut game.local, real);
+            } else if held {
+                let slow = if game.local.scoping() { 0.125 } else { 1.0 };
+                self.look.turn(&self.controls, slow, &mut game.local);
+            } else {
+                self.look.clear();
+            }
+            let ours = [game.local.yaw(), game.local.pitch()];
+            if ours.map(f32::to_bits) != real {
+                let real = real.map(f32::from_bits);
+                return Ok(Some(format!("look {ours:?}, real {real:?} ({frame})")));
+            }
+            let Some(at) = frame["fed"].as_u64() else {
+                continue;
+            };
+            self.fed = true;
+            let fed = &self.script["frames"][usize::try_from(at)?];
+            self.report(&fed["events"])?;
+            // The recorder presses and lets go before the next tick.
+            match fed["button"].as_u64() {
+                Some(0) => {
+                    game.local.press(Key::Attack);
+                    game.local.release_attack();
+                }
+                Some(1) => {
+                    game.local.press(Key::Use);
+                    game.local.release_use();
+                }
+                Some(2) => game.local.press(Key::Pick { data: false }),
+                _ => {}
+            }
+            self.report(&fed["after"])?;
+        }
+        Ok(None)
+    }
+
+    fn report(&mut self, reports: &Value) -> Result {
+        for report in reports.as_array().into_iter().flatten() {
+            self.look.add(num(&report[0])?, num(&report[1])?);
+        }
+        Ok(())
+    }
+}
+
+fn set_look(local: &mut LocalPlayer, [yaw, pitch]: [u32; 2]) {
+    local.apply_rotation(&PlayerRotation {
+        yaw: f32::from_bits(yaw),
+        relative_yaw: false,
+        pitch: f32::from_bits(pitch),
+        relative_pitch: false,
+    });
 }
 
 /// Plays a recording until `check` finds something wrong after a tick.
@@ -1020,28 +1153,50 @@ fn play(
         let count = step["ticks"].as_u64().unwrap_or(0);
         (0..count).map(move |at| (step, at == 0))
     });
+    let free_look = scenario["free_look"] == true;
+    let mut mouse = scenario["look"]
+        .is_object()
+        .then(|| Mouse::new(&scenario["look"]));
     for (tick, want) in ticks[1..].iter().enumerate() {
         let (step, first) = script.next().ok_or("trace longer than the scenario")?;
         game.out.clear();
+        let mut packets = want["packets"].as_array().map_or(&[][..], Vec::as_slice);
+        if let Some(mouse) = &mut mouse {
+            if let Some(problem) = mouse.frames(&mut game, want, &mut packets)? {
+                return Ok(Some(format!("before tick {tick}: {problem}")));
+            }
+            // These two screens stop the singleplayer game, and with it the player.
+            if matches!(
+                want["screen"].as_str(),
+                Some("PauseScreen" | "AdvancementsScreen")
+            ) {
+                return Ok(None);
+            }
+        }
         let early = first && step["click_early"] == true;
         if early {
             game.press(step, first)?;
         }
-        for packet in want["packets"].as_array().into_iter().flatten() {
+        for packet in packets {
             game.receive(packet)?;
         }
+        let turns = step["yaw"].is_number() || step["pitch"].is_number();
         yaw = step["yaw"].as_f64().map_or(yaw, |yaw| yaw as f32);
         pitch = step["pitch"].as_f64().map_or(pitch, |pitch| pitch as f32);
         if clicks_only {
             // A boat turns the rider's look back into its own range.
             yaw = f32::from_bits(hex32(&want["yaw"])?);
         }
-        game.local.apply_rotation(&PlayerRotation {
-            yaw,
-            relative_yaw: false,
-            pitch,
-            relative_pitch: false,
-        });
+        match &mouse {
+            Some(mouse) if mouse.fed => {}
+            Some(_) => set_look(
+                &mut game.local,
+                [hex32(&want["yaw"])?, hex32(&want["pitch"])?],
+            ),
+            // With `free_look` the recorder sets the look only where a step gives one.
+            None if free_look && tick > 0 && !(first && turns) => {}
+            None => set_look(&mut game.local, [yaw, pitch].map(f32::to_bits)),
+        }
         if !early {
             game.press(step, first)?;
         }
@@ -1074,7 +1229,11 @@ fn fights_match_the_real_client_tick_for_tick() -> Result {
         for path in paths {
             let scenario: Value = serde_json::from_slice(&fs::read(&path)?)?;
             let name = scenario["name"].as_str().ok_or("name")?;
-            if name == "warmup" || only.as_deref().is_some_and(|only| only != name) {
+            // The smooth camera is missing (`v774_controls.rs` has no part of it).
+            if name == "warmup"
+                || scenario["look"]["smooth"] == true
+                || only.as_deref().is_some_and(|only| only != name)
+            {
                 continue;
             }
             count += 1;

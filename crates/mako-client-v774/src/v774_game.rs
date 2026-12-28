@@ -172,7 +172,7 @@ mod item_baker;
 mod lids;
 pub(crate) mod maps;
 mod mesh_pool;
-mod mouse_look;
+pub mod mouse_look;
 pub(crate) mod near;
 mod sheet;
 mod signs;
@@ -3145,27 +3145,27 @@ impl Game {
         PhysicalPosition::new(f64::from(width / 2), f64::from(height / 2))
     }
 
-    /// Turns the view by the mouse motion since the last call. Runs once a frame, before its
-    /// ticks, and ahead of a click that aims at once.
-    fn apply_look(&mut self) {
-        let Some((dx, dy)) = self.look.take() else {
-            return;
-        };
+    /// Turns the view by the mouse motion since the last call, if the mouse is still held. Runs once
+    /// a frame, after its ticks and before the picture: a tick and its packets still have the look
+    /// from before, as in the real client (`1.21.11-mouse-look`).
+    fn turn_view(&mut self) {
         if !self.grabbed || self.screen_wants_mouse() {
+            self.look.clear();
             return;
         }
         if self.freecam {
-            self.camera.rotate(dx as f32, dy as f32);
-        } else {
-            // Through a spyglass the mouse turns an eighth as fast (Minecraft Wiki).
-            let slow = if self.perspective.is_first() && self.local.scoping() {
-                0.125
-            } else {
-                1.0
-            };
-            let (yaw, pitch) = self.controls.look(dx * slow, dy * slow);
-            self.local.turn(yaw, pitch);
+            if let Some((dx, dy)) = self.look.take() {
+                self.camera.rotate(dx as f32, dy as f32);
+            }
+            return;
         }
+        // Through a spyglass the mouse turns an eighth as fast (Minecraft Wiki).
+        let slow = if self.perspective.is_first() && self.local.scoping() {
+            0.125
+        } else {
+            1.0
+        };
+        self.look.turn(&self.controls, slow, &mut self.local);
     }
 
     fn set_grab(&mut self, grab: bool) {
@@ -3194,6 +3194,7 @@ impl Game {
                 self.cursor_look = cursor_look;
                 gfx.window.set_cursor_visible(false);
                 self.grabbed = true;
+                self.look.hold();
             }
         } else {
             // The mouse starts in the middle of the window, as in the real client. Wayland moves
@@ -5726,6 +5727,7 @@ impl Game {
         self.local.set_fov_effects(effects);
         let window = self.options.modern.int(Setting::SprintWindow);
         self.local.set_sprint_window(window.clamp(0, 10) as u8);
+        self.turn_view();
         if self.local.is_positioned() {
             self.camera.set_eye(self.local.camera_eye());
             self.camera.yaw = (180.0 - self.local.yaw()).to_radians();
@@ -5988,7 +5990,6 @@ impl Game {
         }
         self.stats_begin(now);
         let mut lap = Lap::start(self.stats_live);
-        self.apply_look();
         self.drain_network(event_loop);
         self.poll_packs(event_loop);
         self.update_loading(now);
@@ -5999,6 +6000,7 @@ impl Game {
             } else {
                 FLY_SPEED
             };
+            self.turn_view();
             self.camera.translate(self.controls.movement(), dt, speed);
         } else {
             self.step_player(dt, raw_dt);
@@ -9195,7 +9197,6 @@ impl Game {
 
     /// Does what an F3 combination asks and says so in chat.
     fn debug_action(&mut self, action: DebugAction) {
-        self.apply_look();
         let now = Instant::now();
         let say = |chat: &mut ChatOverlay, key: &str| chat.debug_feedback(key, false, now);
         match action {
@@ -10795,8 +10796,10 @@ impl Game {
                 .use_item(pressed && !self.freecam, Instant::now()),
             _ => {}
         }
-        if pressed && matches!(action, Action::Attack | Action::Use | Action::PickBlock) {
-            self.apply_look();
+        // These open their screen at once. The real client waits for the next tick and turns until
+        // then (`open_chat`, `open_inventory`).
+        if pressed && matches!(action, Action::Inventory | Action::Chat | Action::Command) {
+            self.turn_view();
         }
         if !pressed {
             if action == Action::Attack && !self.freecam {
@@ -11688,6 +11691,7 @@ impl ApplicationHandler for Game {
                     && self.grabbed
                     && self.net.is_some()
                 {
+                    self.turn_view();
                     self.open_advancements(false);
                     return;
                 }
@@ -11749,9 +11753,9 @@ impl ApplicationHandler for Game {
             && self.grabbed
         {
             self.input_seen = true;
-            if !self.cursor_look
-                && let Some((dx, dy)) = self.platform.motion(delta)
-            {
+            if !self.cursor_look {
+                // A report the platform leaves out counts as one that did not move.
+                let (dx, dy) = self.platform.motion(delta).unwrap_or_default();
                 self.look.add(dx, dy);
             }
         }

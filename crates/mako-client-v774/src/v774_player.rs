@@ -2068,8 +2068,10 @@ impl LocalPlayer {
     /// Turns by whole degrees; the caller applies mouse sensitivity.
     pub fn turn(&mut self, yaw: f32, pitch: f32) {
         self.player.yaw += yaw;
+        // Whole turns go first, then the ends: a jump by -12000 degrees from 89.7 leads to -30.3 and
+        // not to -90 (`near_ends_0` in `1.21.11-mouse-look-more`).
         self.player.pitch =
-            (self.player.pitch + pitch).clamp(-MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
+            ((self.player.pitch + pitch) % 360.0).clamp(-MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
         self.limit_look_on_boat();
     }
 
