@@ -141,7 +141,7 @@ pub fn render_with(
         if quad.part == "base_plate" {
             continue;
         }
-        canvas.draw(quad, stand, [64.0, 64.0], &place, &tilt);
+        canvas.draw(quad, stand, [64.0, 64.0], &place, &tilt, false);
     }
     let mut armour = Vec::new();
     for (layer, item) in worn.iter().enumerate() {
@@ -149,7 +149,7 @@ pub fn render_with(
         // further layer (leather overlay, trim) sits a hair above the one below.
         if model.armour_quads(&mats, item.piece, layer as f32 * 0.002, &mut armour) {
             for quad in &armour {
-                canvas.draw(quad, item.texture, [64.0, 32.0], &place, &tilt);
+                canvas.draw(quad, item.texture, [64.0, 32.0], &place, &tilt, true);
             }
         }
     }
@@ -179,10 +179,12 @@ impl Canvas {
         tex_size: [f32; 2],
         place: &Mat4,
         tilt: &Mat4,
+        both_sides: bool,
     ) {
         let normal = tilt.transform_vector3(quad.normal);
-        // Faces turned away from the viewer (who looks along -z) are not drawn.
-        if normal.z <= 0.0 {
+        // Of a face turned away from the viewer (who looks along -z) only armour shows the inside:
+        // behind the neck (oracle run 52309525330).
+        if normal.z <= 0.0 && !both_sides {
             return;
         }
         // The screen's y runs down.
@@ -348,6 +350,27 @@ mod tests {
         for (ours, real) in low.into_iter().chain(high).zip([14.5, 23.5, 40.0, 67.0]) {
             assert!((ours - real).abs() <= 0.5, "{low:?} {high:?}");
         }
+    }
+
+    /// Behind the neck the inside of a chestplate's back is seen (oracle run 52309525330).
+    #[test]
+    fn a_chestplate_shows_its_inside_behind_the_neck() {
+        let plain = |rgba: [u8; 4], height: u32| Image {
+            width: 64,
+            height,
+            rgba: rgba.repeat(64 * height as usize),
+        };
+        let metal = plain([0, 0, 255, 255], 32);
+        let chest = Worn {
+            piece: ArmourPiece::Chest,
+            texture: &metal,
+        };
+        let picture = render(&plain([255, 0, 0, 255], 64), &[chest]);
+        // Right of the post, above the front edge of the shoulders.
+        let (x, y) = (34 * DETAIL, 30 * DETAIL + 2);
+        let at = ((y * picture.width + x) * 4) as usize;
+        assert_eq!(picture.rgba[at + 3], 255, "nothing there");
+        assert!(picture.rgba[at + 2] > 0 && picture.rgba[at] == 0);
     }
 
     /// Prints bare stands for several turns (raw RGBA in base64) to fit the view offline.
