@@ -3490,6 +3490,10 @@ impl LocalPlayer {
                 let name = view.world.registries.entity_type_name(entity.kind);
                 motion_rules_for(name.unwrap_or(""), entity)
             });
+            let still = view.world.ui.ticking.still();
+            self.others.freeze(still, &view.world.entities, |entity| {
+                view.world.runs_frozen(entity, self.entity_id)
+            });
             self.others.advance(TICK_SECONDS, &view.world.entities);
         }
     }

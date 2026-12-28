@@ -501,6 +501,18 @@ impl World {
         self.registries.entity_type_in_tag(tag, entity.kind)
     }
 
+    /// Whether an entity goes on while the server's world stands still: players do, and what they
+    /// ride (Minecraft Wiki, Commands/tick). `own` is the player who is not among the entities.
+    pub fn runs_frozen(&self, entity: &Entity, own: i32) -> bool {
+        let player =
+            |entity: &Entity| self.entity_kind_name(entity.kind) == Some("minecraft:player");
+        player(entity)
+            || entity
+                .passengers
+                .iter()
+                .any(|rider| *rider == own || self.entities.get(*rider).is_some_and(player))
+    }
+
     pub fn item_name(&self, item_id: i32) -> Option<&str> {
         self.registries.item_name(item_id)
     }

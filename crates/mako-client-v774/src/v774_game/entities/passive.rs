@@ -878,7 +878,7 @@ impl EntitiesV774Client {
         match (&vehicle, flight) {
             (Some(vehicle), _) => mako_render::v774::pose_vehicle(model, vehicle, mats),
             (None, Some(flight)) => {
-                let flight = flight.sample(self.motions.partial());
+                let flight = flight.sample(self.motions.partial_of(entity.id));
                 let pose = DragonPose {
                     position,
                     flap: flight.flap,

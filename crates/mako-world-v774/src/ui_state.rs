@@ -392,31 +392,64 @@ impl WorldBorder {
     }
 }
 
+/// How fast the server ticks (`/tick rate`), and whether its world stands still (`/tick freeze`).
+/// Measured on the real client (runs 52300922664, 52302366612 and 52302561224).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TickingState {
-    pub tick_rate: f32,
-    pub is_frozen: bool,
-    pub pending_steps: i32,
+    rate: f32,
+    frozen: bool,
+    /// The seconds a frozen world still runs (`/tick step`).
+    stepping: f32,
 }
+
+/// The client's ticks a second: a faster server doesn't make them faster.
+const TICK_RATE: f32 = 20.0;
 
 impl Default for TickingState {
     fn default() -> Self {
         Self {
-            tick_rate: 20.0,
-            is_frozen: false,
-            pending_steps: 0,
+            rate: TICK_RATE,
+            frozen: false,
+            stepping: 0.0,
         }
     }
 }
 
 impl TickingState {
     pub fn apply_state(&mut self, p: &TickingStatePacket) {
-        self.tick_rate = p.tick_rate;
-        self.is_frozen = p.is_frozen;
+        // Less than one tick a second is more than `/tick rate` allows.
+        self.rate = if p.tick_rate.is_finite() {
+            p.tick_rate.clamp(1.0, TICK_RATE)
+        } else {
+            TICK_RATE
+        };
+        self.frozen = p.is_frozen;
+        if !p.is_frozen {
+            self.stepping = 0.0;
+        }
     }
 
     pub fn apply_step(&mut self, p: &TickingStep) {
-        self.pending_steps = p.steps;
+        self.stepping = p.steps.max(0) as f32 / TICK_RATE;
+    }
+
+    /// The time that `seconds` are for the player and the screen, which run on in a frozen world.
+    pub fn own(&self, seconds: f32) -> f32 {
+        seconds * self.rate / TICK_RATE
+    }
+
+    pub fn still(&self) -> bool {
+        self.frozen && self.stepping <= 0.0
+    }
+
+    /// The part of that time that the world runs for.
+    pub fn world(&mut self, own: f32) -> f32 {
+        if !self.frozen {
+            return own;
+        }
+        let run = own.min(self.stepping);
+        self.stepping -= run;
+        run
     }
 }
 
@@ -557,6 +590,50 @@ impl UiState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_world_stands_still_and_runs_for_the_steps() {
+        let mut ticking = TickingState::default();
+        let state = |tick_rate, is_frozen| TickingStatePacket {
+            tick_rate,
+            is_frozen,
+        };
+        assert_eq!((ticking.own(0.1), ticking.world(0.1)), (0.1, 0.1));
+        ticking.apply_state(&state(20.0, true));
+        assert_eq!((ticking.own(0.1), ticking.world(0.1)), (0.1, 0.0));
+        ticking.apply_step(&TickingStep { steps: 10 });
+        let run: f32 = (0..40).map(|_| ticking.world(0.03)).sum();
+        assert!((run - 0.5).abs() < 1e-5, "{run}");
+        assert_eq!(ticking.world(0.03), 0.0);
+        ticking.apply_step(&TickingStep { steps: -3 });
+        assert_eq!(ticking.world(0.03), 0.0);
+        ticking.apply_step(&TickingStep { steps: 10 });
+        ticking.apply_state(&state(20.0, false));
+        assert_eq!(ticking.world(1.0), 1.0);
+        ticking.apply_state(&state(20.0, true));
+        assert_eq!(ticking.world(1.0), 0.0);
+    }
+
+    /// 100, 200 and 1000 ms a tick at the rates 10, 5 and 1, 50 ms at 30, 40 and 100.
+    #[test]
+    fn slow_servers_slow_the_client_and_fast_ones_do_not() {
+        let mut ticking = TickingState::default();
+        for (tick_rate, millis) in [
+            (10.0, 100.0),
+            (5.0, 200.0),
+            (1.0, 1000.0),
+            (30.0, 50.0),
+            (40.0, 50.0),
+            (100.0, 50.0),
+            (f32::NAN, 50.0),
+        ] {
+            ticking.apply_state(&TickingStatePacket {
+                tick_rate,
+                is_frozen: false,
+            });
+            assert!((ticking.own(millis / 1000.0) - 0.05).abs() < 1e-6);
+        }
+    }
 
     fn text(s: &str) -> Nbt {
         Nbt::String(s.into())

@@ -4457,6 +4457,8 @@ impl Game {
                 self.world.players.apply_update(&p)
             }
             PlayEvent::BossEvent(p) => self.world.ui.apply_boss_event(&p),
+            PlayEvent::TickingState(p) => self.world.ui.ticking.apply_state(&p),
+            PlayEvent::TickingStep(p) => self.world.ui.ticking.apply_step(&p),
             PlayEvent::TrackedWaypoint(p) => self.hud.locator.apply(&p),
             PlayEvent::Objective(p) => self.world.ui.scoreboard.apply_objective(&p),
             PlayEvent::DisplayObjective(p) => self.world.ui.scoreboard.apply_display(&p),
@@ -6004,17 +6006,6 @@ impl Game {
         let raw_dt = interval.as_secs_f32();
         let dt = raw_dt.min(0.1);
         self.last_frame = now;
-        // What a player sees moving by ticks runs one tick a frame on the harness tick clock.
-        #[cfg(feature = "dev")]
-        let tick_dt = if self.shots.is_some()
-            && entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed)
-        {
-            0.05
-        } else {
-            dt
-        };
-        #[cfg(not(feature = "dev"))]
-        let tick_dt = dt;
         self.frame_ms = raw_dt * 1000.0;
         if let Some(hook) = ACTIVITY_HOOK.get() {
             hook(if self.worlds.is_some() {
@@ -6028,6 +6019,22 @@ impl Game {
         self.stats_begin(now);
         let mut lap = Lap::start(self.stats_live);
         self.drain_network(event_loop);
+        let ticking = &mut self.world.ui.ticking;
+        let own_dt = ticking.own(dt);
+        let world_dt = ticking.world(own_dt);
+        let own_elapsed = ticking.own(raw_dt);
+        self.entities.set_frozen(world_dt == 0.0 && own_dt > 0.0);
+        // What a player sees moving by ticks runs one tick a frame on the harness tick clock.
+        #[cfg(feature = "dev")]
+        let tick_dt = if self.shots.is_some()
+            && entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            0.05
+        } else {
+            own_dt
+        };
+        #[cfg(not(feature = "dev"))]
+        let tick_dt = own_dt;
         self.poll_packs(event_loop);
         self.update_loading(now);
         self.serve_chat_suggestions();
@@ -6044,7 +6051,7 @@ impl Game {
             }
             self.camera.translate(self.controls.movement(), dt, speed);
         } else {
-            mouse_look::frame(self, |game| game.step_player(dt, raw_dt));
+            mouse_look::frame(self, |game| game.step_player(own_dt, own_elapsed));
             self.follow_player();
         }
         self.update_view();
@@ -6060,8 +6067,8 @@ impl Game {
         }
         #[cfg(feature = "dev")]
         self.drive_shots(event_loop, now);
-        self.day.advance(dt);
-        self.weather.advance(dt);
+        self.day.advance(world_dt);
+        self.weather.advance(world_dt);
         self.debug.frames.advance(dt);
         self.debug.frames.times.push(raw_dt * 1000.0);
         let ticks = self.local.screen_ticks();
@@ -6108,8 +6115,8 @@ impl Game {
         });
         let hit = self.crosshair_hit();
         let target = hit.map(|hit| hit.pos);
-        self.tick_particles(dt, hit);
-        self.tick_music(dt);
+        self.tick_particles(world_dt, hit);
+        self.tick_music(own_dt);
         let outlined = hit.filter(|hit| {
             !self.hud_hidden
                 && self
@@ -6169,7 +6176,7 @@ impl Game {
         }
         let pulsing = self.options.modern.get(Setting::DarknessEffectScale);
         let darkness = self.local.sight().dimming(pulsing);
-        self.torch_flicker.advance(dt);
+        self.torch_flicker.advance(world_dt);
         let night_vision = self.night_vision();
         let button_sprites = self.button_sprites();
         self.send_book_packets();
@@ -6233,7 +6240,8 @@ impl Game {
             });
             gfx.renderer.set_torch_flicker(self.torch_flicker.value());
             gfx.renderer.set_water_view(water_view);
-            gfx.renderer.advance_block_animations(f64::from(dt), true);
+            gfx.renderer
+                .advance_block_animations(f64::from(world_dt), true);
             gfx.renderer.world_mut().advance_fades(
                 self.options.modern.get(Setting::ChunkFade),
                 eye.as_vec3(),
@@ -6246,7 +6254,7 @@ impl Game {
                 &self.assets,
                 &self.options,
                 [eye.x as f32, eye.y as f32, eye.z as f32],
-                dt,
+                world_dt,
             );
             let batch = gfx.renderer.particle_batch_mut();
             batch.clear();
@@ -6530,14 +6538,14 @@ impl Game {
                 .with_table(&self.assets.physics);
             let local = (self.local.entity_id(), self.local.eye().to_array());
             self.entities
-                .advance_projectiles(dt, &self.world, &blocks, local);
+                .advance_projectiles(world_dt, &self.world, &blocks, local);
             let looks = entities::falling::BlockLooks {
                 registry: &self.assets.registry,
                 models: &self.assets.models,
                 smooth: self.terrain.smooth_lighting,
             };
             self.entities
-                .advance_falling(dt, &self.world, &blocks, looks);
+                .advance_falling(world_dt, &self.world, &blocks, looks);
             for at in self.entities.drain_return_sounds() {
                 self.sounds.play_event(
                     TRIDENT_RETURN_SOUND,
@@ -6607,7 +6615,7 @@ impl Game {
                 world: &self.world,
                 camera: &self.view_cam,
                 aspect,
-                dt,
+                dt: own_dt,
                 local_id: self.local.entity_id(),
                 viewer: entities::visibility::Viewer {
                     name: &self.player.name,
@@ -6908,7 +6916,7 @@ impl Game {
                     camera: &self.view_cam,
                     aspect: view_width as f32 / (view_height.max(1) as f32),
                     lang: self.chat.lang(),
-                    dt,
+                    dt: world_dt,
                     draw_range,
                     light: &|sky, block| lighting.light(sky, block),
                 };
@@ -7420,7 +7428,7 @@ impl Game {
             });
             self.hud.advance(tick_dt, &input);
             self.titles.advance(tick_dt);
-            self.death.advance(dt);
+            self.death.advance(own_dt);
             let (width, height) = gfx.renderer.size();
             crate::v774_options::set_gui_scale_max(v774_settings::max_gui_scale(width, height));
             let scale = v774_settings::scale_in_window(width, height, self.options.gui_scale);

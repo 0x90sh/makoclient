@@ -964,6 +964,9 @@ const STILL_SWING_TYPES: &[&str] = &[
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Motion {
     uuid: u128,
+    /// It takes no ticks, and is drawn at the end of its last one until the next.
+    frozen: bool,
+    settled: bool,
     seen: ([f64; 3], f32, f32),
     target: [f64; 3],
     target_yaw: f32,
@@ -1051,6 +1054,8 @@ impl Motion {
             .map(|p| if p.abs() > CAPE_SNAP { 0.0 } else { p });
         Self {
             uuid: entity.uuid,
+            frozen: false,
+            settled: false,
             seen: (entity.position, entity.yaw, entity.pitch),
             seen_teleports: entity.teleports,
             jump_ticks: 0,
@@ -1600,6 +1605,7 @@ fn section_number(position: [f64; 3]) -> i64 {
 pub struct Motions {
     accumulator: f64,
     ticks: u64,
+    frozen: bool,
     motions: FxHashMap<i32, Motion>,
     flights: FxHashMap<i32, Flight>,
     moods: FxHashMap<i32, Moods>,
@@ -1696,6 +1702,19 @@ impl Motions {
         }
     }
 
+    /// While the server's world stands still, only what `runs` says moves on. The rest stays where
+    /// its last tick ended.
+    pub fn freeze(&mut self, frozen: bool, entities: &EntityStore, runs: impl Fn(&Entity) -> bool) {
+        if !frozen && !std::mem::replace(&mut self.frozen, frozen) {
+            return;
+        }
+        self.frozen = frozen;
+        for (id, motion) in &mut self.motions {
+            motion.frozen = frozen && !entities.get(*id).is_some_and(&runs);
+            motion.settled |= motion.frozen;
+        }
+    }
+
     pub fn advance(&mut self, dt: f32, entities: &EntityStore) {
         self.accumulator += f64::from(dt.max(0.0));
         let mut ticks = 0;
@@ -1708,23 +1727,31 @@ impl Motions {
             }
             self.ticks += 1;
             for (id, motion) in &mut self.motions {
-                if let Some(entity) = entities.get(*id) {
+                if let Some(entity) = entities.get(*id).filter(|_| !motion.frozen) {
+                    motion.settled = false;
                     motion.shield = self.shield.is_some() && item_in_use(entity) == self.shield;
                     motion.tick(entity);
                 }
             }
             self.seat_riders(entities);
             for (id, flight) in &mut self.flights {
-                if let (Some(entity), Some(motion)) = (entities.get(*id), self.motions.get(id)) {
+                if let (Some(entity), Some(motion)) = (entities.get(*id), self.motions.get(id))
+                    && !motion.frozen
+                {
                     flight.tick(entity, motion.prev_yaw, motion.prev_pos[1]);
                 }
             }
             for (id, moods) in &mut self.moods {
-                if let Some(entity) = entities.get(*id) {
+                if let Some(entity) = entities.get(*id)
+                    && !self.motions.get(id).is_some_and(|motion| motion.frozen)
+                {
                     moods.tick(entity);
                 }
             }
             for (id, motion) in &mut self.motions {
+                if motion.frozen {
+                    continue;
+                }
                 motion.follow_cape();
                 motion.change_section(self.ticks, entities.arrival(*id));
             }
@@ -1736,6 +1763,7 @@ impl Motions {
         self.rides.clear();
         for (id, motion) in &self.motions {
             if motion.seat.is_some()
+                && !motion.frozen
                 && let Some(entity) = entities.get(*id)
             {
                 let riders = &entity.passengers;
@@ -1784,24 +1812,33 @@ impl Motions {
         (self.accumulator / TICK_SECONDS).clamp(0.0, 1.0) as f32
     }
 
+    /// Where between its last two ticks an entity is drawn.
+    pub fn partial_of(&self, id: i32) -> f32 {
+        match self.motions.get(&id) {
+            Some(motion) if motion.settled => 1.0,
+            _ => self.partial(),
+        }
+    }
+
     pub fn get(&self, id: i32) -> Option<&Motion> {
         self.motions.get(&id)
     }
 
     pub fn sample(&self, id: i32) -> Option<EntityPose> {
-        self.motions.get(&id).map(|m| m.sample(self.partial()))
+        let partial = self.partial_of(id);
+        self.motions.get(&id).map(|m| m.sample(partial))
     }
 
     /// How many ticks the entity has been dying, `None` while it lives.
     pub fn dying(&self, id: i32) -> Option<f32> {
         let ticks = self.motions.get(&id)?.death_time;
-        (ticks > 0).then(|| ticks as f32 + self.partial())
+        (ticks > 0).then(|| ticks as f32 + self.partial_of(id))
     }
 
     pub fn mood(&self, id: i32) -> Mood {
         self.moods
             .get(&id)
-            .map_or_else(Mood::default, |moods| moods.sample(self.partial()))
+            .map_or_else(Mood::default, |moods| moods.sample(self.partial_of(id)))
     }
 
     /// Where a dragon has been.
@@ -1812,7 +1849,7 @@ impl Motions {
     /// The entity's own yaw at the partial tick (a boat or a minecart is drawn at it).
     pub fn sample_yaw(&self, id: i32) -> Option<f32> {
         let m = self.motions.get(&id)?;
-        Some(lerp_angle(m.prev_yaw, m.yaw, self.partial()))
+        Some(lerp_angle(m.prev_yaw, m.yaw, self.partial_of(id)))
     }
 
     #[cfg(test)]
