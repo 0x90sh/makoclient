@@ -20,9 +20,9 @@ use mako_protocol::Packet;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::entities::clientbound::{
     AcknowledgeBlockChange, EntityAttribute, EntityEvent, MoveEntityPos, MoveEntityPosRot,
-    MoveEntityRot, OpenScreen, RemoveEntities, RemoveMobEffect, RotateHead, SetEntityMotion,
-    SetPassengers, SpawnEntity, SyncEntityPosition, TeleportEntity, UpdateAttributes,
-    UpdateMobEffect,
+    MoveEntityRot, OpenScreen, PlayerInfoRemove, PlayerInfoUpdate, RemoveEntities, RemoveMobEffect,
+    RotateHead, SetEntityMotion, SetPassengers, SpawnEntity, SyncEntityPosition, TeleportEntity,
+    UpdateAttributes, UpdateMobEffect,
 };
 use mako_protocol::v774::hud::clientbound::{Animate, PlayerRotation};
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
@@ -57,6 +57,9 @@ const SETS: &[&str] = &[
     "1.21.11-spear-range",
     "1.21.11-pvp-heights",
     "1.21.11-pvp-interaction",
+    "1.21.11-targets",
+    "1.21.11-every-type",
+    "1.21.11-place-into",
     "1.21.11-pvp-answers",
     "1.21.11-pvp-screens",
     "1.21.11-look-at",
@@ -68,6 +71,7 @@ const SETS: &[&str] = &[
     "1.21.11-mouse-look-respawn",
     "1.21.11-mouse-look-server",
     "1.21.11-mouse-look-slow",
+    "1.21.11-adventure",
     "1.21.11-spectator-more",
     "1.21.11-spectator-switch",
 ];
@@ -75,6 +79,7 @@ const TICK: f32 = 0.05;
 /// The key as GLFW counts it.
 const ESCAPE: i32 = 256;
 const FIRST_FREE_STATE: usize = 4000;
+const CLICKS: [&str; 5] = ["use_entity", "dig", "use_item", "use ", "swing"];
 const ATTACK_SPEED: i32 = 4;
 const BLOCK_INTERACTION_RANGE: i32 = 6;
 const ENTITY_INTERACTION_RANGE: i32 = 10;
@@ -134,6 +139,9 @@ fn items() -> Vec<(i32, &'static str, Value)> {
             "minecraft:use_remainder": left(id)
         })
     };
+    // Weapons that break no blocks in Creative (Minecraft Wiki, tool component).
+    let no_creative =
+        || json!({"minecraft:tool": {"rules": [], "can_destroy_blocks_in_creative": false}});
     let block = |name: &str| json!({"translation": format!("block.minecraft.{name}")});
     vec![
         (1, "minecraft:stone", block("stone")),
@@ -145,7 +153,7 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (912, "minecraft:wooden_shovel", shovel),
         (913, "minecraft:wooden_pickaxe", speed(2.0)),
         (934, "minecraft:iron_axe", json!({})),
-        (936, "minecraft:diamond_sword", json!({})),
+        (936, "minecraft:diamond_sword", no_creative()),
         (1055, "minecraft:spyglass", json!({})),
         (946, "minecraft:stick", json!({})),
         (986, "minecraft:golden_apple", apple),
@@ -156,7 +164,7 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (1053, "minecraft:fishing_rod", json!({})),
         (1115, "minecraft:ender_pearl", json!({})),
         (1219, "minecraft:wind_charge", json!({})),
-        (1223, "minecraft:mace", json!({})),
+        (1223, "minecraft:mace", no_creative()),
         (1242, "minecraft:firework_rocket", json!({})),
         (1282, "minecraft:end_crystal", json!({})),
         (1295, "minecraft:shield", shield),
@@ -164,10 +172,14 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (1303, "minecraft:totem_of_undying", json!({})),
         (1120, "minecraft:glass_bottle", json!({})),
         (1381, "minecraft:honey_bottle", honey),
-        // No packet of the scenes names these, so their numbers are free.
-        (1501, "minecraft:mushroom_stew", stew),
-        (1502, "minecraft:potion", drink("glass_bottle")),
-        (1503, "minecraft:milk_bucket", drink("bucket")),
+        (947, "minecraft:mushroom_stew", stew),
+        (1121, "minecraft:potion", drink("glass_bottle")),
+        (1018, "minecraft:milk_bucket", drink("bucket")),
+        (891, "minecraft:flint_and_steel", json!({})),
+        (939, "minecraft:diamond_axe", speed(8.0)),
+        (1013, "minecraft:water_bucket", json!({})),
+        (1082, "minecraft:bone_meal", json!({})),
+        (1331, "minecraft:trident", no_creative()),
     ]
 }
 
@@ -277,6 +289,34 @@ fn static_names(registry: &str) -> Result<ReportNames> {
     ))
 }
 
+/// The state a scenario names: the default one with the properties it gives.
+fn state_of(blocks: &BlockRegistry, text: &str) -> Result<mako_world_v774::BlockState> {
+    let (name, wanted) = text
+        .trim_end_matches(']')
+        .split_once('[')
+        .unwrap_or((text, ""));
+    let default = blocks.default_state(name).ok_or("no such block")?;
+    let given: BTreeMap<&str, &str> = wanted
+        .split(',')
+        .filter_map(|p| p.split_once('='))
+        .collect();
+    let info = blocks.state(default).ok_or("state")?;
+    let properties: Vec<_> = info
+        .properties
+        .iter()
+        .map(|(key, value)| (&**key, given.get(&**key).copied().unwrap_or(value)))
+        .collect();
+    (0..blocks.state_count())
+        .filter_map(|id| u32::try_from(id).ok())
+        .find(|id| {
+            blocks.block_name(*id) == blocks.block_name(default)
+                && properties
+                    .iter()
+                    .all(|(key, value)| blocks.property(*id, key) == Some(*value))
+        })
+        .ok_or_else(|| format!("no test block {text}").into())
+}
+
 struct Game {
     world: World,
     blocks: BlockRegistry,
@@ -286,32 +326,10 @@ struct Game {
 
 impl Game {
     fn new(scenario: &Value, ticks: &[Value]) -> Result<Self> {
-        let water: Vec<Value> = (0..16)
-            .map(|level| {
-                json!({"id": 86 + level, "default": level == 0,
-                    "properties": {"level": level.to_string()}})
-            })
-            .collect();
-        let mut report = json!({
-            "minecraft:air": {"states": [{"id": 0, "default": true}]},
-            "minecraft:stone": {"states": [{"id": 1, "default": true}]},
-            "minecraft:dirt": {"states": [{"id": 10, "default": true}]},
-            "minecraft:water": {"states": water},
-            "minecraft:obsidian": {"states": [{"id": 3168, "default": true}]},
-            "minecraft:chest": {"states": [{"id": 3787, "default": true, "properties": {
-                "facing": "north", "type": "single", "waterlogged": "false"
-            }}]},
-        });
-        // Only the server's block updates need the real ids.
-        let known = report.as_object_mut().ok_or("block report")?;
-        for b in scenario["blocks"].as_array().ok_or("blocks")? {
-            let name = b["state"].as_str().ok_or("state")?;
-            let id = FIRST_FREE_STATE + known.len();
-            known
-                .entry(name.split('[').next().unwrap_or(name))
-                .or_insert(json!({"states": [{"id": id, "default": true}]}));
-        }
-        let blocks = BlockRegistry::from_blocks_report(report.to_string().as_bytes())?;
+        // Every block with its real number, and every state of those the scenes use
+        // (oracle run 52119094109).
+        let report = dir("traces", "1.21.11-adventure").join("blocks.json");
+        let blocks = BlockRegistry::from_file(&report)?;
         let listing = items();
         let report: serde_json::Map<String, Value> = listing
             .iter()
@@ -336,6 +354,12 @@ impl Game {
             ],
             &[],
         )?;
+        // `dig_tag` names this tag; the client gets its blocks from the server.
+        let dirt = blocks.default_state("minecraft:dirt").ok_or("dirt")?;
+        let dirt = blocks.block_protocol_id(dirt).ok_or("dirt")?;
+        world
+            .registries
+            .set_tag("minecraft:block", "minecraft:dirt", &[dirt]);
         for x in -8..=8 {
             for z in -8..=8 {
                 world.insert_column(x, z, air_column());
@@ -347,11 +371,7 @@ impl Game {
                 Ok([int(&list[0])?, int(&list[1])?, int(&list[2])?])
             };
             let (from, to) = (corner("from")?, corner("to")?);
-            let name = b["state"].as_str().ok_or("state")?;
-            let name = name.split('[').next().unwrap_or(name);
-            let state = blocks
-                .default_state(name)
-                .ok_or_else(|| format!("no test block {name}"))?;
+            let state = state_of(&blocks, b["state"].as_str().ok_or("state")?)?;
             for x in from[0]..=to[0] {
                 for y in from[1]..=to[1] {
                     for z in from[2]..=to[2] {
@@ -510,6 +530,12 @@ impl Game {
             ("recv_set_held_slot", _) => PlayEvent::HeldSlot(body::<SetHeldSlot>(packet)?.slot),
             ("recv_set_health", _) => PlayEvent::Health(body::<SetHealth>(packet)?),
             ("recv_cooldown", _) => PlayEvent::Cooldown(body::<Cooldown>(packet)?),
+            ("recv_player_info_update", _) => {
+                PlayEvent::PlayerInfoUpdate(body::<PlayerInfoUpdate>(packet)?)
+            }
+            ("recv_player_info_remove", _) => {
+                PlayEvent::PlayerInfoRemove(body::<PlayerInfoRemove>(packet)?)
+            }
             ("recv_open_screen", _) => PlayEvent::OpenScreen(body::<OpenScreen>(packet)?),
             ("recv_game_event", _) => PlayEvent::GameEvent(body::<GameEvent>(packet)?),
             ("recv_explode", _) => PlayEvent::Explosion(Box::new(body::<Explosion>(packet)?)),
@@ -596,6 +622,10 @@ impl Game {
                 self.local.passengers_changed(p.entity_id, &p.passengers);
                 entities.set_passengers(&p);
             }
+            PlayEvent::PlayerInfoUpdate(p) => self.world.players.apply_update(&p),
+            PlayEvent::PlayerInfoRemove(p) => {
+                self.world.players.apply_remove(&p);
+            }
             PlayEvent::OpenScreen(p) => self.world.inventory.open_screen(&p),
             PlayEvent::ContainerSetSlot(p) => {
                 self.world.inventory.apply_slot(&p);
@@ -653,15 +683,22 @@ impl Game {
         Ok(())
     }
 
-    fn compare(&self, want: &Value) -> Result<Vec<String>> {
+    fn compare(&self, want: &Value, clicks_only: bool) -> Result<Vec<String>> {
         let mut diffs = Vec::new();
         let mut check = |what: &str, ours: String, theirs: String| {
             if ours != theirs {
                 diffs.push(format!("{what}: ours {ours} vs vanilla {theirs}"));
             }
         };
-        let ours = sent(&self.out)?;
-        let theirs = recorded(want)?;
+        let mut ours = sent(&self.out)?;
+        let mut theirs = recorded(want)?;
+        if clicks_only {
+            for list in [&mut ours, &mut theirs] {
+                list.retain(|packet| CLICKS.iter().any(|kind| packet.starts_with(kind)));
+            }
+            check("clicks", format!("{ours:?}"), format!("{theirs:?}"));
+            return Ok(diffs);
+        }
         check("packets", format!("{ours:?}"), format!("{theirs:?}"));
         let player = self.local.physics();
         for (axis, name) in ["x", "y", "z"].iter().enumerate() {
@@ -891,6 +928,14 @@ fn input_of(step: &Value) -> Input {
     }
 }
 
+/// A ride is compared by `riding_client_1211`, and a spectator who attacks looks through the entity
+/// from then on, which this harness does not play.
+fn clicks_only(scenario: &Value) -> Result<bool> {
+    let name = scenario["name"].as_str().ok_or("name")?;
+    let rides = ["mount_", "boat_passenger_", "into_own_", "into_passenger_"];
+    Ok(name.starts_with("spec_") || rides.iter().any(|kind| name.starts_with(kind)))
+}
+
 /// Rides, watching another entity and a fall into the world below the scene are not played here: only
 /// the look counts.
 fn look_only(scenario: &Value) -> bool {
@@ -902,6 +947,7 @@ fn look_only(scenario: &Value) -> bool {
 }
 
 fn replay(scenario: &Value, trace: &Value) -> Result<Option<String>> {
+    let clicks_only = clicks_only(scenario)?;
     let look_only = look_only(scenario);
     let compare = |game: &Game, want: &Value| {
         if look_only {
@@ -911,7 +957,7 @@ fn replay(scenario: &Value, trace: &Value) -> Result<Option<String>> {
             return Ok((ours != real)
                 .then(|| format!("look: ours {:?} vs vanilla {:?}", show(ours), show(real))));
         }
-        let diffs = game.compare(want)?;
+        let diffs = game.compare(want, clicks_only)?;
         Ok((!diffs.is_empty()).then(|| diffs.join("\n    ")))
     };
     play(scenario, trace, compare)
@@ -928,6 +974,7 @@ struct Replay<'a> {
     held: bool,
     steps: std::vec::IntoIter<(&'a Value, bool)>,
     free_look: bool,
+    clicks_only: bool,
     yaw: f32,
     pitch: f32,
 }
@@ -980,6 +1027,7 @@ impl<'a> Replay<'a> {
             held: true,
             steps: steps.into_iter(),
             free_look: scenario["free_look"] == true,
+            clicks_only: clicks_only(scenario)?,
             yaw: num(&scenario["start"]["yaw"])? as f32,
             pitch: num(&scenario["start"]["pitch"])? as f32,
         })
@@ -1001,6 +1049,10 @@ impl<'a> Replay<'a> {
         self.pitch = step["pitch"]
             .as_f64()
             .map_or(self.pitch, |pitch| pitch as f32);
+        if self.clicks_only {
+            // A boat turns the rider's look back into its own range.
+            self.yaw = f32::from_bits(hex32(&want["yaw"])?);
+        }
         if self.script.is_object() {
             if !self.fed {
                 set_look(

@@ -5962,7 +5962,13 @@ impl Game {
         let target = hit.map(|hit| hit.pos);
         self.tick_particles(dt, hit);
         self.tick_music(dt);
-        self.update_outline(target.filter(|_| !self.hud_hidden));
+        let outlined = hit.filter(|hit| {
+            !self.hud_hidden
+                && self
+                    .local
+                    .outline_shown(&self.world, &self.assets.registry, hit)
+        });
+        self.update_outline(outlined.map(|hit| hit.pos));
         let dig = self
             .local
             .dig_progress()

@@ -47,6 +47,10 @@ pub fn pours_fluid(name: &str) -> bool {
     )
 }
 
+pub fn lights_fire(name: &str) -> bool {
+    matches!(name, "minecraft:flint_and_steel" | "minecraft:fire_charge")
+}
+
 /// Component id of `minecraft:use_effects` in a slot's removed list.
 const USE_EFFECTS_ID: i32 = 5;
 

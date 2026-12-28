@@ -43,14 +43,15 @@ use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::first_person::{Bobbing, HandUse};
 use mako_world_v774::motion::wrap_degrees;
 use mako_world_v774::{
-    AttributeInstance, Entity, ItemRegistry, Motions, RawMotion, RegistryLookups, ReportNames,
-    Team, Tool, World, motion_rules_for, placed_block_name, player_inventory_slot_to_menu_index,
-    sizes,
+    AttributeInstance, BlockRegistry, Entity, ItemRegistry, Motions, RawMotion, RegistryLookups,
+    ReportNames, Team, Tool, World, motion_rules_for, placed_block_name,
+    player_inventory_slot_to_menu_index, sizes,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
 
 use crate::ride_ready::{WALK_STEPS, Waiting, camel_pose, horse_standing};
+use crate::v774_adventure;
 use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
 use crate::v774_item_attack::{self, HeldAttack};
@@ -455,6 +456,17 @@ impl DigData {
         v774_item_attack::patched(base, slot)
     }
 
+    fn stack_of(&self, name: &str, count: i32, lookups: &RegistryLookups) -> Option<Slot> {
+        let id = (0..)
+            .map_while(|id| self.item_name(id, lookups))
+            .position(|item| item == name)?;
+        Some(Slot {
+            count,
+            item_id: i32::try_from(id).ok()?,
+            ..Slot::empty()
+        })
+    }
+
     /// What stays in the hand when the last of `slot` is used up.
     fn remainder(&self, slot: &Slot, lookups: &RegistryLookups) -> Slot {
         let own = slot.added.iter().find_map(|component| match component {
@@ -465,14 +477,7 @@ impl DigData {
             let (name, count) = self
                 .remainders
                 .get(self.item_name(slot.item_id, lookups)?)?;
-            let id = (0..)
-                .map_while(|id| self.item_name(id, lookups))
-                .position(|item| item == &**name)?;
-            Some(Slot {
-                count: *count,
-                item_id: i32::try_from(id).ok()?,
-                ..Slot::empty()
-            })
+            self.stack_of(name, *count, lookups)
         })
         .unwrap_or_else(Slot::empty)
     }
@@ -1083,6 +1088,12 @@ struct Mount<'a> {
     count: usize,
 }
 
+/// Whether the player list has this player in spectator mode.
+fn is_spectating(world: &World, entity: &mako_world_v774::Entity) -> bool {
+    let info = world.players.get(entity.uuid);
+    info.is_some_and(|info| info.game_mode == PLAYER_SPECTATOR)
+}
+
 /// Entities further than this on x or z cannot reach the player's box.
 const PUSH_REACH: f64 = 4.0;
 /// How far past its box a boat pushes: 0.199 to the side does, 0.2005 does not, and a head must be
@@ -1090,6 +1101,7 @@ const PUSH_REACH: f64 = 4.0;
 const BOAT_PUSH_REACH: [f64; 3] = [0.2, -0.01, 0.2];
 /// Boats and mobs this near on x or z are followed until the player sits on one.
 const WATCH_REACH: f64 = 16.0;
+const GAME_MODE_ADVENTURE: i8 = 2;
 const GAME_MODE_SPECTATOR: i8 = 3;
 const PLAYER_SPECTATOR: i32 = 3;
 const LIVING_HEALTH: u8 = 9;
@@ -1262,7 +1274,7 @@ impl LocalPlayer {
             if name == "minecraft:player"
                 && let Some(info) = world.players.get(entity.uuid)
             {
-                if info.game_mode == PLAYER_SPECTATOR {
+                if is_spectating(world, entity) {
                     continue;
                 }
                 let mine = *mine.get_or_insert_with(|| board.team_of(local_name));
@@ -1349,12 +1361,7 @@ impl LocalPlayer {
         let Some(size) = sizes::entity_size(name) else {
             return;
         };
-        if name == "minecraft:player"
-            && world
-                .players
-                .get(entity.uuid)
-                .is_some_and(|info| info.game_mode == PLAYER_SPECTATOR)
-        {
+        if name == "minecraft:player" && is_spectating(world, entity) {
             return;
         }
         let [x, y, z] = self.place_of(entity);
@@ -3153,6 +3160,11 @@ impl LocalPlayer {
         let Aim { block, entity, .. } = aim;
         // The block another click of this tick broke is air now (`click_twice_dig`).
         let gone = block.is_some_and(|hit| self.broken_now == Some(hit.pos));
+        // A click on a block that may not be broken only swings, and the charge stays (`dig_hand`).
+        if entity.is_none() && !gone && block.is_some_and(|hit| !self.may_break(world, hit.pos)) {
+            out.push(Outgoing::Interact(self.interactor.swing_in(MAIN_HAND)));
+            return;
+        }
         let block = block.filter(|_| !gone);
         let speed = if entity.is_some() {
             0.0
@@ -3210,10 +3222,40 @@ impl LocalPlayer {
         })
     }
 
-    /// A spectator starts no dig. One that ran when the game mode changed goes on while the
-    /// crosshair is on its block, waits over another block and ends over air or an entity
+    /// Whether the game mode lets the main hand break the block at `at`: in Adventure Mode only with
+    /// an item whose `can_break` names it (`dig_*`, `instant_*`).
+    fn may_break(&self, world: &impl CollisionWorld, at: [i32; 3]) -> bool {
+        match self.game_mode {
+            GAME_MODE_SPECTATOR => false,
+            GAME_MODE_ADVENTURE => self.works_on(world, &self.held, at, v774_adventure::can_break),
+            _ => true,
+        }
+    }
+
+    /// Whether `stack` may be used on the block at `at`: in Adventure Mode only when its
+    /// `can_place_on` names it (`use_stone`, `use_water`, `use_flint`).
+    fn may_use_on(&self, world: &impl CollisionWorld, stack: &Slot, at: [i32; 3]) -> bool {
+        self.game_mode != GAME_MODE_ADVENTURE
+            || self.works_on(world, stack, at, v774_adventure::can_place_on)
+    }
+
+    fn works_on(
+        &self,
+        world: &impl CollisionWorld,
+        stack: &Slot,
+        at: [i32; 3],
+        rule: fn(&Slot, mako_world_v774::BlockState, &BlockRegistry, &RegistryLookups) -> bool,
+    ) -> bool {
+        world.dig_world().is_some_and(|view| {
+            self.block_now(&view, at)
+                .is_some_and(|state| rule(stack, state, view.registry, &view.world.registries))
+        })
+    }
+
+    /// Who may not break the block starts no dig. One that ran when the game mode changed goes on
+    /// while the crosshair is on its block, waits over another block and ends over air or an entity
     /// (`spectator_dig`, `spectator_turn`, `spectator_away`, `spectator_mob`).
-    fn spectator_digs(&mut self, aim: Aim, out: &mut Vec<Outgoing>) -> bool {
+    fn goes_on_digging(&mut self, aim: Aim, out: &mut Vec<Outgoing>) -> bool {
         let Some(hit) = aim.block.filter(|_| aim.entity.is_none()) else {
             if let Some(packet) = self.interactor.interrupt() {
                 self.interactor.reset_attack();
@@ -3221,6 +3263,9 @@ impl LocalPlayer {
             }
             return false;
         };
+        // Nor does it go on with another item in the hand (`switch_item`).
+        self.send_selected_before(out.len(), out);
+        self.check_dig_tool();
         self.interactor.is_target(&hit)
     }
 
@@ -3249,7 +3294,15 @@ impl LocalPlayer {
         if self.miss_delay > 0 || self.item_user.is_using() {
             return;
         }
-        if self.game_mode == GAME_MODE_SPECTATOR && !self.spectator_digs(aim, out) {
+        // Over air an adventurer's dig ends too, unlike one in survival (`walk_match`).
+        let kept_out = match self.game_mode {
+            GAME_MODE_SPECTATOR => true,
+            GAME_MODE_ADVENTURE => {
+                aim.entity.is_none() && aim.block.is_none_or(|hit| !self.may_break(world, hit.pos))
+            }
+            _ => false,
+        };
+        if kept_out && !self.goes_on_digging(aim, out) {
             return;
         }
         if aim.entity.is_some() {
@@ -3373,7 +3426,9 @@ impl LocalPlayer {
             .map_or(entity.position, |motion| motion.position())
     }
 
-    /// The entities the crosshair may target whose box can come within `reach` of `at`.
+    /// The entities the crosshair may target whose box can come within `reach` of `at`. Not among
+    /// them: players in spectator mode, the own mount, and whoever rides it too (`bot_spectator`,
+    /// `mount_horse_55`, `boat_passenger_180`).
     fn targets_near<'a>(
         &'a self,
         world: &'a World,
@@ -3381,10 +3436,17 @@ impl LocalPlayer {
         reach: f64,
     ) -> impl Iterator<Item = PickTarget> + use<'a> {
         let scale = self.scale_attribute_id();
+        let mount = self.vehicle_id();
+        let riders = mount.and_then(|id| world.entities.get(id));
+        let riders = riders.map_or(&[][..], |mount| &mount.passengers);
         world.entities.iter().filter_map(move |entity| {
             let name = world.registries.entity_type_name(entity.kind)?;
             let place = self.place_of(entity);
-            PickTarget::may_reach(name, entity, place, scale, at, reach)
+            let left_out = !PickTarget::may_reach(name, entity, place, scale, at, reach)
+                || Some(entity.id) == mount
+                || riders.contains(&entity.id)
+                || name == "minecraft:player" && is_spectating(world, entity);
+            (!left_out)
                 .then(|| PickTarget::from_entity(name, entity, place, scale))
                 .flatten()
         })
@@ -3431,6 +3493,37 @@ impl LocalPlayer {
         }
         self.player.push_apart(&pushers);
         self.pushers = pushers;
+    }
+
+    /// Whether the block under the crosshair gets its outline (`1.21.11-shots-outline`, oracle run
+    /// 52132018792): not behind an entity, for a spectator only when it opens a screen, and in
+    /// Adventure Mode only when the held item works on it.
+    pub fn outline_shown(
+        &self,
+        world: &mako_world_v774::World,
+        registry: &mako_world_v774::BlockRegistry,
+        block: &BlockHit,
+    ) -> bool {
+        let Some(state) = world.block(block.pos[0], block.pos[1], block.pos[2]) else {
+            return false;
+        };
+        let shown = match self.game_mode {
+            GAME_MODE_SPECTATOR => registry.block_name(state).is_some_and(|name| {
+                spectator_opens_block(name, registry.property(state, "has_book"))
+            }),
+            GAME_MODE_ADVENTURE => crate::v774_adventure::works_on(
+                world.inventory.hotbar_item(self.selected_slot()),
+                state,
+                registry,
+                &world.registries,
+            ),
+            _ => true,
+        };
+        // Looked at last, and only at entities near enough to be hit.
+        shown
+            && self
+                .crosshair_entity(Some(block), self.targets_in_reach(world))
+                .is_none()
     }
 
     /// The entity under the crosshair: nearer than the block under it and within the
@@ -3578,6 +3671,10 @@ impl LocalPlayer {
         } else {
             None
         };
+        // The block still answers (a chest opens), the item does nothing to it.
+        if !(reacts && !bypass_actions) && !self.may_use_on(world, slot, hit.pos) {
+            return HitUseResult::Pass;
+        }
         // A crystal that cannot stand there ends the click.
         if item_name == Some(END_CRYSTAL)
             && (clicked.is_none() || !reacts && !self.crystal_fits(&view, hit.pos))
@@ -3591,6 +3688,10 @@ impl LocalPlayer {
             Some(Click::Consume) => Some(HitUseResult::Consume),
             None => None,
         };
+        // Fire that cannot burn there ends the click as well (`use_flint_match`).
+        if takes.is_none() && item_name.is_some_and(v774_item_use::lights_fire) {
+            return HitUseResult::Fail;
+        }
         let block_item = !slot.is_empty()
             && self
                 .dig_data
@@ -3755,17 +3856,34 @@ impl LocalPlayer {
         // player's box overlaps the full-block target cell.
         boxes.is_empty()
             || (!boxes.iter().any(|block| player.intersects(block))
-                && !boxes.iter().any(|block| {
-                    // The boxes of a block stay within 2 blocks of its middle.
-                    let middle = [x, y, z].map(|v| f64::from(v) + 0.5);
-                    self.targets_near(view.world, middle, 2.0).any(|target| {
-                        target.id != self.entity_id && target.bounds.intersects(block)
-                    })
-                }))
+                && !self.somebody_in(view.world, [x, y, z], &boxes))
+    }
+
+    /// Whether an entity is in the way of a block with these boxes. That is another question than
+    /// whether it can be hit: a frame is not, the own mount is (`1.21.11-place-into`).
+    fn somebody_in(&self, world: &World, cell: [i32; 3], boxes: &[Aabb]) -> bool {
+        let scale = self.scale_attribute_id();
+        // The boxes of a block stay within 2 blocks of its middle.
+        let middle = cell.map(|v| f64::from(v) + 0.5);
+        world.entities.iter().any(|entity| {
+            let Some(name) = world.registries.entity_type_name(entity.kind) else {
+                return false;
+            };
+            let place = self.place_of(entity);
+            if entity.id == self.entity_id
+                || !sizes::entity_size(name).is_some_and(|size| size.obstructs)
+                || !PickTarget::may_reach(name, entity, place, scale, middle, 2.0)
+                || name == "minecraft:player" && is_spectating(world, entity)
+            {
+                return false;
+            }
+            PickTarget::from_entity(name, entity, place, scale)
+                .is_some_and(|body| boxes.iter().any(|block| body.bounds.intersects(block)))
+        })
     }
 
     /// A lily pad or frogspawn goes on top of the still water or ice the player looks at.
-    fn float_succeeds(&self, world: &impl CollisionWorld, item: &str) -> bool {
+    fn float_succeeds(&self, world: &impl CollisionWorld, stack: &Slot, item: &str) -> bool {
         let Some(view) = world.dig_world() else {
             return false;
         };
@@ -3785,7 +3903,10 @@ impl LocalPlayer {
             .world
             .block(at[0], at[1], at[2])
             .is_some_and(|current| view.registry.can_replace(current, state));
-        if !free || !self.can_stand(&view, state, at, Dir::Up) {
+        if !free
+            || !self.can_stand(&view, state, at, Dir::Up)
+            || !self.may_use_on(world, stack, hit.pos)
+        {
             return false;
         }
         self.placed.set(Some((state, at)));
@@ -3912,7 +4033,7 @@ impl LocalPlayer {
                     }
                 }
             }
-            if self.use_in_air(world, offhand, hit.is_some(), out) {
+            if self.use_in_air(world, offhand, hit.map(|hit| hit.pos), out) {
                 return;
             }
         }
@@ -3956,7 +4077,7 @@ impl LocalPlayer {
         &mut self,
         world: &impl CollisionWorld,
         offhand: bool,
-        on_block: bool,
+        on_block: Option<[i32; 3]>,
         out: &mut Vec<Outgoing>,
     ) -> bool {
         let (stack, held, hand) = if offhand {
@@ -3983,21 +4104,32 @@ impl LocalPlayer {
                 .item_name(stack.item_id, &view.world.registries)
         });
         let thrown = name.is_some_and(v774_item_use::is_thrown);
-        let pours = on_block && name.is_some_and(v774_item_use::pours_fluid);
+        let pours = on_block.is_some_and(|at| self.may_use_on(world, stack, at))
+            && name.is_some_and(v774_item_use::pours_fluid);
         let rocket = held.action == UseAction::Rocket && self.player.fall_flying;
         let used_up = name.is_some_and(v774_item_use::is_used_up);
-        if name.is_some_and(|item| floats(item) && self.float_succeeds(world, item)) {
+        if name.is_some_and(|item| floats(item) && self.float_succeeds(world, stack, item)) {
             out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
             self.show_placed(sequence, offhand);
             return true;
         }
+        let bucket = pours
+            .then(|| {
+                let lookups = &world.dig_world()?.world.registries;
+                self.dig_data.stack_of("minecraft:bucket", 1, lookups)
+            })
+            .flatten();
         // Whatever works at once swings and leaves the other hand alone (`use_hold`, `mace_wind`,
         // `water_bucket_floor`).
         if thrown || pours || rocket {
             out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
             self.hand_motion.used(offhand);
-            if used_up {
+            if used_up || pours {
                 self.spend(offhand);
+            }
+            // The empty bucket is in the hand at once (`use_water_match`).
+            if let Some(bucket) = bucket {
+                self.leave(offhand, bucket);
             }
             return true;
         }
@@ -4109,7 +4241,7 @@ impl LocalPlayer {
             if consumed {
                 return;
             }
-            if !viewer.spectator && self.use_in_air(world, offhand, false, out) {
+            if !viewer.spectator && self.use_in_air(world, offhand, None, out) {
                 return;
             }
         }
@@ -4230,12 +4362,12 @@ impl LocalPlayer {
         }) {
             return;
         }
-        // The dig of a spectator ends, but its block stays (`spectator_finish`).
-        if self.game_mode == GAME_MODE_SPECTATOR {
-            return;
-        }
         let digging = self.dig_progress().is_some();
         for (at, sequence) in v774_particles::broken_blocks_sequenced(out, digging) {
+            // Such a dig ends, but its block stays (`spectator_finish`, `mode_late`).
+            if !self.may_break(world, at) {
+                continue;
+            }
             let replacement = world
                 .dig_world()
                 .and_then(|view| {
@@ -7341,6 +7473,91 @@ mod tests {
         assert_eq!(state_at(&world), Some(STONE));
         predictions.acknowledge(&mut world, 2);
         assert_eq!(state_at(&world), Some(0));
+    }
+
+    fn world_with(kind: &str, position: [f64; 3], data: i32) -> World {
+        let mut world = empty_world();
+        let kinds = [mako_protocol::v774::configuration::Registry {
+            id: "minecraft:entity_type".into(),
+            entries: vec![mako_protocol::v774::configuration::RegistryEntry {
+                id: kind.into(),
+                data: None,
+            }],
+        }];
+        world.registries = RegistryLookups::from_registries(&kinds, &[]).unwrap();
+        world
+            .entities
+            .spawn(&mako_protocol::v774::entities::clientbound::SpawnEntity {
+                entity_id: 10,
+                uuid: 10,
+                kind: 0,
+                position,
+                velocity: Default::default(),
+                pitch: 0,
+                yaw: 0,
+                head_yaw: 0,
+                data,
+            });
+        world
+    }
+
+    #[test]
+    fn a_long_weapon_still_finds_targets_past_the_reach_of_the_hand() {
+        let world = world_with("minecraft:zombie", [0.0, 0.0, 20.0], 0);
+        let mut local = LocalPlayer::new();
+        assert_eq!(local.targets_in_reach(&world).count(), 0);
+        local.held_attack.range = Some(v774_item_attack::AttackRange {
+            survival: [0.0, 24.0],
+            creative: [0.0, 24.0],
+            margin: 0.0,
+        });
+        assert_eq!(local.targets_in_reach(&world).count(), 1);
+    }
+
+    /// Their box is up to a block away from the block the server sends.
+    #[test]
+    fn what_hangs_is_found_up_to_the_full_reach() {
+        for (kind, facing, far_side) in [
+            ("minecraft:leash_knot", 0, 0.6875),
+            ("minecraft:item_frame", 1, 0.875),
+            ("minecraft:glow_item_frame", 0, 0.875),
+            ("minecraft:painting", 4, 1.0),
+        ] {
+            let world = world_with(kind, [0.0, 64.0, 0.0], facing);
+            let mut local = LocalPlayer::new();
+            local.player.attributes.entity_interaction_range = 5.0;
+            for axis in [0, 2] {
+                local.player.position = [0.5, 64.0, 0.5];
+                local.player.position[axis] = far_side + 4.9;
+                assert_eq!(local.targets_in_reach(&world).count(), 1, "{kind} {axis}");
+            }
+        }
+    }
+
+    #[test]
+    fn sizes_that_are_no_numbers_do_not_catch_every_click() {
+        let place = [0.0, 0.0, 3.0];
+        let mut world = world_with("minecraft:zombie", place, 0);
+        let zombie = world.entities.get_mut(10).unwrap();
+        let bounds = |entity: &mako_world_v774::Entity| {
+            PickTarget::from_entity("minecraft:zombie", entity, place, Some(5)).map(|t| t.bounds)
+        };
+        let mut smallest = zombie.clone();
+        let scale = AttributeInstance {
+            base: 0.0625,
+            modifiers: Default::default(),
+        };
+        smallest.attributes.insert(5, scale);
+        let broken = AttributeInstance {
+            base: f64::NAN,
+            modifiers: Default::default(),
+        };
+        zombie.attributes.insert(5, broken);
+        assert_eq!(bounds(zombie), bounds(&smallest));
+
+        zombie.metadata.insert(8, EntityDataValue::Float(f32::NAN));
+        let target = PickTarget::from_entity("minecraft:interaction", zombie, place, None);
+        assert_eq!(target, None);
     }
 
     #[test]
