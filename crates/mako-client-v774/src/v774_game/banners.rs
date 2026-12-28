@@ -20,6 +20,7 @@ use mako_render::v774::{EntityMeshV774, MobQuad, SHEET_SLOTS};
 use mako_world_v774::{BlockRegistry, World};
 use rustc_hash::{FxHashMap, FxHasher};
 
+use super::near::{Kind, NearBlocks};
 use super::sheet::Area;
 
 const BASE_PATH: &str = "assets/minecraft/textures/entity/banner/base.png";
@@ -32,8 +33,6 @@ const CLOTH: (u32, u32) = (42, 41);
 /// The front of the flag in the texture: 20 x 40 pixels from (1, 1).
 pub const FLAG_WIDTH: u32 = 20;
 pub const FLAG_HEIGHT: u32 = 40;
-/// Banners within this many blocks are drawn.
-const RANGE: f64 = 64.0;
 /// Banner textures in memory at once: base colour and patterns make a texture.
 pub const RING_SLOTS: usize = 24;
 const MAX_LAYERS: usize = 16;
@@ -69,12 +68,12 @@ impl Banners {
         self.uploads.drain(..)
     }
 
-    /// Adds the banners near `eye` to `mesh`.
+    /// Adds the banners of `near` to `mesh`.
     pub fn fill(
         &mut self,
         world: &World,
         registry: &BlockRegistry,
-        eye: [f64; 3],
+        near: &NearBlocks,
         game_ticks: f64,
         mesh: &mut EntityMeshV774,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
@@ -82,25 +81,15 @@ impl Banners {
         debug_assert!(usize::from(banner_start()) + RING_SLOTS <= usize::from(SHEET_SLOTS));
         self.frame += 1;
         let origin = mesh.origin();
-        for (pos, entry) in world.block_entities_near(eye[0], eye[2], RANGE) {
-            let Some(state) = world.block(pos[0], pos[1], pos[2]) else {
-                continue;
-            };
+        for (pos, state) in near.of(Kind::Banner) {
             let (Some(block), Some(info)) = (registry.block(state), registry.state(state)) else {
                 continue;
             };
             let Some((base_dye, wall)) = banner_of(&block.short_name) else {
                 continue;
             };
-            let dy = f64::from(pos[1]) + 0.5 - eye[1];
-            let (dx, dz) = (
-                f64::from(pos[0]) + 0.5 - eye[0],
-                f64::from(pos[2]) + 0.5 - eye[2],
-            );
-            if dx * dx + dy * dy + dz * dz > RANGE * RANGE {
-                continue;
-            }
-            let layers = layers_of(entry.data.as_ref());
+            let entry = world.block_entity(pos[0], pos[1], pos[2]);
+            let layers = layers_of(entry.and_then(|entry| entry.data.as_ref()));
             let key = texture_key(base_dye, &layers);
             let Some(slot) = self.cell(key, base_dye, &layers, read) else {
                 continue;

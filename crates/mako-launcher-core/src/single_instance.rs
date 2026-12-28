@@ -1,4 +1,6 @@
 use std::io::{self, BufRead, BufReader, Read, Write};
+#[cfg(unix)]
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
@@ -120,14 +122,26 @@ fn listen(endpoint: &Endpoint, overwrite: bool) -> io::Result<Listener> {
         .try_overwrite(overwrite)
         .max_spin_time(Duration::from_secs(1));
     #[cfg(unix)]
-    let options = {
-        use interprocess::os::unix::local_socket::ListenerOptionsExt;
-        match endpoint {
-            Endpoint::File(_) => options.mode(0o600),
-            Endpoint::Namespaced(_) => options,
-        }
-    };
+    if let Endpoint::File(path) = endpoint {
+        return private_file(options, path);
+    }
     options.create_sync()
+}
+
+#[cfg(target_os = "linux")]
+fn private_file(options: ListenerOptions<'_>, _path: &Path) -> io::Result<Listener> {
+    use interprocess::os::unix::local_socket::ListenerOptionsExt;
+    options.mode(0o600).create_sync()
+}
+
+/// macOS cannot set the mode of a socket before it has a file. The file is in the user's own temporary folder,
+/// which nobody else can open.
+#[cfg(all(unix, not(target_os = "linux")))]
+fn private_file(options: ListenerOptions<'_>, path: &Path) -> io::Result<Listener> {
+    use std::os::unix::fs::PermissionsExt;
+    let listener = options.create_sync()?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    Ok(listener)
 }
 
 type Callback = Arc<dyn Fn(Message) + Send + Sync>;

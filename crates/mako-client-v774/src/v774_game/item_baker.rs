@@ -1,6 +1,7 @@
 //! Bakes the models of items on a thread of its own: reading one from the jar takes longer than a
 //! frame may, and a wall of item frames brings many at once.
 
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
 use mako_assets::{HeldSprite, MinecraftDir, VersionJar};
@@ -13,7 +14,7 @@ pub enum Source {
     /// A block model by its path (`block/hopper`).
     Model(String),
     /// A block state: its short name, its properties and which of its random models.
-    State(String, Box<[(Box<str>, Box<str>)]>, usize),
+    State(String, Arc<[(Box<str>, Box<str>)]>, usize),
 }
 
 pub fn bake(jar: &mut VersionJar, name: &str, source: &Source) -> Option<HeldSprite> {

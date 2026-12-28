@@ -121,6 +121,15 @@ impl Renderer {
             input_stamps: _,
             track_presents: _,
             presents: _,
+            acquired: _,
+            blur_used: _,
+            drawable_ahead: _,
+            motion_pipeline: _,
+            motion_running: _,
+            panorama_loaded: _,
+            tile_depth: _,
+            upscale_pipeline: _,
+            upscaler: _,
         } = self;
         world.leave_game();
         ui.set_mc_font(None);

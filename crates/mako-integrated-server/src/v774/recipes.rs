@@ -240,6 +240,8 @@ struct RawItemPredicate {
 #[derive(Debug, Clone, Default)]
 pub struct RecipeBook {
     recipes: Vec<Recipe>,
+    /// The first recipe of each name.
+    by_name: HashMap<String, usize>,
     specials: Specials,
 }
 
@@ -578,11 +580,11 @@ impl Recipe {
 
     /// `Some(source)` when the grid fits; `source` is the cell whose
     /// components the result keeps.
-    fn fit(&self, cells: &[Option<i32>], width: usize) -> Option<Option<usize>> {
+    fn fit(&self, grid: &Grid<'_>) -> Option<Option<usize>> {
         if let Shape::Transmute { input, material } = &self.shape {
-            return self.transmute(input, material, cells).map(Some);
+            return self.transmute(input, material, grid.cells).map(Some);
         }
-        self.matches(cells, width).then_some(None)
+        self.matches(grid).then_some(None)
     }
 
     fn transmute(
@@ -607,8 +609,14 @@ impl Recipe {
             .map(|((index, _), _)| index)
     }
 
-    fn matches(&self, cells: &[Option<i32>], width: usize) -> bool {
-        let Some(area) = Area::of(cells, width) else {
+    fn matches(&self, grid: &Grid<'_>) -> bool {
+        let Grid {
+            cells,
+            width,
+            ref area,
+            ref present,
+        } = *grid;
+        let Some(area) = area else {
             return false;
         };
         match &self.shape {
@@ -634,8 +642,7 @@ impl Recipe {
                     })
             }
             Shape::Shapeless(ingredients) => {
-                let present: Vec<i32> = cells.iter().flatten().copied().collect();
-                present.len() == ingredients.len() && assign(ingredients, &present, 0, 0)
+                present.len() == ingredients.len() && assign(ingredients, present, 0, 0)
             }
             Shape::Transmute { .. } | Shape::Cooking(_) => false,
         }
@@ -651,6 +658,14 @@ fn assign(ingredients: &[Ingredient], present: &[i32], next: usize, used: u16) -
             && ingredient.accepts(id)
             && assign(ingredients, present, next + 1, used | (1 << index))
     })
+}
+
+/// A crafting grid with what every recipe asks of it, worked out once.
+struct Grid<'a> {
+    cells: &'a [Option<i32>],
+    width: usize,
+    area: Option<Area>,
+    present: Vec<i32>,
 }
 
 /// The smallest rectangle of the grid that holds every item.
@@ -763,6 +778,10 @@ impl RecipeBook {
                 Some(recipe)
             })
             .collect();
+        let mut by_name = HashMap::with_capacity(recipes.len());
+        for (index, recipe) in recipes.iter().enumerate() {
+            by_name.entry(recipe.name.clone()).or_insert(index);
+        }
         for bytes in advancements {
             let Ok(advancement) = serde_json::from_slice::<RawAdvancement>(bytes) else {
                 continue;
@@ -821,14 +840,18 @@ impl RecipeBook {
                     }
                 }
             }
-            if let Some(recipe) = recipes.iter_mut().find(|r| r.name == name) {
+            if let Some(recipe) = by_name.get(&name).and_then(|&index| recipes.get_mut(index)) {
                 recipe.triggers = triggers;
             }
         }
         for (index, recipe) in recipes.iter_mut().enumerate() {
             recipe.entry.display_id = index as i32;
         }
-        Self { recipes, specials }
+        Self {
+            recipes,
+            by_name,
+            specials,
+        }
     }
 
     /// Whether the book knows when recipes unlock; without it every recipe starts unlocked.
@@ -838,7 +861,7 @@ impl RecipeBook {
 
     /// The book index of a recipe by name (`minecraft:stick`).
     pub fn index_of(&self, name: &str) -> Option<usize> {
-        self.recipes.iter().position(|r| r.name == name)
+        self.by_name.get(name).copied()
     }
 
     /// The name of the recipe at `index`.
@@ -935,8 +958,17 @@ impl RecipeBook {
     /// The first recipe that fits the grid (row-major, `width` cells per
     /// row). Shaped recipes match anywhere in the grid and mirrored.
     pub fn find(&self, cells: &[Option<i32>], width: usize) -> Option<Crafted> {
+        let grid = Grid {
+            cells,
+            width,
+            area: Area::of(cells, width),
+            present: cells.iter().flatten().copied().collect(),
+        };
+        if grid.present.is_empty() {
+            return None;
+        }
         self.recipes.iter().find_map(|recipe| {
-            recipe.fit(cells, width).map(|components_from| Crafted {
+            recipe.fit(&grid).map(|components_from| Crafted {
                 recipe: recipe.entry.display_id as usize,
                 item_id: recipe.item_id,
                 count: recipe.count,

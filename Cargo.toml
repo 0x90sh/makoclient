@@ -16,7 +16,6 @@ mako-auth = { path = "crates/mako-auth" }
 mako-client = { path = "crates/mako-client" }
 mako-client-base = { path = "crates/mako-client-base" }
 mako-client-cosmetics = { path = "crates/mako-client-cosmetics" }
-mako-rawinput = { path = "crates/mako-rawinput" }
 mako-client-v774 = { path = "crates/mako-client-v774" }
 mako-client-survival = { path = "crates/mako-client-survival" }
 mako-import = { path = "crates/mako-import" }
@@ -41,7 +40,8 @@ crossbeam-queue = "0.3"
 base64 = "0.22"
 bytemuck = { version = "1.24", features = ["derive"] }
 divan = "0.1"
-env_logger = "0.11"
+# No `regex` feature: RUST_LOG's `/filter` matches plain text and the regex engine stays out of the client.
+env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 fontdue = "0.9.5"
 glam = { version = "0.30", features = ["bytemuck"] }

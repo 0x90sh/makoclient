@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use mako_client_v774::v774_ambient::{Ambient, Sample};
 use mako_client_v774::v774_effects::Effects;
 use mako_particles::{Behaviour, Particle};
+use mako_physics_v774::BlockPhysicsTable;
 use mako_world_v774::registry::BlockRegistry;
 use mako_world_v774::{Column, Dimension, Section, World};
 use serde_json::{Value, json};
@@ -91,7 +92,7 @@ fn scene(name: &str) -> (World, BlockRegistry, [f64; 3]) {
 /// particles make later is not counted).
 fn made(name: &str, ticks: u32) -> Vec<Particle> {
     let (world, registry, feet) = scene(name);
-    let mut ambient = Ambient::default();
+    let ambient = Ambient::new(&registry, &BlockPhysicsTable::new(&registry));
     let mut out = Vec::new();
     for tick in 0..ticks {
         let mut effects = Effects::new(u64::from(tick) * 7919 + 1);

@@ -405,6 +405,8 @@ pub struct GameOptions {
     pub low_latency: bool,
     pub perf_record: bool,
     pub render_scale: u8,
+    /// Frame rate the automatic quality mode holds, 0 for off.
+    pub auto_quality_fps: u8,
     pub inactivity_fps: InactivityFps,
     pub gui_scale: u8,
     pub fullscreen: bool,
@@ -520,6 +522,7 @@ impl Default for GameOptions {
             low_latency: true,
             perf_record: false,
             render_scale: 100,
+            auto_quality_fps: 0,
             inactivity_fps: InactivityFps::default(),
             gui_scale: 0,
             fullscreen: false,
@@ -576,6 +579,16 @@ pub const DEFAULT_EXACT_DISTANCE: u8 = 16;
 pub const ENTITY_DISTANCES: [u8; 4] = [0, 32, 48, 64];
 pub const MESH_THREAD_CHOICES: [u8; 5] = [0, 1, 2, 3, 4];
 pub const RENDER_SCALES: [u8; 6] = [50, 60, 70, 80, 90, 100];
+pub const AUTO_QUALITY_TARGETS: [u8; 6] = [0, 30, 45, 60, 90, 120];
+
+fn clamp_auto_quality(fps: u8) -> u8 {
+    AUTO_QUALITY_TARGETS
+        .iter()
+        .copied()
+        .rev()
+        .find(|step| *step <= fps)
+        .unwrap_or(0)
+}
 
 fn clamp_render_scale(percent: u8) -> u8 {
     RENDER_SCALES
@@ -664,6 +677,7 @@ impl GameOptions {
         self.vsync = defaults.vsync;
         self.low_latency = defaults.low_latency;
         self.render_scale = defaults.render_scale;
+        self.auto_quality_fps = defaults.auto_quality_fps;
         self.inactivity_fps = defaults.inactivity_fps;
         self.fullscreen = defaults.fullscreen;
         self.fullscreen_mode = defaults.fullscreen_mode;
@@ -820,6 +834,17 @@ impl GameOptions {
 
     pub fn cycle_render_scale(&mut self) {
         self.render_scale = next_choice(&RENDER_SCALES, self.render_scale);
+    }
+
+    pub fn auto_quality_label(&self) -> String {
+        match self.auto_quality_fps {
+            0 => "Auto Quality: OFF".into(),
+            fps => format!("Auto Quality: {fps} FPS"),
+        }
+    }
+
+    pub fn cycle_auto_quality(&mut self) {
+        self.auto_quality_fps = next_choice(&AUTO_QUALITY_TARGETS, self.auto_quality_fps);
     }
 
     pub fn low_latency_label(&self) -> String {
@@ -1229,6 +1254,22 @@ impl GameOptions {
         }
     }
 
+    /// [`Self::apply_lines`], also for the video settings of the version that does not run.
+    pub fn apply_lines_to_both(&mut self, text: &str) {
+        let both = |video| {
+            let mut other = Self::default();
+            other.set_video(video);
+            other.apply_lines(text);
+            other.video()
+        };
+        self.other_video = match self.other_video {
+            OtherVideo::None => OtherVideo::None,
+            OtherVideo::Modern(modern) => OtherVideo::Modern(both(modern)),
+            OtherVideo::Classic(classic) => OtherVideo::Classic(both(classic)),
+        };
+        self.apply_lines(text);
+    }
+
     fn apply(&mut self, key: &str, value: &str) -> bool {
         match key {
             "fov" => {
@@ -1299,6 +1340,11 @@ impl GameOptions {
             "makoRenderScale" => {
                 if let Ok(v) = value.trim().parse::<u8>() {
                     self.render_scale = clamp_render_scale(v);
+                }
+            }
+            "makoAutoQuality" => {
+                if let Ok(v) = value.trim().parse::<u8>() {
+                    self.auto_quality_fps = clamp_auto_quality(v);
                 }
             }
             "makoLowLatency" => {
@@ -1535,6 +1581,7 @@ impl GameOptions {
         line("enableVsync", self.vsync.to_string());
         line("makoLowLatency", self.low_latency.to_string());
         line("makoRenderScale", self.render_scale.to_string());
+        line("makoAutoQuality", self.auto_quality_fps.to_string());
         line("makoPerfRecord", self.perf_record.to_string());
         line(
             "makoInactivityFps",
@@ -2553,6 +2600,21 @@ mod resource_pack_tests {
         assert!(text.contains("makoPerfRecord:true\n"));
         assert!(GameOptions::parse(&text).perf_record);
         assert!(!GameOptions::parse("makoPerfRecord:maybe").perf_record);
+    }
+
+    #[test]
+    fn auto_quality_is_off_by_default_and_round_trips() {
+        let mut options = GameOptions::default();
+        assert_eq!(options.auto_quality_label(), "Auto Quality: OFF");
+        options.cycle_auto_quality();
+        assert_eq!(options.auto_quality_fps, 30);
+        assert_eq!(GameOptions::parse(&options.to_text()).auto_quality_fps, 30);
+        assert_eq!(
+            GameOptions::parse("makoAutoQuality:75").auto_quality_fps,
+            60
+        );
+        options.reset_graphics();
+        assert_eq!(options.auto_quality_fps, 0);
     }
 
     #[test]

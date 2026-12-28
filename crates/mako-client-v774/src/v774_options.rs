@@ -184,6 +184,7 @@ pub enum Opt {
     Clouds,
     Particles,
     Mipmap,
+    AutoQuality,
     EntityShadows,
     ViewBobbing,
     Sensitivity,
@@ -331,6 +332,7 @@ const VIDEO: &[Row] = &[
     pair(o(Opt::EntityShadows), m(Setting::EntityDistance)),
     pair(m(Setting::MenuBlur), m(Setting::CloudRange)),
     pair(m(Setting::CutoutLeaves), m(Setting::WeatherRadius)),
+    Row::Left(o(Opt::AutoQuality)),
     Row::Header("options.video.preferences.header", "Preferences"),
     Row::Left(m(Setting::Vignette)),
     pair(m(Setting::AttackIndicator), m(Setting::ChunkFade)),
@@ -412,6 +414,7 @@ impl Opt {
             Self::Clouds => ("options.renderClouds", "Clouds"),
             Self::Particles => ("options.particles", "Particles"),
             Self::Mipmap => ("options.mipmapLevels", "Mipmap Levels"),
+            Self::AutoQuality => ("mako.options.autoQuality", "Auto Quality"),
             Self::EntityShadows => ("options.entityShadows", "Entity Shadows"),
             Self::ViewBobbing => ("options.viewBobbing", "View Bobbing"),
             Self::Sensitivity => ("options.sensitivity", "Sensitivity"),
@@ -553,6 +556,7 @@ impl Opt {
                 };
             }
             Self::Particles => options.cycle_particles(),
+            Self::AutoQuality => options.cycle_auto_quality(),
             Self::EntityShadows => options.toggle_entity_shadows(),
             Self::ViewBobbing => options.toggle_view_bobbing(),
             Self::InvertY => options.invert_mouse = !options.invert_mouse,
@@ -1000,6 +1004,7 @@ fn write_label(opt: Opt, options: &GameOptions, lang: &Lang, texts: &mut Texts) 
             let _ = write!(a, "{}", options.mipmap_levels);
             generic(out, lang, name, a);
         }
+        Opt::AutoQuality => out.push_str(&options.auto_quality_label()),
         Opt::EntityShadows => on_off(out, lang, name, options.entity_shadows),
         Opt::ViewBobbing => on_off(out, lang, name, options.view_bobbing),
         // Cut off, not rounded, and "*yawn*" only at the very end (run 52131342865: 0.0035 is 0 %,
@@ -3322,6 +3327,22 @@ mod tests {
         assert_eq!(options.modern.int(Setting::GraphicsPreset), 2);
     }
 
+    #[test]
+    fn auto_quality_cycles_and_leaves_the_preset_alone() {
+        let mut options = GameOptions::default();
+        let mut screen = screen(Page::Video);
+        let preset = options.modern.int(Setting::GraphicsPreset);
+        assert_eq!(label(Opt::AutoQuality, &options), "Auto Quality: OFF");
+        let outcome = click(&mut screen, o(Opt::AutoQuality), &mut options);
+        assert_eq!(outcome, Outcome::Changed);
+        assert_ne!(options.auto_quality_fps, 0);
+        assert_eq!(
+            label(Opt::AutoQuality, &options),
+            options.auto_quality_label()
+        );
+        assert_eq!(options.modern.int(Setting::GraphicsPreset), preset);
+    }
+
     /// The presses and what they set are the real client's (oracle run 51202124657, `04_press`).
     #[test]
     fn clouds_and_biome_blend_change_from_the_video_list() {
@@ -3550,6 +3571,7 @@ mod tests {
             Item::Opt(Opt::Clouds),
             Item::Opt(Opt::Particles),
             Item::Opt(Opt::Mipmap),
+            Item::Opt(Opt::AutoQuality),
             m(Setting::InactivityFpsLimit),
             m(Setting::GraphicsPreset),
             m(Setting::BiomeBlend),
