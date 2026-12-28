@@ -6,7 +6,7 @@
 //! each function names.
 
 use super::block_entities::{
-    DOWN, EAST, NORTH, SOUTH, ShapeQuad, UP, WEST, entity_box, face, map, model_box, turn, turns_of,
+    DOWN, EAST, NORTH, SOUTH, ShapeQuad, UP, WEST, face, map, model_box, turn, turned_box, turns_of,
 };
 
 /// The side of the pot's side textures (`decorated_pot_side` and every pottery pattern).
@@ -19,24 +19,6 @@ pub const POT_LEFT: usize = 1;
 pub const POT_RIGHT: usize = 2;
 pub const POT_OPPOSITE: usize = 3;
 
-/// A box of a block entity model standing upright: its texture's first square is the underside
-/// and its sides run from the bottom up (the bell's darker rows are at its foot on real frames).
-fn upright_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -> Vec<ShapeQuad> {
-    let mut quads = entity_box(min, u, v, w, h, d);
-    for quad in quads
-        .iter_mut()
-        .filter(|q| !matches!(q.direction, UP | DOWN))
-    {
-        let rows = quad.uvs.map(|uv| uv[1]);
-        let low = rows.into_iter().fold(f32::MAX, f32::min);
-        let high = rows.into_iter().fold(f32::MIN, f32::max);
-        for uv in &mut quad.uvs {
-            uv[1] = low + high - uv[1];
-        }
-    }
-    quads
-}
-
 /// Grows the box of `quads` (its `middle` and `half` sizes) by `by` on every side, keeping
 /// its texture.
 fn inflate(quads: &mut [ShapeQuad], middle: [f32; 3], half: [f32; 3], by: f32) {
@@ -48,8 +30,10 @@ fn inflate(quads: &mut [ShapeQuad], middle: [f32; 3], half: [f32; 3], by: f32) {
     }
 }
 
-/// The pot's neck, lip, top and bottom, in `decorated_pot_base` (32 by 32) texels.
-pub fn pot_base_quads() -> Vec<ShapeQuad> {
+/// The neck, lip, top and bottom of a pot facing `facing`, in `decorated_pot_base` (32 by 32) texels.
+/// They turn with the pot, and top and bottom lie as here: read off real frames with a marked pack from
+/// four sides, for a pot facing north and one facing east (run 52210774408, `vfc-k7`, `vfe-k2`).
+pub fn pot_base_quads(facing: &str) -> Vec<ShapeQuad> {
     // On real frames the neck is a little narrower than its texture's 8 texels and the lip
     // below it a little wider than its 6.
     let mut quads = model_box([4.0, 17.0, 4.0], 0.0, 0.0, 8.0, 3.0, 8.0);
@@ -62,15 +46,17 @@ pub fn pot_base_quads() -> Vec<ShapeQuad> {
         min,
         max,
         UP,
-        map([0.0, 13.0, 14.0, 27.0], 0, false, 2, false),
+        map([14.0, 13.0, 28.0, 27.0], 0, false, 2, true),
     ));
     quads.push(face(
         min,
         max,
         DOWN,
-        map([14.0, 13.0, 28.0, 27.0], 0, false, 2, true),
+        map([0.0, 13.0, 14.0, 27.0], 0, false, 2, true),
     ));
-    quads
+    // Built for a pot that faces north.
+    let turns = turns_of(facing) + 2;
+    quads.into_iter().map(|quad| turn(quad, turns)).collect()
 }
 
 /// One wall of the pot (`POT_FACING` to `POT_OPPOSITE`) for a pot facing `facing`, in the texels of
@@ -90,8 +76,8 @@ pub fn pot_wall_quad(wall: usize, facing: &str) -> ShapeQuad {
 
 /// The bell itself, in `bell_body` (32 by 32) texels, hanging from its pivot.
 pub fn bell_quads() -> Vec<ShapeQuad> {
-    let mut quads = upright_box([5.0, 6.0, 5.0], 0.0, 0.0, 6.0, 7.0, 6.0);
-    quads.extend(upright_box([4.0, 4.0, 4.0], 0.0, 13.0, 8.0, 2.0, 8.0));
+    let mut quads = turned_box([5.0, 6.0, 5.0], 0.0, 0.0, 6.0, 7.0, 6.0);
+    quads.extend(turned_box([4.0, 4.0, 4.0], 0.0, 13.0, 8.0, 2.0, 8.0));
     quads
 }
 
@@ -100,7 +86,7 @@ pub const BELL_PIVOT: [f32; 3] = [8.0, 12.0, 8.0];
 
 /// The shell of a conduit that is not active, in `conduit/base` (32 by 16) texels.
 pub fn conduit_shell_quads() -> Vec<ShapeQuad> {
-    upright_box([5.0, 5.0, 5.0], 0.0, 0.0, 6.0, 6.0, 6.0)
+    turned_box([5.0, 5.0, 5.0], 0.0, 0.0, 6.0, 6.0, 6.0)
 }
 
 #[cfg(test)]
@@ -117,6 +103,24 @@ mod tests {
         assert_eq!(direction(POT_OPPOSITE, "east"), WEST);
     }
 
+    /// Where a texel lies on the ground as seen from above, x and z from the block's corner.
+    #[test]
+    fn the_pots_top_and_bottom_turn_with_the_block() {
+        let lies = |facing, side, texel: [f32; 2]| {
+            let quads = pot_base_quads(facing);
+            let quad = quads[12..].iter().find(|q| q.direction == side).unwrap();
+            let at = quad.uvs.iter().position(|uv| *uv == texel).unwrap();
+            let [x, _, z] = quad.corners[at];
+            [x, z].map(|v| v.round())
+        };
+        assert_eq!(lies("north", UP, [14.0, 13.0]), [1.0, 15.0]);
+        assert_eq!(lies("north", DOWN, [0.0, 13.0]), [1.0, 15.0]);
+        assert_eq!(lies("north", UP, [28.0, 13.0]), [15.0, 15.0]);
+        assert_eq!(lies("east", UP, [14.0, 13.0]), [1.0, 1.0]);
+        assert_eq!(lies("east", UP, [28.0, 13.0]), [1.0, 15.0]);
+        assert_eq!(lies("east", DOWN, [0.0, 27.0]), [15.0, 1.0]);
+    }
+
     #[test]
     fn every_uv_stays_inside_its_texture() {
         let inside = |quads: &[ShapeQuad], size: [f32; 2]| {
@@ -125,7 +129,7 @@ mod tests {
                 .flat_map(|q| q.uvs)
                 .all(|[u, v]| (0.0..=size[0]).contains(&u) && (0.0..=size[1]).contains(&v))
         };
-        assert!(inside(&pot_base_quads(), [32.0, 32.0]));
+        assert!(inside(&pot_base_quads("north"), [32.0, 32.0]));
         assert!(inside(&bell_quads(), [32.0, 32.0]));
         assert!(inside(&conduit_shell_quads(), [32.0, 16.0]));
         for wall in POT_FACING..=POT_OPPOSITE {

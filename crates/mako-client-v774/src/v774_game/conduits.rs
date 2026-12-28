@@ -1,7 +1,7 @@
 //! Which conduits are active, how long they have been, and what is drawn of them. The client
 //! works the frame of prismarine out by itself, as no packet says it.
 
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use mako_assets::{Image, decode_png};
 use mako_render::v774::conduit::{self, PICTURE};
 use mako_render::v774::{EntityMeshV774, MobQuad};
@@ -49,6 +49,7 @@ pub struct Conduits {
 pub struct View {
     /// The camera's directions right and up.
     pub camera: [Vec3; 2],
+    pub eye: DVec3,
     pub partial: f32,
     pub game_ticks: f64,
 }

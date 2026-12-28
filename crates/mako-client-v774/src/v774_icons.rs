@@ -1004,16 +1004,7 @@ pub(crate) fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
         "decorated_pot" => {
             let folder = "entity/decorated_pot/decorated_pot";
             let base = (POT_BASE_TEXTURE, POT_BASE_TEXTURE);
-            let mut quads = pot_base_quads();
-            // The icon of the real client: the pictures on the neck and on the shoulders run
-            // from the back to the front.
-            for quad in quads.iter_mut().filter(|quad| quad.direction == UP) {
-                let rows = quad.uvs.map(|uv| uv[1]);
-                let sum = rows.into_iter().fold(f32::MAX, f32::min)
-                    + rows.into_iter().fold(f32::MIN, f32::max);
-                quad.uvs = quad.uvs.map(|[u, v]| [u, sum - v]);
-            }
-            let mut elements: Vec<Value> = quads
+            let mut elements: Vec<Value> = pot_base_quads("north")
                 .iter()
                 .filter_map(|quad| quad_element(quad, &format!("{folder}_base"), base))
                 .collect();
@@ -1808,6 +1799,124 @@ mod tests {
         assert_eq!(turn_st(1, 0.25, 0.0), (0.0, 0.75));
         assert_eq!(turn_st(0, 0.25, 0.5), (0.25, 0.5));
         assert_eq!(turn_st(4, 0.25, 0.5), (0.25, 0.5));
+    }
+
+    /// Where the four corners of a face's picture lie: texel, then place.
+    type Corners = Vec<[i32; 5]>;
+
+    fn corners(all: impl IntoIterator<Item = ([f32; 2], Vec3)>) -> Corners {
+        let tenth = |value: f32| (value * 10.0).round() as i32;
+        let mut corners: Corners = all
+            .into_iter()
+            .map(|([u, v], [x, y, z])| [u, v, x, y, z].map(tenth))
+            .collect();
+        corners.sort_unstable();
+        corners
+    }
+
+    fn corners_of_an_item(elements: &[Value], (width, height): (f32, f32)) -> Vec<Corners> {
+        let three = |value: &Value, at: usize| -> Vec3 {
+            [0, 1, 2].map(|i| value[at + i].as_f64().unwrap() as f32)
+        };
+        let mut all = Vec::new();
+        for element in elements {
+            let (from, to) = (three(&element["from"], 0), three(&element["to"], 0));
+            for (name, face) in element["faces"].as_object().unwrap() {
+                let frame = &face["frame"];
+                let (o, a, b) = if frame.is_null() {
+                    face_frame(name, from, to).unwrap()
+                } else {
+                    (three(frame, 0), three(frame, 3), three(frame, 6))
+                };
+                let uv = [0, 1, 2, 3].map(|i| face["uv"][i].as_f64().unwrap() as f32 / 16.0);
+                let steps = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)];
+                all.push(corners(steps.map(|(s, t)| {
+                    let texel = [
+                        (uv[0] + s * (uv[2] - uv[0])) * width,
+                        (uv[1] + t * (uv[3] - uv[1])) * height,
+                    ];
+                    (texel, [0, 1, 2].map(|i| o[i] + s * a[i] + t * b[i]))
+                })));
+            }
+        }
+        all
+    }
+
+    /// Both come from the same model, but are built in different places.
+    #[test]
+    fn special_items_have_the_sides_of_their_blocks() {
+        use mako_render::v774::block_entities::shape_of;
+        use mako_render::v774::block_things::conduit_shell_quads;
+
+        let block = |name: &str, state: &[(&str, &str)]| {
+            let state: Vec<_> = state
+                .iter()
+                .map(|(key, value)| (Box::from(*key), Box::from(*value)))
+                .collect();
+            shape_of(name, &state).unwrap().quads
+        };
+        let mut bed = block("red_bed", &[("part", "head"), ("facing", "south")]);
+        let foot = block("red_bed", &[("part", "foot"), ("facing", "south")]);
+        bed.extend(foot.into_iter().map(|quad| ShapeQuad {
+            corners: quad.corners.map(|[x, y, z]| [x, y, z - 16.0]),
+            ..quad
+        }));
+        let square = (64.0, 64.0);
+        for (kind, node, size, middle, quads) in [
+            (
+                "chest",
+                serde_json::json!({"texture": "normal"}),
+                square,
+                8.0,
+                block("chest", &[("type", "single")]),
+            ),
+            (
+                "shulker_box",
+                serde_json::json!({"texture": "shulker"}),
+                square,
+                8.0,
+                block("shulker_box", &[("facing", "up")]),
+            ),
+            (
+                "bed",
+                serde_json::json!({"texture": "red"}),
+                square,
+                0.0,
+                bed,
+            ),
+            (
+                "conduit",
+                serde_json::json!({}),
+                (32.0, 16.0),
+                8.0,
+                conduit_shell_quads(),
+            ),
+        ] {
+            let item = corners_of_an_item(&special_elements(kind, &node).unwrap(), size);
+            // The item may be turned about the upright line through its middle.
+            let missing = |turns: usize| {
+                let turned = |mut at: Vec3| {
+                    for _ in 0..turns {
+                        at = [8.0 - (at[2] - middle), at[1], middle + (at[0] - 8.0)];
+                    }
+                    at
+                };
+                let block: Vec<Corners> = quads
+                    .iter()
+                    .map(|quad| corners((0..4).map(|i| (quad.uvs[i], turned(quad.corners[i])))))
+                    .collect();
+                let mut missing = item.clone();
+                missing.retain(|face| !block.contains(face));
+                missing
+            };
+            let best = (0..4).map(missing).min_by_key(Vec::len).unwrap();
+            assert!(
+                best.is_empty(),
+                "{kind}: {} of {}: {best:?}",
+                best.len(),
+                item.len()
+            );
+        }
     }
 
     fn png(width: u32, height: u32, rgba: [u8; 4]) -> Vec<u8> {

@@ -293,22 +293,24 @@ const Z: usize = 2;
 
 /// The six faces of a box laid out like a Minecraft model box: `u`, `v` is
 /// the texture offset and the box measures `w` (x) by `h` (y) by `d` (z).
-/// The front is the south side.
+/// The front is the south side. The four sides follow each other on the strip without a break. Read
+/// off real frames with a marked resource pack (`1.21.11-shots-block-pack`, run 52210774408) for
+/// signs, hanging signs, banners, heads and shulker boxes.
 pub(super) fn model_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -> Vec<ShapeQuad> {
     let max = [min[0] + w, min[1] + h, min[2] + d];
     vec![
-        // Top: the strip's upper edge is the front.
+        // Top and bottom: the strip's lower edge is the front, which it meets on the net.
         face(
             min,
             max,
             UP,
-            map([u + d, v, u + d + w, v + d], X, false, Z, true),
+            map([u + d, v, u + d + w, v + d], X, false, Z, false),
         ),
         face(
             min,
             max,
             DOWN,
-            map([u + d + w, v, u + d + 2.0 * w, v + d], X, false, Z, true),
+            map([u + d + w, v, u + d + 2.0 * w, v + d], X, false, Z, false),
         ),
         face(
             min,
@@ -332,7 +334,7 @@ pub(super) fn model_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -
             min,
             max,
             WEST,
-            map([u, v + d, u + d, v + d + h], Z, true, Y, true),
+            map([u, v + d, u + d, v + d + h], Z, false, Y, true),
         ),
         face(
             min,
@@ -341,7 +343,7 @@ pub(super) fn model_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -
             map(
                 [u + d + w, v + d, u + 2.0 * d + w, v + d + h],
                 Z,
-                false,
+                true,
                 Y,
                 true,
             ),
@@ -349,24 +351,11 @@ pub(super) fn model_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -
     ]
 }
 
-/// A model box as the game draws entity models (upside down): the strip's
-/// first square is the underside and the second the top, the reverse of
-/// [`model_box`].
-pub(super) fn entity_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -> Vec<ShapeQuad> {
+/// [`model_box`] turned over its x axis: its front looks north and its pictures stand on their heads.
+/// Chests, bells and conduits lie like that (the latch's mark is right under the lid on real frames,
+/// `1.21.11-shots-double-chest`; `1.21.11-shots-block-pack`, run 52210774408).
+pub(super) fn turned_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -> Vec<ShapeQuad> {
     let mut quads = model_box(min, u, v, w, h, d);
-    let (top, bottom) = (quads[0].uvs, quads[1].uvs);
-    quads[0].uvs = bottom;
-    quads[1].uvs = top;
-    quads
-}
-
-/// A box of the chest model: [`model_box`] turned over its x axis, so its front looks north and
-/// its pictures stand on their heads (the latch's mark is right under the lid on real frames,
-/// `1.21.11-shots-double-chest`). Top and bottom have the strip's upper edge at the chest's front,
-/// where an open trapped chest shows its red mark on the rim, and the sides meet the front at the
-/// strip's seams, which [`model_box`] has mirrored (the uneven sides of ender and copper chests).
-fn chest_box(min: [f32; 3], w: f32, h: f32, d: f32, v: f32) -> Vec<ShapeQuad> {
-    let mut quads = model_box(min, 0.0, v, w, h, d);
     for quad in &mut quads {
         quad.corners = quad
             .corners
@@ -378,17 +367,22 @@ fn chest_box(min: [f32; 3], w: f32, h: f32, d: f32, v: f32) -> Vec<ShapeQuad> {
             NORTH => SOUTH,
             side => side,
         };
-        if matches!(quad.direction, UP | DOWN) {
-            quad.uvs = quad.uvs.map(|[u, down]| [u, 2.0 * v + d - down]);
-        }
-        let mirror = match quad.direction {
-            WEST => d,
-            EAST => 3.0 * d + 2.0 * w,
-            _ => continue,
-        };
-        quad.uvs = quad.uvs.map(|[u, down]| [mirror - u, down]);
     }
     quads
+}
+
+/// The mirror image of `quads` in x, where `twice` is two times the place of the mirror.
+fn mirror(quads: &mut [ShapeQuad], twice: f32) {
+    for quad in quads {
+        quad.corners = quad.corners.map(|[x, y, z]| [twice - x, y, z]);
+        quad.corners.reverse();
+        quad.uvs.reverse();
+        quad.direction = match quad.direction {
+            EAST => WEST,
+            WEST => EAST,
+            other => other,
+        };
+    }
 }
 
 /// The chest: a body 10 high, a lid 5 high resting on it and a latch on the
@@ -408,8 +402,8 @@ fn chest_parts(part: ChestPart) -> (Vec<ShapeQuad>, Vec<ShapeQuad>, Vec<[[f32; 3
         ChestPart::Left => (0.0, 15.0, 0.0, 1.0),
         ChestPart::Right => (1.0, 15.0, 15.0, 1.0),
     };
-    let mut body = chest_box([x, 0.0, 1.0], w, 10.0, 14.0, 19.0);
-    let mut lid = chest_box([x, 9.0, 1.0], w, 5.0, 14.0, 0.0);
+    let mut body = turned_box([x, 0.0, 1.0], 0.0, 19.0, w, 10.0, 14.0);
+    let mut lid = turned_box([x, 9.0, 1.0], 0.0, 0.0, w, 5.0, 14.0);
     let joined = match part {
         ChestPart::Single => None,
         ChestPart::Left => Some(WEST),
@@ -418,7 +412,7 @@ fn chest_parts(part: ChestPart) -> (Vec<ShapeQuad>, Vec<ShapeQuad>, Vec<[[f32; 3
     for boxed in [&mut body, &mut lid] {
         boxed.retain(|quad| Some(quad.direction) != joined);
     }
-    lid.extend(chest_box([lock_x, 7.0, 15.0], lock_w, 4.0, 1.0, 0.0));
+    lid.extend(turned_box([lock_x, 7.0, 15.0], 0.0, 0.0, lock_w, 4.0, 1.0));
     (body, lid, vec![[[x, 0.0, 1.0], [x + w, 14.0, 15.0]]])
 }
 
@@ -634,38 +628,33 @@ impl ShulkerTurn<'_> {
         let (x, y, z) = (p[0] - 8.0, p[1] - 8.0, p[2] - 8.0);
         let (x, y, z) = match self.0 {
             "down" => (x, -y, -z),
-            "north" => (x, z, -y),
+            "north" => (-x, -z, -y),
             "south" => (x, -z, y),
-            "east" => (y, -x, z),
-            "west" => (-y, x, z),
+            "east" => (y, -z, -x),
+            "west" => (-y, -z, x),
             _ => (x, y, z),
         };
         [x + 8.0, y + 8.0, z + 8.0]
     }
 
     fn direction(&self, d: u8) -> u8 {
-        match (self.0, d) {
-            ("down", UP) => DOWN,
-            ("down", DOWN) => UP,
-            ("down", NORTH) => SOUTH,
-            ("down", SOUTH) => NORTH,
-            ("north", UP) => NORTH,
-            ("north", DOWN) => SOUTH,
-            ("north", NORTH) => DOWN,
-            ("north", SOUTH) => UP,
-            ("south", UP) => SOUTH,
-            ("south", DOWN) => NORTH,
-            ("south", NORTH) => UP,
-            ("south", SOUTH) => DOWN,
-            ("east", UP) => EAST,
-            ("east", DOWN) => WEST,
-            ("east", EAST) => DOWN,
-            ("east", WEST) => UP,
-            ("west", UP) => WEST,
-            ("west", DOWN) => EAST,
-            ("west", EAST) => UP,
-            ("west", WEST) => DOWN,
-            _ => d,
+        let mut toward = [8.0; 3];
+        let (axis, step) = match d {
+            UP => (1, 1.0),
+            DOWN => (1, -1.0),
+            SOUTH => (2, 1.0),
+            NORTH => (2, -1.0),
+            EAST => (0, 1.0),
+            _ => (0, -1.0),
+        };
+        toward[axis] += step;
+        match self.point(toward).map(|v| v as i32 - 8) {
+            [_, 1, _] => UP,
+            [_, -1, _] => DOWN,
+            [_, _, 1] => SOUTH,
+            [_, _, -1] => NORTH,
+            [1, ..] => EAST,
+            _ => WEST,
         }
     }
 }
@@ -821,8 +810,8 @@ fn sign_shape(wood: &str, kind: SignKind, properties: &[(Box<str>, Box<str>)]) -
     };
     let (mut quads, boxes): (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) = match kind {
         SignKind::Standing => {
-            let mut quads = entity_box([-12.0, 14.0, -1.0], 0.0, 0.0, 24.0, 12.0, 2.0);
-            quads.extend(entity_box([-1.0, 0.0, -1.0], 0.0, 14.0, 2.0, 14.0, 2.0));
+            let mut quads = model_box([-12.0, 14.0, -1.0], 0.0, 0.0, 24.0, 12.0, 2.0);
+            quads.extend(model_box([-1.0, 0.0, -1.0], 0.0, 14.0, 2.0, 14.0, 2.0));
             let quads = place(quads, SIGN_SCALE, [8.0, 0.0, 8.0]);
             let quads = quads
                 .into_iter()
@@ -831,12 +820,12 @@ fn sign_shape(wood: &str, kind: SignKind, properties: &[(Box<str>, Box<str>)]) -
             (quads, vec![[[4.0, 0.0, 4.0], [12.0, 16.0, 12.0]]])
         }
         SignKind::Wall => {
-            let quads = entity_box([-12.0, 0.0, -1.0], 0.0, 0.0, 24.0, 12.0, 2.0);
+            let quads = model_box([-12.0, 0.0, -1.0], 0.0, 0.0, 24.0, 12.0, 2.0);
             let quads = place(quads, SIGN_SCALE, [8.0, WALL_SIGN_BOARD_Y, 1.0]);
             (quads, vec![[[0.0, 4.5, 0.0], [16.0, 12.5, 2.0]]])
         }
         SignKind::Hanging => {
-            let mut quads = entity_box([-7.0, 0.0, -1.0], 0.0, 12.0, 14.0, 10.0, 2.0);
+            let mut quads = model_box([-7.0, 0.0, -1.0], 0.0, 12.0, 14.0, 10.0, 2.0);
             let attached = properties
                 .iter()
                 .any(|(k, v)| k.as_ref() == "attached" && v.as_ref() == "true");
@@ -849,8 +838,8 @@ fn sign_shape(wood: &str, kind: SignKind, properties: &[(Box<str>, Box<str>)]) -
             (quads, vec![[[1.0, 0.0, 7.0], [15.0, 10.0, 9.0]]])
         }
         SignKind::WallHanging => {
-            let mut quads = entity_box([-7.0, 0.0, -1.0], 0.0, 12.0, 14.0, 10.0, 2.0);
-            quads.extend(entity_box([-8.0, 14.0, -2.0], 0.0, 0.0, 16.0, 2.0, 4.0));
+            let mut quads = model_box([-7.0, 0.0, -1.0], 0.0, 12.0, 14.0, 10.0, 2.0);
+            quads.extend(model_box([-8.0, 14.0, -2.0], 0.0, 0.0, 16.0, 2.0, 4.0));
             quads.extend(chains(10.0, 14.0, false));
             let quads = place(quads, 1.0, [8.0, 0.0, 8.0]);
             (
@@ -1044,8 +1033,12 @@ pub const DRAGON_TILE: &str = "entity/enderdragon/dragon";
 pub const DRAGON_TEXTURE: f32 = 256.0;
 /// How big the head is drawn against the model (the skull renderer's scale).
 const DRAGON_SCALE: f32 = 0.75;
-/// The height of the model's origin above the block's floor, in block pixels.
+/// The height of the model's origin above the floor of the head frame, in block pixels.
 const DRAGON_LIFT: f32 = 7.3;
+/// As a block the head stands on the floor: of all heights the outlines of the real frames fit 6.0
+/// best (run 52208216984, `vfd-k6`; four turns in run 52301616949, `07_dragon_heads`). On a wall it
+/// is 4 pixels higher and 4 nearer to the wall, like every skull (the same run, `w0` to `w5`).
+const DRAGON_BLOCK_LIFT: f32 = 6.0;
 
 /// The tile of the default player head, Steve.
 pub const PLAYER_TILE: &str = "entity/player/wide/steve";
@@ -1078,6 +1071,9 @@ struct DragonBox {
     uv: [f32; 2],
     size: [f32; 3],
     jaw: bool,
+    /// The right one of a pair shows the left one's pictures in a mirror (real frames with a marked
+    /// pack, run 52210774408).
+    mirrored: bool,
 }
 
 const DRAGON_BOXES: [DragonBox; 7] = [
@@ -1087,36 +1083,42 @@ const DRAGON_BOXES: [DragonBox; 7] = [
         uv: [176.0, 44.0],
         size: [12.0, 5.0, 16.0],
         jaw: false,
+        mirrored: false,
     },
     DragonBox {
         min: [-8.0, -8.0, -10.0],
         uv: [112.0, 30.0],
         size: [16.0, 16.0, 16.0],
         jaw: false,
+        mirrored: false,
     },
     DragonBox {
         min: [-5.0, -12.0, -4.0],
         uv: [0.0, 0.0],
         size: [2.0, 4.0, 6.0],
         jaw: false,
+        mirrored: false,
     },
     DragonBox {
         min: [3.0, -12.0, -4.0],
         uv: [0.0, 0.0],
         size: [2.0, 4.0, 6.0],
         jaw: false,
+        mirrored: true,
     },
     DragonBox {
         min: [-5.0, -3.0, -22.0],
         uv: [112.0, 0.0],
         size: [2.0, 2.0, 4.0],
         jaw: false,
+        mirrored: false,
     },
     DragonBox {
         min: [3.0, -3.0, -22.0],
         uv: [112.0, 0.0],
         size: [2.0, 2.0, 4.0],
         jaw: false,
+        mirrored: true,
     },
     // jaw, hinged at (0, 4, -8)
     DragonBox {
@@ -1124,6 +1126,7 @@ const DRAGON_BOXES: [DragonBox; 7] = [
         uv: [176.0, 65.0],
         size: [12.0, 4.0, 16.0],
         jaw: true,
+        mirrored: false,
     },
 ];
 const DRAGON_JAW_PIVOT: [f32; 3] = [0.0, 4.0, -8.0];
@@ -1149,19 +1152,8 @@ pub fn worn_dragon_quads(jaw: f32) -> Vec<ShapeQuad> {
             part.size[1],
             part.size[2],
         );
-        // The model's front is at minus z and ours at plus z, so the strip's top and bottom
-        // squares run the other way along the box: turned over here (the tongue patch of the
-        // jaw lies at the hinge end, as the real client shows in the open mouth).
-        for quad in boxed
-            .iter_mut()
-            .filter(|q| q.direction == UP || q.direction == DOWN)
-        {
-            let (low, high) = quad.uvs.iter().fold((f32::MAX, f32::MIN), |(l, h), uv| {
-                (l.min(uv[1]), h.max(uv[1]))
-            });
-            for uv in &mut quad.uvs {
-                uv[1] = low + high - uv[1];
-            }
+        if part.mirrored {
+            mirror(&mut boxed, 2.0 * min[0] + part.size[0]);
         }
         if part.jaw && jaw != 0.0 {
             let pivot = [
@@ -1192,41 +1184,20 @@ pub fn dragon_head_quads(
     jaw: f32,
 ) -> Vec<ShapeQuad> {
     let quads = worn_dragon_quads(jaw);
+    let down = DRAGON_BLOCK_LIFT - DRAGON_LIFT;
     if skull.wall {
         let turns = facing_turns(properties);
-        place(quads, 1.0, [0.0, 4.0, -4.0])
+        place(quads, 1.0, [0.0, 4.0 + down, -4.0])
             .into_iter()
             .map(|q| turn(q, turns))
             .collect()
     } else {
         let angle = rotation_degrees(properties) + 180.0;
-        quads.into_iter().map(|q| rotate(q, angle)).collect()
+        place(quads, 1.0, [0.0, down, 0.0])
+            .into_iter()
+            .map(|q| rotate(q, angle))
+            .collect()
     }
-}
-
-fn head_box(min: [f32; 3], u: f32, w: f32) -> Vec<ShapeQuad> {
-    true_box(min, [u, 0.0], [w, 8.0, 8.0])
-}
-
-/// A box whose top and side strips meet the front at its edges in the texture. Measured on the icon
-/// and the worn head of the real client (oracle runs 52142511949 and 52153611156) and on a banner
-/// in the hand (52185731957).
-fn true_box(min: [f32; 3], [u, v]: [f32; 2], [w, h, d]: [f32; 3]) -> Vec<ShapeQuad> {
-    let mut quads = model_box(min, u, v, w, h, d);
-    for quad in &mut quads {
-        let axis = match quad.direction {
-            UP => 1,
-            WEST | EAST => 0,
-            _ => continue,
-        };
-        let ends = quad.uvs.map(|uv| uv[axis]);
-        let sum = ends.iter().copied().fold(f32::MAX, f32::min)
-            + ends.iter().copied().fold(f32::MIN, f32::max);
-        for uv in &mut quad.uvs {
-            uv[axis] = sum - uv[axis];
-        }
-    }
-    quads
 }
 
 /// The faces of a skull's model in the head frame (y up, front at plus z, a block's 16 pixels),
@@ -1234,12 +1205,12 @@ fn true_box(min: [f32; 3], [u, v]: [f32; 2], [w, h, d]: [f32; 3]) -> Vec<ShapeQu
 /// mob or armor stand is drawn from these (`player_head_quads` and the block pass turn them).
 pub fn worn_skull_quads(skull: Skull, hat: bool) -> Vec<ShapeQuad> {
     let (width, x) = if skull.wide { (10.0, 3.0) } else { (8.0, 4.0) };
-    let mut quads = head_box([x, 0.0, 4.0], 0.0, width);
+    let mut quads = model_box([x, 0.0, 4.0], 0.0, 0.0, width, 8.0, 8.0);
     if skull.wide {
         quads.extend(piglin_parts());
     }
     if hat {
-        let mut layer = head_box([4.0, 0.0, 4.0], 32.0, 8.0);
+        let mut layer = model_box([4.0, 0.0, 4.0], 32.0, 0.0, 8.0, 8.0, 8.0);
         for quad in &mut layer {
             quad.corners = quad.corners.map(|c| {
                 [
@@ -1391,10 +1362,10 @@ pub fn banner_quads_waving(
 
 /// A banner as an item: a standing one whose flag leans as little as a block's does at time 0.
 pub fn banner_item_quads() -> Vec<ShapeQuad> {
-    let mut quads = true_box([-1.0, 0.0, -1.0], [44.0, 0.0], [2.0, 42.0, 2.0]);
-    quads.extend(true_box([-10.0, 42.0, -1.0], [0.0, 42.0], [20.0, 2.0, 2.0]));
+    let mut quads = model_box([-1.0, 0.0, -1.0], 44.0, 0.0, 2.0, 42.0, 2.0);
+    quads.extend(model_box([-10.0, 42.0, -1.0], 0.0, 42.0, 20.0, 2.0, 2.0));
     let (sin, cos) = (banner_wave([0; 3], 0.0) * std::f32::consts::PI).sin_cos();
-    let flag = true_box([-10.0, 4.0, 1.0], [0.0; 2], [20.0, 40.0, 1.0]);
+    let flag = banner_flag();
     quads.extend(flag.into_iter().map(|quad| ShapeQuad {
         corners: quad.corners.map(|corner| lean(corner, sin, cos)),
         ..quad
@@ -1413,7 +1384,7 @@ fn lean([x, y, z]: [f32; 3], sin: f32, cos: f32) -> [f32; 3] {
 }
 
 fn banner_flag() -> Vec<ShapeQuad> {
-    entity_box([-10.0, 4.0, 1.0], 0.0, 0.0, 20.0, 40.0, 1.0)
+    model_box([-10.0, 4.0, 1.0], 0.0, 0.0, 20.0, 40.0, 1.0)
 }
 
 const fn banner_offset(wall: bool) -> [f32; 3] {
@@ -1428,9 +1399,9 @@ const fn banner_offset(wall: bool) -> [f32; 3] {
 fn resting_banner(wall: bool, properties: &[(Box<str>, Box<str>)]) -> Vec<ShapeQuad> {
     let mut quads = Vec::new();
     if !wall {
-        quads.extend(entity_box([-1.0, 0.0, -1.0], 44.0, 0.0, 2.0, 42.0, 2.0));
+        quads.extend(model_box([-1.0, 0.0, -1.0], 44.0, 0.0, 2.0, 42.0, 2.0));
     }
-    quads.extend(entity_box([-10.0, 42.0, -1.0], 0.0, 42.0, 20.0, 2.0, 2.0));
+    quads.extend(model_box([-10.0, 42.0, -1.0], 0.0, 42.0, 20.0, 2.0, 2.0));
     quads.extend(banner_flag());
     let placed = place(quads, SIGN_SCALE, banner_offset(wall)).into_iter();
     if wall {
@@ -1491,14 +1462,18 @@ fn bed(head: bool) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
     let max = [16.0, BED_TOP, 16.0];
     let (u, v) = if head { (0.0, 0.0) } else { (0.0, 22.0) };
     let (w, d) = (16.0, BED_SLAB);
-    // The outer end is the far end from the other half.
-    let outer = if head { SOUTH } else { NORTH };
+    // The strip's first square is the south end, the second the north end. The one that meets the other
+    // half is drawn, too, and shows while that half is missing (marked pack, run 52210774408).
+    let end = |side: u8, from: f32| {
+        let square = [from, v, from + w, v + d];
+        face(min, max, side, map(square, X, true, Y, false))
+    };
     let mut quads = vec![
         face(
             min,
             max,
             UP,
-            map([u + d, v + d, u + d + w, v + d + 16.0], X, false, Z, true),
+            map([u + d, v + d, u + d + w, v + d + 16.0], X, true, Z, true),
         ),
         face(
             min,
@@ -1512,35 +1487,12 @@ fn bed(head: bool) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
                 true,
             ),
         ),
-        // Only the outer end has a picture: the head's in the first square
-        // of the strip, the foot's in the second (the other is empty), with
-        // the wooden frame along the bottom.
-        face(
-            min,
-            max,
-            outer,
-            map(
-                if head {
-                    [u + d, v, u + d + w, v + d]
-                } else {
-                    [u + d + w, v, u + d + 2.0 * w, v + d]
-                },
-                X,
-                !head,
-                Y,
-                false,
-            ),
-        ),
+        end(SOUTH, u + d),
+        end(NORTH, u + d + w),
         face(
             min,
             max,
             WEST,
-            map([u, v + d, u + d, v + d + 16.0], Y, false, Z, true),
-        ),
-        face(
-            min,
-            max,
-            EAST,
             map(
                 [u + d + w, v + d, u + 2.0 * d + w, v + d + 16.0],
                 Y,
@@ -1549,20 +1501,23 @@ fn bed(head: bool) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
                 true,
             ),
         ),
+        face(
+            min,
+            max,
+            EAST,
+            map([u, v + d, u + d, v + d + 16.0], Y, false, Z, true),
+        ),
     ];
-    // The two legs at the outer corners.
-    let (leg_u, leg_v) = if head { (50.0, 6.0) } else { (50.0, 0.0) };
-    let leg_z = if head { 13.0 } else { 0.0 };
-    for (index, x) in [0.0, 13.0].into_iter().enumerate() {
-        let leg_v = if index == 0 { leg_v } else { leg_v + 12.0 };
-        quads.extend(model_box(
-            [x, 0.0, leg_z],
-            leg_u,
-            leg_v,
-            BED_LEG,
-            BED_LEG,
-            BED_LEG,
-        ));
+    // The two legs at the outer corners. Each has its own part of the texture and its front turned
+    // with the corner it stands in, from the south-west one round the bed.
+    let legs = if head {
+        [(18.0, 0), (6.0, 3)]
+    } else {
+        [(0.0, 2), (12.0, 1)]
+    };
+    for (leg_v, turns) in legs {
+        let leg = model_box([0.0, 0.0, 13.0], 50.0, leg_v, BED_LEG, BED_LEG, BED_LEG);
+        quads.extend(leg.into_iter().map(|quad| turn(quad, turns)));
     }
     (quads, vec![[[0.0, 0.0, 0.0], [16.0, BED_TOP, 16.0]]])
 }
@@ -1705,7 +1660,7 @@ mod tests {
             let (lo, hi) = bounds(&shape.quads);
             assert_eq!(lo, [0.0, 0.0, 0.0], "{part}");
             assert_eq!(hi, [16.0, 9.0, 16.0], "{part}");
-            assert_eq!(shape.quads.len(), 17, "five slab faces and two legs");
+            assert_eq!(shape.quads.len(), 18, "six slab faces and two legs");
             let legs: Vec<f32> = shape
                 .quads
                 .iter()
@@ -1776,6 +1731,56 @@ mod tests {
             let [x, z, far_x, far_z] = outline;
             assert_eq!(shape.boxes, vec![[[x, 0.0, z], [far_x, 14.0, far_z]]]);
         }
+    }
+
+    /// Which way the lid's picture lies in the real client: its right and its lower edge in the world, for
+    /// each facing (`02_boxes` in `1.21.11-shots-block-pack`, run 52210774408).
+    #[test]
+    fn a_shulker_box_is_turned_like_the_real_one() {
+        for (facing, right, down) in [
+            ("up", [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+            ("down", [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]),
+            ("north", [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0]),
+            ("south", [1.0, 0.0, 0.0], [0.0, -1.0, 0.0]),
+            ("east", [0.0, 0.0, -1.0], [0.0, -1.0, 0.0]),
+            ("west", [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]),
+        ] {
+            let turn = ShulkerTurn(facing);
+            let middle = turn.point([8.0; 3]);
+            let along = |p: [f32; 3]| {
+                let to = turn.point(p);
+                [0, 1, 2].map(|axis| to[axis] - middle[axis])
+            };
+            assert_eq!(along([9.0, 8.0, 8.0]), right, "{facing}");
+            assert_eq!(along([8.0, 8.0, 9.0]), down, "{facing}");
+            let named = [DOWN, UP, NORTH, SOUTH, WEST, EAST];
+            let faces = ["down", "up", "north", "south", "west", "east"];
+            let at = faces.iter().position(|face| *face == facing).unwrap();
+            assert_eq!(turn.direction(UP), named[at], "{facing}");
+        }
+    }
+
+    /// Neighbouring sides meet at the same column of the texture, and the top and the bottom meet the
+    /// front and their neighbours as on a net cut out of paper.
+    #[test]
+    fn a_box_folds_from_its_net() {
+        let (w, h, d) = (6.0, 5.0, 4.0);
+        let quads = model_box([0.0; 3], 0.0, 0.0, w, h, d);
+        let uv = |direction: u8, corner: [f32; 3]| {
+            let quad = quads.iter().find(|q| q.direction == direction).unwrap();
+            quad.uvs[quad.corners.iter().position(|c| *c == corner).unwrap()]
+        };
+        for y in [0.0, h] {
+            assert_eq!(uv(WEST, [0.0, y, d]), uv(SOUTH, [0.0, y, d]));
+            assert_eq!(uv(SOUTH, [w, y, d]), uv(EAST, [w, y, d]));
+            assert_eq!(uv(EAST, [w, y, 0.0]), uv(NORTH, [w, y, 0.0]));
+            assert_eq!(uv(NORTH, [0.0, y, 0.0])[0], 2.0 * (w + d));
+        }
+        for x in [0.0, w] {
+            assert_eq!(uv(UP, [x, h, d]), uv(SOUTH, [x, h, d]));
+        }
+        assert_eq!(uv(UP, [w, h, d]), uv(DOWN, [0.0, 0.0, d]));
+        assert_eq!(uv(UP, [w, h, 0.0]), uv(DOWN, [0.0, 0.0, 0.0]));
     }
 
     /// Around the box the strip runs on without a break, from the front over the east side to the
@@ -1981,15 +1986,60 @@ mod tests {
         );
     }
 
+    /// The end between the halves of a bed is there, too: real frames with a marked pack, run
+    /// 52210774408, `vfe-k4v0` and `vfe-k5v1`.
     #[test]
-    fn only_the_outer_end_of_a_bed_half_has_a_picture() {
-        let head = shape_of("red_bed", &props(&[("facing", "south"), ("part", "head")])).unwrap();
-        let foot = shape_of("red_bed", &props(&[("facing", "south"), ("part", "foot")])).unwrap();
-        let end = |shape: &Shape, direction: u8| {
-            shape.quads[..5].iter().any(|q| q.direction == direction)
+    fn both_ends_of_a_bed_half_have_a_picture() {
+        for (part, v) in [("head", 0.0), ("foot", 22.0)] {
+            let bed = shape_of("red_bed", &props(&[("facing", "south"), ("part", part)])).unwrap();
+            for (side, u) in [(SOUTH, 6.0), (NORTH, 22.0)] {
+                let end = bed.quads[..6].iter().find(|q| q.direction == side).unwrap();
+                let low = |i: usize| end.uvs.iter().fold(f32::MAX, |l, uv| l.min(uv[i]));
+                assert_eq!([low(0), low(1)], [u, v], "{part} {side}");
+            }
+        }
+    }
+
+    /// Real frames with a marked pack, run 52210774408, `vfd-k6v0` and `vfd-k6v1`.
+    #[test]
+    fn a_dragons_right_scale_and_nostril_mirror_the_left_ones() {
+        let quads = worn_dragon_quads(0.0);
+        let at = |min: [f32; 3]| {
+            let part = DRAGON_BOXES
+                .iter()
+                .position(|part| part.min == min)
+                .unwrap();
+            &quads[part * 6..part * 6 + 6]
         };
-        assert!(end(&head, SOUTH) && !end(&head, NORTH));
-        assert!(end(&foot, NORTH) && !end(&foot, SOUTH));
+        for (left, right) in [
+            (at([-5.0, -12.0, -4.0]), at([3.0, -12.0, -4.0])),
+            (at([-5.0, -3.0, -22.0]), at([3.0, -3.0, -22.0])),
+        ] {
+            for (a, b) in left.iter().zip(right) {
+                for i in 0..4 {
+                    let [x, y, z] = a.corners[i];
+                    assert_eq!(b.corners[3 - i], [16.0 - x, y, z]);
+                    assert_eq!(b.uvs[3 - i], a.uvs[i]);
+                }
+            }
+        }
+        // The tongue lies at the hinge: the jaw's upper side starts on the picture at its back.
+        let tongue = quads[36..].iter().find(|q| q.direction == UP).unwrap();
+        let back = |i: usize| tongue.corners[i][2] < 8.0 + 12.0;
+        assert!((0..4).all(|i| tongue.uvs[i][1] == if back(i) { 65.0 } else { 81.0 }));
+    }
+
+    /// Fitted outlines of the real client, run 52301616949, `07_dragon_heads`.
+    #[test]
+    fn a_dragon_head_on_a_wall_is_four_pixels_above_a_standing_one() {
+        let head = |name: &str, properties: &[(&str, &str)]| {
+            let skull = skull_of(name).unwrap();
+            bounds(&dragon_head_quads(skull, &props(properties), 0.0))
+        };
+        let (stands, _) = head("dragon_head", &[("rotation", "8")]);
+        let (hangs, _) = head("dragon_wall_head", &[("facing", "south")]);
+        assert!((hangs[1] - stands[1] - 4.0).abs() < 1e-3);
+        assert!((stands[1] - (DRAGON_BLOCK_LIFT - 8.0 * DRAGON_SCALE)).abs() < 1e-3);
     }
 
     #[test]

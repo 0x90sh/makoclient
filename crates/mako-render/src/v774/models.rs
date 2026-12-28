@@ -1055,6 +1055,13 @@ impl Builder {
             .collect();
         let (start, len) = self.store_quads(set, &quads);
         let (box_start, box_len) = self.store_boxes(set, &shape.boxes);
+        // Clear texels of a bed show the colour beside them: the ends of its halves that meet are
+        // clear in the game's pictures (`vfe-k4v0` and `vfe-k5v1` of run 52208216984).
+        let pass = if short_name.ends_with("_bed") {
+            PASS_OPAQUE
+        } else {
+            PASS_CUTOUT
+        };
         let index = set.models.len() as u32;
         set.models.push(V774Model {
             start,
@@ -1062,7 +1069,7 @@ impl Builder {
             box_start,
             box_len,
             ambient_occlusion: false,
-            pass: PASS_CUTOUT as u8,
+            pass: pass as u8,
             occludes: false,
             enclosed: false,
             covered: 0,
@@ -1984,14 +1991,15 @@ mod tests {
         let set = ModelSetV774::build(&reg, &mut |_| None);
         for state in 1..=4 {
             let model = set.model(state).unwrap_or_else(|| panic!("state {state}"));
-            assert_eq!(model.pass, PASS_CUTOUT as u8);
+            let pass = if state < 3 { PASS_CUTOUT } else { PASS_OPAQUE };
+            assert_eq!(model.pass, pass as u8, "{state}");
             assert!(!model.occludes);
             assert!(!set.boxes(model).is_empty(), "{state} has an outline");
         }
         let chest = set.model(1).unwrap();
         assert_eq!(set.quads(chest).len(), 18);
-        // A bed half draws only its outer end: the foot has no face toward the head.
-        assert_eq!(set.quads(set.model(3).unwrap()).len(), 17);
+        // A bed half has both ends, also the one toward the other half (run 52210774408).
+        assert_eq!(set.quads(set.model(3).unwrap()).len(), 18);
         let first = |state| set.quads(set.model(state).unwrap()).next().unwrap();
         assert_ne!(
             first(1).corners,
