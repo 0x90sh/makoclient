@@ -1,0 +1,148 @@
+{
+ "name": "sky",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "loose": true,
+ "frame_times": true,
+ "received_wire": true,
+ "wire": true,
+ "play_packets": true,
+ "all_packets": true,
+ "entity_state": true,
+ "harness_tick_clock": true,
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -6
+   ],
+   "to": [
+    14,
+    3,
+    22
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "time set 1000"
+   ]
+  },
+  {
+   "tick": 42,
+   "commands": [
+    "tick freeze"
+   ]
+  },
+  {
+   "tick": 56,
+   "commands": [
+    "time add 1000"
+   ]
+  },
+  {
+   "tick": 92,
+   "commands": [
+    "tick unfreeze"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tick unfreeze",
+  "tick rate 20",
+  "clear @a",
+  "kill @e[type=!minecraft:player]",
+  "effect clear @a",
+  "weather clear",
+  "time set 6000",
+  "bossbar remove a:b",
+  "title @a clear"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "pitch": -40,
+   "yaw": -90
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "w0",
+   "pitch": -40,
+   "yaw": -90
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "w1",
+   "pitch": -40,
+   "yaw": -90
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "f0",
+   "pitch": -40,
+   "yaw": -90
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "f1",
+   "pitch": -40,
+   "yaw": -90
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "f2",
+   "pitch": -40,
+   "yaw": -90
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "f3",
+   "pitch": -40,
+   "yaw": -90
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "f4",
+   "pitch": -40,
+   "yaw": -90
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "u0",
+   "pitch": -40,
+   "yaw": -90
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "u1",
+   "pitch": -40,
+   "yaw": -90
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "u2",
+   "pitch": -40,
+   "yaw": -90
+  }
+ ]
+}

@@ -1,0 +1,144 @@
+{
+ "name": "world",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "loose": true,
+ "frame_times": true,
+ "received_wire": true,
+ "wire": true,
+ "play_packets": true,
+ "all_packets": true,
+ "entity_state": true,
+ "harness_tick_clock": true,
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -6
+   ],
+   "to": [
+    14,
+    3,
+    22
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "commands": [
+    "time set 6000",
+    "summon minecraft:item 0 4.2 5 {Item:{id:'minecraft:diamond_sword',components:{'minecraft:enchantments':{'minecraft:sharpness':1}}},Age:-32768s,PickupDelay:32767}",
+    "summon minecraft:end_crystal 5 4 11",
+    "summon minecraft:pig -3 4 12",
+    "summon minecraft:item_display 2 5.5 7 {Tags:['d'],item:{id:'minecraft:stone'},teleport_duration:20}",
+    "summon minecraft:chicken 0 4 13",
+    "summon minecraft:blaze 3 5 13 {NoAI:1b}"
+   ]
+  },
+  {
+   "tick": 42,
+   "commands": [
+    "tick freeze"
+   ]
+  },
+  {
+   "tick": 56,
+   "commands": [
+    "tp @e[tag=d] 2 6.5 7",
+    "damage @e[type=pig,limit=1] 1"
+   ]
+  },
+  {
+   "tick": 92,
+   "commands": [
+    "tick unfreeze"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tick unfreeze",
+  "tick rate 20",
+  "clear @a",
+  "kill @e[type=!minecraft:player]",
+  "effect clear @a",
+  "weather clear",
+  "time set 6000",
+  "bossbar remove a:b",
+  "title @a clear"
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "pitch": 12
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "w0",
+   "pitch": 12
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "w1",
+   "pitch": 12
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "f0",
+   "pitch": 12
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "f1",
+   "pitch": 12
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "f2",
+   "pitch": 12
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "f3",
+   "pitch": 12
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "f4",
+   "pitch": 12
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "u0",
+   "pitch": 12
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "u1",
+   "pitch": 12
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "screenshot": "u2",
+   "pitch": 12
+  }
+ ]
+}
