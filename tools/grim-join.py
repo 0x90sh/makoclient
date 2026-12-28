@@ -208,6 +208,43 @@ def falls(join, rounds):
     return answers
 
 
+# What the player sits on and how the ride ends (--mounts): the mount dies under the player, or the server takes
+# the player off. A pig follows only a player who holds the carrot.
+RIDES = (("pig", None, "kill"), ("pig", "carrot_on_a_stick", "kill"), ("pig", None, "off"), ("horse", None, "kill"))
+
+
+def mounts(join, rounds):
+    """What Grim says when a ride ends, and where in the events that is."""
+    x, y, z = -100.5, 67, -100.5
+    mount = "@e[tag=ridden,limit=1]"
+    answers = []
+    for number in range(rounds):
+        for kind, held, end in RIDES:
+            hand = f"item replace entity {join.name} weapon.mainhand with minecraft:{held}" if held else "list"
+            made = rcon(args.rcon, args.password, [
+                "kill @e[tag=ridden]", "kill @e[type=minecraft:item]", f"clear {join.name}", hand,
+                f"tp {join.name} {x} {y} {z} -90 45",
+                f'summon minecraft:{kind} {x + 2} {y} {z} {{Tags:["ridden"],Tame:1b,Rotation:[90f,0f],attributes:'
+                '[{id:"minecraft:movement_speed",base:0.0d}],equipment:{saddle:{id:"minecraft:saddle",count:1}}}'])
+            if join.over.wait(1):
+                return answers
+            sat, _ = flags(0)
+            made += rcon(args.rcon, args.password, [f"ride {join.name} mount {mount}"])
+            if join.over.wait(1.5):
+                return answers
+            before, _ = flags(0)
+            first = len(join.events)
+            made += rcon(args.rcon, args.password,
+                         [f"kill {mount}" if end == "kill" else f"ride {join.name} dismount"])
+            if join.over.wait(2.5):
+                return answers
+            after, _ = flags(0)
+            answers.append({"kind": kind, "held": held, "end": end, "first": first, "last": len(join.events),
+                            "said": made, "sitting": before[len(sat):], "flags": after[len(before):]})
+            print(args.client, number, kind, held, end, before[len(sat):], after[len(before):], flush=True)
+    return answers
+
+
 parser = argparse.ArgumentParser()
 for name in ("--listen", "--server", "--rcon"):
     parser.add_argument(name, type=int, required=True)
@@ -217,6 +254,7 @@ parser.add_argument("--command")
 parser.add_argument("--hops", type=int, default=0, help="join this often and teleport between HOPS instead")
 parser.add_argument("--blasts", type=int, default=0, help="this many rounds of blasts in each of the --hops joins")
 parser.add_argument("--falls", type=int, default=0, help="this many rounds of far falls in each of the --hops joins")
+parser.add_argument("--mounts", type=int, default=0, help="this many rounds of rides in each of the --hops joins")
 args = parser.parse_args()
 
 listener = socket.create_server(("127.0.0.1", args.listen))
@@ -234,7 +272,10 @@ for number, place in enumerate([None] * args.hops or [None, *PLACES]):
     join.run()
     join.moved.wait(60)
     join.over.wait(STAY)
-    if args.falls:
+    if args.mounts:
+        answers = mounts(join, args.mounts)
+        rcon(args.rcon, args.password, [f"kick {join.name} done"])
+    elif args.falls:
         answers = falls(join, args.falls)
         rcon(args.rcon, args.password, [f"kick {join.name} done"])
     elif args.blasts:
