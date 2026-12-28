@@ -4140,6 +4140,7 @@ impl LocalPlayer {
                     HitUseResult::Pass => {}
                     HitUseResult::Swing => {
                         let crystal = self.is_crystal(world, stack);
+                        let bucket = self.bucket_of_snow(world, stack);
                         out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
                         if crystal {
                             self.spend(offhand);
@@ -4151,6 +4152,9 @@ impl LocalPlayer {
                             self.tool_use = Some(used);
                         }
                         self.show_placed(sequence, offhand);
+                        if let Some(bucket) = bucket {
+                            self.leave(offhand, bucket);
+                        }
                         return;
                     }
                     HitUseResult::Fail => {
@@ -4180,6 +4184,16 @@ impl LocalPlayer {
                 return;
             }
         }
+    }
+
+    /// The bucket that powder snow leaves in the hand when it is placed (`fill_snow`).
+    fn bucket_of_snow(&self, world: &impl CollisionWorld, stack: &Slot) -> Option<Slot> {
+        self.placed.get()?;
+        let lookups = &world.dig_world()?.world.registries;
+        let snow =
+            self.dig_data.item_name(stack.item_id, lookups)? == "minecraft:powder_snow_bucket";
+        snow.then(|| self.dig_data.stack_of("minecraft:bucket", 1, lookups))
+            .flatten()
     }
 
     fn is_crystal(&self, world: &impl CollisionWorld, stack: &Slot) -> bool {
@@ -4293,6 +4307,7 @@ impl LocalPlayer {
         self.hand_motion.used(offhand);
         self.spend(offhand);
         self.leave(offhand, filling.full);
+        self.read_use(world, offhand);
         if let Some(left) = filling.left {
             self.show_changed(left, sequence);
         }

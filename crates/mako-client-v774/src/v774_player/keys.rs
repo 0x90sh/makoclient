@@ -301,6 +301,19 @@ impl LocalPlayer {
         }
     }
 
+    /// A filled bottle can be drunk from by the next click of the same tick (`twice_bottle`).
+    pub(super) fn read_use(&mut self, world: &impl CollisionWorld, offhand: bool) {
+        let Some(view) = world.dig_world() else {
+            return;
+        };
+        let lookups = &view.world.registries;
+        if offhand {
+            self.offhand_use = self.dig_data.held_use(&self.offhand, lookups);
+        } else {
+            self.held_use = self.dig_data.held_use(&self.held, lookups);
+        }
+    }
+
     /// Takes one of the stack that was used, which creative mode does not.
     pub(super) fn spend(&mut self, offhand: bool) {
         if !self.player.abilities.instabuild {
