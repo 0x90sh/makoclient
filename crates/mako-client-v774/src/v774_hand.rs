@@ -341,6 +341,8 @@ pub struct HandScene<'a> {
     /// The main hand is the left one.
     pub left_handed: bool,
     pub skin: (u16, SkinModel),
+    /// Whether the right and the left arm have their sleeve.
+    pub sleeves: [bool; 2],
     /// The bare arms are not drawn.
     pub invisible: bool,
     pub brightness: f32,
@@ -374,13 +376,20 @@ fn left_display(sprite: &HeldSprite) -> ItemDisplay {
     display
 }
 
-fn bare_arm(pose: &HandPose, model: SkinModel, light: Mat3, out: &mut Vec<MobQuad>) {
+fn bare_arm(
+    pose: &HandPose,
+    model: SkinModel,
+    sleeves: [bool; 2],
+    light: Mat3,
+    out: &mut Vec<MobQuad>,
+) {
+    let sleeve = sleeves[usize::from(pose.left)];
     let part = if pose.left {
         PartKind::LeftArm
     } else {
         PartKind::RightArm
     };
-    arm_part_quads(pose.arm(), model, part, ArmPose::Empty, true, light, out);
+    arm_part_quads(pose.arm(), model, part, ArmPose::Empty, sleeve, light, out);
 }
 
 #[derive(Default)]
@@ -447,17 +456,18 @@ impl Hand {
             let upload = self.fill_side(scene, true, off_slot, &mut bake, mesh);
             self.quads.clear();
             if !scene.invisible {
-                bare_arm(&pose, model, light, &mut self.quads);
+                bare_arm(&pose, model, scene.sleeves, light, &mut self.quads);
                 mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
             }
             return (pose.map_one_handed(), upload);
         }
         let arms = pose.map_arms();
-        for (matrix, part) in [
+        for ((matrix, part), sleeve) in [
             (arms.right, PartKind::RightArm),
             (arms.left, PartKind::LeftArm),
         ]
         .into_iter()
+        .zip(scene.sleeves)
         .filter(|_| !scene.invisible)
         {
             arm_part_quads(
@@ -465,7 +475,7 @@ impl Hand {
                 model,
                 part,
                 ArmPose::Holding,
-                true,
+                sleeve,
                 light,
                 &mut self.quads,
             );
@@ -556,7 +566,7 @@ impl Hand {
             // A bare main hand shows the arm; a bare off hand shows nothing.
             if !off_hand && !scene.invisible {
                 let (slot, model) = scene.skin;
-                bare_arm(&pose, model, light, &mut self.quads);
+                bare_arm(&pose, model, scene.sleeves, light, &mut self.quads);
                 mesh.push(&self.quads, false, slot, [64, 64], scene.brightness, false);
             }
             return None;
@@ -672,6 +682,7 @@ mod tests {
             off: HandItem::default(),
             left_handed: false,
             skin: (3, SkinModel::Classic),
+            sleeves: [true; 2],
             invisible: false,
             brightness: 1.0,
             tint: [1.0; 3],
@@ -730,6 +741,29 @@ mod tests {
         );
         assert!(upload.iter().all(Option::is_none));
         assert_eq!(mesh.quad_count(), 12);
+    }
+
+    /// The own arm shows its sleeve only while Skin Customization has it on, and a map both arms'.
+    #[test]
+    fn a_sleeve_that_is_off_is_not_drawn() {
+        for (item, sleeves, sides) in [
+            (None, [false, true], 6),
+            (None, [true, false], 12),
+            (Some("minecraft:filled_map"), [false, true], 18),
+            (Some("minecraft:filled_map"), [false; 2], 12),
+        ] {
+            let mut mesh = EntityMeshV774::default();
+            let scene = HandScene {
+                sleeves,
+                ..scene(item)
+            };
+            if item.is_some() {
+                Hand::default().fill_map(&scene, true, 2, |_| None, &mut mesh);
+            } else {
+                Hand::default().fill(&scene, [1, 2], |_| None, &mut mesh);
+            }
+            assert_eq!(mesh.quad_count(), sides, "{item:?} {sleeves:?}");
+        }
     }
 
     #[test]

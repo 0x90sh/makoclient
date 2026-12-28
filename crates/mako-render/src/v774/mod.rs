@@ -34,6 +34,7 @@ pub mod primed;
 pub mod projectiles;
 pub(crate) mod see_through;
 pub mod shot_objects;
+pub mod skin_layers;
 pub mod sky_light;
 pub mod starfield;
 mod still_blocks;

@@ -24,6 +24,7 @@ mod pickups;
 pub(crate) mod projectiles;
 mod shadow_size;
 pub(super) mod shot_objects;
+mod skin_parts;
 pub(super) mod trims;
 mod using;
 pub(super) mod vehicles;
@@ -50,6 +51,7 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::slot::DataComponent;
 use mako_protocol::v774::slot::ProfileKind;
 use mako_protocol::v774::slot::Slot;
+use mako_render::v774::skin_layers;
 use mako_render::v774::stuck::{STING_TEX_SIZE, Stuck, stuck_matrices, stuck_quads};
 use mako_render::v774::use_arms::{ArmUse, settled};
 use mako_render::v774::{
@@ -955,15 +957,6 @@ fn cape_swing(lag: [f32; 3], body_yaw: f32, step: f32) -> [f32; 2] {
 /// Size of a cape or elytra texture.
 const CAPE_TEX_SIZE: [u32; 2] = [64, 32];
 
-/// Whether the displayed skin parts of `entity` include the cape (a mannequin shows it always).
-fn model_shows_cape(model: &str, entity: &mako_world_v774::Entity) -> bool {
-    model == "minecraft:mannequin"
-        || !matches!(
-            entity.metadata.get(&META_PLAYER_SKIN_PARTS),
-            Some(EntityDataValue::Byte(parts)) if parts & SKIN_PART_CAPE == 0
-        )
-}
-
 /// The entity-sheet cell of a texture named by a resource location (`entity/equipment/wings/
 /// elytra`, the namespace and the `.png` left off), with its size.
 fn sheet_texture(location: &str) -> Option<(u16, [u32; 2])> {
@@ -1041,10 +1034,7 @@ pub fn upside_down(world: &World, entity: &mako_world_v774::Entity, kind: &str) 
             .players
             .get(entity.uuid)
             .is_some_and(|info| is_upside_down_name(&info.name))
-            && matches!(
-                entity.metadata.get(&META_PLAYER_SKIN_PARTS),
-                Some(EntityDataValue::Byte(parts)) if parts & SKIN_PART_CAPE != 0
-            );
+            && skin_parts::shows_cape(kind, entity);
     }
     plain_name(entity).is_some_and(is_upside_down_name)
 }
@@ -1066,9 +1056,6 @@ pub fn plain_name(entity: &mako_world_v774::Entity) -> Option<&str> {
     }
 }
 
-/// The player's displayed skin parts (entity data index 17) and the cape bit.
-const META_PLAYER_SKIN_PARTS: u8 = 16;
-const SKIN_PART_CAPE: i8 = 0x01;
 const META_CUSTOM_NAME: u8 = 2;
 /// Mixed into a wearer's uuid to cache the profile of the player head it wears apart from its
 /// own skin.
@@ -1606,8 +1593,8 @@ pub struct PreviewHands {
     pub left_handed: bool,
     /// The skin is not drawn (invisible or spectator); armour and held items are.
     pub hidden: bool,
-    /// The Cape option of Skin Customization.
-    pub cape: bool,
+    /// The outer layers of the skin that are on in Skin Customization.
+    pub layers: u8,
 }
 
 /// The local player as the entity pass sees it: one entity of its own, so it moves, turns,
@@ -2163,7 +2150,7 @@ impl EntitiesV774Client {
             .metadata
             .insert(6, EntityDataValue::Pose(view.pose.id()));
         entity.metadata.insert(
-            META_PLAYER_SKIN_PARTS,
+            skin_parts::META_SKIN_PARTS,
             EntityDataValue::Byte(view.skin_parts as i8),
         );
         let using = view.using.map_or(0, |offhand| 1 | (u8::from(offhand) << 1))
@@ -2484,7 +2471,7 @@ impl EntitiesV774Client {
             !hands.hidden && chest.is_some_and(|stack| armour::wears_wings(worn_item(6), stack));
         let cape = self
             .own_cape(world, uuid)
-            .filter(|_| hands.cape && !hands.hidden)
+            .filter(|_| hands.layers & skin_layers::CAPE != 0 && !hands.hidden)
             .map(|cell| (cell, [64, 64]));
         let pose = MobPose {
             body_yaw: look.body_yaw,
@@ -2507,6 +2494,7 @@ impl EntitiesV774Client {
                 (false, Some(_)) => 1,
                 (false, None) => 0,
             },
+            layers: hands.layers,
             ..MobPose::default()
         };
         model.quads_and_parts(&pose, &mut self.quads, &mut self.part_mats.0);
@@ -3871,7 +3859,7 @@ impl EntitiesV774Client {
         // cape or a texture already in the entity sheet, named by the profile.
         let mut cape: Option<(u16, [u32; 2])> = None;
         let mut wings: Option<(u16, [u32; 2])> = None;
-        let shows_cape = |_: &&str| model_shows_cape(model.name, entity);
+        let shows_cape = |_: &&str| skin_parts::shows_cape(model.name, entity);
         let (slot, tex_size) = if model.name == "minecraft:player" {
             let own = self.own_profile.uuid == Some(entity.uuid);
             let parsed = player_skin_of(&mut self.skins, &mut self.own_profile, world, entity.uuid);
@@ -4164,6 +4152,7 @@ impl EntitiesV774Client {
             stand_poses,
             upside_down: flip,
             accessories: 0,
+            layers: skin_parts::shown_layers(name, entity),
             cape: cape_swing(
                 pose.cape_lag,
                 pose.body_yaw,
@@ -5352,7 +5341,7 @@ mod tests {
             mako_physics_v774::pose::remote_pose(entity),
             mako_physics_v774::Pose::FallFlying
         );
-        assert!(!model_shows_cape("minecraft:player", entity));
+        assert!(!skin_parts::shows_cape("minecraft:player", entity));
     }
 
     #[test]
