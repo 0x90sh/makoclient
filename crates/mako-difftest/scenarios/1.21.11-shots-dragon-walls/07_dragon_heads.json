@@ -1,0 +1,561 @@
+{
+ "name": "07_dragon_heads",
+ "loose": true,
+ "shot_after_frame": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -16 0 -16 16 36 16 minecraft:plains",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -6,
+    5,
+    6
+   ],
+   "to": [
+    -6,
+    5,
+    6
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -6,
+    5,
+    5
+   ],
+   "to": [
+    -6,
+    5,
+    5
+   ],
+   "state": "minecraft:dragon_wall_head[facing=north]"
+  },
+  {
+   "from": [
+    -2,
+    5,
+    4
+   ],
+   "to": [
+    -2,
+    5,
+    4
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -2,
+    5,
+    5
+   ],
+   "to": [
+    -2,
+    5,
+    5
+   ],
+   "state": "minecraft:dragon_wall_head[facing=south]"
+  },
+  {
+   "from": [
+    1,
+    5,
+    5
+   ],
+   "to": [
+    1,
+    5,
+    5
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    2,
+    5,
+    5
+   ],
+   "to": [
+    2,
+    5,
+    5
+   ],
+   "state": "minecraft:dragon_wall_head[facing=east]"
+  },
+  {
+   "from": [
+    7,
+    5,
+    5
+   ],
+   "to": [
+    7,
+    5,
+    5
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    6,
+    5,
+    5
+   ],
+   "to": [
+    6,
+    5,
+    5
+   ],
+   "state": "minecraft:dragon_wall_head[facing=west]"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -5
+   ],
+   "to": [
+    -6,
+    4,
+    -5
+   ],
+   "state": "minecraft:dragon_head[rotation=0]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    -5
+   ],
+   "to": [
+    -2,
+    4,
+    -5
+   ],
+   "state": "minecraft:dragon_head[rotation=2]"
+  },
+  {
+   "from": [
+    2,
+    4,
+    -5
+   ],
+   "to": [
+    2,
+    4,
+    -5
+   ],
+   "state": "minecraft:dragon_head[rotation=5]"
+  },
+  {
+   "from": [
+    6,
+    4,
+    -5
+   ],
+   "to": [
+    6,
+    4,
+    -5
+   ],
+   "state": "minecraft:dragon_head[rotation=12]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -16 0 -16 16 36 16 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "tp @p -6.5 4 2.5"
+   ]
+  },
+  {
+   "tick": 116,
+   "commands": [
+    "tp @p -2.5 4 2.5"
+   ]
+  },
+  {
+   "tick": 132,
+   "commands": [
+    "tp @p 1.5 4 2.5"
+   ]
+  },
+  {
+   "tick": 148,
+   "commands": [
+    "tp @p 5.5 4 2.5"
+   ]
+  },
+  {
+   "tick": 164,
+   "commands": [
+    "tp @p 6.5 4 7.2"
+   ]
+  },
+  {
+   "tick": 180,
+   "commands": [
+    "tp @p -2.5 4 7.2"
+   ]
+  },
+  {
+   "tick": 196,
+   "commands": [
+    "tp @p -7.1 4 -2.6"
+   ]
+  },
+  {
+   "tick": 212,
+   "commands": [
+    "tp @p -3.9 4 -2.6"
+   ]
+  },
+  {
+   "tick": 228,
+   "commands": [
+    "tp @p -3.9 4 -7.4"
+   ]
+  },
+  {
+   "tick": 244,
+   "commands": [
+    "tp @p -3.1 4 -2.6"
+   ]
+  },
+  {
+   "tick": 260,
+   "commands": [
+    "tp @p 0.10000000000000009 4 -2.6"
+   ]
+  },
+  {
+   "tick": 276,
+   "commands": [
+    "tp @p 0.10000000000000009 4 -7.4"
+   ]
+  },
+  {
+   "tick": 292,
+   "commands": [
+    "tp @p 0.8999999999999999 4 -2.6"
+   ]
+  },
+  {
+   "tick": 308,
+   "commands": [
+    "tp @p 4.1 4 -2.6"
+   ]
+  },
+  {
+   "tick": 324,
+   "commands": [
+    "tp @p 4.1 4 -7.4"
+   ]
+  },
+  {
+   "tick": 340,
+   "commands": [
+    "tp @p 4.9 4 -2.6"
+   ]
+  },
+  {
+   "tick": 356,
+   "commands": [
+    "tp @p 8.1 4 -2.6"
+   ]
+  },
+  {
+   "tick": 372,
+   "commands": [
+    "tp @p 8.1 4 -7.4"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 100,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "f1": true
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "w0"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "w1"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": 20.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 20.0,
+   "pitch": 0.0,
+   "screenshot": "w2"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": -10.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": -10.0,
+   "pitch": 0.0,
+   "screenshot": "w3"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": 150.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 150.0,
+   "pitch": 0.0,
+   "screenshot": "w4"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": 150.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 150.0,
+   "pitch": 0.0,
+   "screenshot": "w5"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": -145.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": -145.0,
+   "pitch": 30.0,
+   "screenshot": "f00"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": 145.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 145.0,
+   "pitch": 30.0,
+   "screenshot": "f01"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": 40.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 40.0,
+   "pitch": 30.0,
+   "screenshot": "f02"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": -145.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": -145.0,
+   "pitch": 30.0,
+   "screenshot": "f10"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": 145.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 145.0,
+   "pitch": 30.0,
+   "screenshot": "f11"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": 40.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 40.0,
+   "pitch": 30.0,
+   "screenshot": "f12"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": -145.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": -145.0,
+   "pitch": 30.0,
+   "screenshot": "f20"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": 145.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 145.0,
+   "pitch": 30.0,
+   "screenshot": "f21"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": 40.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 40.0,
+   "pitch": 30.0,
+   "screenshot": "f22"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": -145.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": -145.0,
+   "pitch": 30.0,
+   "screenshot": "f30"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": 145.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 145.0,
+   "pitch": 30.0,
+   "screenshot": "f31"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": 40.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 40.0,
+   "pitch": 30.0,
+   "screenshot": "f32"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ]
+}
