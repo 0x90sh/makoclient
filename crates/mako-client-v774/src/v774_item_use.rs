@@ -56,7 +56,7 @@ const USE_EFFECTS_ID: i32 = 5;
 const BUNDLE_CONTENTS_ID: i32 = 48;
 
 /// Whether a bundle in use throws a stack out after this many ticks: at once, and from the 13th tick on every
-/// other tick (run 52321871563, `ls_bundle_use`).
+/// other tick (`bundle_hold`, run 52346909981).
 pub fn bundle_throw_due(ticks: u32) -> bool {
     ticks == 1 || ticks >= 13 && ticks % 2 == 1
 }
