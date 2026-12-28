@@ -3858,7 +3858,8 @@ impl Shots {
             // `minecraft:item{item:"<item>"}`.
             ("particle", kind)
                 if kind.starts_with("minecraft:falling_dust{")
-                    || kind.starts_with("minecraft:item{") =>
+                    || kind.starts_with("minecraft:item{")
+                    || kind.starts_with("minecraft:block{") =>
             {
                 let name = kind.split('"').nth(1).unwrap_or_default();
                 let particle = if kind.starts_with("minecraft:item{") {
@@ -3872,7 +3873,11 @@ impl Shots {
                     let state = Self::state_id(blocks, name)
                         .with_context(|| format!("dust needs a known block: {kind}"))?;
                     Particle {
-                        id: crate::v774_more_particles::ID_FALLING_DUST,
+                        id: if kind.starts_with("minecraft:block{") {
+                            1
+                        } else {
+                            crate::v774_more_particles::ID_FALLING_DUST
+                        },
                         data: ParticleData::BlockState(state as i32),
                     }
                 };
