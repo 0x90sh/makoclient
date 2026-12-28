@@ -21,6 +21,7 @@ pub mod v774_adventure;
 pub mod v774_ambient;
 pub mod v774_bob;
 pub mod v774_book;
+pub mod v774_border;
 pub mod v774_captions;
 pub mod v774_chat;
 pub mod v774_chat_events;

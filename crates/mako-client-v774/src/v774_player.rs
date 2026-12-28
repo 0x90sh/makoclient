@@ -44,7 +44,7 @@ use mako_render::first_person::{Bobbing, HandUse};
 use mako_world_v774::motion::wrap_degrees;
 use mako_world_v774::{
     AttributeInstance, BlockRegistry, Entity, ItemRegistry, Motions, RawMotion, RegistryLookups,
-    ReportNames, Team, Tool, World, motion_rules_for, placed_block_name,
+    ReportNames, Team, Tool, World, WorldBorder, motion_rules_for, placed_block_name,
     player_inventory_slot_to_menu_index, sizes,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -53,6 +53,7 @@ use serde_json::Value;
 use crate::ride_ready::{WALK_STEPS, Waiting, camel_pose, horse_standing};
 use crate::v774_adventure;
 use crate::v774_bob::{BobTick, ViewBob};
+use crate::v774_border;
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
 use crate::v774_item_attack::{self, HeldAttack};
 use crate::v774_item_use::{self, HeldTool, HeldUse};
@@ -753,6 +754,8 @@ pub struct LocalPlayer {
     in_rain: bool,
     /// Boats near the player, solid to it like blocks (it stands on one after getting off).
     vehicle_boxes: Vec<Aabb>,
+    /// The world border of the tick that runs.
+    border: WorldBorder,
     riding: Option<Riding>,
     /// Entity type names for the vehicle lookup when the world's registries have none.
     entity_names: Vec<String>,
@@ -1757,6 +1760,7 @@ impl LocalPlayer {
             rockets: 0,
             in_rain: false,
             vehicle_boxes: Vec::new(),
+            border: WorldBorder::default(),
             riding: None,
             entity_names: Vec::new(),
             waiting: Vec::new(),
@@ -3161,7 +3165,10 @@ impl LocalPlayer {
         // The block another click of this tick broke is air now (`click_twice_dig`).
         let gone = block.is_some_and(|hit| self.broken_now == Some(hit.pos));
         // A click on a block that may not be broken only swings, and the charge stays (`dig_hand`).
-        if entity.is_none() && !gone && block.is_some_and(|hit| !self.may_break(world, hit.pos)) {
+        let kept_out = |hit: BlockHit| {
+            !self.may_break(world, hit.pos) || !v774_border::holds(&self.border, hit.pos)
+        };
+        if entity.is_none() && !gone && block.is_some_and(kept_out) {
             out.push(Outgoing::Interact(self.interactor.swing_in(MAIN_HAND)));
             return;
         }
@@ -3300,7 +3307,12 @@ impl LocalPlayer {
             GAME_MODE_ADVENTURE => {
                 aim.entity.is_none() && aim.block.is_none_or(|hit| !self.may_break(world, hit.pos))
             }
-            _ => false,
+            _ => {
+                aim.entity.is_none()
+                    && aim
+                        .block
+                        .is_some_and(|hit| !v774_border::holds(&self.border, hit.pos))
+            }
         };
         if kept_out && !self.goes_on_digging(aim, out) {
             return;
@@ -3635,6 +3647,10 @@ impl LocalPlayer {
         let Some(view) = world.dig_world() else {
             return HitUseResult::Pass;
         };
+        // Not even a bucket is used then (`click_bucket_1` in `1.21.11-border`).
+        if !v774_border::holds(&self.border, hit.pos) {
+            return HitUseResult::Fail;
+        }
         let [x, y, z] = hit.pos;
         let Some(state) = self.block_now(&view, [x, y, z]) else {
             return HitUseResult::Pass;
@@ -4318,7 +4334,11 @@ impl LocalPlayer {
             input
         };
         let ticks = self.clock.advance(dt);
-        let boxes = std::mem::take(&mut self.vehicle_boxes);
+        let mut boxes = std::mem::take(&mut self.vehicle_boxes);
+        let entity_boxes = boxes.len();
+        if let Some(view) = world.dig_world() {
+            self.border = view.world.ui.border;
+        }
         // Blocks placed by a use before the move are in the player's world for that move, as in
         // the real client; the owner of the world commits them after this call.
         let cells = Arc::clone(&self.predicted_cells);
@@ -4340,12 +4360,17 @@ impl LocalPlayer {
                 cells: &cells,
                 hold_chunk: matches!(self.chunk_ack, ChunkAck::WaitingForPing(_)),
             };
+            boxes.truncate(entity_boxes);
+            v774_border::add_walls(&self.border, [px, pz], &mut boxes);
             let moving = WithEntityBoxes {
                 world: &shown,
                 boxes: &boxes,
             };
             self.tick(input, &shown, &moving, out);
+            // The real client moves the border after the player (`grow_hold`).
+            self.border.tick();
         }
+        boxes.truncate(entity_boxes);
         self.vehicle_boxes = boxes;
         self.predict_breaks(world, out);
     }

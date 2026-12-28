@@ -24,7 +24,9 @@ use mako_protocol::v774::entities::clientbound::{
     RotateHead, SetEntityMotion, SetPassengers, SpawnEntity, SyncEntityPosition, TeleportEntity,
     UpdateAttributes, UpdateMobEffect,
 };
-use mako_protocol::v774::hud::clientbound::{Animate, PlayerRotation};
+use mako_protocol::v774::hud::clientbound::{
+    Animate, InitializeBorder, PlayerRotation, SetBorderCenter, SetBorderLerpSize, SetBorderSize,
+};
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::play::clientbound::{
     BlockUpdate, Explosion, GameEvent, PlayerAbilities, PlayerLookAt, SectionBlocksUpdate,
@@ -62,6 +64,7 @@ const SETS: &[&str] = &[
     "1.21.11-place-into",
     "1.21.11-pvp-answers",
     "1.21.11-pvp-screens",
+    "1.21.11-border",
     "1.21.11-look-at",
     "1.21.11-mount-look",
     "1.21.11-mount-turning",
@@ -525,6 +528,16 @@ impl Game {
             ("recv_player_rotation", _) => {
                 PlayEvent::PlayerRotation(body::<PlayerRotation>(packet)?)
             }
+            ("recv_initialize_border", _) => {
+                PlayEvent::InitializeBorder(Box::new(body::<InitializeBorder>(packet)?))
+            }
+            ("recv_set_border_center", _) => {
+                PlayEvent::BorderCenter(body::<SetBorderCenter>(packet)?)
+            }
+            ("recv_set_border_lerp_size", _) => {
+                PlayEvent::BorderLerpSize(body::<SetBorderLerpSize>(packet)?)
+            }
+            ("recv_set_border_size", _) => PlayEvent::BorderSize(body::<SetBorderSize>(packet)?),
             ("recv_player_look_at", _) => PlayEvent::PlayerLookAt(body::<PlayerLookAt>(packet)?),
             ("recv_player_abilities", _) => PlayEvent::Abilities(body::<PlayerAbilities>(packet)?),
             ("recv_set_held_slot", _) => PlayEvent::HeldSlot(body::<SetHeldSlot>(packet)?.slot),
@@ -618,6 +631,10 @@ impl Game {
                     .acknowledge_block_changes(&mut self.world, sequence);
             }
             PlayEvent::PlayerLookAt(p) => self.local.look_at(&p, &self.world),
+            PlayEvent::InitializeBorder(p) => self.world.ui.border.apply_initialize(&p),
+            PlayEvent::BorderCenter(p) => self.world.ui.border.apply_center(&p),
+            PlayEvent::BorderLerpSize(p) => self.world.ui.border.apply_lerp_size(&p),
+            PlayEvent::BorderSize(p) => self.world.ui.border.apply_size(&p),
             PlayEvent::Passengers(p) => {
                 self.local.passengers_changed(p.entity_id, &p.passengers);
                 entities.set_passengers(&p);
@@ -645,6 +662,7 @@ impl Game {
         let collider = WorldCollider::new(&self.world, &self.blocks);
         self.local.advance(TICK, input, &collider, &mut self.out);
         self.local.commit_predicted_placements(&mut self.world);
+        self.world.ui.border.tick();
     }
 
     /// The keys the recorder pressed in a tick (`Input.java`).
