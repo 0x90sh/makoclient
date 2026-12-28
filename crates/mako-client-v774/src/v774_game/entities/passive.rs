@@ -1,11 +1,6 @@
 //! The passive and neutral mobs (horses, cats, fish, golems, ...): models from
 //! `mako_render::v774::passive_models`, drawn with layered, variant-dependent textures that are
-//! loaded from the player's jar on demand into a small region of the entity sheet.
-//!
-//! The region sits behind every other cell (banners last) and starts on a row, so the sniffer's
-//! 192 x 192 texture can take a 2 x 2 block of cells; everything else shares the other cells:
-//! textures up to 64 x 64 take a quarter of a cell, bigger ones a whole cell. A texture stays
-//! while it was used within the last frames; the cell with the oldest use is replaced.
+//! loaded from the player's jar on demand into the shared rows of the entity sheet (`sheet_pool`).
 
 use glam::{Mat4, Vec3};
 use mako_assets::{Image, decode_png};
@@ -23,36 +18,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::kinds::ById;
 use super::visibility::Body;
 use super::{EntitiesV774Client, EntityScene, dragon_slot, entity_in_water, holders};
-use crate::v774_game::sheet::{Area, COLUMNS};
-
-/// Cells with four 64 x 64 quarters each.
-const SMALL_CELLS: usize = 8;
-/// Cells that hold one texture of up to 128 x 128.
-const BIG_CELLS: usize = 20;
-const CELL: u32 = 128;
-const QUARTER: u32 = 64;
-/// Slots of the region: two sheet rows.
-pub const REGION_SLOTS: u16 = 32;
-
-/// The first cell of the region, the start of a row.
-pub fn region_start() -> u16 {
-    Area::Passive.start()
-}
-
-/// Whether the region fits in the sheet (it is switched off when other cells grew into it).
-pub fn region_fits() -> bool {
-    usize::from(region_start() + REGION_SLOTS) <= usize::from(SHEET_SLOTS)
-}
-
-/// The slot of the `index`-th cell outside the sniffer block.
-fn pool_slot(index: usize) -> u16 {
-    let start = region_start();
-    if index < 14 {
-        start + 2 + index as u16
-    } else {
-        start + COLUMNS + 2 + (index - 14) as u16
-    }
-}
+use crate::v774_game::sheet::Area;
+use crate::v774_game::sheet_pool::{POOL_CELLS, SheetPool, Upload};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Placement {
@@ -61,8 +28,6 @@ struct Placement {
     /// which only a part is loaded.
     shift: [i32; 2],
     size: [u32; 2],
-    /// Its place in the list of small or big textures.
-    index: usize,
 }
 
 /// The dragon's texture has cells of its own, which dragon heads use too.
@@ -71,7 +36,6 @@ fn fixed_placement(path: &str) -> Option<Placement> {
         slot: dragon_slot(),
         shift: [0, 0],
         size: DRAGON_TEX_SIZE,
-        index: 0,
     })
 }
 
@@ -81,64 +45,52 @@ struct Dissolving {
     order: Image,
 }
 
-/// Stands for the dragon's texture with holes, in the sniffer's cells.
+/// Stands for the dragon's texture with holes.
 const DISSOLVED: &str = "dissolved dragon";
 /// How long a dragon dies, in ticks: a texel is gone once its alpha in `dragon_exploding.png` is
 /// under the share of this that has passed. Drawn over two real frames with every other limit, 62
 /// and 126 of 255 fit best at 48.8 and 98.7 ticks (`1.21.11-shots-newmobs/dragon_die`).
 const DYING_TICKS: f32 = 200.0;
 
-#[derive(Default)]
+/// How many textures are loaded in a frame, near mobs first, so that a zoo that comes into view does not
+/// stop the game.
+const LOADS: usize = 16;
+/// Textures with a longer side are drawn at a half, a third and so on of their size.
+const LARGEST: u32 = 256;
+
 struct Textures {
-    resident: FxHashMap<&'static str, Placement>,
-    small: Vec<Option<(&'static str, u64)>>,
-    small_pixels: Vec<Vec<u8>>,
-    big: Vec<Option<(&'static str, u64)>>,
-    sniffer: Option<(&'static str, u64)>,
+    pool: SheetPool,
+    /// The size every texture met so far takes on the sheet.
+    sizes: FxHashMap<&'static str, [u32; 2]>,
     dissolving: Option<Dissolving>,
-    /// How much of the dragon in the sniffer's cells is gone, of 255.
+    /// How much of the dragon that lies on the sheet is gone, of 255.
     dissolved: u8,
     failed: FxHashSet<&'static str>,
-    uploads: Vec<(u16, Image)>,
-    frame: u64,
+    /// What this frame shows and is not on the sheet, with how near it is.
+    missing: FxHashMap<&'static str, u32>,
+    uploads: Vec<Upload>,
+}
+
+impl Default for Textures {
+    fn default() -> Self {
+        Self {
+            pool: SheetPool::new(Area::Pool.start(), POOL_CELLS),
+            sizes: FxHashMap::default(),
+            dissolving: None,
+            dissolved: 0,
+            failed: FxHashSet::default(),
+            missing: FxHashMap::default(),
+            uploads: Vec::new(),
+        }
+    }
 }
 
 impl Textures {
-    fn begin(&mut self) {
-        self.frame += 1;
-        if self.small.is_empty() {
-            self.small = vec![None; SMALL_CELLS * 4];
-            self.small_pixels = vec![Vec::new(); SMALL_CELLS];
-            self.big = vec![None; BIG_CELLS];
-        }
-    }
-
-    fn touch(&mut self, placement: Placement) {
-        let entry = if placement.size == [192, 192] {
-            Some(&mut self.sniffer)
-        } else if placement.size[0] <= QUARTER && placement.size[1] <= QUARTER {
-            self.small.get_mut(placement.index)
-        } else {
-            self.big.get_mut(placement.index)
-        };
-        if let Some(Some((_, used))) = entry {
-            *used = self.frame;
-        }
-    }
-
-    /// Puts the dragon's texture without the texels that are gone into the sniffer's cells, unless a
-    /// sniffer is in view.
-    fn dissolve(&mut self, share: f32, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) {
-        let frame = self.frame;
+    /// Puts the dragon's texture without the texels that are gone on the sheet.
+    fn dissolve(&mut self, share: f32, rank: u32, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) {
         let gone = (share.clamp(0.0, 1.0) * 255.0) as u8;
-        let held = self.sniffer.is_some_and(|(path, _)| path == DISSOLVED);
-        if held && self.dissolved == gone {
-            self.sniffer = Some((DISSOLVED, frame));
-            return;
-        }
-        if self.failed.contains(DISSOLVED)
-            || !held && self.sniffer.is_some_and(|(_, used)| used >= frame)
-        {
+        let held = self.pool.touch(DISSOLVED, rank);
+        if held && self.dissolved == gone || self.failed.contains(DISSOLVED) {
             return;
         }
         if self.dissolving.is_none() {
@@ -156,6 +108,9 @@ impl Textures {
         let Some(Dissolving { skin, order }) = &self.dissolving else {
             return;
         };
+        let Some(at) = self.pool.insert(DISSOLVED, DRAGON_TEX_SIZE, rank) else {
+            return;
+        };
         let mut left = skin.clone();
         let (texels, _) = left.rgba.as_chunks_mut::<4>();
         let (orders, _) = order.rgba.as_chunks::<4>();
@@ -164,163 +119,101 @@ impl Textures {
                 texel[3] = 0;
             }
         }
-        let start = region_start();
-        for (slot, x, y) in [
-            (start, 0, 0),
-            (start + 1, CELL, 0),
-            (start + COLUMNS, 0, CELL),
-            (start + COLUMNS + 1, CELL, CELL),
-        ] {
-            self.uploads.push((slot, crop(&left, x, y, CELL, CELL)));
-        }
-        if let Some((old, _)) = self.sniffer.replace((DISSOLVED, frame)) {
-            self.resident.remove(old);
-        }
+        self.uploads.push((at, left));
         self.dissolved = gone;
-        self.resident.insert(
-            DISSOLVED,
-            Placement {
-                slot: start,
-                shift: [0, 0],
-                size: DRAGON_TEX_SIZE,
-                index: 0,
-            },
-        );
     }
 
     fn get(&self, path: &'static str) -> Option<Placement> {
-        fixed_placement(path).or_else(|| self.resident.get(path).copied())
+        fixed_placement(path).or_else(|| {
+            let place = self.pool.get(path)?;
+            let mut shift = place.shift.map(|v| v as i32);
+            let mut size = place.size;
+            if path == DRAGON_EYES {
+                shift = [0, 1].map(|i| shift[i] - DRAGON_EYES_AT[i] as i32);
+                size = DRAGON_TEX_SIZE;
+            }
+            let slot = place.slot;
+            Some(Placement { slot, shift, size })
+        })
     }
 
-    /// Makes `path` resident, loading it with `read` when it is not.
-    fn ensure(
-        &mut self,
-        path: &'static str,
-        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
-    ) -> Option<Placement> {
-        if let Some(placement) = fixed_placement(path) {
-            return Some(placement);
+    /// Keeps `path` on the sheet, or remembers that it is missing there.
+    fn want(&mut self, path: &'static str, rank: u32) {
+        let known = fixed_placement(path).is_some() || self.failed.contains(path);
+        if !known && !self.pool.touch(path, rank) {
+            let nearest = self.missing.entry(path).or_insert(rank);
+            *nearest = rank.min(*nearest);
         }
-        if let Some(placement) = self.resident.get(path).copied() {
-            self.touch(placement);
-            return Some(placement);
+    }
+
+    /// Loads what is missing, as far as there is room beside what this frame shows.
+    fn load_missing(&mut self, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) {
+        if self.missing.is_empty() {
+            return;
         }
-        if self.failed.contains(path) {
-            return None;
-        }
-        let image = read(path).and_then(|bytes| decode_png(&bytes).ok());
-        let Some(mut image) = image else {
-            self.failed.insert(path);
-            return None;
-        };
-        let eyes = path == DRAGON_EYES;
-        if eyes {
-            if [image.width, image.height] != DRAGON_TEX_SIZE {
+        let mut missing: Vec<_> = self.missing.drain().collect();
+        missing.sort_unstable_by_key(|&(path, rank)| (rank, path));
+        let mut loads = 0;
+        for (path, rank) in missing {
+            if loads == LOADS {
+                break;
+            }
+            // Without room a texture is not read again in every frame.
+            let mut at = None;
+            if let Some(&size) = self.sizes.get(path) {
+                at = self.pool.insert(path, size, rank);
+                if at.is_none() {
+                    continue;
+                }
+            }
+            loads += 1;
+            let Some(image) = load(path, read) else {
+                self.pool.remove(path);
                 self.failed.insert(path);
-                return None;
-            }
-            let [x, y] = DRAGON_EYES_AT;
-            image = crop(&image, x, y, CELL, CELL);
-        }
-        let size = [image.width, image.height];
-        let frame = self.frame;
-        if size == [192, 192] {
-            if self.sniffer.is_some_and(|(_, used)| used >= frame) {
-                return None;
-            }
-            if let Some((old, _)) = self.sniffer.take() {
-                self.resident.remove(old);
-            }
-            let start = region_start();
-            // The four tiles of the texture: 128 x 128, 64 x 128, 128 x 64 and 64 x 64.
-            for (slot, x, y, w, h) in [
-                (start, 0, 0, 128, 128),
-                (start + 1, 128, 0, 64, 128),
-                (start + COLUMNS, 0, 128, 128, 64),
-                (start + COLUMNS + 1, 128, 128, 64, 64),
-            ] {
-                self.uploads.push((slot, crop(&image, x, y, w, h)));
-            }
-            self.sniffer = Some((path, frame));
-            let placement = Placement {
-                slot: start,
-                shift: [0, 0],
-                size,
-                index: 0,
+                continue;
             };
-            self.resident.insert(path, placement);
-            return Some(placement);
+            let size = [image.width, image.height];
+            if self.sizes.insert(path, size) != Some(size) {
+                at = self.pool.insert(path, size, rank);
+            }
+            if let Some(at) = at {
+                self.uploads.push((at, image));
+            }
         }
-        if size[0] == 0 || size[1] == 0 || size[0] > CELL || size[1] > CELL {
-            self.failed.insert(path);
-            return None;
+    }
+}
+
+fn load(path: &str, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<Image> {
+    let image = decode_png(&read(path)?).ok()?;
+    if path == DRAGON_EYES {
+        let [x, y] = DRAGON_EYES_AT;
+        return ([image.width, image.height] == DRAGON_TEX_SIZE)
+            .then(|| crop(&image, x, y, 128, 128));
+    }
+    let long = image.width.max(image.height);
+    if image.width == 0 || image.height == 0 {
+        return None;
+    }
+    Some(match long.div_ceil(LARGEST) {
+        1 => image,
+        times => shrunk(&image, times),
+    })
+}
+
+/// Every `times`-th texel of every `times`-th row.
+fn shrunk(image: &Image, times: u32) -> Image {
+    let [width, height] = [image.width, image.height].map(|side| (side / times).max(1));
+    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let at = ((y * times * image.width + x * times) * 4) as usize;
+            rgba.extend_from_slice(&image.rgba[at..at + 4]);
         }
-        let placement = if size[0] <= QUARTER && size[1] <= QUARTER {
-            let index = (0..self.small.len())
-                .filter(|&i| self.small[i].is_none_or(|(_, used)| used < frame))
-                .min_by_key(|&i| self.small[i].map_or(0, |(_, used)| used))?;
-            if let Some((old, _)) = self.small[index].take() {
-                self.resident.remove(old);
-            }
-            let cell = index / 4;
-            let shift = [
-                (index % 2) as u32 * QUARTER,
-                (index / 2 % 2) as u32 * QUARTER,
-            ];
-            let pixels = &mut self.small_pixels[cell];
-            if pixels.is_empty() {
-                pixels.resize((CELL * CELL * 4) as usize, 0);
-            }
-            for row in 0..QUARTER {
-                let at = (((shift[1] + row) * CELL + shift[0]) * 4) as usize;
-                pixels[at..at + (QUARTER * 4) as usize].fill(0);
-            }
-            for row in 0..size[1] {
-                let from = (row * size[0] * 4) as usize;
-                let to = (((shift[1] + row) * CELL + shift[0]) * 4) as usize;
-                let len = (size[0] * 4) as usize;
-                pixels[to..to + len].copy_from_slice(&image.rgba[from..from + len]);
-            }
-            let slot = pool_slot(cell);
-            self.uploads.push((
-                slot,
-                Image {
-                    width: CELL,
-                    height: CELL,
-                    rgba: pixels.clone(),
-                },
-            ));
-            self.small[index] = Some((path, frame));
-            Placement {
-                slot,
-                shift: shift.map(|v| v as i32),
-                size,
-                index,
-            }
-        } else {
-            let index = (0..self.big.len())
-                .filter(|&i| self.big[i].is_none_or(|(_, used)| used < frame))
-                .min_by_key(|&i| self.big[i].map_or(0, |(_, used)| used))?;
-            if let Some((old, _)) = self.big[index].take() {
-                self.resident.remove(old);
-            }
-            let slot = pool_slot(SMALL_CELLS + index);
-            self.uploads.push((slot, image));
-            self.big[index] = Some((path, frame));
-            let (shift, size) = if eyes {
-                (DRAGON_EYES_AT.map(|v| -(v as i32)), DRAGON_TEX_SIZE)
-            } else {
-                ([0, 0], size)
-            };
-            Placement {
-                slot,
-                shift,
-                size,
-                index,
-            }
-        };
-        self.resident.insert(path, placement);
-        Some(placement)
+    }
+    Image {
+        width,
+        height,
+        rgba,
     }
 }
 
@@ -414,7 +307,7 @@ impl Passive {
         self.riders.get(&rider).copied()
     }
 
-    pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
+    pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, Upload> {
         self.textures.uploads.drain(..)
     }
 }
@@ -721,42 +614,39 @@ impl EntitiesV774Client {
         range: f64,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
-        if !region_fits() {
-            return;
-        }
-        self.passive.textures.begin();
+        let textures = &mut self.passive.textures;
+        textures.pool.begin();
         self.passive.models.begin();
         for entity in world.entities.iter() {
             let name = || world.entity_kind_name(entity.kind);
             let Some(Some(model)) = self.passive.models.get(entity.kind, name, model_of) else {
                 continue;
             };
-            let distance: f64 = entity
-                .position
-                .iter()
-                .zip(center)
-                .map(|(a, b)| (a - b) * (a - b))
-                .sum();
+            let away = entity.position.iter().zip(center);
+            let distance: f64 = away.map(|(a, b)| (a - b) * (a - b)).sum();
             if distance > range * range {
                 continue;
             }
-            if is_dragon(model)
-                && let Some(age) = self.motions.dying(entity.id)
-            {
-                self.passive.textures.dissolve(age / DYING_TICKS, read);
-            }
+            // Near mobs keep their textures when there is no room for all.
+            let rank = distance as u32;
             let Some(name) = name() else {
                 continue;
             };
             let look = look_of(name, world, entity);
             let model = state_model(model, &look, is_baby(name, entity));
             for layer in model.layers_of(&look).as_slice() {
-                let _ = self.passive.textures.ensure(layer.path, read);
+                textures.want(layer.path, rank);
+            }
+            if is_dragon(model)
+                && let Some(age) = self.motions.dying(entity.id)
+            {
+                textures.dissolve(age / DYING_TICKS, rank, read);
             }
         }
+        textures.load_missing(read);
     }
 
-    pub fn drain_passive_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
+    pub fn drain_passive_uploads(&mut self) -> std::vec::Drain<'_, Upload> {
         self.passive.drain_uploads()
     }
 
@@ -774,9 +664,6 @@ impl EntitiesV774Client {
         body: Body,
         mesh: &mut EntityMeshV774,
     ) {
-        if !region_fits() {
-            return;
-        }
         let world = scene.world;
         let mut look = look_of(name, world, entity);
         let swimming_water = scene
@@ -1045,34 +932,157 @@ fn row_step() -> f32 {
 mod tests {
     use super::*;
 
+    const WOODS: [&str; 10] = [
+        "oak", "spruce", "birch", "jungle", "acacia", "cherry", "dark_oak", "pale_oak", "mangrove",
+        "bamboo",
+    ];
+
+    /// Every texture that a mob or vehicle can show, with its size.
+    fn all_textures() -> Vec<(&'static str, [u32; 2])> {
+        let mut looks = vec![Look::default()];
+        let each = |set: &dyn Fn(&mut Look, u8), count: u8| {
+            (0..count)
+                .map(|n| {
+                    let mut look = Look::default();
+                    set(&mut look, n);
+                    look
+                })
+                .collect::<Vec<_>>()
+        };
+        looks.extend(each(&|look, n| look.marking = n, 8));
+        looks.extend(each(&|look, n| look.body_item = n, 32));
+        looks.extend(each(&|look, n| look.puff = n, 3));
+        looks.extend(each(&|look, n| look.wounds = f32::from(n) / 10.0, 11));
+        for n in 0..16 * 32 {
+            let bit = |bit: usize| n >> (bit + 4) & 1 != 0;
+            looks.push(Look {
+                variant: n as u8 & 15,
+                tame: bit(0),
+                angry: bit(1),
+                flag: bit(2),
+                sleeping: bit(3),
+                stung: bit(4),
+                saddled: bit(3),
+                chested: bit(1),
+                ridden: bit(2),
+                collar: if bit(0) { 14 } else { -1 },
+                ..Look::default()
+            });
+        }
+        for marking in 0..8 {
+            for variant in 0..16 {
+                looks.push(Look {
+                    variant,
+                    marking,
+                    ..Look::default()
+                });
+            }
+        }
+        let boats = WOODS.iter().flat_map(|wood| {
+            ["boat", "chest_boat", "raft", "chest_raft"]
+                .map(|kind| format!("minecraft:{wood}_{kind}"))
+        });
+        let carts = ["minecraft:minecart", "minecraft:chest_minecart"].map(String::from);
+        let mut textures = Vec::new();
+        let mut meet = |model: &'static PModel, look: &Look| {
+            for baby in [false, true] {
+                for layer in state_model(model, look, baby).layers_of(look).as_slice() {
+                    textures.push((layer.path, layer.tex_size));
+                }
+            }
+        };
+        for name in boats.chain(carts) {
+            if let Some((model, variant)) = mako_render::v774::vehicle_model(&name) {
+                meet(
+                    model,
+                    &Look {
+                        variant,
+                        ..Look::default()
+                    },
+                );
+            }
+        }
+        for model in mako_render::v774::passive_models::models() {
+            for look in &looks {
+                meet(model, look);
+            }
+        }
+        textures.sort_unstable();
+        textures.dedup_by_key(|(path, _)| *path);
+        textures.retain(|(path, _)| fixed_placement(path).is_none());
+        textures
+    }
+
+    /// All kinds and variants in view at once, in whatever order they come, and then again after others
+    /// have been there.
     #[test]
-    fn the_passive_region_fits_in_the_entity_sheet() {
-        // The region switches itself off when other cells grow into it; that must not happen
-        // silently, or every passive mob disappears.
-        assert!(
-            region_fits(),
-            "region {}..{} past {SHEET_SLOTS}",
-            region_start(),
-            region_start() + REGION_SLOTS
-        );
+    fn every_kind_and_variant_finds_room_at_once() {
+        let textures = all_textures();
+        assert!(textures.len() > 170, "{}", textures.len());
+        let mut pool = SheetPool::new(Area::Pool.start(), POOL_CELLS);
+        let mut state = 7u64;
+        for _ in 0..200 {
+            let mut order: Vec<usize> = (0..textures.len()).collect();
+            for i in (1..order.len()).rev() {
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1);
+                order.swap(i, (state >> 33) as usize % (i + 1));
+            }
+            // A few leave, others come, then all are there.
+            for shown in [
+                &order[..order.len() / 3],
+                &order[order.len() / 2..],
+                &order[..],
+            ] {
+                pool.begin();
+                for &i in shown {
+                    pool.touch(textures[i].0, 0);
+                }
+                for &i in shown {
+                    let (path, size) = textures[i];
+                    let there = pool.touch(path, 0) || pool.insert(path, size, 0).is_some();
+                    assert!(there, "{path} of {} textures", shown.len());
+                }
+            }
+        }
     }
 
     #[test]
-    fn a_used_texture_is_marked_in_its_own_place() {
-        let mut textures = Textures::default();
-        textures.begin();
-        textures.small[4] = Some(("other.png", 1));
-        textures.small[5] = Some(("cow.png", 1));
-        let placement = Placement {
-            slot: pool_slot(1),
-            shift: [QUARTER as i32, 0],
-            size: [64, 32],
-            index: 5,
+    fn a_texture_is_read_once_and_a_large_one_shrunk() {
+        let png = |side: u32| {
+            let rgba = (0..side * side)
+                .flat_map(|i| [(i % side) as u8, 0, 0, 255])
+                .collect();
+            let image = Image {
+                width: side,
+                height: side,
+                rgba,
+            };
+            mako_assets::encode_png(&image).unwrap()
         };
-        textures.resident.insert("cow.png", placement);
-        textures.begin();
-        assert_eq!(textures.ensure("cow.png", &mut |_| None), Some(placement));
-        assert_eq!(textures.small[4], Some(("other.png", 1)));
-        assert_eq!(textures.small[5], Some(("cow.png", 2)));
+        let mut reads = 0;
+        let mut textures = Textures::default();
+        let mut read = |path: &str| {
+            reads += 1;
+            match path {
+                "none" => None,
+                "large" => Some(png(512)),
+                _ => Some(png(64)),
+            }
+        };
+        for _ in 0..3 {
+            textures.pool.begin();
+            for (rank, path) in ["cow", "large", "none", "cow"].into_iter().enumerate() {
+                textures.want(path, rank as u32);
+            }
+            textures.load_missing(&mut read);
+        }
+        assert_eq!(reads, 3);
+        assert_eq!(textures.get("cow").unwrap().size, [64, 64]);
+        assert_eq!(textures.get("large").unwrap().size, [256, 256]);
+        assert!(textures.get("none").is_none());
+        let (_, large) = &textures.uploads[1];
+        assert_eq!([large.rgba[4], large.rgba[8]], [2, 4]);
     }
 }

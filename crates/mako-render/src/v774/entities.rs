@@ -1,4 +1,4 @@
-//! v774 entity pass: mob and player models drawn from a 2048x3584 sheet of
+//! v774 entity pass: mob and player models drawn from a 2048x3968 sheet of
 //! 128x128 texture cells. Vertex colors carry directional shading, brightness
 //! and the hurt tint, so the shader stays a plain textured-quad pass.
 
@@ -32,7 +32,7 @@ use crate::daylight::Lighting;
 pub const SHEET_SIZE: u32 = 2048;
 /// Sheet height in texels: 24 rows of cells, grown from 16 when the zombie villager layers,
 /// the extra default skins and the passive mob region no longer fitted.
-pub const SHEET_HEIGHT: u32 = 3584;
+pub const SHEET_HEIGHT: u32 = 3968;
 pub const CELL_SIZE: u32 = 128;
 pub const SHEET_SLOTS: u16 = (SHEET_SIZE / CELL_SIZE) as u16 * (SHEET_HEIGHT / CELL_SIZE) as u16;
 

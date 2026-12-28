@@ -1447,7 +1447,7 @@ pub static PASSIVE_MODELS: [PModel; 18] = [
     .with_baby(Baby::Whole),
 ];
 
-fn models() -> impl Iterator<Item = &'static PModel> {
+pub fn models() -> impl Iterator<Item = &'static PModel> {
     PASSIVE_MODELS
         .iter()
         .chain(super::passive_more::MORE_MODELS.iter())

@@ -174,6 +174,7 @@ mod mesh_pool;
 mod mouse_look;
 pub(crate) mod near;
 mod sheet;
+mod sheet_pool;
 mod signs;
 mod skulls;
 use chunks::{ChunkDecoder, GameMessage, PendingChunk};
@@ -6769,12 +6770,8 @@ impl Game {
                     &image.rgba,
                 );
             }
-            for (slot, image) in self.entities.drain_passive_uploads() {
-                gfx.renderer.write_entity_v774_texture(
-                    slot,
-                    [image.width, image.height],
-                    &image.rgba,
-                );
+            for (at, image) in self.entities.drain_passive_uploads() {
+                gfx.renderer.write_entity_v774_region(at, &image);
             }
             for (slot, image) in self.entities.drain_hanging_uploads() {
                 gfx.renderer.write_entity_v774_texture(

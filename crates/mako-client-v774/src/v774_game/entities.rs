@@ -4232,6 +4232,8 @@ mod tests {
     /// the armour textures.
     #[test]
     fn every_user_of_the_sheet_has_cells_of_its_own() {
+        use super::super::sheet::Area;
+        use super::super::sheet_pool::POOL_CELLS;
         use super::super::{banners, block_things, lids, maps};
         let run = |start: u16, len: usize| (start..start + len as u16).collect::<Vec<u16>>();
         let users = [
@@ -4262,10 +4264,7 @@ mod tests {
                 run(hanging::hanging_start(), hanging::CELLS.into()),
             ),
             ("banners", run(banners::banner_start(), banners::RING_SLOTS)),
-            (
-                "passive",
-                run(passive::region_start(), passive::REGION_SLOTS.into()),
-            ),
+            ("pool", run(Area::Pool.start(), POOL_CELLS.into())),
             ("maps", (maps::map_start()..maps::maps_end()).collect()),
             ("lids", run(lids::lid_start(), lids::CELLS)),
             (
