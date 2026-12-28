@@ -34,7 +34,7 @@ pub use microsoft::{DeviceCode, MicrosoftTokens, Poll, SCOPE};
 pub use minecraft::{Account, Profile};
 pub use redact::redact;
 pub use secret::{Secret, SecretBytes};
-pub use session::{GameSession, HandoffError, MAX_HANDOFF_BYTES};
+pub use session::{GameSession, HandoffError, JoinRefusal, MAX_HANDOFF_BYTES};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);

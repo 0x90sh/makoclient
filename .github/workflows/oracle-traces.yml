@@ -128,11 +128,23 @@ jobs:
             esac
             # SRV records need a name server of our own.
             case "$PACK_SERVER" in
-              */1.21.11-network/dns.json)
-                sudo python3 -I tools/fixture-dns.py 127.0.0.53 > "$out/dns.log" 2>&1 &
+              */1.21.11-network/dns*.json)
+                # Not systemd-resolved: it asks the server in /etc/resolv.conf, so the two would ask each other.
+                upstream=$(resolvectl dns | grep -oE '[0-9]+(\.[0-9]+){3}' | grep -v '^127\.' | head -1)
+                echo "names of others come from ${upstream:?no name server}"
+                sudo python3 -I tools/fixture-dns.py "$upstream" > "$out/dns.log" 2>&1 &
                 sudo rm -f /etc/resolv.conf
                 echo "nameserver 127.0.0.1" | sudo tee /etc/resolv.conf
                 also+=(--also-host 127.0.0.2 --also-host 127.0.0.3)
+                ;;
+            esac
+            # Encryption and signed chat, with the account services of tools/account-fixture.py.
+            accounts=()
+            case "$PACK_SERVER" in
+              */1.21.11-network/online*.json)
+                python3 -I -c 'import cryptography' || sudo apt-get install -y python3-cryptography
+                also+=(--accounts 25590)
+                accounts+=("-PoracleAccounts=http://127.0.0.1:25590")
                 ;;
             esac
             python3 -I "$server" --scenarios "$PACK_SERVER" --zip crates/mako-difftest/fixtures/mako-test-pack.zip --out "$out/packserver.json" --port 25599 "${also[@]}" > "$out/server.log" 2>&1 &
@@ -142,7 +154,7 @@ jobs:
             if [ "$SHOTS" = "true" ]; then shots+=("-PoracleShots=true"); fi
             xvfb-run -a -s "-screen 0 1280x1024x24" timeout 1800 ./gradlew --no-daemon runClient \
               -PoracleScenarios="$root/crates/mako-difftest/scenarios/1.21.11-packserver" -PoracleOut="$out" \
-              -PoraclePackServer=127.0.0.1:25599 -PoraclePackScenarios="$root/$PACK_SERVER" "${shots[@]}" 2>&1 | tee "$out/oracle.log" | tail -n 20 || true
+              -PoraclePackServer=127.0.0.1:25599 -PoraclePackScenarios="$root/$PACK_SERVER" "${shots[@]}" "${accounts[@]}" 2>&1 | tee "$out/oracle.log" | tail -n 20 || true
             cat "$out/server.log"
             grep -a "mako-oracle\]" "$out/oracle.log" | cut -c1-200
             [ -f "$out/packserver.json" ] || { echo "the server wrote no result"; exit 1; }

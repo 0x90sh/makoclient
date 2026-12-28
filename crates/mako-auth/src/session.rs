@@ -28,10 +28,40 @@ pub enum HandoffError {
     Invalid,
 }
 
-#[derive(Deserialize)]
-struct JoinError {
-    #[serde(default)]
-    error: String,
+/// The answer of the session service that keeps a player off a server.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct JoinRefusal {
+    #[serde(skip)]
+    pub status: u16,
+    pub error: String,
+    #[serde(rename = "errorMessage")]
+    pub message: Option<String>,
+}
+
+impl JoinRefusal {
+    /// An answer that is not the usual JSON leaves only its status.
+    pub fn new(status: u16, body: &[u8]) -> Self {
+        Self {
+            status,
+            ..serde_json::from_slice(body).unwrap_or_default()
+        }
+    }
+}
+
+impl From<JoinRefusal> for AuthError {
+    fn from(refusal: JoinRefusal) -> Self {
+        match (refusal.status, refusal.error.as_str()) {
+            (401 | 403, "InsufficientPrivilegesException") => Self::MultiplayerDisabled,
+            (401 | 403, "UserBannedException") => Self::Banned,
+            (401 | 403, _) => Self::InvalidSession,
+            (429, _) => Self::RateLimited,
+            (status, _) => Self::Status {
+                service: SESSION,
+                status,
+            },
+        }
+    }
 }
 
 impl GameSession {
@@ -67,31 +97,26 @@ impl GameSession {
 
 impl Auth {
     pub fn join_server(&self, session: &GameSession, server_hash: &str) -> Result<(), AuthError> {
+        match self.ask_to_join(session, server_hash)? {
+            Some(refusal) => Err(refusal.into()),
+            None => Ok(()),
+        }
+    }
+
+    /// Tells the session service which server the player joins, and gives its refusal as it came.
+    pub fn ask_to_join(
+        &self,
+        session: &GameSession,
+        server_hash: &str,
+    ) -> Result<Option<JoinRefusal>, AuthError> {
         let body = json!({
             "accessToken": session.access_token.expose(),
             "selectedProfile": session.uuid,
             "serverId": server_hash,
         });
         let reply = self.send(self.http().post(&self.endpoints().session_join).json(&body))?;
-        match reply.status.as_u16() {
-            200..=299 => Ok(()),
-            401 | 403 => {
-                let error = reply
-                    .json::<JoinError>(SESSION)
-                    .map(|e| e.error)
-                    .unwrap_or_default();
-                Err(match error.as_str() {
-                    "InsufficientPrivilegesException" => AuthError::MultiplayerDisabled,
-                    "UserBannedException" => AuthError::Banned,
-                    _ => AuthError::InvalidSession,
-                })
-            }
-            429 => Err(AuthError::RateLimited),
-            status => Err(AuthError::Status {
-                service: SESSION,
-                status,
-            }),
-        }
+        Ok((!reply.status.is_success())
+            .then(|| JoinRefusal::new(reply.status.as_u16(), &reply.body)))
     }
 }
 

@@ -318,6 +318,8 @@ pub enum NetMessage {
     Transferring(String),
     /// The other server has let the player in, with this id.
     Transferred(PlaySender, u128),
+    /// The transfer to this address failed; the connection is closed.
+    TransferFailed(String, anyhow::Error),
     Closed(String),
 }
 
@@ -372,7 +374,7 @@ pub struct Assets {
     item_definitions: Arc<mako_assets::ItemDefinitions>,
     glint_sprites: Arc<mako_render::v774::GlintSprites>,
     containers: ContainerTextures,
-    language: std::collections::HashMap<String, String>,
+    pub(crate) language: std::collections::HashMap<String, String>,
     /// The language `language` is in.
     locale: String,
     entity_textures: Vec<SheetCell>,
@@ -463,6 +465,9 @@ pub struct PerfView {
     pub entities: u32,
     pub render_distance: u8,
 }
+
+/// Starts the reason of an [`Exit::Menu`] whose screen has the title of a failed transfer.
+pub const TRANSFER_FAILED: &str = "transfer failed: ";
 
 /// Why a game hosted by the title screen wants to end.
 #[derive(Debug, PartialEq, Eq)]
@@ -2754,14 +2759,21 @@ fn follow_transfer(
     if !send(NetMessage::Transferring(format!("{host}:{port}"))) {
         return Err(gone());
     }
+    let address = format!("{host}:{port}");
     target.host = host;
     target.port = port;
     target.explicit_port = true;
     options.transferred = true;
     // The certificates may have been renewed since the first join.
     options.chat_keys = play.configured().chat_keys().cloned();
-    let mut next = v774_join::log_in(target, options)
-        .map_err(|error| failed(error.root_cause().to_string()))?;
+    let mut next = match v774_join::log_in(target, options) {
+        Ok(next) => next,
+        Err(error) => {
+            let reason = v774_join::failure_text(&error, &address, &Default::default());
+            send(NetMessage::TransferFailed(address, error));
+            return Err(failed(reason));
+        }
+    };
     next.reply_from_caller();
     let uuid = next.configured().profile.uuid;
     if !send(NetMessage::Transferred(next.sender(), uuid)) {
@@ -3896,6 +3908,13 @@ impl Game {
                     }
                     self.wait_for_server(Label::Joining);
                 }
+                Ok(NetMessage::TransferFailed(address, error)) if self.shell => {
+                    let reason = v774_join::failure_text(&error, &address, self.chat.lang());
+                    self.exit = Some(Exit::Menu(Some(format!("{TRANSFER_FAILED}{reason}"))));
+                    return;
+                }
+                // The reason comes with `Closed` as well.
+                Ok(NetMessage::TransferFailed(..)) => {}
                 Ok(NetMessage::Closed(reason)) => {
                     if self.singleplayer {
                         self.leave_world();
@@ -4120,6 +4139,7 @@ impl Game {
         }
         match event {
             PlayEvent::Joined(login) => {
+                self.outgoing.push(Outgoing::Joined);
                 self.hud.locator.clear();
                 self.world.inventory.new_player();
                 self.chat

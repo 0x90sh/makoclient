@@ -31,6 +31,18 @@ loom {
 				vmArg "-Dmako.oracle.packserver=${project.oraclePackServer}"
 				vmArg "-Dmako.oracle.packscenarios=${project.oraclePackScenarios}"
 			}
+			if (project.hasProperty("oracleAccounts")) {
+				// Online mode without an account: tools/account-fixture.py on this machine answers in place of
+				// Mojang's services, for a player that exists only there (PLAYER in tools/net-fixture-server.py).
+				vmArg "-Dminecraft.api.env=custom"
+				for (host in ["auth", "account", "profiles", "session", "services"]) {
+					vmArg "-Dminecraft.api.${host}.host=${project.oracleAccounts}"
+				}
+				programArgs "--uuid", "0f1c5e0a4b7d4c0e8a3a5d2f6b9e1c37", "--accessToken", "fixture-token"
+				if (!project.hasProperty("oracleShots")) {
+					programArgs "--username", "MakoOracle"
+				}
+			}
 			if (project.hasProperty("oracleHardcore")) {
 				// A hardcore world (hard difficulty), for the hardcore heart sprites.
 				vmArg "-Dmako.oracle.hardcore=${project.oracleHardcore}"

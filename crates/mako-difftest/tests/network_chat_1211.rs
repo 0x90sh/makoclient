@@ -5,6 +5,8 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod network_fixture;
+
 use mako_client_v774::v774_chat::ChatOrder;
 use mako_protocol::packet::Packet;
 use mako_protocol::v774::PlayEvent;
@@ -15,37 +17,14 @@ use mako_protocol::v774::hud::clientbound::{DeleteChat, PlayerChat};
 use mako_protocol::v774::hud::serverbound::{ChatAck, ChatMessage};
 use mako_protocol::v774::play::clientbound::Login;
 use mako_protocol::v774::seen_chat::SeenChat;
+use network_fixture::{packets, unhex};
 use serde_json::Value;
-
-fn unhex(text: &str) -> Vec<u8> {
-    (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-        .collect()
-}
 
 fn recorded(file: &str) -> Vec<Value> {
     let path = format!("traces/1.21.11-network/{file}.json");
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
     let recorded: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     recorded["scenarios"].as_array().unwrap().clone()
-}
-
-/// The packets in what the server sent: id and body.
-fn packets(mut frames: &[u8]) -> Vec<(i32, Vec<u8>)> {
-    let mut out = Vec::new();
-    while !frames.is_empty() {
-        let digits = 1 + frames.iter().position(|byte| byte & 0x80 == 0).unwrap();
-        let length = frames[..digits]
-            .iter()
-            .rev()
-            .fold(0, |sum, byte| sum << 7 | usize::from(byte & 0x7f));
-        let (packet, rest) = frames[digits..].split_at(length);
-        // The ids from 0x80 on take two bytes; none of them matters here.
-        out.push((i32::from(packet[0]), packet[1..].to_vec()));
-        frames = rest;
-    }
-    out
 }
 
 /// The Logins and player messages in what the server sent.
