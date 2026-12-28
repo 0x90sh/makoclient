@@ -941,6 +941,7 @@ impl ContainerTextures {
                 *id = (0..effects.len() as i32).find(|&i| effects.name(i) == Some(name));
             }
         }
+        textures.frames = Some(Frames::new(&textures));
         textures
     }
 
