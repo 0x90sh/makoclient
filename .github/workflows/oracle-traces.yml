@@ -132,6 +132,7 @@ jobs:
                 sudo python3 -I tools/fixture-dns.py 127.0.0.53 > "$out/dns.log" 2>&1 &
                 sudo rm -f /etc/resolv.conf
                 echo "nameserver 127.0.0.1" | sudo tee /etc/resolv.conf
+                also+=(--also-host 127.0.0.2 --also-host 127.0.0.3)
                 ;;
             esac
             python3 -I "$server" --scenarios "$PACK_SERVER" --zip crates/mako-difftest/fixtures/mako-test-pack.zip --out "$out/packserver.json" --port 25599 "${also[@]}" > "$out/server.log" 2>&1 &
@@ -180,7 +181,7 @@ jobs:
             [ -f "$PACKS" ] || { echo "no such file: $PACKS"; exit 1; }
             mkdir -p "tools/$ORACLE/run/resourcepacks"
             cp "$PACKS" "tools/$ORACLE/run/resourcepacks/"
-            printf 'resourcePacks:["vanilla","file/%s"]\n' "$(basename "$PACKS")" > "tools/$ORACLE/run/options.txt"
+            printf 'resourcePacks:["vanilla","file/%s"]\nmipmapLevels:0\n' "$(basename "$PACKS")" > "tools/$ORACLE/run/options.txt"
           fi
           cd "tools/$ORACLE"
           xvfb-run -a -s "-screen 0 1280x1024x24" timeout 3600 ./gradlew --no-daemon runClient \
