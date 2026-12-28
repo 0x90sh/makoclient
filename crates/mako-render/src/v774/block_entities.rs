@@ -1640,7 +1640,7 @@ mod tests {
             let (lo, hi) = bounds(&shape.quads);
             assert_eq!(lo, [0.0, 0.0, 0.0], "{part}");
             assert_eq!(hi, [16.0, 9.0, 16.0], "{part}");
-            assert_eq!(shape.quads.len(), 17, "five slab faces and two legs");
+            assert_eq!(shape.quads.len(), 18, "six slab faces and two legs");
             let legs: Vec<f32> = shape
                 .quads
                 .iter()
