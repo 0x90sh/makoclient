@@ -1,0 +1,171 @@
+{
+ "name": "h5_filtered",
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -3,
+    3,
+    -3
+   ],
+   "to": [
+    3,
+    3,
+    3
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 53,
+   "keys": ""
+  }
+ ],
+ "inventory": [],
+ "hotbar": [],
+ "cleanup": [
+  "clear @p"
+ ],
+ "events": [
+  {
+   "tick": 8,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 14,
+   "command": "item replace entity @p container.9 with stone[written_book_content={title:{raw:\"T\",filtered:\"U\"},author:\"A\",pages:[{raw:\"q\",filtered:\"z\"},{raw:{text:\"p\",bold:true},filtered:{text:\"r\",italic:true}},{raw:\"n\"}]}]"
+  },
+  {
+   "tick": 17,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 18,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 19,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 20,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 21,
+   "command": "item replace entity @p container.9 with air"
+  },
+  {
+   "tick": 23,
+   "command": "item replace entity @p container.9 with stone[can_break={nbt:{a:1}}]"
+  },
+  {
+   "tick": 26,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 27,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 28,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 29,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 30,
+   "command": "item replace entity @p container.9 with air"
+  },
+  {
+   "tick": 32,
+   "command": "item replace entity @p container.9 with stone[can_place_on=[{nbt:{b:\"x\"}},{blocks:\"minecraft:stone\",nbt:{a:1}}]]"
+  },
+  {
+   "tick": 35,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 36,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 37,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 38,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0
+   }
+  },
+  {
+   "tick": 39,
+   "command": "item replace entity @p container.9 with air"
+  },
+  {
+   "tick": 47,
+   "ui": {
+    "close": "escape"
+   }
+  }
+ ]
+}

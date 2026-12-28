@@ -239,10 +239,13 @@ impl Windows {
     }
 
     /// An anvil tells the server the name of a new item.
-    fn follow(&mut self, world: &World, items: &ItemRegistry) {
-        let packet = self
-            .screen
-            .sync(&world.inventory, &world.registries, items, &self.language);
+    fn follow(&mut self, world: &mut World, items: &ItemRegistry) {
+        let packet = self.screen.sync(
+            &mut world.inventory,
+            &world.registries,
+            items,
+            &self.language,
+        );
         self.outgoing.extend(packet.map(WindowPacket::Container));
     }
 
@@ -265,6 +268,8 @@ impl Windows {
             self.say(format!("window asked for: {name}"));
             return Ok(());
         }
+        world.inventory.creative = hands.player.creative;
+        world.inventory.xp_level = hands.player.xp_level;
         let inventory = &mut world.inventory;
         let packets = match action {
             WindowAction::Inventory if !self.open => {
@@ -292,9 +297,16 @@ impl Windows {
             }
             WindowAction::Key(key) => self.key(key, inventory, hands),
         };
+        // An anvil takes over the name of a new item as the click is played out.
+        if packets
+            .iter()
+            .any(|packet| matches!(packet, ContainerPacket::Click(_)))
+        {
+            self.follow(world, hands.items);
+        }
         for packet in packets {
             let packet = match packet {
-                ContainerPacket::Close(_) if self.open => self.close(inventory),
+                ContainerPacket::Close(_) if self.open => self.close(&mut world.inventory),
                 ContainerPacket::Click(click) => {
                     self.count(&click);
                     if swings(&click) {
@@ -470,7 +482,16 @@ impl Windows {
             };
             return self
                 .screen
-                .key(inventory, hands.items, code, None, input, mods, creative)
+                .key(
+                    inventory,
+                    hands.items,
+                    code,
+                    None,
+                    input,
+                    mods,
+                    creative,
+                    &self.language,
+                )
                 .unwrap_or_default();
         }
         let slot = self.own_slot(inventory).max(-1);
@@ -514,11 +535,14 @@ mod tests {
 
     const CHEST: i32 = 2;
     const CHEST_SLOTS: usize = 27;
+    const ANVIL: i32 = 8;
+    const FURNACE: i32 = 14;
+    const SHULKER_BOX: i32 = 20;
     /// Slots of a donkey's window above the player's, with a chest, and those of a horse.
     const DONKEY_SLOTS: usize = 17;
     const HORSE_SLOTS: usize = 2;
     const MOUNTS: [&str; 2] = ["minecraft:donkey", "minecraft:horse"];
-    const ITEMS: [(&str, i32); 7] = [
+    const ITEMS: [(&str, i32); 13] = [
         ("cobblestone", 64),
         ("dirt", 64),
         ("stone", 64),
@@ -526,7 +550,16 @@ mod tests {
         ("diamond", 64),
         ("saddle", 1),
         ("iron_horse_armor", 1),
+        ("raw_iron", 64),
+        ("bundle", 1),
+        ("shulker_box", 1),
+        ("enchanted_book", 1),
+        ("diamond_pickaxe", 1),
+        ("potion", 1),
     ];
+
+    /// What `window-stacks.route` puts into its shulker box.
+    const IN_THE_BOX: [&str; 3] = ["diamond_pickaxe", "potion", "bundle"];
 
     fn items() -> ItemRegistry {
         ItemRegistry::from_listing(
@@ -543,13 +576,14 @@ mod tests {
         }
     }
 
-    /// Plays routes without a server: it opens a chest where there is one, or the window of the mount,
-    /// and gives back what the cursor holds when a window closes.
+    /// Plays routes without a server: it opens the block that was set last, first a chest, or the window
+    /// of the mount, and gives back what the cursor holds when a window closes.
     struct Game {
         world: World,
         items: ItemRegistry,
         options: GameOptions,
         windows: Windows,
+        kind: i32,
         chest: Vec<Slot>,
         /// The entity id of what the player rides.
         mount: Option<i32>,
@@ -569,6 +603,7 @@ mod tests {
                 items: items(),
                 options: GameOptions::default(),
                 windows,
+                kind: CHEST,
                 chest: slots,
                 mount: None,
                 sent: Vec::new(),
@@ -582,7 +617,7 @@ mod tests {
         fn open_chest(&mut self) {
             self.receive(&PlayEvent::OpenScreen(OpenScreen {
                 container_id: 3,
-                kind: CHEST,
+                kind: self.kind,
                 title: Nbt::String("Chest".into()),
             }));
             self.fill();
@@ -652,6 +687,21 @@ mod tests {
                     let free = (36..45).find(|&slot| slots[slot].is_empty()).unwrap();
                     slots[free] = stack(name, count.parse().unwrap());
                 }
+                ["/setblock", _, _, _, block, ..] => {
+                    let (kind, slots) = match block.split(['[', '{']).next() {
+                        Some("anvil") => (ANVIL, vec![Slot::empty(); 3]),
+                        Some("furnace") => (FURNACE, vec![Slot::empty(); 3]),
+                        Some("shulker_box") => {
+                            let mut slots = vec![Slot::empty(); CHEST_SLOTS];
+                            for (slot, name) in slots.iter_mut().zip(IN_THE_BOX) {
+                                *slot = stack(name, 1);
+                            }
+                            (SHULKER_BOX, slots)
+                        }
+                        _ => return,
+                    };
+                    (self.kind, self.chest) = (kind, slots);
+                }
                 _ => {}
             }
         }
@@ -687,8 +737,8 @@ mod tests {
                     self.windows.act(*action, &mut self.world, &hands)?;
                     let sent: Vec<_> = self.windows.outgoing().collect();
                     if let Some(open) = &self.world.inventory.open_container {
-                        let own = self.chest.len();
-                        self.chest.clone_from_slice(&open.slots[..own]);
+                        let slots = self.chest.len();
+                        self.chest.clone_from_slice(&open.slots[..slots]);
                     }
                     if sent.iter().any(is_close) {
                         self.world.inventory.cursor = Slot::empty();
@@ -820,7 +870,36 @@ mod tests {
 
     /// The route's own `expect-log` lines, so a change to it that clicks less is seen here and not
     /// first on the server.
-    fn clicks_what_it_expects(mut game: Game, route: &str) {
+    #[test]
+    fn the_route_for_the_anticheat_clicks_what_it_expects() {
+        plays_as_expected(
+            include_str!("../../../../tools/anticheat-1211/scenarios/window-clicks.route"),
+            &[
+                (0, "cobblestone", 64),
+                (1, "cobblestone", 20),
+                (4, "dirt", 33),
+            ],
+        );
+    }
+
+    #[test]
+    fn the_route_with_component_stacks_clicks_what_it_expects() {
+        plays_as_expected(
+            include_str!("../../../../tools/anticheat-1211/scenarios/window-stacks.route"),
+            &[],
+        );
+    }
+
+    #[test]
+    fn the_route_on_mounts_clicks_what_it_expects() {
+        plays_as_expected(
+            include_str!("../../../../tools/anticheat-1211/scenarios/window-mount.route"),
+            &[],
+        );
+    }
+
+    fn plays_as_expected(route: &str, chest: &[(usize, &str, i32)]) {
+        let mut game = Game::new(chest);
         game.play(route).unwrap();
         game.windows.report();
         let said = game.windows.said.join("\n");
@@ -833,22 +912,5 @@ mod tests {
             assert!(said.contains(line), "no {line:?} in\n{said}");
         }
         assert!(!game.windows.is_open());
-    }
-
-    #[test]
-    fn the_route_for_the_anticheat_clicks_what_it_expects() {
-        let game = Game::new(&[
-            (0, "cobblestone", 64),
-            (1, "cobblestone", 20),
-            (4, "dirt", 33),
-        ]);
-        let route = include_str!("../../../../tools/anticheat-1211/scenarios/window-clicks.route");
-        clicks_what_it_expects(game, route);
-    }
-
-    #[test]
-    fn the_route_on_mounts_clicks_what_it_expects() {
-        let route = include_str!("../../../../tools/anticheat-1211/scenarios/window-mount.route");
-        clicks_what_it_expects(Game::new(&[]), route);
     }
 }

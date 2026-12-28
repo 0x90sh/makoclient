@@ -2,11 +2,12 @@
 //! 128x128 texture cells. Vertex colors carry directional shading, brightness
 //! and the hurt tint, so the shader stays a plain textured-quad pass.
 
+use std::borrow::Cow;
 use std::sync::{Arc, OnceLock};
 pub(crate) mod glow;
 
 use bytemuck::{Pod, Zeroable};
-use glam::{IVec3, Mat3, Mat4, Vec3};
+use glam::{IVec3, Mat4, Vec3};
 use mako_assets::{HELD_ATLAS, HeldTexture};
 use wgpu::util::DeviceExt;
 
@@ -251,12 +252,6 @@ fn texture_of(quad: &MobQuad, textures: &[HeldTexture]) -> Option<usize> {
     })
 }
 
-#[derive(Debug, Clone, Copy)]
-struct Placing {
-    matrix: Mat4,
-    turn: Mat3,
-}
-
 /// Where a finer copy of the texture of a cell lies on the sheet: its first texel, and how many of its
 /// texels are as wide and as high as one of the cell's.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -292,19 +287,35 @@ pub struct EntityMeshV774 {
     sprites: Arc<GlintSprites>,
     origin: IVec3,
     light_tint: Option<[f32; 3]>,
+    /// Turns and moves the quads pushed next.
+    pose: Option<Mat4>,
     lighting: Option<Lighting>,
     nether: bool,
     shadows_hidden: bool,
     glow: glow::GlowMesh,
     gui_lamps: bool,
     fine: FineCells,
-    /// Where what is pushed goes, for a mob in a window; its light turns with it.
-    placing: Option<Placing>,
-    /// Scratch for the quads of [`Self::placing`].
-    placed: Vec<MobQuad>,
 }
 
 impl EntityMeshV774 {
+    /// Puts what is pushed next into another place: the mob in a spawner. Shadows and starfields
+    /// stay where they are.
+    pub fn set_pose(&mut self, pose: Option<Mat4>) {
+        self.pose = pose;
+    }
+
+    fn posed<'a>(&self, quads: &'a [MobQuad]) -> Cow<'a, [MobQuad]> {
+        let Some(pose) = self.pose else {
+            return Cow::Borrowed(quads);
+        };
+        let turned = |quad: &MobQuad| MobQuad {
+            corners: quad.corners.map(|corner| pose.transform_point3(corner)),
+            normal: pose.transform_vector3(quad.normal).normalize_or_zero(),
+            ..*quad
+        };
+        Cow::Owned(quads.iter().map(turned).collect())
+    }
+
     /// The cells whose texture there is in a finer size, with the copy that lies on the sheet: whatever is
     /// pushed from such a cell shows its copy instead.
     pub fn set_fine_cells(&mut self, cells: impl Iterator<Item = (u16, Option<FineCopy>)>) {
@@ -345,22 +356,18 @@ impl EntityMeshV774 {
         self.gui_lamps = on;
     }
 
-    /// Draws a mob of the world into a window, until [`Self::leave_window`]: what is pushed is moved
-    /// by `matrix`, which turns, mirrors and scales alike in all directions, and lit by the lamps of
-    /// the screens.
-    pub fn place_in_window(&mut self, matrix: Mat4) {
+    /// Draws a mob of the world into a window, until [`Self::leave_window`]: what is pushed goes
+    /// through `pose` and is lit by the lamps of the screens.
+    pub fn place_in_window(&mut self, pose: Mat4) {
         self.gui_lamps = true;
-        self.placing = Some(Placing {
-            matrix,
-            turn: Mat3::from_mat4(matrix),
-        });
+        self.set_pose(Some(pose));
     }
 
     /// Ends [`Self::place_in_window`]. A window has no see-through bodies, so what the mob wears and
     /// holds simply comes after its body, in the one list that is drawn there.
     pub fn leave_window(&mut self) {
         self.gui_lamps = false;
-        self.placing = None;
+        self.set_pose(None);
         self.opaque.append(&self.worn, Vec3::ZERO);
         self.worn.clear();
     }
@@ -369,28 +376,6 @@ impl EntityMeshV774 {
     /// the mob stands).
     pub fn crop_window(&mut self, frame: [f32; 4]) {
         self.opaque.crop(frame);
-    }
-
-    /// Runs `push` with `quads` moved to their place, when there is one; else says so with false.
-    fn moved(&mut self, quads: &[MobQuad], push: impl FnOnce(&mut Self, &[MobQuad])) -> bool {
-        let Some(placing) = self.placing.take() else {
-            return false;
-        };
-        let mut placed = std::mem::take(&mut self.placed);
-        placed.clear();
-        placed.extend(quads.iter().map(|quad| {
-            MobQuad {
-                corners: quad
-                    .corners
-                    .map(|corner| placing.matrix.transform_point3(corner)),
-                normal: (placing.turn * quad.normal).normalize_or_zero(),
-                ..*quad
-            }
-        }));
-        push(self, &placed);
-        self.placed = placed;
-        self.placing = Some(placing);
-        true
     }
 
     fn shade(&self, normal: Vec3) -> f32 {
@@ -517,7 +502,7 @@ impl EntityMeshV774 {
                 .count();
             let texture = texture.map_or(&whole, |index| &textures[index]);
             let place = sprites.place(&texture.name).unwrap_or_default();
-            self.push_glint(&quads[from..from + run], slot, 0, &|uv| {
+            self.push_glint(&quads[from..from + run], slot, 0, |uv| {
                 let point =
                     [0, 1].map(|i| (uv[i] * HELD_ATLAS as f32 - texture.at[i]) / texture.span);
                 clock.item_uv(&place, point)
@@ -529,7 +514,7 @@ impl EntityMeshV774 {
     /// Lays the armour glint over armour `quads`.
     pub fn push_armour_glint(&mut self, quads: &[MobQuad], slot: u16) {
         let clock = self.glint.clock;
-        self.push_glint(quads, slot, GLINT_TEX_SIZE, &|uv| {
+        self.push_glint(quads, slot, GLINT_TEX_SIZE, |uv| {
             clock.uv(uv.map(|c| c * ARMOUR_GLINT_SCALE))
         });
     }
@@ -537,7 +522,7 @@ impl EntityMeshV774 {
     /// Lays the entity glint (a thrown trident's) over `quads`.
     pub fn push_entity_glint(&mut self, quads: &[MobQuad], slot: u16) {
         let clock = self.glint.clock;
-        self.push_glint(quads, slot, 0, &|uv| {
+        self.push_glint(quads, slot, 0, |uv| {
             clock.uv(uv.map(|c| c * ENTITY_GLINT_SCALE))
         });
     }
@@ -548,11 +533,10 @@ impl EntityMeshV774 {
         quads: &[MobQuad],
         slot: u16,
         left: u32,
-        uv: &dyn Fn([f32; 2]) -> [f32; 2],
+        uv: impl Fn([f32; 2]) -> [f32; 2],
     ) {
-        if self.glint.strength <= 0.0
-            || self.moved(quads, |mesh, quads| mesh.push_glint(quads, slot, left, uv))
-        {
+        let quads = &*self.posed(quads);
+        if self.glint.strength <= 0.0 {
             return;
         }
         let [ox, oy] = cell_origin(slot);
@@ -586,6 +570,7 @@ impl EntityMeshV774 {
         tex_size: [u32; 2],
         shift: [f32; 2],
     ) {
+        let quads = &*self.posed(quads);
         let Cell { origin, size } = self.cell(slot, tex_size);
         let origin_and_size = [
             origin[0] / SHEET_SIZE as f32,
@@ -690,13 +675,7 @@ impl EntityMeshV774 {
         tint: [f32; 3],
         alpha: f32,
     ) {
-        if self.moved(quads, |mesh, quads| {
-            mesh.push_alpha(
-                quads, overlay, slot, tex_size, brightness, hurt, tint, alpha,
-            );
-        }) {
-            return;
-        }
+        let quads = &*self.posed(quads);
         let light = self.light_tint.unwrap_or([1.0; 3]);
         let tint = [tint[0] * light[0], tint[1] * light[1], tint[2] * light[2]];
         let hurt = if hurt {
@@ -782,11 +761,7 @@ impl EntityMeshV774 {
         tex_size: [u32; 2],
         brightness: f32,
     ) {
-        if self.moved(quads, |mesh, quads| {
-            mesh.push_see_through(quads, slot, tex_size, brightness);
-        }) {
-            return;
-        }
+        let quads = &*self.posed(quads);
         let light = self.light_tint.unwrap_or([1.0; 3]);
         let cell = self.cell(slot, tex_size);
         for quad in quads {
@@ -804,11 +779,7 @@ impl EntityMeshV774 {
     /// Quads blended in the given order over what is behind them, seen from both sides. One that is
     /// behind an earlier one does not show there (the passing elder guardian).
     pub fn push_layers(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], alpha: f32) {
-        if self.moved(quads, |mesh, quads| {
-            mesh.push_layers(quads, slot, tex_size, alpha);
-        }) {
-            return;
-        }
+        let quads = &*self.posed(quads);
         let cell = self.cell(slot, tex_size);
         for quad in quads {
             let shade = self.shade(quad.normal);
@@ -829,6 +800,7 @@ impl EntityMeshV774 {
         light: [f32; 3],
         white: bool,
     ) {
+        let quads = &*self.posed(quads);
         let mark = if white {
             let [r, g, b, _] = hurt_mark(1.0, light);
             [r, g, b, WHITE_MARK]
@@ -863,6 +835,7 @@ impl EntityMeshV774 {
     /// Quads drawn in one colour without face shading (a beacon beam); an
     /// alpha under one is blended over what is behind them, back faces left out.
     pub fn push_flat(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], color: [f32; 4]) {
+        let quads = &*self.posed(quads);
         let cell = self.cell(slot, tex_size);
         let vertices = if color[3] < 1.0 {
             &mut self.translucent_vertices
@@ -913,11 +886,7 @@ impl EntityMeshV774 {
     /// base geometry, which the pass's less-or-equal depth test lets through; the texture is
     /// transparent but for the eyes.
     pub fn push_emissive(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2]) {
-        if self.moved(quads, |mesh, quads| {
-            mesh.push_emissive(quads, slot, tex_size);
-        }) {
-            return;
-        }
+        let quads = &*self.posed(quads);
         let cell = self.cell(slot, tex_size);
         let base = |quad: &MobQuad| !quad.overlay && !quad.translucent;
         let mut quads = quads;
@@ -941,11 +910,8 @@ impl EntityMeshV774 {
     /// A glowing layer drawn at `alpha` (the warden's pulsing spots and heart): the model's base
     /// quads again with `slot`, blended over what is behind them, at full brightness.
     pub fn push_glow(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], alpha: f32) {
-        if alpha <= 0.0
-            || self.moved(quads, |mesh, quads| {
-                mesh.push_glow(quads, slot, tex_size, alpha);
-            })
-        {
+        let quads = &*self.posed(quads);
+        if alpha <= 0.0 {
             return;
         }
         let cell = self.cell(slot, tex_size);

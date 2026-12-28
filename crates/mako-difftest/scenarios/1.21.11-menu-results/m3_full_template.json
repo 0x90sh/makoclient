@@ -1,0 +1,317 @@
+{
+ "name": "m3_full_template",
+ "wire": true,
+ "all_packets": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 30.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    2
+   ],
+   "to": [
+    0,
+    4,
+    2
+   ],
+   "state": "minecraft:smithing_table"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 85,
+   "keys": ""
+  }
+ ],
+ "inventory": [],
+ "hotbar": [],
+ "cleanup": [
+  "xp set @p 0 levels",
+  "clear @p",
+  "kill @e[type=item]"
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "command": "xp set @p 1000 levels"
+  },
+  {
+   "tick": 14,
+   "command": "clear @p"
+  },
+  {
+   "tick": 14,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 14,
+   "command": "item replace entity @p container.9 with minecraft:netherite_upgrade_smithing_template 64"
+  },
+  {
+   "tick": 14,
+   "command": "item replace entity @p container.10 with minecraft:netherite_upgrade_smithing_template 9"
+  },
+  {
+   "tick": 14,
+   "command": "item replace entity @p container.11 with minecraft:diamond_sword 1"
+  },
+  {
+   "tick": 14,
+   "command": "item replace entity @p container.12 with minecraft:netherite_ingot 64"
+  },
+  {
+   "tick": 14,
+   "command": "item replace entity @p container.13 with minecraft:netherite_ingot 9"
+  },
+  {
+   "tick": 19,
+   "ui": {
+    "mouse": "press",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 20,
+   "ui": {
+    "mouse": "release",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 24,
+   "ui": {
+    "mouse": "press",
+    "slot": 6,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 25,
+   "ui": {
+    "mouse": "release",
+    "slot": 6,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 29,
+   "ui": {
+    "mouse": "press",
+    "slot": 7,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 30,
+   "ui": {
+    "mouse": "release",
+    "slot": 7,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 38,
+   "ui": {
+    "mouse": "press",
+    "slot": 5,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 39,
+   "ui": {
+    "mouse": "release",
+    "slot": 5,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 43,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 44,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 48,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 1,
+    "shift": false
+   }
+  },
+  {
+   "tick": 49,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 1,
+    "shift": false
+   }
+  },
+  {
+   "tick": 53,
+   "ui": {
+    "mouse": "press",
+    "slot": 5,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 54,
+   "ui": {
+    "mouse": "release",
+    "slot": 5,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 58,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 59,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 63,
+   "ui": {
+    "mouse": "press",
+    "slot": 9,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 64,
+   "ui": {
+    "mouse": "release",
+    "slot": 9,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 68,
+   "ui": {
+    "mouse": "press",
+    "slot": 8,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 69,
+   "ui": {
+    "mouse": "release",
+    "slot": 8,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 73,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 74,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 78,
+   "ui": {
+    "mouse": "press",
+    "slot": 8,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 79,
+   "ui": {
+    "mouse": "release",
+    "slot": 8,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 89,
+   "ui": {
+    "close": "escape"
+   }
+  }
+ ]
+}

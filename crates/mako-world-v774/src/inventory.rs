@@ -4,9 +4,10 @@ use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetData, ContainerSetSlot, Cooldown, SetCursorItem,
     SetPlayerInventory,
 };
-use mako_protocol::v774::slot::{DataComponent, MAX_CONTAINER_SLOTS, Slot};
+use mako_protocol::v774::slot::{DataComponent, HolderSet, MAX_CONTAINER_SLOTS, Slot};
 use rustc_hash::FxHashMap;
 
+use crate::menu_results::AnvilName;
 use crate::menus::MenuKind;
 use crate::registry::{ItemRegistry, RegistryLookups};
 
@@ -178,14 +179,25 @@ pub struct InventoryState {
     /// What the player's own menu holds on its cursor while a window of the server is open. It is
     /// there again after that window (`1.21.11-close-held/24_opened_over_held`).
     own_cursor: Slot,
-    /// The integrated server's. The client's selected slot is its player's, and this stays 0 there.
+    /// The integrated server's. The client's selected slot is its player's; this one is only right
+    /// there while a menu is clicked.
     pub held_slot: u8,
     pub open_container: Option<OpenContainer>,
     pub cooldowns: FxHashMap<String, i32>,
-    /// Item ids the furnace smelts (the server's `furnace_input` property set), sorted.
-    pub furnace_inputs: Vec<i32>,
+    /// Item ids the furnace, blast furnace and smoker smelt (the server's `furnace_input`,
+    /// `blast_furnace_input` and `smoker_input` property sets), sorted.
+    pub cooking_inputs: [Vec<i32>; 3],
+    /// Item ids the stonecutter cuts, sorted.
+    pub stonecutter_inputs: Vec<i32>,
     /// The number of the Curse of Binding, which keeps armour on.
     pub binding_curse: Option<i32>,
+    /// What the player pays an anvil with.
+    pub creative: bool,
+    pub xp_level: i32,
+    /// What stands in the name field of the open anvil.
+    pub anvil_name: AnvilName,
+    /// The server changed what the open menu makes its result of, and did not send the result yet.
+    pub result_open: bool,
     /// The trades of the open villager or trader screen and the one selected.
     pub trades: Vec<mako_protocol::v774::slot::clientbound::TradeOffer>,
     pub selected_trade: Option<usize>,
@@ -207,8 +219,13 @@ impl Default for InventoryState {
             held_slot: 0,
             open_container: None,
             cooldowns: FxHashMap::default(),
-            furnace_inputs: Vec::new(),
+            cooking_inputs: Default::default(),
+            stonecutter_inputs: Vec::new(),
             binding_curse: None,
+            creative: false,
+            xp_level: 0,
+            anvil_name: AnvilName::Keep,
+            result_open: false,
             trades: Vec::new(),
             selected_trade: None,
             bundle_selected: None,
@@ -252,19 +269,44 @@ impl InventoryState {
 
     /// Keeps the item sets the menus' shift-click rules use from a recipe update.
     pub fn set_property_sets(&mut self, sets: &[mako_protocol::v774::containers::PropertySet]) {
-        if let Some(set) = sets
-            .iter()
-            .find(|set| set.name == "minecraft:furnace_input")
-        {
-            self.furnace_inputs = set.items.clone();
-            self.furnace_inputs.sort_unstable();
+        const NAMES: [&str; 3] = [
+            "minecraft:furnace_input",
+            "minecraft:blast_furnace_input",
+            "minecraft:smoker_input",
+        ];
+        for (inputs, name) in self.cooking_inputs.iter_mut().zip(NAMES) {
+            if let Some(set) = sets.iter().find(|set| set.name == name) {
+                inputs.clone_from(&set.items);
+                inputs.sort_unstable();
+            }
         }
+    }
+
+    /// Keeps what the stonecutter cuts from a recipe update.
+    pub fn set_stonecutter_inputs(
+        &mut self,
+        recipes: &[mako_protocol::v774::containers::StonecutterRecipe],
+        lookups: &RegistryLookups,
+    ) {
+        self.stonecutter_inputs.clear();
+        for recipe in recipes {
+            match &recipe.input {
+                HolderSet::Ids(ids) => self.stonecutter_inputs.extend_from_slice(ids),
+                HolderSet::Tag(tag) => self
+                    .stonecutter_inputs
+                    .extend(lookups.item_tag(tag).unwrap_or(&[])),
+            }
+        }
+        self.stonecutter_inputs.sort_unstable();
+        self.stonecutter_inputs.dedup();
     }
 
     /// A new window starts with nothing on the cursor; the own menu keeps what it held.
     fn begin_window(&mut self) {
         self.trades.clear();
         self.selected_trade = None;
+        self.anvil_name = AnvilName::Keep;
+        self.result_open = false;
         let held = std::mem::take(&mut self.cursor);
         if self.open_container.is_none() {
             self.own_cursor = held;
@@ -331,10 +373,17 @@ impl InventoryState {
         let Some(open) = &mut self.open_container else {
             return;
         };
-        if MenuKind::from_id(open.kind).is_some_and(|kind| kind.cuts_stacks(index))
-            && let Some(stack) = open.slots.get_mut(index)
-        {
-            stack.count = stack.count.min(stack_limit(items, stack));
+        let Some(kind) = MenuKind::from_id(open.kind).filter(|kind| kind.cuts_stacks(index)) else {
+            return;
+        };
+        if let Some(stack) = open.slots.get_mut(index) {
+            // The beacon shows one of what pays for it (`1.21.11-menu-clicks`, `08_beacon`).
+            let most = if kind == MenuKind::Beacon {
+                1
+            } else {
+                stack_limit(items, stack)
+            };
+            stack.count = stack.count.min(most);
         }
     }
 
@@ -364,6 +413,8 @@ impl InventoryState {
             for index in 0..p.items.len() {
                 self.cut(index, items);
             }
+            self.result_open = false;
+            self.empty_map_result();
             if let Some(storage) = self.open_storage() {
                 for index in storage {
                     self.mirror_player_slot(index);
@@ -416,9 +467,30 @@ impl InventoryState {
             open.slots[idx] = p.item.clone();
             self.cut(idx, items);
             self.mirror_player_slot(idx);
+            let kind = self.open_kind();
+            if kind.and_then(MenuKind::result_slot) == Some(idx) {
+                self.result_open = false;
+            } else if kind.is_some_and(|kind| idx < kind.container_slots()) {
+                self.result_open = true;
+            }
+            self.empty_map_result();
             return true;
         }
         false
+    }
+
+    /// The cartography table shows nothing without a map and something to do with it, whatever the
+    /// server sent.
+    fn empty_map_result(&mut self) {
+        if self.open_kind() != Some(MenuKind::CartographyTable) {
+            return;
+        }
+        if let Some(open) = &mut self.open_container
+            && open.slots.iter().take(2).any(Slot::is_empty)
+            && let Some(result) = open.slots.get_mut(2)
+        {
+            *result = Slot::empty();
+        }
     }
 
     /// The menu slots of the open container that show the player's storage.
