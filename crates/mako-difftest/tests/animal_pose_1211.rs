@@ -8,7 +8,9 @@ use std::fs;
 use std::path::Path;
 
 use glam::{DMat4, DVec3, EulerRot, Mat4, Quat, Vec3};
-use mako_render::v774::{GuardianPose, Look, MAX_PARTS, MobPose, mob_model, passive_model};
+use mako_render::v774::{
+    GuardianPose, Look, MAX_PARTS, MobPose, mob_model, passive_model, phantom_beat,
+};
 use serde_json::Value;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -113,6 +115,10 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                 swim_in_water: flag("isInWater"),
                 holding: [flag("isHoldingItem"); 2],
                 nose_rate: (number_of("entityId") % 10.0) * 0.01,
+                beat: phantom_beat(
+                    i32::try_from(frame["id"].as_i64().ok_or("id")?)?,
+                    number(&state["ageInTicks"])?,
+                ),
                 ..MobPose::default()
             };
             let look = Look {
@@ -318,6 +324,14 @@ fn grown_animals_stand_and_walk_like_the_real_ones() -> Result {
 #[test]
 fn horses_rear_and_graze_like_the_real_ones() -> Result {
     check_kinds("1.21.11-model-horses/rearing.json", |_| true)
+}
+
+/// Recorded in oracle run 52117287179, the phantom turning and tilting with its look.
+#[test]
+fn a_phantom_beats_its_wings_and_tilts_like_the_real_one() -> Result {
+    check_kinds("1.21.11-model-mobs/a3_big.json", |kind| {
+        kind == "minecraft:phantom"
+    })
 }
 
 #[test]
