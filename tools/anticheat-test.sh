@@ -91,6 +91,18 @@ fi
 
 target_pid=""
 second_pid=""
+round=0
+grim_debug() {
+  local player="$1" marker="$2"
+  (
+    for _ in $(seq 1 1200); do
+      tail -n +"$((marker + 1))" "$log" | grep -aqF "]: $player[/" && break
+      sleep 0.05
+    done
+    sleep 0.3
+    echo "grim consoledebug $player" >> "$dir/console.in"
+  ) >/dev/null 2>&1 &
+}
 cleanup() {
   if [[ -n "$target_pid" ]]; then kill "$target_pid" 2>/dev/null || true; fi
   if [[ -n "$second_pid" ]]; then kill "$second_pid" 2>/dev/null || true; fi
@@ -205,6 +217,8 @@ for scenario in "${scenarios[@]}"; do
     [[ -n "$second_key" ]] && second_route="$routes/targets/$second_key.route"
   fi
   marker="$(wc -l < "$log")"
+  round=$((round + 1))
+  [[ -n "$target_route" ]] && grim_debug "$target_name" "$marker"
   if [[ -n "$target_route" ]]; then
     "$exe" --connect "localhost:$port" "${client_version[@]}" --name "$target_name" --headless --bot-route "$target_route" --seconds 120 > "$runs/$scenario.target.log" 2>&1 &
     target_pid=$!
@@ -234,6 +248,8 @@ for scenario in "${scenarios[@]}"; do
     second_pid=""
   fi
   sleep 3
+  tail -n +"$((marker + 1))" "$log" > "$runs/$scenario.$round.grim.log"
+  [[ -f "$runs/$scenario.target.log" ]] && cp "$runs/$scenario.target.log" "$runs/$scenario.$round.target.log"
 
   bot="$(report_of "$marker" "$name" "$runs/$scenario.report.txt")"
   tgt="0|"
