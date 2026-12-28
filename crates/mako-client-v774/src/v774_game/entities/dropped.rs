@@ -2453,7 +2453,8 @@ mod tests {
             let viewer = Some(Onlooker { eye, view });
             let item = baked.item.as_ref().unwrap();
             let sides = Sides::Front;
-            push_quads(&baked, item, Mat4::IDENTITY, sides, viewer, &mut quads);
+            let placed = (Mat4::IDENTITY, By::Itself);
+            push_quads(&baked, item, placed, sides, viewer, &mut quads);
             let seen: Vec<_> = quads.iter().map(|quad| quad.normal).collect();
             assert_eq!(seen, [lit], "{eye}");
         }
