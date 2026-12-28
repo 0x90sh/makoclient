@@ -32,6 +32,7 @@ mod passive_more;
 mod prebake;
 pub mod primed;
 pub mod projectiles;
+pub mod riptide;
 pub(crate) mod see_through;
 pub mod shot_objects;
 pub mod sky_light;

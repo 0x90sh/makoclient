@@ -10,7 +10,7 @@ use glam::{DVec3, Mat4, Vec3};
 use mako_physics_v774::{Aabb, CollisionWorld, Shot, ShotKind};
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_render::v774::shot_objects::{self as models, WIND_CELL_SIZE};
-use mako_render::v774::{CELL_SIZE, EntityMeshV774, MobQuad, SOLID_ALPHA, fishing};
+use mako_render::v774::{CELL_SIZE, EntityMeshV774, MobQuad, SOLID_ALPHA, fishing, riptide};
 use mako_render::{Camera, Frustum};
 use mako_world_v774::sizes::{entity_size, eye_fraction};
 use mako_world_v774::{Entity, TICK_SECONDS, World};
@@ -59,6 +59,7 @@ const SPIT: Place = place(0, [64, 96], models::SMALL_TEX_SIZE);
 const FANGS: Place = place(1, [0, 0], models::SMALL_TEX_SIZE);
 const DRAGON_FIREBALL: Place = place(1, [64, 0], models::DRAGON_FIREBALL_TEX_SIZE);
 const BOBBER: Place = place(1, [80, 0], fishing::BOBBER_TEX_SIZE);
+const SWIRL: Place = place(1, [0, 32], riptide::TEX_SIZE);
 pub const CELLS: u16 = 2;
 
 const fn place(cell: u16, at: [u32; 2], size: [u32; 2]) -> Place {
@@ -99,6 +100,7 @@ pub fn shot_object_cells(
         (models::FANGS_TEXTURE, FANGS),
         (models::DRAGON_FIREBALL_TEXTURE, DRAGON_FIREBALL),
         (fishing::BOBBER_TEXTURE, BOBBER),
+        (riptide::TEXTURE, SWIRL),
     ] {
         put(path, place, place.size);
     }
@@ -228,6 +230,10 @@ fn push(
 
 pub fn push_bobber(quads: &mut [MobQuad], brightness: f32, mesh: &mut EntityMeshV774) {
     push(quads, BOBBER, brightness, 1.0, mesh);
+}
+
+pub fn push_swirl(quads: &mut [MobQuad], brightness: f32, mesh: &mut EntityMeshV774) {
+    push(quads, SWIRL, brightness, 1.0, mesh);
 }
 
 /// A fishing line is plain black in any light.
@@ -520,6 +526,7 @@ mod tests {
             FANGS,
             DRAGON_FIREBALL,
             BOBBER,
+            SWIRL,
         ];
         assert!(places.into_iter().all(texels));
         let area: u32 = places.iter().map(|p| p.size[0] * p.size[1]).sum();

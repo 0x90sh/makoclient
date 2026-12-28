@@ -2105,7 +2105,7 @@ impl MobModel {
 
     /// The matrix the parts hang from in a model of this scale, and a baby's own matrices for its
     /// head and its body.
-    fn root(&self, pose: &MobPose, scale: f32) -> (Mat4, Option<(Mat4, Mat4)>) {
+    pub(super) fn root(&self, pose: &MobPose, scale: f32) -> (Mat4, Option<(Mat4, Mat4)>) {
         let whole_baby = if pose.baby && self.baby == Baby::Whole {
             0.5
         } else {
