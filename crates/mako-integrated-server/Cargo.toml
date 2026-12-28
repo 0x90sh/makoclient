@@ -16,6 +16,7 @@ mako-protocol.workspace = true
 mako-world.workspace = true
 mako-world-v774.workspace = true
 rkyv = { version = "0.8", features = ["bytecheck"] }
+rustc-hash.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

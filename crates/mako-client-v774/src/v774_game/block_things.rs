@@ -9,7 +9,7 @@ use mako_assets::{Image, decode_png};
 use mako_client_survival::table_books::{TableBooks, nearest_reader};
 use mako_protocol::v774::nbt::Nbt;
 use mako_render::book_model::{BookPose, book_quads, table_book_base};
-use mako_render::v774::block_entities::{DYE_CLOTH, DYE_NAMES, ShapeQuad};
+use mako_render::v774::block_entities::{DYE_CLOTH, DYE_NAMES, ShapeQuad, banner_of};
 use mako_render::v774::block_things::{
     BELL_PIVOT, POT_FACING, POT_OPPOSITE, bell_quads, conduit_shell_quads, pot_base_quads,
     pot_wall_quad,
@@ -19,10 +19,10 @@ use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState, World};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::conduits::{Conduits, View};
-use super::lids;
+use super::near::{Kind, NearBlocks};
+use super::sheet::Area;
 use crate::v774_player::LocalPlayer;
 
-const RANGE: f64 = 64.0;
 /// The jar's pottery patterns, in the order of their tiles in the pot cell (tile 0 is the plain
 /// side).
 const PATTERNS: [&str; 23] = [
@@ -81,8 +81,6 @@ const BEAM_CELL: u16 = 4;
 const GATEWAY_BEAM_CELL: u16 = 5;
 const STATUE_CELL: u16 = 6;
 pub const CELLS: u16 = 7;
-/// Beacons within this many blocks send up their beam.
-const BEAM_RANGE: f64 = 192.0;
 /// The beam texture is 16 by 16 and stacked this many times down two sheet cells.
 const BEAM_STACK: u32 = 16;
 /// The corners of the turning core from its middle, and half the side of the still shell
@@ -120,12 +118,12 @@ const PYRAMID: [&str; 5] = [
 ];
 
 pub fn start() -> u16 {
-    lids::lid_end()
+    Area::BlockThings.start()
 }
 
 /// Where the players are whose nearness opens an enchanting table's book (a spectator does
 /// not).
-pub fn book_readers(world: &World, local: &LocalPlayer) -> Vec<[f32; 3]> {
+fn book_readers(world: &World, local: &LocalPlayer) -> Vec<[f32; 3]> {
     const SPECTATOR: i8 = 3;
     let own = (local.game_mode() != SPECTATOR).then(|| local.position().map(|v| v as f32));
     let others = world
@@ -136,23 +134,31 @@ pub fn book_readers(world: &World, local: &LocalPlayer) -> Vec<[f32; 3]> {
     own.into_iter().chain(others).collect()
 }
 
-/// The blocks a real client makes a block entity for without being told, which this module or
-/// its beam needs to find.
+/// Whether this module draws the block from up close (beacons and gateways show from afar).
+pub fn is_drawn(short_name: &str) -> bool {
+    statue_age(short_name).is_some()
+        || matches!(
+            short_name,
+            "decorated_pot" | "bell" | "enchanting_table" | "lectern" | "conduit" | "end_portal"
+        )
+}
+
+/// The blocks a real client makes a block entity for without being told, which this module, its
+/// beam, the heads or the banners need to find.
 pub fn tracked_states(registry: &BlockRegistry) -> FxHashSet<BlockState> {
     (0..registry.state_count() as BlockState)
         .filter(|&state| {
             registry.short_name(state).is_some_and(|name| {
-                statue_age(name).is_some()
+                is_drawn(name)
+                    || banner_of(name).is_some()
                     || matches!(
                         name,
-                        "decorated_pot"
-                            | "bell"
-                            | "enchanting_table"
-                            | "lectern"
-                            | "conduit"
-                            | "beacon"
-                            | "end_portal"
+                        "beacon"
                             | "end_gateway"
+                            | "player_head"
+                            | "player_wall_head"
+                            | "dragon_head"
+                            | "dragon_wall_head"
                     )
             })
         })
@@ -209,6 +215,9 @@ impl Gateway {
     }
 }
 
+/// The faces of what is drawn at a block, from the block's corner.
+type BlockFaces = ([i32; 3], Vec<[[f32; 3]; 4]>);
+
 #[derive(Default)]
 pub struct BlockThings {
     books: TableBooks,
@@ -219,6 +228,7 @@ pub struct BlockThings {
     tables: Vec<[i32; 3]>,
     quads: Vec<MobQuad>,
     conduits: Conduits,
+    book_faces: Vec<BlockFaces>,
 }
 
 impl BlockThings {
@@ -260,15 +270,15 @@ impl BlockThings {
         });
     }
 
-    /// Adds everything near `eye` to `mesh`. `readers` are the players a table's book turns to,
-    /// `partial` the part of the current tick that has passed.
+    /// Adds everything of `near` to `mesh`; `partial` is the part of the current tick that has
+    /// passed.
     #[allow(clippy::too_many_arguments)]
     pub fn fill(
         &mut self,
         world: &World,
         registry: &BlockRegistry,
-        eye: [f64; 3],
-        readers: &[[f32; 3]],
+        near: &NearBlocks,
+        local: &LocalPlayer,
         view: &View,
         now: Instant,
         mesh: &mut EntityMeshV774,
@@ -277,34 +287,12 @@ impl BlockThings {
         let origin = mesh.origin();
         let partial = view.partial;
         self.tables.clear();
-        for (pos, entry) in world.block_entities_near(eye[0], eye[2], RANGE) {
-            let Some(state) = world.block(pos[0], pos[1], pos[2]) else {
-                continue;
-            };
+        for (pos, state) in near.of(Kind::Thing) {
             let (Some(name), Some(info)) = (registry.short_name(state), registry.state(state))
             else {
                 continue;
             };
             let statue = statue_age(name);
-            if statue.is_none()
-                && !matches!(
-                    name,
-                    "decorated_pot"
-                        | "bell"
-                        | "enchanting_table"
-                        | "lectern"
-                        | "conduit"
-                        | "end_portal"
-                )
-            {
-                continue;
-            }
-            let distance: f64 = (0..3)
-                .map(|i| (f64::from(pos[i]) + 0.5 - eye[i]).powi(2))
-                .sum();
-            if distance > RANGE * RANGE {
-                continue;
-            }
             let property = |key: &str| {
                 info.properties
                     .iter()
@@ -335,7 +323,8 @@ impl BlockThings {
                         continue;
                     };
                     let facing = property("facing").unwrap_or("north");
-                    let tiles = sherd_tiles(entry.data.as_ref());
+                    let entry = world.block_entity(pos[0], pos[1], pos[2]);
+                    let tiles = sherd_tiles(entry.and_then(|entry| entry.data.as_ref()));
                     self.quads.clear();
                     self.quads.extend(
                         pot_base_quads()
@@ -427,9 +416,15 @@ impl BlockThings {
                 _ => {}
             }
         }
-        self.beams(world, registry, eye, view.game_ticks, mesh, read);
-        self.gateways(world, registry, eye, view.game_ticks, partial, mesh, read);
+        self.beams(world, registry, near, view.game_ticks, mesh, read);
+        self.gateways(world, registry, near, view.game_ticks, partial, mesh, read);
         let tables = std::mem::take(&mut self.tables);
+        self.book_faces.clear();
+        let readers = if tables.is_empty() {
+            Vec::new()
+        } else {
+            book_readers(world, local)
+        };
         self.books.update(now, &tables, |centre| {
             nearest_reader(centre, readers.iter().copied())
         });
@@ -448,27 +443,38 @@ impl BlockThings {
             let light = [sky, block_light];
             let base = table_book_base(corner, yaw, pose.time);
             self.book(base, &pose, light, mesh, read);
+            // A crack lies on the floating book too (`1.21.11-shots-crack-others`); its faces
+            // are wound for the outside, from the block's corner.
+            let faces = book_quads(base, &pose).map(|face| {
+                let [a, b, c, d] = face.corners;
+                [a, d, c, b].map(|point| (point - corner).to_array())
+            });
+            self.book_faces.push((pos, faces.collect()));
         }
         self.tables = tables;
     }
 
-    /// The beams of the beacons near `eye` that stand on a pyramid and see the sky.
+    /// The faces of the book over the table at `pos` as last drawn, none for any other block.
+    pub fn book_faces(&self, pos: [i32; 3]) -> &[[[f32; 3]; 4]] {
+        self.book_faces
+            .iter()
+            .find(|(table, _)| *table == pos)
+            .map_or(&[], |(_, faces)| faces)
+    }
+
+    /// The beams of the beacons of `near` that stand on a pyramid and see the sky.
     fn beams(
         &mut self,
         world: &World,
         registry: &BlockRegistry,
-        eye: [f64; 3],
+        near: &NearBlocks,
         game_ticks: f64,
         mesh: &mut EntityMeshV774,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
         let origin = mesh.origin();
-        for (pos, _) in world.block_entities_near(eye[0], eye[2], BEAM_RANGE) {
-            let is_beacon = world
-                .block(pos[0], pos[1], pos[2])
-                .and_then(|state| registry.short_name(state))
-                == Some("beacon");
-            if !is_beacon || !on_pyramid(world, registry, pos) {
+        for (pos, _) in near.of(Kind::Beacon) {
+            if !on_pyramid(world, registry, pos) {
                 continue;
             }
             let segments = beam_segments(world, registry, pos);
@@ -495,13 +501,13 @@ impl BlockThings {
         }
     }
 
-    /// The gateways near `eye`, with a beam when they have just appeared or let something through.
+    /// The gateways of `near`, with a beam when they have just appeared or let something through.
     #[allow(clippy::too_many_arguments)]
     fn gateways(
         &mut self,
         world: &World,
         registry: &BlockRegistry,
-        eye: [f64; 3],
+        near: &NearBlocks,
         game_ticks: f64,
         partial: f32,
         mesh: &mut EntityMeshV774,
@@ -514,10 +520,7 @@ impl BlockThings {
                 == Some("end_gateway")
         };
         let origin = mesh.origin();
-        for (pos, entry) in world.block_entities_near(eye[0], eye[2], BEAM_RANGE) {
-            if !is_gateway(pos) {
-                continue;
-            }
+        for (pos, _) in near.of(Kind::Gateway) {
             let corner = Vec3::new(
                 (pos[0] - origin.x) as f32,
                 (pos[1] - origin.y) as f32,
@@ -530,7 +533,9 @@ impl BlockThings {
                 continue;
             }
             let gateway = self.gateways.entry(pos).or_default();
-            let sent = entry.data.as_ref().and_then(|data| data.get("Age"));
+            let entry = world.block_entity(pos[0], pos[1], pos[2]);
+            let data = entry.and_then(|entry| entry.data.as_ref());
+            let sent = data.and_then(|data| data.get("Age"));
             let sent = sent.and_then(|age| match age {
                 Nbt::Long(age) => Some(*age),
                 _ => None,
@@ -740,6 +745,9 @@ fn beam_segments(world: &World, registry: &BlockRegistry, at: [i32; 3]) -> Vec<S
         let Some(state) = world.block(at[0], y, at[2]) else {
             continue;
         };
+        if registry.is_air(state) {
+            continue;
+        }
         let Some(name) = registry.short_name(state) else {
             continue;
         };
@@ -952,6 +960,33 @@ fn mob_quad(quad: &ShapeQuad, corner: Vec3, shift: [f32; 2], size: f32) -> MobQu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Our own server lists no block entities, and a real one tells them a packet later.
+    #[test]
+    fn heads_and_banners_are_known_when_they_are_placed() {
+        let names = [
+            "air",
+            "player_head",
+            "player_wall_head",
+            "dragon_head",
+            "dragon_wall_head",
+            "red_banner",
+            "white_wall_banner",
+            "zombie_head",
+        ];
+        let blocks: Vec<String> = names
+            .iter()
+            .enumerate()
+            .map(|(id, name)| {
+                format!(r#""minecraft:{name}":{{"states":[{{"id":{id},"default":true}}]}}"#)
+            })
+            .collect();
+        let report = format!("{{{}}}", blocks.join(","));
+        let registry = BlockRegistry::from_blocks_report(report.as_bytes()).unwrap();
+        let mut tracked: Vec<_> = tracked_states(&registry).into_iter().collect();
+        tracked.sort_unstable();
+        assert_eq!(tracked, [1, 2, 3, 4, 5, 6]);
+    }
 
     #[test]
     fn waxed_statues_look_like_the_others() {

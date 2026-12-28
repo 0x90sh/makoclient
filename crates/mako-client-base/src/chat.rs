@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use mako_render::{Color, rgb};
 use mako_world::ItemStack;
@@ -41,6 +42,7 @@ pub struct Span {
 #[derive(Debug, Default)]
 pub struct Translations {
     map: HashMap<String, String>,
+    generation: u64,
 }
 
 impl Translations {
@@ -50,7 +52,14 @@ impl Translations {
         translations
     }
 
+    /// Differs between tables with different contents, so text made from one can be kept.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
     pub fn extend(&mut self, lang: &str) {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        self.generation = NEXT.fetch_add(1, Ordering::Relaxed);
         self.map.extend(
             lang.lines()
                 .filter(|l| !l.starts_with('#'))

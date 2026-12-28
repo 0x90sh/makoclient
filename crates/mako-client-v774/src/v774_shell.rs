@@ -3,6 +3,7 @@
 // joins servers on a thread so the menu never stalls, and builds the game
 // once both are ready.
 
+use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread::JoinHandle;
 
@@ -37,8 +38,21 @@ pub enum Polled {
     Failed(String),
 }
 
+static LOAD_GATE: OnceLock<fn()> = OnceLock::new();
+
+/// Sets what a load waits for on its thread before it reads anything, so a small machine can draw the title screen
+/// first.
+pub fn set_load_gate(gate: fn()) {
+    let _ = LOAD_GATE.set(gate);
+}
+
 fn load() -> AssetState {
-    AssetState::Loading(std::thread::spawn(v774_game::load_assets))
+    AssetState::Loading(std::thread::spawn(|| {
+        if let Some(gate) = LOAD_GATE.get() {
+            gate();
+        }
+        v774_game::load_assets()
+    }))
 }
 
 impl Default for Shell {

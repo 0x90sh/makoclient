@@ -91,7 +91,52 @@ fn candidates() -> Vec<PathBuf> {
     if let Some(value) = std::env::var_os("JAVA_HOME").filter(|v| !v.is_empty()) {
         list.push(PathBuf::from(value).join("bin").join(&exe));
     }
+    #[cfg(target_os = "macos")]
+    list.extend(mac_places(
+        mac_java_home().as_deref(),
+        std::env::var_os("HOME").map(PathBuf::from).as_deref(),
+    ));
     list.push(PathBuf::from(exe));
+    list
+}
+
+/// The newest installed Java that is new enough, as macOS itself keeps track of them.
+#[cfg(target_os = "macos")]
+fn mac_java_home() -> Option<String> {
+    let output = Command::new("/usr/libexec/java_home")
+        .args(["-v", &format!("{MIN_JAVA}+")])
+        .stdin(Stdio::null())
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    String::from_utf8(output.stdout).ok()
+}
+
+/// An app opened from the Finder does not get the PATH of the player's shell. Homebrew's Java and the one the
+/// Minecraft launcher brings are not known to `java_home` either.
+#[cfg(any(target_os = "macos", test))]
+fn mac_places(java_home: Option<&str>, home: Option<&Path>) -> Vec<PathBuf> {
+    let mut list = Vec::new();
+    if let Some(dir) = java_home.map(str::trim).filter(|dir| !dir.is_empty()) {
+        list.push(Path::new(dir).join("bin/java"));
+    }
+    for prefix in ["/opt/homebrew/opt", "/usr/local/opt"] {
+        for formula in ["openjdk", "openjdk@21"] {
+            list.push(Path::new(prefix).join(formula).join("bin/java"));
+        }
+    }
+    if let Some(home) = home {
+        let runtime = home
+            .join("Library/Application Support/minecraft/runtime")
+            .join("java-runtime-delta");
+        for system in ["mac-os-arm64", "mac-os"] {
+            list.push(
+                runtime
+                    .join(system)
+                    .join("java-runtime-delta/jre.bundle/Contents/Home/bin/java"),
+            );
+        }
+    }
     list
 }
 
@@ -223,6 +268,19 @@ mod tests {
         );
         assert_eq!(parse_java_major("not java"), None);
         assert_eq!(parse_java_major("version \"\""), None);
+    }
+
+    #[test]
+    fn a_mac_tries_the_registered_java_first_then_homebrew_and_minecraft() {
+        let home = Path::new("/Users/me");
+        let places = mac_places(Some("/Library/Java/jdk/Contents/Home\n"), Some(home));
+        assert_eq!(
+            places[0],
+            Path::new("/Library/Java/jdk/Contents/Home/bin/java")
+        );
+        assert_eq!(places[1], Path::new("/opt/homebrew/opt/openjdk/bin/java"));
+        assert!(places[places.len() - 1].starts_with(home));
+        assert_eq!(mac_places(Some("\n"), None).len(), places.len() - 3);
     }
 
     #[test]

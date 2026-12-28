@@ -579,6 +579,7 @@ impl fmt::Write for NameWriter {
 
 pub struct PacketCounter {
     enabled: bool,
+    arrived: bool,
     index: FxHashMap<Discriminant<ServerEvent>, usize>,
     names: Vec<String>,
     counts: Vec<u32>,
@@ -588,6 +589,7 @@ impl Default for PacketCounter {
     fn default() -> Self {
         Self {
             enabled: false,
+            arrived: false,
             index: FxHashMap::with_capacity_and_hasher(PACKET_TYPES, Default::default()),
             names: Vec::with_capacity(PACKET_TYPES),
             counts: Vec::with_capacity(PACKET_TYPES),
@@ -600,7 +602,13 @@ impl PacketCounter {
         self.enabled = enabled;
     }
 
+    /// Whether a packet came in since the last call, recorder on or off.
+    pub fn take_arrived(&mut self) -> bool {
+        std::mem::take(&mut self.arrived)
+    }
+
     pub fn count(&mut self, event: &ServerEvent) {
+        self.arrived = true;
         if !self.enabled {
             return;
         }
@@ -1216,6 +1224,16 @@ mod tests {
                 .is_some_and(|l| l.contains("\"summary\""))
         );
         assert_eq!(text.matches("\"kind\":\"spike\"").count(), 3);
+    }
+
+    #[test]
+    fn an_arrival_is_reported_once_with_the_recorder_off() {
+        let mut packets = PacketCounter::default();
+        assert!(!packets.take_arrived());
+        packets.count(&ServerEvent::Statistics(Vec::new()));
+        assert!(packets.names.is_empty());
+        assert!(packets.take_arrived());
+        assert!(!packets.take_arrived());
     }
 
     #[test]

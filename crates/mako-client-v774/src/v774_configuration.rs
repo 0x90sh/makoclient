@@ -14,6 +14,7 @@ use mako_protocol::v774::{ConfigHandler, ConfigRequest};
 use mako_render::{Ui, Weight, rgb};
 
 use crate::v774_game::NetMessage;
+use crate::v774_game::chunks::GameMessage;
 use crate::v774_loading::Label;
 use crate::v774_options::{Lang, checkbox_sprite, draw_button, shadowed};
 use crate::v774_pack_screen::wrap;
@@ -31,7 +32,7 @@ pub enum Ready {
 
 /// Hands the requests of the configuration state to the game.
 pub struct Requests {
-    pub messages: Sender<NetMessage>,
+    pub messages: Sender<GameMessage>,
     pub ready: Sender<Ready>,
 }
 
@@ -43,7 +44,8 @@ impl ConfigHandler for Requests {
                 | ConfigRequest::CodeOfConduct(_)
                 | ConfigRequest::ShowDialog(_)
         );
-        let _ = self.messages.send(NetMessage::Config(Box::new(request)));
+        let message = NetMessage::Config(Box::new(request));
+        let _ = self.messages.send(GameMessage::Net(message));
         if asks {
             let _ = self.ready.send(Ready::Asks);
         }

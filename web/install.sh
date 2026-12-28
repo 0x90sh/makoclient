@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs or updates Mako Client on Linux for the current user (no root):
+# Installs or updates Mako Client on Linux or macOS for the current user (no root):
 #   curl -fsSL https://makoclient.com/install.sh | sh
 # Downloads the newest AppImage from https://github.com/makoclient/makoclient/releases, checks its
 # SHA-256, keeps it as ~/.local/share/mako-client/MakoClient.AppImage (one file, so the launcher can
@@ -7,6 +7,9 @@
 # unpacking itself to a temporary folder on each start. Run this again to reinstall.
 # Remove: rm -rf ~/.local/share/mako-client ~/.local/bin/mako-launcher
 # ~/.local/share/applications/eu.makomc.launcher.desktop
+# On macOS (not tested on a Mac yet) it downloads the newest universal disk image instead, checks its SHA-256 and
+# copies Mako Client.app to /Applications, or to ~/Applications if that is not writable. A build made with the
+# macOS update key updates itself; for any other build run this again. Remove: delete Mako Client.app.
 set -eu
 
 repo="makoclient/makoclient"
@@ -18,12 +21,23 @@ apps="$home_dir/applications"
 say() { printf '%s\n' "$*"; }
 fail() { say "mako: $*" >&2; exit 1; }
 
-[ "$(uname -s)" = Linux ] || fail "this installer is for Linux. Windows: https://makoclient.com/download"
-case "$(uname -m)" in
-  x86_64 | amd64) arch=x86_64; sums=SHA256SUMS-linux ;;
-  aarch64 | arm64) arch=aarch64; sums=SHA256SUMS-linux-aarch64 ;;
-  *) fail "Mako Client has Linux builds for x86_64 and ARM64 only ($(uname -m) is not supported)." ;;
+case "$(uname -s)" in
+  Linux) os=linux; system=Linux ;;
+  Darwin) os=macos; system=macOS ;;
+  *) fail "this installer is for Linux and macOS. Windows: https://makoclient.com/download" ;;
 esac
+if [ "$os" = macos ]; then
+  # One disk image for Apple silicon and Intel.
+  sums=SHA256SUMS-macos
+  asset='-macos-universal\.dmg'
+else
+  case "$(uname -m)" in
+    x86_64 | amd64) arch=x86_64; sums=SHA256SUMS-linux ;;
+    aarch64 | arm64) arch=aarch64; sums=SHA256SUMS-linux-aarch64 ;;
+    *) fail "Mako Client has Linux builds for x86_64 and ARM64 only ($(uname -m) is not supported)." ;;
+  esac
+  asset="-linux-$arch\.AppImage"
+fi
 
 if command -v curl >/dev/null 2>&1; then
   get() { curl -fsSL --proto '=https' --tlsv1.2 "$1"; }
@@ -34,22 +48,50 @@ elif command -v wget >/dev/null 2>&1; then
 else
   fail "curl or wget is needed."
 fi
-command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is needed (coreutils)."
+if [ "$os" = macos ]; then
+  sha256_check() { shasum -a 256 -c - >/dev/null; }
+else
+  command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is needed (coreutils)."
+  sha256_check() { sha256sum -c --status -; }
+fi
 
 say "Looking for the newest Mako Client release..."
 releases="$(get "https://api.github.com/repos/$repo/releases?per_page=20")" || fail "cannot reach GitHub."
-appimage_url="$(printf '%s\n' "$releases" | grep -o "\"browser_download_url\": *\"https://github.com/$repo/releases/download/[^\"]*-linux-$arch\.AppImage\"" | head -n1 | sed 's/.*"\(https[^"]*\)"/\1/')"
-[ -n "$appimage_url" ] || fail "no Linux $arch build found. A new version may be building right now: try again in a few minutes. Releases: https://github.com/$repo/releases"
-sums_url="${appimage_url%/*}/$sums"
-file="${appimage_url##*/}"
+url="$(printf '%s\n' "$releases" | grep -o "\"browser_download_url\": *\"https://github.com/$repo/releases/download/[^\"]*$asset\"" | head -n1 | sed 's/.*"\(https[^"]*\)"/\1/')"
+[ -n "$url" ] || fail "no $system build found. A new version may be building right now: try again in a few minutes. Releases: https://github.com/$repo/releases"
+sums_url="${url%/*}/$sums"
+file="${url##*/}"
 
 tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT INT TERM
+mounted=""
+cleanup() {
+  [ -z "$mounted" ] || hdiutil detach "$mounted" -quiet || true
+  rm -rf "$tmp"
+}
+trap cleanup EXIT INT TERM
 say "Downloading $file"
-save "$appimage_url" "$tmp/$file"
+save "$url" "$tmp/$file"
 get "$sums_url" > "$tmp/$sums" || fail "cannot download the checksum file."
-(cd "$tmp" && grep " $file\$" "$sums" | sha256sum -c --status -) || fail "checksum mismatch, the download is broken or was changed. Nothing was installed."
+(cd "$tmp" && grep " $file\$" "$sums" | sha256_check) || fail "checksum mismatch, the download is broken or was changed. Nothing was installed."
 say "Checksum OK."
+
+if [ "$os" = macos ]; then
+  mkdir "$tmp/mount"
+  hdiutil attach "$tmp/$file" -nobrowse -readonly -mountpoint "$tmp/mount" -quiet || fail "cannot open the disk image."
+  mounted="$tmp/mount"
+  app="Mako Client.app"
+  [ -d "$mounted/$app" ] || fail "the disk image holds no $app."
+  target=/Applications
+  [ -w "$target" ] || target="$HOME/Applications"
+  mkdir -p "$target"
+  rm -rf "$target/$app.new"
+  ditto "$mounted/$app" "$target/$app.new" || fail "cannot copy the app to $target."
+  rm -rf "${target:?}/$app"
+  mv "$target/$app.new" "$target/$app"
+  say ""
+  say "Mako Client is installed. Open it from $target. If the app does not offer updates itself, run this installer again."
+  exit 0
+fi
 
 chmod +x "$tmp/$file"
 # Unpack once only to take the icon out; the launcher runs from the AppImage file itself.

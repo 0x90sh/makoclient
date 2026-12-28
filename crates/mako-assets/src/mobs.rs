@@ -289,6 +289,28 @@ impl VersionJar {
         crop_sized(image, path, width, height)
     }
 
+    /// `entity_texture` for many at once, decoded in parallel; the answers are in the order asked.
+    pub fn entity_textures(&mut self, wanted: &[(&str, u32, u32)]) -> Vec<Option<Image>> {
+        let mut images = vec![None; wanted.len()];
+        let files = wanted.iter().enumerate().filter_map(|(at, &(path, ..))| {
+            if !path.starts_with("assets/minecraft/textures/entity/") || path.contains("..") {
+                return None;
+            }
+            self.read(path)
+                .map_err(|e| log::warn!("cannot load entity texture {path}: {e}"))
+                .ok()
+                .map(|bytes| (at, bytes))
+        });
+        crate::decode_batched(files, |at, image| {
+            let (path, width, height) = wanted[at];
+            match image {
+                Ok(image) => images[at] = crop_sized(image, path, width, height),
+                Err(e) => log::warn!("cannot load entity texture {path}: {e}"),
+            }
+        });
+        images
+    }
+
     pub fn mob_textures(&mut self) -> Vec<Option<Image>> {
         let raw: Vec<_> = MOB_TEXTURES
             .iter()

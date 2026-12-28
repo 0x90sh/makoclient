@@ -3,6 +3,8 @@
 //! client between server updates ([`mako_physics_v774::Projectile`]) and is
 //! drawn from its texture in the player's jar.
 
+use std::borrow::Cow;
+
 use glam::Vec3;
 use mako_physics_v774::{
     Aabb, CollisionWorld, Projectile, ProjectileKind, ProjectilePose, ServerState,
@@ -16,6 +18,8 @@ use mako_world_v774::{Entity, TICK_SECONDS, World};
 use rustc_hash::FxHashMap;
 
 use super::dropped::stack_of;
+use super::item_look;
+use super::kinds::ById;
 
 /// Abstract Arrow metadata (Minecraft Wiki, "Java Edition protocol/Entity
 /// metadata"): index 8 flags (0x02 no-clip), index 10 in ground.
@@ -79,10 +83,10 @@ pub fn default_item(entity_name: &str) -> Option<&'static str> {
     )
 }
 
-/// The item a thrown-item projectile shows.
-pub fn thrown_item<'a>(world: &'a World, entity: &Entity, name: &str) -> Option<&'a str> {
+/// The item a thrown-item projectile shows, a potion in the colour of its effects.
+pub fn thrown_item<'a>(world: &'a World, entity: &Entity, name: &str) -> Option<Cow<'a, str>> {
     stack_of(entity)
-        .and_then(|stack| world.item_name(stack.item_id))
+        .and_then(|stack| item_look(world, stack))
         .or_else(|| {
             let item = default_item(name)?;
             // Hand back the registry's own string, so the caller may keep it.
@@ -90,6 +94,7 @@ pub fn thrown_item<'a>(world: &'a World, entity: &Entity, name: &str) -> Option<
                 .registries
                 .item_id(item)
                 .and_then(|id| world.item_name(id as i32))
+                .map(Cow::Borrowed)
         })
 }
 
@@ -207,6 +212,7 @@ pub enum Trail {
 
 #[derive(Default)]
 pub struct Projectiles {
+    kinds: ById<Option<ProjectileKind>>,
     flights: FxHashMap<i32, Flight>,
     accumulator: f64,
     scratch: Vec<Aabb>,
@@ -231,16 +237,16 @@ impl Projectiles {
                 .get(*id)
                 .is_some_and(|e| e.uuid == flight.uuid)
         });
+        self.kinds.begin();
         for entity in world.entities.iter() {
+            let name = || world.entity_kind_name(entity.kind);
+            let kind = self.kinds.get(entity.kind, name, ProjectileKind::of_entity);
+            let Some(Some(kind)) = kind else {
+                continue;
+            };
             if self.flights.contains_key(&entity.id) {
                 continue;
             }
-            let Some(kind) = world
-                .entity_name(entity.id)
-                .and_then(ProjectileKind::of_entity)
-            else {
-                continue;
-            };
             let projectile = Projectile::new(kind, server_state(entity), entity.yaw, entity.pitch);
             self.flights.insert(
                 entity.id,
@@ -396,6 +402,52 @@ impl Projectiles {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `1.21.11-shots-thrown/01_thrown`, oracle run 52169992188.
+    #[test]
+    fn a_thrown_potion_has_the_colour_of_its_effects() {
+        use mako_protocol::v774::entities::LpVec3;
+        use mako_protocol::v774::entities::clientbound::SpawnEntity;
+        use mako_protocol::v774::slot::{DataComponent, PotionContents, Slot};
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        let kinds = ["minecraft:splash_potion", "minecraft:lingering_potion"];
+        let names: Vec<String> = kinds.map(String::from).into();
+        world.registries.set_names("minecraft:item", &names);
+        for (item, kind) in kinds.into_iter().enumerate() {
+            let id = item as i32 + 1;
+            world.entities.spawn(&SpawnEntity {
+                entity_id: id,
+                uuid: id as u128,
+                kind: 0,
+                position: [0.0; 3],
+                velocity: LpVec3([0.0; 3]),
+                pitch: 0,
+                yaw: 0,
+                head_yaw: 0,
+                data: 0,
+            });
+            let shown = |world: &World| {
+                let entity = world.entities.get(id).unwrap();
+                thrown_item(world, entity, kind).map(Cow::into_owned)
+            };
+            assert_eq!(shown(&world).as_deref(), Some(kind));
+            let stack = Slot {
+                count: 1,
+                item_id: item as i32,
+                added: vec![DataComponent::PotionContents(Box::new(PotionContents {
+                    potion_id: None,
+                    custom_color: Some(0xf8_2423),
+                    custom_effects: Vec::new(),
+                    custom_name: None,
+                }))],
+                ..Slot::default()
+            };
+            let entity = world.entities.get_mut(id).unwrap();
+            let stack = EntityDataValue::ItemStack(Box::new(stack));
+            entity.metadata.insert(8, stack);
+            assert_eq!(shown(&world), Some(format!("{kind}|tint:f82423")));
+        }
+    }
 
     #[test]
     fn default_items_cover_the_thrown_projectiles() {

@@ -161,11 +161,17 @@ fn suffocating_table() -> &'static Table {
 
 /// Whether the real client pushes a body out of `state` (its own answer for every block state).
 pub(crate) fn suffocates(registry: &BlockRegistry, state: BlockState) -> bool {
-    registry.short_name(state).is_some_and(|name| {
-        value(suffocating_table(), name, |key| {
-            registry.property(state, key)
-        }) == Some(1)
-    })
+    registry
+        .short_name(state)
+        .is_some_and(|name| suffocates_in(name, |key| registry.property(state, key)))
+}
+
+/// `suffocates` for a block called `short_name` whose properties `property` answers.
+pub(crate) fn suffocates_in<'a>(
+    short_name: &str,
+    property: impl Fn(&str) -> Option<&'a str>,
+) -> bool {
+    value(suffocating_table(), short_name, property) == Some(1)
 }
 
 /// The shape of a state of `registry`.

@@ -4401,12 +4401,14 @@ pub fn run(path: &Path, width: u32, height: u32, scene: &Scene) -> Result<()> {
     }
     if tiles_scene {
         let mut view = crate::tile_view::TileView::load(&atlas, &renderer);
+        view.build_at_once();
         view.sync(
             &world,
             &mut renderer,
             0.5,
             (camera.position.to_array(), glam::IVec3::ZERO),
-            font.unicode().map(|u| &**u),
+            font.unicode(),
+            None,
         );
         let reader = camera.position.to_array();
         let start = std::time::Instant::now();

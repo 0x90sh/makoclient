@@ -12,6 +12,7 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 
+use mako_physics_v774::collision::{FluidState, push_block_boxes};
 use mako_physics_v774::{Aabb, BlockPhysics, CollisionWorld, Falling, FallingState};
 use mako_render::v774::primed;
 use serde_json::Value;
@@ -33,8 +34,13 @@ struct Drawn {
 }
 
 fn trace(name: &str) -> Result<Vec<Value>> {
+    trace_of("1.21.11-tnt-falling", name)
+}
+
+fn trace_of(set: &str, name: &str) -> Result<Vec<Value>> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("traces/1.21.11-tnt-falling")
+        .join("traces")
+        .join(set)
         .join(format!("{name}.json"));
     let json: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
     Ok(json["ticks"].as_array().ok_or("ticks")?.clone())
@@ -178,5 +184,104 @@ fn a_thrown_tnt_and_sand_take_the_real_path() -> Result {
         (0..3).all(|i| (rest[i] - ours[i]).abs() < 4e-3),
         "{rest:?} {ours:?}"
     );
+    Ok(())
+}
+
+/// The water of `1.21.11-tnt-entities/01_tnt_flow`: one source in a walled channel and one in the
+/// open, on a flat floor.
+struct Water;
+
+impl Water {
+    const CHANNEL: [i32; 2] = [-5, 5];
+    const OPEN: [i32; 2] = [6, 8];
+
+    fn wall(x: i32, z: i32) -> bool {
+        ((x == -6 || x == -4) && (4..=16).contains(&z)) || (x == -5 && z == 4)
+    }
+}
+
+impl CollisionWorld for Water {
+    fn is_loaded(&self, _x: i32, _z: i32) -> bool {
+        true
+    }
+
+    fn block_physics(&self, x: i32, y: i32, z: i32) -> BlockPhysics {
+        if y == 3 || (y == 4 && Self::wall(x, z)) {
+            BlockPhysics::SOLID
+        } else {
+            BlockPhysics::AIR
+        }
+    }
+
+    fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+        push_block_boxes(self.block_physics(x, y, z), x, y, z, out);
+    }
+
+    fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
+        if y != 4 || Self::wall(x, z) {
+            return FluidState::NONE;
+        }
+        let level = if x == Self::CHANNEL[0] && z >= Self::CHANNEL[1] {
+            z - Self::CHANNEL[1]
+        } else {
+            (x - Self::OPEN[0]).abs() + (z - Self::OPEN[1]).abs()
+        };
+        u8::try_from(level)
+            .ok()
+            .filter(|level| *level <= 7)
+            .map_or(FluidState::NONE, FluidState::from_level)
+    }
+}
+
+/// A primed TNT in flowing water, in a channel, across a pool and dropped into it, tick by tick
+/// (run 52173795106). Each replay starts where the server has stopped correcting the motion.
+#[test]
+fn a_current_carries_tnt_like_the_real_client() -> Result {
+    const START: i64 = 80;
+    let ticks = trace_of("1.21.11-tnt-flow", "tnt_flow")?;
+    let mut followed: Vec<(i64, Falling)> = Vec::new();
+    let mut before: Vec<(i64, [f64; 3])> = Vec::new();
+    let mut compared = 0;
+    let mut carried = 0.0f64;
+    let mut scratch = Vec::new();
+    for tick in &ticks {
+        let number = tick["tick"].as_i64().ok_or("tick")?;
+        let mut now = Vec::new();
+        for tnt in tick["tnt"].as_array().ok_or("tnt")? {
+            let id = tnt["id"].as_i64().ok_or("id")?;
+            let mut at = [0.0; 3];
+            for (value, key) in at.iter_mut().zip(["x", "y", "z"]) {
+                let bits = tnt[key].as_str().ok_or("bits")?;
+                *value = f64::from_bits(u64::from_str_radix(bits, 16)?);
+            }
+            now.push((id, at));
+            if let Some((_, ours)) = followed.iter_mut().find(|(other, _)| *other == id) {
+                ours.tick(&Water, &mut scratch);
+                let off = [0, 1, 2].map(|i| (ours.position()[i] - at[i]).abs());
+                assert!(
+                    off.iter().all(|off| *off < 1e-3),
+                    "{id} tick {number}: ours {:?}, real {at:?}",
+                    ours.position()
+                );
+                compared += 1;
+            } else if number == START
+                && let Some((_, from)) = before.iter().find(|(other, _)| *other == id)
+            {
+                let velocity = [at[0] - from[0], 0.0, at[2] - from[2]];
+                carried += velocity[0].abs() + velocity[2].abs();
+                let state = FallingState {
+                    position: *from,
+                    velocity,
+                    no_gravity: false,
+                };
+                let mut ours = Falling::new(state).carried_by_water();
+                ours.tick(&Water, &mut scratch);
+                followed.push((id, ours));
+            }
+        }
+        before = now;
+    }
+    assert!(carried > 0.1, "{carried}");
+    assert!(compared > 300, "{compared}");
     Ok(())
 }

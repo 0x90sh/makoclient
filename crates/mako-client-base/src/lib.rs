@@ -5,6 +5,7 @@
 #![allow(clippy::new_without_default, clippy::len_without_is_empty)]
 
 pub mod achievements;
+pub mod auto_quality;
 pub mod banner_tex;
 pub mod block_properties;
 pub mod book;
@@ -29,6 +30,7 @@ pub mod frame_graph;
 pub mod framestats;
 pub mod game_options;
 pub mod hand;
+pub mod hardware;
 pub mod heads;
 pub mod held_name;
 pub mod hitbox;
@@ -48,7 +50,9 @@ pub mod owner_badge;
 pub mod pack_cache;
 pub mod pack_download;
 pub mod picking;
+pub mod platform_input;
 pub mod profile_chip;
+pub mod quality_control;
 pub mod scoreboard_ui;
 pub mod screenshot;
 pub mod screenshot_actions;

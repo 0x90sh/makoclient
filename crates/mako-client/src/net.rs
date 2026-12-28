@@ -175,6 +175,7 @@ pub enum WindowUpdate {
 
 #[derive(Debug, Default)]
 pub struct Changes {
+    pub events: usize,
     pub statistics: Vec<Vec<(String, i32)>>,
     pub windows: Vec<WindowUpdate>,
     pub dirty: Vec<SectionPos>,
@@ -425,6 +426,7 @@ impl NetSession {
                     break;
                 }
             };
+            changes.events += 1;
             self.packets.count(&event);
             self.handle(event, world, &mut changes)?;
             if changes.disconnected.is_some() {
@@ -629,6 +631,13 @@ impl NetSession {
                 changes.dirty_columns.push(pos);
                 self.stats.chunks_loaded += 1;
             }
+            ServerEvent::ChunksLoaded(columns) => {
+                for (pos, column) in columns {
+                    world.insert_column(pos, *column);
+                    changes.dirty_columns.push(pos);
+                    self.stats.chunks_loaded += 1;
+                }
+            }
             ServerEvent::ChunkUpdated(pos, update) => {
                 if let Some(column) = world.take_column(pos) {
                     world.insert_column(pos, merge(column, *update));
@@ -637,7 +646,7 @@ impl NetSession {
             }
             ServerEvent::ChunkUnloaded(pos) => {
                 world.remove_column(pos);
-                mark_column(pos, &mut changes.dirty);
+                changes.dirty_columns.push(pos);
                 self.stats.chunks_unloaded += 1;
             }
             ServerEvent::BlockChanged { x, y, z, state } => {
@@ -992,7 +1001,7 @@ impl NetSession {
                 apply_tile_entity(world, position, &data, &mut changes.dirty);
             }
             ServerEvent::SignText { position, lines } => {
-                apply_sign(world, position, lines);
+                apply_sign(world, position, *lines);
             }
             ServerEvent::BlockAction {
                 position,
@@ -1022,18 +1031,18 @@ impl NetSession {
                 blocks,
                 player_motion,
             } => {
-                changes.particles.push(ParticleEvent::Explosion {
-                    center,
-                    radius,
-                    blocks: blocks.clone(),
-                });
                 let mut positions = Vec::with_capacity(blocks.len());
-                for (x, y, z) in blocks {
+                for &(x, y, z) in &blocks {
                     if world.set_block(x, y, z, BlockState::AIR).is_some() {
                         positions.push([x, y, z]);
                     }
                 }
                 world.relight_blocks(&positions, &mut changes.dirty);
+                changes.particles.push(ParticleEvent::Explosion {
+                    center,
+                    radius,
+                    blocks,
+                });
                 changes
                     .player
                     .push(PlayerUpdate::AddMotion(player_motion.map(f64::from)));
@@ -1074,7 +1083,7 @@ impl NetSession {
             ServerEvent::DisplayObjective { slot, objective } => {
                 world.scoreboard.set_display(slot, &objective);
             }
-            ServerEvent::Team { name, action } => world.scoreboard.apply_team(&name, action),
+            ServerEvent::Team { name, action } => world.scoreboard.apply_team(&name, *action),
             ServerEvent::TabHeaderFooter { header, footer } => {
                 changes.ui.push(UiEvent::TabHeaderFooter { header, footer });
             }
@@ -1501,7 +1510,7 @@ fn is_flat(level_type: &str) -> bool {
 
 fn apply_respawn(world: &mut World, changes: &mut Changes, from: i32, to: i32) {
     if to != from {
-        unload_world(world, &mut changes.dirty);
+        unload_world(world, changes);
         world.border = Border::default();
         changes.dimension = Some(to);
     }
@@ -1515,14 +1524,15 @@ fn apply_respawn(world: &mut World, changes: &mut Changes, from: i32, to: i32) {
     changes.windows.push(WindowUpdate::Joined);
 }
 
-fn unload_world(world: &mut World, dirty: &mut Vec<SectionPos>) {
+fn unload_world(world: &mut World, changes: &mut Changes) {
     world.entities.clear();
     world.breaks.clear();
     let loaded: Vec<ColumnPos> = world.columns().map(|(pos, _)| *pos).collect();
-    for pos in loaded {
+    for &pos in &loaded {
         world.remove_column(pos);
-        mark_column(pos, dirty);
     }
+    changes.dirty_columns.extend(loaded);
+    expand_columns(changes);
 }
 
 fn modifiers(property: &EntityProperty) -> impl Iterator<Item = Modifier> + '_ {
@@ -1610,18 +1620,6 @@ fn expand_columns(changes: &mut Changes) {
     for (x, z) in ring {
         for y in 0..SECTIONS_PER_COLUMN as i32 {
             changes.dirty.push(SectionPos { x, y, z });
-        }
-    }
-}
-
-fn mark_column(pos: ColumnPos, out: &mut Vec<SectionPos>) {
-    for (dx, dz) in (-1..=1).flat_map(|dx| (-1..=1).map(move |dz| (dx, dz))) {
-        for y in 0..SECTIONS_PER_COLUMN as i32 {
-            out.push(SectionPos {
-                x: pos.x + dx,
-                y,
-                z: pos.z + dz,
-            });
         }
     }
 }
@@ -2378,8 +2376,10 @@ pub(crate) mod tests {
 
     #[test]
     fn column_marks_neighbours() {
-        let mut out = Vec::new();
-        mark_column(ColumnPos { x: 2, z: -3 }, &mut out);
+        let mut changes = Changes::default();
+        changes.dirty_columns.push(ColumnPos { x: 2, z: -3 });
+        expand_columns(&mut changes);
+        let out = changes.dirty;
         assert_eq!(out.len(), 9 * SECTIONS_PER_COLUMN);
         assert!(out.contains(&SectionPos { x: 3, y: 15, z: -3 }));
         assert!(out.contains(&SectionPos { x: 2, y: 0, z: -4 }));

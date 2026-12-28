@@ -1,7 +1,11 @@
+use std::io::{BufReader, Write};
+
 use divan::{Bencher, black_box};
 use mako_protocol::FrameCodec;
 use mako_protocol::chunk::{decode_column, encode_column};
 use mako_protocol::codec::{read_var_int, write_var_int};
+use mako_protocol::crypto::{CipherReader, CipherWriter, SECRET_LEN};
+use mako_protocol::frame::FrameReader;
 use mako_world::{BlockState, Column, Section};
 
 fn main() {
@@ -75,5 +79,35 @@ fn frame_roundtrip_compressed(bencher: Bencher) {
         wire.clear();
         codec.encode(black_box(&payload), &mut wire)?;
         codec.read_frame(&mut wire.as_slice())
+    });
+}
+
+/// What the network thread does in play: 16 chunk-sized and 512 small packets from one encrypted,
+/// compressed connection.
+#[divan::bench]
+fn frame_reader_encrypted_stream(bencher: Bencher) {
+    let secret = [7u8; SECRET_LEN];
+    let mut codec = FrameCodec::new();
+    codec.set_compression(256);
+    let mut wire = Vec::new();
+    for _ in 0..16 {
+        let _ = codec.encode(&chunk_like_payload(), &mut wire);
+        for _ in 0..32 {
+            let _ = codec.encode(&[0x15; 7], &mut wire);
+        }
+    }
+    let mut writer = CipherWriter::new(Vec::new());
+    writer.enable(&secret);
+    let _ = writer.write_all(&wire);
+    let encrypted = writer.get_ref().as_slice();
+    bencher.bench_local(|| {
+        let mut reader = CipherReader::new(BufReader::new(black_box(encrypted)));
+        reader.enable(&secret);
+        let mut frames = FrameReader::new(reader);
+        let mut bytes = 0;
+        while let Ok(payload) = frames.next_frame(&codec) {
+            bytes += payload.len();
+        }
+        bytes
     });
 }

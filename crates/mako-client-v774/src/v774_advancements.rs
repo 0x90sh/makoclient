@@ -104,9 +104,13 @@ struct Display {
 struct Node {
     id: String,
     parent: Option<String>,
+    /// `parent` as a node index, resolved after each update so drawing hashes no ids.
+    parent_at: Option<usize>,
     display: Option<Display>,
     requirements: Vec<Vec<String>>,
     obtained: Vec<String>,
+    /// [`Node::done`] as of the last update, for drawing.
+    is_done: bool,
 }
 
 impl Node {
@@ -217,6 +221,14 @@ impl Advancements {
                 self.toast(at, lang);
             }
         }
+        for node in &mut self.nodes {
+            node.parent_at = node
+                .parent
+                .as_ref()
+                .and_then(|parent| self.index.get(parent))
+                .copied();
+            node.is_done = node.done();
+        }
         self.rebuild_tabs();
     }
 
@@ -236,9 +248,11 @@ impl Advancements {
         let node = Node {
             id: a.id.clone(),
             parent: a.parent.clone(),
+            parent_at: None,
             display,
             requirements: a.requirements.clone(),
             obtained: Vec::new(),
+            is_done: false,
         };
         match self.index.get(&a.id) {
             Some(&at) => self.nodes[at] = node,
@@ -315,7 +329,7 @@ impl Advancements {
         if self.open {
             for node in &mut self.nodes {
                 if let Some(d) = &mut node.display
-                    && d.icon.is_none()
+                    && d.icon.is_none_or(|icon| icon.slot.is_none())
                 {
                     d.icon = Some(resolve(&d.item));
                 }
@@ -331,9 +345,10 @@ impl Advancements {
         for node in &mut self.nodes {
             if let Some(d) = &mut node.display
                 && let Backdrop::Texture { key, slot, asked } = &mut d.background
-                && !std::mem::replace(asked, true)
+                && !*asked
             {
                 *slot = resolve(key);
+                *asked = slot.is_some();
             }
         }
     }
@@ -465,9 +480,9 @@ impl Advancements {
     /// The smallest and largest node corners of a tab, in tree space.
     fn bounds(&self, root: usize) -> ((i32, i32), (i32, i32)) {
         let (mut min, mut max) = ((i32::MAX, i32::MAX), (i32::MIN, i32::MIN));
-        for node in &self.nodes {
+        for (i, node) in self.nodes.iter().enumerate() {
             let Some(d) = &node.display else { continue };
-            if !self.in_tab(node, root) {
+            if !self.in_tab(i, root) {
                 continue;
             }
             let (x, y) = origin_of(d);
@@ -748,7 +763,7 @@ impl Advancements {
     fn shown_parent<'a>(&'a self, node: &'a Node) -> Option<&'a Display> {
         let mut at = node;
         for _ in 0..64 {
-            at = &self.nodes[*self.index.get(at.parent.as_ref()?)?];
+            at = &self.nodes[at.parent_at?];
             if at.display.is_some() {
                 return at.display.as_ref();
             }
@@ -772,9 +787,9 @@ impl Advancements {
         ui.set_clip(Some((area.x, area.y, area.w, area.h)));
         // Every black part first, then every white one, then the frames on top.
         for black in [true, false] {
-            for node in &self.nodes {
+            for (i, node) in self.nodes.iter().enumerate() {
                 let Some(d) = &node.display else { continue };
-                if !self.in_tab(node, root) {
+                if !self.in_tab(i, root) {
                     continue;
                 }
                 if let Some(parent) = self.shown_parent(node) {
@@ -784,11 +799,11 @@ impl Advancements {
         }
         for (i, node) in self.nodes.iter().enumerate() {
             let Some(d) = &node.display else { continue };
-            if !self.in_tab(node, root) || (d.hidden && !node.done()) {
+            if !self.in_tab(i, root) || (d.hidden && !node.is_done) {
                 continue;
             }
             let (x, y) = at(d);
-            if let Some(src) = textures.sprite(Self::frame_sprite(d.frame, node.done())) {
+            if let Some(src) = textures.sprite(Self::frame_sprite(d.frame, node.is_done)) {
                 ui.sprite(x + FRAME_X, y, NODE, NODE, src, rgb(0xffffff));
             }
             if let Some(icon) = d.icon {
@@ -892,7 +907,7 @@ impl Advancements {
             done as f32 / all as f32
         };
         let mut split = (fraction * width).floor();
-        if n.done() {
+        if n.is_done {
             split = width;
         } else if split < 2.0 {
             split = 0.0;
@@ -906,7 +921,7 @@ impl Advancements {
             (x, top, width, bar),
             split,
         );
-        if let Some(src) = textures.sprite(Self::frame_sprite(d.frame, n.done())) {
+        if let Some(src) = textures.sprite(Self::frame_sprite(d.frame, n.is_done)) {
             ui.sprite(nx + FRAME_X, ny, NODE, NODE, src, rgb(0xffffff));
         }
         let text_x = if flip { x + 5.0 } else { nx + 32.0 };
@@ -942,12 +957,11 @@ impl Advancements {
         }
     }
 
-    fn in_tab(&self, node: &Node, root: usize) -> bool {
-        let mut at = node;
+    fn in_tab(&self, mut at: usize, root: usize) -> bool {
         for _ in 0..64 {
-            match at.parent.as_ref().and_then(|p| self.index.get(p)) {
-                Some(&p) => at = &self.nodes[p],
-                None => return self.index.get(&at.id) == Some(&root),
+            match self.nodes[at].parent_at {
+                Some(parent) => at = parent,
+                None => return at == root,
             }
         }
         false

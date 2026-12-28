@@ -21,8 +21,8 @@ fn fullscreen(@builtin(vertex_index) index: u32) -> VertexOutput {
 
 @fragment
 fn blend(input: VertexOutput) -> Blended {
-    let now = textureSample(scene, linear_sampler, input.uv).rgb;
-    let before = textureSample(history, linear_sampler, input.uv).rgb;
+    let now = textureSampleLevel(scene, linear_sampler, input.uv, 0.0).rgb;
+    let before = textureSampleLevel(history, linear_sampler, input.uv, 0.0).rgb;
     let mixed = vec4<f32>(mix(now, before, keep.x), 1.0);
     return Blended(mixed, mixed);
 }

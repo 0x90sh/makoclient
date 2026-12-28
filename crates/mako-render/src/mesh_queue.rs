@@ -1,6 +1,6 @@
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
@@ -10,6 +10,7 @@ use glam::Vec3;
 use mako_world::{ColumnPos, SectionPos, World};
 
 use crate::mesher::{Mesher, SectionMesh, SectionSnapshot, TerrainSettings, snapshot_section};
+use crate::occlusion::CoordBuild;
 use crate::vertex::PackedVertex;
 use crate::world_renderer::WorldRenderer;
 
@@ -20,6 +21,11 @@ const PARK_TIMEOUT: Duration = Duration::from_millis(250);
 const SUBMIT_BUDGET: Duration = Duration::from_micros(1500);
 const NEAR_FIRST: i32 = 12;
 const DEMOTIONS_PER_POP: usize = 2048;
+/// Ranking the sections again takes long when many wait, so with each further this many the player
+/// may move one section more before it happens.
+const WAITING_PER_STEP: usize = 1 << 15;
+/// An idle queue that has room for more than this gives its memory back.
+const KEPT_ROOM: usize = 1 << 13;
 
 enum Job {
     Mesh {
@@ -65,15 +71,19 @@ pub fn mesh_worker_count() -> usize {
     }
 }
 
-type Rank = Reverse<(bool, u32, i32, i32, i32)>;
+type Rank = Reverse<(u32, i32, i32, i32)>;
 
 #[derive(Default)]
 pub struct MeshQueue {
-    pending: HashMap<SectionPos, bool>,
+    pending: HashMap<SectionPos, bool, CoordBuild>,
     order: BinaryHeap<Rank>,
-    parked: HashSet<SectionPos>,
+    /// The ones out of view: they wait until `order` is empty or the view turns.
+    later: BinaryHeap<Rank>,
+    /// The section the ranks in `order` and `later` are measured from.
+    ranked_from: Option<[i32; 3]>,
+    parked: HashSet<SectionPos, CoordBuild>,
     park_times: VecDeque<(Instant, SectionPos)>,
-    in_flight: HashSet<SectionPos>,
+    in_flight: HashSet<SectionPos, CoordBuild>,
     ready: Vec<(u32, SectionPos, SectionMesh)>,
     arrived: VecDeque<Outcome>,
     taken: Vec<(SectionPos, bool)>,
@@ -83,6 +93,7 @@ pub struct MeshQueue {
     settings: TerrainSettings,
     jobs: Option<Sender<Job>>,
     done: Option<Mailbox>,
+    stopped: Arc<AtomicBool>,
     workers: Vec<JoinHandle<()>>,
 }
 
@@ -103,8 +114,8 @@ fn rank(center: [i32; 3], pos: SectionPos) -> u32 {
     u32::try_from(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).unwrap_or(u32::MAX)
 }
 
-fn entry(center: [i32; 3], pos: SectionPos, later: bool) -> Rank {
-    Reverse((later, rank(center, pos), pos.x, pos.y, pos.z))
+fn entry(from: [i32; 3], pos: SectionPos) -> Rank {
+    Reverse((rank(from, pos), pos.x, pos.y, pos.z))
 }
 
 fn neighbours_loaded(world: &World, pos: SectionPos) -> bool {
@@ -122,11 +133,11 @@ fn neighbours_loaded(world: &World, pos: SectionPos) -> bool {
 
 impl MeshQueue {
     pub fn push(&mut self, positions: &[SectionPos]) {
-        let center = self.center.unwrap_or_default();
+        let from = self.ranked_from.unwrap_or_default();
         for &pos in positions {
             self.parked.remove(&pos);
             if self.pending.insert(pos, false).is_none() {
-                self.order.push(entry(center, pos, false));
+                self.order.push(entry(from, pos));
             }
         }
     }
@@ -165,27 +176,50 @@ impl MeshQueue {
             || self.ready.iter().any(|(_, pos, _)| wanted(*pos))
     }
 
+    /// Forgets everything, also what the workers still make: they get a new mailbox when the next
+    /// work starts them again. Until then they are gone and hold no memory.
     pub fn clear(&mut self) {
-        self.pending.clear();
-        self.order.clear();
-        self.parked.clear();
-        self.park_times.clear();
-        self.in_flight.clear();
-        self.ready.clear();
+        self.release_room();
+        self.in_flight = HashSet::default();
+        self.ready = Vec::new();
+        self.arrived = VecDeque::new();
         self.epoch = self.epoch.wrapping_add(1);
+        self.stopped.store(true, Ordering::Relaxed);
+        self.stopped = Arc::default();
+        self.jobs = None;
+        self.done = None;
+        self.workers.clear();
+    }
+
+    fn release_room(&mut self) {
+        self.pending = HashMap::default();
+        self.order = BinaryHeap::new();
+        self.later = BinaryHeap::new();
+        self.parked = HashSet::default();
+        self.park_times = VecDeque::new();
+        self.taken = Vec::new();
     }
 
     fn follow(&mut self, eye: Vec3, turns: u64) {
         let center = section_of(eye);
-        if self.center == Some(center) && self.turns == turns {
-            return;
-        }
         self.center = Some(center);
+        let moved = self.ranked_from.map_or(u32::MAX, |from| {
+            (0..3)
+                .map(|i| from[i].abs_diff(center[i]))
+                .max()
+                .unwrap_or(0)
+        });
+        if moved as usize > self.pending.len() / WAITING_PER_STEP {
+            self.ranked_from = Some(center);
+            self.later.clear();
+            let mut order = std::mem::take(&mut self.order).into_vec();
+            order.clear();
+            order.extend(self.pending.keys().map(|&pos| entry(center, pos)));
+            self.order = BinaryHeap::from(order);
+        } else if self.turns != turns {
+            self.order.append(&mut self.later);
+        }
         self.turns = turns;
-        let mut order = std::mem::take(&mut self.order).into_vec();
-        order.clear();
-        order.extend(self.pending.keys().map(|&pos| entry(center, pos, false)));
-        self.order = BinaryHeap::from(order);
     }
 
     fn comes_first(&self, view: &WorldRenderer, pos: SectionPos) -> bool {
@@ -195,15 +229,17 @@ impl MeshQueue {
     }
 
     fn pop(&mut self, view: Option<&WorldRenderer>) -> Option<(SectionPos, bool)> {
-        let center = self.center.unwrap_or_default();
         let mut demoted = 0;
-        while let Some(Reverse((later, _, x, y, z))) = self.order.pop() {
+        loop {
+            let checked = self.order.is_empty();
+            let next = self.order.pop().or_else(|| self.later.pop())?;
+            let Reverse((_, x, y, z)) = next;
             let pos = SectionPos { x, y, z };
             if !self.pending.contains_key(&pos) {
                 continue;
             }
-            if !later && view.is_some_and(|view| !self.comes_first(view, pos)) {
-                self.order.push(entry(center, pos, true));
+            if !checked && view.is_some_and(|view| !self.comes_first(view, pos)) {
+                self.later.push(next);
                 demoted += 1;
                 if demoted >= DEMOTIONS_PER_POP {
                     return None;
@@ -214,13 +250,12 @@ impl MeshQueue {
                 return Some((pos, forced));
             }
         }
-        None
     }
 
     fn requeue(&mut self, pos: SectionPos, forced: bool) {
-        let center = self.center.unwrap_or_default();
+        let from = self.ranked_from.unwrap_or_default();
         if self.pending.insert(pos, forced).is_none() {
-            self.order.push(entry(center, pos, false));
+            self.order.push(entry(from, pos));
         }
     }
 
@@ -258,16 +293,21 @@ impl MeshQueue {
         for i in 0..n {
             let job_rx = Arc::clone(&job_rx);
             let done = Arc::clone(&done);
+            let stopped = Arc::clone(&self.stopped);
             match std::thread::Builder::new()
                 .name(format!("mako-mesh-{i}"))
                 .spawn(move || {
                     mako_sysmem::background::lower_current_thread();
+                    mako_sysmem::cache_groups::join_frame_group(n);
                     let mut mesher = Mesher::new();
                     loop {
                         let job = {
                             let lock = job_rx.lock().unwrap_or_else(PoisonError::into_inner);
                             lock.recv()
                         };
+                        if stopped.load(Ordering::Relaxed) {
+                            break;
+                        }
                         match job {
                             Ok(Job::Mesh {
                                 epoch,
@@ -343,7 +383,7 @@ impl MeshQueue {
 
     fn upload(&mut self, renderer: &mut WorldRenderer, budget: Duration, start: Instant) -> usize {
         self.drain_ready(budget, start, UPLOAD_BYTES_PER_FRAME, |pos, mesh| {
-            renderer.upload_section(pos, mesh);
+            renderer.update_section(pos, mesh);
         })
     }
 
@@ -352,7 +392,7 @@ impl MeshQueue {
         budget: Duration,
         start: Instant,
         max_bytes: usize,
-        mut apply: impl FnMut(SectionPos, &SectionMesh),
+        mut apply: impl FnMut(SectionPos, SectionMesh),
     ) -> usize {
         if self.ready.is_empty() {
             return 0;
@@ -362,8 +402,7 @@ impl MeshQueue {
         let mut bytes = 0;
         while let Some((_, pos, mesh)) = self.ready.pop() {
             bytes += mesh.vertices.len() * std::mem::size_of::<PackedVertex>();
-            apply(pos, &mesh);
-            self.discard(mesh);
+            apply(pos, mesh);
             applied += 1;
             if bytes >= max_bytes || start.elapsed() >= budget {
                 break;
@@ -439,6 +478,9 @@ impl MeshQueue {
         }
         self.settings = current;
         if self.is_empty() {
+            if self.pending.capacity().max(self.order.capacity()) > KEPT_ROOM {
+                self.release_room();
+            }
             return 0;
         }
         profiling::scope!("mesh queue");
@@ -529,6 +571,29 @@ mod tests {
         assert_eq!(mesh_worker_count(), hardware);
         set_worker_limit(0);
         assert_eq!(mesh_worker_count(), hardware);
+    }
+
+    #[test]
+    fn a_long_queue_is_not_ranked_again_for_every_section_moved() {
+        let mut queue = MeshQueue::default();
+        let side = 200;
+        let all: Vec<SectionPos> = (0..side * side)
+            .map(|i| SectionPos {
+                x: i % side,
+                y: 0,
+                z: i / side,
+            })
+            .collect();
+        assert!(all.len() > WAITING_PER_STEP);
+        queue.push(&all);
+        queue.follow(Vec3::new(8.0, 8.0, 8.0), 0);
+        assert_eq!(queue.ranked_from, Some([0, 0, 0]));
+        queue.follow(Vec3::new(24.0, 8.0, 8.0), 0);
+        assert_eq!(queue.ranked_from, Some([0, 0, 0]));
+        queue.follow(Vec3::new(40.0, 8.0, 8.0), 0);
+        assert_eq!(queue.ranked_from, Some([2, 0, 0]));
+        assert_eq!(queue.pop(None).map(|(pos, _)| pos), Some(pos(2)));
+        assert_eq!(queue.order.len(), all.len() - 1);
     }
 
     fn heavy_mesh(vertices: usize) -> SectionMesh {
@@ -742,6 +807,28 @@ mod tests {
         queue.pump(&world, &mut renderer, Vec3::ZERO, Duration::ZERO);
         assert!(queue.parked.is_empty());
         assert!(queue.in_flight.contains(&pos));
+    }
+
+    #[test]
+    fn clearing_ends_the_workers_and_new_work_starts_them_again() {
+        let world = stone_square(1);
+        let mut renderer = noop_renderer();
+        let pos = SectionPos { x: 0, y: 0, z: 0 };
+        let mut queue = MeshQueue::default();
+        queue.push(&[pos]);
+        queue.pump(&world, &mut renderer, Vec3::ZERO, Duration::ZERO);
+        let old = queue.done.clone().unwrap();
+        queue.clear();
+        assert!(queue.is_empty() && queue.workers.is_empty() && queue.jobs.is_none());
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while Arc::strong_count(&old) > 1 {
+            assert!(Instant::now() < deadline, "a worker is still there");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(!renderer.contains_section(pos));
+        queue.push(&[pos]);
+        drain(&mut queue, &world, &mut renderer);
+        assert!(renderer.contains_section(pos));
     }
 
     #[test]

@@ -104,6 +104,7 @@ fn main() -> ExitCode {
                     println!("chunks loaded: {chunks_loaded}");
                 }
             }
+            Ok(ServerEvent::ChunksLoaded(columns)) => chunks_loaded += columns.len() as u64,
             Ok(ServerEvent::ChunkUnloaded(_)) => chunks_unloaded += 1,
             Ok(ServerEvent::BlockChanged { .. }) => block_changes += 1,
             Ok(ServerEvent::Chat(json, _)) => println!("chat: {}", chat_text(&json)),

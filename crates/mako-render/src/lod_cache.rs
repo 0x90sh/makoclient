@@ -15,6 +15,8 @@ pub struct LodCache<T> {
     target: Vec<TileKey>,
     drawn: Vec<(TileKey, Arc<T>)>,
     settled: bool,
+    missing: usize,
+    committed: bool,
 }
 
 impl<T> Default for LodCache<T> {
@@ -25,6 +27,8 @@ impl<T> Default for LodCache<T> {
             target: Vec::new(),
             drawn: Vec::new(),
             settled: false,
+            missing: 0,
+            committed: true,
         }
     }
 }
@@ -36,15 +40,19 @@ impl<T> LodCache<T> {
 
     pub fn retarget(&mut self, plan: Vec<TileKey>) -> Vec<TileKey> {
         self.target = plan;
+        self.committed = self.active == self.target;
         self.prune();
         if !self.settled {
             self.rebuild_drawn();
         }
-        self.target
+        let missing: Vec<TileKey> = self
+            .target
             .iter()
             .filter(|key| !self.ready.contains_key(key))
             .copied()
-            .collect()
+            .collect();
+        self.missing = missing.len();
+        missing
     }
 
     pub fn wants(&self, key: &TileKey) -> bool {
@@ -56,8 +64,12 @@ impl<T> LodCache<T> {
             return false;
         }
         let tile = Arc::new(tile);
-        self.ready.insert(key, tile.clone());
-        if !self.settled && self.target.contains(&key) {
+        let added = self.ready.insert(key, tile.clone()).is_none();
+        let targeted = self.target.contains(&key);
+        if added && targeted {
+            self.missing -= 1;
+        }
+        if !self.settled && targeted {
             self.drawn.retain(|(drawn, _)| *drawn != key);
             self.drawn.push((key, tile));
         }
@@ -65,10 +77,11 @@ impl<T> LodCache<T> {
     }
 
     pub fn commit(&mut self) -> bool {
-        if !self.is_complete() || self.active == self.target {
+        if self.committed || !self.is_complete() {
             return false;
         }
-        self.active = self.target.clone();
+        self.active.clone_from(&self.target);
+        self.committed = true;
         self.settled = true;
         self.rebuild_drawn();
         self.prune();
@@ -101,7 +114,7 @@ impl<T> LodCache<T> {
     }
 
     pub fn is_complete(&self) -> bool {
-        self.target.iter().all(|key| self.ready.contains_key(key))
+        self.missing == 0
     }
 
     pub fn resident(&self) -> usize {

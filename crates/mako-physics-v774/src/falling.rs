@@ -5,9 +5,12 @@
 //! ("Entity", motion table: 0.04 blocks/tick² and drag 0.98 for both) and were checked on the
 //! real 1.21.11 client (`1.21.11-shots-tnt-falling`: `f02_falling`, `t03_fuse_runs` and
 //! `t05_landing`; difftest `falling_1211`), as was what is left of the motion on the ground.
+//! A current carries a primed TNT and leaves a falling block alone (`1.21.11-tnt-entities`).
 
 use crate::aabb::Aabb;
 use crate::collision::{CollisionWorld, collide_with};
+use crate::projectile::{FLOW_PUSH, water_touch};
+use crate::vehicle::SMALLEST_PUSH;
 
 const GRAVITY: f64 = 0.04;
 const DRAG: f64 = 0.98;
@@ -40,6 +43,7 @@ pub struct Falling {
     prev: [f64; 3],
     velocity: [f64; 3],
     no_gravity: bool,
+    carried: bool,
     seen: FallingState,
 }
 
@@ -50,8 +54,15 @@ impl Falling {
             prev: server.position,
             velocity: server.velocity,
             no_gravity: server.no_gravity,
+            carried: false,
             seen: server,
         }
+    }
+
+    /// Like a primed TNT: a current carries it.
+    pub fn carried_by_water(mut self) -> Self {
+        self.carried = true;
+        self
     }
 
     pub fn position(&self) -> [f64; 3] {
@@ -82,9 +93,15 @@ impl Falling {
         }
         // A speed no server means is not worth a search through that many blocks.
         let step = self.velocity.map(|v| v.clamp(-10.0, 10.0));
-        if step == [0.0; 3] {
-            return;
+        if step != [0.0; 3] {
+            self.travel(step, world, scratch);
         }
+        if self.carried {
+            self.push_by_water(world);
+        }
+    }
+
+    fn travel(&mut self, step: [f64; 3], world: &impl CollisionWorld, scratch: &mut Vec<Aabb>) {
         let [x, y, z] = self.pos;
         let bounds = Aabb::from_feet(x, y, z, SIZE, SIZE);
         let moved = collide_with(&bounds, step, world, scratch);
@@ -100,6 +117,23 @@ impl Falling {
         if grounded {
             self.velocity[0] *= GROUND_DRAG;
             self.velocity[2] *= GROUND_DRAG;
+        }
+    }
+
+    fn push_by_water(&mut self, world: &impl CollisionWorld) {
+        let [x, y, z] = self.pos;
+        let (_, flow) = water_touch(world, &Aabb::from_feet(x, y, z, SIZE, SIZE));
+        if flow == [0.0; 3] {
+            return;
+        }
+        let mut push = flow.map(|part| part * FLOW_PUSH);
+        let still = self.velocity[0].abs() < 0.003 && self.velocity[2].abs() < 0.003;
+        let length = push.iter().map(|part| part * part).sum::<f64>().sqrt();
+        if still && length < SMALLEST_PUSH {
+            push = push.map(|part| part / length * SMALLEST_PUSH);
+        }
+        for (v, p) in self.velocity.iter_mut().zip(push) {
+            *v += p;
         }
     }
 

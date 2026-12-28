@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use crate::{BlockAtlas, Error, Image, Result, UvRect};
@@ -21,7 +22,21 @@ pub(crate) fn pack_atlas_unscaled(tiles: Vec<(String, Image)>) -> Result<BlockAt
 }
 
 fn pack_with_limit(
-    mut tiles: Vec<(String, Image)>,
+    tiles: Vec<(String, Image)>,
+    max_size: u32,
+    fill_cells: bool,
+) -> Result<BlockAtlas> {
+    let tiles = tiles
+        .into_iter()
+        .map(|(name, image)| (name, Cow::Owned(image)))
+        .collect();
+    pack_tiles(tiles, max_size, fill_cells)
+}
+
+/// Packs tiles that may be borrowed, so that decoded textures the caller keeps are not held twice.
+/// `fill_cells` scales all of them to one size.
+pub(crate) fn pack_tiles(
+    mut tiles: Vec<(String, Cow<'_, Image>)>,
     max_size: u32,
     fill_cells: bool,
 ) -> Result<BlockAtlas> {
@@ -29,7 +44,7 @@ fn pack_with_limit(
 
     let mut frames = Vec::with_capacity(tiles.len());
     for (name, image) in tiles {
-        match first_frame(image) {
+        match first_frame_cow(image) {
             Some(frame) => frames.push((name, frame)),
             None => log::warn!("skipping texture {name}: not square and not an animation strip"),
         }
@@ -59,11 +74,11 @@ fn pack_with_limit(
         {
             continue;
         }
-        let mut image = frame.clone();
+        let mut image = Image::clone(frame);
         for pixel in image.rgba.as_chunks_mut::<4>().0 {
             pixel[3] = 255;
         }
-        opaque_leaves.push((opaque_name, image));
+        opaque_leaves.push((opaque_name, Cow::Owned(image)));
     }
     frames.extend(opaque_leaves);
 
@@ -93,10 +108,10 @@ fn pack_with_limit(
     let mut uvs = HashMap::with_capacity(frames.len());
     let atlas_size = side as f32;
 
-    for ((name, frame), [x0, y0, size]) in frames.iter().zip(places) {
-        blit_scaled(&mut rgba, side, frame, size, x0, y0);
+    for ((name, frame), [x0, y0, size]) in frames.into_iter().zip(places) {
+        blit_scaled(&mut rgba, side, &frame, size, x0, y0);
         uvs.insert(
-            name.clone(),
+            name,
             UvRect {
                 u0: (x0 as f32 + 0.5) / atlas_size,
                 v0: (y0 as f32 + 0.5) / atlas_size,
@@ -212,6 +227,26 @@ pub(crate) fn first_frame(image: Image) -> Option<Image> {
         height: w,
         rgba,
     })
+}
+
+fn first_frame_cow(image: Cow<'_, Image>) -> Option<Cow<'_, Image>> {
+    let image = match image {
+        Cow::Owned(image) => return first_frame(image).map(Cow::Owned),
+        Cow::Borrowed(image) => image,
+    };
+    let (w, h) = (image.width, image.height);
+    if w == 0 || h < w || h % w != 0 {
+        return None;
+    }
+    if h == w {
+        return Some(Cow::Borrowed(image));
+    }
+    let rgba = image.rgba.get(..w as usize * w as usize * 4)?.to_vec();
+    Some(Cow::Owned(Image {
+        width: w,
+        height: w,
+        rgba,
+    }))
 }
 
 fn blit_scaled(dst: &mut [u8], dst_width: u32, src: &Image, tile_size: u32, x0: u32, y0: u32) {

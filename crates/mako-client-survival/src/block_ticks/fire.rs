@@ -107,7 +107,10 @@ impl BlockTicks {
             return;
         };
         for (sy, slot) in data.sections.iter().enumerate() {
-            let Some(section) = slot.as_ref().filter(|section| !section.is_empty()) else {
+            let Some(section) = slot
+                .as_ref()
+                .filter(|section| section.may_contain(|state| state.id() == FIRE))
+            else {
                 continue;
             };
             for ly in 0..16 {

@@ -150,9 +150,12 @@ pub struct WaypointStore {
 
 impl WaypointStore {
     pub fn list(&self, server: &str, world: &str) -> &[Waypoint] {
-        self.worlds
-            .get(&(server.to_string(), world.to_string()))
-            .map_or(&[], Vec::as_slice)
+        self.list_in(&(server.to_string(), world.to_string()))
+    }
+
+    /// `list` for the server and world names of a caller that keeps them, without copying them.
+    pub fn list_in(&self, scope: &(String, String)) -> &[Waypoint] {
+        self.worlds.get(scope).map_or(&[], Vec::as_slice)
     }
 
     pub fn list_mut(&mut self, server: &str, world: &str) -> Option<&mut Vec<Waypoint>> {
@@ -325,6 +328,8 @@ mod tests {
         assert_eq!(store.list(SERVER, "overworld").len(), 1);
         assert_eq!(store.list(SERVER, "nether")[0].name, "Portal");
         assert_eq!(store.list("singleplayer:my world", "overworld")[0].x, 0);
+        let nether = (SERVER.to_string(), "nether".to_string());
+        assert_eq!(store.list_in(&nether), store.list(SERVER, "nether"));
         assert!(store.list(SERVER, "end").is_empty());
         assert!(store.list("server:other:25565", "overworld").is_empty());
     }

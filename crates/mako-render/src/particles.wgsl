@@ -22,14 +22,15 @@ struct VertexOut {
     @location(2) rel: vec3<f32>,
 };
 
+// `level` is the light level's share of the full 15.
 fn level_brightness(level: f32) -> f32 {
-    let b = clamp(level, 0.0, 15.0) / 15.0;
+    let b = saturate(level);
     let ambient = frame.light.z;
     return (b / (4.0 - 3.0 * b)) * (1.0 - ambient) + ambient;
 }
 
 fn light_curve(level: f32) -> f32 {
-    let b = clamp(level / 15.0, 0.0, 1.0);
+    let b = saturate(level);
     return b / (4.0 - 3.0 * b);
 }
 
@@ -71,17 +72,17 @@ fn lightmap(sky: f32, block: f32) -> vec3<f32> {
     // 1.8.9 night vision scales the sum by its largest channel before anything is cut to 1
     // (measured on the real client).
     if frame.extra.x > 0.5 {
-        c = clamp(vec3<f32>(0.22, 0.28, 0.25) + clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)) * 0.75, vec3<f32>(0.0), vec3<f32>(1.0));
+        c = saturate(vec3<f32>(0.22, 0.28, 0.25) + saturate(c) * 0.75);
     }
     if frame.extra.y > 0.0 {
         let peak = max(c.r, max(c.g, c.b));
         c = mix(c, c / peak, frame.extra.y);
     }
-    c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
-    let inv = vec3<f32>(1.0) - c;
-    let boosted = vec3<f32>(1.0) - inv * inv * inv * inv;
-    c = mix(c, boosted, frame.light.y);
-    return clamp(c * 0.96 + 0.03, vec3<f32>(0.0), vec3<f32>(1.0));
+    c = saturate(c);
+    let inv = 1.0 - c;
+    let square = inv * inv;
+    c = mix(c, 1.0 - square * square, frame.light.y);
+    return saturate(c * 0.96 + 0.03);
 }
 
 /// A corner of a square that lies along its way (`ParticleInstance::along`): up is the way, right
@@ -110,10 +111,16 @@ fn vs_main(
     let flat = light.w > 0.5;
     let across = select(frame.right.xyz, vec3<f32>(1.0, 0.0, 0.0), flat);
     let along = select(frame.up.xyz, vec3<f32>(0.0, 0.0, 1.0), flat);
+    var x = cx;
+    var y = cy;
     // A turned square: 1/255..127/255 in the flag's byte is one whole turn.
-    let turn = select(0.0, (light.w * 255.0 - 1.0) / 126.0 * 6.2831853, light.w > 0.0 && !flat);
-    let x = cx * cos(turn) - cy * sin(turn);
-    let y = cx * sin(turn) + cy * cos(turn);
+    if light.w > 0.0 && !flat {
+        let turn = (light.w * 255.0 - 1.0) / 126.0 * 6.2831853;
+        let c = cos(turn);
+        let s = sin(turn);
+        x = cx * c - cy * s;
+        y = cx * s + cy * c;
+    }
     var offset = across * x + along * y;
     let mark = light.z * 255.0;
     if mark > 128.5 && mark < 254.5 {
@@ -126,7 +133,10 @@ fn vs_main(
         select(uv_rect.x, uv_rect.z, cx > 0.0),
         select(uv_rect.w, uv_rect.y, cy > 0.0),
     );
-    let lit = select(lightmap(light.x * 15.0, light.y * 15.0), vec3<f32>(1.0), light.z > 0.5);
+    var lit = vec3<f32>(1.0);
+    if light.z <= 0.5 {
+        lit = lightmap(light.x, light.y);
+    }
     out.color = vec4<f32>(color.rgb * lit, color.a);
     out.rel = local - frame.fog_eye_start.xyz;
     return out;

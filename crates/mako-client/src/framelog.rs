@@ -38,18 +38,6 @@ fn cpu_seconds() -> f64 {
     (ticks(11) + ticks(12)) / 100.0
 }
 
-fn peak_rss_kb() -> u64 {
-    std::fs::read_to_string("/proc/self/status")
-        .ok()
-        .and_then(|s| {
-            s.lines()
-                .find_map(|l| l.strip_prefix("VmHWM:"))
-                .and_then(|r| r.split_whitespace().next().map(str::to_string))
-        })
-        .and_then(|kb| kb.parse().ok())
-        .unwrap_or(0)
-}
-
 impl FrameLog {
     pub fn from_env() -> Option<Self> {
         let out = std::env::var_os("MAKO_BENCH_OUT")?;
@@ -104,7 +92,7 @@ impl FrameLog {
             text,
             "# wall_s={:.3} cpu_s={cpu:.3} rss_kb={}",
             wall.as_secs_f64(),
-            peak_rss_kb()
+            mako_sysmem::peak_memory().unwrap_or(0) / 1024
         );
         for t in &self.times_ms {
             let _ = writeln!(text, "{t:.4}");

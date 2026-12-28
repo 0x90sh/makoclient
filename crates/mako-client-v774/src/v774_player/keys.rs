@@ -132,7 +132,7 @@ impl LocalPlayer {
                 ..Aim::default()
             };
         };
-        let targets = || self.pick_targets(view.world);
+        let targets = || self.targets_in_reach(view.world);
         let hands = || self.crosshair_entity(block.as_ref(), targets());
         let Some(range) = self.held_attack.range else {
             return Aim {
@@ -395,6 +395,17 @@ impl LocalPlayer {
         };
         if self.item_user.is_using() && hand.item_id != self.using_id {
             self.item_user.stop();
+        }
+    }
+
+    /// A brush stops without a packet once the crosshair is not on a block (`wall_away`,
+    /// `wall_gone`).
+    pub(super) fn stop_brushing(&mut self, world: &impl CollisionWorld) {
+        if self.item_user.is_using() && self.active_use().tool == Some(HeldTool::Brush) {
+            let aim = self.aim(world);
+            if aim.block.is_none() || aim.entity.is_some() {
+                self.item_user.stop();
+            }
         }
     }
 

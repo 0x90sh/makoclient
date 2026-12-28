@@ -60,14 +60,25 @@ pub struct WorldSurface {
 
 impl WorldSurface {
     pub fn new(terrain: Terrain, saved: &ChunkStore) -> Self {
-        let positions: Vec<(i32, i32)> = saved.positions().collect();
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+        Self::read(terrain, saved, threads, || {})
+    }
+
+    /// Like `new`, for a world that is being played: the frames keep the processor they need.
+    pub fn beside_the_game(terrain: Terrain, saved: &ChunkStore) -> Self {
+        let lower = mako_sysmem::background::lower_current_thread;
+        Self::read(terrain, saved, mako_sysmem::background::budget(), lower)
+    }
+
+    fn read(terrain: Terrain, saved: &ChunkStore, threads: usize, begin: fn()) -> Self {
+        let positions: Vec<(i32, i32)> = saved.positions().collect();
         let per_thread = positions.len().div_ceil(threads).max(1);
         let parts: Vec<SavedParts> = std::thread::scope(|scope| {
             let parts: Vec<_> = positions
                 .chunks(per_thread)
                 .map(|part| {
                     scope.spawn(move || {
+                        begin();
                         part.iter()
                             .filter_map(|&(cx, cz)| {
                                 saved.get(cx, cz).map(|chunk| {

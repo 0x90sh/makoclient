@@ -37,7 +37,7 @@ use crate::font::{BitmapFont, Format};
 use crate::items::{ItemIcons, draw_durability_bar};
 use crate::scoreboard_ui::Sidebar;
 use crate::server_ui::ServerUi;
-use crate::text::{draw_spans, spans_width};
+use crate::text::{StackText, draw_spans, spans_width};
 use crate::titles::ActionLine;
 use crate::ui_style::{BoardStyle, BossStyle, UiStyle};
 use crate::widgets::Rect;
@@ -703,12 +703,12 @@ fn latency_color(ping: Option<i32>) -> u32 {
     }
 }
 
-fn level(lang: &Translations, amplifier: i8) -> String {
+fn level(lang: &Translations, amplifier: i8) -> StackText<48> {
     let level = i32::from(amplifier) + 1;
     if level <= 1 {
-        return String::new();
+        return StackText::of(format_args!(""));
     }
-    let key = format!("enchantment.level.{level}");
+    let key = StackText::<32>::of(format_args!("enchantment.level.{level}"));
     let roman = match level {
         2 => "II",
         3 => "III",
@@ -716,20 +716,24 @@ fn level(lang: &Translations, amplifier: i8) -> String {
         5 => "V",
         _ => "",
     };
-    let text = lang.get(&key).unwrap_or(roman);
+    let text = lang.get(key.as_str()).unwrap_or(roman);
     if text.is_empty() {
-        format!(" {level}")
+        StackText::of(format_args!(" {level}"))
     } else {
-        format!(" {text}")
+        StackText::of(format_args!(" {text}"))
     }
 }
 
 pub fn duration_text(ticks: i32) -> String {
+    duration_stack(ticks).as_str().to_owned()
+}
+
+fn duration_stack(ticks: i32) -> StackText<16> {
     if ticks >= DURATION_MAX {
-        return "**:**".to_string();
+        return StackText::of(format_args!("**:**"));
     }
     let seconds = ticks.max(0) / 20;
-    format!("{}:{:02}", seconds / 60, seconds % 60)
+    StackText::of(format_args!("{}:{:02}", seconds / 60, seconds % 60))
 }
 
 fn durability_color(fraction: f64) -> u32 {
@@ -760,7 +764,7 @@ fn content(id: &str, config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> O
             } else {
                 frame.fps
             };
-            let x = p.text(0.0, 0.0, &fps.to_string(), p.ink);
+            let x = p.text(0.0, 0.0, itoa::Buffer::new().format(fps), p.ink);
             p.text(x + 3.0, 0.0, "FPS", p.label);
         }
         mako_mods::PING => {
@@ -1031,10 +1035,10 @@ fn content(id: &str, config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> O
         }
         mako_mods::CPS => {
             let (left, right) = if frame.sample { (12, 4) } else { frame.cps };
-            let mut x = p.text(0.0, 0.0, &left.to_string(), p.ink);
+            let mut x = p.text(0.0, 0.0, itoa::Buffer::new().format(left), p.ink);
             if config.flag(id, "right") {
                 x += p.text(x + 3.0, 0.0, "|", DIM) + 3.0;
-                x += p.text(x + 3.0, 0.0, &right.to_string(), p.ink) + 3.0;
+                x += p.text(x + 3.0, 0.0, itoa::Buffer::new().format(right), p.ink) + 3.0;
             }
             p.text(x + 3.0, 0.0, "CPS", p.label);
         }
@@ -1044,15 +1048,11 @@ fn content(id: &str, config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> O
                 None if frame.sample => (128.0, 64.0, -256.0),
                 None => return None,
             };
-            let rows = [
-                ("X", format!("{}", x.floor() as i64)),
-                ("Y", format!("{}", y.floor() as i64)),
-                ("Z", format!("{}", z.floor() as i64)),
-            ];
             let mut row = 0.0;
-            for (label, value) in &rows {
+            for (label, value) in [("X", x), ("Y", y), ("Z", z)] {
                 let w = p.text(0.0, row, label, p.label);
-                p.text(w + 3.0, row, value, p.ink);
+                let mut buffer = itoa::Buffer::new();
+                p.text(w + 3.0, row, buffer.format(value.floor() as i64), p.ink);
                 row += 10.0;
             }
             if config.flag(id, "facing") {
@@ -1072,13 +1072,15 @@ fn content(id: &str, config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> O
             } else {
                 (per_second, "b/s")
             };
-            let x = p.text(0.0, 0.0, &format!("{speed:.2}"), p.ink);
+            let text = StackText::<48>::of(format_args!("{speed:.2}"));
+            let x = p.text(0.0, 0.0, text.as_str(), p.ink);
             p.text(x + 3.0, 0.0, unit, p.label);
         }
         mako_mods::SATURATION => {
             let saturation = frame.saturation.or(frame.sample.then_some(5.0))?;
             let x = p.text(0.0, 0.0, "Saturation", p.label);
-            p.text(x + 4.0, 0.0, &format!("{saturation:.1}"), p.ink);
+            let text = StackText::<48>::of(format_args!("{saturation:.1}"));
+            p.text(x + 4.0, 0.0, text.as_str(), p.ink);
         }
         mako_mods::PAPER_DOLL => {
             if !frame.sample && !frame.doll {
@@ -1311,8 +1313,13 @@ fn keystrokes(config: &ModConfig, frame: &HudFrame, p: &mut Painter) {
         let buttons = [("LMB", keys.attack, left), ("RMB", keys.use_item, right)];
         for (i, (label, down, cps)) in buttons.into_iter().enumerate() {
             let rect = Rect::new(i as f32 * (half + GAP), y, half, h);
-            let count = with_cps.then(|| cps.to_string());
-            key_box(p, rect, label, count.as_deref(), down, idle);
+            let mut buffer = itoa::Buffer::new();
+            let count = if with_cps {
+                Some(buffer.format(cps))
+            } else {
+                None
+            };
+            key_box(p, rect, label, count, down, idle);
         }
         y += h + GAP;
     }
@@ -1399,26 +1406,23 @@ fn armor(config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> Option<()> {
         return modern_armor(config, items, p);
     }
     let sample = sample_armor();
-    let mut stacks: Vec<&ItemStack> = Vec::with_capacity(5);
-    if frame.sample {
-        stacks.extend(sample.iter().flatten());
+    let (worn, held) = if frame.sample {
+        (None, None)
     } else {
-        stacks.extend((0..ARMOR_SLOTS).filter_map(|i| frame.inventory.slot(ARMOR_START + i)));
-        if config.flag(mako_mods::ARMOR_STATUS, "held") {
-            stacks.extend(
-                frame
-                    .inventory
-                    .held()
-                    .filter(|stack| held_shows(config, stack)),
-            );
-        }
-    }
-    if stacks.is_empty() {
-        return None;
-    }
+        let held = frame
+            .inventory
+            .held()
+            .filter(|_| config.flag(mako_mods::ARMOR_STATUS, "held"))
+            .filter(|stack| held_shows(config, stack));
+        let worn = (0..ARMOR_SLOTS).filter_map(|i| frame.inventory.slot(ARMOR_START + i));
+        (Some(worn), held)
+    };
+    let shown = sample.iter().filter(|_| frame.sample).flatten();
+    let stacks = shown.chain(worn.into_iter().flatten()).chain(held);
+    stacks.clone().next()?;
     let durability = config.choice(mako_mods::ARMOR_STATUS, "durability");
     let colored_durability = config.flag(mako_mods::ARMOR_STATUS, "durability_color");
-    for (row, stack) in stacks.into_iter().enumerate() {
+    for (row, stack) in stacks.enumerate() {
         let y = row as f32 * 17.0;
         p.item(0.0, y, stack);
         let max = max_damage(stack.item);
@@ -1522,9 +1526,14 @@ fn potions(config: &ModConfig, frame: &HudFrame, p: &mut Painter) -> Option<()> 
             (None, Some((key, english))) => frame.lang.get(key).unwrap_or(english),
             (None, None) => continue,
         };
-        let title = format!("{name}{}", level(frame.lang, line.amplifier));
-        p.text(x, y, &title, p.ink);
-        p.text(x, y + 10.0, &duration_text(line.ticks), DIM);
+        // One text, not two next to each other: without the pixel font a text is not as wide as `text` says.
+        let level = level(frame.lang, line.amplifier);
+        if level.as_str().is_empty() {
+            p.text(x, y, name, p.ink);
+        } else {
+            p.text(x, y, &format!("{name}{}", level.as_str()), p.ink);
+        }
+        p.text(x, y + 10.0, duration_stack(line.ticks).as_str(), DIM);
         y += 22.0;
     }
     Some(())
@@ -2018,6 +2027,7 @@ pub fn draw_all_around(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mako_render::Kept;
 
     fn frame<'a>(
         font: &'a BitmapFont,
@@ -2149,6 +2159,44 @@ mod tests {
                 .0
                 > 19.0
         );
+    }
+
+    #[test]
+    fn a_potion_and_its_level_are_one_text() {
+        let font = BitmapFont::from_atlas(&[]);
+        let items = ItemIcons::default();
+        let inventory = Inventory::default();
+        let lang = Translations::default();
+        let mut config = ModConfig::default();
+        let id = mako_mods::POTION_STATUS;
+        assert!(config.set_value(id, "icons", mako_mods::SettingValue::Bool(false)));
+        let live = frame(&font, &items, &inventory, &lang, true);
+        let mut ui = Ui::new();
+        ui.begin(854, 480, 2.0);
+        let (mut drawn, mut expected) = (Kept::default(), Kept::default());
+        for _ in 0..2 {
+            ui.keep(&mut drawn, (), |ui| {
+                let mut painter = Painter {
+                    ui: Some(ui),
+                    font: &font,
+                    items: &items,
+                    origin: (0.0, 0.0),
+                    extent: (0.0, 0.0),
+                    glass: false,
+                    ink: WHITE,
+                    label: WHITE,
+                    edge: None,
+                };
+                content(id, &config, &live, &mut painter);
+            });
+            ui.keep(&mut expected, (), |ui| {
+                font.draw(ui, 0.0, 0.0, "Speed II", rgb(WHITE));
+                font.draw(ui, 0.0, 10.0, "1:30", rgb(DIM));
+                font.draw(ui, 0.0, 22.0, "Fire Resistance", rgb(WHITE));
+                font.draw(ui, 0.0, 32.0, "3:00", rgb(DIM));
+            });
+        }
+        assert_eq!(format!("{drawn:?}"), format!("{expected:?}"));
     }
 
     #[test]

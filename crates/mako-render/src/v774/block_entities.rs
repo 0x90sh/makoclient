@@ -8,6 +8,8 @@
 //! block's vertical axis. Positions are in sixteenths of a block, texture
 //! coordinates in texture pixels.
 
+use std::sync::LazyLock;
+
 /// The side length of the entity textures the layouts below assume.
 pub const TEXTURE_SIZE: f32 = 64.0;
 
@@ -41,9 +43,9 @@ pub struct Shape {
 /// The block names with a shape, as `(texture tile, kind)`.
 pub fn texture_of(short_name: &str) -> Option<String> {
     match short_name {
-        "chest" => Some("entity/chest/normal".to_string()),
-        "trapped_chest" => Some("entity/chest/trapped".to_string()),
-        "ender_chest" => Some("entity/chest/ender".to_string()),
+        name if is_chest(name) => {
+            chest_texture(name, ChestPart::Single).map(|texture| texture.to_string())
+        }
         "shulker_box" => Some("entity/shulker/shulker".to_string()),
         name => {
             if let Some(color) = name.strip_suffix("_shulker_box") {
@@ -59,7 +61,9 @@ pub fn texture_of(short_name: &str) -> Option<String> {
     }
 }
 
-/// Which half of a double chest a chest block is.
+/// Which half of a double chest a chest block is, by its `type`. Seen by the chest itself: a
+/// `right` one that faces south has its other half in the east (the outlines of the real client,
+/// `1.21.11-block-probe`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ChestPart {
     Single,
@@ -111,22 +115,11 @@ pub fn shape_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> Option
         });
     }
     let turns = turns_of(property("facing").unwrap_or("south"));
-    let part = match property("type") {
-        Some("left") => ChestPart::Left,
-        Some("right") => ChestPart::Right,
-        _ => ChestPart::Single,
-    };
     let (mut quads, boxes) = if short_name.ends_with("_bed") {
         bed(property("part") == Some("head"))
     } else {
-        // Only the normal and trapped chests have double textures.
-        let double = short_name != "ender_chest" && part != ChestPart::Single;
-        let part = if double { part } else { ChestPart::Single };
-        match part {
-            ChestPart::Left => texture.push_str("_left"),
-            ChestPart::Right => texture.push_str("_right"),
-            ChestPart::Single => {}
-        }
+        let part = chest_part_of(short_name, properties);
+        texture = chest_texture(short_name, part)?.to_string();
         chest(part)
     };
     for quad in &mut quads {
@@ -149,6 +142,13 @@ pub(super) fn turns_of(facing: &str) -> u8 {
         "east" => 3,
         _ => 0,
     }
+}
+
+fn facing_turns(properties: &[(Box<str>, Box<str>)]) -> u8 {
+    properties
+        .iter()
+        .find(|(name, _)| name.as_ref() == "facing")
+        .map_or(0, |(_, value)| turns_of(value))
 }
 
 fn turn_point(point: [f32; 3], turns: u8) -> [f32; 3] {
@@ -360,11 +360,40 @@ pub(super) fn entity_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) 
     quads
 }
 
+/// A box of the chest model: [`model_box`] turned over its x axis, so its front looks north and
+/// its pictures stand on their heads (the latch's mark is right under the lid on real frames,
+/// `1.21.11-shots-double-chest`). Top and bottom have the strip's upper edge at the chest's front,
+/// where an open trapped chest shows its red mark on the rim, and the sides meet the front at the
+/// strip's seams, which [`model_box`] has mirrored (the uneven sides of ender and copper chests).
+fn chest_box(min: [f32; 3], w: f32, h: f32, d: f32, v: f32) -> Vec<ShapeQuad> {
+    let mut quads = model_box(min, 0.0, v, w, h, d);
+    for quad in &mut quads {
+        quad.corners = quad
+            .corners
+            .map(|[x, y, z]| [x, 2.0 * min[1] + h - y, 2.0 * min[2] + d - z]);
+        quad.direction = match quad.direction {
+            UP => DOWN,
+            DOWN => UP,
+            SOUTH => NORTH,
+            NORTH => SOUTH,
+            side => side,
+        };
+        if matches!(quad.direction, UP | DOWN) {
+            quad.uvs = quad.uvs.map(|[u, down]| [u, 2.0 * v + d - down]);
+        }
+        let mirror = match quad.direction {
+            WEST => d,
+            EAST => 3.0 * d + 2.0 * w,
+            _ => continue,
+        };
+        quad.uvs = quad.uvs.map(|[u, down]| [mirror - u, down]);
+    }
+    quads
+}
+
 /// The chest: a body 10 high, a lid 5 high resting on it and a latch on the
 /// front. A double chest half is 15 wide with no side face where it joins
-/// its other half (the left half's east side, the right half's west side),
-/// and its texture lays the sides out mirrored, so the side faces swap
-/// their texture squares.
+/// its other half (the right half's east side, the left half's west side).
 fn chest(part: ChestPart) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
     let (mut quads, lid, boxes) = chest_parts(part);
     quads.extend(lid);
@@ -376,30 +405,20 @@ fn chest(part: ChestPart) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
 fn chest_parts(part: ChestPart) -> (Vec<ShapeQuad>, Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
     let (x, w, lock_x, lock_w) = match part {
         ChestPart::Single => (1.0, 14.0, 7.0, 2.0),
-        ChestPart::Left => (1.0, 15.0, 15.0, 1.0),
-        ChestPart::Right => (0.0, 15.0, 0.0, 1.0),
+        ChestPart::Left => (0.0, 15.0, 0.0, 1.0),
+        ChestPart::Right => (1.0, 15.0, 15.0, 1.0),
     };
-    let mut body = entity_box([x, 0.0, 1.0], 0.0, 19.0, w, 10.0, 14.0);
-    let mut lid = entity_box([x, 9.0, 1.0], 0.0, 0.0, w, 5.0, 14.0);
-    // The entity model is turned over, so the texture square with the latch's mark, the front,
-    // is the one `model_box` would put on the back.
+    let mut body = chest_box([x, 0.0, 1.0], w, 10.0, 14.0, 19.0);
+    let mut lid = chest_box([x, 9.0, 1.0], w, 5.0, 14.0, 0.0);
+    let joined = match part {
+        ChestPart::Single => None,
+        ChestPart::Left => Some(WEST),
+        ChestPart::Right => Some(EAST),
+    };
     for boxed in [&mut body, &mut lid] {
-        let (south, north) = (boxed[2].uvs, boxed[3].uvs);
-        boxed[2].uvs = north;
-        boxed[3].uvs = south;
+        boxed.retain(|quad| Some(quad.direction) != joined);
     }
-    if part != ChestPart::Single {
-        // Faces run up, down, south, north, west, east: swap the side squares,
-        // then drop the joined side.
-        let joined = if part == ChestPart::Left { 5 } else { 4 };
-        for boxed in [&mut body, &mut lid] {
-            let (west, east) = (boxed[4].uvs, boxed[5].uvs);
-            boxed[4].uvs = east;
-            boxed[5].uvs = west;
-            boxed.remove(joined);
-        }
-    }
-    lid.extend(entity_box([lock_x, 7.0, 15.0], 0.0, 0.0, lock_w, 4.0, 1.0));
+    lid.extend(chest_box([lock_x, 7.0, 15.0], lock_w, 4.0, 1.0, 0.0));
     (body, lid, vec![[[x, 0.0, 1.0], [x + w, 14.0, 15.0]]])
 }
 
@@ -413,9 +432,79 @@ pub struct ChestLid {
     turns: u8,
 }
 
-/// Whether a block name is one of the three chests (not a shulker box).
+/// Whether a block name is one of the chests (not a shulker box).
 pub fn is_chest(short_name: &str) -> bool {
-    matches!(short_name, "chest" | "trapped_chest" | "ender_chest")
+    chest_texture(short_name, ChestPart::Single).is_some()
+}
+
+/// The textures of every chest: single, left half, right half.
+const CHESTS: [(&str, [&str; 3]); 7] = [
+    (
+        "chest",
+        [
+            "entity/chest/normal",
+            "entity/chest/normal_left",
+            "entity/chest/normal_right",
+        ],
+    ),
+    (
+        "trapped_chest",
+        [
+            "entity/chest/trapped",
+            "entity/chest/trapped_left",
+            "entity/chest/trapped_right",
+        ],
+    ),
+    (
+        "copper_chest",
+        [
+            "entity/chest/copper",
+            "entity/chest/copper_left",
+            "entity/chest/copper_right",
+        ],
+    ),
+    (
+        "exposed_copper_chest",
+        [
+            "entity/chest/copper_exposed",
+            "entity/chest/copper_exposed_left",
+            "entity/chest/copper_exposed_right",
+        ],
+    ),
+    (
+        "weathered_copper_chest",
+        [
+            "entity/chest/copper_weathered",
+            "entity/chest/copper_weathered_left",
+            "entity/chest/copper_weathered_right",
+        ],
+    ),
+    (
+        "oxidized_copper_chest",
+        [
+            "entity/chest/copper_oxidized",
+            "entity/chest/copper_oxidized_left",
+            "entity/chest/copper_oxidized_right",
+        ],
+    ),
+    (
+        "ender_chest",
+        [
+            "entity/chest/ender",
+            "entity/chest/ender",
+            "entity/chest/ender",
+        ],
+    ),
+];
+
+fn chest_texture(short_name: &str, part: ChestPart) -> Option<&'static str> {
+    let bare = short_name.strip_prefix("waxed_").unwrap_or(short_name);
+    let (_, textures) = CHESTS.iter().find(|(name, _)| *name == bare)?;
+    Some(match part {
+        ChestPart::Single => textures[0],
+        ChestPart::Left => textures[1],
+        ChestPart::Right => textures[2],
+    })
 }
 
 fn chest_part_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> ChestPart {
@@ -462,15 +551,7 @@ pub fn chest_lid_of(short_name: &str, properties: &[(Box<str>, Box<str>)]) -> Op
         return None;
     }
     let part = chest_part_of(short_name, properties);
-    let texture = match (short_name, part) {
-        ("chest", ChestPart::Single) => "entity/chest/normal",
-        ("chest", ChestPart::Left) => "entity/chest/normal_left",
-        ("chest", ChestPart::Right) => "entity/chest/normal_right",
-        ("trapped_chest", ChestPart::Single) => "entity/chest/trapped",
-        ("trapped_chest", ChestPart::Left) => "entity/chest/trapped_left",
-        ("trapped_chest", ChestPart::Right) => "entity/chest/trapped_right",
-        _ => "entity/chest/ender",
-    };
+    let texture = chest_texture(short_name, part)?;
     let facing = properties
         .iter()
         .find(|(name, _)| name.as_ref() == "facing")
@@ -685,16 +766,45 @@ const SIGN_SCALE: f32 = 2.0 / 3.0;
 /// Where a wall sign's board starts above the block floor, in pixels.
 const WALL_SIGN_BOARD_Y: f32 = 4.0 + 1.0 / 3.0;
 
-/// The block's `rotation` (sixteenths of a turn from south, clockwise seen
-/// from above) in degrees.
-pub fn rotation_degrees(properties: &[(Box<str>, Box<str>)]) -> f32 {
-    let steps = properties
+/// The block's `rotation`: sixteenths of a turn from south, clockwise seen from above.
+fn rotation_steps(properties: &[(Box<str>, Box<str>)]) -> u8 {
+    properties
         .iter()
         .find(|(name, _)| name.as_ref() == "rotation")
         .and_then(|(_, value)| value.parse::<u8>().ok())
         .unwrap_or(0)
-        & 15;
-    -f32::from(steps) * 22.5
+        & 15
+}
+
+/// [`rotation_steps`] in degrees.
+pub fn rotation_degrees(properties: &[(Box<str>, Box<str>)]) -> f32 {
+    -f32::from(rotation_steps(properties)) * 22.5
+}
+
+const WALLS: [&str; 4] = ["south", "west", "north", "east"];
+/// The ways a head or a banner can stand: at one of four walls, or on the floor in one of sixteen
+/// turns.
+const STANDS: usize = WALLS.len() + 16;
+
+fn stand_of(wall: bool, properties: &[(Box<str>, Box<str>)]) -> usize {
+    if wall {
+        usize::from(facing_turns(properties))
+    } else {
+        WALLS.len() + usize::from(rotation_steps(properties))
+    }
+}
+
+type Property = (Box<str>, Box<str>);
+
+/// Whether a stand is at a wall, and the block property that gives it.
+fn stand_property(stand: usize) -> (bool, [Property; 1]) {
+    match WALLS.get(stand) {
+        Some(facing) => (true, [("facing".into(), (*facing).into())]),
+        None => {
+            let steps = (stand - WALLS.len()).to_string();
+            (false, [("rotation".into(), steps.into())])
+        }
+    }
 }
 
 fn sign_shape(wood: &str, kind: SignKind, properties: &[(Box<str>, Box<str>)]) -> Shape {
@@ -832,26 +942,31 @@ fn place(quads: Vec<ShapeQuad>, scale: f32, offset: [f32; 3]) -> Vec<ShapeQuad> 
     quads
         .into_iter()
         .map(|mut quad| {
-            quad.corners = quad.corners.map(|c| {
-                [
-                    c[0] * scale + offset[0],
-                    c[1] * scale + offset[1],
-                    c[2] * scale + offset[2],
-                ]
-            });
+            quad.corners = quad.corners.map(|c| place_point(c, scale, offset));
             quad
         })
         .collect()
+}
+
+fn place_point(point: [f32; 3], scale: f32, offset: [f32; 3]) -> [f32; 3] {
+    [
+        point[0] * scale + offset[0],
+        point[1] * scale + offset[1],
+        point[2] * scale + offset[2],
+    ]
+}
+
+/// Turns a point about the block's vertical axis.
+fn rotate_point(point: [f32; 3], sin: f32, cos: f32) -> [f32; 3] {
+    let (x, z) = (point[0] - 8.0, point[2] - 8.0);
+    [x * cos + z * sin + 8.0, point[1], -x * sin + z * cos + 8.0]
 }
 
 /// Turns a quad about the block's vertical axis by `degrees`; its shading
 /// direction becomes the nearest side.
 fn rotate(mut quad: ShapeQuad, degrees: f32) -> ShapeQuad {
     let (sin, cos) = degrees.to_radians().sin_cos();
-    quad.corners = quad.corners.map(|p| {
-        let (x, z) = (p[0] - 8.0, p[2] - 8.0);
-        [x * cos + z * sin + 8.0, p[1], -x * sin + z * cos + 8.0]
-    });
+    quad.corners = quad.corners.map(|p| rotate_point(p, sin, cos));
     let (nx, nz) = match quad.direction {
         EAST => (1.0, 0.0),
         WEST => (-1.0, 0.0),
@@ -938,7 +1053,21 @@ pub const PLAYER_TILE: &str = "entity/player/wide/steve";
 /// pixel on every side, texture 32, 0) in block pixels with texture coordinates in pixels of the
 /// 64 by 64 skin.
 pub fn player_head_quads(skull: Skull, properties: &[(Box<str>, Box<str>)]) -> Vec<ShapeQuad> {
-    skull_quads(skull, properties, true).0
+    static HEADS: LazyLock<[Vec<ShapeQuad>; STANDS]> = LazyLock::new(|| {
+        std::array::from_fn(|stand| {
+            let (wall, property) = stand_property(stand);
+            let skull = Skull {
+                tile: PLAYER_TILE,
+                wall,
+                wide: false,
+            };
+            skull_quads(skull, &property, true).0
+        })
+    });
+    if skull.wide {
+        return skull_quads(skull, properties, true).0;
+    }
+    HEADS[stand_of(skull.wall, properties)].clone()
 }
 
 /// One box of the dragon head in model pixels (y down, front at minus z): corner, texture offset
@@ -1063,11 +1192,7 @@ pub fn dragon_head_quads(
 ) -> Vec<ShapeQuad> {
     let quads = worn_dragon_quads(jaw);
     if skull.wall {
-        let facing = properties
-            .iter()
-            .find(|(name, _)| name.as_ref() == "facing")
-            .map_or("south", |(_, value)| value.as_ref());
-        let turns = turns_of(facing);
+        let turns = facing_turns(properties);
         place(quads, 1.0, [0.0, 4.0, -4.0])
             .into_iter()
             .map(|q| turn(q, turns))
@@ -1078,17 +1203,37 @@ pub fn dragon_head_quads(
     }
 }
 
+/// A box whose top and side strips meet the front at its edges in the texture. Measured on the icon
+/// and the worn head of the real client (oracle runs 52142511949 and 52153611156).
+fn head_box(min: [f32; 3], u: f32, w: f32) -> Vec<ShapeQuad> {
+    let mut quads = model_box(min, u, 0.0, w, 8.0, 8.0);
+    for quad in &mut quads {
+        let axis = match quad.direction {
+            UP => 1,
+            WEST | EAST => 0,
+            _ => continue,
+        };
+        let ends = quad.uvs.map(|uv| uv[axis]);
+        let sum = ends.iter().copied().fold(f32::MAX, f32::min)
+            + ends.iter().copied().fold(f32::MIN, f32::max);
+        for uv in &mut quad.uvs {
+            uv[axis] = sum - uv[axis];
+        }
+    }
+    quads
+}
+
 /// The faces of a skull's model in the head frame (y up, front at plus z, a block's 16 pixels),
 /// not turned: the box, the piglin's parts and the hat layer. A head worn in the head slot of a
 /// mob or armor stand is drawn from these (`player_head_quads` and the block pass turn them).
 pub fn worn_skull_quads(skull: Skull, hat: bool) -> Vec<ShapeQuad> {
     let (width, x) = if skull.wide { (10.0, 3.0) } else { (8.0, 4.0) };
-    let mut quads = model_box([x, 0.0, 4.0], 0.0, 0.0, width, 8.0, 8.0);
+    let mut quads = head_box([x, 0.0, 4.0], 0.0, width);
     if skull.wide {
         quads.extend(piglin_parts());
     }
     if hat {
-        let mut layer = model_box([4.0, 0.0, 4.0], 32.0, 0.0, 8.0, 8.0, 8.0);
+        let mut layer = head_box([4.0, 0.0, 4.0], 32.0, 8.0);
         for quad in &mut layer {
             quad.corners = quad.corners.map(|c| {
                 [
@@ -1110,11 +1255,7 @@ fn skull_quads(
 ) -> (Vec<ShapeQuad>, Vec<[[f32; 3]; 2]>) {
     let quads = worn_skull_quads(skull, hat);
     if skull.wall {
-        let facing = properties
-            .iter()
-            .find(|(name, _)| name.as_ref() == "facing")
-            .map_or("south", |(_, value)| value.as_ref());
-        let turns = turns_of(facing);
+        let turns = facing_turns(properties);
         let quads = place(quads, 1.0, [0.0, 4.0, -4.0])
             .into_iter()
             .map(|q| turn(q, turns))
@@ -1214,39 +1355,67 @@ pub fn banner_quads_waving(
     properties: &[(Box<str>, Box<str>)],
     wave: f32,
 ) -> Vec<ShapeQuad> {
+    static RESTING: LazyLock<[Vec<ShapeQuad>; STANDS]> = LazyLock::new(|| {
+        std::array::from_fn(|stand| {
+            let (wall, property) = stand_property(stand);
+            resting_banner(wall, &property)
+        })
+    });
+    static FLAG: LazyLock<Vec<ShapeQuad>> = LazyLock::new(banner_flag);
+    let mut quads = RESTING[stand_of(wall, properties)].clone();
+    if wave == 0.0 {
+        return quads;
+    }
+    let (sin, cos) = (wave * std::f32::consts::PI).sin_cos();
+    let turns = facing_turns(properties);
+    let (turn_sin, turn_cos) = rotation_degrees(properties).to_radians().sin_cos();
+    let flag = quads.len() - FLAG.len();
+    for (quad, model) in quads[flag..].iter_mut().zip(FLAG.iter()) {
+        quad.corners = model.corners.map(|[x, y, z]| {
+            let (down, ahead) = (y - 44.0, z - 1.0);
+            let leaning = [
+                x,
+                44.0 + down * cos - ahead * sin,
+                1.0 + ahead * cos + down * sin,
+            ];
+            let placed = place_point(leaning, SIGN_SCALE, banner_offset(wall));
+            if wall {
+                turn_point(placed, turns)
+            } else {
+                rotate_point(placed, turn_sin, turn_cos)
+            }
+        });
+    }
+    quads
+}
+
+fn banner_flag() -> Vec<ShapeQuad> {
+    entity_box([-10.0, 4.0, 1.0], 0.0, 0.0, 20.0, 40.0, 1.0)
+}
+
+const fn banner_offset(wall: bool) -> [f32; 3] {
+    if wall {
+        [8.0, WALL_BANNER_Y, WALL_BANNER_Z]
+    } else {
+        [8.0, 0.0, 8.0]
+    }
+}
+
+/// The pole of a standing banner, the bar and last the flag, hanging straight down.
+fn resting_banner(wall: bool, properties: &[(Box<str>, Box<str>)]) -> Vec<ShapeQuad> {
     let mut quads = Vec::new();
     if !wall {
         quads.extend(entity_box([-1.0, 0.0, -1.0], 44.0, 0.0, 2.0, 42.0, 2.0));
     }
     quads.extend(entity_box([-10.0, 42.0, -1.0], 0.0, 42.0, 20.0, 2.0, 2.0));
-    let flag = quads.len();
-    quads.extend(entity_box([-10.0, 4.0, 1.0], 0.0, 0.0, 20.0, 40.0, 1.0));
-    if wave != 0.0 {
-        let (sin, cos) = (wave * std::f32::consts::PI).sin_cos();
-        for quad in &mut quads[flag..] {
-            for corner in &mut quad.corners {
-                let down = corner[1] - 44.0;
-                corner[1] = 44.0 + down * cos - (corner[2] - 1.0) * sin;
-                corner[2] = 1.0 + (corner[2] - 1.0) * cos + down * sin;
-            }
-        }
-    }
+    quads.extend(banner_flag());
+    let placed = place(quads, SIGN_SCALE, banner_offset(wall)).into_iter();
     if wall {
-        let facing = properties
-            .iter()
-            .find(|(name, _)| name.as_ref() == "facing")
-            .map_or("south", |(_, value)| value.as_ref());
-        let turns = turns_of(facing);
-        place(quads, SIGN_SCALE, [8.0, WALL_BANNER_Y, WALL_BANNER_Z])
-            .into_iter()
-            .map(|q| turn(q, turns))
-            .collect()
+        let turns = facing_turns(properties);
+        placed.map(|q| turn(q, turns)).collect()
     } else {
         let angle = rotation_degrees(properties);
-        place(quads, SIGN_SCALE, [8.0, 0.0, 8.0])
-            .into_iter()
-            .map(|q| rotate(q, angle))
-            .collect()
+        placed.map(|q| rotate(q, angle)).collect()
     }
 }
 
@@ -1473,17 +1642,25 @@ mod tests {
     fn the_chest_front_uses_the_front_strip_of_the_texture() {
         let shape = shape_of("chest", &props(&[("facing", "south")])).unwrap();
         // The body's front is the last 14 by 10 rectangle of the side row, the one with the
-        // latch's mark (the real client shows the back plain,
-        // `1.21.11-shots-displays3/block_entities`).
+        // latch's mark, upside down: the mark is under the lid (`1.21.11-shots-double-chest`).
         let front = shape
             .quads
             .iter()
-            .find(|q| q.direction == SOUTH && q.corners[0][1] == 10.0 && q.corners[0][0] == 1.0)
+            .find(|q| {
+                q.direction == SOUTH && q.corners.iter().all(|c| c[1] <= 10.0 && c[2] == 15.0)
+            })
             .unwrap();
-        assert_eq!(front.uvs[0], [42.0, 33.0], "top-left");
-        assert_eq!(front.uvs[2], [56.0, 43.0], "bottom-right");
-        assert_eq!(front.uvs[1], [42.0, 43.0]);
-        assert_eq!(front.uvs[3], [56.0, 33.0]);
+        for (corner, uv) in front.corners.iter().zip(front.uvs) {
+            assert_eq!(uv, [42.0 + 15.0 - corner[0], 33.0 + corner[1]]);
+        }
+        let rim = shape
+            .quads
+            .iter()
+            .find(|q| q.direction == UP && q.corners.iter().all(|c| c[1] == 10.0))
+            .unwrap();
+        for (corner, uv) in rim.corners.iter().zip(rim.uvs) {
+            assert_eq!(uv[1], 19.0 + 15.0 - corner[2], "the upper edge is in front");
+        }
     }
 
     #[test]
@@ -1494,7 +1671,7 @@ mod tests {
             assert_eq!(a.uvs, b.uvs);
             assert_ne!(a.corners, b.corners);
         }
-        assert_eq!(east.quads[2].direction, EAST);
+        assert_eq!(east.quads[3].direction, EAST);
     }
 
     #[test]
@@ -1564,35 +1741,77 @@ mod tests {
         assert_eq!(top.uvs[0][0].max(top.uvs[2][0]), 42.0);
     }
 
+    /// The outlines are the real client's (`1.21.11-block-probe`).
     #[test]
-    fn double_chest_halves_are_fifteen_wide_and_open_where_they_join() {
-        let left = shape_of("chest", &props(&[("facing", "south"), ("type", "left")])).unwrap();
-        assert_eq!(left.texture, "entity/chest/normal_left");
-        let (lo, hi) = bounds(&left.quads);
-        assert_eq!((lo[0], hi[0]), (1.0, 16.0));
-        assert!(
-            !left
-                .quads
-                .iter()
-                .any(|q| q.direction == EAST
-                    && q.corners.iter().all(|c| c[0] == 16.0 && c[2] < 15.5)),
-            "no east side on the left half (it joins there)"
-        );
-        let right = shape_of(
-            "trapped_chest",
-            &props(&[("facing", "south"), ("type", "right")]),
-        )
-        .unwrap();
-        assert_eq!(right.texture, "entity/chest/trapped_right");
-        let (lo, hi) = bounds(&right.quads);
-        assert_eq!((lo[0], hi[0]), (0.0, 15.0));
-        assert_eq!(right.boxes, vec![[[0.0, 0.0, 1.0], [15.0, 14.0, 15.0]]]);
-        assert_eq!(left.quads.len(), 5 + 5 + 6);
+    fn a_chest_half_lies_where_the_real_client_has_it() {
+        for (name, facing, half, outline) in [
+            ("chest", "north", "right", [0.0, 1.0, 15.0, 15.0]),
+            ("chest", "east", "right", [1.0, 0.0, 15.0, 15.0]),
+            ("trapped_chest", "south", "right", [1.0, 1.0, 16.0, 15.0]),
+        ] {
+            let shape = shape_of(name, &props(&[("facing", facing), ("type", half)])).unwrap();
+            let [x, z, far_x, far_z] = outline;
+            assert_eq!(shape.boxes, vec![[[x, 0.0, z], [far_x, 14.0, far_z]]]);
+        }
+    }
+
+    /// Around the box the strip runs on without a break, from the front over the east side to the
+    /// back and over the west side to the front again. `dc_single-ender_side`, run 52195007996, shows
+    /// the ender chest's uneven side that way round.
+    #[test]
+    fn the_sides_of_a_chest_go_on_where_its_front_ends() {
+        let shape = shape_of("ender_chest", &props(&[("facing", "south")])).unwrap();
+        let side = |direction: u8| {
+            let mut quads = shape.quads.iter().filter(|q| q.direction == direction);
+            *quads.next().unwrap()
+        };
+        let u_at = |quad: ShapeQuad, x: f32, z: f32| {
+            let at = quad.corners.iter().position(|c| c[0] == x && c[2] == z);
+            quad.uvs[at.unwrap()][0]
+        };
+        let (front, back, west, east) = (side(SOUTH), side(NORTH), side(WEST), side(EAST));
+        assert_eq!(u_at(front, 15.0, 15.0), 42.0);
+        assert_eq!(u_at(east, 15.0, 15.0), 42.0);
+        assert_eq!(u_at(east, 15.0, 1.0), 28.0);
+        assert_eq!(u_at(back, 15.0, 1.0), 28.0);
+        assert_eq!(u_at(back, 1.0, 1.0), 14.0);
+        assert_eq!(u_at(west, 1.0, 1.0), 14.0);
+        assert_eq!(u_at(west, 1.0, 15.0), 0.0);
+        assert_eq!(u_at(front, 1.0, 15.0), 56.0);
+    }
+
+    #[test]
+    fn the_halves_of_a_double_chest_meet_with_one_latch() {
+        for name in ["chest", "trapped_chest", "copper_chest"] {
+            let half =
+                |half| shape_of(name, &props(&[("facing", "south"), ("type", half)])).unwrap();
+            // Facing south, the right half is the western one.
+            let (right, left) = (half("right"), half("left"));
+            assert!(right.texture.ends_with("_right") && left.texture.ends_with("_left"));
+            let (lo, hi) = bounds(&right.quads);
+            assert_eq!((lo[0], hi[0]), (1.0, 16.0));
+            let (lo, hi) = bounds(&left.quads);
+            assert_eq!((lo[0], hi[0]), (0.0, 15.0));
+            for (shape, open, side) in [(&right, EAST, 16.0), (&left, WEST, 0.0)] {
+                assert_eq!(shape.quads.len(), 5 + 5 + 6);
+                let shut = |q: &&ShapeQuad| {
+                    q.direction == open && q.corners.iter().all(|c| c[0] == side && c[2] < 15.5)
+                };
+                assert_eq!(shape.quads.iter().filter(shut).count(), 0, "{name}");
+                let latch = shape.quads.iter().flat_map(|q| q.corners);
+                assert!(
+                    latch
+                        .filter(|c| c[2] == 16.0)
+                        .all(|c| (c[0] - side).abs() <= 1.0)
+                );
+            }
+        }
         let single = shape_of("ender_chest", &props(&[("type", "left")])).unwrap();
         assert_eq!(
             single.texture, "entity/chest/ender",
             "no double ender chests"
         );
+        assert!(is_chest("waxed_oxidized_copper_chest") && !is_chest("chest_minecart"));
     }
 
     #[test]
@@ -1853,6 +2072,46 @@ mod tests {
     }
 
     #[test]
+    fn a_flag_waves_as_modelled_before_it_is_turned() {
+        let wave = -0.0181f32;
+        let (sin, cos) = (wave * std::f32::consts::PI).sin_cos();
+        for stand in 0..STANDS {
+            let (wall, property) = stand_property(stand);
+            assert_eq!(stand_of(wall, &property), stand);
+            let mut flag = banner_flag();
+            for corner in flag.iter_mut().flat_map(|quad| &mut quad.corners) {
+                let down = corner[1] - 44.0;
+                corner[1] = 44.0 + down * cos - (corner[2] - 1.0) * sin;
+                corner[2] = 1.0 + (corner[2] - 1.0) * cos + down * sin;
+            }
+            let placed = place(flag, SIGN_SCALE, banner_offset(wall)).into_iter();
+            let expected: Vec<ShapeQuad> = if wall {
+                placed.map(|q| turn(q, facing_turns(&property))).collect()
+            } else {
+                placed
+                    .map(|q| rotate(q, rotation_degrees(&property)))
+                    .collect()
+            };
+            let quads = banner_quads_waving(wall, &property, wave);
+            assert_eq!(quads[quads.len() - 6..], expected, "stand {stand}");
+        }
+    }
+
+    #[test]
+    fn a_player_head_is_the_skull_of_its_stand() {
+        for (name, wall) in [("player_head", false), ("player_wall_head", true)] {
+            let skull = skull_of(name).unwrap();
+            for stand in (0..STANDS).filter(|&stand| stand_property(stand).0 == wall) {
+                let (_, property) = stand_property(stand);
+                assert_eq!(
+                    player_head_quads(skull, &property),
+                    skull_quads(skull, &property, true).0
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_lidless_chest_keeps_the_body_and_the_lid_alone_has_the_rest() {
         let props = props(&[("facing", "north")]);
         let whole = shape_of("chest", &props).unwrap();
@@ -1924,5 +2183,24 @@ mod tests {
         };
         assert!(width(hat) > width(head) && width(hat) < width(head) + 1.0);
         assert!(hat.iter().all(|q| q.uvs.iter().all(|uv| uv[0] >= 32.0)));
+    }
+
+    #[test]
+    fn a_heads_sides_and_top_meet_its_face_in_the_texture() {
+        let skull = skull_of("player_head").unwrap();
+        for quad in worn_skull_quads(skull, false) {
+            let beside = match quad.direction {
+                UP => [None, Some(8.0)],
+                WEST => [Some(8.0), None],
+                EAST => [Some(16.0), None],
+                _ => continue,
+            };
+            for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
+                let front = corner[2] == 12.0;
+                for (at, edge) in uv.into_iter().zip(beside) {
+                    assert!(edge.is_none_or(|edge| (at == edge) == front), "{quad:?}");
+                }
+            }
+        }
     }
 }

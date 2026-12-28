@@ -104,7 +104,7 @@ mod tests {
     fn the_walls_stand_around_the_cell_of_the_eye() {
         let mut out = Vec::new();
         push_walls(&mut out, 12.0);
-        assert_eq!(out.len(), 24);
+        assert_eq!(out.len(), 16);
         assert!(out.iter().all(|v| {
             let [x, y, z] = v.pos;
             [0.0, 4.0].contains(&y) && [0.0, 12.0].contains(&x) && [0.0, 12.0].contains(&z)

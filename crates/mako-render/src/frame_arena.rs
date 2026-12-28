@@ -1,10 +1,14 @@
 use crate::queue_gate::GatedQueue;
+
 const ALIGN: u64 = 16;
-const INITIAL_CAPACITY: u64 = 8 * 1024 * 1024;
+const INITIAL_CAPACITY: u64 = 2 * 1024 * 1024;
+/// Flushes in a row that need less than a quarter of the room before the arena halves.
+const SHRINK_AFTER: u32 = 3600;
 
 #[derive(Clone)]
 pub struct ArenaSlice {
     buffer: wgpu::Buffer,
+    block: usize,
     offset: u64,
     len: u64,
 }
@@ -23,11 +27,31 @@ impl ArenaSlice {
     }
 }
 
-pub struct FrameArena {
+struct Block {
     buffer: wgpu::Buffer,
     capacity: u64,
     bytes: Vec<u8>,
-    wanted: u64,
+    used: u64,
+}
+
+impl Block {
+    fn new(device: &wgpu::Device, capacity: u64) -> Self {
+        Self {
+            buffer: create(device, capacity),
+            capacity,
+            bytes: Vec::new(),
+            used: 0,
+        }
+    }
+}
+
+/// The vertices of one frame. A frame that needs more room than there is goes on in a second,
+/// larger block, which is the only one kept for the next frame.
+pub struct FrameArena {
+    device: wgpu::Device,
+    limit: u64,
+    blocks: Vec<Block>,
+    quiet: u32,
 }
 
 fn create(device: &wgpu::Device, capacity: u64) -> wgpu::Buffer {
@@ -45,45 +69,64 @@ fn create(device: &wgpu::Device, capacity: u64) -> wgpu::Buffer {
 
 impl FrameArena {
     pub fn new(device: &wgpu::Device) -> Self {
-        let capacity = INITIAL_CAPACITY.min(device.limits().max_buffer_size);
+        let limit = device.limits().max_buffer_size;
         Self {
-            buffer: create(device, capacity),
-            capacity,
-            bytes: Vec::new(),
-            wanted: 0,
+            device: device.clone(),
+            limit,
+            blocks: vec![Block::new(device, INITIAL_CAPACITY.min(limit))],
+            quiet: 0,
         }
     }
 
+    /// `None` only for more than the largest buffer the GPU allows.
     pub fn reserve(&mut self, len: u64) -> Option<ArenaSlice> {
-        let offset = self.wanted.next_multiple_of(ALIGN);
-        self.wanted = offset + len;
-        if self.wanted > self.capacity {
+        if len > self.limit {
             return None;
         }
+        let fits = |block: &Block| block.used.next_multiple_of(ALIGN) + len <= block.capacity;
+        if !self.blocks.last().is_some_and(fits) {
+            let wanted = self.used() + len;
+            let capacity = wanted.next_power_of_two().min(self.limit);
+            log::info!("the frame arena grows to {capacity} bytes");
+            self.blocks.push(Block::new(&self.device, capacity));
+        }
+        let index = self.blocks.len() - 1;
+        let block = self.blocks.last_mut()?;
+        let offset = block.used.next_multiple_of(ALIGN);
+        block.used = offset + len;
         Some(ArenaSlice {
-            buffer: self.buffer.clone(),
+            buffer: block.buffer.clone(),
+            block: index,
             offset,
             len,
         })
     }
 
+    fn used(&self) -> u64 {
+        self.blocks.iter().map(|block| block.used).sum()
+    }
+
     pub fn write(&mut self, slice: &ArenaSlice, at: u64, data: &[u8]) {
+        debug_assert!(at + data.len() as u64 <= slice.len);
+        let Some(block) = self.blocks.get_mut(slice.block) else {
+            return;
+        };
+        let bytes = &mut block.bytes;
         let start = (slice.offset + at) as usize;
         let end = start + data.len();
-        debug_assert!(at + data.len() as u64 <= slice.len);
-        if self.bytes.len() <= start {
+        if bytes.len() <= start {
             // Appending needs no zero fill first: only the alignment gap is filled.
             // Room for the whole slice at once, so a fresh buffer does not grow step by step.
             let last = (slice.offset + slice.len) as usize;
-            self.bytes.reserve(last - self.bytes.len());
-            self.bytes.resize(start, 0);
-            self.bytes.extend_from_slice(data);
+            bytes.reserve(last - bytes.len());
+            bytes.resize(start, 0);
+            bytes.extend_from_slice(data);
             return;
         }
-        if self.bytes.len() < end {
-            self.bytes.resize(end, 0);
+        if bytes.len() < end {
+            bytes.resize(end, 0);
         }
-        self.bytes[start..end].copy_from_slice(data);
+        bytes[start..end].copy_from_slice(data);
     }
 
     pub fn upload(&mut self, data: &[u8]) -> Option<ArenaSlice> {
@@ -93,22 +136,95 @@ impl FrameArena {
     }
 
     pub fn flush(&mut self, device: &wgpu::Device, queue: &GatedQueue) {
-        if !self.bytes.is_empty() {
-            self.bytes.resize(self.bytes.len().next_multiple_of(4), 0);
-            queue.write_buffer_owned(&self.buffer, 0, &mut self.bytes);
-            self.bytes.clear();
+        let used = self.used();
+        for block in &mut self.blocks {
+            if !block.bytes.is_empty() {
+                block.bytes.resize(block.bytes.len().next_multiple_of(4), 0);
+                queue.write_buffer_owned(&block.buffer, 0, &mut block.bytes);
+                block.bytes.clear();
+            }
+            block.used = 0;
         }
-        if self.wanted > self.capacity {
-            let capacity = (self.wanted.next_power_of_two()).min(device.limits().max_buffer_size);
-            log::warn!(
-                "frame arena grows from {} to {} bytes",
-                self.capacity,
-                capacity
-            );
-            self.buffer = create(device, capacity);
-            self.capacity = capacity;
+        let spilled = self.blocks.len() - 1;
+        self.blocks.drain(..spilled);
+        let capacity = self.blocks.last().map_or(0, |block| block.capacity);
+        if used >= capacity / 4 || capacity <= INITIAL_CAPACITY {
+            self.quiet = 0;
+            return;
         }
-        self.bytes.clear();
-        self.wanted = 0;
+        self.quiet += 1;
+        if self.quiet >= SHRINK_AFTER {
+            self.quiet = 0;
+            self.blocks = vec![Block::new(device, capacity / 2)];
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn noop_device() -> (wgpu::Device, GatedQueue) {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::NOOP,
+            backend_options: wgpu::BackendOptions {
+                noop: wgpu::NoopBackendOptions {
+                    enable: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+        (device, GatedQueue::new(queue, Default::default()))
+    }
+
+    #[test]
+    fn a_frame_too_large_for_the_arena_goes_on_in_a_second_block() {
+        let (device, queue) = noop_device();
+        let mut arena = FrameArena::new(&device);
+        let first = arena.upload(&[1; 100]).unwrap();
+        let big = arena.reserve(INITIAL_CAPACITY).unwrap();
+        arena.write(&big, INITIAL_CAPACITY - 8, &[2; 8]);
+        let last = arena.upload(&[3; 16]).unwrap();
+        assert_eq!((first.block, big.block, last.block), (0, 1, 1));
+        assert!(first.buffer != big.buffer && big.buffer == last.buffer);
+        assert_eq!(arena.blocks[0].bytes, [1; 100]);
+        assert_eq!(last.offset, INITIAL_CAPACITY);
+        arena.flush(&device, &queue);
+        assert_eq!(arena.blocks.len(), 1);
+        assert_eq!(arena.blocks[0].capacity, 2 * INITIAL_CAPACITY);
+        assert_eq!(arena.used(), 0);
+        let next = arena.reserve(INITIAL_CAPACITY + 100).unwrap();
+        assert!(next.buffer == big.buffer && next.offset == 0);
+    }
+
+    #[test]
+    fn only_more_than_the_largest_buffer_is_refused() {
+        let (device, _) = noop_device();
+        let mut arena = FrameArena::new(&device);
+        arena.limit = 4 * INITIAL_CAPACITY;
+        assert!(arena.reserve(4 * INITIAL_CAPACITY + 1).is_none());
+        assert!(arena.reserve(4 * INITIAL_CAPACITY).is_some());
+        assert!(arena.reserve(16).is_some());
+    }
+
+    #[test]
+    fn a_burst_is_given_back_after_a_quiet_minute() {
+        let (device, queue) = noop_device();
+        let mut arena = FrameArena::new(&device);
+        arena.reserve(2 * INITIAL_CAPACITY).unwrap();
+        arena.flush(&device, &queue);
+        let grown = arena.blocks[0].capacity;
+        for _ in 0..SHRINK_AFTER - 1 {
+            arena.reserve(64).unwrap();
+            arena.flush(&device, &queue);
+        }
+        assert_eq!(arena.blocks[0].capacity, grown);
+        arena.flush(&device, &queue);
+        assert_eq!(arena.blocks[0].capacity, grown / 2);
     }
 }

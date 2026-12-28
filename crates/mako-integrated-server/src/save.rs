@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -493,19 +494,22 @@ pub struct SavedChunk {
     pub sections: Vec<(u8, Box<[u16; SECTION_BLOCKS]>)>,
 }
 
+/// Copies of a store share the chunks that neither of them changed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ChunkStore {
-    chunks: BTreeMap<(i32, i32), SavedChunk>,
+    chunks: BTreeMap<(i32, i32), Arc<SavedChunk>>,
 }
 
 impl ChunkStore {
     pub fn get(&self, cx: i32, cz: i32) -> Option<&SavedChunk> {
-        self.chunks.get(&(cx, cz))
+        self.chunks.get(&(cx, cz)).map(Arc::as_ref)
     }
 
     pub fn insert(&mut self, cx: i32, cz: i32, chunk: SavedChunk) -> bool {
-        let changed = self.chunks.get(&(cx, cz)) != Some(&chunk);
-        self.chunks.insert((cx, cz), chunk);
+        let changed = self.get(cx, cz) != Some(&chunk);
+        if changed {
+            self.chunks.insert((cx, cz), Arc::new(chunk));
+        }
         changed
     }
 
@@ -526,7 +530,12 @@ impl ChunkStore {
     }
 
     pub fn encode(&self) -> Vec<u8> {
-        let mut raw = Vec::new();
+        let size: usize = self
+            .chunks
+            .values()
+            .map(|chunk| 9 + chunk.sections.len() * (1 + 2 * SECTION_BLOCKS))
+            .sum();
+        let mut raw = Vec::with_capacity(4 + size);
         raw.extend_from_slice(&(self.chunks.len() as u32).to_le_bytes());
         for ((cx, cz), chunk) in &self.chunks {
             raw.extend_from_slice(&cx.to_le_bytes());
@@ -534,15 +543,20 @@ impl ChunkStore {
             raw.push(chunk.sections.len() as u8);
             for (y, blocks) in &chunk.sections {
                 raw.push(*y);
-                for state in blocks.iter() {
-                    raw.extend_from_slice(&state.to_le_bytes());
+                let at = raw.len();
+                raw.resize(at + 2 * SECTION_BLOCKS, 0);
+                let pairs = raw[at..].as_chunks_mut::<2>().0;
+                for (pair, state) in pairs.iter_mut().zip(blocks.iter()) {
+                    *pair = state.to_le_bytes();
                 }
             }
         }
-        let mut out = Vec::with_capacity(raw.len() / 4 + 8);
+        let packed = lz4_flex::block::compress_prepend_size(&raw);
+        drop(raw);
+        let mut out = Vec::with_capacity(packed.len() + 6);
         out.extend_from_slice(MAGIC);
         out.extend_from_slice(&(FORMAT_VERSION as u16).to_le_bytes());
-        out.extend_from_slice(&lz4_flex::block::compress_prepend_size(&raw));
+        out.extend_from_slice(&packed);
         out
     }
 
@@ -601,14 +615,14 @@ impl ChunkStore {
                 previous = Some(y);
                 let data = cursor.take(SECTION_BLOCKS * 2)?;
                 let mut blocks = Box::new([0u16; SECTION_BLOCKS]);
-                for (i, slot) in blocks.iter_mut().enumerate() {
-                    *slot = u16::from_le_bytes([data[2 * i], data[2 * i + 1]]);
+                for (slot, pair) in blocks.iter_mut().zip(data.as_chunks::<2>().0) {
+                    *slot = u16::from_le_bytes(*pair);
                 }
                 sections.push((y, blocks));
             }
             if store
                 .chunks
-                .insert((cx, cz), SavedChunk { sections })
+                .insert((cx, cz), Arc::new(SavedChunk { sections }))
                 .is_some()
             {
                 return Err(SaveError::damaged(WHAT, "a chunk is listed twice"));
@@ -1044,6 +1058,23 @@ mod tests {
         let bytes = store.encode();
         assert_eq!(ChunkStore::decode(&bytes).expect("decode"), store);
         assert_eq!(store.encode(), bytes);
+    }
+
+    #[test]
+    fn a_copy_of_a_store_shares_its_chunks_and_keeps_them_when_the_store_changes() {
+        let mut store = store();
+        let copy = store.clone();
+        let (cx, cz) = store.positions().next().expect("a chunk");
+        let before = copy.get(cx, cz).expect("the chunk").clone();
+        assert!(std::ptr::eq(
+            store.get(cx, cz).expect("the chunk"),
+            copy.get(cx, cz).expect("the chunk")
+        ));
+        assert!(!store.insert(cx, cz, before.clone()));
+        let sections = Vec::new();
+        assert!(store.insert(cx, cz, SavedChunk { sections }));
+        assert_eq!(copy.get(cx, cz), Some(&before));
+        assert_ne!(store, copy);
     }
 
     #[test]

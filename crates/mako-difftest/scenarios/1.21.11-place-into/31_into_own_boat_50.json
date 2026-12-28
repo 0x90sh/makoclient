@@ -1,0 +1,28 @@
+{
+ "name": "into_own_boat_50",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 50.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
+ ],
+ "hotbar": [
+  {"slot": 0, "item": "minecraft:stone", "count": 64}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["forceload add 0 176 15 200", "effect give @p minecraft:resistance 1000 4 true", "effect give @p minecraft:fire_resistance 1000 0 true"]},
+  {"tick": 0, "commands": ["summon minecraft:oak_boat 0.5 4 0.5 {Tags:[t]}"]},
+  {"tick": 2, "commands": ["ride @p mount @e[tag=t,limit=1]"]}
+ ],
+ "cleanup": ["ride @p dismount", "gamemode survival @p", "effect clear @p", "clear @p", "kill @e[type=!minecraft:player]", "fill -8 4 -8 8 12 40 minecraft:air", "fill -8 3 -8 8 3 40 minecraft:stone"],
+ "steps": [
+  {"ticks": 12, "keys": ""},
+  {"ticks": 1, "keys": "V"},
+  {"ticks": 8, "keys": ""}
+ ]
+}

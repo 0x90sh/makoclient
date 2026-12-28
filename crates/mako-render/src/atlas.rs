@@ -1,7 +1,9 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use mako_assets::{BlockAtlas, Image, UvRect};
 use mako_world::blocks::render_tables;
+use rayon::prelude::*;
 
 const TILE: u32 = 16;
 const CELL: u32 = 4;
@@ -153,13 +155,15 @@ pub fn checker_atlas() -> BlockAtlas {
     }
 }
 
-pub fn mip_chain(base: &Image, levels: u8) -> Vec<Image> {
-    let mut chain = vec![base.clone()];
+/// The picture and its smaller copies. The first level is the picture itself, not a copy.
+pub fn mip_chain(base: &Image, levels: u8) -> Vec<Cow<'_, Image>> {
+    let mut chain = vec![Cow::Borrowed(base)];
     for _ in 0..levels {
-        match chain.last() {
-            Some(last) if last.width > 1 || last.height > 1 => chain.push(downsample(last)),
+        let next = match chain.last() {
+            Some(last) if last.width > 1 || last.height > 1 => downsample(last),
             _ => break,
-        }
+        };
+        chain.push(Cow::Owned(next));
     }
     chain
 }
@@ -177,41 +181,74 @@ pub(crate) fn downsample(src: &Image) -> Image {
     }
 }
 
+/// From this many texels on, the rows are shared between threads.
+const PARALLEL_TEXELS: usize = 512 * 512;
+const PARALLEL_ROWS: usize = 64;
+
 fn downsample_into(src: &[u8], src_width: u32, src_height: u32, rgba: &mut [u8]) {
+    let src = src.as_chunks::<4>().0;
+    let out = rgba.as_chunks_mut::<4>().0;
+    let size = (src_width as usize, src_height as usize);
+    let width = (size.0 / 2).max(1);
+    if out.len() >= PARALLEL_TEXELS {
+        out.par_chunks_mut(width * PARALLEL_ROWS)
+            .enumerate()
+            .for_each(|(index, rows)| downsample_rows(src, size, index * PARALLEL_ROWS, rows));
+    } else {
+        downsample_rows(src, size, 0, out);
+    }
+}
+
+fn downsample_rows(
+    src: &[[u8; 4]],
+    (src_width, src_height): (usize, usize),
+    first: usize,
+    out: &mut [[u8; 4]],
+) {
     let width = (src_width / 2).max(1);
-    let height = (src_height / 2).max(1);
-    let px = |x: u32, y: u32| -> [u8; 4] {
-        let x = x.min(src_width - 1);
-        let y = y.min(src_height - 1);
-        let i = ((y * src_width + x) * 4) as usize;
-        [src[i], src[i + 1], src[i + 2], src[i + 3]]
-    };
-    for y in 0..height {
-        for x in 0..width {
-            let group = [
-                px(2 * x, 2 * y),
-                px(2 * x + 1, 2 * y),
-                px(2 * x, 2 * y + 1),
-                px(2 * x + 1, 2 * y + 1),
-            ];
-            let sum_a: u32 = group.iter().map(|p| u32::from(p[3])).sum();
-            let mut out = [0u8; 4];
-            out[3] = ((sum_a + 2) / 4).min(255) as u8;
-            for (c, slot) in out.iter_mut().enumerate().take(3) {
-                let weighted: u32 = group
-                    .iter()
-                    .map(|p| u32::from(p[c]) * u32::from(p[3]))
-                    .sum();
-                let plain: u32 = group.iter().map(|p| u32::from(p[c])).sum();
-                let value = (weighted + sum_a / 2)
-                    .checked_div(sum_a)
-                    .unwrap_or((plain + 2) / 4);
-                *slot = value.min(255) as u8;
-            }
-            let i = ((y * width + x) * 4) as usize;
-            rgba[i..i + 4].copy_from_slice(&out);
+    let line = |y: usize| &src[y.min(src_height - 1) * src_width..][..src_width];
+    for (y, row) in out.chunks_exact_mut(width).enumerate() {
+        let y = 2 * (first + y);
+        let (top, bottom) = (line(y), line(y + 1));
+        if src_width == 1 {
+            row[0] = average([top[0], top[0], bottom[0], bottom[0]]);
+            continue;
+        }
+        let pairs = top.as_chunks::<2>().0.iter().zip(bottom.as_chunks::<2>().0);
+        for (texel, (&[a, b], &[c, d])) in row.iter_mut().zip(pairs) {
+            *texel = average([a, b, c, d]);
         }
     }
+}
+
+/// The mean colour weighted by alpha, so that clear texels do not darken an edge.
+fn average(group: [[u8; 4]; 4]) -> [u8; 4] {
+    let alpha = group[0][3];
+    if group.iter().all(|texel| texel[3] == alpha) {
+        return plain_average(group);
+    }
+    let sum_a: u32 = group.iter().map(|p| u32::from(p[3])).sum();
+    let mut out = [0u8; 4];
+    out[3] = ((sum_a + 2) / 4) as u8;
+    for (c, slot) in out.iter_mut().enumerate().take(3) {
+        let weighted: u32 = group
+            .iter()
+            .map(|p| u32::from(p[c]) * u32::from(p[3]))
+            .sum();
+        *slot = ((weighted + sum_a / 2) / sum_a) as u8;
+    }
+    out
+}
+
+/// With one alpha for all four texels the weights cancel out: the rounded mean of each channel,
+/// two channels at a time.
+fn plain_average(group: [[u8; 4]; 4]) -> [u8; 4] {
+    const PAIR: u32 = 0x00FF_00FF;
+    const HALF: u32 = 0x0002_0002;
+    let texels = group.map(u32::from_le_bytes);
+    let even = texels.iter().map(|t| t & PAIR).sum::<u32>() + HALF;
+    let odd = texels.iter().map(|t| (t >> 8) & PAIR).sum::<u32>() + HALF;
+    (((even >> 2) & PAIR) | (((odd >> 2) & PAIR) << 8)).to_le_bytes()
 }
 
 #[derive(Default)]
@@ -227,29 +264,22 @@ impl TileMips {
         levels: u32,
         mut each: impl FnMut(u32, u32, &[u8]),
     ) {
-        let half = size as usize * size as usize * 4;
+        let bytes = |side: u32| side as usize * side as usize * 4;
+        let half = bytes(size / 2);
         if self.buf.len() < 2 * half {
             self.buf.resize(2 * half, 0);
         }
-        self.buf[..half].copy_from_slice(&base[..half]);
+        let (mut dst, mut src) = self.buf.split_at_mut(half);
         let mut side = size;
-        let mut front = 0;
         for level in 1..levels {
             if side < 2 {
                 break;
             }
             let next = side / 2;
-            let next_len = next as usize * next as usize * 4;
-            let (low, high) = self.buf.split_at_mut(half);
-            let (src, dst) = if front == 0 { (low, high) } else { (high, low) };
-            downsample_into(
-                &src[..side as usize * side as usize * 4],
-                side,
-                side,
-                &mut dst[..next_len],
-            );
-            each(level, next, &dst[..next_len]);
-            front ^= 1;
+            let from = if level == 1 { base } else { &*src };
+            downsample_into(&from[..bytes(side)], side, side, &mut dst[..bytes(next)]);
+            each(level, next, &dst[..bytes(next)]);
+            std::mem::swap(&mut dst, &mut src);
             side = next;
         }
     }
@@ -333,6 +363,95 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The rule the fast paths must match: weighted by alpha, or the plain mean when all is clear.
+    fn reference(group: [[u8; 4]; 4]) -> [u8; 4] {
+        let sum_a: u32 = group.iter().map(|p| u32::from(p[3])).sum();
+        std::array::from_fn(|c| {
+            if c == 3 {
+                return ((sum_a + 2) / 4) as u8;
+            }
+            let sum = |weight: fn(&[u8; 4]) -> u32| -> u32 {
+                group.iter().map(|p| u32::from(p[c]) * weight(p)).sum()
+            };
+            let value = (sum(|p| u32::from(p[3])) + sum_a / 2)
+                .checked_div(sum_a)
+                .unwrap_or((sum(|_| 1) + 2) / 4);
+            value as u8
+        })
+    }
+
+    #[test]
+    fn averages_match_the_weighted_rule() {
+        let mut seed = 0x1234_5678u32;
+        let mut next = || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 24) as u8
+        };
+        for round in 0..4096 {
+            let mut group: [[u8; 4]; 4] = std::array::from_fn(|_| std::array::from_fn(|_| next()));
+            match round % 4 {
+                0 => group.iter_mut().for_each(|p| p[3] = 255),
+                1 => group.iter_mut().for_each(|p| p[3] = 0),
+                2 => {
+                    let alpha = next();
+                    group.iter_mut().for_each(|p| p[3] = alpha);
+                }
+                _ => {}
+            }
+            assert_eq!(average(group), reference(group), "{group:?}");
+        }
+        assert_eq!(average([[255; 4]; 4]), [255; 4]);
+    }
+
+    #[test]
+    fn large_pictures_downsample_the_same_in_parallel() {
+        let (width, height) = (1024u32, 1030u32);
+        let src = Image {
+            width,
+            height,
+            rgba: (0..width * height * 4)
+                .map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8)
+                .collect(),
+        };
+        let half = downsample(&src);
+        assert_eq!((half.width, half.height), (512, 515));
+        assert!(half.rgba.len() / 4 >= PARALLEL_TEXELS);
+        let mut serial = vec![[0u8; 4]; 512 * 515];
+        downsample_rows(
+            src.rgba.as_chunks::<4>().0,
+            (width as usize, height as usize),
+            0,
+            &mut serial,
+        );
+        assert_eq!(half.rgba, serial.as_flattened());
+    }
+
+    #[test]
+    fn odd_and_thin_pictures_repeat_their_last_line() {
+        let column = Image {
+            width: 1,
+            height: 3,
+            rgba: vec![10, 0, 0, 255, 20, 0, 0, 255, 90, 0, 0, 255],
+        };
+        let half = downsample(&column);
+        assert_eq!((half.width, half.height), (1, 1));
+        assert_eq!(half.rgba, vec![15, 0, 0, 255]);
+        let line = Image {
+            width: 3,
+            height: 1,
+            rgba: column.rgba,
+        };
+        assert_eq!(downsample(&line).rgba, vec![15, 0, 0, 255]);
+    }
+
+    #[test]
+    fn mip_chain_does_not_copy_the_picture() {
+        let base = solid_image(8, [1, 2, 3, 255]);
+        let chain = mip_chain(&base, 2);
+        assert!(matches!(chain[0], Cow::Borrowed(_)));
+        assert!(matches!(chain[1], Cow::Owned(_)));
     }
 
     #[test]

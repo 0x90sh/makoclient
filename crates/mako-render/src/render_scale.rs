@@ -11,38 +11,26 @@ pub fn scaled_size(size: (u32, u32), percent: u8) -> (u32, u32) {
     (scale(size.0), scale(size.1))
 }
 
+/// The part of the render scale that does not depend on the window size. Keep one across resizes:
+/// building it compiles a shader.
+#[derive(Clone)]
+pub(crate) struct UpscalePipeline {
+    format: wgpu::TextureFormat,
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    pipeline: wgpu::RenderPipeline,
+}
+
 pub(crate) struct ScaledScene {
     pub color: wgpu::TextureView,
     pub depth: wgpu::TextureView,
     size: (u32, u32),
     input: wgpu::BindGroup,
-    pipeline: wgpu::RenderPipeline,
+    pipeline: UpscalePipeline,
 }
 
-impl ScaledScene {
-    pub fn new(
-        device: &wgpu::Device,
-        format: wgpu::TextureFormat,
-        size: (u32, u32),
-        depth: wgpu::TextureView,
-    ) -> Self {
-        let color = device
-            .create_texture(&wgpu::TextureDescriptor {
-                label: Some("render scale scene"),
-                size: wgpu::Extent3d {
-                    width: size.0,
-                    height: size.1,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            })
-            .create_view(&Default::default());
+impl UpscalePipeline {
+    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
@@ -66,20 +54,6 @@ impl ScaledScene {
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
-                },
-            ],
-        });
-        let input = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("render scale input"),
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&color),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
                 },
             ],
         });
@@ -111,11 +85,58 @@ impl ScaledScene {
             cache: None,
         });
         Self {
+            format,
+            layout,
+            sampler,
+            pipeline,
+        }
+    }
+}
+
+impl ScaledScene {
+    pub fn with_pipeline(
+        device: &wgpu::Device,
+        pipeline: &UpscalePipeline,
+        size: (u32, u32),
+        depth: wgpu::TextureView,
+    ) -> Self {
+        let color = device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("render scale scene"),
+                size: wgpu::Extent3d {
+                    width: size.0,
+                    height: size.1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: pipeline.format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&Default::default());
+        let input = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("render scale input"),
+            layout: &pipeline.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&color),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&pipeline.sampler),
+                },
+            ],
+        });
+        Self {
             color,
             depth,
             size,
             input,
-            pipeline,
+            pipeline: pipeline.clone(),
         }
     }
 
@@ -137,7 +158,13 @@ impl ScaledScene {
             })],
             ..Default::default()
         });
-        pass.set_pipeline(&self.pipeline);
+        self.show(&mut pass);
+    }
+
+    /// Covers the target with the scaled scene. The pass needs one colour target and no depth, so
+    /// it can be the one that draws the HUD on top.
+    pub fn show(&self, pass: &mut wgpu::RenderPass<'_>) {
+        pass.set_pipeline(&self.pipeline.pipeline);
         pass.set_bind_group(0, &self.input, &[]);
         pass.draw(0..3, 0..1);
     }

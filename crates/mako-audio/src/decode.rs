@@ -52,6 +52,7 @@ pub fn decode(bytes: &[u8]) -> Result<Sample, DecodeError> {
         }
         data.extend_from_slice(&packet);
     }
+    data.shrink_to_fit();
     Ok(Sample {
         rate,
         channels,

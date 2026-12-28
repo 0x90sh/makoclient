@@ -15,7 +15,7 @@ pub mod item_bars;
 pub use item_bars::ItemBar;
 
 use crate::v774_chat::{FlatSpan, spans_width};
-use crate::v774_containers::{ContainerTextures, Sprite as ContainerSprite};
+use crate::v774_containers::{ContainerTextures, Sprite as ContainerSprite, digits};
 use crate::v774_player::{LocalPlayer, MAX_AIR_SUPPLY};
 use crate::v774_server_hud::{draw_spans, team_rgb};
 use crate::v774_spectator_menu::{Entry, Member, Menu, SLOTS};
@@ -47,17 +47,18 @@ fn level_number(ui: &mut Ui, width: f32, height: f32, level: i32) {
     if level <= 0 {
         return;
     }
-    let text = level.to_string();
-    let advance = ui.text_width(&text, COUNT_SIZE, Weight::Regular);
+    let mut buf = [0u8; 12];
+    let text = digits(level, &mut buf);
+    let advance = ui.text_width(text, COUNT_SIZE, Weight::Regular);
     let [tx, ty] = level_origin(width, height, advance);
     // A black outline one pixel to each side, no drop shadow.
     for [dx, dy] in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
-        ui.text(tx + dx, ty + dy, &text, COUNT_SIZE, Weight::Regular, rgb(0));
+        ui.text(tx + dx, ty + dy, text, COUNT_SIZE, Weight::Regular, rgb(0));
     }
     ui.text(
         tx,
         ty,
-        &text,
+        text,
         COUNT_SIZE,
         Weight::Regular,
         rgb(XP_LEVEL_GREEN),
@@ -130,8 +131,8 @@ const COUNT_RIGHT: f32 = 17.0;
 const COUNT_CENTER_Y: f32 = 12.5;
 const COUNT_SHADOW: u32 = 0x3f3f3f;
 /// Where the inventory's player stands (its feet) and where it looks, in panel pixels.
-pub const INV_PREVIEW_FEET: (f32, f32) = (50.5, 71.0);
-pub const INV_PREVIEW_LOOK: (f32, f32) = (51.0, 25.0);
+pub const INV_PREVIEW_FEET: (f32, f32) = (50.5, 71.8);
+pub const INV_PREVIEW_LOOK: (f32, f32) = (51.0, 42.0);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlotIcon {
     pub rgb: u32,
@@ -223,6 +224,7 @@ pub fn slot_icon(
     }
     let mut icon = look_slot_icon(slot, lookups, resolve)
         .or_else(|| banner_slot_icon(slot, lookups, resolve))
+        .or_else(|| head_slot_icon(slot, lookups, resolve))
         .or_else(|| lodestone_slot_icon(slot, lookups, resolve))
         .or_else(|| coloured_slot_icon(slot, lookups, resolve))
         .or_else(|| state_slot_icon(slot, lookups, resolve))
@@ -238,12 +240,15 @@ pub fn slot_icon(
 /// its glint override is on, or it is an item that always glints.
 pub fn glints(slot: &Slot, lookups: &RegistryLookups) -> bool {
     let mut glint = None;
+    let compass = lookups.item_name(slot.item_id) == Some("minecraft:compass");
     for component in &slot.added {
         match component {
             DataComponent::EnchantmentGlintOverride(on) => return *on,
             DataComponent::Enchantments(list) | DataComponent::StoredEnchantments(list) => {
                 glint = Some(glint.unwrap_or(false) || !list.is_empty());
             }
+            // Real frames `lodestones-*` of oracle run 52139258582.
+            DataComponent::LodestoneTracker(_) if compass => glint = Some(true),
             _ => {}
         }
     }
@@ -302,6 +307,51 @@ fn state_slot_icon(
         slot.count,
         resolve,
     ))
+}
+
+/// A player head with a profile is asked for as `minecraft:player_head` and `|texture:<path>` for a
+/// texture of its own, which counts first, `|head:<index>:<textures>` for the value of the profile's
+/// `textures` property and the default skin that stands in for it, or `|skin:<index>` for one of the
+/// default skins.
+fn head_slot_icon(
+    slot: &Slot,
+    lookups: &RegistryLookups,
+    resolve: IconResolver,
+) -> Option<SlotIcon> {
+    use crate::v774_game::entities::{default_skin_index, default_skin_index_of};
+    use mako_protocol::v774::slot::ProfileKind;
+    const STEVE: usize = 15;
+    let name = lookups.item_name(slot.item_id)?;
+    if name != "minecraft:player_head" {
+        return None;
+    }
+    let profile = slot.added.iter().find_map(|c| match c {
+        DataComponent::Profile(profile) => Some(profile),
+        _ => None,
+    })?;
+    let (uuid, properties) = match &profile.profile {
+        ProfileKind::Partial {
+            uuid, properties, ..
+        } => (*uuid, properties),
+        ProfileKind::Complete {
+            uuid, properties, ..
+        } => (Some(*uuid), properties),
+    };
+    let own = profile.skin_patch.body.as_deref();
+    let default = own.and_then(default_skin_index_of);
+    if let Some(path) = own.filter(|_| default.is_none()) {
+        let rest = format_args!("|texture:{path}");
+        return Some(keyed_icon(name, rest, slot.count, resolve));
+    }
+    let textures = properties.iter().find(|p| p.name == "textures");
+    if let Some(textures) = textures.filter(|_| default.is_none()) {
+        let index = uuid.map_or(STEVE, default_skin_index);
+        let rest = format_args!("|head:{index}:{}", textures.value);
+        return Some(keyed_icon(name, rest, slot.count, resolve));
+    }
+    let index = default.or_else(|| uuid.map(default_skin_index))?;
+    let rest = format_args!("|skin:{index}");
+    Some(keyed_icon(name, rest, slot.count, resolve))
 }
 
 /// The icon of a stack under its item's name and what sets it apart. The key is built in a reused
@@ -417,16 +467,20 @@ fn lodestone_slot_icon(
     if name != "minecraft:compass" {
         return None;
     }
-    let target = slot.added.iter().find_map(|c| match c {
-        DataComponent::LodestoneTracker(tracker) => tracker.target.as_ref(),
+    let tracker = slot.added.iter().find_map(|c| match c {
+        DataComponent::LodestoneTracker(tracker) => Some(tracker),
         _ => None,
     })?;
-    let at = target.block_pos();
+    // A lodestone that is gone leaves a tracker without a target: a needle that is lost.
+    let (dimension, x, z) = tracker.target.as_ref().map_or(("none", 0, 0), |target| {
+        let at = target.block_pos();
+        (target.dimension.as_str(), at.x, at.z)
+    });
     let found = BANNER_KEY.with(|key| {
         let mut key = key.borrow_mut();
         key.clear();
         key.push_str(name);
-        let _ = write!(key, "|lode:{}:{}:{}", target.dimension, at.x, at.z);
+        let _ = write!(key, "|lode:{dimension}:{x}:{z}");
         resolve.icon(&key)
     })?;
     Some(SlotIcon {
@@ -539,7 +593,8 @@ pub fn draw_stack(ui: &mut Ui, x: f32, y: f32, icon: SlotIcon) {
     }
     item_bars::draw(ui, x, y, &icon);
     if icon.count > 1 {
-        draw_count(ui, x, y, &icon.count.to_string(), 1.0);
+        let mut buf = [0u8; 12];
+        draw_count(ui, x, y, digits(icon.count, &mut buf), 1.0);
     }
 }
 
@@ -1465,8 +1520,8 @@ pub fn selection_rect(width: f32, height: f32, slot: i16) -> (f32, f32) {
 
 pub fn crosshair_pos(width: f32, height: f32) -> (f32, f32) {
     (
-        ((width - CROSSHAIR_SIZE) / 2.0).floor(),
-        ((height - CROSSHAIR_SIZE) / 2.0).floor(),
+        ((width.ceil() - CROSSHAIR_SIZE) / 2.0).floor(),
+        ((height.ceil() - CROSSHAIR_SIZE) / 2.0).floor(),
     )
 }
 
@@ -1929,10 +1984,7 @@ impl Hud {
             self.hearts(ui, width, height, input, rows);
             self.armor(ui, width, height, input.armor, rows);
             let mount_rows = match input.mount_health {
-                Some((_, max)) => {
-                    self.mount_hearts(ui, width, height, input);
-                    mount_heart_rows(max)
-                }
+                Some((_, max)) => mount_heart_rows(max),
                 None => {
                     self.food(ui, width, height, input);
                     0
@@ -1940,6 +1992,9 @@ impl Hud {
             };
             self.air(ui, width, height, input, mount_rows);
         }
+        // A creative player has no bars of their own but sees those of the mount
+        // (`1.21.11-shots-mount-hud/creative_*`, oracle run 52189755187).
+        self.mount_hearts(ui, width, height, input);
         self.held_name(ui, width, height, input);
         self.effects(ui, width, input);
     }
@@ -1949,7 +2004,7 @@ impl Hud {
     /// the mount's jump bar or the experience bar.
     fn contextual_bar(&self, input: &HudInput) -> Option<Bar> {
         let bars = bars_visible(input.game_mode);
-        if let Some((scale, resting)) = input.jump_bar.filter(|_| bars)
+        if let Some((scale, resting)) = input.jump_bar
             && (resting || scale > 0.0)
         {
             return Some(Bar::Jump);
@@ -1960,12 +2015,10 @@ impl Hud {
             } else {
                 Bar::Locator
             })
-        } else if !bars {
-            None
         } else if input.jump_bar.is_some() {
             Some(Bar::Jump)
         } else {
-            Some(Bar::Experience)
+            bars.then_some(Bar::Experience)
         }
     }
 
@@ -2301,6 +2354,26 @@ mod tests {
         assert_eq!(mount_heart_rows(30.0), 2);
     }
 
+    /// `creative_horse` and `creative_pig`, oracle run 52189755187.
+    #[test]
+    fn a_creative_rider_sees_the_bars_of_the_mount_alone() {
+        let creative = HudInput {
+            game_mode: 1,
+            ..input()
+        };
+        let plain = quads(&creative, 427, 240, 1.0);
+        let pig = HudInput {
+            mount_health: Some((10.0, 10.0)),
+            ..creative.clone()
+        };
+        assert_eq!(quads(&pig, 427, 240, 1.0), plain + 2 * 5);
+        let horse = HudInput {
+            jump_bar: Some((0.5, false)),
+            ..pig
+        };
+        assert_eq!(quads(&horse, 427, 240, 1.0), plain + 2 * 5 + 2);
+    }
+
     #[test]
     fn the_jump_bar_replaces_the_experience_bar() {
         let with_xp = HudInput {
@@ -2444,6 +2517,7 @@ mod tests {
         assert_eq!(crosshair_pos(WIDTH, HEIGHT), (206.0, 112.0));
         assert_eq!(crosshair_pos(320.0, 240.0), (152.0, 112.0));
         assert_eq!(crosshair_pos(854.0, 480.0), (419.0, 232.0));
+        assert_eq!(crosshair_pos(1280.0 / 3.0, 320.0), (206.0, 152.0));
     }
 
     #[test]
@@ -2939,6 +3013,63 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Oracle runs 52172422578 (`heads_both`) and 52142511949 (`heads`).
+    #[test]
+    fn a_head_wears_its_own_texture_before_the_skin_of_its_profile() {
+        use mako_protocol::v774::login::ProfileProperty;
+        use mako_protocol::v774::slot::{PlayerSkinPatch, ProfileKind, ResolvableProfile};
+        let items = ItemRegistry::from_items_report(br#"{"minecraft:player_head": {}}"#).unwrap();
+        let mut lookups = RegistryLookups::empty();
+        lookups.set_names("minecraft:item", &["minecraft:player_head".to_string()]);
+        let asked = |body: Option<&str>, value: Option<&str>, uuid| {
+            let property = |value: &str| ProfileProperty {
+                name: "textures".into(),
+                value: value.into(),
+                signature: None,
+            };
+            let profile = ResolvableProfile {
+                profile: ProfileKind::Partial {
+                    name: None,
+                    uuid,
+                    properties: value.map(property).into_iter().collect(),
+                },
+                skin_patch: PlayerSkinPatch {
+                    body: body.map(str::to_string),
+                    ..Default::default()
+                },
+            };
+            let slot = Slot {
+                count: 1,
+                item_id: 0,
+                added: vec![DataComponent::Profile(Box::new(profile))],
+                removed: Vec::new(),
+            };
+            let mut asked = String::new();
+            let _ = slot_icon(&slot, &lookups, &items, &mut |name: &str| {
+                asked = name.to_string();
+                None
+            });
+            asked
+                .trim_start_matches("minecraft:player_head")
+                .to_string()
+        };
+        let alex = Some("minecraft:entity/player/slim/alex");
+        assert_eq!(asked(alex, Some("dmFsdWU="), Some(5)), "|skin:0");
+        assert_eq!(asked(alex, None, Some(5)), "|skin:0");
+        assert_eq!(
+            asked(
+                Some("minecraft:block/gold_block"),
+                Some("dmFsdWU="),
+                Some(5)
+            ),
+            "|texture:minecraft:block/gold_block"
+        );
+        assert_eq!(asked(None, Some("dmFsdWU="), Some(5)), "|head:5:dmFsdWU=");
+        assert_eq!(asked(None, Some("dmFsdWU="), None), "|head:15:dmFsdWU=");
+        assert_eq!(asked(None, None, Some(5)), "|skin:5");
+        assert_eq!(asked(None, None, None), "");
     }
 
     #[test]

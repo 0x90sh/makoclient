@@ -1,13 +1,16 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat4, Vec3};
-use mako_assets::{Animator, BlockAtlas, Image};
+use mako_assets::{Animator, BlockAtlas, UvRect};
 use mako_world::SectionPos;
 use mako_world::blocks::render_tables;
 use wgpu::util::DeviceExt;
 
-use crate::arena::FreeList;
+use crate::arena::{Dirty, FreeList};
 use crate::atlas::{TileMips, mip_chain};
 use crate::cull::{GpuCull, Record};
 use crate::daylight::FogUniform;
@@ -16,17 +19,28 @@ use crate::frame_uniforms::{FrameUniforms, Slot, slot_binding};
 use crate::frustum::Frustum;
 use crate::gpu_timing::Readback;
 use crate::mesher::{FACE_SLOTS, SectionMesh, TerrainSettings};
-use crate::occlusion::Occlusion;
+use crate::occlusion::{CoordBuild, Occlusion};
 use crate::queue_gate::GatedQueue;
 use crate::v774::see_through::SeeThrough;
 use crate::vertex::PackedVertex;
-use crate::visibility::{facing_mask, for_each_run, layout_mask};
+use crate::visibility::{facing_mask, for_each_joined_run, layout_mask};
 
 pub const MAX_TILES: usize = 4096;
 pub const MAX_SECTION_SLOTS: usize = 1 << 18;
+/// The most smaller copies of the block atlas the mipmap setting offers. The texture always holds
+/// them all, so a new setting only takes a new view and the picture need not stay in memory.
+const ATLAS_LEVELS: u8 = 4;
 const CUTOUT: usize = 1;
 const TRANSLUCENT: usize = 2;
+/// The pipeline for cutout faces when none of them shows from behind.
+const CUTOUT_ONE_SIDED: usize = 3;
 const PALETTE_ENTRIES: u32 = 1 << 23;
+/// The buffers beside the vertex pages start this small and double when more is loaded.
+const FIRST_SECTION_SLOTS: u32 = 1 << 12;
+const FIRST_PALETTE_ENTRIES: u32 = 1 << 16;
+const SLOT_WRITE_GAP: u32 = 16;
+const TINT_WRITE_GAP: u32 = 256;
+const ORIGIN_BYTES: u64 = 16;
 /// Sections whose middle is this near appear at once.
 const FADE_NEAR: f32 = 27.0;
 /// Steps of the fade clock in a second. The longest fade is two seconds, half the clock's round.
@@ -34,12 +48,26 @@ const FADE_STEPS: f64 = 64.0;
 pub const PAGE_VERTICES: u32 = 1 << 22;
 pub const PAGE_VERTICES_INTEGRATED: u32 = 1 << 18;
 pub const MAX_QUADS_PER_SECTION: u32 = 4096 * 6;
+const SMALL_PAGES_PER_SIZE: usize = 4;
+/// How long an empty vertex page is kept, in case new sections come right away.
+const EMPTY_PAGE_KEPT: Duration = Duration::from_secs(1);
+/// Sparse pages are emptied in steps of at most this many sections and vertices.
+const TIDY_EVERY: Duration = Duration::from_millis(250);
+const TIDY_SECTIONS: usize = 512;
+const TIDY_VERTICES: u32 = 1 << 18;
+/// No page is emptied this soon after a new one was needed.
+const TIDY_AFTER_OPENING: Duration = Duration::from_secs(5);
+/// The wait after the other pages had no gap for a section.
+const TIDY_AFTER_FAILING: Duration = Duration::from_secs(30);
 const VERTEX_SIZE: u64 = std::mem::size_of::<PackedVertex>() as u64;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const SECTION_EXTENT: f32 = 16.0;
 const INDIRECT_STRIDE: u64 = std::mem::size_of::<DrawIndexedIndirect>() as u64;
 const REGION_CHUNKS: i32 = 8;
 const TURN_COS: f32 = 0.996;
+/// Without multi-draw each run of faces costs its own draw call. This many hidden vertices cost
+/// the GPU less than that.
+const HIDDEN_GAP: u32 = 128;
 
 const fn id_layout(
     attribute: &'static [wgpu::VertexAttribute; 1],
@@ -71,11 +99,30 @@ fn instance_ids(device: &wgpu::Device, count: u32) -> wgpu::Buffer {
     })
 }
 
+fn storage_buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+fn origin_buffer(device: &wgpu::Device, slots: u32) -> wgpu::Buffer {
+    storage_buffer(device, "section origins", u64::from(slots) * ORIGIN_BYTES)
+}
+
+fn tint_buffer(device: &wgpu::Device, entries: u32) -> wgpu::Buffer {
+    storage_buffer(device, "section tints", u64::from(entries) * 4)
+}
+
 fn page_buffer(device: &wgpu::Device, vertices: u32) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("section vertices"),
         size: u64::from(vertices) * VERTEX_SIZE,
-        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        usage: wgpu::BufferUsages::VERTEX
+            | wgpu::BufferUsages::COPY_DST
+            | wgpu::BufferUsages::COPY_SRC,
         mapped_at_creation: false,
     })
 }
@@ -93,10 +140,38 @@ fn gpu_culling_for(forced: Option<bool>, integrated: bool, render_distance: Opti
     })
 }
 
+fn has_small_pages(device_type: wgpu::DeviceType) -> bool {
+    matches!(
+        device_type,
+        wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::Cpu
+    )
+}
+
+/// The size of the next page when `open` pages exist. Pages get bigger with their number, so a
+/// small world takes little memory and a big one few pages: each page costs its own draw calls.
+/// `small` pages start at `full` and double after every few pages up to `largest`; the others
+/// reach `full` with the third page.
+fn next_page_len(full: u32, largest: u32, small: bool, open: usize) -> u32 {
+    if small {
+        let doublings = (open / SMALL_PAGES_PER_SIZE).min(8);
+        full.saturating_mul(1 << doublings).min(largest)
+    } else {
+        let halvings = 2usize.saturating_sub(open);
+        (full >> halvings).max(MAX_QUADS_PER_SECTION * 4).min(full)
+    }
+}
+
+/// With less free room than this, the next page (of `next` vertices) is made ahead of time. It
+/// covers a few frames of uploads.
+fn page_reserve(next: u32) -> u64 {
+    u64::from((next / 8).max(1 << 17))
+}
+
 pub fn vertex_page_len(device_type: wgpu::DeviceType, max_buffer_size: u64) -> u32 {
-    let want = match device_type {
-        wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::Cpu => PAGE_VERTICES_INTEGRATED,
-        _ => PAGE_VERTICES,
+    let want = if has_small_pages(device_type) {
+        PAGE_VERTICES_INTEGRATED
+    } else {
+        PAGE_VERTICES
     };
     let max_verts = (max_buffer_size / VERTEX_SIZE).min(u64::from(u32::MAX)) as u32;
     let min_verts = MAX_QUADS_PER_SECTION * 4;
@@ -117,10 +192,98 @@ struct DrawIndexedIndirect {
     first_instance: u32,
 }
 
+impl DrawIndexedIndirect {
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        pass.draw_indexed(
+            0..self.index_count,
+            self.base_vertex,
+            self.first_instance..self.first_instance + 1,
+        );
+    }
+}
+
+/// What the view tests need of a section. A region keeps these side by side, so a walk over them
+/// reads little memory.
+#[derive(Clone, Copy)]
+struct Placed {
+    pos: SectionPos,
+    bounds: [[i8; 3]; 2],
+    slot: u32,
+    page: u32,
+}
+
+impl Placed {
+    fn min(&self) -> Vec3 {
+        section_min(self.pos)
+    }
+
+    fn tight_box(&self) -> (Vec3, Vec3) {
+        let min = self.min();
+        let [lo, hi] = self.bounds.map(|b| min + Vec3::from(b.map(f32::from)));
+        (lo, hi)
+    }
+
+    fn visible(&self, translucent: bool, eye: Vec3) -> Visible {
+        let min = self.min();
+        let max = min + Vec3::splat(SECTION_EXTENT);
+        let center = min + Vec3::splat(SECTION_EXTENT * 0.5);
+        let (lo, hi) = self.tight_box();
+        Visible {
+            dist: (center - eye).length_squared(),
+            slot: self.slot,
+            page: self.page,
+            faces: facing_mask(eye, lo, hi),
+            cutout_faces: facing_mask(eye, min, max),
+            translucent,
+        }
+    }
+}
+
+#[derive(Default)]
 struct Region {
-    slots: Vec<u32>,
-    min_y: i32,
-    max_y: i32,
+    /// The ones with translucent faces come first.
+    sections: Vec<Placed>,
+    translucent: usize,
+    /// A box around everything the region held since it was last empty.
+    lo: IVec3,
+    hi: IVec3,
+}
+
+impl Region {
+    /// `places` is where each slot is in the list of its region.
+    fn insert(&mut self, placed: Placed, translucent: bool, places: &mut [u32]) {
+        let base = IVec3::new(placed.pos.x, placed.pos.y, placed.pos.z) * 16;
+        let [lo, hi] = placed.bounds.map(|b| base + IVec3::from(b.map(i32::from)));
+        if self.sections.is_empty() {
+            (self.lo, self.hi) = (lo, hi);
+        } else {
+            (self.lo, self.hi) = (self.lo.min(lo), self.hi.max(hi));
+        }
+        let at = self.sections.len();
+        self.sections.push(placed);
+        places[placed.slot as usize] = at as u32;
+        if translucent {
+            self.swap(self.translucent, at, places);
+            self.translucent += 1;
+        }
+    }
+
+    fn remove(&mut self, mut at: usize, places: &mut [u32]) {
+        if at < self.translucent {
+            self.translucent -= 1;
+            self.swap(at, self.translucent, places);
+            at = self.translucent;
+        }
+        self.swap(at, self.sections.len() - 1, places);
+        self.sections.pop();
+    }
+
+    fn swap(&mut self, a: usize, b: usize, places: &mut [u32]) {
+        self.sections.swap(a, b);
+        for at in [a, b] {
+            places[self.sections[at].slot as usize] = at as u32;
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,9 +329,10 @@ fn region_reach(region: (i32, i32), eye: Vec3, chunks: Option<u32>) -> Reach {
     }
 }
 
+/// Draws from one vertex page, as a part of `WorldRenderer::indirect`.
 struct DrawGroup {
     page: u32,
-    offset: u64,
+    first: u32,
     count: u32,
 }
 
@@ -211,17 +375,40 @@ pub struct WorldStats {
     pub drawn_quads: u64,
 }
 
+/// A page without a buffer was given back. Its place is used again, so the other pages keep their
+/// numbers.
 struct Page {
-    buffer: wgpu::Buffer,
+    buffer: Option<wgpu::Buffer>,
     free: FreeList,
 }
 
-fn section_min(pos: SectionPos) -> Vec3 {
-    Vec3::new(
-        (pos.x * 16) as f32,
-        (pos.y * 16) as f32,
-        (pos.z * 16) as f32,
-    )
+impl Page {
+    fn closed() -> Self {
+        Self {
+            buffer: None,
+            free: FreeList::new(0),
+        }
+    }
+}
+
+struct VertexBytes(Vec<PackedVertex>);
+
+impl AsRef<[u8]> for VertexBytes {
+    fn as_ref(&self) -> &[u8] {
+        bytemuck::cast_slice(&self.0)
+    }
+}
+
+/// Where the vertices of a section have to be written.
+struct VertexPlace {
+    buffer: wgpu::Buffer,
+    offset: u64,
+    slot: u32,
+}
+
+struct SparePage {
+    vertices: u32,
+    buffer: mpsc::Receiver<wgpu::Buffer>,
 }
 
 /// The moment `clock` as a section carries it: 1 to 255, round again after four seconds.
@@ -240,6 +427,10 @@ struct GpuSection {
     palette: (u32, u32),
     counts: [u32; 3],
     face_counts: [[u32; FACE_SLOTS]; 3],
+    /// When it came into view (`fade_stamp`), 0 once it is out of the fog.
+    stamp: u8,
+    /// Has cutout faces that show from both sides.
+    two_sided: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -249,9 +440,15 @@ struct Visible {
     page: u32,
     faces: u8,
     cutout_faces: u8,
+    translucent: bool,
 }
 
 impl Visible {
+    /// Near to far. Sections equally far keep one order, the same as on the GPU.
+    fn order(&self) -> u64 {
+        u64::from(self.dist.to_bits()) << 32 | u64::from(self.slot)
+    }
+
     fn mask(&self, kind: usize) -> u8 {
         if kind == CUTOUT {
             self.cutout_faces
@@ -262,26 +459,42 @@ impl Visible {
 }
 
 impl GpuSection {
-    fn tight_box(&self) -> (Vec3, Vec3) {
-        let [lo, hi] = self.bounds.map(|b| self.min + Vec3::from(b.map(f32::from)));
-        (lo, hi)
-    }
-
-    fn center(&self) -> Vec3 {
-        self.min + Vec3::splat(SECTION_EXTENT * 0.5)
-    }
-
-    fn visible(&self, slot: u32, eye: Vec3) -> Visible {
-        let max = self.min + Vec3::splat(SECTION_EXTENT);
-        let (lo, hi) = self.tight_box();
-        Visible {
-            dist: (self.center() - eye).length_squared(),
+    fn placed(&self, slot: u32) -> Placed {
+        Placed {
+            pos: self.pos,
+            bounds: self.bounds,
             slot,
             page: self.page,
-            faces: facing_mask(eye, lo, hi),
-            cutout_faces: facing_mask(eye, self.min, max),
         }
     }
+
+    fn for_each_draw(
+        &self,
+        kind: usize,
+        v: &Visible,
+        gap: u32,
+        mut draw: impl FnMut(DrawIndexedIndirect),
+    ) {
+        let pass_start: u32 = self.counts[..kind].iter().sum();
+        let mask = layout_mask(kind, v.mask(kind));
+        for_each_joined_run(&self.face_counts[kind], mask, gap, |start, len| {
+            draw(DrawIndexedIndirect {
+                index_count: len / 4 * 6,
+                instance_count: 1,
+                first_index: 0,
+                base_vertex: (self.offset + pass_start + start) as i32,
+                first_instance: v.slot,
+            });
+        });
+    }
+}
+
+/// A model face shows only from its front, and the shader drops its back texel by texel.
+fn has_two_sided_cutout(mesh: &SectionMesh) -> bool {
+    mesh.cutout()
+        .iter()
+        .step_by(4)
+        .any(|vertex| !vertex.is_model())
 }
 
 fn pack_bounds(bounds: [i8; 3]) -> u32 {
@@ -293,9 +506,9 @@ fn pack_bounds(bounds: [i8; 3]) -> u32 {
 pub struct WorldRenderer {
     device: wgpu::Device,
     queue: GatedQueue,
-    pipelines: Deferred<[wgpu::RenderPipeline; 3]>,
+    pipelines: Deferred<[wgpu::RenderPipeline; 4]>,
     /// The same passes for a 1.21.11 atlas, built when one is set.
-    pipelines_v774: Option<Deferred<[wgpu::RenderPipeline; 3]>>,
+    pipelines_v774: Option<Deferred<[wgpu::RenderPipeline; 4]>>,
     color_format: wgpu::TextureFormat,
     bind_group: wgpu::BindGroup,
     layout: wgpu::BindGroupLayout,
@@ -306,24 +519,40 @@ pub struct WorldRenderer {
     palette_buffer: wgpu::Buffer,
     index_buffer: wgpu::Buffer,
     section_ids: wgpu::Buffer,
-    atlas: BlockAtlas,
+    atlas_tiles: HashMap<String, UvRect>,
+    /// How many smaller copies a 1.21.11 atlas brought; `None` with an atlas of 1.8.9.
+    atlas_copies: Option<u8>,
     tile_override: Option<Vec<[f32; 4]>>,
     terrain: TerrainSettings,
     pages: Vec<Page>,
-    spare_page: Option<std::sync::mpsc::Receiver<wgpu::Buffer>>,
+    spare_page: Option<SparePage>,
+    trim_at: Option<Instant>,
+    /// When sparse pages are looked for again, `None` to leave them alone.
+    tidy_at: Option<Instant>,
+    /// The page being emptied. New sections go elsewhere while there is room.
+    emptying: Option<usize>,
     palettes: FreeList,
+    /// What the tint buffer holds, to fill a bigger one.
+    tints: Vec<u32>,
+    tint_capacity: u32,
+    slot_capacity: u32,
+    dirty_tints: Dirty,
+    dirty_slots: Dirty,
     slots: Vec<Option<GpuSection>>,
     free_slots: Vec<u32>,
-    lookup: HashMap<SectionPos, u32>,
+    lookup: HashMap<SectionPos, u32, CoordBuild>,
     /// How long a new section takes to come out of the fog, in seconds; 0 shows it at once.
     fade_seconds: f32,
     /// Seconds since the renderer began, for the fades.
     fade_clock: f64,
     /// The sections that are coming out of the fog, and since when.
-    fading: HashMap<SectionPos, f64>,
+    fading: HashMap<SectionPos, f64, CoordBuild>,
     fade_eye: Vec3,
-    regions: HashMap<(i32, i32), Region>,
+    regions: HashMap<(i32, i32), Region, CoordBuild>,
+    /// Where each slot is in the list of its region.
+    places: Vec<u32>,
     resident_vertices: u64,
+    two_sided_sections: u32,
     visible: Vec<Visible>,
     by_page: Vec<Visible>,
     occlusion: Occlusion,
@@ -346,9 +575,12 @@ pub struct WorldRenderer {
     nether_faces: bool,
     atlas_texture: wgpu::Texture,
     atlas_view: wgpu::TextureView,
+    atlas_sampler: wgpu::Sampler,
     animator: Option<Animator>,
     tile_mips: TileMips,
     page_vertices: u32,
+    largest_page: u32,
+    small_pages: bool,
     multi_draw: bool,
     indirect_buffer: Option<wgpu::Buffer>,
     page_counts: Vec<u32>,
@@ -361,13 +593,24 @@ pub struct WorldRenderer {
     ranked_forward: Vec3,
     view_turns: u64,
     cull: Option<GpuCull>,
+    can_cull: bool,
+    /// The depth buffer and its size, for culling on the GPU.
+    depth: Option<(wgpu::TextureView, u32, u32)>,
     gpu_culling: Option<bool>,
     integrated: bool,
     relative: Option<RelativeView>,
     culling_now: bool,
-    translucent: Vec<u32>,
-    translucent_at: Vec<u32>,
+    /// The page and draw of every visible run of translucent faces, far to near.
+    translucent: Vec<(u32, DrawIndexedIndirect)>,
     see_through: SeeThrough,
+}
+
+fn section_min(pos: SectionPos) -> Vec3 {
+    IVec3::new(pos.x * 16, pos.y * 16, pos.z * 16).as_vec3()
+}
+
+fn drawn_quads<'a>(draws: impl Iterator<Item = &'a DrawIndexedIndirect>) -> u64 {
+    draws.map(|draw| u64::from(draw.index_count / 6)).sum()
 }
 
 fn section_origin(pos: SectionPos, tint_base: u32) -> [u32; 4] {
@@ -390,13 +633,12 @@ pub fn within_render_distance(pos: SectionPos, eye: Vec3, chunks: Option<u32>) -
     dx.max(dz) <= u64::from(chunks)
 }
 
-fn tile_table(atlas: &BlockAtlas, fancy: bool) -> [[f32; 4]; MAX_TILES] {
+fn tile_table(atlas_tiles: &HashMap<String, UvRect>, fancy: bool) -> [[f32; 4]; MAX_TILES] {
     let tables = render_tables();
-    let rect = |name: &str| atlas.tiles.get(name).map(|r| [r.u0, r.v0, r.u1, r.v1]);
+    let rect = |name: &str| atlas_tiles.get(name).map(|r| [r.u0, r.v0, r.u1, r.v1]);
     let fallback = rect("stone")
         .or_else(|| {
-            atlas
-                .tiles
+            atlas_tiles
                 .values()
                 .next()
                 .map(|r| [r.u0, r.v0, r.u1, r.v1])
@@ -436,26 +678,39 @@ fn tile_table(atlas: &BlockAtlas, fancy: bool) -> [[f32; 4]; MAX_TILES] {
     out
 }
 
-/// The tile table as the 1.21.11 terrain shader reads it: the outer texel edges of each tile, and
-/// in the last entry the side of the atlas and the smallest copy there is, as powers of two.
-fn texel_table(
+/// The tile table as the terrain shader in use reads it. The 1.21.11 one wants the outer texel edges
+/// of each tile, and in the last entry the side of the atlas and the smallest copy to use, as powers
+/// of two. `copies` is how many smaller copies came with a 1.21.11 atlas.
+fn shader_tiles(
     mut tiles: [[f32; 4]; MAX_TILES],
-    atlas: &Image,
-    levels: usize,
+    copies: Option<u8>,
+    atlas: &wgpu::Texture,
+    settings: &TerrainSettings,
 ) -> [[f32; 4]; MAX_TILES] {
-    let (width, height) = (atlas.width as f32, atlas.height as f32);
+    let Some(copies) = copies else {
+        return tiles;
+    };
+    let (width, height) = (atlas.width() as f32, atlas.height() as f32);
     for [u0, v0, u1, v1] in &mut tiles {
         *u0 = (*u0 * width - 0.5).round();
         *v0 = (*v0 * height - 0.5).round();
         *u1 = (*u1 * width + 0.5).round();
         *v1 = (*v1 * height + 0.5).round();
     }
-    tiles[MAX_TILES - 1] = [atlas.width.ilog2() as f32, levels as f32, 0.0, 0.0];
+    let smallest = copies.min(settings.mipmap_levels);
+    tiles[MAX_TILES - 1] = [atlas.width().ilog2() as f32, f32::from(smallest), 0.0, 0.0];
     tiles
 }
 
+/// How many smaller copies a 1.21.11 atlas brings, `None` for one of 1.8.9.
+fn own_copies(atlas: &BlockAtlas) -> Option<u8> {
+    let copies = atlas.mips.as_ref()?.len();
+    Some(copies.min(usize::from(ATLAS_LEVELS)) as u8)
+}
+
+/// Goes through the gated queue, so the tiles share the frame's other uploads.
 fn write_tile(
-    queue: &wgpu::Queue,
+    queue: &GatedQueue,
     texture: &wgpu::Texture,
     level: u32,
     x: u32,
@@ -484,29 +739,15 @@ fn write_tile(
     );
 }
 
-fn atlas_view_and_sampler(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    atlas: &BlockAtlas,
-    levels: u8,
-) -> (wgpu::Texture, wgpu::TextureView, wgpu::Sampler) {
+fn atlas_texture(device: &wgpu::Device, queue: &wgpu::Queue, atlas: &BlockAtlas) -> wgpu::Texture {
     let image = &atlas.image;
-    let made;
-    let chain: Vec<&Image> = match &atlas.mips {
+    let chain = match &atlas.mips {
         Some(mips) => std::iter::once(image)
-            .chain(mips.iter().take(usize::from(levels)))
+            .chain(mips.iter().take(usize::from(ATLAS_LEVELS)))
+            .map(Cow::Borrowed)
             .collect(),
-        None => {
-            made = mip_chain(image, levels);
-            made.iter().collect()
-        }
+        None => mip_chain(image, ATLAS_LEVELS),
     };
-    let filter = if atlas.mips.is_some() {
-        wgpu::FilterMode::Linear
-    } else {
-        wgpu::FilterMode::Nearest
-    };
-    let mip_level_count = chain.len() as u32;
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("block atlas"),
         size: wgpu::Extent3d {
@@ -514,7 +755,7 @@ fn atlas_view_and_sampler(
             height: image.height,
             depth_or_array_layers: 1,
         },
-        mip_level_count,
+        mip_level_count: chain.len() as u32,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8Unorm,
@@ -542,7 +783,26 @@ fn atlas_view_and_sampler(
             },
         );
     }
-    let view = texture.create_view(&Default::default());
+    texture
+}
+
+fn atlas_view_and_sampler(
+    device: &wgpu::Device,
+    texture: &wgpu::Texture,
+    levels: u8,
+    smooth: bool,
+) -> (wgpu::TextureView, wgpu::Sampler) {
+    let mip_level_count = (u32::from(levels) + 1).min(texture.mip_level_count());
+    let view = texture.create_view(&wgpu::TextureViewDescriptor {
+        label: Some("block atlas"),
+        mip_level_count: Some(mip_level_count),
+        ..Default::default()
+    });
+    let filter = if smooth {
+        wgpu::FilterMode::Linear
+    } else {
+        wgpu::FilterMode::Nearest
+    };
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("block atlas"),
         address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -556,7 +816,7 @@ fn atlas_view_and_sampler(
         },
         ..Default::default()
     });
-    (texture, view, sampler)
+    (view, sampler)
 }
 
 fn index_data() -> Vec<u32> {
@@ -613,17 +873,17 @@ fn world_bind_group(
     })
 }
 
-/// The opaque, cutout and translucent pass of a terrain shader; `entries` names its vertex function
-/// and their fragment functions.
+/// The opaque, cutout and translucent pass of a terrain shader, then the one-sided cutout pass. The
+/// four names are its vertex function and their fragment functions.
 fn terrain_pipelines(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     color_format: wgpu::TextureFormat,
-    source: std::borrow::Cow<'static, str>,
+    source: Cow<'static, str>,
     [vertex, opaque, cutout, translucent]: [&'static str; 4],
     cutout_cull: Option<wgpu::Face>,
     see_through_depth: bool,
-) -> Deferred<[wgpu::RenderPipeline; 3]> {
+) -> Deferred<[wgpu::RenderPipeline; 4]> {
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("world"),
         bind_group_layouts: &[Some(layout)],
@@ -679,9 +939,14 @@ fn terrain_pipelines(
             })
         };
         let back = Some(wgpu::Face::Back);
+        let cutout_one_sided = make("cutout one-sided", cutout, back, None, true);
         [
             make("opaque", opaque, back, None, true),
-            make("cutout", cutout, cutout_cull, None, true),
+            if cutout_cull == back {
+                cutout_one_sided.clone()
+            } else {
+                make("cutout", cutout, cutout_cull, None, true)
+            },
             make(
                 "translucent",
                 translucent,
@@ -689,6 +954,7 @@ fn terrain_pipelines(
                 Some(wgpu::BlendState::ALPHA_BLENDING),
                 see_through_depth,
             ),
+            cutout_one_sided,
         ]
     })
 }
@@ -697,7 +963,7 @@ fn v774_pipelines(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     color_format: wgpu::TextureFormat,
-) -> Deferred<[wgpu::RenderPipeline; 3]> {
+) -> Deferred<[wgpu::RenderPipeline; 4]> {
     terrain_pipelines(
         device,
         layout,
@@ -724,24 +990,39 @@ impl WorldRenderer {
         device_type: wgpu::DeviceType,
         multi_draw: bool,
     ) -> Self {
-        let page_vertices = vertex_page_len(device_type, device.limits().max_buffer_size);
+        let max_buffer = device.limits().max_buffer_size;
+        let page_vertices = vertex_page_len(device_type, max_buffer);
+        let largest_page =
+            vertex_page_len(wgpu::DeviceType::DiscreteGpu, max_buffer).max(page_vertices);
+        let small_pages = has_small_pages(device_type);
         if multi_draw {
             log::info!("chunk draws use one GPU command per pass and vertex page");
         } else {
             log::info!("chunk draws use the simple per-section path");
         }
-        let cull = (multi_draw && crate::cull::supported(device.features())).then(|| {
+        let can_cull = multi_draw && crate::cull::supported(device.features());
+        let gpu_culling = forced_gpu_culling(std::env::var_os("MAKO_GPU_CULL"));
+        let integrated = device_type == wgpu::DeviceType::IntegratedGpu;
+        // An integrated GPU gets the culling shaders when a render distance first asks for them.
+        let cull = (can_cull && gpu_culling_for(gpu_culling, integrated, Some(0))).then(|| {
             log::info!("chunk sections are culled on the GPU (two-phase depth pyramid)");
             GpuCull::new(device)
         });
         log::info!(
-            "chunk vertex pages are {} vertices ({} MiB)",
-            page_vertices,
-            u64::from(page_vertices) * VERTEX_SIZE / (1024 * 1024)
+            "chunk vertex pages are {} to {} MiB",
+            u64::from(next_page_len(page_vertices, largest_page, small_pages, 0)) * VERTEX_SIZE
+                / (1024 * 1024),
+            u64::from(largest_page) * VERTEX_SIZE / (1024 * 1024)
         );
         let terrain = TerrainSettings::default();
-        let (atlas_texture, atlas_view, sampler) =
-            atlas_view_and_sampler(device, queue, atlas, terrain.mipmap_levels);
+        let atlas_copies = own_copies(atlas);
+        let atlas_texture = atlas_texture(device, queue, atlas);
+        let (atlas_view, sampler) = atlas_view_and_sampler(
+            device,
+            &atlas_texture,
+            terrain.mipmap_levels,
+            atlas_copies.is_some(),
+        );
 
         let fog_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fog"),
@@ -749,30 +1030,20 @@ impl WorldRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let statics = StaticsUniform {
-            tiles: match &atlas.mips {
-                Some(mips) => {
-                    texel_table(tile_table(atlas, terrain.fancy), &atlas.image, mips.len())
-                }
-                None => tile_table(atlas, terrain.fancy),
-            },
+            tiles: shader_tiles(
+                tile_table(&atlas.tiles, terrain.fancy),
+                atlas_copies,
+                &atlas_texture,
+                &terrain,
+            ),
         };
         let statics_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("statics"),
             contents: bytemuck::bytes_of(&statics),
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
-        let origin_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("section origins"),
-            size: (MAX_SECTION_SLOTS * 16) as u64,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let palette_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("section tints"),
-            size: u64::from(PALETTE_ENTRIES) * 4,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let origin_buffer = origin_buffer(device, FIRST_SECTION_SLOTS);
+        let palette_buffer = tint_buffer(device, FIRST_PALETTE_ENTRIES);
         let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("quad indices"),
             contents: bytemuck::cast_slice(&index_data()),
@@ -896,22 +1167,35 @@ impl WorldRenderer {
             origin_buffer,
             palette_buffer,
             index_buffer,
-            section_ids: instance_ids(device, MAX_SECTION_SLOTS as u32),
-            atlas: atlas.clone(),
+            section_ids: instance_ids(device, FIRST_SECTION_SLOTS),
+            atlas_tiles: atlas.tiles.clone(),
+            atlas_copies,
             tile_override: None,
             terrain,
             pages: Vec::new(),
             spare_page: None,
-            palettes: FreeList::new(PALETTE_ENTRIES),
+            trim_at: None,
+            tidy_at: std::env::var_os("MAKO_PAGE_TIDY")
+                .is_none_or(|value| value != "0")
+                .then(Instant::now),
+            emptying: None,
+            palettes: FreeList::new(FIRST_PALETTE_ENTRIES),
+            tints: Vec::new(),
+            tint_capacity: FIRST_PALETTE_ENTRIES,
+            slot_capacity: FIRST_SECTION_SLOTS,
+            dirty_tints: Dirty::default(),
+            dirty_slots: Dirty::default(),
             slots: Vec::new(),
             free_slots: Vec::new(),
-            lookup: HashMap::new(),
+            lookup: HashMap::default(),
             fade_seconds: 0.0,
             fade_clock: 0.0,
-            fading: HashMap::new(),
+            fading: HashMap::default(),
             fade_eye: Vec3::ZERO,
-            regions: HashMap::new(),
+            regions: HashMap::default(),
+            places: Vec::new(),
             resident_vertices: 0,
+            two_sided_sections: 0,
             visible: Vec::new(),
             by_page: Vec::new(),
             occlusion: Occlusion::default(),
@@ -931,9 +1215,12 @@ impl WorldRenderer {
             nether_faces: false,
             atlas_texture,
             atlas_view,
+            atlas_sampler: sampler,
             animator: None,
             tile_mips: TileMips::default(),
             page_vertices,
+            largest_page,
+            small_pages,
             multi_draw,
             indirect_buffer: None,
             page_counts: Vec::new(),
@@ -946,28 +1233,21 @@ impl WorldRenderer {
             ranked_forward: Vec3::ZERO,
             view_turns: 0,
             cull,
-            gpu_culling: forced_gpu_culling(std::env::var_os("MAKO_GPU_CULL")),
-            integrated: device_type == wgpu::DeviceType::IntegratedGpu,
+            can_cull,
+            depth: None,
+            gpu_culling,
+            integrated,
             relative: None,
             culling_now: false,
             translucent: Vec::new(),
-            translucent_at: Vec::new(),
             see_through: SeeThrough::default(),
-        }
-    }
-
-    /// The pipeline of a pass, for the version whose atlas is set.
-    fn pipeline(&self, kind: usize) -> &wgpu::RenderPipeline {
-        match &self.pipelines_v774 {
-            Some(pipelines) if self.atlas.mips.is_some() => &pipelines[kind],
-            _ => &self.pipelines[kind],
         }
     }
 
     /// Whether see-through terrain hides what is drawn after it: in 1.21.11 clouds, rain and
     /// particles behind stained glass, ice or water are not seen.
     pub fn see_through_hides(&self) -> bool {
-        self.atlas.mips.is_some()
+        self.atlas_copies.is_some()
     }
 
     pub fn atlas_view(&self) -> &wgpu::TextureView {
@@ -1069,17 +1349,45 @@ impl WorldRenderer {
         self.stats
     }
 
-    pub fn update_section(&mut self, pos: SectionPos, mesh: SectionMesh) {
-        self.upload_section(pos, &mesh);
+    /// Keeps the vertices until they are written, so they are not copied first.
+    pub fn update_section(&mut self, pos: SectionPos, mut mesh: SectionMesh) {
+        let Some(place) = self.place_section(pos, &mesh) else {
+            return;
+        };
+        if mesh.sorted {
+            self.sort_see_through(place.slot, pos, &mut mesh);
+        }
+        let vertices = Box::new(VertexBytes(mesh.vertices));
+        self.queue
+            .write_buffer_shared(&place.buffer, place.offset, vertices);
     }
 
     pub fn upload_section(&mut self, pos: SectionPos, mesh: &SectionMesh) {
+        if mesh.sorted {
+            self.update_section(pos, mesh.clone());
+        } else if let Some(place) = self.place_section(pos, mesh) {
+            let vertices = bytemuck::cast_slice(&mesh.vertices);
+            self.queue
+                .write_buffer(&place.buffer, place.offset, vertices);
+        }
+    }
+
+    /// Puts the see-through faces in order for the camera and keeps them, to follow it.
+    fn sort_see_through(&mut self, slot: u32, pos: SectionPos, mesh: &mut SectionMesh) {
+        let solid = (mesh.counts[0] + mesh.counts[CUTOUT]) as usize;
+        let faces = &mut mesh.vertices[solid..];
+        let sorted = self.see_through.insert(slot, section_min(pos), faces);
+        faces.copy_from_slice(&sorted);
+    }
+
+    /// Gives the section its place. Returns where its vertices have to be written.
+    fn place_section(&mut self, pos: SectionPos, mesh: &SectionMesh) -> Option<VertexPlace> {
         profiling::scope!("update_section");
         self.generation += 1;
         self.occlusion.record(pos, mesh.connectivity);
         if mesh.is_empty() || mesh.quad_count() > MAX_QUADS_PER_SECTION as usize {
             self.drop_resident(pos);
-            return;
+            return None;
         }
         let len = mesh.vertices.len() as u32;
         let slot = match self.lookup.get(&pos).copied() {
@@ -1096,7 +1404,7 @@ impl WorldRenderer {
                     }
                     None => {
                         log::warn!("out of section slots, dropping {pos:?}");
-                        return;
+                        return None;
                     }
                 };
                 self.lookup.insert(pos, slot);
@@ -1104,57 +1412,26 @@ impl WorldRenderer {
                 if self.fade_seconds > 0.0 && center.distance(self.fade_eye) > FADE_NEAR {
                     self.fading.insert(pos, self.fade_clock);
                 }
-                let region = self.regions.entry(region_of(pos)).or_insert(Region {
-                    slots: Vec::new(),
-                    min_y: pos.y,
-                    max_y: pos.y,
-                });
-                region.slots.push(slot);
-                region.min_y = region.min_y.min(pos.y);
-                region.max_y = region.max_y.max(pos.y);
                 slot
             }
         };
         let tints = mesh.used_tints();
         let tint_len = tints.len() as u32;
-        let Some(tint_base) = self.palettes.alloc(tint_len) else {
+        let Some(tint_base) = self.store_tints(tints) else {
             log::warn!("out of tint palette space, dropping {pos:?}");
             self.drop_resident(pos);
-            return;
+            return None;
         };
         let Some((page, offset)) = self.allocate(len) else {
             log::warn!("cannot allocate {len} vertices for {pos:?}");
             self.palettes.free(tint_base, tint_len);
             self.drop_resident(pos);
-            return;
+            return None;
         };
         let min = section_min(pos);
-        let mut plain = mesh.vertices.as_slice();
-        if mesh.sorted {
-            let see_through;
-            (plain, see_through) = plain.split_at((mesh.counts[0] + mesh.counts[1]) as usize);
-            let faces = self.see_through.insert(slot, min, see_through);
-            self.queue.write_buffer(
-                &self.pages[page].buffer,
-                (u64::from(offset) + plain.len() as u64) * VERTEX_SIZE,
-                bytemuck::cast_slice(&faces),
-            );
-        }
-        if !plain.is_empty() {
-            self.queue.write_buffer(
-                &self.pages[page].buffer,
-                u64::from(offset) * VERTEX_SIZE,
-                bytemuck::cast_slice(plain),
-            );
-        }
-        let stamp = self.fading.get(&pos).map_or(0, |&from| fade_stamp(from));
-        self.write_origin(pos, slot, tint_base, stamp);
-        self.queue.write_buffer(
-            &self.palette_buffer,
-            u64::from(tint_base) * 4,
-            bytemuck::cast_slice(tints),
-        );
         self.resident_vertices += u64::from(len);
+        let two_sided = has_two_sided_cutout(mesh);
+        self.two_sided_sections += u32::from(two_sided);
         self.slots[slot as usize] = Some(GpuSection {
             pos,
             min,
@@ -1165,15 +1442,121 @@ impl WorldRenderer {
             palette: (tint_base, tint_len),
             counts: mesh.counts,
             face_counts: mesh.face_counts,
+            stamp: self.fading.get(&pos).map_or(0, |&from| fade_stamp(from)),
+            two_sided,
         });
+        self.dirty_slots.mark(slot, 1);
         self.track_section(slot);
+        Some(VertexPlace {
+            buffer: self.pages[page].buffer.clone()?,
+            offset: u64::from(offset) * VERTEX_SIZE,
+            slot,
+        })
     }
 
-    fn write_origin(&self, pos: SectionPos, slot: u32, tint_base: u32, stamp: u8) {
-        self.queue.write_buffer(
-            &self.origin_buffer,
-            u64::from(slot) * 16,
-            bytemuck::bytes_of(&section_origin(pos, tint_base | u32::from(stamp) << 24)),
+    fn store_tints(&mut self, tints: &[u32]) -> Option<u32> {
+        let len = tints.len() as u32;
+        let base = loop {
+            if let Some(base) = self.palettes.alloc(len) {
+                break base;
+            }
+            let capacity = self.palettes.capacity();
+            if capacity >= PALETTE_ENTRIES {
+                return None;
+            }
+            self.palettes.grow(capacity * 2);
+        };
+        let start = base as usize;
+        let end = start + tints.len();
+        if self.tints.len() < end {
+            self.tints.resize(end, 0);
+        }
+        self.tints[start..end].copy_from_slice(tints);
+        self.dirty_tints.mark(base, len);
+        Some(base)
+    }
+
+    /// Writes the origins, tints and cull records that changed since the last frame. Every buffer
+    /// write costs the queue a staging buffer, so neighbours go in one write.
+    fn write_changed_sections(&mut self) {
+        let slots = self.slots.len() as u32;
+        let entries = self.palettes.capacity();
+        let more_slots = slots > self.slot_capacity;
+        let more_tints = entries > self.tint_capacity;
+        if more_slots {
+            self.slot_capacity = slots.next_power_of_two();
+            self.origin_buffer = origin_buffer(&self.device, self.slot_capacity);
+            self.section_ids = instance_ids(&self.device, self.slot_capacity);
+            self.dirty_slots.mark_all(slots);
+        }
+        if more_tints {
+            self.tint_capacity = entries;
+            self.palette_buffer = tint_buffer(&self.device, entries);
+            self.dirty_tints.mark_all(self.tints.len() as u32);
+        }
+        if more_slots || more_tints {
+            self.bind();
+        }
+        if let Some(cull) = &mut self.cull
+            && cull.needs_slots(slots)
+        {
+            cull.grow_slots(slots);
+            self.dirty_slots.mark_all(slots);
+        }
+        self.dirty_tints.drain(TINT_WRITE_GAP, |range| {
+            self.queue.write_buffer(
+                &self.palette_buffer,
+                u64::from(range.start) * 4,
+                bytemuck::cast_slice(&self.tints[range.start as usize..range.end as usize]),
+            );
+        });
+        if self.dirty_slots.is_empty() {
+            return;
+        }
+        let mut origins: Vec<[u32; 4]> = Vec::new();
+        let mut records: Vec<Record> = Vec::new();
+        self.dirty_slots.drain(SLOT_WRITE_GAP, |range| {
+            let changed = &self.slots[range.start as usize..range.end as usize];
+            origins.clear();
+            origins.extend(changed.iter().map(|s| {
+                s.as_ref().map_or([0; 4], |s| {
+                    section_origin(s.pos, s.palette.0 | u32::from(s.stamp) << 24)
+                })
+            }));
+            self.queue.write_buffer(
+                &self.origin_buffer,
+                u64::from(range.start) * ORIGIN_BYTES,
+                bytemuck::cast_slice(&origins),
+            );
+            if let Some(cull) = &self.cull {
+                records.clear();
+                records.extend(
+                    changed
+                        .iter()
+                        .map(|s| s.as_ref().map_or_else(Record::default, Self::record)),
+                );
+                cull.write_records(&self.queue, range.start, &records);
+            }
+        });
+    }
+
+    fn bind(&mut self) {
+        self.bind_group = world_bind_group(
+            &self.device,
+            &self.layout,
+            &self.atlas_view,
+            &self.atlas_sampler,
+            slot_binding(
+                &self.frame_buffer,
+                Slot::World,
+                std::mem::size_of::<FrameUniform>() as u64,
+            ),
+            [
+                &self.statics_buffer,
+                &self.origin_buffer,
+                &self.fog_buffer,
+                &self.palette_buffer,
+            ],
         );
     }
 
@@ -1200,12 +1583,13 @@ impl WorldRenderer {
             let Some(&slot) = self.lookup.get(pos) else {
                 return false;
             };
-            let Some(section) = &self.slots[slot as usize] else {
+            let Some(section) = &mut self.slots[slot as usize] else {
                 return false;
             };
             let going = self.fade_clock - *from < f64::from(seconds);
             if !going {
-                self.write_origin(*pos, slot, section.palette.0, 0);
+                section.stamp = 0;
+                self.dirty_slots.mark(slot, 1);
             }
             going
         });
@@ -1213,7 +1597,9 @@ impl WorldRenderer {
     }
 
     pub(crate) fn set_atlas(&mut self, atlas: &BlockAtlas) {
-        self.atlas = atlas.clone();
+        self.atlas_tiles.clone_from(&atlas.tiles);
+        self.atlas_copies = own_copies(atlas);
+        self.atlas_texture = atlas_texture(&self.device, &self.queue, atlas);
         if atlas.mips.is_some() && self.pipelines_v774.is_none() {
             self.pipelines_v774 = Some(v774_pipelines(
                 &self.device,
@@ -1221,7 +1607,7 @@ impl WorldRenderer {
                 self.color_format,
             ));
         }
-        self.rebuild_atlas();
+        self.view_atlas();
         self.update_tiles();
     }
 
@@ -1348,7 +1734,7 @@ impl WorldRenderer {
     pub fn set_terrain_settings(&mut self, settings: TerrainSettings) {
         let settings = TerrainSettings {
             smooth_lighting: settings.smooth_lighting.min(2),
-            mipmap_levels: settings.mipmap_levels.min(4),
+            mipmap_levels: settings.mipmap_levels.min(ATLAS_LEVELS),
             ..settings
         };
         if settings == self.terrain {
@@ -1357,41 +1743,25 @@ impl WorldRenderer {
         let old = self.terrain;
         self.terrain = settings;
         if settings.mipmap_levels != old.mipmap_levels {
-            self.rebuild_atlas();
+            self.view_atlas();
         }
         if settings.fancy != old.fancy
-            || (self.atlas.mips.is_some() && settings.mipmap_levels != old.mipmap_levels)
+            || (self.atlas_copies.is_some() && settings.mipmap_levels != old.mipmap_levels)
         {
             self.update_tiles();
         }
     }
 
-    fn rebuild_atlas(&mut self) {
-        let (texture, view, sampler) = atlas_view_and_sampler(
+    fn view_atlas(&mut self) {
+        let (view, sampler) = atlas_view_and_sampler(
             &self.device,
-            &self.queue,
-            &self.atlas,
+            &self.atlas_texture,
             self.terrain.mipmap_levels,
+            self.atlas_copies.is_some(),
         );
-        self.bind_group = world_bind_group(
-            &self.device,
-            &self.layout,
-            &view,
-            &sampler,
-            slot_binding(
-                &self.frame_buffer,
-                Slot::World,
-                std::mem::size_of::<FrameUniform>() as u64,
-            ),
-            [
-                &self.statics_buffer,
-                &self.origin_buffer,
-                &self.fog_buffer,
-                &self.palette_buffer,
-            ],
-        );
-        self.atlas_texture = texture;
         self.atlas_view = view;
+        self.atlas_sampler = sampler;
+        self.bind();
     }
 
     pub fn set_tile_table(&mut self, tiles: Vec<[f32; 4]>) {
@@ -1434,7 +1804,8 @@ impl WorldRenderer {
             palette_buffer: _,
             index_buffer: _,
             section_ids: _,
-            atlas: _,
+            atlas_tiles: _,
+            atlas_copies: _,
             terrain: _,
             pages: _,
             spare_page: _,
@@ -1470,7 +1841,6 @@ impl WorldRenderer {
             integrated: _,
             culling_now: _,
             translucent: _,
-            translucent_at: _,
             pipelines_v774: _,
             color_format: _,
             fade_seconds: _,
@@ -1478,6 +1848,21 @@ impl WorldRenderer {
             fading: _,
             fade_eye: _,
             see_through: _,
+            atlas_sampler: _,
+            can_cull: _,
+            depth: _,
+            dirty_slots: _,
+            dirty_tints: _,
+            emptying: _,
+            largest_page: _,
+            places: _,
+            slot_capacity: _,
+            small_pages: _,
+            tidy_at: _,
+            tint_capacity: _,
+            tints: _,
+            trim_at: _,
+            two_sided_sections: _,
         } = self;
         *tile_override = None;
         *eye_in_solid = false;
@@ -1496,8 +1881,9 @@ impl WorldRenderer {
         self.set_animations(Animator::new(Vec::new()));
     }
 
-    pub fn atlas(&self) -> &BlockAtlas {
-        &self.atlas
+    /// Where each texture lies in the block atlas. The picture itself is only on the GPU.
+    pub fn atlas_tiles(&self) -> &HashMap<String, UvRect> {
+        &self.atlas_tiles
     }
 
     /// Fills the tile table again, once the block models and with them their textures are known.
@@ -1514,16 +1900,9 @@ impl WorldRenderer {
                 }
                 out
             }
-            None => tile_table(&self.atlas, self.terrain.fancy),
+            None => tile_table(&self.atlas_tiles, self.terrain.fancy),
         };
-        let tiles = match &self.atlas.mips {
-            Some(mips) => texel_table(
-                tiles,
-                &self.atlas.image,
-                mips.len().min(usize::from(self.terrain.mipmap_levels)),
-            ),
-            None => tiles,
-        };
+        let tiles = shader_tiles(tiles, self.atlas_copies, &self.atlas_texture, &self.terrain);
         let statics = StaticsUniform { tiles };
         self.queue
             .write_buffer(&self.statics_buffer, 0, bytemuck::bytes_of(&statics));
@@ -1553,14 +1932,14 @@ impl WorldRenderer {
     }
 
     fn record(s: &GpuSection) -> Record {
-        let faces: [u32; 3 * FACE_SLOTS] = bytemuck::cast(s.face_counts);
+        let [opaque, cutout, _] = s.face_counts;
         Record {
             min: s.min.to_array(),
-            page: s.page,
             offset: s.offset,
-            counts: s.counts,
-            faces,
             bounds: s.bounds.map(pack_bounds),
+            opaque_len: s.counts[0],
+            solid_len: s.counts[0] + s.counts[CUTOUT],
+            faces: std::array::from_fn(|face| (opaque[face] / 4) | ((cutout[face] / 4) << 16)),
             pad: 0,
         }
     }
@@ -1569,49 +1948,51 @@ impl WorldRenderer {
         let Some(s) = self.slots[slot as usize] else {
             return;
         };
-        if s.counts[2] > 0 {
-            if self.translucent_at.len() <= slot as usize {
-                self.translucent_at.resize(slot as usize + 1, u32::MAX);
-            }
-            self.translucent_at[slot as usize] = self.translucent.len() as u32;
-            self.translucent.push(slot);
+        if self.places.len() <= slot as usize {
+            self.places.resize(slot as usize + 1, 0);
         }
+        self.regions.entry(region_of(s.pos)).or_default().insert(
+            s.placed(slot),
+            s.counts[TRANSLUCENT] > 0,
+            &mut self.places,
+        );
         let Some(cull) = &mut self.cull else {
             return;
         };
-        cull.add_section(&self.queue, slot, s.page, s.counts, s.min);
-        if cull.needs_slots(self.slots.len() as u32) {
-            cull.grow_slots(self.slots.len() as u32);
-            let records: Vec<Record> = self
-                .slots
-                .iter()
-                .map(|s| s.as_ref().map_or_else(Record::default, Self::record))
-                .collect();
-            self.queue
-                .write_buffer(cull.records(), 0, bytemuck::cast_slice(&records));
-        } else {
-            cull.write_record(&self.queue, slot, &Self::record(&s));
-        }
-    }
-
-    fn untrack_translucent(&mut self, slot: u32) {
-        let Some(&at) = self.translucent_at.get(slot as usize) else {
-            return;
-        };
-        if at == u32::MAX {
-            return;
-        }
-        self.translucent_at[slot as usize] = u32::MAX;
-        self.translucent.swap_remove(at as usize);
-        if let Some(&moved) = self.translucent.get(at as usize) {
-            self.translucent_at[moved as usize] = at;
-        }
+        cull.add_section(slot, s.page, s.counts, s.min);
     }
 
     pub fn set_depth(&mut self, depth: &wgpu::TextureView, width: u32, height: u32) {
+        if self.can_cull {
+            self.depth = Some((depth.clone(), width, height));
+        }
         if let Some(cull) = &mut self.cull {
             cull.set_depth(depth, width, height);
         }
+    }
+
+    fn wants_gpu_culling(&self) -> bool {
+        !self.lookup.is_empty()
+            && gpu_culling_for(self.gpu_culling, self.integrated, self.render_distance)
+    }
+
+    fn make_cull(&mut self) {
+        log::info!("chunk sections are culled on the GPU from now on (two-phase depth pyramid)");
+        let mut cull = if self.gpu_culling == Some(true) {
+            GpuCull::new(&self.device)
+        } else {
+            GpuCull::compiled_ahead(&self.device)
+        };
+        if let Some((depth, width, height)) = &self.depth {
+            cull.set_depth(depth, *width, *height);
+        }
+        for (slot, s) in self.slots.iter().enumerate() {
+            if let Some(s) = s {
+                cull.add_section(slot as u32, s.page, s.counts, s.min);
+            }
+        }
+        self.dirty_slots.mark_all(self.slots.len() as u32);
+        self.cull = Some(cull);
     }
 
     pub fn reset_gpu_culling(&mut self) {
@@ -1669,13 +2050,14 @@ impl WorldRenderer {
         let Some(cull) = &self.cull else {
             return;
         };
-        pass.set_bind_group(0, &self.bind_group, &[]);
-        pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-        pass.set_vertex_buffer(1, self.section_ids.slice(..));
+        self.bind_world(pass);
         for kind in kinds {
             pass.set_pipeline(self.pipeline(kind));
             for (page, command, count, room) in cull.draws(kind, phase) {
-                pass.set_vertex_buffer(0, self.pages[page as usize].buffer.slice(..));
+                let Some(buffer) = self.page_buffer(page) else {
+                    continue;
+                };
+                pass.set_vertex_buffer(0, buffer.slice(..));
                 pass.multi_draw_indexed_indirect_count(
                     &cull.commands,
                     command,
@@ -1695,82 +2077,322 @@ impl WorldRenderer {
         self.release_allocation(slot);
         self.slots[slot as usize] = None;
         self.free_slots.push(slot);
-        if let Some(cull) = &self.cull {
-            cull.write_record(&self.queue, slot, &Record::default());
-        }
+        self.dirty_slots.mark(slot, 1);
         let key = region_of(pos);
-        if let Some(region) = self.regions.get_mut(&key) {
-            region.slots.retain(|s| *s != slot);
-            if region.slots.is_empty() {
-                self.regions.remove(&key);
-            }
+        if self
+            .regions
+            .get(&key)
+            .is_some_and(|r| r.sections.is_empty())
+        {
+            self.regions.remove(&key);
         }
     }
 
     fn release_allocation(&mut self, slot: u32) {
         if let Some(s) = self.slots[slot as usize].take() {
-            self.pages[s.page as usize].free.free(s.offset, s.len);
+            let page = &mut self.pages[s.page as usize].free;
+            page.free(s.offset, s.len);
+            if page.used() == 0 && self.trim_at.is_none() {
+                self.trim_at = Some(Instant::now() + EMPTY_PAGE_KEPT);
+            }
             self.palettes.free(s.palette.0, s.palette.1);
             self.resident_vertices -= u64::from(s.len);
-            if let Some(cull) = &mut self.cull {
-                cull.remove_section(&self.queue, slot, s.page, s.counts);
-            }
-            if s.counts[2] > 0 {
-                self.untrack_translucent(slot);
+            self.two_sided_sections -= u32::from(s.two_sided);
+            self.untrack_section(slot, &s);
+            if s.counts[TRANSLUCENT] > 0 {
                 self.see_through.remove(slot);
             }
         }
     }
 
+    fn untrack_section(&mut self, slot: u32, s: &GpuSection) {
+        if let Some(cull) = &mut self.cull {
+            cull.remove_section(slot, s.page, s.counts);
+        }
+        if let Some(region) = self.regions.get_mut(&region_of(s.pos)) {
+            region.remove(self.places[slot as usize] as usize, &mut self.places);
+        }
+    }
+
+    /// The pipeline of a pass, for the version whose atlas is set. With one-sided cutout faces only
+    /// (1.21.11 has no others), the GPU skips their backs before it shades them.
+    fn pipeline(&self, kind: usize) -> &wgpu::RenderPipeline {
+        let one_sided = kind == CUTOUT && self.two_sided_sections == 0;
+        let kind = if one_sided { CUTOUT_ONE_SIDED } else { kind };
+        match &self.pipelines_v774 {
+            Some(pipelines) if self.atlas_copies.is_some() => &pipelines[kind],
+            _ => &self.pipelines[kind],
+        }
+    }
+
+    fn page_buffer(&self, page: u32) -> Option<&wgpu::Buffer> {
+        self.pages.get(page as usize)?.buffer.as_ref()
+    }
+
+    fn open_pages(&self) -> usize {
+        self.pages.iter().filter(|p| p.buffer.is_some()).count()
+    }
+
+    fn page_capacity(&self) -> u64 {
+        self.pages
+            .iter()
+            .map(|p| u64::from(p.free.capacity()))
+            .sum()
+    }
+
+    fn next_page_len(&self) -> u32 {
+        next_page_len(
+            self.page_vertices,
+            self.largest_page,
+            self.small_pages,
+            self.open_pages(),
+        )
+    }
+
     fn allocate(&mut self, len: u32) -> Option<(usize, u32)> {
         let found = self
-            .pages
-            .iter_mut()
-            .enumerate()
-            .find_map(|(i, page)| page.free.alloc(len).map(|offset| (i, offset)));
-        let found = match found {
-            Some(found) => Some(found),
-            None if len <= self.page_vertices => {
-                let buffer = self.take_page_buffer();
-                let mut free = FreeList::new(self.page_vertices);
-                let offset = free.alloc(len)?;
-                self.pages.push(Page { buffer, free });
-                Some((self.pages.len() - 1, offset))
-            }
-            None => None,
-        };
+            .find_room(len, self.emptying)
+            .or_else(|| {
+                let page = self.emptying?;
+                Some((page, self.pages.get_mut(page)?.free.alloc(len)?))
+            })
+            .or_else(|| self.open_page(len));
         self.keep_spare_page(len);
         found
     }
 
+    fn find_room(&mut self, len: u32, without: Option<usize>) -> Option<(usize, u32)> {
+        self.pages
+            .iter_mut()
+            .enumerate()
+            .filter(|(i, _)| Some(*i) != without)
+            .find_map(|(i, page)| page.free.alloc(len).map(|offset| (i, offset)))
+    }
+
+    fn open_page(&mut self, len: u32) -> Option<(usize, u32)> {
+        let vertices = self.next_page_len();
+        if len > vertices {
+            return None;
+        }
+        let spare = self
+            .spare_page
+            .take()
+            .filter(|spare| spare.vertices >= len)
+            .and_then(|spare| Some((spare.buffer.recv().ok()?, spare.vertices)));
+        let (buffer, vertices) =
+            spare.unwrap_or_else(|| (page_buffer(&self.device, vertices), vertices));
+        self.put_tidying_off(TIDY_AFTER_OPENING);
+        let mut free = FreeList::new(vertices);
+        let offset = free.alloc(len)?;
+        let page = Page {
+            buffer: Some(buffer),
+            free,
+        };
+        let index = match self.pages.iter().position(|p| p.buffer.is_none()) {
+            Some(index) => {
+                self.pages[index] = page;
+                index
+            }
+            None => {
+                self.pages.push(page);
+                self.pages.len() - 1
+            }
+        };
+        Some((index, offset))
+    }
+
     fn keep_spare_page(&mut self, len: u32) {
-        let capacity = self.pages.len() as u64 * u64::from(self.page_vertices);
-        let headroom = capacity.saturating_sub(self.resident_vertices + u64::from(len));
-        if self.spare_page.is_some() || headroom >= u64::from(self.page_vertices / 2) {
+        if self.spare_page.is_some() {
             return;
         }
-        let (send, receive) = std::sync::mpsc::sync_channel(1);
+        let vertices = self.next_page_len();
+        let headroom = self
+            .page_capacity()
+            .saturating_sub(self.resident_vertices + u64::from(len));
+        if headroom >= page_reserve(vertices) {
+            return;
+        }
+        let (send, receive) = mpsc::sync_channel(1);
         let device = self.device.clone();
-        let vertices = self.page_vertices;
         let spawned = std::thread::Builder::new()
             .name("vertex page".into())
             .spawn(move || {
                 let _ = send.send(page_buffer(&device, vertices));
             });
         if spawned.is_ok() {
-            self.spare_page = Some(receive);
+            self.spare_page = Some(SparePage {
+                vertices,
+                buffer: receive,
+            });
         }
     }
 
-    fn take_page_buffer(&mut self) -> wgpu::Buffer {
-        self.spare_page
-            .take()
-            .and_then(|spare| spare.recv().ok())
-            .unwrap_or_else(|| page_buffer(&self.device, self.page_vertices))
+    /// Gives empty vertex pages back, a while after they became empty.
+    fn trim_pages(&mut self) {
+        if self.trim_at.is_none_or(|at| Instant::now() < at) {
+            return;
+        }
+        self.trim_at = None;
+        self.generation += 1;
+        if self.lookup.is_empty() {
+            self.release_storage();
+            return;
+        }
+        for page in (0..self.pages.len()).rev() {
+            let free = &self.pages[page].free;
+            if self.pages[page].buffer.is_none() || free.used() > 0 {
+                continue;
+            }
+            let left = self.page_capacity() - u64::from(free.capacity());
+            let wanted = self.resident_vertices + 2 * page_reserve(self.next_page_len());
+            if left >= wanted {
+                self.pages[page] = Page::closed();
+            } else {
+                self.trim_at = Some(Instant::now() + EMPTY_PAGE_KEPT);
+            }
+        }
+        let last_open = self.pages.iter().rposition(|p| p.buffer.is_some());
+        self.pages.truncate(last_open.map_or(0, |last| last + 1));
+        let headroom = self.page_capacity() - self.resident_vertices;
+        if headroom >= u64::from(self.next_page_len()) {
+            self.spare_page = None;
+        }
+    }
+
+    fn put_tidying_off(&mut self, by: Duration) {
+        self.emptying = None;
+        if let Some(at) = &mut self.tidy_at {
+            *at = Instant::now() + by;
+        }
+    }
+
+    /// The emptiest page, when it is at most half full and the others can take its sections and
+    /// still have as much room as `trim_pages` wants to keep.
+    fn sparse_page(&self) -> Option<usize> {
+        let share = |free: &FreeList| f64::from(free.used()) / f64::from(free.capacity());
+        let (page, free) = self
+            .pages
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.buffer.is_some() && p.free.used() > 0)
+            .map(|(i, p)| (i, &p.free))
+            .min_by(|(_, a), (_, b)| share(a).total_cmp(&share(b)))?;
+        let left = self.page_capacity() - u64::from(free.capacity());
+        let wanted = self.resident_vertices + 2 * page_reserve(self.next_page_len());
+        (share(free) <= 0.5 && left >= wanted).then_some(page)
+    }
+
+    /// After the loaded area got smaller, or the player went far, every page still holds a few
+    /// sections and none can be given back. This moves them together, a few at a time, with a copy
+    /// on the GPU.
+    fn tidy_pages(&mut self) {
+        if self.tidy_at.is_none_or(|at| Instant::now() < at) {
+            return;
+        }
+        self.put_tidying_off(TIDY_EVERY);
+        let Some(page) = self.sparse_page() else {
+            return;
+        };
+        let Some(from) = self.pages[page].buffer.clone() else {
+            return;
+        };
+        let slots: Vec<u32> = self
+            .regions
+            .values()
+            .flat_map(|region| &region.sections)
+            .filter(|s| s.page as usize == page)
+            .map(|s| s.slot)
+            .take(TIDY_SECTIONS)
+            .collect();
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("tidy vertex pages"),
+            });
+        let mut left = TIDY_VERTICES;
+        let mut fits = true;
+        for slot in slots {
+            let Some(mut s) = self.slots[slot as usize] else {
+                continue;
+            };
+            let Some((to, offset)) = self.find_room(s.len, Some(page)) else {
+                fits = false;
+                break;
+            };
+            if let Some(buffer) = &self.pages[to].buffer {
+                encoder.copy_buffer_to_buffer(
+                    &from,
+                    u64::from(s.offset) * VERTEX_SIZE,
+                    buffer,
+                    u64::from(offset) * VERTEX_SIZE,
+                    u64::from(s.len) * VERTEX_SIZE,
+                );
+            }
+            self.pages[page].free.free(s.offset, s.len);
+            self.untrack_section(slot, &s);
+            s.page = to as u32;
+            s.offset = offset;
+            self.slots[slot as usize] = Some(s);
+            self.dirty_slots.mark(slot, 1);
+            self.track_section(slot);
+            left = left.saturating_sub(s.len);
+            if left == 0 {
+                break;
+            }
+        }
+        // The copies read what the frames before and the waiting writes put there.
+        self.queue.gate().wait_idle();
+        self.queue.flush_deferred();
+        self.queue.submit([encoder.finish()]);
+        self.generation += 1;
+        if !fits {
+            self.put_tidying_off(TIDY_AFTER_FAILING);
+        } else if self.pages[page].free.used() > 0 {
+            self.emptying = Some(page);
+        } else if self.trim_at.is_none() {
+            self.trim_at = Some(Instant::now() + EMPTY_PAGE_KEPT);
+        }
+    }
+
+    /// Back to the memory of a new renderer, for when no section is left.
+    fn release_storage(&mut self) {
+        self.pages = Vec::new();
+        self.spare_page = None;
+        self.emptying = None;
+        self.slots = Vec::new();
+        self.free_slots = Vec::new();
+        self.lookup = HashMap::default();
+        self.regions = HashMap::default();
+        self.places = Vec::new();
+        self.translucent = Vec::new();
+        self.visible = Vec::new();
+        self.by_page = Vec::new();
+        self.indirect = Vec::new();
+        self.indirect_buffer = None;
+        self.draw_groups = Default::default();
+        self.palettes = FreeList::new(FIRST_PALETTE_ENTRIES);
+        self.tints = Vec::new();
+        self.dirty_tints = Dirty::default();
+        self.dirty_slots = Dirty::default();
+        self.tint_capacity = FIRST_PALETTE_ENTRIES;
+        self.palette_buffer = tint_buffer(&self.device, FIRST_PALETTE_ENTRIES);
+        self.slot_capacity = FIRST_SECTION_SLOTS;
+        self.origin_buffer = origin_buffer(&self.device, FIRST_SECTION_SLOTS);
+        self.section_ids = instance_ids(&self.device, FIRST_SECTION_SLOTS);
+        self.bind();
+        if let Some(cull) = &mut self.cull {
+            cull.release();
+        }
     }
 
     pub fn prepare(&mut self, uniforms: &mut FrameUniforms, view_proj: &Mat4, eye: Vec3) {
         profiling::scope!("world prepare");
+        self.trim_pages();
+        self.tidy_pages();
+        if self.can_cull && self.cull.is_none() && self.wants_gpu_culling() {
+            self.make_cull();
+        }
+        self.write_changed_sections();
         let relative = self.relative.unwrap_or(RelativeView {
             view_proj: *view_proj,
             origin: IVec3::ZERO,
@@ -1796,9 +2418,15 @@ impl WorldRenderer {
         uniforms.set(Slot::World, bytemuck::bytes_of(&uniform));
         let frustum = Frustum::from_view_proj(&relative.view_proj);
         let shift = relative.origin.as_vec3();
-        self.culling_now = !self.lookup.is_empty()
-            && gpu_culling_for(self.gpu_culling, self.integrated, self.render_distance)
-            && self.cull.as_ref().is_some_and(GpuCull::has_depth);
+        let culling = self.wants_gpu_culling()
+            && self
+                .cull
+                .as_ref()
+                .is_some_and(|cull| cull.has_depth() && cull.ready());
+        if self.culling_now != culling {
+            self.culling_now = culling;
+            self.prepared = None;
+        }
         if let (false, Some(cull)) = (self.culling_now, &mut self.cull) {
             cull.forget();
         }
@@ -1820,11 +2448,13 @@ impl WorldRenderer {
         self.see_through.take(|slot, faces| {
             if let Some(s) = self.slots.get(slot as usize).and_then(Option::as_ref) {
                 let start = s.offset + s.counts[0] + s.counts[1];
-                self.queue.write_buffer(
-                    &self.pages[s.page as usize].buffer,
-                    u64::from(start) * VERTEX_SIZE,
-                    bytemuck::cast_slice(faces),
-                );
+                if let Some(buffer) = &self.pages[s.page as usize].buffer {
+                    self.queue.write_buffer(
+                        buffer,
+                        u64::from(start) * VERTEX_SIZE,
+                        bytemuck::cast_slice(faces),
+                    );
+                }
             }
         });
         let key = (*view_proj, eye, self.generation);
@@ -1844,110 +2474,80 @@ impl WorldRenderer {
         self.visible.clear();
         let reached = if self.occlusion_enabled
             && !self.eye_in_solid
-            && (!self.culling_now || !self.translucent.is_empty())
+            && (!self.culling_now || self.regions.values().any(|r| r.translucent > 0))
         {
             self.occlusion.flood(eye)
         } else {
             None
         };
         let occlusion_active = reached.is_some();
-        let resident = self.resident_vertices;
-        let sections = self.lookup.len() as u32;
         let mut occluded = 0u32;
-        if self.culling_now {
-            for &slot in &self.translucent {
-                let Some(s) = &self.slots[slot as usize] else {
-                    continue;
-                };
-                let (lo, hi) = s.tight_box();
-                if !within_render_distance(s.pos, eye, self.render_distance)
-                    || !frustum.intersects_aabb(lo - shift, hi - shift)
-                    || reached.is_some_and(|r| !r.contains(s.pos))
-                {
-                    continue;
-                }
-                self.visible.push(s.visible(slot, eye));
-            }
-            if occlusion_active && self.occlusion.is_stale() {
-                self.prepared = None;
-            }
-            self.visible.sort_unstable_by_key(|v| v.dist.to_bits());
-            self.see_through
-                .follow(eye, self.visible.iter().map(|v| v.slot));
-            self.gpu_stats();
-            return;
-        }
         for (&key, region) in &self.regions {
+            // The GPU picks the sections for the other passes itself.
+            let wanted = if self.culling_now {
+                region.translucent
+            } else {
+                region.sections.len()
+            };
             let reach = region_reach(key, eye, self.render_distance);
-            if reach == Reach::Outside {
+            if wanted == 0 || reach == Reach::Outside {
                 continue;
             }
-            let extent = SECTION_EXTENT * REGION_CHUNKS as f32;
-            let min = Vec3::new(
-                key.0 as f32 * extent,
-                region.min_y as f32 * SECTION_EXTENT,
-                key.1 as f32 * extent,
-            );
-            let max = Vec3::new(
-                min.x + extent,
-                (region.max_y + 1) as f32 * SECTION_EXTENT,
-                min.z + extent,
-            );
-            if !frustum.intersects_aabb(min - shift, max - shift) {
+            let (lo, hi) = (region.lo.as_vec3(), region.hi.as_vec3());
+            let Some(crossed) = frustum.crossing(lo - shift, hi - shift) else {
                 continue;
-            }
-            for &slot in &region.slots {
-                let Some(s) = &self.slots[slot as usize] else {
-                    continue;
-                };
+            };
+            for (at, s) in region.sections[..wanted].iter().enumerate() {
                 if reach == Reach::Partial
                     && !within_render_distance(s.pos, eye, self.render_distance)
                 {
                     continue;
                 }
                 let (lo, hi) = s.tight_box();
-                if !frustum.intersects_aabb(lo - shift, hi - shift) {
+                if !frustum.intersects_planes(crossed, lo - shift, hi - shift) {
                     continue;
                 }
                 if reached.is_some_and(|r| !r.contains(s.pos)) {
                     occluded += 1;
                     continue;
                 }
-                self.visible.push(s.visible(slot, eye));
+                self.visible.push(s.visible(at < region.translucent, eye));
             }
         }
         if occlusion_active && self.occlusion.is_stale() {
             self.prepared = None;
         }
-        self.visible.sort_unstable_by_key(|v| v.dist.to_bits());
-        self.see_through
-            .follow(eye, self.visible.iter().map(|v| v.slot));
+        self.visible.sort_unstable_by_key(Visible::order);
+        let see_through = self.visible.iter().filter(|v| v.translucent);
+        self.see_through.follow(eye, see_through.map(|v| v.slot));
+        self.list_translucent();
+        if self.culling_now {
+            self.gpu_stats();
+            return;
+        }
         self.sort_by_page();
-
-        let (draw_calls, draw_api_calls, quads) = if self.multi_draw {
-            let groups = self.build_indirect();
-            let (translucent_draws, translucent_quads) = self.translucent_draws();
-            (
-                self.indirect.len() as u32 + translucent_draws,
-                groups + translucent_draws,
-                self.indirect_quads() + translucent_quads,
-            )
+        self.list_draws();
+        let sections = self.lookup.len() as u32;
+        let visible = self.visible.len() as u32;
+        let translucent = self.translucent.len() as u32;
+        let listed = self.indirect.len() as u32;
+        let commands: u32 = if self.multi_draw {
+            self.draw_groups.iter().map(|g| g.len() as u32).sum()
         } else {
-            let (draws, quads) = self.count_direct_draws();
-            (draws, draws, quads)
+            listed
         };
         self.stats = WorldStats {
             sections,
-            resident_vertices: resident,
-            pages: self.pages.len() as u32,
-            gpu_bytes: self.pages.len() as u64 * u64::from(self.page_vertices) * VERTEX_SIZE,
-            visible_sections: self.visible.len() as u32,
-            culled_sections: sections - self.visible.len() as u32 - occluded,
+            resident_vertices: self.resident_vertices,
+            pages: self.open_pages() as u32,
+            gpu_bytes: self.page_capacity() * VERTEX_SIZE,
+            visible_sections: visible,
+            culled_sections: sections - visible - occluded,
             occluded_sections: occluded,
             occlusion_active,
-            draw_calls,
-            draw_api_calls,
-            drawn_quads: quads,
+            draw_calls: listed + translucent,
+            draw_api_calls: commands + translucent,
+            drawn_quads: drawn_quads(self.indirect.iter()) + self.translucent_quads(),
         };
     }
 
@@ -1957,7 +2557,7 @@ impl WorldRenderer {
         };
         let gpu = cull.stats();
         let sections = self.lookup.len() as u32;
-        let (translucent_draws, translucent_quads) = self.translucent_draws();
+        let translucent_draws = self.translucent.len() as u32;
         let culled_api_calls: usize = (0..2)
             .flat_map(|kind| (0..2).map(move |phase| (kind, phase)))
             .map(|(kind, phase)| cull.draws(kind, phase).count())
@@ -1965,15 +2565,15 @@ impl WorldRenderer {
         self.stats = WorldStats {
             sections,
             resident_vertices: self.resident_vertices,
-            pages: self.pages.len() as u32,
-            gpu_bytes: self.pages.len() as u64 * u64::from(self.page_vertices) * VERTEX_SIZE,
+            pages: self.open_pages() as u32,
+            gpu_bytes: self.page_capacity() * VERTEX_SIZE,
             visible_sections: gpu.visible,
             culled_sections: sections.saturating_sub(gpu.visible + gpu.occluded),
             occluded_sections: gpu.occluded,
             occlusion_active: cull.splits(),
             draw_calls: gpu.draws + translucent_draws,
             draw_api_calls: culled_api_calls as u32 + translucent_draws,
-            drawn_quads: u64::from(gpu.quads) + translucent_quads,
+            drawn_quads: u64::from(gpu.quads) + self.translucent_quads(),
         };
     }
 
@@ -1995,6 +2595,7 @@ impl WorldRenderer {
                 page: 0,
                 faces: 0,
                 cutout_faces: 0,
+                translucent: false,
             },
         );
         for v in &self.visible {
@@ -2024,97 +2625,51 @@ impl WorldRenderer {
         }
     }
 
-    fn translucent_draws(&self) -> (u32, u64) {
-        let mut draw_calls = 0;
-        let mut quads = 0u64;
-        for v in &self.visible {
+    fn translucent_quads(&self) -> u64 {
+        drawn_quads(self.translucent.iter().map(|(_, draw)| draw))
+    }
+
+    fn list_translucent(&mut self) {
+        self.translucent.clear();
+        for v in self.visible.iter().rev().filter(|v| v.translucent) {
             if let Some(s) = &self.slots[v.slot as usize] {
-                for_each_run(
-                    &s.face_counts[TRANSLUCENT],
-                    layout_mask(TRANSLUCENT, v.mask(TRANSLUCENT)),
-                    |_, len| {
-                        draw_calls += 1;
-                        quads += u64::from(len / 4);
-                    },
-                );
+                s.for_each_draw(TRANSLUCENT, v, 0, |draw| {
+                    self.translucent.push((v.page, draw));
+                });
             }
         }
-        (draw_calls, quads)
     }
 
-    fn indirect_quads(&self) -> u64 {
-        self.indirect
-            .iter()
-            .map(|draw| u64::from(draw.index_count / 6))
-            .sum()
-    }
-
-    fn count_direct_draws(&self) -> (u32, u64) {
-        let mut draw_calls = 0;
-        let mut quads = 0u64;
-        for v in &self.visible {
-            if let Some(s) = &self.slots[v.slot as usize] {
-                for (kind, counts) in s.face_counts.iter().enumerate() {
-                    let mask = layout_mask(kind, v.mask(kind));
-                    for_each_run(counts, mask, |_, len| {
-                        draw_calls += 1;
-                        quads += u64::from(len / 4);
-                    });
+    /// The opaque and cutout draws, page by page and near to far in each.
+    fn list_draws(&mut self) {
+        self.indirect.clear();
+        let gap = if self.multi_draw { 0 } else { HIDDEN_GAP };
+        for (kind, gap) in [gap, 0].into_iter().enumerate() {
+            let groups = &mut self.draw_groups[kind];
+            groups.clear();
+            for v in &self.by_page {
+                let Some(s) = &self.slots[v.slot as usize] else {
+                    continue;
+                };
+                if s.counts[kind] == 0 {
+                    continue;
+                }
+                let first = self.indirect.len() as u32;
+                s.for_each_draw(kind, v, gap, |draw| self.indirect.push(draw));
+                let count = self.indirect.len() as u32 - first;
+                match groups.last_mut() {
+                    Some(group) if group.page == v.page => group.count += count,
+                    _ => groups.push(DrawGroup {
+                        page: v.page,
+                        first,
+                        count,
+                    }),
                 }
             }
         }
-        (draw_calls, quads)
-    }
-
-    fn push_section_draws(&mut self, kind: usize, v: &Visible) {
-        let Some(s) = &self.slots[v.slot as usize] else {
-            return;
-        };
-        if s.counts[kind] == 0 {
-            return;
-        }
-        if self.draw_groups[kind]
-            .last()
-            .is_none_or(|g| g.page != s.page)
-        {
-            self.draw_groups[kind].push(DrawGroup {
-                page: s.page,
-                offset: self.indirect.len() as u64 * INDIRECT_STRIDE,
-                count: 0,
-            });
-        }
-        let pass_start: u32 = s.counts[..kind].iter().sum();
-        let mask = layout_mask(kind, v.mask(kind));
-        for_each_run(&s.face_counts[kind], mask, |start, len| {
-            self.indirect.push(DrawIndexedIndirect {
-                index_count: len / 4 * 6,
-                instance_count: 1,
-                first_index: 0,
-                base_vertex: (s.offset + pass_start + start) as i32,
-                first_instance: v.slot,
-            });
-            if let Some(group) = self.draw_groups[kind].last_mut() {
-                group.count += 1;
-            }
-        });
-    }
-
-    fn build_indirect(&mut self) -> u32 {
-        self.indirect.clear();
-        for groups in &mut self.draw_groups {
-            groups.clear();
-        }
-        for kind in 0..TRANSLUCENT {
-            for i in 0..self.by_page.len() {
-                let v = self.by_page[i];
-                self.push_section_draws(kind, &v);
-            }
-        }
-        if !self.indirect.is_empty() {
+        if self.multi_draw && !self.indirect.is_empty() {
             self.write_indirect();
         }
-
-        self.draw_groups.iter().map(|g| g.len() as u32).sum()
     }
 
     pub fn draw_opaque(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -2123,7 +2678,7 @@ impl WorldRenderer {
             self.draw_culled(pass, 0..1, 0);
             return;
         }
-        self.draw_kinds(pass, 0..1, self.multi_draw);
+        self.draw_listed(pass, 0);
     }
 
     pub fn draw_cutout(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -2132,70 +2687,56 @@ impl WorldRenderer {
             self.draw_culled(pass, 1..2, 0);
             return;
         }
-        self.draw_kinds(pass, 1..2, self.multi_draw);
+        self.draw_listed(pass, CUTOUT);
     }
 
     pub fn draw_translucent(&self, pass: &mut wgpu::RenderPass<'_>) {
         profiling::scope!("world draw translucent");
-        self.draw_kinds(pass, TRANSLUCENT..TRANSLUCENT + 1, false);
-    }
-
-    fn draw_kinds(
-        &self,
-        pass: &mut wgpu::RenderPass<'_>,
-        kinds: std::ops::Range<usize>,
-        batched: bool,
-    ) {
-        if self.visible.is_empty() {
+        if self.translucent.is_empty() {
             return;
         }
+        self.bind_world(pass);
+        pass.set_pipeline(self.pipeline(TRANSLUCENT));
+        let mut bound = u32::MAX;
+        for (page, draw) in &self.translucent {
+            if bound != *page {
+                let Some(buffer) = self.page_buffer(*page) else {
+                    continue;
+                };
+                bound = *page;
+                pass.set_vertex_buffer(0, buffer.slice(..));
+            }
+            draw.draw(pass);
+        }
+    }
+
+    fn bind_world(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
         pass.set_vertex_buffer(1, self.section_ids.slice(..));
-        if batched {
-            let Some(indirect) = &self.indirect_buffer else {
-                return;
-            };
-            for kind in kinds {
-                pass.set_pipeline(self.pipeline(kind));
-                for group in &self.draw_groups[kind] {
-                    if group.count == 0 {
-                        continue;
-                    }
-                    pass.set_vertex_buffer(0, self.pages[group.page as usize].buffer.slice(..));
-                    pass.multi_draw_indexed_indirect(indirect, group.offset, group.count);
-                }
-            }
+    }
+
+    fn draw_listed(&self, pass: &mut wgpu::RenderPass<'_>, kind: usize) {
+        let groups = &self.draw_groups[kind];
+        if groups.is_empty() {
             return;
         }
-        for kind in kinds {
-            pass.set_pipeline(self.pipeline(kind));
-            let mut page = u32::MAX;
-            let mut draw = |v: &Visible| {
-                let Some(s) = &self.slots[v.slot as usize] else {
-                    return;
-                };
-                if s.counts[kind] == 0 {
-                    return;
-                }
-                if page != s.page {
-                    page = s.page;
-                    pass.set_vertex_buffer(0, self.pages[page as usize].buffer.slice(..));
-                }
-                let pass_start: u32 = s.counts[..kind].iter().sum();
-                let mask = layout_mask(kind, v.mask(kind));
-                for_each_run(&s.face_counts[kind], mask, |start, len| {
-                    pass.draw_indexed(
-                        0..len / 4 * 6,
-                        (s.offset + pass_start + start) as i32,
-                        v.slot..v.slot + 1,
-                    );
-                });
+        let commands = self.indirect_buffer.as_ref().filter(|_| self.multi_draw);
+        self.bind_world(pass);
+        pass.set_pipeline(self.pipeline(kind));
+        for group in groups.iter().filter(|group| group.count > 0) {
+            let Some(buffer) = self.page_buffer(group.page) else {
+                continue;
             };
-            if kind == TRANSLUCENT {
-                self.visible.iter().rev().for_each(&mut draw);
-            } else {
-                self.by_page.iter().for_each(&mut draw);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            if let Some(commands) = commands {
+                let offset = u64::from(group.first) * INDIRECT_STRIDE;
+                pass.multi_draw_indexed_indirect(commands, offset, group.count);
+                continue;
+            }
+            let first = group.first as usize;
+            for draw in &self.indirect[first..first + group.count as usize] {
+                draw.draw(pass);
             }
         }
     }
@@ -2204,11 +2745,7 @@ impl WorldRenderer {
         let Some((frustum, shift)) = &self.view else {
             return true;
         };
-        let min = Vec3::new(
-            (pos.x * 16) as f32,
-            (pos.y * 16) as f32,
-            (pos.z * 16) as f32,
-        );
+        let min = section_min(pos);
         frustum.intersects_aabb(min - *shift, min + Vec3::splat(SECTION_EXTENT) - *shift)
             && !(self.occlusion_enabled && self.occlusion.known_hidden(pos))
     }
@@ -2346,18 +2883,100 @@ mod tests {
         assert_eq!(r.fading.len(), 0);
     }
 
-    /// Without `faded` the Chunk Fade Time option would do nothing to that pass.
+    #[test]
+    fn a_fading_section_carries_its_start_until_it_is_out_of_the_fog() {
+        let mut r = renderer();
+        let mut uniforms = FrameUniforms::new(&r.device);
+        let far = SectionPos { x: 9, y: 4, z: 9 };
+        let stamp = |r: &WorldRenderer| r.slots[r.lookup[&far] as usize].unwrap().stamp;
+        r.advance_fades(0.75, Vec3::ZERO, 0.05);
+        r.upload_section(far, &quad());
+        assert_eq!(stamp(&r), fade_stamp(0.05));
+        r.prepare(&mut uniforms, &Mat4::IDENTITY, eye(0));
+        r.advance_fades(0.75, Vec3::ZERO, 0.5);
+        assert_eq!(stamp(&r), fade_stamp(0.05));
+        assert!(r.dirty_slots.is_empty());
+        r.advance_fades(0.75, Vec3::ZERO, 0.5);
+        assert_eq!(stamp(&r), 0);
+        assert!(!r.dirty_slots.is_empty(), "the new origin is written");
+        r.upload_section(SectionPos { x: 0, y: 0, z: 0 }, &quad());
+        assert!(r.fading.is_empty(), "near sections show at once");
+    }
+
+    #[test]
+    fn overlapping_see_through_faces_are_uploaded_far_to_near() {
+        let mut r = renderer();
+        let pane = |x: u32| {
+            [PackedVertex::pack_model(crate::vertex::ModelVertexFields {
+                x: x * 128 + crate::vertex::MODEL_BIAS,
+                y: 0,
+                z: 0,
+                u: 0,
+                v: 0,
+                tile: x,
+                tint: 0,
+                shade: 0,
+                sky: 0,
+                block: 0,
+                ao: 0,
+            }); 4]
+        };
+        let solid = [quad().vertices[0]; 4];
+        let panes = |order: [u32; 2]| SectionMesh {
+            vertices: [solid, pane(order[0]), pane(order[1])].concat(),
+            counts: [4, 0, 8],
+            face_counts: [[4, 0, 0, 0, 0, 0, 0], [0; 7], [0, 0, 0, 0, 0, 0, 8]],
+            sorted: true,
+            ..quad()
+        };
+        let mut uniforms = FrameUniforms::new(&r.device);
+        r.prepare(&mut uniforms, &Mat4::IDENTITY, eye(-1));
+        let mut mesh = panes([1, 2]);
+        r.sort_see_through(0, pos(0), &mut mesh);
+        assert_eq!(mesh, panes([2, 1]));
+        r.prepare(&mut uniforms, &Mat4::IDENTITY, eye(1));
+        r.sort_see_through(0, pos(0), &mut mesh);
+        assert_eq!(mesh, panes([1, 2]));
+    }
+
+    /// Without `faded` the Chunk Fade Time option would do nothing to that pass. Only 1.21.11 has
+    /// the option, and its atlas always selects these passes.
     #[test]
     fn every_terrain_pass_fades() {
-        for source in [
-            include_str!("shader.wgsl"),
-            include_str!("v774/terrain.wgsl"),
-        ] {
-            for pass in source.split("@fragment").skip(1) {
-                let body = pass.split("\n}").next().unwrap_or_default();
-                assert!(body.contains("faded("), "{body}");
-            }
+        let passes = include_str!("v774/terrain.wgsl").split("@fragment");
+        for pass in passes.skip(1) {
+            let body = pass.split("\n}").next().unwrap_or_default();
+            assert!(body.contains("faded("), "{body}");
         }
+    }
+
+    #[test]
+    fn the_atlas_of_the_newer_version_selects_its_own_passes_and_tiles() {
+        let mut r = renderer();
+        assert!(!r.see_through_hides() && r.pipelines_v774.is_none());
+        let old = crate::checker_atlas();
+        let mut new = old.clone();
+        let copies = mip_chain(&old.image, 2).split_off(1);
+        new.mips = Some(copies.into_iter().map(Cow::into_owned).collect());
+        r.set_atlas(&new);
+        assert!(r.see_through_hides() && r.pipelines_v774.is_some());
+        assert_eq!(r.atlas_texture.mip_level_count(), 3);
+        let settings = |mipmap_levels| TerrainSettings {
+            mipmap_levels,
+            ..TerrainSettings::default()
+        };
+        let (width, height) = (old.image.width, old.image.height);
+        let [w, h] = [width, height].map(|side| side as f32);
+        let tiles = [[0.5 / w, 0.5 / h, 15.5 / w, 15.5 / h]; MAX_TILES];
+        let table =
+            |copies, levels| shader_tiles(tiles, copies, &r.atlas_texture, &settings(levels));
+        assert_eq!(table(None, 4), tiles);
+        assert_eq!(table(Some(2), 4)[0], [0.0, 0.0, 16.0, 16.0]);
+        let last = |copies, levels| table(copies, levels)[MAX_TILES - 1];
+        assert_eq!(last(Some(2), 4), [width.ilog2() as f32, 2.0, 0.0, 0.0]);
+        assert_eq!(last(Some(2), 1)[1], 1.0);
+        r.set_atlas(&old);
+        assert!(!r.see_through_hides());
     }
 
     #[test]
@@ -2442,6 +3061,107 @@ mod tests {
     }
 
     #[test]
+    fn sections_with_two_sided_cutout_faces_are_counted() {
+        let mut r = renderer();
+        let model = PackedVertex::pack_model(crate::vertex::ModelVertexFields {
+            x: 0,
+            y: 0,
+            z: 0,
+            u: 0,
+            v: 0,
+            tile: 0,
+            tint: 0,
+            shade: 0,
+            sky: 0,
+            block: 0,
+            ao: 0,
+        });
+        let cutout = |vertex: PackedVertex| SectionMesh {
+            vertices: [[quad().vertices[0]; 4], [model; 4], [vertex; 4]].concat(),
+            counts: [4, 8, 0],
+            face_counts: [[4, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 8], [0; 7]],
+            ..quad()
+        };
+        r.update_section(pos(0), quad());
+        r.update_section(pos(1), cutout(model));
+        assert_eq!(r.two_sided_sections, 0);
+        let plant = quad().vertices[0];
+        r.update_section(pos(2), cutout(plant));
+        r.update_section(pos(1), cutout(plant));
+        assert_eq!(r.two_sided_sections, 2);
+        r.update_section(pos(1), cutout(model));
+        r.remove_section(pos(2));
+        assert_eq!(r.two_sided_sections, 0);
+    }
+
+    #[test]
+    fn side_buffers_start_small_and_grow_with_the_loaded_sections() {
+        let mut r = renderer();
+        let mut uniforms = FrameUniforms::new(&r.device);
+        let first = u64::from(FIRST_SECTION_SLOTS);
+        assert_eq!(r.origin_buffer.size(), first * ORIGIN_BYTES);
+        let mut colourful = quad();
+        colourful.tints = [7; crate::mesher::PALETTE_SIZE];
+        let tints = crate::mesher::PALETTE_SIZE as u32;
+        for x in 0..FIRST_SECTION_SLOTS + 1 {
+            r.update_section(pos(x as i32), colourful.clone());
+        }
+        r.prepare(&mut uniforms, &Mat4::IDENTITY, eye(0));
+        assert_eq!(r.origin_buffer.size(), 2 * first * ORIGIN_BYTES);
+        assert_eq!(r.section_ids.size(), 2 * first * 4);
+        let used = (FIRST_SECTION_SLOTS + 1) * tints;
+        assert_eq!(r.palettes.used(), used);
+        assert_eq!(
+            r.palette_buffer.size(),
+            u64::from(used.next_power_of_two()) * 4
+        );
+        assert!(r.dirty_slots.is_empty() && r.dirty_tints.is_empty());
+    }
+
+    fn translucent_slots(r: &WorldRenderer) -> Vec<u32> {
+        let mut slots: Vec<u32> = r
+            .regions
+            .values()
+            .flat_map(|region| &region.sections[..region.translucent])
+            .map(|s| s.slot)
+            .collect();
+        slots.sort_unstable();
+        slots
+    }
+
+    #[test]
+    fn regions_keep_translucent_sections_first_and_know_every_place() {
+        let mut region = Region::default();
+        let mut places = vec![0; 40];
+        let mut held: Vec<(u32, bool)> = Vec::new();
+        for i in 0..400u32 {
+            let slot = i * 7 % 40;
+            if let Some(at) = held.iter().position(|(s, _)| *s == slot) {
+                held.swap_remove(at);
+                region.remove(places[slot as usize] as usize, &mut places);
+            } else {
+                let translucent = i.is_multiple_of(3);
+                held.push((slot, translucent));
+                let placed = Placed {
+                    pos: pos(slot as i32),
+                    bounds: [[0, -3, 0], [16, 8, 17]],
+                    slot,
+                    page: 0,
+                };
+                region.insert(placed, translucent, &mut places);
+            }
+            assert_eq!(region.sections.len(), held.len());
+            assert_eq!(region.translucent, held.iter().filter(|(_, t)| *t).count());
+            for (slot, translucent) in &held {
+                let at = places[*slot as usize] as usize;
+                assert_eq!(region.sections[at].slot, *slot);
+                assert_eq!(at < region.translucent, *translucent);
+            }
+        }
+        assert_eq!((region.lo.y, region.hi.y, region.hi.z), (-3, 8, 17));
+    }
+
+    #[test]
     fn gpu_culling_builds_its_shaders_and_tracks_translucent_sections() {
         let mut r = renderer();
         r.multi_draw = true;
@@ -2473,7 +3193,7 @@ mod tests {
         r.update_section(pos(0), water.clone());
         r.update_section(pos(1), water);
         r.update_section(pos(2), quad());
-        assert_eq!(r.translucent.len(), 2);
+        assert_eq!(translucent_slots(&r), [0, 1]);
         let mut uniforms = FrameUniforms::new(&r.device);
         let eye = Vec3::new(8.0, 8.0, -40.0);
         let view = Mat4::perspective_rh(1.22, 16.0 / 9.0, 0.05, 2000.0)
@@ -2499,12 +3219,35 @@ mod tests {
         };
         assert_eq!(listed(&r), Some(vec![0, 1, 2]));
         r.remove_section(pos(0));
-        assert_eq!(r.translucent, vec![1]);
-        assert_eq!(r.translucent_at[1], 0);
+        assert_eq!(translucent_slots(&r), [1]);
+        assert_eq!(r.places[1], 0);
         assert_eq!(listed(&r), Some(vec![1, 2]));
         r.update_section(pos(1), quad());
-        assert_eq!(r.translucent, Vec::<u32>::new());
+        assert!(translucent_slots(&r).is_empty());
         assert_eq!(listed(&r).map(|l| l.len()), Some(2));
+    }
+
+    #[test]
+    fn culling_made_while_drawing_knows_every_section() {
+        let mut r = renderer();
+        for x in 0..5 {
+            r.update_section(pos(x), quad());
+        }
+        r.remove_section(pos(1));
+        let mut uniforms = FrameUniforms::new(&r.device);
+        r.prepare(&mut uniforms, &Mat4::IDENTITY, eye(0));
+        assert!(r.cull.is_none());
+        let depth = r.atlas_view.clone();
+        r.can_cull = true;
+        r.set_depth(&depth, 64, 48);
+        r.make_cull();
+        let cull = r.cull.as_ref().unwrap();
+        assert!(cull.has_depth());
+        let mut listed = cull.listed(0).to_vec();
+        listed.sort_unstable();
+        assert_eq!(listed, [0, 2, 3, 4]);
+        assert!(!r.dirty_slots.is_empty());
+        assert!(GpuCull::new(&r.device).ready());
     }
 
     #[test]
@@ -2559,6 +3302,144 @@ mod tests {
             vertex_page_len(wgpu::DeviceType::DiscreteGpu, tight),
             10_000
         );
+    }
+
+    #[test]
+    fn pages_grow_with_their_number() {
+        let sizes = |full, small| -> Vec<u32> {
+            (0..5)
+                .map(|open| next_page_len(full, PAGE_VERTICES, small, open))
+                .collect()
+        };
+        assert_eq!(
+            sizes(PAGE_VERTICES, false),
+            [1 << 20, 1 << 21, 1 << 22, 1 << 22, 1 << 22]
+        );
+        assert_eq!(
+            sizes(PAGE_VERTICES_INTEGRATED, true),
+            [1 << 18, 1 << 18, 1 << 18, 1 << 18, 1 << 19]
+        );
+        assert_eq!(
+            next_page_len(PAGE_VERTICES_INTEGRATED, PAGE_VERTICES, true, 1000),
+            PAGE_VERTICES
+        );
+        for open in 0..4 {
+            assert_eq!(next_page_len(10_000, 10_000, false, open), 10_000);
+        }
+        assert!(page_reserve(PAGE_VERTICES) < u64::from(PAGE_VERTICES / 4));
+    }
+
+    fn trim_now(r: &mut WorldRenderer) {
+        assert!(r.trim_at.is_some());
+        r.trim_at = Some(Instant::now());
+        let mut uniforms = FrameUniforms::new(&r.device);
+        r.prepare(&mut uniforms, &Mat4::IDENTITY, eye(0));
+    }
+
+    #[test]
+    fn empty_pages_are_given_back_and_their_places_used_again() {
+        let mut r = renderer();
+        let big = |quads: usize| SectionMesh {
+            vertices: vec![quad().vertices[0]; quads * 4],
+            counts: [quads as u32 * 4, 0, 0],
+            face_counts: [[quads as u32 * 4, 0, 0, 0, 0, 0, 0], [0; 7], [0; 7]],
+            ..quad()
+        };
+        let most = MAX_QUADS_PER_SECTION as usize;
+        r.page_vertices = MAX_QUADS_PER_SECTION * 4;
+        r.largest_page = r.page_vertices;
+        for x in 0..12 {
+            r.update_section(pos(x), big(most));
+        }
+        assert_eq!(r.open_pages(), 12);
+        for x in 2..12 {
+            r.remove_section(pos(x));
+        }
+        r.update_section(pos(11), quad());
+        assert_eq!(r.slots.iter().flatten().filter(|s| s.page == 2).count(), 1);
+        trim_now(&mut r);
+        let kept = r.open_pages();
+        assert!((3..12).contains(&kept));
+        assert_eq!(r.pages.len(), kept);
+        assert_eq!(r.stats().pages as usize, kept);
+        r.remove_section(pos(0));
+        r.pages[0] = Page::closed();
+        for x in 20..20 + kept as i32 {
+            r.update_section(pos(x), big(most));
+        }
+        assert!(r.pages.iter().all(|p| p.buffer.is_some()));
+        assert!(r.slots.iter().flatten().any(|s| s.page == 0));
+    }
+
+    #[test]
+    fn sparse_pages_are_emptied_and_given_back() {
+        let mut r = renderer();
+        r.page_vertices = MAX_QUADS_PER_SECTION * 4;
+        r.largest_page = r.page_vertices;
+        let quads = MAX_QUADS_PER_SECTION as usize / 4;
+        let part = || SectionMesh {
+            vertices: vec![quad().vertices[0]; quads * 4],
+            counts: [quads as u32 * 4, 0, 0],
+            face_counts: [[quads as u32 * 4, 0, 0, 0, 0, 0, 0], [0; 7], [0; 7]],
+            ..quad()
+        };
+        for x in 0..80 {
+            r.update_section(pos(x), part());
+        }
+        assert_eq!(r.open_pages(), 20);
+        for x in (0..80).filter(|x| x % 4 != 0) {
+            r.remove_section(pos(x));
+        }
+        assert!(r.pages.iter().all(|p| p.free.used() > 0));
+        let mut uniforms = FrameUniforms::new(&r.device);
+        for _ in 0..100 {
+            r.tidy_at = Some(Instant::now());
+            r.trim_at = r.trim_at.map(|_| Instant::now());
+            r.prepare(&mut uniforms, &Mat4::IDENTITY, eye(0));
+        }
+        let kept = r.open_pages();
+        assert!((5..20).contains(&kept), "{kept}");
+        assert_eq!(r.section_count(), 20);
+        let mut used = vec![0; r.pages.len()];
+        let mut places = Vec::new();
+        for s in r.slots.iter().flatten() {
+            used[s.page as usize] += s.len;
+            places.push((s.page, s.offset));
+        }
+        places.sort_unstable();
+        places.dedup();
+        assert_eq!(places.len(), 20);
+        let expected: Vec<u32> = r.pages.iter().map(|p| p.free.used()).collect();
+        assert_eq!(used, expected);
+        for region in r.regions.values() {
+            for s in &region.sections {
+                assert_eq!(r.slots[s.slot as usize].map(|g| g.page), Some(s.page));
+            }
+        }
+    }
+
+    #[test]
+    fn an_empty_world_gives_all_section_memory_back() {
+        let mut r = renderer();
+        for x in 0..FIRST_SECTION_SLOTS as i32 + 1 {
+            r.update_section(pos(x), quad());
+        }
+        let mut uniforms = FrameUniforms::new(&r.device);
+        r.prepare(&mut uniforms, &Mat4::IDENTITY, eye(0));
+        r.clear();
+        assert_eq!(r.open_pages(), 1);
+        trim_now(&mut r);
+        assert_eq!(r.open_pages(), 0);
+        assert!(r.spare_page.is_none() && r.trim_at.is_none());
+        assert_eq!(
+            r.origin_buffer.size(),
+            u64::from(FIRST_SECTION_SLOTS) * ORIGIN_BYTES
+        );
+        assert_eq!((r.slots.capacity(), r.tints.capacity()), (0, 0));
+        r.update_section(pos(3), quad());
+        r.prepare(&mut uniforms, &Mat4::IDENTITY, eye(0));
+        assert_eq!(r.section_count(), 1);
+        assert_eq!(r.stats().resident_vertices, 4);
     }
 
     #[test]
@@ -2737,6 +3618,33 @@ mod tests {
     }
 
     #[test]
+    fn direct_draws_go_over_a_few_hidden_faces() {
+        let mut r = renderer();
+        r.set_occlusion_culling(false);
+        // The second group holds the faces that look east, away from an eye in the west.
+        let mesh = |hidden: u32| SectionMesh {
+            vertices: vec![quad().vertices[0]; 8 + hidden as usize],
+            counts: [8 + hidden, 0, 0],
+            face_counts: [[4, hidden, 4, 0, 0, 0, 0], [0; 7], [0; 7]],
+            ..quad()
+        };
+        let mut uniforms = FrameUniforms::new(&r.device);
+        let eye = Vec3::new(-8.0, 8.0, 8.0);
+        let view =
+            Mat4::perspective_rh(1.2, 1.0, 0.05, 1000.0) * Mat4::look_to_rh(eye, Vec3::X, Vec3::Y);
+        let mut draws = |multi_draw, hidden| {
+            r.multi_draw = multi_draw;
+            r.update_section(pos(0), mesh(hidden));
+            r.prepare(&mut uniforms, &view, eye);
+            r.stats().draw_calls
+        };
+        assert_eq!(draws(true, 8), 2);
+        assert_eq!(draws(false, 8), 1);
+        assert_eq!(draws(false, HIDDEN_GAP), 1);
+        assert_eq!(draws(false, HIDDEN_GAP + 4), 2);
+    }
+
+    #[test]
     fn translucent_sections_are_drawn_directly_from_back_to_front() {
         let mut r = renderer();
         r.page_vertices = 8;
@@ -2778,10 +3686,13 @@ mod tests {
         assert_eq!(s.smooth_lighting, 2);
         assert_eq!(s.mipmap_levels, 4);
         assert!(!s.fancy);
+        let texture = r.atlas_texture.clone();
+        assert_eq!(texture.mip_level_count(), u32::from(ATLAS_LEVELS) + 1);
         r.set_terrain_settings(TerrainSettings {
             mipmap_levels: 0,
             ..s
         });
+        assert!(r.atlas_texture == texture);
         r.set_terrain_settings(TerrainSettings {
             mipmap_levels: 4,
             fancy: true,
@@ -2803,8 +3714,8 @@ mod tests {
         let atlas = crate::checker_atlas();
         let tables = render_tables();
         let leaf = tables.texture_id("leaves_oak").unwrap() as usize;
-        let fancy = tile_table(&atlas, true);
-        let fast = tile_table(&atlas, false);
+        let fancy = tile_table(&atlas.tiles, true);
+        let fast = tile_table(&atlas.tiles, false);
         let cutout = atlas.tiles["leaves_oak"];
         let opaque = atlas.tiles["leaves_oak_opaque"];
         assert_eq!(fancy[leaf], [cutout.u0, cutout.v0, cutout.u1, cutout.v1]);

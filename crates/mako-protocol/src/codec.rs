@@ -4,6 +4,10 @@ use crate::error::{Error, Result};
 
 pub const MAX_STRING_CHARS: usize = 32767;
 
+/// Data is read in steps of this size, so a length without the bytes to back it never makes a
+/// large buffer.
+const READ_STEP: usize = 64 * 1024;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Position {
     pub x: i32,
@@ -87,12 +91,20 @@ fn read_length<R: Read>(r: &mut R) -> Result<usize> {
 }
 
 pub(crate) fn read_exact_vec<R: Read>(r: &mut R, len: usize) -> Result<Vec<u8>> {
-    let mut buf = Vec::new();
-    let read = r.take(len as u64).read_to_end(&mut buf)?;
-    if read != len {
-        return Err(Error::UnexpectedEof);
-    }
+    let mut buf = Vec::with_capacity(len.min(READ_STEP));
+    read_exact_into(r, len, &mut buf)?;
     Ok(buf)
+}
+
+/// Replaces what is in `buf` with the next `len` bytes.
+pub(crate) fn read_exact_into<R: Read>(r: &mut R, len: usize, buf: &mut Vec<u8>) -> Result<()> {
+    buf.clear();
+    while buf.len() < len {
+        let start = buf.len();
+        buf.resize(start + (len - start).min(READ_STEP), 0);
+        r.read_exact(&mut buf[start..])?;
+    }
+    Ok(())
 }
 
 pub fn read_byte_array<R: Read>(r: &mut R, max_len: usize) -> Result<Vec<u8>> {
@@ -103,8 +115,19 @@ pub fn read_byte_array<R: Read>(r: &mut R, max_len: usize) -> Result<Vec<u8>> {
     read_exact_vec(r, len)
 }
 
+/// Like [`read_byte_array`], but borrows the bytes from the packet.
+pub(crate) fn read_byte_slice<'a>(r: &mut &'a [u8], max_len: usize) -> Result<&'a [u8]> {
+    let len = read_length(r)?;
+    if len > max_len {
+        return Err(Error::ArrayTooLong { len, max: max_len });
+    }
+    let (data, rest) = r.split_at_checked(len).ok_or(Error::UnexpectedEof)?;
+    *r = rest;
+    Ok(data)
+}
+
 pub fn read_remaining<R: Read>(r: &mut R, max_len: usize) -> Result<Vec<u8>> {
-    let mut buf = Vec::new();
+    let mut buf = Vec::with_capacity(64);
     r.take(max_len as u64 + 1).read_to_end(&mut buf)?;
     if buf.len() > max_len {
         return Err(Error::ArrayTooLong {
@@ -124,8 +147,34 @@ pub fn read_string<R: Read>(r: &mut R, max_chars: usize) -> Result<String> {
             max: max_bytes,
         });
     }
-    let bytes = read_exact_vec(r, len)?;
-    let s = String::from_utf8_lossy(&bytes).into_owned();
+    let s = String::from_utf8(read_exact_vec(r, len)?)
+        .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
+    // A string never has more UTF-16 units than UTF-8 bytes, so only longer ones are counted.
+    if len > max_chars {
+        check_units(&s, max_chars)?;
+    }
+    Ok(s)
+}
+
+/// Steps over a string with the same checks as [`read_string`], without making one.
+pub(crate) fn skip_string(r: &mut &[u8], max_chars: usize) -> Result<()> {
+    let len = read_length(r)?;
+    let max_bytes = max_chars.saturating_mul(3);
+    if len > max_bytes {
+        return Err(Error::StringTooLong {
+            len,
+            max: max_bytes,
+        });
+    }
+    let (bytes, rest) = r.split_at_checked(len).ok_or(Error::UnexpectedEof)?;
+    if len > max_chars {
+        check_units(&String::from_utf8_lossy(bytes), max_chars)?;
+    }
+    *r = rest;
+    Ok(())
+}
+
+fn check_units(s: &str, max_chars: usize) -> Result<()> {
     let units = s.encode_utf16().count();
     if units > max_chars {
         return Err(Error::StringTooLong {
@@ -133,7 +182,7 @@ pub fn read_string<R: Read>(r: &mut R, max_chars: usize) -> Result<String> {
             max: max_chars,
         });
     }
-    Ok(s)
+    Ok(())
 }
 
 pub fn read_position<R: Read>(r: &mut R) -> Result<Position> {
@@ -233,12 +282,8 @@ pub fn write_byte_array(out: &mut Vec<u8>, data: &[u8], max_len: usize) -> Resul
 }
 
 pub fn write_string(out: &mut Vec<u8>, s: &str, max_chars: usize) -> Result<()> {
-    let units = s.encode_utf16().count();
-    if units > max_chars {
-        return Err(Error::StringTooLong {
-            len: units,
-            max: max_chars,
-        });
+    if s.len() > max_chars {
+        check_units(s, max_chars)?;
     }
     write_length(out, s.len())?;
     out.extend_from_slice(s.as_bytes());
@@ -415,6 +460,42 @@ mod tests {
     }
 
     #[test]
+    fn skipping_a_string_checks_the_same_things_as_reading_it() {
+        let cases: [(&[u8], usize); 8] = [
+            (&[0, 9], 5),
+            (&[3, b'a', b'b', b'c', 9], 5),
+            (&[3, b'a', b'b', b'c', 9], 2),
+            (&[3, b'a', 0xff, b'b', 9], 10),
+            (&[4, 0xff, 0xff, 0xff, 0xff, 9], 3),
+            (&[4, 0xf0, 0x9f, 0x98, 0x80, 9], 2),
+            (&[5, b'a'], 10),
+            (&[40, b'a'], 10),
+        ];
+        for (bytes, max) in cases {
+            let (mut read, mut skipped) = (bytes, bytes);
+            let expected = read_string(&mut read, max).map(|_| read);
+            let actual = skip_string(&mut skipped, max).map(|()| skipped);
+            assert_eq!(format!("{expected:?}"), format!("{actual:?}"), "{bytes:?}");
+        }
+    }
+
+    #[test]
+    fn borrowed_byte_arrays_keep_the_limits() {
+        let data = [3u8, 1, 2, 3, 9];
+        let mut r = &data[..];
+        assert_eq!(read_byte_slice(&mut r, 3).unwrap(), [1, 2, 3]);
+        assert_eq!(r, [9]);
+        assert!(matches!(
+            read_byte_slice(&mut &data[..], 2),
+            Err(Error::ArrayTooLong { len: 3, max: 2 })
+        ));
+        assert!(matches!(
+            read_byte_slice(&mut &data[..3], 3),
+            Err(Error::UnexpectedEof)
+        ));
+    }
+
+    #[test]
     fn string_negative_length() {
         let mut out = Vec::new();
         write_var_int(&mut out, -1);
@@ -449,6 +530,17 @@ mod tests {
             Err(Error::ArrayTooLong { .. })
         ));
         assert!(write_byte_array(&mut Vec::new(), &[0; 5], 4).is_err());
+    }
+
+    #[test]
+    fn long_byte_arrays_are_read_whole_and_short_input_is_an_error() {
+        let data: Vec<u8> = (0..READ_STEP * 2 + 77).map(|i| (i % 251) as u8).collect();
+        assert_eq!(read_exact_vec(&mut &data[..], data.len()).unwrap(), data);
+        assert!(read_exact_vec(&mut &data[..], 0).unwrap().is_empty());
+        assert!(matches!(
+            read_exact_vec(&mut &data[..], data.len() + 1),
+            Err(Error::UnexpectedEof)
+        ));
     }
 
     #[test]

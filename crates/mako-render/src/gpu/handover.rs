@@ -121,6 +121,15 @@ impl Renderer {
             input_stamps: _,
             track_presents: _,
             presents: _,
+            acquired: _,
+            blur_used: _,
+            drawable_ahead: _,
+            motion_pipeline: _,
+            motion_running: _,
+            panorama_loaded: _,
+            tile_depth: _,
+            upscale_pipeline: _,
+            upscaler: _,
         } = self;
         world.leave_game();
         ui.set_mc_font(None);
@@ -163,6 +172,7 @@ impl Renderer {
         self.set_camera_overlay_texture(None);
         self.set_rain_columns(&[], 0);
         self.set_bolts(&[]);
+        self.set_modern_crumbs(false);
         self.set_weather(WeatherView::default());
         self.set_sky_state(SkyState::default());
     }

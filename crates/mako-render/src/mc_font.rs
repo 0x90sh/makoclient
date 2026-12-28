@@ -333,34 +333,39 @@ pub fn bitmap_advance(width: u32, scale: f32) -> f32 {
     (0.5 + width as f32 * scale).floor() + 1.0
 }
 
+/// The glyphs of a `unihex` font, one bit per pixel.
 #[derive(Debug)]
 struct Hex {
-    data: Vec<u8>,
-    /// (code point, start, length) sorted by code point; the first file wins.
-    index: Vec<(u32, u32, u16)>,
+    /// Rows from the top, each a whole number of bytes with the leftmost pixel in the highest bit.
+    bits: Vec<u8>,
+    /// Sorted by code point; the first file wins.
+    index: Vec<HexPlace>,
     overrides: Vec<SizeOverride>,
 }
 
-/// Pixels of one `.hex` glyph: 8, 16, 24 or 32 wide, 16 rows.
-pub fn decode_hex_glyph(digits: &[u8]) -> Option<(usize, Vec<bool>)> {
-    let per_row = match digits.len() {
-        32 => 2,
-        64 => 4,
-        96 => 6,
-        128 => 8,
-        _ => return None,
-    };
-    let width = per_row * 4;
-    let mut pixels = vec![false; width * HEX_ROWS];
-    for (i, &d) in digits.iter().enumerate() {
-        let v = (d as char).to_digit(16)? as u8;
-        let row = i / per_row;
-        let col = (i % per_row) * 4;
-        for bit in 0..4 {
-            pixels[row * width + col + bit] = v & (8 >> bit) != 0;
-        }
+#[derive(Debug, Clone, Copy)]
+struct HexPlace {
+    code_point: u32,
+    /// Where the glyph starts in `bits`, in steps of 16 bytes, times 8, plus its bytes per row. 0 bytes: unreadable.
+    place: u32,
+}
+
+/// Adds the pixels of one `.hex` glyph (8, 16, 24 or 32 wide, 16 rows) to `out`, one bit each,
+/// and returns its bytes per row.
+fn pack_hex_glyph(digits: &[u8], out: &mut Vec<u8>) -> Option<usize> {
+    if !matches!(digits.len(), 32 | 64 | 96 | 128) {
+        return None;
     }
-    Some((width, pixels))
+    let start = out.len();
+    for pair in digits.as_chunks::<2>().0 {
+        let digit = |at: usize| (pair[at] as char).to_digit(16);
+        let (Some(high), Some(low)) = (digit(0), digit(1)) else {
+            out.truncate(start);
+            return None;
+        };
+        out.push(((high << 4) | low) as u8);
+    }
+    Some(digits.len() / 2 / HEX_ROWS)
 }
 
 impl Hex {
@@ -373,53 +378,52 @@ impl Hex {
             .filter(|name| name.ends_with(".hex"))
             .collect();
         names.sort();
-        let mut data = Vec::new();
+        let mut hex = Self {
+            bits: Vec::new(),
+            index: Vec::new(),
+            overrides,
+        };
+        let mut left = most;
+        let mut text = Vec::new();
         for name in names {
             let Ok(file) = archive.by_name(&name) else {
                 continue;
             };
-            let mut limited = file.take(most.saturating_sub(data.len() as u64));
-            if limited.read_to_end(&mut data).is_err() {
+            text.clear();
+            if file.take(left).read_to_end(&mut text).is_err() {
                 return None;
             }
-            if data.last().is_some_and(|&b| b != b'\n') {
-                data.push(b'\n');
-            }
+            left -= text.len() as u64;
+            hex.add_text(&text);
         }
-        Some(Self::from_text(data, overrides))
+        // The sort is stable, so the first file's line stays first.
+        hex.index.sort_by_key(|glyph| glyph.code_point);
+        hex.index.dedup_by_key(|glyph| glyph.code_point);
+        hex.index.shrink_to_fit();
+        hex.bits.shrink_to_fit();
+        Some(hex)
     }
 
-    fn from_text(data: Vec<u8>, overrides: Vec<SizeOverride>) -> Self {
-        let mut index = Vec::new();
-        let mut start = 0usize;
-        while start < data.len() {
-            let end = data[start..]
-                .iter()
-                .position(|&b| b == b'\n')
-                .map_or(data.len(), |p| start + p);
-            let line = &data[start..end];
+    fn memory(&self) -> usize {
+        self.bits.len() + size_of_val(self.index.as_slice())
+    }
+
+    fn add_text(&mut self, text: &[u8]) {
+        for line in text.split(|&b| b == b'\n') {
             let line = line.strip_suffix(b"\r").unwrap_or(line);
             if let Some(colon) = line.iter().position(|&b| b == b':')
-                && let Some(cp) = std::str::from_utf8(&line[..colon])
+                && let Some(code_point) = std::str::from_utf8(&line[..colon])
                     .ok()
                     .and_then(|s| u32::from_str_radix(s, 16).ok())
                 && line.len() - colon - 1 <= 128
             {
-                index.push((
-                    cp,
-                    (start + colon + 1) as u32,
-                    (line.len() - colon - 1) as u16,
-                ));
+                let start = (self.bits.len() / HEX_ROWS) as u32;
+                let columns = pack_hex_glyph(&line[colon + 1..], &mut self.bits).unwrap_or(0);
+                self.index.push(HexPlace {
+                    code_point,
+                    place: (start << 3) | columns as u32,
+                });
             }
-            start = end + 1;
-        }
-        // The sort is stable, so the first file's line stays first.
-        index.sort_by_key(|(cp, _, _)| *cp);
-        index.dedup_by_key(|(cp, _, _)| *cp);
-        Self {
-            data,
-            index,
-            overrides,
         }
     }
 
@@ -427,16 +431,22 @@ impl Hex {
         let cp = c as u32;
         let at = self
             .index
-            .binary_search_by_key(&cp, |(cp, _, _)| *cp)
+            .binary_search_by_key(&cp, |glyph| glyph.code_point)
             .ok()?;
-        let (_, start, len) = self.index[at];
-        let digits = &self.data[start as usize..start as usize + len as usize];
-        let (width, pixels) = decode_hex_glyph(digits)?;
+        let place = self.index[at].place;
+        let (start, columns) = ((place >> 3) as usize * HEX_ROWS, (place & 7) as usize);
+        if columns == 0 {
+            return None;
+        }
+        let bits = &self.bits[start..start + columns * HEX_ROWS];
+        let width = columns * 8;
+        let inked =
+            |row: usize, col: usize| bits[row * columns + col / 8] & (0x80 >> (col % 8)) != 0;
         let mut left = width;
         let mut right = 0;
         for row in 0..HEX_ROWS {
             for col in 0..width {
-                if pixels[row * width + col] {
+                if inked(row, col) {
                     left = left.min(col);
                     right = right.max(col);
                 }
@@ -458,7 +468,7 @@ impl Hex {
         let mut alpha = vec![0u8; columns * HEX_ROWS];
         for row in 0..HEX_ROWS {
             for col in 0..columns {
-                if pixels[row * width + left + col] {
+                if inked(row, left + col) {
                     alpha[row * columns + col] = 255;
                 }
             }
@@ -587,7 +597,7 @@ impl McFont {
                     };
                     match Hex::from_zip(&bytes, overrides.clone(), bytes_left) {
                         Some(hex) => {
-                            bytes_left = bytes_left.saturating_sub(hex.data.len());
+                            bytes_left = bytes_left.saturating_sub(hex.memory());
                             layers.push(Layer::Hex(hex));
                             loaded = true;
                         }
@@ -979,13 +989,42 @@ mod tests {
 
     #[test]
     fn hex_rows_decode_in_bit_order() {
-        let (w, pixels) = decode_hex_glyph(b"80000000000000000000000000000001").unwrap();
-        assert_eq!(w, 8);
-        assert!(pixels[0]);
-        assert!(!pixels[1]);
-        assert!(pixels[15 * 8 + 7]);
-        assert!(decode_hex_glyph(b"12").is_none());
-        assert!(decode_hex_glyph(&[b'g'; 32]).is_none());
+        let mut bits = Vec::new();
+        let columns = pack_hex_glyph(b"80000000000000000000000000000001", &mut bits);
+        assert_eq!(columns, Some(1));
+        assert_eq!(bits.len(), 16);
+        assert_eq!(bits[0], 0x80);
+        assert_eq!(bits[15], 0x01);
+        assert!(pack_hex_glyph(b"12", &mut bits).is_none());
+        assert!(pack_hex_glyph(&[b'g'; 32], &mut bits).is_none());
+        assert_eq!(bits.len(), 16, "a bad line leaves nothing behind");
+    }
+
+    #[test]
+    fn hex_glyphs_of_every_width_are_found_after_packing() {
+        let line = |code: u32, digits: &str| format!("{code:04X}:{}\r\n", digits.repeat(16));
+        let text = line(0x30, "0180")
+            + &line(0x20, "3C")
+            + "0025:zz\n"
+            + &line(0x40, "00000001")
+            + &line(0x35, "800000")
+            + &line(0x20, "FF");
+        let font = McFont {
+            sheets: Vec::new(),
+            layers: vec![Layer::Hex(
+                Hex::from_zip(&hex_zip(text.trim_end()), Vec::new(), usize::MAX).unwrap(),
+            )],
+            same_width: HashMap::new(),
+            chars: Vec::new(),
+        };
+        let width = |c: char| font.glyph(c).map(|glyph| glyph.ink.unwrap().bitmap.w);
+        assert_eq!(width(' '), Some(4), "the first line of a character wins");
+        assert_eq!(width('0'), Some(2));
+        assert_eq!(width('5'), Some(1));
+        assert_eq!(width('@'), Some(1));
+        assert_eq!(width('%'), None, "a line that is no glyph");
+        let ink = font.glyph('0').unwrap().ink.unwrap();
+        assert!(ink.bitmap.alpha.iter().all(|&alpha| alpha == 255));
     }
 
     #[test]

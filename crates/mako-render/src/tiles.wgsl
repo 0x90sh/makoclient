@@ -32,14 +32,21 @@ struct VertexOut {
     @location(3) rel: vec3<f32>,
 };
 
+// `VertexOut` without `light`, which only the beams read in their pixels.
+struct LitIn {
+    @location(0) uv: vec2<f32>,
+    @location(1) color: vec4<f32>,
+    @location(3) rel: vec3<f32>,
+};
+
 fn level_brightness(level: f32) -> f32 {
-    let b = clamp(level, 0.0, 1.0);
+    let b = saturate(level);
     let ambient = frame.light.z;
     return (b / (4.0 - 3.0 * b)) * (1.0 - ambient) + ambient;
 }
 
 fn light_curve(level: f32) -> f32 {
-    let b = clamp(level, 0.0, 1.0);
+    let b = saturate(level);
     return b / (4.0 - 3.0 * b);
 }
 
@@ -81,17 +88,17 @@ fn lightmap(sky: f32, block: f32) -> vec3<f32> {
     // 1.8.9 night vision scales the sum by its largest channel before anything is cut to 1
     // (measured on the real client).
     if frame.extra.x > 0.5 {
-        c = clamp(vec3<f32>(0.22, 0.28, 0.25) + clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)) * 0.75, vec3<f32>(0.0), vec3<f32>(1.0));
+        c = saturate(vec3<f32>(0.22, 0.28, 0.25) + saturate(c) * 0.75);
     }
     if frame.extra.y > 0.0 {
         let peak = max(c.r, max(c.g, c.b));
         c = mix(c, c / peak, frame.extra.y);
     }
-    c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
-    let inv = vec3<f32>(1.0) - c;
-    let boosted = vec3<f32>(1.0) - inv * inv * inv * inv;
-    c = mix(c, boosted, frame.light.y);
-    return clamp(c * 0.96 + 0.03, vec3<f32>(0.0), vec3<f32>(1.0));
+    c = saturate(c);
+    let inv = 1.0 - c;
+    let square = inv * inv;
+    c = mix(c, 1.0 - square * square, frame.light.y);
+    return saturate(c * 0.96 + 0.03);
 }
 
 fn fog_factor(distance: f32) -> f32 {
@@ -144,7 +151,7 @@ fn vs_beam(v: VertexIn) -> VertexOut {
 }
 
 @fragment
-fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
+fn fs_main(v: LitIn) -> @location(0) vec4<f32> {
     let texel = textureSampleLevel(sheet, sheet_sampler, v.uv, 0.0);
     if texel.a * v.color.a < 0.1 {
         discard;

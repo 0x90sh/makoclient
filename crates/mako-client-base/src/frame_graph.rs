@@ -3,6 +3,8 @@
 
 use mako_render::{Color, Ui, rgba};
 
+use crate::text::StackText;
+
 pub const MAX_HEIGHT_PX: f32 = MAX_HEIGHT;
 
 pub const FRAMES: usize = 240;
@@ -64,12 +66,12 @@ impl FrameGraph {
         })
     }
 
-    pub fn summary_line(&self) -> Option<String> {
+    pub fn summary_line(&self) -> Option<StackText<128>> {
         self.summary().map(|s| {
-            format!(
+            StackText::of(format_args!(
                 "Frame time: {:.1} ms average, {:.1} ms worst",
                 s.average_ms, s.worst_ms
-            )
+            ))
         })
     }
 

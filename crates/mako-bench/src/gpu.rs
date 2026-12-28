@@ -92,7 +92,7 @@ struct Run<'a> {
     stats_frames: u64,
     steps: [f64; STEP_NAMES.len()],
     end: Option<Instant>,
-    peak_rss_kb: Option<u64>,
+    peak_memory: Option<u64>,
     error: Option<anyhow::Error>,
     size_at_start: (u32, u32),
     size_at_end: (u32, u32),
@@ -273,7 +273,7 @@ impl Run<'_> {
             self.end = Some(Instant::now());
             self.presented.1 = gfx.renderer.presented_frames();
             self.size_at_end = gfx.renderer.size();
-            self.peak_rss_kb = crate::peak_rss_kb();
+            self.peak_memory = mako_sysmem::peak_memory();
             self.gpu = Some(gfx.renderer.gpu_timings());
             event_loop.exit();
         }
@@ -370,7 +370,7 @@ pub fn run(
         stats_frames: 0,
         steps: [0.0; STEP_NAMES.len()],
         end: None,
-        peak_rss_kb: None,
+        peak_memory: None,
         error: None,
         size_at_start: (0, 0),
         size_at_end: (0, 0),
@@ -419,7 +419,7 @@ pub fn run(
         "frame_ms_max": sorted[0],
         "slowest_frames": slowest,
         "startup_to_first_frame_ms": app.first_frame_ms,
-        "peak_rss_mb": app.peak_rss_kb.map(|kb| kb as f64 / 1024.0),
+        "peak_rss_mb": app.peak_memory.map(crate::mebibytes),
         "avg_draw_calls": app.draw_calls as f64 / stats_frames,
         "avg_draw_api_calls": app.draw_api_calls as f64 / stats_frames,
         "avg_visible_sections": app.visible as f64 / stats_frames,

@@ -506,14 +506,14 @@ impl ItemEntities {
             let mut j = i + 1;
             while j < self.list.len() {
                 let (a, b) = (&self.list[i], &self.list[j]);
+                // Cheapest first: most pairs are apart, and the stack size is a lookup.
                 let close = (a.position[0] - b.position[0]).abs() < MERGE_REACH
                     && (a.position[2] - b.position[2]).abs() < MERGE_REACH
                     && (a.position[1] - b.position[1]).abs() < MERGE_REACH_Y;
-                let fits = a.stack.count + b.stack.count <= max_stack_size(items, a.stack.item_id);
-                if gone.contains(&a.id)
+                if !close
+                    || a.stack.count + b.stack.count > max_stack_size(items, a.stack.item_id)
+                    || gone.contains(&a.id)
                     || gone.contains(&b.id)
-                    || !close
-                    || !fits
                     || !same_kind(&a.stack, &b.stack)
                 {
                     j += 1;

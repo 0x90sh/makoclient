@@ -1,13 +1,10 @@
 use std::f64::consts::PI;
 use std::sync::LazyLock;
 
-static SIN_TABLE: LazyLock<Box<[f32; 65536]>> = LazyLock::new(|| {
-    let mut table = Box::new([0.0f32; 65536]);
-    for (i, slot) in table.iter_mut().enumerate() {
-        *slot = (i as f64 * PI * 2.0 / 65536.0).sin() as f32;
-    }
-    table
-});
+use mako_world_v774::motion::sine_table;
+
+/// The world's table: entities there move by the same values.
+static SIN_TABLE: LazyLock<&'static [f32; 65536]> = LazyLock::new(sine_table);
 
 /// Table steps per radian, in double precision (65536 / 2 pi).
 const TABLE_PER_RADIAN: f64 = 65536.0 / (2.0 * PI);
@@ -94,6 +91,14 @@ pub fn lerp_f64(delta: f64, start: f64, end: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_shared_table_has_the_values_of_the_formula_bit_for_bit() {
+        for (i, value) in SIN_TABLE.iter().enumerate() {
+            let expected = (i as f64 * PI * 2.0 / 65536.0).sin() as f32;
+            assert_eq!(value.to_bits(), expected.to_bits(), "step {i}");
+        }
+    }
 
     #[test]
     fn sine_table_matches_vanilla_quadrants_and_wrap() {

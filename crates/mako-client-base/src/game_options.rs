@@ -405,6 +405,8 @@ pub struct GameOptions {
     pub low_latency: bool,
     pub perf_record: bool,
     pub render_scale: u8,
+    /// Frame rate the automatic quality mode holds, 0 for off.
+    pub auto_quality_fps: u8,
     pub inactivity_fps: InactivityFps,
     pub gui_scale: u8,
     pub fullscreen: bool,
@@ -465,6 +467,8 @@ struct VideoValues {
     particles: Particles,
     mipmap_levels: u8,
     entity_shadows: bool,
+    /// No preset writes it, but 1.21.11 goes as far as the window allows and 1.8.9 to 3.
+    gui_scale: u8,
 }
 
 /// Which version the fields of [`GameOptions`] belong to, and the values of the other one.
@@ -479,18 +483,19 @@ enum OtherVideo {
 }
 
 /// Where 1.21.11 keeps its own values, and the key 1.8.9 has for the same setting.
-const MODERN_VIDEO_KEYS: [(&str, &str); 6] = [
+const MODERN_VIDEO_KEYS: [(&str, &str); 7] = [
     ("makoModernRenderDistance", "renderDistance"),
     ("makoModernSmoothLighting", "ao"),
     ("makoModernClouds", "renderClouds"),
     ("makoModernParticles", "particles"),
     ("makoModernMipmapLevels", "mipmapLevels"),
     ("makoModernEntityShadows", "entityShadows"),
+    ("makoModernGuiScale", "guiScale"),
 ];
 
 impl VideoValues {
     /// In the order of [`MODERN_VIDEO_KEYS`].
-    fn texts(self) -> [String; 6] {
+    fn texts(self) -> [String; 7] {
         [
             self.render_distance.to_string(),
             (self.smooth_lighting as u8).to_string(),
@@ -498,6 +503,7 @@ impl VideoValues {
             (self.particles as u8).to_string(),
             self.mipmap_levels.to_string(),
             self.entity_shadows.to_string(),
+            self.gui_scale.to_string(),
         ]
     }
 }
@@ -516,6 +522,7 @@ impl Default for GameOptions {
             low_latency: true,
             perf_record: false,
             render_scale: 100,
+            auto_quality_fps: 0,
             inactivity_fps: InactivityFps::default(),
             gui_scale: 0,
             fullscreen: false,
@@ -572,6 +579,16 @@ pub const DEFAULT_EXACT_DISTANCE: u8 = 16;
 pub const ENTITY_DISTANCES: [u8; 4] = [0, 32, 48, 64];
 pub const MESH_THREAD_CHOICES: [u8; 5] = [0, 1, 2, 3, 4];
 pub const RENDER_SCALES: [u8; 6] = [50, 60, 70, 80, 90, 100];
+pub const AUTO_QUALITY_TARGETS: [u8; 6] = [0, 30, 45, 60, 90, 120];
+
+fn clamp_auto_quality(fps: u8) -> u8 {
+    AUTO_QUALITY_TARGETS
+        .iter()
+        .copied()
+        .rev()
+        .find(|step| *step <= fps)
+        .unwrap_or(0)
+}
 
 fn clamp_render_scale(percent: u8) -> u8 {
     RENDER_SCALES
@@ -660,6 +677,7 @@ impl GameOptions {
         self.vsync = defaults.vsync;
         self.low_latency = defaults.low_latency;
         self.render_scale = defaults.render_scale;
+        self.auto_quality_fps = defaults.auto_quality_fps;
         self.inactivity_fps = defaults.inactivity_fps;
         self.fullscreen = defaults.fullscreen;
         self.fullscreen_mode = defaults.fullscreen_mode;
@@ -795,7 +813,9 @@ impl GameOptions {
             1 => "Small",
             2 => "Normal",
             3 => "Large",
-            _ => "Auto",
+            0 => "Auto",
+            // Only 1.21.11 has more, and its title screen shows them.
+            more => return format!("GUI Scale: {more}"),
         };
         format!("GUI Scale: {name}")
     }
@@ -814,6 +834,17 @@ impl GameOptions {
 
     pub fn cycle_render_scale(&mut self) {
         self.render_scale = next_choice(&RENDER_SCALES, self.render_scale);
+    }
+
+    pub fn auto_quality_label(&self) -> String {
+        match self.auto_quality_fps {
+            0 => "Auto Quality: OFF".into(),
+            fps => format!("Auto Quality: {fps} FPS"),
+        }
+    }
+
+    pub fn cycle_auto_quality(&mut self) {
+        self.auto_quality_fps = next_choice(&AUTO_QUALITY_TARGETS, self.auto_quality_fps);
     }
 
     pub fn low_latency_label(&self) -> String {
@@ -1086,6 +1117,7 @@ impl GameOptions {
             particles: self.particles,
             mipmap_levels: self.mipmap_levels,
             entity_shadows: self.entity_shadows,
+            gui_scale: self.gui_scale,
         }
     }
 
@@ -1096,6 +1128,7 @@ impl GameOptions {
         self.particles = video.particles;
         self.mipmap_levels = video.mipmap_levels;
         self.entity_shadows = video.entity_shadows;
+        self.gui_scale = video.gui_scale;
     }
 
     /// The values of 1.8.9, then those of 1.21.11 when it has its own.
@@ -1144,6 +1177,9 @@ impl GameOptions {
         }
         if classic.entity_shadows != old.entity_shadows {
             video.entity_shadows = classic.entity_shadows;
+        }
+        if classic.gui_scale != old.gui_scale {
+            video.gui_scale = classic.gui_scale;
         }
         new.set_video(video);
         new
@@ -1198,6 +1234,7 @@ impl GameOptions {
         }
         if !modern.is_empty() {
             let classic = options.video();
+            options.other_video = OtherVideo::Classic(classic);
             for (key, value) in modern {
                 options.apply(key, value);
             }
@@ -1215,6 +1252,22 @@ impl GameOptions {
                 self.apply(key, value);
             }
         }
+    }
+
+    /// [`Self::apply_lines`], also for the video settings of the version that does not run.
+    pub fn apply_lines_to_both(&mut self, text: &str) {
+        let both = |video| {
+            let mut other = Self::default();
+            other.set_video(video);
+            other.apply_lines(text);
+            other.video()
+        };
+        self.other_video = match self.other_video {
+            OtherVideo::None => OtherVideo::None,
+            OtherVideo::Modern(modern) => OtherVideo::Modern(both(modern)),
+            OtherVideo::Classic(classic) => OtherVideo::Classic(both(classic)),
+        };
+        self.apply_lines(text);
     }
 
     fn apply(&mut self, key: &str, value: &str) -> bool {
@@ -1267,7 +1320,10 @@ impl GameOptions {
             // Written with quotes (`1.21.11-audio-device`).
             "soundDevice" => self.sound_device = value.trim().trim_matches('"').to_string(),
             "guiScale" => {
-                if let Some(v) = value.trim().parse::<u8>().ok().filter(|v| *v < GUI_SCALES) {
+                // The window decides how much of a large one 1.21.11 uses (`scale_in_window`).
+                let modern = matches!(self.other_video, OtherVideo::Classic(_));
+                let fits = |v: &u8| modern || *v < GUI_SCALES;
+                if let Some(v) = value.trim().parse::<u8>().ok().filter(fits) {
                     self.gui_scale = v;
                 }
             }
@@ -1284,6 +1340,11 @@ impl GameOptions {
             "makoRenderScale" => {
                 if let Ok(v) = value.trim().parse::<u8>() {
                     self.render_scale = clamp_render_scale(v);
+                }
+            }
+            "makoAutoQuality" => {
+                if let Ok(v) = value.trim().parse::<u8>() {
+                    self.auto_quality_fps = clamp_auto_quality(v);
                 }
             }
             "makoLowLatency" => {
@@ -1498,7 +1559,7 @@ impl GameOptions {
 
     pub fn to_text(&self) -> String {
         let (classic, modern) = self.both_videos();
-        let [distance, ao, clouds, particles, mipmaps, shadows] = classic.texts();
+        let [distance, ao, clouds, particles, mipmaps, shadows, scale] = classic.texts();
         let mut out = String::new();
         let mut line = |key: &str, value: String| {
             out.push_str(key);
@@ -1520,12 +1581,13 @@ impl GameOptions {
         line("enableVsync", self.vsync.to_string());
         line("makoLowLatency", self.low_latency.to_string());
         line("makoRenderScale", self.render_scale.to_string());
+        line("makoAutoQuality", self.auto_quality_fps.to_string());
         line("makoPerfRecord", self.perf_record.to_string());
         line(
             "makoInactivityFps",
             self.inactivity_fps.as_str().to_string(),
         );
-        line("guiScale", self.gui_scale.to_string());
+        line("guiScale", scale);
         if !self.sound_device.is_empty() {
             line("soundDevice", format!("\"{}\"", self.sound_device));
         }
@@ -1655,9 +1717,9 @@ mod tests {
 
     use super::*;
 
-    /// Six values 1.8.9 has that no preset of 1.21.11 gives.
+    /// Values 1.8.9 has that no preset of 1.21.11 gives.
     const CLASSIC_VIDEO: &str = "renderDistance:7\nao:1\nrenderClouds:fast\nparticles:2\n\
-        mipmapLevels:1\nentityShadows:false\n";
+        mipmapLevels:1\nentityShadows:false\nguiScale:3\n";
 
     /// The lines 1.8.9 and older versions read, without the ones only 1.21.11 has.
     fn classic_lines(text: &str) -> Vec<&str> {
@@ -1676,7 +1738,7 @@ mod tests {
         let before = GameOptions::parse(CLASSIC_VIDEO);
         let lines = before.to_text();
         type Change = fn(&mut GameOptions);
-        let changes: [Change; 9] = [
+        let changes: [Change; 10] = [
             |o| crate::v774_settings::apply_graphics_preset(o, 0),
             |o| crate::v774_settings::apply_graphics_preset(o, 1),
             |o| crate::v774_settings::apply_graphics_preset(o, 2),
@@ -1686,6 +1748,7 @@ mod tests {
             |o| o.particles = Particles::Decreased,
             |o| o.mipmap_levels = 3,
             |o| o.toggle_entity_shadows(),
+            |o| o.gui_scale = 6,
         ];
         for (i, change) in changes.into_iter().enumerate() {
             let mut options = before.clone().for_modern();
@@ -1727,7 +1790,7 @@ mod tests {
         GameOptions::take_over_video(Some(&path));
         let taken = std::fs::read_to_string(&path).unwrap();
         assert!(taken.starts_with(&old), "the old lines stay as they are");
-        assert_eq!(taken.lines().count(), old.lines().count() + 6);
+        assert_eq!(taken.lines().count(), old.lines().count() + 7);
 
         let mut classic = GameOptions::load(Some(&path));
         classic.render_distance = 12;
@@ -2537,6 +2600,21 @@ mod resource_pack_tests {
         assert!(text.contains("makoPerfRecord:true\n"));
         assert!(GameOptions::parse(&text).perf_record);
         assert!(!GameOptions::parse("makoPerfRecord:maybe").perf_record);
+    }
+
+    #[test]
+    fn auto_quality_is_off_by_default_and_round_trips() {
+        let mut options = GameOptions::default();
+        assert_eq!(options.auto_quality_label(), "Auto Quality: OFF");
+        options.cycle_auto_quality();
+        assert_eq!(options.auto_quality_fps, 30);
+        assert_eq!(GameOptions::parse(&options.to_text()).auto_quality_fps, 30);
+        assert_eq!(
+            GameOptions::parse("makoAutoQuality:75").auto_quality_fps,
+            60
+        );
+        options.reset_graphics();
+        assert_eq!(options.auto_quality_fps, 0);
     }
 
     #[test]

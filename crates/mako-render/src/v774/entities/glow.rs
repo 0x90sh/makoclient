@@ -11,24 +11,23 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{
-    Batch, EntitiesV774, EntityMeshV774, EntityVertex, MobQuad, SOLID_ALPHA, VERTEX_SIZE, sheet_uv,
+    EntitiesV774, EntityMeshV774, EntityVertex, MobQuad, QUAD_LAYOUT, SOLID_ALPHA, quad_vertices,
+    shader_source, sheet_cell,
 };
 use crate::deferred::Deferred;
 
 pub const MASK_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-
-/// How many vertices and indices a batch had.
-type Mark = [usize; 2];
 
 #[derive(Debug, Default)]
 pub(super) struct GlowMesh {
     color: Option<[f32; 3]>,
     /// What is pushed is a block, seen from the front of its faces only.
     block: bool,
-    /// Where the entity's share of the bodies, the worn things and the translucent faces starts.
-    from: [Mark; 3],
+    /// How many quads of the bodies, the worn things and the translucent faces are not the
+    /// entity's.
+    from: [usize; 3],
+    /// Four a quad, like those of the other batches.
     pub(super) vertices: Vec<EntityVertex>,
-    pub(super) indices: Vec<u32>,
 }
 
 impl GlowMesh {
@@ -36,34 +35,28 @@ impl GlowMesh {
         self.color = None;
         self.block = false;
         self.vertices.clear();
-        self.indices.clear();
     }
 
     pub(super) fn toggle_worn(&mut self) {
         self.from.swap(0, 1);
     }
 
-    fn copy(&mut self, color: [f32; 3], from: Mark, vertices: &[EntityVertex], indices: &[u32]) {
-        let base = self.vertices.len() as u32;
-        let first = from[0] as u32;
+    fn copy(&mut self, color: [f32; 3], vertices: impl Iterator<Item = EntityVertex>) {
         let block = self.block;
-        self.vertices
-            .extend(vertices[from[0]..].iter().map(|vertex| {
-                let kind = if vertex.color[3] == SOLID_ALPHA {
-                    SOLID_ALPHA
-                } else if block {
-                    FRONT_ONLY
-                } else {
-                    CUT_OUT
-                };
-                EntityVertex {
-                    color: outline_color(color, kind),
-                    hurt: [0; 4],
-                    ..*vertex
-                }
-            }));
-        self.indices
-            .extend(indices[from[1]..].iter().map(|index| index - first + base));
+        self.vertices.extend(vertices.map(|vertex| {
+            let kind = if vertex.color[3] == SOLID_ALPHA {
+                SOLID_ALPHA
+            } else if block {
+                FRONT_ONLY
+            } else {
+                CUT_OUT
+            };
+            EntityVertex {
+                color: outline_color(color, kind),
+                hurt: [0; 4],
+                ..vertex
+            }
+        }));
     }
 }
 
@@ -84,14 +77,11 @@ impl EntityMeshV774 {
     /// What is pushed from now on has an outline of the colour `rgb`, or none.
     pub fn set_outline(&mut self, rgb: Option<u32>) {
         if let Some(color) = self.glow.color {
-            let batches = [
-                (&self.vertices, &self.indices),
-                (&self.worn_vertices, &self.worn_indices),
-                (&self.translucent_vertices, &self.translucent_indices),
-            ];
-            for (from, (vertices, indices)) in self.glow.from.into_iter().zip(batches) {
-                self.glow.copy(color, from, vertices, indices);
-            }
+            let [bodies, worn, translucent] = self.glow.from;
+            self.glow.copy(color, self.opaque.vertices_after(bodies));
+            self.glow.copy(color, self.worn.vertices_after(worn));
+            let translucent = &self.translucent_vertices[translucent * 4..];
+            self.glow.copy(color, translucent.iter().copied());
         }
         self.glow.color =
             rgb.map(|rgb| [16, 8, 0].map(|shift| f32::from((rgb >> shift) as u8) / 255.0));
@@ -103,12 +93,9 @@ impl EntityMeshV774 {
             return;
         }
         self.glow.from = [
-            [self.vertices.len(), self.indices.len()],
-            [self.worn_vertices.len(), self.worn_indices.len()],
-            [
-                self.translucent_vertices.len(),
-                self.translucent_indices.len(),
-            ],
+            self.opaque.quad_count(),
+            self.worn.quad_count(),
+            self.translucent_vertices.len() / 4,
         ];
     }
 
@@ -140,23 +127,15 @@ impl EntityMeshV774 {
         let Some(color) = self.glow.color else {
             return;
         };
-        for quad in quads {
-            if quad.overlay != overlay || !quad.corners.iter().all(|c| c.is_finite()) {
-                continue;
-            }
-            let base = self.glow.vertices.len() as u32;
-            for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
-                self.glow.vertices.push(EntityVertex {
-                    pos: corner.to_array(),
-                    uv: sheet_uv(slot, tex_size, uv),
-                    color: outline_color(color, CUT_OUT),
-                    hurt: [0; 4],
-                });
-            }
-            self.glow
-                .indices
-                .extend([0, 3, 2, 0, 2, 1].map(|corner| base + corner));
-        }
+        let cell = sheet_cell(slot, tex_size);
+        let colors = [outline_color(color, CUT_OUT); 4];
+        self.glow.vertices.extend(
+            quads
+                .iter()
+                .filter(|quad| quad.overlay == overlay)
+                .filter_map(|quad| quad_vertices(quad, cell, colors, [0; 4]))
+                .flatten(),
+        );
     }
 }
 
@@ -238,21 +217,18 @@ fn mask_pipeline(
     layout: &wgpu::PipelineLayout,
     depth_format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
-    let shader = device.create_shader_module(wgpu::include_wgsl!("../entities.wgsl"));
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("v774 entities"),
+        source: wgpu::ShaderSource::Wgsl(shader_source().into()),
+    });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("glow mask"),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: &shader,
-            entry_point: Some("vs_main"),
+            entry_point: Some("vs_quad"),
             compilation_options: Default::default(),
-            buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: VERTEX_SIZE as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &wgpu::vertex_attr_array![
-                    0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Unorm8x4
-                ],
-            })],
+            buffers: &[Some(QUAD_LAYOUT)],
         },
         primitive: Default::default(),
         depth_stencil: Some(wgpu::DepthStencilState {
@@ -457,21 +433,13 @@ fn begin<'e>(
 
 impl EntitiesV774 {
     pub(crate) fn has_glowing(&self) -> bool {
-        self.glowing.index_count > 0
+        self.glowing.quads > 0
     }
 
     fn draw_glowing(&self, pass: &mut wgpu::RenderPass<'_>, pipeline: &wgpu::RenderPipeline) {
-        pass.set_bind_group(0, &self.bind_group, &[]);
+        self.begin(pass, &self.bind_groups().world);
         pass.set_pipeline(pipeline);
         self.glowing.draw(pass);
-    }
-}
-
-impl GlowMesh {
-    pub(super) fn batch(&self, arena: &mut crate::frame_arena::FrameArena) -> Batch {
-        let mut batch = Batch::EMPTY;
-        batch.prepare(arena, &self.vertices, &self.indices);
-        batch
     }
 }
 
@@ -496,10 +464,10 @@ mod tests {
     }
 
     fn outlined(mesh: &EntityMeshV774) -> Vec<(f32, [f32; 4])> {
-        let corners = mesh.glow.indices.chunks(6).map(|face| face[0] as usize);
-        corners
-            .map(|corner| &mesh.glow.vertices[corner])
-            .map(|vertex| (vertex.pos[0], vertex.color))
+        let faces = mesh.glow.vertices.as_chunks::<4>().0;
+        faces
+            .iter()
+            .map(|face| (face[0].pos[0], face[0].color))
             .collect()
     }
 
@@ -528,7 +496,7 @@ mod tests {
         );
         assert_eq!(mesh.quad_count(), 7);
         mesh.clear();
-        assert!(mesh.glow.indices.is_empty());
+        assert!(mesh.glow.vertices.is_empty());
     }
 
     /// 1.8.9 never gets here: nothing of it glows.
@@ -547,6 +515,9 @@ mod tests {
         });
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
         let (device, _) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+        // Background builds are skipped once the last renderer of the process, here one of another
+        // test, is gone.
+        crate::deferred::renderer_opened(wgpu::Backend::Noop);
         let color = wgpu::TextureFormat::Bgra8Unorm;
         let depth = wgpu::TextureFormat::Depth32Float;
         let uniforms = crate::frame_uniforms::FrameUniforms::new(&device);
@@ -563,6 +534,7 @@ mod tests {
         assert!(outline.targets.is_some());
         let mut picture = GlowOutline::new(color, depth);
         assert!(picture.prepare(&device, &entities, (64, 32), true));
+        crate::deferred::renderer_closed();
     }
 
     #[test]

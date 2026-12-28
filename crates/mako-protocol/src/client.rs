@@ -19,18 +19,18 @@ use crate::chunk::has_sky_light;
 use crate::codec::write_string;
 use crate::crypto::{self, CipherReader, CipherWriter};
 use crate::error::{Error, Result};
-use crate::frame::{FrameCodec, FrameScratch};
+use crate::frame::{FrameCodec, FrameReader, FrameScratch};
 use crate::packet::{
     EncryptionRequest, EncryptionResponse, Handshake, LoginDisconnect, LoginStart, LoginSuccess,
     NextState, PROTOCOL_VERSION, Packet, SetCompression as LoginSetCompression, packet_id,
 };
 use crate::play::clientbound::{
-    ABILITY_ALLOW_FLYING, ABILITY_CREATIVE_MODE, ABILITY_FLYING, ABILITY_INVULNERABLE,
-    EntityProperty, JoinGame, Respawn,
+    ABILITY_ALLOW_FLYING, ABILITY_CREATIVE_MODE, ABILITY_FLYING, ABILITY_INVULNERABLE, ChunkData,
+    ChunkDataView, EntityProperty, JoinGame, MapChunkBulk, MapChunkBulkView, Respawn,
 };
 use crate::play::players::{
-    METADATA_ABSORPTION, METADATA_AIR, METADATA_SCORE, METADATA_SKIN_PARTS, metadata_byte,
-    metadata_entries, metadata_flags, metadata_float, metadata_int, metadata_short,
+    EntityMetadata, METADATA_ABSORPTION, METADATA_AIR, METADATA_SCORE, METADATA_SKIN_PARTS,
+    metadata_byte, metadata_entries, metadata_flags, metadata_float, metadata_int, metadata_short,
 };
 use crate::play::server_ui::{TitleAction, boss_metadata};
 use crate::play::serverbound::{self, ClientSettings};
@@ -54,6 +54,8 @@ const MOB_ARMOR_STAND: u8 = 30;
 const MAX_BOSSES: usize = 64;
 const CHAT_ACTION_BAR: i8 = 2;
 
+/// One change for the game. The rare large payloads are boxed, because every event takes the size
+/// of the largest one in the channel to the game thread.
 #[derive(Debug, Clone)]
 pub enum ServerEvent {
     ResourcePack(crate::play::clientbound::ResourcePackSend),
@@ -76,6 +78,9 @@ pub enum ServerEvent {
         flags: u8,
     },
     ChunkLoaded(ColumnPos, Box<Column>),
+    /// The columns of one packet, never split up. A player that ticks after the first of them would
+    /// move in the new world before the answer to the transaction that came right behind the packet.
+    ChunksLoaded(Vec<(ColumnPos, Box<Column>)>),
     ChunkUpdated(ColumnPos, Box<Column>),
     ChunkUnloaded(ColumnPos),
     BlockChanged {
@@ -262,7 +267,7 @@ pub enum ServerEvent {
     },
     SignText {
         position: [i32; 3],
-        lines: [String; 4],
+        lines: Box<[String; 4]>,
     },
     BlockAction {
         position: [i32; 3],
@@ -314,7 +319,7 @@ pub enum ServerEvent {
     },
     Team {
         name: String,
-        action: TeamAction,
+        action: Box<TeamAction>,
     },
     TabHeaderFooter {
         header: String,
@@ -446,7 +451,9 @@ impl Shared {
     }
 
     fn take_recorder(&self) -> Option<Option<Recorder>> {
-        if !self.record_pending.swap(false, Ordering::Acquire) {
+        if !self.record_pending.load(Ordering::Relaxed)
+            || !self.record_pending.swap(false, Ordering::Acquire)
+        {
             return None;
         }
         Some(
@@ -742,8 +749,8 @@ fn connect(
     let reader_thread = std::thread::Builder::new()
         .name("mako-net-read".into())
         .spawn({
+            let frames = FrameReader::new(reader);
             let mut ctx = ReadLoop {
-                reader,
                 codec,
                 out: out_tx.clone(),
                 events: event_tx,
@@ -752,9 +759,8 @@ fn connect(
                 bosses: FxHashSet::default(),
                 recorder,
                 world_start: WorldStart::default(),
-                read_scratch: FrameScratch::new(),
             };
-            move || ctx.run()
+            move || ctx.run(frames)
         })?;
 
     Ok(Connection {
@@ -849,7 +855,6 @@ fn write_loop(
 }
 
 struct ReadLoop {
-    reader: Reader,
     codec: FrameCodec,
     out: Sender<Outgoing>,
     events: Sender<ServerEvent>,
@@ -858,7 +863,6 @@ struct ReadLoop {
     bosses: FxHashSet<i32>,
     recorder: Option<Recorder>,
     world_start: WorldStart,
-    read_scratch: FrameScratch,
 }
 
 #[derive(Default)]
@@ -887,8 +891,8 @@ impl WorldStart {
 }
 
 impl ReadLoop {
-    fn run(&mut self) {
-        let reason = match self.pump() {
+    fn run(&mut self, mut frames: FrameReader<TcpStream>) {
+        let reason = match self.pump(&mut frames) {
             Ok(reason) => reason,
             Err(e) => Some(error_reason(&e)),
         };
@@ -900,11 +904,9 @@ impl ReadLoop {
         let _ = self.out.send(Outgoing::Shutdown);
     }
 
-    fn pump(&mut self) -> Result<Option<String>> {
+    fn pump(&mut self, frames: &mut FrameReader<TcpStream>) -> Result<Option<String>> {
         loop {
-            self.codec
-                .read_frame_into(&mut self.reader, &mut self.read_scratch)?;
-            let payload = self.read_scratch.payload();
+            let payload = frames.next_frame(&self.codec)?;
             if let Some(next) = self.shared.take_recorder() {
                 if let Some(recorder) = &next {
                     self.world_start.replay_into(recorder);
@@ -915,9 +917,19 @@ impl ReadLoop {
             if let Some(recorder) = &self.recorder {
                 recorder.record(payload);
             }
-            let packet = ClientboundPacket::decode(payload)?;
-            if let Some(reason) = self.handle(packet)? {
-                return Ok(Some(reason));
+            // The large and the most frequent packets are read where they lie in the buffer.
+            match packet_id(payload)? {
+                ChunkData::ID => self.load_chunk(ChunkDataView::decode(payload)?)?,
+                MapChunkBulk::ID => self.load_chunks(&MapChunkBulkView::decode(payload)?)?,
+                EntityMetadata::ID => {
+                    let (id, metadata) = EntityMetadata::split(payload)?;
+                    self.entity_metadata(id, metadata)?;
+                }
+                _ => {
+                    if let Some(reason) = self.handle(ClientboundPacket::decode(payload)?)? {
+                        return Ok(Some(reason));
+                    }
+                }
             }
         }
     }
@@ -1029,27 +1041,8 @@ impl ReadLoop {
                 property: p.property,
                 value: p.value,
             })?,
-            ClientboundPacket::ChunkData(p) => {
-                let pos = p.pos();
-                if p.is_unload() {
-                    self.emit(ServerEvent::ChunkUnloaded(pos))?;
-                } else {
-                    match p.column_or_empty(has_sky_light(self.dimension))? {
-                        Some(column) if p.ground_up => {
-                            self.emit(ServerEvent::ChunkLoaded(pos, Box::new(column)))?;
-                        }
-                        Some(column) => {
-                            self.emit(ServerEvent::ChunkUpdated(pos, Box::new(column)))?;
-                        }
-                        None => {}
-                    }
-                }
-            }
-            ClientboundPacket::MapChunkBulk(p) => {
-                for (pos, column) in p.columns()? {
-                    self.emit(ServerEvent::ChunkLoaded(pos, Box::new(column)))?;
-                }
-            }
+            ClientboundPacket::ChunkData(p) => self.load_chunk(p.view())?,
+            ClientboundPacket::MapChunkBulk(p) => self.load_chunks(&p.view())?,
             ClientboundPacket::MultiBlockChange(p) => {
                 let base_x = p.chunk_x.wrapping_mul(16);
                 let base_z = p.chunk_z.wrapping_mul(16);
@@ -1307,54 +1300,7 @@ impl ReadLoop {
                 status: p.status,
             })?,
             ClientboundPacket::EntityMetadata(p) => {
-                if self.bosses.contains(&p.entity_id)
-                    && let Ok(boss) = boss_metadata(&p.metadata)
-                    && (boss.name.is_some() || boss.health.is_some())
-                {
-                    self.emit(ServerEvent::BossData {
-                        id: p.entity_id,
-                        name: boss.name,
-                        health: boss.health,
-                    })?;
-                }
-                if let Ok(Some(flags)) = metadata_flags(&p.metadata) {
-                    self.emit(ServerEvent::EntityFlags {
-                        id: p.entity_id,
-                        flags,
-                    })?;
-                }
-                if let Ok(Some(parts)) = metadata_byte(&p.metadata, METADATA_SKIN_PARTS) {
-                    self.emit(ServerEvent::EntitySkinParts {
-                        id: p.entity_id,
-                        parts,
-                    })?;
-                }
-                if let Ok(Some(air)) = metadata_short(&p.metadata, METADATA_AIR) {
-                    self.emit(ServerEvent::EntityAir {
-                        id: p.entity_id,
-                        air,
-                    })?;
-                }
-                if let Ok(Some(absorption)) = metadata_float(&p.metadata, METADATA_ABSORPTION) {
-                    self.emit(ServerEvent::EntityAbsorption {
-                        id: p.entity_id,
-                        absorption,
-                    })?;
-                }
-                if let Ok(Some(score)) = metadata_int(&p.metadata, METADATA_SCORE) {
-                    self.emit(ServerEvent::EntityScore {
-                        id: p.entity_id,
-                        score,
-                    })?;
-                }
-                if let Ok(entries) = metadata_entries(&p.metadata)
-                    && !entries.is_empty()
-                {
-                    self.emit(ServerEvent::EntityMeta {
-                        id: p.entity_id,
-                        entries,
-                    })?;
-                }
+                self.entity_metadata(p.entity_id, &p.metadata)?;
             }
             ClientboundPacket::SoundEffect(p) => {
                 let position = p.position();
@@ -1379,7 +1325,7 @@ impl ReadLoop {
             })?,
             ClientboundPacket::UpdateSign(p) => self.emit(ServerEvent::SignText {
                 position: [p.position.x, p.position.y, p.position.z],
-                lines: p.lines,
+                lines: Box::new(p.lines),
             })?,
             ClientboundPacket::BlockAction(p) => self.emit(ServerEvent::BlockAction {
                 position: [p.position.x, p.position.y, p.position.z],
@@ -1404,7 +1350,7 @@ impl ReadLoop {
             }
             ClientboundPacket::Teams(p) => self.emit(ServerEvent::Team {
                 name: p.name,
-                action: p.action,
+                action: Box::new(p.action),
             })?,
             ClientboundPacket::PlayerListHeaderFooter(p) => {
                 self.emit(ServerEvent::TabHeaderFooter {
@@ -1421,6 +1367,62 @@ impl ReadLoop {
             }
         }
         Ok(None)
+    }
+
+    fn load_chunk(&self, chunk: ChunkDataView<'_>) -> Result<()> {
+        let pos = chunk.pos();
+        if chunk.is_unload() {
+            return self.emit(ServerEvent::ChunkUnloaded(pos));
+        }
+        match chunk.column_or_empty(has_sky_light(self.dimension))? {
+            Some(column) if chunk.ground_up => {
+                self.emit(ServerEvent::ChunkLoaded(pos, Box::new(column)))
+            }
+            Some(column) => self.emit(ServerEvent::ChunkUpdated(pos, Box::new(column))),
+            None => Ok(()),
+        }
+    }
+
+    fn load_chunks(&self, bulk: &MapChunkBulkView<'_>) -> Result<()> {
+        let columns = bulk
+            .columns()?
+            .map(|column| column.map(|(pos, column)| (pos, Box::new(column))))
+            .collect::<Result<_>>()?;
+        self.emit(ServerEvent::ChunksLoaded(columns))
+    }
+
+    fn entity_metadata(&self, id: i32, metadata: &[u8]) -> Result<()> {
+        if self.bosses.contains(&id)
+            && let Ok(boss) = boss_metadata(metadata)
+            && (boss.name.is_some() || boss.health.is_some())
+        {
+            self.emit(ServerEvent::BossData {
+                id,
+                name: boss.name,
+                health: boss.health,
+            })?;
+        }
+        if let Ok(Some(flags)) = metadata_flags(metadata) {
+            self.emit(ServerEvent::EntityFlags { id, flags })?;
+        }
+        if let Ok(Some(parts)) = metadata_byte(metadata, METADATA_SKIN_PARTS) {
+            self.emit(ServerEvent::EntitySkinParts { id, parts })?;
+        }
+        if let Ok(Some(air)) = metadata_short(metadata, METADATA_AIR) {
+            self.emit(ServerEvent::EntityAir { id, air })?;
+        }
+        if let Ok(Some(absorption)) = metadata_float(metadata, METADATA_ABSORPTION) {
+            self.emit(ServerEvent::EntityAbsorption { id, absorption })?;
+        }
+        if let Ok(Some(score)) = metadata_int(metadata, METADATA_SCORE) {
+            self.emit(ServerEvent::EntityScore { id, score })?;
+        }
+        if let Ok(entries) = metadata_entries(metadata)
+            && !entries.is_empty()
+        {
+            self.emit(ServerEvent::EntityMeta { id, entries })?;
+        }
+        Ok(())
     }
 }
 
@@ -1491,6 +1493,11 @@ mod tests {
             }
         );
         assert_eq!(spawned_mob_kind(53), EntityKind::Mob { kind: 53 });
+    }
+
+    #[test]
+    fn events_stay_small_in_the_channel() {
+        assert!(size_of::<ServerEvent>() <= 96);
     }
 
     #[test]
@@ -2088,14 +2095,15 @@ mod tests {
         }
         assert!(column.sections[1].is_none());
 
-        for (expected_pos, expected) in [
+        let ServerEvent::ChunksLoaded(columns) = expect_event(&conn) else {
+            panic!("expected both columns of the bulk packet at once");
+        };
+        assert_eq!(columns.len(), 2);
+        for ((pos, column), (expected_pos, expected)) in columns.iter().zip([
             (ColumnPos { x: -1, z: 0 }, &bulk_a),
             (ColumnPos { x: -1, z: 1 }, &bulk_b),
-        ] {
-            let ServerEvent::ChunkLoaded(pos, column) = expect_event(&conn) else {
-                panic!("expected bulk ChunkLoaded");
-            };
-            assert_eq!(pos, expected_pos);
+        ]) {
+            assert_eq!(*pos, expected_pos);
             assert_eq!(
                 column.sections[15].as_ref().unwrap().get(3, 4, 5),
                 expected.sections[15].as_ref().unwrap().get(3, 4, 5)
@@ -2650,13 +2658,10 @@ mod tests {
             expect_event(&conn),
             ServerEvent::DisplayObjective { slot: 1, .. }
         ));
-        assert!(matches!(
-            expect_event(&conn),
-            ServerEvent::Team {
-                action: TeamAction::Remove,
-                ..
-            }
-        ));
+        let ServerEvent::Team { action, .. } = expect_event(&conn) else {
+            panic!("expected Team");
+        };
+        assert_eq!(*action, TeamAction::Remove);
         assert!(matches!(
             expect_event(&conn),
             ServerEvent::TabHeaderFooter { .. }

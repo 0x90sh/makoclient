@@ -1,6 +1,6 @@
 use rustc_hash::FxHashMap;
 
-use crate::{BlockState, ColumnPos, SECTION_SIZE, Section, SkullOwner};
+use crate::{BlockState, ColumnPos, SECTION_SIZE, Section, SectionPos, SkullOwner};
 
 pub const CHEST: u16 = 54;
 pub const TRAPPED_CHEST: u16 = 146;
@@ -205,6 +205,28 @@ impl Tiles {
         })
     }
 
+    /// The flower pots of one section. Looks only at the tiles of that column, where
+    /// `flower_pots` walks every tile of the world.
+    pub fn flower_pots_in(&self, section: SectionPos) -> impl Iterator<Item = ([i32; 3], u8)> + '_ {
+        self.by_column
+            .get(&ColumnPos {
+                x: section.x,
+                z: section.z,
+            })
+            .into_iter()
+            .flatten()
+            .filter(move |at| at[1] >> 4 == section.y)
+            .filter_map(move |at| {
+                let tile = self.tiles.get(at)?;
+                match tile.data {
+                    TileData::FlowerPot { contents } if tile.kind == TileKind::FlowerPot => {
+                        Some((*at, contents))
+                    }
+                    _ => None,
+                }
+            })
+    }
+
     pub fn lid(&self, at: [i32; 3]) -> Option<&Lid> {
         self.lids.get(&at)
     }
@@ -329,7 +351,7 @@ impl Tiles {
         section_z: i32,
         section: &Section,
     ) {
-        if section.is_empty() {
+        if section.is_empty() || !section.may_contain(|state| kind_of(state.id()).is_some()) {
             return;
         }
         let base = [
@@ -337,7 +359,7 @@ impl Tiles {
             section_y * SECTION_SIZE as i32,
             section_z * SECTION_SIZE as i32,
         ];
-        for (index, state) in section.blocks().iter().enumerate() {
+        for (index, state) in section.states().enumerate() {
             if kind_of(state.id()).is_none() {
                 continue;
             }
@@ -346,7 +368,7 @@ impl Tiles {
                 base[1] + (index >> 8) as i32,
                 base[2] + ((index >> 4) & 15) as i32,
             ];
-            self.set_block(at, *state);
+            self.set_block(at, state);
         }
     }
 
@@ -593,6 +615,33 @@ mod tests {
         assert_eq!(tiles.len(), 1);
         tiles.remove_column(ColumnPos { x: -1, z: 2 });
         assert!(tiles.is_empty());
+    }
+
+    #[test]
+    fn flower_pots_of_a_section_are_the_ones_inside_it() {
+        let mut tiles = Tiles::default();
+        let pots = [
+            [17, 64, -3],
+            [18, 79, -16],
+            [17, 80, -3],
+            [16, 63, -3],
+            [15, 64, -3],
+        ];
+        for (contents, at) in pots.into_iter().enumerate() {
+            tiles.set_block(at, BlockState::new(FLOWER_POT, 0));
+            tiles.set_data(
+                at,
+                TileData::FlowerPot {
+                    contents: contents as u8,
+                },
+            );
+        }
+        tiles.set_block([19, 65, -3], BlockState::new(CHEST, 2));
+        let section = SectionPos { x: 1, y: 4, z: -1 };
+        let mut found: Vec<_> = tiles.flower_pots_in(section).collect();
+        found.sort_unstable();
+        assert_eq!(found, [(pots[0], 0), (pots[1], 1)]);
+        assert_eq!(tiles.flower_pots().count(), pots.len());
     }
 
     #[test]

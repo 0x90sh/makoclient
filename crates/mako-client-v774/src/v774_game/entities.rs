@@ -2,27 +2,33 @@
 //! for the shared entity pass, with vanilla-style motion smoothing, texture
 //! cell management and skin loading the way the 1.8.9 path loads skins.
 
-mod armour;
-mod dropped;
+pub(super) mod armour;
+mod custom_armour;
+pub(super) mod dropped;
 mod end_crystal;
 pub(crate) mod falling;
 mod fishing;
-mod hanging;
+pub(super) mod hanging;
+pub mod head_icons;
+mod holders;
+pub(super) mod item_cells;
+pub(crate) mod kinds;
 mod leash;
 mod outline;
-mod passive;
+pub(super) mod passive;
 pub(crate) mod projectiles;
 mod shadow_size;
-mod shot_objects;
-mod trims;
+pub(super) mod shot_objects;
+pub(super) mod trims;
 mod using;
 pub(super) mod vehicles;
 pub mod visibility;
-mod worn_head;
+pub(crate) mod worn_head;
 
-use crate::v774_displays::Placement;
+use crate::v774_displays::{Billboards, Placement, Reach, wide_view};
 use crate::v774_draw_range::DrawRange;
 use crate::v774_hand::{coloured, hand_model, is_spear};
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
@@ -44,12 +50,13 @@ use mako_render::v774::use_arms::{ArmUse, settled};
 use mako_render::v774::{
     ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, GlowKind,
     GuardianPose, MAX_PARTS, MOB_MODELS, MobModel, MobPose, PROJECTILE_TEX_SIZE, PartAnim,
-    PiglinArms, SHEET_SLOTS, SOLID_ALPHA, VILLAGER_TEX_SIZE, fire_immune, flame_quads, glide,
-    mob_model, villager_layer_quads,
+    PiglinArms, SHEET_SLOTS, SOLID_ALPHA, VILLAGER_TEX_SIZE, flame_quads, glide, is_dragon,
+    is_vehicle, mob_model, villager_layer_quads,
 };
 use mako_render::{Camera, Frustum};
 use mako_world::SkinModel;
 use mako_world_v774::display;
+use mako_world_v774::hanging::{Hanging as Placed, painting};
 use mako_world_v774::sizes::entity_size;
 use mako_world_v774::{EntityStore, MotionEvent, MotionRules, Motions, World, motion_rules};
 use rustc_hash::FxHashMap;
@@ -57,8 +64,10 @@ use rustc_hash::FxHashMap;
 use crate::skins::cache_dir;
 
 pub use armour::armour_textures;
-use dropped::{DroppedItems, ITEM_ENTITY, ItemLook, MAIN_HAND, OFF_HAND, stack_of};
-use hanging::{Hanging, Kind};
+pub use dropped::Bake;
+use dropped::{DroppedItems, ItemLook, MAIN_HAND, OFF_HAND, Onlooker, stack_of};
+use hanging::Hanging;
+use kinds::{ById, Kind, Role};
 
 pub use end_crystal::{beam_slot, beam_texture, crystal_texture};
 pub use fishing::{Angler, CAST_ROD, rod_on_left};
@@ -68,10 +77,13 @@ use projectiles::{PROJECTILE_TEXTURES, Projectiles, thrown_item};
 pub use shot_objects::{boosted_by, shot_object_cells};
 use visibility::{Body, Viewer};
 
+use super::sheet::{Area, COLUMNS};
+
 pub const SKIN_RING_SLOTS: usize = 32;
-const EXTRA_SKIN_CELLS_LOW: usize = 12;
-const EXTRA_SKIN_CELLS_HIGH: usize = 14;
-const SKIN_CELLS: usize = SKIN_RING_SLOTS + EXTRA_SKIN_CELLS_LOW + EXTRA_SKIN_CELLS_HIGH;
+/// Cells in each of the dragon's two rows that it leaves to skins.
+const SKINS_BESIDE_THE_DRAGON: usize = COLUMNS as usize - 2;
+const SKIN_CELLS: usize = SKIN_RING_SLOTS + 2 * SKINS_BESIDE_THE_DRAGON;
+pub const PROJECTILE_CELLS: usize = PROJECTILE_TEXTURES.len();
 /// A cell looked up in this many of the last drawn frames is still on screen.
 const SKIN_KEEP_FRAMES: u64 = 3;
 const MAX_KNOWN_FACES: usize = 1024;
@@ -94,6 +106,8 @@ const PROJECTILE_CULL: f32 = 2.0;
 /// Half the size of the box that culls a painting, frame or orb: a 4 x 4
 /// painting reaches 2 blocks from its centre.
 const HANGING_CULL: f32 = 2.5;
+/// The ground shadow of a primed TNT and of a falling block.
+const FALLING_SHADOW: f32 = 0.5;
 const END_CRYSTAL: &str = "minecraft:end_crystal";
 const DRAGON: &str = "minecraft:ender_dragon";
 /// Margin of the box that culls a crystal, its plate and the top of its beam.
@@ -101,11 +115,90 @@ const CRYSTAL_CULL: f32 = 3.0;
 
 pub const ALEX_TEXTURE: &str = "assets/minecraft/textures/entity/player/slim/alex.png";
 
-fn overlay_count() -> u16 {
-    MOB_MODELS
-        .iter()
-        .filter(|m| m.overlay_texture.is_some())
-        .count() as u16
+/// The model table behind one address: naming the `MOB_MODELS` constant copies it to the stack.
+const MODELS: &[MobModel] = &MOB_MODELS;
+const MODEL_COUNT: usize = MODELS.len();
+
+/// The texture cells after the models' own, numbered once at compile time: every entity asks for
+/// several of them each frame.
+struct LayerSlots {
+    overlay: [Option<u16>; MODEL_COUNT],
+    eyes: [Option<u16>; MODEL_COUNT],
+    /// The cell of the first glowing layer.
+    glow: [u16; MODEL_COUNT],
+}
+
+static LAYER_SLOTS: LayerSlots = number_layers();
+
+const fn number_layers() -> LayerSlots {
+    let mut slots = LayerSlots {
+        overlay: [None; MODEL_COUNT],
+        eyes: [None; MODEL_COUNT],
+        glow: [0; MODEL_COUNT],
+    };
+    let mut overlay = model_count();
+    let mut eyes = overlay + overlay_count();
+    let mut glow = eyes + eyes_count();
+    let mut index = 0;
+    while index < MODEL_COUNT {
+        let model = &MODELS[index];
+        if model.overlay_texture.is_some() {
+            slots.overlay[index] = Some(overlay);
+            overlay += 1;
+        }
+        if model.eyes_texture.is_some() {
+            slots.eyes[index] = Some(eyes);
+            eyes += 1;
+        }
+        slots.glow[index] = glow;
+        glow += model.glow.len() as u16;
+        index += 1;
+    }
+    slots
+}
+
+const fn same_text(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut index = 0;
+    while index < a.len() {
+        if a[index] != b[index] {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
+/// The index of the model called `name`, 0 when there is none.
+const fn model_named(name: &str) -> usize {
+    let mut index = 0;
+    while index < MODEL_COUNT {
+        if same_text(MODELS[index].name, name) {
+            return index;
+        }
+        index += 1;
+    }
+    0
+}
+
+const PLAYER_MODEL: usize = model_named("minecraft:player");
+const SLIM_MODEL: usize = model_named("minecraft:player_slim");
+/// The cell and size of the elytra's own texture.
+const ELYTRA_CELL: (u16, [u32; 2]) = (model_named("minecraft:elytra") as u16, CAPE_TEX_SIZE);
+
+const fn overlay_count() -> u16 {
+    let mut count = 0;
+    let mut index = 0;
+    while index < MODEL_COUNT {
+        if MODELS[index].overlay_texture.is_some() {
+            count += 1;
+        }
+        index += 1;
+    }
+    count
 }
 
 /// The biome type, profession and level of a villager or zombie villager, plains and no
@@ -190,12 +283,18 @@ fn glow_alpha(kind: GlowKind, age: f32) -> f32 {
     }
 }
 
-fn glow_count() -> u16 {
-    MOB_MODELS.iter().map(|m| m.glow.len() as u16).sum()
+const fn glow_count() -> u16 {
+    let mut count = 0;
+    let mut index = 0;
+    while index < MODEL_COUNT {
+        count += MODELS[index].glow.len() as u16;
+        index += 1;
+    }
+    count
 }
 
-fn model_count() -> u16 {
-    MOB_MODELS.len() as u16
+const fn model_count() -> u16 {
+    MODEL_COUNT as u16
 }
 
 pub fn mob_base_slot(index: usize) -> u16 {
@@ -203,53 +302,36 @@ pub fn mob_base_slot(index: usize) -> u16 {
 }
 
 pub fn mob_overlay_slot(index: usize) -> Option<u16> {
-    let mut next = model_count();
-    for (i, model) in MOB_MODELS.iter().enumerate() {
-        if model.overlay_texture.is_some() {
-            if i == index {
-                return Some(next);
-            }
-            next += 1;
-        }
-    }
-    None
+    *LAYER_SLOTS.overlay.get(index)?
 }
 
-fn eyes_count() -> u16 {
-    MOB_MODELS
-        .iter()
-        .filter(|m| m.eyes_texture.is_some())
-        .count() as u16
+const fn eyes_count() -> u16 {
+    let mut count = 0;
+    let mut index = 0;
+    while index < MODEL_COUNT {
+        if MODELS[index].eyes_texture.is_some() {
+            count += 1;
+        }
+        index += 1;
+    }
+    count
 }
 
 /// The texture cell of the glowing eyes of model `index`, after the overlay cells.
 pub fn mob_eyes_slot(index: usize) -> Option<u16> {
-    let mut next = model_count() + overlay_count();
-    for (i, model) in MOB_MODELS.iter().enumerate() {
-        if model.eyes_texture.is_some() {
-            if i == index {
-                return Some(next);
-            }
-            next += 1;
-        }
-    }
-    None
+    *LAYER_SLOTS.eyes.get(index)?
 }
 
 /// The texture cell of glowing layer `layer` of model `index`, after the eyes cells.
 pub fn mob_glow_slot(index: usize, layer: usize) -> Option<u16> {
-    let mut next = model_count() + overlay_count() + eyes_count();
-    for (i, model) in MOB_MODELS.iter().enumerate() {
-        if i == index {
-            return (layer < model.glow.len()).then(|| next + layer as u16);
-        }
-        next += model.glow.len() as u16;
-    }
-    None
+    let layers = MODELS.get(index)?.glow.len();
+    (layer < layers).then(|| LAYER_SLOTS.glow[index] + layer as u16)
 }
 
-pub fn alex_slot() -> u16 {
-    model_count() + overlay_count() + eyes_count() + glow_count()
+const ALEX_SLOT: u16 = model_count() + overlay_count() + eyes_count() + glow_count();
+
+pub const fn alex_slot() -> u16 {
+    ALEX_SLOT
 }
 
 const VILLAGER_TYPES: [&str; 7] = [
@@ -354,7 +436,7 @@ pub fn villager_level_slot(profession: i32, level: i32) -> Option<u16> {
 
 /// The first texture cell of the zombie villager's biome types, professions and level badges
 /// (the same order as the villager's), after the villager's.
-fn zombie_villager_start() -> u16 {
+const fn zombie_villager_start() -> u16 {
     alex_slot()
         + 1
         + VILLAGER_TYPES.len() as u16
@@ -397,7 +479,7 @@ pub fn zombie_villager_level_slot(profession: i32, level: i32) -> Option<u16> {
 /// layers.
 pub const EXTRA_DEFAULT_SKINS: usize = 16;
 
-fn extra_default_start() -> u16 {
+const fn extra_default_start() -> u16 {
     zombie_villager_start()
         + (ZOMBIE_VILLAGER_TYPES.len()
             + ZOMBIE_VILLAGER_PROFESSIONS.len()
@@ -414,13 +496,18 @@ pub fn default_skin_slot(index: usize) -> u16 {
     }
 }
 
-pub fn skin_ring_start() -> u16 {
+/// How many cells hold textures that never change.
+pub const fn fixed_cells() -> u16 {
     extra_default_start() + EXTRA_DEFAULT_SKINS as u16
+}
+
+pub fn skin_ring_start() -> u16 {
+    Area::Skins.start()
 }
 
 pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
     let mut plan = Vec::new();
-    for (i, model) in MOB_MODELS.iter().enumerate() {
+    for (i, model) in MODELS.iter().enumerate() {
         plan.push((mob_base_slot(i), model.texture, model.tex_size));
         if let (Some(slot), Some(path)) = (mob_overlay_slot(i), model.overlay_texture) {
             // The breeze's wind is a 128 x 128 texture on a 32 x 32 model: its quads address it
@@ -469,23 +556,13 @@ pub fn texture_plan() -> Vec<(u16, &'static str, [u32; 2])> {
     plan
 }
 
-/// The first texture cell of the arrow and trident textures, right after
-/// the armour.
+/// The first texture cell of the arrow and trident textures.
 pub fn projectile_start() -> u16 {
-    armour::armour_start() + armour::ARMOUR_CELLS
-}
-
-/// The first texture cell after the passive mobs' region.
-pub fn passive_end() -> u16 {
-    passive::region_end()
-}
-
-/// The first texture cell after the projectiles, glint, shadow and fire frames.
-pub fn projectile_end() -> u16 {
-    fire_slot(1) + 1
+    Area::Projectiles.start()
 }
 
 /// The first texture cell after the paintings, frames and orb.
+#[cfg(test)]
 pub fn hanging_end() -> u16 {
     hanging::hanging_start() + hanging::CELLS
 }
@@ -502,12 +579,12 @@ pub fn projectile_textures() -> impl Iterator<Item = (u16, &'static str)> {
 
 /// The texture cell of the held item's private atlas.
 pub fn held_item_slot() -> u16 {
-    skin_ring_start() + SKIN_RING_SLOTS as u16
+    Area::MainHand.start()
 }
 
-/// The texture cell of the off hand's held item atlas, after the banners.
+/// The texture cell of the off hand's held item atlas.
 pub fn offhand_item_slot() -> u16 {
-    super::banners::banner_start() + super::banners::RING_SLOTS as u16
+    Area::OffHand.start()
 }
 
 /// The two animated fire strips, whose current frames the entity sheet and the screen
@@ -572,28 +649,24 @@ impl FireAnimation {
     }
 }
 
-/// The texture cell of one of the two fire frames (`0` or `1`), after the shadow. (They used to
-/// sit right after the item ring, on top of the first two armour cells, and a burning entity
-/// overwrote the leather and chainmail armour textures.)
+/// The texture cell of one of the two fire frames (`0` or `1`).
 pub fn fire_slot(index: usize) -> u16 {
-    shadow_slot() + 1 + index as u16
+    Area::Fire.start() + index as u16
 }
 
-/// The texture cell of the enchantment glint (64 x 64), after the projectile textures.
+/// The texture cell of the enchantment glint (64 x 64).
 pub fn glint_slot() -> u16 {
-    projectile_start() + PROJECTILE_TEXTURES.len() as u16
+    Area::Glint.start()
 }
 
-/// The texture cell of the round ground shadow, after the glint.
+/// The texture cell of the round ground shadow.
 pub fn shadow_slot() -> u16 {
-    glint_slot() + 1
+    Area::Shadow.start()
 }
 
-/// The top left cell of the dragon head's 256 by 256 texture: a block of 2 by 2 cells in the last
-/// two rows of the sheet (cells 366, 367, 382 and 383), clear of everything else (test
-/// `the_dragon_cells_are_free`).
+/// The top left cell of the dragon's 256 by 256 texture, a block of 2 by 2 cells.
 pub fn dragon_slot() -> u16 {
-    SHEET_SLOTS - 2 * 16 + 14
+    Area::DragonAndSkins.start() + SKINS_BESIDE_THE_DRAGON as u16
 }
 
 /// The ground shadow cell, the size of the jar's `textures/misc/shadow.png`.
@@ -615,6 +688,9 @@ pub fn shadow_texture() -> Vec<u8> {
 /// The longest radius a display's shadow is drawn with (Minecraft Wiki, "Display").
 const MAX_SHADOW_RADIUS: f32 = 32.0;
 const MAX_SHADOW_DEPTH: i32 = 16;
+/// The most blocks looked at for one shadow. Only a display's can come near it: one over 15 blocks wide
+/// to each side reaches less far down.
+const MAX_SHADOW_BLOCKS: usize = 16_384;
 
 /// What casts a round shadow: a disk of `radius` blocks around the feet at `feet`, `strength`
 /// 1 for every entity but a display.
@@ -642,44 +718,86 @@ fn shadow_alpha(weight: f32, height: f32) -> f32 {
     ((weight - height / 2.0) * 0.5).clamp(0.0, 1.0)
 }
 
-/// Whether the block is a whole cube, the only kind a shadow lies on.
+/// The blocks shadows fall on and the light there.
+struct Ground<'a> {
+    blocks: Option<&'a mako_physics_v774::WorldCollider<'a>>,
+    /// The levels of light the sky has lost to the night and the weather.
+    lost: u8,
+}
+
+impl Ground<'_> {
+    /// How much of a shadow the light over the block at `pos` leaves.
+    fn light(&self, world: &World, pos: [i32; 3]) -> f32 {
+        let [sky, block] = light_in(world, pos);
+        shadow_light(sky.saturating_sub(self.lost).max(block))
+    }
+}
+
+/// The light of the sky and of blocks in a cell.
+fn light_in(world: &World, [x, y, z]: [i32; 3]) -> [u8; 2] {
+    [
+        world.sky_light(x, y, z).unwrap_or(15),
+        world.block_light(x, y, z).unwrap_or(0),
+    ]
+}
+
+/// The part of a shadow that light of `level` leaves: the brightness curve of the Minecraft Wiki
+/// ("Light"), and nothing below level 4. Measured under 14 lamps' distances and at five times of the
+/// day, 0.03 off (`1.21.11-shots-shadow-light`, oracle run 52183757237).
+fn shadow_light(level: u8) -> f32 {
+    if level < 4 {
+        return 0.0;
+    }
+    let share = f32::from(level.min(15)) / 15.0;
+    share / (4.0 - 3.0 * share)
+}
+
+/// Whether the block is a whole cube that one can see, the only kind a shadow lies on: it falls through
+/// a barrier (`1.21.11-shots-shadow/shadow_blocks`, oracle run 52188320839).
 fn full_block(
     blocks: &mako_physics_v774::WorldCollider<'_>,
     [x, y, z]: [i32; 3],
     boxes: &mut Vec<mako_physics_v774::Aabb>,
 ) -> bool {
     use mako_physics_v774::CollisionWorld;
+    let state = blocks.world.block(x, y, z);
+    if state.and_then(|state| blocks.registry.short_name(state)) == Some("barrier") {
+        return false;
+    }
     boxes.clear();
     blocks.block_boxes(x, y, z, boxes);
     matches!(boxes[..], [b]
         if b.max_x - b.min_x > 0.999 && b.max_y - b.min_y > 0.999 && b.max_z - b.min_z > 0.999)
 }
 
-/// Draws `shadow` block by block: in every column under its disk, the part of the disk over the
-/// top of the first full block at or under the feet. With no blocks to look at, the ground is
-/// flat at the feet.
+/// Draws `shadow` block by block: in every column under its disk, the part of the disk over the top of
+/// every full block at or under the feet, so that one behind glass shows too, each in the light over that
+/// block. With no blocks to look at, the ground is flat at the feet. Returns how many blocks it looked at.
 fn push_shadow(
     shadow: Shadow,
     camera: &Camera,
-    blocks: Option<&mako_physics_v774::WorldCollider<'_>>,
+    ground: &Ground<'_>,
     boxes: &mut Vec<mako_physics_v774::Aabb>,
     mesh: &mut EntityMeshV774,
-) {
+) -> usize {
     let Shadow {
         feet,
         radius,
         strength,
     } = shadow;
+    if radius <= 0.0 {
+        return 0;
+    }
     let weight = shadow_weight(strength, (feet - camera.eye()).length_squared() as f32);
-    if radius <= 0.0 || weight <= 0.0 {
-        return;
+    if weight <= 0.0 {
+        return 0;
     }
     let radius = f64::from(radius.min(MAX_SHADOW_RADIUS));
     let origin = camera.render_origin().as_dvec3();
     let [x0, z0] = [feet.x - radius, feet.z - radius];
     let [x1, z1] = [feet.x + radius, feet.z + radius];
-    let mut part = |[xa, xb]: [f64; 2], [za, zb]: [f64; 2], surface: f64| {
-        let alpha = shadow_alpha(weight, (feet.y - surface).max(0.0) as f32);
+    let mut part = |[xa, xb]: [f64; 2], [za, zb]: [f64; 2], surface: f64, light: f32| {
+        let alpha = shadow_alpha(weight, (feet.y - surface).max(0.0) as f32) * light;
         if alpha <= 0.0 {
             return;
         }
@@ -709,26 +827,38 @@ fn push_shadow(
         };
         mesh.push_shadow(&[quad], shadow_slot(), [SHADOW_CELL; 2], alpha);
     };
-    let Some(blocks) = blocks else {
-        part([x0, x1], [z0, z1], feet.y);
-        return;
+    let Some(blocks) = ground.blocks else {
+        part([x0, x1], [z0, z1], feet.y, 1.0);
+        return 0;
     };
-    let depth = ((2.0 * weight).ceil() as i32).min(MAX_SHADOW_DEPTH);
+    let across = |from: f64, to: f64| from.floor() as i32..to.ceil() as i32;
+    let columns = across(x0, x1).len() * across(z0, z1).len();
+    let depth = ((2.0 * weight).ceil() as i32)
+        .min(MAX_SHADOW_DEPTH)
+        .min((MAX_SHADOW_BLOCKS / columns.max(1)) as i32 - 1);
     let top = (feet.y + 1e-3).floor() as i32 - 1;
-    for bx in x0.floor() as i32..x1.ceil() as i32 {
-        for bz in z0.floor() as i32..z1.ceil() as i32 {
-            if let Some(under) = (top - depth..=top)
-                .rev()
-                .find(|&by| full_block(blocks, [bx, by, bz], boxes))
-            {
+    let mut looked_at = 0;
+    for bx in across(x0, x1) {
+        for bz in across(z0, z1) {
+            for under in (top - depth..=top).rev() {
+                looked_at += 1;
+                if !full_block(blocks, [bx, under, bz], boxes) {
+                    continue;
+                }
                 part(
                     [x0.max(f64::from(bx)), x1.min(f64::from(bx + 1))],
                     [z0.max(f64::from(bz)), z1.min(f64::from(bz + 1))],
                     f64::from(under + 1),
+                    ground.light(blocks.world, [bx, under + 1, bz]),
                 );
+                // No light gets into this block: the ground under it is hidden or too dark.
+                if light_in(blocks.world, [bx, under, bz]) == [0, 0] {
+                    break;
+                }
             }
         }
     }
+    looked_at
 }
 
 /// How far a shadow reaches from the feet, in blocks.
@@ -746,11 +876,8 @@ fn shadow_radius(name: &str, baby: bool, slime_size: i32) -> f32 {
     if baby { base * 0.5 } else { base }
 }
 
-pub fn steve_slot() -> u16 {
-    MOB_MODELS
-        .iter()
-        .position(|m| m.name == "minecraft:player")
-        .unwrap_or(0) as u16
+pub const fn steve_slot() -> u16 {
+    PLAYER_MODEL as u16
 }
 
 /// Which of the eighteen default skins a player without a downloaded one wears: the slim ones
@@ -767,16 +894,19 @@ pub fn default_skin_path(index: usize) -> String {
     default_skin_path_static(index).to_string()
 }
 
-/// The cape's extra swing back and to the side (radians) while its wearer is `lag` blocks ahead
-/// of the point it trails toward: 30 degrees a block forward and 8 a block downward (fitted on
-/// real frames, `1.21.11-shots-cape`).
-fn cape_swing(lag: [f32; 3], body_yaw: f32) -> [f32; 2] {
+/// The cape's turn back and to the side beyond its rest (radians) while its wearer is `lag` blocks
+/// ahead of the point it trails toward; `step` is the swing of the own walk in degrees. In the real
+/// client a block ahead is 100 degrees, a block up or down 10 (fitted: 99.6, to the side 99.9, and
+/// 9.99), and the cape takes half of the first two, exact to 0.03 degrees in 864 recorded capes
+/// (`1.21.11-model-cape`, oracle run 52167150875).
+fn cape_swing(lag: [f32; 3], body_yaw: f32, step: f32) -> [f32; 2] {
     let (sin, cos) = body_yaw.to_radians().sin_cos();
     let forward = -sin * lag[0] + cos * lag[2];
     let right = -cos * lag[0] - sin * lag[2];
-    let lift = (forward * 30.0).clamp(0.0, 90.0) + (-lag[1] * 8.0).clamp(-6.0, 32.0);
-    let side = (right * 16.0).clamp(-20.0, 20.0);
-    [lift.to_radians(), side.to_radians()]
+    let lean = (forward * 100.0).clamp(0.0, 150.0) / 2.0;
+    let lift = (-lag[1] * 10.0).clamp(-6.0, 32.0);
+    let side = (right * 100.0).clamp(-20.0, 20.0) / 2.0;
+    [(lean + lift + step).to_radians(), side.to_radians()]
 }
 
 /// Size of a cape or elytra texture.
@@ -791,13 +921,11 @@ fn model_shows_cape(model: &str, entity: &mako_world_v774::Entity) -> bool {
         )
 }
 
-const ELYTRA_TEXTURE: &str = "entity/equipment/wings/elytra";
-
 /// The entity-sheet cell of a texture named by a resource location (`entity/equipment/wings/
 /// elytra`, the namespace and the `.png` left off), with its size.
 fn sheet_texture(location: &str) -> Option<(u16, [u32; 2])> {
     let path = location.strip_prefix("minecraft:").unwrap_or(location);
-    MOB_MODELS.iter().enumerate().find_map(|(index, model)| {
+    MODELS.iter().enumerate().find_map(|(index, model)| {
         let name = model
             .texture
             .strip_prefix("assets/minecraft/textures/")?
@@ -1061,14 +1189,14 @@ impl Default for EntityTextures {
 
 impl EntityTextures {
     fn ring_slot(index: usize) -> u16 {
-        let high = SKIN_RING_SLOTS + EXTRA_SKIN_CELLS_LOW;
-        if index < SKIN_RING_SLOTS {
-            skin_ring_start() + index as u16
-        } else if index < high {
-            end_crystal::beam_slot() + 1 + (index - SKIN_RING_SLOTS) as u16
-        } else {
-            dragon_slot() + 2 + (index - high) as u16
-        }
+        let Some(extra) = index.checked_sub(SKIN_RING_SLOTS) else {
+            return skin_ring_start() + index as u16;
+        };
+        let (row, column) = (
+            extra / SKINS_BESIDE_THE_DRAGON,
+            extra % SKINS_BESIDE_THE_DRAGON,
+        );
+        Area::DragonAndSkins.start() + row as u16 * COLUMNS + column as u16
     }
 
     pub fn skin_slot(&mut self, url: &str) -> Option<u16> {
@@ -1251,6 +1379,12 @@ struct ParsedSkin {
     model: SkinModel,
 }
 
+/// The value of the `textures` property.
+fn textures_of(properties: &[ProfileProperty]) -> Option<&str> {
+    let property = properties.iter().find(|p| p.name == "textures")?;
+    Some(&property.value)
+}
+
 /// The decoded `textures` property of each player, so the base64 JSON is
 /// only parsed again when a Player Info update brings a different value.
 #[derive(Default)]
@@ -1260,11 +1394,14 @@ struct SkinProperties {
 
 impl SkinProperties {
     fn get(&mut self, uuid: u128, properties: &[ProfileProperty]) -> Option<&ParsedSkin> {
-        let value = &properties.iter().find(|p| p.name == "textures")?.value;
+        self.decoded(uuid, textures_of(properties)?)
+    }
+
+    fn decoded(&mut self, uuid: u128, value: &str) -> Option<&ParsedSkin> {
         let fresh = self
             .parsed
             .get(&uuid)
-            .is_some_and(|parsed| parsed.value == *value);
+            .is_some_and(|parsed| parsed.value == value);
         if !fresh {
             if self.parsed.len() >= MAX_PARSED_SKINS {
                 self.parsed.clear();
@@ -1273,7 +1410,7 @@ impl SkinProperties {
             self.parsed.insert(
                 uuid,
                 ParsedSkin {
-                    value: value.clone(),
+                    value: value.to_string(),
                     model: textures.as_ref().map_or(SkinModel::Classic, |t| t.model),
                     cape_url: textures.as_ref().and_then(|t| t.cape_url.clone()),
                     url: textures.and_then(|t| t.skin_url),
@@ -1370,13 +1507,9 @@ fn player_skin_of<'a>(
     world: &World,
     uuid: u128,
 ) -> Option<&'a ParsedSkin> {
-    let listed = world
-        .players
-        .get(uuid)
-        .map(|info| info.properties.as_slice())
-        .filter(|props| props.iter().any(|p| p.name == "textures"));
-    if let Some(props) = listed {
-        return skins.get(uuid, props);
+    let listed = world.players.get(uuid);
+    if let Some(value) = listed.and_then(|info| textures_of(&info.properties)) {
+        return skins.decoded(uuid, value);
     }
     if skins.parsed.contains_key(&uuid) {
         return skins.last(uuid);
@@ -1415,6 +1548,8 @@ pub struct OwnView<'a> {
     pub stuck: [i32; 2],
     /// The spin of a riptide launch.
     pub spinning: bool,
+    /// The swing of the cape in step with the walk, in degrees.
+    pub cape_step: f32,
     /// The stacks by Set Equipment slot: main hand, off hand, feet, legs, chest, head.
     pub equipment: [&'a Slot; 6],
 }
@@ -1460,9 +1595,32 @@ impl OwnPlayer {
     }
 }
 
+/// Where an entity is drawn this frame and where it looks.
+#[derive(Debug, Clone, Copy)]
+pub struct Stance {
+    pub feet: [f64; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+}
+
+impl From<mako_world_v774::EntityPose> for Stance {
+    fn from(pose: mako_world_v774::EntityPose) -> Self {
+        Self {
+            feet: pose.position,
+            yaw: pose.body_yaw + pose.head_yaw,
+            pitch: pose.pitch,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct EntitiesV774Client {
+    kinds: ById<Kind>,
+    extents: ById<Extent>,
     own: OwnPlayer,
+    custom_armour: custom_armour::CustomArmour,
+    /// The swing of the own cape in step with the walk, in degrees.
+    own_cape_step: f32,
     passive: passive::Passive,
     pub motions: Motions,
     /// The entity the camera sits in, which is not drawn.
@@ -1495,6 +1653,7 @@ pub struct EntitiesV774Client {
     shadows_off: bool,
     draw_range: DrawRange,
     lighting: LightingState,
+    sky_lost: u8,
     display_motion: crate::v774_displays::Interpolator,
     /// The boxes of the block a shadow is looking at, kept to not allocate each frame.
     shadow_boxes: Vec<mako_physics_v774::Aabb>,
@@ -1503,11 +1662,52 @@ pub struct EntitiesV774Client {
     frame_dt: f32,
 }
 
-struct LightingState(mako_render::Lighting);
+/// A brightness and the tint over it.
+type Light = (f32, [f32; 3]);
+
+/// The lighting of the frame, with the light of each pair of light levels once one was asked
+/// for: a frame has at most 256, and one curve costs more than finding the entity's cell.
+struct LightingState {
+    lighting: mako_render::Lighting,
+    /// By sky light times 16 plus block light.
+    levels: Box<[Cell<Option<Light>>; 256]>,
+}
 
 impl Default for LightingState {
     fn default() -> Self {
-        Self(mako_render::Lighting::FULL)
+        Self::new(mako_render::Lighting::FULL)
+    }
+}
+
+impl LightingState {
+    fn new(lighting: mako_render::Lighting) -> Self {
+        Self {
+            lighting,
+            levels: Box::new([const { Cell::new(None) }; 256]),
+        }
+    }
+
+    fn set(&mut self, lighting: mako_render::Lighting) {
+        if self.lighting == lighting {
+            return;
+        }
+        self.lighting = lighting;
+        for level in self.levels.iter_mut() {
+            *level.get_mut() = None;
+        }
+    }
+
+    fn levels(&self, sky: u8, block: u8) -> Light {
+        let known = (sky < 16 && block < 16)
+            .then(|| &self.levels[usize::from(sky) * 16 + usize::from(block)]);
+        if let Some(light) = known.and_then(Cell::get) {
+            return light;
+        }
+        let light = self.lighting.against_day(sky, block);
+        if let Some(known) = known {
+            known.set(Some(light));
+        }
+        light
     }
 }
 
@@ -1526,6 +1726,16 @@ pub fn left_handed(entity: &mako_world_v774::Entity) -> bool {
 const META_CHARGED: u8 = 17;
 const CHARGE_GROWS: f32 = 2.0;
 const CHARGE_RATE: f32 = 0.01;
+
+/// The charge of a wither with half of its health or less is half a pixel off its body.
+const WITHER_CHARGE_GROWS: f32 = 0.5;
+
+/// It moves down by a hundredth of its texture a tick, and to and fro by three textures. Read off 25
+/// pictures over 332 ticks and fitted with every number free: 192.007 texels times the cosine of 0.02 of
+/// the age, 0.4 texels off (`1.21.11-model-wither`, oracle run 52178923316).
+fn wither_charge_shift(age: f32) -> [f32; 2] {
+    [(age * 0.02).cos() * 3.0, age * CHARGE_RATE].map(|shift| shift.rem_euclid(1.0))
+}
 /// How many arrows and stings stick in a living entity.
 const META_ARROWS: u8 = 12;
 const META_STINGS: u8 = 13;
@@ -1538,9 +1748,18 @@ fn carried_block(name: &str, entity: &mako_world_v774::Entity) -> Option<i32> {
         _ => None,
     }
 }
+
+/// Whether a vex charges: red, with its sword up.
+fn charging(name: &str, entity: &mako_world_v774::Entity) -> bool {
+    name == "minecraft:vex"
+        && matches!(entity.metadata.get(&16), Some(EntityDataValue::Byte(flags)) if flags & 1 != 0)
+}
 /// Bit 1: an item is in use; bit 2: in the off hand.
 const LIVING_FLAGS: u8 = 8;
 const LIVING_FLAG_SPIN: u8 = 4;
+/// The block light a glow item frame has at least: the wood of one in a room at light 3 and in a
+/// moonlit night is lit like that (`1.21.11-shots-light-colour`, run 52157111351).
+const GLOW_FRAME_LIGHT: u8 = 5;
 /// How far an eye is from the middle of the head: two of its pixels.
 const EYE_ASIDE: f32 = 2.0 / 16.0;
 const BREEZE: &str = "minecraft:breeze";
@@ -1574,9 +1793,14 @@ pub struct EntityScene<'a> {
 }
 
 impl EntityScene<'_> {
+    /// How far entities are drawn.
+    fn reach(&self) -> f32 {
+        self.render_distance as f32 * 16.0 + DISTANCE_MARGIN
+    }
+
     /// What the camera sees, and how far entities are drawn.
     fn view(&self) -> (Frustum, f32) {
-        let max_distance = self.render_distance as f32 * 16.0 + DISTANCE_MARGIN;
+        let max_distance = self.reach();
         let view_proj =
             self.camera
                 .relative_view_proj_reaching(self.aspect, Mat4::IDENTITY, max_distance);
@@ -1602,6 +1826,42 @@ fn cull_box(name: &str) -> (Vec3, Vec3) {
         Vec3::new(-half, -CULL_BELOW.max(0.3 * height), -half),
         Vec3::new(half, CULL_ABOVE.max(1.25 * height), half),
     )
+}
+
+/// The mean edge of the hitbox of a grown one of a type.
+fn mean_edge(name: &str) -> f64 {
+    f64::from(entity_size(name).map_or(0.0, |size| size.width * 2.0 + size.height)) / 3.0
+}
+
+/// From how far away and in which box an entity type shows, worked out from its name once.
+#[derive(Debug, Clone, Copy)]
+struct Extent {
+    /// [`EntitiesV774Client::draw_reach`] of a grown one of the usual scale; `None` for a type
+    /// whose entity data say more about its size.
+    reach: Option<f64>,
+    /// See [`cull_box`].
+    low: Vec3,
+    high: Vec3,
+}
+
+impl Extent {
+    fn of(name: &str, range: DrawRange) -> Self {
+        let varies = mako_physics_v774::pose::is_posed_player(name)
+            || matches!(
+                name,
+                hanging::PAINTING
+                    | "minecraft:slime"
+                    | "minecraft:magma_cube"
+                    | "minecraft:pufferfish"
+                    | "minecraft:armor_stand"
+            );
+        let (low, high) = cull_box(name);
+        Self {
+            reach: (!varies).then(|| range.of(name, mean_edge(name))),
+            low,
+            high,
+        }
+    }
 }
 
 /// Whether a primed TNT or a falling block with its feet at `at` can be seen.
@@ -1651,7 +1911,7 @@ impl EntitiesV774Client {
         {
             return;
         }
-        let brightness = self.brightness(scene.world, absolute.as_vec3());
+        let brightness = self.lit_by(scene.world, absolute.as_vec3(), 1.0, mesh);
         let age = mako_render::v774::crystal_age(pose.age + end_crystal::start(entity.uuid));
         self.crystals.draw(
             entity,
@@ -1662,6 +1922,7 @@ impl EntitiesV774Client {
             brightness,
             mesh,
         );
+        mesh.set_light_tint(None);
         // A crystal with a beam casts no ground shadow (`1.21.11-shots-crystal-shadow`, near
         // and far; `-shots-crystal` 13 and 14 show the same with the plate).
         if end_crystal::beam_target(entity).is_none() {
@@ -1673,7 +1934,10 @@ impl EntitiesV774Client {
             push_shadow(
                 shadow,
                 camera,
-                scene.water.as_ref(),
+                &Ground {
+                    blocks: scene.water.as_ref(),
+                    lost: self.sky_lost,
+                },
                 &mut self.shadow_boxes,
                 mesh,
             );
@@ -1683,6 +1947,11 @@ impl EntitiesV774Client {
     /// Whether the fire frames are in the sheet, so burning entities can show flames.
     pub fn set_flames(&mut self, available: bool) {
         self.flames = available;
+    }
+
+    /// The resource packs changed.
+    pub fn forget_hanging_pictures(&mut self) {
+        self.hanging.clear();
     }
 
     pub fn clear(&mut self) {
@@ -1779,6 +2048,7 @@ impl EntitiesV774Client {
     /// leaves the head finds a swimmer level and a walker in the middle of a step.
     pub fn set_own(&mut self, view: OwnView<'_>) {
         self.own.shown = view.shown;
+        self.own_cape_step = view.cape_step;
         if view.shown {
             self.own_profile.set(view.uuid, fetch_own_profile);
         }
@@ -1868,20 +2138,27 @@ impl EntitiesV774Client {
         }
     }
 
-    /// Gives the dropped items near `center` a texture cell; `bake` loads an
-    /// item the first time it is seen.
+    /// The model of an item that `bake` had ordered.
+    pub fn item_arrived(&mut self, name: String, sprite: Option<HeldSprite>) {
+        self.dropped.arrived(&name, sprite);
+    }
+
+    /// Gets the items near `center` ready to be drawn; `bake` loads or orders one the first time
+    /// it is seen.
     pub fn prepare_items(
         &mut self,
         world: &World,
         center: [f64; 3],
         range: f64,
-        bake: &mut dyn FnMut(&str) -> Option<HeldSprite>,
+        bake: &mut dyn FnMut(&str) -> Bake,
     ) {
         let shield = world.registries.id("minecraft:item", "minecraft:shield");
         let shield = shield.map(|id| id as i32);
         self.motions.set_shield(shield);
         self.own.motions.set_shield(shield);
-        self.dropped.prepare(world, center, range, bake);
+        let falling = &self.falling;
+        self.dropped
+            .prepare(world, center, range, &|id| falling.variant(id), bake);
         // The model an item shows while it is used has a texture of its own.
         for entity in world.entities.iter() {
             let near = |axis: usize| (entity.position[axis] - center[axis]).abs() <= range;
@@ -1929,13 +2206,14 @@ impl EntitiesV774Client {
         }
     }
 
-    /// Gives `name` a texture cell now and returns where its icon starts on the sheet.
+    /// Puts `name` on the sheet now and returns where its icon starts there.
     pub fn item_icon_origin(
         &mut self,
         name: &str,
         bake: &mut dyn FnMut(&str) -> Option<HeldSprite>,
     ) -> Option<(u32, u32)> {
-        self.dropped.ensure(name, bake);
+        self.dropped
+            .ensure(name, &mut |name| Bake::done(bake(name)));
         self.dropped.icon_origin(name)
     }
 
@@ -1950,6 +2228,9 @@ impl EntitiesV774Client {
     ) {
         self.trims.next_frame();
         let near = world.entities.iter().filter(|entity| {
+            if entity.equipment.is_empty() {
+                return false;
+            }
             let square = |axis: usize| (entity.position[axis] - center[axis]).powi(2);
             square(0) + square(1) + square(2) <= range * range
         });
@@ -1964,30 +2245,50 @@ impl EntitiesV774Client {
             .into_iter()
             .rev()
             .zip(world.inventory.player_slots.iter().skip(5));
-        let trimmed = |stack: &Slot| {
-            stack
-                .added
-                .iter()
-                .any(|component| matches!(component, DataComponent::Trim(_)))
+        let special = |stack: &Slot| {
+            stack.added.iter().any(|component| {
+                matches!(
+                    component,
+                    DataComponent::Trim(_) | DataComponent::Equippable(_)
+                )
+            })
         };
-        for (piece, stack) in worn.chain(own).filter(|(_, stack)| trimmed(stack)) {
-            if let Some(worn) = world
-                .item_name(stack.item_id)
-                .filter(|_| !stack.is_empty())
-                .and_then(|item| armour::worn(item, stack, piece))
-                && let Some(look) =
-                    trims::trim_of(stack, &world.registries, worn.asset, piece.leggings_layer())
-            {
+        for (piece, stack) in worn.chain(own).filter(|(_, stack)| special(stack)) {
+            let Some(item) = world.item_name(stack.item_id).filter(|_| !stack.is_empty()) else {
+                continue;
+            };
+            let asset = match armour::asset_of(item, stack, piece) {
+                Some(armour::Asset::Custom(id)) => {
+                    self.custom_armour.ensure(id, read);
+                    for layer in self.custom_armour.layers(id, piece) {
+                        self.trims.ensure(layer.look(), read);
+                    }
+                    id
+                }
+                Some(armour::Asset::Material(_)) => match armour::worn(item, stack, piece) {
+                    Some(worn) => worn.asset,
+                    None => continue,
+                },
+                None => continue,
+            };
+            let leggings = piece.leggings_layer();
+            if let Some(look) = trims::trim_of(stack, &world.registries, asset, leggings) {
                 self.trims.ensure(look, read);
             }
         }
+    }
+
+    /// The packs have changed: trims and the armour of packs are read again.
+    pub fn forget_worn_textures(&mut self) {
+        self.trims = trims::Trims::default();
+        self.custom_armour = custom_armour::CustomArmour::default();
     }
 
     pub fn drain_trim_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
         self.trims.drain_uploads()
     }
 
-    pub fn drain_item_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
+    pub fn drain_item_uploads(&mut self) -> std::vec::Drain<'_, ([u32; 2], Image)> {
         self.dropped.drain_uploads()
     }
 
@@ -2020,6 +2321,8 @@ impl EntitiesV774Client {
         mesh: &mut EntityMeshV774,
     ) {
         mesh.clear();
+        mesh.set_gui_lamps(true);
+        self.dropped.look_from(None);
         let (slot, skin_model) = self.own_skin(world, uuid);
         let name = if skin_model == SkinModel::Slim {
             "minecraft:player_slim"
@@ -2049,7 +2352,9 @@ impl EntitiesV774Client {
             let stack = world.inventory.player_slots.get(menu)?;
             world.item_name(Some(stack).filter(|stack| !stack.is_empty())?.item_id)
         };
-        let wings = !hands.hidden && worn_item(6) == Some("minecraft:elytra");
+        let chest = world.inventory.player_slots.get(6);
+        let wings =
+            !hands.hidden && chest.is_some_and(|stack| armour::wears_wings(worn_item(6), stack));
         let cape = self
             .own_cape(world, uuid)
             .filter(|_| hands.cape && !hands.hidden)
@@ -2092,14 +2397,14 @@ impl EntitiesV774Client {
                 for corner in &mut quad.corners {
                     *corner = matrix.transform_point3(*corner);
                 }
+                quad.normal = matrix.transform_vector3(quad.normal);
             }
         };
         if !hands.hidden {
             place(&mut self.quads);
             mesh.push(&self.quads, false, slot, [64, 64], 1.0, false);
         }
-        let plain = || sheet_texture("entity/equipment/wings/elytra").filter(|_| wings);
-        if let Some((cell, size)) = cape.or_else(plain) {
+        if let Some((cell, size)) = cape.or(wings.then_some(ELYTRA_CELL)) {
             for quad in &mut self.accessory_quads {
                 // As in the world: the sheet is half as high, and a wing's one painted face is
                 // shaded as if it looked at the player.
@@ -2130,6 +2435,42 @@ impl EntitiesV774Client {
             else {
                 continue;
             };
+            let item = world.item_name(stack.item_id);
+            let asset = item.and_then(|item| armour::asset_of(item, stack, piece));
+            if let Some(armour::Asset::Custom(id)) = asset {
+                let mats = &self.part_mats.0;
+                let glint = crate::v774_hud::glints(stack, &world.registries);
+                let layers = self.custom_armour.layers(id, piece);
+                for (index, layer) in layers.iter().enumerate() {
+                    let grow = index as f32 * ARMOUR_OVERLAY_GROW;
+                    let (Some(cell), Some(tint)) =
+                        (self.trims.cell(layer.look()), layer.tint(stack))
+                    else {
+                        continue;
+                    };
+                    model.armour_quads(mats, piece, grow, &mut self.armour_quads);
+                    place(&mut self.armour_quads);
+                    let quads = &self.armour_quads;
+                    mesh.push_tinted(quads, false, cell, ARMOUR_TEX_SIZE, 1.0, false, tint);
+                    if glint {
+                        mesh.push_armour_glint(quads, glint_slot());
+                    }
+                }
+                // An asset that no pack has shows nothing, no trim either.
+                let trim = trims::trim_of(stack, &world.registries, id, piece.leggings_layer())
+                    .filter(|_| !layers.is_empty());
+                if let Some(cell) = trim.and_then(|look| self.trims.cell(look)) {
+                    let grow = ARMOUR_TRIM_GROW.max(layers.len() as f32 * ARMOUR_OVERLAY_GROW);
+                    model.armour_quads(mats, piece, grow, &mut self.armour_quads);
+                    place(&mut self.armour_quads);
+                    let quads = &self.armour_quads;
+                    mesh.push(quads, false, cell, ARMOUR_TEX_SIZE, 1.0, false);
+                    if glint {
+                        mesh.push_armour_glint(quads, glint_slot());
+                    }
+                }
+                continue;
+            }
             let Some(worn) = world
                 .item_name(stack.item_id)
                 .and_then(|item| armour::worn(item, stack, piece))
@@ -2150,7 +2491,8 @@ impl EntitiesV774Client {
                 false,
                 worn.tint,
             );
-            if crate::v774_hud::glints(stack, &world.registries) {
+            let glint = crate::v774_hud::glints(stack, &world.registries);
+            if glint {
                 mesh.push_armour_glint(&self.armour_quads, glint_slot());
             }
             let trim = trims::trim_of(stack, &world.registries, worn.asset, piece.leggings_layer());
@@ -2168,7 +2510,7 @@ impl EntitiesV774Client {
                 model.armour_quads(mats, piece, grow, &mut self.armour_quads);
                 place(&mut self.armour_quads);
                 mesh.push(&self.armour_quads, false, cell, ARMOUR_TEX_SIZE, 1.0, false);
-                if crate::v774_hud::glints(stack, &world.registries) {
+                if glint {
                     mesh.push_armour_glint(&self.armour_quads, glint_slot());
                 }
             }
@@ -2188,8 +2530,7 @@ impl EntitiesV774Client {
     /// The texture cell of the local player's cape once it is ready.
     pub fn own_cape(&mut self, world: &World, uuid: u128) -> Option<u16> {
         let skin = player_skin_of(&mut self.skins, &mut self.own_profile, world, uuid)?;
-        let url = skin.cape_url.clone()?;
-        self.textures.cape_slot(&url)
+        self.textures.cape_slot(skin.cape_url.as_deref()?)
     }
 
     /// The texture cell and arm model of the local player's skin: the
@@ -2226,13 +2567,14 @@ impl EntitiesV774Client {
         let Some(item) = world.item_name(stack.item_id) else {
             return;
         };
-        if armour::worn(item, stack, ArmourPiece::Head).is_some() {
+        if armour::asset_of(item, stack, ArmourPiece::Head).is_some() {
             return;
         }
         let matrix = self.part_mats.0[part];
         let Some(kind) = worn_head::HeadKind::of_item(item) else {
             if worn_head::is_item_head(item) {
-                self.dropped.draw_worn(item, matrix, 0.0, brightness, mesh);
+                self.dropped
+                    .draw_worn(hand_model(item), matrix, 0.0, brightness, mesh);
             }
             return;
         };
@@ -2264,6 +2606,19 @@ impl EntitiesV774Client {
         })
     }
 
+    /// The texture cell and its size of a head in the own first-person hand, `None` for any other
+    /// item. `owner` keeps the skins of two heads apart.
+    pub fn hand_skull(
+        &mut self,
+        world: &World,
+        owner: u128,
+        stack: &Slot,
+    ) -> Option<(u16, [u32; 2])> {
+        let name = world.item_name(stack.item_id)?;
+        let kind = worn_head::HeadKind::of_item(name)?;
+        self.skull_cell(kind, owner, Some(stack))
+    }
+
     /// Draws a skull item (`kind`) placed by `matrix`, with the skin of `stack`'s profile.
     #[allow(clippy::too_many_arguments)]
     fn draw_skull_item(
@@ -2292,10 +2647,19 @@ impl EntitiesV774Client {
         let Some(profile) = profile else {
             return steve_slot();
         };
-        let props = match &profile.profile {
-            ProfileKind::Partial { properties, .. } | ProfileKind::Complete { properties, .. } => {
-                properties.as_slice()
-            }
+        // The texture a profile names comes before the skin it carries, and the default skin of its
+        // id stands in for one (oracle run 52172422578, `heads_both`).
+        let named = profile.skin_patch.body.as_deref();
+        if let Some(index) = named.and_then(default_skin_index_of) {
+            return default_skin_slot(index);
+        }
+        let (id, props) = match &profile.profile {
+            ProfileKind::Partial {
+                uuid, properties, ..
+            } => (*uuid, properties.as_slice()),
+            ProfileKind::Complete {
+                uuid, properties, ..
+            } => (Some(*uuid), properties.as_slice()),
         };
         // Cached under an id of its own: the wearer's own skin has the id `wearer`.
         let parsed = self.skins.get(wearer ^ HEAD_PROFILE_KEY, props);
@@ -2305,19 +2669,14 @@ impl EntitiesV774Client {
         {
             return slot;
         }
-        profile
-            .skin_patch
-            .body
-            .as_deref()
-            .and_then(default_skin_index_of)
-            .map_or_else(steve_slot, default_skin_slot)
+        id.map_or_else(steve_slot, |id| default_skin_slot(default_skin_index(id)))
     }
 
     /// The light an entity is drawn with: the lightmap at the entity's cell (the same curve,
     /// gamma and sun factor as the terrain's), relative to full daylight (noon, no rain), so an
     /// entity in full sun keeps its texture colours and one at night is dim. The colour of the
     /// light (warm for block light) is returned too, as the tint over the brightness.
-    pub(super) fn light_at(&self, world: &World, pos: Vec3, eye: f32) -> (f32, [f32; 3]) {
+    pub(super) fn light_at(&self, world: &World, pos: Vec3, eye: f32) -> Light {
         let x = pos.x.floor() as i32;
         let y = (pos.y + eye).floor() as i32;
         let z = pos.z.floor() as i32;
@@ -2327,8 +2686,8 @@ impl EntitiesV774Client {
     }
 
     /// Brightness and tint for the given sky and block light levels (see [`Self::light_at`]).
-    fn light_levels(&self, sky: u8, block: u8) -> (f32, [f32; 3]) {
-        self.lighting.0.against_day(sky, block)
+    pub(super) fn light_levels(&self, sky: u8, block: u8) -> Light {
+        self.lighting.levels(sky, block)
     }
 
     /// A glow squid shines like a full lamp and goes dark after a hit: entity data 17 counts the
@@ -2339,7 +2698,7 @@ impl EntitiesV774Client {
         world: &World,
         entity: &mako_world_v774::Entity,
         eye: Vec3,
-    ) -> (f32, [f32; 3]) {
+    ) -> Light {
         let dark = match entity.metadata.get(&17) {
             Some(EntityDataValue::Int(ticks)) => (*ticks).clamp(0, 10) as f32,
             _ => 0.0,
@@ -2352,8 +2711,32 @@ impl EntitiesV774Client {
         )
     }
 
+    #[cfg(test)]
     fn brightness(&self, world: &World, pos: Vec3) -> f32 {
         self.light_at(world, pos, 1.0).0
+    }
+
+    /// The sky and block light of the cell of `pos`.
+    fn levels_at(world: &World, pos: Vec3) -> (u8, u8) {
+        let [x, y, z] = pos.floor().to_array().map(|c| c as i32);
+        (
+            world.sky_light(x, y, z).unwrap_or(15),
+            world.block_light(x, y, z).unwrap_or(0),
+        )
+    }
+
+    /// The brightness of these light levels; what is pushed next takes their colour.
+    fn lit_with(&self, sky: u8, block: u8, mesh: &mut EntityMeshV774) -> f32 {
+        let (brightness, tint) = self.light_levels(sky, block);
+        mesh.set_light_tint(Some(tint));
+        brightness
+    }
+
+    /// The brightness at `pos`; what is pushed next takes the colour of the light there.
+    fn lit_by(&self, world: &World, pos: Vec3, eye: f32, mesh: &mut EntityMeshV774) -> f32 {
+        let (brightness, tint) = self.light_at(world, pos, eye);
+        mesh.set_light_tint(Some(tint));
+        brightness
     }
 
     /// Names the network id of the `minecraft:scale` attribute (see `LocalPlayer::scale_attribute_id`).
@@ -2364,21 +2747,85 @@ impl EntitiesV774Client {
     /// The value of the entity's `minecraft:scale` attribute, 1 when it has none; kept inside
     /// the attribute's range of 0.0625 to 16.
     fn attribute_scale(&self, entity: &mako_world_v774::Entity) -> f32 {
-        let value = self
-            .scale_attribute
+        self.scale_attribute
             .and_then(|id| entity.attributes.get(&id))
-            .map_or(1.0, |attribute| attribute.value());
-        if value.is_finite() {
-            value.clamp(0.0625, 16.0) as f32
-        } else {
-            1.0
-        }
+            .map_or(1.0, |scale| {
+                mako_physics_v774::attribute_value("scale", scale) as f32
+            })
     }
 
     /// The Entity Shadows option and what the Entity Distance option gives.
     pub fn set_view_options(&mut self, shadows: bool, draw_range: DrawRange) {
         self.shadows_off = !shadows;
-        self.draw_range = draw_range;
+        if self.draw_range != draw_range {
+            self.draw_range = draw_range;
+            self.extents = ById::default();
+        }
+    }
+
+    /// The own body while it is drawn (third person).
+    pub fn own_shown(&self) -> Option<(&mako_world_v774::Entity, Stance)> {
+        let shown = self.own.active && self.own.shown;
+        let entity = shown.then(|| self.own.store.get(self.own.id)).flatten()?;
+        Some((entity, self.own.pose()?.into()))
+    }
+
+    /// Where `entity` was drawn by the last [`Self::fill`] and where it looked. An interaction has no
+    /// body and stands at once where the server puts it (`others`, oracle run 52182350751).
+    pub fn stance(&self, kind: &str, entity: &mako_world_v774::Entity) -> Stance {
+        let id = entity.id;
+        // Only what lives has a head; the server turns the others by their own yaw.
+        let living = mako_world_v774::sizes::is_living(kind);
+        let still = Stance {
+            feet: entity.position,
+            yaw: if living { entity.head_yaw } else { entity.yaw },
+            pitch: entity.pitch,
+        };
+        if kind == "minecraft:interaction" {
+            return still;
+        }
+        if let Some((_, pose)) = self.projectiles.sample(id) {
+            return Stance {
+                feet: pose.position,
+                yaw: pose.yaw,
+                pitch: pose.pitch,
+            };
+        }
+        if let Some(feet) = self.shot_objects.place(id) {
+            return Stance { feet, ..still };
+        }
+        if let Some((feet, _)) = self.falling.sample(entity) {
+            return Stance { feet, ..still };
+        }
+        if let Some(at) = self.display_motion.drawn_at(id) {
+            return Stance {
+                feet: at.position.to_array(),
+                yaw: at.yaw,
+                pitch: at.pitch,
+            };
+        }
+        let Some(pose) = self.motions.sample(id) else {
+            return still;
+        };
+        let own = self.motions.sample_yaw(id).filter(|_| !living);
+        Stance {
+            yaw: own.unwrap_or(pose.body_yaw + pose.head_yaw),
+            ..pose.into()
+        }
+    }
+
+    /// Whether the body of `entity` with its feet at `feet` is near enough to be drawn.
+    pub fn in_reach(
+        &self,
+        scene: &EntityScene<'_>,
+        entity: &mako_world_v774::Entity,
+        name: &str,
+        feet: [f64; 3],
+    ) -> bool {
+        let eye = scene.camera.eye();
+        let away = |at: [f64; 3]| DVec3::from_array(at).distance(eye);
+        away(scene.world.place_of(entity)) < self.draw_reach(scene.world, entity, name)
+            && away(feet) <= f64::from(scene.reach())
     }
 
     /// How far away the real client still draws this entity.
@@ -2388,7 +2835,7 @@ impl EntitiesV774Client {
             let size = mako_physics_v774::pose::remote_dimensions(entity, 1.0);
             f64::from(size.width * 2.0 + size.height) / 3.0
         } else if name == "minecraft:painting" {
-            let (width, height) = self.hanging.painting_size(world, entity);
+            let ((width, height), _) = painting(&world.registries, entity);
             (f64::from(width + height) + 1.0 / 16.0) / 3.0
         } else {
             let size = entity_size(name).map_or(0.0, |s| s.width * 2.0 + s.height);
@@ -2409,16 +2856,21 @@ impl EntitiesV774Client {
         self.draw_range.of(name, mean * scale)
     }
 
+    /// The levels of light the sky has lost to the night and the weather.
+    pub fn set_sky_lost(&mut self, levels: u8) {
+        self.sky_lost = levels;
+    }
+
     /// The renderer's lighting (sun, gamma, ambient light) for the next [`Self::fill`].
     pub fn set_lighting(&mut self, lighting: mako_render::Lighting) {
-        self.lighting = LightingState(lighting);
+        self.lighting.set(lighting);
     }
 
     fn model_index(model: &MobModel) -> usize {
-        MOB_MODELS
+        MODELS
             .iter()
             .position(|m| m.name == model.name)
-            .or_else(|| MOB_MODELS.iter().position(|m| m.texture == model.texture))
+            .or_else(|| MODELS.iter().position(|m| m.texture == model.texture))
             .unwrap_or(0)
     }
 
@@ -2474,6 +2926,10 @@ impl EntitiesV774Client {
         self.frame_maps.clear();
         // Positions below are relative to the render origin (f64 maths).
         mesh.set_origin(camera.render_origin());
+        let eye = camera.eye_offset();
+        let view = wide_view(camera, scene.aspect);
+        self.dropped
+            .look_from(view.map(|view| Onlooker { eye, view }));
         self.motions.track_rules(&world.entities, |entity| {
             mako_world_v774::motion_rules_for(
                 world.registries.entity_type_name(entity.kind).unwrap_or(""),
@@ -2508,23 +2964,54 @@ impl EntitiesV774Client {
         }
         let (frustum, max_distance) = scene.view();
         let origin = camera.render_origin().as_dvec3();
-        let eye = camera.eye_offset();
-        let view = origin + eye.as_dvec3();
+        let viewpoint = origin + eye.as_dvec3();
+        let billboards = Billboards::new(camera.forward());
+        let marks_players = scene.viewer.highlights && scene.viewer.spectator;
+        self.kinds.begin();
+        self.extents.begin();
         for entity in world.entities.iter() {
             if entity.id == scene.local_id || self.watched == Some(entity.id) {
                 continue;
             }
-            let Some(name) = world.entity_name(entity.id) else {
+            let type_name = || world.entity_kind_name(entity.kind);
+            let Some(kind) = self.kinds.get(entity.kind, type_name, Kind::of) else {
                 continue;
             };
-            mesh.set_outline(outline::color_of(world, entity, name, scene.viewer, false));
-            let reach = self.draw_reach(world, entity, name);
-            if DVec3::from_array(entity.position).distance_squared(view) >= reach * reach
-                && display::kind_of(name).is_none()
-            {
+            mesh.set_light_tint(None);
+            let range = self.draw_range;
+            let extent = self
+                .extents
+                .get(entity.kind, type_name, |name| Extent::of(name, range));
+            let Some(extent) = extent else {
                 continue;
+            };
+            // A display has a range of its own.
+            if !matches!(kind.role, Role::Display(_)) {
+                let reach = match extent.reach {
+                    Some(reach) if !kind.is_baby(entity) && self.attribute_scale(entity) == 1.0 => {
+                        reach
+                    }
+                    _ => type_name().map_or(0.0, |name| self.draw_reach(world, entity, name)),
+                };
+                let at = match kind.role {
+                    Role::Hanging(_) => world.place_of(entity),
+                    _ => entity.position,
+                };
+                if DVec3::from_array(at).distance_squared(viewpoint) >= reach * reach {
+                    continue;
+                }
             }
-            if let Some((kind, pose)) = self.projectiles.sample(entity.id) {
+            let outline = if marks_players || entity.is_glowing() {
+                type_name()
+                    .and_then(|name| outline::color_of(world, entity, name, scene.viewer, false))
+            } else {
+                None
+            };
+            mesh.set_outline(outline);
+            if let Role::Projectile(_) = kind.role {
+                let Some((kind, pose)) = self.projectiles.sample(entity.id) else {
+                    continue;
+                };
                 if entity.is_invisible() {
                     continue;
                 }
@@ -2538,14 +3025,17 @@ impl EntitiesV774Client {
                 {
                     continue;
                 }
-                let brightness = self.brightness(world, absolute.as_vec3());
+                let Some(name) = type_name() else {
+                    continue;
+                };
+                let brightness = self.lit_by(world, absolute.as_vec3(), 1.0, mesh);
                 if kind.is_item() {
                     let age = self.projectiles.age(entity.id);
                     if let Some(item) = thrown_item(world, entity, name)
                         && !shot_objects::hidden(position, eye, age)
                     {
                         self.dropped.draw_display_item(
-                            item,
+                            &item,
                             shot_objects::GROUND,
                             shot_objects::thrown_pose(position, camera, 1.0, false),
                             brightness,
@@ -2566,59 +3056,58 @@ impl EntitiesV774Client {
                 }
                 continue;
             }
-            if self.draw_shot_object(scene, entity, name, &frustum, max_distance, mesh)
-                || self.draw_bobber(scene, entity, &frustum, max_distance, mesh)
-            {
-                continue;
-            }
-            if let Some((at, look)) = self.falling.sample(entity) {
-                if !entity.is_invisible() {
-                    self.draw_falling(
-                        scene,
-                        entity.id,
-                        name,
-                        at,
-                        look,
-                        &frustum,
-                        max_distance,
-                        mesh,
-                    );
+            if let Role::Other = kind.role {
+                let Some(name) = type_name() else {
+                    continue;
+                };
+                if name == leash::LEASH_KNOT {
+                    let absolute = DVec3::from_array(world.place_of(entity));
+                    let position = (absolute - origin).as_vec3();
+                    let reach = Vec3::splat(HANGING_CULL);
+                    if position.distance_squared(eye) <= max_distance * max_distance
+                        && frustum.intersects_aabb(position - reach, position + reach)
+                    {
+                        self.draw_knot(world, absolute, position, mesh);
+                    }
+                } else if !self.draw_shot_object(scene, entity, name, &frustum, max_distance, mesh)
+                {
+                    self.draw_bobber(scene, entity, &frustum, max_distance, mesh);
                 }
                 continue;
             }
-            if let Some(kind) = display::kind_of(name) {
-                // Text displays are drawn with the labels (`v774_displays`).
-                if kind != display::Kind::Text {
-                    self.draw_display(scene, entity, kind, &frustum, max_distance, mesh);
+            if let Role::Falling(_) = kind.role {
+                if let Some((at, look)) = self.falling.sample(entity)
+                    && !entity.is_invisible()
+                {
+                    self.draw_falling(scene, entity.id, at, look, &frustum, max_distance, mesh);
                 }
                 continue;
             }
-            if name == END_CRYSTAL {
+            if let Role::Display(kind) = kind.role {
+                let view = (&frustum, max_distance, &billboards);
+                self.draw_display(scene, entity, kind, view, mesh);
+                continue;
+            }
+            if let Role::Crystal = kind.role {
                 self.draw_crystal(scene, entity, &frustum, max_distance, mesh);
                 continue;
             }
-            if name == leash::LEASH_KNOT {
-                let absolute = DVec3::from_array(entity.position);
-                let position = (absolute - origin).as_vec3();
-                let reach = Vec3::splat(HANGING_CULL);
-                if position.distance_squared(eye) <= max_distance * max_distance
-                    && frustum.intersects_aabb(position - reach, position + reach)
-                {
-                    self.draw_knot(world, absolute, position, mesh);
-                }
-                continue;
-            }
-            if let Some(kind) = hanging::kind_of(name) {
-                let (absolute, age) = if kind == Kind::Orb {
+            if let Role::Hanging(kind) = kind.role {
+                let (absolute, age) = if kind == hanging::Kind::Orb {
                     match self.motions.sample(entity.id) {
                         Some(pose) => (DVec3::from_array(pose.position), pose.age),
                         None => continue,
                     }
                 } else {
-                    (DVec3::from_array(entity.position), 0.0)
+                    (DVec3::from_array(world.place_of(entity)), 0.0)
                 };
                 let position = (absolute - origin).as_vec3();
-                let reach = HANGING_CULL;
+                let hanging =
+                    type_name().and_then(|name| Placed::of(name, &world.registries, entity));
+                let reach = hanging.map_or(HANGING_CULL, |hanging| {
+                    let sides = DVec3::from(hanging.max) - DVec3::from(hanging.min);
+                    HANGING_CULL.max(sides.max_element() as f32 / 2.0)
+                });
                 if position.distance_squared(eye) > max_distance * max_distance
                     || !frustum.intersects_aabb(
                         position - Vec3::splat(reach),
@@ -2627,15 +3116,27 @@ impl EntitiesV774Client {
                 {
                     continue;
                 }
-                // A frame or painting is lit by the cell it hangs in (`light_at` looks one cell up,
-                // which is the ceiling for a frame on one).
-                let brightness =
-                    self.brightness(world, absolute.as_vec3() - Vec3::new(0.0, 1.0, 0.0));
+                // A frame or painting is lit by the cell it hangs in, not the one above it, which
+                // is the ceiling for a frame on one.
+                let glow = kind == hanging::Kind::GlowItemFrame;
+                let mut brightness = if glow {
+                    let (sky, block) = Self::levels_at(world, absolute.as_vec3());
+                    self.lit_with(sky, block.max(GLOW_FRAME_LIGHT), mesh)
+                } else {
+                    self.lit_by(world, absolute.as_vec3(), 0.0, mesh)
+                };
                 match kind {
-                    Kind::Painting => self
-                        .hanging
-                        .draw_painting(world, entity, position, brightness, mesh),
-                    Kind::ItemFrame | Kind::GlowItemFrame => {
+                    hanging::Kind::Painting => {
+                        let lighting = &self.lighting;
+                        let light = |at: Vec3| {
+                            let [x, y, z] = (at.as_dvec3() + origin).floor().as_ivec3().to_array();
+                            let sky = world.sky_light(x, y, z).unwrap_or(15);
+                            lighting.levels(sky, world.block_light(x, y, z).unwrap_or(0))
+                        };
+                        self.hanging
+                            .draw_painting(world, entity, position, light, mesh);
+                    }
+                    hanging::Kind::ItemFrame | hanging::Kind::GlowItemFrame => {
                         let stack = hanging::frame_stack(entity);
                         let map_id = stack
                             .filter(|stack| {
@@ -2645,12 +3146,16 @@ impl EntitiesV774Client {
                             .filter(|id| self.known_maps.contains(id));
                         let matrix = self.hanging.draw_frame(
                             entity,
-                            kind == Kind::GlowItemFrame,
+                            glow,
                             position,
                             brightness,
                             map_id.is_some(),
                             mesh,
                         );
+                        if glow && map_id.is_none() {
+                            // What it holds shines.
+                            brightness = self.lit_with(15, 15, mesh);
+                        }
                         if let Some(id) = map_id {
                             self.frame_maps.push(FrameMap {
                                 matrix: hanging::map_matrix(entity, position),
@@ -2659,7 +3164,7 @@ impl EntitiesV774Client {
                             });
                         } else if let Some(item) = stack.and_then(|stack| item_look(world, stack)) {
                             let item = item.as_ref();
-                            if let Some((skull, _)) = self.dropped.skull(item) {
+                            if let Some(skull) = self.dropped.skull(item) {
                                 if let Some(placed) = self.dropped.skull_framed(item, matrix) {
                                     self.draw_skull_item(
                                         skull,
@@ -2672,7 +3177,7 @@ impl EntitiesV774Client {
                                     );
                                 }
                             } else {
-                                self.dropped.draw_sprite(item, matrix, brightness, mesh);
+                                self.dropped.draw_framed(item, matrix, brightness, mesh);
                                 if stack
                                     .is_some_and(|s| crate::v774_hud::glints(s, &world.registries))
                                 {
@@ -2681,25 +3186,13 @@ impl EntitiesV774Client {
                             }
                         }
                     }
-                    Kind::Orb => {
+                    hanging::Kind::Orb => {
+                        // It shines by itself.
+                        mesh.set_light_tint(None);
                         let axes = hanging::camera_axes(camera.forward());
                         self.hanging.draw_orb(entity, position, age, axes, mesh);
                     }
                 }
-                continue;
-            }
-            let is_item = name == ITEM_ENTITY;
-            let passive = if is_item {
-                None
-            } else {
-                passive::model_of(name)
-            };
-            let model = if passive.is_some() {
-                None
-            } else {
-                mob_model(name)
-            };
-            if model.is_none() && passive.is_none() && !is_item {
                 continue;
             }
             let Some(mut pose) = self.motions.sample(entity.id) else {
@@ -2714,13 +3207,18 @@ impl EntitiesV774Client {
                 continue;
             }
             // The beam that heals a dragon shows even when the dragon is out of view.
-            if name == DRAGON && !entity.is_invisible() {
+            if let Role::Passive(model) = kind.role
+                && is_dragon(model)
+                && !entity.is_invisible()
+            {
                 self.draw_healing(scene, entity.id, absolute, pose.age, mesh);
             }
-            let (low, high) = cull_box(name);
-            if !frustum.intersects_aabb(position + low, position + high) {
+            if !frustum.intersects_aabb(position + extent.low, position + extent.high) {
                 continue;
             }
+            let Some(name) = type_name() else {
+                continue;
+            };
             // A spectator is not drawn for players of other game modes (spectators do not burn).
             let hidden_spectator = name == "minecraft:player"
                 && world
@@ -2731,11 +3229,10 @@ impl EntitiesV774Client {
             if hidden_spectator {
                 continue;
             }
-            self.draw_living(
-                scene, entity, name, model, passive, is_item, &pose, absolute, position, mesh,
-            );
+            self.draw_living(scene, entity, name, &kind, &pose, absolute, position, mesh);
             mesh.set_light_tint(None);
         }
+        mesh.set_light_tint(None);
         mesh.set_outline(None);
         self.draw_leashes(scene, &frustum, max_distance, mesh);
     }
@@ -2756,7 +3253,6 @@ impl EntitiesV774Client {
         &mut self,
         scene: &EntityScene<'_>,
         id: i32,
-        name: &str,
         at: [f64; 3],
         look: falling::Look,
         frustum: &Frustum,
@@ -2788,10 +3284,11 @@ impl EntitiesV774Client {
                 if let Some((light, shift)) = self.falling.light(id) {
                     self.dropped.draw_falling(
                         state,
+                        self.falling.variant(id),
                         position - Vec3::new(0.5, 0.0, 0.5) + Vec3::from(shift),
                         camera.eye_offset(),
                         light,
-                        &self.lighting.0,
+                        &self.lighting.lighting,
                         mesh,
                     );
                 }
@@ -2800,32 +3297,35 @@ impl EntitiesV774Client {
         }
         let shadow = Shadow {
             feet: absolute,
-            radius: shadow_radius(name, false, 0),
+            radius: FALLING_SHADOW,
             strength: 1.0,
         };
         push_shadow(
             shadow,
             camera,
-            scene.water.as_ref(),
+            &Ground {
+                blocks: scene.water.as_ref(),
+                lost: self.sky_lost,
+            },
             &mut self.shadow_boxes,
             mesh,
         );
     }
 
     /// Draws a block or item display: its model under the entity's position, billboard,
-    /// interpolated transformation and (items) display context.
+    /// interpolated transformation and (items) display context. Of a text display only the shadow is
+    /// drawn here, its text comes with the labels (`v774_displays`).
     fn draw_display(
         &mut self,
         scene: &EntityScene<'_>,
         entity: &mako_world_v774::Entity,
         kind: display::Kind,
-        frustum: &Frustum,
-        max_distance: f32,
+        (frustum, max_distance, billboards): (&Frustum, f32, &Billboards),
         mesh: &mut EntityMeshV774,
     ) {
         let world = scene.world;
         let camera = scene.camera;
-        let base = display::base(entity);
+        let reach = Reach::of(entity);
         let at = self.display_motion.place(
             entity.id,
             Placement {
@@ -2833,17 +3333,18 @@ impl EntitiesV774Client {
                 yaw: entity.yaw,
                 pitch: entity.pitch,
             },
-            base.position_duration,
+            reach.position_duration,
         );
         let absolute = at.position;
         let position = (absolute - camera.render_origin().as_dvec3()).as_vec3();
-        let reach = (64.0 * self.draw_range.factor() as f32 * base.view_range.clamp(0.0, 64.0))
+        let far = (64.0 * self.draw_range.factor() as f32 * reach.view_range.clamp(0.0, 64.0))
             .min(max_distance);
-        if position.distance_squared(camera.eye_offset()) > reach * reach
-            || !crate::v774_displays::in_view(&base, position, frustum)
+        if position.distance_squared(camera.eye_offset()) > far * far
+            || !reach.in_view(position, frustum)
         {
             return;
         }
+        let base = display::base(entity);
         let shadow = Shadow {
             feet: absolute,
             radius: base.shadow_radius,
@@ -2852,24 +3353,22 @@ impl EntitiesV774Client {
         push_shadow(
             shadow,
             camera,
-            scene.water.as_ref(),
+            &Ground {
+                blocks: scene.water.as_ref(),
+                lost: self.sky_lost,
+            },
             &mut self.shadow_boxes,
             mesh,
         );
-        let current = self.display_motion.current(entity.id, &base);
-        let brightness = match base.brightness {
-            Some((block, sky)) => self.light_levels(sky, block).0,
+        let (brightness, tint) = match base.brightness {
+            Some((block, sky)) => self.light_levels(sky, block),
             // A display is lit by the cell it is in, not the one above its feet.
-            None => self.light_at(world, absolute.as_vec3(), 0.0).0,
+            None => self.light_at(world, absolute.as_vec3(), 0.0),
         };
+        mesh.set_light_tint(Some(tint));
         let pose = Mat4::from_translation(position)
-            * crate::v774_displays::billboard_rotation(
-                base.billboard,
-                at.yaw,
-                at.pitch,
-                camera.forward(),
-            )
-            * crate::v774_displays::transform_matrix(&current);
+            * billboards.turn(base.billboard, at.yaw, at.pitch)
+            * self.display_motion.matrix(entity.id, &base);
         match kind {
             display::Kind::Block => {
                 if let Some(state) = display::block_state(entity) {
@@ -2882,16 +3381,17 @@ impl EntitiesV774Client {
                 if let Some((stack, context)) = display::item(entity)
                     && let Some(name) = item_look(world, stack)
                 {
-                    // In the four hand contexts, the model the hand shows.
-                    let name = if (1..=4).contains(&context) {
-                        hand_model(&name)
-                    } else {
+                    // The flat model is for the ground, frames and menus only, says the item's
+                    // own file.
+                    let name = if (6..=8).contains(&context) {
                         &name
+                    } else {
+                        hand_model(&name)
                     };
                     // An item model's front is its -Z side, which a display turns to its +Z
                     // (measured: swords and apples came out mirrored without this turn).
                     let pose = pose * Mat4::from_rotation_y(std::f32::consts::PI);
-                    if let Some((skull, _)) = self.dropped.skull(name) {
+                    if let Some(skull) = self.dropped.skull(name) {
                         if let Some(matrix) = self.dropped.skull_displayed(name, context, pose) {
                             self.draw_skull_item(
                                 skull,
@@ -2950,9 +3450,7 @@ impl EntitiesV774Client {
                 scene,
                 entity,
                 name,
-                mob_model("minecraft:player"),
-                None,
-                false,
+                &Kind::of(name),
                 &pose,
                 absolute,
                 position,
@@ -3004,9 +3502,7 @@ impl EntitiesV774Client {
         scene: &EntityScene<'_>,
         entity: &mako_world_v774::Entity,
         name: &str,
-        model: Option<&'static MobModel>,
-        passive: Option<&'static mako_render::v774::passive_models::PModel>,
-        is_item: bool,
+        kind: &Kind,
         pose: &mako_world_v774::EntityPose,
         absolute: DVec3,
         position: Vec3,
@@ -3015,15 +3511,15 @@ impl EntitiesV774Client {
         let world = scene.world;
         let camera = scene.camera;
         let burning = self.flames
-            && !is_item
+            && !matches!(kind.role, Role::Item)
             && matches!(entity.metadata.get(&0), Some(EntityDataValue::Byte(flags)) if flags & 1 != 0)
-            && !fire_immune(name);
+            && !kind.fire_immune;
         let (brightness, tint) = if burning {
             (1.0, None)
         } else {
             // The real client reads the light at the eye: a pig (eye 0.6) and a zombie (1.74)
             // standing at the same spot read different cells (`probe_pig`, `probe_zombie`).
-            let eye = 0.85 * crate::v774_server_hud::entity_height(name, entity) as f32;
+            let eye = 0.85 * kind.height(name, entity) as f32;
             let (brightness, tint) = if name == "minecraft:glow_squid" {
                 self.glow_squid_light(world, entity, absolute.as_vec3() + Vec3::Y * eye)
             } else {
@@ -3034,14 +3530,18 @@ impl EntitiesV774Client {
         mesh.set_light_tint(tint);
         let own = entity.id == scene.local_id;
         let body = visibility::body_of(world, entity, name, scene.viewer, own);
-        let thing = is_item || passive.is_some_and(mako_render::v774::is_vehicle);
+        let thing = match kind.role {
+            Role::Item => true,
+            Role::Passive(model) => is_vehicle(model),
+            _ => false,
+        };
         if thing && body != Body::Shown {
             if burning {
                 self.push_flames(name, entity, position, camera, mesh);
             }
             return;
         }
-        if is_item {
+        if let Role::Item = kind.role {
             if let Some(stack) = stack_of(entity)
                 && let Some(item) = item_look(world, stack)
             {
@@ -3053,13 +3553,13 @@ impl EntitiesV774Client {
                     age: pose.age,
                     brightness,
                 };
-                if let Some((kind, _)) = self.dropped.skull(item) {
+                if let Some(skull) = self.dropped.skull(item) {
                     for copy in 0..5 {
                         let Some(matrix) = self.dropped.skull_ground(item, &look, copy) else {
                             break;
                         };
                         self.draw_skull_item(
-                            kind,
+                            skull,
                             matrix,
                             entity.uuid,
                             Some(stack),
@@ -3082,14 +3582,17 @@ impl EntitiesV774Client {
                 push_shadow(
                     shadow,
                     camera,
-                    scene.water.as_ref(),
+                    &Ground {
+                        blocks: scene.water.as_ref(),
+                        lost: self.sky_lost,
+                    },
                     &mut self.shadow_boxes,
                     mesh,
                 );
             }
             return;
         }
-        if let Some(passive) = passive {
+        if let Role::Passive(passive) = kind.role {
             self.draw_passive(
                 scene, entity, name, passive, pose, position, brightness, body, mesh,
             );
@@ -3098,16 +3601,20 @@ impl EntitiesV774Client {
             }
             return;
         }
-        let Some(model) = model else {
+        let Role::Mob(index) = kind.role else {
             return;
         };
-        let index = Self::model_index(model);
+        // A giant has the cells of a zombie but a model of its own.
+        let model = match &MODELS[index] {
+            model if model.name == name => model,
+            model => mob_model(name).unwrap_or(model),
+        };
         let mut slim = false;
-        // The cape and elytra textures a player or mannequin carries: a cape URL to download or
-        // the name of a texture already in the entity sheet.
-        let mut cape_url: Option<String> = None;
-        let mut cape_resource: Option<String> = None;
-        let mut elytra_resource: Option<String> = None;
+        // The cells of the cape and elytra textures a player or mannequin carries: a downloaded
+        // cape or a texture already in the entity sheet, named by the profile.
+        let mut cape: Option<(u16, [u32; 2])> = None;
+        let mut wings: Option<(u16, [u32; 2])> = None;
+        let shows_cape = |_: &&str| model_shows_cape(model.name, entity);
         let (slot, tex_size) = if model.name == "minecraft:player" {
             let own = self.own_profile.uuid == Some(entity.uuid);
             let parsed = player_skin_of(&mut self.skins, &mut self.own_profile, world, entity.uuid);
@@ -3121,7 +3628,11 @@ impl EntitiesV774Client {
                         self.textures.skin_slot(url)
                     }
                 });
-            cape_url = parsed.as_ref().and_then(|parsed| parsed.cape_url.clone());
+            cape = parsed
+                .and_then(|parsed| parsed.cape_url.as_deref())
+                .filter(shows_cape)
+                .and_then(|url| self.textures.cape_slot(url))
+                .map(|slot| (slot, [64, 64]));
             slim = match (&downloaded, &parsed) {
                 (Some(_), Some(parsed)) => parsed.model == SkinModel::Slim,
                 _ => default_skin_model(entity.uuid) == SkinModel::Slim,
@@ -3140,7 +3651,7 @@ impl EntitiesV774Client {
                     | ProfileKind::Complete { properties, .. } => properties.as_slice(),
                 };
                 let parsed = self.skins.get(entity.uuid, props);
-                cape_url = parsed.as_ref().and_then(|parsed| parsed.cape_url.clone());
+                let cape_url = parsed.and_then(|parsed| parsed.cape_url.as_deref());
                 slot = parsed
                     .as_ref()
                     .and_then(|parsed| parsed.url.as_deref())
@@ -3151,8 +3662,11 @@ impl EntitiesV774Client {
                 // A texture and model given in the profile itself (`/summon mannequin` with
                 // `profile: {texture, model}`) name one of the jar's default skins.
                 let patch = &resolvable.skin_patch;
-                cape_resource = patch.cape.clone();
-                elytra_resource = patch.elytra.clone();
+                cape = match cape_url.filter(shows_cape) {
+                    Some(url) => self.textures.cape_slot(url).map(|slot| (slot, [64, 64])),
+                    None => patch.cape.as_deref().and_then(sheet_texture),
+                };
+                wings = patch.elytra.as_deref().and_then(sheet_texture);
                 if let Some(index) = patch.body.as_deref().and_then(default_skin_index_of) {
                     slot = Some(default_skin_slot(index));
                     slim = index < 9;
@@ -3163,7 +3677,15 @@ impl EntitiesV774Client {
             }
             (slot.unwrap_or_else(alex_slot), [64, 64])
         } else {
-            (mob_base_slot(index), model.tex_size)
+            let angry = if charging(name, entity) {
+                mob_overlay_slot(index)
+            } else {
+                None
+            };
+            (
+                angry.unwrap_or_else(|| mob_base_slot(index)),
+                model.tex_size,
+            )
         };
         let held = |hand| {
             entity
@@ -3189,9 +3711,10 @@ impl EntitiesV774Client {
                 }
             }
         }
-        let model = match mob_model("minecraft:player_slim") {
-            Some(slim_model) if slim && humanoid => slim_model,
-            _ => model,
+        let model = if slim && humanoid {
+            &MODELS[SLIM_MODEL]
+        } else {
+            model
         };
         // A remote player's pose comes from entity data index 6 alone, not from the flags byte.
         let remote_pose = if humanoid {
@@ -3209,12 +3732,7 @@ impl EntitiesV774Client {
                 .water
                 .as_ref()
                 .is_some_and(|blocks| entity_in_water(blocks, pose.position));
-        let baby = mako_world_v774::sizes::baby_metadata_index(name).is_some_and(|idx| {
-            matches!(
-                entity.metadata.get(&idx),
-                Some(EntityDataValue::Boolean(true))
-            )
-        });
+        let baby = kind.is_baby(entity);
         let slime_size = if matches!(model.name, "minecraft:slime" | "minecraft:magma_cube") {
             match entity.metadata.get(&16) {
                 Some(EntityDataValue::Int(size)) => (*size).max(1),
@@ -3256,7 +3774,7 @@ impl EntitiesV774Client {
         let scale = scale * self.attribute_scale(entity);
         let upside_down = upside_down(world, entity, name);
         let flip = if upside_down {
-            crate::v774_server_hud::entity_height(name, entity) as f32 + 0.1
+            kind.height(name, entity) as f32 + 0.1
         } else {
             0.0
         };
@@ -3282,8 +3800,8 @@ impl EntitiesV774Client {
         let spyglass = match entity.metadata.get(&LIVING_FLAGS) {
             Some(EntityDataValue::Byte(flags)) if humanoid && flags & 1 != 0 => {
                 let offhand = flags & 2 != 0;
-                let held =
-                    hands[usize::from(offhand)].is_some_and(|name| name.ends_with("spyglass"));
+                let held = hands[usize::from(offhand)]
+                    .is_some_and(|name| name == hand_model("minecraft:spyglass"));
                 let left = offhand != left_main;
                 [held && !left, held && left]
             }
@@ -3291,7 +3809,7 @@ impl EntitiesV774Client {
         };
         let crossbow_piglin = name == "minecraft:piglin"
             && hands[0].is_some_and(|item| item.starts_with("minecraft:crossbow"));
-        let aggressive = !crossbow_piglin && mob_flags & 0x04 != 0;
+        let aggressive = !crossbow_piglin && mob_flags & 0x04 != 0 || charging(name, entity);
         let piglin_arms = if name != "minecraft:piglin" {
             PiglinArms::Free
         } else if crossbow_piglin {
@@ -3365,7 +3883,7 @@ impl EntitiesV774Client {
                 pose.head_yaw
             },
             head_pitch: if upside_down { -pose.pitch } else { pose.pitch },
-            limb_swing: pose.limb_swing,
+            limb_swing: pose.steps(baby),
             // A fast glider's arms and legs all but stop swinging.
             limb_amount: if gliding {
                 pose.limb_amount / glide::limb_damp(pose.velocity)
@@ -3388,7 +3906,11 @@ impl EntitiesV774Client {
             stand_poses,
             upside_down: flip,
             accessories: 0,
-            cape: cape_swing(pose.cape_lag, pose.body_yaw),
+            cape: cape_swing(
+                pose.cape_lag,
+                pose.body_yaw,
+                if own { self.own_cape_step } else { 0.0 },
+            ),
             gliding,
             glide_lean: pose
                 .gliding
@@ -3415,6 +3937,7 @@ impl EntitiesV774Client {
             } else {
                 GuardianPose::default()
             },
+            nose_rate: entity.id.rem_euclid(10) as f32 * 0.01,
         };
         let mut accessories = 0u8;
         let mut cape_cell: Option<(u16, [u32; 2])> = None;
@@ -3424,21 +3947,11 @@ impl EntitiesV774Client {
             .equipment
             .get(&4)
             .filter(|_| !only_head)
-            .filter(|stack| world.item_name(stack.item_id) == Some("minecraft:elytra"));
+            .filter(|stack| armour::wears_wings(world.item_name(stack.item_id), stack));
         if humanoid {
-            let shows_cape = model_shows_cape(model.name, entity);
-            let cape = if let Some(url) = cape_url.as_deref().filter(|_| shows_cape) {
-                self.textures.cape_slot(url).map(|slot| (slot, [64, 64]))
-            } else {
-                cape_resource.as_deref().and_then(sheet_texture)
-            };
             if elytra.is_some() {
                 accessories |= 2;
-                wing_cell = elytra_resource
-                    .as_deref()
-                    .and_then(sheet_texture)
-                    .or(cape)
-                    .or_else(|| sheet_texture(ELYTRA_TEXTURE));
+                wing_cell = Some(wings.or(cape).unwrap_or(ELYTRA_CELL));
             } else if cape.is_some() && body == Body::Shown {
                 accessories |= 1;
                 cape_cell = cape;
@@ -3452,7 +3965,7 @@ impl EntitiesV774Client {
         self.accessory_quads.clear();
         if elytra.is_some() && model.wears_wings() {
             accessories = 2;
-            wing_cell = sheet_texture(ELYTRA_TEXTURE);
+            wing_cell = Some(ELYTRA_CELL);
             model.wing_quads(&mob_pose, &mut self.accessory_quads);
         } else if accessories != 0 {
             let accessory = &mut self.accessory_quads;
@@ -3580,7 +4093,19 @@ impl EntitiesV774Client {
             && let Some(charge) = mob_overlay_slot(index)
         {
             model.grown_quads(&self.part_mats.0, CHARGE_GROWS, &mut self.armour_quads);
-            let shift = (pose.age * CHARGE_RATE).fract();
+            let shift = [(pose.age * CHARGE_RATE).fract(); 2];
+            mesh.push_charge(&self.armour_quads, charge, tex_size, shift);
+        }
+        if name == "minecraft:wither"
+            && passive::wounds(world, entity) >= 0.5
+            && let Some(charge) = mob_overlay_slot(index)
+        {
+            model.grown_quads(
+                &self.part_mats.0,
+                WITHER_CHARGE_GROWS,
+                &mut self.armour_quads,
+            );
+            let shift = wither_charge_shift(pose.age);
             mesh.push_charge(&self.armour_quads, charge, tex_size, shift);
         }
         // Glowing eyes stay when the body goes (seen on spiders, endermen, phantoms and breezes).
@@ -3665,6 +4190,40 @@ impl EntitiesV774Client {
             else {
                 continue;
             };
+            let item = world.item_name(stack.item_id);
+            let asset = item.and_then(|item| armour::asset_of(item, stack, piece));
+            if let Some(armour::Asset::Custom(id)) = asset {
+                let mats = &self.part_mats.0;
+                let glint = crate::v774_hud::glints(stack, &world.registries);
+                let layers = self.custom_armour.layers(id, piece);
+                for (index, layer) in layers.iter().enumerate() {
+                    let grow = index as f32 * ARMOUR_OVERLAY_GROW;
+                    let (Some(cell), Some(tint)) =
+                        (self.trims.cell(layer.look()), layer.tint(stack))
+                    else {
+                        continue;
+                    };
+                    model.armour_quads(mats, piece, grow, &mut self.armour_quads);
+                    let quads = &self.armour_quads;
+                    mesh.push_tinted(quads, false, cell, ARMOUR_TEX_SIZE, brightness, false, tint);
+                    if glint {
+                        mesh.push_armour_glint(quads, glint_slot());
+                    }
+                }
+                // An asset that no pack has shows nothing, no trim either.
+                let trim = trims::trim_of(stack, &world.registries, id, piece.leggings_layer())
+                    .filter(|_| !layers.is_empty());
+                if let Some(cell) = trim.and_then(|look| self.trims.cell(look)) {
+                    let grow = ARMOUR_TRIM_GROW.max(layers.len() as f32 * ARMOUR_OVERLAY_GROW);
+                    model.armour_quads(mats, piece, grow, &mut self.armour_quads);
+                    let quads = &self.armour_quads;
+                    mesh.push(quads, false, cell, ARMOUR_TEX_SIZE, brightness, false);
+                    if glint {
+                        mesh.push_armour_glint(quads, glint_slot());
+                    }
+                }
+                continue;
+            }
             let Some(worn) = world
                 .item_name(stack.item_id)
                 .and_then(|item| armour::worn(item, stack, piece))
@@ -3685,7 +4244,8 @@ impl EntitiesV774Client {
                 false,
                 worn.tint,
             );
-            if crate::v774_hud::glints(stack, &world.registries) {
+            let glint = crate::v774_hud::glints(stack, &world.registries);
+            if glint {
                 mesh.push_armour_glint(&self.armour_quads, glint_slot());
             }
             let trim = trims::trim_of(stack, &world.registries, worn.asset, piece.leggings_layer());
@@ -3709,7 +4269,7 @@ impl EntitiesV774Client {
                     brightness,
                     false,
                 );
-                if crate::v774_hud::glints(stack, &world.registries) {
+                if glint {
                     mesh.push_armour_glint(&self.armour_quads, glint_slot());
                 }
             }
@@ -3729,13 +4289,30 @@ impl EntitiesV774Client {
             push_shadow(
                 shadow,
                 camera,
-                scene.water.as_ref(),
+                &Ground {
+                    blocks: scene.water.as_ref(),
+                    lost: self.sky_lost,
+                },
                 &mut self.shadow_boxes,
                 mesh,
             );
         }
         if burning {
             self.push_flames(name, entity, position, camera, mesh);
+        }
+        if matches!(name, "minecraft:villager" | "minecraft:witch") {
+            let potion = name == "minecraft:witch" && holders::is_drunk(hands[0]);
+            let part = model.part_index(if potion { "nose" } else { "arms" });
+            if let Some(part) = part.map(|part| self.part_mats.0[part]) {
+                let place = if potion {
+                    holders::under_nose(part)
+                } else {
+                    holders::crossed_arms(part)
+                };
+                let hold = holders::Hold::Ground(place);
+                self.draw_hold(world, entity, MAIN_HAND, hold, false, brightness, mesh);
+            }
+            hands = [None; 2];
         }
         if let (Some(state), Some(body)) = (carried_block, model.part_index("body")) {
             let matrix = mako_render::v774::mob_models::carried_block(self.part_mats.0[body]);
@@ -3774,7 +4351,10 @@ impl EntitiesV774Client {
                     matrix *= Mat4::from_translation(Vec3::X * (inward / 16.0));
                 }
                 matrix *= Mat4::from_translation(Vec3::X * if left { -inward } else { inward });
-                if let Some((kind, _)) = self.dropped.skull(item) {
+                if name == "minecraft:vex" {
+                    matrix = holders::vex_fist(matrix, left);
+                }
+                if let Some(kind) = self.dropped.skull(item) {
                     if let Some(placed) = self.dropped.skull_held(item, matrix, left) {
                         let stack = entity.equipment.get(&hand);
                         self.draw_skull_item(
@@ -3826,13 +4406,294 @@ mod tests {
 
     #[test]
     fn a_cape_swings_back_when_walking_and_stays_down_when_rising() {
-        let degrees = |lag, yaw| cape_swing(lag, yaw).map(f32::to_degrees);
+        let degrees = |lag, yaw| cape_swing(lag, yaw, 0.0).map(f32::to_degrees);
         // South is yaw 0: ahead of the point along +Z swings it back.
-        assert!((degrees([0.0, 0.0, 1.0], 0.0)[0] - 30.0).abs() < 1e-3);
-        assert!((degrees([-1.0, 0.0, 0.0], 90.0)[0] - 30.0).abs() < 1e-3);
+        assert!((degrees([0.0, 0.0, 1.0], 0.0)[0] - 50.0).abs() < 1e-3);
+        assert!((degrees([-1.0, 0.0, 0.0], 90.0)[0] - 50.0).abs() < 1e-3);
         assert_eq!(degrees([0.0, 0.0, -1.0], 0.0)[0], 0.0);
         assert!((degrees([0.0, 3.0, 0.0], 0.0)[0] + 6.0).abs() < 1e-3);
-        assert!(degrees([0.0, -1.0, 0.0], 0.0)[0] > 7.0);
+        assert!((degrees([0.0, -1.0, 0.0], 0.0)[0] - 10.0).abs() < 1e-3);
+        // Fast enough it lies at 75 degrees, and it never goes further aside than 10.
+        assert!((degrees([0.0, 0.0, 9.0], 0.0)[0] - 75.0).abs() < 1e-3);
+        assert!((degrees([-3.0, 0.0, 0.0], 0.0)[1] - 10.0).abs() < 1e-3);
+    }
+
+    /// Nine mannequins moved in all directions for 20 ticks (`1.21.11-model-cape/02_cape`, oracle run
+    /// 52167150875): our motion gets their recorded places, and the cape must turn like theirs.
+    #[test]
+    fn capes_trail_like_the_recorded_ones() {
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../mako-difftest/traces/1.21.11-model-cape/moves.json"
+        ))
+        .unwrap();
+        let mut wearers = std::collections::BTreeMap::<i64, Vec<[f64; 8]>>::new();
+        let ticks = trace["ticks"].as_array().unwrap().iter();
+        for frame in ticks.flat_map(|tick| tick["models"].as_array().into_iter().flatten()) {
+            let state = &frame["state"];
+            if state["capeLean"].is_f64() {
+                let keys = [
+                    "ageInTicks",
+                    "x",
+                    "y",
+                    "z",
+                    "bodyRot",
+                    "capeLean",
+                    "capeLean2",
+                    "capeFlap",
+                ];
+                let values = keys.map(|key| state[key].as_f64().unwrap());
+                wearers
+                    .entry(frame["id"].as_i64().unwrap())
+                    .or_default()
+                    .push(values);
+            }
+        }
+        assert_eq!(wearers.len(), 9);
+        for frames in wearers.values() {
+            let mut at = [frames[0][1], frames[0][2], frames[0][3]];
+            let mut store = EntityStore::new();
+            store.spawn(&spawn(7, 1, 0, at[0], at[1], at[2]));
+            let mut motions = Motions::default();
+            motions.track_rules(&store, |_| MotionRules {
+                exact: true,
+                ..motion_rules("minecraft:mannequin")
+            });
+            let mut compared = 0;
+            for start in 1..34 {
+                let start = f64::from(start);
+                let inside = |f: &&[f64; 8]| f[0] >= start && f[0] < start + 1.0;
+                // The place at the end of the tick, from the straight line its frames lie on. They
+                // move from tick 23 on.
+                if let Some(last) = frames.iter().rfind(inside) {
+                    let first = frames.iter().find(inside).unwrap();
+                    let whole = if last[0] - first[0] > 0.4 {
+                        [first[0], first[1], first[2], first[3]]
+                    } else {
+                        [start, at[0], at[1], at[2]]
+                    };
+                    let share = (start + 1.0 - whole[0]) / (last[0] - whole[0]).max(0.25);
+                    at = [1, 2, 3].map(|i| whole[i] + (last[i] - whole[i]) * share);
+                } else {
+                    assert!(start < 23.0, "no frame in tick {start}");
+                }
+                store.get_mut(7).unwrap().position = at;
+                motions.advance(0.05, &store);
+                for frame in frames.iter().filter(inside) {
+                    let pose = motions.get(7).unwrap().sample((frame[0] - start) as f32);
+                    let ours = cape_swing(pose.cape_lag, frame[4] as f32, 0.0).map(f32::to_degrees);
+                    let real = [frame[5] / 2.0 + frame[7], -frame[6] / 2.0];
+                    for (ours, real) in ours.into_iter().zip(real) {
+                        assert!(
+                            (f64::from(ours) - real).abs() < 0.6,
+                            "{frame:?}: {ours}, {real}"
+                        );
+                    }
+                    compared += 1;
+                }
+            }
+            assert!(compared > 30, "{compared}");
+        }
+    }
+
+    /// The share of a shadow left at the light levels of a room with one lamp, and in the open at noon
+    /// and at night (`1.21.11-shots-shadow-light`, oracle run 52183757237).
+    #[test]
+    fn a_shadow_fades_with_the_light() {
+        for (level, left) in [
+            (15, 0.985),
+            (14, 0.75),
+            (13, 0.604),
+            (12, 0.485),
+            (10, 0.31),
+            (8, 0.21),
+            (6, 0.13),
+            (4, 0.073),
+            (3, 0.0),
+            (0, 0.0),
+        ] {
+            let ours = shadow_light(level);
+            assert!((ours - left).abs() < 0.03, "{level}: {ours}");
+        }
+        // At night the sky is worth 4 levels, a lamp keeps its own.
+        let world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        let ground = |lost| Ground { blocks: None, lost };
+        assert_eq!(ground(0).light(&world, [0, 64, 0]), 1.0);
+        assert_eq!(ground(11).light(&world, [0, 64, 0]), shadow_light(4));
+    }
+
+    /// Armour of a pack's own shows its trim over its layers, like the game's own
+    /// (`1.21.11-pack-armour`).
+    #[test]
+    fn a_trim_shows_on_the_armour_of_a_pack() {
+        use mako_protocol::v774::hud::SoundHolder;
+        use mako_protocol::v774::slot::{ArmorTrim, Equippable, RegistryHolder};
+        let registries = [
+            registry("entity_type", &["zombie"]),
+            registry("item", &["air", "stick"]),
+            registry("trim_material", &["quartz"]),
+            registry("trim_pattern", &["sentry"]),
+        ];
+        let quads = |asset: &str, trimmed: bool| {
+            let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+            world.registries =
+                mako_world_v774::RegistryLookups::from_registries(&registries, &[]).unwrap();
+            world.entities.spawn(&spawn(1, 10, 0, 4.0, 64.0, 0.0));
+            let mut stack = Slot {
+                count: 1,
+                item_id: 1,
+                ..Slot::default()
+            };
+            stack
+                .added
+                .push(DataComponent::Equippable(Box::new(Equippable {
+                    slot: 3,
+                    sound: SoundHolder::Registry(0),
+                    model: Some(asset.to_string()),
+                    camera_overlay: None,
+                    allowed_entities: None,
+                    dispensable: true,
+                    swappable: true,
+                    damageable: true,
+                    equip_on_interact: false,
+                    shearable: false,
+                    shearing_sound: SoundHolder::Registry(0),
+                })));
+            if trimmed {
+                stack.added.push(DataComponent::Trim(Box::new(ArmorTrim {
+                    material: RegistryHolder::Registry(0),
+                    pattern: RegistryHolder::Registry(0),
+                })));
+            }
+            let zombie = world.entities.get_mut(1).unwrap();
+            zombie
+                .equipment
+                .insert(armour::equipment_slot(ArmourPiece::Chest), stack);
+            let picture = mako_assets::encode_png(&Image {
+                width: 64,
+                height: 32,
+                rgba: vec![255; 64 * 32 * 4],
+            })
+            .unwrap();
+            let mut client = EntitiesV774Client::default();
+            client.prepare_trims(&world, [0.0, 64.0, 0.0], 32.0, &mut |path| {
+                if path == "assets/gems/equipment/ruby.json" {
+                    let layers = br#"{"layers": {"humanoid": [{"texture": "gems:ruby"}]}}"#;
+                    return Some(layers.to_vec());
+                }
+                path.ends_with(".png").then(|| picture.clone())
+            });
+            let mut mesh = EntityMeshV774::default();
+            let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
+            let scene = EntityScene {
+                world: &world,
+                camera: &camera,
+                aspect: 16.0 / 9.0,
+                dt: 0.05,
+                local_id: 2,
+                viewer: Viewer::default(),
+                render_distance: 8,
+                water: None,
+            };
+            client.fill(&scene, &mut mesh);
+            mesh.quad_count()
+        };
+        let own = quads("minecraft:diamond", true) - quads("minecraft:diamond", false);
+        assert!(own > 0);
+        let pack = quads("gems:ruby", true) - quads("gems:ruby", false);
+        assert_eq!(pack, own);
+        assert_eq!(quads("gems:none", true), quads("gems:none", false));
+    }
+
+    /// A camel, a sniffer and an armadillo, grown up and as babies, walk in circles
+    /// (`1.21.11-model-animals/06_walks`, oracle run 52182148409): our motion gets their recorded places,
+    /// and their legs must swing as much and as far.
+    #[test]
+    fn legs_walk_as_far_as_the_recorded_ones() {
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../mako-difftest/traces/1.21.11-model-animals/06_walks.json"
+        ))
+        .unwrap();
+        let mut walkers = std::collections::BTreeMap::<i64, (String, bool, Vec<[f64; 5]>)>::new();
+        let ticks = trace["ticks"].as_array().unwrap().iter();
+        for frame in ticks.flat_map(|tick| tick["models"].as_array().into_iter().flatten()) {
+            let (kind, state) = (frame["type"].as_str().unwrap(), &frame["state"]);
+            if kind == "minecraft:player" {
+                continue;
+            }
+            let keys = [
+                "ageInTicks",
+                "x",
+                "z",
+                "walkAnimationSpeed",
+                "walkAnimationPos",
+            ];
+            let baby = state["isBaby"].as_bool().unwrap();
+            let walker = walkers.entry(frame["id"].as_i64().unwrap());
+            let (.., frames) = walker.or_insert((kind.to_string(), baby, Vec::new()));
+            frames.push(keys.map(|key| state[key].as_f64().unwrap()));
+        }
+        assert_eq!(walkers.len(), 6);
+        for (kind, baby, frames) in walkers.values() {
+            let mut at = [frames[0][1], frames[0][2]];
+            let mut store = EntityStore::new();
+            store.spawn(&spawn(7, 1, 0, at[0], 64.0, at[1]));
+            let mut motions = Motions::default();
+            motions.track_rules(&store, |_| MotionRules {
+                exact: true,
+                ..motion_rules(kind)
+            });
+            let mut compared = 0;
+            for start in 1..60 {
+                let start = f64::from(start);
+                let inside = |f: &&[f64; 5]| f[0] >= start && f[0] < start + 1.0;
+                // The place at the end of the tick, from the straight line its frames lie on.
+                if let Some(last) = frames.iter().rfind(inside) {
+                    let first = frames.iter().find(inside).unwrap();
+                    let whole = if last[0] - first[0] > 0.4 {
+                        [first[0], first[1], first[2]]
+                    } else {
+                        [start, at[0], at[1]]
+                    };
+                    let share = (start + 1.0 - whole[0]) / (last[0] - whole[0]).max(0.2);
+                    at = [1, 2].map(|i| whole[i] + (last[i] - whole[i]) * share);
+                }
+                store.get_mut(7).unwrap().position = [at[0], 64.0, at[1]];
+                motions.advance(0.05, &store);
+                for frame in frames.iter().filter(inside) {
+                    let pose = motions.get(7).unwrap().sample((frame[0] - start) as f32);
+                    let swing = f64::from(pose.limb_amount) - frame[3];
+                    let steps = f64::from(pose.steps(*baby)) - frame[4];
+                    assert!(
+                        swing.abs() < 0.001 && steps.abs() < 0.01,
+                        "{kind} {baby} {frame:?}: {swing}, {steps}"
+                    );
+                    compared += 1;
+                }
+            }
+            assert!(compared > 90, "{compared}");
+        }
+    }
+
+    /// Where the texture of the charge stood in the recorded pictures, in texels, and the age that its
+    /// even way down gives.
+    #[test]
+    fn the_charge_of_a_wither_moves_like_the_recorded_one() {
+        for (across, down) in [
+            (42.0, 15.5),
+            (10.5, 24.5),
+            (30.5, 33.75),
+            (3.0, 60.5),
+            (1.5, 96.5),
+            (46.25, 123.25),
+            (61.5, 150.5),
+            (9.5, 176.25),
+            (50.5, 230.75),
+        ] {
+            let [x, y] = wither_charge_shift(down / 0.64).map(|shift| shift * 64.0);
+            let off = (x - across + 32.0).rem_euclid(64.0) - 32.0;
+            assert!(off.abs() < 1.0, "{across} {down}: {x}");
+            assert!((y - down.rem_euclid(64.0)).abs() < 0.01, "{down}: {y}");
+        }
     }
 
     #[test]
@@ -3845,20 +4706,141 @@ mod tests {
         assert!(shadow_weight(1.0, 256.0) <= 0.0);
     }
 
+    /// Ground of `block` up to y 3 under seven by seven chunks, dark inside when no light gets into it.
+    fn shadow_ground(block: u16, dark: bool) -> (World, mako_world_v774::BlockRegistry) {
+        use mako_world_v774::{Column, LightSection, Section};
+        let report = br#"{"minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:stone": {"states": [{"id": 1, "default": true}]},
+            "minecraft:barrier": {"states": [{"id": 2, "default": true}]},
+            "minecraft:glass": {"states": [{"id": 3, "default": true}]}}"#;
+        let registry = mako_world_v774::BlockRegistry::from_blocks_report(report).unwrap();
+        let dimension = mako_world_v774::Dimension::OVERWORLD;
+        let mut world = World::new(dimension);
+        let (surface, layer) = dimension.light_section_index(3).unwrap();
+        let mut bytes = [0xff; 2048];
+        bytes[..(layer + 1) * 128].fill(0);
+        let sky: Vec<LightSection> = (0..dimension.sections() + 2)
+            .map(|section| match section.cmp(&surface) {
+                std::cmp::Ordering::Less if dark => LightSection::Uniform(0),
+                std::cmp::Ordering::Equal if dark => LightSection::from_bytes(&bytes).unwrap(),
+                _ => LightSection::Uniform(15),
+            })
+            .collect();
+        for x in -3..=3 {
+            for z in -3..=3 {
+                world.insert_column(
+                    x,
+                    z,
+                    Column {
+                        sections: vec![Section::Uniform(0); dimension.sections()],
+                        biomes: Vec::new(),
+                        sky_light: sky.clone(),
+                        block_light: vec![LightSection::Uniform(0); dimension.sections() + 2],
+                        block_entities: Default::default(),
+                    },
+                );
+            }
+        }
+        for x in -48..64 {
+            for z in -48..64 {
+                for y in -16..=3 {
+                    world.set_block(x, y, z, block.into());
+                }
+            }
+        }
+        (world, registry)
+    }
+
+    /// How many blocks a shadow at `feet` looks at, and how many parts it has.
+    fn shadow_cost(block: u16, dark: bool, shadow: Shadow) -> (usize, usize) {
+        let (world, registry) = shadow_ground(block, dark);
+        let table = mako_physics_v774::BlockPhysicsTable::new(&registry);
+        let ground = Ground {
+            blocks: Some(
+                &mako_physics_v774::WorldCollider::new(&world, &registry).with_table(&table),
+            ),
+            lost: 0,
+        };
+        let camera = Camera::new(Vec3::new(8.0, 9.0, 8.0), 0.0, 0.0);
+        let mut mesh = EntityMeshV774::default();
+        let looked_at = push_shadow(shadow, &camera, &ground, &mut Vec::new(), &mut mesh);
+        (looked_at, mesh.quad_count())
+    }
+
+    /// The largest shadow a server can ask for, on stone, on glass all the way down and in the air.
+    #[test]
+    fn a_shadow_looks_at_few_blocks() {
+        let widest = |height: f64| Shadow {
+            feet: DVec3::new(8.5, 4.0 + height, 8.5),
+            radius: f32::MAX,
+            strength: f32::MAX,
+        };
+        let columns = 65 * 65;
+        assert_eq!(shadow_cost(1, true, widest(0.0)), (columns, columns));
+        assert!(shadow_cost(3, false, widest(0.0)).0 <= MAX_SHADOW_BLOCKS);
+        assert!(shadow_cost(1, true, widest(30.0)).0 <= MAX_SHADOW_BLOCKS);
+        // A mob's reaches the floor from a jump, and stops there.
+        let mob = |height: f64| Shadow {
+            feet: DVec3::new(8.5, 4.0 + height, 8.5),
+            radius: 0.5,
+            strength: 1.0,
+        };
+        assert_eq!(shadow_cost(1, true, mob(0.0)), (1, 1));
+        assert_eq!(shadow_cost(1, true, mob(1.2)), (2, 1));
+    }
+
+    /// Over a floor of stone: a barrier lets the shadow fall through, glass takes one and lets another
+    /// through (`1.21.11-shots-shadow/shadow_blocks`, oracle run 52188320839).
+    #[test]
+    fn a_shadow_falls_on_every_full_block_that_one_sees() {
+        let report = br#"{"minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:stone": {"states": [{"id": 1, "default": true}]},
+            "minecraft:barrier": {"states": [{"id": 2, "default": true}]},
+            "minecraft:glass": {"states": [{"id": 3, "default": true}]}}"#;
+        let registry = mako_world_v774::BlockRegistry::from_blocks_report(report).unwrap();
+        let table = mako_physics_v774::BlockPhysicsTable::new(&registry);
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        let dimension = mako_world_v774::Dimension::OVERWORLD;
+        world.insert_column(
+            0,
+            0,
+            mako_world_v774::Column {
+                sections: vec![mako_world_v774::Section::Uniform(0); dimension.sections()],
+                biomes: Vec::new(),
+                sky_light: Vec::new(),
+                block_light: Vec::new(),
+                block_entities: Default::default(),
+            },
+        );
+        for (x, block) in [(1, 0), (3, 2), (5, 3)] {
+            world.set_block(x, 3, 5, 1);
+            world.set_block(x, 4, 5, block);
+        }
+        let blocks = mako_physics_v774::WorldCollider::new(&world, &registry).with_table(&table);
+        let camera = Camera::new(Vec3::new(3.0, 7.0, 2.0), 0.0, 0.0);
+        let parts = |x: f64| {
+            let mut mesh = EntityMeshV774::default();
+            let shadow = Shadow {
+                feet: DVec3::new(x + 0.5, 5.0, 5.5),
+                radius: 0.4,
+                strength: 1.0,
+            };
+            let ground = Ground {
+                blocks: Some(&blocks),
+                lost: 0,
+            };
+            push_shadow(shadow, &camera, &ground, &mut Vec::new(), &mut mesh);
+            mesh.quad_count()
+        };
+        assert_eq!([1.0, 3.0, 5.0].map(parts), [1, 1, 2]);
+    }
+
     /// Not a test: prints how long the shadows of 200 mobs take.
     #[test]
     #[ignore = "a measurement, run with --release --ignored --nocapture"]
     fn time_the_shadows_of_200_mobs() {
-        let report = br#"{"minecraft:air": {"states": [{"id": 0, "default": true}]},
-            "minecraft:stone": {"states": [{"id": 1, "default": true}]}}"#;
-        let registry = mako_world_v774::BlockRegistry::from_blocks_report(report).unwrap();
+        let (world, registry) = shadow_ground(1, true);
         let table = mako_physics_v774::BlockPhysicsTable::new(&registry);
-        let mut world = mako_world_v774::World::new(mako_world_v774::Dimension::OVERWORLD);
-        for x in 0..48 {
-            for z in 0..48 {
-                world.set_block(x, 3, z, 1);
-            }
-        }
         let blocks = mako_physics_v774::WorldCollider::new(&world, &registry).with_table(&table);
         let camera = Camera::new(Vec3::new(8.0, 6.0, 8.0), 0.0, 0.0);
         let mut boxes = Vec::new();
@@ -3873,10 +4855,30 @@ mod tests {
                     radius: 0.5,
                     strength: 1.0,
                 };
-                push_shadow(shadow, &camera, Some(&blocks), &mut boxes, &mut mesh);
+                let ground = Ground {
+                    blocks: Some(&blocks),
+                    lost: 0,
+                };
+                push_shadow(shadow, &camera, &ground, &mut boxes, &mut mesh);
             }
         }
         println!("200 shadows: {:?} a frame", start.elapsed() / 1000);
+        assert!(mesh.quad_count() >= 200);
+        let start = std::time::Instant::now();
+        for _ in 0..100 {
+            mesh.clear();
+            let widest = Shadow {
+                feet: DVec3::new(8.5, 4.0, 8.5),
+                radius: 32.0,
+                strength: 100.0,
+            };
+            let ground = Ground {
+                blocks: Some(&blocks),
+                lost: 0,
+            };
+            push_shadow(widest, &camera, &ground, &mut boxes, &mut mesh);
+        }
+        println!("the widest of a display: {:?}", start.elapsed() / 100);
     }
 
     #[test]
@@ -3896,6 +4898,7 @@ mod tests {
             glowing: false,
             left_handed: false,
             spinning: false,
+            cape_step: 0.0,
             using: None,
             stuck: [0; 2],
             skin_parts: 0x7e,
@@ -3932,6 +4935,7 @@ mod tests {
                     glowing: false,
                     left_handed: false,
                     spinning: false,
+                    cape_step: 0.0,
                     using: None,
                     skin_parts: 0x7e,
                     equipment: [&empty; 6],
@@ -3957,35 +4961,73 @@ mod tests {
         assert_eq!((pose.swim, pose.pitch), (1.0, 30.0), "at once");
     }
 
-    /// Two blocks on the same cells overwrite each other's texture: an item frame in view once
-    /// replaced the armour textures.
+    /// Two users of a cell overwrite each other's texture: an item frame in view once replaced
+    /// the armour textures.
     #[test]
-    fn fixed_cell_blocks_do_not_overlap() {
-        let blocks = [
-            (dropped::item_ring_start(), dropped::ITEM_RING_SLOTS as u16),
-            (armour::armour_start(), armour::ARMOUR_CELLS),
-            (projectile_start(), PROJECTILE_TEXTURES.len() as u16),
-            (glint_slot(), 1),
-            (shadow_slot(), 1),
-            (fire_slot(0), 2),
-            (hanging::hanging_start(), hanging::CELLS),
+    fn every_user_of_the_sheet_has_cells_of_its_own() {
+        use super::super::{banners, block_things, lids, maps};
+        let run = |start: u16, len: usize| (start..start + len as u16).collect::<Vec<u16>>();
+        let users = [
+            ("fixed", texture_plan().iter().map(|plan| plan.0).collect()),
             (
-                super::super::banners::banner_start(),
-                super::super::banners::RING_SLOTS as u16,
+                "skins",
+                (0..SKIN_CELLS).map(EntityTextures::ring_slot).collect(),
             ),
-            (offhand_item_slot(), 1),
-            (trims::trim_start(), trims::TRIM_SLOTS as u16),
-            (end_crystal::crystal_slot(), 2),
+            ("main hand", vec![held_item_slot()]),
+            ("off hand", vec![offhand_item_slot()]),
+            (
+                "items",
+                run(dropped::item_ring_start(), item_cells::ITEM_CELLS),
+            ),
+            (
+                "armour",
+                run(armour::armour_start(), armour::ARMOUR_CELLS.into()),
+            ),
+            (
+                "arrows",
+                projectile_textures().map(|(cell, _)| cell).collect(),
+            ),
+            ("glint", vec![glint_slot()]),
+            ("shadow", vec![shadow_slot()]),
+            ("fire", vec![fire_slot(0), fire_slot(1)]),
+            (
+                "hanging",
+                run(hanging::hanging_start(), hanging::CELLS.into()),
+            ),
+            ("banners", run(banners::banner_start(), banners::RING_SLOTS)),
+            (
+                "passive",
+                run(passive::region_start(), passive::REGION_SLOTS.into()),
+            ),
+            ("maps", (maps::map_start()..maps::maps_end()).collect()),
+            ("lids", run(lids::lid_start(), lids::CELLS)),
+            (
+                "block things",
+                run(block_things::start(), block_things::CELLS.into()),
+            ),
+            ("trims", run(trims::trim_start(), trims::TRIM_SLOTS)),
+            ("crystal", vec![end_crystal::crystal_slot(), beam_slot()]),
+            (
+                "shot objects",
+                run(shot_objects::first_cell(), shot_objects::CELLS.into()),
+            ),
+            (
+                "dragon",
+                [0, 1, 16, 17].map(|cell| dragon_slot() + cell).to_vec(),
+            ),
         ];
-        for (i, &(start, len)) in blocks.iter().enumerate() {
-            for &(other, other_len) in &blocks[i + 1..] {
-                assert!(
-                    start + len <= other || other + other_len <= start,
-                    "cells {start}+{len} and {other}+{other_len} overlap"
-                );
+        let mut owners = vec![Vec::new(); usize::from(SHEET_SLOTS)];
+        for (user, cells) in users {
+            for cell in cells {
+                owners[usize::from(cell)].push(user);
             }
         }
-        assert!(passive::region_fits());
+        let shared: Vec<_> = owners
+            .iter()
+            .enumerate()
+            .filter(|(_, users)| users.len() > 1)
+            .collect();
+        assert!(shared.is_empty(), "{shared:?}");
     }
 
     #[test]
@@ -4071,6 +5113,290 @@ mod tests {
             .entities
             .spawn(&spawn(4, 13, zombie, 500.0, 64.0, 0.0));
         world
+    }
+
+    /// An item of one face that takes the colour of its stack.
+    fn coloured_sprite() -> HeldSprite {
+        use mako_assets::{HeldModel, HeldQuad, ItemDisplay};
+        HeldSprite {
+            textures: Default::default(),
+            model: HeldModel {
+                quads: vec![HeldQuad {
+                    corners: [
+                        [0.0, 1.0, 0.5],
+                        [1.0, 1.0, 0.5],
+                        [1.0, 0.0, 0.5],
+                        [0.0, 0.0, 0.5],
+                    ],
+                    uv: [[1.0, 1.0], [17.0, 1.0], [17.0, 17.0], [1.0, 17.0]],
+                    normal: [0.0, 0.0, 1.0],
+                    tint: mako_assets::TINT_STACK,
+                }],
+                block: false,
+                frame_turned: false,
+                third_person: ItemDisplay::default(),
+                first_person: ItemDisplay::default(),
+                head: ItemDisplay::default(),
+            },
+            special: None,
+            first_person_left: None,
+            contexts: Box::default(),
+            stack_colour: 0xff_ffff,
+            atlas: Image {
+                width: mako_assets::HELD_ATLAS,
+                height: mako_assets::HELD_ATLAS,
+                rgba: vec![255; (mako_assets::HELD_ATLAS * mako_assets::HELD_ATLAS * 4) as usize],
+            },
+        }
+    }
+
+    fn registry(id: &str, names: &[&str]) -> mako_protocol::v774::configuration::Registry {
+        use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+        Registry {
+            id: format!("minecraft:{id}"),
+            entries: names
+                .iter()
+                .map(|name| RegistryEntry {
+                    id: format!("minecraft:{name}"),
+                    data: None,
+                })
+                .collect(),
+        }
+    }
+
+    /// Every kind of entity that shows an item the way it lies on the ground gets that model, not
+    /// only the one of a hand, which a trident and a spear have as well.
+    #[test]
+    fn what_a_mob_carries_in_its_mouth_or_arms_is_loaded() {
+        let mobs = ["fox", "dolphin", "villager", "wandering_trader", "witch"];
+        let registries = [
+            registry("entity_type", &mobs),
+            registry("item", &["air", "trident"]),
+        ];
+        for (kind, name) in mobs.iter().enumerate() {
+            let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+            world.registries =
+                mako_world_v774::RegistryLookups::from_registries(&registries, &[]).unwrap();
+            world
+                .entities
+                .spawn(&spawn(1, 10, kind as i32, 4.0, 64.0, 0.0));
+            let stack = Slot {
+                count: 1,
+                item_id: 1,
+                ..Slot::default()
+            };
+            let mob = world.entities.get_mut(1).unwrap();
+            mob.equipment.insert(dropped::MAIN_HAND, stack);
+            let mut asked = Vec::new();
+            EntitiesV774Client::default().prepare_items(
+                &world,
+                [0.0, 64.0, 0.0],
+                32.0,
+                &mut |item| {
+                    asked.push(item.to_string());
+                    Bake::done(None)
+                },
+            );
+            assert!(
+                asked.iter().any(|item| item == "minecraft:trident"),
+                "{name}: {asked:?}"
+            );
+        }
+    }
+
+    /// A witch drinks under her nose (`1.21.11-mob-items/03_holders_side`, oracle run 52144153204)
+    /// whatever the potion's colour, and what she holds does not push others into its batch.
+    #[test]
+    fn a_witch_holds_a_coloured_potion_under_her_nose() {
+        use mako_protocol::v774::slot::PotionContents;
+        let registries = [
+            registry("entity_type", &["witch"]),
+            registry("item", &["air", "potion", "stick"]),
+        ];
+        let held = |item: i32, colour: Option<i32>| {
+            let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+            world.registries =
+                mako_world_v774::RegistryLookups::from_registries(&registries, &[]).unwrap();
+            world.entities.spawn(&spawn(1, 10, 0, 4.0, 64.0, 0.0));
+            let mut stack = Slot {
+                count: i32::from(item > 0),
+                item_id: item,
+                ..Slot::default()
+            };
+            stack.added.extend(colour.map(|colour| {
+                DataComponent::PotionContents(Box::new(PotionContents {
+                    potion_id: None,
+                    custom_color: Some(colour),
+                    custom_effects: Vec::new(),
+                    custom_name: None,
+                }))
+            }));
+            let witch = world.entities.get_mut(1).unwrap();
+            witch.equipment.insert(dropped::MAIN_HAND, stack);
+            let mut client = EntitiesV774Client::default();
+            client.prepare_items(&world, [0.0, 64.0, 0.0], 32.0, &mut |_| {
+                Bake::done(Some(coloured_sprite()))
+            });
+            let mut mesh = EntityMeshV774::default();
+            let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
+            let scene = EntityScene {
+                world: &world,
+                camera: &camera,
+                aspect: 16.0 / 9.0,
+                dt: 0.05,
+                local_id: 2,
+                viewer: Viewer::default(),
+                render_distance: 8,
+                water: None,
+            };
+            client.fill(&scene, &mut mesh);
+            let body = mesh.vertices().len();
+            mesh.toggle_worn();
+            (body, mesh.vertices().to_vec())
+        };
+        let (body, nothing) = held(0, None);
+        assert!(body > 0 && nothing.is_empty());
+        let (with_plain, plain) = held(1, None);
+        let (with_red, red) = held(1, Some(0xff_0000));
+        let (with_stick, stick) = held(2, None);
+        assert_eq!([with_plain, with_red, with_stick], [body; 3]);
+        assert_eq!([plain.len(), red.len(), stick.len()], [4; 3]);
+        let near = |a: &[mako_render::v774::EntityVertex],
+                    b: &[mako_render::v774::EntityVertex]| {
+            Vec3::from(a[0].pos).distance(Vec3::from(b[0].pos)) < 1e-4
+        };
+        assert!(near(&red, &plain) && !near(&stick, &plain));
+        let [r, g, b, _] = red[0].color;
+        assert!(r > 0.0 && g == 0.0 && b == 0.0, "{:?}", red[0].color);
+    }
+
+    /// A box ends where its body ends: at the range of the entity's size and at the render distance.
+    #[test]
+    fn a_box_is_in_reach_only_with_its_body() {
+        let world = world_with_entities();
+        let client = EntitiesV774Client::default();
+        let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), 0.0, 0.0);
+        let mut zombie = world.entities.get(1).unwrap().clone();
+        let mut near = |server: f64, drawn: f64, render_distance| {
+            let scene = EntityScene {
+                world: &world,
+                camera: &camera,
+                aspect: 16.0 / 9.0,
+                dt: 0.05,
+                local_id: 99,
+                viewer: Viewer::default(),
+                render_distance,
+                water: None,
+            };
+            zombie.position = [server, 64.0, 0.0];
+            client.in_reach(&scene, &zombie, "minecraft:zombie", [drawn, 64.0, 0.0])
+        };
+        assert!(near(40.0, 40.0, 2));
+        assert!(!near(55.0, 55.0, 2), "beyond two chunks and the margin");
+        assert!(near(55.0, 55.0, 8));
+        assert!(!near(80.0, 80.0, 8), "beyond the range of its size");
+        assert!(!near(80.0, 60.0, 8) && !near(40.0, 50.0, 2), "either place");
+    }
+
+    #[test]
+    fn the_entity_distance_option_draws_fewer_or_more_entities() {
+        let mut world = world_with_entities();
+        let zombie = MOB_MODELS
+            .iter()
+            .position(|m| m.name == "minecraft:zombie")
+            .unwrap() as i32;
+        // The real client shows a zombie from 67 blocks away at 100 %.
+        for (id, x) in [(5, 50.0), (6, 100.0)] {
+            world.entities.spawn(&spawn(id, 14, zombie, x, 64.0, 0.0));
+        }
+        let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
+        let mut client = EntitiesV774Client::default();
+        let mut quads = |entity_distance: f32| {
+            let mut mesh = EntityMeshV774::default();
+            client.set_view_options(true, DrawRange::new(8, entity_distance));
+            client.fill(
+                &EntityScene {
+                    world: &world,
+                    camera: &camera,
+                    aspect: 16.0 / 9.0,
+                    dt: 0.05,
+                    local_id: 99,
+                    viewer: Viewer::default(),
+                    render_distance: 8,
+                    water: None,
+                },
+                &mut mesh,
+            );
+            mesh.quad_count()
+        };
+        let full = quads(1.0);
+        let near = quads(0.5);
+        assert!(near > 0 && near < full, "{near} of {full}");
+        assert!(quads(5.0) > full);
+        assert_eq!(quads(1.0), full);
+    }
+
+    /// Every type gets the range and the box that its name alone would give it each frame.
+    #[test]
+    fn the_range_of_a_type_is_the_one_of_its_entities() {
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        world.entities.spawn(&spawn(1, 10, 0, 0.0, 64.0, 0.0));
+        let entity = world.entities.get(1).unwrap();
+        let mut client = EntitiesV774Client::default();
+        let range = DrawRange::new(12, 0.75);
+        client.set_view_options(true, range);
+        let models = MOB_MODELS.iter().map(|model| model.name);
+        let others = [
+            "minecraft:item",
+            "minecraft:arrow",
+            "minecraft:snowball",
+            "minecraft:item_frame",
+            "minecraft:leash_knot",
+            "minecraft:marker",
+            "minecraft:phantom",
+            "minecraft:shulker_bullet",
+            "minecraft:giant",
+            "minecraft:ender_dragon",
+            "minecraft:lightning_bolt",
+        ];
+        for name in models.chain(others) {
+            let extent = Extent::of(name, range);
+            assert_eq!((extent.low, extent.high), cull_box(name), "{name}");
+            if let Some(reach) = extent.reach {
+                assert_eq!(reach, client.draw_reach(&world, entity, name), "{name}");
+            }
+        }
+        for name in [
+            "minecraft:slime",
+            "minecraft:armor_stand",
+            "minecraft:player",
+        ] {
+            assert_eq!(Extent::of(name, range).reach, None, "{name}");
+        }
+    }
+
+    /// What has neither a model nor a branch of its own is drawn as [`Role::Other`].
+    #[test]
+    fn shot_objects_bobbers_and_knots_have_no_other_role() {
+        for name in [
+            "fireball",
+            "small_fireball",
+            "dragon_fireball",
+            "wither_skull",
+            "wind_charge",
+            "breeze_wind_charge",
+            "shulker_bullet",
+            "llama_spit",
+            "eye_of_ender",
+            "firework_rocket",
+            "evoker_fangs",
+            "ominous_item_spawner",
+            "fishing_bobber",
+            "leash_knot",
+        ] {
+            let role = Kind::of(&format!("minecraft:{name}")).role;
+            assert!(matches!(role, Role::Other), "{name}: {role:?}");
+        }
     }
 
     #[test]
@@ -4250,6 +5576,88 @@ mod tests {
             mesh.quad_count(),
             mob_model("minecraft:zombie").unwrap().quad_count(),
         )
+    }
+
+    /// A player walks 0.2 blocks a tick (`walk`, oracle run 52181329928): the box goes with the
+    /// body, not ahead to the place the server gave last.
+    #[test]
+    fn the_box_stands_where_the_body_is_drawn() {
+        let mut store = mako_world_v774::entities::EntityStore::new();
+        store.spawn(&mako_protocol::v774::entities::clientbound::SpawnEntity {
+            entity_id: 1,
+            uuid: 1,
+            kind: 0,
+            position: [0.0; 3],
+            velocity: mako_protocol::v774::entities::LpVec3([0.0; 3]),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        let mut client = EntitiesV774Client::default();
+        for tick in 1..=6 {
+            store.place(1, [0.2 * f64::from(tick), 0.0, 0.0], 0.0);
+            client.motions.track_rules(&store, |_| {
+                mako_world_v774::motion_rules("minecraft:player")
+            });
+            client.motions.advance(0.05, &store);
+        }
+        client.motions.advance(0.0125, &store);
+        let entity = store.get(1).unwrap();
+        let (server, shown) = (
+            entity.position[0],
+            client.stance("minecraft:player", entity).feet[0],
+        );
+        assert_eq!(shown, client.motions.sample(1).unwrap().position[0]);
+        assert!(server - shown > 0.2, "{server} {shown}");
+        client.motions.advance(0.0125, &store);
+        assert!(client.stance("minecraft:player", entity).feet[0] > shown);
+        assert_eq!(
+            client.stance("minecraft:interaction", entity).feet[0],
+            server
+        );
+
+        // A boat has no head: its arrow goes with its own yaw (`vehicles`, `others`).
+        for _ in 0..8 {
+            store.place(1, [1.2, 0.0, 0.0], 90.0);
+            client.motions.advance(0.05, &store);
+        }
+        let entity = store.get(1).unwrap();
+        for kind in ["minecraft:oak_boat", "minecraft:interaction"] {
+            assert_eq!(client.stance(kind, entity).yaw.rem_euclid(360.0), 90.0);
+        }
+        assert_eq!(client.stance("minecraft:player", entity).yaw, 0.0);
+    }
+
+    /// `heads_both` and `kinds_wall`, oracle runs 52172422578 and 52170127559, for worn, dropped,
+    /// framed and displayed heads.
+    #[test]
+    fn a_worn_head_without_a_skin_wears_the_default_one_of_its_id() {
+        use mako_protocol::v774::slot::{PlayerSkinPatch, ResolvableProfile};
+        let mut client = EntitiesV774Client::default();
+        let mut worn = |body: Option<&str>, uuid| {
+            let profile = ResolvableProfile {
+                profile: ProfileKind::Partial {
+                    name: None,
+                    uuid,
+                    properties: Vec::new(),
+                },
+                skin_patch: PlayerSkinPatch {
+                    body: body.map(str::to_string),
+                    ..Default::default()
+                },
+            };
+            let stack = Slot {
+                count: 1,
+                added: vec![DataComponent::Profile(Box::new(profile))],
+                ..Slot::default()
+            };
+            client.profile_skin_slot(1, &stack)
+        };
+        let alex = Some("minecraft:entity/player/slim/alex");
+        assert_eq!(worn(alex, Some(5)), default_skin_slot(0));
+        assert_eq!(worn(None, Some(5)), default_skin_slot(5));
+        assert_eq!(worn(None, None), steve_slot());
     }
 
     #[test]
@@ -4540,7 +5948,7 @@ mod tests {
         .expect("valid registry");
         world.entities.spawn(&spawn(7, 70, 1, 2.0, 64.0, 0.0));
         let mut sprite_for = |_: &str| {
-            Some(HeldSprite {
+            Bake::done(Some(HeldSprite {
                 textures: Default::default(),
                 model: HeldModel {
                     quads: vec![HeldQuad {
@@ -4569,7 +5977,7 @@ mod tests {
                     height: HELD_ATLAS,
                     rgba: vec![255; (HELD_ATLAS * HELD_ATLAS * 4) as usize],
                 },
-            })
+            }))
         };
         let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
         fn scene<'a>(world: &'a World, camera: &'a Camera) -> EntityScene<'a> {
@@ -5090,7 +6498,7 @@ mod tests {
         assert_eq!(scale(&client, &store), 1.0, "no attribute known");
         client.set_scale_attribute(Some(25));
         assert_eq!(scale(&client, &store), 1.0, "none set on the entity");
-        for (base, wanted) in [(3.0, 3.0), (0.0, 0.0625), (100.0, 16.0), (f64::NAN, 1.0)] {
+        for (base, wanted) in [(3.0, 3.0), (0.0, 0.0625), (100.0, 16.0), (f64::NAN, 0.0625)] {
             store.get_mut(1).unwrap().attributes.insert(
                 25,
                 mako_world_v774::AttributeInstance {
@@ -5232,5 +6640,61 @@ mod tests {
         );
         assert_eq!(shadow_radius("minecraft:slime", false, 2), 0.5);
         assert_eq!(shadow_radius("minecraft:husk", true, 1), 0.25);
+    }
+
+    #[test]
+    fn the_layer_cells_are_numbered_like_the_model_table() {
+        let mut next = MOB_MODELS.len() as u16;
+        let mut number = |has: bool| {
+            has.then(|| {
+                next += 1;
+                next - 1
+            })
+        };
+        for (index, model) in MOB_MODELS.iter().enumerate() {
+            assert_eq!(
+                mob_overlay_slot(index),
+                number(model.overlay_texture.is_some())
+            );
+        }
+        for (index, model) in MOB_MODELS.iter().enumerate() {
+            assert_eq!(mob_eyes_slot(index), number(model.eyes_texture.is_some()));
+        }
+        for (index, model) in MOB_MODELS.iter().enumerate() {
+            for layer in 0..model.glow.len() {
+                assert_eq!(mob_glow_slot(index, layer), number(true));
+            }
+            assert_eq!(mob_glow_slot(index, model.glow.len()), None);
+        }
+        assert_eq!(number(true), Some(alex_slot()));
+        assert_eq!(mob_overlay_slot(MOB_MODELS.len()), None);
+        assert_eq!(MOB_MODELS[PLAYER_MODEL].name, "minecraft:player");
+        assert_eq!(MOB_MODELS[SLIM_MODEL].name, "minecraft:player_slim");
+        assert_eq!(
+            sheet_texture("entity/equipment/wings/elytra"),
+            Some(ELYTRA_CELL)
+        );
+    }
+
+    #[test]
+    fn a_light_level_is_the_same_the_second_time_and_after_the_lighting_changed() {
+        let mut state = LightingState::default();
+        let night = mako_render::Lighting {
+            sun: 0.2,
+            ..mako_render::Lighting::FULL
+        };
+        let modern = mako_render::Lighting {
+            sky_light: Some([0.115, 0.115, 0.24]),
+            ..night
+        };
+        for lighting in [mako_render::Lighting::FULL, modern, night, night] {
+            state.set(lighting);
+            for (sky, block) in [(15, 0), (0, 0), (7, 14), (15, 15), (0, 15), (20, 3)] {
+                let first = state.levels(sky, block);
+                assert_eq!(first, state.levels(sky, block));
+                assert_eq!(first, lighting.against_day(sky, block), "{sky} {block}");
+            }
+        }
+        assert!(state.levels(15, 0).0 < LightingState::default().levels(15, 0).0);
     }
 }

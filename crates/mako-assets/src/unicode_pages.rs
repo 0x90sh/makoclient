@@ -2,6 +2,8 @@ use std::fmt;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
+use crate::unicode_font::trim_page;
+
 use crate::{
     GLYPH_CELL_BYTES, GLYPH_SIZES_PATH, GlyphSizes, Image, MinecraftDir, ResourcePack, VersionJar,
     decode_png, glyph_cell, glyph_location, glyph_page_path, page_alpha,
@@ -29,6 +31,12 @@ pub struct UnicodeFont {
     forced: AtomicBool,
 }
 
+fn open_jar(packs: &[ResourcePack]) -> crate::Result<VersionJar> {
+    Ok(MinecraftDir::locate()?
+        .version("1.8.9")?
+        .with_packs(packs.to_vec()))
+}
+
 impl fmt::Debug for UnicodeFont {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("UnicodeFont")
@@ -54,17 +62,12 @@ impl UnicodeFont {
         }
     }
 
+    /// The jar is closed again once the glyph sizes are read; it is opened and kept only when
+    /// a glyph page is first wanted, which most players never do.
     pub fn open(packs: Vec<ResourcePack>) -> Option<Self> {
-        let open = || -> crate::Result<VersionJar> {
-            Ok(MinecraftDir::locate()?.version("1.8.9")?.with_packs(packs))
-        };
-        let mut jar = match open() {
-            Ok(jar) => jar,
-            Err(error) => {
-                log::warn!("cannot open the 1.8.9 jar for the unicode font: {error}");
-                return None;
-            }
-        };
+        let mut jar = open_jar(&packs)
+            .map_err(|error| log::warn!("cannot open the 1.8.9 jar for the unicode font: {error}"))
+            .ok()?;
         let sizes = match jar
             .read(GLYPH_SIZES_PATH)
             .and_then(|bytes| GlyphSizes::parse(&bytes))
@@ -75,9 +78,20 @@ impl UnicodeFont {
                 return None;
             }
         };
+        drop(jar);
+        let mut jar = None;
         Some(Self::new(sizes, move |page| {
+            if jar.is_none() {
+                jar = open_jar(&packs)
+                    .map_err(|error| log::warn!("cannot open the 1.8.9 jar again: {error}"))
+                    .ok();
+            }
             let path = glyph_page_path(page);
-            match jar.read(&path).and_then(|bytes| decode_png(&bytes)) {
+            match jar
+                .as_mut()?
+                .read(&path)
+                .and_then(|bytes| decode_png(&bytes))
+            {
                 Ok(image) => Some(image),
                 Err(error) => {
                     log::warn!("cannot read {path}: {error}");
@@ -110,11 +124,8 @@ impl UnicodeFont {
         let slot = &mut pages[usize::from(page)];
         if matches!(slot, Page::Unread) {
             *slot = match loader(page).and_then(|image| {
-                let alpha = page_alpha(&image)?;
-                Some(Page::Ready {
-                    size: image.width,
-                    alpha,
-                })
+                let (size, alpha) = trim_page(page_alpha(&image)?, image.width);
+                Some(Page::Ready { size, alpha })
             }) {
                 Some(ready) => ready,
                 None => Page::Missing,

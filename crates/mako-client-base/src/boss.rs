@@ -56,6 +56,7 @@ struct Tracked {
 
 #[derive(Debug, Clone, PartialEq)]
 struct Shown {
+    source: String,
     name: Vec<Span>,
     ratio: f32,
 }
@@ -71,6 +72,7 @@ impl BossBar {
     pub fn preview() -> &'static Self {
         static SAMPLE: LazyLock<BossBar> = LazyLock::new(|| BossBar {
             shown: Some(Shown {
+                source: "Wither".to_owned(),
                 name: chat::legacy("Wither", rgb(WHITE)),
                 ratio: 0.65,
             }),
@@ -128,18 +130,23 @@ impl BossBar {
                 .and_then(|e| e.max_health)
                 .or(max_health(kind))
         {
-            let name = match &tracked.name {
-                Some(custom) => chat::legacy(custom, rgb(WHITE)),
-                None => chat::legacy(
-                    lang.get(default_name_key(kind))
-                        .unwrap_or_else(|| default_name(kind)),
-                    rgb(WHITE),
-                ),
+            let source = match &tracked.name {
+                Some(custom) => custom.as_str(),
+                None => lang
+                    .get(default_name_key(kind))
+                    .unwrap_or_else(|| default_name(kind)),
             };
-            self.shown = Some(Shown {
-                name,
-                ratio: (tracked.health / max).clamp(0.0, 1.0),
-            });
+            let ratio = (tracked.health / max).clamp(0.0, 1.0);
+            match &mut self.shown {
+                Some(shown) if shown.source == source => shown.ratio = ratio,
+                _ => {
+                    self.shown = Some(Shown {
+                        source: source.to_owned(),
+                        name: chat::legacy(source, rgb(WHITE)),
+                        ratio,
+                    });
+                }
+            }
             self.frames = LINGER_FRAMES;
         } else if self.frames > 0 {
             self.frames -= 1;

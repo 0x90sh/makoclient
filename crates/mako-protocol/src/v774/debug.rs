@@ -4,17 +4,15 @@
 //! (`traces/1.21.11-debug-packets` in mako-difftest); every array length is checked against the bytes left, so server data cannot make us
 //! allocate or panic.
 
-use std::io::Read;
-
-use super::configuration::whole_body;
 use super::nbt::{
     Nbt, read_network_nbt, read_optional_network_nbt, write_network_nbt, write_optional_network_nbt,
 };
 use super::play::BlockPos;
+use super::wire::{read_string, read_var_int};
 use super::{read_count, write_count};
 use crate::codec::{
-    read_bool, read_f32, read_f64, read_i32, read_i64, read_string, read_var_int, write_bool,
-    write_f32, write_f64, write_i32, write_i64, write_string, write_var_int,
+    read_bool, read_f32, read_f64, read_i32, read_i64, write_bool, write_f32, write_f64, write_i32,
+    write_i64, write_string, write_var_int,
 };
 use crate::error::{Error, Result};
 use crate::packet::Packet;
@@ -284,7 +282,7 @@ impl DebugData {
                 potential_pois: read_list(r, 8, read_pos)?,
             })),
             3 => Self::Breeze {
-                attack_target: read_opt(r, |s| read_var_int(s))?,
+                attack_target: read_opt(r, read_var_int)?,
                 jump_target: read_opt(r, read_pos)?,
             },
             4 => Self::GoalSelectors(read_list(r, 3, |s| {
@@ -501,14 +499,12 @@ pub mod clientbound {
             self.update.write(out)
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    pos: read_pos(s)?,
-                    update: DebugUpdate::read(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                pos: read_pos(s)?,
+                update: DebugUpdate::read(s)?,
             })
-        }
+        });
     }
 
     /// The chunk position travels as one big-endian long, so Z comes before X on the wire.
@@ -528,17 +524,15 @@ pub mod clientbound {
             self.update.write(out)
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let chunk_z = read_i32(s)?;
-                let chunk_x = read_i32(s)?;
-                Ok(Self {
-                    chunk_x,
-                    chunk_z,
-                    update: DebugUpdate::read(s)?,
-                })
+        slice_body!(|s| {
+            let chunk_z = read_i32(s)?;
+            let chunk_x = read_i32(s)?;
+            Ok(Self {
+                chunk_x,
+                chunk_z,
+                update: DebugUpdate::read(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, PartialEq)]
@@ -555,14 +549,12 @@ pub mod clientbound {
             self.update.write(out)
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    entity_id: read_var_int(s)?,
-                    update: DebugUpdate::read(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                entity_id: read_var_int(s)?,
+                update: DebugUpdate::read(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, PartialEq)]
@@ -579,15 +571,13 @@ pub mod clientbound {
             self.data.write(out)
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let subscription = read_var_int(s)?;
-                Ok(Self {
-                    subscription,
-                    data: DebugData::read(s, subscription)?,
-                })
+        slice_body!(|s| {
+            let subscription = read_var_int(s)?;
+            Ok(Self {
+                subscription,
+                data: DebugData::read(s, subscription)?,
             })
-        }
+        });
     }
 
     /// Server tick timing samples (sample type 0: full tick, server tick, tasks, idle, in
@@ -610,14 +600,12 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    samples: read_list(s, 8, |p| read_i64(p))?,
-                    sample_type: read_var_int(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                samples: read_list(s, 8, |p| read_i64(p))?,
+                sample_type: read_var_int(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -635,14 +623,12 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    absolute: read_pos(s)?,
-                    relative: read_pos(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                absolute: read_pos(s)?,
+                relative: read_pos(s)?,
             })
-        }
+        });
     }
 
     /// Reply to a block or entity data query; `nbt` is `None` when the server sent an end tag.
@@ -660,14 +646,12 @@ pub mod clientbound {
             write_optional_network_nbt(out, self.nbt.as_ref())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    transaction_id: read_var_int(s)?,
-                    nbt: read_optional_network_nbt(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                transaction_id: read_var_int(s)?,
+                nbt: read_optional_network_nbt(s)?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, PartialEq)]
@@ -689,16 +673,14 @@ pub mod clientbound {
             })
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    status: read_network_nbt(s)?,
-                    size: read_opt(s, |p| {
-                        Ok([read_var_int(p)?, read_var_int(p)?, read_var_int(p)?])
-                    })?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                status: read_network_nbt(s)?,
+                size: read_opt(s, |p| {
+                    Ok([read_var_int(p)?, read_var_int(p)?, read_var_int(p)?])
+                })?,
             })
-        }
+        });
     }
 
     #[derive(Debug, Clone, Copy, PartialEq)]
@@ -716,14 +698,12 @@ pub mod clientbound {
             Ok(())
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                Ok(Self {
-                    entity_id: read_var_int(s)?,
-                    power: read_f64(s)?,
-                })
+        slice_body!(|s| {
+            Ok(Self {
+                entity_id: read_var_int(s)?,
+                power: read_f64(s)?,
             })
-        }
+        });
     }
 
     /// Extra lines the server wants in a crash report: up to 32 title and description pairs.
@@ -748,25 +728,23 @@ pub mod clientbound {
             })
         }
 
-        fn decode_body<R: Read>(r: &mut R) -> Result<Self> {
-            whole_body(r, |s| {
-                let n = read_count(s, 2)?;
-                if n > MAX_REPORT_DETAILS {
-                    return Err(Error::TooManyEntries {
-                        len: n,
-                        max: MAX_REPORT_DETAILS,
-                    });
-                }
-                let mut details = Vec::with_capacity(n);
-                for _ in 0..n {
-                    details.push((
-                        read_string(s, MAX_REPORT_TITLE_CHARS)?,
-                        read_string(s, MAX_REPORT_DESCRIPTION_CHARS)?,
-                    ));
-                }
-                Ok(Self { details })
-            })
-        }
+        slice_body!(|s| {
+            let n = read_count(s, 2)?;
+            if n > MAX_REPORT_DETAILS {
+                return Err(Error::TooManyEntries {
+                    len: n,
+                    max: MAX_REPORT_DETAILS,
+                });
+            }
+            let mut details = Vec::with_capacity(n);
+            for _ in 0..n {
+                details.push((
+                    read_string(s, MAX_REPORT_TITLE_CHARS)?,
+                    read_string(s, MAX_REPORT_DESCRIPTION_CHARS)?,
+                ));
+            }
+            Ok(Self { details })
+        });
     }
 }
 

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -14,7 +14,10 @@ use crate::core::{Command, Core, PlayRequest, SoundFiles};
 use crate::mixer::{Listener, MAX_VOICES, Mixer};
 use crate::music::MusicContext;
 
-const WORKER_TICK: Duration = Duration::from_millis(10);
+/// Waits of the worker: while it decodes a stream, whose queue holds over half a second,
+/// and while it only watches the clock.
+const STREAM_TICK: Duration = Duration::from_millis(40);
+const IDLE_TICK: Duration = Duration::from_millis(100);
 const SCRATCH_VALUES: usize = 16_384;
 
 enum Request {
@@ -67,7 +70,7 @@ pub struct TrackState {
 }
 
 pub struct Audio {
-    captions: Arc<HashMap<String, Caption>>,
+    captions: Arc<OnceLock<HashMap<String, Caption>>>,
     track: Arc<TrackState>,
     requests: Option<Sender<Request>>,
     listener: Arc<SharedListener>,
@@ -88,11 +91,8 @@ impl Audio {
     }
 
     pub fn start<F: SoundFiles>(files: F, volumes: Arc<Volumes>) -> Self {
-        let Some(catalog) = Catalog::load(&files) else {
-            log::warn!("audio disabled: no sound list in the Minecraft assets");
-            return Self::silent(volumes);
-        };
-        let captions = Arc::new(catalog.captions());
+        let captions: Arc<OnceLock<HashMap<String, Caption>>> = Arc::default();
+        let worker_captions = captions.clone();
         let listener = Arc::new(SharedListener::default());
         let active = Arc::new(AtomicBool::new(false));
         let (tx, rx) = channel();
@@ -104,6 +104,12 @@ impl Audio {
         let spawned = std::thread::Builder::new()
             .name("mako-audio".into())
             .spawn(move || {
+                // Read here: parsing the list and looking for its files would hold up the start.
+                let Some(catalog) = Catalog::load(&files) else {
+                    log::warn!("audio disabled: no sound list in the Minecraft assets");
+                    return;
+                };
+                let _ = worker_captions.set(catalog.captions());
                 worker(
                     files,
                     catalog,
@@ -130,7 +136,7 @@ impl Audio {
 
     /// The words of the sound event `event`, if it has any.
     pub fn caption(&self, event: &str) -> Option<&Caption> {
-        self.captions.get(bare(event))
+        self.captions.get()?.get(bare(event))
     }
 
     pub fn volumes(&self) -> &Arc<Volumes> {
@@ -225,6 +231,61 @@ pub(crate) struct Output {
     pub(crate) rate: u32,
     /// Set by the stream when its device went away.
     lost: Arc<AtomicBool>,
+    /// Voices left in the mixer after the last callback.
+    voices: Arc<AtomicUsize>,
+}
+
+/// Silence after which the device is stopped, so that it and the machine can sleep.
+const IDLE_PAUSE: Duration = Duration::from_secs(30);
+
+/// Stops a stream nobody listens to and starts it again for the next sound.
+/// Only on WASAPI and CoreAudio; `MAKO_AUDIO_IDLE=0` turns it off.
+pub(crate) struct Idle {
+    enabled: bool,
+    since: Option<Instant>,
+    paused: bool,
+}
+
+impl Idle {
+    pub(crate) fn new() -> Self {
+        let off = std::env::var_os("MAKO_AUDIO_IDLE").is_some_and(|value| value == "0");
+        Self {
+            enabled: cfg!(any(windows, target_os = "macos")) && !off,
+            since: None,
+            paused: false,
+        }
+    }
+
+    pub(crate) fn paused(&self) -> bool {
+        self.paused
+    }
+
+    /// `busy`: a sound was asked for, waits in the queue or is streamed.
+    pub(crate) fn update(&mut self, output: &Output, busy: bool) {
+        if busy || output.voices.load(Ordering::Relaxed) > 0 {
+            self.since = None;
+            if self.paused {
+                match output.stream.play() {
+                    Ok(()) => self.paused = false,
+                    Err(error) => {
+                        log::debug!("audio stream does not start again: {error}");
+                        output.lost.store(true, Ordering::Relaxed);
+                    }
+                }
+            }
+        } else if self.enabled
+            && !self.paused
+            && self.since.get_or_insert_with(Instant::now).elapsed() >= IDLE_PAUSE
+        {
+            match output.stream.pause() {
+                Ok(()) => self.paused = true,
+                Err(error) => {
+                    log::debug!("audio stream cannot pause: {error}");
+                    self.enabled = false;
+                }
+            }
+        }
+    }
 }
 
 /// The names of the output devices, for the Device button.
@@ -272,31 +333,54 @@ pub(crate) fn open_output(
     let rate = config.sample_rate;
     let lost = Arc::new(AtomicBool::new(false));
     let on_error = lost.clone();
+    let voices = Arc::new(AtomicUsize::new(0));
+    let shared = Shared {
+        commands,
+        volumes,
+        listener,
+        lost: on_error,
+        voices: voices.clone(),
+    };
     let stream = match format {
-        SampleFormat::F32 => build::<f32>(&device, config, commands, volumes, listener, on_error),
-        SampleFormat::I16 => build::<i16>(&device, config, commands, volumes, listener, on_error),
-        SampleFormat::U16 => build::<u16>(&device, config, commands, volumes, listener, on_error),
-        SampleFormat::I32 => build::<i32>(&device, config, commands, volumes, listener, on_error),
+        SampleFormat::F32 => build::<f32>(&device, config, shared),
+        SampleFormat::I16 => build::<i16>(&device, config, shared),
+        SampleFormat::U16 => build::<u16>(&device, config, shared),
+        SampleFormat::I32 => build::<i32>(&device, config, shared),
         other => Err(format!("unsupported sample format {other}")),
     }?;
     stream.play().map_err(|e| e.to_string())?;
-    Ok(Output { stream, rate, lost })
+    Ok(Output {
+        stream,
+        rate,
+        lost,
+        voices,
+    })
 }
 
-fn build<T>(
-    device: &cpal::Device,
-    config: StreamConfig,
+/// What a stream shares with the thread that opened it.
+struct Shared {
     commands: Arc<ArrayQueue<Command>>,
     volumes: Arc<Volumes>,
     listener: Arc<SharedListener>,
     lost: Arc<AtomicBool>,
-) -> Result<Stream, String>
+    voices: Arc<AtomicUsize>,
+}
+
+fn build<T>(device: &cpal::Device, config: StreamConfig, shared: Shared) -> Result<Stream, String>
 where
     T: SizedSample + FromSample<f32>,
 {
+    let Shared {
+        commands,
+        volumes,
+        listener,
+        lost,
+        voices,
+    } = shared;
     let channels = usize::from(config.channels);
     let mut mixer = Mixer::new(config.sample_rate, volumes);
-    let mut scratch = vec![0.0f32; SCRATCH_VALUES];
+    // Whole frames only, or a device with 6 channels would be cut inside one.
+    let mut scratch = vec![0.0f32; SCRATCH_VALUES - SCRATCH_VALUES % channels.max(1)];
     device
         .build_output_stream(
             config,
@@ -319,6 +403,7 @@ where
                         *out = T::from_sample(*value);
                     }
                 }
+                voices.store(mixer.active(), Ordering::Relaxed);
             },
             move |error| {
                 if matches!(
@@ -377,6 +462,7 @@ fn worker<F: SoundFiles>(
     let mut last_try: Option<Instant> = None;
     let mut failure_logged = false;
     let started = Instant::now();
+    let mut idle = Idle::new();
     active.store(true, Ordering::Relaxed);
     log::info!("audio output at {} Hz", output.rate);
     loop {
@@ -387,7 +473,14 @@ fn worker<F: SoundFiles>(
                 failure_logged = true;
             }
         }
-        match requests.recv_timeout(WORKER_TICK) {
+        let wait = if core.streaming() {
+            STREAM_TICK
+        } else {
+            IDLE_TICK
+        };
+        let mut asked = false;
+        let request = requests.recv_timeout(wait).inspect(|_| asked = true);
+        match request {
             Ok(Request::Device(name)) => {
                 if name != device {
                     device = name;
@@ -429,6 +522,7 @@ fn worker<F: SoundFiles>(
                     core.stop_sound(None, None);
                     core.set_output_rate(opened.rate);
                     drop(std::mem::replace(&mut output, opened).stream);
+                    idle = Idle::new();
                     needs_reopening = false;
                 }
                 Err(error) => {
@@ -443,6 +537,9 @@ fn worker<F: SoundFiles>(
             failure_logged = false;
         }
         core.tick(started.elapsed().as_secs_f64());
+        let heard = asked && volumes.get(Category::Master) > 0.0;
+        let busy = heard || core.streaming() || !commands.is_empty();
+        idle.update(&output, busy);
         track.playing.store(core.track_playing(), Ordering::Relaxed);
     }
     active.store(false, Ordering::Relaxed);

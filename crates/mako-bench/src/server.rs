@@ -328,6 +328,7 @@ mod tests {
             match client.recv_timeout(Duration::from_secs(5)).unwrap() {
                 ServerEvent::Joined { .. } => joined = true,
                 ServerEvent::ChunkLoaded(..) => loaded += 1,
+                ServerEvent::ChunksLoaded(columns) => loaded += columns.len(),
                 ServerEvent::PositionAndLook { x, y, z, yaw, .. } => {
                     assert_eq!([x, y, z], spawn);
                     yaws.push(yaw);

@@ -286,8 +286,10 @@ impl EntitiesV774Client {
         let entity = scene.world.entities.get(id)?;
         let name = scene.world.entity_name(id)?;
         let (feet, yaw) = match self.motions.sample(id) {
-            Some(motion) => (DVec3::from_array(motion.position), motion.body_yaw),
-            None => (DVec3::from_array(entity.position), entity.yaw),
+            Some(motion) if name != LEASH_KNOT => {
+                (DVec3::from_array(motion.position), motion.body_yaw)
+            }
+            _ => (DVec3::from_array(scene.world.place_of(entity)), entity.yaw),
         };
         let yaw = Some(name)
             .filter(|name| is_boat(name))
@@ -313,7 +315,7 @@ impl EntitiesV774Client {
         let size = hand.pose.scaled_dimensions(hand.scale);
         let feet = DVec3::from_array(hand.feet);
         let light = light(scene, feet, size.eye_height, hand.burning);
-        let own = self.own.active.then(|| self.own.motions.sample(hand.id));
+        let own = self.own.shown.then(|| self.own.motions.sample(hand.id));
         let hold = if let Some(motion) = own.flatten() {
             let body = Body {
                 width: size.width,
@@ -427,7 +429,7 @@ impl EntitiesV774Client {
             ];
             let light = match last {
                 Some((known, light)) if known == levels => light,
-                _ => self.lighting.0.light(levels[0], levels[1]),
+                _ => self.lighting.lighting.light(levels[0], levels[1]),
             };
             last = Some((levels, light));
             let [r, g, b] = [0, 1, 2].map(|i| piece.color[i] * light[i]);

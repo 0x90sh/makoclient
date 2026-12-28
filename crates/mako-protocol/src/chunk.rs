@@ -1,4 +1,4 @@
-use mako_world::{BlockState, Column, LightData, SECTION_VOLUME, SECTIONS_PER_COLUMN, Section};
+use mako_world::{Column, LightData, SECTION_VOLUME, SECTIONS_PER_COLUMN, Section};
 
 use crate::error::{Error, Result};
 
@@ -49,7 +49,7 @@ pub fn decode_column_from(
             let bytes = block_arrays
                 .next()
                 .ok_or(Error::InvalidChunk("missing section"))?;
-            let mut section = section_from_bytes(bytes)?;
+            let mut section = Section::from_wire(bytes);
             let block = block_light
                 .next()
                 .ok_or(Error::InvalidChunk("missing block light"))?;
@@ -73,20 +73,6 @@ pub fn decode_column_from(
 pub fn decode_column(data: &[u8], mask: u16, ground_up: bool, sky_light: bool) -> Result<Column> {
     let mut cursor = data;
     decode_column_from(&mut cursor, mask, ground_up, sky_light)
-}
-
-fn section_from_bytes(bytes: &[u8; BLOCK_BYTES]) -> Result<Section> {
-    let states: Vec<BlockState> = bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| BlockState(u16::from_le_bytes(*pair)))
-        .collect();
-    let states: Box<[BlockState; SECTION_VOLUME]> = states
-        .into_boxed_slice()
-        .try_into()
-        .map_err(|_| Error::InvalidChunk("section size"))?;
-    Ok(Section::from_states(states))
 }
 
 pub fn encode_column(column: &Column, ground_up: bool, sky_light: bool) -> (u16, Vec<u8>) {
@@ -119,6 +105,8 @@ pub fn encode_column(column: &Column, ground_up: bool, sky_light: bool) -> (u16,
 
 #[cfg(test)]
 mod tests {
+    use mako_world::BlockState;
+
     use super::*;
 
     fn sample_column() -> Column {

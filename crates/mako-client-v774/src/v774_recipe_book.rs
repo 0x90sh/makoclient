@@ -24,6 +24,7 @@ use mako_protocol::v774::slot::HolderSet;
 use mako_render::{Ui, Weight, rgb, rgba};
 use mako_world_v774::inventory::CRAFTING_TABLE_CRAFT_SLOTS;
 use mako_world_v774::{InventoryState, ItemRegistry, PLAYER_MENU_SLOTS, RegistryLookups};
+use rustc_hash::FxHashSet;
 use winit::keyboard::KeyCode;
 
 use crate::v774_containers::{Background, ContainerTextures, Sprite, draw_item, item_label};
@@ -368,6 +369,8 @@ const EMPTY_CELL: Cell = Cell {
 pub struct RecipeBookUi {
     entries: Vec<Entry>,
     craftable: Vec<bool>,
+    /// The item counts `craftable` was worked out from, `None` after the recipes changed.
+    evaluated: Option<Vec<(i32, i32)>>,
     collections: Vec<Collection>,
     by_category: [Vec<u32>; CATEGORIES],
     /// The grid the open screen has: 2 for the player inventory, 3 for the table.
@@ -506,15 +509,19 @@ const GHOST_FUELS: [&str; 28] = [
 ];
 
 fn ghost_fuels(lookups: &RegistryLookups, out: &mut Vec<i32>) {
+    let some = |tag| {
+        let items = lookups.item_tag(tag).unwrap_or_default();
+        &items[..items.len().min(MAX_GHOST_ITEMS)]
+    };
+    let safe: FxHashSet<i32> = some("non_flammable_wood").iter().copied().collect();
     for name in GHOST_FUELS {
+        let room = MAX_GHOST_ITEMS.saturating_sub(out.len());
         match name.strip_prefix('#') {
-            Some(tag) => out.extend(
-                lookups
-                    .item_tag(tag)
-                    .into_iter()
-                    .flatten()
-                    .filter(|id| !lookups.item_in_tag("non_flammable_wood", **id)),
-            ),
+            Some(tag) => {
+                let burns = some(tag).iter().filter(|id| !safe.contains(id));
+                out.extend(burns.take(room));
+            }
+            None if room == 0 => return,
             None => out.extend(
                 lookups
                     .id("minecraft:item", &format!("minecraft:{name}"))
@@ -551,12 +558,19 @@ fn ghost_slot(
     }
 }
 
+/// The most items a slot of a ghost shows in turn; the game has about 1500.
+const MAX_GHOST_ITEMS: usize = 4096;
+
 /// Every item a display stands for, in the order the real client shows them.
 fn all_items(display: &SlotDisplay, lookups: &RegistryLookups, out: &mut Vec<i32>) {
+    let room = MAX_GHOST_ITEMS.saturating_sub(out.len());
+    if room == 0 {
+        return;
+    }
     match display {
         SlotDisplay::Item(id) => out.push(*id),
         SlotDisplay::ItemStack(slot) if !slot.is_empty() => out.push(slot.item_id),
-        SlotDisplay::Tag(tag) => out.extend(lookups.item_tag(tag).into_iter().flatten()),
+        SlotDisplay::Tag(tag) => out.extend(lookups.item_tag(tag).into_iter().flatten().take(room)),
         SlotDisplay::WithRemainder { input, .. } => all_items(input, lookups, out),
         SlotDisplay::Composite(all) => {
             for display in all {
@@ -612,6 +626,7 @@ impl RecipeBookUi {
         Self {
             entries: Vec::new(),
             craftable: Vec::new(),
+            evaluated: None,
             collections: Vec::new(),
             by_category: Default::default(),
             grid: GRID_PLAYER,
@@ -658,6 +673,7 @@ impl RecipeBookUi {
         self.focused = self.open;
         self.ghost = None;
         self.time = 0.0;
+        self.clock = None;
         self.button_focused = false;
     }
 
@@ -768,6 +784,7 @@ impl RecipeBookUi {
         self.entries.sort_by_key(|entry| entry.display_id);
         self.craftable.clear();
         self.craftable.resize(self.entries.len(), false);
+        self.evaluated = None;
         self.names.clear();
         self.collections.clear();
         for list in &mut self.by_category {
@@ -1056,14 +1073,19 @@ impl RecipeBookUi {
             self.dirty = true;
         }
         self.count_items(ctx.inventory);
-        self.used.clear();
-        self.used.resize(self.counts.len(), 0);
-        for at in 0..self.entries.len() {
-            let now = Self::can_craft(&self.entries[at], &self.counts, &mut self.used);
-            if self.craftable[at] != now {
-                self.craftable[at] = now;
-                self.dirty = true;
+        if self.evaluated.as_ref() != Some(&self.counts) {
+            self.used.clear();
+            self.used.resize(self.counts.len(), 0);
+            for at in 0..self.entries.len() {
+                let now = Self::can_craft(&self.entries[at], &self.counts, &mut self.used);
+                if self.craftable[at] != now {
+                    self.craftable[at] = now;
+                    self.dirty = true;
+                }
             }
+            let mut seen = self.evaluated.take().unwrap_or_default();
+            seen.clone_from(&self.counts);
+            self.evaluated = Some(seen);
         }
         if self.dirty {
             self.rebuild_view(ctx.lookups, ctx.items, ctx.language);
@@ -2314,6 +2336,41 @@ mod tests {
             &InventoryState::default(),
         );
         assert!(book.ghost.is_none());
+    }
+
+    /// A server's tags may name a million items, and one slot may name a tag again and again.
+    #[test]
+    fn a_ghost_slot_takes_a_bounded_number_of_items() {
+        let mut lookups = RegistryLookups::empty();
+        let many: Vec<i32> = (0..50_000).collect();
+        lookups.set_tag("minecraft:item", "minecraft:many", &many);
+        lookups.set_tag("minecraft:item", "minecraft:banners", &many);
+        lookups.set_tag("minecraft:item", "minecraft:non_flammable_wood", &many);
+        let many = SlotDisplay::Tag("minecraft:many".into());
+        for display in [
+            many.clone(),
+            SlotDisplay::Composite(vec![many; 200]),
+            SlotDisplay::AnyFuel,
+        ] {
+            let mut items = Vec::new();
+            all_items(&display, &lookups, &mut items);
+            assert!(items.len() <= MAX_GHOST_ITEMS, "{}", items.len());
+        }
+    }
+
+    #[test]
+    fn a_ghost_starts_with_its_first_item_after_the_screen_was_closed_for_a_while() {
+        let mut book = RecipeBookUi::new();
+        book.open = true;
+        book.advance_to(100.0);
+        book.advance_to(135.0);
+        assert_eq!(book.ghost_turn(), 1);
+        book.screen_closed();
+        book.screen_opened(Screen::Inventory);
+        book.advance_to(1335.0);
+        assert_eq!(book.ghost_turn(), 0);
+        book.advance_to(1366.0);
+        assert_eq!(book.ghost_turn(), 1);
     }
 
     #[test]

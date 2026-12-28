@@ -1,6 +1,8 @@
+use std::collections::HashMap;
+
 use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat3, Mat4, Vec3};
-use mako_assets::{BlockAtlas, GUI_ICONS_EXTRA_TOP, Image};
+use mako_assets::{BlockAtlas, GUI_ICONS_EXTRA_TOP, Image, UvRect};
 use mako_world::BlockState;
 use mako_world::blocks::render_tables;
 
@@ -122,6 +124,11 @@ pub struct BlockTiles {
 
 impl BlockTiles {
     pub fn new(atlas: &BlockAtlas) -> Self {
+        Self::from_tiles(&atlas.tiles)
+    }
+
+    /// From where the atlas has each texture.
+    pub fn from_tiles(tiles: &HashMap<String, UvRect>) -> Self {
         let tables = render_tables();
         let (first_extra, extras) = crate::block_models::installed_by_now()
             .map_or((0, &[][..]), |set| {
@@ -136,7 +143,7 @@ impl BlockTiles {
         let total = tables.texture_names().len().max(first_extra + extras.len());
         let mut rects = vec![[0.0; 4]; total.min(MAX_TILES)];
         for (i, name) in named {
-            if let (Some(r), Some(slot)) = (atlas.tiles.get(name), rects.get_mut(i)) {
+            if let (Some(r), Some(slot)) = (tiles.get(name), rects.get_mut(i)) {
                 *slot = [r.u0, r.v0, r.u1, r.v1];
             }
         }

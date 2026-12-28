@@ -55,6 +55,15 @@ chat /fill 205 131 40 205 140 40 stone
 3
 chat /fill 204 131 40 204 140 40 ladder 4
 3
+# glass box around the tower: knockback in ladder-hit can't throw the Bot into the pool lane
+chat /fill 196 131 38 207 144 38 glass
+3
+chat /fill 196 131 42 207 144 42 glass
+3
+chat /fill 196 131 39 196 144 41 glass
+3
+chat /fill 207 131 39 207 144 41 glass
+3
 # ice lane z=50
 chat /fill 203 130 48 225 130 52 ice
 3

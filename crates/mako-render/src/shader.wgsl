@@ -71,13 +71,16 @@ fn apply_fog(rgb: vec3<f32>, rel: vec3<f32>) -> vec3<f32> {
     return mix(rgb, fog.color_end.rgb, fog_at(rel));
 }
 
-fn palette_tint(base: u32, index: u32) -> vec3<f32> {
-    let packed = palettes[base + index];
-    return vec3<f32>(
-        f32((packed >> 16u) & 0xFFu),
-        f32((packed >> 8u) & 0xFFu),
-        f32(packed & 0xFFu),
-    ) * (1.0 / 255.0);
+// Flags in the top byte of `VertexOutput::tint`.
+const OVERLAID: u32 = 0x1000000u;
+const ONE_SIDED: u32 = 0x2000000u;
+
+fn palette_tint(base: u32, index: u32) -> u32 {
+    return palettes[base + index] & 0xFFFFFFu;
+}
+
+fn tint_rgb(tint: u32) -> vec3<f32> {
+    return unpack4x8unorm(tint).zyx;
 }
 
 struct VertexInput {
@@ -89,37 +92,57 @@ struct VertexOutput {
     @builtin(position) clip: vec4<f32>,
     @location(0) uv0: vec2<f32>,
     @location(1) uv1: vec2<f32>,
+    // The light, times the tint on every face but an overlaid one.
     @location(2) shade: vec3<f32>,
-    @location(3) @interpolate(flat) tint: vec3<f32>,
-    @location(4) @interpolate(flat) overlay: f32,
-    @location(5) rel: vec3<f32>,
-    @location(6) @interpolate(flat) one_sided: f32,
-    @location(7) @interpolate(flat) shown: f32,
+    @location(3) rel: vec3<f32>,
+    // The palette colour, and the flags above.
+    @location(4) @interpolate(flat) tint: u32,
 };
 
-fn corner_uv(face: u32, corner: u32) -> vec2<f32> {
-    let hi = f32((corner >> 1u) & 1u);
-    let lo = f32(((corner + 1u) >> 1u) & 1u);
-    if face == 0u {
-        return vec2<f32>(lo, 1.0 - hi);
-    }
-    if face == 1u {
-        return vec2<f32>(lo, hi);
-    }
-    return vec2<f32>(hi, lo);
-}
+/// What the terrain shaders of both versions make of a vertex. A section of 1.8.9 never fades in,
+/// so only the 1.21.11 stages read `shown`.
+struct TerrainCorner {
+    clip: vec4<f32>,
+    uv0: vec2<f32>,
+    uv1: vec2<f32>,
+    shade: vec3<f32>,
+    tint: vec3<f32>,
+    packed_tint: u32,
+    rel: vec3<f32>,
+    shown: f32,
+    overlaid: bool,
+    model: bool,
+};
 
-fn rotate_uv(uv: vec2<f32>, rotation: u32) -> vec2<f32> {
-    if rotation == 1u {
-        return vec2<f32>(uv.y, 1.0 - uv.x);
-    }
-    if rotation == 2u {
-        return vec2<f32>(1.0 - uv.x, 1.0 - uv.y);
-    }
-    if rotation == 3u {
-        return vec2<f32>(1.0 - uv.y, uv.x);
-    }
-    return uv;
+// What each fragment stage reads of `VertexOutput`. The outputs a stage leaves out are dropped, with the
+// work behind them.
+struct OpaqueInput {
+    @location(0) uv0: vec2<f32>,
+    @location(1) uv1: vec2<f32>,
+    @location(2) shade: vec3<f32>,
+    @location(3) rel: vec3<f32>,
+    @location(4) @interpolate(flat) tint: u32,
+};
+
+struct CutoutInput {
+    @location(0) uv0: vec2<f32>,
+    @location(2) shade: vec3<f32>,
+    @location(3) rel: vec3<f32>,
+    @location(4) @interpolate(flat) tint: u32,
+};
+
+struct TranslucentInput {
+    @location(0) uv0: vec2<f32>,
+    @location(2) shade: vec3<f32>,
+    @location(3) rel: vec3<f32>,
+};
+
+// The corners of the unit square run (0, 0), (0, 1), (1, 1), (1, 0), so a quarter turn moves each
+// one place on. Top faces start one place later and bottom faces run the other way.
+fn corner_uv(face: u32, corner: u32, rotation: u32) -> vec2<f32> {
+    let start = select(select(corner, corner + 1u, face == 0u), 4u - corner, face == 1u);
+    let place = start + rotation;
+    return vec2<f32>(f32((place >> 1u) & 1u), f32(((place + 1u) >> 1u) & 1u));
 }
 
 /// The shade of a block entity's face under the two lamps of the entity pass. The Nether's second
@@ -135,34 +158,25 @@ fn face_shade(face: u32) -> f32 {
     if face == 7u {
         return 1.0;
     }
+    if face >= 2u && face <= 5u {
+        return select(0.6, 0.8, face < 4u);
+    }
     // The 1.21.11 Nether lights the top and the bottom of blocks alike.
-    if frame.extra.x < -0.5 && face != 2u && face != 3u && face != 4u && face != 5u {
+    if frame.extra.x < -0.5 {
         return 0.9;
     }
-    switch face {
-        case 1u: {
-            return 0.5;
-        }
-        case 2u, 3u: {
-            return 0.8;
-        }
-        case 4u, 5u: {
-            return 0.6;
-        }
-        default: {
-            return 1.0;
-        }
-    }
+    return select(1.0, 0.5, face == 1u);
 }
 
+// `level` is the light level's share of the full 15.
 fn level_brightness(level: f32) -> f32 {
-    let b = clamp(level, 0.0, 15.0) / 15.0;
+    let b = saturate(level);
     let ambient = frame.light.z;
     return (b / (4.0 - 3.0 * b)) * (1.0 - ambient) + ambient;
 }
 
 fn light_curve(level: f32) -> f32 {
-    let b = clamp(level / 15.0, 0.0, 1.0);
+    let b = saturate(level);
     return b / (4.0 - 3.0 * b);
 }
 
@@ -197,62 +211,66 @@ fn lightmap(sky: f32, block: f32) -> vec3<f32> {
     }
     let sun = frame.light.x;
     let s = level_brightness(sky) * (sun * 0.95 + 0.05);
+    let dusk = sun * 0.65 + 0.35;
     let b = level_brightness(block) * (frame.light.w * 0.1 + 1.5);
-    let s_rg = s * (sun * 0.65 + 0.35);
     let warm = vec3<f32>(b, b * ((b * 0.6 + 0.4) * 0.6 + 0.4), b * (b * b * 0.6 + 0.4));
-    var c = (vec3<f32>(s_rg, s_rg, s) + warm) * 0.96 + 0.03;
+    var c = (vec3<f32>(s * dusk, s * dusk, s) + warm) * 0.96 + 0.03;
     // 1.8.9 night vision scales the sum by its largest channel before anything is cut to 1
     // (measured on the real client).
     if frame.extra.x > 0.5 {
-        c = clamp(vec3<f32>(0.22, 0.28, 0.25) + clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)) * 0.75, vec3<f32>(0.0), vec3<f32>(1.0));
+        c = saturate(vec3<f32>(0.22, 0.28, 0.25) + saturate(c) * 0.75);
     }
     if frame.extra.y > 0.0 {
         let peak = max(c.r, max(c.g, c.b));
         c = mix(c, c / peak, frame.extra.y);
     }
-    c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
-    let inv = vec3<f32>(1.0) - c;
-    let boosted = vec3<f32>(1.0) - inv * inv * inv * inv;
-    c = mix(c, boosted, frame.light.y);
-    return clamp(c * 0.96 + 0.03, vec3<f32>(0.0), vec3<f32>(1.0));
+    c = saturate(c);
+    let inv = 1.0 - c;
+    let square = inv * inv;
+    c = mix(c, 1.0 - square * square, frame.light.y);
+    return saturate(c * 0.96 + 0.03);
 }
 
-fn terrain_vertex(in: VertexInput) -> VertexOutput {
+fn terrain_vertex(in: VertexInput) -> TerrainCorner {
     let w0 = in.packed.x;
     let w1 = in.packed.y;
     let w2 = in.packed.z;
     let face = (w0 >> 29u) & 7u;
-    let sky = f32(w2 & 0xFFu) * (1.0 / 16.0);
-    let block = f32((w2 >> 8u) & 0xFFu) * (1.0 / 16.0);
+    let model = face == 7u;
+    let sky = f32(w2 & 0xFFu) * (1.0 / 240.0);
+    let block = f32((w2 >> 8u) & 0xFFu) * (1.0 / 240.0);
     // Terrain faces count 0.2 per occluding corner cell, model vertices carry tenths (bilinear mix).
     var steps = (w2 >> 16u) & 7u;
     // 1.21.11 model vertices: four occluders are 0.8, which the three bits carry as 7.
-    if face == 7u && steps == 7u && frame.extra.w > 0.0 {
+    if model && steps == 7u && frame.extra.w > 0.0 {
         steps = 8u;
     }
-    let occlusion = 1.0 - select(0.2, 0.1, face == 7u) * f32(steps);
+    let occlusion = 1.0 - select(0.2, 0.1, model) * f32(steps);
     let tint_top = (w2 >> 31u) << 6u;
 
-    var local: vec3<f32>;
-    var tile: u32;
-    var overlay_tile: u32 = 0u;
+    let whole = vec3<f32>(
+        f32(w0 & 0x1FFu),
+        f32((w0 >> 9u) & 0x1FFu),
+        f32((w0 >> 18u) & 0x1FFu),
+    );
+    // Only model vertices have these bits, the others leave them zero.
+    let fraction = vec3<f32>(
+        f32((w2 >> 19u) & 7u),
+        f32((w2 >> 22u) & 7u),
+        f32((w2 >> 25u) & 7u),
+    ) * 0.125;
+    // Cross quads carry one extra block on x and z, which leaves room for their random offset.
+    let cross_bias = select(vec3<f32>(0.0), vec3<f32>(16.0, 0.0, 16.0), face == 6u);
+    let bias = select(cross_bias, vec3<f32>(16.0), model);
+    let local = (whole + fraction - bias) * (1.0 / 16.0);
+
+    let tile = w1 & 0xFFFu;
+    var overlay_tile = 0u;
     var tint_index: u32;
     var cuv: vec2<f32>;
-    var shade_face: u32 = face;
+    var shade_face = face;
     var entity_shade = 1.0;
-    if face == 7u {
-        let whole = vec3<f32>(
-            f32(w0 & 0x1FFu),
-            f32((w0 >> 9u) & 0x1FFu),
-            f32((w0 >> 18u) & 0x1FFu),
-        );
-        let fraction = vec3<f32>(
-            f32((w2 >> 19u) & 7u),
-            f32((w2 >> 22u) & 7u),
-            f32((w2 >> 25u) & 7u),
-        ) * 0.125;
-        local = (whole + fraction - vec3<f32>(16.0)) * (1.0 / 16.0);
-        tile = w1 & 0xFFFu;
+    if model {
         tint_index = ((w1 >> 26u) & 0xFu) | (((w1 >> 30u) & 3u) << 4u) | tint_top;
         cuv = vec2<f32>(f32((w1 >> 12u) & 0x7Fu), f32((w1 >> 19u) & 0x7Fu)) * (1.0 / 64.0);
         shade_face = (w2 >> 28u) & 7u;
@@ -261,24 +279,14 @@ fn terrain_vertex(in: VertexInput) -> VertexOutput {
             tint_index = 0u;
         }
     } else {
-        // Cross quads carry one extra block on x and z, which leaves room for their random offset.
-        let bias = select(vec3<f32>(0.0), vec3<f32>(16.0, 0.0, 16.0), face == 6u);
-        local = (vec3<f32>(
-            f32(w0 & 0x1FFu),
-            f32((w0 >> 9u) & 0x1FFu),
-            f32((w0 >> 18u) & 0x1FFu),
-        ) - bias) * (1.0 / 16.0);
-        let corner = (w0 >> 27u) & 3u;
-        tile = w1 & 0xFFFu;
         overlay_tile = (w1 >> 12u) & 0xFFFu;
         tint_index = ((w1 >> 24u) & 0xFu) | (((w1 >> 30u) & 3u) << 4u) | tint_top;
-        let rotation = (w1 >> 28u) & 3u;
-        cuv = rotate_uv(corner_uv(face, corner), rotation);
+        cuv = corner_uv(face, (w0 >> 27u) & 3u, (w1 >> 28u) & 3u);
     }
     let r0 = statics.tiles[tile];
     let r1 = statics.tiles[overlay_tile];
 
-    var out: VertexOutput;
+    var out: TerrainCorner;
     let section = origins[in.section];
     let world = vec3<f32>(section.xyz - frame.origin.xyz) + local;
     out.clip = frame.view_proj * vec4<f32>(world, 1.0);
@@ -293,57 +301,61 @@ fn terrain_vertex(in: VertexInput) -> VertexOutput {
     // The palette's place, and over it when a new section came into view (0: long ago).
     let lane = bitcast<u32>(section.w);
     let stamp = lane >> 24u;
-    out.tint = palette_tint(lane & 0xFFFFFFu, tint_index);
+    out.packed_tint = palette_tint(lane & 0xFFFFFFu, tint_index);
+    out.tint = tint_rgb(out.packed_tint);
     out.shown = 1.0;
     if stamp > 0u {
         let age = (frame.fade.x - f32(stamp - 1u) + 255.0) % 255.0;
         out.shown = clamp(age / frame.fade.y, 0.0, 1.0);
     }
-    out.overlay = select(0.0, 1.0, overlay_tile != 0u);
-    // Model quads are one-sided like the vanilla block models: the back is culled.
-    out.one_sided = select(0.0, 1.0, face == 7u);
+    out.overlaid = overlay_tile != 0u;
+    out.model = model;
     return out;
 }
 
 @vertex
 fn vs_main(in: VertexInput) -> VertexOutput {
-    return terrain_vertex(in);
+    let corner = terrain_vertex(in);
+    var out: VertexOutput;
+    out.clip = corner.clip;
+    out.uv0 = corner.uv0;
+    out.uv1 = corner.uv1;
+    // Only the grass block's sides carry an overlay, and only the overlay takes their tint.
+    out.shade = select(corner.shade * corner.tint, corner.shade, corner.overlaid);
+    out.rel = corner.rel;
+    // Model quads are one-sided like the vanilla block models: the back is culled.
+    out.tint = corner.packed_tint | select(0u, OVERLAID, corner.overlaid)
+        | select(0u, ONE_SIDED, corner.model);
+    return out;
 }
 
-fn surface(uv0: vec2<f32>, uv1: vec2<f32>, tint: vec3<f32>, overlay: f32, shade: vec3<f32>) -> vec4<f32> {
-    let base = textureSample(atlas, atlas_sampler, uv0);
-    // Only grass block sides carry an overlay; skip the second atlas read for every other face.
+@fragment
+fn fs_opaque(in: OpaqueInput) -> @location(0) vec4<f32> {
+    var rgb = textureSample(atlas, atlas_sampler, in.uv0).rgb;
     // Derivatives are taken here, in uniform control flow, so the branch can sample with them.
-    let dx = dpdx(uv1);
-    let dy = dpdy(uv1);
-    if overlay == 0.0 {
-        return vec4<f32>(base.rgb * tint * shade, base.a);
+    let dx = dpdx(in.uv1);
+    let dy = dpdy(in.uv1);
+    if (in.tint & OVERLAID) != 0u {
+        let over = textureSampleGrad(atlas, atlas_sampler, in.uv1, dx, dy);
+        rgb = mix(rgb, over.rgb * tint_rgb(in.tint), over.a);
     }
-    let over = textureSampleGrad(atlas, atlas_sampler, uv1, dx, dy);
-    let rgb = mix(base.rgb, over.rgb * tint, over.a);
-    return vec4<f32>(rgb * shade, base.a);
+    return vec4<f32>(apply_fog(rgb * in.shade, in.rel), 1.0);
 }
 
 @fragment
-fn fs_opaque(in: VertexOutput) -> @location(0) vec4<f32> {
-    let c = surface(in.uv0, in.uv1, in.tint, in.overlay, in.shade);
-    return vec4<f32>(apply_fog(faded(c.rgb, in.shown), in.rel), 1.0);
-}
-
-@fragment
-fn fs_cutout(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    if !front && in.one_sided > 0.5 {
+fn fs_cutout(in: CutoutInput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    if !front && (in.tint & ONE_SIDED) != 0u {
         discard;
     }
-    let c = surface(in.uv0, in.uv1, in.tint, in.overlay, in.shade);
+    let c = textureSample(atlas, atlas_sampler, in.uv0);
     if c.a < 0.1 {
         discard;
     }
-    return vec4<f32>(apply_fog(faded(c.rgb, in.shown), in.rel), 1.0);
+    return vec4<f32>(apply_fog(c.rgb * in.shade, in.rel), 1.0);
 }
 
 @fragment
-fn fs_translucent(in: VertexOutput) -> @location(0) vec4<f32> {
-    let c = surface(in.uv0, in.uv1, in.tint, in.overlay, in.shade);
-    return vec4<f32>(apply_fog(faded(c.rgb, in.shown), in.rel), c.a);
+fn fs_translucent(in: TranslucentInput) -> @location(0) vec4<f32> {
+    let c = textureSample(atlas, atlas_sampler, in.uv0);
+    return vec4<f32>(apply_fog(c.rgb * in.shade, in.rel), c.a);
 }

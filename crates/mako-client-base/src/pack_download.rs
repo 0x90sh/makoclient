@@ -6,9 +6,8 @@ use std::time::Duration;
 use anyhow::{Context, Result, ensure};
 use mako_assets::ResourcePack;
 use reqwest::Url;
-use sha1::{Digest, Sha1};
 
-use crate::pack_cache::PackCache;
+use crate::pack_cache::{PackCache, Part, open_pack};
 
 /// The largest server resource pack the client downloads: 250 MiB, as vanilla since 1.18
 /// (minecraft.wiki, Server.properties, `resource-pack`).
@@ -32,14 +31,8 @@ pub fn checked_hash(hash: &str) -> Option<String> {
         .then(|| hash.to_ascii_lowercase())
 }
 
-pub(crate) fn valid_hash(bytes: &[u8], hash: &str) -> bool {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    Sha1::digest(bytes)
-        .iter()
-        .flat_map(|&byte| [HEX[usize::from(byte >> 4)], HEX[usize::from(byte & 15)]])
-        .eq(hash.bytes())
-}
-
+/// Downloads a server's pack (blocking). Its bytes go to a file in the `cache` folder as they arrive and the pack is
+/// read from there, so a pack of hundreds of megabytes never sits in memory.
 pub fn download(
     address: &str,
     hash: &str,
@@ -56,10 +49,9 @@ pub fn download(
         .zip(hash.as_deref())
         .map(|(dir, hash)| (PackCache::new(dir, CACHE_LIMIT, MAX_DOWNLOAD), hash));
     if let Some((cache, hash)) = &cached
-        && let Some(bytes) = cache.load(hash)
+        && let Some(path) = cache.find(hash)
     {
-        return ResourcePack::from_zip("Server Resource Pack".into(), bytes)
-            .context("cannot open cached resource pack");
+        return open_pack(&path).context("cannot open cached resource pack");
     }
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(10))
@@ -86,7 +78,8 @@ pub fn download(
     );
     let length = response.content_length();
     progress(0, length);
-    let mut bytes = Vec::new();
+    let mut part = Part::new(cache);
+    let mut received = 0;
     let mut buffer = [0; 32 * 1024];
     loop {
         ensure!(
@@ -99,30 +92,33 @@ pub fn download(
         if count == 0 {
             break;
         }
+        received += count as u64;
         ensure!(
-            (bytes.len() + count) as u64 <= MAX_DOWNLOAD,
+            received <= MAX_DOWNLOAD,
             "resource pack exceeds the 250 MiB download limit"
         );
-        bytes.extend_from_slice(&buffer[..count]);
-        progress(bytes.len() as u64, length);
+        part.push(&buffer[..count])?;
+        progress(received, length);
     }
     ensure!(
-        hash.as_ref().is_none_or(|hash| valid_hash(&bytes, hash)),
+        hash.as_ref().is_none_or(|hash| part.matches(hash)),
         "resource pack SHA-1 does not match"
     );
-    if let Some((cache, hash)) = &cached
-        && let Err(error) = cache.store(hash, &bytes)
-    {
-        log::warn!("cannot cache resource pack: {error:#}");
+    if let Some((cache, hash)) = &cached {
+        match cache.keep(hash, &mut part) {
+            Ok(path) => {
+                return open_pack(&path).context("cannot open downloaded resource pack");
+            }
+            Err(error) => log::warn!("cannot cache resource pack: {error:#}"),
+        }
     }
-    let pack = ResourcePack::from_zip("Server Resource Pack".into(), bytes)
-        .context("cannot open downloaded resource pack")?;
-    Ok(pack)
+    part.open().context("cannot open downloaded resource pack")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha1::{Digest, Sha1};
 
     #[test]
     fn only_http_and_https_without_credentials_are_allowed() {
@@ -175,7 +171,7 @@ mod tests {
         let cancelled = AtomicBool::new(false);
         let wrong = "0".repeat(40);
         assert!(download(&address, &wrong, Some(cache.path()), &cancelled, &|_, _| {}).is_err());
-        assert!(!cache.path().join(&wrong).exists());
+        assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 0);
         let pack = download(&address, &hash, Some(cache.path()), &cancelled, &|_, _| {}).unwrap();
         assert_eq!(pack.description, "Resource pack download test");
         worker.join().unwrap();
@@ -223,12 +219,13 @@ mod tests {
             stream.write_all(bytes).unwrap();
         });
         let cache = tempfile::tempdir().unwrap();
-        std::fs::write(cache.path().join(&hash), &bytes[..bytes.len() / 2]).unwrap();
+        let cached = cache.path().join(format!("{hash}.zip"));
+        std::fs::write(&cached, &bytes[..bytes.len() / 2]).unwrap();
         let cancelled = AtomicBool::new(false);
         let pack = download(&address, &hash, Some(cache.path()), &cancelled, &|_, _| {}).unwrap();
         assert_eq!(pack.description, "Resource pack download test");
         worker.join().unwrap();
-        assert_eq!(std::fs::read(cache.path().join(&hash)).unwrap(), bytes);
+        assert_eq!(std::fs::read(&cached).unwrap(), bytes);
     }
 
     #[test]
@@ -241,8 +238,7 @@ mod tests {
     fn cache_keys_require_a_full_hex_digest() {
         let sha = "da39a3ee5e6b4b0d3255bfef95601890afd80709";
         assert_eq!(checked_hash(&sha.to_uppercase()).as_deref(), Some(sha));
-        assert!(valid_hash(&[], sha));
-        assert!(!valid_hash(b"other", sha));
+        assert!(Part::new(None).matches(sha));
         assert_eq!(checked_hash("../anything"), None);
         assert_eq!(checked_hash(""), None);
     }

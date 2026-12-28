@@ -7,6 +7,7 @@ use mako_world::BlockState;
 use mako_world::blocks::render_tables;
 use mako_world::model_state::{self, Dynamic};
 
+use crate::mesher::quad_flush;
 use crate::vertex::{MODEL_BIAS, MODEL_NO_SHADE};
 use crate::world_renderer::MAX_TILES;
 
@@ -26,6 +27,8 @@ pub struct ModelQuad {
     pub cull: u8,
     pub shade: u8,
     pub normal: u8,
+    /// All four corners lie on the block boundary that `normal` looks at.
+    pub flush: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,6 +97,9 @@ impl ModelSet {
                 }
             }
         }
+        set.quads.shrink_to_fit();
+        set.models.shrink_to_fit();
+        set.slots.shrink_to_fit();
         set
     }
 
@@ -267,8 +273,9 @@ impl Builder {
             let Some(tile) = self.tile(set, &quad.texture) else {
                 continue;
             };
+            let corners = quad.positions.map(|p| p.map(quantise_position));
             set.quads.push(ModelQuad {
-                corners: quad.positions.map(|p| p.map(quantise_position)),
+                corners,
                 uvs: quad.uvs.map(|uv| uv.map(quantise_uv)),
                 tile,
                 tint: if quad.tint_index >= 0 {
@@ -283,6 +290,7 @@ impl Builder {
                     MODEL_NO_SHADE as u8
                 },
                 normal: quad.normal.index() as u8,
+                flush: quad_flush(&corners, quad.normal.index()),
             });
         }
         let particle = baked
@@ -468,6 +476,7 @@ mod tests {
         assert_eq!(up.uvs[2], [36, 32]);
         assert_eq!(up.cull, NO_CULL);
         assert!(up.corners.iter().all(|c| c[1] == MODEL_BIAS as u16 + 80));
+        assert!(!up.flush);
     }
 
     #[test]

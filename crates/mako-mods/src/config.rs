@@ -1,6 +1,7 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
 use std::path::Path;
+use std::sync::LazyLock;
 
 use serde_json::{Map, Value};
 
@@ -465,7 +466,30 @@ fn migrate_armor_durability(
 
 impl ModConfig {
     fn index(id: &str) -> Option<usize> {
-        BUILTIN.iter().position(|m| m.id == id)
+        // Asked for many times a frame, so not a walk over all the names.
+        static INDEX: LazyLock<HashMap<&'static str, usize>> = LazyLock::new(|| {
+            BUILTIN
+                .iter()
+                .enumerate()
+                .map(|(index, info)| (info.id, index))
+                .collect()
+        });
+        INDEX.get(id).copied()
+    }
+
+    /// The HUD elements that are turned on and have the switch `key` on.
+    pub fn hud_with(&self, key: &str) -> impl Iterator<Item = &'static str> {
+        BUILTIN
+            .iter()
+            .zip(&self.states)
+            .filter(move |(info, state)| {
+                state.enabled
+                    && info.movable_hud()
+                    && info.setting(key).is_some_and(|(slot, _)| {
+                        state.values.get(slot) == Some(&SettingValue::Bool(true))
+                    })
+            })
+            .map(|(info, _)| info.id)
     }
 
     /// The theme file applied in the game whose pictures show, if any.
@@ -869,6 +893,34 @@ impl ModConfig {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_walk_over_the_hud_finds_what_asking_by_name_finds() {
+        let mut config = ModConfig::default();
+        assert_eq!(config.hud_with("blur").count(), 0);
+        for info in BUILTIN {
+            config.set_enabled(info.id, true);
+            config.set_value(info.id, "blur", SettingValue::Bool(true));
+        }
+        config.set_enabled(crate::FPS, false);
+        config.set_value(crate::PING, "blur", SettingValue::Bool(false));
+        let asked: Vec<&str> = BUILTIN
+            .iter()
+            .filter(|info| info.movable_hud())
+            .map(|info| info.id)
+            .filter(|id| config.enabled(id) && config.flag(id, "blur"))
+            .collect();
+        assert!(!asked.is_empty());
+        assert!(config.hud_with("blur").eq(asked));
+    }
+
+    #[test]
+    fn every_mod_is_found_by_its_name() {
+        for (index, info) in BUILTIN.iter().enumerate() {
+            assert_eq!(ModConfig::index(info.id), Some(index));
+        }
+        assert_eq!(ModConfig::index("no such mod"), None);
+    }
 
     #[test]
     fn server_hud_mods_save_editor_placements() {

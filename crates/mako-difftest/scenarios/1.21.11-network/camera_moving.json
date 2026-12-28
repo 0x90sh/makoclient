@@ -1,0 +1,5100 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "script": [],
+  "input": []
+ },
+ {
+  "name": "click_every_tick",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 250,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -2,
+    -2
+   ],
+   [
+    -2,
+    -1
+   ],
+   [
+    -2,
+    0
+   ],
+   [
+    -2,
+    1
+   ],
+   [
+    -2,
+    2
+   ],
+   [
+    -1,
+    -2
+   ],
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    -1,
+    2
+   ],
+   [
+    0,
+    -2
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    0,
+    2
+   ],
+   [
+    1,
+    -2
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ],
+   [
+    1,
+    2
+   ],
+   [
+    2,
+    -2
+   ],
+   [
+    2,
+    -1
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    1
+   ],
+   [
+    2,
+    2
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     0.5,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 310,
+    "kind": "spawn",
+    "id": 51,
+    "type": 150,
+    "pos": [
+     0.5,
+     4.0,
+     9.5
+    ]
+   },
+   {
+    "at": 320,
+    "kind": "spawn",
+    "id": 52,
+    "type": 150,
+    "pos": [
+     0.5,
+     4.0,
+     2.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 3500,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 20,
+    "keys": "C"
+   },
+   {
+    "tick": 21,
+    "keys": "C"
+   },
+   {
+    "tick": 22,
+    "keys": "C"
+   },
+   {
+    "tick": 23,
+    "keys": "C"
+   },
+   {
+    "tick": 24,
+    "keys": "C"
+   },
+   {
+    "tick": 25,
+    "keys": "C"
+   },
+   {
+    "tick": 26,
+    "keys": "C"
+   },
+   {
+    "tick": 27,
+    "keys": "C"
+   },
+   {
+    "tick": 28,
+    "keys": "C"
+   },
+   {
+    "tick": 29,
+    "keys": "C"
+   },
+   {
+    "tick": 30,
+    "keys": "C"
+   },
+   {
+    "tick": 31,
+    "keys": "C"
+   },
+   {
+    "tick": 32,
+    "keys": "C"
+   },
+   {
+    "tick": 33,
+    "keys": "C"
+   },
+   {
+    "tick": 34,
+    "keys": "C"
+   },
+   {
+    "tick": 35,
+    "keys": "C"
+   },
+   {
+    "tick": 36,
+    "keys": "C"
+   },
+   {
+    "tick": 37,
+    "keys": "C"
+   },
+   {
+    "tick": 38,
+    "keys": "C"
+   },
+   {
+    "tick": 39,
+    "keys": "C"
+   },
+   {
+    "tick": 40,
+    "keys": "C"
+   },
+   {
+    "tick": 41,
+    "keys": "C"
+   },
+   {
+    "tick": 42,
+    "keys": "C"
+   },
+   {
+    "tick": 43,
+    "keys": "C"
+   },
+   {
+    "tick": 44,
+    "keys": "C"
+   },
+   {
+    "tick": 45,
+    "keys": "C"
+   },
+   {
+    "tick": 46,
+    "keys": "C"
+   },
+   {
+    "tick": 47,
+    "keys": "C"
+   },
+   {
+    "tick": 48,
+    "keys": "C"
+   },
+   {
+    "tick": 49,
+    "keys": "C"
+   },
+   {
+    "tick": 50,
+    "keys": "C"
+   },
+   {
+    "tick": 51,
+    "keys": "C"
+   },
+   {
+    "tick": 52,
+    "keys": "C"
+   },
+   {
+    "tick": 53,
+    "keys": "C"
+   },
+   {
+    "tick": 54,
+    "keys": "C"
+   },
+   {
+    "tick": 55,
+    "keys": "C"
+   },
+   {
+    "tick": 56,
+    "keys": "C"
+   },
+   {
+    "tick": 57,
+    "keys": "C"
+   },
+   {
+    "tick": 58,
+    "keys": "C"
+   },
+   {
+    "tick": 59,
+    "keys": "C"
+   },
+   {
+    "tick": 60,
+    "keys": "C"
+   },
+   {
+    "tick": 61,
+    "keys": "C"
+   },
+   {
+    "tick": 62,
+    "keys": "C"
+   },
+   {
+    "tick": 63,
+    "keys": "C"
+   },
+   {
+    "tick": 64,
+    "keys": "C"
+   },
+   {
+    "tick": 65,
+    "keys": "C"
+   },
+   {
+    "tick": 66,
+    "keys": "C"
+   },
+   {
+    "tick": 67,
+    "keys": "C"
+   },
+   {
+    "tick": 68,
+    "keys": "C"
+   },
+   {
+    "tick": 69,
+    "keys": "C"
+   },
+   {
+    "tick": 70,
+    "keys": "C"
+   },
+   {
+    "tick": 71,
+    "keys": "C"
+   },
+   {
+    "tick": 72,
+    "keys": "C"
+   },
+   {
+    "tick": 73,
+    "keys": "C"
+   },
+   {
+    "tick": 74,
+    "keys": "C"
+   },
+   {
+    "tick": 75,
+    "keys": "C"
+   },
+   {
+    "tick": 76,
+    "keys": "C"
+   },
+   {
+    "tick": 77,
+    "keys": "C"
+   },
+   {
+    "tick": 78,
+    "keys": "C"
+   },
+   {
+    "tick": 79,
+    "keys": "C"
+   },
+   {
+    "tick": 80,
+    "keys": "C"
+   },
+   {
+    "tick": 81,
+    "keys": "C"
+   },
+   {
+    "tick": 82,
+    "keys": "C"
+   },
+   {
+    "tick": 83,
+    "keys": "C"
+   },
+   {
+    "tick": 84,
+    "keys": "C"
+   },
+   {
+    "tick": 85,
+    "keys": "C"
+   },
+   {
+    "tick": 86,
+    "keys": "C"
+   },
+   {
+    "tick": 87,
+    "keys": "C"
+   },
+   {
+    "tick": 88,
+    "keys": "C"
+   },
+   {
+    "tick": 89,
+    "keys": "C"
+   },
+   {
+    "tick": 90,
+    "keys": "C"
+   },
+   {
+    "tick": 91,
+    "keys": "C"
+   },
+   {
+    "tick": 92,
+    "keys": "C"
+   },
+   {
+    "tick": 93,
+    "keys": "C"
+   },
+   {
+    "tick": 94,
+    "keys": "C"
+   },
+   {
+    "tick": 95,
+    "keys": ""
+   }
+  ]
+ },
+ {
+  "name": "use_every_tick",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 250,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -2,
+    -2
+   ],
+   [
+    -2,
+    -1
+   ],
+   [
+    -2,
+    0
+   ],
+   [
+    -2,
+    1
+   ],
+   [
+    -2,
+    2
+   ],
+   [
+    -1,
+    -2
+   ],
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    -1,
+    2
+   ],
+   [
+    0,
+    -2
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    0,
+    2
+   ],
+   [
+    1,
+    -2
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ],
+   [
+    1,
+    2
+   ],
+   [
+    2,
+    -2
+   ],
+   [
+    2,
+    -1
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    1
+   ],
+   [
+    2,
+    2
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     0.5,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 310,
+    "kind": "spawn",
+    "id": 51,
+    "type": 150,
+    "pos": [
+     0.5,
+     4.0,
+     9.5
+    ]
+   },
+   {
+    "at": 320,
+    "kind": "spawn",
+    "id": 52,
+    "type": 150,
+    "pos": [
+     0.5,
+     4.0,
+     2.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 3500,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 20,
+    "keys": "V"
+   },
+   {
+    "tick": 21,
+    "keys": "V"
+   },
+   {
+    "tick": 22,
+    "keys": "V"
+   },
+   {
+    "tick": 23,
+    "keys": "V"
+   },
+   {
+    "tick": 24,
+    "keys": "V"
+   },
+   {
+    "tick": 25,
+    "keys": "V"
+   },
+   {
+    "tick": 26,
+    "keys": "V"
+   },
+   {
+    "tick": 27,
+    "keys": "V"
+   },
+   {
+    "tick": 28,
+    "keys": "V"
+   },
+   {
+    "tick": 29,
+    "keys": "V"
+   },
+   {
+    "tick": 30,
+    "keys": "V"
+   },
+   {
+    "tick": 31,
+    "keys": "V"
+   },
+   {
+    "tick": 32,
+    "keys": "V"
+   },
+   {
+    "tick": 33,
+    "keys": "V"
+   },
+   {
+    "tick": 34,
+    "keys": "V"
+   },
+   {
+    "tick": 35,
+    "keys": "V"
+   },
+   {
+    "tick": 36,
+    "keys": "V"
+   },
+   {
+    "tick": 37,
+    "keys": "V"
+   },
+   {
+    "tick": 38,
+    "keys": "V"
+   },
+   {
+    "tick": 39,
+    "keys": "V"
+   },
+   {
+    "tick": 40,
+    "keys": "V"
+   },
+   {
+    "tick": 41,
+    "keys": "V"
+   },
+   {
+    "tick": 42,
+    "keys": "V"
+   },
+   {
+    "tick": 43,
+    "keys": "V"
+   },
+   {
+    "tick": 44,
+    "keys": "V"
+   },
+   {
+    "tick": 45,
+    "keys": "V"
+   },
+   {
+    "tick": 46,
+    "keys": "V"
+   },
+   {
+    "tick": 47,
+    "keys": "V"
+   },
+   {
+    "tick": 48,
+    "keys": "V"
+   },
+   {
+    "tick": 49,
+    "keys": "V"
+   },
+   {
+    "tick": 50,
+    "keys": "V"
+   },
+   {
+    "tick": 51,
+    "keys": "V"
+   },
+   {
+    "tick": 52,
+    "keys": "V"
+   },
+   {
+    "tick": 53,
+    "keys": "V"
+   },
+   {
+    "tick": 54,
+    "keys": "V"
+   },
+   {
+    "tick": 55,
+    "keys": "V"
+   },
+   {
+    "tick": 56,
+    "keys": "V"
+   },
+   {
+    "tick": 57,
+    "keys": "V"
+   },
+   {
+    "tick": 58,
+    "keys": "V"
+   },
+   {
+    "tick": 59,
+    "keys": "V"
+   },
+   {
+    "tick": 60,
+    "keys": "V"
+   },
+   {
+    "tick": 61,
+    "keys": "V"
+   },
+   {
+    "tick": 62,
+    "keys": "V"
+   },
+   {
+    "tick": 63,
+    "keys": "V"
+   },
+   {
+    "tick": 64,
+    "keys": "V"
+   },
+   {
+    "tick": 65,
+    "keys": "V"
+   },
+   {
+    "tick": 66,
+    "keys": "V"
+   },
+   {
+    "tick": 67,
+    "keys": "V"
+   },
+   {
+    "tick": 68,
+    "keys": "V"
+   },
+   {
+    "tick": 69,
+    "keys": "V"
+   },
+   {
+    "tick": 70,
+    "keys": "V"
+   },
+   {
+    "tick": 71,
+    "keys": "V"
+   },
+   {
+    "tick": 72,
+    "keys": "V"
+   },
+   {
+    "tick": 73,
+    "keys": "V"
+   },
+   {
+    "tick": 74,
+    "keys": "V"
+   },
+   {
+    "tick": 75,
+    "keys": "V"
+   },
+   {
+    "tick": 76,
+    "keys": "V"
+   },
+   {
+    "tick": 77,
+    "keys": "V"
+   },
+   {
+    "tick": 78,
+    "keys": "V"
+   },
+   {
+    "tick": 79,
+    "keys": "V"
+   },
+   {
+    "tick": 80,
+    "keys": "V"
+   },
+   {
+    "tick": 81,
+    "keys": "V"
+   },
+   {
+    "tick": 82,
+    "keys": "V"
+   },
+   {
+    "tick": 83,
+    "keys": "V"
+   },
+   {
+    "tick": 84,
+    "keys": "V"
+   },
+   {
+    "tick": 85,
+    "keys": "V"
+   },
+   {
+    "tick": 86,
+    "keys": "V"
+   },
+   {
+    "tick": 87,
+    "keys": "V"
+   },
+   {
+    "tick": 88,
+    "keys": "V"
+   },
+   {
+    "tick": 89,
+    "keys": "V"
+   },
+   {
+    "tick": 90,
+    "keys": "V"
+   },
+   {
+    "tick": 91,
+    "keys": "V"
+   },
+   {
+    "tick": 92,
+    "keys": "V"
+   },
+   {
+    "tick": 93,
+    "keys": "V"
+   },
+   {
+    "tick": 94,
+    "keys": "V"
+   },
+   {
+    "tick": 95,
+    "keys": ""
+   }
+  ]
+ },
+ {
+  "name": "gone_click",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 250,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -2,
+    -2
+   ],
+   [
+    -2,
+    -1
+   ],
+   [
+    -2,
+    0
+   ],
+   [
+    -2,
+    1
+   ],
+   [
+    -2,
+    2
+   ],
+   [
+    -1,
+    -2
+   ],
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    -1,
+    2
+   ],
+   [
+    0,
+    -2
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    0,
+    2
+   ],
+   [
+    1,
+    -2
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ],
+   [
+    1,
+    2
+   ],
+   [
+    2,
+    -2
+   ],
+   [
+    2,
+    -1
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    1
+   ],
+   [
+    2,
+    2
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     0.5,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 310,
+    "kind": "spawn",
+    "id": 51,
+    "type": 150,
+    "pos": [
+     0.5,
+     4.0,
+     9.5
+    ]
+   },
+   {
+    "at": 320,
+    "kind": "spawn",
+    "id": 52,
+    "type": 150,
+    "pos": [
+     0.5,
+     4.0,
+     2.5
+    ]
+   },
+   {
+    "at": 1000,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 2500,
+    "kind": "remove",
+    "ids": [
+     50
+    ]
+   },
+   {
+    "at": 5000,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 40,
+    "keys": "C"
+   },
+   {
+    "tick": 41,
+    "keys": ""
+   },
+   {
+    "tick": 60,
+    "keys": "C"
+   },
+   {
+    "tick": 61,
+    "keys": ""
+   },
+   {
+    "tick": 75,
+    "keys": "C"
+   },
+   {
+    "tick": 76,
+    "keys": ""
+   },
+   {
+    "tick": 120,
+    "keys": "C"
+   },
+   {
+    "tick": 121,
+    "keys": ""
+   }
+  ]
+ },
+ {
+  "name": "unknown_while_watching",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 250,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -2,
+    -2
+   ],
+   [
+    -2,
+    -1
+   ],
+   [
+    -2,
+    0
+   ],
+   [
+    -2,
+    1
+   ],
+   [
+    -2,
+    2
+   ],
+   [
+    -1,
+    -2
+   ],
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    -1,
+    2
+   ],
+   [
+    0,
+    -2
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    0,
+    2
+   ],
+   [
+    1,
+    -2
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ],
+   [
+    1,
+    2
+   ],
+   [
+    2,
+    -2
+   ],
+   [
+    2,
+    -1
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    1
+   ],
+   [
+    2,
+    2
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     0.5,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 310,
+    "kind": "spawn",
+    "id": 51,
+    "type": 150,
+    "pos": [
+     0.5,
+     4.0,
+     9.5
+    ]
+   },
+   {
+    "at": 320,
+    "kind": "spawn",
+    "id": 52,
+    "type": 150,
+    "pos": [
+     0.5,
+     4.0,
+     2.5
+    ]
+   },
+   {
+    "at": 1000,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 2500,
+    "kind": "camera",
+    "id": 99
+   },
+   {
+    "at": 3500,
+    "kind": "spawn",
+    "id": 99,
+    "type": 5,
+    "pos": [
+     3.5,
+     4.0,
+     3.5
+    ]
+   },
+   {
+    "at": 5000,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 40,
+    "keys": "C"
+   },
+   {
+    "tick": 41,
+    "keys": ""
+   },
+   {
+    "tick": 60,
+    "keys": "C"
+   },
+   {
+    "tick": 61,
+    "keys": ""
+   },
+   {
+    "tick": 80,
+    "keys": "C"
+   },
+   {
+    "tick": 81,
+    "keys": ""
+   },
+   {
+    "tick": 120,
+    "keys": "C"
+   },
+   {
+    "tick": 121,
+    "keys": ""
+   }
+  ]
+ },
+ {
+  "name": "moving_use_survival",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 250,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -2,
+    -2
+   ],
+   [
+    -2,
+    -1
+   ],
+   [
+    -2,
+    0
+   ],
+   [
+    -2,
+    1
+   ],
+   [
+    -2,
+    2
+   ],
+   [
+    -1,
+    -2
+   ],
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    -1,
+    2
+   ],
+   [
+    0,
+    -2
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    0,
+    2
+   ],
+   [
+    1,
+    -2
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ],
+   [
+    1,
+    2
+   ],
+   [
+    2,
+    -2
+   ],
+   [
+    2,
+    -1
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    1
+   ],
+   [
+    2,
+    2
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     -3.3,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 400,
+    "kind": "rotate_entity",
+    "id": 50,
+    "look": [
+     0,
+     64
+    ],
+    "ground": true
+   },
+   {
+    "at": 1000,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 1500,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1550,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1600,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1650,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1700,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1750,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1800,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1850,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1900,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1950,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2000,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2050,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2100,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2150,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2200,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2250,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2300,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2350,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2400,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2450,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2500,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2550,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2600,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2650,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2700,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2750,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2800,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2850,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2900,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2950,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3000,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3050,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3100,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3150,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3200,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3250,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3300,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3350,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3400,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3450,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 4500,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 24,
+    "keys": "V"
+   },
+   {
+    "tick": 25,
+    "keys": "V"
+   },
+   {
+    "tick": 26,
+    "keys": "V"
+   },
+   {
+    "tick": 27,
+    "keys": "V"
+   },
+   {
+    "tick": 28,
+    "keys": "V"
+   },
+   {
+    "tick": 29,
+    "keys": "V"
+   },
+   {
+    "tick": 30,
+    "keys": "V"
+   },
+   {
+    "tick": 31,
+    "keys": "V"
+   },
+   {
+    "tick": 32,
+    "keys": "V"
+   },
+   {
+    "tick": 33,
+    "keys": "V"
+   },
+   {
+    "tick": 34,
+    "keys": "V"
+   },
+   {
+    "tick": 35,
+    "keys": "V"
+   },
+   {
+    "tick": 36,
+    "keys": "V"
+   },
+   {
+    "tick": 37,
+    "keys": "V"
+   },
+   {
+    "tick": 38,
+    "keys": "V"
+   },
+   {
+    "tick": 39,
+    "keys": "V"
+   },
+   {
+    "tick": 40,
+    "keys": "V"
+   },
+   {
+    "tick": 41,
+    "keys": "V"
+   },
+   {
+    "tick": 42,
+    "keys": "V"
+   },
+   {
+    "tick": 43,
+    "keys": "V"
+   },
+   {
+    "tick": 44,
+    "keys": "V"
+   },
+   {
+    "tick": 45,
+    "keys": "V"
+   },
+   {
+    "tick": 46,
+    "keys": "V"
+   },
+   {
+    "tick": 47,
+    "keys": "V"
+   },
+   {
+    "tick": 48,
+    "keys": "V"
+   },
+   {
+    "tick": 49,
+    "keys": "V"
+   },
+   {
+    "tick": 50,
+    "keys": "V"
+   },
+   {
+    "tick": 51,
+    "keys": "V"
+   },
+   {
+    "tick": 52,
+    "keys": "V"
+   },
+   {
+    "tick": 53,
+    "keys": "V"
+   },
+   {
+    "tick": 54,
+    "keys": "V"
+   },
+   {
+    "tick": 55,
+    "keys": "V"
+   },
+   {
+    "tick": 56,
+    "keys": "V"
+   },
+   {
+    "tick": 57,
+    "keys": "V"
+   },
+   {
+    "tick": 58,
+    "keys": "V"
+   },
+   {
+    "tick": 59,
+    "keys": "V"
+   },
+   {
+    "tick": 60,
+    "keys": "V"
+   },
+   {
+    "tick": 61,
+    "keys": "V"
+   },
+   {
+    "tick": 62,
+    "keys": "V"
+   },
+   {
+    "tick": 63,
+    "keys": "V"
+   },
+   {
+    "tick": 64,
+    "keys": "V"
+   },
+   {
+    "tick": 65,
+    "keys": "V"
+   },
+   {
+    "tick": 66,
+    "keys": "V"
+   },
+   {
+    "tick": 67,
+    "keys": "V"
+   },
+   {
+    "tick": 68,
+    "keys": "V"
+   },
+   {
+    "tick": 69,
+    "keys": "V"
+   },
+   {
+    "tick": 70,
+    "keys": "V"
+   },
+   {
+    "tick": 71,
+    "keys": "V"
+   },
+   {
+    "tick": 72,
+    "keys": "V"
+   },
+   {
+    "tick": 73,
+    "keys": "V"
+   },
+   {
+    "tick": 74,
+    "keys": "V"
+   },
+   {
+    "tick": 75,
+    "keys": "V"
+   },
+   {
+    "tick": 76,
+    "keys": "V"
+   },
+   {
+    "tick": 77,
+    "keys": "V"
+   },
+   {
+    "tick": 78,
+    "keys": "V"
+   },
+   {
+    "tick": 79,
+    "keys": "V"
+   },
+   {
+    "tick": 80,
+    "keys": "V"
+   },
+   {
+    "tick": 81,
+    "keys": "V"
+   },
+   {
+    "tick": 82,
+    "keys": "V"
+   },
+   {
+    "tick": 83,
+    "keys": "V"
+   },
+   {
+    "tick": 84,
+    "keys": "V"
+   },
+   {
+    "tick": 85,
+    "keys": ""
+   }
+  ]
+ },
+ {
+  "name": "moving_use_creative",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 250,
+  "game_mode": 1,
+  "floor": true,
+  "chunks": [
+   [
+    -2,
+    -2
+   ],
+   [
+    -2,
+    -1
+   ],
+   [
+    -2,
+    0
+   ],
+   [
+    -2,
+    1
+   ],
+   [
+    -2,
+    2
+   ],
+   [
+    -1,
+    -2
+   ],
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    -1,
+    2
+   ],
+   [
+    0,
+    -2
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    0,
+    2
+   ],
+   [
+    1,
+    -2
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ],
+   [
+    1,
+    2
+   ],
+   [
+    2,
+    -2
+   ],
+   [
+    2,
+    -1
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    1
+   ],
+   [
+    2,
+    2
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 13,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     -3.3,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 400,
+    "kind": "rotate_entity",
+    "id": 50,
+    "look": [
+     0,
+     64
+    ],
+    "ground": true
+   },
+   {
+    "at": 1000,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 1500,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1550,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1600,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1650,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1700,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1750,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1800,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1850,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1900,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1950,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2000,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2050,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2100,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2150,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2200,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2250,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2300,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2350,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2400,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2450,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2500,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2550,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2600,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2650,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2700,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2750,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2800,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2850,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2900,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2950,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3000,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3050,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3100,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3150,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3200,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3250,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3300,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3350,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3400,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3450,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 4500,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 24,
+    "keys": "V"
+   },
+   {
+    "tick": 25,
+    "keys": "V"
+   },
+   {
+    "tick": 26,
+    "keys": "V"
+   },
+   {
+    "tick": 27,
+    "keys": "V"
+   },
+   {
+    "tick": 28,
+    "keys": "V"
+   },
+   {
+    "tick": 29,
+    "keys": "V"
+   },
+   {
+    "tick": 30,
+    "keys": "V"
+   },
+   {
+    "tick": 31,
+    "keys": "V"
+   },
+   {
+    "tick": 32,
+    "keys": "V"
+   },
+   {
+    "tick": 33,
+    "keys": "V"
+   },
+   {
+    "tick": 34,
+    "keys": "V"
+   },
+   {
+    "tick": 35,
+    "keys": "V"
+   },
+   {
+    "tick": 36,
+    "keys": "V"
+   },
+   {
+    "tick": 37,
+    "keys": "V"
+   },
+   {
+    "tick": 38,
+    "keys": "V"
+   },
+   {
+    "tick": 39,
+    "keys": "V"
+   },
+   {
+    "tick": 40,
+    "keys": "V"
+   },
+   {
+    "tick": 41,
+    "keys": "V"
+   },
+   {
+    "tick": 42,
+    "keys": "V"
+   },
+   {
+    "tick": 43,
+    "keys": "V"
+   },
+   {
+    "tick": 44,
+    "keys": "V"
+   },
+   {
+    "tick": 45,
+    "keys": "V"
+   },
+   {
+    "tick": 46,
+    "keys": "V"
+   },
+   {
+    "tick": 47,
+    "keys": "V"
+   },
+   {
+    "tick": 48,
+    "keys": "V"
+   },
+   {
+    "tick": 49,
+    "keys": "V"
+   },
+   {
+    "tick": 50,
+    "keys": "V"
+   },
+   {
+    "tick": 51,
+    "keys": "V"
+   },
+   {
+    "tick": 52,
+    "keys": "V"
+   },
+   {
+    "tick": 53,
+    "keys": "V"
+   },
+   {
+    "tick": 54,
+    "keys": "V"
+   },
+   {
+    "tick": 55,
+    "keys": "V"
+   },
+   {
+    "tick": 56,
+    "keys": "V"
+   },
+   {
+    "tick": 57,
+    "keys": "V"
+   },
+   {
+    "tick": 58,
+    "keys": "V"
+   },
+   {
+    "tick": 59,
+    "keys": "V"
+   },
+   {
+    "tick": 60,
+    "keys": "V"
+   },
+   {
+    "tick": 61,
+    "keys": "V"
+   },
+   {
+    "tick": 62,
+    "keys": "V"
+   },
+   {
+    "tick": 63,
+    "keys": "V"
+   },
+   {
+    "tick": 64,
+    "keys": "V"
+   },
+   {
+    "tick": 65,
+    "keys": "V"
+   },
+   {
+    "tick": 66,
+    "keys": "V"
+   },
+   {
+    "tick": 67,
+    "keys": "V"
+   },
+   {
+    "tick": 68,
+    "keys": "V"
+   },
+   {
+    "tick": 69,
+    "keys": "V"
+   },
+   {
+    "tick": 70,
+    "keys": "V"
+   },
+   {
+    "tick": 71,
+    "keys": "V"
+   },
+   {
+    "tick": 72,
+    "keys": "V"
+   },
+   {
+    "tick": 73,
+    "keys": "V"
+   },
+   {
+    "tick": 74,
+    "keys": "V"
+   },
+   {
+    "tick": 75,
+    "keys": "V"
+   },
+   {
+    "tick": 76,
+    "keys": "V"
+   },
+   {
+    "tick": 77,
+    "keys": "V"
+   },
+   {
+    "tick": 78,
+    "keys": "V"
+   },
+   {
+    "tick": 79,
+    "keys": "V"
+   },
+   {
+    "tick": 80,
+    "keys": "V"
+   },
+   {
+    "tick": 81,
+    "keys": "V"
+   },
+   {
+    "tick": 82,
+    "keys": "V"
+   },
+   {
+    "tick": 83,
+    "keys": "V"
+   },
+   {
+    "tick": 84,
+    "keys": "V"
+   },
+   {
+    "tick": 85,
+    "keys": ""
+   }
+  ]
+ },
+ {
+  "name": "moving_attack",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 250,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -2,
+    -2
+   ],
+   [
+    -2,
+    -1
+   ],
+   [
+    -2,
+    0
+   ],
+   [
+    -2,
+    1
+   ],
+   [
+    -2,
+    2
+   ],
+   [
+    -1,
+    -2
+   ],
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    -1,
+    2
+   ],
+   [
+    0,
+    -2
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    0,
+    2
+   ],
+   [
+    1,
+    -2
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ],
+   [
+    1,
+    2
+   ],
+   [
+    2,
+    -2
+   ],
+   [
+    2,
+    -1
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    1
+   ],
+   [
+    2,
+    2
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     -3.3,
+     4.0,
+     5.5
+    ]
+   },
+   {
+    "at": 310,
+    "kind": "spawn",
+    "id": 60,
+    "type": 150,
+    "pos": [
+     -3.0,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 311,
+    "kind": "spawn",
+    "id": 61,
+    "type": 150,
+    "pos": [
+     -1.5,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 312,
+    "kind": "spawn",
+    "id": 62,
+    "type": 150,
+    "pos": [
+     0.0,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 313,
+    "kind": "spawn",
+    "id": 63,
+    "type": 150,
+    "pos": [
+     1.5,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 314,
+    "kind": "spawn",
+    "id": 64,
+    "type": 150,
+    "pos": [
+     3.0,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 315,
+    "kind": "spawn",
+    "id": 65,
+    "type": 150,
+    "pos": [
+     4.5,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 1000,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 1500,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1550,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1600,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1650,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1700,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1750,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1800,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1850,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1900,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1950,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2000,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2050,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2100,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2150,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2200,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2250,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2300,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2350,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2400,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2450,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2500,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2550,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2600,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2650,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2700,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2750,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2800,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2850,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2900,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2950,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3000,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3050,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3100,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3150,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3200,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3250,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3300,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3350,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3400,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3450,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 4500,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 24,
+    "keys": "C"
+   },
+   {
+    "tick": 25,
+    "keys": "C"
+   },
+   {
+    "tick": 26,
+    "keys": "C"
+   },
+   {
+    "tick": 27,
+    "keys": "C"
+   },
+   {
+    "tick": 28,
+    "keys": "C"
+   },
+   {
+    "tick": 29,
+    "keys": "C"
+   },
+   {
+    "tick": 30,
+    "keys": "C"
+   },
+   {
+    "tick": 31,
+    "keys": "C"
+   },
+   {
+    "tick": 32,
+    "keys": "C"
+   },
+   {
+    "tick": 33,
+    "keys": "C"
+   },
+   {
+    "tick": 34,
+    "keys": "C"
+   },
+   {
+    "tick": 35,
+    "keys": "C"
+   },
+   {
+    "tick": 36,
+    "keys": "C"
+   },
+   {
+    "tick": 37,
+    "keys": "C"
+   },
+   {
+    "tick": 38,
+    "keys": "C"
+   },
+   {
+    "tick": 39,
+    "keys": "C"
+   },
+   {
+    "tick": 40,
+    "keys": "C"
+   },
+   {
+    "tick": 41,
+    "keys": "C"
+   },
+   {
+    "tick": 42,
+    "keys": "C"
+   },
+   {
+    "tick": 43,
+    "keys": "C"
+   },
+   {
+    "tick": 44,
+    "keys": "C"
+   },
+   {
+    "tick": 45,
+    "keys": "C"
+   },
+   {
+    "tick": 46,
+    "keys": "C"
+   },
+   {
+    "tick": 47,
+    "keys": "C"
+   },
+   {
+    "tick": 48,
+    "keys": "C"
+   },
+   {
+    "tick": 49,
+    "keys": "C"
+   },
+   {
+    "tick": 50,
+    "keys": "C"
+   },
+   {
+    "tick": 51,
+    "keys": "C"
+   },
+   {
+    "tick": 52,
+    "keys": "C"
+   },
+   {
+    "tick": 53,
+    "keys": "C"
+   },
+   {
+    "tick": 54,
+    "keys": "C"
+   },
+   {
+    "tick": 55,
+    "keys": "C"
+   },
+   {
+    "tick": 56,
+    "keys": "C"
+   },
+   {
+    "tick": 57,
+    "keys": "C"
+   },
+   {
+    "tick": 58,
+    "keys": "C"
+   },
+   {
+    "tick": 59,
+    "keys": "C"
+   },
+   {
+    "tick": 60,
+    "keys": "C"
+   },
+   {
+    "tick": 61,
+    "keys": "C"
+   },
+   {
+    "tick": 62,
+    "keys": "C"
+   },
+   {
+    "tick": 63,
+    "keys": "C"
+   },
+   {
+    "tick": 64,
+    "keys": "C"
+   },
+   {
+    "tick": 65,
+    "keys": "C"
+   },
+   {
+    "tick": 66,
+    "keys": "C"
+   },
+   {
+    "tick": 67,
+    "keys": "C"
+   },
+   {
+    "tick": 68,
+    "keys": "C"
+   },
+   {
+    "tick": 69,
+    "keys": "C"
+   },
+   {
+    "tick": 70,
+    "keys": "C"
+   },
+   {
+    "tick": 71,
+    "keys": "C"
+   },
+   {
+    "tick": 72,
+    "keys": "C"
+   },
+   {
+    "tick": 73,
+    "keys": "C"
+   },
+   {
+    "tick": 74,
+    "keys": "C"
+   },
+   {
+    "tick": 75,
+    "keys": "C"
+   },
+   {
+    "tick": 76,
+    "keys": "C"
+   },
+   {
+    "tick": 77,
+    "keys": "C"
+   },
+   {
+    "tick": 78,
+    "keys": "C"
+   },
+   {
+    "tick": 79,
+    "keys": "C"
+   },
+   {
+    "tick": 80,
+    "keys": "C"
+   },
+   {
+    "tick": 81,
+    "keys": "C"
+   },
+   {
+    "tick": 82,
+    "keys": "C"
+   },
+   {
+    "tick": 83,
+    "keys": "C"
+   },
+   {
+    "tick": 84,
+    "keys": "C"
+   },
+   {
+    "tick": 85,
+    "keys": ""
+   }
+  ]
+ },
+ {
+  "name": "moving_dig",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 250,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -2,
+    -2
+   ],
+   [
+    -2,
+    -1
+   ],
+   [
+    -2,
+    0
+   ],
+   [
+    -2,
+    1
+   ],
+   [
+    -2,
+    2
+   ],
+   [
+    -1,
+    -2
+   ],
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    -1,
+    2
+   ],
+   [
+    0,
+    -2
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    0,
+    2
+   ],
+   [
+    1,
+    -2
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ],
+   [
+    1,
+    2
+   ],
+   [
+    2,
+    -2
+   ],
+   [
+    2,
+    -1
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    1
+   ],
+   [
+    2,
+    2
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     -3.3,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 400,
+    "kind": "rotate_entity",
+    "id": 50,
+    "look": [
+     0,
+     64
+    ],
+    "ground": true
+   },
+   {
+    "at": 1000,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 1500,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1550,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1600,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1650,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1700,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1750,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1800,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1850,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1900,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 1950,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2000,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2050,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2100,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2150,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2200,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2250,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2300,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2350,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2400,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2450,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2500,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2550,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2600,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2650,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2700,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2750,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2800,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2850,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2900,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 2950,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3000,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3050,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3100,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3150,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3200,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3250,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3300,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3350,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3400,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 3450,
+    "kind": "move_entity",
+    "id": 50,
+    "by": [
+     819,
+     0,
+     0
+    ],
+    "ground": true
+   },
+   {
+    "at": 4500,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 24,
+    "keys": "L"
+   },
+   {
+    "tick": 85,
+    "keys": ""
+   }
+  ]
+ },
+ {
+  "name": "boat_before",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 250,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -2,
+    -2
+   ],
+   [
+    -2,
+    -1
+   ],
+   [
+    -2,
+    0
+   ],
+   [
+    -2,
+    1
+   ],
+   [
+    -2,
+    2
+   ],
+   [
+    -1,
+    -2
+   ],
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    -1,
+    2
+   ],
+   [
+    0,
+    -2
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    0,
+    2
+   ],
+   [
+    1,
+    -2
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ],
+   [
+    1,
+    2
+   ],
+   [
+    2,
+    -2
+   ],
+   [
+    2,
+    -1
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    1
+   ],
+   [
+    2,
+    2
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 53,
+    "type": 89,
+    "pos": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   {
+    "at": 400,
+    "kind": "passengers",
+    "vehicle": 53,
+    "riders": [
+     1
+    ]
+   },
+   {
+    "at": 320,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     4.5,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 4000,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 16,
+    "keys": "WD"
+   },
+   {
+    "tick": 120,
+    "keys": ""
+   }
+  ]
+ },
+ {
+  "name": "boat_start",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 250,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -2,
+    -2
+   ],
+   [
+    -2,
+    -1
+   ],
+   [
+    -2,
+    0
+   ],
+   [
+    -2,
+    1
+   ],
+   [
+    -2,
+    2
+   ],
+   [
+    -1,
+    -2
+   ],
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    -1,
+    2
+   ],
+   [
+    0,
+    -2
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    0,
+    2
+   ],
+   [
+    1,
+    -2
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ],
+   [
+    1,
+    2
+   ],
+   [
+    2,
+    -2
+   ],
+   [
+    2,
+    -1
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    1
+   ],
+   [
+    2,
+    2
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 53,
+    "type": 89,
+    "pos": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   {
+    "at": 400,
+    "kind": "passengers",
+    "vehicle": 53,
+    "riders": [
+     1
+    ]
+   },
+   {
+    "at": 320,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     4.5,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 4000,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 45,
+    "keys": "WD"
+   },
+   {
+    "tick": 120,
+    "keys": ""
+   }
+  ]
+ },
+ {
+  "name": "boat_let_go",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 250,
+  "game_mode": 0,
+  "floor": true,
+  "chunks": [
+   [
+    -2,
+    -2
+   ],
+   [
+    -2,
+    -1
+   ],
+   [
+    -2,
+    0
+   ],
+   [
+    -2,
+    1
+   ],
+   [
+    -2,
+    2
+   ],
+   [
+    -1,
+    -2
+   ],
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    -1,
+    2
+   ],
+   [
+    0,
+    -2
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    0,
+    2
+   ],
+   [
+    1,
+    -2
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ],
+   [
+    1,
+    2
+   ],
+   [
+    2,
+    -2
+   ],
+   [
+    2,
+    -1
+   ],
+   [
+    2,
+    0
+   ],
+   [
+    2,
+    1
+   ],
+   [
+    2,
+    2
+   ]
+  ],
+  "script": [
+   {
+    "at": 100,
+    "kind": "abilities",
+    "flags": 0,
+    "fly": 0.05,
+    "walk": 0.1
+   },
+   {
+    "at": 300,
+    "kind": "spawn",
+    "id": 53,
+    "type": 89,
+    "pos": [
+     0.5,
+     4.0,
+     0.5
+    ]
+   },
+   {
+    "at": 400,
+    "kind": "passengers",
+    "vehicle": 53,
+    "riders": [
+     1
+    ]
+   },
+   {
+    "at": 320,
+    "kind": "spawn",
+    "id": 50,
+    "type": 5,
+    "pos": [
+     4.5,
+     4.0,
+     7.5
+    ]
+   },
+   {
+    "at": 1500,
+    "kind": "camera",
+    "id": 50
+   },
+   {
+    "at": 4000,
+    "kind": "camera",
+    "id": 1
+   }
+  ],
+  "input": [
+   {
+    "tick": 16,
+    "keys": "W"
+   },
+   {
+    "tick": 50,
+    "keys": ""
+   },
+   {
+    "tick": 110,
+    "keys": ""
+   }
+  ]
+ }
+]

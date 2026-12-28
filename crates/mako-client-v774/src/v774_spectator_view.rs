@@ -175,7 +175,8 @@ impl Watched {
         (!self.gone).then_some(self.id)
     }
 
-    /// Goes along with the entity.
+    /// Goes along with the entity to where its last tick put it. Clicks aim from there, not from
+    /// between two ticks (`moving_*` in `scenarios/1.21.11-network/camera_moving.json`).
     pub fn follow(&mut self, world: &World, motions: &Motions) {
         let Some(id) = self.entity() else {
             return;
@@ -183,16 +184,28 @@ impl Watched {
         if let (Some(kind), Some(entity)) = (world.entity_name(id), world.entities.get(id)) {
             self.eye = eye_height(kind, entity) as f32;
         }
-        if let Some(pose) = motions.sample(id) {
+        if let Some(pose) = motions.get(id).map(|motion| motion.sample(1.0)) {
             self.feet = pose.position;
             self.yaw = pose.body_yaw + pose.head_yaw;
             self.pitch = pose.pitch;
+        }
+    }
+
+    /// Where the picture is taken from between two ticks: the feet, the yaw and the pitch.
+    pub fn view(&self, motions: &Motions) -> ([f64; 3], f32, f32) {
+        match self.entity().and_then(|id| motions.sample(id)) {
+            Some(pose) => (pose.position, pose.body_yaw + pose.head_yaw, pose.pitch),
+            None => (self.feet, self.yaw, self.pitch),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use mako_protocol::v774::entities::LpVec3;
+    use mako_protocol::v774::entities::clientbound::{MoveEntityPos, SpawnEntity};
+    use mako_world_v774::Dimension;
+
     use super::*;
 
     #[test]
@@ -201,5 +214,45 @@ mod tests {
         assert_eq!(measured_eye("minecraft:cow"), Some(1.3));
         assert_eq!(measured_eye("minecraft:oak_chest_boat"), Some(BOAT_EYE));
         assert_eq!(measured_eye("minecraft:marker"), None);
+    }
+
+    /// The aim stands where the last tick put the entity, the picture between two ticks.
+    #[test]
+    fn a_moving_entity_is_aimed_from_at_the_tick() {
+        const STAND: i32 = 50;
+        let mut world = World::new(Dimension::OVERWORLD);
+        world.entities.spawn(&SpawnEntity {
+            entity_id: STAND,
+            uuid: 1,
+            kind: 0,
+            position: [0.0, 4.0, 0.0],
+            velocity: LpVec3::default(),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        let mut motions = Motions::default();
+        motions.track(&world.entities);
+        world.entities.move_rel(&MoveEntityPos {
+            entity_id: STAND,
+            dx: 4096,
+            dy: 0,
+            dz: 0,
+            on_ground: true,
+        });
+        motions.advance(0.075, &world.entities);
+        let mut watched = Watched::after(None, STAND, 1, &world).unwrap();
+        watched.follow(&world, &motions);
+        let at_tick = motions.get(STAND).unwrap().sample(1.0).position;
+        assert!(at_tick[0] > 0.0);
+        assert_eq!(watched.feet, at_tick);
+        let (drawn, ..) = watched.view(&motions);
+        assert!(
+            drawn[0] > 0.0 && drawn[0] < at_tick[0],
+            "{drawn:?} {at_tick:?}"
+        );
+        watched.removed(&[STAND]);
+        assert_eq!(watched.view(&motions).0, at_tick);
     }
 }

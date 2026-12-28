@@ -147,8 +147,6 @@ fn texel_at(uv: vec2<f32>, size: vec2<u32>) -> vec2<u32> {
 
 @fragment
 fn fs_streak(v: StreakOut) -> @location(0) vec4<f32> {
-    let rain = textureSample(rain_texture, streak_sampler, v.uv);
-    let snow = textureSample(snow_texture, streak_sampler, v.uv);
     if weather.origin.w > 0.5 {
         // 1.21.11 takes the nearest texel.
         var near: vec4<f32>;
@@ -159,7 +157,14 @@ fn fs_streak(v: StreakOut) -> @location(0) vec4<f32> {
         }
         return vec4<f32>(fogged(near.rgb * v.light, v.reach), near.a * v.alpha);
     }
-    let texel = select(rain, snow, (v.flags & 1u) == 1u);
+    // One fetch per pixel. The textures have a single mip level, so the explicit level changes
+    // nothing and allows the branch.
+    var texel: vec4<f32>;
+    if (v.flags & 1u) == 1u {
+        texel = textureSampleLevel(snow_texture, streak_sampler, v.uv, 0.0);
+    } else {
+        texel = textureSampleLevel(rain_texture, streak_sampler, v.uv, 0.0);
+    }
     let sky = f32((v.flags >> 8u) & 255u) / 15.0;
     let block = f32((v.flags >> 16u) & 255u) / 15.0;
     let light = max(sky * weather.params.z, block);
