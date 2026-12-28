@@ -72,14 +72,14 @@ fn shown(at: f32, ends: vec2<f32>, soft: vec2<f32>) -> f32 {
     return saturate(min((at - ends.x) / soft.x, (ends.y - at) / soft.y));
 }
 
-// `from` is the place in the picture that a pixel of the copy shows, from 0 to 1.
-fn lay(under: vec3<f32>, copy: vec3<f32>, from: vec2<f32>, ends: vec2<f32>, soft: vec2<f32>) -> vec3<f32> {
-    let part = shown(from.x, ends, soft) * shown(from.y, vec2<f32>(0.0, 1.0), vec2<f32>(0.1));
+// `place` is the place in the picture that a pixel of the copy shows, from 0 to 1.
+fn lay(under: vec3<f32>, copy: vec3<f32>, place: vec2<f32>, ends: vec2<f32>, soft: vec2<f32>) -> vec3<f32> {
+    let part = shown(place.x, ends, soft) * shown(place.y, vec2<f32>(0.0, 1.0), vec2<f32>(0.1));
     return mix(under, copy, part);
 }
 
-fn blurred(from: vec2<f32>) -> vec3<f32> {
-    return textureSampleLevel(narrow, linear_sampler, from, 0.0).rgb;
+fn blurred(place: vec2<f32>) -> vec3<f32> {
+    return textureSampleLevel(narrow, linear_sampler, place, 0.0).rgb;
 }
 
 // The scene once more, sharp and flat, in the middle, over two copies side by side at the top, over
@@ -89,18 +89,18 @@ fn spider(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     let p = at.xy / vec2<f32>(textureDimensions(scene)) - 0.5;
     var color = textureLoad(wide, vec2<i32>(at.xy), 0).rgb;
 
-    var from = vec2<f32>(1.665 * (p.x - p.y) + 0.5618, 2.97 * (p.x + p.y) + 2.5002);
-    color = lay(color, blurred(from), from, vec2<f32>(0.21, 0.79), vec2<f32>(0.1));
-    from = vec2<f32>(1.665 * (p.x + p.y) + 0.4499, 2.97 * (p.y - p.x) + 2.48);
-    color = lay(color, blurred(from), from, vec2<f32>(0.21, 0.79), vec2<f32>(0.1));
+    var place = vec2<f32>(1.665 * (p.x - p.y) + 0.5618, 2.97 * (p.x + p.y) + 2.5002);
+    color = lay(color, blurred(place), place, vec2<f32>(0.21, 0.79), vec2<f32>(0.1));
+    place = vec2<f32>(1.665 * (p.x + p.y) + 0.4499, 2.97 * (p.y - p.x) + 2.48);
+    color = lay(color, blurred(place), place, vec2<f32>(0.21, 0.79), vec2<f32>(0.1));
 
-    from = 2.35 * p + vec2<f32>(0.7898, 1.1153);
-    color = lay(color, blurred(from), from, vec2<f32>(0.0, 1.0), vec2<f32>(0.3));
-    from = 2.35 * p + vec2<f32>(0.2101, 1.1152);
-    color = lay(color, blurred(from), from, vec2<f32>(0.0, 1.0), vec2<f32>(0.3));
+    place = 2.35 * p + vec2<f32>(0.7898, 1.1153);
+    color = lay(color, blurred(place), place, vec2<f32>(0.0, 1.0), vec2<f32>(0.3));
+    place = 2.35 * p + vec2<f32>(0.2101, 1.1152);
+    color = lay(color, blurred(place), place, vec2<f32>(0.0, 1.0), vec2<f32>(0.3));
 
-    from = vec2<f32>(p.x / 0.8 + 0.5, p.y / 0.5 + 0.099);
-    let sharp = textureSampleLevel(scene, linear_sampler, from, 0.0).rgb;
-    color = lay(color, sharp, from, vec2<f32>(0.0, 1.0), vec2<f32>(0.1));
+    place = vec2<f32>(p.x / 0.8 + 0.5, p.y / 0.5 + 0.099);
+    let sharp = textureSampleLevel(scene, linear_sampler, place, 0.0).rgb;
+    color = lay(color, sharp, place, vec2<f32>(0.0, 1.0), vec2<f32>(0.1));
     return vec4<f32>(color * vec3<f32>(1.0, 0.8, 0.8), 1.0);
 }
