@@ -31,8 +31,9 @@ type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 const PLACE: f64 = 1e-9;
 const ANGLE: f32 = 2e-3;
 
-/// A scene's boxes of stone, glass and water; the last one that holds a cell counts.
-struct Arena(Vec<([i32; 3], [i32; 3], bool)>);
+/// A scene's boxes of stone and glass, and of water with its level; the last one that holds a cell
+/// counts.
+struct Arena(Vec<([i32; 3], [i32; 3], Option<u8>)>);
 
 impl Arena {
     fn load(dir: &str, name: &str) -> Result<Self> {
@@ -46,28 +47,38 @@ impl Arena {
         let mut boxes: Vec<_> = blocks
             .iter()
             .map(|b| {
-                let water = b["state"] == "minecraft:water";
-                (corner(&b["from"]), corner(&b["to"]), water)
+                let water = b["state"].as_str()?.strip_prefix("minecraft:water");
+                let level = water.map(|state| {
+                    let level = state.trim_matches(['[', ']']).strip_prefix("level=");
+                    level.and_then(|level| level.parse().ok()).unwrap_or(0)
+                });
+                Some((corner(&b["from"]), corner(&b["to"]), level))
             })
-            .collect();
+            .collect::<Option<_>>()
+            .ok_or("state")?;
         let events = json["events"].as_array().ok_or("events")?;
         let commands = events.iter().filter_map(|e| e["commands"].as_array());
         for command in commands.flatten().filter_map(Value::as_str) {
             if let Some(fill) = command.strip_prefix("fill ") {
                 let at: Vec<i32> = fill.split(' ').map_while(|v| v.parse().ok()).collect();
-                boxes.push((at[..3].try_into()?, at[3..6].try_into()?, false));
+                boxes.push((at[..3].try_into()?, at[3..6].try_into()?, None));
             }
         }
         Ok(Self(boxes))
     }
 
-    /// Whether the cell is water, `None` for air.
-    fn at(&self, cell: [i32; 3]) -> Option<bool> {
+    /// The level of the cell's water, `None` for stone and glass; and `None` for air.
+    fn cell(&self, cell: [i32; 3]) -> Option<Option<u8>> {
         let holds = |from: &[i32; 3], to: &[i32; 3]| {
             (0..3).all(|axis| (from[axis]..=to[axis]).contains(&cell[axis]))
         };
         let found = self.0.iter().rev().find(|(from, to, _)| holds(from, to));
         found.map(|(.., water)| *water)
+    }
+
+    /// Whether the cell is water, `None` for air.
+    fn at(&self, cell: [i32; 3]) -> Option<bool> {
+        self.cell(cell).map(|water| water.is_some())
     }
 }
 
@@ -94,13 +105,13 @@ impl CollisionWorld for Arena {
     }
 
     fn fluid_state(&self, x: i32, y: i32, z: i32) -> FluidState {
-        if self.at([x, y, z]) == Some(true) {
-            FluidState::SOURCE
+        if let Some(Some(level)) = self.cell([x, y, z]) {
+            FluidState::from_level(level)
         } else {
             // The channel of `c_flow`: its one source, at x 7, runs seven blocks to the west.
             let level = (1..=7).find(|level| {
                 self.0.iter().any(|(at, to, water)| {
-                    *water && at == to && [at[0] - level, at[1], at[2]] == [x, y, z]
+                    water.is_some() && at == to && [at[0] - level, at[1], at[2]] == [x, y, z]
                 })
             });
             level.map_or(FluidState::NONE, |level| {
@@ -346,8 +357,15 @@ fn a_wall_stops_a_rocket_and_not_an_eye() -> Result {
     Ok(())
 }
 
-/// How far our bobber is from the real one on each tick: before and after it met water.
-fn bobber_gaps(dir: &str, name: &str) -> Result<[Vec<f64>; 2]> {
+/// Where our bobber and the real one are on a tick, and whether ours has met water.
+struct Afloat {
+    ours: [f64; 3],
+    real: [f64; 3],
+    landed: bool,
+}
+
+/// Our bobber next to the real one on each tick. `seed` changes only the random push in water.
+fn bobbers(dir: &str, name: &str, seed: i32) -> Result<Vec<Afloat>> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("traces/1.21.11-shots-thrown")
         .join(format!("{name}.json"));
@@ -356,7 +374,7 @@ fn bobber_gaps(dir: &str, name: &str) -> Result<[Vec<f64>; 2]> {
     let mut store = EntityStore::new();
     let mut bobbers: HashMap<i64, (Bobber, bool)> = HashMap::new();
     let mut scratch = Vec::new();
-    let mut gaps = [Vec::new(), Vec::new()];
+    let mut ticks = Vec::new();
     for tick in trace["ticks"].as_array().ok_or("ticks")? {
         for packet in tick["packets"].as_array().into_iter().flatten() {
             receive(&mut store, packet, &HashMap::new())?;
@@ -370,21 +388,26 @@ fn bobber_gaps(dir: &str, name: &str) -> Result<[Vec<f64>; 2]> {
             if hooked(known).is_some() {
                 continue;
             }
-            let (bobber, landed) = bobbers
-                .entry(id)
-                .or_insert_with(|| (Bobber::new(known), false));
+            let (bobber, landed) = bobbers.entry(id).or_insert_with(|| {
+                let mut other = known.clone();
+                other.id += seed;
+                (Bobber::new(&other), false)
+            });
             bobber.tick(known, &arena, &mut scratch);
-            let mut off = 0.0f64;
-            for (ours, key) in bobber.position().into_iter().zip(["x", "y", "z"]) {
-                off = off.max((ours - double(&seen[key])?).abs());
-            }
-            let [x, y, z] = bobber.position();
-            let cell = |y: f64| [x, y, z].map(|v| v.floor() as i32);
-            *landed |= arena.at(cell(y)) == Some(true);
-            gaps[usize::from(*landed)].push(off);
+            let ours = bobber.position();
+            *landed |= arena.at(ours.map(|v| v.floor() as i32)) == Some(true);
+            ticks.push(Afloat {
+                ours,
+                real: [
+                    double(&seen["x"])?,
+                    double(&seen["y"])?,
+                    double(&seen["z"])?,
+                ],
+                landed: *landed,
+            });
         }
     }
-    Ok(gaps)
+    Ok(ticks)
 }
 
 /// The surface of the water in the scenes with a bobber.
@@ -417,26 +440,6 @@ fn afloat(name: &str) -> Result<Vec<(f64, u32)>> {
     Ok(heights)
 }
 
-/// The last bobber of a scene as the server left it.
-fn bobber_at_the_end(name: &str) -> Result<Entity> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("traces/1.21.11-shots-thrown")
-        .join(format!("{name}.json"));
-    let trace: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
-    let (mut store, mut last) = (EntityStore::new(), None);
-    for tick in trace["ticks"].as_array().ok_or("ticks")? {
-        for packet in tick["packets"].as_array().into_iter().flatten() {
-            receive(&mut store, packet, &HashMap::new())?;
-        }
-        let mut near = tick["remote"].as_array().into_iter().flatten();
-        if let Some(seen) = near.find(|seen| seen["type"] == "minecraft:fishing_bobber") {
-            let id = i32::try_from(seen["id"].as_i64().ok_or("id")?)?;
-            last = store.get(id).cloned();
-        }
-    }
-    Ok(last.ok_or("no bobber")?)
-}
-
 /// What each tick takes from the speed of a floating bobber, as a share of the way it is off the
 /// surface. Only ticks in which the server's place no longer pulls, nor in the one before.
 fn shares(heights: &[(f64, u32)]) -> Vec<f64> {
@@ -457,16 +460,20 @@ fn spread(values: &[f64]) -> (f64, f64) {
     (mean, (square / count).sqrt())
 }
 
+/// The scenes in which a bobber floats for long, with the folder of their blocks.
+const LONG_AFLOAT: [(&str, &str); 3] = [
+    ("1.21.11-shots-thrown-bobber", "d_water"),
+    ("1.21.11-shots-thrown-line", "f_bot_main"),
+    ("1.21.11-shots-thrown-window", "d_third"),
+];
+
 /// The push of a floating bobber is random, so not one tick can be the same. But each of the real
-/// ones is one that ours can draw, they reach from nothing to the most, and ours goes up and down
-/// as far.
+/// ones is one that ours can draw, and they reach from nothing to the most.
 #[test]
 fn a_floating_bobber_is_pushed_as_hard_as_the_real_one() -> Result {
-    let (mut real, mut heights) = (Vec::new(), Vec::new());
-    for name in ["d_water", "f_bot_main", "d_third"] {
-        let seen = afloat(name)?;
-        real.extend(shares(&seen));
-        heights.extend(seen.iter().skip(25).map(|(y, _)| y - SURFACE));
+    let mut real = Vec::new();
+    for (_, name) in LONG_AFLOAT {
+        real.extend(shares(&afloat(name)?));
     }
     assert!(real.len() >= 70, "{}", real.len());
     assert!(
@@ -476,43 +483,93 @@ fn a_floating_bobber_is_pushed_as_hard_as_the_real_one() -> Result {
     let most = real.iter().copied().fold(0.0, f64::max);
     let least = real.iter().copied().fold(1.0, f64::min);
     assert!(least < 0.01 && most > 0.19, "{least} {most}");
-
-    let arena = Arena::load("1.21.11-shots-thrown-bobber", "d_water")?;
-    let mut scratch = Vec::new();
-    let known = bobber_at_the_end("d_water")?;
-    let mut bobber = Bobber::new(&known);
-    let mut ours = Vec::new();
-    for _ in 0..4000 {
-        bobber.tick(&known, &arena, &mut scratch);
-        ours.push((bobber.position()[1], 4));
-    }
-    let ours_heights: Vec<f64> = ours.iter().map(|(y, _)| y - SURFACE).collect();
-    let ours = shares(&ours[25..]);
-    assert!(
-        ours.iter()
-            .all(|s| (-1e-9..=FLOAT_SHARE + 1e-9).contains(s))
-    );
-    let ((real_mean, real_wide), (mean, wide)) = (spread(&heights), spread(&ours_heights));
-    assert!(
-        (real_mean - mean).abs() < 0.005,
-        "{real_mean} and ours {mean}"
-    );
-    assert!(
-        (real_wide - wide).abs() < 0.004,
-        "{real_wide} and ours {wide}"
-    );
     Ok(())
 }
 
-/// The real bobber gets a random push each tick in water, so there ours only stays near it.
+/// With the same packets ours goes up and down as far as the real one, and is no further from it
+/// than from itself with other random pushes.
 #[test]
-fn a_bobber_flies_like_the_real_one_and_floats_near_it() -> Result {
+fn a_floating_bobber_goes_up_and_down_as_far_as_the_real_one() -> Result {
+    const SEEDS: i32 = 40;
+    for (dir, name) in LONG_AFLOAT {
+        let runs = (0..SEEDS)
+            .map(|seed| bobbers(dir, name, seed))
+            .collect::<Result<Vec<_>>>()?;
+        let floats = runs[0].iter().position(|at| at.landed).ok_or("no water")? + 25;
+        let wide = |heights: Vec<f64>| spread(&heights).1;
+        let real = wide(runs[0][floats..].iter().map(|at| at.real[1]).collect());
+        let mut ours: Vec<f64> = runs
+            .iter()
+            .map(|run| wide(run[floats..].iter().map(|at| at.ours[1]).collect()))
+            .collect();
+        ours.sort_by(f64::total_cmp);
+        let (least, most) = (ours[0], ours[ours.len() - 1]);
+        assert!(
+            (least..=most).contains(&real),
+            "{name}: {real} and ours {least} to {most}"
+        );
+        let (mut from_real, mut from_ours) = (0.0, 0.0);
+        for pair in runs.windows(2) {
+            for (a, b) in pair[0][floats..].iter().zip(&pair[1][floats..]) {
+                from_real += (a.ours[1] - a.real[1]).abs();
+                from_ours += (a.ours[1] - b.ours[1]).abs();
+            }
+        }
+        assert!(
+            from_real < from_ours * 1.3,
+            "{name}: {from_real} from the real one, {from_ours} from itself"
+        );
+    }
+    Ok(())
+}
+
+/// Flowing water pushes a floating bobber while its lower side is below the surface. That depends on
+/// its random ups and downs, so the real one has to lie among ours with other random pushes.
+#[test]
+fn flowing_water_takes_a_bobber_along() -> Result {
+    const SEEDS: i32 = 40;
+    for (name, along) in [("g_flow_side", 0), ("g_flow_away", 2)] {
+        let runs = (0..SEEDS)
+            .map(|seed| bobbers("1.21.11-shots-thrown-flow", name, seed))
+            .collect::<Result<Vec<_>>>()?;
+        let across = 2 - along;
+        for tick in 0..runs[0].len() {
+            let ours = |axis: usize| runs.iter().map(move |run| run[tick].ours[axis]);
+            let real = runs[0][tick].real;
+            let least = ours(along).fold(f64::INFINITY, f64::min) - PLACE;
+            let most = ours(along).fold(f64::NEG_INFINITY, f64::max) + PLACE;
+            assert!(
+                (least..=most).contains(&real[along]),
+                "{name} {tick}: {} and ours {least} to {most}",
+                real[along]
+            );
+            let gap = (runs[0][tick].ours[across] - real[across]).abs();
+            assert!(gap < PLACE, "{name} {tick}: {gap} across");
+        }
+    }
+    Ok(())
+}
+
+/// In water the push is random and only up and down (see above), all else is the same.
+#[test]
+fn a_bobber_flies_and_drifts_like_the_real_one() -> Result {
     for name in ["b_floor", "c_wall", "d_water"] {
-        let [air, landed] = bobber_gaps("1.21.11-shots-thrown-bobber", name)?;
-        assert!(air.len() >= 4, "{name}: {}", air.len());
-        assert!(air.iter().all(|gap| *gap < PLACE), "{name}: {air:?}");
-        let near = landed.iter().filter(|gap| **gap < 0.06).count();
-        assert!(near * 10 >= landed.len() * 9, "{name}: {landed:?}");
+        let ticks = bobbers("1.21.11-shots-thrown-bobber", name, 0)?;
+        let gaps = |at: &Afloat| [0, 1, 2].map(|axis| (at.ours[axis] - at.real[axis]).abs());
+        let air = ticks.iter().filter(|at| !at.landed);
+        assert!(air.clone().count() >= 4, "{name}");
+        for at in air {
+            assert!(
+                gaps(at).iter().all(|gap| *gap < PLACE),
+                "{name}: {:?}",
+                gaps(at)
+            );
+        }
+        for at in ticks.iter().filter(|at| at.landed) {
+            let [x, y, z] = gaps(at);
+            assert!(x < PLACE && z < PLACE, "{name}: {x} {z}");
+            assert!(y < 0.2, "{name}: {y}");
+        }
     }
     Ok(())
 }

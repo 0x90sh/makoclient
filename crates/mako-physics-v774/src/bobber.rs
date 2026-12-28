@@ -12,6 +12,7 @@ use crate::aabb::Aabb;
 use crate::collision::{CollisionWorld, collide_with};
 use crate::math::floor_double;
 use crate::player::{fluid_height_of, fluid_in};
+use crate::projectile::{FLOW_PUSH, water_touch};
 use crate::raycast::raycast_block_in;
 
 const SIZE: f32 = 0.25;
@@ -104,6 +105,13 @@ impl Bobber {
             self.pull = [0, 1, 2].map(|i| (entity.position[i] - self.pos[i]) / f64::from(PULLS));
         }
         self.prev = self.pos;
+        // 0.0126 more a tick (0.014 of it after the drag) with the lower side below the surface, and
+        // nothing above it (`g_flow_side`, `g_flow_away`, 46 ticks without a packet).
+        let [x, y, z] = self.pos;
+        let (_, flow) = water_touch(world, &Aabb::from_feet(x, y, z, SIZE, SIZE));
+        for (v, flow) in self.velocity.iter_mut().zip(flow) {
+            *v += flow * FLOW_PUSH;
+        }
         if hooked(entity).is_some() {
             self.velocity = [0.0; 3];
             return;
