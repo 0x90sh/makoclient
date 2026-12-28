@@ -3730,7 +3730,8 @@ mod tests {
     }
 
     /// Every part of every player model the real client drew while swimming, crawling and
-    /// swinging, against ours for the same state (`1.21.11-model-pose`).
+    /// swinging, and of standing, crouching and posed mannequins with wide and slim arms, against
+    /// ours for the same state (`1.21.11-model-pose`, the mannequins from oracle run 52325879995).
     #[test]
     fn player_parts_match_the_recorded_model_poses() {
         let model = mob_model("minecraft:player").unwrap();
@@ -3741,7 +3742,15 @@ mod tests {
         let camera = Vec3::new(0.5, 5.62, 0.5);
         let mut compared = 0;
         let mut off = Vec::new();
-        for name in ["swim", "swim_player", "swing_mobs", "own_walk_sneak"] {
+        let slim = mob_model("minecraft:player_slim").unwrap();
+        let wide = model;
+        for name in [
+            "swim",
+            "swim_player",
+            "swing_mobs",
+            "own_walk_sneak",
+            "mannequins",
+        ] {
             let text = std::fs::read_to_string(format!("{dir}{name}.json")).unwrap();
             let trace: serde_json::Value = serde_json::from_str(&text).unwrap();
             for tick in trace["ticks"].as_array().unwrap() {
@@ -3752,6 +3761,12 @@ mod tests {
                     let state = &record["state"];
                     let number = |key: &str| state[key].as_f64().unwrap() as f32;
                     let flag = |key: &str| state[key].as_bool().unwrap();
+                    // The slim mannequins stand west of the camera.
+                    let model = if name == "mannequins" && number("x") < 0.0 {
+                        slim
+                    } else {
+                        wide
+                    };
                     let pose = MobPose {
                         position: Vec3::new(number("x"), number("y"), number("z")) - camera,
                         body_yaw: number("bodyRot"),
