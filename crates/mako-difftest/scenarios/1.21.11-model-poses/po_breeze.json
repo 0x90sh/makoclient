@@ -1,0 +1,250 @@
+{
+ "name": "po_breeze",
+ "record_model": true,
+ "entity_state": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 4.5,
+  "yaw": 0.0,
+  "pitch": 12.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -8
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:breeze -2.5 4 9 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"m\",\"k0\"]}",
+    "summon minecraft:breeze 2.5 4 9 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[90f,0f],Tags:[\"m\",\"k1\"]}"
+   ]
+  },
+  {
+   "tick": 30,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 6,
+     "value": "INHALING"
+    },
+    {
+     "tag": "k1",
+     "index": 6,
+     "value": "INHALING"
+    }
+   ]
+  },
+  {
+   "tick": 70,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 6,
+     "value": "STANDING"
+    },
+    {
+     "tag": "k1",
+     "index": 6,
+     "value": "STANDING"
+    }
+   ]
+  },
+  {
+   "tick": 86,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 6,
+     "value": "SHOOTING"
+    },
+    {
+     "tag": "k1",
+     "index": 6,
+     "value": "SHOOTING"
+    }
+   ]
+  },
+  {
+   "tick": 126,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 6,
+     "value": "STANDING"
+    },
+    {
+     "tag": "k1",
+     "index": 6,
+     "value": "STANDING"
+    }
+   ]
+  },
+  {
+   "tick": 142,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 6,
+     "value": "SLIDING"
+    },
+    {
+     "tag": "k1",
+     "index": 6,
+     "value": "SLIDING"
+    }
+   ]
+  },
+  {
+   "tick": 182,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 6,
+     "value": "STANDING"
+    },
+    {
+     "tag": "k1",
+     "index": 6,
+     "value": "STANDING"
+    }
+   ]
+  },
+  {
+   "tick": 198,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 6,
+     "value": "LONG_JUMPING"
+    },
+    {
+     "tag": "k1",
+     "index": 6,
+     "value": "LONG_JUMPING"
+    }
+   ]
+  },
+  {
+   "tick": 238,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 6,
+     "value": "STANDING"
+    },
+    {
+     "tag": "k1",
+     "index": 6,
+     "value": "STANDING"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 29,
+   "keys": "",
+   "screenshot": "rest"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "inhalia"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "inhalib"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 16,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "shootia"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "shootib"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 16,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "slidina"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "slidinb"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 16,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "long_ja"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "long_jb"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 16,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p"
+ ]
+}

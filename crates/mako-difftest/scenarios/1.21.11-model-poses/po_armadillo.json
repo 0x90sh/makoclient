@@ -1,0 +1,185 @@
+{
+ "name": "po_armadillo",
+ "record_model": true,
+ "entity_state": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 4.5,
+  "yaw": 0.0,
+  "pitch": 12.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -8
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:armadillo -2 4 9 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"m\",\"k0\"]}",
+    "summon minecraft:armadillo 0.5 4 9 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[90f,0f],Tags:[\"m\",\"k1\"]}",
+    "summon minecraft:armadillo 3 4 9 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[90f,0f],Tags:[\"m\",\"k2\"],Age:-24000}"
+   ]
+  },
+  {
+   "tick": 30,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 17,
+     "value": "ROLLING"
+    },
+    {
+     "tag": "k1",
+     "index": 17,
+     "value": "ROLLING"
+    },
+    {
+     "tag": "k2",
+     "index": 17,
+     "value": "ROLLING"
+    }
+   ]
+  },
+  {
+   "tick": 42,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 17,
+     "value": "SCARED"
+    },
+    {
+     "tag": "k1",
+     "index": 17,
+     "value": "SCARED"
+    },
+    {
+     "tag": "k2",
+     "index": 17,
+     "value": "SCARED"
+    }
+   ]
+  },
+  {
+   "tick": 102,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 17,
+     "value": "UNROLLING"
+    },
+    {
+     "tag": "k1",
+     "index": 17,
+     "value": "UNROLLING"
+    },
+    {
+     "tag": "k2",
+     "index": 17,
+     "value": "UNROLLING"
+    }
+   ]
+  },
+  {
+   "tick": 142,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 17,
+     "value": "IDLE"
+    },
+    {
+     "tag": "k1",
+     "index": 17,
+     "value": "IDLE"
+    },
+    {
+     "tag": "k2",
+     "index": 17,
+     "value": "IDLE"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 29,
+   "keys": "",
+   "screenshot": "rest"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "rollina"
+  },
+  {
+   "ticks": 0,
+   "keys": "",
+   "screenshot": "rollinb"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "scareda"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "scaredb"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "unrolla"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "unrollb"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 16,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p"
+ ]
+}
