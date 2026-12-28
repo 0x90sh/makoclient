@@ -1,0 +1,77 @@
+{
+  "name": "pl_swords",
+  "harness_gamma": 0.5,
+  "harness_tick_clock": true,
+  "harness_view_distance": 16,
+  "start": {
+    "x": 0.5,
+    "y": 5.0,
+    "z": -1.0,
+    "yaw": 0.0,
+    "pitch": 12.0
+  },
+  "blocks": [
+    {
+      "from": [
+        -14,
+        3,
+        -8
+      ],
+      "to": [
+        14,
+        3,
+        24
+      ],
+      "state": "minecraft:white_concrete"
+    },
+    {
+      "from": [
+        0,
+        3,
+        -1
+      ],
+      "to": [
+        0,
+        3,
+        -1
+      ],
+      "state": "minecraft:white_concrete"
+    }
+  ],
+  "events": [
+    {
+      "tick": 0,
+      "commands": [
+        "kill @e[type=!minecraft:player]",
+        "clear @p",
+        "time set 6000",
+        "weather clear"
+      ]
+    },
+    {
+      "tick": 2,
+      "commands": [
+        "summon minecraft:mannequin -3.4 4 3.2 {Silent:1b,immovable:1b,Rotation:[180.0f,0f],Tags:[\"m\"],profile:{texture:\"entity/player/wide/steve\",model:\"wide\"},equipment:{mainhand:{id:\"minecraft:diamond_sword\",count:1}}}",
+        "summon minecraft:mannequin -1.7 4 3.2 {Silent:1b,immovable:1b,Rotation:[180.0f,0f],Tags:[\"m\"],profile:{texture:\"entity/player/slim/alex\",model:\"slim\"},equipment:{mainhand:{id:\"minecraft:diamond_sword\",count:1}}}",
+        "summon minecraft:mannequin 0.0 4 3.2 {Silent:1b,immovable:1b,Rotation:[90.0f,0f],Tags:[\"m\"],profile:{texture:\"entity/player/wide/steve\",model:\"wide\"},equipment:{mainhand:{id:\"minecraft:diamond_sword\",count:1}}}",
+        "summon minecraft:mannequin 1.7 4 3.2 {Silent:1b,immovable:1b,Rotation:[90.0f,0f],Tags:[\"m\"],profile:{texture:\"entity/player/slim/alex\",model:\"slim\"},equipment:{mainhand:{id:\"minecraft:diamond_sword\",count:1}}}",
+        "summon minecraft:mannequin 3.4 4 3.2 {Silent:1b,immovable:1b,Rotation:[215.0f,0f],Tags:[\"m\"],profile:{texture:\"entity/player/wide/steve\",model:\"wide\"},equipment:{mainhand:{id:\"minecraft:netherite_axe\",count:1},offhand:{id:\"minecraft:shield\",count:1}}}",
+        "summon minecraft:mannequin -2.6 4 6.0 {Silent:1b,immovable:1b,Rotation:[215.0f,0f],Tags:[\"m\"],profile:{texture:\"entity/player/slim/alex\",model:\"slim\"},equipment:{mainhand:{id:\"minecraft:bow\",count:1},offhand:{id:\"minecraft:shield\",count:1}}}",
+        "summon minecraft:mannequin 0.0 4 6.0 {Silent:1b,immovable:1b,Rotation:[270.0f,0f],Tags:[\"m\"],profile:{texture:\"entity/player/slim/alex\",model:\"slim\"},equipment:{mainhand:{id:\"minecraft:diamond_sword\",count:1},offhand:{id:\"minecraft:totem_of_undying\",count:1}}}",
+        "summon minecraft:mannequin 2.6 4 6.0 {Silent:1b,immovable:1b,Rotation:[270.0f,0f],Tags:[\"m\"],profile:{texture:\"entity/player/wide/steve\",model:\"wide\"},equipment:{mainhand:{id:\"minecraft:fishing_rod\",count:1},offhand:{id:\"minecraft:torch\",count:1}}}"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "ticks": 40,
+      "keys": "",
+      "screenshot": "a"
+    }
+  ],
+  "cleanup": [
+    "clear @p",
+    "kill @e[type=!minecraft:player]"
+  ],
+  "record_model": true
+}
