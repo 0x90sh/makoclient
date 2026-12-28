@@ -358,11 +358,11 @@ impl Flow {
     /// already stay, and so does the player, even without a pack the server requires
     /// (`lone_required_bad` in `pack_prompts.json`, `configuration_lone_required_bad` in
     /// `pack_answers.json`). A file that is no pack fails when it is loaded, and with it all packs
-    /// of the same question (`unloadable_packs.json`).
-    fn settle_downloads(&mut self, steps: &mut Vec<Step>) {
+    /// of the same question (`unloadable_packs.json`). True when that happened.
+    fn settle_downloads(&mut self, steps: &mut Vec<Step>) -> bool {
         let has = |state| self.entries.iter().any(|entry| entry.state == state);
         if has(State::Downloading) {
-            return;
+            return false;
         }
         if !has(State::Failed) {
             let fetched = |entry: &&mut Entry| entry.state == State::Fetched;
@@ -380,7 +380,7 @@ impl Flow {
                 }
             }
             self.entries.retain(|entry| entry.state != State::Fetched);
-            return;
+            return !whole;
         }
         let (settled, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.entries)
             .into_iter()
@@ -394,13 +394,17 @@ impl Flow {
             };
             steps.push(Step::Reply(entry.offer.uuid, status));
         }
+        false
     }
 
     /// One reload brings in everything that was asked for together: it waits for the last download.
+    /// After packs that could not be loaded the ones on the stack are loaded again (recorded:
+    /// `packs_after_unloadable.json`).
     fn reload_when_downloaded(&mut self, steps: &mut Vec<Step>) {
-        self.settle_downloads(steps);
-        let waits = |state| self.entries.iter().any(|entry| entry.state == state);
-        if !self.reloading && waits(State::Applying) && !waits(State::Downloading) {
+        let failed = self.settle_downloads(steps);
+        let has = |state| self.entries.iter().any(|entry| entry.state == state);
+        let wanted = has(State::Applying) || (failed && has(State::Active));
+        if !self.reloading && wanted && !has(State::Downloading) {
             self.reloading = true;
             steps.push(Step::Reload);
         }
@@ -452,6 +456,7 @@ impl Flow {
             })
             .map(|entry| entry.offer.uuid)
             .collect();
+        let failed = !ok && !loaded.is_empty();
         for id in loaded {
             let Some(i) = self.position(id) else { continue };
             if ok {
@@ -462,6 +467,16 @@ impl Flow {
                 self.entries.remove(i);
                 steps.push(Step::Reply(id, FAILED_RELOAD));
             }
+        }
+        // As after a file that is no pack: the packs on the stack are loaded again without them.
+        if failed
+            && self
+                .entries
+                .iter()
+                .any(|entry| entry.state == State::Active)
+        {
+            self.reloading = true;
+            steps.push(Step::Reload);
         }
         steps
     }
@@ -644,6 +659,22 @@ mod tests {
         // The player is still there, and the next pack is not asked about.
         assert_eq!(replies(&flow.push(required(3))), [ACCEPTED]);
         assert!(flow.downloaded(3, Ok(pack())).contains(&Step::Reload));
+        assert_eq!(flow.reloaded(true), [Step::Reply(3, LOADED)]);
+        // `good_then_text_then_good` in `packs_after_unloadable.json`: the one on the stack is
+        // loaded again.
+        flow.push(numbered(4));
+        let steps = flow.downloaded(4, Err(FetchError::NoPack));
+        assert_eq!(replies(&steps), [DOWNLOADED, FAILED_RELOAD]);
+        assert_eq!(steps.last(), Some(&Step::Reload));
+        assert_eq!(flow.reloaded(true), [Step::Reply(3, LOADED)]);
+        // One that fails only when the game loads it, and then even the rest does: no third try.
+        flow.push(numbered(5));
+        flow.downloaded(5, Ok(pack()));
+        assert_eq!(
+            flow.reloaded(false),
+            [Step::Reply(5, FAILED_RELOAD), Step::Reload]
+        );
+        assert!(flow.reloaded(false).is_empty());
     }
 
     fn numbered(uuid: u128) -> Offer {
