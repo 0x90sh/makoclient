@@ -4101,7 +4101,9 @@ impl EntitiesV774Client {
         } else {
             1
         };
-        let (stand_scale, show_arms, show_base_plate, stand_poses) =
+        // A small stand has the shape of a baby: its head shrinks less than the rest
+        // (`1.21.11-shots-smithing-stand/w01_stand_legs`, oracle run 52335565772).
+        let (small_stand, show_arms, show_base_plate, stand_poses) =
             if model.name == "minecraft:armor_stand" {
                 let flags = match entity.metadata.get(&15) {
                     Some(EntityDataValue::Byte(b)) => *b,
@@ -4116,18 +4118,19 @@ impl EntitiesV774Client {
                     }
                 }
                 (
-                    if flags & 0x01 != 0 { 0.5 } else { 1.0 },
+                    flags & 0x01 != 0,
                     flags & 0x04 != 0,
                     flags & 0x08 == 0,
                     Some(poses),
                 )
             } else {
-                (1.0, false, true, None)
+                (false, false, true, None)
             };
+        let baby = baby || small_stand;
         let scale = match model.name {
             "minecraft:slime" => SLIME_SCALE * grown_factor(name, entity),
             "minecraft:magma_cube" | "minecraft:phantom" => grown_factor(name, entity),
-            _ => stand_scale,
+            _ => 1.0,
         };
         // The `minecraft:scale` attribute grows or shrinks every living entity (the server's
         // `/attribute ... minecraft:scale`), a plain model scale about its feet.

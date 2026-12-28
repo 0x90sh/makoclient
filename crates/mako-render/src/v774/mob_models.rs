@@ -682,7 +682,9 @@ const STAND_WAIST: [Cube; 1] = [c([0.0, 48.0], [-4.0, 10.0, -1.0], [8.0, 2.0, 2.
 const STAND_BASE: [Cube; 1] = [c([0.0, 32.0], [-6.0, 11.0, -6.0], [12.0, 1.0, 12.0])];
 
 static ARMOR_STAND_PARTS: [MobPart; 10] = [
-    part("head", &STAND_HEAD, [0.0, 1.0, 0.0]).anim(PartAnim::Stand { slot: 0 }),
+    part("head", &STAND_HEAD, [0.0, 1.0, 0.0])
+        .head()
+        .anim(PartAnim::Stand { slot: 0 }),
     part("body", &STAND_BODY, [0.0, 0.0, 0.0]).anim(PartAnim::Stand { slot: 1 }),
     part("right_arm", &STAND_ARM_R, [-5.0, 2.0, 0.0]).anim(PartAnim::Stand { slot: 3 }),
     part("left_arm", &STAND_ARM_L, [5.0, 2.0, 0.0]).anim(PartAnim::Stand { slot: 2 }),
@@ -834,7 +836,8 @@ pub const MOB_MODELS: [MobModel; 47] = [
         [64, 64],
         1.0,
         &ARMOR_STAND_PARTS,
-    ),
+    )
+    .with_baby(Baby::Biped),
     model(
         "minecraft:mannequin",
         "assets/minecraft/textures/entity/player/slim/alex.png",
@@ -1137,6 +1140,11 @@ pub const ARMOUR_TEX_SIZE: [u32; 2] = [64, 32];
 /// as the 1.8.9 armour in `player_model`, which match the real client).
 const ARMOUR_OUTER: f32 = 1.0;
 const ARMOUR_LEGGINGS: f32 = 0.5;
+/// How much closer to the legs leggings and boots are than that: 1 pixel at each side in pictures
+/// where a pixel of the model is 7 wide and the legs are seen from the side as well
+/// (`1.21.11-shots-smithing-stand/w01_stand_legs`, oracle run 52335565772; the zombie beside the
+/// stands has it too).
+const ARMOUR_LEG_FIT: f32 = 0.1;
 
 static HELMET_CUBES: [(&str, Cube); 1] = [(
     "head",
@@ -1165,12 +1173,12 @@ static LEGS_CUBES: [(&str, Cube); 3] = [
     ),
     (
         "right_leg",
-        c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0]).grow(ARMOUR_LEGGINGS),
+        c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0]).grow(ARMOUR_LEGGINGS - ARMOUR_LEG_FIT),
     ),
     (
         "left_leg",
         c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0])
-            .grow(ARMOUR_LEGGINGS)
+            .grow(ARMOUR_LEGGINGS - ARMOUR_LEG_FIT)
             .flip(),
     ),
 ];
@@ -1181,12 +1189,12 @@ const STAND_LEG_LIFT: f32 = 1.0;
 static FEET_CUBES: [(&str, Cube); 2] = [
     (
         "right_leg",
-        c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0]).grow(ARMOUR_OUTER),
+        c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0]).grow(ARMOUR_OUTER - ARMOUR_LEG_FIT),
     ),
     (
         "left_leg",
         c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0])
-            .grow(ARMOUR_OUTER)
+            .grow(ARMOUR_OUTER - ARMOUR_LEG_FIT)
             .flip(),
     ),
 ];
@@ -3527,16 +3535,12 @@ mod tests {
             baby: true,
             ..pose()
         };
-        let small = MobPose {
-            scale: 0.5,
-            ..pose()
-        };
-        for (name, pose) in [
-            ("minecraft:zombie", &baby),
-            ("minecraft:piglin", &baby),
-            ("minecraft:armor_stand", &small),
+        for name in [
+            "minecraft:zombie",
+            "minecraft:piglin",
+            "minecraft:armor_stand",
         ] {
-            let (small_low, small_high) = extent(name, pose);
+            let (small_low, small_high) = extent(name, &baby);
             assert!(
                 (small_low - low / 2.0).abs() < 2e-3 && (small_high - high / 2.0).abs() < 2e-3,
                 "{name}: {small_low} to {small_high}, grown {low} to {high}"
