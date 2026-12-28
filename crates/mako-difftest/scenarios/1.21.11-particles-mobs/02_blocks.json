@@ -1,0 +1,74 @@
+{
+ "name": "pm_blocks",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "record_particles": true,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -16
+   ],
+   "to": [
+    16,
+    3,
+    16
+   ],
+   "state": "minecraft:smooth_stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:tnt -8.5 6 6.5 {fuse:200s,NoGravity:1b}",
+    "summon minecraft:tnt_minecart -3.5 4 6.5 {fuse:-1}",
+    "setblock 3 4 6 minecraft:vault[facing=north]",
+    "setblock 8 4 6 minecraft:trial_spawner",
+    "setblock 12 4 6 minecraft:spawner{SpawnData:{entity:{id:\"minecraft:pig\"}},Delay:20000s}",
+    "setblock -13 4 6 minecraft:trial_spawner[trial_spawner_state=waiting_for_players]"
+   ]
+  },
+  {
+   "tick": 210,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:area_effect_cloud 0.5 4 8.5 {Radius:3f,Duration:200,custom_particle:{type:\"minecraft:dragon_breath\",power:1.0f}}",
+    "setblock 3 4 6 minecraft:vault[facing=north,ominous=true]",
+    "setblock 8 4 6 minecraft:trial_spawner[ominous=true]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 205,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 205,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ]
+}

@@ -1,0 +1,76 @@
+{
+ "name": "pm_mobs",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "record_particles": true,
+ "harness_view_distance": 16,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 24.5,
+  "yaw": 180.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -26,
+    3,
+    -26
+   ],
+   "to": [
+    26,
+    3,
+    30
+   ],
+   "state": "minecraft:smooth_stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "difficulty normal",
+    "summon minecraft:enderman -19.5 8 -19.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:glow_squid -9.5 8 -19.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:wither 0.5 8 -19.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:blaze 10.5 8 -19.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:ghast 20.5 8 -19.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:allay -19.5 8 -9.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:axolotl -9.5 8 -9.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:witch 0.5 8 -9.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:endermite 10.5 8 -9.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:squid 20.5 8 -9.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:vex -19.5 8 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:snow_golem -9.5 8 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:warden 0.5 8 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:sniffer 10.5 8 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:strider 20.5 8 0.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:shulker -19.5 8 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:dolphin -9.5 8 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:phantom 0.5 8 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:breeze 10.5 8 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}",
+    "summon minecraft:creaking 20.5 8 10.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 420,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 0.0
+  }
+ ]
+}
