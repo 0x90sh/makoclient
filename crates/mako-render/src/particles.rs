@@ -399,6 +399,7 @@ impl ParticleRenderer {
         camera: &crate::Camera,
         view_proj: &Mat4,
         [light, extra]: [[f32; 4]; 2],
+        boss: f32,
         fog: &FogUniform,
         batch: &ParticleBatch,
     ) {
@@ -421,7 +422,7 @@ impl ParticleRenderer {
             light,
             fog: *fog,
             extra,
-            origin: uniforms.offset(batch.origin).extend(0.0).to_array(),
+            origin: uniforms.offset(batch.origin).extend(boss).to_array(),
         };
         uniforms.set(Slot::Particles, bytemuck::bytes_of(&uniform));
         for (index, layer) in layers.into_iter().enumerate() {

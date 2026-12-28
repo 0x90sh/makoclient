@@ -193,7 +193,9 @@ fn modern_lightmap(sky: f32, block: f32, flicker: f32) -> vec3<f32> {
     // Below zero the lane carries the dimming of Darkness, which only a dimension without ambient
     // light has (`1.21.11-dimension-vision2`).
     var c = mix(torch + light_curve(sky) * sky_color, ambient, max(frame.light.z, 0.0));
-    c = clamp(c * 0.96 + 0.03, vec3<f32>(0.0), vec3<f32>(1.0));
+    // A boss bar takes its share before the light is cut at full (`BOSS_LIGHT` in daylight.rs).
+    c = (c * 0.96 + 0.03) * mix(vec3<f32>(1.0), vec3<f32>(0.7, 0.6, 0.6), bitcast<f32>(frame.origin.w));
+    c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
     c = mix(c, c / max(c.r, max(c.g, c.b)), frame.extra.y);
     c = max(c + min(frame.light.z, 0.0), vec3<f32>(0.0));
     let peak = max(c.r, max(c.g, c.b));
@@ -293,11 +295,7 @@ fn terrain_vertex(in: VertexInput) -> TerrainCorner {
     out.rel = corner_fog(world - frame.eye.xyz);
     out.uv0 = mix(r0.xy, r0.zw, cuv);
     out.uv1 = mix(r1.xy, r1.zw, cuv);
-    // Boss bar darkening: the terrain's light is multiplied by (0.85, 0.73, 0.73) at full strength,
-    // fitted on the real client's wither frames. The amount rides in the origin's fourth lane.
-    let boss = bitcast<f32>(frame.origin.w);
-    out.shade = lightmap(sky, block) * (occlusion * face_shade(shade_face) * entity_shade)
-        * mix(vec3<f32>(1.0), vec3<f32>(0.85, 0.73, 0.73), boss);
+    out.shade = lightmap(sky, block) * (occlusion * face_shade(shade_face) * entity_shade);
     // The palette's place, and over it when a new section came into view (0: long ago).
     let lane = bitcast<u32>(section.w);
     let stamp = lane >> 24u;
