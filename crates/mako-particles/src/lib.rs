@@ -41,11 +41,46 @@ pub struct Particle {
     pub on_ground: bool,
     pub collides: bool,
     pub full_bright: bool,
+    pub growth: Growth,
+    /// It lights up over its life, from the light around it to full brightness.
+    pub kindles: bool,
     pub light: [u8; 2],
     pub light_cell: [i32; 3],
     /// How far the square is turned about the line of sight, radians, and a tick ago.
     pub roll: f32,
     pub prev_roll: f32,
+}
+
+/// What part of its size a 1.21.11 particle is drawn with, by the share `f` of its life. Fitted to
+/// frames of the real client next to its particle list (`1.21.11-shots-particle-size`,
+/// `1.21.11-shots-specks`). 1.8.9 has none of these: its particles are [`Growth::None`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Growth {
+    #[default]
+    None,
+    /// Full size after a 32nd of the life.
+    Appear,
+    /// From nothing to full size, slower towards the end (portals).
+    Swell,
+    /// Down to a third (reverse portals).
+    Shrink,
+    /// Down to a half, slowly first (flames).
+    Burn,
+    /// Down to nothing, slowly first (lava sparks).
+    Dwindle,
+}
+
+impl Growth {
+    pub fn at(self, f: f32) -> f32 {
+        match self {
+            Self::None => 1.0,
+            Self::Appear => (f * 32.0).min(1.0),
+            Self::Swell => 1.0 - (1.0 - f) * (1.0 - f),
+            Self::Shrink => 1.0 - f / 1.5,
+            Self::Burn => 1.0 - f * f * 0.5,
+            Self::Dwindle => 1.0 - f * f,
+        }
+    }
 }
 
 /// The request kind of the smoke a 1.21.11 lava spark leaves.
@@ -93,6 +128,8 @@ impl Particle {
             on_ground: false,
             collides: true,
             full_bright: false,
+            growth: Growth::None,
+            kindles: false,
             light: [15, 0],
             light_cell: [i32::MIN; 3],
             roll: 0.0,
@@ -386,6 +423,15 @@ impl ParticleSystem {
             } else {
                 ParticleInstance::lit(p.light[0], p.light[1])
             };
+            let mut half_size = 0.1 * p.scale;
+            if p.growth != Growth::None || p.kindles {
+                let share = (p.age as f32 + t as f32) / p.max_age.max(1) as f32;
+                let share = share.clamp(0.0, 1.0);
+                half_size *= p.growth.at(share);
+                if p.kindles {
+                    light[1] = light[1].saturating_add((share * 255.0) as u8);
+                }
+            }
             if let Behaviour::Signal { target, .. } = p.behaviour {
                 let way: [f32; 3] =
                     std::array::from_fn(|i| (target[i] - origin[i]) as f32 - position[i]);
@@ -421,7 +467,7 @@ impl ParticleSystem {
             }
             layer.push(ParticleInstance {
                 position,
-                half_size: 0.1 * p.scale,
+                half_size,
                 uv,
                 color: [
                     (p.colour[0].clamp(0.0, 1.0) * 255.0) as u8,
