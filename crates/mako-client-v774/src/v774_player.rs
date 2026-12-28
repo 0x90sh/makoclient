@@ -2729,7 +2729,7 @@ impl LocalPlayer {
                     remaining: BRUSH_USE_TICKS - drawn + 1.0,
                 },
                 Some(HeldTool::Horn) => HandUse::Horn,
-                None => return None,
+                Some(HeldTool::Bundle) | None => return None,
             },
             UseAction::Bow => HandUse::Bow { drawn },
             UseAction::Crossbow { .. } => HandUse::Crossbow {
@@ -4398,6 +4398,10 @@ impl LocalPlayer {
         if held.action.starts(context) && held.tool != Some(HeldTool::Brush) {
             self.start_use(offhand);
             self.sound_of_start(world, offhand);
+            if held.tool == Some(HeldTool::Bundle) {
+                self.hand_motion.uses_bundle();
+                out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+            }
             return true;
         }
         let Some(filling) = self.filling(world, offhand) else {
@@ -4922,6 +4926,7 @@ impl LocalPlayer {
             }
         };
         self.after_move(world);
+        self.empty_bundle(out);
         if let Some(packet) = tick.input_packet {
             out.push(Outgoing::Input(packet));
         }
@@ -4975,6 +4980,7 @@ impl LocalPlayer {
             self.player.apply_rocket_boost();
         }
         self.after_move(world);
+        self.empty_bundle(out);
         // Vanilla sends the glide start from inside the update, before the input packet.
         if tick.start_gliding {
             out.push(Outgoing::PlayerCommand(PlayerCommand {
