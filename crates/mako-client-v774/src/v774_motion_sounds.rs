@@ -26,6 +26,8 @@ const SMALL_FALL_EVENT: &str = "entity.player.small_fall";
 const BIG_FALL_EVENT: &str = "entity.player.big_fall";
 const CHIME_EVENT: &str = "block.amethyst_block.chime";
 const POWDER_SNOW_EVENT: &str = "item.bucket.empty_powder_snow";
+const HONEY_EVENT: &str = "block.honey_block.slide";
+pub const HONEY_SLIDE_CHANCE: f32 = 0.2;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum MotionKind {
@@ -44,6 +46,10 @@ pub enum MotionKind {
     },
     Place {
         state: BlockState,
+    },
+    /// Landing on honey, or sliding down its side, which is heard by chance.
+    Honey {
+        chance: f32,
     },
     /// A bite or sip of the item being consumed.
     Consume {
@@ -347,6 +353,11 @@ pub fn play(
                 SPLASH_FAST_EVENT
             };
             sounds.play_swim(event, at, volume);
+        }
+        MotionKind::Honey { chance } => {
+            if sounds.roll() < chance {
+                sounds.play_player(HONEY_EVENT, at, 1.0, 1.0);
+            }
         }
         MotionKind::Place { .. } => {}
         MotionKind::Consume { drink } => sounds.play_consume(drink, at),

@@ -95,6 +95,7 @@ use crate::v774_effects::{self, Effects};
 use crate::v774_elder;
 use crate::v774_entity_events::{self, Body};
 use crate::v774_event_particles::{self, BoneMeal, EventBlock};
+use crate::v774_event_sounds::AirBar;
 use crate::v774_hand::{self, Hand, HandItem, HandScene};
 use crate::v774_hud::bundle_tooltip::{self, BundleView};
 use crate::v774_hud::{
@@ -113,6 +114,7 @@ use crate::v774_loading::{
 use crate::v774_locator::{Locator, LocatorSprites, LocatorView};
 use crate::v774_loop_sounds::LoopSounds;
 use crate::v774_menu_keys::BoundInput;
+use crate::v774_mob_sounds::MobSounds;
 use crate::v774_mod_menu::{MenuInput, MenuScreen, ModMenuHost};
 use crate::v774_more_particles::{self, ItemTexture};
 use crate::v774_motion_sounds::{self, Chime};
@@ -1169,6 +1171,8 @@ pub struct Game {
     /// The noises of this tick, on their way to the sound engine.
     block_noises: Vec<v774_block_noises::Noise>,
     loops: LoopSounds,
+    air_bar: AirBar,
+    mob_sounds: MobSounds,
     elder: v774_elder::Curse,
     effect_list: EffectList,
     /// The block under the crosshair with its state, and the outline of that.
@@ -1569,6 +1573,8 @@ impl Game {
             effects: Effects::new(particle_seed()),
             block_noises: Vec::new(),
             loops: LoopSounds::default(),
+            air_bar: AirBar::default(),
+            mob_sounds: MobSounds::default(),
             elder: Default::default(),
             effect_list: EffectList::default(),
             outlined: None,
@@ -4240,6 +4246,7 @@ impl Game {
                 self.level_events.clear();
                 self.sounds.stop_all_records();
                 self.loops.clear();
+                self.mob_sounds.clear();
                 self.music.dimension_changed(&self.sounds);
                 self.weather.clear();
                 let entity_id = self.local.entity_id();
@@ -4513,10 +4520,12 @@ impl Game {
                 self.server_reduces_debug = p.status == ENTITY_EVENT_REDUCE_DEBUG;
             }
             PlayEvent::EntityEvent(p) if p.status == ENTITY_EVENT_TOTEM => {
+                self.sound_of_event(p.entity_id, p.status);
                 self.totem_effect(p.entity_id);
             }
             PlayEvent::EntityEvent(p) => {
                 self.entities.status(&self.world, p.entity_id, p.status);
+                self.sound_of_event(p.entity_id, p.status);
                 self.entity_event(p.entity_id, p.status);
             }
             PlayEvent::HurtAnimation(p) => {
@@ -8505,6 +8514,7 @@ impl Game {
         self.level_events.clear();
         self.sounds.stop_all_records();
         self.loops.clear();
+        self.mob_sounds.clear();
         self.titles = Default::default();
         self.elder = Default::default();
         // The recipes and advancements go, the server's links in the pause menu stay
@@ -9234,6 +9244,9 @@ impl Game {
             self.effects.tick_in(light, |x, y, z| {
                 CollisionWorld::fluid_state(&collider, x, y, z).amount > 0
             });
+            for drip in self.effects.drain_landed() {
+                self.sounds.play_noise(&drip);
+            }
             self.level_events.tick(&self.sounds);
             if let Some(hit) = digging {
                 if self.hit_ticks.is_multiple_of(HIT_SOUND_TICKS) {
@@ -10297,6 +10310,7 @@ impl Game {
         self.level_events.clear();
         self.sounds.stop_all_records();
         self.loops.clear();
+        self.mob_sounds.clear();
         self.music.world_changed(&self.sounds);
         self.reset_world(Dimension::OVERWORLD);
         self.worlds = Some(WorldScreen::new(crate::v774_host::saves()));

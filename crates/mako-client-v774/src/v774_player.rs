@@ -4782,6 +4782,15 @@ impl LocalPlayer {
             fall_damage,
         };
         self.steps.tick(&motion, &mut self.motion_scratch);
+        let on_honey =
+            world.block_physics(bx, (y - 0.2).floor() as i32, bz).kind == BlockKind::Honey;
+        if on_honey && player.on_ground && motion.moved[1] < 0.0 && !player.in_water {
+            self.motion_scratch.push(MotionKind::Honey { chance: 1.0 });
+        } else if player.honey_slide {
+            self.motion_scratch.push(MotionKind::Honey {
+                chance: v774_motion_sounds::HONEY_SLIDE_CHANCE,
+            });
+        }
         let probe = if self.motion_scratch.is_empty() {
             position
         } else {

@@ -260,8 +260,8 @@ const fn still(id: i32, first: usize, frames: i32, life: Life, size: Size) -> Sp
 pub const FALLS: [i32; 6] = [13, 10, 78, 87, 96, 94];
 
 /// What a falling drip becomes where it lands, by particle id (`DRIP_LAND + index`): the splash,
-/// the landing lava, honey and obsidian tear.
-pub const LANDS: [i32; 4] = [68, 11, 79, 88];
+/// the landing lava, honey and obsidian tear. The drips of dripstone stand apart: they are heard.
+pub const LANDS: [i32; 6] = [68, 11, 79, 88, 68, 11];
 
 const fn hang(id: i32, colour: [f32; 3], fall: u8, cooling: bool, life: i32, gravity: f32) -> Spec {
     Spec {
@@ -596,10 +596,10 @@ const SPECS: &[Spec] = &[
     hang(93, [1.0; 3], 5, true, 40, 0.03),
     // the falling drips: a gravity of 0.06 a tick (1.5 of the common 0.04 scale)
     fall(13, DRIP_FALL, WATER, 64.0, 1.5, 0),
-    fall(96, DRIP_FALL, WATER, 64.0, 1.5, 0),
+    fall(96, DRIP_FALL, WATER, 64.0, 1.5, 4),
     fall(10, DRIP_LAND, LAVA_DRIP, 16.0, 1.5, 1),
     drip(11, DRIP_LAND, LAVA_DRIP, 16.0, 1.5),
-    fall(94, DRIP_LAND, LAVA_DRIP, 16.0, 1.5, 1),
+    fall(94, DRIP_LAND, LAVA_DRIP, 16.0, 1.5, 5),
     fall(78, DRIP_LAND, HONEY, 128.0, 0.25, 2),
     drip(79, DRIP_LAND, HONEY, 128.0, 1.5),
     fall(87, DRIP_LAND, OBSIDIAN, 28.0, 0.25, 3),

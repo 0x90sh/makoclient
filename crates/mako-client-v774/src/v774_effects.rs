@@ -17,6 +17,8 @@ use mako_protocol::v774::slot::FireworkExplosion;
 use mako_render::ParticleBatch;
 use mako_world::World;
 
+use crate::v774_block_noises::Noise;
+use crate::v774_event_sounds::of_drip;
 use crate::v774_level_events::Dust;
 use crate::v774_more_particles::{self as more, ItemTexture, More};
 use crate::v774_particles::Texture;
@@ -243,6 +245,8 @@ pub struct Effects {
     /// The camera, for the 32 block limit of particles the client makes itself.
     viewer: Option<[f64; 3]>,
     requests: Vec<mako_particles::SpawnRequest>,
+    /// The drips heard landing since the last call of `drain_landed`.
+    landed: Vec<Noise>,
     /// The ages in ticks of the elder guardians passing before the camera.
     curses: Vec<u32>,
 }
@@ -276,6 +280,7 @@ impl Effects {
             world: World::new(),
             emitters: Vec::new(),
             requests: Vec::with_capacity(64),
+            landed: Vec::new(),
             curses: Vec::with_capacity(MAX_CURSES),
             block_spawns: 0,
             viewer: None,
@@ -1270,12 +1275,15 @@ impl Effects {
         while let Some(request) = self.requests.pop() {
             if request.kind == mako_particles::LAVA_SMOKE && self.system.allowed() {
                 self.spawn(Kind::Plain(SMOKE), request.pos, request.vel, None);
-            } else if let Some(&id) = request
+            } else if let Some(land) = request
                 .kind
                 .checked_sub(mako_particles::DRIP_LAND)
-                .and_then(|n| crate::v774_registry_particles::LANDS.get(usize::from(n)))
+                .map(usize::from)
+                && let Some(&id) = crate::v774_registry_particles::LANDS.get(land)
                 && let Some(kind) = more::kind(id)
             {
+                let roll = self.unit() as f32;
+                self.landed.extend(of_drip(land, request.pos, roll));
                 self.spawn(Kind::More(kind), request.pos, request.vel, None);
             } else if let Some(&id) = request
                 .kind
@@ -1286,6 +1294,10 @@ impl Effects {
                 self.spawn(Kind::More(kind), request.pos, request.vel, None);
             }
         }
+    }
+
+    pub fn drain_landed(&mut self) -> std::vec::Drain<'_, Noise> {
+        self.landed.drain(..)
     }
 
     /// Adds the particles to the batch. It clears the batch first, so call it
