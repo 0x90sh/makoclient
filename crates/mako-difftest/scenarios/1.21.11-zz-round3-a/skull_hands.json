@@ -1,0 +1,64 @@
+{
+ "name": "skull_hands",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -6
+   ],
+   "to": [
+    8,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:husk -5 4 5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{mainhand:{id:\"minecraft:player_head\"}}}",
+    "summon minecraft:husk -2.5 4 5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{mainhand:{id:\"minecraft:zombie_head\"}}}",
+    "summon minecraft:husk 0.5 4 5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{mainhand:{id:\"minecraft:creeper_head\"}}}",
+    "summon minecraft:husk 3.5 4 5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{mainhand:{id:\"minecraft:dragon_head\"}}}",
+    "summon minecraft:husk 6 4 5 {NoAI:1b,Silent:1b,Rotation:[180f,0f],equipment:{mainhand:{id:\"minecraft:piglin_head\"}}}"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "tp @e[type=!minecraft:player] 0 -60 0",
+    "summon minecraft:husk -5 4 5 {NoAI:1b,Silent:1b,Rotation:[135f,0f],equipment:{mainhand:{id:\"minecraft:player_head\"}}}",
+    "summon minecraft:husk -2.5 4 5 {NoAI:1b,Silent:1b,Rotation:[135f,0f],equipment:{mainhand:{id:\"minecraft:zombie_head\"}}}",
+    "summon minecraft:husk 0.5 4 5 {NoAI:1b,Silent:1b,Rotation:[135f,0f],equipment:{mainhand:{id:\"minecraft:creeper_head\"}}}",
+    "summon minecraft:husk 3.5 4 5 {NoAI:1b,Silent:1b,Rotation:[135f,0f],equipment:{mainhand:{id:\"minecraft:dragon_head\"}}}",
+    "summon minecraft:husk 6 4 5 {NoAI:1b,Silent:1b,Rotation:[135f,0f],equipment:{mainhand:{id:\"minecraft:piglin_head\"}}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 24,
+   "keys": "",
+   "screenshot": "b"
+  }
+ ]
+}
