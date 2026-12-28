@@ -2800,12 +2800,13 @@ impl Mobs {
                 && let Some((name, count)) = super::drops::harvest_drop(short)
                 && let Some(item) = ctx.items.index(&name)
             {
+                let data = ctx.world.block_data((cell[0], cell[1], cell[2]));
                 let velocity = [self.rng().spread(0.1), 0.2, self.rng().spread(0.1)];
                 out.drops.push(ItemDrop {
                     stack: Slot {
                         count,
                         item_id: i32::from(item),
-                        added: Vec::new(),
+                        added: super::block_items::parts(data),
                         removed: Vec::new(),
                     },
                     position: [

@@ -10,6 +10,7 @@ use std::path::Path;
 use mako_protocol::v774::chunk::BlockEntity;
 use mako_protocol::v774::nbt::{Nbt, read_network_nbt, write_network_nbt};
 
+use super::block_items::shown;
 use super::chests::BlockKey;
 use crate::save::{SaveError, write_atomic};
 
@@ -27,12 +28,19 @@ const MAX_NAME_BYTES: usize = 256;
 /// Position, two lengths and the longest name.
 const MAX_FILE_BYTES: u64 = (MAX_TOTAL_BYTES + 10 + MAX_ENTRIES * (18 + MAX_NAME_BYTES)) as u64;
 
-/// The block entity type of a block, as the real server numbers them (`1.21.11-own-signs`).
+/// The block entity type of a block, as the real server numbers them (`1.21.11-own-signs`,
+/// `1.21.11-item-data`); `None` for a block whose data stays on the server.
 pub fn kind_of(block: &str) -> Option<i32> {
     if block.ends_with("_hanging_sign") {
         Some(8)
     } else if block.ends_with("_sign") {
         Some(7)
+    } else if block.ends_with("_skull") || block.ends_with("_head") && block != "piston_head" {
+        Some(16)
+    } else if block.ends_with("_banner") {
+        Some(20)
+    } else if block == "decorated_pot" {
+        Some(42)
     } else {
         None
     }
@@ -150,7 +158,7 @@ impl BlockDataStore {
                 z: (z & 15) as u8,
                 y: i16::try_from(y).ok()?,
                 kind: kind_of(&entry.block)?,
-                data: Some(entry.data.clone()),
+                data: Some(shown(&entry.data)),
             })
         };
         chunk.blocks.iter().filter_map(block_entity).collect()

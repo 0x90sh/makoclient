@@ -9,6 +9,7 @@ use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{AIR, ItemEntry};
 
+use super::super::block_items;
 use super::super::commands::{
     self, Clock, Command, Instead, Names, Place, Refusal, Sky, Who, compound, parse, string, text,
     tr, who_it_is,
@@ -486,7 +487,9 @@ impl State {
                 if instead == Instead::Destroy {
                     let held = self.empty(pos);
                     if let Some(peer) = self.peers.get_mut(&id) {
-                        peer.session.break_open(before, held, pos, out)?;
+                        let data = self.world.block_data((pos.x, pos.y, pos.z));
+                        let parts = block_items::parts(data);
+                        peer.session.break_open(before, held, parts, pos, out)?;
                     }
                 }
                 self.set_block(pos, state);

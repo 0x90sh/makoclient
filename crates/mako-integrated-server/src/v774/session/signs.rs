@@ -9,7 +9,6 @@ use mako_protocol::v774::play::{BlockPos, clientbound as play_cb};
 use mako_protocol::v774::screens::clientbound::OpenSignEditor;
 
 use super::{MAIN_HAND, Output, Session, SessionError};
-use crate::v774::block_data::kind_of;
 use crate::v774::mob_sounds::{DYE_USE, GLOW_INK_USE, INK_USE, WAXED_SIGN};
 use crate::v774::mobs::sound_payload;
 use crate::v774::special::is_dye_colour;
@@ -144,7 +143,7 @@ enum Applied {
 }
 
 pub(super) fn is_sign(block: &str) -> bool {
-    kind_of(block).is_some()
+    block.ends_with("_sign")
 }
 
 /// Without formatting codes, as the real server stores a line (`1.21.11-sign-editor-text`, run

@@ -1,5 +1,6 @@
 mod announce;
 mod block_data;
+mod block_items;
 mod chests;
 mod commands;
 mod crafting;

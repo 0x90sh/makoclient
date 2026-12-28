@@ -42,11 +42,11 @@ use mako_protocol::v774::recipe_book::clientbound::{
 };
 use mako_protocol::v774::recipe_book::serverbound::{ChangeRecipeBookSettings, SeenRecipe};
 use mako_protocol::v774::recipe_book::{BOOK_SMOKER, BookSetting};
-use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetSlot, SetCursorItem,
 };
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
+use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::inventory::{MENU_CRAFTING, OpenContainer, PLAYER_MENU_SLOTS};
 use mako_world_v774::{
     AIR, BlockRegistry, Dimension, InventoryState, ItemRegistry,
@@ -54,6 +54,8 @@ use mako_world_v774::{
 };
 use thiserror::Error;
 
+use super::block_data::kind_of;
+use super::block_items;
 use super::chests::{
     CHEST_SLOTS, ChestStore, MENU_CHEST, MENU_DOUBLE_CHEST, Storage, stores_items,
 };
@@ -91,6 +93,8 @@ const MIN_DIG_FRACTION: f32 = 0.7;
 const ACTION_DROP_STACK: i32 = 3;
 const ACTION_DROP_ITEM: i32 = 4;
 const ACTION_PERFORM_RESPAWN: i32 = 0;
+#[cfg(test)]
+mod block_item_tests;
 mod held;
 #[cfg(test)]
 mod sign_tests;
@@ -2103,7 +2107,15 @@ impl Session {
                 second,
             },
         };
-        self.open_chest(storage, storage.title(name), out)
+        // A name the item had stands there; of two names the right half's.
+        let given = storage
+            .keys()
+            .find_map(|key| block_items::name(world.block_data(key)));
+        let title = given.unwrap_or_else(|| {
+            let key = Nbt::String(storage.title(name).into());
+            Nbt::Compound(vec![("translate".into(), key)])
+        });
+        self.open_chest(storage, title, out)
     }
 
     /// Opens a chest as a menu of three rows, or six for a double one, whose lower rows mirror
@@ -2111,7 +2123,7 @@ impl Session {
     fn open_chest(
         &mut self,
         storage: Storage,
-        title: &str,
+        title: Nbt,
         out: &mut Output,
     ) -> Result<(), SessionError> {
         let rest = self.crafting.close(&mut self.inventory, &self.config.items);
@@ -2125,7 +2137,6 @@ impl Session {
         } else {
             MENU_CHEST
         };
-        let title = Nbt::Compound(vec![("translate".into(), Nbt::String(title.into()))]);
         self.inventory.open_container = Some(OpenContainer {
             id,
             kind,
@@ -2295,6 +2306,7 @@ impl Session {
     ) -> Result<(), SessionError> {
         match world.block(pos.x, pos.y, pos.z) {
             Some(state) if state != AIR && self.within_reach(pos) => {
+                let parts = block_items::parts(world.block_data((pos.x, pos.y, pos.z)));
                 self.change_block(pos, AIR, world, out)?;
                 out.send_all(&hud_cb::LevelEvent {
                     event: LEVEL_EVENT_BLOCK_BREAK,
@@ -2310,7 +2322,7 @@ impl Session {
                 if self.mode.mortal() {
                     self.vitals.broke_block();
                     if self.harvests(state) {
-                        self.drop_block_items(state, pos, out);
+                        self.drop_harvest(state, parts, pos, out);
                     }
                 }
             }
@@ -2425,9 +2437,35 @@ impl Session {
         dig::tool_is_correct(tool, &block, None)
     }
 
+    /// What a block gives that was broken by hand: a pot falls to pieces under a tool.
+    fn drop_harvest(
+        &mut self,
+        state: u32,
+        parts: Vec<DataComponent>,
+        pos: BlockPos,
+        out: &mut Output,
+    ) {
+        let tool = self.hand_item_name(MAIN_HAND);
+        if self.config.blocks.short_name(state) == Some("decorated_pot")
+            && tool.is_some_and(|tool| block_items::shatters_pots(&tool))
+        {
+            for shard in block_items::shards(&parts, &self.config.items.clone()) {
+                self.drop_at(shard, pos, out);
+            }
+            return;
+        }
+        self.drop_block_items(state, parts, pos, out);
+    }
+
     /// A broken block's items pop out of its centre with a little random
     /// speed and a short pickup delay.
-    fn drop_block_items(&mut self, state: u32, pos: BlockPos, out: &mut Output) {
+    fn drop_block_items(
+        &mut self,
+        state: u32,
+        parts: Vec<DataComponent>,
+        pos: BlockPos,
+        out: &mut Output,
+    ) {
         let Some(short) = self.config.blocks.short_name(state) else {
             return;
         };
@@ -2447,7 +2485,7 @@ impl Session {
             stack: Slot {
                 count,
                 item_id: i32::from(item),
-                added: Vec::new(),
+                added: parts,
                 removed: Vec::new(),
             },
             position,
@@ -2708,8 +2746,16 @@ impl Session {
                 .iter()
                 .all(|&(at, state)| !self.would_enclose_player(at, state))
         {
-            for &(at, state) in &plan.cells {
+            let item = self.inventory.held_item().clone();
+            for (index, &(at, state)) in plan.cells.iter().enumerate() {
+                let kept = world.block_data((at.x, at.y, at.z)).cloned();
                 self.change_block(at, state, world, out)?;
+                if index == 0 {
+                    self.keep_item(at, state, &item, world, out)?;
+                } else if let Some(kept) = kept {
+                    // A copper chest that takes the age of the new half is another block then.
+                    world.keep_block_data((at.x, at.y, at.z), kept);
+                }
                 if self
                     .config
                     .blocks
@@ -2726,6 +2772,46 @@ impl Session {
         out.send(&AcknowledgeBlockChange {
             sequence: action.sequence,
         })
+    }
+
+    /// The placed block keeps what its item had beside its kind.
+    fn keep_item(
+        &mut self,
+        at: BlockPos,
+        state: u32,
+        item: &Slot,
+        world: &mut ServerWorld,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        let blocks = self.config.blocks.clone();
+        let Some(block) = blocks.short_name(state) else {
+            return Ok(());
+        };
+        let key = (at.x, at.y, at.z);
+        let contents = item.added.iter().find_map(|part| match part {
+            DataComponent::Container(slots) if stores_items(block) => Some(slots),
+            _ => None,
+        });
+        if let Some(slots) = contents {
+            let first = slots.len().min(CHEST_SLOTS);
+            self.chests().set(key, &slots[..first]);
+        }
+        let Some(data) = block_items::placed(block, item, &self.config.items) else {
+            return Ok(());
+        };
+        let shown = block_items::shown(&data);
+        let Some(kind) = kind_of(block) else {
+            world.keep_block_data(key, data);
+            return Ok(());
+        };
+        if world.set_block_data(key, data).is_some() {
+            out.send_all(&play_cb::BlockEntityData {
+                location: at,
+                kind,
+                data: Some(shown),
+            })?;
+        }
+        Ok(())
     }
 
     /// Vanilla refuses a solid block whose cell overlaps the player's

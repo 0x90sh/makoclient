@@ -5,7 +5,7 @@ use mako_protocol::v774::hud::clientbound as hud_cb;
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound as play_cb;
-use mako_protocol::v774::slot::Slot;
+use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::AIR;
 
 use super::super::chests::BlockKey;
@@ -199,6 +199,7 @@ impl Session {
         &mut self,
         state: u32,
         held: Vec<Slot>,
+        parts: Vec<DataComponent>,
         pos: BlockPos,
         out: &mut Output,
     ) -> Result<(), SessionError> {
@@ -214,7 +215,7 @@ impl Session {
         for stack in held {
             self.drop_at(stack, pos, out);
         }
-        self.drop_block_items(state, pos, out);
+        self.drop_block_items(state, parts, pos, out);
         Ok(())
     }
 

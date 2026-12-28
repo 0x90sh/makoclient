@@ -121,6 +121,55 @@ pub const BIOME_NAMES: [&str; 65] = [
     "minecraft:wooded_badlands",
 ];
 
+/// Every banner pattern of 1.21.11 in the order of the real server's Registry Data (names only: the
+/// client has the data). Items name a pattern by its place in here, also in saved worlds.
+pub const BANNER_PATTERNS: [&str; 43] = [
+    "minecraft:base",
+    "minecraft:border",
+    "minecraft:bricks",
+    "minecraft:circle",
+    "minecraft:creeper",
+    "minecraft:cross",
+    "minecraft:curly_border",
+    "minecraft:diagonal_left",
+    "minecraft:diagonal_right",
+    "minecraft:diagonal_up_left",
+    "minecraft:diagonal_up_right",
+    "minecraft:flow",
+    "minecraft:flower",
+    "minecraft:globe",
+    "minecraft:gradient",
+    "minecraft:gradient_up",
+    "minecraft:guster",
+    "minecraft:half_horizontal",
+    "minecraft:half_horizontal_bottom",
+    "minecraft:half_vertical",
+    "minecraft:half_vertical_right",
+    "minecraft:mojang",
+    "minecraft:piglin",
+    "minecraft:rhombus",
+    "minecraft:skull",
+    "minecraft:small_stripes",
+    "minecraft:square_bottom_left",
+    "minecraft:square_bottom_right",
+    "minecraft:square_top_left",
+    "minecraft:square_top_right",
+    "minecraft:straight_cross",
+    "minecraft:stripe_bottom",
+    "minecraft:stripe_center",
+    "minecraft:stripe_downleft",
+    "minecraft:stripe_downright",
+    "minecraft:stripe_left",
+    "minecraft:stripe_middle",
+    "minecraft:stripe_right",
+    "minecraft:stripe_top",
+    "minecraft:triangle_bottom",
+    "minecraft:triangle_top",
+    "minecraft:triangles_bottom",
+    "minecraft:triangles_top",
+];
+const REGISTRY_BANNER_PATTERN: &str = "minecraft:banner_pattern";
+
 pub fn registries(dimension: Dimension) -> Vec<Registry> {
     vec![
         Registry {
@@ -133,6 +182,16 @@ pub fn registries(dimension: Dimension) -> Vec<Registry> {
         Registry {
             id: REGISTRY_BIOME.into(),
             entries: BIOME_NAMES
+                .iter()
+                .map(|name| RegistryEntry {
+                    id: (*name).into(),
+                    data: None,
+                })
+                .collect(),
+        },
+        Registry {
+            id: REGISTRY_BANNER_PATTERN.into(),
+            entries: BANNER_PATTERNS
                 .iter()
                 .map(|name| RegistryEntry {
                     id: (*name).into(),

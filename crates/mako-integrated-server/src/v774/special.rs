@@ -11,6 +11,12 @@ use std::sync::Arc;
 use mako_protocol::v774::slot::{DataComponent, FireworkExplosion, Fireworks, Slot};
 use mako_world_v774::ItemRegistry;
 
+/// The name of a colour by its number in a banner, 0 white to 15 black.
+pub fn dye_colour(number: i32) -> Option<&'static str> {
+    let (dye, _) = DYES.get(usize::try_from(number).ok()?)?;
+    dye.strip_suffix("_dye")
+}
+
 /// Whether there is a dye of this name.
 pub fn is_dye_colour(colour: &str) -> bool {
     DYES.iter()

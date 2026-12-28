@@ -868,6 +868,15 @@ impl ServerWorld {
         self.block_data.set(key, block, data).then_some(kind)
     }
 
+    /// Gives the block at `key` data that only the server needs.
+    pub fn keep_block_data(&mut self, key: BlockKey, data: Nbt) {
+        let state = self.block(key.0, key.1, key.2);
+        let block = state.and_then(|state| self.registry.as_ref()?.short_name(state));
+        if let Some(block) = block {
+            self.block_data.set(key, block, data);
+        }
+    }
+
     /// Takes over the saved data of the blocks that are still there.
     pub fn load_block_data(&mut self, dir: &Path) {
         let mut saved = match BlockDataStore::load(dir) {
