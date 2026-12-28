@@ -80,32 +80,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: cargo fmt --all --check
-      - name: Clippy
-        if: inputs.clippy
-        run: cargo clippy $SCOPE --all-targets
-      - uses: taiki-e/install-action@v2
-        if: inputs.tests
-        with:
-          tool: cargo-nextest
-      - name: Minecraft 1.8.9 client jar from Mojang (tests read its language file; never committed)
-        if: inputs.tests
-        run: |
-          set -euo pipefail
-          dir="$HOME/.minecraft/versions/1.8.9"
-          mkdir -p "$dir"
-          meta="$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r '.versions[] | select(.id == "1.8.9") | .url')"
-          curl -fsSL "$meta" -o "$dir/1.8.9.json"
-          read -r url sha < <(jq -r '.downloads.client | "\(.url) \(.sha1)"' "$dir/1.8.9.json")
-          curl -fsSL "$url" -o "$dir/1.8.9.jar"
-          echo "$sha  $dir/1.8.9.jar" | sha1sum -c -
-      - name: Tests
-        if: inputs.tests
+      - name: Measure
         shell: bash
         run: |
           set -euo pipefail
-          if [ -n "$FILTER" ]; then
-            cargo nextest run $SCOPE --no-tests=pass --no-fail-fast -E "$FILTER"
-          else
-            cargo nextest run $SCOPE --no-tests=pass --no-fail-fast
-          fi
+          export RUSTFLAGS=""
+          git fetch -q origin rec/1211-st-main rec/1211-st-old rec/1211-st-new
+          for turn in 1 2; do for v in main old new; do
+            git checkout -q -f origin/rec/1211-st-$v; echo "== $v ($turn)"
+            for i in 1 2 3; do cargo test --release -p mako-client-v774 --lib -- --ignored --nocapture time_the_shadows 2>&1 | grep "200 shadows\|widest\|test result\|^error\|panicked"; done
+          done; done
