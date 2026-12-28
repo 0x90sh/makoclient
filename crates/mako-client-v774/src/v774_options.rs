@@ -1827,6 +1827,9 @@ impl OptionsScreen {
         self.keyboard = false;
         self.sliding = false;
         self.focus = hit.spot().or(self.focus);
+        if let Hit::Item(_, rect) = hit {
+            self.reveal(rect);
+        }
         if let Hit::Item(Item::Opt(opt), rect) = hit
             && opt.slider(options).is_some()
         {
@@ -3553,6 +3556,20 @@ mod tests {
                 ..
             }
         )));
+    }
+
+    /// `1.21.11-audio-device-lost/03_after`: a click on the Device button, whose row ends 5 px below
+    /// the list, scrolls the list by those 5 px and the second click by nothing.
+    #[test]
+    fn a_click_on_a_row_that_is_cut_off_scrolls_it_into_the_list() {
+        let mut options = GameOptions::default();
+        let mut screen = screen(Page::Sounds);
+        for _ in 0..2 {
+            let rect = rect_of(&screen, Item::Device);
+            let at = (rect.x + 5.0, rect.y + 5.0);
+            screen.press(MouseButton::Left, at, SIZE, &mut options);
+            assert_eq!(screen.scroll, 5.0);
+        }
     }
 
     #[test]
