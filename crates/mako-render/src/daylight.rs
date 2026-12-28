@@ -1438,8 +1438,13 @@ pub struct Lighting {
     pub sky_light: Option<[f32; 3]>,
     /// What 1.21.11's Darkness takes from the light and from the brightness option.
     pub dimming: [f32; 2],
+    /// How far a boss bar with the wither's flag darkens the 1.21.11 light, 0 to 1.
+    pub boss: f32,
 }
 
+/// What a boss bar leaves of the light in full, fitted on a white wall with block light 0 to 13 at
+/// three brightness settings and with night vision (`1.21.11-shots-boss-light`).
+const BOSS_LIGHT: [f32; 3] = [0.7, 0.6, 0.6];
 const END_LIGHT: [f32; 3] = [0.22, 0.28, 0.25];
 /// The hue of the End's ambient light, measured in the real client's light map.
 const END_AMBIENT: [f32; 3] = [1.001, 1.132, 1.012];
@@ -1542,6 +1547,7 @@ impl Lighting {
         night_vision: 0.0,
         sky_light: None,
         dimming: [0.0; 2],
+        boss: 0.0,
     };
 
     fn level(&self, level: f32) -> f32 {
@@ -1560,6 +1566,7 @@ impl Lighting {
             ambient: 0.0,
             end: false,
             dimming: [0.0; 2],
+            boss: 0.0,
             ..*self
         };
         let full = day.light(15, 0)[1].max(f32::EPSILON);
@@ -1620,7 +1627,8 @@ impl Lighting {
         let lit = [0, 1, 2].map(|i| {
             let light = torch[i] + from_sky * sky_color[i];
             let light = light + (ambient[i] - light) * self.ambient;
-            (light * 0.96 + 0.03).clamp(0.0, 1.0)
+            let boss = 1.0 + (BOSS_LIGHT[i] - 1.0) * self.boss;
+            ((light * 0.96 + 0.03) * boss).clamp(0.0, 1.0)
         });
         let lit =
             night_vision_scale(lit, self.night_vision).map(|c| (c - self.dimming[0]).max(0.0));
@@ -1795,6 +1803,89 @@ mod lighting_tests {
                 "{now} {before} {ground}"
             );
         }
+    }
+
+    /// What a wither's bar leaves of the light on white concrete in the real client, as the share
+    /// of the same pixel without it (run 52323078224).
+    #[test]
+    fn a_boss_bar_dims_the_light_as_the_real_client_does() {
+        // Brightness option, night vision, the torch flicker of both pictures.
+        let settings = [
+            (0.5, 0.0, [-1.54, -1.05]),
+            (0.5, 1.0, [-2.1, -1.14]),
+            (0.0, 0.0, [-1.71, -1.28]),
+            (1.0, 0.0, [-1.57, -1.76]),
+        ];
+        // Between the block light of the row and the next one.
+        let rows = [
+            (
+                12,
+                [
+                    [0.87, 0.76, 0.79],
+                    [1.0, 0.88, 0.92],
+                    [0.75, 0.66, 0.68],
+                    [0.95, 0.82, 0.82],
+                ],
+            ),
+            (
+                8,
+                [
+                    [0.83, 0.71, 0.72],
+                    [1.0, 0.87, 0.88],
+                    [0.76, 0.67, 0.68],
+                    [0.83, 0.72, 0.73],
+                ],
+            ),
+            (
+                4,
+                [
+                    [0.79, 0.69, 0.7],
+                    [1.0, 0.86, 0.86],
+                    [0.77, 0.71, 0.74],
+                    [0.77, 0.67, 0.68],
+                ],
+            ),
+        ];
+        for (block, real) in rows {
+            for ((gamma, night_vision, flicker), real) in settings.into_iter().zip(real) {
+                let light = |boss: f32, flicker: f32| {
+                    let map = Lighting {
+                        sky_light: Some([0.0; 3]),
+                        gamma,
+                        night_vision,
+                        flicker,
+                        boss,
+                        ..Lighting::FULL
+                    };
+                    let (low, high) = (map.light(0, block), map.light(0, block + 1));
+                    [0, 1, 2].map(|i| low[i] + high[i])
+                };
+                let (off, on) = (light(0.0, flicker[0]), light(1.0, flicker[1]));
+                for i in 0..3 {
+                    let ours = on[i] / off[i];
+                    assert!(
+                        (ours - real[i]).abs() < 0.03,
+                        "{block} {gamma}: {ours} {real:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// A skull next to a sea lantern at noon keeps its colour (120 against 119): sky and block
+    /// light together are over full even with the bar's share taken off.
+    #[test]
+    fn light_over_full_hides_the_boss_bar() {
+        let noon = Lighting {
+            sky_light: Some([1.0; 3]),
+            gamma: 0.5,
+            ..Lighting::FULL
+        };
+        let boss = Lighting { boss: 1.0, ..noon };
+        assert_eq!(boss.light(15, 14), noon.light(15, 14));
+        let (dim, hue) = boss.against_day(15, 0);
+        assert!((dim - 0.85).abs() < 0.01, "{dim}");
+        assert!((hue[1] * dim - 0.73).abs() < 0.01, "{hue:?}");
     }
 
     #[test]

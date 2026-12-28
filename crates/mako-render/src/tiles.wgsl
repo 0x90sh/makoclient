@@ -63,7 +63,9 @@ fn modern_lightmap(sky: f32, block: f32, flicker: f32) -> vec3<f32> {
     // Below zero the lane carries the dimming of Darkness, which only a dimension without ambient
     // light has (`1.21.11-dimension-vision2`).
     var c = mix(torch + light_curve(sky) * sky_color, ambient, max(frame.light.z, 0.0));
-    c = clamp(c * 0.96 + 0.03, vec3<f32>(0.0), vec3<f32>(1.0));
+    // A boss bar takes its share before the light is cut at full (`BOSS_LIGHT` in daylight.rs).
+    c = (c * 0.96 + 0.03) * mix(vec3<f32>(1.0), vec3<f32>(0.7, 0.6, 0.6), frame.origin.w);
+    c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
     c = mix(c, c / max(c.r, max(c.g, c.b)), frame.extra.y);
     c = max(c + min(frame.light.z, 0.0), vec3<f32>(0.0));
     let peak = max(c.r, max(c.g, c.b));

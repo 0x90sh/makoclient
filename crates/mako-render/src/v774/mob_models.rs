@@ -77,6 +77,12 @@ pub enum PartAnim {
     },
     /// A witch's nose wobbles and is lifted over what she holds.
     WitchNose,
+    /// A half of a phantom's wing, `side` is +1 for the left wing and -1 for the right.
+    PhantomWing {
+        side: f32,
+    },
+    /// A half of a phantom's tail, which goes up and down twice in a beat of the wings.
+    PhantomTail,
     GolemLeg {
         side: f32,
     },
@@ -439,14 +445,18 @@ const ENDERMAN_LIMB_L: [Cube; 1] = [c([56.0, 0.0], [-1.0, -2.0, -1.0], [2.0, 30.
 const ENDERMAN_LEG: [Cube; 1] = [c([56.0, 0.0], [-1.0, 0.0, -1.0], [2.0, 30.0, 2.0])];
 const ENDERMAN_LEG_L: [Cube; 1] = [c([56.0, 0.0], [-1.0, 0.0, -1.0], [2.0, 30.0, 2.0]).flip()];
 
+/// How far an angry enderman's head goes up, in pixels (oracle runs 52324079553 and 52324085794).
+const HEAD_RAISE: f32 = 5.0;
+
+// The joints are the recorded ones of both runs, the boxes fit their pictures.
 static ENDERMAN_PARTS: [MobPart; 7] = [
-    part("head", &ZOMBIE_HEAD, [0.0, -14.0, 0.0]).look(),
+    part("head", &ZOMBIE_HEAD, [0.0, -13.0, 0.0]).look(),
     part("hat", &ENDERMAN_HAT, [0.0, 0.0, 0.0]).of(BIPED_HEAD),
     part("body", &ENDERMAN_BODY, [0.0, -14.0, 0.0]),
     part("right_arm", &ENDERMAN_LIMB, [-5.0, -12.0, 0.0]).clamped_limb(PI, 0.5, 0.4),
     part("left_arm", &ENDERMAN_LIMB_L, [5.0, -12.0, 0.0]).clamped_limb(0.0, 0.5, 0.4),
-    part("right_leg", &ENDERMAN_LEG, [-2.0, -6.0, 0.0]).clamped_limb(0.0, LEG_SWING * 0.5, 0.4),
-    part("left_leg", &ENDERMAN_LEG_L, [2.0, -6.0, 0.0]).clamped_limb(PI, LEG_SWING * 0.5, 0.4),
+    part("right_leg", &ENDERMAN_LEG, [-2.0, -5.0, 0.0]).clamped_limb(0.0, LEG_SWING * 0.5, 0.4),
+    part("left_leg", &ENDERMAN_LEG_L, [2.0, -5.0, 0.0]).clamped_limb(PI, LEG_SWING * 0.5, 0.4),
 ];
 
 const QUAD_LEG_SHORT: [Cube; 1] = [c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 6.0, 4.0])];
@@ -1249,6 +1259,8 @@ pub struct MobPose {
     pub spear: [bool; 2],
     /// An enderman holds a block before it, its arms still ([`carried_block`]).
     pub carries_block: bool,
+    /// An enderman that has been looked at: the head goes up, its jaw (the hat) stays.
+    pub raises_head: bool,
     /// What a player uses the items in the right and the left arm for.
     pub uses: [ArmUse; 2],
     /// A player's arm that holds a spyglass to the eye: right, left.
@@ -1299,6 +1311,8 @@ pub struct MobPose {
     pub guardian: GuardianPose,
     /// How fast a witch's nose wobbles, in radians a tick.
     pub nose_rate: f32,
+    /// How far a phantom is in the beat of its wings, in radians ([`phantom_beat`]).
+    pub beat: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1342,6 +1356,7 @@ impl Default for MobPose {
             holding: [false; 2],
             spear: [false; 2],
             carries_block: false,
+            raises_head: false,
             uses: [ArmUse::None; 2],
             spyglass: [false; 2],
             sneaking: false,
@@ -1364,6 +1379,7 @@ impl Default for MobPose {
             wings: WINGS_FOLDED,
             guardian: GuardianPose::default(),
             nose_rate: 0.0,
+            beat: 0.0,
         }
     }
 }
@@ -1681,6 +1697,8 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     joints[i].angles.x = -0.9;
                 }
             }
+            PartAnim::PhantomWing { side } => a.z = side * PHANTOM_WING * pose.beat.cos(),
+            PartAnim::PhantomTail => a.x = -PHANTOM_TAIL_SWING * (1.0 + (2.0 * pose.beat).cos()),
             PartAnim::GolemLeg { side } => {
                 a.x = side * 1.5 * triangle(pose.limb_swing, 13.0) * amount;
             }
@@ -1876,6 +1894,15 @@ fn pose_joints(joints: &mut [Joint], parts: &[MobPart], walk: &MobPose, pose: &M
     swim_limbs(joints, parts, pose);
     if pose.carries_block {
         carrying_arms(joints, parts);
+    }
+    if pose.raises_head {
+        for (joint, part) in joints.iter_mut().zip(parts) {
+            match part.name {
+                "head" => joint.pivot.y -= HEAD_RAISE,
+                "hat" => joint.pivot.y += HEAD_RAISE,
+                _ => {}
+            }
+        }
     }
 }
 
@@ -2131,7 +2158,14 @@ impl MobModel {
         } else {
             Mat4::IDENTITY
         };
+        // A phantom flies along its look (the recorded matrices of `1.21.11-model-mobs`).
+        let tilt = if self.name == "minecraft:phantom" {
+            Mat4::from_rotation_x(pose.head_pitch.to_radians())
+        } else {
+            Mat4::IDENTITY
+        };
         let root = body_frame(pose)
+            * tilt
             * flip
             * Mat4::from_scale(Vec3::new(-scale, -scale, scale))
             * Mat4::from_translation(Vec3::new(0.0, -MODEL_LIFT, 0.0));
@@ -2627,25 +2661,44 @@ const PHANTOM_TIP_R: [Cube; 1] = [c([16.0, 24.0], [-13.0, 0.0, 0.0], [13.0, 1.0,
 const PHANTOM_TAIL: [Cube; 1] = [c([3.0, 20.0], [-2.0, 0.0, 0.0], [3.0, 2.0, 6.0])];
 const PHANTOM_TAIL_TIP: [Cube; 1] = [c([4.0, 29.0], [-1.0, 0.0, 0.0], [1.0, 1.0, 6.0])];
 
+/// How far a half of a wing goes up and down, and a half of the tail up from its lowest place, in
+/// radians. Fitted to 447 recorded frames (`1.21.11-model-mobs`, oracle runs 52115108719 and
+/// 52117287179), all within 0.0002.
+const PHANTOM_WING: f32 = 16.0 * PI / 180.0;
+const PHANTOM_TAIL_SWING: f32 = 5.0 * PI / 180.0;
+/// Radians a tick, and how many ticks a phantom is ahead of the one with the id before it.
+const PHANTOM_BEAT: f64 = 0.13;
+const PHANTOM_AHEAD: f64 = 3.0;
+
+/// How far the phantom with this id is in the beat of its wings at this age, in radians.
+pub fn phantom_beat(id: i32, age: f32) -> f32 {
+    let ticks = f64::from(id) * PHANTOM_AHEAD + f64::from(age);
+    (ticks * PHANTOM_BEAT).rem_euclid(std::f64::consts::TAU) as f32
+}
+
 static PHANTOM_PARTS: [MobPart; 8] = [
-    part("body", &PHANTOM_BODY, [0.0, 22.0, 0.0]).rot(-0.1, 0.0, 0.0),
+    part("body", &PHANTOM_BODY, [0.0, 21.0, 3.0]).rot(-0.1, 0.0, 0.0),
     part("head", &PHANTOM_HEAD, [0.0, 1.0, -7.0])
         .rot(0.2, 0.0, 0.0)
         .of(0),
-    part("left_wing", &PHANTOM_WING_L, [2.0, -2.0, -8.0])
-        .rot(0.0, 0.0, 0.174_532_9)
+    part("left_wing_base", &PHANTOM_WING_L, [2.0, -2.0, -8.0])
+        .anim(PartAnim::PhantomWing { side: 1.0 })
         .of(0),
     part("left_wing_tip", &PHANTOM_TIP_L, [6.0, 0.0, 0.0])
-        .rot(0.0, 0.0, 0.174_532_9)
+        .anim(PartAnim::PhantomWing { side: 1.0 })
         .of(2),
-    part("right_wing", &PHANTOM_WING_R, [-3.0, -2.0, -8.0])
-        .rot(0.0, 0.0, -0.174_532_9)
+    part("right_wing_base", &PHANTOM_WING_R, [-3.0, -2.0, -8.0])
+        .anim(PartAnim::PhantomWing { side: -1.0 })
         .of(0),
     part("right_wing_tip", &PHANTOM_TIP_R, [-6.0, 0.0, 0.0])
-        .rot(0.0, 0.0, -0.174_532_9)
+        .anim(PartAnim::PhantomWing { side: -1.0 })
         .of(4),
-    part("tail", &PHANTOM_TAIL, [0.0, -2.0, 1.0]).of(0),
-    part("tail_tip", &PHANTOM_TAIL_TIP, [0.0, 0.5, 6.0]).of(6),
+    part("tail_base", &PHANTOM_TAIL, [0.0, -2.0, 1.0])
+        .anim(PartAnim::PhantomTail)
+        .of(0),
+    part("tail_tip", &PHANTOM_TAIL_TIP, [0.0, 0.5, 6.0])
+        .anim(PartAnim::PhantomTail)
+        .of(6),
 ];
 
 // ---- Blaze ---------------------------------------------------------------------------------
@@ -4630,6 +4683,38 @@ mod tests {
                 * Mat4::from_rotation_z(0.05 * side)
                 * Mat4::from_rotation_x(-0.5);
             assert!((root * arm).abs_diff_eq(part(name), 1e-3), "{name}");
+        }
+    }
+
+    /// The joints the real client gave calm and angry endermen, some looking 40 degrees down
+    /// (`1.21.11-shots-angry-enderman`, oracle runs 52324079553 and 52324085794).
+    #[test]
+    fn an_angry_enderman_raises_its_head_over_its_jaw() {
+        let model = mob_model("minecraft:enderman").unwrap();
+        let root = Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0))
+            * Mat4::from_translation(Vec3::new(0.0, -MODEL_LIFT, 0.0));
+        let at = |x: f32, y: f32| Mat4::from_translation(Vec3::new(x, y, 0.0) / 16.0);
+        for (raises_head, head, jaw) in [(false, -13.0, 0.0), (true, -18.0, 5.0)] {
+            for pitch in [0.0, 40.0f32] {
+                let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+                let pose = MobPose {
+                    raises_head,
+                    head_pitch: pitch,
+                    body_yaw: 180.0,
+                    ..MobPose::default()
+                };
+                model.quads_and_parts(&pose, &mut Vec::new(), &mut mats);
+                let part = |name: &str| mats[model.part_index(name).unwrap()];
+                let look = root * at(0.0, head) * Mat4::from_rotation_x(pitch.to_radians());
+                assert!(look.abs_diff_eq(part("head"), 1e-4), "{pitch}");
+                assert!((look * at(0.0, jaw)).abs_diff_eq(part("hat"), 1e-4));
+                assert!((root * at(0.0, -14.0)).abs_diff_eq(part("body"), 1e-4));
+                for (leg, side) in [("right_leg", 1.0), ("left_leg", -1.0)] {
+                    let turn = Quat::from_euler(EulerRot::ZYX, 0.005 * side, 0.005 * side, 0.0);
+                    let hip = root * at(-2.0 * side, -5.0) * Mat4::from_quat(turn);
+                    assert!(hip.abs_diff_eq(part(leg), 1e-4), "{leg}");
+                }
+            }
         }
     }
 
