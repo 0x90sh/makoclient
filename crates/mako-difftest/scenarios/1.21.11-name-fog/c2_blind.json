@@ -1,0 +1,37 @@
+{
+ "name": "c2_blind",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 8,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [
+  {"from": [-14, 3, -14], "to": [14, 3, 40], "state": "minecraft:white_concrete"},
+  {"from": [-14, 4, 30], "to": [14, 14, 30], "state": "minecraft:black_concrete"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["time set 6000", "kill @e[type=!minecraft:player]", "clear @p", "effect clear @p"]},
+  {"tick": 2, "server_fake_player": {"name": "St3", "listed": false}},
+  {"tick": 2, "server_fake_player": {"name": "St5", "listed": false}},
+  {"tick": 2, "server_fake_player": {"name": "St10", "listed": false}},
+  {"tick": 2, "server_fake_player": {"name": "St20", "listed": false}},
+  {"tick": 2, "server_fake_player": {"name": "Sn3", "listed": false}},
+  {"tick": 2, "server_fake_player": {"name": "Sn5", "listed": false}},
+  {"tick": 2, "server_fake_player": {"name": "Sn10", "listed": false}},
+  {"tick": 2, "server_fake_player": {"name": "Sn20", "listed": false}},
+  {"tick": 4, "commands": ["tp St3 1.40 4 3.50 180 0", "tp St5 3.10 4 5.50 180 0", "tp St10 9.00 4 10.50 180 0", "tp St20 3.70 4 20.50 180 0", "tp Sn3 -0.40 4 3.50 180 0", "tp Sn5 -2.10 4 5.50 180 0", "tp Sn10 -8.00 4 10.50 180 0", "tp Sn20 -2.70 4 20.50 180 0"]},
+  {"tick": 14, "server_fake_player": {"name": "Sn3", "update": true, "sneak": true}},
+  {"tick": 14, "server_fake_player": {"name": "Sn5", "update": true, "sneak": true}},
+  {"tick": 14, "server_fake_player": {"name": "Sn10", "update": true, "sneak": true}},
+  {"tick": 14, "server_fake_player": {"name": "Sn20", "update": true, "sneak": true}},
+  {"tick": 20, "commands": ["effect give @p minecraft:blindness 1000 0 true"]}
+ ],
+ "steps": [
+  {"ticks": 60, "keys": "", "screenshot": "a"},
+  {"ticks": 20, "keys": "", "screenshot": "b"},
+  {"ticks": 20, "keys": "", "screenshot": "c"},
+  {"ticks": 20, "keys": "", "screenshot": "d"},
+  {"ticks": 20, "keys": "", "screenshot": "e"}
+ ],
+ "cleanup": ["effect clear @p", "clear @p", "team remove red", "team remove blue"]
+}
