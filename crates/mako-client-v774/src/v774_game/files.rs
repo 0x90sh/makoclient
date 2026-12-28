@@ -33,9 +33,9 @@ impl GameFiles {
         self.with(self.packs.to_vec(), work)
     }
 
-    /// The resource packs of the assets.
-    pub fn packs(&self) -> Arc<[ResourcePack]> {
-        Arc::clone(&self.packs)
+    /// The file at `path` as the game ships it.
+    pub fn read(&self, path: &str) -> Option<Vec<u8>> {
+        self.plain(|jar| jar.read(path).ok())
     }
 
     fn with<T>(

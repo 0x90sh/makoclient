@@ -398,13 +398,6 @@ pub struct Onlooker {
 const SIDE_SWAY: f32 = 0.25;
 
 impl DroppedItems {
-    /// The resource packs have changed: all models are baked again.
-    pub fn forget_models(&mut self) {
-        let frame = self.frame;
-        *self = Self::default();
-        self.frame = frame;
-    }
-
     /// Leaves out what `viewer` cannot see from now on, or nothing.
     pub fn look_from(&mut self, viewer: Option<Onlooker>) {
         self.viewer = viewer;

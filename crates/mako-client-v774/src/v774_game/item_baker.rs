@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
-use mako_assets::{HeldSprite, MinecraftDir, ResourcePack, VersionJar};
+use mako_assets::{HeldSprite, MinecraftDir, VersionJar};
 
 use super::VERSION_ID;
 
@@ -42,7 +42,6 @@ struct Worker {
 
 #[derive(Default)]
 pub struct ItemBaker {
-    packs: Arc<[ResourcePack]>,
     worker: Option<Worker>,
     waiting: usize,
 }
@@ -51,21 +50,13 @@ pub struct ItemBaker {
 const LONGEST_QUEUE: usize = 256;
 
 impl ItemBaker {
-    /// A baker for the assets with `packs`. What an older one still bakes is lost.
-    pub fn with_packs(packs: Arc<[ResourcePack]>) -> Self {
-        Self {
-            packs,
-            ..Self::default()
-        }
-    }
-
     /// Orders an item; false when that has to wait.
     pub fn ask(&mut self, name: &str, source: Source) -> bool {
         if self.waiting >= LONGEST_QUEUE {
             return false;
         }
         if self.worker.is_none() {
-            self.worker = start(Arc::clone(&self.packs));
+            self.worker = start();
         }
         let Some(worker) = &self.worker else {
             return false;
@@ -106,7 +97,7 @@ impl ItemBaker {
     }
 }
 
-fn start(packs: Arc<[ResourcePack]>) -> Option<Worker> {
+fn start() -> Option<Worker> {
     let (jobs, orders) = channel::<(String, Source)>();
     let (finished, done) = channel();
     let spawned = std::thread::Builder::new()
@@ -116,8 +107,7 @@ fn start(packs: Arc<[ResourcePack]>) -> Option<Worker> {
             while let Ok(first) = orders.recv() {
                 let mut jar = MinecraftDir::locate()
                     .ok()
-                    .and_then(|dir| dir.version(VERSION_ID).ok())
-                    .map(|jar| jar.with_packs(packs.to_vec()));
+                    .and_then(|dir| dir.version(VERSION_ID).ok());
                 let mut order = Some(first);
                 while let Some((name, source)) = order {
                     let sprite = jar.as_mut().and_then(|jar| bake(jar, &name, &source));

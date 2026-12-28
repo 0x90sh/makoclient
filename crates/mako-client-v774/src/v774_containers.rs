@@ -823,7 +823,7 @@ impl ContainerTextures {
                 jar.read(&format!("{dir}{name}.png"))
                     .and_then(|bytes| decode_png(&bytes))
                     .ok()
-                    .filter(|sprite| (sprite.width, sprite.height) == (8, 8))
+                    .map(|sprite| crate::v774_game::picture::fitted(sprite, [8, 8]))
             })
             .collect();
         let mut read = |path: &str, w: u32, h: u32| -> Option<Image> {
