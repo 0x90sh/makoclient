@@ -1430,12 +1430,12 @@ mod tests {
 
     #[test]
     fn a_folder_pack_is_described_in_a_darker_gray() {
-        let screen = screen(&["a.zip"], &["programmer_art"]);
+        let screen = screen(&["a.zip"], &["b.zip"]);
         assert_eq!(screen.shown(0, 0).name, "a.zip");
         assert_eq!(screen.shown(0, 0).description_color, 0x808080);
         assert_eq!(screen.shown(0, 1).name, "High Contrast");
         assert_eq!(screen.shown(0, 1).description_color, 0xaaaaaa);
-        assert_eq!(screen.shown(1, 0).description_color, 0xaaaaaa);
+        assert_eq!(screen.shown(1, 0).description_color, 0x808080);
         assert_eq!(screen.shown(1, 1).name, "Default");
         assert_eq!(screen.shown(1, 1).description_color, 0xaaaaaa);
     }
