@@ -59,7 +59,7 @@ In game, panels sit on a blurred, dimmed world.
 - Theme wallpaper, large brand lockup centred above the buttons.
 - Big **Singleplayer** and **Multiplayer** buttons, then a row of two: **Store** and **Themes**. Each has an icon and a label in the UI font.
 - Bottom centre: small square icon buttons for **Mods, Locker, Options, Quit** with tooltips. Quit turns red on hover.
-- Top right: account chip. Left of it, in Dev builds, the version chip (a block icon from the player's own game files and the version); a click opens a list that switches between 1.8.9 and 1.21.11 at once. A version that is not installed is dimmed. Bottom corners: version and "Not affiliated with Mojang or Microsoft" in small grey text.
+- Top right: account chip. Left of it, in Dev builds, a version chip in the same style, without an icon; a click opens a list that switches between 1.8.9 and 1.21.11 at once. A version that is not installed is dimmed. Bottom corners: version and "Not affiliated with Mojang or Microsoft" in small grey text.
 - Later: favourite servers as small icons with an online dot (one click to join).
 
 ### Mod menu (Right Shift)

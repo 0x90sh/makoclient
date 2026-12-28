@@ -77,7 +77,6 @@ const YES_NO_W: f32 = 150.0;
 const YELLOW: u32 = 0xffff55;
 const COIN_TOAST_FOR: Duration = Duration::from_secs(5);
 const PROFILE_GAP: f32 = 6.0;
-const VERSION_ICON: &str = "version:";
 const MAIN_RADIUS: f32 = 5.0;
 const BAR_MARGIN: f32 = 12.0;
 const LOGO_SIZE: f32 = 26.0;
@@ -383,9 +382,10 @@ pub struct Menu {
     /// The game version servers are pinged for and joined with.
     version: ProtocolVersion,
     /// The versions of the switcher; it shows with two or more.
-    versions: Vec<(Choice, Option<u16>)>,
+    versions: Vec<Choice>,
     versions_open: bool,
-    version_icons_dirty: bool,
+    /// How wide the longest version is in the switcher.
+    version_text_w: f32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -413,8 +413,6 @@ impl Icons {
         }
         let image = if key == DEFAULT_ICON {
             self.picture().cloned()
-        } else if let Some(id) = key.strip_prefix(VERSION_ICON) {
-            ProtocolVersion::from_game_version(id).and_then(version_chip::load_icon)
         } else {
             favicon::decode(key)
         }?;
@@ -633,7 +631,7 @@ impl Menu {
             version: ProtocolVersion::V1_8_9,
             versions: Vec::new(),
             versions_open: false,
-            version_icons_dirty: false,
+            version_text_w: 0.0,
             lang: Arc::new(Translations::default()),
             lan: None,
             lan_tried: false,
@@ -747,15 +745,15 @@ impl Menu {
     }
 
     pub fn set_versions(&mut self, versions: Vec<Choice>) {
-        self.versions = versions.into_iter().map(|choice| (choice, None)).collect();
+        self.versions = versions;
         self.versions_open = false;
-        self.version_icons_dirty = true;
     }
 
     fn versions_shown(&self) -> bool {
         self.versions.len() > 1
     }
 
+    /// The version switcher, left of the account chip.
     fn version_chip(&self, w: f32) -> Rect {
         let top = self.profile_top();
         let right = if self.accounts_available {
@@ -763,7 +761,7 @@ impl Menu {
         } else {
             w
         };
-        version_chip::rect(right - PROFILE_GAP, top, self.version)
+        version_chip::rect(right - PROFILE_GAP, top, self.version_text_w)
     }
 
     /// What a click can reach: only the switcher while its list is open.
@@ -772,7 +770,7 @@ impl Menu {
         if !self.versions_open || self.page != Page::Title || self.notice.is_some() {
             return items;
         }
-        let list = version_chip::list(self.version_chip(size.0), &self.versions);
+        let list = version_chip::list(self.version_chip(size.0), self.versions.len());
         items
             .into_iter()
             .filter(|item| item.id == Action::Versions)
@@ -780,7 +778,7 @@ impl Menu {
                 self.versions
                     .iter()
                     .enumerate()
-                    .map(|(index, (choice, _))| Item {
+                    .map(|(index, choice)| Item {
                         rect: version_chip::row(list, index),
                         label: Cow::Borrowed(choice.version.game_version()),
                         enabled: choice.installed,
@@ -788,14 +786,6 @@ impl Menu {
                     }),
             )
             .collect()
-    }
-
-    fn refresh_version_icons(&mut self) {
-        self.version_icons_dirty = false;
-        for (choice, icon) in &mut self.versions {
-            let key = format!("{VERSION_ICON}{}", choice.version.game_version());
-            *icon = self.icons.resolve(&key);
-        }
     }
 
     pub fn set_panorama(&mut self, active: bool) {
@@ -1078,7 +1068,6 @@ impl Menu {
     pub fn reupload_icons(&mut self) {
         self.icons.clear();
         self.icons_dirty = true;
-        self.version_icons_dirty = true;
         if let Some(worlds) = &mut self.worlds {
             worlds.refresh();
         }
@@ -1088,7 +1077,6 @@ impl Menu {
         self.icons_dirty = false;
         if self.icons.full() {
             self.icons.clear();
-            self.version_icons_dirty = true;
         }
         for (slot, entry) in self.pings.iter_mut().zip(&self.servers) {
             slot.icon = self
@@ -1794,7 +1782,7 @@ impl Menu {
             (Action::Versions, _) => self.versions_open = !self.versions_open,
             (Action::PickVersion(index), _) => {
                 self.versions_open = false;
-                let (choice, _) = self.versions.get(index)?;
+                let choice = self.versions.get(index)?;
                 if choice.installed && choice.version != self.version {
                     return Some(MenuEvent::SwitchVersion(choice.version));
                 }
@@ -2275,8 +2263,12 @@ impl Menu {
         let title = self.page == Page::Title;
         if !title {
             self.versions_open = false;
-        } else if self.version_icons_dirty && self.versions_shown() {
-            self.refresh_version_icons();
+        } else if self.versions_shown() {
+            self.version_text_w = self
+                .versions
+                .iter()
+                .map(|choice| font.width(choice.version.game_version()))
+                .fold(0.0, f32::max);
         }
         // The renderer draws the panorama behind the UI on these pages.
         let panorama = self.panorama && matches!(self.page, Page::Title | Page::Servers { .. });
@@ -2748,13 +2740,7 @@ impl Menu {
             if title && item.id == Action::Accounts {
                 profile_chip::draw(ui, font, item.rect, &self.profile, cursor);
             } else if title && item.id == Action::Versions {
-                let icon = self
-                    .versions
-                    .iter()
-                    .find(|(choice, _)| choice.version == self.version)
-                    .and_then(|(_, icon)| *icon);
-                let shown = (self.version, icon);
-                version_chip::draw(ui, font, item.rect, shown, (hover, self.versions_open));
+                version_chip::draw(ui, font, item.rect, self.version, hover);
             } else if title
                 && vanilla
                 && let Some(glyph) = bar_glyph(item.id)
@@ -2807,9 +2793,8 @@ impl Menu {
             }
         }
         if self.versions_open {
-            let list = version_chip::list(self.version_chip(w), &self.versions);
-            let marks = (self.cursor, palette.accent);
-            version_chip::draw_list(ui, font, list, &self.versions, self.version, marks);
+            let list = version_chip::list(self.version_chip(w), self.versions.len());
+            version_chip::draw_list(ui, font, list, &self.versions, self.version, self.cursor);
         }
     }
 
@@ -3987,8 +3972,8 @@ mod tests {
     fn the_version_switcher_fits_beside_the_account_and_hides_with_one_version() {
         assert!(!has_label(&menu(), (427.0, 240.0), "Version: 1.8.9"));
         for size in [(320.0, 184.0), (427.0, 240.0), (854.0, 480.0)] {
-            let mut m = version_menu(true);
-            m.set_version(ProtocolVersion::V1_21_11);
+            let mut m = version_menu(false);
+            m.version_text_w = 32.0;
             m.set_accounts_available(true);
             m.set_username("Sixteen_Letters_");
             let items = m.items(size);
