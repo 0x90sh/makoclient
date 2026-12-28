@@ -47,7 +47,7 @@
    "keys": "U"
   },
   {
-   "ticks": 89,
+   "ticks": 152,
    "keys": ""
   }
  ],
@@ -139,7 +139,7 @@
     "mouse": "press",
     "x": 76,
     "y": 22,
-    "button": 0
+    "button": 1
    }
   },
   {
@@ -148,111 +148,273 @@
     "mouse": "release",
     "x": 76,
     "y": 22,
-    "button": 0
+    "button": 1
    }
   },
   {
    "tick": 45,
    "ui": {
     "mouse": "press",
-    "x": 76,
+    "x": 92,
     "y": 22,
-    "button": 0
+    "button": 2
    }
   },
   {
    "tick": 46,
    "ui": {
     "mouse": "release",
-    "x": 76,
+    "x": 92,
     "y": 22,
-    "button": 0
+    "button": 2
    }
   },
   {
    "tick": 52,
    "ui": {
     "mouse": "press",
-    "slot": 3,
-    "button": 0,
-    "shift": false
+    "x": 76,
+    "y": 22,
+    "button": 0
    }
   },
   {
    "tick": 53,
    "ui": {
     "mouse": "release",
-    "slot": 3,
-    "button": 0,
-    "shift": false
+    "x": 76,
+    "y": 22,
+    "button": 0
    }
   },
   {
-   "tick": 57,
+   "tick": 59,
    "ui": {
     "mouse": "press",
-    "slot": 0,
-    "button": 0,
-    "shift": false
+    "x": 76,
+    "y": 22,
+    "button": 1
    }
   },
   {
-   "tick": 58,
+   "tick": 60,
    "ui": {
     "mouse": "release",
-    "slot": 0,
-    "button": 0,
-    "shift": false
+    "x": 76,
+    "y": 22,
+    "button": 1
    }
   },
   {
-   "tick": 62,
+   "tick": 66,
    "ui": {
     "mouse": "press",
-    "slot": 0,
-    "button": 1,
-    "shift": false
-   }
-  },
-  {
-   "tick": 63,
-   "ui": {
-    "mouse": "release",
-    "slot": 0,
-    "button": 1,
-    "shift": false
+    "x": 124,
+    "y": 62,
+    "button": 1
    }
   },
   {
    "tick": 67,
    "ui": {
-    "mouse": "press",
-    "slot": 3,
-    "button": 0,
-    "shift": false
-   }
-  },
-  {
-   "tick": 68,
-   "ui": {
     "mouse": "release",
-    "slot": 3,
-    "button": 0,
-    "shift": false
-   }
-  },
-  {
-   "tick": 72,
-   "ui": {
-    "mouse": "press",
-    "slot": 1,
-    "button": 0,
-    "shift": false
+    "x": 124,
+    "y": 62,
+    "button": 1
    }
   },
   {
    "tick": 73,
    "ui": {
+    "mouse": "press",
+    "x": 60,
+    "y": 22,
+    "button": 0
+   }
+  },
+  {
+   "tick": 74,
+   "ui": {
+    "mouse": "release",
+    "x": 60,
+    "y": 22,
+    "button": 0
+   }
+  },
+  {
+   "tick": 80,
+   "ui": {
+    "mouse": "press",
+    "x": 124,
+    "y": 62,
+    "button": 0
+   }
+  },
+  {
+   "tick": 81,
+   "ui": {
+    "mouse": "release",
+    "x": 124,
+    "y": 62,
+    "button": 0
+   }
+  },
+  {
+   "tick": 87,
+   "ui": {
+    "mouse": "press",
+    "x": 60,
+    "y": 22,
+    "button": 0
+   }
+  },
+  {
+   "tick": 88,
+   "ui": {
+    "mouse": "release",
+    "x": 60,
+    "y": 22,
+    "button": 0
+   }
+  },
+  {
+   "tick": 94,
+   "ui": {
+    "mouse": "press",
+    "x": 60,
+    "y": 22,
+    "button": 0
+   }
+  },
+  {
+   "tick": 95,
+   "ui": {
+    "mouse": "release",
+    "x": 60,
+    "y": 22,
+    "button": 0
+   }
+  },
+  {
+   "tick": 101,
+   "ui": {
+    "mouse": "press",
+    "x": 124,
+    "y": 18,
+    "button": 0
+   }
+  },
+  {
+   "tick": 102,
+   "ui": {
+    "mouse": "release",
+    "x": 124,
+    "y": 18,
+    "button": 0
+   }
+  },
+  {
+   "tick": 108,
+   "ui": {
+    "mouse": "press",
+    "x": 76,
+    "y": 22,
+    "button": 0
+   }
+  },
+  {
+   "tick": 109,
+   "ui": {
+    "mouse": "release",
+    "x": 76,
+    "y": 22,
+    "button": 0
+   }
+  },
+  {
+   "tick": 115,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 116,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 120,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 121,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 125,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 1,
+    "shift": false
+   }
+  },
+  {
+   "tick": 126,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 1,
+    "shift": false
+   }
+  },
+  {
+   "tick": 130,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 131,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 135,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 136,
+   "ui": {
     "mouse": "release",
     "slot": 1,
     "button": 0,
@@ -260,7 +422,7 @@
    }
   },
   {
-   "tick": 77,
+   "tick": 140,
    "ui": {
     "mouse": "press",
     "slot": 4,
@@ -269,7 +431,7 @@
    }
   },
   {
-   "tick": 78,
+   "tick": 141,
    "ui": {
     "mouse": "release",
     "slot": 4,
@@ -278,7 +440,7 @@
    }
   },
   {
-   "tick": 82,
+   "tick": 145,
    "ui": {
     "key": 81,
     "hover": 0,
@@ -286,7 +448,7 @@
    }
   },
   {
-   "tick": 93,
+   "tick": 156,
    "ui": {
     "close": "escape"
    }
