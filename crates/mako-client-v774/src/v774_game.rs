@@ -7652,6 +7652,11 @@ impl Game {
                 menu_open,
             );
             let starfield = gfx.renderer.has_starfield() && self.loading.shows_starfield();
+            if let Some(animator) = gfx.renderer.block_animator() {
+                self.assets.icons.move_on(animator, &mut |slot, image| {
+                    gfx.renderer.set_server_icon(slot, image)
+                });
+            }
             let ui = gfx.renderer.ui_mut();
             ui.begin(width, height, scale);
             ui.set_icon_nudge(ICON_NUDGE);

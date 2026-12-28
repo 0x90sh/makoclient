@@ -1759,6 +1759,10 @@ impl WorldRenderer {
         self.animator = (!animator.is_empty()).then_some(animator);
     }
 
+    pub fn animator(&self) -> Option<&Animator> {
+        self.animator.as_ref()
+    }
+
     pub fn advance_animations(&mut self, seconds: f64, all: bool) {
         profiling::scope!("animated textures");
         let Some(animator) = &mut self.animator else {

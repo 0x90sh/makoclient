@@ -33,7 +33,7 @@ use rustc_hash::FxHashMap;
 
 use jar_file::JarFile;
 
-pub use animation::{Animator, TileAnimation, TileUpdate};
+pub use animation::{Animator, TileAnimation, TileState, TileUpdate};
 pub use atlas::{MAX_ATLAS_SIZE, pack_atlas};
 pub use block_models::{
     BakedModel, BakedQuad, Blockstate, Dir, ModelJsonCache, MultipartCase, Variant, When, bake,

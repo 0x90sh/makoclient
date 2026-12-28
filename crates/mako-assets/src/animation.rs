@@ -175,6 +175,43 @@ pub struct TileUpdate<'a> {
     pub mips: &'a [Vec<u8>],
 }
 
+/// What an animated tile shows: `frame`, turned into `next` by `blended` parts of `time`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TileState {
+    frame: u32,
+    next: u32,
+    blended: u32,
+    time: u32,
+}
+
+fn blend(out: &mut [u8], from: &[u8], to: &[u8], state: TileState) {
+    let (blended, time) = (state.blended, state.time);
+    for ((o, &a), &b) in out.iter_mut().zip(from).zip(to) {
+        let value =
+            (u64::from(a) * u64::from(time - blended) + u64::from(b) * u64::from(blended))
+                / u64::from(time);
+        *o = value as u8;
+    }
+}
+
+impl Playing {
+    fn state(&self) -> TileState {
+        let sequence = &self.animation.sequence;
+        let (frame, time) = sequence[self.position];
+        let interpolate = self.animation.interpolate;
+        TileState {
+            frame,
+            next: if interpolate {
+                sequence[(self.position + 1) % sequence.len()].0
+            } else {
+                frame
+            },
+            blended: if interpolate { self.ticks.min(time) } else { 0 },
+            time,
+        }
+    }
+}
+
 struct Playing {
     animation: TileAnimation,
     position: usize,
@@ -232,6 +269,29 @@ impl Animator {
         self.playing.len()
     }
 
+    /// What the tile `name` shows, `None` for one that stands still.
+    pub fn state(&self, name: &str) -> Option<TileState> {
+        Some(self.playing(name)?.state())
+    }
+
+    /// The picture of the tile `name` as [`Self::state`] says, and its width.
+    pub fn picture(&self, name: &str) -> Option<(Vec<u8>, u32)> {
+        let playing = self.playing(name)?;
+        let (state, frames) = (playing.state(), &playing.animation.frames);
+        let from = &frames[state.frame as usize];
+        let mut picture = from.clone();
+        if state.blended > 0 {
+            blend(&mut picture, from, &frames[state.next as usize], state);
+        }
+        Some((picture, playing.animation.size))
+    }
+
+    fn playing(&self, name: &str) -> Option<&Playing> {
+        self.playing
+            .iter()
+            .find(|playing| playing.animation.name == name)
+    }
+
     pub fn advance(&mut self, seconds: f64, all: bool, mut update: impl FnMut(TileUpdate<'_>)) {
         self.clock = (self.clock + seconds.max(0.0) * TICKS_PER_SECOND).min(MAX_BACKLOG_TICKS);
         while self.clock >= 1.0 {
@@ -245,40 +305,27 @@ impl Animator {
             if !all && !playing.always {
                 continue;
             }
-            let animation = &playing.animation;
-            let (frame, time) = animation.sequence[playing.position];
+            let time = playing.animation.sequence[playing.position].1;
             playing.ticks += 1;
             let advanced = playing.ticks >= time;
             if advanced {
                 playing.ticks = 0;
-                playing.position = (playing.position + 1) % animation.sequence.len();
+                playing.position = (playing.position + 1) % playing.animation.sequence.len();
             }
-            let (frame, time) = if advanced {
-                animation.sequence[playing.position]
-            } else {
-                (frame, time)
-            };
+            let state = playing.state();
+            let (frame, next) = (state.frame, state.next);
+            let animation = &playing.animation;
             let bytes = animation.size as usize * animation.size as usize * 4;
             if animation.interpolate {
-                let next = animation.sequence[(playing.position + 1) % animation.sequence.len()].0;
                 let from = &animation.frames[frame as usize];
                 let to = &animation.frames[next as usize];
-                let ratio = playing.ticks.min(time);
-                let blend = |out: &mut [u8], from: &[u8], to: &[u8]| {
-                    for ((o, &a), &b) in out.iter_mut().zip(from).zip(to) {
-                        let value = (u64::from(a) * u64::from(time - ratio)
-                            + u64::from(b) * u64::from(ratio))
-                            / u64::from(time);
-                        *o = value as u8;
-                    }
-                };
-                blend(&mut self.scratch[..bytes], from, to);
+                blend(&mut self.scratch[..bytes], from, to, state);
                 let copies = |frame: u32| animation.mips.get(frame as usize).map(Vec::as_slice);
                 let (from, to) = (copies(frame).unwrap_or(&[]), copies(next).unwrap_or(&[]));
                 self.scratch_mips.resize_with(from.len(), Vec::new);
                 for ((out, from), to) in self.scratch_mips.iter_mut().zip(from).zip(to) {
                     out.resize(from.len(), 0);
-                    blend(out, from, to);
+                    blend(out, from, to, state);
                 }
                 update(TileUpdate {
                     x: animation.x,

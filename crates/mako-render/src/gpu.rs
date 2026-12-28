@@ -2138,6 +2138,11 @@ impl Renderer {
         self.world.set_animations(animator);
     }
 
+    /// What the animated blocks show, `None` if there are none.
+    pub fn block_animator(&self) -> Option<&mako_assets::Animator> {
+        self.world.animator()
+    }
+
     pub fn advance_block_animations(&mut self, seconds: f64, all: bool) {
         self.world.advance_animations(seconds, all);
     }
