@@ -10019,6 +10019,9 @@ impl Game {
                 self.death_key(code, event_loop);
                 continue;
             }
+            if self.social_key(code, text.as_deref(), mods) {
+                continue;
+            }
             if self.pause.is_open() && self.pack_screen.is_none() {
                 if !self.pause.typed(code, text.as_deref(), mods) {
                     let action = self.pause.key(code, mods, &mut self.options);
@@ -10027,7 +10030,12 @@ impl Game {
                 continue;
             }
             if !self.server_screens.is_open() && !self.inventory_open && !self.chat.is_open() {
-                self.quick_actions(code);
+                let social = self.options.modern.bind(ModernBind::SocialInteractions);
+                if social == Bind::Key(code) {
+                    self.social_interactions();
+                } else {
+                    self.quick_actions(code);
+                }
                 continue;
             }
             let input = self.menu_input(Bind::Key(code));
@@ -10104,6 +10112,11 @@ impl Game {
                 if let Some(screen) = &mut self.debug_options {
                     screen.wheel(size, notches);
                 }
+            } else if self.social.is_some() {
+                let (size, _) = self.gui_geometry();
+                if let Some(social) = &mut self.social {
+                    social.wheel(notches, size);
+                }
             } else if self.inventory_open {
                 if !self.bundle_wheel(notches)
                     && let Some(creative) = &mut self.creative
@@ -10177,7 +10190,9 @@ impl Game {
         for (x, y) in frame.clicks {
             let scale = self.shot_scale();
             let pointer = std::mem::replace(&mut self.cursor, (x * scale, y * scale));
-            if self.creative.is_some() {
+            if self.social_click(MouseButton::Left, true) {
+                self.social_click(MouseButton::Left, false);
+            } else if self.creative.is_some() {
                 let shift = std::mem::replace(&mut self.shift, frame.click_shift);
                 self.creative_click(click_button, true);
                 self.creative_click(click_button, false);
@@ -10848,6 +10863,47 @@ impl Game {
             None => self.target_name.clone(),
         };
         social.set_people(people.collect(), &here, self.chat.lang());
+    }
+
+    /// The key of the Social Interactions screen; a world of one's own that is not open to others has none.
+    fn social_interactions(&mut self) {
+        let alone = |world: &crate::v774_host::Hosted| !world.is_open_to_lan();
+        if self.hosted.as_ref().is_some_and(alone) {
+            self.chat.no_social_interactions(Instant::now());
+        } else {
+            self.look.screen_key();
+            self.open_social(false);
+        }
+    }
+
+    fn social_click(&mut self, button: MouseButton, pressed: bool) -> bool {
+        let (size, cursor) = self.gui_geometry();
+        let Some(social) = &mut self.social else {
+            return false;
+        };
+        if pressed {
+            let action = social.press(button, cursor, size);
+            self.social_action(action);
+        } else {
+            social.release();
+        }
+        true
+    }
+
+    /// A key that went down; false without the screen.
+    fn social_key(&mut self, code: KeyCode, text: Option<&str>, mods: Mods) -> bool {
+        let bound = self.options.modern.bind(ModernBind::SocialInteractions);
+        let (size, _) = self.gui_geometry();
+        let Some(social) = &mut self.social else {
+            return false;
+        };
+        let action = if bound == Bind::Key(code) && !social.writes(code) {
+            SocialAction::Close
+        } else {
+            social.key(code, text, mods, size)
+        };
+        self.social_action(action);
+        true
     }
 
     fn social_action(&mut self, action: SocialAction) {
@@ -11906,17 +11962,7 @@ impl ApplicationHandler for Game {
                     }
                     return;
                 }
-                if self.social.is_some() {
-                    let (size, cursor) = self.gui_geometry();
-                    let action = match &mut self.social {
-                        Some(social) if pressed => social.press(button, cursor, size),
-                        Some(social) => {
-                            social.release();
-                            SocialAction::None
-                        }
-                        None => SocialAction::None,
-                    };
-                    self.social_action(action);
+                if self.social_click(button, pressed) {
                     return;
                 }
                 if self.server_screens.is_open() {
@@ -12110,19 +12156,13 @@ impl ApplicationHandler for Game {
                     }
                     return;
                 }
-                if let Some(social) = &mut self.social {
+                if self.social.is_some() {
                     if pressed {
-                        let bound = self.options.modern.bind(ModernBind::SocialInteractions);
-                        let action = if bound == Bind::Key(code) && !social.writes(code) {
-                            SocialAction::Close
-                        } else {
-                            let mods = Mods {
-                                shift: self.shift,
-                                ctrl: self.ctrl,
-                            };
-                            social.key(code, event.text.as_deref(), mods, size)
+                        let mods = Mods {
+                            shift: self.shift,
+                            ctrl: self.ctrl,
                         };
-                        self.social_action(action);
+                        self.social_key(code, event.text.as_deref(), mods);
                     }
                     return;
                 }
@@ -12262,13 +12302,7 @@ impl ApplicationHandler for Game {
                     && self.grabbed
                     && self.net.is_some()
                 {
-                    let alone = |world: &crate::v774_host::Hosted| !world.is_open_to_lan();
-                    if self.hosted.as_ref().is_some_and(alone) {
-                        self.chat.no_social_interactions(Instant::now());
-                    } else {
-                        self.look.screen_key();
-                        self.open_social(false);
-                    }
+                    self.social_interactions();
                     return;
                 }
                 if pressed

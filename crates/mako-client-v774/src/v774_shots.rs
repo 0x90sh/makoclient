@@ -2559,6 +2559,7 @@ fn glfw_key(code: i64) -> Option<winit::keyboard::KeyCode> {
         57 => KeyCode::Digit9,
         70 => KeyCode::KeyF,
         71 => KeyCode::KeyG,
+        80 => KeyCode::KeyP,
         81 => KeyCode::KeyQ,
         266 => KeyCode::PageUp,
         267 => KeyCode::PageDown,
