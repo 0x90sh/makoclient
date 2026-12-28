@@ -1,0 +1,85 @@
+{
+ "name": "03_far_while_mining",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "settle": 20,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.9,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    5
+   ],
+   "to": [
+    3,
+    8,
+    5
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @p",
+  "fill -6 4 -6 6 9 12 minecraft:air"
+ ],
+ "hotbar": [
+  {"slot": 0, "item": "minecraft:dirt", "count": 64}
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "summon minecraft:zombie 0.5 4 -20.0 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"t\"],attributes:[{id:\"minecraft:max_health\",base:1000}],Health:1000f}"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "tp @e[tag=t] 0.5 4 4.4"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "tp @e[tag=t] 0.5 -60 0.5"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 15,
+   "keys": ""
+  },
+  {
+   "ticks": 60,
+   "keys": "L"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}

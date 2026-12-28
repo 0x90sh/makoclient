@@ -1,0 +1,132 @@
+{
+ "name": "01_far_hit",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "settle": 20,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.9,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    5
+   ],
+   "to": [
+    3,
+    8,
+    5
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @p",
+  "fill -6 4 -6 6 9 12 minecraft:air"
+ ],
+ "hotbar": [
+  {"slot": 0, "item": "minecraft:dirt", "count": 64}
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "summon minecraft:zombie 0.5 4 4.4 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"t\"],attributes:[{id:\"minecraft:max_health\",base:1000}],Health:1000f}"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "tp @e[tag=t] 0.5 4 4.0"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "tp @e[tag=t] 0.5 -60 0.5"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 19,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "far"
+  },
+  {
+   "ticks": 12,
+   "keys": "L"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "L"
+  },
+  {
+   "ticks": 17,
+   "keys": ""
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "near"
+  },
+  {
+   "ticks": 1,
+   "keys": "L"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  },
+  {
+   "ticks": 29,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "gone"
+  },
+  {
+   "ticks": 12,
+   "keys": "L"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}
