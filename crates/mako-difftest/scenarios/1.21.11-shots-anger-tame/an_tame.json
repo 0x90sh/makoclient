@@ -1,0 +1,101 @@
+{
+ "name": "an_tame",
+ "record_model": true,
+ "entity_state": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 2.5,
+  "yaw": 0.0,
+  "pitch": 14.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -8
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    13
+   ],
+   "to": [
+    10,
+    10,
+    13
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:wolf 2.6 4 7.6 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[130f,0f],Owner:[I;1,2,3,4],Health:40f,Tags:[\"m\",\"k0\"]}",
+    "summon minecraft:wolf 1.2 4 7.6 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[130f,0f],Owner:[I;1,2,3,4],Health:40f,Tags:[\"m\",\"k1\"]}",
+    "summon minecraft:wolf -0.2 4 7.6 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[130f,0f],Owner:[I;1,2,3,4],Health:15f,Tags:[\"m\",\"k2\"]}",
+    "summon minecraft:wolf -1.6 4 7.6 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[130f,0f],Tags:[\"m\",\"k3\"]}"
+   ]
+  },
+  {
+   "tick": 40,
+   "entity_data": [
+    {
+     "tag": "k1",
+     "index": 21,
+     "value": "1000000000"
+    },
+    {
+     "tag": "k2",
+     "index": 21,
+     "value": "1000000000"
+    },
+    {
+     "tag": "k3",
+     "index": 21,
+     "value": "1000000000"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 36,
+   "keys": "",
+   "screenshot": "before"
+  },
+  {
+   "ticks": 14,
+   "keys": "",
+   "screenshot": "t050"
+  },
+  {
+   "ticks": 6,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
