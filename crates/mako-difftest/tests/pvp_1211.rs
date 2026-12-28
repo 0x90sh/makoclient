@@ -980,6 +980,7 @@ fn play(
         let count = step["ticks"].as_u64().unwrap_or(0);
         (0..count).map(move |at| (step, at == 0))
     });
+    let free_look = scenario["free_look"] == true;
     let mut mouse = scenario["look"]
         .is_object()
         .then(|| Mouse::new(&scenario["look"]));
@@ -998,6 +999,7 @@ fn play(
         for packet in want["packets"].as_array().into_iter().flatten() {
             game.receive(packet)?;
         }
+        let turns = step["yaw"].is_number() || step["pitch"].is_number();
         yaw = step["yaw"].as_f64().map_or(yaw, |yaw| yaw as f32);
         pitch = step["pitch"].as_f64().map_or(pitch, |pitch| pitch as f32);
         match &mouse {
@@ -1006,6 +1008,8 @@ fn play(
                 &mut game.local,
                 [hex32(&want["yaw"])?, hex32(&want["pitch"])?],
             ),
+            // With `free_look` the recorder sets the look only where a step gives one.
+            None if free_look && tick > 0 && !(first && turns) => {}
             None => set_look(&mut game.local, [yaw, pitch].map(f32::to_bits)),
         }
         if !early {
