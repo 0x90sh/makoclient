@@ -244,6 +244,10 @@ impl LocalPlayer {
         out.push(Outgoing::Interact(InteractionPacket::Action(
             self.item_user.release(),
         )));
+        if self.active_use().spyglass {
+            self.click_sounds
+                .push(v774_click_sounds::lowered(self.player.position));
+        }
         let wet = UseContext {
             wet: self.is_wet(),
             ..UseContext::default()
