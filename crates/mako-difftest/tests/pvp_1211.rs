@@ -583,6 +583,10 @@ impl Game {
                 self.local
                     .acknowledge_block_changes(&mut self.world, sequence);
             }
+            PlayEvent::Passengers(p) => {
+                self.local.passengers_changed(p.entity_id, &p.passengers);
+                entities.set_passengers(&p);
+            }
             PlayEvent::OpenScreen(p) => self.world.inventory.open_screen(&p),
             PlayEvent::ContainerSetSlot(p) => {
                 self.world.inventory.apply_slot(&p);
