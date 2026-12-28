@@ -1,0 +1,139 @@
+# Clicks in windows: a chest and the own inventory, standing, out of a run and in the air. Stacks are taken, let go over the bare panel, spread, collected with a double click, thrown beside the window, moved with shift and number keys and left on the cursor when a window closes.
+# Nothing else reaches the inventory while a window is open. If the server sends a slot then, it worked a click out differently or got a wrong item hash.
+# expect-log: window opened: kind 2
+# expect-log: window opened: own inventory
+# expect-log: window click: slot 0 button 0 mode 0
+# expect-log: window click: slot -1 button 0 mode 0
+# expect-log: window click: slot -1 button 1 mode 0
+# expect-log: window click: slot -1 button 0 mode 1
+# expect-log: window click: slot -1 button 3 mode 0
+# expect-log: window click: slot -1 button 2 mode 3
+# expect-log: window click: slot 11 button 1 mode 5
+# expect-log: window click: slot 15 button 5 mode 5
+# expect-log: window click: slot 1 button 0 mode 6
+# expect-log: window click: slot -999 button 1 mode 0, arm swing
+# expect-log: window click: slot -999 button 0 mode 0, arm swing
+# expect-log: window click: slot 55 button 0 mode 1
+# expect-log: window click: slot 26 button 2 mode 2
+# expect-log: window click: slot 56 button 0 mode 4, arm swing
+# expect-log: window click: slot 9 button 40 mode 2
+# expect-log: window clicks: @@N@@
+# expect-log: window answers: 0 corrected, 0 repeated
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /fill 201 67 -10 206 69 -10 air
+3
+chat /setblock 203 67 -10 chest[facing=west]{Items:[{Slot:0b,id:"minecraft:cobblestone",count:64},{Slot:1b,id:"minecraft:cobblestone",count:20},{Slot:4b,id:"minecraft:dirt",count:33}]}
+3
+chat /give Bot stone 40
+3
+chat /give Bot diamond_sword[damage=5,enchantments={sharpness:3,unbreaking:2},custom_name='Edge'] 1
+10
+chat /tp Bot 201.5 67 -9.5 -90 40
+40
+# The chest, standing.
+1 slot=0 rclick
+15
+1 click=0
+6
+1 click=panel
+6
+1 click=panel button=1
+6
+1 click=panel shift
+6
+1 click=panel button=3
+6
+1 click=panel button=2
+6
+1 down=9 over=10 over=11 up=11
+6
+1 click=12
+6
+1 click=1 click=1
+6
+1 click=26
+6
+1 click=4 button=1
+6
+1 down=13 over=14 over=15 up=15 button=1
+6
+1 click=beside button=1
+6
+1 click=beside
+chat /kill @e[type=item]
+6
+1 click=55 shift
+6
+1 over=26 key=3
+6
+1 over=56 key=drop
+chat /kill @e[type=item]
+6
+1 click=54
+10
+1 close
+20
+# The own inventory, standing.
+1 inventory
+6
+1 click=38
+6
+1 down=9 over=10 over=11 over=12 up=12
+6
+1 click=panel
+6
+1 click=beside button=1
+6
+1 click=beside
+chat /kill @e[type=item]
+6
+1 over=9 key=offhand
+6
+1 click=10 shift
+6
+1 click=11 click=11
+10
+1 inventory
+20
+# The chest, out of a run: the window opens and the first clicks go out while the player still slides.
+chat /tp Bot 198.5 67 -9.5 -90 25
+30
+10 forward sprint
+4 forward sprint rclick
+1 click=4
+1 click=panel
+1 click=beside
+chat /kill @e[type=item]
+6
+1 click=13 shift
+10
+1 close
+10 back
+10
+# The own inventory, out of a run and in the air.
+chat /tp Bot 201.5 67 -9.5 90 0
+30
+10 forward sprint
+1 forward sprint inventory
+1 click=36
+1 click=panel
+1 click=beside button=1
+chat /kill @e[type=item]
+10
+1 close
+10 forward sprint
+3 forward sprint jump
+1 forward sprint jump inventory
+1 click=9
+1 click=panel
+1 click=10
+12
+1 inventory
+20
+chat /setblock 203 67 -10 air
+3
+chat /clear Bot
+10
