@@ -392,6 +392,34 @@ where
     T::IntoIter: Clone,
 {
     let reach = block_distance.map_or(range, |block| block.min(range));
+    // Exactly at the range is out of it (`interaction_edge`: a box 3 blocks away).
+    first_on_ray(eye, look, reach, targets).filter(|hit| hit.distance_sq < range * range)
+}
+
+/// Whether an entity stands in front of the block `block_distance` away on the look ray, but too
+/// far from the eye for `range`. The real client then has nothing under its crosshair, neither the
+/// entity nor the block (`1.21.11-far-entity`).
+pub fn far_entity_covers<T>(
+    eye: [f64; 3],
+    look: [f64; 3],
+    range: f64,
+    block_distance: f64,
+    targets: T,
+) -> bool
+where
+    T: IntoIterator<Item = PickTarget>,
+    T::IntoIter: Clone,
+{
+    first_on_ray(eye, look, block_distance, targets)
+        .is_some_and(|hit| hit.distance_sq >= range * range)
+}
+
+/// The entity the look ray meets first within `reach` blocks, by the rules of [`pick_entity`].
+fn first_on_ray<T>(eye: [f64; 3], look: [f64; 3], reach: f64, targets: T) -> Option<EntityHit>
+where
+    T: IntoIterator<Item = PickTarget>,
+    T::IntoIter: Clone,
+{
     let end = [
         eye[0] + look[0] * reach,
         eye[1] + look[1] * reach,
@@ -419,8 +447,7 @@ where
         }
     }
     let (target, distance_sq) = best.or(around.map(|around| (around, 0.0)))?;
-    // Exactly at the range is out of it (`interaction_edge`: a box 3 blocks away).
-    (distance_sq < range * range).then_some(EntityHit {
+    Some(EntityHit {
         id: target.id,
         distance_sq,
         bounds: target.bounds,

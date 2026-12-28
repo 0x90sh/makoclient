@@ -16,9 +16,9 @@ use mako_physics_v774::{
     MountKind, MountStats, MovePacket, OFF_HAND, PLAYER_RIDING_OFFSET, PickTarget, Player, Pose,
     Posture, Pusher, Rear, SpinTarget, Spot, UseAction, UseContext, Viewer, WithEntityBoxes,
     WorldCollider, attack_knocks_back, attribute_value, boat_seat, clamp_to_boat, classify_block,
-    click, entity_hit_point, floats, held_item_key, mob_seat, movement_flags, passenger_attachment,
-    pick_entity, pick_in_reach, raycast_pick_block_in, raycast_still_water, rider_keys,
-    seat_offset, turn_with_boat, vehicle, view_vector, wire_state,
+    click, entity_hit_point, far_entity_covers, floats, held_item_key, mob_seat, movement_flags,
+    passenger_attachment, pick_entity, pick_in_reach, raycast_pick_block_in, raycast_still_water,
+    rider_keys, seat_offset, turn_with_boat, vehicle, view_vector, wire_state,
 };
 use mako_protocol::v774::PlaySender;
 use mako_protocol::v774::entities::clientbound::{
@@ -3187,8 +3187,30 @@ impl LocalPlayer {
         dig::destroy_progress(tool, &block, Some(&view.world.registries), &state)
     }
 
+    /// The block under the crosshair. There is none behind an entity that is too far away for the
+    /// hands: clicks then meet air, and a dig ends (`1.21.11-far-entity`).
     pub fn crosshair_hit(&self, world: &impl CollisionWorld) -> Option<BlockHit> {
+        let hit = self.block_in_reach(world)?;
+        (!self.far_entity_covers(world, &hit)).then_some(hit)
+    }
+
+    /// The nearest block on the look ray that the hands reach, also behind an entity.
+    fn block_in_reach(&self, world: &impl CollisionWorld) -> Option<BlockHit> {
         self.look_ray(world, self.player.attributes.block_interaction_range)
+    }
+
+    fn far_entity_covers(&self, world: &impl CollisionWorld, block: &BlockHit) -> bool {
+        let range = self.player.attributes.entity_interaction_range;
+        let distance = self.block_distance(block);
+        if distance <= range {
+            return false;
+        }
+        let Some(view) = world.dig_world() else {
+            return false;
+        };
+        let (eye, direction) = self.view_ray();
+        let targets = self.targets_near(view.world, eye, distance);
+        far_entity_covers(eye, direction, range, distance, self.aimed_at(targets))
     }
 
     /// The block the player looks at within `reach`.
@@ -3647,7 +3669,21 @@ impl LocalPlayer {
         T::IntoIter: Clone,
     {
         let (eye, direction) = self.view_ray();
-        let block_distance = block.map(|hit| self.block_distance(hit));
+        pick_entity(
+            eye,
+            direction,
+            self.player.attributes.entity_interaction_range,
+            block.map(|hit| self.block_distance(hit)),
+            self.aimed_at(targets),
+        )
+    }
+
+    /// Those of `targets` that the crosshair can be on.
+    fn aimed_at<T>(&self, targets: T) -> impl Iterator<Item = PickTarget> + Clone + use<T>
+    where
+        T: IntoIterator<Item = PickTarget>,
+        T::IntoIter: Clone,
+    {
         let own = self.entity_id;
         let through = self.view.as_ref().and_then(Watched::entity);
         // Seen from outside the own body is a target like any other (`self_in_view_survival` in
@@ -3659,16 +3695,10 @@ impl LocalPlayer {
             bounds: self.player.aabb(),
             order: (0, 0, 0),
         });
-        pick_entity(
-            eye,
-            direction,
-            self.player.attributes.entity_interaction_range,
-            block_distance,
-            targets
-                .into_iter()
-                .filter(|target| target.id != own && Some(target.id) != through)
-                .chain(body),
-        )
+        targets
+            .into_iter()
+            .filter(move |target| target.id != own && Some(target.id) != through)
+            .chain(body)
     }
 
     /// The entities a click can meet from where it aims now, with metadata/attribute-adjusted
