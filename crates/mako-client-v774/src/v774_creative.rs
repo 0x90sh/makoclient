@@ -17,7 +17,7 @@ use mako_world_v774::menu_click::{
     MenuCopy, OFFHAND_BUTTON, OUTSIDE,
 };
 use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, NO_SLOT};
-use mako_world_v774::{InventoryState, ItemRegistry, RegistryLookups, max_stack_size};
+use mako_world_v774::{InventoryState, ItemRegistry, RegistryLookups, stack_limit};
 use winit::keyboard::KeyCode;
 
 use crate::v774_containers::{Background, ContainerTextures, Sprite};
@@ -226,8 +226,8 @@ fn title_case(path: &str) -> String {
         .join(" ")
 }
 
-const MODEL_FEET: (f32, f32) = (89.0, 47.0);
-const MODEL_LOOK: (f32, f32) = (89.0, 17.0);
+const MODEL_FEET: (f32, f32) = (89.0, 46.8);
+const MODEL_LOOK: (f32, f32) = (89.0, 27.0);
 const MODEL_SCALE: f32 = 20.0;
 
 /// The player model's feet, the point it looks from and its pixels per block.
@@ -986,7 +986,7 @@ impl Creative {
             && !slot.is_empty()
         {
             let mut stack = slot.clone();
-            stack.count = max_stack_size(items, stack.item_id);
+            stack.count = stack_limit(items, &stack);
             inventory.cursor = stack;
         }
         self.run_all(
@@ -1010,7 +1010,7 @@ impl Creative {
         items: &ItemRegistry,
     ) {
         let offered = self.grid_stack(index);
-        let max = max_stack_size(items, offered.item_id);
+        let max = stack_limit(items, &offered);
         let cursor = &mut inventory.cursor;
         if cursor.is_empty() {
             if !offered.is_empty() {
@@ -1080,6 +1080,8 @@ impl Creative {
                 }
             }
         }
+        // In creative mode the Curse of Binding keeps nothing on.
+        view.binding_curse = None;
         let mut menu = MenuCopy::of(&view, Layout::Player, items);
         let before = menu.slots.clone();
         match (&op.drag, op.mode) {
@@ -1246,7 +1248,7 @@ impl Creative {
                 if stack.is_empty() {
                     return Writes::new();
                 }
-                stack.count = max_stack_size(items, stack.item_id);
+                stack.count = stack_limit(items, &stack);
                 let to = match key {
                     SlotKey::Hotbar(column) => MENU_HOTBAR_FIRST + usize::from(column),
                     _ => OFFHAND_MENU,
@@ -1277,7 +1279,7 @@ impl Creative {
         if stack.is_empty() {
             return false;
         }
-        stack.count = max_stack_size(items, stack.item_id);
+        stack.count = stack_limit(items, &stack);
         inventory.cursor = stack;
         true
     }
@@ -1296,7 +1298,7 @@ impl Creative {
                     return Writes::new();
                 }
                 stack.count = if control {
-                    max_stack_size(items, stack.item_id)
+                    stack_limit(items, &stack)
                 } else {
                     1
                 };
@@ -1389,11 +1391,23 @@ impl Creative {
         }
     }
 
-    /// The player menu slot of the survival tab under `point`.
-    pub fn survival_menu_at(&self, point: (f32, f32), size: (f32, f32)) -> Option<usize> {
+    /// The player menu slot under `point` that a bundle can be picked in: any of the survival
+    /// tab's, and the hotbar of an item tab.
+    pub fn bundle_menu_at(&self, point: (f32, f32), size: (f32, f32)) -> Option<usize> {
         match self.hit(point, size) {
             Hit::Menu(menu) if self.survival => Some(menu),
+            Hit::Hotbar(column) => Some(MENU_HOTBAR_FIRST + column),
             _ => None,
+        }
+    }
+
+    /// The slot number a bundle selection names: 0 in the survival tab, and in an item tab the
+    /// hotbar's place after the 45 cells of the list (`1.21.11-shots-bundle-picks`).
+    pub fn bundle_slot_id(&self, menu: usize) -> i32 {
+        if self.survival {
+            0
+        } else {
+            (menu + COLUMNS * ROWS - MENU_HOTBAR_FIRST) as i32
         }
     }
 
@@ -1998,7 +2012,10 @@ mod tests {
             &mut inv,
             &items,
         );
-        assert_eq!(inv.cursor, stack(1, max_stack_size(&items, 1)));
+        assert_eq!(
+            inv.cursor,
+            stack(1, mako_world_v774::max_stack_size(&items, 1))
+        );
     }
 
     #[test]
@@ -2119,6 +2136,13 @@ mod tests {
         assert_eq!(creative.hit((x - 1.0, hotbar - 1.0), SIZE), Hit::Hotbar(0));
         assert!(slot_hovered((x + 16.9, y - 1.0), x, y));
         assert!(!slot_hovered((x + 17.0, y), x, y));
+    }
+
+    #[test]
+    fn a_bundle_in_the_hotbar_of_an_item_tab_is_slot_45_on() {
+        let (creative, _) = creative(1);
+        assert_eq!(creative.bundle_menu_at((130.0, 169.0), SIZE), Some(36));
+        assert_eq!(creative.bundle_slot_id(36), 45);
     }
 
     #[test]

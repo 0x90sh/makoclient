@@ -1,0 +1,108 @@
+{
+ "name": "loaded_off_shield",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    12
+   ],
+   "to": [
+    10,
+    12,
+    12
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 3,
+   "commands": [
+    "item replace entity @p weapon.mainhand with minecraft:shield"
+   ]
+  },
+  {
+   "tick": 42,
+   "commands": [
+    "item replace entity @p weapon.offhand with minecraft:crossbow[charged_projectiles=[{id:\"minecraft:arrow\"}]]"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 8,
+   "keys": "W"
+  },
+  {
+   "ticks": 8,
+   "keys": "S"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "f5": 1
+  },
+  {
+   "ticks": 12,
+   "keys": "U",
+   "screenshot": "shield"
+  },
+  {
+   "ticks": 18,
+   "keys": "U",
+   "screenshot": "both"
+  },
+  {
+   "ticks": 8,
+   "keys": "U",
+   "yaw": 30.0,
+   "pitch": -20.0,
+   "screenshot": "turned"
+  },
+  {
+   "ticks": 8,
+   "keys": "U",
+   "f5": 1,
+   "screenshot": "front"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "f5": 1
+  }
+ ],
+ "cleanup": [
+  "clear @p"
+ ]
+}

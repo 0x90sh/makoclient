@@ -1,5 +1,5 @@
 use std::collections::{HashMap, VecDeque};
-use std::io::{self, BufReader, Write};
+use std::io::{self, BufReader, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -256,9 +256,15 @@ pub struct PlaySender {
     codec: FrameCodec,
     chat: SharedChat,
     tap: Option<RecordSink>,
+    encrypted: bool,
 }
 
 impl PlaySender {
+    /// Whether the server had the connection encrypted at login.
+    pub fn is_encrypted(&self) -> bool {
+        self.encrypted
+    }
+
     /// Sends a packet of the play state; in configuration state it is dropped, as the real client
     /// has no world then to send it for.
     pub fn send<P: Packet>(&self, packet: &P) -> Result<()> {
@@ -595,6 +601,7 @@ impl ConfiguredSession {
             session: self,
             positioned: false,
             caller_replies: false,
+            received: Default::default(),
             loaded: false,
             chunk_rate: ChunkRate::new(Instant::now()),
             bundle_open: false,
@@ -800,6 +807,21 @@ pub struct PlaySession {
     caller_replies: bool,
     chat: SharedChat,
     recorder: Option<Recorder>,
+    received: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+
+/// Counts what is read from the connection, as it came over the wire.
+struct Counted<'a, R> {
+    reader: &'a mut R,
+    bytes: u64,
+}
+
+impl<R: Read> Read for Counted<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.reader.read(buf)?;
+        self.bytes += read as u64;
+        Ok(read)
+    }
 }
 
 fn now_ms() -> Result<i64> {
@@ -833,6 +855,7 @@ impl PlaySession {
             codec: self.session.io.codec,
             chat: self.chat.clone(),
             tap: self.recorder.as_ref().map(Recorder::sink),
+            encrypted: self.session.io.reader.is_encrypted(),
         }
     }
 
@@ -898,6 +921,11 @@ impl PlaySession {
         write_command_signed(&mut io.writer, &io.codec, &mut chat, command, signed_args)
     }
 
+    /// The bytes the play state has received so far.
+    pub fn received(&self) -> std::sync::Arc<std::sync::atomic::AtomicU64> {
+        self.received.clone()
+    }
+
     /// The next thing the server says. The packets of a bundle come once all of them are there:
     /// the real client answers a ping in an open bundle only when it is closed (`bundles` in
     /// `scenarios/1.21.11-network`).
@@ -940,8 +968,13 @@ impl PlaySession {
             return Ok(PlayEvent::Reconfigured);
         }
         let io = &mut self.session.io;
-        io.codec
-            .read_frame_into(&mut io.reader, &mut self.scratch)?;
+        let mut counted = Counted {
+            reader: &mut io.reader,
+            bytes: 0,
+        };
+        io.codec.read_frame_into(&mut counted, &mut self.scratch)?;
+        self.received
+            .fetch_add(counted.bytes, std::sync::atomic::Ordering::Relaxed);
         let payload = self.scratch.payload();
         let tap = self.recorder.as_ref().map(Recorder::sink);
         let tap = tap.as_ref();
@@ -1368,6 +1401,14 @@ fn login(
     Err(Error::LoginTooLong)
 }
 
+/// The name of the server's software in a message on [`BRAND_CHANNEL`].
+pub fn server_brand(message: &play_cb::PluginMessage) -> Option<String> {
+    let brand = message.channel == BRAND_CHANNEL;
+    brand
+        .then(|| read_string(&mut message.data.as_slice(), MAX_BRAND_CHARS).ok())
+        .flatten()
+}
+
 fn brand_message(brand: &str) -> Result<serverbound::PluginMessage> {
     let mut data = Vec::new();
     write_string(&mut data, brand, MAX_BRAND_CHARS)?;
@@ -1376,6 +1417,8 @@ fn brand_message(brand: &str) -> Result<serverbound::PluginMessage> {
         data,
     })
 }
+
+const PROTOCOL_ERROR: &str = "Network Protocol Error";
 
 fn configure(session: &mut ConfiguredSession, options: &ConnectOptions) -> Result<()> {
     let io = &mut session.io;
@@ -1396,6 +1439,8 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
     let mut scratch = FrameScratch::new();
     let handler = options.requests.0.as_deref();
     let mut registries: Vec<Registry> = Vec::new();
+    // Tags of an earlier configuration stay.
+    let mut tagged = !session.tags.is_empty();
     for _ in 0..MAX_CONFIGURATION_PACKETS {
         if started.elapsed() > CONFIGURATION_DEADLINE {
             return Err(Error::ConfigurationTooLong);
@@ -1411,12 +1456,24 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
                         None => session.registries.push(registry),
                     }
                 }
+                // The real client leaves here when it cannot load what the server sent
+                // (`registry_entry_without_data`, `no_tags`, `no_registries`, `packs_*`).
+                let confirmed = !options
+                    .known_data
+                    .answer(&session.server_known_packs)
+                    .is_empty();
+                if options.known_data.0.is_some()
+                    && (!tagged
+                        || session.registries.is_empty()
+                        || !options.known_data.fill(&mut session.registries, confirmed))
+                {
+                    return Err(Error::LoginDisconnected(PROTOCOL_ERROR.into()));
+                }
                 io.writer.switch(
                     &io.codec,
                     &serverbound::AcknowledgeFinishConfiguration,
                     false,
                 )?;
-                options.known_data.fill(&mut session.registries);
                 return Ok(());
             }
             ConfigPacket::Disconnect(d) => {
@@ -1480,7 +1537,10 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
                 }
                 registries.push(r.registry);
             }
-            ConfigPacket::UpdateTags(t) => session.tags = t.registries,
+            ConfigPacket::UpdateTags(t) => {
+                session.tags = t.registries;
+                tagged = true;
+            }
             ConfigPacket::FeatureFlags(f) => session.feature_flags = f.features,
             ConfigPacket::AddResourcePack(p) => match handler {
                 Some(handler) => handler.request(ConfigRequest::PushPack(p)),

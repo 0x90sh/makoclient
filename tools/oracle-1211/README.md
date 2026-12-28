@@ -84,12 +84,15 @@ Same skeleton as oracle-189, with modern block states:
 - Flags: `creative`, `adventure`, `spectator`, `fall` (record fall distance
   and health, reset it on setup), `wire` (add `wire` hex to packet entries),
   `loose` (skip setup block verification), `projectiles` (each tick, every arrow and trident in the
-  client world as `projectiles[]`: id, type, position, motion and synced data like the vehicle state), `elytra`, `riptide`, `swim`
+  client world as `projectiles[]`: id, type, position, motion and synced data like the vehicle state), `items` (with
+  `projectiles`: dropped items and experience orbs too), `elytra`, `riptide`, `swim`
   (movement-mode markers understood by the replay side), `held_state`,
   `probe` ([x, y, z] positions whose block states are recorded per tick),
   `hand` (per tick `hand`: both first-person hand heights and their previous
   values, the drawn items, the held items with a component fingerprint
   without durability, and the lagging view angles).
+- `attribute_values` (a list of attribute names): each tick the value the client itself works out for
+  them, and the effects it has with their amplifiers (`1.21.11-attribute-values`).
 - `frame_times` (per tick `frame`, the number of the drawn frame it ran in, `millis` since the
   run began, and `partial_tick`); with the event field `stall_ms`, which holds the client thread
   that long, it records how the client catches up after a slow frame
@@ -124,6 +127,9 @@ Same skeleton as oracle-189, with modern block states:
   (slots, health, attributes, entity data, block updates and so on) as `recv_*` with their `wire`
   bytes, in the order the client handled them. `latency_ms` holds every packet of the integrated
   server back that long, so the client acts before an answer arrives.
+- `send`: stacks the server sends without having them, so with any count: `kind` (`content`, `slot`,
+  `inventory`, `cursor`), `container` (the open menu instead of the player's own) and `items`.
+- `mob_use`: every mob with `tag` uses the item in `hand` (`main`, `off`), or stops (`stop`).
 - `steps[].attack_clicks` and `use_clicks` add clicks to the first tick of a step, for two clicks
   in one tick. `still_held` says that `L` or `U` was already down in the step before, so the first
   tick has no new click. `click_early` gives the clicks of the first tick before the packets
@@ -131,6 +137,14 @@ Same skeleton as oracle-189, with modern block states:
 - `inventory` slots are 0..26, the three main inventory rows (the recorder
   writes them into `Inventory` slots 9..35, matching the player menu order);
   `hotbar` slots are 0..8, `armor` slots are 0..3 (feet, legs, chest, head).
+- `look` feeds the mouse frame by frame, through the window's own callbacks, and records where the
+  player looks after every frame. It needs `free_look`, or the recorder sets the look on every tick.
+  Fields: `sensitivity` (0 to 1), `invert_x`, `invert_y`, `smooth`, `from` (the first tick) and
+  `frames`. A frame has `events` (reports of `[dx, dy]`), then a `key` or a mouse `button`, then
+  `after` (more reports); `stall_ms` makes it slow, `after_tick` waits for the frame after a tick.
+  In the trace, `look` of a tick lists the frames before it: `yaw` and `pitch` as bits, `fed` (the
+  number of the frame fed after it), `grabbed`, `screen`, and how many `packets` of the tick came
+  first.
 
 ## Trace format
 
@@ -175,6 +189,9 @@ renderer made (model, model part, custom geometry, item, flame) with the render 
 tint and pose matrix. It records no vertices or texture coordinates: sizes are measured from frames and
 texture files. Scenarios: `crates/mako-difftest/scenarios/1.21.11-shots-thrown` and the
 `1.21.11-shots-thrown-*` folders next to it.
+
+`"record_draw_frames": true` records `draw_frames`: for every frame and not only the last one of a tick,
+where each of those entities was from the camera and how far into the tick (`partial_tick`).
 
 `"fov": 50` sets the field of view of a screenshot run (70 without it). A fake player's
 `"use": "main"|"off"` in an `update` makes it use the item in that hand once, for example to cast a

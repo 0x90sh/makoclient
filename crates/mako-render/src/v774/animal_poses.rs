@@ -2,17 +2,20 @@
 //! sleep: read off the parts of the real client's models as it drew them, frame by frame
 //! (`record_model` of `1.21.11-model-mobs`, oracle run 52117287179).
 
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, FRAC_PI_8, PI};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_4, FRAC_PI_6, FRAC_PI_8, PI};
 
 use glam::{Mat4, Vec3};
 
 use super::mob_models::MobPose;
-use super::passive_models::{Look, PPart};
+use super::passive_models::{Look, PPart, PandaLook};
 use crate::player_model::Joint;
 
 pub type Act = fn(&mut Rig<'_>, &MobPose, &Look);
 
 const LIMB_FREQUENCY: f32 = 0.6662;
+const FRAC_PI_12: f32 = PI / 12.0;
+/// The head of a grazing horse hangs at 125 degrees.
+const GRAZING_HEAD: f32 = 125.0 * PI / 180.0;
 
 /// The parts of one model, by name.
 pub struct Rig<'a> {
@@ -33,7 +36,7 @@ impl<'a> Rig<'a> {
         }
     }
 
-    fn with(&mut self, name: &str, act: impl FnOnce(&mut Joint)) {
+    pub(super) fn with(&mut self, name: &str, act: impl FnOnce(&mut Joint)) {
         if let Some(i) = self.parts.iter().position(|part| part.name == name)
             && let Some(joint) = self.joints.get_mut(i)
         {
@@ -255,6 +258,40 @@ pub fn fox(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
 }
 
 /// The haunches and forelegs of a hopping rabbit.
+/// How an allay hovers, flies and carries: its bob, the beat of its wings and the arms it holds an
+/// item out with (`1.21.11-model-mobs`, oracle run 52117287179, and `1.21.11-mob-items`, 52146212719).
+pub fn allay(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
+    let flies = (pose.limb_amount / 0.3).min(1.0);
+    let hovers = 1.0 - flies;
+    let sway = pose.age * PI / 20.0;
+    for name in ["head", "body"] {
+        rig.with(name, |j| j.pivot.y += 0.25 * sway.cos() * hovers);
+    }
+    rig.with("body", |j| j.angles.x = FRAC_PI_4 * flies);
+    let arm = 25f32.to_radians() - 13.5f32.to_radians() * sway.sin() * hovers * (1.0 - look.holds);
+    rig.pair("arm", |j, side| {
+        j.angles = Vec3::new(
+            -PI / 3.0 * look.holds,
+            -side * 16f32.to_radians() * look.holds,
+            -side * arm,
+        );
+    });
+    let beat = (pose.age * PI / 9.0 + pose.limb_swing).cos();
+    let wing = -FRAC_PI_4 + pose.limb_amount + 27f32.to_radians() * beat;
+    rig.pair("wing", |j, side| {
+        j.angles = Vec3::new(25f32.to_radians() * hovers, -side * wing, 0.0);
+    });
+}
+
+/// A copper golem holds what it carries out in both arms.
+pub fn copper_golem(rig: &mut Rig<'_>, _: &MobPose, look: &Look) {
+    if look.holds > 0.0 {
+        rig.pair("arm", |j, side| {
+            j.angles = Vec3::new(-50.0, 6.5 * side, 3.7 * side) * PI / 180.0;
+        });
+    }
+}
+
 pub fn rabbit(rig: &mut Rig<'_>, _: &MobPose, look: &Look) {
     let hop = (look.hop * PI).sin();
     rig.pair("haunch", |j, _| j.angles.x += hop * 0.8727);
@@ -426,6 +463,140 @@ pub fn pufferfish(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
     }
     for name in ["small_right_fin", "mid_right_blue_fin", "right_blue_fin"] {
         rig.with(name, |j| j.angles.z = -wave);
+    }
+}
+
+/// A squid turns about a point half a block above its feet. The recorded matrices of a grown one and a baby
+/// (`1.21.11-shots-kinds2/squid_still`, oracle run 52197354986).
+pub fn squid(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
+    let size = if pose.baby { 0.5 } else { 1.0 };
+    rig.lean = Mat4::from_translation(Vec3::Y * 0.5 * size)
+        * Mat4::from_rotation_x(look.tilt.to_radians())
+        * Mat4::from_rotation_y(look.roll.to_radians())
+        * Mat4::from_translation(Vec3::Y * -1.2 * size);
+    for arm in [
+        "tentacle0",
+        "tentacle1",
+        "tentacle2",
+        "tentacle3",
+        "tentacle4",
+        "tentacle5",
+        "tentacle6",
+        "tentacle7",
+    ] {
+        rig.with(arm, |j| j.angles.x = look.arms);
+    }
+}
+
+/// How a panda sits, eats, sulks, sneezes, lies on its back and rolls over: the recorded parts and matrices
+/// of 14 pandas, five of them babies (`1.21.11-model-mobs/e4_frog_panda`, oracle run 52117287179, and
+/// `1.21.11-shots-kinds4/panda_moods`, 52212233401), all within 0.0002.
+pub fn panda(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
+    let panda = look.panda;
+    rig.lean = panda_lean(panda, pose.baby);
+    if panda.sulks {
+        let shake = 0.35 * (pose.age * 0.6).sin();
+        let beat = 0.75 * (pose.age * 0.3).sin();
+        rig.with("head", |j| (j.angles.y, j.angles.z) = (shake, shake));
+        rig.pair("front_leg", |j, side| j.angles.x = side * beat);
+    }
+    if (1..20).contains(&panda.sneeze) {
+        let back = f32::from(panda.sneeze.min(14)) / 14.0;
+        rig.with("head", |j| j.angles.x = -FRAC_PI_4 * back);
+    }
+    let bowed = |rig: &mut Rig<'_>, angle: f32, share: f32| {
+        rig.with("head", |j| j.angles.x += (angle - j.angles.x) * share);
+    };
+    if panda.sits > 0.0 {
+        rig.with("body", |j| j.angles.x += 0.17 * panda.sits);
+        bowed(rig, FRAC_PI_2, panda.sits);
+        rig.pair("front_leg", |j, side| j.angles.z = side * 0.2708);
+        rig.pair("hind_leg", |j, side| j.angles.z = side * -0.5708);
+        if panda.eats {
+            let bite = 0.2 * (pose.age * 0.6).sin();
+            rig.with("head", |j| j.angles.x = FRAC_PI_2 + bite);
+            rig.pair("front_leg", |j, _| j.angles.x = -0.4 - bite);
+        }
+    }
+    if panda.lies > 0.0 {
+        let (front, hind) = ((pose.age * 0.25).sin() * 0.3, (pose.age * 0.15).sin() * 0.6);
+        bowed(rig, FRAC_PI_2, panda.lies);
+        rig.pair("front_leg", |j, side| j.angles.x = -side * front);
+        rig.pair("hind_leg", |j, side| j.angles.x = side * hind);
+    }
+    if panda.curls > 0.0 && !pose.baby {
+        let kick = 0.5 * (pose.age * 0.5).sin();
+        bowed(rig, 2.0562, panda.curls);
+        rig.pair("front_leg", |j, side| j.angles.x = -side * kick);
+        rig.pair("hind_leg", |j, side| j.angles.x = side * kick);
+    }
+}
+
+/// How the whole panda is turned and lifted, in blocks, seen from its feet.
+fn panda_lean(panda: PandaLook, baby: bool) -> Mat4 {
+    let up = |y: f32| Mat4::from_translation(Vec3::Y * y);
+    let turned = |degrees: f32| Mat4::from_rotation_x(degrees.to_radians());
+    let mut lean = Mat4::IDENTITY;
+    if panda.roll > 0.0 {
+        lean *= up(roll_height(panda.roll, baby)) * turned(-roll_angle(panda.roll));
+    }
+    if panda.sits > 0.0 {
+        lean *= up(0.8 * panda.sits) * turned(90.0 * panda.sits) * up(-panda.sits);
+    }
+    if panda.lies > 0.0 {
+        let high = if baby { 0.5 } else { 1.3 };
+        lean *= up(high * panda.lies) * turned(180.0 * panda.lies);
+    }
+    lean
+}
+
+/// Where a panda that sits holds what it eats, seen from its feet and before its paws; a baby has it at the
+/// same place. From the recorded matrices of `1.21.11-shots-kinds4/panda_moods`.
+pub fn panda_paws(panda: PandaLook, age: f32, baby: bool) -> Mat4 {
+    let bite = 0.2 * (age * 0.6).sin();
+    let place = Vec3::new(0.15, 0.2258 + 0.45 * bite, -1.05 - bite);
+    panda_lean(panda, baby) * Mat4::from_translation(place)
+}
+
+/// Four quarters of a turn in seven ticks each, with a tick of rest after each.
+fn quarter(ticks: f32) -> (usize, f32) {
+    let quarter = (ticks / 8.0).floor().min(4.0);
+    let share = (ticks - 8.0 * quarter) / 7.0;
+    if quarter < 4.0 {
+        (quarter as usize, share.min(1.0))
+    } else {
+        (4, 0.0)
+    }
+}
+
+fn roll_angle(ticks: f32) -> f32 {
+    let (quarter, share) = quarter(ticks);
+    90.0 * (quarter as f32 + share)
+}
+
+/// How high the feet are then, in blocks.
+fn roll_height(ticks: f32, baby: bool) -> f32 {
+    const GROWN: [f32; 6] = [0.0, 1.0, 1.6, 0.8, 0.0, 0.0];
+    const BABY: [f32; 6] = [0.0, 0.5, 0.6, 0.3, 0.0, 0.0];
+    let heights = if baby { BABY } else { GROWN };
+    let (quarter, share) = quarter(ticks);
+    heights[quarter] + (heights[quarter + 1] - heights[quarter]) * share
+}
+
+/// A dolphin points where it looks and waves its body, tail and fluke up and down while it swims. Exact
+/// in 149 frames of a dolphin that a lead pulls (`1.21.11-shots-leads/m7_ghast0`, three oracle runs).
+pub fn dolphin(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
+    let wave = (pose.age * 0.3).cos();
+    rig.with("body", |j| {
+        j.angles.x = pose.head_pitch.to_radians();
+        j.angles.y = pose.head_yaw.to_radians();
+        if look.swims {
+            j.angles.x -= 0.05 + 0.05 * wave;
+        }
+    });
+    if look.swims {
+        rig.with("tail", |j| j.angles.x = -0.1 * wave);
+        rig.with("tail_fin", |j| j.angles.x = -0.2 * wave);
     }
 }
 
@@ -621,23 +792,46 @@ pub fn parrot(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
     });
 }
 
-pub fn horse(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
+/// Rearing and grazing were recorded on a horse that stands and looks ahead (`1.21.11-model-horses`,
+/// oracle run 52146212719); how they mix with a step or a look is assumed.
+pub fn horse(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
     let amount = pose.limb_amount;
+    let size = rig.size();
+    let (rears, grazes) = (look.rears, look.grazes);
+    let free = 1.0 - rears.max(grazes);
     rig.with("head_parts", |j| {
         let nod = if amount > 0.2 {
             (pose.limb_swing * 0.8).cos() * 0.15 * amount
         } else {
             0.0
         };
-        j.angles.x += pose.head_pitch.to_radians() + nod;
-        j.angles.y = pose.head_yaw.clamp(-20.0, 20.0).to_radians();
+        let chews = GRAZING_HEAD + pose.age.sin() * 0.05;
+        j.pivot.y += (7.0 * grazes - 8.0 * rears) * size;
+        j.pivot.z += (-4.0 * size - j.pivot.z) * rears;
+        j.angles.x += (pose.head_pitch.to_radians() + nod) * free;
+        j.angles.x += (chews - FRAC_PI_6) * grazes - FRAC_PI_12 * rears;
+        j.angles.y = pose.head_yaw.clamp(-20.0, 20.0).to_radians() * free;
     });
-    let size = rig.size();
     rig.with("tail", |j| {
         j.pivot.y += amount * size;
         j.pivot.z += amount * 2.0 * size;
         j.angles.x += amount * 0.75;
+        if look.wags {
+            j.angles.y = (pose.age * 0.7).cos();
+        }
     });
+    if rears > 0.0 {
+        rig.with("body", |j| j.angles.x -= FRAC_PI_4 * rears);
+        rig.pair("hind_leg", |j, _| {
+            j.angles.x = j.angles.x * (1.0 - rears) + FRAC_PI_12 * rears;
+        });
+        let kick = (pose.age * 0.6).cos();
+        rig.pair("front_leg", |j, side| {
+            j.pivot.y -= 12.0 * rears * size;
+            j.pivot.z += 4.0 * rears * size;
+            j.angles.x = j.angles.x * (1.0 - rears) - (FRAC_PI_3 + side * kick) * rears;
+        });
+    }
 }
 
 pub fn snow_golem(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
@@ -670,8 +864,9 @@ pub fn turtle(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
     rig.pair("front_leg", |j, side| j.angles.z = side * slow);
 }
 
-pub fn camel(rig: &mut Rig<'_>, _: &MobPose, look: &Look) {
+pub fn camel(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
     if !look.sitting {
+        super::walks::camel(rig, pose, look);
         return;
     }
     rig.with("body", |j| j.pivot.y += 19.9);
@@ -689,6 +884,7 @@ pub fn camel(rig: &mut Rig<'_>, _: &MobPose, look: &Look) {
         j.angles.x = -FRAC_PI_2;
         j.angles.y = -side * 0.2618;
     });
+    super::walks::camel(rig, pose, look);
 }
 
 /// A strider turns its whole body to look and waddles: it sinks and rolls with every step and lifts its feet, and its bristles

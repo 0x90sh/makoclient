@@ -1,0 +1,37 @@
+# Break a row of blocks with their own hardness, each with a diamond pickaxe: ender chest, anvil and beacon, then hopper, iron bars and bell, then the ones in the lower row.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /fill 203 67 -94 205 69 -92 air
+3
+chat /setblock 203 68 -93 ender_chest[facing=west]
+3
+chat /setblock 204 67 -93 stone
+3
+chat /setblock 204 68 -93 anvil[facing=west]
+3
+chat /setblock 205 68 -93 beacon
+3
+chat /setblock 203 67 -93 red_shulker_box
+3
+chat /give Bot diamond_pickaxe 1
+10
+chat /tp Bot 201.5 67 -92.5 -90 0
+40
+1 slot=0
+215 lhold
+10
+chat /setblock 203 68 -93 hopper
+3
+chat /setblock 204 68 -93 end_stone
+3
+chat /setblock 205 68 -93 bell[facing=west]
+3
+20
+70 lhold
+10
+1 pitch=25
+14 lhold
+chat /fill 203 67 -94 205 69 -92 air
+10

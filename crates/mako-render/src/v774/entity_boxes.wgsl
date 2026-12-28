@@ -33,7 +33,7 @@ const POINTS_01: u32 = 0x76452310u;
 const POINTS_23: u32 = 0x37516204u;
 const POINTS_45: u32 = 0x67320154u;
 // The size of the sheet in the parts of a texel the corners are given in.
-const SHEET_PARTS: vec2<f32> = vec2<f32>(2048.0 * 16.0, 3072.0 * 16.0);
+const SHEET_PARTS: vec2<f32> = vec2<f32>(2048.0 * 16.0, 3968.0 * 16.0);
 
 fn box_point(b: BoxIn, index: u32) -> vec3<f32> {
     let word = select(select(POINTS_01, POINTS_23, index >= 8u), POINTS_45, index >= 16u);

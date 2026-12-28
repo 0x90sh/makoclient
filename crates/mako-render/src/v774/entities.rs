@@ -1,4 +1,4 @@
-//! v774 entity pass: mob and player models drawn from a 2048x3072 sheet of
+//! v774 entity pass: mob and player models drawn from a 2048x3968 sheet of
 //! 128x128 texture cells. Vertex colors carry directional shading, brightness
 //! and the hurt tint, so the shader stays a plain textured-quad pass.
 
@@ -20,6 +20,8 @@ use crate::quad_indices::{ENTITY_QUAD_WINDING, QuadIndices};
 use crate::queue_gate::GatedQueue;
 
 use super::end_crystal::BeamVertex;
+use rustc_hash::FxHashMap;
+
 use super::entity_boxes::{
     BOX_LAYOUT, BoxRecord, BoxedQuads, Cell, FACES, Run, Shading, shader_source,
 };
@@ -31,9 +33,10 @@ use crate::daylight::Lighting;
 
 /// Sheet width in texels.
 pub const SHEET_SIZE: u32 = 2048;
-/// Sheet height in texels: 24 rows of cells, grown from 16 when the zombie villager layers,
-/// the extra default skins and the passive mob region no longer fitted.
-pub const SHEET_HEIGHT: u32 = 3072;
+/// Sheet height in texels: 31 rows of cells. There can't be one more: a box has its places on the sheet
+/// in sixteenths of a texel in 16 bits (`entity_boxes`).
+pub const SHEET_HEIGHT: u32 = 3968;
+const _: () = assert!(SHEET_HEIGHT * 16 <= u16::MAX as u32);
 pub const CELL_SIZE: u32 = 128;
 pub const SHEET_SLOTS: u16 = (SHEET_SIZE / CELL_SIZE) as u16 * (SHEET_HEIGHT / CELL_SIZE) as u16;
 
@@ -69,7 +72,8 @@ impl EntityVertex {
     }
 }
 
-fn cell_origin(slot: u16) -> [u32; 2] {
+/// The first texel of a cell of the sheet.
+pub fn cell_origin(slot: u16) -> [u32; 2] {
     let columns = SHEET_SIZE / CELL_SIZE;
     let slot = u32::from(slot) % u32::from(SHEET_SLOTS);
     [slot % columns * CELL_SIZE, slot / columns * CELL_SIZE]
@@ -131,6 +135,25 @@ pub(super) fn vertex_color(shade: f32, brightness: f32, tint: [f32; 3], alpha: f
 /// zombie's legs stand before a plain floor, next to a visible one (`1.21.11-shots-invisible`,
 /// `16_team_names`).
 const SEE_THROUGH: f32 = 0.15;
+/// The two lamps on a player in a screen, in GUI space (y down, z toward the viewer), and the
+/// brightness of a face in full light. Fitted to 36 faces in five poses of the real client's
+/// inventory (Oracle run 52123372154): every face within 0.014, most within 0.005.
+const GUI_LAMPS: [Vec3; 2] = [
+    Vec3::new(-0.172, -0.985, 0.023),
+    Vec3::new(0.141, -0.701, 0.699),
+];
+const GUI_FULL_LIGHT: f32 = 0.988;
+
+/// A face seen from behind (a wing, the inside of a sleeve) is lit as if it looked at the viewer.
+pub(super) fn gui_shade(normal: Vec3) -> f32 {
+    let normal = normal.normalize_or_zero();
+    let normal = if normal.z < 0.0 { -normal } else { normal };
+    let lamps: f32 = GUI_LAMPS
+        .iter()
+        .map(|lamp| normal.dot(*lamp).max(0.0))
+        .sum();
+    (0.4 + 0.6 * lamps).min(1.0) * GUI_FULL_LIGHT
+}
 
 /// The last byte of [`EntityVertex::hurt`] on a TNT that flashes white.
 const WHITE_MARK: u8 = 128;
@@ -229,6 +252,23 @@ fn texture_of(quad: &MobQuad, textures: &[HeldTexture]) -> Option<usize> {
     })
 }
 
+/// Where a finer copy of the texture of a cell lies on the sheet: its first texel, and how many of its
+/// texels are as wide and as high as one of the cell's.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FineCopy {
+    pub at: [u32; 2],
+    pub scale: [f32; 2],
+}
+
+#[derive(Debug, Default)]
+struct FineCells {
+    /// The cells whose texture there is in a finer size, the copy if it lies on the sheet, and how near the
+    /// nearest thing is that this frame shows with it.
+    cells: FxHashMap<u16, (Option<FineCopy>, Option<u32>)>,
+    /// How near is what is pushed now, as the square of its distance.
+    near: u32,
+}
+
 /// Vertices are four a quad, drawn with the index buffer all quads share.
 #[derive(Debug, Default)]
 pub struct EntityMeshV774 {
@@ -253,6 +293,8 @@ pub struct EntityMeshV774 {
     nether: bool,
     shadows_hidden: bool,
     glow: glow::GlowMesh,
+    gui_lamps: bool,
+    fine: FineCells,
 }
 
 impl EntityMeshV774 {
@@ -272,6 +314,54 @@ impl EntityMeshV774 {
             ..*quad
         };
         Cow::Owned(quads.iter().map(turned).collect())
+    }
+
+    /// The cells whose texture there is in a finer size, with the copy that lies on the sheet: whatever is
+    /// pushed from such a cell shows its copy instead.
+    pub fn set_fine_cells(&mut self, cells: impl Iterator<Item = (u16, Option<FineCopy>)>) {
+        self.fine.cells.clear();
+        self.fine
+            .cells
+            .extend(cells.map(|(slot, copy)| (slot, (copy, None))));
+    }
+
+    /// Which of these cells were used since then, and how near.
+    pub fn used_fine_cells(&self) -> impl Iterator<Item = (u16, u32)> + '_ {
+        let cells = self.fine.cells.iter();
+        cells.filter_map(|(&slot, &(_, near))| Some((slot, near?)))
+    }
+
+    /// How near is what is pushed from now on, as the square of its distance.
+    pub fn set_near(&mut self, near: u32) {
+        self.fine.near = near;
+    }
+
+    fn cell(&mut self, slot: u16, tex_size: [u32; 2]) -> Cell {
+        let mut cell = sheet_cell(slot, tex_size);
+        if self.fine.cells.is_empty() {
+            return cell;
+        }
+        if let Some((copy, near)) = self.fine.cells.get_mut(&slot) {
+            *near = Some(near.map_or(self.fine.near, |near| near.min(self.fine.near)));
+            if let Some(copy) = copy {
+                cell.origin = copy.at.map(|texel| texel as f32);
+                cell.size = [0, 1].map(|i| cell.size[i] * copy.scale[i]);
+            }
+        }
+        cell
+    }
+
+    /// A mesh in GUI space: its faces are lit by the lamps of the screens, not the world's.
+    pub fn set_gui_lamps(&mut self, on: bool) {
+        self.gui_lamps = on;
+    }
+
+    fn shade(&self, normal: Vec3) -> f32 {
+        if self.gui_lamps {
+            gui_shade(normal)
+        } else {
+            lamps(normal, self.nether)
+        }
     }
 
     /// Leaves out the ground shadows from now on (the Entity Shadows option).
@@ -335,6 +425,7 @@ impl EntityMeshV774 {
         self.mask_vertices.clear();
         self.starfield.clear();
         self.glow.clear();
+        self.fine.near = 0;
     }
 
     pub fn is_empty(&self) -> bool {
@@ -446,18 +537,24 @@ impl EntityMeshV774 {
         }
     }
 
-    /// The charge around a creeper, half of its texture added onto what is behind it, front and
+    /// The charge around a creeper or a wither, half of its texture added onto what is behind it, front and
     /// back faces alike and as bright by night. `shift` moves the texture, in textures.
     /// Measured over a blue wall in `1.21.11-shots-charge/06_charge` (oracle run 52144153204): a
     /// texel of (0, 76, 156) adds (1, 39, 79).
-    pub fn push_charge(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], shift: f32) {
+    pub fn push_charge(
+        &mut self,
+        quads: &[MobQuad],
+        slot: u16,
+        tex_size: [u32; 2],
+        shift: [f32; 2],
+    ) {
         let quads = &*self.posed(quads);
-        let [ox, oy] = cell_origin(slot);
+        let Cell { origin, size } = self.cell(slot, tex_size);
         let origin_and_size = [
-            ox as f32 / SHEET_SIZE as f32,
-            oy as f32 / SHEET_HEIGHT as f32,
-            tex_size[0] as f32 / SHEET_SIZE as f32,
-            tex_size[1] as f32 / SHEET_HEIGHT as f32,
+            origin[0] / SHEET_SIZE as f32,
+            origin[1] / SHEET_HEIGHT as f32,
+            size[0] / SHEET_SIZE as f32,
+            size[1] / SHEET_HEIGHT as f32,
         ];
         for quad in quads {
             if !quad.corners.iter().all(|c| c.is_finite()) {
@@ -466,7 +563,7 @@ impl EntityMeshV774 {
             for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
                 self.charge_vertices.push(EntityVertex {
                     pos: corner.to_array(),
-                    uv: uv.map(|c| c + shift),
+                    uv: [uv[0] + shift[0], uv[1] + shift[1]],
                     color: origin_and_size,
                     hurt: [0; 4],
                 });
@@ -564,11 +661,15 @@ impl EntityMeshV774 {
         } else {
             [0; 4]
         };
-        let cell = sheet_cell(slot, tex_size);
+        let cell = self.cell(slot, tex_size);
         let color = [tint[0], tint[1], tint[2], alpha];
-        let shading = Shading::Lit {
-            brightness,
-            nether: self.nether,
+        let shading = if self.gui_lamps {
+            Shading::Gui { brightness }
+        } else {
+            Shading::Lit {
+                brightness,
+                nether: self.nether,
+            }
         };
         let mut quads = quads;
         while let Some((quad, rest)) = quads.split_first() {
@@ -585,7 +686,7 @@ impl EntityMeshV774 {
             if quad.overlay != overlay {
                 continue;
             }
-            let color = vertex_color(lamps(quad.normal, self.nether), brightness, tint, alpha);
+            let color = vertex_color(self.shade(quad.normal), brightness, tint, alpha);
             let Some(vertices) = quad_vertices(quad, cell, [color; 4], hurt) else {
                 continue;
             };
@@ -602,7 +703,8 @@ impl EntityMeshV774 {
     /// at the same place in the order in the last frame.
     pub fn push_still(&mut self, block: StillBlock, make: impl FnOnce(&mut Vec<MobQuad>)) {
         let tint = self.light_tint.unwrap_or([1.0; 3]);
-        self.still.push(block, tint, self.nether, make);
+        let cell = self.cell(block.slot, block.tex_size);
+        self.still.push(block, cell, tint, self.nether, make);
     }
 
     /// Adds all of `kept`, moved from its origin to that of this mesh: for something that does not
@@ -639,12 +741,12 @@ impl EntityMeshV774 {
     ) {
         let quads = &*self.posed(quads);
         let light = self.light_tint.unwrap_or([1.0; 3]);
-        let cell = sheet_cell(slot, tex_size);
+        let cell = self.cell(slot, tex_size);
         for quad in quads {
             if quad.overlay || quad.translucent {
                 continue;
             }
-            let shade = lamps(quad.normal, self.nether);
+            let shade = self.shade(quad.normal);
             let color = vertex_color(shade, brightness, light, SEE_THROUGH);
             if let Some(vertices) = quad_vertices(quad, cell, [color; 4], [0; 4]) {
                 self.see_through_vertices.extend(vertices);
@@ -656,9 +758,9 @@ impl EntityMeshV774 {
     /// behind an earlier one does not show there (the passing elder guardian).
     pub fn push_layers(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], alpha: f32) {
         let quads = &*self.posed(quads);
-        let cell = sheet_cell(slot, tex_size);
+        let cell = self.cell(slot, tex_size);
         for quad in quads {
-            let shade = lamps(quad.normal, self.nether);
+            let shade = self.shade(quad.normal);
             let color = vertex_color(shade, 1.0, [1.0; 3], LAYER_ALPHA + alpha);
             if let Some(vertices) = quad_vertices(quad, cell, [color; 4], [0; 4]) {
                 self.layer_vertices.extend(vertices);
@@ -683,9 +785,9 @@ impl EntityMeshV774 {
         } else {
             [0; 4]
         };
-        let cell = sheet_cell(slot, tex_size);
+        let cell = self.cell(slot, tex_size);
         for quad in quads {
-            let shade = lamps(quad.normal, self.nether);
+            let shade = self.shade(quad.normal);
             let [r, g, b] = light.map(|c| c * shade);
             if let Some(vertices) = quad_vertices(quad, cell, [[r, g, b, 1.0]; 4], mark) {
                 self.opaque.loose().extend(vertices);
@@ -701,7 +803,7 @@ impl EntityMeshV774 {
         tex_size: [u32; 2],
         colors: [[f32; 3]; 4],
     ) {
-        let cell = sheet_cell(slot, tex_size);
+        let cell = self.cell(slot, tex_size);
         let colors = colors.map(|[r, g, b]| [r, g, b, 1.0]);
         if let Some(vertices) = quad_vertices(quad, cell, colors, [0; 4]) {
             self.opaque.loose().extend(vertices);
@@ -712,12 +814,12 @@ impl EntityMeshV774 {
     /// alpha under one is blended over what is behind them, back faces left out.
     pub fn push_flat(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], color: [f32; 4]) {
         let quads = &*self.posed(quads);
+        let cell = self.cell(slot, tex_size);
         let vertices = if color[3] < 1.0 {
             &mut self.translucent_vertices
         } else {
             self.opaque.loose()
         };
-        let cell = sheet_cell(slot, tex_size);
         vertices.extend(
             quads
                 .iter()
@@ -736,7 +838,7 @@ impl EntityMeshV774 {
         tex_size: [u32; 2],
         brightness: f32,
     ) {
-        let cell = sheet_cell(slot, tex_size);
+        let cell = self.cell(slot, tex_size);
         let light = self.light_tint.unwrap_or([1.0; 3]);
         self.without_outline(|mesh| {
             for triangle in triangles {
@@ -763,7 +865,7 @@ impl EntityMeshV774 {
     /// transparent but for the eyes.
     pub fn push_emissive(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2]) {
         let quads = &*self.posed(quads);
-        let cell = sheet_cell(slot, tex_size);
+        let cell = self.cell(slot, tex_size);
         let base = |quad: &MobQuad| !quad.overlay && !quad.translucent;
         let mut quads = quads;
         while let Some((quad, rest)) = quads.split_first() {
@@ -790,7 +892,7 @@ impl EntityMeshV774 {
         if alpha <= 0.0 {
             return;
         }
-        let cell = sheet_cell(slot, tex_size);
+        let cell = self.cell(slot, tex_size);
         let color = [1.0, 1.0, 1.0, alpha.min(1.0)];
         self.translucent_vertices.extend(
             quads
@@ -816,8 +918,8 @@ impl EntityMeshV774 {
         });
     }
 
-    /// The opaque quads as vertices, boxes among them too.
-    #[cfg(test)]
+    /// The opaque quads as vertices, boxes among them too: those of the bodies or, after
+    /// [`Self::toggle_worn`], of what they wear and hold. For tests, also those of other crates.
     pub fn vertices(&self) -> Vec<EntityVertex> {
         self.opaque.flattened()
     }
@@ -939,7 +1041,7 @@ pub struct EntitiesV774 {
     pipelines: Deferred<Pipelines>,
     quad_indices: QuadIndices,
     mask: Batch,
-    /// Made with the first texture: 24 MB that a 1.8.9 game never needs.
+    /// Made with the first texture: 28 MB that a 1.8.9 game never needs.
     sheet: OnceLock<wgpu::Texture>,
     sampler: wgpu::Sampler,
     layout: wgpu::BindGroupLayout,
@@ -947,6 +1049,7 @@ pub struct EntitiesV774 {
     uniforms: wgpu::Buffer,
     fog: wgpu::Buffer,
     hand_fog: wgpu::Buffer,
+    gui_fog: wgpu::Buffer,
     world: BoxedBatch,
     still: StillBatch,
     see_through: Batch,
@@ -1022,6 +1125,11 @@ impl EntitiesV774 {
         });
         let hand_fog = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("v774 hand"),
+            contents: bytemuck::bytes_of(&FogUniform::disabled()),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let gui_fog = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("v774 gui"),
             contents: bytemuck::bytes_of(&FogUniform::disabled()),
             usage: wgpu::BufferUsages::UNIFORM,
         });
@@ -1136,6 +1244,7 @@ impl EntitiesV774 {
             uniforms: uniforms.buffer().clone(),
             fog,
             hand_fog,
+            gui_fog,
             world: BoxedBatch::default(),
             still: StillBatch::default(),
             see_through: Batch::EMPTY,
@@ -1148,13 +1257,58 @@ impl EntitiesV774 {
         }
     }
 
+    /// Writes a picture anywhere on the sheet.
+    pub fn write_region(
+        &self,
+        queue: &GatedQueue,
+        at: [u32; 2],
+        image: &mako_assets::Image,
+    ) -> bool {
+        let size = [image.width, image.height];
+        let fits = |axis: usize, side: u32| size[axis] > 0 && at[axis] + size[axis] <= side;
+        if !fits(0, SHEET_SIZE)
+            || !fits(1, SHEET_HEIGHT)
+            || image.rgba.len() != size[0] as usize * size[1] as usize * 4
+        {
+            return false;
+        }
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: self.sheet(),
+                mip_level: 0,
+                origin: wgpu::Origin3d {
+                    x: at[0],
+                    y: at[1],
+                    z: 0,
+                },
+                aspect: wgpu::TextureAspect::All,
+            },
+            &image.rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(size[0] * 4),
+                rows_per_image: Some(size[1]),
+            },
+            wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 1,
+            },
+        );
+        true
+    }
+
+    pub(crate) fn sheet_view(&self) -> wgpu::TextureView {
+        self.sheet().create_view(&Default::default())
+    }
+
     fn sheet(&self) -> &wgpu::Texture {
         self.sheet.get_or_init(|| create_sheet(&self.device))
     }
 
     fn bind_groups(&self) -> &BindGroups {
         self.bind_groups.get_or_init(|| {
-            let view = self.sheet().create_view(&Default::default());
+            let view = self.sheet_view();
             let group = |slot: Slot, fog: &wgpu::Buffer| {
                 self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("v774 entities"),
@@ -1182,7 +1336,7 @@ impl EntitiesV774 {
             BindGroups {
                 world: group(Slot::EntitiesV774, &self.fog),
                 hand: group(Slot::HandV774, &self.hand_fog),
-                gui: group(Slot::GuiV774, &self.hand_fog),
+                gui: group(Slot::GuiV774, &self.gui_fog),
             }
         })
     }
@@ -1233,6 +1387,9 @@ impl EntitiesV774 {
 
     pub fn set_fog(&self, queue: &GatedQueue, fog: &FogUniform) {
         queue.write_buffer(&self.fog, 0, bytemuck::bytes_of(fog));
+        // The hand stands in the fog of the eye too: powder snow, lava and water veil it.
+        let hand = fog.in_view_space();
+        queue.write_buffer(&self.hand_fog, 0, bytemuck::bytes_of(&hand));
     }
 
     pub fn prepare(
@@ -1430,6 +1587,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_shader_knows_the_size_of_the_sheet() {
+        let tile = format!("vec2<f32>(64.0 / {SHEET_SIZE}.0, 64.0 / {SHEET_HEIGHT}.0)");
+        assert!(include_str!("entities.wgsl").contains(&tile), "{tile}");
+        let parts = format!("vec2<f32>({SHEET_SIZE}.0 * 16.0, {SHEET_HEIGHT}.0 * 16.0)");
+        assert!(
+            include_str!("entity_boxes.wgsl").contains(&parts),
+            "{parts}"
+        );
+    }
+
+    #[test]
     fn the_nether_lights_tops_and_undersides_alike() {
         for (normal, overworld, nether) in [
             (Vec3::Y, 1.0, 0.885),
@@ -1539,13 +1707,14 @@ mod tests {
         assert!(mesh.is_empty());
         let mut bad = quad(0.0);
         bad.corners[0].x = f32::NAN;
-        mesh.push_charge(&[quad(0.0), bad], 17, [64, 32], 0.9);
+        mesh.push_charge(&[quad(0.0), bad], 17, [64, 32], [0.9, 0.4]);
         assert_eq!(mesh.charge_vertices.len(), 4);
         assert!(!mesh.is_empty() && mesh.quad_count() == 0);
         let [x, y] = sheet_uv(17, [64, 32], [0.0, 0.0]);
         let vertex = mesh.charge_vertices[0];
         assert_eq!(vertex.color[..2], [x, y]);
-        assert_eq!(vertex.uv, quad(0.0).uvs[0].map(|c| c + 0.9));
+        let [u, v] = quad(0.0).uvs[0];
+        assert_eq!(vertex.uv, [u + 0.9, v + 0.4]);
         mesh.clear();
         assert!(mesh.is_empty());
     }
@@ -1764,7 +1933,7 @@ mod tests {
             mesh.push_flat(&[quad(0.0)], 3, [64, 64], [1.0; 4]);
             mesh.push(&slime.quads(&pose), false, 4, slime.tex_size, 0.7, false);
             mesh.push_see_through(&quads, 1, zombie.tex_size, 0.7);
-            mesh.push_charge(&quads, 5, [64, 32], 0.1);
+            mesh.push_charge(&quads, 5, [64, 32], [0.1, 0.0]);
             mesh.toggle_worn();
             mesh.push_armour_glint(&quads, 2);
             mesh.push(&quads, false, 6, zombie.tex_size, 0.7, false);
@@ -1853,7 +2022,8 @@ mod tests {
         let slime_quads = slime.quads(&pose);
         mesh.clear();
         mesh.push(&slime_quads, false, 0, slime.tex_size, 1.0, false);
-        assert_eq!(mesh.quad_count(), 30);
+        // 24 of the body, and the skin from both sides.
+        assert_eq!(mesh.quad_count(), 24 + 12);
         assert_eq!(mesh.vertices().len(), 24 * 4);
     }
 }

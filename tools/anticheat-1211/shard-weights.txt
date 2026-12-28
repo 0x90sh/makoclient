@@ -1,15 +1,19 @@
+adventure-dig 30
 block-shapes 18
 blue-ice 15
 bow-moving 25
 brand 8
 break-creative 13
 break-front 16
+break-furniture 30
+break-hand-blocks 28
 break-instant 13
 break-nocube 14
 break-section 22
 break-sweep 15
 break-under 14
 break-water 16
+break-water-plants 30
 bridge-back 17
 bridge-sprint-jump 18
 bridge-stairs 17
@@ -17,6 +21,7 @@ bubble-column 21
 cobweb 13
 crawl 17
 creative-flight 22
+debug-charts 20
 dimension-travel 37
 drink-potion-moving 23
 eat-gapple-moving 27
@@ -52,6 +57,9 @@ ladder 19
 lava 16
 lava-shaft 20
 look-around 14
+look-fine 14
+look-late-clicks 14
+look-sensitivity 18
 packed-ice 15
 pillar 13
 place-directional 20
