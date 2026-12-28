@@ -1,0 +1,404 @@
+{
+ "name": "ab_anvil_drag",
+ "wire": true,
+ "all_packets": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 30.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    2
+   ],
+   "to": [
+    0,
+    4,
+    2
+   ],
+   "state": "minecraft:anvil"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 116,
+   "keys": ""
+  }
+ ],
+ "inventory": [],
+ "hotbar": [],
+ "cleanup": [
+  "xp set @p 0 levels",
+  "clear @p",
+  "kill @e[type=item]"
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "command": "xp set @p 1000 levels"
+  },
+  {
+   "tick": 14,
+   "command": "clear @p"
+  },
+  {
+   "tick": 14,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 14,
+   "command": "item replace entity @p container.9 with minecraft:stone 20"
+  },
+  {
+   "tick": 19,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 20,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 24,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0
+   }
+  },
+  {
+   "tick": 25,
+   "ui": {
+    "mouse": "drag",
+    "slot": 0,
+    "button": 0
+   }
+  },
+  {
+   "tick": 26,
+   "ui": {
+    "mouse": "drag",
+    "slot": 3,
+    "button": 0
+   }
+  },
+  {
+   "tick": 27,
+   "ui": {
+    "mouse": "drag",
+    "slot": 4,
+    "button": 0
+   }
+  },
+  {
+   "tick": 28,
+   "ui": {
+    "mouse": "release",
+    "slot": 4,
+    "button": 0
+   }
+  },
+  {
+   "tick": 34,
+   "ui": {
+    "mouse": "press",
+    "slot": 4,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 35,
+   "ui": {
+    "mouse": "release",
+    "slot": 4,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 39,
+   "ui": {
+    "mouse": "press",
+    "slot": 4,
+    "button": 1
+   }
+  },
+  {
+   "tick": 40,
+   "ui": {
+    "mouse": "drag",
+    "slot": 4,
+    "button": 1
+   }
+  },
+  {
+   "tick": 41,
+   "ui": {
+    "mouse": "drag",
+    "slot": 0,
+    "button": 1
+   }
+  },
+  {
+   "tick": 42,
+   "ui": {
+    "mouse": "drag",
+    "slot": 1,
+    "button": 1
+   }
+  },
+  {
+   "tick": 43,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 1
+   }
+  },
+  {
+   "tick": 49,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 50,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 54,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 55,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 59,
+   "command": "clear @p"
+  },
+  {
+   "tick": 59,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 59,
+   "command": "item replace entity @p container.9 with minecraft:iron_sword 1"
+  },
+  {
+   "tick": 59,
+   "command": "item replace entity @p container.10 with minecraft:iron_sword[damage=5] 1"
+  },
+  {
+   "tick": 59,
+   "command": "item replace entity @p hotbar.2 with minecraft:stick 9"
+  },
+  {
+   "tick": 64,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 65,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 69,
+   "ui": {
+    "mouse": "press",
+    "slot": 4,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 70,
+   "ui": {
+    "mouse": "release",
+    "slot": 4,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 74,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 75,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 79,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 80,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 84,
+   "ui": {
+    "key": 51,
+    "hover": 0
+   }
+  },
+  {
+   "tick": 89,
+   "ui": {
+    "key": 51,
+    "hover": 0
+   }
+  },
+  {
+   "tick": 94,
+   "ui": {
+    "key": 81,
+    "hover": 0
+   }
+  },
+  {
+   "tick": 99,
+   "ui": {
+    "mouse": "press",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 100,
+   "ui": {
+    "mouse": "release",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 104,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 105,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 109,
+   "ui": {
+    "mouse": "press",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 110,
+   "ui": {
+    "mouse": "release",
+    "slot": 4,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 120,
+   "ui": {
+    "close": "escape"
+   }
+  }
+ ]
+}
