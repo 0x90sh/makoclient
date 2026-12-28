@@ -7,7 +7,7 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_4, FRAC_PI_6, FRAC_PI_8, PI
 use glam::{Mat4, Vec3};
 
 use super::mob_models::MobPose;
-use super::passive_models::{Look, PPart};
+use super::passive_models::{Look, PPart, PandaLook};
 use crate::player_model::Joint;
 
 pub type Act = fn(&mut Rig<'_>, &MobPose, &Look);
@@ -493,18 +493,7 @@ pub fn squid(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
 /// `1.21.11-shots-kinds4/panda_moods`, 52212233401), all within 0.0002.
 pub fn panda(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
     let panda = look.panda;
-    let up = |y: f32| Mat4::from_translation(Vec3::Y * y);
-    let turned = |degrees: f32| Mat4::from_rotation_x(degrees.to_radians());
-    if panda.roll > 0.0 {
-        rig.lean *= up(roll_height(panda.roll, pose.baby)) * turned(-roll_angle(panda.roll));
-    }
-    if panda.sits > 0.0 {
-        rig.lean *= up(0.8 * panda.sits) * turned(90.0 * panda.sits) * up(-panda.sits);
-    }
-    if panda.lies > 0.0 {
-        let high = if pose.baby { 0.5 } else { 1.3 };
-        rig.lean *= up(high * panda.lies) * turned(180.0 * panda.lies);
-    }
+    rig.lean = panda_lean(panda, pose.baby);
     if panda.sulks {
         let shake = 0.35 * (pose.age * 0.6).sin();
         let beat = 0.75 * (pose.age * 0.3).sin();
@@ -541,6 +530,32 @@ pub fn panda(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
         rig.pair("front_leg", |j, side| j.angles.x = -side * kick);
         rig.pair("hind_leg", |j, side| j.angles.x = side * kick);
     }
+}
+
+/// How the whole panda is turned and lifted, in blocks, seen from its feet.
+fn panda_lean(panda: PandaLook, baby: bool) -> Mat4 {
+    let up = |y: f32| Mat4::from_translation(Vec3::Y * y);
+    let turned = |degrees: f32| Mat4::from_rotation_x(degrees.to_radians());
+    let mut lean = Mat4::IDENTITY;
+    if panda.roll > 0.0 {
+        lean *= up(roll_height(panda.roll, baby)) * turned(-roll_angle(panda.roll));
+    }
+    if panda.sits > 0.0 {
+        lean *= up(0.8 * panda.sits) * turned(90.0 * panda.sits) * up(-panda.sits);
+    }
+    if panda.lies > 0.0 {
+        let high = if baby { 0.5 } else { 1.3 };
+        lean *= up(high * panda.lies) * turned(180.0 * panda.lies);
+    }
+    lean
+}
+
+/// Where a panda that sits holds what it eats, seen from its feet and before its paws; a baby has it at the
+/// same place. From the recorded matrices of `1.21.11-shots-kinds4/panda_moods`.
+pub fn panda_paws(panda: PandaLook, age: f32, baby: bool) -> Mat4 {
+    let bite = 0.2 * (age * 0.6).sin();
+    let place = Vec3::new(0.15, 0.2258 + 0.45 * bite, -1.05 - bite);
+    panda_lean(panda, baby) * Mat4::from_translation(place)
 }
 
 /// Four quarters of a turn in seven ticks each, with a tick of rest after each.

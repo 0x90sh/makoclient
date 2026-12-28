@@ -45,6 +45,7 @@ pub mod use_arms;
 pub mod vehicles;
 mod young;
 
+pub use animal_poses::panda_paws;
 pub use dragon::{
     DRAGON_DISSOLVE, DRAGON_EYES, DRAGON_EYES_AT, DRAGON_MODEL, DRAGON_TEX_SIZE, DRAGON_TEXTURE,
     DRAGON_TRAIL, DragonPose, is_dragon, keep_dragon_eyes, pose_dragon,
