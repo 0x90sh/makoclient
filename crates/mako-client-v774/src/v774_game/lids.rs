@@ -1,4 +1,4 @@
-//! Chest lids that swing open: chests, trapped chests and ender chests (single and double).
+//! Chest lids that swing open: chests, trapped, copper and ender chests (single and double).
 //!
 //! A Block Event packet (event 1, the number of players holding the chest open) starts a
 //! `LidAnimation`. While one runs, the chunk mesh draws the chest without its lid (the world
@@ -6,8 +6,9 @@
 //! chest's own jar texture in a fixed cell of the entity sheet. When the lid is shut again the
 //! chunk mesh gets the whole chest back. Chests nobody opened are never touched.
 
+use super::picture;
+use super::sheet::Area;
 use glam::Vec3;
-use mako_assets::{Image, decode_png};
 use mako_render::v774::block_entities::{
     ChestLid, ShapeQuad, ShulkerLid, chest_lid_of, is_chest, is_shulker, lid_quads_into,
     shulker_lid_of, shulker_lid_quads_into,
@@ -20,32 +21,17 @@ use rustc_hash::FxHashMap;
 const TEXTURE: f32 = 64.0;
 /// Lids within this many blocks are drawn.
 const RANGE: f64 = 64.0;
-/// The chest textures a lid can use, one cell each.
-const TEXTURES: [&str; 7] = [
-    "entity/chest/normal",
-    "entity/chest/normal_left",
-    "entity/chest/normal_right",
-    "entity/chest/trapped",
-    "entity/chest/trapped_left",
-    "entity/chest/trapped_right",
-    "entity/chest/ender",
-];
-/// Cells for the shulker box textures (the default one and the sixteen colours), after the
-/// chests'.
-const SHULKER_CELLS: usize = 17;
+/// Cells for the textures of the lids. There are more textures than cells, so a cell goes to the
+/// next one when nothing wears it any more.
+pub const CELLS: usize = 24;
 /// The block event that sets the number of players holding a chest open.
 const EVENT_VIEWERS: u8 = 1;
 /// Chests animating at once; further events are ignored.
 const MAX_ACTIVE: usize = 1024;
 
-/// The first texture cell of the lids, right after the banners.
+/// The first texture cell of the lids.
 pub fn lid_start() -> u16 {
-    super::maps::maps_end()
-}
-
-/// The first cell after the lids.
-pub fn lid_end() -> u16 {
-    lid_start() + (TEXTURES.len() + SHULKER_CELLS) as u16
+    Area::Lids.start()
 }
 
 enum Lid {
@@ -59,14 +45,63 @@ struct Active {
 }
 
 #[derive(Default)]
+struct Cells {
+    /// Each cell's texture and the frame it was last drawn in.
+    worn: Vec<(String, u64)>,
+    frame: u64,
+    uploads: Vec<picture::Upload>,
+}
+
+impl Cells {
+    /// The resource packs have changed: the textures are read again.
+    fn forget(&mut self) {
+        self.worn.clear();
+        self.uploads.clear();
+    }
+
+    /// The cell with `texture`, loaded if it is new. `None` when every cell is in use this frame.
+    fn cell(
+        &mut self,
+        texture: &str,
+        read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    ) -> Option<u16> {
+        let frame = self.frame;
+        let known = self.worn.iter().position(|(worn, _)| worn == texture);
+        let index = match known {
+            Some(index) => index,
+            None => {
+                let index = if self.worn.len() < CELLS {
+                    self.worn.push((String::new(), 0));
+                    self.worn.len() - 1
+                } else {
+                    let oldest = (0..CELLS).min_by_key(|&index| self.worn[index].1)?;
+                    if self.worn[oldest].1 == frame {
+                        return None;
+                    }
+                    oldest
+                };
+                self.worn[index].0 = texture.to_string();
+                let path = format!("assets/minecraft/textures/{texture}.png");
+                match picture::load_fine(&path, [TEXTURE as u32; 2], read) {
+                    Some((image, fine)) => {
+                        self.uploads.push((lid_start() + index as u16, image, fine));
+                    }
+                    None => log::warn!("lid texture {path} not readable"),
+                }
+                index
+            }
+        };
+        self.worn[index].1 = frame;
+        Some(lid_start() + index as u16)
+    }
+}
+
+#[derive(Default)]
 pub struct Lids {
     active: FxHashMap<[i32; 3], Active>,
-    loaded: [bool; TEXTURES.len()],
-    /// The cell of each shulker texture asked for so far.
-    shulker_cells: Vec<(String, u16)>,
+    cells: Cells,
     /// The shot harness draws every lid at this openness.
     forced: Option<f32>,
-    uploads: Vec<(u16, Image)>,
     shape: Vec<ShapeQuad>,
     quads: Vec<MobQuad>,
 }
@@ -74,13 +109,16 @@ pub struct Lids {
 impl Lids {
     pub fn clear(&mut self) {
         self.active.clear();
-        self.loaded = [false; TEXTURES.len()];
-        self.shulker_cells.clear();
-        self.uploads.clear();
+        self.cells = Cells::default();
     }
 
-    pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, (u16, Image)> {
-        self.uploads.drain(..)
+    /// The resource packs have changed: the textures are read again.
+    pub fn forget_pictures(&mut self) {
+        self.cells.forget();
+    }
+
+    pub fn drain_uploads(&mut self) -> std::vec::Drain<'_, picture::Upload> {
+        self.cells.uploads.drain(..)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -174,10 +212,9 @@ impl Lids {
         mesh: &mut EntityMeshV774,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) {
-        debug_assert!(
-            usize::from(lid_start()) + TEXTURES.len() + SHULKER_CELLS <= usize::from(SHEET_SLOTS)
-        );
+        debug_assert!(usize::from(lid_start()) + CELLS <= usize::from(SHEET_SLOTS));
         let origin = mesh.origin();
+        self.cells.frame += 1;
         for (&at, active) in &self.active {
             let (dx, dy, dz) = (
                 f64::from(at[0]) + 0.5 - eye[0],
@@ -188,45 +225,18 @@ impl Lids {
                 continue;
             }
             let openness = self.forced.unwrap_or_else(|| active.anim.openness(partial));
-            let slot = match &active.lid {
+            let texture = match &active.lid {
                 Lid::Chest(lid) => {
-                    let Some(index) = TEXTURES.iter().position(|t| *t == lid.texture) else {
-                        continue;
-                    };
-                    if !self.loaded[index] {
-                        self.loaded[index] = true;
-                        let path = format!("assets/minecraft/textures/{}.png", TEXTURES[index]);
-                        if let Some(image) = read(&path).and_then(|bytes| decode_png(&bytes).ok()) {
-                            self.uploads.push((lid_start() + index as u16, image));
-                        }
-                    }
-                    let angle = lid_angle(openness);
-                    lid_quads_into(&mut self.shape, lid, angle);
-                    lid_start() + index as u16
+                    lid_quads_into(&mut self.shape, lid, lid_angle(openness));
+                    lid.texture
                 }
                 Lid::Shulker(lid) => {
-                    let known = self.shulker_cells.iter().find(|(t, _)| *t == lid.texture);
-                    let slot = if let Some((_, slot)) = known {
-                        *slot
-                    } else {
-                        if self.shulker_cells.len() >= SHULKER_CELLS {
-                            continue;
-                        }
-                        let slot = lid_start() + (TEXTURES.len() + self.shulker_cells.len()) as u16;
-                        self.shulker_cells.push((lid.texture.clone(), slot));
-                        let path = format!("assets/minecraft/textures/{}.png", lid.texture);
-                        if let Some(image) = read(&path).and_then(|bytes| decode_png(&bytes).ok()) {
-                            log::info!("shulker lid texture {path} into cell {slot}");
-                            self.uploads.push((slot, image));
-                        } else {
-                            log::warn!("shulker lid texture {path} not readable");
-                        }
-                        slot
-                    };
-                    let progress = openness;
-                    shulker_lid_quads_into(&mut self.shape, lid, progress);
-                    slot
+                    shulker_lid_quads_into(&mut self.shape, lid, openness);
+                    lid.texture.as_str()
                 }
+            };
+            let Some(slot) = self.cells.cell(texture, read) else {
+                continue;
             };
             let corner = Vec3::new(
                 (at[0] - origin.x) as f32,
@@ -236,6 +246,7 @@ impl Lids {
             self.quads.clear();
             self.quads
                 .extend(self.shape.iter().map(|q| mob_quad(q, corner)));
+            mesh.set_near(corner.length_squared() as u32);
             let sky = world.sky_light(at[0], at[1], at[2]).unwrap_or(15);
             let block = world.block_light(at[0], at[1], at[2]).unwrap_or(0);
             mesh.push_in_cell(&self.quads, slot, [TEXTURE as u32; 2], [sky, block]);
@@ -268,18 +279,24 @@ mod tests {
 
     #[test]
     fn the_cells_fit_in_the_sheet() {
-        assert!(
-            usize::from(lid_start()) + TEXTURES.len() + SHULKER_CELLS <= usize::from(SHEET_SLOTS)
-        );
+        assert!(usize::from(lid_start()) + CELLS <= usize::from(SHEET_SLOTS));
     }
 
     #[test]
-    fn every_chest_texture_has_a_cell() {
-        let lid = chest_lid_of("chest", &[("type".into(), "left".into())]).unwrap();
-        assert!(TEXTURES.contains(&lid.texture));
-        for name in ["trapped_chest", "ender_chest"] {
-            let lid = chest_lid_of(name, &[]).unwrap();
-            assert!(TEXTURES.contains(&lid.texture), "{name}");
+    fn a_cell_is_handed_on_when_nothing_wears_it() {
+        let mut cells = Cells::default();
+        let mut read = |_: &str| None;
+        for index in 0..CELLS {
+            let cell = cells.cell(&format!("lid{index}"), &mut read);
+            assert_eq!(cell, Some(lid_start() + index as u16));
         }
+        assert_eq!(cells.cell("one more", &mut read), None, "all in use");
+        assert_eq!(cells.cell("lid3", &mut read), Some(lid_start() + 3));
+        cells.frame += 1;
+        for index in (0..CELLS).filter(|index| *index != 7) {
+            cells.cell(&format!("lid{index}"), &mut read);
+        }
+        assert_eq!(cells.cell("one more", &mut read), Some(lid_start() + 7));
+        assert_eq!(cells.cell("lid7", &mut read), None);
     }
 }

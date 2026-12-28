@@ -1,0 +1,225 @@
+{
+ "name": "sw",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    10
+   ],
+   "to": [
+    11,
+    12,
+    10
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 1,
+   "commands": [
+    "setblock -6 4 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:acacia_boat\",count:1},{Slot:1b,id:\"minecraft:acacia_hanging_sign\",count:1},{Slot:2b,id:\"minecraft:acacia_sign\",count:1}]}",
+    "setblock -5 4 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:allay_spawn_egg\",count:1},{Slot:1b,id:\"minecraft:andesite\",count:1},{Slot:2b,id:\"minecraft:apple\",count:1}]}",
+    "setblock -4 4 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:arrow\",count:1},{Slot:1b,id:\"minecraft:baked_potato\",count:1},{Slot:2b,id:\"minecraft:bamboo_fence\",count:1}]}",
+    "setblock -3 4 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:bamboo_planks\",count:1},{Slot:1b,id:\"minecraft:bamboo_stairs\",count:1},{Slot:2b,id:\"minecraft:beacon\",count:1}]}",
+    "setblock -2 4 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:beetroot_soup\",count:1},{Slot:1b,id:\"minecraft:birch_door\",count:1},{Slot:2b,id:\"minecraft:birch_pressure_plate\",count:1}]}",
+    "setblock -1 4 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:birch_trapdoor\",count:1},{Slot:1b,id:\"minecraft:black_dye\",count:1},{Slot:2b,id:\"minecraft:black_wool\",count:1}]}",
+    "setblock 0 4 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:blast_furnace\",count:1},{Slot:1b,id:\"minecraft:blue_concrete\",count:1},{Slot:2b,id:\"minecraft:blue_ice\",count:1}]}",
+    "setblock 1 4 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:bogged_spawn_egg\",count:1},{Slot:1b,id:\"minecraft:bookshelf\",count:1},{Slot:2b,id:\"minecraft:bread\",count:1}]}",
+    "setblock 2 4 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:brick_slab\",count:1},{Slot:1b,id:\"minecraft:brown_concrete\",count:1},{Slot:2b,id:\"minecraft:brown_mushroom\",count:1}]}",
+    "setblock 3 4 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:bubble_coral\",count:1},{Slot:1b,id:\"minecraft:cactus\",count:1},{Slot:2b,id:\"minecraft:camel_spawn_egg\",count:1}]}",
+    "setblock 4 4 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:carved_pumpkin\",count:1},{Slot:1b,id:\"minecraft:cherry_boat\",count:1},{Slot:2b,id:\"minecraft:cherry_hanging_sign\",count:1}]}",
+    "setblock 5 4 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:cherry_shelf\",count:1},{Slot:1b,id:\"minecraft:chest_minecart\",count:1},{Slot:2b,id:\"minecraft:chiseled_deepslate\",count:1}]}",
+    "setblock -6 5 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:chiseled_sandstone\",count:1},{Slot:1b,id:\"minecraft:chorus_plant\",count:1},{Slot:2b,id:\"minecraft:coal_ore\",count:1}]}",
+    "setblock -5 5 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:cobbled_deepslate_wall\",count:1},{Slot:1b,id:\"minecraft:cocoa_beans\",count:1},{Slot:2b,id:\"minecraft:comparator\",count:1}]}",
+    "setblock -4 5 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:cooked_porkchop\",count:1},{Slot:1b,id:\"minecraft:copper_block\",count:1},{Slot:2b,id:\"minecraft:copper_hoe\",count:1}]}",
+    "setblock -3 5 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:copper_ore\",count:1},{Slot:1b,id:\"minecraft:cornflower\",count:1},{Slot:2b,id:\"minecraft:cracked_stone_bricks\",count:1}]}",
+    "setblock -2 5 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:creeper_spawn_egg\",count:1},{Slot:1b,id:\"minecraft:crimson_hanging_sign\",count:1},{Slot:2b,id:\"minecraft:crimson_shelf\",count:1}]}",
+    "setblock -1 5 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:crying_obsidian\",count:1},{Slot:1b,id:\"minecraft:cut_sandstone\",count:1},{Slot:2b,id:\"minecraft:cyan_dye\",count:1}]}",
+    "setblock 0 5 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:cyan_wool\",count:1},{Slot:1b,id:\"minecraft:dark_oak_chest_boat\",count:1},{Slot:2b,id:\"minecraft:dark_oak_planks\",count:1}]}",
+    "setblock 1 5 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:dark_oak_stairs\",count:1},{Slot:1b,id:\"minecraft:daylight_detector\",count:1},{Slot:2b,id:\"minecraft:dead_bubble_coral_fan\",count:1}]}",
+    "setblock 2 5 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:dead_horn_coral_block\",count:1},{Slot:1b,id:\"minecraft:deepslate\",count:1},{Slot:2b,id:\"minecraft:deepslate_copper_ore\",count:1}]}",
+    "setblock 3 5 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:deepslate_redstone_ore\",count:1},{Slot:1b,id:\"minecraft:diamond\",count:1},{Slot:2b,id:\"minecraft:diamond_ore\",count:1}]}",
+    "setblock 4 5 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:diorite_stairs\",count:1},{Slot:1b,id:\"minecraft:dolphin_spawn_egg\",count:1},{Slot:2b,id:\"minecraft:dried_kelp_block\",count:1}]}",
+    "setblock 5 5 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:egg\",count:1},{Slot:1b,id:\"minecraft:enchanted_golden_apple\",count:1},{Slot:2b,id:\"minecraft:end_stone_brick_slab\",count:1}]}",
+    "setblock -6 6 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:ender_pearl\",count:1},{Slot:1b,id:\"minecraft:exposed_chiseled_copper\",count:1},{Slot:2b,id:\"minecraft:exposed_copper_grate\",count:1}]}",
+    "setblock -5 6 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:exposed_lightning_rod\",count:1},{Slot:1b,id:\"minecraft:fire_charge\",count:1},{Slot:2b,id:\"minecraft:fletching_table\",count:1}]}",
+    "setblock -4 6 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:flower_banner_pattern\",count:1},{Slot:1b,id:\"minecraft:frog_spawn_egg\",count:1},{Slot:2b,id:\"minecraft:gilded_blackstone\",count:1}]}",
+    "setblock -3 6 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:glow_berries\",count:1},{Slot:1b,id:\"minecraft:glowstone_dust\",count:1},{Slot:2b,id:\"minecraft:golden_apple\",count:1}]}",
+    "setblock -2 6 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:golden_pickaxe\",count:1},{Slot:1b,id:\"minecraft:granite_wall\",count:1},{Slot:2b,id:\"minecraft:gray_dye\",count:1}]}",
+    "setblock -1 6 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:gray_wool\",count:1},{Slot:1b,id:\"minecraft:green_glazed_terracotta\",count:1},{Slot:2b,id:\"minecraft:grindstone\",count:1}]}",
+    "setblock 0 6 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:happy_ghast_spawn_egg\",count:1},{Slot:1b,id:\"minecraft:heavy_weighted_pressure_plate\",count:1},{Slot:2b,id:\"minecraft:hopper\",count:1}]}",
+    "setblock 1 6 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:host_armor_trim_smithing_template\",count:1},{Slot:1b,id:\"minecraft:infested_cracked_stone_bricks\",count:1},{Slot:2b,id:\"minecraft:iron_axe\",count:1}]}",
+    "setblock 2 6 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:iron_hoe\",count:1},{Slot:1b,id:\"minecraft:iron_pickaxe\",count:1},{Slot:2b,id:\"minecraft:jigsaw\",count:1}]}",
+    "setblock 3 6 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:jungle_fence\",count:1},{Slot:1b,id:\"minecraft:jungle_sapling\",count:1},{Slot:2b,id:\"minecraft:jungle_wood\",count:1}]}",
+    "setblock 4 6 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:lapis_lazuli\",count:1},{Slot:1b,id:\"minecraft:leather\",count:1},{Slot:2b,id:\"minecraft:light_blue_concrete_powder\",count:1}]}",
+    "setblock 5 6 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:light_blue_terracotta\",count:1},{Slot:1b,id:\"minecraft:light_gray_dye\",count:1},{Slot:2b,id:\"minecraft:light_gray_wool\",count:1}]}",
+    "setblock -6 7 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:lime_carpet\",count:1},{Slot:1b,id:\"minecraft:lime_stained_glass\",count:1},{Slot:2b,id:\"minecraft:loom\",count:1}]}",
+    "setblock -5 7 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:magenta_dye\",count:1},{Slot:1b,id:\"minecraft:magenta_wool\",count:1},{Slot:2b,id:\"minecraft:mangrove_chest_boat\",count:1}]}",
+    "setblock -4 7 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:mangrove_planks\",count:1},{Slot:1b,id:\"minecraft:mangrove_slab\",count:1},{Slot:2b,id:\"minecraft:melon\",count:1}]}",
+    "setblock -3 7 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:mojang_banner_pattern\",count:1},{Slot:1b,id:\"minecraft:mossy_cobblestone_stairs\",count:1},{Slot:2b,id:\"minecraft:mourner_pottery_sherd\",count:1}]}",
+    "setblock -2 7 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:muddy_mangrove_roots\",count:1},{Slot:1b,id:\"minecraft:music_disc_5\",count:1},{Slot:2b,id:\"minecraft:music_disc_far\",count:1}]}",
+    "setblock -1 7 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:music_disc_precipice\",count:1},{Slot:1b,id:\"minecraft:music_disc_ward\",count:1},{Slot:2b,id:\"minecraft:nether_brick\",count:1}]}",
+    "setblock 0 7 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:nether_gold_ore\",count:1},{Slot:1b,id:\"minecraft:netherite_axe\",count:1},{Slot:2b,id:\"minecraft:netherite_pickaxe\",count:1}]}",
+    "setblock 1 7 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:note_block\",count:1},{Slot:1b,id:\"minecraft:oak_fence_gate\",count:1},{Slot:2b,id:\"minecraft:oak_shelf\",count:1}]}",
+    "setblock 2 7 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:observer\",count:1},{Slot:1b,id:\"minecraft:open_eyeblossom\",count:1},{Slot:2b,id:\"minecraft:orange_glazed_terracotta\",count:1}]}",
+    "setblock 3 7 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:orange_wool\",count:1},{Slot:1b,id:\"minecraft:oxidized_copper_chain\",count:1},{Slot:2b,id:\"minecraft:oxidized_cut_copper_slab\",count:1}]}",
+    "setblock 4 7 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:pale_hanging_moss\",count:1},{Slot:1b,id:\"minecraft:pale_oak_door\",count:1},{Slot:2b,id:\"minecraft:pale_oak_planks\",count:1}]}",
+    "setblock 5 7 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:pale_oak_stairs\",count:1},{Slot:1b,id:\"minecraft:parrot_spawn_egg\",count:1},{Slot:2b,id:\"minecraft:pig_spawn_egg\",count:1}]}",
+    "setblock -6 8 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:pink_carpet\",count:1},{Slot:1b,id:\"minecraft:pink_petals\",count:1},{Slot:2b,id:\"minecraft:piston\",count:1}]}",
+    "setblock -5 8 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:poisonous_potato\",count:1},{Slot:1b,id:\"minecraft:polished_blackstone\",count:1},{Slot:2b,id:\"minecraft:polished_blackstone_pressure_plate\",count:1}]}",
+    "setblock -4 8 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:polished_deepslate_stairs\",count:1},{Slot:1b,id:\"minecraft:polished_granite_slab\",count:1},{Slot:2b,id:\"minecraft:popped_chorus_fruit\",count:1}]}",
+    "setblock -3 8 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:prismarine\",count:1},{Slot:1b,id:\"minecraft:prismarine_slab\",count:1},{Slot:2b,id:\"minecraft:pufferfish_spawn_egg\",count:1}]}",
+    "setblock -2 8 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:purple_concrete\",count:1},{Slot:1b,id:\"minecraft:purple_stained_glass_pane\",count:1},{Slot:2b,id:\"minecraft:purpur_stairs\",count:1}]}",
+    "setblock -1 8 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:quartz_stairs\",count:1},{Slot:1b,id:\"minecraft:rail\",count:1},{Slot:2b,id:\"minecraft:raw_gold_block\",count:1}]}",
+    "setblock 0 8 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:red_concrete_powder\",count:1},{Slot:1b,id:\"minecraft:red_nether_brick_slab\",count:1},{Slot:2b,id:\"minecraft:red_sandstone_slab\",count:1}]}",
+    "setblock 1 8 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:red_tulip\",count:1},{Slot:1b,id:\"minecraft:redstone_torch\",count:1},{Slot:2b,id:\"minecraft:resin_brick_slab\",count:1}]}",
+    "setblock 2 8 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:rib_armor_trim_smithing_template\",count:1},{Slot:1b,id:\"minecraft:salmon_bucket\",count:1},{Slot:2b,id:\"minecraft:sandstone_wall\",count:1}]}",
+    "setblock 3 8 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:sculk_shrieker\",count:1},{Slot:1b,id:\"minecraft:shaper_armor_trim_smithing_template\",count:1},{Slot:2b,id:\"minecraft:shroomlight\",count:1}]}",
+    "setblock 4 8 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:skeleton_spawn_egg\",count:1},{Slot:1b,id:\"minecraft:small_amethyst_bud\",count:1},{Slot:2b,id:\"minecraft:smooth_quartz_slab\",count:1}]}",
+    "setblock 5 8 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:smooth_sandstone_slab\",count:1},{Slot:1b,id:\"minecraft:snort_pottery_sherd\",count:1},{Slot:2b,id:\"minecraft:soul_campfire\",count:1}]}",
+    "setblock -6 9 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:spectral_arrow\",count:1},{Slot:1b,id:\"minecraft:spruce_boat\",count:1},{Slot:2b,id:\"minecraft:spruce_hanging_sign\",count:1}]}",
+    "setblock -5 9 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:spruce_sign\",count:1},{Slot:1b,id:\"minecraft:stick\",count:1},{Slot:2b,id:\"minecraft:stone_brick_wall\",count:1}]}",
+    "setblock -4 9 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:stone_shovel\",count:1},{Slot:1b,id:\"minecraft:strider_spawn_egg\",count:1},{Slot:2b,id:\"minecraft:stripped_birch_wood\",count:1}]}",
+    "setblock -3 9 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:stripped_dark_oak_wood\",count:1},{Slot:1b,id:\"minecraft:stripped_oak_wood\",count:1},{Slot:2b,id:\"minecraft:stripped_warped_stem\",count:1}]}",
+    "setblock -2 9 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:suspicious_gravel\",count:1},{Slot:1b,id:\"minecraft:tall_dry_grass\",count:1},{Slot:2b,id:\"minecraft:tnt\",count:1}]}",
+    "setblock -1 9 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:trader_llama_spawn_egg\",count:1},{Slot:1b,id:\"minecraft:tropical_fish_spawn_egg\",count:1},{Slot:2b,id:\"minecraft:tuff_brick_stairs\",count:1}]}",
+    "setblock 0 9 9 minecraft:oak_shelf[facing=north]{Items:[{Slot:0b,id:\"minecraft:turtle_egg\",count:1},{Slot:1b,id:\"minecraft:vex_armor_trim_smithing_template\",count:1},{Slot:2b,id:\"minecraft:warden_spawn_egg\",count:1}]}"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp @p 0.5 4 1.5 0.0 0.0"
+   ]
+  },
+  {
+   "tick": 145,
+   "commands": [
+    "tp @p -3.5 4 5.0 0.0 0.0"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "tp @p 0.5 4 5.0 0.0 0.0"
+   ]
+  },
+  {
+   "tick": 155,
+   "commands": [
+    "tp @p 4.5 4 5.0 0.0 0.0"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "tp @p 0.5 4 6.0 0.0 20.0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 140,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "all",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "left",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "middle",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "right",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "low",
+   "yaw": 0.0,
+   "pitch": 20.0
+  }
+ ]
+}

@@ -24,7 +24,7 @@ fn tipped_and_critical_arrows_leave_the_recorded_particles() -> Result {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("traces/1.21.11-arrow-particles");
     let mut files: Vec<_> = fs::read_dir(dir)?.filter_map(|e| e.ok()).collect();
     files.sort_by_key(|e| e.file_name());
-    let (mut tipped_ticks, mut stuck_particles, mut crit_ticks) = (0, 0, 0);
+    let (mut tipped_ticks, mut stuck_particles, mut crit_ticks, mut rings) = (0, 0, 0, 0);
     for file in files {
         let name = file.file_name().to_string_lossy().into_owned();
         let trace: Value = serde_json::from_str(&fs::read_to_string(file.path())?)?;
@@ -63,6 +63,16 @@ fn tipped_and_critical_arrows_leave_the_recorded_particles() -> Result {
                         expected,
                         "{name} tick {at} (in ground {ground_time})"
                     );
+                }
+                if name.contains("spectral") {
+                    assert_eq!(new_effects.len(), usize::from(!stuck), "{name} tick {at}");
+                    for ring in new_effects.iter() {
+                        for axis in ["x", "y", "z"] {
+                            let away = ring[axis].as_f64().ok_or(axis)? - double(&arrow[axis])?;
+                            assert!(away.abs() < 1e-6, "{name} tick {at}: {away}");
+                        }
+                        rings += 1;
+                    }
                 }
                 if colour.is_some() && !stuck && expected == 2 && new_effects.len() == 2 {
                     tipped_ticks += 1;
@@ -108,6 +118,7 @@ fn tipped_and_critical_arrows_leave_the_recorded_particles() -> Result {
             }
         }
     }
+    assert_eq!(rings, 8);
     assert!(tipped_ticks > 30 && stuck_particles > 10 && crit_ticks > 10);
     Ok(())
 }

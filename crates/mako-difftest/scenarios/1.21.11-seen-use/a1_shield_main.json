@@ -1,0 +1,51 @@
+{
+ "name": "a1_shield_main",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 8,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "record_model": true,
+ "blocks": [
+  {"from": [-14, 3, -14], "to": [14, 3, 40], "state": "minecraft:white_concrete"},
+  {"from": [-14, 4, 10], "to": [14, 12, 10], "state": "minecraft:light_blue_concrete"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["time set 6000", "kill @e[type=!minecraft:player]", "clear @p"]},
+  {"tick": 2, "server_fake_player": {"name": "S0", "listed": false}},
+  {"tick": 2, "server_fake_player": {"name": "S1", "listed": false}},
+  {"tick": 2, "server_fake_player": {"name": "S2", "listed": false}},
+  {"tick": 2, "server_fake_player": {"name": "S3", "listed": false}},
+  {"tick": 2, "server_fake_player": {"name": "S4", "listed": false}},
+  {"tick": 2, "server_fake_player": {"name": "S5", "listed": false}},
+  {"tick": 4, "commands": ["tp S0 5.5 4 6.5 180 0", "item replace entity S0 weapon.mainhand with minecraft:shield", "tp S1 3.5 4 6.5 90 0", "item replace entity S1 weapon.mainhand with minecraft:shield", "tp S2 1.5 4 6.5 270 0", "item replace entity S2 weapon.mainhand with minecraft:shield", "tp S3 -0.5 4 6.5 0 0", "item replace entity S3 weapon.mainhand with minecraft:shield", "tp S4 -2.5 4 6.5 180 45", "item replace entity S4 weapon.mainhand with minecraft:shield[minecraft:base_color=\"red\",minecraft:banner_patterns=[{pattern:\"minecraft:stripe_top\",color:\"yellow\"}]]", "tp S5 -4.5 4 6.5 150 -30", "item replace entity S5 weapon.mainhand with minecraft:shield[minecraft:base_color=\"red\",minecraft:banner_patterns=[{pattern:\"minecraft:stripe_top\",color:\"yellow\"}]]"]},
+  {"tick": 20, "ui": {"open": "hide_gui"}},
+  {"tick": 30, "server_fake_player": {"name": "S0", "update": true, "use": "main"}},
+  {"tick": 30, "server_fake_player": {"name": "S1", "update": true, "use": "main"}},
+  {"tick": 30, "server_fake_player": {"name": "S2", "update": true, "use": "main"}},
+  {"tick": 30, "server_fake_player": {"name": "S3", "update": true, "use": "main"}},
+  {"tick": 30, "server_fake_player": {"name": "S4", "update": true, "use": "main"}},
+  {"tick": 30, "server_fake_player": {"name": "S5", "update": true, "use": "main"}},
+  {"tick": 70, "server_fake_player": {"name": "S0", "update": true, "use": "stop"}},
+  {"tick": 70, "server_fake_player": {"name": "S1", "update": true, "use": "stop"}},
+  {"tick": 70, "server_fake_player": {"name": "S2", "update": true, "use": "stop"}},
+  {"tick": 70, "server_fake_player": {"name": "S3", "update": true, "use": "stop"}},
+  {"tick": 70, "server_fake_player": {"name": "S4", "update": true, "use": "stop"}},
+  {"tick": 70, "server_fake_player": {"name": "S5", "update": true, "use": "stop"}}
+ ],
+ "steps": [
+  {"ticks": 28, "keys": "", "screenshot": "down"},
+  {"ticks": 3, "keys": "", "screenshot": "up1"},
+  {"ticks": 1, "keys": "", "screenshot": "up2"},
+  {"ticks": 1, "keys": "", "screenshot": "up3"},
+  {"ticks": 2, "keys": "", "screenshot": "up5"},
+  {"ticks": 5, "keys": "", "screenshot": "up10"},
+  {"ticks": 20, "keys": "", "screenshot": "up"},
+  {"ticks": 12, "keys": "", "screenshot": "low1"},
+  {"ticks": 1, "keys": "", "screenshot": "low2"},
+  {"ticks": 1, "keys": "", "screenshot": "low3"},
+  {"ticks": 2, "keys": "", "screenshot": "low5"},
+  {"ticks": 8, "keys": "", "screenshot": "low"}
+ ],
+ "cleanup": ["clear @p", "team remove red", "team remove blue"]
+}

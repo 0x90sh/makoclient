@@ -8,6 +8,7 @@ pub mod display;
 pub mod entities;
 pub mod environment;
 pub mod flight;
+pub mod hanging;
 pub mod inventory;
 pub mod lectern_ui;
 pub mod lid;
@@ -20,12 +21,14 @@ pub mod menus;
 pub mod merchant_ui;
 pub mod moods;
 pub mod motion;
+pub mod panda;
 pub mod position;
 pub mod registry;
 mod rider;
 mod section;
 mod section_decode;
 pub mod sizes;
+mod squid;
 pub mod tool;
 pub mod ui_state;
 
@@ -48,6 +51,7 @@ pub use entities::{AttributeInstance, Entity, EntityStore, MobEffect, PlayerInfo
 pub use inventory::{
     CLICK_LEFT, CLICK_RIGHT, DEFAULT_MAX_STACK, InventoryState, OpenContainer, PLAYER_MENU_SLOTS,
     max_stack_size, menu_index_to_player_inventory_slot, player_inventory_slot_to_menu_index,
+    stack_limit,
 };
 pub use light_section::{LightLayers, LightSection};
 pub use menus::{MenuKind, PLAYER_STORAGE_SLOTS};
@@ -477,6 +481,14 @@ impl World {
     pub fn apply_registries(&mut self, session: &ConfiguredSession) -> Result<(), RegistryError> {
         self.registries = RegistryLookups::from_session(session)?;
         Ok(())
+    }
+
+    /// Where an entity that does not move by itself is for the client: the server only names the
+    /// block a frame, painting or knot hangs in.
+    pub fn place_of(&self, entity: &entities::Entity) -> [f64; 3] {
+        self.entity_name(entity.id)
+            .and_then(|kind| hanging::Hanging::of(kind, &self.registries, entity))
+            .map_or(entity.position, |hanging| hanging.place)
     }
 
     pub fn entity_name(&self, id: i32) -> Option<&str> {

@@ -172,6 +172,8 @@ pub struct SectionMesh {
     pub bounds: [[i8; 3]; 2],
     /// Its see-through faces can lie over each other and are kept sorted by distance (1.21.11).
     pub sorted: bool,
+    /// `contents()` once a mesh thread worked it out, else 0. The renderer leaves out a section that is already there.
+    pub digest: u64,
 }
 
 pub const SECTION_BOUNDS: [[i8; 3]; 2] = [[0; 3], [16; 3]];
@@ -186,6 +188,7 @@ impl Default for SectionMesh {
             tints: [WHITE_TINT; PALETTE_SIZE],
             bounds: SECTION_BOUNDS,
             sorted: false,
+            digest: 0,
         }
     }
 }
@@ -214,6 +217,47 @@ impl SectionMesh {
 
     pub fn quad_count(&self) -> usize {
         self.vertices.len() / 4
+    }
+
+    /// A number for everything that is drawn, never 0. Many block updates leave a section looking as it did.
+    pub fn contents(&self) -> u64 {
+        let fold = |state: u64, a: u64, b: u64| {
+            let wide = u128::from(state ^ a) * u128::from(b ^ 0x9E37_79B9_7F4A_7C15);
+            (wide as u64) ^ ((wide >> 64) as u64)
+        };
+        let small = |state: u64, bytes: &[u8]| {
+            bytes.chunks(8).fold(state, |state, chunk| {
+                let mut word = [0; 8];
+                word[..chunk.len()].copy_from_slice(chunk);
+                fold(state, u64::from_le_bytes(word), chunk.len() as u64)
+            })
+        };
+        let mut lanes = [
+            0x243F_6A88_85A3_08D3,
+            0x1319_8A2E_0370_7344,
+            0xA409_3822_299F_31D0,
+            0x082E_FA98_EC4E_6C89,
+        ];
+        let (blocks, rest) = bytemuck::cast_slice::<_, u8>(&self.vertices).as_chunks::<64>();
+        for block in blocks {
+            let (words, _) = block.as_chunks::<8>();
+            for (lane, pair) in lanes.iter_mut().zip(words.as_chunks::<2>().0) {
+                *lane = fold(
+                    *lane,
+                    u64::from_le_bytes(pair[0]),
+                    u64::from_le_bytes(pair[1]),
+                );
+            }
+        }
+        let mut state = small(self.vertices.len() as u64, rest);
+        for lane in lanes {
+            state = fold(state, lane, lane.rotate_left(32));
+        }
+        state = small(state, bytemuck::cast_slice(&self.counts));
+        state = small(state, bytemuck::cast_slice(self.face_counts.as_flattened()));
+        state = small(state, bytemuck::cast_slice(self.used_tints()));
+        state = small(state, bytemuck::cast_slice(self.bounds.as_flattened()));
+        fold(state, u64::from(self.sorted), 0x4528_21E6_38D0_1377).max(1)
     }
 
     pub fn used_tints(&self) -> &[u32] {
@@ -348,6 +392,7 @@ impl Mesher {
             connectivity,
             tints: self.tinter.palette,
             sorted: false,
+            digest: 0,
         }
     }
 }
@@ -1117,6 +1162,56 @@ mod tests {
             }
         }
         w
+    }
+
+    #[test]
+    fn the_contents_of_a_mesh_tell_every_difference() {
+        let mesh = |quads: usize| SectionMesh {
+            vertices: (0..quads as u32 * 4)
+                .map(|at| PackedVertex {
+                    w0: at,
+                    w1: at / 4,
+                    w2: 7,
+                })
+                .collect(),
+            counts: [quads as u32 * 4, 0, 0],
+            ..SectionMesh::default()
+        };
+        // Both sides of the 64 bytes that are read at a time.
+        for quads in [1, 2, 3, 40] {
+            let base = mesh(quads);
+            assert_eq!(base.contents(), base.clone().contents());
+            let mut seen = std::collections::HashSet::from([base.contents()]);
+            for at in 0..base.vertices.len() {
+                for bit in [0, 13, 31] {
+                    let mut other = base.clone();
+                    other.vertices[at].w0 ^= 1 << bit;
+                    assert!(seen.insert(other.contents()));
+                    let mut other = base.clone();
+                    other.vertices[at].w2 ^= 1 << bit;
+                    assert!(seen.insert(other.contents()));
+                }
+            }
+            let mut other = base.clone();
+            other.vertices.swap(0, 3);
+            assert!(seen.insert(other.contents()));
+            let mut other = base.clone();
+            other.counts = [0, base.counts[0], 0];
+            assert!(seen.insert(other.contents()));
+            let mut other = base.clone();
+            other.face_counts[1][2] = 4;
+            assert!(seen.insert(other.contents()));
+            let mut other = base.clone();
+            other.tints[1] = 0x12_3456;
+            assert!(seen.insert(other.contents()));
+            let mut other = base.clone();
+            other.bounds[1][1] = 9;
+            assert!(seen.insert(other.contents()));
+            let mut other = base.clone();
+            other.sorted = true;
+            assert!(seen.insert(other.contents()));
+        }
+        assert_ne!(SectionMesh::default().contents(), 0);
     }
 
     fn mesh(w: &World, x: i32, y: i32, z: i32) -> SectionMesh {
