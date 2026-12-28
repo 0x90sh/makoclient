@@ -1769,13 +1769,24 @@ fn falling_in_view(at: [f64; 3], camera: &Camera, frustum: &Frustum, max_distanc
 /// Whether water reaches the entity's feet: the block its feet are in holds water up to that
 /// height (a swimming player in the sea leans along the look direction, one crawling on land
 /// leans flat).
-pub fn entity_in_water(blocks: &mako_physics_v774::WorldCollider<'_>, feet: [f64; 3]) -> bool {
+fn entity_in_water(blocks: &mako_physics_v774::WorldCollider<'_>, feet: [f64; 3]) -> bool {
     let (x, y, z) = (
         feet[0].floor() as i32,
         feet[1].floor() as i32,
         feet[2].floor() as i32,
     );
     blocks.fluid_state(x, y, z).amount > 0
+}
+
+/// Whether an entity kicks up pieces of the ground: everything with the sprint flag, standing or
+/// moving, that is not in water or lava. An invisible player and a spectator do too
+/// (`1.21.11-particles-others`, run 52197928228, `05_sprint_players`: 221 pieces in 221 ticks under
+/// each; `04_sprint_still` and, for the liquids, `07_wet`, run 52199058448).
+pub fn kicks_up_dust(
+    entity: &mako_world_v774::Entity,
+    blocks: &mako_physics_v774::WorldCollider<'_>,
+) -> bool {
+    entity.is_sprinting() && !entity_in_water(blocks, entity.position)
 }
 
 impl EntitiesV774Client {
@@ -4010,6 +4021,35 @@ mod tests {
         assert_eq!(alpha(5.0, 0.6), 1.0);
         assert_eq!(alpha(1.0, 2.0), 0.0);
         assert!(shadow_weight(1.0, 256.0) <= 0.0);
+    }
+
+    /// The flags of `1.21.11-particles-others`: 8 sprinting, 2 sneaking, 32 invisible.
+    #[test]
+    fn a_sprinter_kicks_up_dust_even_when_invisible_but_not_in_a_liquid() {
+        let report = br#"{"minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:water": {"properties": {"level": ["0"]},
+                "states": [{"id": 1, "default": true, "properties": {"level": "0"}}]},
+            "minecraft:lava": {"properties": {"level": ["0"]},
+                "states": [{"id": 2, "default": true, "properties": {"level": "0"}}]}}"#;
+        let registry = mako_world_v774::BlockRegistry::from_blocks_report(report).unwrap();
+        let mut world = mako_world_v774::World::new(mako_world_v774::Dimension::OVERWORLD);
+        world.set_block(1, 4, 0, 1);
+        world.set_block(2, 4, 0, 2);
+        world.entities.spawn(&spawn(5, 1, 0, 0.5, 4.0, 0.5));
+        let mut entity = world.entities.get(5).unwrap().clone();
+        let blocks = mako_physics_v774::WorldCollider::new(&world, &registry);
+        let mut dust = |flags: i8, x: f64| {
+            entity.metadata.insert(0, EntityDataValue::Byte(flags));
+            entity.position[0] = x;
+            kicks_up_dust(&entity, &blocks)
+        };
+        assert!(dust(8, 0.5));
+        assert!(dust(8 + 32, 0.5), "an invisible player");
+        assert!(dust(8 + 2, 0.5), "sneaking");
+        assert!(!dust(0, 0.5));
+        assert!(!dust(32, 0.5));
+        assert!(!dust(8, 1.5), "in water");
+        assert!(!dust(8, 2.5), "in lava");
     }
 
     /// Not a test: prints how long the shadows of 200 mobs take.

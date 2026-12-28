@@ -8878,8 +8878,7 @@ impl Game {
                 self.effects.rocket_trail(at, motion);
             }
             let marks = EffectMarks::of(entity);
-            let sprints =
-                entity.is_sprinting() && !entities::entity_in_water(&blocks, entity.position);
+            let sprints = entities::kicks_up_dust(entity, &blocks);
             if marks.particles.is_empty() && !sprints {
                 continue;
             }
