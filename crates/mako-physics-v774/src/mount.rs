@@ -11,6 +11,7 @@
 //! agrees.
 
 use mako_protocol::v774::play::serverbound::MoveVehicle;
+use mako_world_v774::Walk;
 
 use crate::aabb::Aabb;
 use crate::collision::{BlockKind, BlockPhysics, CollisionResult, CollisionWorld, collide_swept};
@@ -325,6 +326,7 @@ pub struct Mount {
     pub sprinting: bool,
     /// Set for camels only.
     pub posture: Option<Posture>,
+    pub walk: Walk,
     boost: Option<Boost>,
     cold: bool,
     keys: RiderKeys,
@@ -360,6 +362,7 @@ impl Mount {
             dash_cooldown: 0,
             sprinting: false,
             posture: None,
+            walk: Walk::default(),
             boost: None,
             cold: false,
             keys: RiderKeys::default(),
@@ -480,6 +483,7 @@ impl Mount {
     /// One tick. `yaw` and `pitch` are the rider's look; the mount turns to it at once and
     /// holds half the pitch.
     pub fn tick(&mut self, world: &impl CollisionWorld, yaw: f32, pitch: f32) {
+        let from = self.position;
         self.rear.tick();
         // A rider who presses forward gets a sitting camel up without waiting for the server.
         if let Some(posture) = &mut self.posture
@@ -538,11 +542,21 @@ impl Mount {
             MountKind::HappyGhast => self.fly(world, pitch),
             _ => self.travel(world, strafe, forward),
         }
+        self.walk.step(from, self.position);
         // The rest counts down in the tick of the dash too: 54 after it, 0 in the 54th tick
         // after (`getJumpCooldown` in `1.21.11-ride-camel`).
         self.dash_cooldown = self.dash_cooldown.saturating_sub(1);
         if let Some(posture) = &mut self.posture {
             posture.age = posture.age.saturating_add(1);
+        }
+    }
+
+    /// How far this mob's walk lifts its rider over the seat.
+    pub fn walk_lift(&self) -> f64 {
+        if self.kind == MountKind::Strider {
+            self.walk.strider_lift()
+        } else {
+            0.0
         }
     }
 

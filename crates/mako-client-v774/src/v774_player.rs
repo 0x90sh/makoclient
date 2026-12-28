@@ -48,7 +48,7 @@ use mako_world_v774::hanging::Hanging;
 use mako_world_v774::motion::wrap_degrees;
 use mako_world_v774::{
     AttributeInstance, BlockRegistry, Entity, ItemRegistry, Motions, RawMotion, RegistryLookups,
-    ReportNames, Team, Tool, World, WorldBorder, motion_rules_for, placed_block_name,
+    ReportNames, Team, Tool, Walk, World, WorldBorder, motion_rules_for, placed_block_name,
     player_inventory_slot_to_menu_index, registry::holds_water, sizes,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -933,6 +933,8 @@ struct PassiveRide {
     rear: Rear,
     last_standing: bool,
     boat: bool,
+    /// Set on a strider, whose rider goes up and down with its walk.
+    walk: Option<Walk>,
 }
 
 impl PassiveRide {
@@ -962,6 +964,8 @@ impl PassiveRide {
             rear: waiting.map_or_else(Rear::default, Waiting::rear),
             last_standing: mount.standing,
             boat: vehicle::is_boat(mount.name),
+            walk: (MountKind::of(mount.name) == Some(MountKind::Strider))
+                .then(|| mount.shown.map_or_else(Walk::default, |shown| shown.walk)),
         }
     }
 
@@ -990,8 +994,13 @@ impl PassiveRide {
 
     /// One game tick: the rider's feet afterwards.
     fn tick(&mut self) -> [f64; 3] {
+        let from = self.at;
         self.glide.step(&mut self.at, &mut self.yaw);
         let (mut up, mut forward, side) = self.seat;
+        if let Some(walk) = &mut self.walk {
+            walk.step(from, self.at);
+            up += walk.strider_lift();
+        }
         self.rear.tick();
         let (lift, back) = self.rear.seat();
         up += lift;
@@ -1041,6 +1050,7 @@ impl MountRide {
         mount.on_ground = drive.on_ground;
         mount.set_cold(drive.cold.unwrap_or(false));
         mount.set_keys(keys);
+        mount.walk = at.shown.map_or_else(Walk::default, |shown| shown.walk);
         if let Some(waiting) = waiting {
             waiting.carry_into(&mut mount);
         }
@@ -1065,7 +1075,7 @@ impl MountRide {
     /// The rider's feet on this mob.
     fn rider_position(&self) -> [f64; 3] {
         let [x, y, z] = self.mount.position;
-        let up = self.mount.posture.map_or(self.seat.0, Posture::seat_up);
+        let up = self.mount.posture.map_or(self.seat.0, Posture::seat_up) + self.mount.walk_lift();
         let (lift, back) = self.mount.rear.seat();
         let (dx, dz) = seat_offset(self.mount.yaw, self.seat.1 + back, 0.0);
         [x + dx, y + up + lift - PLAYER_RIDING_OFFSET, z + dz]

@@ -1,6 +1,6 @@
-//! How a rider's body is drawn on a living mount.
+//! How a rider's body is drawn on a living mount, and how a walking strider lifts its rider.
 
-use crate::motion::{EntityPose, wrap_degrees};
+use crate::motion::{EntityPose, table_cos, wrap_degrees};
 
 /// How far the body may lag behind the head, seen from the mount.
 const REACH: f32 = 85.0;
@@ -14,6 +14,30 @@ pub fn rider_body_yaw(head: f32, mount: f32) -> f32 {
     let turn = wrap_degrees(head - mount).clamp(-REACH, REACH);
     let eased = if turn.abs() > EASY { turn * 0.2 } else { 0.0 };
     head - turn + eased
+}
+
+/// How far the legs of a mount have walked and how hard they swing.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Walk {
+    pub far: f32,
+    pub hard: f32,
+}
+
+impl Walk {
+    /// One tick in which the mount went from `from` to `to`.
+    pub fn step(&mut self, from: [f64; 3], to: [f64; 3]) {
+        let [x, z] = [to[0] - from[0], to[2] - from[2]];
+        let pace = ((x * x + z * z).sqrt() as f32 * 4.0).min(1.0);
+        self.hard += (pace - self.hard) * 0.4;
+        self.far += self.hard;
+    }
+
+    /// How far a strider with these legs lifts its rider: 1488 recorded heights in 17 scenes, all to
+    /// the last bit (`strider_bare`, `strider_ground_late_*`, `strider_lava_late_*`, `ride_strider`,
+    /// `click_strider`, `ride_strider_water` and more).
+    pub fn strider_lift(self) -> f64 {
+        f64::from(0.24 * table_cos(self.far * 1.5) * self.hard.min(0.25))
+    }
 }
 
 impl EntityPose {

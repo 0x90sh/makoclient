@@ -16,6 +16,7 @@ use mako_physics_v774::{
 use mako_protocol::Packet;
 use mako_protocol::v774::play::clientbound::SyncPosition;
 use mako_protocol::v774::play::serverbound::MovePlayerPosRot;
+use mako_world_v774::Walk;
 use serde_json::Value;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -399,6 +400,12 @@ fn mount_from_trace(v: &Value, yaw: f32, pitch: f32) -> Result<(Mount, String)> 
         stats_of(v)?,
     );
     mount.on_ground = v["on_ground"].as_bool().ok_or("on_ground")?;
+    if v.get("walk_position").is_some() {
+        mount.walk = Walk {
+            far: f32_at(v, "walk_position")?,
+            hard: f32_at(v, "walk_speed")?,
+        };
+    }
     Ok((mount, name))
 }
 
@@ -610,7 +617,7 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             };
             let seat = [
                 feet[0] - f64::from(rad.sin()) * forward_offset,
-                feet[1] + attachment - PLAYER_RIDING_OFFSET,
+                feet[1] + (attachment + m.walk_lift()) - PLAYER_RIDING_OFFSET,
                 feet[2] + f64::from(rad.cos()) * forward_offset,
             ];
             // The mob says whether it can jump (a camel resting from its dash, a saddle that
@@ -660,9 +667,8 @@ fn replay(path: &Path, set: &str) -> Result<Vec<String>> {
             }
             // The rider's own box walks from where it sat; only its height and flags are
             // compared (the sideways rearing of a jumping horse is not drawn here).
-            // A strider's rider bobs with its walk and a horse's rears up after a jump; both
-            // are only drawn.
-            if seat_kind != MountKind::Strider && since_jump > 60 {
+            // A horse's rider rears up after a jump, which is only drawn.
+            if (controlled || seat_kind != MountKind::Strider) && since_jump > 60 {
                 compare(
                     "y",
                     player.position[1].to_bits(),

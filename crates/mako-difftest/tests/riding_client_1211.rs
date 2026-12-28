@@ -37,8 +37,6 @@ const TICK: f32 = 0.05;
 const KEEP_MOTION: u32 = 0x20 | 0x40 | 0x80;
 /// The last bits of the float the real client keeps a seat's height in.
 const SEAT_SLACK: f64 = 3e-7;
-/// The height a walking strider's rider bobs by, which is not modelled.
-const STRIDER_BOB: f64 = 0.07;
 
 fn dir(kind: &str, set: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(kind).join(set)
@@ -604,7 +602,7 @@ fn replay(path: &Path, set: &str) -> Result<Option<String>> {
             )));
         }
         // Not compared: a pig follows only a rider holding its item (`riding_mobs_1211` has
-        // that), the strider's walking bob and the camel's turn are not modelled.
+        // that), the camel's turn is not modelled.
         // And `camel_sit`: the server's clock moved under the client mid stand-up.
         if steering_item || name == "camel_snap" || name == "camel_sit" {
             continue;
@@ -612,12 +610,7 @@ fn replay(path: &Path, set: &str) -> Result<Option<String>> {
         let position = local.position();
         for (axis, (have, key)) in position.iter().zip(["x", "y", "z"]).enumerate() {
             let real = f64_at(want, key)?;
-            let slack = if name == "strider_bare" && axis == 1 {
-                STRIDER_BOB
-            } else {
-                SEAT_SLACK
-            };
-            if (have - real).abs() > slack {
+            if (have - real).abs() > SEAT_SLACK {
                 return Ok(Some(format!(
                     "{set}/{name} tick {tick}: player axis {axis} {have} vs vanilla {real}"
                 )));
