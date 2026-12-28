@@ -6,6 +6,7 @@
 //! 52342336122).
 
 use mako_protocol::Packet;
+use mako_protocol::v774::entities::clientbound::EntityEvent;
 use mako_protocol::v774::slot::clientbound::SetEquipment;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::ItemRegistry;
@@ -19,6 +20,8 @@ use super::{Difficulty, MobKind, armour_piece};
 const SLOTS: [u8; 5] = [0, 2, 3, 4, 5];
 const HAND: usize = 0;
 const HEAD: usize = 4;
+/// The event that a helmet broke.
+const HELMET_BREAKS: i8 = 49;
 const PIECES: [&str; 5] = ["", "boots", "leggings", "chestplate", "helmet"];
 
 /// Materials of armour with their share in percent and their enchantability.
@@ -285,8 +288,9 @@ impl Gear {
         self.worn[HEAD].is_some()
     }
 
-    /// Wears the helmet down by one, or takes it away when it is worn out, and tells the clients.
-    pub fn wear_helmet(&mut self, entity_id: i32, items: &ItemRegistry) -> Option<Vec<u8>> {
+    /// Wears the helmet down by one, or takes it away when it is worn out, and tells the clients
+    /// (`1.21.11-mob-gear-3/b_hats`, Oracle run 52352841633: 28 helmets).
+    pub fn wear_helmet(&mut self, entity_id: i32, items: &ItemRegistry) -> Vec<Vec<u8>> {
         let mut worn = std::mem::take(&mut self.worn);
         worn[HEAD] = worn[HEAD].take().and_then(|mut piece| {
             let damage = piece.damage().unwrap_or(0) + 1;
@@ -294,9 +298,15 @@ impl Gear {
             (damage < durability(&piece, items)).then_some(piece)
         });
         *self = Self::of(worn, items);
+        let broken = self.worn[HEAD].is_none().then_some(EntityEvent {
+            entity_id,
+            status: HELMET_BREAKS,
+        });
         let helmet = self.worn[HEAD].clone().unwrap_or(Slot::empty());
         let slots = vec![(SLOTS[HEAD], helmet)];
-        (SetEquipment { entity_id, slots }).encode().ok()
+        let shown = (SetEquipment { entity_id, slots }).encode().ok();
+        let broken = broken.and_then(|event| event.encode().ok());
+        broken.into_iter().chain(shown).collect()
     }
 
     /// What it adds to the damage of a blow.
@@ -573,6 +583,62 @@ mod tests {
                 "{name} {looting}: {off} of {found}"
             );
         }
+        Ok(())
+    }
+
+    /// What a player without armour lost by each blow (`1.21.11-mob-gear-3/a_weapons`, Oracle run
+    /// 52352841633).
+    #[test]
+    fn a_weapon_adds_what_it_does_on_the_real_server() {
+        const REAL: [(&str, [f32; 3]); 3] = [
+            ("", [2.5, 3.0, 4.5]),
+            ("iron_sword", [5.0, 8.0, 12.0]),
+            ("iron_shovel", [4.25, 6.5, 9.75]),
+        ];
+        let items = items();
+        for (weapon, real) in REAL {
+            let mut worn: [Option<Slot>; 5] = Default::default();
+            worn[HAND] = items
+                .index(&format!("minecraft:{weapon}"))
+                .map(|index| Slot {
+                    count: 1,
+                    item_id: i32::from(index),
+                    added: Vec::new(),
+                    removed: Vec::new(),
+                });
+            let blow = MobKind::Zombie.melee_damage() + Gear::of(worn, &items).attack(&items);
+            let levels = [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard];
+            assert_eq!(levels.map(|level| level.scale(blow)), real, "{weapon}");
+        }
+    }
+
+    /// 28 real helmets with five points left: each point is shown, and the fifth sends the event and
+    /// an empty slot.
+    #[test]
+    fn a_worn_out_helmet_breaks_like_the_real_one() -> Result<(), Box<dyn Error>> {
+        let items = items();
+        let mut helmet = Slot {
+            count: 1,
+            item_id: i32::from(items.index("minecraft:iron_helmet").ok_or("helmet")?),
+            added: Vec::new(),
+            removed: Vec::new(),
+        };
+        set_damage(&mut helmet, 160);
+        let mut gear = Gear::of([None, None, None, None, Some(helmet)], &items);
+        for damage in 161..165 {
+            let sent = gear.wear_helmet(7, &items);
+            assert_eq!(sent.len(), 1);
+            let shown = SetEquipment::decode(&sent[0])?;
+            assert_eq!(shown.slots[0].1.damage(), Some(damage));
+        }
+        let sent = gear.wear_helmet(7, &items);
+        assert_eq!(sent.len(), 2);
+        let event = EntityEvent::decode(&sent[0])?;
+        assert_eq!((event.entity_id, event.status), (7, 49));
+        let shown = SetEquipment::decode(&sent[1])?;
+        assert_eq!((shown.slots[0].0, shown.slots[0].1.count), (5, 0));
+        assert!(!gear.has_helmet());
+        assert_eq!(gear.armour, (0.0, 0.0));
         Ok(())
     }
 
