@@ -97,6 +97,8 @@ struct Bot {
     trace: bool,
     /// The player steers a mount of its own (logged once, so a route can expect it).
     steering: bool,
+    /// The walking keys were held in the last tick.
+    walked: bool,
     ride_ticks: u32,
     /// The current dimension type's `ultrawarm` flag, given to the player on join.
     ultrawarm: bool,
@@ -134,6 +136,7 @@ impl Bot {
             terrain_wait: None,
             trace: false,
             steering: false,
+            walked: false,
             ride_ticks: 0,
             ultrawarm: false,
         }
@@ -629,6 +632,7 @@ fn run_tick(
         bot.use_down = false;
     }
     let input = Bot::input_of(frame);
+    let afoot = bot.local.vehicle_id().is_none();
     bot.local.gather_pushers(&bot.world, &bot.name);
     let ride_before = if trace && bot.ride_ticks < RIDE_TRACE_TICKS {
         bot.local.ride_report()
@@ -647,6 +651,11 @@ fn run_tick(
         );
         bot.ride_ticks += 1;
     }
+    if afoot && bot.local.vehicle_id().is_some() {
+        let how = if bot.walked { "walking" } else { "standing" };
+        log::info!("sat down while {how} in tick {number}");
+    }
+    bot.walked = input.forward || input.back || input.left || input.right;
     bot.local.commit_predicted_placements(&mut bot.world);
     let steered = bot.local.controlled_vehicle();
     if let Some((id, position, yaw)) = steered {
