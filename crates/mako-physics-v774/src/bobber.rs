@@ -1,16 +1,18 @@
 //! A fishing bobber between two server updates.
 //!
-//! Every number is measured on the real 1.21.11 client (`shots_1211`, oracle runs 51205283107 and
-//! 52107270373). In water the real one also gets a random push each tick, which is left out: the
-//! height follows the mean of 360 recorded ticks and the server names a new place every five.
+//! Every number is measured on the real 1.21.11 client (`shots_1211`, oracle runs 51205283107,
+//! 52106719952 and 52107270373). In water the real one gets a random push each tick, ours another
+//! one of the same size, and the server names a new place every five.
 
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_world_v774::Entity;
+use mako_world_v774::position::JavaRandom;
 
 use crate::aabb::Aabb;
 use crate::collision::{CollisionWorld, collide_with};
 use crate::math::floor_double;
 use crate::player::{fluid_height_of, fluid_in};
+use crate::projectile::{FLOW_PUSH, water_touch};
 use crate::raycast::raycast_block_in;
 
 const SIZE: f32 = 0.25;
@@ -20,9 +22,13 @@ const DRAG: f64 = 0.92;
 const SPLASH: f64 = 0.3;
 /// Sideways in water, on top of the drag.
 const WATER_DRAG: f64 = 0.9;
-/// Up and down in water: what stays of the speed and how much of the way to the surface is added.
-const FLOAT_KEEP: f64 = 0.89;
-const FLOAT_PULL: f64 = 0.124;
+/// Up and down in water: a random share, 0 to this, of how far off the surface the next step would
+/// end is taken from the speed (0.002 to 0.196 in 99 recorded ticks, spread evenly).
+pub const FLOAT_SHARE: f64 = 0.2;
+/// Closer to the surface than `FLOAT_NEAR`, it counts as `FLOAT_KICK` further off, so the bobber
+/// never comes to rest: up to 0.0199 is taken there.
+pub const FLOAT_NEAR: f64 = 0.01;
+pub const FLOAT_KICK: f64 = 0.1;
 const MAX_STEP: f64 = 10.0;
 /// Ticks a bobber takes to where the server says it is, a third of the way in each (`c_wall`, ticks
 /// 18 to 20: 1.003e-4 blocks each, exactly).
@@ -38,7 +44,7 @@ pub fn hooked(entity: &Entity) -> Option<i32> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy)]
 pub struct Bobber {
     pos: [f64; 3],
     prev: [f64; 3],
@@ -51,6 +57,7 @@ pub struct Bobber {
     /// It has come down on a block and stays there without falling (`c_wall`, ticks 35 and 36, where
     /// the server's place holds it 7e-5 blocks above the floor).
     lies: bool,
+    random: JavaRandom,
     owner: i32,
     seen: ([f64; 3], u32, u32),
 }
@@ -69,6 +76,7 @@ impl Bobber {
             pulls: 0,
             floats: false,
             lies: false,
+            random: JavaRandom::new(i64::from(entity.id)),
             owner: entity.data,
             seen: seen(entity),
         }
@@ -97,6 +105,13 @@ impl Bobber {
             self.pull = [0, 1, 2].map(|i| (entity.position[i] - self.pos[i]) / f64::from(PULLS));
         }
         self.prev = self.pos;
+        // 0.0126 more a tick (0.014 of it after the drag) with the lower side below the surface, and
+        // nothing above it (`g_flow_side`, `g_flow_away`, 46 ticks without a packet).
+        let [x, y, z] = self.pos;
+        let (_, flow) = water_touch(world, &Aabb::from_feet(x, y, z, SIZE, SIZE));
+        for (v, flow) in self.velocity.iter_mut().zip(flow) {
+            *v += flow * FLOW_PUSH;
+        }
         if hooked(entity).is_some() {
             self.velocity = [0.0; 3];
             return;
@@ -114,8 +129,9 @@ impl Bobber {
             Some(surface) => {
                 self.velocity[0] *= WATER_DRAG;
                 self.velocity[2] *= WATER_DRAG;
-                self.velocity[1] =
-                    self.velocity[1] * FLOAT_KEEP - (self.pos[1] - surface) * FLOAT_PULL;
+                let share = f64::from(self.random.next_float()) * FLOAT_SHARE;
+                self.velocity[1] -=
+                    off_the_surface(self.pos[1] + self.velocity[1] - surface) * share;
             }
             None if self.lies && self.velocity == [0.0; 3] => return,
             None => {
@@ -168,6 +184,15 @@ impl Bobber {
     pub fn sample(&self, t: f32) -> [f64; 3] {
         let t = f64::from(t);
         [0, 1, 2].map(|i| self.prev[i] + (self.pos[i] - self.prev[i]) * t)
+    }
+}
+
+/// How far off the surface a bobber counts that is `way` above it.
+pub fn off_the_surface(way: f64) -> f64 {
+    if way.abs() < FLOAT_NEAR {
+        way + FLOAT_KICK.copysign(way)
+    } else {
+        way
     }
 }
 
