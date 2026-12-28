@@ -135,6 +135,7 @@ fn is_passable(short_name: &str) -> bool {
             | "warped_fungus"
             | "torchflower"
             | "torchflower_crop"
+            | "pitcher_plant"
             | "frogspawn"
             | "leaf_litter"
             | "pink_petals"
