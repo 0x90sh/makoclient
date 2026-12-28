@@ -5546,6 +5546,11 @@ mod tests {
         world
     }
 
+    /// A player whose server has not named any skin layer: only the six parts of the body.
+    fn bare_player_quads() -> usize {
+        mob_model("minecraft:player").unwrap().quad_count() / 2
+    }
+
     /// An item of one face that takes the colour of its stack.
     fn coloured_sprite() -> HeldSprite {
         use mako_assets::{HeldModel, HeldQuad, ItemDisplay};
@@ -5834,8 +5839,7 @@ mod tests {
     fn fill_skips_unknown_kinds_the_local_player_and_out_of_range_entities() {
         let world = world_with_entities();
         let zombie_quads = mob_model("minecraft:zombie").unwrap().quad_count();
-        // The server has not named any skin layer, so only the six parts of the body.
-        let player_quads = mob_model("minecraft:player").unwrap().quad_count() / 2;
+        let player_quads = bare_player_quads();
 
         let mut client = EntitiesV774Client::default();
         let facing_entities =
@@ -6288,7 +6292,7 @@ mod tests {
     fn fill_culls_beyond_render_distance_and_tracks_spawns_and_removes() {
         let mut world = world_with_entities();
         let zombie_quads = mob_model("minecraft:zombie").unwrap().quad_count();
-        let player_quads = mob_model("minecraft:player").unwrap().quad_count();
+        let player_quads = bare_player_quads();
         let mut client = EntitiesV774Client::default();
         let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
         let mut mesh = EntityMeshV774::default();
