@@ -5792,6 +5792,45 @@ mod tests {
         }
     }
 
+    /// In all 15 pictures of `own_from_outside` that show it and all 16 of `own_in_inventory` (oracle run
+    /// 52359882306) the compass in the player's own hand is on the frame of its slot, also where the
+    /// needle swings beside its target.
+    #[test]
+    fn the_own_player_holds_the_dial_of_its_slot() {
+        use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+        let items = ["minecraft:air", "minecraft:compass", "minecraft:stick"];
+        let registries = vec![Registry {
+            id: "minecraft:item".into(),
+            entries: items
+                .iter()
+                .map(|item| RegistryEntry {
+                    id: (*item).into(),
+                    data: None,
+                })
+                .collect(),
+        }];
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        world.registries = mako_world_v774::RegistryLookups::from_registries(&registries, &[])
+            .expect("valid registry");
+        let dials = WorldDials::default();
+        let look = |item: i32, reader: Reader| {
+            let stack = Slot {
+                item_id: item,
+                count: 1,
+                ..Slot::empty()
+            };
+            read_look(&dials, &world, &stack, Place::ThirdPersonRight, reader)
+                .map(|look| look.into_owned())
+        };
+        let shown = Reader::Own(Some("minecraft:compass_12"));
+        assert_eq!(look(1, shown).as_deref(), Some("minecraft:compass_12"));
+        assert_eq!(look(2, shown).as_deref(), Some("minecraft:stick"));
+        let before = look(1, Reader::Own(None));
+        assert_eq!(before.as_deref(), Some("minecraft:compass"));
+        let other = look(1, Reader::At((0.0, 0.0), 0.0));
+        assert_ne!(other.as_deref(), Some("minecraft:compass_12"));
+    }
+
     fn world_with_entities() -> World {
         use mako_protocol::v774::configuration::{Registry, RegistryEntry};
         let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
