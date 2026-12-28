@@ -51,6 +51,7 @@ final class LookRecorder {
 	private int lastTick = -1;
 	private double x = 400.0;
 	private double y = 300.0;
+	private boolean held = true;
 	private List<Map<String, Object>> frames = new ArrayList<>();
 
 	LookRecorder(Minecraft mc, Look look) {
@@ -70,6 +71,12 @@ final class LookRecorder {
 
 	/** `packets` is how many packets of the running tick came before this frame. */
 	void frame(Minecraft mc, int tick, int packets) {
+		if (mc.mouseHandler.isMouseGrabbed() != held) {
+			// The game puts the real pointer into the middle of the window then.
+			held = !held;
+			x = mc.getWindow().getScreenWidth() / 2.0;
+			y = mc.getWindow().getScreenHeight() / 2.0;
+		}
 		boolean ticked = tick != lastTick;
 		lastTick = tick;
 		if (tick < look.from) {

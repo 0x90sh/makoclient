@@ -38,11 +38,11 @@
   {
    "tick": 4,
    "commands": [
-    "summon minecraft:camel -5.4 4 6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],Tags:[\"w0\"]}",
-    "summon minecraft:camel 1.6 4 6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],Tags:[\"w1\"]}",
-    "summon minecraft:camel 8.6 4 6 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],Tags:[\"w2\"]}",
-    "summon minecraft:camel -2.4 4 13 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],Tags:[\"w3\"],Age:-24000}",
-    "summon minecraft:camel 5.6 4 13 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],Tags:[\"w4\"],Age:-24000}"
+    "summon minecraft:camel -5.4 4 6 {UUID:[I;1,0,0,8],NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],Tags:[\"w0\"]}",
+    "summon minecraft:camel 1.6 4 6 {UUID:[I;2,0,0,9],NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],Tags:[\"w1\"]}",
+    "summon minecraft:camel 8.6 4 6 {UUID:[I;3,0,0,10],NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],Tags:[\"w2\"]}",
+    "summon minecraft:camel -2.4 4 13 {UUID:[I;4,0,0,11],NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],Tags:[\"w3\"],Age:-24000}",
+    "summon minecraft:camel 5.6 4 13 {UUID:[I;5,0,0,12],NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],Tags:[\"w4\"],Age:-24000}"
    ]
   },
   {
@@ -1253,12 +1253,27 @@
    "screenshot": "a"
   },
   {
-   "ticks": 7,
+   "ticks": 5,
    "keys": "",
    "screenshot": "b"
   },
   {
-   "ticks": 100,
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "c"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "d"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "e"
+  },
+  {
+   "ticks": 81,
    "keys": ""
   }
  ],

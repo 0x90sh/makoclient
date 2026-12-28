@@ -58,6 +58,20 @@ fn sub_line(meta: Option<&ItemMeta>, hat: bool) -> Cow<'static, str> {
     }
 }
 
+/// `(index, name, about, what it is)`.
+type SearchItem = (usize, Arc<str>, Arc<str>, Cow<'static, str>);
+
+pub(super) fn search_items() -> Vec<SearchItem> {
+    let items = crate::store::items();
+    let count = items.len() + crate::model_cosmetics::items().len();
+    (0..count)
+        .filter_map(|at| {
+            let entry = entry_at(&items, at)?;
+            Some((at, entry.name, entry.about, entry.sub))
+        })
+        .collect()
+}
+
 fn entry_at(items: &[Item], index: usize) -> Option<Entry> {
     if let Some(item) = items.get(index) {
         let owned = item.owned();

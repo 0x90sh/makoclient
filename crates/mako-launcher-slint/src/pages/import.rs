@@ -304,7 +304,19 @@ fn empty_text(view: &View, no_rows: bool) -> String {
     match &view.sources {
         None => "Looking for other clients…".to_owned(),
         Some(sources) if sources.is_empty() => "No other clients found.".to_owned(),
-        Some(_) if no_rows => "Nothing new to import.".to_owned(),
+        Some(sources) if no_rows => sources
+            .iter()
+            .find(|source| {
+                source.supported
+                    && view
+                        .plans
+                        .get(&source.id)
+                        .is_some_and(|plan| plan.items().next().is_none())
+            })
+            .map_or_else(
+                || "Nothing new to import.".to_owned(),
+                |source| format!("No saved settings found in {}.", source.label),
+            ),
         Some(_) => String::new(),
     }
 }
@@ -960,6 +972,34 @@ mod tests {
         assert_eq!(shown(&view).empty_text, "");
         view.dismissed.insert("lunar".into());
         assert_eq!(shown(&view).empty_text, "Nothing new to import.");
+    }
+
+    #[test]
+    fn a_client_without_saved_settings_is_named() {
+        let report = mako_import::ImportReport {
+            client: mako_import::Client::Dawn,
+            profile: None,
+            minecraft_version: None,
+            option_lines: Vec::new(),
+            mod_changes: Vec::new(),
+            sounds: Vec::new(),
+            servers: Vec::new(),
+            unmapped: Vec::new(),
+        };
+        let player = mako_import::Player {
+            uuid: None,
+            name: "Alex".into(),
+        };
+        let dir = std::env::temp_dir().join("mako-import-no-settings");
+        let Ok(plan) = mako_import::preview(&report, &dir, &player) else {
+            panic!("no plan");
+        };
+        let mut view = View {
+            sources: Some(vec![fixture_found("dawn", "Dawn")]),
+            ..View::default()
+        };
+        view.plans.insert("dawn".into(), plan);
+        assert_eq!(shown(&view).empty_text, "No saved settings found in Dawn.");
     }
 
     #[test]
