@@ -297,18 +297,18 @@ const Z: usize = 2;
 pub(super) fn model_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -> Vec<ShapeQuad> {
     let max = [min[0] + w, min[1] + h, min[2] + d];
     vec![
-        // Top: the strip's upper edge is the front.
+        // Top and bottom: the strip's lower edge is the front, which it meets on the net.
         face(
             min,
             max,
             UP,
-            map([u + d, v, u + d + w, v + d], X, false, Z, true),
+            map([u + d, v, u + d + w, v + d], X, false, Z, false),
         ),
         face(
             min,
             max,
             DOWN,
-            map([u + d + w, v, u + d + 2.0 * w, v + d], X, false, Z, true),
+            map([u + d + w, v, u + d + 2.0 * w, v + d], X, false, Z, false),
         ),
         face(
             min,
@@ -332,7 +332,7 @@ pub(super) fn model_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -
             min,
             max,
             WEST,
-            map([u, v + d, u + d, v + d + h], Z, true, Y, true),
+            map([u, v + d, u + d, v + d + h], Z, false, Y, true),
         ),
         face(
             min,
@@ -341,7 +341,7 @@ pub(super) fn model_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) -
             map(
                 [u + d + w, v + d, u + 2.0 * d + w, v + d + h],
                 Z,
-                false,
+                true,
                 Y,
                 true,
             ),
@@ -362,9 +362,7 @@ pub(super) fn entity_box(min: [f32; 3], u: f32, v: f32, w: f32, h: f32, d: f32) 
 
 /// A box of the chest model: [`model_box`] turned over its x axis, so its front looks north and
 /// its pictures stand on their heads (the latch's mark is right under the lid on real frames,
-/// `1.21.11-shots-double-chest`). Top and bottom have the strip's upper edge at the chest's front,
-/// where an open trapped chest shows its red mark on the rim, and the sides meet the front at the
-/// strip's seams, which [`model_box`] has mirrored (the uneven sides of ender and copper chests).
+/// `1.21.11-shots-double-chest`).
 fn chest_box(min: [f32; 3], w: f32, h: f32, d: f32, v: f32) -> Vec<ShapeQuad> {
     let mut quads = model_box(min, 0.0, v, w, h, d);
     for quad in &mut quads {
@@ -378,15 +376,6 @@ fn chest_box(min: [f32; 3], w: f32, h: f32, d: f32, v: f32) -> Vec<ShapeQuad> {
             NORTH => SOUTH,
             side => side,
         };
-        if matches!(quad.direction, UP | DOWN) {
-            quad.uvs = quad.uvs.map(|[u, down]| [u, 2.0 * v + d - down]);
-        }
-        let mirror = match quad.direction {
-            WEST => d,
-            EAST => 3.0 * d + 2.0 * w,
-            _ => continue,
-        };
-        quad.uvs = quad.uvs.map(|[u, down]| [mirror - u, down]);
     }
     quads
 }
@@ -1203,37 +1192,17 @@ pub fn dragon_head_quads(
     }
 }
 
-/// A box whose top and side strips meet the front at its edges in the texture. Measured on the icon
-/// and the worn head of the real client (oracle runs 52142511949 and 52153611156).
-fn head_box(min: [f32; 3], u: f32, w: f32) -> Vec<ShapeQuad> {
-    let mut quads = model_box(min, u, 0.0, w, 8.0, 8.0);
-    for quad in &mut quads {
-        let axis = match quad.direction {
-            UP => 1,
-            WEST | EAST => 0,
-            _ => continue,
-        };
-        let ends = quad.uvs.map(|uv| uv[axis]);
-        let sum = ends.iter().copied().fold(f32::MAX, f32::min)
-            + ends.iter().copied().fold(f32::MIN, f32::max);
-        for uv in &mut quad.uvs {
-            uv[axis] = sum - uv[axis];
-        }
-    }
-    quads
-}
-
 /// The faces of a skull's model in the head frame (y up, front at plus z, a block's 16 pixels),
 /// not turned: the box, the piglin's parts and the hat layer. A head worn in the head slot of a
 /// mob or armor stand is drawn from these (`player_head_quads` and the block pass turn them).
 pub fn worn_skull_quads(skull: Skull, hat: bool) -> Vec<ShapeQuad> {
     let (width, x) = if skull.wide { (10.0, 3.0) } else { (8.0, 4.0) };
-    let mut quads = head_box([x, 0.0, 4.0], 0.0, width);
+    let mut quads = model_box([x, 0.0, 4.0], 0.0, 0.0, width, 8.0, 8.0);
     if skull.wide {
         quads.extend(piglin_parts());
     }
     if hat {
-        let mut layer = head_box([4.0, 0.0, 4.0], 32.0, 8.0);
+        let mut layer = model_box([4.0, 0.0, 4.0], 32.0, 0.0, 8.0, 8.0, 8.0);
         for quad in &mut layer {
             quad.corners = quad.corners.map(|c| {
                 [
