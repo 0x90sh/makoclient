@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use mako_integrated_server::v774::{
     FlatBlocks, LocalConnection, LocalServer, SavesV774, ServerConfig, WorldTypeV774,
@@ -442,16 +442,16 @@ fn creative_worlds_have_no_vitals() {
     let temp = tempfile::tempdir().unwrap();
     let (saves, folder) = create_world(temp.path(), GameMode::Creative);
     let server = open_server(&saves, &folder);
-    let client = Client::connect(&server, "Creative");
+    let mut client = Client::connect(&server, "Creative");
     assert!(client.health.is_none());
     client.fall(-30.0, -60.0, 1.5);
-    assert!(
-        client
-            .connection
-            .recv_timeout(Duration::from_millis(300))
-            .is_err(),
-        "no damage packets in creative"
-    );
-    assert!(client.health.is_none());
+    // Other packets may come: the time once a second, and animals that appear.
+    let end = Instant::now() + Duration::from_millis(1200);
+    while let Some(left) = end.checked_duration_since(Instant::now())
+        && let Ok(payload) = client.connection.recv_timeout(left)
+    {
+        client.note(&payload);
+    }
+    assert!(client.health.is_none() && client.hurts == 0);
     server.shutdown().unwrap();
 }

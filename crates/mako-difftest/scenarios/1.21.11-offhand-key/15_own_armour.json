@@ -1,0 +1,45 @@
+{
+ "name": "15_own_armour",
+ "wire": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [
+  {"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 1, "send": {"kind": "content", "items": []}},
+  {"tick": 2, "ui": {"open": "inventory"}},
+  {"tick": 10, "send": {"kind": "content", "items": [{"item": "minecraft:iron_helmet", "count": 1, "slot": 45}]}},
+  {"tick": 15, "ui": {"key": 70, "hover": 5}},
+  {"tick": 23, "send": {"kind": "content", "items": [{"item": "minecraft:iron_helmet", "count": 1, "slot": 5}]}},
+  {"tick": 28, "ui": {"key": 70, "hover": 5}},
+  {"tick": 36, "send": {"kind": "content", "items": [{"item": "minecraft:diamond_helmet", "count": 1, "slot": 45}, {"item": "minecraft:iron_helmet", "count": 1, "slot": 5}]}},
+  {"tick": 41, "ui": {"key": 70, "hover": 5}},
+  {"tick": 49, "send": {"kind": "content", "items": [{"item": "minecraft:stone", "count": 20, "slot": 45}]}},
+  {"tick": 54, "ui": {"key": 70, "hover": 5}},
+  {"tick": 62, "send": {"kind": "content", "items": [{"item": "minecraft:stone", "count": 20, "slot": 45}, {"item": "minecraft:iron_helmet", "count": 1, "slot": 5}]}},
+  {"tick": 67, "ui": {"key": 70, "hover": 5}},
+  {"tick": 75, "send": {"kind": "content", "items": [{"item": "minecraft:carved_pumpkin", "count": 9, "slot": 45}]}},
+  {"tick": 80, "ui": {"key": 70, "hover": 5}},
+  {"tick": 88, "send": {"kind": "content", "items": [{"item": "minecraft:carved_pumpkin", "count": 9, "slot": 45}, {"item": "minecraft:iron_helmet", "count": 1, "slot": 5}]}},
+  {"tick": 93, "ui": {"key": 70, "hover": 5}},
+  {"tick": 101, "send": {"kind": "content", "items": [{"item": "minecraft:elytra", "count": 1, "slot": 45}]}},
+  {"tick": 106, "ui": {"key": 70, "hover": 6}},
+  {"tick": 114, "send": {"kind": "content", "items": [{"item": "minecraft:iron_helmet", "count": 1, "slot": 45}]}},
+  {"tick": 119, "ui": {"key": 70, "hover": 6}},
+  {"tick": 127, "send": {"kind": "content", "items": [{"item": "minecraft:iron_leggings", "count": 1, "slot": 7}]}},
+  {"tick": 132, "ui": {"key": 70, "hover": 7}},
+  {"tick": 140, "send": {"kind": "content", "items": [{"item": "minecraft:iron_boots", "count": 1, "slot": 45}]}},
+  {"tick": 145, "ui": {"key": 70, "hover": 8}},
+  {"tick": 153, "send": {"kind": "content", "items": [{"item": "minecraft:iron_helmet", "count": 1, "ench": [{"id": "minecraft:binding_curse", "level": 1}], "slot": 5}]}},
+  {"tick": 158, "ui": {"key": 70, "hover": 5}},
+  {"tick": 166, "send": {"kind": "content", "items": [{"item": "minecraft:diamond_helmet", "count": 1, "slot": 45}, {"item": "minecraft:iron_helmet", "count": 1, "ench": [{"id": "minecraft:binding_curse", "level": 1}], "slot": 5}]}},
+  {"tick": 171, "ui": {"key": 70, "hover": 5}},
+  {"tick": 179, "send": {"kind": "content", "items": [{"item": "minecraft:stone", "count": 20, "slot": 45}, {"item": "minecraft:iron_helmet", "count": 1, "ench": [{"id": "minecraft:binding_curse", "level": 1}], "slot": 5}]}},
+  {"tick": 184, "ui": {"key": 70, "hover": 5}},
+  {"tick": 192, "ui": {"close": "escape"}},
+  {"tick": 196, "send": {"kind": "content", "items": []}}
+ ],
+ "steps": [
+  {"ticks": 204, "keys": ""}
+ ]
+}

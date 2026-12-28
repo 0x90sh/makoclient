@@ -339,6 +339,14 @@ impl ShotObjects {
         super::partial_tick(self.accumulator)
     }
 
+    /// Where a flying object is this frame.
+    pub fn place(&self, id: i32) -> Option<[f64; 3]> {
+        match self.get(id)?.0 {
+            Object::Shot(shot) => Some(shot.sample(self.partial()).position),
+            _ => None,
+        }
+    }
+
     fn get(&self, id: i32) -> Option<(Object, f32)> {
         let tracked = self.tracked.get(&id)?;
         Some((tracked.object, tracked.ticks as f32 + self.partial()))

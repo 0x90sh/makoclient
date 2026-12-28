@@ -1,12 +1,14 @@
 //! Which conduits are active, how long they have been, and what is drawn of them. The client
 //! works the frame of prismarine out by itself, as no packet says it.
 
-use glam::Vec3;
-use mako_assets::{Image, decode_png};
+use glam::{DVec3, Vec3};
+use mako_assets::Image;
 use mako_render::v774::conduit::{self, PICTURE};
 use mako_render::v774::{EntityMeshV774, MobQuad};
 use mako_world_v774::{BlockRegistry, World};
 use rustc_hash::FxHashMap;
+
+use super::picture;
 
 /// A conduit looks at the blocks around it once in this many ticks.
 const LOOK_EVERY: u32 = 40;
@@ -49,11 +51,17 @@ pub struct Conduits {
 pub struct View {
     /// The camera's directions right and up.
     pub camera: [Vec3; 2],
+    pub eye: DVec3,
     pub partial: f32,
     pub game_ticks: f64,
 }
 
 impl Conduits {
+    /// The resource packs have changed: the pictures are read again.
+    pub fn forget_pictures(&mut self) {
+        self.pictures = None;
+    }
+
     pub fn tick(&mut self, world: &World, registry: &BlockRegistry) {
         self.ticks = (self.ticks + 1) % LOOK_EVERY;
         let look = self.ticks == 0;
@@ -82,7 +90,7 @@ impl Conduits {
         light: [u8; 2],
         quads: &mut Vec<MobQuad>,
         mesh: &mut EntityMeshV774,
-        uploads: &mut Vec<(u16, Image)>,
+        uploads: &mut Vec<picture::Upload>,
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) -> bool {
         if self.known.len() >= MAX_KNOWN && !self.known.contains_key(&at) {
@@ -98,7 +106,11 @@ impl Conduits {
         let Some(pictures) = &mut self.pictures else {
             return false;
         };
-        uploads.extend(pictures.turn_to(view.game_ticks).map(|image| (cell, image)));
+        uploads.extend(
+            pictures
+                .turn_to(view.game_ticks)
+                .map(|image| (cell, image, None)),
+        );
         let middle = corner + Vec3::splat(0.5);
         let age = conduit.age as f32 + view.partial;
         quads.clear();
@@ -114,8 +126,7 @@ impl Conduits {
 impl Pictures {
     fn load(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<Self> {
         let mut load = |name: &str, size: [u32; 2]| {
-            let image = decode_png(&read(&format!("{TEXTURES}/{name}.png"))?).ok()?;
-            ([image.width, image.height] == size).then_some(image)
+            picture::load(&format!("{TEXTURES}/{name}.png"), size, read)
         };
         let mut still = Image {
             width: PICTURE,

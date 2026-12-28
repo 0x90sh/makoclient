@@ -10,6 +10,7 @@ use super::passive_models::{
     BASE, DECOR, LEG_SWING, Layer, Layers, Look, NO_CUBES, PAnim, PModel, PPart, SADDLE, STATE_A,
     STATE_B, model, pp,
 };
+use super::walks;
 use super::young;
 use crate::mob_parts::{Cube, c};
 
@@ -208,32 +209,38 @@ fn turtle_layers(_: &Look, out: &mut Layers) {
 }
 
 // net: dolphin.png
+// The joints are the recorded ones. The boxes have the sizes of the texture, and their places draw all
+// twelve dolphins of `1.21.11-model-dolphin` (oracle run 52167150875) like the real ones.
 const DOLPHIN_BODY: [Cube; 1] = [c([22.0, 0.0], [-4.0, -7.0, 0.0], [8.0, 7.0, 13.0])];
 const DOLPHIN_HEAD: [Cube; 1] = [c([0.0, 0.0], [-4.0, -3.0, -3.0], [8.0, 7.0, 6.0])];
 const DOLPHIN_NOSE: [Cube; 1] = [c([0.0, 13.0], [-1.0, 2.0, -7.0], [2.0, 2.0, 4.0])];
-const DOLPHIN_BACK: [Cube; 1] = [c([51.0, 0.0], [-0.5, 0.0, 0.0], [1.0, 4.0, 5.0])];
+const DOLPHIN_BACK: [Cube; 1] = [c([51.0, 0.0], [-0.5, 0.0, 8.0], [1.0, 4.0, 5.0])];
 const DOLPHIN_TAIL: [Cube; 1] = [c([0.0, 19.0], [-2.0, -2.5, 0.0], [4.0, 5.0, 11.0])];
 const DOLPHIN_TAIL_FIN: [Cube; 1] = [c([19.0, 20.0], [-5.0, -0.5, 0.0], [10.0, 1.0, 6.0])];
 const DOLPHIN_FIN_L: [Cube; 1] = [c([48.0, 20.0], [-0.5, -4.0, 0.0], [1.0, 4.0, 7.0]).flip()];
 const DOLPHIN_FIN_R: [Cube; 1] = [c([48.0, 20.0], [-0.5, -4.0, 0.0], [1.0, 4.0, 7.0])];
+const DOLPHIN_FIN_UP: f32 = PI / 3.0;
+const DOLPHIN_FIN_OUT: f32 = 2.0 * PI / 3.0;
 
 static DOLPHIN_PARTS: [PPart; 8] = [
-    pp("body", &DOLPHIN_BODY, [0.0, 22.5, -3.0]),
-    pp("head", &DOLPHIN_HEAD, [0.0, -4.0, 0.0]).of(0).look(),
-    pp("nose", &DOLPHIN_NOSE, [0.0, 0.0, 0.0]).of(1),
-    pp("back_fin", &DOLPHIN_BACK, [0.0, -7.0, 8.0])
+    pp("body", &DOLPHIN_BODY, [0.0, 22.0, -5.0]),
+    pp("head", &DOLPHIN_HEAD, [0.0, -4.0, -3.0]).of(0),
+    pp("nose", &DOLPHIN_NOSE, [0.0; 3]).of(1),
+    pp("back_fin", &DOLPHIN_BACK, [0.0; 3])
         .of(0)
-        .rot(0.8, 0.0, 0.0),
+        .rot(DOLPHIN_FIN_UP, 0.0, 0.0),
     pp("tail", &DOLPHIN_TAIL, [0.0, -2.5, 11.0])
         .of(0)
-        .sine(0, 0.3, 0.1, 0.0),
+        .rot(-0.1047, 0.0, 0.0),
     pp("tail_fin", &DOLPHIN_TAIL_FIN, [0.0, 0.0, 9.0]).of(4),
-    pp("left_fin", &DOLPHIN_FIN_L, [3.0, -2.0, 2.0])
+    pp("left_fin", &DOLPHIN_FIN_L, [2.0, -2.0, 4.0]).of(0).rot(
+        DOLPHIN_FIN_UP,
+        0.0,
+        DOLPHIN_FIN_OUT,
+    ),
+    pp("right_fin", &DOLPHIN_FIN_R, [-2.0, -2.0, 4.0])
         .of(0)
-        .rot(0.8, 0.0, -0.8),
-    pp("right_fin", &DOLPHIN_FIN_R, [-3.0, -2.0, 2.0])
-        .of(0)
-        .rot(0.8, 0.0, 0.8),
+        .rot(DOLPHIN_FIN_UP, 0.0, -DOLPHIN_FIN_OUT),
 ];
 
 fn dolphin_layers(_: &Look, out: &mut Layers) {
@@ -563,7 +570,9 @@ const CAMEL_BRIDLE: [Cube; 3] = [
 static CAMEL_PARTS: [PPart; 14] = [
     pp("body", &CAMEL_BODY, [0.0, 4.0, 9.5]),
     pp("hump", &CAMEL_HUMP, [0.0, -12.0, -10.0]).of(0),
-    pp("tail", &CAMEL_TAIL, [0.0, -9.0, 3.5]).of(0),
+    pp("tail", &CAMEL_TAIL, [0.0, -9.0, 3.5])
+        .of(0)
+        .rot(5.0 * (PI / 180.0), 0.0, 0.0),
     pp("head", &CAMEL_HEAD, [0.0, -3.0, -19.5]).of(0).look(),
     pp("left_ear", &CAMEL_EAR_L, [2.5, -21.0, -9.5])
         .of(3)
@@ -571,10 +580,10 @@ static CAMEL_PARTS: [PPart; 14] = [
     pp("right_ear", &CAMEL_EAR_R, [-2.5, -21.0, -9.5])
         .of(3)
         .rot(0.0, 0.0, FRAC_PI_4),
-    pp("left_hind_leg", &CAMEL_LEG_HL, [4.9, 1.0, 9.5]).limb(PI, 1.0),
-    pp("right_hind_leg", &CAMEL_LEG_HR, [-4.9, 1.0, 9.5]).limb(0.0, 1.0),
-    pp("left_front_leg", &CAMEL_LEG_FL, [4.9, 1.0, -10.5]).limb(0.0, 1.0),
-    pp("right_front_leg", &CAMEL_LEG_FR, [-4.9, 1.0, -10.5]).limb(PI, 1.0),
+    pp("left_hind_leg", &CAMEL_LEG_HL, [4.9, 1.0, 9.5]),
+    pp("right_hind_leg", &CAMEL_LEG_HR, [-4.9, 1.0, 9.5]),
+    pp("left_front_leg", &CAMEL_LEG_FL, [4.9, 1.0, -10.5]),
+    pp("right_front_leg", &CAMEL_LEG_FR, [-4.9, 1.0, -10.5]),
     pp("saddle", &CAMEL_SADDLE_A, [0.0; 3]).of(0).mask(SADDLE),
     pp("saddle_top", &CAMEL_SADDLE_B, [0.0; 3])
         .of(0)
@@ -632,10 +641,10 @@ static ARMADILLO_PARTS: [PPart; 14] = [
     pp("tail", &ARMA_TAIL, [0.0, -3.0, 1.0])
         .of(0)
         .rot(0.5061, 0.0, 0.0),
-    pp("right_hind_leg", &ARMA_LEG_HR, [-2.0, 21.0, 4.0]).limb(0.0, LEG_SWING),
-    pp("left_hind_leg", &ARMA_LEG_HL, [2.0, 21.0, 4.0]).limb(PI, LEG_SWING),
-    pp("right_front_leg", &ARMA_LEG_FR, [-2.0, 21.0, -4.0]).limb(PI, LEG_SWING),
-    pp("left_front_leg", &ARMA_LEG_FL, [2.0, 21.0, -4.0]).limb(0.0, LEG_SWING),
+    pp("right_hind_leg", &ARMA_LEG_HR, [-2.0, 21.0, 4.0]),
+    pp("left_hind_leg", &ARMA_LEG_HL, [2.0, 21.0, 4.0]),
+    pp("right_front_leg", &ARMA_LEG_FR, [-2.0, 21.0, -4.0]),
+    pp("left_front_leg", &ARMA_LEG_FL, [2.0, 21.0, -4.0]),
     pp("cube", &ARMA_CUBE, [0.43, 24.45, 0.52]).mask(STATE_A),
 ];
 
@@ -791,12 +800,12 @@ static SNIFFER_PARTS: [PPart; 12] = [
     pp("right_ear", &SNIFFER_EAR_R, [-6.51, -7.5, -4.51]).of(1),
     pp("nose", &SNIFFER_NOSE, [0.0, -4.5, -11.5]).of(1),
     pp("lower_beak", &SNIFFER_BEAK, [0.0, 2.5, -12.5]).of(1),
-    pp("right_front_leg", &SNIFFER_LEG_R, [-7.5, 15.0, -15.0]).limb(0.0, LEG_SWING),
-    pp("right_mid_leg", &SNIFFER_LEG_RM, [-7.5, 15.0, 0.0]).limb(PI, LEG_SWING),
-    pp("right_hind_leg", &SNIFFER_LEG_RH, [-7.5, 15.0, 15.0]).limb(0.0, LEG_SWING),
-    pp("left_front_leg", &SNIFFER_LEG_L, [7.5, 15.0, -15.0]).limb(PI, LEG_SWING),
-    pp("left_mid_leg", &SNIFFER_LEG_LM, [7.5, 15.0, 0.0]).limb(0.0, LEG_SWING),
-    pp("left_hind_leg", &SNIFFER_LEG_LH, [7.5, 15.0, 15.0]).limb(PI, LEG_SWING),
+    pp("right_front_leg", &SNIFFER_LEG_R, [-7.5, 15.0, -15.0]),
+    pp("right_mid_leg", &SNIFFER_LEG_RM, [-7.5, 15.0, 0.0]),
+    pp("right_hind_leg", &SNIFFER_LEG_RH, [-7.5, 15.0, 15.0]),
+    pp("left_front_leg", &SNIFFER_LEG_L, [7.5, 15.0, -15.0]),
+    pp("left_mid_leg", &SNIFFER_LEG_LM, [7.5, 15.0, 0.0]),
+    pp("left_hind_leg", &SNIFFER_LEG_LH, [7.5, 15.0, 15.0]),
 ];
 
 fn sniffer_layers(_: &Look, out: &mut Layers) {
@@ -1018,7 +1027,8 @@ pub static MORE_MODELS: &[PModel] = &[
         dolphin_layers,
         0.0,
     )
-    .with_baby(Baby::Whole),
+    .with_baby(Baby::Whole)
+    .acting(animal_poses::dolphin),
     model("minecraft:cod", 1.0, &COD_PARTS, cod_layers, 0.3).acting(animal_poses::cod),
     model("minecraft:salmon", 1.0, &SALMON_PARTS, salmon_layers, 0.4).acting(animal_poses::salmon),
     model(
@@ -1029,7 +1039,9 @@ pub static MORE_MODELS: &[PModel] = &[
         0.3,
     )
     .acting(animal_poses::pufferfish),
-    model("minecraft:panda", 1.0, &PANDA_PARTS, panda_layers, 0.9).with_young(&young::PANDA),
+    model("minecraft:panda", 1.0, &PANDA_PARTS, panda_layers, 0.9)
+        .with_young(&young::PANDA)
+        .acting(animal_poses::panda),
     model("minecraft:camel", 1.0, &CAMEL_PARTS, camel_layers, 0.7)
         .with_young(&young::CAMEL)
         .acting(animal_poses::camel),
@@ -1049,7 +1061,8 @@ pub static MORE_MODELS: &[PModel] = &[
         armadillo_layers,
         0.35,
     )
-    .with_baby(Baby::Whole),
+    .with_young(&young::ARMADILLO)
+    .acting(walks::armadillo),
     model("minecraft:goat", 1.0, &GOAT_PARTS, goat_layers, 0.7)
         .with_young(&young::GOAT)
         .acting(animal_poses::goat),
@@ -1069,7 +1082,8 @@ pub static MORE_MODELS: &[PModel] = &[
         sniffer_layers,
         0.95,
     )
-    .with_baby(Baby::Whole),
+    .with_young(&young::SNIFFER)
+    .acting(walks::sniffer),
     model(
         "minecraft:mooshroom",
         1.0,

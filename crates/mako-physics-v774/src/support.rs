@@ -526,6 +526,17 @@ where
                     matches!(self.name(above), "water" | "lava" | "bubble_column")
                 })
             }
+            "chorus_plant" => {
+                let filled = [Direction::Up, Direction::Down].into_iter().all(|side| {
+                    self.beside(side)
+                        .is_some_and(|state| !self.registry.is_air(state))
+                });
+                let hanging = WALLS.iter().any(|&side| {
+                    self.beside(side)
+                        .is_some_and(|state| self.name(state) == "chorus_plant")
+                });
+                !(filled && hanging) && holds_of(name).is_none_or(|holds| self.held(holds))
+            }
             "chorus_flower" => {
                 let Some(below) = self.beside(Direction::Down) else {
                     return false;
