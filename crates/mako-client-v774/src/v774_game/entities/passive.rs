@@ -18,7 +18,7 @@ use super::kinds::ById;
 use super::mob_textures::{DISSOLVED, Textures};
 use super::visibility::Body;
 use super::{EntitiesV774Client, EntityScene, entity_in_water, holders};
-use crate::v774_game::sheet_pool::{DECORATION, SheetPool, Upload};
+use crate::v774_game::sheet_pool::{DECORATION, Upload};
 
 /// The name that lets the wool of a sheep go through all colours.
 const RAINBOW: &str = "jeb_";
@@ -86,13 +86,8 @@ pub struct Passive {
 
 impl Passive {
     /// Where the textures of the mobs and the pictures of paintings lie on the sheet.
-    pub fn pool(&mut self) -> &mut SheetPool {
-        &mut self.textures.pool
-    }
-
-    /// A new frame of the sheet. It comes before anything on the sheet is touched.
-    pub fn begin_frame(&mut self) {
-        self.textures.begin();
+    pub fn textures(&mut self) -> &mut Textures {
+        &mut self.textures
     }
 
     /// Lists who rides what; call once per frame (the list is reused).
@@ -459,7 +454,8 @@ fn is_baby(name: &str, entity: &Entity) -> bool {
 }
 
 impl EntitiesV774Client {
-    /// Loads the textures the passive mobs within `range` of `center` need.
+    /// Loads the textures the passive mobs within `range` of `center` need, and the pictures that
+    /// [`Self::prepare_hanging`] asked for in this frame.
     pub fn prepare_passive(
         &mut self,
         world: &World,
@@ -469,7 +465,7 @@ impl EntitiesV774Client {
     ) {
         let textures = &mut self.passive.textures;
         self.passive.models.begin();
-        for entity in world.entities.iter() {
+        for entity in world.entities.iter().chain(self.cages.mobs.iter()) {
             let name = || world.entity_kind_name(entity.kind);
             let Some(Some(model)) = self.passive.models.get(entity.kind, name, model_of) else {
                 continue;
@@ -523,6 +519,7 @@ impl EntitiesV774Client {
         mesh: &mut EntityMeshV774,
     ) {
         let world = scene.world;
+        let eye = self.eye(scene);
         let mut look = look_of(name, world, entity);
         let swimming_water = scene
             .water
@@ -698,7 +695,6 @@ impl EntitiesV774Client {
                 layer.tex_size,
                 &mut self.passive.quads,
             );
-            let eye = scene.camera.eye_offset();
             if model.two_sided {
                 drop_lower_lip(&mut self.passive.quads, eye);
             }
@@ -829,7 +825,7 @@ mod tests {
     use super::*;
     use crate::v774_game::entities::mob_textures::fixed_placement;
     use crate::v774_game::sheet::Area;
-    use crate::v774_game::sheet_pool::POOL_CELLS;
+    use crate::v774_game::sheet_pool::{POOL_CELLS, SheetPool};
 
     const WOODS: [&str; 10] = [
         "oak", "spruce", "birch", "jungle", "acacia", "cherry", "dark_oak", "pale_oak", "mangrove",
@@ -1027,7 +1023,9 @@ mod tests {
     #[test]
     fn finer_copies_take_no_mob_its_body() {
         let all = all_textures();
-        let copies: Vec<String> = (0..150).map(|n| format!("zombie {n}")).collect();
+        // Another name would be taken for a painting.
+        assert!(all.iter().all(|(path, _)| path.starts_with("assets/")));
+        let copies: Vec<String> = (0..150).map(|n| format!("assets/zombie {n}")).collect();
         let sizes: FxHashMap<&str, [u32; 2]> =
             all.iter().map(|&(path, size)| (path, size)).collect();
         let mut textures = Textures::default();

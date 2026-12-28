@@ -240,7 +240,8 @@ pub fn slot_icon(
 }
 
 /// Whether the stack shows the enchantment glint: it is enchanted (or holds stored enchantments),
-/// its glint override is on, or it is an item that always glints.
+/// its glint override is on, or it is an item whose override is on by default (the seven of the
+/// game's item report).
 pub fn glints(slot: &Slot, lookups: &RegistryLookups) -> bool {
     let mut glint = None;
     let compass = lookups.item_name(slot.item_id) == Some("minecraft:compass");
@@ -264,6 +265,8 @@ pub fn glints(slot: &Slot, lookups: &RegistryLookups) -> bool {
                     | "minecraft:enchanted_book"
                     | "minecraft:nether_star"
                     | "minecraft:debug_stick"
+                    | "minecraft:end_crystal"
+                    | "minecraft:written_book"
             )
         )
     })
@@ -1753,11 +1756,11 @@ impl HudInput {
         }
     }
 
-    /// The sprite set of the absorption hearts: poison and wither re-texture
-    /// them too, freezing does not.
+    /// The sprite set of the absorption hearts. Wither changes them too, poison and freezing leave
+    /// them gold (oracle runs 52306529290 and 52215333049, `hud_basics`).
     pub fn absorption_kind(&self) -> HeartKind {
         match self.heart_kind() {
-            kind @ (HeartKind::Poisoned | HeartKind::Withered) => kind,
+            HeartKind::Withered => HeartKind::Withered,
             _ => HeartKind::Absorbing,
         }
     }
@@ -2275,6 +2278,34 @@ mod tests {
         assert_eq!(level_origin(427.0, 240.0, 12.0), [207.0, 205.0]);
     }
 
+    /// The seven items whose `enchantment_glint_override` the item report of 1.21.11 turns on.
+    #[test]
+    fn some_items_always_glint_unless_told_not_to() {
+        let names = [
+            "minecraft:debug_stick",
+            "minecraft:enchanted_book",
+            "minecraft:enchanted_golden_apple",
+            "minecraft:end_crystal",
+            "minecraft:experience_bottle",
+            "minecraft:nether_star",
+            "minecraft:written_book",
+            "minecraft:book",
+            "minecraft:golden_apple",
+        ];
+        let mut lookups = RegistryLookups::empty();
+        lookups.set_names("minecraft:item", &names.map(str::to_string));
+        for (id, name) in names.iter().enumerate() {
+            let mut slot = Slot {
+                count: 1,
+                item_id: id as i32,
+                ..Slot::empty()
+            };
+            assert_eq!(glints(&slot, &lookups), id < 7, "{name}");
+            slot.added = vec![DataComponent::EnchantmentGlintOverride(false)];
+            assert!(!glints(&slot, &lookups), "{name}");
+        }
+    }
+
     fn input() -> HudInput {
         HudInput {
             health: 20.0,
@@ -2742,6 +2773,7 @@ mod tests {
         assert_eq!(state.heart_kind(), HeartKind::Frozen);
         state.poisoned = true;
         assert_eq!(state.heart_kind(), HeartKind::Poisoned);
+        assert_eq!(state.absorption_kind(), HeartKind::Absorbing);
         state.withered = true;
         assert_eq!(state.heart_kind(), HeartKind::Poisoned);
         state.poisoned = false;
