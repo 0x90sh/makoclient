@@ -3100,7 +3100,10 @@ impl EntitiesV774Client {
             if entity.is_invisible() {
                 continue;
             }
-            let position = (DVec3::from_array(flight.position(partial)) - origin).as_vec3();
+            let at = DVec3::from_array(flight.position(partial));
+            let from = DVec3::from_array(flight.from());
+            let moved = at - from;
+            let position = (at - origin).as_vec3();
             let (brightness, tint) = flight.light;
             mesh.set_light_tint(Some(tint));
             if let Some((kind, pose)) = flight.shot {
@@ -3118,36 +3121,45 @@ impl EntitiesV774Client {
                 let axes = hanging::camera_axes(scene.camera.forward());
                 self.hanging
                     .draw_orb(entity, position, flight.age, axes, flight.light, mesh);
-            } else if name == dropped::ITEM_ENTITY {
-                let shown =
-                    self.draw_item(scene.world, entity, position, flight.age, brightness, mesh);
-                if let Some(count) = shown {
-                    let from = DVec3::from_array(flight.from());
-                    let shadow = Shadow {
-                        feet: from,
-                        radius: dropped::shadow_radius(count),
-                        strength: 1.0,
-                        moved: DVec3::from_array(flight.position(partial)) - from,
-                        covered: false,
-                    };
-                    push_shadow(
-                        shadow,
-                        scene.camera,
-                        &Ground {
-                            blocks: scene.water.as_ref(),
-                            lost: self.sky_lost,
-                        },
-                        &mut self.shadow_boxes,
-                        mesh,
-                    );
-                }
+                self.push_small_shadow(scene, from, moved, mesh);
+            } else if name == dropped::ITEM_ENTITY
+                && self.draw_item(scene.world, entity, position, flight.age, brightness, mesh)
+            {
+                self.push_small_shadow(scene, from, moved, mesh);
             }
         }
         mesh.set_light_tint(None);
         self.pickups = pickups;
     }
 
-    /// Draws a dropped item and says how many it shows, `None` when it holds nothing.
+    /// The ground shadow of a dropped item or an experience orb.
+    fn push_small_shadow(
+        &mut self,
+        scene: &EntityScene<'_>,
+        feet: DVec3,
+        moved: DVec3,
+        mesh: &mut EntityMeshV774,
+    ) {
+        let shadow = Shadow {
+            feet,
+            radius: dropped::SHADOW_RADIUS,
+            strength: dropped::SHADOW_STRENGTH,
+            covered: false,
+            moved,
+        };
+        push_shadow(
+            shadow,
+            scene.camera,
+            &Ground {
+                blocks: scene.water.as_ref(),
+                lost: self.sky_lost,
+            },
+            &mut self.shadow_boxes,
+            mesh,
+        );
+    }
+
+    /// Draws a dropped item and says whether it holds anything.
     fn draw_item(
         &mut self,
         world: &World,
@@ -3156,9 +3168,12 @@ impl EntitiesV774Client {
         age: f32,
         brightness: f32,
         mesh: &mut EntityMeshV774,
-    ) -> Option<i32> {
-        let stack = stack_of(entity)?;
-        let item = item_look(world, stack)?;
+    ) -> bool {
+        let Some((stack, item)) =
+            stack_of(entity).and_then(|stack| Some((stack, item_look(world, stack)?)))
+        else {
+            return false;
+        };
         let item = item.as_ref();
         let look = ItemLook {
             count: stack.count,
@@ -3182,7 +3197,7 @@ impl EntitiesV774Client {
                 self.dropped.draw_glint(mesh);
             }
         }
-        Some(stack.count)
+        true
     }
 
     pub fn fill(&mut self, scene: &EntityScene<'_>, mesh: &mut EntityMeshV774) {
@@ -3470,6 +3485,7 @@ impl EntitiesV774Client {
                         );
                         self.hanging
                             .draw_orb(entity, position, age, axes, light, mesh);
+                        self.push_small_shadow(scene, absolute, DVec3::ZERO, mesh);
                     }
                 }
                 continue;
@@ -3830,25 +3846,8 @@ impl EntitiesV774Client {
             return;
         }
         if let Role::Item = kind.role {
-            let shown = self.draw_item(world, entity, position, pose.age, brightness, mesh);
-            if let Some(count) = shown {
-                let shadow = Shadow {
-                    feet: absolute,
-                    radius: dropped::shadow_radius(count),
-                    strength: 1.0,
-                    covered: false,
-                    moved: DVec3::ZERO,
-                };
-                push_shadow(
-                    shadow,
-                    camera,
-                    &Ground {
-                        blocks: scene.water.as_ref(),
-                        lost: self.sky_lost,
-                    },
-                    &mut self.shadow_boxes,
-                    mesh,
-                );
+            if self.draw_item(world, entity, position, pose.age, brightness, mesh) {
+                self.push_small_shadow(scene, absolute, DVec3::ZERO, mesh);
             }
             return;
         }
@@ -5091,6 +5090,67 @@ mod tests {
         assert_eq!(alpha(5.0, 0.6), 1.0);
         assert_eq!(alpha(1.0, 2.0), 0.0);
         assert!(shadow_weight(1.0, 256.0) <= 0.0);
+    }
+
+    /// Read off the pictures of `item_shadow_heights` and `item_shadow_far` (oracle run 52339557176):
+    /// where a dropped stick or stone lies, its height over the ground and how dark the middle of its
+    /// shadow is, seen from (0.5, 5.62, -1.5).
+    #[test]
+    fn the_shadow_of_an_item_is_as_dark_as_the_real_one() {
+        let real = [
+            (-3.5, 0.0, 4.5, 0.286),
+            (-2.5, 0.25, 4.5, 0.242),
+            (-1.5, 0.5, 4.5, 0.186),
+            (-0.5, 0.75, 4.5, 0.125),
+            (0.5, 1.0, 4.5, 0.068),
+            (1.5, 1.25, 4.5, -0.005),
+            (-3.0, 0.0, 8.5, 0.205),
+            (-2.0, 0.5, 8.5, 0.094),
+            (-1.0, 1.0, 8.5, 0.003),
+            (-2.0, 0.0, 3.5, 0.323),
+            (0.0, 0.0, 7.5, 0.248),
+            (3.4, 0.0, 8.5, 0.208),
+            (3.5, 0.0, 10.5, 0.146),
+        ];
+        for (x, height, z, dark) in real {
+            let feet = Vec3::new(x, 4.0 + height, z);
+            let distance_squared = feet.distance_squared(Vec3::new(0.5, 5.62, -1.5));
+            let weight = shadow_weight(dropped::SHADOW_STRENGTH, distance_squared);
+            let ours = shadow_alpha(weight, height);
+            assert!((ours - dark).abs() < 0.015, "{x} {height} {z}: {ours}");
+        }
+    }
+
+    #[test]
+    fn an_orb_casts_a_shadow() {
+        use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        world.registries = mako_world_v774::RegistryLookups::from_registries(
+            &[Registry {
+                id: "minecraft:entity_type".into(),
+                entries: vec![RegistryEntry {
+                    id: "minecraft:experience_orb".into(),
+                    data: None,
+                }],
+            }],
+            &[],
+        )
+        .expect("valid registry");
+        world.entities.spawn(&spawn(7, 70, 0, 2.0, 64.0, 0.0));
+        let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
+        let scene = EntityScene {
+            world: &world,
+            camera: &camera,
+            aspect: 16.0 / 9.0,
+            dt: 0.05,
+            local_id: 99,
+            viewer: Viewer::default(),
+            render_distance: 8,
+            water: None,
+        };
+        let mut mesh = EntityMeshV774::default();
+        EntitiesV774Client::default().fill(&scene, &mut mesh);
+        assert_eq!(mesh.quad_count(), 2, "the orb and its shadow");
     }
 
     /// Ground of `block` up to y 3 under seven by seven chunks, dark inside when no light gets into it.
