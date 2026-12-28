@@ -4,6 +4,7 @@
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
 use mako_render::first_person::HandUse;
+use mako_render::v774::IllagerArms;
 use mako_render::v774::use_arms::ArmUse;
 use mako_world_v774::{Entity, World};
 
@@ -31,6 +32,36 @@ pub fn holds_crossbow(world: &World, entity: &Entity) -> bool {
         let stack = entity.equipment.get(hand);
         stack.is_some_and(|stack| world.item_name(stack.item_id) == Some("minecraft:crossbow"))
     })
+}
+
+/// Entity data 16 of a raider says that it celebrates, 17 what an evoker or an illusioner casts and
+/// whether a pillager loads its crossbow.
+const RAIDER_CELEBRATES: u8 = 16;
+const ILLAGER_ACTS: u8 = 17;
+const AGGRESSIVE: i8 = 4;
+
+/// What an illager does with its arms (`1.21.11-model-illagers`, oracle run 52334807539).
+pub fn illager_arms(world: &World, name: &str, entity: &Entity) -> IllagerArms {
+    let data = |index: u8| entity.metadata.get(&index);
+    let on = |index: u8| matches!(data(index), Some(EntityDataValue::Boolean(true)));
+    let angry = matches!(data(15), Some(EntityDataValue::Byte(flags)) if flags & AGGRESSIVE != 0);
+    let casts = matches!(data(ILLAGER_ACTS), Some(EntityDataValue::Byte(spell)) if *spell != 0);
+    match name {
+        "minecraft:pillager" if on(ILLAGER_ACTS) => IllagerArms::LoadsCrossbow,
+        "minecraft:pillager" if holds_crossbow(world, entity) => IllagerArms::HoldsCrossbow,
+        "minecraft:pillager" if angry => IllagerArms::Attacks,
+        "minecraft:pillager" => IllagerArms::Hanging,
+        "minecraft:vindicator" if angry => IllagerArms::Attacks,
+        "minecraft:evoker" | "minecraft:illusioner" if casts => IllagerArms::Casts,
+        "minecraft:illusioner" if angry => IllagerArms::Aims,
+        "minecraft:vindicator" | "minecraft:evoker" if on(RAIDER_CELEBRATES) => {
+            IllagerArms::Celebrates
+        }
+        "minecraft:vindicator" | "minecraft:evoker" | "minecraft:illusioner" => {
+            IllagerArms::Crossed
+        }
+        _ => IllagerArms::Hanging,
+    }
 }
 
 /// The arm of `hand` and the model its item shows instead of its own while it is used. `using` is

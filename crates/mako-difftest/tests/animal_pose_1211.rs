@@ -9,7 +9,7 @@ use std::path::Path;
 
 use glam::{DMat4, DVec3, EulerRot, Mat4, Quat, Vec3};
 use mako_render::v774::{
-    GuardianPose, Look, MAX_PARTS, MobPose, PandaLook, mob_model, passive_model,
+    GuardianPose, IllagerArms, Look, MAX_PARTS, MobPose, PandaLook, mob_model, passive_model,
 };
 use serde_json::Value;
 
@@ -113,8 +113,11 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                     ..GuardianPose::default()
                 },
                 swim_in_water: flag("isInWater"),
-                holding: [flag("isHoldingItem"); 2],
+                holding: [flag("isHoldingItem") || flag("armed"); 2],
                 nose_rate: (number_of("entityId") % 10.0) * 0.01,
+                illager: illager_arms(state["armPose"].as_str())?,
+                swing: number_of("attackTime"),
+                left_handed: state["mainArm"] == "LEFT",
                 ..MobPose::default()
             };
             let look = Look {
@@ -318,6 +321,20 @@ fn lean(tick: &Value, frame: &Value) -> Result<Mat4> {
     Ok((feet.inverse() * DMat4::from_cols_array(&cells) * (scale * turned).inverse()).as_mat4())
 }
 
+fn illager_arms(pose: Option<&str>) -> Result<IllagerArms> {
+    Ok(match pose {
+        None | Some("NEUTRAL") => IllagerArms::Hanging,
+        Some("CROSSED") => IllagerArms::Crossed,
+        Some("ATTACKING") => IllagerArms::Attacks,
+        Some("SPELLCASTING") => IllagerArms::Casts,
+        Some("BOW_AND_ARROW") => IllagerArms::Aims,
+        Some("CROSSBOW_HOLD") => IllagerArms::HoldsCrossbow,
+        Some("CROSSBOW_CHARGE") => IllagerArms::LoadsCrossbow,
+        Some("CELEBRATING") => IllagerArms::Celebrates,
+        Some(other) => return Err(format!("unknown arms {other}").into()),
+    })
+}
+
 /// The recorded state does not say that a camel lies; its body is on the ground then.
 fn lies(frame: &Value) -> Result<bool> {
     Ok(number(&frame["parts"]["body"][1])? > 20.0)
@@ -376,6 +393,12 @@ fn animals_creep_hop_ram_and_lie_like_the_real_ones() -> Result {
 #[test]
 fn pandas_sheep_and_chickens_move_like_the_real_ones() -> Result {
     check("07_pandas_sheep_chickens.json")
+}
+
+/// Illagers at rest, attacking, casting, aiming, loading and celebrating, right- and left-handed.
+#[test]
+fn illagers_move_their_arms_like_the_real_ones() -> Result {
+    check("10_illagers.json")
 }
 
 #[test]

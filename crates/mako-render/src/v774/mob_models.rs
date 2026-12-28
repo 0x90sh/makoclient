@@ -6,6 +6,7 @@ use mako_assets::{Image, VersionJar};
 
 use super::animal_poses::{Line, along};
 use super::by_name::ByName;
+use super::illagers::IllagerArms;
 use super::swim_stroke;
 use super::use_arms::{ArmUse, used_arm};
 pub use crate::mob_parts::MAX_PARTS;
@@ -56,9 +57,8 @@ pub enum PartAnim {
     SkeletonArm {
         side: f32,
     },
-    /// An illager's arm: swinging like a walker's, but both arms come forward and level
-    /// when a crossbow is held (fitted to real frames of a pillager).
-    CrossbowArm {
+    /// An illager's arm, or with side 0 both folded into one.
+    IllagerArm {
         side: f32,
     },
     SpiderLeg {
@@ -900,21 +900,21 @@ pub const MOB_MODELS: [MobModel; 47] = [
         "assets/minecraft/textures/entity/illager/pillager.png",
         [64, 64],
         0.9375,
-        &PILLAGER_PARTS,
+        &ILLAGER_PARTS,
     ),
     model(
         "minecraft:vindicator",
         "assets/minecraft/textures/entity/illager/vindicator.png",
         [64, 64],
         0.9375,
-        &VILLAGER_PARTS,
+        &ILLAGER_PARTS,
     ),
     model(
         "minecraft:evoker",
         "assets/minecraft/textures/entity/illager/evoker.png",
         [64, 64],
         0.9375,
-        &VILLAGER_PARTS,
+        &ILLAGER_PARTS,
     ),
     model(
         "minecraft:illusioner",
@@ -1262,6 +1262,7 @@ pub struct MobPose {
     pub left_handed: bool,
     /// What a piglin's arms are busy with.
     pub piglin_arms: PiglinArms,
+    pub illager: IllagerArms,
     /// The yaw of the bed a sleeper lies in: the body is on its back, head towards it.
     pub lying: Option<f32>,
     /// A player crouching: the body leans, the arms and legs follow.
@@ -1334,6 +1335,7 @@ impl Default for MobPose {
             bow: false,
             left_handed: false,
             piglin_arms: PiglinArms::Free,
+            illager: IllagerArms::Hanging,
             lying: None,
             age: 0.0,
             swing: 0.0,
@@ -1633,13 +1635,10 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                 a.x += side * bob;
                 a.z = side * sway;
             }
-            PartAnim::CrossbowArm { side } => {
+            PartAnim::IllagerArm { side } if side != 0.0 => {
                 let phase = if side > 0.0 { PI } else { 0.0 };
-                if pose.holding[0] || pose.holding[1] {
-                    *a = Vec3::new(-1.45, -side * 0.3, 0.0);
-                } else {
-                    a.x = (stride + phase).cos() * amount;
-                }
+                let hangs = Vec3::X * (stride + phase).cos() * amount;
+                *a = pose.illager.angles(side, pose).unwrap_or(hangs);
             }
             PartAnim::SpiderLeg { index } => {
                 let i = usize::from(index.min(7));
@@ -1747,7 +1746,7 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     PartAnim::SkeletonArm { .. } if !pose.aggressive => {
                         joint.angles.x += RIDING_ARM;
                     }
-                    PartAnim::CrossbowArm { .. } if !pose.holding[0] && !pose.holding[1] => {
+                    PartAnim::IllagerArm { .. } if pose.illager == IllagerArms::Hanging => {
                         joint.angles.x += RIDING_ARM;
                     }
                     // An enderman's limbs move half as far, and no further than its clamp.
@@ -2263,7 +2262,9 @@ impl MobModel {
             let m = group * joint_matrix(&joints[i]);
             mats[i] = m;
             let hidden = matches!(part.anim, PartAnim::Accessory { bit, .. } if pose.accessories & (1 << bit) == 0);
+            let folded = pose.illager == IllagerArms::Crossed;
             let skip = hidden
+                || matches!(part.anim, PartAnim::IllagerArm { side } if (side == 0.0) != folded)
                 || armor_stand
                     && ((!pose.show_arms && matches!(part.name, "right_arm" | "left_arm"))
                         || (!pose.show_base_plate && part.name == "base_plate"));
@@ -2511,26 +2512,27 @@ const ILLUSIONER_HEAD: [Cube; 2] = [
     VILLAGER_HEAD[0],
     c([32.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 12.0, 8.0]).grow(0.45),
 ];
-static ILLUSIONER_PARTS: [MobPart; 6] = [
-    part("head", &ILLUSIONER_HEAD, [0.0, 0.0, 0.0]).look(),
-    part("nose", &VILLAGER_NOSE, [0.0, -2.0, 0.0]).of(BIPED_HEAD),
-    part("body", &VILLAGER_BODY, [0.0, 0.0, 0.0]),
-    part("arms", &VILLAGER_ARMS, [0.0, 3.0, -1.0]).rot(-0.75, 0.0, 0.0),
-    part("right_leg", &VILLAGER_LEG_R, [-2.0, 12.0, 0.0]).limb(0.0, LEG_SWING * 0.5),
-    part("left_leg", &VILLAGER_LEG_L, [2.0, 12.0, 0.0]).limb(PI, LEG_SWING * 0.5),
-];
+static ILLUSIONER_PARTS: [MobPart; 8] = illager(&ILLUSIONER_HEAD);
 
 const ILLAGER_ARM_R: [Cube; 1] = [c([40.0, 46.0], [-3.0, -2.0, -2.0], [4.0, 12.0, 4.0])];
 const ILLAGER_ARM_L: [Cube; 1] = [c([40.0, 46.0], [-1.0, -2.0, -2.0], [4.0, 12.0, 4.0]).flip()];
-static PILLAGER_PARTS: [MobPart; 7] = [
-    part("head", &VILLAGER_HEAD, [0.0, 0.0, 0.0]).look(),
-    part("nose", &VILLAGER_NOSE, [0.0, -2.0, 0.0]).of(BIPED_HEAD),
-    part("body", &VILLAGER_BODY, [0.0, 0.0, 0.0]),
-    part("right_leg", &VILLAGER_LEG_R, [-2.0, 12.0, 0.0]).limb(0.0, LEG_SWING * 0.5),
-    part("left_leg", &VILLAGER_LEG_L, [2.0, 12.0, 0.0]).limb(PI, LEG_SWING * 0.5),
-    part("right_arm", &ILLAGER_ARM_R, [-5.0, 2.0, 0.0]).anim(PartAnim::CrossbowArm { side: 1.0 }),
-    part("left_arm", &ILLAGER_ARM_L, [5.0, 2.0, 0.0]).anim(PartAnim::CrossbowArm { side: -1.0 }),
-];
+static ILLAGER_PARTS: [MobPart; 8] = illager(&VILLAGER_HEAD);
+
+const fn illager(head: &'static [Cube]) -> [MobPart; 8] {
+    [
+        part("head", head, [0.0, 0.0, 0.0]).look(),
+        part("nose", &VILLAGER_NOSE, [0.0, -2.0, 0.0]).of(BIPED_HEAD),
+        part("body", &VILLAGER_BODY, [0.0, 0.0, 0.0]),
+        part("arms", &VILLAGER_ARMS, [0.0, 3.0, -1.0])
+            .rot(-0.75, 0.0, 0.0)
+            .anim(PartAnim::IllagerArm { side: 0.0 }),
+        part("right_leg", &VILLAGER_LEG_R, [-2.0, 12.0, 0.0]).limb(0.0, LEG_SWING * 0.5),
+        part("left_leg", &VILLAGER_LEG_L, [2.0, 12.0, 0.0]).limb(PI, LEG_SWING * 0.5),
+        part("right_arm", &ILLAGER_ARM_R, [-5.0, 2.0, 0.0])
+            .anim(PartAnim::IllagerArm { side: 1.0 }),
+        part("left_arm", &ILLAGER_ARM_L, [5.0, 2.0, 0.0]).anim(PartAnim::IllagerArm { side: -1.0 }),
+    ]
+}
 
 const HOGLIN_BODY: [Cube; 1] = [c([1.0, 1.0], [-8.0, -7.0, -13.0], [16.0, 14.0, 26.0])];
 const HOGLIN_MANE: [Cube; 1] = [c([90.0, 33.0], [0.0, 0.0, 0.0], [0.0, 10.0, 19.0]).grow(0.001)];

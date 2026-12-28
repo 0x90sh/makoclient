@@ -4108,6 +4108,7 @@ impl EntitiesV774Client {
             bow: hands[0].is_some_and(|item| item == "minecraft:bow"),
             left_handed,
             piglin_arms,
+            illager: using::illager_arms(world, name, entity),
             // The arms in model order: right, left.
             holding: if left_main {
                 [off_item, main_item]
@@ -4581,6 +4582,9 @@ impl EntitiesV774Client {
             if let Some(used) = used.filter(|used| self.dropped.has(used)) {
                 *item = Some(used);
             }
+        }
+        if !mob_pose.illager.shows_item() {
+            hands = [None; 2];
         }
         // On a slim arm an item sits half a pixel further in (`1.21.11-mob-items/15_players`, oracle
         // run 52146212719).
