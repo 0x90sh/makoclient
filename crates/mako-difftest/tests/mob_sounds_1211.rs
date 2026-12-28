@@ -37,8 +37,8 @@ fn a_bee_hums_as_loud_and_high_as_in_the_real_game() -> Result {
         let mut drift = Drift::default();
         for (tick, row) in list(&bee["ticks"])?.iter().enumerate() {
             let row = numbers(row)?;
-            let speed = drift.tick(row[0] as u32, row[1] as u32, [row[2], 0.0, row[3]]);
-            let (volume, pitch) = hum(speed);
+            let motion = drift.tick(row[0] as u32, row[1] as u32, [row[2], 0.0, row[3]]);
+            let (volume, pitch) = hum(motion[0].hypot(motion[2]), false);
             assert!(
                 (volume - row[4] as f32).abs() < 2e-4,
                 "tick {tick}: ours {volume}, real {row:?}"

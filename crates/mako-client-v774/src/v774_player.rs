@@ -1654,6 +1654,14 @@ impl LocalPlayer {
         self.riding.as_ref().map(|riding| riding.vehicle_id)
     }
 
+    /// How the mount moves that the player steers, in blocks a tick.
+    pub fn steered_motion(&self) -> Option<[f64; 3]> {
+        match &self.riding.as_ref()?.kind {
+            RideKind::Mount(ride) => Some(ride.mount.velocity),
+            _ => None,
+        }
+    }
+
     /// The fill (0 to 1) of the jump bar and whether the mount is resting from a dash, while
     /// the player steers a horse or a camel (the bar replaces the experience bar); `None` for
     /// any other ride.

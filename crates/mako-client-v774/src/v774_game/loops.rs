@@ -3,7 +3,7 @@
 use super::*;
 use crate::v774_event_sounds::of_event;
 use crate::v774_loop_sounds::{Around, column_at};
-use crate::v774_mob_sounds::GUARDIAN_ATTACK;
+use crate::v774_mob_sounds::{GUARDIAN_ATTACK, Scene, Seat};
 
 impl Game {
     /// The biome the eyes are in.
@@ -46,7 +46,16 @@ impl Game {
         };
         let eye = around.eye;
         self.loops.tick(&around, &mut self.sounds);
-        self.mob_sounds.tick(&self.world, eye, &self.sounds);
+        let scene = Scene {
+            world: &self.world,
+            registry: &self.assets.registry,
+            ear: eye,
+            seat: self.local.vehicle_id().map(|vehicle| Seat {
+                vehicle,
+                steered: self.local.steered_motion(),
+            }),
+        };
+        self.mob_sounds.tick(&scene, &mut self.sounds);
         let burst = self
             .air_bar
             .tick(self.local.air_supply(), self.local.eyes_in_water());

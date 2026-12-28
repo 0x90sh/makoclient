@@ -1,26 +1,59 @@
-//! The sounds mobs make on the client alone: the hum of bees and the beam of guardians, which
-//! change while they play (`1.21.11-mob-noises`, run 52216255206).
+//! The sounds mobs make on the client alone, without a packet: bees, guardians, blazes, breezes,
+//! phantoms, sniffers, wardens and what the player rides (`1.21.11-mob-noises`, run 52216255206,
+//! and `1.21.11-mob-sounds`, run 52305178140).
 //!
 //! What a server can start is limited: a few loops of each kind, the nearest ones.
+
+use std::f64::consts::TAU;
 
 use mako_audio::{Category, LiveSound, LiveState};
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_world_v774::World;
+use mako_world_v774::block_sounds::{Role, group_of_state};
 use mako_world_v774::entities::Entity;
+use mako_world_v774::registry::BlockRegistry;
+use mako_world_v774::sizes::baby_metadata_index;
 use rustc_hash::FxHashMap;
 
+use crate::v774_block_noises::Noise;
 use crate::v774_sounds::Sounds;
+
+const SILENT_INDEX: u8 = 4;
 
 const MAX_BEES: usize = 8;
 const BEE_RANGE: f64 = 16.0;
 const BEE_PITCH: f32 = 0.98;
-const BEE_ANGER_INDEX: u8 = 21;
-/// Slower than this a bee does not hum.
-const BEE_STILL: f64 = 0.01;
+const BABY_BEE_PITCH: f32 = 1.54;
+const BEE_ANGER_INDEX: u8 = 18;
+/// Slower than this a bee does not hum and a ride is quiet: 0.0074 was silent, 0.0141 was not.
+const STILL: f64 = 0.01;
 /// The client keeps the speed the server sent while it moves a mob to its new place, and lets it
 /// fade by this much a tick after that.
 const GLIDE_TICKS: u8 = 3;
 const SPEED_KEPT: f64 = 0.98;
+/// 298 of 6,573 ticks of ten blazes.
+const BLAZE_CHANCE: f32 = 1.0 / 24.0;
+/// A phantom beats its wings once in this many ticks, each phantom at its own time.
+const FLAP_TICKS: f64 = 48.332;
+/// Ticks between two whirls of a breeze: 2 to 81 in 164 pauses, evenly spread.
+const WHIRL_LEAST: u32 = 2;
+const WHIRL_SPREAD: f32 = 80.0;
+/// A breeze is quiet for this long after an idle sound; then each tick makes the next one likelier
+/// by a thousandth.
+const IDLE_REST: i32 = 80;
+const HEART_TICKS: u32 = 40;
+const SNIFFER_STATE_INDEX: u8 = 17;
+const SEARCHING: i32 = 4;
+const DIGGING: i32 = 5;
+const SEARCH_TICKS: u32 = 20;
+const DIG_TICKS: u32 = 10;
+/// The ticks of its digging in which a sniffer's nose hits the ground: eight diggings of the
+/// recording started it after 34 to 36 and ended it after 119 or 120.
+const NOSE_DOWN: std::ops::RangeInclusive<u32> = 36..=120;
+/// How far ahead the nose is: between 1.48 and 2.4 blocks by the places of eight dug up seeds.
+const NOSE_AHEAD: f64 = 2.25;
+/// Breezes and sniffers whose sound goes along with them.
+const MAX_BOUND: usize = 16;
 const MAX_BEAMS: usize = 8;
 const MAX_BEAMS_EACH: usize = 4;
 const GUARDIAN_TARGET_INDEX: u8 = 17;
@@ -38,8 +71,17 @@ pub struct Drift {
 }
 
 impl Drift {
-    /// One tick; `motions` and `places` count the packets the entity has had. Its speed sideways.
-    pub fn tick(&mut self, motions: u32, places: u32, sent: [f64; 3]) -> f64 {
+    fn new(entity: &Entity) -> Self {
+        Self {
+            motions: entity.motions,
+            places: entity.places,
+            gliding: 0,
+            velocity: entity.velocity,
+        }
+    }
+
+    /// One tick; `motions` and `places` count the packets the entity has had. Returns its motion.
+    pub fn tick(&mut self, motions: u32, places: u32, sent: [f64; 3]) -> [f64; 3] {
         if motions != self.motions {
             self.motions = motions;
             self.velocity = sent;
@@ -53,16 +95,32 @@ impl Drift {
         } else {
             self.velocity = self.velocity.map(|v| v * SPEED_KEPT);
         }
-        self.velocity[0].hypot(self.velocity[2])
+        self.velocity
     }
 }
 
 /// Volume and pitch of a bee flying `speed` blocks a tick.
-pub fn hum(speed: f64) -> (f32, f32) {
-    if speed < BEE_STILL {
+pub fn hum(speed: f64, baby: bool) -> (f32, f32) {
+    if speed < STILL {
         return (0.0, 0.0);
     }
-    ((speed.min(0.5) * 1.2) as f32, BEE_PITCH)
+    let pitch = if baby { BABY_BEE_PITCH } else { BEE_PITCH };
+    ((speed.min(0.5) * 1.2) as f32, pitch)
+}
+
+/// How loud the wind is on the back of a happy ghast or nautilus that moves `speed` blocks a tick.
+pub fn ride_volume(speed: f64) -> f32 {
+    if speed < STILL {
+        return 0.0;
+    }
+    (speed * 5.0).min(1.0) as f32
+}
+
+/// Whether the phantom `id` beats its wings in the tick `age` of its life.
+pub fn flaps(id: i32, age: u32) -> bool {
+    let beat = |ticks: f64| (ticks * TAU / FLAP_TICKS).cos();
+    let now = f64::from(id) * 3.0 + f64::from(age);
+    beat(now) <= 0.0 && beat(now + 1.0) > 0.0
 }
 
 /// Volume and pitch of a guardian's beam that has charged for `ticks` of `full`.
@@ -92,6 +150,72 @@ impl Charge {
     }
 }
 
+/// When a breeze whirls and murmurs.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Breath {
+    whirl_in: u32,
+    idle: i32,
+}
+
+impl Breath {
+    /// One tick with two even rolls: whether it whirls and whether it murmurs.
+    pub fn tick(&mut self, rolls: [f32; 2]) -> [bool; 2] {
+        let first = self.whirl_in == 0;
+        self.whirl_in = self.whirl_in.saturating_sub(1);
+        let whirls = self.whirl_in == 0;
+        if whirls {
+            self.whirl_in = WHIRL_LEAST + (rolls[0] * WHIRL_SPREAD) as u32;
+        }
+        let murmurs = rolls[1] * 1000.0 < self.idle as f32;
+        self.idle = if murmurs { -IDLE_REST } else { self.idle + 1 };
+        [whirls && !first, murmurs]
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mob {
+    Bee,
+    Blaze,
+    Breeze,
+    Phantom,
+    Sniffer,
+    Warden,
+}
+
+impl Mob {
+    fn of(name: &str) -> Option<Self> {
+        Some(match name.strip_prefix("minecraft:").unwrap_or(name) {
+            "bee" => Self::Bee,
+            "blaze" => Self::Blaze,
+            "breeze" => Self::Breeze,
+            "phantom" => Self::Phantom,
+            "sniffer" => Self::Sniffer,
+            "warden" => Self::Warden,
+            _ => return None,
+        })
+    }
+
+    /// How far away it is still followed, a little farther than it is heard.
+    fn reach(self) -> f64 {
+        match self {
+            Self::Bee => BEE_RANGE,
+            Self::Blaze => 40.0,
+            Self::Breeze | Self::Phantom | Self::Sniffer => 24.0,
+            Self::Warden => 88.0,
+        }
+    }
+}
+
+/// What the client remembers about a mob it follows.
+#[derive(Debug, Clone, Copy, Default)]
+struct Life {
+    age: u32,
+    drift: Drift,
+    breath: Breath,
+    /// How long a sniffer has been digging.
+    digging: u32,
+}
+
 struct Bee {
     angry: bool,
     sound: LiveSound,
@@ -105,15 +229,51 @@ struct Beam {
     sounds: Vec<LiveSound>,
 }
 
+/// What the player sits on, and how it moves if the player steers it.
+#[derive(Debug, Clone, Copy)]
+pub struct Seat {
+    pub vehicle: i32,
+    pub steered: Option<[f64; 3]>,
+}
+
+pub struct Scene<'a> {
+    pub world: &'a World,
+    pub registry: &'a BlockRegistry,
+    pub ear: [f64; 3],
+    pub seat: Option<Seat>,
+}
+
 #[derive(Default)]
 pub struct MobSounds {
-    drifts: FxHashMap<i32, Drift>,
+    lives: FxHashMap<i32, Life>,
     bees: FxHashMap<i32, Bee>,
     beams: FxHashMap<i32, Beam>,
+    bound: Vec<(i32, LiveSound)>,
+    ride: Option<(i32, Drift, LiveSound)>,
 }
 
 fn is_angry(entity: &Entity) -> bool {
     matches!(entity.metadata.get(&BEE_ANGER_INDEX), Some(EntityDataValue::Long(until)) if *until > 0)
+}
+
+fn is_silent(entity: &Entity) -> bool {
+    matches!(
+        entity.metadata.get(&SILENT_INDEX),
+        Some(EntityDataValue::Boolean(true))
+    )
+}
+
+fn is_baby(name: &str, entity: &Entity) -> bool {
+    baby_metadata_index(name).is_some_and(|index| {
+        matches!(
+            entity.metadata.get(&index),
+            Some(EntityDataValue::Boolean(true))
+        )
+    })
+}
+
+fn length(v: [f64; 3]) -> f64 {
+    v[0].hypot(v[1]).hypot(v[2])
 }
 
 impl MobSounds {
@@ -141,9 +301,20 @@ impl MobSounds {
         }
     }
 
-    pub fn tick(&mut self, world: &World, ear: [f64; 3], sounds: &Sounds) {
-        self.tick_beams(world);
-        self.tick_bees(world, ear, sounds);
+    pub fn tick(&mut self, scene: &Scene<'_>, sounds: &mut Sounds) {
+        self.tick_beams(scene.world);
+        self.tick_ride(scene, sounds);
+        self.tick_mobs(scene, sounds);
+        self.bound.retain(|(id, sound)| {
+            let Some(entity) = scene.world.entities.get(*id) else {
+                return false;
+            };
+            sound.set(LiveState {
+                at: entity.position,
+                ..sound.state()
+            });
+            !sound.ended()
+        });
     }
 
     fn tick_beams(&mut self, world: &World) {
@@ -172,32 +343,199 @@ impl MobSounds {
         });
     }
 
-    fn tick_bees(&mut self, world: &World, ear: [f64; 3], sounds: &Sounds) {
-        let mut drifts = std::mem::take(&mut self.drifts);
-        let mut near = Vec::new();
+    fn tick_ride(&mut self, scene: &Scene<'_>, sounds: &Sounds) {
+        let ridden = scene.seat.and_then(|seat| {
+            let entity = scene.world.entities.get(seat.vehicle)?;
+            let name = scene.world.registries.entity_type_name(entity.kind)?;
+            let event = match name.strip_prefix("minecraft:").unwrap_or(name) {
+                "happy_ghast" => "entity.happy_ghast.riding",
+                "nautilus" | "zombie_nautilus" => "entity.nautilus.riding",
+                _ => return None,
+            };
+            Some((entity, event, seat.steered))
+        });
+        let Some((entity, event, steered)) = ridden else {
+            self.ride = None;
+            return;
+        };
+        let quiet = LiveState {
+            volume: 0.0,
+            pitch: 1.0,
+            at: entity.position,
+        };
+        if self.ride.as_ref().is_none_or(|(id, ..)| *id != entity.id) {
+            let sound = sounds.follow(event, Category::Neutral, None, true, quiet);
+            self.ride = Some((entity.id, Drift::new(entity), sound));
+        }
+        if let Some((_, drift, sound)) = &mut self.ride {
+            let sent = drift.tick(entity.motions, entity.places, entity.velocity);
+            let volume = ride_volume(length(steered.unwrap_or(sent)));
+            sound.set(LiveState { volume, ..quiet });
+        }
+    }
+
+    fn tick_mobs(&mut self, scene: &Scene<'_>, sounds: &mut Sounds) {
+        let world = scene.world;
+        let mut lives = std::mem::take(&mut self.lives);
+        let mut bees = Vec::new();
         for entity in world.entities.iter() {
-            let away: f64 = (0..3).map(|i| (entity.position[i] - ear[i]).powi(2)).sum();
-            let bee = away < BEE_RANGE * BEE_RANGE
-                && world
-                    .registries
-                    .entity_type_name(entity.kind)
-                    .is_some_and(|name| name.ends_with("bee"));
-            if !bee {
+            let Some((name, mob)) = world
+                .registries
+                .entity_type_name(entity.kind)
+                .and_then(|name| Some((name, Mob::of(name)?)))
+            else {
                 continue;
-            }
-            let mut drift = drifts.remove(&entity.id).unwrap_or(Drift {
-                velocity: entity.velocity,
-                motions: entity.motions,
-                ..Drift::default()
+            };
+            let mut life = lives.remove(&entity.id).unwrap_or(Life {
+                drift: Drift::new(entity),
+                ..Life::default()
             });
-            let speed = drift.tick(entity.motions, entity.places, entity.velocity);
-            self.drifts.insert(entity.id, drift);
-            let (volume, pitch) = hum(speed);
-            if volume > 0.0 {
-                let at = entity.position;
-                near.push((away, entity, LiveState { volume, pitch, at }));
+            life.age = life.age.wrapping_add(1);
+            let motion = life
+                .drift
+                .tick(entity.motions, entity.places, entity.velocity);
+            let away = length(std::array::from_fn(|i| entity.position[i] - scene.ear[i]));
+            if away < mob.reach() {
+                if mob == Mob::Bee {
+                    let baby = is_baby(name, entity);
+                    let (volume, pitch) = hum(motion[0].hypot(motion[2]), baby);
+                    if volume > 0.0 && !is_silent(entity) {
+                        let at = entity.position;
+                        bees.push((away, entity, LiveState { volume, pitch, at }));
+                    }
+                } else {
+                    self.noises(mob, &mut life, entity, scene, sounds);
+                }
+            }
+            self.lives.insert(entity.id, life);
+        }
+        self.tick_bees(bees, sounds);
+    }
+
+    fn noises(
+        &mut self,
+        mob: Mob,
+        life: &mut Life,
+        entity: &Entity,
+        scene: &Scene<'_>,
+        sounds: &mut Sounds,
+    ) {
+        let at = entity.position;
+        let noise = |event, volume, pitch| Noise {
+            event,
+            at,
+            volume,
+            pitch,
+            category: Category::Hostile,
+        };
+        match mob {
+            Mob::Bee => {}
+            Mob::Blaze => {
+                if sounds.roll() < BLAZE_CHANCE && !is_silent(entity) {
+                    let volume = 1.0 + sounds.roll();
+                    let pitch = 0.3 + sounds.roll() * 0.7;
+                    sounds.play_noise(&Noise {
+                        at: at.map(|v| v + 0.5),
+                        ..noise("entity.blaze.burn", volume, pitch)
+                    });
+                }
+            }
+            Mob::Phantom => {
+                if flaps(entity.id, life.age) {
+                    let volume = 0.95 + sounds.roll() * 0.05;
+                    let pitch = 0.95 + sounds.roll() * 0.05;
+                    sounds.play_noise(&noise("entity.phantom.flap", volume, pitch));
+                }
+            }
+            Mob::Warden => {
+                if life.age.is_multiple_of(HEART_TICKS) && !is_silent(entity) {
+                    let pitch = 1.0 + (sounds.roll() - sounds.roll()) * 0.2;
+                    sounds.play_noise(&noise("entity.warden.heartbeat", 5.0, pitch));
+                }
+            }
+            Mob::Breeze => {
+                let rolls = [sounds.roll(), sounds.roll()];
+                let [whirls, murmurs] = life.breath.tick(rolls);
+                if whirls {
+                    let volume = 0.8 + sounds.roll() * 0.2;
+                    let pitch = 0.7 + sounds.roll() * 0.4;
+                    self.bind(
+                        entity.id,
+                        &noise("entity.breeze.whirl", volume, pitch),
+                        sounds,
+                    );
+                }
+                if murmurs {
+                    let event = if entity.on_ground {
+                        "entity.breeze.idle_ground"
+                    } else {
+                        "entity.breeze.idle_air"
+                    };
+                    self.bind(entity.id, &noise(event, 1.0, 1.0), sounds);
+                }
+            }
+            Mob::Sniffer => {
+                let neutral = |event| Noise {
+                    category: Category::Neutral,
+                    ..noise(event, 1.0, 1.0)
+                };
+                let state = match entity.metadata.get(&SNIFFER_STATE_INDEX) {
+                    Some(EntityDataValue::SnifferState(state)) => *state,
+                    _ => 0,
+                };
+                if state == SEARCHING && life.age.is_multiple_of(SEARCH_TICKS) {
+                    sounds.play_noise(&neutral("entity.sniffer.searching"));
+                }
+                if state != DIGGING {
+                    life.digging = 0;
+                    return;
+                }
+                if life.digging == 0 {
+                    self.bind(entity.id, &neutral("entity.sniffer.digging"), sounds);
+                }
+                life.digging = life.digging.saturating_add(1);
+                if NOSE_DOWN.contains(&life.digging) && life.age.is_multiple_of(DIG_TICKS) {
+                    let (sin, cos) = f64::from(entity.yaw).to_radians().sin_cos();
+                    let ground = [
+                        at[0] - sin * NOSE_AHEAD,
+                        at[1] - 0.8,
+                        at[2] + cos * NOSE_AHEAD,
+                    ];
+                    let [x, y, z] = ground.map(|v| v.floor() as i32);
+                    let hit = scene
+                        .world
+                        .block(x, y, z)
+                        .and_then(|state| group_of_state(scene.registry, state))
+                        .and_then(|group| Some((group, group.sound(Role::Hit)?)));
+                    if let Some((group, hit)) = hit {
+                        sounds.play_noise(&Noise {
+                            volume: group.volume * 0.5,
+                            pitch: group.pitch * 0.5,
+                            ..neutral(hit.event)
+                        });
+                    }
+                }
             }
         }
+    }
+
+    /// Plays a sound that stays with its mob and ends with it.
+    fn bind(&mut self, entity: i32, noise: &Noise, sounds: &Sounds) {
+        if self.bound.len() >= MAX_BOUND {
+            sounds.play_noise(noise);
+            return;
+        }
+        let start = LiveState {
+            volume: noise.volume,
+            pitch: noise.pitch,
+            at: noise.at,
+        };
+        let place = Some(noise.at);
+        let sound = sounds.follow(noise.event, noise.category, place, false, start);
+        self.bound.push((entity, sound));
+    }
+
+    fn tick_bees(&mut self, mut near: Vec<(f64, &Entity, LiveState)>, sounds: &Sounds) {
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
         near.truncate(MAX_BEES);
         self.bees
@@ -231,12 +569,14 @@ mod tests {
     fn a_bee_hums_as_fast_as_the_client_thinks_it_flies() {
         let mut drift = Drift::default();
         let sent = [0.0932, 0.0, 0.0];
-        let heard: Vec<f32> = (0..4).map(|_| hum(drift.tick(1, 1, sent)).0).collect();
+        let heard: Vec<f32> = (0..4)
+            .map(|_| hum(drift.tick(1, 1, sent)[0], false).0)
+            .collect();
         for (ours, real) in heard.iter().zip([0.1119, 0.1119, 0.1119, 0.1096]) {
             assert!((ours - real).abs() < 2e-4, "{heard:?}");
         }
-        assert_eq!(hum(0.009), (0.0, 0.0));
-        assert_eq!(hum(3.0).0, 0.6);
+        assert_eq!(hum(0.009, false), (0.0, 0.0));
+        assert_eq!(hum(3.0, false).0, 0.6);
     }
 
     /// `own_guardian` (run 52216255206), the guardian's and the elder's first ticks and their middle.
@@ -252,6 +592,62 @@ mod tests {
         ] {
             let (v, p) = beam(ticks, full);
             assert!((v - volume).abs() < 1e-5 && (p - pitch).abs() < 1e-5);
+        }
+    }
+
+    /// Flaps of three phantoms of `ms_phantoms` (run 52305178140), in ticks after they came.
+    #[test]
+    fn phantoms_flap_when_the_recorded_ones_did() {
+        for (id, real) in [
+            (57, [10, 58, 106, 155, 203, 251, 300, 348]),
+            (58, [7, 55, 103, 152, 200, 248, 297, 345]),
+            (60, [1, 49, 97, 146, 194, 242, 291, 339]),
+        ] {
+            let ours: Vec<u32> = (1..=349).filter(|&age| flaps(id, age)).collect();
+            assert_eq!(ours, real, "phantom {id}");
+        }
+    }
+
+    #[test]
+    fn a_breeze_breathes_as_often_as_the_recorded_ones() {
+        let mut seed = 1u64;
+        let mut roll = || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 40) as f32 / (1u64 << 24) as f32
+        };
+        let mut breath = Breath::default();
+        let mut whirls = Vec::new();
+        let mut murmurs = Vec::new();
+        for tick in 0..200_000 {
+            let [whirl, murmur] = breath.tick([roll(), roll()]);
+            if whirl {
+                whirls.push(tick);
+            }
+            if murmur {
+                murmurs.push(tick);
+            }
+        }
+        let pauses =
+            |ticks: &[i32]| -> Vec<i32> { ticks.windows(2).map(|w| w[1] - w[0]).collect() };
+        let whirls = pauses(&whirls);
+        assert_eq!(whirls.iter().min(), Some(&2));
+        assert_eq!(whirls.iter().max(), Some(&81));
+        let murmurs = pauses(&murmurs);
+        let mean = murmurs.iter().sum::<i32>() as f32 / murmurs.len() as f32;
+        assert!((mean - 117.9).abs() < 5.0, "{mean}");
+        assert!(murmurs.iter().all(|&pause| pause > IDLE_REST));
+    }
+
+    /// `ms_ghast_ride` (run 52305178140): the ghast's own motion and the loop's volume.
+    #[test]
+    fn a_ride_is_as_loud_as_its_speed() {
+        for (speed, volume) in [
+            (0.0074, 0.0),
+            (0.01412, 0.0706),
+            (0.16196, 0.8098),
+            (0.3, 1.0),
+        ] {
+            assert!((ride_volume(speed) - volume).abs() < 1e-4, "{speed}");
         }
     }
 }
