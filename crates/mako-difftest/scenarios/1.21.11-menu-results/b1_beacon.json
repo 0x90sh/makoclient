@@ -1,0 +1,50 @@
+{
+ "name": "b1_beacon",
+ "wire": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 30.0},
+ "blocks": [
+  {"from": [-6, 3, -6], "to": [6, 3, 12], "state": "minecraft:stone"},
+  {"from": [0, 4, 2], "to": [0, 4, 2], "state": "minecraft:beacon"}
+ ],
+ "events": [
+  {"tick": 16, "ui": {"mouse": "press", "slot": 1, "button": 0, "shift": true}},
+  {"tick": 17, "ui": {"mouse": "release", "slot": 1, "button": 0, "shift": true}},
+  {"tick": 23, "ui": {"mouse": "press", "slot": 0, "button": 0, "shift": true}},
+  {"tick": 24, "ui": {"mouse": "release", "slot": 0, "button": 0, "shift": true}},
+  {"tick": 30, "ui": {"mouse": "press", "slot": 1, "button": 0, "shift": false}},
+  {"tick": 31, "ui": {"mouse": "release", "slot": 1, "button": 0, "shift": false}},
+  {"tick": 32, "ui": {"mouse": "press", "slot": 0, "button": 0, "shift": false}},
+  {"tick": 33, "ui": {"mouse": "release", "slot": 0, "button": 0, "shift": false}},
+  {"tick": 34, "ui": {"mouse": "press", "slot": 1, "button": 0, "shift": false}},
+  {"tick": 35, "ui": {"mouse": "release", "slot": 1, "button": 0, "shift": false}},
+  {"tick": 41, "ui": {"mouse": "press", "slot": 2, "button": 0, "shift": false}},
+  {"tick": 42, "ui": {"mouse": "release", "slot": 2, "button": 0, "shift": false}},
+  {"tick": 43, "ui": {"mouse": "press", "slot": 0, "button": 0, "shift": false}},
+  {"tick": 44, "ui": {"mouse": "release", "slot": 0, "button": 0, "shift": false}},
+  {"tick": 45, "ui": {"mouse": "press", "slot": 2, "button": 0, "shift": false}},
+  {"tick": 46, "ui": {"mouse": "release", "slot": 2, "button": 0, "shift": false}},
+  {"tick": 52, "ui": {"key": 53, "hover": 0}},
+  {"tick": 58, "ui": {"mouse": "press", "slot": 3, "button": 0, "shift": true}},
+  {"tick": 59, "ui": {"mouse": "release", "slot": 3, "button": 0, "shift": true}},
+  {"tick": 65, "ui": {"mouse": "press", "slot": 2, "button": 0, "shift": true}},
+  {"tick": 66, "ui": {"mouse": "release", "slot": 2, "button": 0, "shift": true}},
+  {"tick": 72, "ui": {"mouse": "press", "slot": 0, "button": 1, "shift": false}},
+  {"tick": 73, "ui": {"mouse": "release", "slot": 0, "button": 1, "shift": false}},
+  {"tick": 74, "ui": {"mouse": "press", "slot": 0, "button": 0, "shift": false}},
+  {"tick": 75, "ui": {"mouse": "release", "slot": 0, "button": 0, "shift": false}},
+  {"tick": 81, "ui": {"key": 81, "hover": 0}},
+  {"tick": 89, "ui": {"close": "escape"}}
+ ],
+ "steps": [
+  {"ticks": 6, "keys": ""},
+  {"ticks": 2, "keys": "U"},
+  {"ticks": 103, "keys": ""}
+ ],
+ "inventory": [
+  {"item": "minecraft:iron_ingot", "count": 9, "slot": 0},
+  {"item": "minecraft:netherite_ingot", "count": 2, "slot": 1},
+  {"item": "minecraft:stone", "count": 5, "slot": 2},
+  {"item": "minecraft:dirt", "count": 3, "slot": 9}
+ ],
+ "hotbar": []
+}
