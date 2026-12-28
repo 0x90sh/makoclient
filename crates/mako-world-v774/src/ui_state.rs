@@ -468,13 +468,18 @@ impl WorldBorder {
     /// How red the edge of the screen gets for a player at a place: nothing from the warning
     /// distance on, 1 at the border and outside. A moving border also warns that many ticks ahead,
     /// but not of more than it still has to go (`1.21.11-shots-border2`, `-border4`, `-border8`).
+    /// Outside it is 1 even without any warning distance, and on the edge then 0 (`-border10`).
     pub fn warning(&self, at: [f64; 2]) -> f32 {
         let ahead =
             (self.speed() * f64::from(self.warning_time)).min((self.target - self.size(1.0)).abs());
         let within = ahead.max(f64::from(self.warning_blocks));
         let distance = self.distance_to(at, 1.0);
         if distance < within {
-            (1.0 - distance.max(0.0) / within) as f32
+            if distance > 0.0 {
+                (1.0 - distance / within) as f32
+            } else {
+                1.0
+            }
         } else {
             0.0
         }
@@ -977,6 +982,39 @@ mod tests {
             side.center = center;
             let ours = side.warning(at);
             assert!((ours - recorded).abs() < 0.01, "{center:?} {at:?}: {ours}");
+        }
+        // Without a warning distance (oracle run 52339208630): the west side 5 and 0.5 blocks away,
+        // right on it, and 0.5, 5 and 50 blocks outside; then with a warning time or a move.
+        for (center, target, takes, time, recorded) in [
+            (495.5, 1000.0, 0, 0, 0.0),
+            (500.0, 1000.0, 0, 0, 0.0),
+            (500.5, 1000.0, 0, 0, 0.0),
+            (501.0, 1000.0, 0, 0, 1.0),
+            (505.5, 1000.0, 0, 0, 1.0),
+            (550.5, 1000.0, 0, 0, 1.0),
+            (505.5, 1000.0, 0, 15, 1.0),
+            (505.5, 900.0, 8000, 0, 1.0),
+            (505.5, 1100.0, 8000, 0, 1.0),
+            (505.5, 900.0, 8000, 15, 1.0),
+            (495.5, 900.0, 8000, 15, 0.0),
+        ] {
+            let mut edge = border(0, time, 1000.0, target, takes, 4);
+            edge.center = [center, 0.5];
+            let ours = edge.warning([0.5, 0.5]);
+            assert_eq!(ours, recorded, "{center} {target} {time}");
+        }
+        // Whatever a server sends, the strength is a number.
+        let odd = [0.0, -1.0, 1e300, f64::INFINITY, f64::NEG_INFINITY, f64::NAN];
+        for (from, target) in odd.into_iter().flat_map(|a| odd.map(|b| (a, b))) {
+            for (blocks, time, takes) in [(0, 0, 0), (-5, -5, 100), (i32::MAX, i32::MAX, 1)] {
+                for x in [0.5, 1e9, f64::NAN] {
+                    let ours = border(blocks, time, from, target, takes, 1).warning([x, 0.5]);
+                    assert!(
+                        (0.0..=1.0).contains(&ours),
+                        "{from} {target} {blocks}: {ours}"
+                    );
+                }
+            }
         }
         // By time (oracle run 52215304613): size, target, ticks of the move, warning time.
         for (from, target, takes, time, ticks, recorded) in [
