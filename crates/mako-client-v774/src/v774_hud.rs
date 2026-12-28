@@ -1756,11 +1756,11 @@ impl HudInput {
         }
     }
 
-    /// The sprite set of the absorption hearts: poison and wither re-texture
-    /// them too, freezing does not.
+    /// The sprite set of the absorption hearts. Wither changes them too, poison and freezing leave
+    /// them gold (oracle runs 52306529290 and 52215333049, `hud_basics`).
     pub fn absorption_kind(&self) -> HeartKind {
         match self.heart_kind() {
-            kind @ (HeartKind::Poisoned | HeartKind::Withered) => kind,
+            HeartKind::Withered => HeartKind::Withered,
             _ => HeartKind::Absorbing,
         }
     }
@@ -2773,6 +2773,7 @@ mod tests {
         assert_eq!(state.heart_kind(), HeartKind::Frozen);
         state.poisoned = true;
         assert_eq!(state.heart_kind(), HeartKind::Poisoned);
+        assert_eq!(state.absorption_kind(), HeartKind::Absorbing);
         state.withered = true;
         assert_eq!(state.heart_kind(), HeartKind::Poisoned);
         state.poisoned = false;
