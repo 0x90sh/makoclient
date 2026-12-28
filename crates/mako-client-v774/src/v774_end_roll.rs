@@ -110,8 +110,8 @@ fn shade(mut image: Image) -> Option<Image> {
     if (image.width, image.height) != (VIGNETTE, VIGNETTE) {
         return None;
     }
-    for pixel in image.rgba.chunks_exact_mut(4) {
-        pixel.copy_from_slice(&[0, 0, 0, pixel[0]]);
+    for pixel in image.rgba.as_chunks_mut().0 {
+        *pixel = [0, 0, 0, pixel[0]];
     }
     Some(image)
 }
