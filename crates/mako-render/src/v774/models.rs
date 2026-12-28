@@ -1660,8 +1660,6 @@ mod tests {
         files
     }
 
-    /// Real shulker boxes at noon: the sides toward north and south keep 0.73 of the top's
-    /// colour, those toward east and west about half (`1.21.11-shots-be-close`).
     /// The wall of powder snow as it is seen from inside (oracle run 52337471120): hidden with the
     /// south side, but it looks north and is not on the north side of its cell.
     #[test]
@@ -1683,6 +1681,8 @@ mod tests {
         assert_ne!(outer.list(), inner.list());
     }
 
+    /// Real shulker boxes at noon: the sides toward north and south keep 0.73 of the top's
+    /// colour, those toward east and west about half (`1.21.11-shots-be-close`).
     #[test]
     fn block_entities_are_shaded_by_the_two_lamps() {
         let shade = |corners| f32::from(quad_shade(&corners)) / ENTITY_SHADE_STEPS;
