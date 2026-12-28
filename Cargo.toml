@@ -49,6 +49,8 @@ image-webp = "0.2"
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
 log = "0.4"
 lewton = "0.10"
+# The same bits on every system, unlike the methods of `f64`, which ask its C library.
+libm = "0.2"
 mimalloc = { version = "0.1", default-features = false }
 libmimalloc-sys = { version = "0.1", default-features = false, features = ["extended"] }
 ogg = "0.8"
