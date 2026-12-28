@@ -137,6 +137,8 @@ fn every_attribute_stays_in_the_range_of_the_real_client() -> Result {
 fn modifiers_add_up_like_in_the_real_client() -> Result {
     check("modifiers")?;
     check("no_number")?;
+    // One attribute twice in a packet: the later one counts.
+    check("attribute_twice")?;
     Ok(())
 }
 
