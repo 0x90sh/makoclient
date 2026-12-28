@@ -24,8 +24,9 @@ use mako_protocol::v774::slot::{DataComponent, HolderSet, Slot};
 use mako_render::{BookAnim, Renderer, ScreenBookFace, Ui, Weight, gui_book_faces, rgb, rgba};
 use mako_world_v774::inventory::stack_limit;
 use mako_world_v774::lectern_ui;
-use mako_world_v774::menu_click::{Layout, MODE_CLONE, MODE_THROW};
+use mako_world_v774::menu_click::{Layout, MODE_CLONE, MODE_THROW, MenuCopy};
 use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, NO_SLOT, build_click, hashed_slot};
+use mako_world_v774::menu_results::{AnvilName, Rules, banner_layers};
 use mako_world_v774::merchant_ui::{BUTTON_HEIGHT, BUTTON_Y, TradeList, VISIBLE};
 use mako_world_v774::{InventoryState, ItemRegistry, MenuKind, RegistryLookups, ReportNames};
 use winit::keyboard::KeyCode;
@@ -67,9 +68,6 @@ pub const LOOM_VISIBLE: usize = LOOM_COLUMNS * LOOM_ROWS;
 /// The flags the loom shows at once: the visible patterns and the banner preview.
 pub const LOOM_FLAG_CELLS: usize = LOOM_VISIBLE + 1;
 const LOOM_TRACK: f32 = 41.0;
-const BANNER_PATTERNS: &str = "minecraft:banner_pattern";
-/// A banner takes at most this many pattern layers.
-const MAX_BANNER_LAYERS: usize = 6;
 const BUBBLES: [u32; 7] = [29, 24, 20, 16, 11, 6, 0];
 const BEACON_PAYMENT: [(&str, f32); 5] = [
     ("minecraft:netherite_ingot", 20.0),
@@ -1487,12 +1485,24 @@ impl ContainerScreen {
         let curse = lookups.id("minecraft:enchantment", "minecraft:binding_curse");
         inventory.binding_curse = curse.and_then(|id| i32::try_from(id).ok());
         ops.iter()
-            .map(|op| {
-                build_click(inventory, items, layout, op, &|slot| {
-                    hashed_slot(slot, lookups)
-                })
-            })
+            .map(|op| build_click(inventory, items, lookups, layout, op))
             .collect()
+    }
+
+    /// Changes the open menu without a click of a slot, and what it gives with it.
+    fn play_out(
+        &self,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+        change: impl FnOnce(&mut MenuCopy),
+    ) {
+        let Some(layout) = Layout::of(inventory) else {
+            return;
+        };
+        let mut menu = MenuCopy::of(inventory, layout, items, &self.lookups);
+        let before = menu.slots.clone();
+        change(&mut menu);
+        menu.commit(inventory, &before);
     }
 
     fn is_double_click(&mut self, slot: i16, button: i8) -> bool {
@@ -1738,10 +1748,10 @@ impl ContainerScreen {
 
     /// Follows the menu after a content or slot packet: the anvil name field
     /// takes the new item's name (and tells the server), the stonecutter
-    /// lists the recipes of its input.
+    /// lists the recipes of its input. Also after an own click.
     pub fn sync(
         &mut self,
-        inventory: &InventoryState,
+        inventory: &mut InventoryState,
         lookups: &RegistryLookups,
         items: &ItemRegistry,
         language: &HashMap<String, String>,
@@ -1750,6 +1760,9 @@ impl ContainerScreen {
             return None;
         }
         let (_, kind) = self.open?;
+        if inventory.result_open {
+            self.play_out(inventory, items, |_| {});
+        }
         let first = inventory.menu_slot(0).cloned().unwrap_or_default();
         match kind {
             MenuKind::Anvil => {
@@ -1798,12 +1811,34 @@ impl ContainerScreen {
                 let key = (id(0), layers, id(1), id(2));
                 if self.loom_key != Some(key) {
                     self.loom_key = Some(key);
-                    self.refresh_loom(inventory, lookups);
+                    self.refresh_loom(inventory, items, lookups);
                 }
                 None
             }
             _ => None,
         }
+    }
+
+    /// What the name field makes of the item in the anvil, played out there.
+    fn renamed(
+        &self,
+        inventory: &mut InventoryState,
+        items: &ItemRegistry,
+        language: &HashMap<String, String>,
+    ) {
+        let text = self.name.text();
+        let named = self
+            .anvil_input
+            .as_ref()
+            .and_then(|slot| custom_name(slot, language));
+        let name = if text.trim().is_empty() {
+            AnvilName::Remove
+        } else if named.as_deref().unwrap_or(&self.default_name) == text {
+            AnvilName::Keep
+        } else {
+            AnvilName::Give(text.to_owned())
+        };
+        self.play_out(inventory, items, |menu| menu.rename(name));
     }
 
     fn rename(&self) -> ContainerPacket {
@@ -1840,41 +1875,18 @@ impl ContainerScreen {
     /// The patterns a banner in the first slot takes with the dye in the second: the patterns
     /// that need no item, or the ones a pattern item in the third slot provides (the loom
     /// menu's own rule; a banner with six layers takes none).
-    fn refresh_loom(&mut self, inventory: &InventoryState, lookups: &RegistryLookups) {
+    fn refresh_loom(
+        &mut self,
+        inventory: &InventoryState,
+        items: &ItemRegistry,
+        lookups: &RegistryLookups,
+    ) {
         self.loom_list.clear();
         self.loom_row = 0;
-        let name = |menu: usize| {
-            inventory
-                .menu_slot(menu)
-                .filter(|slot| !slot.is_empty())
-                .and_then(|slot| lookups.item_name(slot.item_id).map(|name| (slot, name)))
-        };
-        let Some((banner, banner_name)) = name(0) else {
-            return;
-        };
-        let Some((_, dye)) = name(1) else {
-            return;
-        };
-        if !banner_name.ends_with("_banner")
-            || !dye.ends_with("_dye")
-            || banner_layers(banner) >= MAX_BANNER_LAYERS
-        {
-            return;
-        }
-        let tag = match name(2) {
-            None => "minecraft:no_item_required".to_string(),
-            Some((_, item)) => match item
-                .strip_prefix("minecraft:")
-                .unwrap_or(item)
-                .strip_suffix("_banner_pattern")
-            {
-                Some(kind) => format!("minecraft:pattern_item/{kind}"),
-                None => return,
-            },
-        };
-        if let Some(ids) = lookups.tag(BANNER_PATTERNS, &tag) {
-            self.loom_list.extend_from_slice(ids);
-        }
+        let slot = |menu: usize| inventory.menu_slot(menu).cloned().unwrap_or_default();
+        let rules = Rules { items, lookups };
+        let list = rules.loom_patterns(&slot(0), &slot(1), &slot(2));
+        self.loom_list.extend_from_slice(list);
     }
 
     /// The banner pattern ids of the loom's visible cells, first row first.
@@ -2865,7 +2877,7 @@ impl ContainerScreen {
             self.name_focused = inside(local, 59.0, 20.0, 110.0, 16.0)
                 && inventory.menu_slot(0).is_some_and(|slot| !slot.is_empty());
         }
-        if button == 0 && self.press_widget(inventory, textures, kind, local, player, &mut out) {
+        if button == 0 && self.press_widget(inventory, items, textures, kind, local, player, &mut out) {
             return out;
         }
         let outside = !inside(local, 0.0, 0.0, frame.width, frame.height);
@@ -2904,6 +2916,7 @@ impl ContainerScreen {
     fn press_widget(
         &mut self,
         inventory: &mut InventoryState,
+        items: &ItemRegistry,
         textures: &ContainerTextures,
         kind: MenuKind,
         local: (f32, f32),
@@ -2990,9 +3003,7 @@ impl ContainerScreen {
                     let (x, y) = loom_cell(index);
                     let pattern = first + index;
                     if pattern < self.loom_list.len() && inside(local, x, y, 14.0, 14.0) {
-                        if let Some(open) = &mut inventory.open_container {
-                            open.properties.insert(0, pattern as i16);
-                        }
+                        self.play_out(inventory, items, |menu| menu.choose_pattern(pattern));
                         out.push(ContainerPacket::Button(ContainerButtonClick {
                             container_id,
                             button: pattern as i8,
@@ -3160,6 +3171,7 @@ impl ContainerScreen {
         input: BoundInput,
         mods: Mods,
         creative: bool,
+        language: &HashMap<String, String>,
     ) -> Option<Vec<ContainerPacket>> {
         if self.typing() {
             if matches!(code, KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Tab) {
@@ -3169,6 +3181,7 @@ impl ContainerScreen {
             if !self.name.key(code, text, mods) {
                 return Some(Vec::new());
             }
+            self.renamed(inventory, items, language);
             return Some(vec![self.rename()]);
         }
         let slot = self.hovered()?;
@@ -3232,17 +3245,6 @@ fn loom_cell(index: usize) -> (f32, f32) {
         60.0 + (index % LOOM_COLUMNS) as f32 * 14.0,
         13.0 + (index / LOOM_COLUMNS) as f32 * 14.0,
     )
-}
-
-/// How many pattern layers a banner stack carries.
-fn banner_layers(slot: &Slot) -> usize {
-    slot.added
-        .iter()
-        .find_map(|component| match component {
-            DataComponent::BannerPatterns(layers) => Some(layers.len()),
-            _ => None,
-        })
-        .unwrap_or(0)
 }
 
 fn stonecutter_cell(index: usize) -> (f32, f32) {

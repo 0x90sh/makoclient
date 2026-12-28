@@ -14,6 +14,7 @@ mod light_section;
 pub mod machine_rules;
 pub mod menu_click;
 pub mod menu_pointer;
+pub mod menu_results;
 pub mod menus;
 pub mod merchant_ui;
 pub mod moods;

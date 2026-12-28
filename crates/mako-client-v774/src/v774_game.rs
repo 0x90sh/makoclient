@@ -3287,6 +3287,7 @@ impl Game {
         let logical = (self.cursor.0 / scale, self.cursor.1 / scale);
         let size = (width as f32 / scale, height as f32 / scale);
         if self.containers.is_open(&self.world.inventory) {
+            self.container_player();
             let packets = self.containers.release_click(
                 &mut self.world.inventory,
                 &self.assets.items,
@@ -3394,6 +3395,7 @@ impl Game {
             self.inventory_hover()
         };
         let button = index as i8;
+        self.container_player();
         let click = if pressed {
             let creative = self.local.game_mode() == GAME_MODE_CREATIVE;
             self.containers.extra_press(
@@ -3415,6 +3417,7 @@ impl Game {
         };
         if let Some(packet) = click {
             self.send_click(&packet);
+            self.container_changed();
         }
     }
 
@@ -3454,15 +3457,22 @@ impl Game {
         }
     }
 
-    fn container_player(&self) -> PlayerView {
-        PlayerView {
+    /// The player a container screen asks about, whom an anvil also makes pay.
+    fn container_player(&mut self) -> PlayerView {
+        let player = PlayerView {
             xp_level: self.local.xp_level(),
             creative: self.local.game_mode() == GAME_MODE_CREATIVE,
-        }
+        };
+        self.world.inventory.creative = player.creative;
+        self.world.inventory.xp_level = player.xp_level;
+        player
     }
 
     /// Sends what a container screen asked for; `Close` leaves the screen.
     fn container_packets(&mut self, packets: Vec<ContainerPacket>) {
+        let clicked = packets
+            .iter()
+            .any(|packet| matches!(packet, ContainerPacket::Click(_)));
         for packet in packets {
             if let ContainerPacket::Click(click) = &packet {
                 self.bundle_before_click(click);
@@ -3476,11 +3486,15 @@ impl Game {
                 log::warn!("cannot send a container packet: {error}");
             }
         }
+        if clicked {
+            self.container_changed();
+        }
     }
 
     fn container_changed(&mut self) {
+        self.container_player();
         if let Some(packet) = self.containers.sync(
-            &self.world.inventory,
+            &mut self.world.inventory,
             &self.world.registries,
             &self.assets.items,
             self.chat.lang(),
@@ -4187,6 +4201,9 @@ impl Game {
                 self.world
                     .inventory
                     .set_property_sets(&recipes.property_sets);
+                self.world
+                    .inventory
+                    .set_stonecutter_inputs(&recipes.stonecutter, &self.world.registries);
                 self.containers.set_recipes(&recipes)
             }
             PlayEvent::MerchantOffers(offers) => self
@@ -9479,6 +9496,7 @@ impl Game {
                     creative.key(code, text.as_deref(), mods);
                 } else if self.recipe_book.key(code, text.as_deref(), mods) {
                 } else if self.containers.is_open(&self.world.inventory) {
+                    self.container_player();
                     if let Some(packets) = self.containers.key(
                         &mut self.world.inventory,
                         &self.assets.items,
@@ -9487,6 +9505,7 @@ impl Game {
                         input,
                         mods,
                         creative,
+                        self.chat.lang(),
                     ) {
                         self.container_packets(packets);
                     }
@@ -11476,6 +11495,7 @@ impl ApplicationHandler for Game {
                     if pressed && self.containers.is_open(&self.world.inventory) {
                         let input = self.menu_input(Bind::Key(code));
                         let creative = self.local.game_mode() == GAME_MODE_CREATIVE;
+                        self.container_player();
                         let packets = self.containers.key(
                             &mut self.world.inventory,
                             &self.assets.items,
@@ -11484,6 +11504,7 @@ impl ApplicationHandler for Game {
                             input,
                             mods,
                             creative,
+                            self.chat.lang(),
                         );
                         if let Some(packets) = packets {
                             self.container_packets(packets);

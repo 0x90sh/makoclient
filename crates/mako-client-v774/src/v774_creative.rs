@@ -1082,7 +1082,9 @@ impl Creative {
         }
         // In creative mode the Curse of Binding keeps nothing on.
         view.binding_curse = None;
-        let mut menu = MenuCopy::of(&view, Layout::Player, items);
+        // The player's own menu works nothing out.
+        let lookups = RegistryLookups::empty();
+        let mut menu = MenuCopy::of(&view, Layout::Player, items, &lookups);
         let before = menu.slots.clone();
         match (&op.drag, op.mode) {
             (Some(slots), _) if op.button & 8 != 0 => menu.finish_creative_drag(slots),

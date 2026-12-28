@@ -1303,6 +1303,8 @@ pub struct RegistryLookups {
     enchantment_max_levels: Vec<i32>,
     /// What each enchantment adds to its wearer's attributes, by registry id.
     enchantment_attributes: Vec<Box<[EnchantmentAttribute]>>,
+    /// What an anvil needs to know of each enchantment, by registry id.
+    enchantment_rules: Vec<EnchantmentRule>,
     /// By biome registry id; `None` where the server sent no data.
     biomes: Vec<Option<BiomeInfo>>,
     /// By dimension type registry id.
@@ -1332,6 +1334,70 @@ fn jukebox_song(data: &Nbt) -> Option<JukeboxSong> {
         sound_event: strip_minecraft_prefix(sound_event).to_string(),
         description: data.get("description")?.clone(),
     })
+}
+
+/// What an enchantment costs in an anvil, and what it goes on and not together with (Minecraft
+/// Wiki, "Enchantment definition").
+#[derive(Debug, Clone, Default)]
+struct EnchantmentRule {
+    anvil_cost: i32,
+    supported_items: Members,
+    exclusive_set: Members,
+}
+
+impl EnchantmentRule {
+    fn read(data: &Nbt) -> Self {
+        let members = |key: &str| data.get(key).map(Members::read).unwrap_or_default();
+        Self {
+            anvil_cost: data.get("anvil_cost").and_then(whole).unwrap_or(0),
+            supported_items: members("supported_items"),
+            exclusive_set: members("exclusive_set"),
+        }
+    }
+}
+
+/// Entries of a registry as data files name them: a tag, or names.
+#[derive(Debug, Clone)]
+enum Members {
+    Tag(Box<str>),
+    Names(Box<[Box<str>]>),
+}
+
+impl Default for Members {
+    fn default() -> Self {
+        Self::Names(Box::default())
+    }
+}
+
+impl Members {
+    fn read(value: &Nbt) -> Self {
+        let name = |value: &Nbt| {
+            let name = value.as_str()?;
+            Some(if name.contains(':') {
+                name.into()
+            } else {
+                format!("minecraft:{name}").into()
+            })
+        };
+        match value {
+            Nbt::String(text) => match text.strip_prefix('#') {
+                Some(tag) if tag.contains(':') => Self::Tag(tag.into()),
+                Some(tag) => Self::Tag(format!("minecraft:{tag}").into()),
+                None => Self::Names(name(value).into_iter().collect()),
+            },
+            Nbt::List(list) => Self::Names(list.iter().filter_map(name).collect()),
+            _ => Self::default(),
+        }
+    }
+}
+
+fn whole(value: &Nbt) -> Option<i32> {
+    match value {
+        Nbt::Int(v) => Some(*v),
+        Nbt::Byte(v) => Some(i32::from(*v)),
+        Nbt::Short(v) => Some(i32::from(*v)),
+        _ => None,
+    }
 }
 
 /// One entry of an enchantment's `minecraft:attributes` effect.
@@ -1531,6 +1597,7 @@ impl RegistryLookups {
         let mut songs = Vec::new();
         let mut enchantment_max_levels = Vec::new();
         let mut enchantment_attributes = Vec::new();
+        let mut enchantment_rules = Vec::new();
         let mut biomes = Vec::new();
         let mut dimension_types = Vec::new();
         let mut dialogs = Vec::new();
@@ -1541,13 +1608,10 @@ impl RegistryLookups {
                         .data
                         .as_ref()
                         .and_then(|data| data.get("max_level"))
-                        .and_then(|level| match level {
-                            Nbt::Int(v) => Some(*v),
-                            Nbt::Byte(v) => Some(i32::from(*v)),
-                            Nbt::Short(v) => Some(i32::from(*v)),
-                            _ => None,
-                        });
+                        .and_then(whole);
                     enchantment_max_levels.push(max.unwrap_or(1));
+                    let rule = entry.data.as_ref().map(EnchantmentRule::read);
+                    enchantment_rules.push(rule.unwrap_or_default());
                     let attributes = entry.data.as_ref().map(enchantment_attributes_of);
                     enchantment_attributes.push(attributes.unwrap_or_default());
                 }
@@ -1630,6 +1694,7 @@ impl RegistryLookups {
             tags: tag_map,
             enchantment_max_levels,
             enchantment_attributes,
+            enchantment_rules,
             biomes,
             dimension_types,
             dialogs,
@@ -1714,6 +1779,41 @@ impl RegistryLookups {
         self.enchantment_max_levels
             .get(usize::try_from(id).ok()?)
             .copied()
+    }
+
+    fn enchantment_rule(&self, id: i32) -> Option<&EnchantmentRule> {
+        self.enchantment_rules.get(usize::try_from(id).ok()?)
+    }
+
+    fn is_member(&self, registry: &str, members: &Members, id: i32) -> bool {
+        match members {
+            Members::Tag(tag) => self.tag(registry, tag).is_some_and(|ids| ids.contains(&id)),
+            Members::Names(names) => self
+                .name(registry, id)
+                .is_some_and(|name| names.iter().any(|listed| &**listed == name)),
+        }
+    }
+
+    /// Levels an anvil asks for one level of the enchantment.
+    pub fn enchantment_anvil_cost(&self, id: i32) -> i32 {
+        self.enchantment_rule(id).map_or(0, |rule| rule.anvil_cost)
+    }
+
+    /// Whether the enchantment goes on the item.
+    pub fn enchantment_supports(&self, id: i32, item: i32) -> bool {
+        self.enchantment_rule(id).is_some_and(|rule| {
+            self.is_member("minecraft:item", &rule.supported_items, item)
+        })
+    }
+
+    /// Whether the two enchantments exclude each other.
+    pub fn enchantments_exclude(&self, a: i32, b: i32) -> bool {
+        let excludes = |a: i32, b: i32| {
+            self.enchantment_rule(a).is_some_and(|rule| {
+                self.is_member("minecraft:enchantment", &rule.exclusive_set, b)
+            })
+        };
+        excludes(a, b) || excludes(b, a)
     }
 
     pub fn item_name(&self, id: i32) -> Option<&str> {

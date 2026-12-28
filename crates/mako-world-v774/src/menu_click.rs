@@ -5,20 +5,18 @@
 //! sends the click packet, and the packet lists the slots that changed and the
 //! carried item. This module is that copy of the rules, written from the
 //! behaviour of recorded 1.21.11 client traces (`mako-difftest`,
-//! `1.21.11-inventory`) and the public protocol documentation. It covers the
-//! player inventory screen, the crafting table, chests and other plain
-//! storage menus, the anvil, furnace, enchanting table, brewing stand and
-//! smithing table. The loom predicts its result banner from the selected
-//! pattern, which is not modelled, so [`Layout::of`] returns `None` for it and
-//! the other menus, and their clicks wait for the server.
+//! `1.21.11-inventory`, `-menu-clicks` and `-menu-results`) and the public
+//! protocol documentation. What the anvil, grindstone and loom give is in
+//! [`crate::menu_results`]. The lectern has no slots to click.
 
 use mako_protocol::v774::slot::{DataComponent, Slot};
 
 use crate::bundle;
 use crate::inventory::{InventoryState, same_kind, stack_limit};
 use crate::machine_rules::{Machine, MachineRules};
+use crate::menu_results::{AnvilName, Repair, Rules};
 use crate::menus::MenuKind;
-use crate::registry::ItemRegistry;
+use crate::registry::{ItemRegistry, RegistryLookups};
 
 pub const MODE_PICKUP: i32 = 0;
 pub const MODE_QUICK_MOVE: i32 = 1;
@@ -41,6 +39,7 @@ const PLAYER_HOTBAR: std::ops::Range<usize> = 36..45;
 const PLAYER_OFFHAND: usize = 45;
 const PLAYER_SLOTS: usize = 46;
 const TABLE_GRID_END: usize = 10;
+const ANVIL_RESULT: usize = 2;
 const CRAFTER_GRID: usize = 9;
 const STORAGE: usize = 36;
 const CRAFTER_RESULT: usize = CRAFTER_GRID + STORAGE;
@@ -270,12 +269,24 @@ impl Layout {
         self.container_of(a) == self.container_of(b)
     }
 
-    /// The crafting grid slots, which a taken result uses up.
+    /// The slots a taken result uses up one of each.
     fn grid(self) -> std::ops::Range<usize> {
         match self {
             Self::Player => PLAYER_GRID,
             Self::Table => 1..TABLE_GRID_END,
             Self::Machine(Machine::Smithing) => 0..3,
+            Self::Machine(Machine::Cartography | Machine::Loom) => 0..2,
+            Self::Machine(Machine::Stonecutter) => 0..1,
+            _ => 0..0,
+        }
+    }
+
+    /// The slots the client works a result out from.
+    fn inputs(self) -> std::ops::Range<usize> {
+        match self {
+            Self::Anvil | Self::Machine(Machine::Cartography | Machine::Grindstone) => 0..2,
+            Self::Machine(Machine::Smithing | Machine::Loom) => 0..3,
+            Self::Machine(Machine::Stonecutter) => 0..1,
             _ => 0..0,
         }
     }
@@ -412,19 +423,39 @@ pub struct MenuCopy<'a> {
     trades: Vec<Trade>,
     hint: Option<usize>,
     bundle_selected: Option<(i16, usize)>,
+    rules: Rules<'a>,
+    /// What the result slot was worked out from.
+    seen: Vec<Slot>,
+    creative: bool,
+    xp_level: i32,
+    anvil_name: AnvilName,
+    /// How much of the second stack the anvil takes.
+    units: Option<i32>,
+    /// The menu's first number: the levels an anvil asks for, the pattern chosen in a loom.
+    number: i16,
 }
 
 impl<'a> MenuCopy<'a> {
     /// Copies the open menu out of the inventory state.
-    pub fn of(inventory: &InventoryState, layout: Layout, items: &'a ItemRegistry) -> Self {
-        let slots = (0..layout.slot_count())
+    pub fn of(
+        inventory: &InventoryState,
+        layout: Layout,
+        items: &'a ItemRegistry,
+        lookups: &'a RegistryLookups,
+    ) -> Self {
+        let slots: Vec<Slot> = (0..layout.slot_count())
             .map(|menu| match layout {
                 Layout::Player => inventory.player_slots[menu].clone(),
                 _ => inventory.menu_slot(menu).cloned().unwrap_or_default(),
             })
             .collect();
+        let number = inventory
+            .open_container
+            .as_ref()
+            .and_then(|open| open.properties.get(&0).copied());
         let mut menu = Self {
             layout,
+            seen: slots[layout.inputs()].to_vec(),
             slots,
             cursor: inventory.cursor.clone(),
             offhand: inventory.player_slots[PLAYER_OFFHAND].clone(),
@@ -450,9 +481,25 @@ impl<'a> MenuCopy<'a> {
             },
             hint: inventory.selected_trade,
             bundle_selected: inventory.bundle_selected,
+            rules: Rules { items, lookups },
+            creative: inventory.creative,
+            xp_level: inventory.xp_level,
+            anvil_name: inventory.anvil_name.clone(),
+            units: None,
+            number: number.unwrap_or(if layout == Layout::Machine(Machine::Loom) {
+                -1
+            } else {
+                0
+            }),
         };
         // The real client works out itself what a trade gives.
         menu.update_sell_item();
+        if layout == Layout::Anvil {
+            menu.units = menu.repair().units;
+        }
+        if inventory.result_open {
+            menu.work_out(false);
+        }
         menu
     }
 
@@ -479,6 +526,16 @@ impl<'a> MenuCopy<'a> {
             inventory.player_slots[PLAYER_OFFHAND] = self.offhand.clone();
         }
         inventory.cursor = self.cursor.clone();
+        inventory.xp_level = self.xp_level;
+        inventory.anvil_name.clone_from(&self.anvil_name);
+        inventory.result_open = false;
+        if matches!(
+            self.layout,
+            Layout::Anvil | Layout::Machine(Machine::Loom | Machine::Stonecutter)
+        ) && let Some(open) = &mut inventory.open_container
+        {
+            open.properties.insert(0, self.number);
+        }
         changed
     }
 
@@ -494,6 +551,10 @@ impl<'a> MenuCopy<'a> {
     fn may_take(&self, menu: usize) -> bool {
         if self.layout == Layout::Crafter && menu == CRAFTER_RESULT {
             return false;
+        }
+        if self.layout == Layout::Anvil && menu == ANVIL_RESULT {
+            let cost = i32::from(self.number);
+            return cost > 0 && (self.creative || self.xp_level >= cost);
         }
         let cursed = |component: &DataComponent| match component {
             DataComponent::Enchantments(all) => {
@@ -514,18 +575,111 @@ impl<'a> MenuCopy<'a> {
         self.layout.result() != Some(menu)
     }
 
-    /// Taking the result uses up one of each crafting ingredient.
+    /// Taking the result uses up what it was made of.
     fn took_result(&mut self) {
-        if self.layout == Layout::Merchant {
-            self.took_trade();
-            return;
-        }
-        for menu in self.layout.grid() {
-            if !self.slots[menu].is_empty() {
-                self.slots[menu].count -= 1;
-                empty_when_zero(&mut self.slots[menu]);
+        match self.layout {
+            Layout::Merchant => self.took_trade(),
+            Layout::Anvil => {
+                if !self.creative {
+                    self.xp_level -= i32::from(self.number);
+                }
+                self.slots[0] = Slot::empty();
+                let units = self.units.unwrap_or(i32::MAX);
+                self.slots[1].count = self.slots[1].count.saturating_sub(units);
+                empty_when_zero(&mut self.slots[1]);
+            }
+            Layout::Machine(Machine::Grindstone) => self.slots[..2].fill(Slot::empty()),
+            _ => {
+                for menu in self.layout.grid() {
+                    if !self.slots[menu].is_empty() {
+                        self.slots[menu].count -= 1;
+                        empty_when_zero(&mut self.slots[menu]);
+                    }
+                }
             }
         }
+        self.work_out(true);
+    }
+
+    fn repair(&self) -> Repair {
+        let (first, second) = (&self.slots[0], &self.slots[1]);
+        self.rules
+            .anvil(first, second, &self.anvil_name, self.creative)
+    }
+
+    /// Follows a change of the slots the result is made of. The smithing table, the stonecutter and
+    /// the cartography table only lose theirs; the server sends the new one.
+    fn follow_inputs(&mut self) {
+        let inputs = self.layout.inputs();
+        if self.seen != self.slots[inputs] {
+            self.work_out(false);
+        }
+    }
+
+    fn work_out(&mut self, taken: bool) {
+        let before = std::mem::replace(&mut self.seen, self.slots[self.layout.inputs()].to_vec());
+        match self.layout {
+            Layout::Anvil => {
+                if before[0] != self.slots[0] {
+                    self.anvil_name = AnvilName::Keep;
+                }
+                let repair = self.repair();
+                self.slots[ANVIL_RESULT] = repair.result;
+                self.units = repair.units;
+                self.number = i16::try_from(repair.cost).unwrap_or(i16::MAX);
+            }
+            Layout::Machine(Machine::Grindstone) => {
+                self.slots[2] = self.rules.grindstone(&self.slots[0], &self.slots[1]);
+            }
+            Layout::Machine(Machine::Loom) => self.weave(&before),
+            Layout::Machine(Machine::Smithing) => self.slots[3] = Slot::empty(),
+            Layout::Machine(Machine::Stonecutter) => {
+                if taken || before[0].item_id != self.slots[0].item_id {
+                    self.slots[1] = Slot::empty();
+                }
+            }
+            Layout::Machine(Machine::Cartography) => {
+                if self.slots[0].is_empty() || self.slots[1].is_empty() {
+                    self.slots[2] = Slot::empty();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn weave(&mut self, before: &[Slot]) {
+        let rules = self.rules;
+        let chosen = |slots: &[Slot], number: i16| {
+            let list = rules.loom_patterns(&slots[0], &slots[1], &slots[2]);
+            list.get(usize::try_from(number).ok()?).copied()
+        };
+        let pattern = chosen(before, self.number);
+        let list = rules.loom_patterns(&self.slots[0], &self.slots[1], &self.slots[2]);
+        let at = match list {
+            [_] => Some(0),
+            _ => pattern.and_then(|pattern| list.iter().position(|&other| other == pattern)),
+        };
+        self.number = at.and_then(|at| i16::try_from(at).ok()).unwrap_or(-1);
+        self.slots[3] = match at {
+            Some(at) => rules.loom(&self.slots[0], &self.slots[1], list[at]),
+            None => Slot::empty(),
+        };
+    }
+
+    /// Chooses the pattern at `index` of the loom's list.
+    pub fn choose_pattern(&mut self, index: usize) {
+        let rules = self.rules;
+        let list = rules.loom_patterns(&self.slots[0], &self.slots[1], &self.slots[2]);
+        if let (Some(&pattern), Ok(number)) = (list.get(index), i16::try_from(index)) {
+            self.number = number;
+            self.slots[3] = rules.loom(&self.slots[0], &self.slots[1], pattern);
+        }
+    }
+
+    /// Takes over what stands in the name field of the anvil.
+    pub fn rename(&mut self, name: AnvilName) {
+        self.anvil_name = name;
+        self.work_out(false);
     }
 
     /// The trade the payment slots pay for, trying the selected one first.
@@ -639,6 +793,7 @@ impl<'a> MenuCopy<'a> {
             }
             _ => {}
         }
+        self.follow_inputs();
     }
 
     fn pickup(&mut self, slot: i16, primary: bool) {
@@ -1031,6 +1186,7 @@ impl<'a> MenuCopy<'a> {
         if self.layout.result() == Some(menu) {
             self.took_result();
         }
+        self.follow_inputs();
         if stack.count == original.count {
             return Slot::empty();
         }
@@ -1158,8 +1314,10 @@ impl<'a> MenuCopy<'a> {
                 && !self.slots[menu].is_empty()
                 && same_kind(&self.slots[menu], &dropped)
             {
-                let next = self.slots[menu].clone();
-                self.slots[menu] = Slot::empty();
+                let next = std::mem::take(&mut self.slots[menu]);
+                if result {
+                    self.took_result();
+                }
                 dropped = next;
             }
         }
@@ -1230,6 +1388,7 @@ impl<'a> MenuCopy<'a> {
             self.slots[menu] = with_count(&cursor, placed);
         }
         self.cursor = with_count(&cursor, remaining);
+        self.follow_inputs();
     }
 
     /// The end of a drag over `slots`: left button (`one_each` false) shares
@@ -1240,6 +1399,7 @@ impl<'a> MenuCopy<'a> {
         }
         if slots.len() == 1 {
             self.pickup(slots[0] as i16, !one_each);
+            self.follow_inputs();
             return;
         }
         let cursor = self.cursor.clone();
@@ -1265,6 +1425,7 @@ impl<'a> MenuCopy<'a> {
             self.slots[menu] = with_count(&cursor, placed);
         }
         self.cursor = with_count(&cursor, remaining);
+        self.follow_inputs();
     }
 }
 

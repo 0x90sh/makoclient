@@ -4,9 +4,10 @@ use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetData, ContainerSetSlot, Cooldown, SetCursorItem,
     SetPlayerInventory,
 };
-use mako_protocol::v774::slot::{DataComponent, MAX_CONTAINER_SLOTS, Slot};
+use mako_protocol::v774::slot::{DataComponent, HolderSet, MAX_CONTAINER_SLOTS, Slot};
 use rustc_hash::FxHashMap;
 
+use crate::menu_results::AnvilName;
 use crate::menus::MenuKind;
 use crate::registry::{ItemRegistry, RegistryLookups};
 
@@ -173,6 +174,13 @@ pub struct InventoryState {
     pub stonecutter_inputs: Vec<i32>,
     /// The number of the Curse of Binding, which keeps armour on.
     pub binding_curse: Option<i32>,
+    /// What the player pays an anvil with.
+    pub creative: bool,
+    pub xp_level: i32,
+    /// What stands in the name field of the open anvil.
+    pub anvil_name: AnvilName,
+    /// The server changed what the open menu makes its result of, and did not send the result yet.
+    pub result_open: bool,
     /// The trades of the open villager or trader screen and the one selected.
     pub trades: Vec<mako_protocol::v774::slot::clientbound::TradeOffer>,
     pub selected_trade: Option<usize>,
@@ -196,6 +204,10 @@ impl Default for InventoryState {
             cooking_inputs: Default::default(),
             stonecutter_inputs: Vec::new(),
             binding_curse: None,
+            creative: false,
+            xp_level: 0,
+            anvil_name: AnvilName::Keep,
+            result_open: false,
             trades: Vec::new(),
             selected_trade: None,
             bundle_selected: None,
@@ -251,9 +263,30 @@ impl InventoryState {
         }
     }
 
+    /// Keeps what the stonecutter cuts from a recipe update.
+    pub fn set_stonecutter_inputs(
+        &mut self,
+        recipes: &[mako_protocol::v774::containers::StonecutterRecipe],
+        lookups: &RegistryLookups,
+    ) {
+        self.stonecutter_inputs.clear();
+        for recipe in recipes {
+            match &recipe.input {
+                HolderSet::Ids(ids) => self.stonecutter_inputs.extend_from_slice(ids),
+                HolderSet::Tag(tag) => self
+                    .stonecutter_inputs
+                    .extend(lookups.item_tag(tag).unwrap_or(&[])),
+            }
+        }
+        self.stonecutter_inputs.sort_unstable();
+        self.stonecutter_inputs.dedup();
+    }
+
     pub fn open_screen(&mut self, p: &OpenScreen) {
         self.trades.clear();
         self.selected_trade = None;
+        self.anvil_name = AnvilName::Keep;
+        self.result_open = false;
         self.open_container = Some(OpenContainer {
             id: p.container_id,
             kind: p.kind,
@@ -323,6 +356,8 @@ impl InventoryState {
             for index in 0..p.items.len() {
                 self.cut(index, items);
             }
+            self.result_open = false;
+            self.empty_map_result();
             if let Some(storage) = self.open_storage() {
                 for index in storage {
                     self.mirror_player_slot(index);
@@ -375,9 +410,30 @@ impl InventoryState {
             open.slots[idx] = p.item.clone();
             self.cut(idx, items);
             self.mirror_player_slot(idx);
+            let kind = self.open_kind();
+            if kind.and_then(MenuKind::result_slot) == Some(idx) {
+                self.result_open = false;
+            } else if kind.is_some_and(|kind| idx < kind.container_slots()) {
+                self.result_open = true;
+            }
+            self.empty_map_result();
             return true;
         }
         false
+    }
+
+    /// The cartography table shows nothing without a map and something to do with it, whatever the
+    /// server sent.
+    fn empty_map_result(&mut self) {
+        if self.open_kind() != Some(MenuKind::CartographyTable) {
+            return;
+        }
+        if let Some(open) = &mut self.open_container
+            && open.slots.iter().take(2).any(Slot::is_empty)
+            && let Some(result) = open.slots.get_mut(2)
+        {
+            *result = Slot::empty();
+        }
     }
 
     /// The menu slots of the open container that show the player's storage.
