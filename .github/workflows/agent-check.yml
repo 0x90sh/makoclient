@@ -83,7 +83,14 @@ jobs:
       - run: cargo fmt --all --check
       - name: Clippy
         if: inputs.clippy
-        run: cargo clippy $SCOPE --all-targets
+        run: |
+          cargo clippy $SCOPE --all-targets
+          cargo clippy $SCOPE --all-targets --features mako-client-v774/dev
+      - name: A German keyboard
+        run: |
+          sudo apt-get install -yq --no-install-recommends xvfb xauth xkb-data x11-xkb-utils libx11-6
+          sudo cp /usr/share/X11/xkb/symbols/de /usr/share/X11/xkb/symbols/us
+          xvfb-run -a cargo test -p mako-sysmem -- --include-ignored keyboard
       - uses: taiki-e/install-action@v2
         if: inputs.tests
         with:
