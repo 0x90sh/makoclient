@@ -1,0 +1,120 @@
+{
+ "name": "armour_bar",
+ "start": {
+  "x": 90.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    84,
+    3,
+    -6
+   ],
+   "to": [
+    96,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "cleanup": [
+  "attribute @p minecraft:armor base reset"
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "attribute @p minecraft:armor base set 0"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "attribute @p minecraft:armor base set 1"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "attribute @p minecraft:armor base set 3"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "attribute @p minecraft:armor base set 7"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "attribute @p minecraft:armor base set 13"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "attribute @p minecraft:armor base set 19"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "attribute @p minecraft:armor base set 20"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "attribute @p minecraft:armor base set 30"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "armour-00"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "armour-01"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "armour-03"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "armour-07"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "armour-13"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "armour-19"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "armour-20"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "armour-30"
+  }
+ ]
+}
