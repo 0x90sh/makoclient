@@ -14,6 +14,7 @@ impl Game {
     }
 
     pub(super) fn tick_loops(&mut self) {
+        let portal = self.local.take_portal_began();
         if !self.local.is_positioned() || self.worlds.is_some() {
             self.loops.clear();
             return;
@@ -38,6 +39,7 @@ impl Game {
                 .fall_flying
                 .then(|| DVec3::from_array(player.velocity).length()),
             column: column_at(&collider, feet, bounds.max_y - bounds.min_y),
+            portal,
             vehicle: self.local.vehicle_id(),
             ambience,
         };
