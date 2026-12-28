@@ -1,72 +1,18 @@
 {
  "name": "mi_spears",
- "start": {
-  "x": 0.5,
-  "y": 4,
-  "z": 0.5,
-  "yaw": 0,
-  "pitch": 0
- },
+ "start": {"x": 0.5, "y": 4, "z": 0.5, "yaw": 0, "pitch": 0},
  "blocks": [
-  {
-   "from": [
-    -14,
-    3,
-    -28
-   ],
-   "to": [
-    14,
-    3,
-    28
-   ],
-   "state": "minecraft:stone"
-  }
+  {"from": [-14, 3, -28], "to": [14, 3, 28], "state": "minecraft:stone"}
  ],
  "steps": [
-  {
-   "ticks": 810,
-   "keys": ""
-  }
+  {"ticks": 810, "keys": ""}
  ],
  "events": [
-  {
-   "tick": 0,
-   "commands": [
-    "gamerule mob_drops true",
-    "time set 18000",
-    "kill @e[type=!minecraft:player]",
-    "difficulty normal",
-    "attribute @p minecraft:max_health base set 1024",
-    "effect give @p minecraft:instant_health 1 20",
-    "gamemode survival @p"
-   ]
-  },
-  {
-   "tick": 5,
-   "commands": [
-    "tp @p 0.5 4 0.5 0 0",
-    "summon minecraft:zombie .5 4 14.5 {PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:iron_spear\"}}}"
-   ]
-  },
-  {
-   "tick": 400,
-   "commands": [
-    "kill @e[type=!minecraft:player]"
-   ]
-  },
-  {
-   "tick": 405,
-   "commands": [
-    "tp @p 0.5 4 0.5 0 0",
-    "summon minecraft:zombie .5 4 5.5 {PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:iron_spear\"}}}"
-   ]
-  },
-  {
-   "tick": 800,
-   "commands": [
-    "kill @e[type=!minecraft:player]"
-   ]
-  }
+  {"tick": 0, "commands": ["gamerule mob_drops true", "time set 18000", "kill @e[type=!minecraft:player]", "difficulty normal", "attribute @p minecraft:max_health base set 1024", "effect give @p minecraft:instant_health 1 20", "gamemode survival @p"]},
+  {"tick": 5, "commands": ["tp @p 0.5 4 0.5 0 0", "summon minecraft:zombie .5 4 14.5 {PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:iron_spear\"}}}"]},
+  {"tick": 400, "commands": ["kill @e[type=!minecraft:player]"]},
+  {"tick": 405, "commands": ["tp @p 0.5 4 0.5 0 0", "summon minecraft:zombie .5 4 5.5 {PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:iron_spear\"}}}"]},
+  {"tick": 800, "commands": ["kill @e[type=!minecraft:player]"]}
  ],
  "loose": true,
  "settle": 30,

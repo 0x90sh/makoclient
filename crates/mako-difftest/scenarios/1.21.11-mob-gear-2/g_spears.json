@@ -1,64 +1,17 @@
 {
  "name": "mh_spears",
- "start": {
-  "x": 0.5,
-  "y": 4,
-  "z": 0.5,
-  "yaw": 0,
-  "pitch": 0
- },
+ "start": {"x": 0.5, "y": 4, "z": 0.5, "yaw": 0, "pitch": 0},
  "blocks": [
-  {
-   "from": [
-    -22,
-    3,
-    -3
-   ],
-   "to": [
-    22,
-    3,
-    28
-   ],
-   "state": "minecraft:stone"
-  }
+  {"from": [-22, 3, -3], "to": [22, 3, 28], "state": "minecraft:stone"}
  ],
  "steps": [
-  {
-   "ticks": 700,
-   "keys": ""
-  }
+  {"ticks": 700, "keys": ""}
  ],
  "events": [
-  {
-   "tick": 0,
-   "commands": [
-    "gamerule mob_drops true",
-    "time set 18000",
-    "kill @e[type=!minecraft:player]",
-    "difficulty normal",
-    "attribute @p minecraft:max_health base set 1024",
-    "effect give @p minecraft:instant_health 1 20",
-    "gamemode survival @p"
-   ]
-  },
-  {
-   "tick": 5,
-   "commands": [
-    "summon minecraft:zombie .5 4 22.5 {PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:iron_spear\"}}}"
-   ]
-  },
-  {
-   "tick": 340,
-   "commands": [
-    "kill @e[type=!minecraft:player]"
-   ]
-  },
-  {
-   "tick": 350,
-   "commands": [
-    "summon minecraft:zombie 9.5 4 14.5 {PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:iron_spear\"}}}"
-   ]
-  }
+  {"tick": 0, "commands": ["gamerule mob_drops true", "time set 18000", "kill @e[type=!minecraft:player]", "difficulty normal", "attribute @p minecraft:max_health base set 1024", "effect give @p minecraft:instant_health 1 20", "gamemode survival @p"]},
+  {"tick": 5, "commands": ["summon minecraft:zombie .5 4 22.5 {PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:iron_spear\"}}}"]},
+  {"tick": 340, "commands": ["kill @e[type=!minecraft:player]"]},
+  {"tick": 350, "commands": ["summon minecraft:zombie 9.5 4 14.5 {PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:iron_spear\"}}}"]}
  ],
  "loose": true,
  "settle": 30,
