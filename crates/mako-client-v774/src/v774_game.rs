@@ -4503,13 +4503,13 @@ impl Game {
             PlayEvent::ResetScore(p) => self.world.ui.scoreboard.reset_score(&p),
             PlayEvent::Team(p) => self.world.ui.scoreboard.apply_team(&p),
             PlayEvent::TabList(p) => self.world.ui.apply_tab_list(&p),
-            PlayEvent::InitializeBorder(p) => self.world.ui.border.apply_initialize(&p),
-            PlayEvent::BorderCenter(p) => self.world.ui.border.apply_center(&p),
-            PlayEvent::BorderLerpSize(p) => self.world.ui.border.apply_lerp_size(&p),
-            PlayEvent::BorderSize(p) => self.world.ui.border.apply_size(&p),
-            PlayEvent::BorderWarningDelay(p) => self.world.ui.border.apply_warning_delay(&p),
-            PlayEvent::BorderWarningDistance(p) => {
-                self.world.ui.border.apply_warning_distance(&p);
+            border @ (PlayEvent::InitializeBorder(_)
+            | PlayEvent::BorderCenter(_)
+            | PlayEvent::BorderLerpSize(_)
+            | PlayEvent::BorderSize(_)
+            | PlayEvent::BorderWarningDelay(_)
+            | PlayEvent::BorderWarningDistance(_)) => {
+                self.world.ui.border.apply(&border);
             }
             PlayEvent::PlayerInfoRemove(p) => {
                 self.world.players.apply_remove(&p);

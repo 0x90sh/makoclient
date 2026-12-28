@@ -404,7 +404,11 @@ impl Bot {
             PlayEvent::PlayerInfoRemove(p) => {
                 self.world.players.apply_remove(&p);
             }
-            _ => {}
+            other => {
+                if self.world.ui.border.apply(&other) {
+                    log::info!("world border {:?}", self.world.ui.border.edges(0.0));
+                }
+            }
         }
     }
 
@@ -587,6 +591,19 @@ fn flush(bot: &mut Bot, sender: &mako_protocol::v774::PlaySender) -> Result<()> 
     Ok(())
 }
 
+/// Moves the player by a tick and then the border, like the windowed game.
+fn advance(bot: &mut Bot, data: &Data, input: Input) {
+    let before = bot.local.ticks();
+    mouse_look::frame(bot, |bot| {
+        let collider = WorldCollider::new(&bot.world, &data.registry).with_table(&data.physics);
+        bot.local
+            .advance(TICK.as_secs_f32(), input, &collider, &mut bot.outgoing);
+    });
+    for _ in before..bot.local.ticks() {
+        bot.world.ui.border.tick();
+    }
+}
+
 fn run_tick(
     bot: &mut Bot,
     data: &Data,
@@ -639,11 +656,7 @@ fn run_tick(
     } else {
         None
     };
-    mouse_look::frame(bot, |bot| {
-        let collider = WorldCollider::new(&bot.world, &data.registry).with_table(&data.physics);
-        bot.local
-            .advance(TICK.as_secs_f32(), input, &collider, &mut bot.outgoing);
-    });
+    advance(bot, data, input);
     if let Some(before) = ride_before {
         log::info!(
             "ride trace {number} before: {before} after: {}",
@@ -721,6 +734,117 @@ fn run_tick(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mako_protocol::v774::hud::clientbound::{
+        InitializeBorder, SetBorderCenter, SetBorderLerpSize, SetBorderSize,
+    };
+    use mako_protocol::v774::play::clientbound::SyncPosition;
+    use mako_world_v774::{Column, Section};
+
+    const BLOCKS: &[u8] = br#"{
+        "minecraft:air": {"states": [{"id": 0, "default": true}]},
+        "minecraft:stone": {"states": [{"id": 1, "default": true}]}
+    }"#;
+
+    /// The place of the route `world-border`, with a floor of stone.
+    fn on_stone() -> (Bot, Data) {
+        let mut bot = Bot::new("Bot".into(), ItemRegistry::empty());
+        let dimension = Dimension::OVERWORLD;
+        let column = || Column {
+            sections: vec![Section::Uniform(0); dimension.sections()],
+            biomes: Vec::new(),
+            sky_light: Vec::new(),
+            block_light: Vec::new(),
+            block_entities: Default::default(),
+        };
+        for x in 12..=14 {
+            for z in -4..=-2 {
+                bot.world.insert_column(x, z, column());
+            }
+        }
+        for x in 200..=230 {
+            for z in -56..=-25 {
+                bot.world.set_block(x, 66, z, 1);
+            }
+        }
+        let registry = BlockRegistry::from_blocks_report(BLOCKS).unwrap();
+        let data = Data {
+            physics: BlockPhysicsTable::new(&registry),
+            items: ItemRegistry::empty(),
+            registry,
+        };
+        (bot, data)
+    }
+
+    fn tell(bot: &mut Bot, event: PlayEvent) {
+        receive(bot, NetMessage::Event(Box::new(event))).unwrap();
+    }
+
+    fn put_back(bot: &mut Bot) {
+        let place = SyncPosition {
+            teleport_id: 1,
+            position: [212.5, 67.0, -40.5],
+            motion: [0.0; 3],
+            yaw: -90.0,
+            pitch: 0.0,
+            relative: 0,
+        };
+        tell(bot, PlayEvent::Position(place));
+    }
+
+    fn walk(bot: &mut Bot, data: &Data, ticks: u32) -> f64 {
+        let input = Input {
+            forward: true,
+            ..Input::default()
+        };
+        for _ in 0..ticks {
+            advance(bot, data, input);
+        }
+        bot.local.position()[0]
+    }
+
+    #[test]
+    fn the_border_the_server_sets_stops_the_bot() {
+        let (mut bot, data) = on_stone();
+        let wide = 59_999_968.0;
+        let first = InitializeBorder {
+            center_x: 0.0,
+            center_z: 0.0,
+            old_diameter: wide,
+            new_diameter: wide,
+            lerp_time: 0,
+            portal_teleport_boundary: 29_999_984,
+            warning_blocks: 5,
+            warning_time: 15,
+        };
+        tell(&mut bot, PlayEvent::InitializeBorder(Box::new(first)));
+        put_back(&mut bot);
+        assert!(walk(&mut bot, &data, 60) > 221.0);
+
+        let center = SetBorderCenter { x: 212.5, z: -40.5 };
+        tell(&mut bot, PlayEvent::BorderCenter(center));
+        let small = SetBorderSize { diameter: 16.0 };
+        tell(&mut bot, PlayEvent::BorderSize(small));
+        put_back(&mut bot);
+        // The edge is at 220.5 and the wall at the next whole block, 0.3 from the middle of the
+        // body: the real client stops like that at an edge inside a block
+        // (`1.21.11-border/size_0`).
+        let far = walk(&mut bot, &data, 60);
+        assert!((far - 220.7).abs() < 1.0e-6, "{far}");
+
+        put_back(&mut bot);
+        let shrink = SetBorderLerpSize {
+            old_diameter: 16.0,
+            new_diameter: 5.0,
+            lerp_time: 100,
+        };
+        tell(&mut bot, PlayEvent::BorderLerpSize(shrink));
+        for _ in 0..100 {
+            advance(&mut bot, &data, Input::default());
+        }
+        assert_eq!(bot.world.ui.border.edges(0.0)[2], 215.0);
+        let far = walk(&mut bot, &data, 60);
+        assert!((far - 214.7).abs() < 1.0e-6, "{far}");
+    }
 
     #[test]
     fn waiting_ends_at_a_message_at_the_timeout_and_on_a_lost_connection() {
