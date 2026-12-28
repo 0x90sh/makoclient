@@ -4562,8 +4562,8 @@ mod tests {
     fn the_recipe_book_button_of_the_own_inventory_keeps_the_release_silent() {
         let (mut screen, items) = (ContainerScreen::new(), ItemRegistry::empty());
         let mut inventory = InventoryState::default();
-        inventory.cursor = stack(4, 5);
         screen.own_inventory_opened();
+        inventory.cursor = stack(4, 5);
         for _ in 0..2 {
             screen.own_book_toggled();
             let sent = screen.menu_release(&mut inventory, &items, NO_SLOT, 0, false);
