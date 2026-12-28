@@ -1,0 +1,10 @@
+{
+ "asset_name": "gold",
+ "description": {
+  "text": "Sun",
+  "color": "#FFCC00"
+ },
+ "override_armor_assets": {
+  "minecraft:gold": "gold_darker"
+ }
+}

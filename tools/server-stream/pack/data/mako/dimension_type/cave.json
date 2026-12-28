@@ -1,0 +1,19 @@
+{
+ "ambient_light": 0.0,
+ "attributes": {
+  "minecraft:visual/fog_color": "#203050",
+  "minecraft:visual/sky_color": "#000000"
+ },
+ "cardinal_light": "nether",
+ "coordinate_scale": 1.0,
+ "has_ceiling": true,
+ "has_fixed_time": true,
+ "has_skylight": false,
+ "height": 64,
+ "infiniburn": "#minecraft:infiniburn_nether",
+ "logical_height": 64,
+ "min_y": 0,
+ "monster_spawn_block_light_limit": 0,
+ "monster_spawn_light_level": 0,
+ "skybox": "none"
+}
