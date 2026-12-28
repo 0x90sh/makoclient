@@ -3,7 +3,7 @@
 //! An item resolves through `items/<name>.json` to a model. Flat models
 //! (`item/generated`) composite their `layerN` textures, block models with a
 //! full cube draw an isometric cube, and anything else falls back to its
-//! `particle` texture. Icons are 64x64 and live in the UI icon atlas.
+//! `particle` texture. Icons are 128x128 and live in the UI icon atlas.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -27,7 +27,9 @@ use serde_json::Value;
 
 use crate::v774_special_items::{CLOTH, Special};
 
-const SIZE: usize = ICON_SIZE as usize;
+/// Eight pixels for one of the interface. At its scales 1, 2 and 4 the middle of every picture pixel lies
+/// between two of them, where [`draw_elements`] puts what the real client has there.
+const SIZE: usize = 2 * ICON_SIZE as usize;
 const MAX_PARENTS: usize = 16;
 const POT_BASE_TEXTURE: f32 = 32.0;
 const WHITE: u32 = 0xff_ffff;
@@ -71,8 +73,8 @@ impl Canvas {
 
     fn into_image(self) -> Image {
         Image {
-            width: ICON_SIZE,
-            height: ICON_SIZE,
+            width: SIZE as u32,
+            height: SIZE as u32,
             rgba: self.rgba,
         }
     }
@@ -558,6 +560,9 @@ fn fill_patch(canvas: &mut Canvas, depth: &mut [f32], patch: &Patch) {
     }
 }
 
+/// Where the middle of a model is in its icon: half a pixel on, so that a pixel shows its upper left corner.
+const MIDDLE: f32 = SIZE as f32 / 2.0 + 0.5;
+
 /// Draws the model's elements the way the GUI does: the `display.gui` turn, an orthographic
 /// view and a depth buffer, so slabs, carpets, stairs and fences look like their blocks.
 fn draw_elements(
@@ -683,7 +688,13 @@ fn draw_elements(
             let side = lit_side(from_p0(pu), from_p0(pv), outward);
             let shade = slot_shade(normal_to_view(side), model.front_light);
             // Screen: x right, y down, z toward the viewer.
-            let screen = |p: Vec3| [32.5 + SIZE as f32 * p[0], 32.5 - SIZE as f32 * p[1], p[2]];
+            let screen = |p: Vec3| {
+                [
+                    MIDDLE + SIZE as f32 * p[0],
+                    MIDDLE - SIZE as f32 * p[1],
+                    p[2],
+                ]
+            };
             let (sa, sb, sc) = (screen(a), screen(b), screen(c));
             let patch = Patch {
                 origin: sa,
@@ -1104,7 +1115,7 @@ pub fn build_head_icon(read: &mut Reader, skin: &Image) -> Option<Image> {
     special_icon(read, special, Some(skin))
 }
 
-/// Builds the 64x64 icon of an item (`minecraft:apple`), or `None` when its
+/// Builds the icon of an item (`minecraft:apple`), or `None` when its
 /// definition or textures are missing from the jar.
 pub fn build_icon(read: &mut Reader, item: &str) -> Option<Image> {
     if let Some(parts) = look_parts(item) {
@@ -2025,9 +2036,9 @@ mod tests {
     #[test]
     fn flat_items_fill_the_icon_with_their_texture() {
         let icon = build_icon(&mut reader(), "minecraft:apple").unwrap();
-        assert_eq!((icon.width, icon.height), (ICON_SIZE, ICON_SIZE));
+        assert_eq!((icon.width, icon.height), (SIZE as u32, SIZE as u32));
         assert_eq!(at(&icon, 0, 0), [200, 0, 0, 255]);
-        assert_eq!(at(&icon, 63, 63), [200, 0, 0, 255]);
+        assert_eq!(at(&icon, 127, 127), [200, 0, 0, 255]);
     }
 
     #[test]
@@ -2175,17 +2186,17 @@ mod tests {
     #[test]
     fn cube_items_draw_three_shaded_faces_inside_the_hexagon() {
         let icon = build_icon(&mut reader(), "minecraft:stone").unwrap();
-        assert_eq!(at(&icon, 32, 20), [99, 99, 99, 255], "top is 0.988");
-        assert_eq!(at(&icon, 12, 40), [64, 64, 64, 255], "left face is 0.643");
-        assert_eq!(at(&icon, 52, 40), [40, 40, 40, 255], "right face is 0.396");
-        assert_eq!(at(&icon, 2, 2)[3], 0, "corners stay transparent");
-        assert_eq!(at(&icon, 61, 61)[3], 0);
+        assert_eq!(at(&icon, 64, 40), [99, 99, 99, 255], "top is 0.988");
+        assert_eq!(at(&icon, 24, 80), [64, 64, 64, 255], "left face is 0.643");
+        assert_eq!(at(&icon, 104, 80), [40, 40, 40, 255], "right face is 0.396");
+        assert_eq!(at(&icon, 4, 4)[3], 0, "corners stay transparent");
+        assert_eq!(at(&icon, 122, 122)[3], 0);
     }
 
     #[test]
     fn non_cube_models_fall_back_to_the_particle_texture_frame() {
         let icon = build_icon(&mut reader(), "minecraft:torch").unwrap();
-        assert_eq!(at(&icon, 32, 32), [0, 200, 0, 255]);
+        assert_eq!(at(&icon, 64, 64), [0, 200, 0, 255]);
         assert_eq!(
             at(&icon, 0, 0),
             [0, 200, 0, 255],
@@ -2214,7 +2225,7 @@ mod tests {
         ]);
         let icon = build_icon(&mut read, "minecraft:boots").unwrap();
         assert_eq!(
-            at(&icon, 10, 10),
+            at(&icon, 20, 20),
             [0, 0, 255, 255],
             "dye default 0xff0000ff tints layer0"
         );
