@@ -2425,6 +2425,11 @@ impl LocalPlayer {
             .main_frame(self.tick_fraction(), self.player.yaw, self.player.pitch)
     }
 
+    /// How both hands move.
+    pub fn hand_motion(&self) -> &HandMotion {
+        &self.hand_motion
+    }
+
     /// The off hand for this frame.
     pub fn off_hand_frame(&self) -> HandFrame<'_> {
         self.hand_motion.off_frame(self.tick_fraction())
@@ -4069,8 +4074,7 @@ impl LocalPlayer {
     /// Puts the block of the last successful placement into the client's world.
     fn show_placed(&mut self, sequence: i32, offhand: bool) {
         if let Some((state, at)) = self.placed.take() {
-            self.hand_motion.used(offhand);
-            self.spend(offhand);
+            self.spend_on_block(offhand);
             // The real client puts the block in its world right away, so a sneaking bridger stands
             // on it the same tick. The server's block update, which it also sends to reject a
             // placement, replaces the predicted state.
@@ -4086,6 +4090,18 @@ impl LocalPlayer {
                 tick: self.tick_count,
             });
         }
+    }
+
+    /// A click on a block that took one of the stack or, in Creative Mode, any click that worked: the hand
+    /// rises again (`hand_flint_floor` and `hand_flint_creative`).
+    fn spend_on_block(&mut self, offhand: bool) {
+        let last = !self.player.abilities.instabuild && self.hand(offhand).count == 1;
+        if last {
+            self.hand_motion.emptied(offhand);
+        } else {
+            self.hand_motion.used(offhand);
+        }
+        self.spend(offhand);
     }
 
     /// Puts a block that a click changed into the client's world, until the server's answer comes.
@@ -4164,9 +4180,8 @@ impl LocalPlayer {
                         {
                             out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
                             self.sound_on_block(world, hit, offhand, bypass_actions);
-                            if used_up {
-                                self.hand_motion.used(offhand);
-                                self.spend(offhand);
+                            if used_up || self.player.abilities.instabuild {
+                                self.spend_on_block(offhand);
                             }
                             self.show_changed(fire, sequence);
                         }
