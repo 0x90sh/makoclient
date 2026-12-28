@@ -1,12 +1,13 @@
+use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use mako_protocol::codec::{write_i16, write_i64, write_u8, write_var_int};
 use mako_protocol::v774::chunk::{ChunkData, LIGHT_ARRAY_BYTES, LightData, SECTION_BLOCKS};
 use mako_protocol::v774::nbt::Nbt;
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState, Dimension, Section};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::block_data::{BlockDataStore, kind_of};
 use super::chests::BlockKey;
@@ -62,9 +63,13 @@ impl FlatBlocks {
 pub struct FlatWorld {
     dimension: Dimension,
     layers: Vec<(BlockState, u32)>,
-    chunks: HashMap<(i32, i32), Vec<Section>>,
+    chunks: FxHashMap<(i32, i32), Vec<Section>>,
     opacity: Option<LightOpacity>,
     lit: LitChunks,
+    /// Columns that differ, or once differed, from the generator: never dropped.
+    edited: FxHashSet<(i32, i32)>,
+    /// Columns changed since the last [`Self::take_unsaved`].
+    unsaved: FxHashSet<(i32, i32)>,
 }
 
 impl FlatWorld {
@@ -72,9 +77,11 @@ impl FlatWorld {
         Self {
             dimension,
             layers,
-            chunks: HashMap::new(),
+            chunks: FxHashMap::default(),
             opacity: None,
             lit: LitChunks::default(),
+            edited: FxHashSet::default(),
+            unsaved: FxHashSet::default(),
         }
     }
 
@@ -135,10 +142,24 @@ impl FlatWorld {
         (offset < self.dimension.height).then_some((offset / 16) as usize)
     }
 
+    pub(super) fn column(&mut self, cx: i32, cz: i32) -> &[Section] {
+        if !self.chunks.contains_key(&(cx, cz)) {
+            self.column_mut(cx, cz);
+        }
+        self.chunks
+            .get(&(cx, cz))
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    }
+
     pub fn block(&mut self, x: i32, y: i32, z: i32) -> Option<BlockState> {
         let index = self.section_index(y)?;
         let local_y = (y - self.dimension.min_y) as usize & 15;
-        let column = self.column_mut(x >> 4, z >> 4);
+        let key = (x >> 4, z >> 4);
+        let column = match self.chunks.get(&key) {
+            Some(column) => column,
+            None => self.column_mut(key.0, key.1),
+        };
         Some(
             column
                 .get(index)?
@@ -152,6 +173,8 @@ impl FlatWorld {
         };
         let local_y = (y - self.dimension.min_y) as usize & 15;
         self.lit.forget((x >> 4, z >> 4));
+        self.unsaved.insert((x >> 4, z >> 4));
+        self.edited.insert((x >> 4, z >> 4));
         let column = self.column_mut(x >> 4, z >> 4);
         match column.get_mut(index) {
             Some(section) => {
@@ -164,15 +187,26 @@ impl FlatWorld {
 
     pub fn chunk_packet(&mut self, cx: i32, cz: i32) -> ChunkData {
         let dimension = self.dimension;
-        let sections = self.column_mut(cx, cz).clone();
+        self.column_mut(cx, cz);
+        let sections = &self.chunks[&(cx, cz)];
         let table = self.opacity.as_ref();
-        encode_chunk(dimension, cx, cz, &sections, &|state| {
+        encode_chunk(dimension, cx, cz, sections, &|state| {
             opacity_of(table, &[], state)
         })
     }
 
     pub fn set_light_opacity(&mut self, opacity: LightOpacity) {
         self.opacity = Some(opacity);
+    }
+
+    /// The light of [`Self::chunk_packet`], without building the rest of it.
+    fn chunk_light(&mut self, cx: i32, cz: i32) -> LightData {
+        let dimension = self.dimension;
+        self.column_mut(cx, cz);
+        let table = self.opacity.as_ref();
+        chunk_sky_light(dimension, &self.chunks[&(cx, cz)], &|state| {
+            opacity_of(table, &[], state)
+        })
     }
 
     /// Sky light in a cell, 0 to 15; above the world it is 15.
@@ -195,6 +229,15 @@ impl FlatWorld {
         self.chunks.keys().copied()
     }
 
+    fn evict_unedited(&mut self, near: &dyn Fn((i32, i32)) -> bool) {
+        self.chunks
+            .retain(|key, _| near(*key) || self.edited.contains(key));
+    }
+
+    fn take_unsaved(&mut self) -> Vec<(i32, i32)> {
+        std::mem::take(&mut self.unsaved).into_iter().collect()
+    }
+
     pub fn chunk_diff(&self, cx: i32, cz: i32) -> Option<Vec<(u8, Section)>> {
         let column = self.chunks.get(&(cx, cz))?;
         let pristine = self.generate();
@@ -215,9 +258,22 @@ impl FlatWorld {
             return false;
         }
         self.lit.forget((cx, cz));
+        let fresh = !self.chunks.contains_key(&(cx, cz));
         let column = self.column_mut(cx, cz);
+        // A column that will diff to exactly what was loaded needs no new diff at the next save.
+        let as_saved = fresh
+            && !sections.is_empty()
+            && sections
+                .iter()
+                .all(|(y, section)| column[usize::from(*y)] != *section);
         for &(y, ref section) in sections {
             column[usize::from(y)] = section.clone();
+        }
+        if !as_saved {
+            self.unsaved.insert((cx, cz));
+        }
+        if !sections.is_empty() {
+            self.edited.insert((cx, cz));
         }
         true
     }
@@ -227,49 +283,92 @@ fn bits_for(max_value: usize) -> u8 {
     (usize::BITS - max_value.leading_zeros()).max(1) as u8
 }
 
-fn pack_longs(bits: u8, values: impl Iterator<Item = u64>, entries: usize) -> Vec<i64> {
+fn packed_longs(
+    bits: u8,
+    mut values: impl Iterator<Item = u64>,
+    entries: usize,
+) -> impl Iterator<Item = i64> {
     let per_long = 64 / usize::from(bits);
-    let mut values = values;
-    (0..entries.div_ceil(per_long))
-        .map(|_| {
-            let mut long = 0u64;
-            for slot in 0..per_long {
-                let Some(value) = values.next() else { break };
-                long |= value << (slot * usize::from(bits));
-            }
-            long as i64
-        })
-        .collect()
+    (0..entries.div_ceil(per_long)).map(move |_| {
+        let mut long = 0u64;
+        for slot in 0..per_long {
+            let Some(value) = values.next() else { break };
+            long |= value << (slot * usize::from(bits));
+        }
+        long as i64
+    })
 }
 
 fn write_packed(out: &mut Vec<u8>, bits: u8, values: impl Iterator<Item = u64>, entries: usize) {
-    for long in pack_longs(bits, values, entries) {
+    for long in packed_longs(bits, values, entries) {
         write_i64(out, long);
     }
 }
-fn section_states(section: &Section) -> Box<[BlockState; SECTION_BLOCKS]> {
-    let mut states = Box::new([AIR; SECTION_BLOCKS]);
-    for y in 0..16 {
-        for z in 0..16 {
-            for x in 0..16 {
-                states[(y << 8) | (z << 4) | x] = section.get(x, y, z);
-            }
+/// The states of a palette section in the order its cells first use them, and where each of the
+/// section's palette indices went.
+pub(super) fn first_use_order(
+    palette: &[BlockState],
+    indices: &[u8; SECTION_BLOCKS],
+) -> (Vec<BlockState>, [u16; MAX_INDIRECT_PALETTE]) {
+    let mut order: Vec<BlockState> = Vec::with_capacity(palette.len());
+    let mut remap = [u16::MAX; MAX_INDIRECT_PALETTE];
+    for &index in indices {
+        let index = usize::from(index);
+        if remap[index] == u16::MAX {
+            let state = palette[index];
+            let at = order.iter().position(|&s| s == state).unwrap_or_else(|| {
+                order.push(state);
+                order.len() - 1
+            });
+            remap[index] = at as u16;
         }
     }
-    states
+    (order, remap)
+}
+
+fn write_palette(out: &mut Vec<u8>, palette: &[BlockState]) -> u8 {
+    let bits = bits_for(palette.len() - 1).max(4);
+    write_u8(out, bits);
+    write_var_int(out, palette.len() as i32);
+    for &state in palette {
+        write_var_int(out, state as i32);
+    }
+    bits
 }
 
 fn write_block_container(out: &mut Vec<u8>, section: &Section) -> i16 {
-    if let Section::Uniform(state) = section {
-        write_u8(out, 0);
-        write_var_int(out, *state as i32);
-        return if *state == AIR {
-            0
-        } else {
-            SECTION_BLOCKS as i16
-        };
+    match section {
+        Section::Uniform(state) => {
+            write_u8(out, 0);
+            write_var_int(out, *state as i32);
+            if *state == AIR {
+                0
+            } else {
+                SECTION_BLOCKS as i16
+            }
+        }
+        Section::Palette { palette, cells } => {
+            let mut indices = [0; SECTION_BLOCKS];
+            cells.unpack(&mut indices);
+            let (order, remap) = first_use_order(palette, &indices);
+            let bits = write_palette(out, &order);
+            write_packed(
+                out,
+                bits,
+                indices.iter().map(|&i| u64::from(remap[usize::from(i)])),
+                SECTION_BLOCKS,
+            );
+            indices
+                .iter()
+                .filter(|&&i| palette[usize::from(i)] != AIR)
+                .count() as i16
+        }
+        Section::Direct(_) => write_direct_container(out, section),
     }
-    let states = section_states(section);
+}
+
+fn write_direct_container(out: &mut Vec<u8>, section: &Section) -> i16 {
+    let states = section.states();
     let non_air = states.iter().filter(|&&s| s != AIR).count() as i16;
     let mut palette: Vec<BlockState> = Vec::new();
     let mut lookup: HashMap<BlockState, u64> = HashMap::new();
@@ -293,12 +392,7 @@ fn write_block_container(out: &mut Vec<u8>, section: &Section) -> i16 {
             SECTION_BLOCKS,
         );
     } else {
-        let bits = bits_for(palette.len() - 1).max(4);
-        write_u8(out, bits);
-        write_var_int(out, palette.len() as i32);
-        for &state in &palette {
-            write_var_int(out, state as i32);
-        }
+        let bits = write_palette(out, &palette);
         write_packed(out, bits, states.iter().map(|s| lookup[s]), SECTION_BLOCKS);
     }
     non_air
@@ -330,7 +424,7 @@ fn column_tops(dimension: Dimension, sections: &[Section]) -> [i32; COLUMN_CELLS
 }
 
 fn heightmap(dimension: Dimension, tops: &[i32; COLUMN_CELLS]) -> Vec<i64> {
-    pack_longs(
+    packed_longs(
         bits_for(dimension.height as usize),
         tops.iter().map(|&top| {
             if top == i32::MIN {
@@ -341,6 +435,7 @@ fn heightmap(dimension: Dimension, tops: &[i32; COLUMN_CELLS]) -> Vec<i64> {
         }),
         COLUMN_CELLS,
     )
+    .collect()
 }
 /// How much sky light a block state takes away, from 0 (air) to 15 (solid).
 pub type LightOpacity = Arc<[u8]>;
@@ -383,7 +478,24 @@ pub(super) fn opacity_of(
 
 /// Sky light of chunks already asked about, so that a block change is all that costs another run.
 #[derive(Debug, Default)]
-pub(super) struct LitChunks(HashMap<(i32, i32), Vec<Vec<u8>>>);
+pub(super) struct LitChunks(FxHashMap<(i32, i32), Vec<LitSection>>);
+
+/// One section's light nibbles, kept as one byte when they are all the same (open sky, deep
+/// underground).
+#[derive(Debug)]
+enum LitSection {
+    Uniform(u8),
+    Cells(Box<[u8]>),
+}
+
+impl LitSection {
+    fn new(pairs: Vec<u8>) -> Self {
+        match pairs.first() {
+            Some(&first) if pairs.iter().all(|&pair| pair == first) => Self::Uniform(first),
+            _ => Self::Cells(pairs.into_boxed_slice()),
+        }
+    }
+}
 
 const LIT_CHUNKS: usize = 256;
 
@@ -405,14 +517,18 @@ impl LitChunks {
         if self.0.len() >= LIT_CHUNKS && !self.0.contains_key(&key) {
             self.0.clear();
         }
-        let lit = self
-            .0
-            .entry(key)
-            .or_insert_with(|| sky_arrays(sections, opacity));
+        let lit = self.0.entry(key).or_insert_with(|| {
+            sky_arrays(sections, opacity)
+                .into_iter()
+                .map(LitSection::new)
+                .collect()
+        });
         let cell = (height & 15) << 8 | ((z & 15) << 4 | (x & 15)) as usize;
-        lit.get(height >> 4)
-            .and_then(|section| section.get(cell / 2))
-            .map_or(15, |&pair| pair >> (cell % 2 * 4) & 15)
+        let pair = lit.get(height >> 4).and_then(|section| match section {
+            LitSection::Uniform(pair) => Some(*pair),
+            LitSection::Cells(cells) => cells.get(cell / 2).copied(),
+        });
+        pair.map_or(15, |pair| pair >> (cell % 2 * 4) & 15)
     }
 }
 
@@ -484,6 +600,14 @@ fn spread(sections: &[Section], opacity: &dyn Fn(BlockState) -> u8, levels: &mut
     }
 }
 
+pub(super) fn chunk_sky_light(
+    dimension: Dimension,
+    sections: &[Section],
+    opacity: &dyn Fn(BlockState) -> u8,
+) -> LightData {
+    light_data(dimension, sky_arrays(sections, opacity))
+}
+
 fn light_data(dimension: Dimension, mut sky: Vec<Vec<u8>>) -> LightData {
     let light_sections = dimension.light_sections();
     let all_bits = if light_sections >= 64 {
@@ -503,7 +627,12 @@ fn light_data(dimension: Dimension, mut sky: Vec<Vec<u8>>) -> LightData {
     }
 }
 
-#[allow(clippy::large_enum_variant)] // one world per server, boxing buys nothing
+/// `MAKO_CHUNK_EVICT=0` keeps every generated column in memory.
+fn evicts() -> bool {
+    static EVICTS: OnceLock<bool> = OnceLock::new();
+    *EVICTS.get_or_init(|| std::env::var_os("MAKO_CHUNK_EVICT").is_none_or(|v| v != "0"))
+}
+
 pub struct ServerWorld {
     ground: Ground,
     block_data: BlockDataStore,
@@ -512,9 +641,10 @@ pub struct ServerWorld {
     foreign_block_data: bool,
 }
 
+#[allow(clippy::large_enum_variant)] // one world per server, boxing buys nothing
 enum Ground {
     Flat(FlatWorld),
-    Generated(Box<super::terrain::TerrainWorld>),
+    Generated(super::terrain::TerrainWorld),
 }
 
 impl From<Ground> for ServerWorld {
@@ -539,13 +669,13 @@ impl ServerWorld {
         seed: i64,
     ) -> Self {
         let world = super::terrain::TerrainWorld::new(dimension, blocks, seed);
-        Ground::Generated(Box::new(world)).into()
+        Ground::Generated(world).into()
     }
 
     /// A generated world of the current generator.
     pub fn generated_current(dimension: Dimension, registry: &BlockRegistry, seed: i64) -> Self {
         let world = super::terrain::TerrainWorld::current(dimension, registry, seed);
-        Ground::Generated(Box::new(world)).into()
+        Ground::Generated(world).into()
     }
 
     pub fn is_flat(&self) -> bool {
@@ -558,11 +688,14 @@ impl ServerWorld {
         cx: i32,
         cz: i32,
     ) -> mako_protocol::v774::play::clientbound::UpdateLight {
-        let chunk = self.chunk_packet(cx, cz);
+        let light = match &mut self.ground {
+            Ground::Flat(world) => world.chunk_light(cx, cz),
+            Ground::Generated(world) => world.chunk_light(cx, cz),
+        };
         mako_protocol::v774::play::clientbound::UpdateLight {
             chunk_x: cx,
             chunk_z: cz,
-            light: chunk.light,
+            light,
         }
     }
 
@@ -625,6 +758,87 @@ impl ServerWorld {
         }
     }
 
+    fn column(&mut self, cx: i32, cz: i32) -> &[Section] {
+        match &mut self.ground {
+            Ground::Flat(world) => world.column(cx, cz),
+            Ground::Generated(world) => world.column(cx, cz),
+        }
+    }
+
+    /// Whether a cell of column (x, z) from `from_y` to the top of the world `stops`; a section
+    /// of one state is asked once.
+    pub(super) fn any_from(
+        &mut self,
+        x: i32,
+        from_y: i32,
+        z: i32,
+        stops: &dyn Fn(BlockState) -> bool,
+    ) -> bool {
+        let dimension = self.dimension();
+        let height = dimension.height as usize;
+        let mut offset = from_y.saturating_sub(dimension.min_y).max(0) as usize;
+        if offset >= height {
+            return false;
+        }
+        let column = self.column(x >> 4, z >> 4);
+        while offset < height {
+            let Some(section) = column.get(offset / 16) else {
+                break;
+            };
+            let end = ((offset / 16 + 1) * 16).min(height);
+            let found = match section {
+                Section::Uniform(state) => stops(*state),
+                _ => (offset..end)
+                    .any(|y| stops(section.get((x & 15) as usize, y & 15, (z & 15) as usize))),
+            };
+            if found {
+                return true;
+            }
+            offset = end;
+        }
+        false
+    }
+
+    /// Whether a section within `reach` steps (summed over the three axes) of a cell holds a
+    /// state `wanted` accepts, judged by its palette: `false` means no such cell is in reach,
+    /// `true` that one may be.
+    pub(super) fn may_hold_near(
+        &mut self,
+        [x, y, z]: [i32; 3],
+        reach: i32,
+        wanted: &dyn Fn(BlockState) -> bool,
+    ) -> bool {
+        let dimension = self.dimension();
+        let low = dimension.min_y;
+        let high = low + dimension.height as i32 - 1;
+        let outside = |at: i32, from: i32, to: i32| (from - at).max(at - to).max(0);
+        for cx in (x - reach) >> 4..=(x + reach) >> 4 {
+            for cz in (z - reach) >> 4..=(z + reach) >> 4 {
+                let across =
+                    reach - outside(x, cx * 16, cx * 16 + 15) - outside(z, cz * 16, cz * 16 + 15);
+                let bottom = y.saturating_sub(across.max(0)).max(low);
+                let top = y.saturating_add(across.max(0)).min(high);
+                if across < 0 || bottom > top {
+                    continue;
+                }
+                let column = self.column(cx, cz);
+                let mut sections = (bottom - low) as usize / 16..=(top - low) as usize / 16;
+                let held = sections.any(|index| match column.get(index) {
+                    Some(Section::Uniform(state)) => wanted(*state),
+                    Some(Section::Palette { palette, .. }) => {
+                        palette.iter().any(|&state| wanted(state))
+                    }
+                    Some(Section::Direct(_)) => true,
+                    None => false,
+                });
+                if held {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     pub fn set_block(&mut self, x: i32, y: i32, z: i32, state: BlockState) -> bool {
         let set = match &mut self.ground {
             Ground::Flat(world) => world.set_block(x, y, z, state),
@@ -664,7 +878,7 @@ impl ServerWorld {
                 return;
             }
         };
-        let edited: HashSet<(i32, i32)> = self.chunk_positions().into_iter().collect();
+        let edited: FxHashSet<(i32, i32)> = self.chunk_positions().into_iter().collect();
         let registry = self.registry.clone();
         saved.retain(|(x, y, z), block| {
             // Only a changed chunk can hold one, and asking would make any other one.
@@ -680,7 +894,7 @@ impl ServerWorld {
         self.block_data = saved;
     }
 
-    pub fn save_block_data(&self, dir: &Path) -> Result<(), SaveError> {
+    pub fn save_block_data(&mut self, dir: &Path) -> Result<(), SaveError> {
         if self.foreign_block_data {
             return Ok(());
         }
@@ -707,6 +921,32 @@ impl ServerWorld {
         match &self.ground {
             Ground::Flat(world) => world.chunk_positions().collect(),
             Ground::Generated(world) => world.chunk_positions().collect(),
+        }
+    }
+
+    /// Drops the columns that are exactly what the generator makes and farther than `keep`
+    /// chunks from every one of `centres`: asked for again, they are generated the same.
+    pub(super) fn evict_far(&mut self, centres: &[(i32, i32)], keep: i32) {
+        if centres.is_empty() || !evicts() {
+            return;
+        }
+        let block_data = &self.block_data;
+        let near = |(x, z): (i32, i32)| {
+            let close = |&(cx, cz): &(i32, i32)| (x - cx).abs().max((z - cz).abs()) <= keep;
+            centres.iter().any(close) || block_data.has_chunk((x, z))
+        };
+        match &mut self.ground {
+            Ground::Flat(world) => world.evict_unedited(&near),
+            Ground::Generated(world) => world.evict_unedited(&near),
+        }
+    }
+
+    /// The columns whose difference from the generator may have changed since the last call;
+    /// every other one diffs to what it did then.
+    pub(super) fn take_unsaved(&mut self) -> Vec<(i32, i32)> {
+        match &mut self.ground {
+            Ground::Flat(world) => world.take_unsaved(),
+            Ground::Generated(world) => world.take_unsaved(),
         }
     }
 
@@ -780,13 +1020,15 @@ pub fn encode_chunk_biomes(
     opacity: &dyn Fn(BlockState) -> u8,
     biome_at: &dyn Fn(i32, i32) -> u8,
 ) -> ChunkData {
-    let mut data = Vec::new();
+    let mut data = Vec::with_capacity(sections.len() * 512);
+    let mut biomes = Vec::new();
+    write_biome_container(&mut biomes, cx, cz, biome_at);
     for section in sections {
-        let mut blocks = Vec::new();
-        let non_air = write_block_container(&mut blocks, section);
-        write_i16(&mut data, non_air);
-        data.extend_from_slice(&blocks);
-        write_biome_container(&mut data, cx, cz, biome_at);
+        let count_at = data.len();
+        write_i16(&mut data, 0);
+        let non_air = write_block_container(&mut data, section);
+        data[count_at..count_at + 2].copy_from_slice(&non_air.to_be_bytes());
+        data.extend_from_slice(&biomes);
     }
     let tops = column_tops(dimension, sections);
     let surface = heightmap(dimension, &tops);
@@ -799,7 +1041,7 @@ pub fn encode_chunk_biomes(
         ],
         data,
         block_entities: Vec::new(),
-        light: light_data(dimension, sky_arrays(sections, opacity)),
+        light: chunk_sky_light(dimension, sections, opacity),
     }
 }
 
@@ -828,6 +1070,34 @@ mod tests {
         assert_eq!(world.block(3, -60, 5), Some(AIR));
         assert_eq!(world.block(3, 320, 5), None);
         assert_eq!(world.block(-17, -61, -1), Some(blocks.grass));
+    }
+
+    #[test]
+    fn only_changed_columns_wait_for_the_next_save() {
+        let mut world = flat();
+        world.block(40, -61, 40);
+        assert!(world.take_unsaved().is_empty());
+        assert!(world.set_block(1, -61, 1, AIR));
+        assert_eq!(world.take_unsaved(), [(0, 0)]);
+        assert!(world.take_unsaved().is_empty());
+
+        let diff = world.chunk_diff(0, 0).unwrap();
+        let mut loaded = flat();
+        assert!(loaded.apply_chunk(0, 0, &diff));
+        assert!(loaded.take_unsaved().is_empty());
+    }
+
+    #[test]
+    fn only_far_unedited_columns_are_dropped() {
+        let mut world = ServerWorld::flat(Dimension::OVERWORLD, FlatBlocks::default());
+        world.block(0, -61, 0);
+        world.block(160, -61, 0);
+        assert!(world.set_block(320, -61, 0, AIR));
+        world.evict_far(&[(0, 0)], 4);
+        let mut kept = world.chunk_positions();
+        kept.sort_unstable();
+        assert_eq!(kept, [(0, 0), (20, 0)]);
+        assert_eq!(world.block(320, -61, 0), Some(AIR));
     }
 
     #[test]

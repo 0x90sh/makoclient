@@ -284,7 +284,7 @@ fn signs_answer_like_the_real_server() {
         .map(|(name, steps)| (name.as_str(), replay(name, steps)))
         .collect();
     let all: usize = compared.values().sum();
-    assert_eq!((compared.len(), all), (13, 0), "{compared:?}");
+    assert_eq!((compared.len(), all), (17, 210), "{compared:?}");
 }
 
 const AT: BlockPos = BlockPos { x: 0, y: 4, z: 2 };
@@ -346,8 +346,53 @@ fn a_saved_sign_comes_back_with_its_chunk() {
     after.world.load_block_data(dir.path());
     assert_eq!(after.world.block_data((0, 4, 2)), Some(&data));
     assert_eq!(after.world.block_data((1, 4, 2)), None);
+    // Nobody is near: columns without edits are dropped, one with a sign never.
+    let count = after.world.loaded_chunks();
+    after.world.block(320, 4, 0);
+    after.world.evict_far(&[(100, 100)], 4);
+    assert_eq!(
+        after.world.loaded_chunks(),
+        count,
+        "only the untouched one is gone"
+    );
+    assert!(after.world.take_unsaved().contains(&(0, 0)));
     let chunk = after.world.chunk_packet(0, 0);
     assert_eq!(chunk.block_entities.len(), 1);
     let sent = &chunk.block_entities[0];
     assert_eq!((sent.x, sent.y, sent.z, sent.kind), (0, 4, 2, 7));
+}
+
+/// The column of a sign counts as edited in both kinds of worlds, also after loading it.
+#[test]
+fn the_column_of_a_sign_is_never_dropped() {
+    let registry = Arc::new(blocks());
+    let sign = registry.default_state("minecraft:oak_sign").unwrap();
+    let make: [fn(&BlockRegistry) -> ServerWorld; 2] = [
+        |_| ServerWorld::flat(Dimension::OVERWORLD, FlatBlocks::default()),
+        |registry| ServerWorld::generated_current(Dimension::OVERWORLD, registry, 7),
+    ];
+    for make in make {
+        let dir = tempfile::tempdir().unwrap();
+        let mut world = make(&registry);
+        world.set_registry(registry.clone());
+        let (x, y, z) = (330, 200, 5);
+        assert!(world.set_block(x, y, z, sign));
+        let data = Nbt::Compound(vec![("is_waxed".into(), Nbt::Byte(1))]);
+        assert_eq!(world.set_block_data((x, y, z), data.clone()), Some(7));
+        world.block(-330, 0, 5);
+        world.evict_far(&[(0, 0)], 4);
+        assert_eq!(world.chunk_positions(), [(20, 0)]);
+        assert_eq!(world.block(x, y, z), Some(sign));
+        world.save_block_data(dir.path()).unwrap();
+        let sections = world.chunk_diff(20, 0).unwrap();
+
+        let mut loaded = make(&registry);
+        loaded.set_registry(registry.clone());
+        assert!(loaded.apply_chunk(20, 0, &sections));
+        loaded.load_block_data(dir.path());
+        loaded.evict_far(&[(0, 0)], 4);
+        assert_eq!(loaded.block(x, y, z), Some(sign));
+        assert_eq!(loaded.block_data((x, y, z)), Some(&data));
+        assert_eq!(loaded.chunk_packet(20, 0).block_entities.len(), 1);
+    }
 }

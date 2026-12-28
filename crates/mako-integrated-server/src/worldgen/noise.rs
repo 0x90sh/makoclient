@@ -122,6 +122,8 @@ impl Noise {
 #[derive(Debug, Clone)]
 pub struct Rng(u64);
 
+const RNG_STEP: u64 = 0x9E37_79B9_7F4A_7C15;
+
 impl Rng {
     pub fn at(salt: u32, x: i32, z: i32, layer: u32) -> Self {
         let a = u64::from(mix(salt ^ layer.wrapping_mul(0x9E37_79B1)));
@@ -139,8 +141,13 @@ impl Rng {
         rng
     }
 
+    // Leaves the generator where `draws` calls of `next_u32` would.
+    pub fn skip(&mut self, draws: u64) {
+        self.0 = self.0.wrapping_add(RNG_STEP.wrapping_mul(draws));
+    }
+
     pub fn next_u32(&mut self) -> u32 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        self.0 = self.0.wrapping_add(RNG_STEP);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
@@ -164,5 +171,21 @@ impl Rng {
 
     pub fn one_in(&mut self, n: u32) -> bool {
         self.below(n) == 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Rng;
+
+    #[test]
+    fn skipping_matches_drawing() {
+        let mut drawn = Rng::new(9);
+        let mut skipped = drawn.clone();
+        for _ in 0..137 {
+            drawn.next_u32();
+        }
+        skipped.skip(137);
+        assert_eq!(drawn.next_u32(), skipped.next_u32());
     }
 }

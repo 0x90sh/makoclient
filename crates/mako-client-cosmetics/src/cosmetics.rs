@@ -734,6 +734,72 @@ pub struct DecodedHd(Vec<(CapeChoice, HdSource, HdImages)>);
 
 type HdSource = (Arc<[u8]>, Arc<[u8]>);
 
+/// Frames a decoded cape nobody asks for is kept.
+const DECODED_KEPT: u32 = 120;
+
+struct Decoded {
+    choice: CapeChoice,
+    source: HdSource,
+    images: Option<HdImages>,
+    idle: u32,
+}
+
+/// HD capes are large pictures, so they are decoded on a thread of their own, one at a time.
+struct Decoder {
+    ready: Vec<Decoded>,
+    busy: bool,
+}
+
+static DECODER: Mutex<Decoder> = Mutex::new(Decoder {
+    ready: Vec::new(),
+    busy: false,
+});
+
+fn decoder() -> MutexGuard<'static, Decoder> {
+    DECODER.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether the pictures of `choice` wait to be uploaded. Starts to decode them when not.
+fn hd_ready(choice: CapeChoice) -> bool {
+    let Some(source) = hd_source(choice) else {
+        return false;
+    };
+    let mut decoder = decoder();
+    decoder
+        .ready
+        .retain(|ready| ready.choice != choice || ready.source == source);
+    if let Some(ready) = decoder.ready.iter_mut().find(|r| r.choice == choice) {
+        ready.idle = 0;
+        return true;
+    }
+    if !decoder.busy && decoder.ready.len() < HD_SLOTS {
+        let spawned = std::thread::Builder::new()
+            .name("mako-cape-decode".into())
+            .spawn(move || {
+                let images = hd_images(choice);
+                let mut decoder = self::decoder();
+                decoder.busy = false;
+                decoder.ready.push(Decoded {
+                    choice,
+                    source,
+                    images,
+                    idle: 0,
+                });
+            });
+        match spawned {
+            Ok(_) => decoder.busy = true,
+            Err(error) => log::warn!("cannot decode an HD cape: {error}"),
+        }
+    }
+    false
+}
+
+fn take_decoded(choice: CapeChoice) -> Option<HdImages> {
+    let mut decoder = decoder();
+    let at = decoder.ready.iter().position(|r| r.choice == choice)?;
+    decoder.ready.swap_remove(at).images
+}
+
 fn hd_source(choice: CapeChoice) -> Option<HdSource> {
     Some((choice.hd()?.frames, choice.texture()?.1))
 }
@@ -759,38 +825,38 @@ pub fn install_hd(renderer: &mut mako_render::Renderer, decoded: DecodedHd) {
         .map(|(choice, _, images)| (choice, images))
         .collect();
     let mut hd = hd_slots();
-    for &(choice, _) in &current {
-        hd.want(choice, false);
+    for (choice, images) in current {
+        if let Some(source) = hd_source(choice) {
+            hd.want(choice, false);
+            decoder().ready.push(Decoded {
+                choice,
+                source,
+                images: Some(images),
+                idle: 0,
+            });
+        }
     }
-    pump(&mut hd, renderer, HD_SLOTS, current);
+    pump(&mut hd, renderer, HD_SLOTS);
 }
 
 pub fn pump_hd(renderer: &mut mako_render::Renderer) {
-    pump(&mut hd_slots(), renderer, 1, Vec::new());
+    pump(&mut hd_slots(), renderer, 1);
 }
 
-fn pump(
-    hd: &mut HdSlots,
-    renderer: &mut mako_render::Renderer,
-    budget: usize,
-    mut decoded: Vec<(CapeChoice, HdImages)>,
-) {
+fn pump(hd: &mut HdSlots, renderer: &mut mako_render::Renderer, budget: usize) {
     let generation = GENERATION.load(Ordering::Relaxed);
     if hd.generation != generation {
         hd.generation = generation;
         hd.revoke_all();
     }
-    hd.assign(
-        budget,
-        |choice| choice.hd().is_some(),
-        |index, choice| {
-            let ready = decoded.iter().position(|(cape, _)| *cape == choice);
-            ready
-                .map(|at| decoded.swap_remove(at).1)
-                .or_else(|| hd_images(choice))
-                .is_some_and(|hd| renderer.set_hd_cape(index, &hd.base, hd.frames, hd.frame))
-        },
-    );
+    hd.assign(budget, hd_ready, |index, choice| {
+        take_decoded(choice)
+            .is_some_and(|hd| renderer.set_hd_cape(index, &hd.base, hd.frames, hd.frame))
+    });
+    decoder().ready.retain_mut(|ready| {
+        ready.idle += 1;
+        ready.idle < DECODED_KEPT
+    });
 }
 
 fn hd_images(choice: CapeChoice) -> Option<HdImages> {

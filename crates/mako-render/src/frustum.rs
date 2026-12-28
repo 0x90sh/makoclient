@@ -27,16 +27,43 @@ impl Frustum {
     }
 
     pub fn intersects_aabb(&self, min: Vec3, max: Vec3) -> bool {
-        self.planes.iter().all(|p| {
-            let n = p.truncate();
-            let far = Vec3::new(
-                if n.x >= 0.0 { max.x } else { min.x },
-                if n.y >= 0.0 { max.y } else { min.y },
-                if n.z >= 0.0 { max.z } else { min.z },
-            );
-            n.dot(far) + p.w >= 0.0
-        })
+        self.planes.iter().all(|&p| reaches_into(p, min, max))
     }
+
+    /// `None` when the box is outside, else the planes it crosses, one bit each. What lies in the
+    /// box needs a test against those only.
+    pub fn crossing(&self, min: Vec3, max: Vec3) -> Option<u8> {
+        let mut crossed = 0;
+        for (i, &p) in self.planes.iter().enumerate() {
+            if !reaches_into(p, min, max) {
+                return None;
+            }
+            // The swapped corners give the corner nearest to the plane.
+            if !reaches_into(p, max, min) {
+                crossed |= 1 << i;
+            }
+        }
+        Some(crossed)
+    }
+
+    /// `intersects_aabb` against the planes in the mask `crossing` gave for a box around this one.
+    pub fn intersects_planes(&self, mask: u8, min: Vec3, max: Vec3) -> bool {
+        self.planes
+            .iter()
+            .enumerate()
+            .all(|(i, &p)| mask >> i & 1 == 0 || reaches_into(p, min, max))
+    }
+}
+
+/// Whether the corner of the box furthest along the plane's normal is on its inner side.
+fn reaches_into(p: Vec4, min: Vec3, max: Vec3) -> bool {
+    let n = p.truncate();
+    let far = Vec3::new(
+        if n.x >= 0.0 { max.x } else { min.x },
+        if n.y >= 0.0 { max.y } else { min.y },
+        if n.z >= 0.0 { max.z } else { min.z },
+    );
+    n.dot(far) + p.w >= 0.0
 }
 
 /// A frustum from a camera-relative view-projection
@@ -136,6 +163,27 @@ mod tests {
                 assert!(!frustum.intersects_aabb(a, b), "{degrees} {depth}");
             }
         }
+    }
+
+    #[test]
+    fn crossed_planes_are_enough_for_the_boxes_inside() {
+        let frustum = frustum();
+        let mut kept = [0, 0];
+        for i in 0..4000 {
+            let at = |k: i32, span: f32| ((i * 7919 + k * 104_729) % 997) as f32 / 997.0 * span;
+            let min = Vec3::new(at(1, 400.0), at(2, 300.0), at(3, 500.0))
+                - Vec3::new(200.0, 150.0, 450.0);
+            let max = min + Vec3::splat(64.0);
+            let crossed = frustum.crossing(min, max);
+            assert_eq!(crossed.is_some(), frustum.intersects_aabb(min, max));
+            let lo = min + Vec3::new(at(4, 48.0), at(5, 48.0), at(6, 48.0));
+            let hi = lo + Vec3::splat(16.0);
+            let alone = frustum.intersects_aabb(lo, hi);
+            let inside = crossed.is_some_and(|mask| frustum.intersects_planes(mask, lo, hi));
+            assert_eq!(inside, alone, "{min:?} {lo:?}");
+            kept[usize::from(alone)] += 1;
+        }
+        assert!(kept[0] > 100 && kept[1] > 100, "{kept:?}");
     }
 
     #[test]

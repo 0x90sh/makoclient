@@ -1,12 +1,13 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
-use mako_protocol::v774::chunk::{ChunkData, SECTION_BLOCKS};
+use mako_protocol::v774::chunk::{ChunkData, LightData, SECTION_BLOCKS};
 use mako_world_v774::{AIR, BlockRegistry, BlockState, Dimension, Section};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::registries::BIOME_NAMES;
 use super::terrain_v2::V2;
-use super::world::{LightOpacity, LitChunks, encode_chunk_biomes, opacity_of};
+use super::world::{LightOpacity, LitChunks, chunk_sky_light, encode_chunk_biomes, opacity_of};
 
 pub const SEA_LEVEL: i32 = 62;
 const STONE_LINE: i32 = 90;
@@ -219,8 +220,10 @@ pub struct TerrainWorld {
     dimension: Dimension,
     seed: i64,
     blocks: TerrainBlocks,
-    chunks: HashMap<(i32, i32), Vec<Section>>,
+    chunks: FxHashMap<(i32, i32), Vec<Section>>,
     dirty: HashSet<(i32, i32)>,
+    /// Columns changed since the last [`Self::take_unsaved`].
+    unsaved: FxHashSet<(i32, i32)>,
     opacity: Option<LightOpacity>,
     lit: LitChunks,
     continental: Noise,
@@ -253,8 +256,9 @@ impl TerrainWorld {
             dimension,
             seed,
             blocks,
-            chunks: HashMap::new(),
+            chunks: FxHashMap::default(),
             dirty: HashSet::new(),
+            unsaved: FxHashSet::default(),
             opacity: None,
             lit: LitChunks::default(),
             continental: Noise::new(seed as u64, 1),
@@ -728,10 +732,24 @@ impl TerrainWorld {
         (offset < self.dimension.height).then_some((offset / 16) as usize)
     }
 
+    pub(super) fn column(&mut self, cx: i32, cz: i32) -> &[Section] {
+        if !self.chunks.contains_key(&(cx, cz)) {
+            self.column_mut(cx, cz);
+        }
+        self.chunks
+            .get(&(cx, cz))
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    }
+
     pub fn block(&mut self, x: i32, y: i32, z: i32) -> Option<BlockState> {
         let index = self.section_index(y)?;
         let local_y = (y - self.dimension.min_y) as usize & 15;
-        let column = self.column_mut(x >> 4, z >> 4);
+        let key = (x >> 4, z >> 4);
+        let column = match self.chunks.get(&key) {
+            Some(column) => column,
+            None => self.column_mut(key.0, key.1),
+        };
         Some(
             column
                 .get(index)?
@@ -751,6 +769,7 @@ impl TerrainWorld {
                 section.set((x & 15) as usize, local_y, (z & 15) as usize, state);
                 self.lit.forget(key);
                 self.dirty.insert(key);
+                self.unsaved.insert(key);
                 true
             }
             None => false,
@@ -767,30 +786,44 @@ impl TerrainWorld {
         };
         self.column_mut(x >> 4, z >> 4);
         let table = self.opacity.as_ref();
-        let filters: Vec<BlockState> = [self.blocks.water, self.blocks.oak_leaves]
-            .into_iter()
-            .flatten()
-            .collect();
+        let filters = self.filters();
         let sections = &self.chunks[&(x >> 4, z >> 4)];
         self.lit.level(x, height, z, sections, &|state| {
             opacity_of(table, &filters, state)
         })
     }
 
-    pub fn chunk_packet(&mut self, cx: i32, cz: i32) -> ChunkData {
-        let dimension = self.dimension;
-        let sections = self.column_mut(cx, cz).clone();
-        let table = self.opacity.as_ref();
-        let filters: Vec<BlockState> = [self.blocks.water, self.blocks.oak_leaves]
+    /// States that dim sky light by one level when there is no opacity table.
+    fn filters(&self) -> Vec<BlockState> {
+        [self.blocks.water, self.blocks.oak_leaves]
             .into_iter()
             .flatten()
-            .collect();
+            .collect()
+    }
+
+    /// The light of [`Self::chunk_packet`], without building the rest of it.
+    pub(super) fn chunk_light(&mut self, cx: i32, cz: i32) -> LightData {
+        let dimension = self.dimension;
+        self.column_mut(cx, cz);
+        let table = self.opacity.as_ref();
+        let filters = self.filters();
+        chunk_sky_light(dimension, &self.chunks[&(cx, cz)], &|state| {
+            opacity_of(table, &filters, state)
+        })
+    }
+
+    pub fn chunk_packet(&mut self, cx: i32, cz: i32) -> ChunkData {
+        let dimension = self.dimension;
+        self.column_mut(cx, cz);
+        let sections = &self.chunks[&(cx, cz)];
+        let table = self.opacity.as_ref();
+        let filters = self.filters();
         let this = &*self;
         encode_chunk_biomes(
             dimension,
             cx,
             cz,
-            &sections,
+            sections,
             &|state| opacity_of(table, &filters, state),
             &|cell_x, cell_z| this.biome_at(cell_x * 4 + 2, cell_z * 4 + 2),
         )
@@ -835,6 +868,15 @@ impl TerrainWorld {
         self.chunks.keys().copied()
     }
 
+    pub(super) fn evict_unedited(&mut self, near: &dyn Fn((i32, i32)) -> bool) {
+        self.chunks
+            .retain(|key, _| near(*key) || self.dirty.contains(key));
+    }
+
+    pub(super) fn take_unsaved(&mut self) -> Vec<(i32, i32)> {
+        std::mem::take(&mut self.unsaved).into_iter().collect()
+    }
+
     pub fn chunk_diff(&self, cx: i32, cz: i32) -> Option<Vec<(u8, Section)>> {
         if !self.dirty.contains(&(cx, cz)) {
             return None;
@@ -858,12 +900,21 @@ impl TerrainWorld {
             return false;
         }
         self.lit.forget((cx, cz));
+        let fresh = !self.chunks.contains_key(&(cx, cz));
         let column = self.column_mut(cx, cz);
+        // A column that will diff to exactly what was loaded needs no new diff at the next save.
+        let as_saved = fresh
+            && sections
+                .iter()
+                .all(|(y, section)| column[usize::from(*y)] != *section);
         for &(y, ref section) in sections {
             column[usize::from(y)] = section.clone();
         }
         if !sections.is_empty() {
             self.dirty.insert((cx, cz));
+            if !as_saved {
+                self.unsaved.insert((cx, cz));
+            }
         }
         true
     }

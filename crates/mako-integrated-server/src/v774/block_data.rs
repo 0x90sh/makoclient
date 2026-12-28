@@ -49,6 +49,8 @@ pub struct BlockDataStore {
     chunks: BTreeMap<(i32, i32), BTreeMap<BlockKey, Entry>>,
     entries: usize,
     bytes: usize,
+    /// Something changed since the file was read or written.
+    unsaved: bool,
 }
 
 fn chunk_of((x, _, z): BlockKey) -> (i32, i32) {
@@ -84,6 +86,7 @@ impl BlockDataStore {
             return false;
         }
         self.bytes = total;
+        self.unsaved = true;
         self.entries += usize::from(before.is_none());
         let entry = Entry {
             block: block.into(),
@@ -113,10 +116,15 @@ impl BlockDataStore {
         if let Some(entry) = chunk.remove(&key) {
             self.entries -= 1;
             self.bytes -= entry.bytes;
+            self.unsaved = true;
         }
         if chunk.is_empty() {
             self.chunks.remove(&at);
         }
+    }
+
+    pub fn has_chunk(&self, chunk: (i32, i32)) -> bool {
+        self.chunks.contains_key(&chunk)
     }
 
     pub fn in_chunk(&self, cx: i32, cz: i32) -> Vec<BlockEntity> {
@@ -213,6 +221,7 @@ impl BlockDataStore {
                 .map_err(|_| SaveError::damaged(WHAT, "a block cannot be read"))?;
             store.set((at[0], at[1], at[2]), block, data);
         }
+        store.unsaved = false;
         Ok(store)
     }
 
@@ -244,17 +253,20 @@ impl BlockDataStore {
         }
     }
 
-    pub fn save(&self, dir: &Path) -> Result<(), SaveError> {
+    pub fn save(&mut self, dir: &Path) -> Result<(), SaveError> {
+        if !self.unsaved {
+            return Ok(());
+        }
         let path = dir.join(FILE);
         if self.entries > 0 {
-            return write_atomic(&path, &self.encode(), WHAT);
+            write_atomic(&path, &self.encode(), WHAT)?;
+        } else if let Err(error) = fs::remove_file(&path)
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            return Err(SaveError::io(WHAT)(error));
         }
-        match fs::remove_file(&path) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                Err(SaveError::io(WHAT)(error))
-            }
-            _ => Ok(()),
-        }
+        self.unsaved = false;
+        Ok(())
     }
 }
 
@@ -331,7 +343,16 @@ mod tests {
         assert!(dir.join("block_data.bin.damaged").exists());
 
         store.save(dir).unwrap();
-        BlockDataStore::default().save(dir).unwrap();
+        assert!(
+            !dir.join(FILE).exists(),
+            "nothing changed since the last time"
+        );
+        store.set((1, -60, 3), "oak_sign", text("c"));
+        store.save(dir).unwrap();
+        let mut read = BlockDataStore::load(dir).unwrap();
+        assert!(!read.unsaved);
+        read.retain(|_, _| false);
+        read.save(dir).unwrap();
         assert!(!dir.join(FILE).exists());
     }
 }
