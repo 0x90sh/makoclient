@@ -1640,6 +1640,8 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                 let hangs = Vec3::X * (stride + phase).cos() * amount;
                 *a = pose.illager.angles(side, pose).unwrap_or(hangs);
             }
+            // The crossed arms are one piece that never moves.
+            PartAnim::IllagerArm { .. } => {}
             PartAnim::SpiderLeg { index } => {
                 let i = usize::from(index.min(7));
                 let sign = if i % 2 == 0 { 1.0 } else { -1.0 };
