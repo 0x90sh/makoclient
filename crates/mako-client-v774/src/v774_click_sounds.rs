@@ -379,7 +379,7 @@ fn horn(slot: &Slot, lookups: &RegistryLookups, feet: [f64; 3]) -> Option<ClickS
     const DEFAULT: &str = "minecraft:ponder_goat_horn";
     let by_name = |name: &str| {
         let id = lookups.id(REGISTRY_INSTRUMENT, name)?;
-        lookups.instrument(id)
+        lookups.instrument(i32::try_from(id).ok()?)
     };
     let own = slot.added.iter().find_map(|component| match component {
         DataComponent::Instrument(own) => Some(&**own),
