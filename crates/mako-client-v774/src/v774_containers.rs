@@ -4160,7 +4160,7 @@ mod tests {
             open.slots[0] = stack(1, 1);
         }
         let sync = screen.sync(
-            &inventory,
+            &mut inventory,
             &lookups,
             &ItemRegistry::empty(),
             &HashMap::new(),
@@ -4246,7 +4246,7 @@ mod tests {
             open.slots[0] = stack(stick, 1);
         }
         let lookups = RegistryLookups::empty();
-        let sync = screen.sync(&inventory, &lookups, &items, &language);
+        let sync = screen.sync(&mut inventory, &lookups, &items, &language);
         assert_eq!(
             sync,
             Some(ContainerPacket::Rename(NameItem {
@@ -4257,7 +4257,7 @@ mod tests {
         assert!(screen.typing());
         assert!(
             screen
-                .sync(&inventory, &lookups, &items, &language)
+                .sync(&mut inventory, &lookups, &items, &language)
                 .is_none()
         );
         let typed = screen.key(
@@ -4268,6 +4268,7 @@ mod tests {
             default_input(KeyCode::KeyX),
             Mods::default(),
             false,
+            &language,
         );
         assert_eq!(
             typed,
@@ -4283,6 +4284,7 @@ mod tests {
             default_input(KeyCode::Backspace),
             Mods::default(),
             false,
+            &language,
         );
         assert_eq!(
             erased,
@@ -4299,6 +4301,7 @@ mod tests {
             default_input(KeyCode::KeyY),
             Mods::default(),
             false,
+            &language,
         );
         assert_eq!(full, Some(Vec::new()));
     }
@@ -4318,6 +4321,7 @@ mod tests {
                 default_input(KeyCode::Digit3),
                 Mods::default(),
                 false,
+                &HashMap::new(),
             )
             .unwrap();
         let [ContainerPacket::Click(click)] = &packets[..] else {
@@ -4340,6 +4344,7 @@ mod tests {
                     shift: false,
                 },
                 false,
+                &HashMap::new(),
             )
             .unwrap();
         let [ContainerPacket::Click(click)] = &packets[..] else {
@@ -4356,6 +4361,7 @@ mod tests {
                     default_input(KeyCode::KeyE),
                     Mods::default(),
                     false,
+                    &HashMap::new(),
                 )
                 .is_none()
         );

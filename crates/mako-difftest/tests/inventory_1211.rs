@@ -234,10 +234,24 @@ fn lookups(path: &Path) -> Result<RegistryLookups> {
             })
             .collect(),
     };
+    let mut registries = vec![enchantments, patterns];
+    let sent: Value = serde_json::from_slice(&fs::read(
+        dir_in("1.21.11-tooltips", "traces").join("registry-names.json"),
+    )?)?;
+    for id in ["minecraft:trim_material", "minecraft:trim_pattern"] {
+        let names = sent[id].as_array().ok_or(id)?;
+        let entries = names.iter().filter_map(|name| {
+            let id = name.as_str()?.to_owned();
+            Some(RegistryEntry { id, data: None })
+        });
+        registries.push(Registry {
+            id: id.into(),
+            entries: entries.collect(),
+        });
+    }
     let tags = String::from_utf8(fixture("update-tags-1211.hex")?)?;
     let tags = decode_clientbound::<UpdateTags>(tags.trim())?;
-    let mut lookups =
-        RegistryLookups::from_registries(&[enchantments, patterns], &tags.registries)?;
+    let mut lookups = RegistryLookups::from_registries(&registries, &tags.registries)?;
     let items: Value = serde_json::from_slice(&fs::read(dir("traces").join("items.json"))?)?;
     let items: Vec<String> = items
         .as_array()
