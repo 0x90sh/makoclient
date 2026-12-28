@@ -6,7 +6,7 @@ use mako_protocol::v774::metadata::EntityDataValue;
 use rustc_hash::FxHashMap;
 use std::f32::consts::PI;
 
-use crate::entities::{Entity, EntityStore};
+use crate::entities::{Entity, EntityStore, flagged_item};
 use crate::flight::Flight;
 use crate::moods::{Mood, MoodKind, Moods};
 
@@ -41,8 +41,6 @@ const POSE_FALL_FLYING: i32 = 1;
 /// The shared flags entry and its gliding bit.
 const FLAGS_INDEX: u8 = 0;
 const FLAG_GLIDING: u8 = 0x80;
-/// The living flags entry: bit 1 says the entity uses its item.
-const LIVING_FLAGS: u8 = 8;
 const POSE_CROUCHING: i32 = 5;
 /// The part of the way the elytra wings turn toward their pose in a tick, from hanging straight
 /// down when the entity appears.
@@ -260,16 +258,6 @@ fn table_sin(angle: f32) -> f32 {
 
 fn table_cos(angle: f32) -> f32 {
     sine_table()[((f64::from(angle) * TABLE_PER_RADIAN + 16384.0) as i64 & 65535) as usize]
-}
-
-/// The item in the hand that the living flags say is in use.
-fn item_in_use(entity: &Entity) -> Option<i32> {
-    let hand = match entity.metadata.get(&LIVING_FLAGS) {
-        Some(EntityDataValue::Byte(flags)) if flags & 1 != 0 => u8::from(flags & 2 != 0),
-        _ => return None,
-    };
-    let stack = entity.equipment.get(&hand)?;
-    (stack.count > 0).then_some(stack.item_id)
 }
 
 /// What differs between entity types in how the real client moves them.
@@ -1288,7 +1276,7 @@ impl Motion {
         }
     }
 
-    pub fn tick(&mut self, entity: &Entity) {
+    pub fn tick(&mut self, entity: &Entity, using: bool) {
         let seen = (entity.position, entity.yaw, entity.pitch);
         if entity.teleports != self.seen_teleports {
             // The real client turns no body toward a teleport (measured: a player moved 6.5 blocks
@@ -1336,10 +1324,6 @@ impl Motion {
             Some(EntityDataValue::Byte(flags)) if *flags as u8 & FLAG_GLIDING != 0
         );
         self.gliding = flying.then(|| self.gliding.map_or(0, |ticks| ticks.saturating_add(1)));
-        let using = matches!(
-            entity.metadata.get(&LIVING_FLAGS),
-            Some(EntityDataValue::Byte(flags)) if flags & 1 != 0
-        );
         // The own client counts the tick of the click, for others the first tick is 0
         // (`1.21.11-model-use`, `1.21.11-mobs3/13_use`).
         let first = u32::from(self.exact);
@@ -1754,8 +1738,14 @@ impl Motions {
             self.ticks += 1;
             for (id, motion) in &mut self.motions {
                 if let Some(entity) = entities.get(*id) {
-                    motion.shield = self.shield.is_some() && item_in_use(entity) == self.shield;
-                    motion.tick(entity);
+                    // Nobody sends the own model's data, its hand and its flags change together.
+                    let item = if motion.exact {
+                        flagged_item(entity)
+                    } else {
+                        entities.item_in_use(*id)
+                    };
+                    motion.shield = self.shield.is_some() && item == self.shield;
+                    motion.tick(entity, item.is_some());
                     // What sits on something goes where that goes.
                     if motion.loose
                         && !motion.was_riding
@@ -1915,6 +1905,7 @@ mod tests {
     use mako_protocol::v774::slot::Slot;
 
     use super::*;
+    use crate::entities::LIVING_FLAGS;
 
     fn spawn(id: i32, uuid: u128, x: f64, y: f64, z: f64, yaw: i8) -> SpawnEntity {
         SpawnEntity {
