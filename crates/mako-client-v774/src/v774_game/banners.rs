@@ -1,8 +1,8 @@
 //! Banners, standing and on a wall: the base colour from the block, the pattern layers from
 //! Block Entity Data.
 //!
-//! A banner's cloth is built per banner: the jar's `entity/banner/base.png` with the flag
-//! tinted by the base dye, then each pattern's texture tinted by its dye and blended on top,
+//! A banner's texture is built per banner: the jar's `entity/banner_base.png` with the wood,
+//! `entity/banner/base.png` tinted by the base dye on the cloth, then each pattern's texture tinted by its dye and blended on top,
 //! like the real client does with its layers. The result is uploaded to one cell of the 1.21.11
 //! entity sheet; cells are reused least recently used first. Nothing from the jar is kept
 //! beyond the decoded patterns in memory. The shape comes from
@@ -44,6 +44,7 @@ pub fn banner_start() -> u16 {
 
 #[derive(Debug, Default)]
 pub struct Banners {
+    wood: Option<Image>,
     base: Option<Image>,
     patterns: FxHashMap<String, Option<Image>>,
     /// The texture key of each cell and the frame it was last drawn.
@@ -178,17 +179,18 @@ impl Banners {
         layers: &[Layer<'_>],
         read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) -> Option<Image> {
-        if self.base.is_none() {
-            let sized = |image: &Image| image.width == TEXTURE && image.height == TEXTURE;
-            let image = decode_png(&read(BASE_PATH)?).ok()?;
-            let wood = read(WOOD_PATH).and_then(|bytes| decode_png(&bytes).ok());
-            self.base = sized(&image).then(|| match wood.filter(sized) {
-                Some(wood) => with_wood(image, &wood),
-                None => image,
-            });
+        let sized = |path: &str, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>| {
+            let image = decode_png(&read(path)?).ok()?;
+            (image.width == TEXTURE && image.height == TEXTURE).then_some(image)
+        };
+        if self.wood.is_none() {
+            self.wood = sized(WOOD_PATH, read);
         }
-        let mut image = self.base.clone()?;
-        tint(&mut image, DYE_CLOTH[base]);
+        if self.base.is_none() {
+            self.base = sized(BASE_PATH, read);
+        }
+        let mut image = self.wood.clone()?;
+        blend(&mut image, self.base.as_ref()?, DYE_CLOTH[base]);
         for layer in layers {
             if self.patterns.len() >= MAX_PATTERNS_CACHED
                 && !self.patterns.contains_key(layer.pattern)
@@ -283,30 +285,6 @@ fn channels(color: u32) -> [u32; 3] {
     [(color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff]
 }
 
-/// Multiplies the cloth part of `image` by `color`.
-fn tint(image: &mut Image, color: u32) {
-    let tint = channels(color);
-    for y in 0..CLOTH.1 {
-        for x in 0..CLOTH.0 {
-            let at = ((y * TEXTURE + x) * 4) as usize;
-            for (c, factor) in tint.iter().enumerate() {
-                image.rgba[at + c] = (u32::from(image.rgba[at + c]) * factor / 255) as u8;
-            }
-        }
-    }
-}
-
-/// The cloth of `image` with everything beside it from `wood`.
-fn with_wood(mut image: Image, wood: &Image) -> Image {
-    for y in 0..TEXTURE {
-        for x in (0..TEXTURE).filter(|x| !in_cloth(*x, y)) {
-            let at = ((y * TEXTURE + x) * 4) as usize;
-            image.rgba[at..at + 4].copy_from_slice(&wood.rgba[at..at + 4]);
-        }
-    }
-    image
-}
-
 /// Lays `pattern`, multiplied by `color`, over the cloth part of `image` by its alpha.
 fn blend(image: &mut Image, pattern: &Image, color: u32) {
     blend_where(image, pattern, color, in_cloth);
@@ -368,11 +346,11 @@ mod tests {
 
     #[test]
     fn the_base_dye_tints_the_cloth_and_leaves_the_pole() {
-        let mut cloth = image([255, 255, 255, 255]);
-        tint(&mut cloth, 0xb02e26);
+        let mut cloth = image([9, 9, 9, 255]);
+        blend(&mut cloth, &image([255, 255, 255, 255]), 0xb02e26);
         assert_eq!(&cloth.rgba[0..3], &[0xb0, 0x2e, 0x26]);
         let pole = ((TEXTURE * 10 + 50) * 4) as usize;
-        assert_eq!(&cloth.rgba[pole..pole + 3], &[255, 255, 255]);
+        assert_eq!(&cloth.rgba[pole..pole + 3], &[9, 9, 9]);
     }
 
     /// Real frame `changes-q2`, oracle run 52170127559: a wooden pole and bar behind a red cloth.

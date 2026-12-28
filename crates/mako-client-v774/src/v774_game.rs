@@ -5578,12 +5578,12 @@ impl Game {
             input.left |= self.shot_strafe[1];
             input.right |= self.shot_strafe[2];
         }
-        // A step with `R` also walks or swims the local player on foot, which a scenario
-        // needs for the swimming pose (sprint with the head under water).
+        // `W` also walks the local player on foot (the legs of its own model swing by that), and
+        // with `R` it sprints, which a scenario needs for the swimming pose.
         #[cfg(feature = "dev")]
-        if self.shot_sprint && self.shot_forward {
-            input.forward = true;
-            input.sprint = true;
+        {
+            input.forward |= self.shot_forward;
+            input.sprint |= self.shot_sprint && self.shot_forward;
         }
         // Its sneak and jump keys too: the harness holds no mouse, so the controls are not read.
         #[cfg(feature = "dev")]
@@ -6287,8 +6287,8 @@ impl Game {
                 self.view_cam.eye().as_vec3(),
                 self.fire_clock,
                 |[x, y, z]| self.world.block(x, y, z),
-                &self.assets.models,
-                &self.assets.registry,
+                |block| self.block_things.book_faces(block).to_vec(),
+                (&self.assets.models, &self.assets.registry),
             );
             if let Some((cubes, faces)) = changed {
                 gfx.renderer.set_cracks(cubes);
@@ -7013,12 +7013,6 @@ impl Game {
                 .and_then(|creative| {
                     creative.player_model((width as f32 / scale, height as f32 / scale))
                 });
-            #[allow(unused_mut)]
-            let mut preview_uuid = own_uuid;
-            #[cfg(feature = "dev")]
-            if self.shots.is_some() {
-                preview_uuid = 0;
-            }
             let menu_dolls =
                 !self.inventory_open && self.mod_menu.as_ref().is_some_and(|menu| menu.is_open());
             let place = if preview_shown {
@@ -7059,11 +7053,11 @@ impl Game {
             } else {
                 None
             };
-            // The real client's inventory shows the skin of its session uuid (0 in the
-            // oracle: slim Alex), not of the offline uuid the server knows it by.
+            // The real client's inventory shows the skin of its session uuid, not of the
+            // offline uuid the server knows it by.
             let preview_input = PreviewInput {
                 place,
-                uuid: preview_uuid,
+                uuid: own_uuid,
                 selected: self.local.selected_slot(),
                 hidden: crate::v774_hand::own_skin_hidden(
                     self.local.has_effect("minecraft:invisibility"),
@@ -7445,7 +7439,7 @@ impl Game {
                         .zip(lookups.item_name(picked.item_id))
                         .and_then(|(bag, item)| {
                             let tint = crate::v774_hand::stack_colour(item, picked, lookups)
-                                .map_or_else(String::new, |tint| format!("|tint:{tint:06x}"));
+                                .map_or_else(String::new, |color| format!("|tint:{color:06x}"));
                             resolve.icon(&format!("open|{bag}|{item}{tint}"))
                         });
                     if let (Some(open), Ok(menu)) = (open, usize::try_from(menu)) {

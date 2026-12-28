@@ -1,0 +1,475 @@
+{
+ "name": "cr_expiry",
+ "loose": true,
+ "harness_gamma": 0.5,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -3,
+    3,
+    -3
+   ],
+   "to": [
+    3,
+    3,
+    8
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -1,
+    5,
+    4
+   ],
+   "to": [
+    -1,
+    5,
+    4
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    1,
+    5,
+    4
+   ],
+   "to": [
+    1,
+    5,
+    4
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 200,
+   "f1": true,
+   "screenshot": "none"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 390,
+   "screenshot": "t390"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s591"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s592"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s593"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s594"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s595"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s596"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s597"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s598"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s599"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s600"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s601"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s602"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s603"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s604"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s605"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s606"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s607"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s608"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s609"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s610"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s611"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s612"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s613"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s614"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s615"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s616"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s617"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s618"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s619"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s620"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s621"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s622"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s623"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s624"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s625"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s626"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s627"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s628"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s629"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s630"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s631"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s632"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s633"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s634"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s635"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s636"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s637"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s638"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s639"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s640"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s641"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s642"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s643"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s644"
+  },
+  {
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "keys": "",
+   "ticks": 1,
+   "screenshot": "s645"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 200,
+   "client_crack": [
+    "c801ffffffc00000400509"
+   ]
+  },
+  {
+   "tick": 207,
+   "client_crack": [
+    "c901000000400000400509"
+   ]
+  }
+ ]
+}

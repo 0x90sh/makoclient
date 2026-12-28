@@ -306,9 +306,12 @@ fn recorded(tick: &Value) -> Result<Vec<Sent>> {
     Ok(out)
 }
 
-fn select(out: &mut Vec<Sent>, creative: bool, selection: Option<bundle::Selection>) {
+fn select(out: &mut Vec<Sent>, creative: Option<&Creative>, selection: Option<bundle::Selection>) {
     if let Some((menu, index)) = selection {
-        let slot = if creative { 0 } else { i32::from(menu) };
+        let slot = match creative {
+            Some(screen) => screen.bundle_slot_id(menu as usize),
+            None => i32::from(menu),
+        };
         out.push(Sent::Select(slot, index));
     }
 }
@@ -374,18 +377,18 @@ impl Player<'_> {
         let button = i8::try_from(ui["button"].as_i64().unwrap_or(0))?;
         let shift = ui["shift"].as_bool().unwrap_or(false);
         let inventory = &mut self.inventory;
-        let hovered = screen.survival_menu_at(point, SIZE).map(|menu| menu as i16);
+        let hovered = screen.bundle_menu_at(point, SIZE).map(|menu| menu as i16);
         // Otherwise only the recording needs a move: the real client takes a
         // mouse bind's slot from the pointer.
         if ui["mouse"].as_str() == Some("move") {
             self.pointer = hovered;
             let followed = bundle::follow_pointer(inventory, self.items, hovered);
-            select(&mut self.later, true, followed);
+            select(&mut self.later, Some(screen), followed);
             return Ok(out);
         }
         if let Some(notches) = ui["scroll"].as_i64() {
             let (_, picked) = bundle::wheel(inventory, self.items, hovered, notches as i32);
-            select(&mut out, true, picked);
+            select(&mut out, Some(screen), picked);
             return Ok(out);
         }
         if let Some(mouse) = ui["mouse"].as_str()
@@ -438,7 +441,7 @@ impl Player<'_> {
         if ui["mouse"].as_str() == Some("press") {
             bundle::after_click(inventory, hovered);
             let followed = bundle::follow_pointer(inventory, self.items, self.pointer);
-            select(&mut out, true, followed);
+            select(&mut out, Some(screen), followed);
         }
         Ok(out)
     }
@@ -452,7 +455,7 @@ impl Player<'_> {
             self.survival = None;
             out.push(Sent::Close);
             let left = bundle::close(&mut self.inventory, self.items);
-            select(&mut out, false, left);
+            select(&mut out, None, left);
             return Ok(out);
         }
         let (left, top) = inventory_origin(SIZE.0, SIZE.1);
@@ -476,12 +479,12 @@ impl Player<'_> {
         if ui["mouse"].as_str() == Some("move") {
             self.pointer = hovered;
             let followed = bundle::follow_pointer(inventory, self.items, hovered);
-            select(&mut self.later, false, followed);
+            select(&mut self.later, None, followed);
             return Ok(out);
         }
         if let Some(notches) = ui["scroll"].as_i64() {
             let (_, picked) = bundle::wheel(inventory, self.items, hovered, notches as i32);
-            select(&mut out, false, picked);
+            select(&mut out, None, picked);
             return Ok(out);
         }
         let clicks = match ui["mouse"].as_str() {
@@ -517,7 +520,7 @@ impl Player<'_> {
         for mut click in clicks {
             if matches!(click.mode, 1 | 2) {
                 let left = bundle::before_move(inventory, self.items, click.slot);
-                select(&mut out, false, left);
+                select(&mut out, None, left);
             }
             click.state_id = 0;
             sort_components(&mut click);
@@ -529,7 +532,7 @@ impl Player<'_> {
         if ui["mouse"].as_str() == Some("press") {
             bundle::after_click(inventory, hovered);
             let followed = bundle::follow_pointer(inventory, self.items, self.pointer);
-            select(&mut out, false, followed);
+            select(&mut out, None, followed);
         }
         Ok(out)
     }

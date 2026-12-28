@@ -173,7 +173,7 @@ pub fn failed_configuration(target: &Target) -> ConnectionEnded {
 
 /// Logs in. The configuration runs with the session's first event.
 pub fn log_in(target: &Target, options: &ConnectOptions) -> Result<PlaySession> {
-    let address = address::find(&target.host, target.explicit_port.then_some(target.port));
+    let address = address::find_for_join(&target.host, target.explicit_port.then_some(target.port));
     let endpoint = address.endpoint;
     let options = &ConnectOptions {
         announced: Some(address.announced),

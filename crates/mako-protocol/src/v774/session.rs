@@ -1418,6 +1418,8 @@ fn brand_message(brand: &str) -> Result<serverbound::PluginMessage> {
     })
 }
 
+const PROTOCOL_ERROR: &str = "Network Protocol Error";
+
 fn configure(session: &mut ConfiguredSession, options: &ConnectOptions) -> Result<()> {
     let io = &mut session.io;
     status::send(&mut io.writer, &io.codec, &brand_message(&options.brand)?)?;
@@ -1437,6 +1439,8 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
     let mut scratch = FrameScratch::new();
     let handler = options.requests.0.as_deref();
     let mut registries: Vec<Registry> = Vec::new();
+    // Tags of an earlier configuration stay.
+    let mut tagged = !session.tags.is_empty();
     for _ in 0..MAX_CONFIGURATION_PACKETS {
         if started.elapsed() > CONFIGURATION_DEADLINE {
             return Err(Error::ConfigurationTooLong);
@@ -1452,12 +1456,24 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
                         None => session.registries.push(registry),
                     }
                 }
+                // The real client leaves here when it cannot load what the server sent
+                // (`registry_entry_without_data`, `no_tags`, `no_registries`, `packs_*`).
+                let confirmed = !options
+                    .known_data
+                    .answer(&session.server_known_packs)
+                    .is_empty();
+                if options.known_data.0.is_some()
+                    && (!tagged
+                        || session.registries.is_empty()
+                        || !options.known_data.fill(&mut session.registries, confirmed))
+                {
+                    return Err(Error::LoginDisconnected(PROTOCOL_ERROR.into()));
+                }
                 io.writer.switch(
                     &io.codec,
                     &serverbound::AcknowledgeFinishConfiguration,
                     false,
                 )?;
-                options.known_data.fill(&mut session.registries);
                 return Ok(());
             }
             ConfigPacket::Disconnect(d) => {
@@ -1521,7 +1537,10 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
                 }
                 registries.push(r.registry);
             }
-            ConfigPacket::UpdateTags(t) => session.tags = t.registries,
+            ConfigPacket::UpdateTags(t) => {
+                session.tags = t.registries;
+                tagged = true;
+            }
             ConfigPacket::FeatureFlags(f) => session.feature_flags = f.features,
             ConfigPacket::AddResourcePack(p) => match handler {
                 Some(handler) => handler.request(ConfigRequest::PushPack(p)),
