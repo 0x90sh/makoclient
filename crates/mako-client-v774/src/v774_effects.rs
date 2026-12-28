@@ -346,11 +346,12 @@ impl Effects {
         if long || FORCED.contains(&id) {
             return true;
         }
-        let far = self.viewer.is_some_and(|eye| {
+        // A place that is no number is near to nothing.
+        let near = self.viewer.is_none_or(|eye| {
             let distance: f64 = [0, 1, 2].map(|i| (eye[i] - at[i]).powi(2)).iter().sum();
-            distance > NEAR_SQUARED
+            distance <= NEAR_SQUARED
         });
-        if far {
+        if !near {
             return false;
         }
         if always && self.system.setting == Setting::Minimal {
@@ -600,7 +601,7 @@ impl Effects {
         let rng = &mut self.system.rng;
         let mut spot = |feet: f64, edge: Option<f64>| {
             let at = feet + (rng.unit() - 0.5) * width;
-            edge.map_or(at, |block| at.clamp(block, block + 1.0))
+            edge.map_or(at, |block| at.max(block).min(block + 1.0))
         };
         let pos = [
             spot(feet[0], edge[0]),
@@ -1674,6 +1675,23 @@ mod tests {
                 effects.effect_swirl(feet, 0.6, 1.8, marks);
             }
             assert_eq!(!effects.particles().is_empty(), seen, "{away}");
+        }
+    }
+
+    #[test]
+    fn a_sprinter_nowhere_kicks_up_nothing() {
+        let texture = Texture {
+            rect: [0.0, 0.0, 0.1, 0.1],
+            tint: [1.0; 3],
+        };
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, f64::MAX] {
+            let mut effects = Effects::new(3);
+            effects.set_viewer([0.0, 5.62, 0.0]);
+            for edge in [[Some(bad), None], [None, Some(bad)], [Some(bad); 2]] {
+                effects.sprint([bad, 4.0, 4.5], [0.0; 3], 0.6, edge, texture);
+                effects.sprint([bad, bad, bad], [0.0; 3], bad, edge, texture);
+            }
+            assert!(effects.particles().is_empty(), "{bad}");
         }
     }
 

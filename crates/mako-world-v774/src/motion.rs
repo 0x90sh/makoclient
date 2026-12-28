@@ -1710,7 +1710,10 @@ impl Motions {
             return [None; 2];
         };
         let now = column(motion.sample(self.partial()).position);
-        std::array::from_fn(|i| (now[i] != motion.column[i]).then_some(motion.column[i]))
+        std::array::from_fn(|i| {
+            let edge = motion.column[i];
+            (now[i] != edge && edge.is_finite()).then_some(edge)
+        })
     }
 
     /// How many ticks the entity has been dying, `None` while it lives.
@@ -1781,6 +1784,18 @@ mod tests {
         assert_eq!(nearest_turn(20.0, 360_000.0), 360_020.0);
         for now in [f32::INFINITY, f32::NEG_INFINITY, 1.0e30, -1.0e12] {
             assert_eq!(nearest_turn(0.0, now), now);
+        }
+    }
+
+    #[test]
+    fn a_place_that_is_no_number_is_no_edge_for_dust() {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut store = EntityStore::new();
+            store.spawn(&spawn(1, 1, bad, 64.0, bad, 0));
+            let mut motions = Motions::default();
+            motions.track(&store);
+            advance_ticks(&mut motions, &store, 3);
+            assert_eq!(motions.dust_edge(1), [None; 2], "{bad}");
         }
     }
 
