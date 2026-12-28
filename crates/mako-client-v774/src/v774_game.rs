@@ -85,6 +85,9 @@ use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
 use crate::v774_creative::Creative;
 use crate::v774_death::{Death, DeathClick};
 use crate::v774_debug::{self, DebugAction, DebugScreen};
+use crate::v774_debug_counts::{
+    ChunkCounts, Counted, EntityCounts, Heights, local_difficulty, moon_fullness,
+};
 use crate::v774_debug_options::{DebugOptionsScreen, Entries, Entry as DebugEntry, OptionsAction};
 use crate::v774_debug_world;
 use crate::v774_dialog::Dialogs;
@@ -139,7 +142,7 @@ use crate::v774_spectator_menu::SpectatorMenu;
 use crate::v774_spectator_view::{Watched, eye_height};
 use crate::v774_switcher::{MODES, Switcher};
 use crate::v774_view::{Perspective, view_for};
-use crate::v774_weather::Weather;
+use crate::v774_weather::{Weather, stops_rain};
 use crate::v774_worlds::{WorldAction, WorldScreen};
 use crate::widgets::Rect;
 #[cfg(feature = "dev")]
@@ -1233,6 +1236,8 @@ pub struct Game {
     /// The view distance the server sent; the renderer draws the smaller of
     /// it and the Render Distance option.
     server_distance: u32,
+    /// How many chunks around the player the server moves things in, as it said.
+    simulation_distance: i32,
     /// What was last sent in Client Information, to send changes only.
     sent_information: Option<v774_settings::ClientInformation>,
     terrain: TerrainSettings,
@@ -1604,6 +1609,7 @@ impl Game {
             near: NearBlocks::default(),
             block_things: block_things::BlockThings::default(),
             server_distance: DEFAULT_RENDER_DISTANCE,
+            simulation_distance: 0,
             sent_information,
             terrain,
             limiter: FrameLimiter::default(),
@@ -4116,6 +4122,7 @@ impl Game {
                     login.view_distance
                 );
                 self.set_render_distance(login.view_distance);
+                self.simulation_distance = login.simulation_distance;
                 self.local
                     .join(login.entity_id, login.spawn.game_mode, login.hardcore);
                 (self.seen_mode, self.previous_mode) =
@@ -4139,6 +4146,7 @@ impl Game {
                 self.maps.apply(&packet);
             }
             PlayEvent::ViewDistance(chunks) => self.set_render_distance(chunks),
+            PlayEvent::SimulationDistance(chunks) => self.simulation_distance = chunks,
             PlayEvent::Time(time) => {
                 // Keep our own count unless the server's is off by more than a few ticks.
                 if (time.world_age as f64 - self.game_ticks).abs() > 3.0 {
@@ -9629,9 +9637,65 @@ impl Game {
             .flatten()
             .and_then(|id| self.world.entities.get(id))
             .and_then(|entity| lookups.entity_type_name(entity.kind));
+        let chunks = on(DebugEntry::ChunkRenderStats).then(|| {
+            let [flying, uploads, builders] = self.pool.as_ref().map_or([0; 3], MeshPool::counts);
+            ChunkCounts {
+                drawn: self
+                    .gfx
+                    .as_ref()
+                    .map_or(0, |gfx| gfx.renderer.world().stats().visible_sections),
+                distance: u32::from(self.base_quality().render_distance),
+                tall: self.world.dimension.height as u32 / 16,
+                waiting: self.dirty.len() + flying,
+                uploads,
+                builders,
+            }
+        });
+        let entities = on(DebugEntry::EntityRenderStats).then(|| EntityCounts {
+            drawn: self.entities.in_picture,
+            all: self.world.entities.len(),
+            simulation: self.simulation_distance,
+        });
+        // Only the server knows how long players were in a chunk; our own does not count it.
+        let own_world = self.hosted.is_some() || self.in_harness();
+        let difficulty = (own_world && on(DebugEntry::LocalDifficulty)).then(|| {
+            let time = self.day.time() as i64;
+            let day = self.world_day.map_or(time, |day| {
+                (day * DAY_TICKS) as i64 + time.rem_euclid(DAY_TICKS as i64)
+            });
+            let moon = moon_fullness(day);
+            (
+                local_difficulty(self.world.ui.difficulty, day, 0, moon),
+                day,
+            )
+        });
+        let heights = on(DebugEntry::Heightmap)
+            .then(|| {
+                let (registry, table) = (&self.assets.registry, &self.assets.physics);
+                Heights::of(&self.world, x, z, |state| {
+                    let motion = stops_rain(table.get(registry, state).kind);
+                    let wet = !table.fluid(registry, state).is_empty()
+                        || registry.block_name(state) == Some("minecraft:lava");
+                    Counted {
+                        surface: !registry.is_air(state),
+                        floor: motion && !wet,
+                        motion,
+                        leaves: registry
+                            .block_name(state)
+                            .is_some_and(|name| name.ends_with("_leaves")),
+                    }
+                })
+            })
+            .flatten();
+        let particles = on(DebugEntry::ParticleRenderStats)
+            .then(|| self.effects.particles().len() + self.particles.count());
         v774_debug::More {
             biome: biome.map(str::to_string),
-            entities: on(DebugEntry::EntityRenderStats).then(|| self.world.entities.len()),
+            chunks,
+            entities,
+            difficulty,
+            heights,
+            particles,
             light,
             looked_block,
             looked_entity: looked_entity.map(str::to_string),

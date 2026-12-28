@@ -245,6 +245,11 @@ impl BlockParticles {
         }
     }
 
+    /// The live pieces, for the debug screen.
+    pub fn count(&self) -> usize {
+        self.items.len()
+    }
+
     pub fn clear(&mut self) {
         self.items = Vec::new();
         self.cursor = 0;

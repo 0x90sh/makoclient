@@ -7,6 +7,7 @@ use winit::keyboard::KeyCode;
 
 use crate::keybinds::Bind;
 use crate::v774_debug_charts::{Chart, Samples};
+use crate::v774_debug_counts::{ChunkCounts, EntityCounts, Heights, difficulty_line};
 use crate::v774_debug_options::{Entries, Entry};
 use crate::v774_settings::{BindCategory, ModernBind, ModernOptions};
 
@@ -68,7 +69,12 @@ pub enum Server {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct More {
     pub biome: Option<String>,
-    pub entities: Option<usize>,
+    pub entities: Option<EntityCounts>,
+    pub chunks: Option<ChunkCounts>,
+    /// Regional and clamped regional difficulty and the day time, in the own world only.
+    pub difficulty: Option<((f32, f32), i64)>,
+    pub heights: Option<Heights>,
+    pub particles: Option<usize>,
     /// Sky and block light at the feet.
     pub light: Option<(u8, u8)>,
     /// The block under the crosshair up to 20 blocks away, and the entity.
@@ -252,8 +258,21 @@ pub fn build(snapshot: &Snapshot, on: &dyn Fn(Entry) -> bool, charts: Option<Str
         biome.map(|name| format!("Biome: {name}").into()),
     );
     single(
+        Entry::ChunkRenderStats,
+        more.chunks.map(|count| count.line().into()),
+    );
+    single(
         Entry::EntityRenderStats,
-        more.entities.map(|count| format!("E: {count}").into()),
+        more.entities.map(|count| count.line().into()),
+    );
+    single(
+        Entry::LocalDifficulty,
+        more.difficulty
+            .map(|(hard, day)| difficulty_line(hard, day).into()),
+    );
+    single(
+        Entry::ParticleRenderStats,
+        more.particles.map(|count| format!("P: {count}").into()),
     );
     single(
         Entry::SimplePerformanceImpactors,
@@ -275,7 +294,13 @@ pub fn build(snapshot: &Snapshot, on: &dyn Fn(Entry) -> bool, charts: Option<Str
         }
     };
     group(on(Entry::ChunkGenerationStats), Vec::new());
-    group(on(Entry::Heightmap), Vec::new());
+    let own_server = matches!(snapshot.server, Server::Own(_));
+    group(
+        on(Entry::Heightmap),
+        more.heights.map_or_else(Vec::new, |heights| {
+            heights.lines(own_server).map(Line::from).into()
+        }),
+    );
     group(
         on(Entry::LightLevels),
         more.light
@@ -900,10 +925,11 @@ mod tests {
             }),
             more: More {
                 biome: Some("minecraft:the_void".into()),
-                entities: Some(3),
+                entities: Some(EntityCounts::default()),
                 light: Some((15, 1)),
                 looked_block: Some(looked),
                 looked_entity: Some("minecraft:cow".into()),
+                ..More::default()
             },
             ..snapshot(None)
         };

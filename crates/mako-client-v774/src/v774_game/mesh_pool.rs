@@ -142,6 +142,7 @@ pub struct MeshPool {
     copies: FxHashMap<(i32, i32), Copied>,
     biomes: Arc<[String]>,
     has_sky_light: bool,
+    workers: usize,
 }
 
 impl MeshPool {
@@ -174,6 +175,7 @@ impl MeshPool {
             copies: FxHashMap::default(),
             biomes: Arc::from([]),
             has_sky_light: true,
+            workers: started,
         })
     }
 
@@ -196,6 +198,12 @@ impl MeshPool {
     /// Call when a column was loaded: a parked neighbour may be complete now.
     pub fn column_loaded(&mut self) {
         self.arrivals = true;
+    }
+
+    /// Sections on their way through the workers, built ones that are not uploaded yet, and the
+    /// workers, for the debug screen.
+    pub fn counts(&self) -> [usize; 3] {
+        [self.flights.len(), self.ready.len(), self.workers]
     }
 
     pub fn is_idle(&self) -> bool {
