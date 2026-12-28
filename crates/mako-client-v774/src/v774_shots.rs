@@ -2836,6 +2836,9 @@ impl Shots {
         if text.contains("enchantment_glint_override\":true") {
             slot.added
                 .push(DataComponent::EnchantmentGlintOverride(true));
+        } else if text.contains("enchantment_glint_override=false") {
+            slot.added
+                .push(DataComponent::EnchantmentGlintOverride(false));
         }
     }
 

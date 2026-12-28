@@ -236,7 +236,8 @@ pub fn slot_icon(
 }
 
 /// Whether the stack shows the enchantment glint: it is enchanted (or holds stored enchantments),
-/// its glint override is on, or it is an item that always glints.
+/// its glint override is on, or it is an item whose override is on by default (the seven of the
+/// game's item report).
 pub fn glints(slot: &Slot, lookups: &RegistryLookups) -> bool {
     let mut glint = None;
     let compass = lookups.item_name(slot.item_id) == Some("minecraft:compass");
@@ -260,6 +261,8 @@ pub fn glints(slot: &Slot, lookups: &RegistryLookups) -> bool {
                     | "minecraft:enchanted_book"
                     | "minecraft:nether_star"
                     | "minecraft:debug_stick"
+                    | "minecraft:end_crystal"
+                    | "minecraft:written_book"
             )
         )
     })
@@ -2273,6 +2276,34 @@ mod tests {
     fn the_level_number_sits_where_the_real_client_draws_it() {
         // Real 1.21.11 at 854x480, scale 2: "30" starts at GUI (207, 205).
         assert_eq!(level_origin(427.0, 240.0, 12.0), [207.0, 205.0]);
+    }
+
+    /// The seven items whose `enchantment_glint_override` the item report of 1.21.11 turns on.
+    #[test]
+    fn some_items_always_glint_unless_told_not_to() {
+        let names = [
+            "minecraft:debug_stick",
+            "minecraft:enchanted_book",
+            "minecraft:enchanted_golden_apple",
+            "minecraft:end_crystal",
+            "minecraft:experience_bottle",
+            "minecraft:nether_star",
+            "minecraft:written_book",
+            "minecraft:book",
+            "minecraft:golden_apple",
+        ];
+        let mut lookups = RegistryLookups::empty();
+        lookups.set_names("minecraft:item", &names.map(str::to_string));
+        for (id, name) in names.iter().enumerate() {
+            let mut slot = Slot {
+                count: 1,
+                item_id: id as i32,
+                ..Slot::empty()
+            };
+            assert_eq!(glints(&slot, &lookups), id < 7, "{name}");
+            slot.added = vec![DataComponent::EnchantmentGlintOverride(false)];
+            assert!(!glints(&slot, &lookups), "{name}");
+        }
     }
 
     fn input() -> HudInput {
