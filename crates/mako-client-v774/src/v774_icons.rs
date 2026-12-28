@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 use mako_assets::{Image, decode_png};
 use mako_render::ui::{ICON_SIZE, ICON_SLOTS};
 use mako_render::v774::block_entities::{
-    DOWN, DRAGON_TEXTURE, EAST, NORTH, SOUTH, ShapeQuad, UP, WEST, banner_item_quads, skull_of,
-    worn_dragon_quads, worn_skull_quads,
+    DOWN, DRAGON_TEXTURE, EAST, NORTH, SOUTH, ShapeQuad, UP, WEST, banner_item_quads, shape_of,
+    skull_of, worn_dragon_quads, worn_skull_quads,
 };
 use mako_render::v774::block_things::{
     POT_FACING, POT_OPPOSITE, POT_TILE, pot_base_quads, pot_wall_quad,
@@ -1016,24 +1016,11 @@ pub(crate) fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
         }
         "shulker_box" => {
             let t = named("entity/shulker")?;
-            Some(vec![
-                net_box_in(
-                    [0.0, 0.0, 0.0],
-                    [16.0, 8.0, 16.0],
-                    [0.0, 28.0],
-                    &t,
-                    64.0,
-                    true,
-                ),
-                net_box_in(
-                    [0.0, 4.0, 0.0],
-                    [16.0, 16.0, 16.0],
-                    [0.0, 0.0],
-                    &t,
-                    64.0,
-                    true,
-                ),
-            ])
+            let quads = shape_of("shulker_box", &[])?.quads;
+            let faces = quads
+                .iter()
+                .filter_map(|quad| quad_element(quad, &t, (64.0, 64.0)));
+            Some(faces.collect())
         }
         "conduit" => {
             let t = "entity/conduit/base";
@@ -1845,7 +1832,6 @@ mod tests {
     /// Both come from the same model, but are built in different places.
     #[test]
     fn special_items_have_the_sides_of_their_blocks() {
-        use mako_render::v774::block_entities::shape_of;
         use mako_render::v774::block_things::conduit_shell_quads;
 
         let block = |name: &str, state: &[(&str, &str)]| {
@@ -1862,6 +1848,7 @@ mod tests {
             ..quad
         }));
         let square = (64.0, 64.0);
+        let mut wrong = Vec::new();
         for (kind, node, size, middle, quads) in [
             (
                 "chest",
@@ -1910,13 +1897,11 @@ mod tests {
                 missing
             };
             let best = (0..4).map(missing).min_by_key(Vec::len).unwrap();
-            assert!(
-                best.is_empty(),
-                "{kind}: {} of {}: {best:?}",
-                best.len(),
-                item.len()
-            );
+            if !best.is_empty() {
+                wrong.push((kind, best));
+            }
         }
+        assert!(wrong.is_empty(), "{wrong:?}");
     }
 
     fn png(width: u32, height: u32, rgba: [u8; 4]) -> Vec<u8> {
