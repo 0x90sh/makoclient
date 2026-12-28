@@ -115,7 +115,7 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                 swim_in_water: flag("isInWater"),
                 holding: [flag("isHoldingItem") || flag("armed"); 2],
                 nose_rate: (number_of("entityId") % 10.0) * 0.01,
-                illager: illager_arms(state["armPose"].as_str())?,
+                illager: illager_arms(kind, state["armPose"].as_str())?,
                 swing: number_of("attackTime"),
                 left_handed: state["mainArm"] == "LEFT",
                 ..MobPose::default()
@@ -321,7 +321,12 @@ fn lean(tick: &Value, frame: &Value) -> Result<Mat4> {
     Ok((feet.inverse() * DMat4::from_cols_array(&cells) * (scale * turned).inverse()).as_mat4())
 }
 
-fn illager_arms(pose: Option<&str>) -> Result<IllagerArms> {
+fn illager_arms(kind: &str, pose: Option<&str>) -> Result<IllagerArms> {
+    // Piglins have a pose of their arms, too, with names of its own.
+    let illagers = ["pillager", "vindicator", "evoker", "illusioner"];
+    if !illagers.iter().any(|name| kind.ends_with(name)) {
+        return Ok(IllagerArms::Hanging);
+    }
     Ok(match pose {
         None | Some("NEUTRAL") => IllagerArms::Hanging,
         Some("CROSSED") => IllagerArms::Crossed,
