@@ -1711,6 +1711,20 @@ pub struct EntitiesV774Client {
     frame_dt: f32,
 }
 
+/// Mobs that are lit like a lamp wherever they are, but not inside a spawner: block light 15 in
+/// every recorded frame, where the mobs next to them have 0 (`1.21.11-mob-items`, oracle runs
+/// 52103631793 and 52105508326; in a spawner 52201953638).
+fn shines(name: &str) -> bool {
+    matches!(
+        name,
+        "minecraft:allay"
+            | "minecraft:blaze"
+            | "minecraft:magma_cube"
+            | "minecraft:vex"
+            | "minecraft:wither"
+    )
+}
+
 /// A brightness and the tint over it.
 type Light = (f32, [f32; 3]);
 
@@ -3802,6 +3816,9 @@ impl EntitiesV774Client {
             let eye = 0.85 * kind.height(name, entity) as f32 * self.attribute_scale(entity);
             let (brightness, tint) = if name == "minecraft:glow_squid" {
                 self.glow_squid_light(world, entity, absolute.as_vec3() + Vec3::Y * eye)
+            } else if shines(name) {
+                let at = absolute.as_vec3() + Vec3::Y * eye;
+                self.light_levels(Self::levels_at(world, at).0, 15)
             } else {
                 self.light_at(world, absolute.as_vec3(), eye)
             };
@@ -6667,6 +6684,28 @@ mod tests {
         let night = client.brightness(&world, Vec3::new(0.0, 64.0, 0.0));
         assert_eq!(day, 1.0);
         assert!(night < 0.5, "{night}");
+    }
+
+    #[test]
+    fn the_mobs_that_shine_are_those_the_real_client_lights_fully() {
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../mako-difftest/traces/1.21.11-mob-items/turned.json"
+        ))
+        .unwrap();
+        let ticks = trace["ticks"].as_array().unwrap().iter();
+        let mut seen = [0; 2];
+        for model in ticks.filter_map(|tick| tick["models"].as_array()).flatten() {
+            let (Some(name), Some(light)) = (
+                model["type"].as_str(),
+                model["state"]["lightCoords"].as_u64(),
+            ) else {
+                continue;
+            };
+            let block = light >> 4 & 15;
+            assert_eq!(shines(name), block == 15, "{name}: {block}");
+            seen[usize::from(block == 15)] += 1;
+        }
+        assert!(seen[0] > 500 && seen[1] > 200, "{seen:?}");
     }
 
     #[test]
