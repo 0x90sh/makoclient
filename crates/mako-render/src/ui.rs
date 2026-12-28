@@ -4,10 +4,8 @@ use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
 use crate::deferred::Deferred;
-use crate::entities::GLINT_TEXELS_PER_TILE;
-use crate::frame_arena::{ArenaSlice, FrameArena};
+use crate::frame_arena::FrameArena;
 use crate::frame_uniforms::{FrameUniforms, Slot, slot_binding};
-use crate::quad_indices::{QUAD_WINDING, QuadIndices};
 use crate::queue_gate::GatedQueue;
 
 const ATLAS_SIZE: u32 = 1024;
@@ -22,6 +20,56 @@ const GUI_UPLOADS: [(u32, u32); 2] = [
         mako_assets::GUI_ICONS_EXTRA_HEIGHT,
     ),
 ];
+
+/// The GUI sheet is spread over textures, so that the parts few players need take memory only when they are used.
+struct GuiPart {
+    /// Which of [`GUI_SHEETS`].
+    sheet: usize,
+    /// The first row in the GUI sheet and the number of rows.
+    top: u32,
+    rows: u32,
+    /// The first row in the texture.
+    to: u32,
+}
+
+/// Label and height of each texture; all are as wide as the GUI sheet.
+const GUI_SHEETS: [(&str, u32); 3] = [
+    ("ui gui sheets", mako_assets::GUI_GLYPH_TOP + SKULL_ROWS),
+    ("ui glyph cells", CELL_ROWS),
+    (
+        "ui high resolution icons",
+        mako_assets::GUI_ICONS_EXTRA_HEIGHT,
+    ),
+];
+const CELL_ROWS: u32 = mako_assets::GUI_SKULL_TOP - mako_assets::GUI_GLYPH_TOP;
+const SKULL_ROWS: u32 = mako_assets::GUI_ICONS_EXTRA_TOP - mako_assets::GUI_SKULL_TOP;
+const GUI_PARTS: [GuiPart; 4] = [
+    GuiPart {
+        sheet: 0,
+        top: 0,
+        rows: mako_assets::GUI_GLYPH_TOP,
+        to: 0,
+    },
+    GuiPart {
+        sheet: 1,
+        top: mako_assets::GUI_GLYPH_TOP,
+        rows: CELL_ROWS,
+        to: 0,
+    },
+    GuiPart {
+        sheet: 0,
+        top: mako_assets::GUI_SKULL_TOP,
+        rows: SKULL_ROWS,
+        to: mako_assets::GUI_GLYPH_TOP,
+    },
+    GuiPart {
+        sheet: 2,
+        top: mako_assets::GUI_ICONS_EXTRA_TOP,
+        rows: mako_assets::GUI_ICONS_EXTRA_HEIGHT,
+        to: 0,
+    },
+];
+
 /// The size of the pictures callers hand in (server favicons); they are stored at twice that, see `ICON_CELL`.
 pub const ICON_SIZE: u32 = 64;
 /// One slot of the icon texture. 128 keeps a 128x128 picture (the unknown server and pack icons) sharp, as the real
@@ -38,13 +86,24 @@ const GLYPH_PADDING: u32 = 1;
 const GLYPH_COLUMNS: u32 = GUI_WIDTH / mako_assets::GLYPH_CELL;
 const GLYPH_SLOTS: u32 = GLYPH_COLUMNS * mako_assets::GUI_GLYPH_ROWS;
 const MAX_TEXT_PX: f32 = 256.0;
-const INITIAL_UI_QUADS: u32 = 4096;
 const REGULAR_TTF: &[u8] = include_bytes!("../assets/fonts/Poppins-Regular.ttf");
 const SEMIBOLD_TTF: &[u8] = include_bytes!("../assets/fonts/Poppins-SemiBold.ttf");
 const BRAND_TTF: &[u8] = include_bytes!("../assets/fonts/Tektur-SemiBold.ttf");
 
+mod glyph_table;
+mod glyph_uploads;
+mod kept;
+mod lazy_texture;
 mod mc_text;
+mod quad;
+mod retained;
+use glyph_table::GlyphTable;
+use glyph_uploads::GlyphUploads;
+pub use kept::Kept;
+use lazy_texture::LazyTexture;
 pub use mc_text::{TextStyle, mc_factor};
+use quad::{Cut, Quad, SHAPE_PAD, pack_color};
+use retained::Retained;
 
 pub type Color = [f32; 4];
 
@@ -73,18 +132,6 @@ pub enum Weight {
     Brand,
 }
 
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Pod, Zeroable)]
-struct UiVertex {
-    pos: [f32; 2],
-    uv: [f32; 2],
-    color: Color,
-    local: [f32; 2],
-    half: [f32; 2],
-    shape: [f32; 2],
-    clip: [f32; 4],
-}
-
 #[derive(Debug, Clone, Copy)]
 struct Glyph {
     uv: [f32; 4],
@@ -95,18 +142,15 @@ struct Glyph {
     advance: f32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct GlyphKey {
+/// The glyphs of one weight at one pixel size.
+struct Face {
     weight: Weight,
     px: u16,
-    ch: char,
+    glyphs: GlyphTable<Option<Glyph>>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Dirty {
-    min_y: u32,
-    max_y: u32,
-}
+/// A new glyph cell: its slot and its pixels.
+type GlyphCell = (u32, Box<[u8; mako_assets::GLYPH_CELL_BYTES]>);
 
 pub const LINE_HEIGHT: f32 = 1.5;
 const CAP_HEIGHT: f32 = 0.7;
@@ -115,13 +159,16 @@ pub struct Ui {
     regular: fontdue::Font,
     semibold: fontdue::Font,
     brand: fontdue::Font,
-    glyphs: HashMap<GlyphKey, Option<Glyph>>,
-    atlas: Vec<u8>,
+    faces: Vec<Face>,
+    /// The face the last glyph came from; a line of text stays in one.
+    face: usize,
+    uploads: GlyphUploads,
+    /// Goes up when glyphs may have moved in their textures, so kept quads are drawn again.
+    generation: u32,
     shelf_x: u32,
     shelf_y: u32,
     shelf_h: u32,
-    dirty: Option<Dirty>,
-    vertices: Vec<UiVertex>,
+    quads: Vec<Quad>,
     model_split: Option<u32>,
     blur_split: Option<u32>,
     invert: std::ops::Range<u32>,
@@ -129,6 +176,8 @@ pub struct Ui {
     width: f32,
     height: f32,
     clip: [f32; 4],
+    /// `clip` as the quads carry it.
+    cut: Cut,
     icon_nudge: f32,
     glint_time: f32,
     glint_tint: Color,
@@ -138,8 +187,10 @@ pub struct Ui {
     icon_glints: HashMap<u16, Vec<crate::v774::SpritePlace>>,
     cells: HashMap<u64, u32>,
     cells_full: bool,
-    cell_uploads: Vec<(u32, Box<[u8; mako_assets::GLYPH_CELL_BYTES]>)>,
+    cell_uploads: Vec<GlyphCell>,
     blurs: bool,
+    /// A glyph was left out: its page is missing or there was no free cell.
+    unfinished: bool,
     mc: Option<mc_text::McState>,
     /// The game font while it is set aside, see `swap_mc_font`.
     parked_mc: Option<mc_text::McState>,
@@ -160,13 +211,14 @@ impl Ui {
             regular: load(REGULAR_TTF),
             semibold: load(SEMIBOLD_TTF),
             brand: load(BRAND_TTF),
-            glyphs: HashMap::new(),
-            atlas: vec![0; (ATLAS_SIZE * ATLAS_SIZE) as usize],
+            faces: Vec::new(),
+            face: 0,
+            uploads: GlyphUploads::default(),
+            generation: 0,
             shelf_x: GLYPH_PADDING,
             shelf_y: GLYPH_PADDING,
             shelf_h: 0,
-            dirty: None,
-            vertices: Vec::new(),
+            quads: Vec::new(),
             model_split: None,
             blur_split: None,
             invert: 0..0,
@@ -174,6 +226,7 @@ impl Ui {
             width: 1.0,
             height: 1.0,
             clip: NO_CLIP,
+            cut: Cut::NONE,
             icon_nudge: 0.0,
             glint_time: 0.0,
             glint_tint: VANILLA_GLINT_TINT,
@@ -183,6 +236,7 @@ impl Ui {
             cells_full: false,
             cell_uploads: Vec::new(),
             blurs: false,
+            unfinished: false,
             mc: None,
             parked_mc: None,
             particles: [[None; 2]; PARTICLE_SHAPES],
@@ -213,16 +267,17 @@ impl Ui {
     }
 
     pub fn begin(&mut self, width_px: u32, height_px: u32, scale: f32) {
-        self.vertices.clear();
+        self.quads.clear();
         self.blurs = false;
         self.model_split = None;
         self.blur_split = None;
         self.invert = 0..0;
-        self.clip = NO_CLIP;
+        self.restore_clip(NO_CLIP);
         self.icon_nudge = 0.0;
         if self.cells_full {
             self.cells_full = false;
             self.cells.clear();
+            self.generation = self.generation.wrapping_add(1);
         }
         self.scale = if scale.is_finite() && scale > 0.0 {
             scale
@@ -260,35 +315,89 @@ impl Ui {
 
     pub fn set_clip(&mut self, rect: Option<(f32, f32, f32, f32)>) {
         let s = self.scale;
-        self.clip = match rect {
+        self.restore_clip(match rect {
             Some((x, y, w, h)) => [x * s, y * s, (x + w) * s, (y + h) * s],
             None => NO_CLIP,
-        };
+        });
     }
 
     /// Clips to `rect` inside the clip already set, and gives that one back for `restore_clip`.
     pub fn narrow_clip(&mut self, (x, y, w, h): (f32, f32, f32, f32)) -> [f32; 4] {
         let old = self.clip;
         let s = self.scale;
-        self.clip = [
+        self.restore_clip([
             old[0].max(x * s),
             old[1].max(y * s),
             old[2].min((x + w) * s),
             old[3].min((y + h) * s),
-        ];
+        ]);
         old
     }
 
     pub fn restore_clip(&mut self, clip: [f32; 4]) {
         self.clip = clip;
+        self.cut = if clip == NO_CLIP {
+            Cut::NONE
+        } else {
+            Cut::new(clip)
+        };
+    }
+
+    fn quad_of(&self, kind: u32, rect: [f32; 4], color: Color) -> Quad {
+        Quad::new(kind, rect, pack_color(color), self.cut)
+    }
+
+    /// Left, top, right and bottom of a rectangle in pixels.
+    fn pixels(&self, x: f32, y: f32, w: f32, h: f32) -> [f32; 4] {
+        let s = self.scale;
+        let (x, y, w, h) = (x * s, y * s, w * s, h * s);
+        [x, y, x + w, y + h]
+    }
+
+    /// Half the width and height in pixels, and the corner radius: at most half the shorter side.
+    fn half_and_radius(&self, w: f32, h: f32, radius: f32) -> ([f32; 2], f32) {
+        let s = self.scale;
+        let half = [w * s / 2.0, h * s / 2.0];
+        (half, (radius * s).clamp(0.0, half[0].min(half[1])))
+    }
+
+    /// A rounded shape that reaches `pad` pixels past its edge.
+    fn shape(
+        &self,
+        kind: u32,
+        (x, y, w, h): (f32, f32, f32, f32),
+        color: Color,
+        radius: f32,
+        (edge, pad): (f32, f32),
+    ) -> Quad {
+        let [x0, y0, x1, y1] = self.pixels(x, y, w, h);
+        let (half, radius) = self.half_and_radius(w, h, radius);
+        self.quad_of(kind, [x0 - pad, y0 - pad, x1 + pad, y1 + pad], color)
+            .shape(half, radius, edge)
     }
 
     pub fn line(&mut self, from: (f32, f32), to: (f32, f32), width: f32, color: Color) {
+        self.straight_line(from, to, width, color, true);
+    }
+
+    /// A straight line with flat ends, from `from` to `to` exactly (no round caps), `width` wide.
+    pub fn flat_line(&mut self, from: (f32, f32), to: (f32, f32), width: f32, color: Color) {
+        self.straight_line(from, to, width, color, false);
+    }
+
+    fn straight_line(
+        &mut self,
+        from: (f32, f32),
+        to: (f32, f32),
+        width: f32,
+        color: Color,
+        caps: bool,
+    ) {
         let s = self.scale;
         let (ax, ay, bx, by) = (from.0 * s, from.1 * s, to.0 * s, to.1 * s);
         let (dx, dy) = (bx - ax, by - ay);
         let length = (dx * dx + dy * dy).sqrt();
-        if width <= 0.0 || color[3] <= 0.0 || !length.is_finite() {
+        if width <= 0.0 || color[3] <= 0.0 || !length.is_finite() || (length <= 0.0 && !caps) {
             return;
         }
         let (ux, uy) = if length > 0.0 {
@@ -296,68 +405,41 @@ impl Ui {
         } else {
             (1.0, 0.0)
         };
-        let radius = width * s / 2.0;
-        let half = [length / 2.0 + radius, radius];
-        let pad = 1.0;
+        let across = width * s / 2.0;
+        let radius = if caps { across } else { 0.0 };
+        let half = [length / 2.0 + radius, across];
         let center = ((ax + bx) / 2.0, (ay + by) / 2.0);
-        for (lx, ly) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-            let local = [lx * (half[0] + pad), ly * (half[1] + pad)];
-            self.vertices.push(UiVertex {
-                pos: [
-                    center.0 + local[0] * ux - local[1] * uy,
-                    center.1 + local[0] * uy + local[1] * ux,
-                ],
-                uv: [0.0, 0.0],
-                color,
-                local,
-                half,
-                shape: [radius, 0.0],
-                clip: self.clip,
-            });
-        }
-    }
-
-    /// A straight line with flat ends, from `from` to `to` exactly (no round caps), `width` wide.
-    pub fn flat_line(&mut self, from: (f32, f32), to: (f32, f32), width: f32, color: Color) {
-        let s = self.scale;
-        let (ax, ay, bx, by) = (from.0 * s, from.1 * s, to.0 * s, to.1 * s);
-        let (dx, dy) = (bx - ax, by - ay);
-        let length = (dx * dx + dy * dy).sqrt();
-        if width <= 0.0 || color[3] <= 0.0 || !length.is_finite() || length <= 0.0 {
-            return;
-        }
-        let (ux, uy) = (dx / length, dy / length);
-        let half = [length / 2.0, width * s / 2.0];
-        let pad = 1.0;
-        let center = ((ax + bx) / 2.0, (ay + by) / 2.0);
-        for (lx, ly) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-            let local = [lx * (half[0] + pad), ly * (half[1] + pad)];
-            self.vertices.push(UiVertex {
-                pos: [
-                    center.0 + local[0] * ux - local[1] * uy,
-                    center.1 + local[0] * uy + local[1] * ux,
-                ],
-                uv: [0.0, 0.0],
-                color,
-                local,
-                half,
-                shape: [0.0, 0.0],
-                clip: self.clip,
-            });
-        }
+        let corner = |right: f32, down: f32| {
+            let along = right * (half[0] + SHAPE_PAD);
+            let aside = down * (half[1] + SHAPE_PAD);
+            [
+                center.0 + along * ux - aside * uy,
+                center.1 + along * uy + aside * ux,
+            ]
+        };
+        let ([x0, y0], [x1, y1]) = (corner(-1.0, -1.0), corner(1.0, -1.0));
+        let line = self
+            .quad_of(quad::SHAPE, [x0, y0, x1, y1], color)
+            .shape(half, radius, 0.0)
+            .free(corner(-1.0, 1.0));
+        self.quads.push(line);
     }
 
     pub fn quad_count(&self) -> usize {
-        self.vertices.len() / 4
+        self.quads.len()
     }
 
     pub fn index_count(&self) -> u32 {
         (self.quad_count() * 6) as u32
     }
 
+    fn drawn(&self) -> u32 {
+        self.quads.len() as u32
+    }
+
     /// Drops everything drawn so far this frame, for a screen that replaces what is under it.
     pub fn discard(&mut self) {
-        self.vertices.clear();
+        self.quads.clear();
         self.blurs = false;
         self.model_split = None;
         self.blur_split = None;
@@ -365,27 +447,27 @@ impl Ui {
     }
 
     pub fn begin_invert(&mut self) {
-        let at = self.index_count();
+        let at = self.drawn();
         self.invert = at..at;
     }
 
     pub fn end_invert(&mut self) {
-        self.invert.end = self.index_count();
+        self.invert.end = self.drawn();
     }
 
-    /// The indices blended with what is behind them.
+    /// The part blended with what is behind it, six indices a quad.
     pub fn inverted(&self) -> std::ops::Range<u32> {
-        self.invert.clone()
+        self.invert.start * 6..self.invert.end * 6
     }
 
     pub fn split_for_models(&mut self) {
-        self.model_split = Some(self.index_count());
+        self.model_split = Some(self.drawn());
     }
 
     /// Everything drawn before this call is part of the scene the full screen background blur
     /// blurs (the HUD under a menu); everything after it is drawn sharp on top of the blur.
     pub fn split_for_blur(&mut self) {
-        self.blur_split = Some(self.index_count());
+        self.blur_split = Some(self.drawn());
     }
 
     /// Whether something already marked where the part under the blur ends.
@@ -393,22 +475,26 @@ impl Ui {
         self.blur_split.is_some()
     }
 
+    /// The corners drawn so far, four a quad.
     pub fn vertex_count(&self) -> usize {
-        self.vertices.len()
+        self.quads.len() * 4
     }
 
     /// The box (x, y, width, height in GUI units) around the vertices from `start` on, for tests
     /// and layout checks.
     pub fn extent_since(&self, start: usize) -> Option<[f32; 4]> {
-        let mut it = self.vertices.iter().skip(start);
-        let first = it.next()?;
-        let (mut x0, mut y0, mut x1, mut y1) =
-            (first.pos[0], first.pos[1], first.pos[0], first.pos[1]);
-        for v in it {
-            x0 = x0.min(v.pos[0]);
-            y0 = y0.min(v.pos[1]);
-            x1 = x1.max(v.pos[0]);
-            y1 = y1.max(v.pos[1]);
+        let mut it = self
+            .quads
+            .iter()
+            .skip(start / 4)
+            .flat_map(|quad| (0..4).map(move |index| quad.corner(index)));
+        let [mut x0, mut y0] = it.next()?;
+        let (mut x1, mut y1) = (x0, y0);
+        for [x, y] in it {
+            x0 = x0.min(x);
+            y0 = y0.min(y);
+            x1 = x1.max(x);
+            y1 = y1.max(y);
         }
         let s = self.scale;
         Some([x0 / s, y0 / s, (x1 - x0) / s, (y1 - y0) / s])
@@ -416,27 +502,32 @@ impl Ui {
 
     /// The texture coordinates of one vertex, for tests.
     pub fn vertex_uv(&self, index: usize) -> Option<[f32; 2]> {
-        self.vertices.get(index).map(|v| v.uv)
+        self.quads.get(index / 4).map(|quad| {
+            let [u, v] = quad.sample(index % 4);
+            if quad.kind() == quad::SPRITE {
+                [u / GUI_WIDTH as f32, v / GUI_HEIGHT as f32]
+            } else {
+                [u, v]
+            }
+        })
     }
 
     /// The colour of one vertex.
     pub fn vertex_color(&self, index: usize) -> Option<Color> {
-        self.vertices.get(index).map(|v| v.color)
+        self.quads.get(index / 4).map(Quad::color)
     }
 
     pub fn scale_since(&mut self, start: usize, center: (f32, f32), factor: (f32, f32)) {
         let s = self.scale;
-        let (cx, cy) = (center.0 * s, center.1 * s);
-        for vertex in self.vertices.iter_mut().skip(start) {
-            vertex.pos[0] = cx + (vertex.pos[0] - cx) * factor.0;
-            vertex.pos[1] = cy + (vertex.pos[1] - cy) * factor.1;
+        for quad in self.quads.iter_mut().skip(start / 4) {
+            quad.scale([center.0 * s, center.1 * s], [factor.0, factor.1]);
         }
     }
 
     pub fn fade_since(&mut self, start: usize, opacity: f32) {
         let opacity = opacity.clamp(0.0, 1.0);
-        for vertex in self.vertices.iter_mut().skip(start) {
-            vertex.color[3] *= opacity;
+        for quad in self.quads.iter_mut().skip(start / 4) {
+            quad.fade(opacity);
         }
     }
 
@@ -462,55 +553,33 @@ impl Ui {
 
     #[allow(clippy::too_many_arguments)]
     fn rounded(&mut self, x: f32, y: f32, w: f32, h: f32, color: Color, radius: f32, stroke: f32) {
-        self.rounded_shape(x, y, w, h, [color; 4], radius, stroke);
+        if w <= 0.0 || h <= 0.0 || color[3] <= 0.0 {
+            return;
+        }
+        let rect = self.pixels(x, y, w, h);
+        let shape = if radius <= 0.0 && stroke <= 0.0 && rect.iter().all(|edge| edge.fract() == 0.0)
+        {
+            self.quad_of(quad::FLAT, rect, color)
+        } else {
+            let edge = (stroke * self.scale, SHAPE_PAD);
+            self.shape(quad::SHAPE, (x, y, w, h), color, radius, edge)
+        };
+        self.quads.push(shape);
     }
 
     pub fn gradient_rect(
         &mut self,
-        (x, y, w, h): (f32, f32, f32, f32),
+        rect: (f32, f32, f32, f32),
         (from, to): (Color, Color),
         radius: f32,
     ) {
-        self.rounded_shape(x, y, w, h, [from, from, to, to], radius, 0.0);
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn rounded_shape(
-        &mut self,
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
-        colors: [Color; 4],
-        radius: f32,
-        stroke: f32,
-    ) {
-        if w <= 0.0 || h <= 0.0 || colors.iter().all(|color| color[3] <= 0.0) {
+        if rect.2 <= 0.0 || rect.3 <= 0.0 || (from[3] <= 0.0 && to[3] <= 0.0) {
             return;
         }
-        let s = self.scale;
-        let (x, y, w, h) = (x * s, y * s, w * s, h * s);
-        let half = [w / 2.0, h / 2.0];
-        let radius = (radius * s).clamp(0.0, half[0].min(half[1]));
-        let pad = 1.0;
-        let corners = [
-            (x - pad, y - pad),
-            (x + w + pad, y - pad),
-            (x + w + pad, y + h + pad),
-            (x - pad, y + h + pad),
-        ];
-        let center = (x + half[0], y + half[1]);
-        for ((px, py), color) in corners.into_iter().zip(colors) {
-            self.vertices.push(UiVertex {
-                pos: [px, py],
-                uv: [0.0, 0.0],
-                color,
-                local: [px - center.0, py - center.1],
-                half,
-                shape: [radius, -stroke * s],
-                clip: self.clip,
-            });
-        }
+        let shape = self
+            .shape(quad::SHAPE, rect, from, radius, (0.0, SHAPE_PAD))
+            .gradient(pack_color(to));
+        self.quads.push(shape);
     }
 
     /// A rounded rectangle whose edge fades out over `feather` past its bounds: a soft shadow or glow.
@@ -528,25 +597,9 @@ impl Ui {
         if w <= 0.0 || h <= 0.0 || color[3] <= 0.0 || !feather.is_finite() || feather < 0.0 {
             return;
         }
-        let s = self.scale;
-        let (x, y, w, h) = (x * s, y * s, w * s, h * s);
-        let half = [w / 2.0, h / 2.0];
-        let radius = (radius * s).clamp(0.0, half[0].min(half[1]));
-        let feather = (feather * s).max(1.0);
-        let center = (x + half[0], y + half[1]);
-        for (lx, ly) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-            let local = [lx * (half[0] + feather), ly * (half[1] + feather)];
-            self.vertices.push(UiVertex {
-                pos: [center.0 + local[0], center.1 + local[1]],
-                // The feather rides in `uv`, which a plain shape does not use.
-                uv: [feather, 0.0],
-                color,
-                local,
-                half,
-                shape: [radius, 8.0],
-                clip: self.clip,
-            });
-        }
+        let feather = (feather * self.scale).max(1.0);
+        let shape = self.shape(quad::SOFT, (x, y, w, h), color, radius, (feather, feather));
+        self.quads.push(shape);
     }
 
     pub fn blur_rect(&mut self, x: f32, y: f32, w: f32, h: f32, tint: Color, radius: f32) {
@@ -554,28 +607,8 @@ impl Ui {
             return;
         }
         self.blurs = true;
-        let s = self.scale;
-        let (x, y, w, h) = (x * s, y * s, w * s, h * s);
-        let half = [w / 2.0, h / 2.0];
-        let radius = (radius * s).clamp(0.0, half[0].min(half[1]));
-        let pad = 1.0;
-        let center = (x + half[0], y + half[1]);
-        for (px, py) in [
-            (x - pad, y - pad),
-            (x + w + pad, y - pad),
-            (x + w + pad, y + h + pad),
-            (x - pad, y + h + pad),
-        ] {
-            self.vertices.push(UiVertex {
-                pos: [px, py],
-                uv: [0.0, 0.0],
-                color: tint,
-                local: [px - center.0, py - center.1],
-                half,
-                shape: [radius, 3.0],
-                clip: self.clip,
-            });
-        }
+        let shape = self.shape(quad::BLUR, (x, y, w, h), tint, radius, (0.0, SHAPE_PAD));
+        self.quads.push(shape);
     }
 
     pub fn image(&mut self, x: f32, y: f32, w: f32, h: f32, aspect: f32, tint: Color) {
@@ -622,27 +655,28 @@ impl Ui {
             along(rv0, rv1, 0.5 - v_half),
             along(rv0, rv1, 0.5 + v_half),
         );
-        let s = self.scale;
-        let (x, y, w, h) = (x * s, y * s, w * s, h * s);
-        let half = [w / 2.0, h / 2.0];
-        let radius = (radius * s).clamp(0.0, half[0].min(half[1]));
-        let center = (x + half[0], y + half[1]);
-        for (px, py, u, v) in [
-            (x, y, u0, v0),
-            (x + w, y, u1, v0),
-            (x + w, y + h, u1, v1),
-            (x, y + h, u0, v1),
-        ] {
-            self.vertices.push(UiVertex {
-                pos: [px, py],
-                uv: [u, v],
-                color: tint,
-                local: [px - center.0, py - center.1],
-                half: [half[0] + 0.5, half[1] + 0.5],
-                shape: [radius, 4.0],
-                clip: self.clip,
-            });
-        }
+        self.picture(quad::THEME, (x, y, w, h), [u0, v0, u1, v1], tint, radius);
+    }
+
+    /// A picture over a rectangle, `part` of its texture as `[u0, v0, u1, v1]`.
+    fn picture(
+        &mut self,
+        kind: u32,
+        (x, y, w, h): (f32, f32, f32, f32),
+        part: [f32; 4],
+        tint: Color,
+        radius: f32,
+    ) {
+        let radius = if radius > 0.0 {
+            self.half_and_radius(w, h, radius).1
+        } else {
+            0.0
+        };
+        let picture = self
+            .quad_of(kind, self.pixels(x, y, w, h), tint)
+            .picture(part)
+            .rounded(radius);
+        self.quads.push(picture);
     }
 
     pub fn sprite(&mut self, x: f32, y: f32, w: f32, h: f32, src: [f32; 4], tint: Color) {
@@ -663,35 +697,8 @@ impl Ui {
         if w <= 0.0 || h <= 0.0 || tint[3] <= 0.0 {
             return;
         }
-        let s = self.scale;
-        let (x, y, w, h) = (x * s, y * s, w * s, h * s);
-        let half = [w / 2.0, h / 2.0];
-        let radius = (radius * s).clamp(0.0, half[0].min(half[1]));
-        let center = (x + half[0], y + half[1]);
-        let gw = GUI_WIDTH as f32;
-        let gh = GUI_HEIGHT as f32;
-        let (u0, v0, u1, v1) = (
-            src[0] / gw,
-            src[1] / gh,
-            (src[0] + src[2]) / gw,
-            (src[1] + src[3]) / gh,
-        );
-        for (px, py, u, v) in [
-            (x, y, u0, v0),
-            (x + w, y, u1, v0),
-            (x + w, y + h, u1, v1),
-            (x, y + h, u0, v1),
-        ] {
-            self.vertices.push(UiVertex {
-                pos: [px, py],
-                uv: [u, v],
-                color: tint,
-                local: [px - center.0, py - center.1],
-                half: if radius > 0.0 { half } else { [0.0, 0.0] },
-                shape: [radius, 2.0],
-                clip: self.clip,
-            });
-        }
+        let part = [src[0], src[1], src[0] + src[2], src[1] + src[3]];
+        self.picture(quad::SPRITE, (x, y, w, h), part, tint, radius);
     }
 
     pub fn glyph_cell(
@@ -705,9 +712,13 @@ impl Ui {
                 let slot = self.cells.len() as u32;
                 if slot >= GLYPH_SLOTS {
                     self.cells_full = true;
+                    self.unfinished = true;
                     return None;
                 }
-                let pixels = pixels()?;
+                let Some(pixels) = pixels() else {
+                    self.unfinished = true;
+                    return None;
+                };
                 self.cells.insert(key, slot);
                 self.cell_uploads.push((slot, Box::new(pixels)));
                 slot
@@ -720,35 +731,28 @@ impl Ui {
         ])
     }
 
+    /// Where icon `slot` lies in the icon texture, moved by `nudge` texels.
+    fn icon_part(slot: u16, nudge: f32) -> [f32; 4] {
+        let slot = u32::from(slot);
+        let (sw, sh) = (ICON_SHEET.0 as f32, ICON_SHEET.1 as f32);
+        let (u0, v0) = (
+            ((slot % ICON_COLS * ICON_CELL) as f32 + nudge) / sw,
+            ((slot / ICON_COLS * ICON_CELL) as f32 + nudge) / sh,
+        );
+        [
+            u0,
+            v0,
+            u0 + ICON_CELL as f32 / sw,
+            v0 + ICON_CELL as f32 / sh,
+        ]
+    }
+
     pub fn icon(&mut self, x: f32, y: f32, w: f32, h: f32, slot: u16, tint: Color) {
         if w <= 0.0 || h <= 0.0 || tint[3] <= 0.0 || slot >= ICON_SLOTS {
             return;
         }
-        let s = self.scale;
-        let (x, y, w, h) = (x * s, y * s, w * s, h * s);
-        let slot = u32::from(slot);
-        let (sw, sh) = (ICON_SHEET.0 as f32, ICON_SHEET.1 as f32);
-        let (u0, v0) = (
-            ((slot % ICON_COLS * ICON_CELL) as f32 + self.icon_nudge) / sw,
-            ((slot / ICON_COLS * ICON_CELL) as f32 + self.icon_nudge) / sh,
-        );
-        let (u1, v1) = (u0 + ICON_CELL as f32 / sw, v0 + ICON_CELL as f32 / sh);
-        for (px, py, u, v) in [
-            (x, y, u0, v0),
-            (x + w, y, u1, v0),
-            (x + w, y + h, u1, v1),
-            (x, y + h, u0, v1),
-        ] {
-            self.vertices.push(UiVertex {
-                pos: [px, py],
-                uv: [u, v],
-                color: tint,
-                local: [0.0, 0.0],
-                half: [0.0, 0.0],
-                shape: [0.0, 5.0],
-                clip: self.clip,
-            });
-        }
+        let part = Self::icon_part(slot, self.icon_nudge);
+        self.picture(quad::ICON, (x, y, w, h), part, tint, 0.0);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -765,83 +769,53 @@ impl Ui {
         if w <= 0.0 || h <= 0.0 || tint[3] <= 0.0 || slot >= ICON_SLOTS {
             return;
         }
-        let s = self.scale;
-        let (x, y, w, h) = (x * s, y * s, w * s, h * s);
-        let half = [w / 2.0, h / 2.0];
-        let radius = (radius * s).clamp(0.0, half[0].min(half[1]));
-        let center = (x + half[0], y + half[1]);
-        let slot = u32::from(slot);
-        let (sw, sh) = (ICON_SHEET.0 as f32, ICON_SHEET.1 as f32);
-        let (u0, v0) = (
-            (slot % ICON_COLS * ICON_CELL) as f32 / sw,
-            (slot / ICON_COLS * ICON_CELL) as f32 / sh,
-        );
-        let (u1, v1) = (u0 + ICON_CELL as f32 / sw, v0 + ICON_CELL as f32 / sh);
-        for (px, py, u, v) in [
-            (x, y, u0, v0),
-            (x + w, y, u1, v0),
-            (x + w, y + h, u1, v1),
-            (x, y + h, u0, v1),
-        ] {
-            self.vertices.push(UiVertex {
-                pos: [px, py],
-                uv: [u, v],
-                color: tint,
-                local: [px - center.0, py - center.1],
-                half: [half[0] + 0.5, half[1] + 0.5],
-                shape: [radius, 5.0],
-                clip: self.clip,
-            });
-        }
+        let part = Self::icon_part(slot, 0.0);
+        self.picture(quad::ICON, (x, y, w, h), part, tint, radius);
     }
 
     pub fn cape_face(&mut self, x: f32, y: f32, w: f32, h: f32, slot: u16, tint: Color) {
         if w <= 0.0 || h <= 0.0 || tint[3] <= 0.0 || u32::from(slot) >= CAPE_SLOTS {
             return;
         }
-        let s = self.scale;
-        let (x, y, w, h) = (x * s, y * s, w * s, h * s);
         let (face_w, face_h) = (CAPE_FACE.0 as f32, CAPE_FACE.1 as f32);
         let sheet_h = face_h * CAPE_SLOTS as f32;
-        let (u0, u1) = (0.5 / face_w, 1.0 - 0.5 / face_w);
         let top = f32::from(slot) * face_h;
-        let (v0, v1) = ((top + 0.5) / sheet_h, (top + face_h - 0.5) / sheet_h);
-        for (px, py, u, v) in [
-            (x, y, u0, v0),
-            (x + w, y, u1, v0),
-            (x + w, y + h, u1, v1),
-            (x, y + h, u0, v1),
-        ] {
-            self.vertices.push(UiVertex {
-                pos: [px, py],
-                uv: [u, v],
-                color: tint,
-                local: [0.0, 0.0],
-                half: [0.0, 0.0],
-                shape: [0.0, 7.0],
-                clip: self.clip,
-            });
+        let part = [
+            0.5 / face_w,
+            (top + 0.5) / sheet_h,
+            1.0 - 0.5 / face_w,
+            (top + face_h - 0.5) / sheet_h,
+        ];
+        self.picture(quad::CAPE, (x, y, w, h), part, tint, 0.0);
+    }
+
+    /// A flat picture seen from any side: `pos` are the corners of a parallelogram and `uv` those of an upright
+    /// rectangle of the GUI sheet in any turn, both starting top left and going clockwise.
+    pub fn quad(&mut self, x: f32, y: f32, pos: &[[f32; 2]; 4], uv: &[[f32; 2]; 4], tint: Color) {
+        if tint[3] > 0.0 {
+            self.free_picture(quad::SPRITE, (x, y), pos, uv, tint);
         }
     }
 
-    pub fn quad(&mut self, x: f32, y: f32, pos: &[[f32; 2]; 4], uv: &[[f32; 2]; 4], tint: Color) {
-        if tint[3] <= 0.0 {
-            return;
-        }
+    fn free_picture(
+        &mut self,
+        kind: u32,
+        (x, y): (f32, f32),
+        pos: &[[f32; 2]; 4],
+        uv: &[[f32; 2]; 4],
+        tint: Color,
+    ) {
         let s = self.scale;
-        let gw = GUI_WIDTH as f32;
-        let gh = GUI_HEIGHT as f32;
-        for (p, t) in pos.iter().zip(uv) {
-            self.vertices.push(UiVertex {
-                pos: [(x + p[0]) * s, (y + p[1]) * s],
-                uv: [t[0] / gw, t[1] / gh],
-                color: tint,
-                local: [0.0, 0.0],
-                half: [0.0, 0.0],
-                shape: [0.0, 2.0],
-                clip: self.clip,
-            });
-        }
+        let corner = |[px, py]: [f32; 2]| [(x + px) * s, (y + py) * s];
+        let ([x0, y0], [x1, y1]) = (corner(pos[0]), corner(pos[1]));
+        // Along the top either the texture's column or its row stays the same.
+        let turned = uv[0][0] == uv[1][0] && uv[0][1] != uv[1][1];
+        let picture = self
+            .quad_of(kind, [x0, y0, x1, y1], tint)
+            .picture([uv[0][0], uv[0][1], uv[2][0], uv[2][1]])
+            .turned(turned)
+            .free(corner(pos[3]));
+        self.quads.push(picture);
     }
 
     /// The 1.8.9 glint over a flat item: it shows where either of `masks` does and follows
@@ -859,86 +833,36 @@ impl Ui {
             return;
         }
         let s = self.scale;
-        let [gw, gh] = [GUI_WIDTH as f32, GUI_HEIGHT as f32];
-        let corner = |[u, v, width, height]: [f32; 4], right: f32, down: f32| {
-            [u + right * width, v + down * height]
-        };
-        for (right, down) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
-            let [first, second] = masks.map(|mask| {
-                let [u, v] = corner(mask, right, down);
-                [u / gw, v / gh]
-            });
-            self.vertices.push(UiVertex {
-                pos: [(x + right * w) * s, (y + down * h) * s],
-                uv: first,
-                color: self.glint_tint,
-                local: corner(place, right, down).map(|c| c / GLINT_TEXELS_PER_TILE),
-                half: second,
-                shape: [0.0, 6.0],
-                clip: self.clip,
-            });
-        }
+        let rect = [x * s, y * s, (x + w) * s, (y + h) * s];
+        let glint = self
+            .quad_of(quad::GLINT, rect, self.glint_tint)
+            .masks(masks, place);
+        self.quads.push(glint);
     }
 
     /// The glint over a 1.21.11 icon-sheet item: the icon's alpha masks it, and the Glint Strength
     /// option scales the glint picture ([`Self::set_item_glint`]). An icon of several layers shows
     /// the glint of each of them on all its pixels (`1.21.11-shots-glint-atlas`, `layers`).
     pub fn glint_icon(&mut self, x: f32, y: f32, w: f32, h: f32, slot: u16) {
-        let (clock, strength) = self.item_glint;
+        let (_, strength) = self.item_glint;
         if w <= 0.0 || h <= 0.0 || slot >= ICON_SLOTS || strength.is_nan() || strength <= 0.0 {
             return;
         }
         let s = self.scale;
-        let key = slot;
-        let slot = u32::from(slot);
-        let (sw, sh) = (ICON_SHEET.0 as f32, ICON_SHEET.1 as f32);
-        let (u0, v0) = (
-            (slot % ICON_COLS * ICON_CELL) as f32 / sw,
-            (slot / ICON_COLS * ICON_CELL) as f32 / sh,
-        );
-        let (u1, v1) = (u0 + ICON_CELL as f32 / sw, v0 + ICON_CELL as f32 / sh);
+        let rect = [x * s, y * s, (x + w) * s, (y + h) * s];
+        let part = Self::icon_part(slot, 0.0);
         let tint = [strength, strength, strength, 1.0];
+        let glint = self.quad_of(quad::ICON_GLINT, rect, tint).picture(part);
         let unknown = [crate::v774::SpritePlace::default()];
-        let known = self
-            .icon_glints
-            .get(&key)
-            .filter(|layers| !layers.is_empty());
-        for place in known.map_or(&unknown[..], Vec::as_slice) {
-            for (px, py, u, v) in [
-                (0.0, 0.0, u0, v0),
-                (1.0, 0.0, u1, v0),
-                (1.0, 1.0, u1, v1),
-                (0.0, 1.0, u0, v1),
-            ] {
-                self.vertices.push(UiVertex {
-                    pos: [(x + px * w) * s, (y + py * h) * s],
-                    uv: [u, v],
-                    color: tint,
-                    local: clock.item_uv(place, [px, py]),
-                    half: [0.0, 0.0],
-                    shape: [0.0, 6.3],
-                    clip: self.clip,
-                });
-            }
+        let known = self.icon_glints.get(&slot);
+        let layers = known.filter(|layers| !layers.is_empty());
+        for place in layers.map_or(&unknown[..], Vec::as_slice) {
+            self.quads.push(glint.under_glint(place));
         }
     }
 
     pub fn glint_quad(&mut self, x: f32, y: f32, pos: &[[f32; 2]; 4], uv: &[[f32; 2]; 4]) {
-        let s = self.scale;
-        let gw = GUI_WIDTH as f32;
-        let gh = GUI_HEIGHT as f32;
-        for (p, t) in pos.iter().zip(uv) {
-            let uv = [t[0] / gw, t[1] / gh];
-            self.vertices.push(UiVertex {
-                pos: [(x + p[0]) * s, (y + p[1]) * s],
-                uv,
-                color: self.glint_tint,
-                local: t.map(|c| c / GLINT_TEXELS_PER_TILE),
-                half: uv,
-                shape: [0.0, 6.0],
-                clip: self.clip,
-            });
-        }
+        self.free_picture(quad::GLINT, (x, y), pos, uv, self.glint_tint);
     }
 
     /// One soft particle (`Particle`) centred on `center`, `size` wide and tall before it turns by `angle`
@@ -957,29 +881,19 @@ impl Ui {
             return;
         }
         let large = usize::from(w.max(h) > PARTICLE_SMALL as f32 * 1.25);
-        let Some([u0, v0, u1, v1]) = self.particle_uv(shape, large) else {
+        let Some(uv) = self.particle_uv(shape, large) else {
             return;
         };
         let (sin, cos) = angle.sin_cos();
         let (cx, cy) = (center.0 * s, center.1 * s);
         let (hw, hh) = (w / 2.0, h / 2.0);
-        for (lx, ly, u, v) in [
-            (-hw, -hh, u0, v0),
-            (hw, -hh, u1, v0),
-            (hw, hh, u1, v1),
-            (-hw, hh, u0, v1),
-        ] {
-            self.vertices.push(UiVertex {
-                pos: [cx + lx * cos - ly * sin, cy + lx * sin + ly * cos],
-                uv: [u, v],
-                color,
-                local: [0.0, 0.0],
-                half: [0.0, 0.0],
-                // Coverage from the glyph atlas, sampled smoothly (x = 1) because the quad turns and scales.
-                shape: [1.0, 1.0],
-                clip: self.clip,
-            });
-        }
+        let corner = |lx: f32, ly: f32| [cx + lx * cos - ly * sin, cy + lx * sin + ly * cos];
+        let ([x0, y0], [x1, y1]) = (corner(-hw, -hh), corner(hw, -hh));
+        let particle = self
+            .quad_of(quad::SMOOTH_TEXT, [x0, y0, x1, y1], color)
+            .picture(uv)
+            .free(corner(-hw, hh));
+        self.quads.push(particle);
     }
 
     fn particle_uv(&mut self, shape: Particle, large: usize) -> Option<[f32; 4]> {
@@ -1023,28 +937,16 @@ impl Ui {
             return false;
         }
         let side = mask_side(wanted);
-        let Some([u0, v0, u1, v1]) = self.mask_uv(png, side) else {
+        let Some(uv) = self.mask_uv(png, side) else {
             return false;
         };
         let side = side as f32;
         let x = (center.0 * s - side / 2.0).round();
         let y = (center.1 * s - side / 2.0).round();
-        for (px, py, u, v) in [
-            (x, y, u0, v0),
-            (x + side, y, u1, v0),
-            (x + side, y + side, u1, v1),
-            (x, y + side, u0, v1),
-        ] {
-            self.vertices.push(UiVertex {
-                pos: [px, py],
-                uv: [u, v],
-                color,
-                local: [0.0, 0.0],
-                half: [0.0, 0.0],
-                shape: [0.0, 1.0],
-                clip: self.clip,
-            });
-        }
+        let icon = self
+            .quad_of(quad::TEXT, [x, y, x + side, y + side], color)
+            .picture(uv);
+        self.quads.push(icon);
         true
     }
 
@@ -1148,6 +1050,7 @@ impl Ui {
         let px = self.pixel_size(size);
         let baseline = self.baseline(y, size);
         let mut pen = (x * self.scale).round();
+        let color = pack_color(color);
         for ch in text.chars() {
             let Some(glyph) = self.glyph(weight, px, ch) else {
                 continue;
@@ -1155,23 +1058,19 @@ impl Ui {
             if glyph.width > 0.0 {
                 let left = pen + glyph.xmin;
                 let top = baseline - glyph.height - glyph.ymin;
-                let [u0, v0, u1, v1] = glyph.uv;
-                for (px, py, u, v) in [
-                    (left + lean, top, u0, v0),
-                    (left + glyph.width + lean, top, u1, v0),
-                    (left + glyph.width, top + glyph.height, u1, v1),
-                    (left, top + glyph.height, u0, v1),
-                ] {
-                    self.vertices.push(UiVertex {
-                        pos: [px, py],
-                        uv: [u, v],
+                let (right, bottom) = (left + glyph.width, top + glyph.height);
+                let quad = if italic {
+                    Quad::new(
+                        quad::TEXT,
+                        [left + lean, top, right + lean, top],
                         color,
-                        local: [0.0, 0.0],
-                        half: [0.0, 0.0],
-                        shape: [0.0, 1.0],
-                        clip: self.clip,
-                    });
-                }
+                        self.cut,
+                    )
+                    .free([left, bottom])
+                } else {
+                    Quad::new(quad::TEXT, [left, top, right, bottom], color, self.cut)
+                };
+                self.quads.push(quad.picture(glyph.uv));
             }
             pen += glyph.advance;
         }
@@ -1182,11 +1081,29 @@ impl Ui {
         (size * self.scale).round().clamp(1.0, MAX_TEXT_PX) as u16
     }
 
+    fn face(&mut self, weight: Weight, px: u16) -> &mut Face {
+        let wanted = |face: &Face| face.weight == weight && face.px == px;
+        let same = self.faces.get(self.face).is_some_and(wanted);
+        if !same {
+            self.face = match self.faces.iter().position(wanted) {
+                Some(face) => face,
+                None => {
+                    self.faces.push(Face {
+                        weight,
+                        px,
+                        glyphs: GlyphTable::new(),
+                    });
+                    self.faces.len() - 1
+                }
+            };
+        }
+        &mut self.faces[self.face]
+    }
+
     fn glyph(&mut self, weight: Weight, px: u16, ch: char) -> Option<Glyph> {
         let ch = if ch.is_control() { ' ' } else { ch };
-        let key = GlyphKey { weight, px, ch };
-        if let Some(glyph) = self.glyphs.get(&key) {
-            return *glyph;
+        if let Some(glyph) = self.face(weight, px).glyphs.get(ch) {
+            return glyph;
         }
         let font = match weight {
             Weight::Regular => &self.regular,
@@ -1195,7 +1112,7 @@ impl Ui {
         };
         if font.lookup_glyph_index(ch) == 0 && ch != ' ' {
             let fallback = self.glyph(weight, px, '?');
-            self.glyphs.insert(key, fallback);
+            self.face(weight, px).glyphs.insert(ch, fallback);
             return fallback;
         }
         let (metrics, bitmap) = font.rasterize(ch, f32::from(px));
@@ -1204,7 +1121,7 @@ impl Ui {
             self.reset_atlas();
             return self.glyph(weight, px, ch);
         }
-        self.glyphs.insert(key, glyph);
+        self.face(weight, px).glyphs.insert(ch, glyph);
         glyph
     }
 
@@ -1240,12 +1157,7 @@ impl Ui {
             return None;
         }
         let (x0, y0) = (self.shelf_x, self.shelf_y);
-        for row in 0..h {
-            let src = (row * w) as usize;
-            let dst = ((y0 + row) * ATLAS_SIZE + x0) as usize;
-            self.atlas[dst..dst + w as usize].copy_from_slice(&bitmap[src..src + w as usize]);
-        }
-        self.mark_dirty(y0, y0 + h);
+        self.uploads.add([x0, y0, w, h], bitmap);
         self.shelf_x += w + GLYPH_PADDING;
         self.shelf_h = self.shelf_h.max(h);
         let size = ATLAS_SIZE as f32;
@@ -1258,29 +1170,18 @@ impl Ui {
     }
 
     fn reset_atlas(&mut self) {
-        self.glyphs.clear();
+        self.faces.clear();
         self.particles = [[None; 2]; PARTICLE_SHAPES];
         self.masks.clear();
         for mc in [&mut self.mc, &mut self.parked_mc].into_iter().flatten() {
             mc.forget_glyphs();
         }
-        self.atlas.fill(0);
+        self.uploads.restart();
+        self.generation = self.generation.wrapping_add(1);
         self.shelf_x = GLYPH_PADDING;
         self.shelf_y = GLYPH_PADDING;
         self.shelf_h = 0;
-        self.vertices
-            .retain(|v| v.shape[1] < 0.5 || v.shape[1] > 1.5);
-        self.mark_dirty(0, ATLAS_SIZE);
-    }
-
-    fn mark_dirty(&mut self, min_y: u32, max_y: u32) {
-        self.dirty = Some(match self.dirty {
-            Some(d) => Dirty {
-                min_y: d.min_y.min(min_y),
-                max_y: d.max_y.max(max_y),
-            },
-            None => Dirty { min_y, max_y },
-        });
+        self.quads.retain(|quad| !quad.is_glyph());
     }
 }
 
@@ -1417,7 +1318,27 @@ impl Default for Ui {
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 struct ScreenUniform {
     size: [f32; 2],
-    pad: [f32; 2],
+    glint_time: f32,
+    pad: f32,
+    item_glint: [f32; 2],
+    pad_too: [f32; 2],
+    item_glint_sides: [[f32; 2]; 2],
+}
+
+impl ScreenUniform {
+    fn new(ui: &Ui) -> Self {
+        let (clock, _) = ui.item_glint;
+        let start = clock.uv([0.0, 0.0]);
+        let side = |[u, v]: [f32; 2]| [u - start[0], v - start[1]];
+        Self {
+            size: [ui.width, ui.height],
+            glint_time: ui.glint_time,
+            pad: 0.0,
+            item_glint: start,
+            pad_too: [0.0; 2],
+            item_glint_sides: [side(clock.uv([1.0, 0.0])), side(clock.uv([0.0, 1.0]))],
+        }
+    }
 }
 
 struct Pipelines {
@@ -1434,22 +1355,22 @@ pub struct UiRenderer {
     screen: wgpu::Buffer,
     atlas: wgpu::Texture,
     atlas_view: wgpu::TextureView,
-    gui: wgpu::Texture,
-    vertices: Option<ArenaSlice>,
-    quad_indices: QuadIndices,
-    gui_view: wgpu::TextureView,
+    gui: [LazyTexture; GUI_SHEETS.len()],
+    /// The buffer with the quads of this frame, and where they start in it.
+    quads: Option<(wgpu::Buffer, u64)>,
+    retained: Retained,
     sampler: wgpu::Sampler,
     linear: wgpu::Sampler,
     backdrop: wgpu::TextureView,
     theme: wgpu::TextureView,
-    icons: wgpu::Texture,
-    icons_view: wgpu::TextureView,
-    capes: wgpu::Texture,
-    capes_view: wgpu::TextureView,
+    icons: LazyTexture,
+    capes: LazyTexture,
+    /// A clear texel, for the textures that hold nothing yet.
+    empty: wgpu::TextureView,
     glint: wgpu::Texture,
     glint_view: wgpu::TextureView,
     repeat: wgpu::Sampler,
-    index_count: u32,
+    quad_count: u32,
     split: u32,
     blur_split: Option<u32>,
     invert: std::ops::Range<u32>,
@@ -1479,6 +1400,10 @@ fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
+/// The bindings of the samplers and textures, in the order [`UiRenderer::make_bind_group`] takes them.
+const SAMPLER_BINDINGS: [u32; 3] = [2, 5, 9];
+const TEXTURE_BINDINGS: [u32; 9] = [1, 3, 4, 6, 7, 8, 10, 11, 12];
+
 impl UiRenderer {
     pub fn new(
         device: &wgpu::Device,
@@ -1502,21 +1427,8 @@ impl UiRenderer {
             view_formats: &[],
         });
         let view = atlas.create_view(&Default::default());
-        let gui = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("ui gui sheets"),
-            size: wgpu::Extent3d {
-                width: GUI_WIDTH,
-                height: GUI_HEIGHT,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let gui_view = gui.create_view(&Default::default());
+        let gui =
+            GUI_SHEETS.map(|(label, rows)| LazyTexture::new(device, label, (GUI_WIDTH, rows)));
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("ui glyphs"),
             mag_filter: wgpu::FilterMode::Nearest,
@@ -1532,47 +1444,14 @@ impl UiRenderer {
             ..Default::default()
         });
         let backdrop = Self::pixel_texture(device, queue, [0, 0, 0, 255]);
-        let theme = Self::pixel_texture(device, queue, [0, 0, 0, 0]);
-        let icons = device.create_texture_with_data(
-            queue,
-            &wgpu::TextureDescriptor {
-                label: Some("ui server icons"),
-                size: wgpu::Extent3d {
-                    width: ICON_SHEET.0,
-                    height: ICON_SHEET.1,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            &vec![0; (ICON_SHEET.0 * ICON_SHEET.1 * 4) as usize],
+        let empty = Self::pixel_texture(device, queue, [0, 0, 0, 0]);
+        let theme = empty.clone();
+        let icons = LazyTexture::new(device, "ui server icons", ICON_SHEET);
+        let capes = LazyTexture::new(
+            device,
+            "ui cape faces",
+            (CAPE_FACE.0, CAPE_FACE.1 * CAPE_SLOTS),
         );
-        let icons_view = icons.create_view(&Default::default());
-        let capes = device.create_texture_with_data(
-            queue,
-            &wgpu::TextureDescriptor {
-                label: Some("ui cape faces"),
-                size: wgpu::Extent3d {
-                    width: CAPE_FACE.0,
-                    height: CAPE_FACE.1 * CAPE_SLOTS,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            &vec![0; (CAPE_FACE.0 * CAPE_FACE.1 * CAPE_SLOTS * 4) as usize],
-        );
-        let capes_view = capes.create_view(&Default::default());
         let glint = device.create_texture_with_data(
             queue,
             &wgpu::TextureDescriptor {
@@ -1649,22 +1528,26 @@ impl UiRenderer {
                     count: None,
                 },
                 texture_entry(10),
+                texture_entry(11),
+                texture_entry(12),
             ],
         });
         let bind_group = Self::make_bind_group(
             device,
             &layout,
             &screen,
-            &view,
-            &sampler,
-            &gui_view,
-            &backdrop,
-            &linear,
-            &theme,
-            &icons_view,
-            &glint_view,
-            &repeat,
-            &capes_view,
+            [&sampler, &linear, &repeat],
+            [
+                &view,
+                &empty,
+                &backdrop,
+                &theme,
+                &empty,
+                &glint_view,
+                &empty,
+                &empty,
+                &empty,
+            ],
         );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("ui"),
@@ -1685,16 +1568,15 @@ impl UiRenderer {
                             entry_point: Some("vs_main"),
                             compilation_options: Default::default(),
                             buffers: &[Some(wgpu::VertexBufferLayout {
-                                array_stride: std::mem::size_of::<UiVertex>() as u64,
-                                step_mode: wgpu::VertexStepMode::Vertex,
-                                attributes: &wgpu::vertex_attr_array![
-                                    0 => Float32x2, 1 => Float32x2, 2 => Float32x4,
-                                    3 => Float32x2, 4 => Float32x2, 5 => Float32x2,
-                                    6 => Float32x4
-                                ],
+                                array_stride: std::mem::size_of::<Quad>() as u64,
+                                step_mode: wgpu::VertexStepMode::Instance,
+                                attributes: &quad::ATTRIBUTES,
                             })],
                         },
-                        primitive: Default::default(),
+                        primitive: wgpu::PrimitiveState {
+                            topology: wgpu::PrimitiveTopology::TriangleStrip,
+                            ..Default::default()
+                        },
                         depth_stencil,
                         multisample: Default::default(),
                         fragment: Some(wgpu::FragmentState {
@@ -1739,8 +1621,6 @@ impl UiRenderer {
                 }
             })
         };
-        let quad_indices =
-            QuadIndices::new(device, "ui quad indices", INITIAL_UI_QUADS, QUAD_WINDING);
         Self {
             pipelines,
             layout,
@@ -1749,21 +1629,19 @@ impl UiRenderer {
             atlas,
             atlas_view: view,
             gui,
-            vertices: None,
-            quad_indices,
-            gui_view,
+            quads: None,
+            retained: Retained::from_env(),
             sampler,
             linear,
             backdrop,
             theme,
             icons,
-            icons_view,
             capes,
-            capes_view,
+            empty,
             glint,
             glint_view,
             repeat,
-            index_count: 0,
+            quad_count: 0,
             split: 0,
             blur_split: None,
             invert: 0..0,
@@ -1794,112 +1672,77 @@ impl UiRenderer {
         {
             return false;
         }
-        let mut destination = self.gui.as_image_copy();
-        destination.origin = wgpu::Origin3d { x, y, z: 0 };
-        queue.write_texture(
-            destination,
-            rgba,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(width * 4),
-                rows_per_image: Some(height),
-            },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-        );
+        for part in &GUI_PARTS {
+            let top = y.max(part.top);
+            let bottom = (y + height).min(part.top + part.rows);
+            if top < bottom {
+                let bytes = (top - y) * width * 4..(bottom - y) * width * 4;
+                self.gui[part.sheet].write(
+                    queue,
+                    [x, top - part.top + part.to, width, bottom - top],
+                    &rgba[bytes.start as usize..bytes.end as usize],
+                );
+            }
+        }
         true
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn make_bind_group(
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
         screen: &wgpu::Buffer,
-        atlas: &wgpu::TextureView,
-        sampler: &wgpu::Sampler,
-        gui: &wgpu::TextureView,
-        backdrop: &wgpu::TextureView,
-        linear: &wgpu::Sampler,
-        theme: &wgpu::TextureView,
-        icons: &wgpu::TextureView,
-        glint: &wgpu::TextureView,
-        repeat: &wgpu::Sampler,
-        capes: &wgpu::TextureView,
+        samplers: [&wgpu::Sampler; SAMPLER_BINDINGS.len()],
+        textures: [&wgpu::TextureView; TEXTURE_BINDINGS.len()],
     ) -> wgpu::BindGroup {
+        let screen = wgpu::BindGroupEntry {
+            binding: 0,
+            resource: slot_binding(
+                screen,
+                Slot::Screen,
+                std::mem::size_of::<ScreenUniform>() as u64,
+            ),
+        };
+        let samplers = SAMPLER_BINDINGS.into_iter().zip(samplers);
+        let samplers = samplers.map(|(binding, sampler)| wgpu::BindGroupEntry {
+            binding,
+            resource: wgpu::BindingResource::Sampler(sampler),
+        });
+        let textures = TEXTURE_BINDINGS.into_iter().zip(textures);
+        let textures = textures.map(|(binding, view)| wgpu::BindGroupEntry {
+            binding,
+            resource: wgpu::BindingResource::TextureView(view),
+        });
+        let entries: Vec<_> = std::iter::once(screen)
+            .chain(samplers)
+            .chain(textures)
+            .collect();
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("ui"),
             layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: slot_binding(
-                        screen,
-                        Slot::Screen,
-                        std::mem::size_of::<ScreenUniform>() as u64,
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(atlas),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(gui),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::TextureView(backdrop),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::Sampler(linear),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: wgpu::BindingResource::TextureView(theme),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: wgpu::BindingResource::TextureView(icons),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 8,
-                    resource: wgpu::BindingResource::TextureView(glint),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 9,
-                    resource: wgpu::BindingResource::Sampler(repeat),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 10,
-                    resource: wgpu::BindingResource::TextureView(capes),
-                },
-            ],
+            entries: &entries,
         })
     }
 
     fn rebuild_bind_group(&mut self, device: &wgpu::Device) {
+        let view = |texture: &LazyTexture| texture.view().unwrap_or_else(|| self.empty.clone());
+        let [gui, cells, large_icons] = self.gui.each_ref().map(view);
+        let (icons, capes) = (view(&self.icons), view(&self.capes));
         self.bind_group = Self::make_bind_group(
             device,
             &self.layout,
             &self.screen,
-            &self.atlas_view,
-            &self.sampler,
-            &self.gui_view,
-            &self.backdrop,
-            &self.linear,
-            &self.theme,
-            &self.icons_view,
-            &self.glint_view,
-            &self.repeat,
-            &self.capes_view,
+            [&self.sampler, &self.linear, &self.repeat],
+            [
+                &self.atlas_view,
+                &gui,
+                &self.backdrop,
+                &self.theme,
+                &icons,
+                &self.glint_view,
+                &capes,
+                &cells,
+                &large_icons,
+            ],
         );
     }
 
@@ -1981,22 +1824,16 @@ impl UiRenderer {
             return false;
         }
         for (top, rows) in GUI_UPLOADS {
-            let mut destination = self.gui.as_image_copy();
-            destination.origin.y = top;
-            queue.write_texture(
-                destination,
-                &rgba[(GUI_WIDTH * top * 4) as usize..(GUI_WIDTH * (top + rows) * 4) as usize],
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(GUI_WIDTH * 4),
-                    rows_per_image: Some(rows),
-                },
-                wgpu::Extent3d {
-                    width: GUI_WIDTH,
-                    height: rows,
-                    depth_or_array_layers: 1,
-                },
-            );
+            let bytes = GUI_WIDTH * top * 4..GUI_WIDTH * (top + rows) * 4;
+            let rgba = &rgba[bytes.start as usize..bytes.end as usize];
+            if let Some(part) = GUI_PARTS
+                .iter()
+                .find(|part| part.top == top && GUI_SHEETS[part.sheet].1 == rows)
+            {
+                self.gui[part.sheet].replace(queue, rgba);
+            } else {
+                self.write_gui_region(queue, [0, top, GUI_WIDTH, rows], rgba);
+            }
         }
         true
     }
@@ -2028,28 +1865,10 @@ impl UiRenderer {
         if u32::from(slot) >= CAPE_SLOTS || rgba.len() != (CAPE_FACE.0 * CAPE_FACE.1 * 4) as usize {
             return false;
         }
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &self.capes,
-                mip_level: 0,
-                origin: wgpu::Origin3d {
-                    x: 0,
-                    y: u32::from(slot) * CAPE_FACE.1,
-                    z: 0,
-                },
-                aspect: wgpu::TextureAspect::All,
-            },
+        self.capes.write(
+            queue,
+            [0, u32::from(slot) * CAPE_FACE.1, CAPE_FACE.0, CAPE_FACE.1],
             rgba,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(CAPE_FACE.0 * 4),
-                rows_per_image: Some(CAPE_FACE.1),
-            },
-            wgpu::Extent3d {
-                width: CAPE_FACE.0,
-                height: CAPE_FACE.1,
-                depth_or_array_layers: 1,
-            },
         );
         true
     }
@@ -2066,30 +1885,38 @@ impl UiRenderer {
             return false;
         }
         let slot = u32::from(slot);
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &self.icons,
-                mip_level: 0,
-                origin: wgpu::Origin3d {
-                    x: slot % ICON_COLS * ICON_CELL,
-                    y: slot / ICON_COLS * ICON_CELL,
-                    z: 0,
-                },
-                aspect: wgpu::TextureAspect::All,
-            },
+        self.icons.write(
+            queue,
+            [
+                slot % ICON_COLS * ICON_CELL,
+                slot / ICON_COLS * ICON_CELL,
+                ICON_CELL,
+                ICON_CELL,
+            ],
             rgba,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(ICON_CELL * 4),
-                rows_per_image: Some(ICON_CELL),
-            },
-            wgpu::Extent3d {
-                width: ICON_CELL,
-                height: ICON_CELL,
-                depth_or_array_layers: 1,
-            },
         );
         true
+    }
+
+    /// Glyph cells take their slots in order, so the new ones of a frame go up in runs along a row.
+    fn send_cells(&self, queue: &GatedQueue, cells: &mut Vec<GlyphCell>) {
+        const CELL: u32 = mako_assets::GLYPH_CELL;
+        const STRIDE: usize = CELL as usize * 4;
+        for run in cells.chunk_by(|(a, _), (b, _)| *b == a + 1 && b % GLYPH_COLUMNS != 0) {
+            let Some((slot, _)) = run.first() else {
+                continue;
+            };
+            let mut rgba = Vec::with_capacity(run.len() * mako_assets::GLYPH_CELL_BYTES);
+            for row in 0..CELL as usize {
+                for (_, pixels) in run {
+                    rgba.extend_from_slice(&pixels[row * STRIDE..(row + 1) * STRIDE]);
+                }
+            }
+            let x = slot % GLYPH_COLUMNS * CELL;
+            let y = mako_assets::GUI_GLYPH_TOP + slot / GLYPH_COLUMNS * CELL;
+            self.write_gui_region(queue, [x, y, run.len() as u32 * CELL, CELL], &rgba);
+        }
+        cells.clear();
     }
 
     pub fn prepare(
@@ -2100,89 +1927,44 @@ impl UiRenderer {
         arena: &mut FrameArena,
         ui: &mut Ui,
     ) {
-        uniforms.set(
-            Slot::Screen,
-            bytemuck::bytes_of(&ScreenUniform {
-                size: [ui.width, ui.height],
-                pad: [ui.glint_time, 0.0],
-            }),
-        );
-        if let Some(dirty) = ui.dirty.take() {
-            let start = (dirty.min_y * ATLAS_SIZE) as usize;
-            let end = (dirty.max_y.min(ATLAS_SIZE) * ATLAS_SIZE) as usize;
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &self.atlas,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d {
-                        x: 0,
-                        y: dirty.min_y,
-                        z: 0,
-                    },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &ui.atlas[start..end],
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(ATLAS_SIZE),
-                    rows_per_image: None,
-                },
-                wgpu::Extent3d {
-                    width: ATLAS_SIZE,
-                    height: dirty.max_y.min(ATLAS_SIZE) - dirty.min_y,
-                    depth_or_array_layers: 1,
-                },
-            );
+        uniforms.set(Slot::Screen, bytemuck::bytes_of(&ScreenUniform::new(ui)));
+        ui.uploads.send(queue, &self.atlas);
+        self.send_cells(queue, &mut ui.cell_uploads);
+        let mut changed = false;
+        for texture in self
+            .gui
+            .iter_mut()
+            .chain([&mut self.icons, &mut self.capes])
+        {
+            changed |= texture.take_changed();
         }
-        for (slot, pixels) in ui.cell_uploads.drain(..) {
-            let cell = mako_assets::GLYPH_CELL;
-            let mut destination = self.gui.as_image_copy();
-            destination.origin = wgpu::Origin3d {
-                x: (slot % GLYPH_COLUMNS) * cell,
-                y: mako_assets::GUI_GLYPH_TOP + (slot / GLYPH_COLUMNS) * cell,
-                z: 0,
-            };
-            queue.write_texture(
-                destination,
-                pixels.as_slice(),
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(cell * 4),
-                    rows_per_image: Some(cell),
-                },
-                wgpu::Extent3d {
-                    width: cell,
-                    height: cell,
-                    depth_or_array_layers: 1,
-                },
-            );
+        if changed {
+            self.rebuild_bind_group(device);
         }
-        self.vertices = None;
-        if !ui.vertices.is_empty() {
-            self.vertices = arena.upload(bytemuck::cast_slice(&ui.vertices));
-            if self.vertices.is_some() {
-                self.quad_indices.ensure(device, ui.quad_count() as u32);
-            }
-        }
-        self.index_count = if self.vertices.is_some() {
-            ui.index_count()
+        self.quads = if ui.quads.is_empty() {
+            None
+        } else if let Some(buffer) = self.retained.buffer_for(device, queue, &ui.quads) {
+            Some((buffer.clone(), 0))
         } else {
-            0
+            arena
+                .upload(bytemuck::cast_slice(&ui.quads))
+                .map(|slice| (slice.buffer().clone(), slice.offset()))
         };
+        self.quad_count = if self.quads.is_some() { ui.drawn() } else { 0 };
         self.split = ui
             .model_split
-            .map_or(self.index_count, |s| s.min(self.index_count));
-        self.blur_split = ui.blur_split.map(|s| s.min(self.index_count));
-        let end = ui.invert.end.min(self.index_count);
+            .map_or(self.quad_count, |s| s.min(self.quad_count));
+        self.blur_split = ui.blur_split.map(|s| s.min(self.quad_count));
+        let end = ui.invert.end.min(self.quad_count);
         self.invert = ui.invert.start.min(end)..end;
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.draw_range(false, pass, 0..self.index_count);
+        self.draw_range(false, pass, 0..self.quad_count);
     }
 
     pub fn draw_in_depth_pass(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.draw_range(true, pass, 0..self.index_count);
+        self.draw_range(true, pass, 0..self.quad_count);
     }
 
     /// Whether the interface has a part that belongs under the background blur.
@@ -2197,7 +1979,7 @@ impl UiRenderer {
 
     /// The part drawn sharp over the blurred scene.
     pub fn draw_over_blur(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.draw_range(false, pass, self.blur_split.unwrap_or(0)..self.index_count);
+        self.draw_range(false, pass, self.blur_split.unwrap_or(0)..self.quad_count);
     }
 
     pub fn draw_before_models(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -2205,7 +1987,7 @@ impl UiRenderer {
     }
 
     pub fn draw_after_models(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.draw_range(false, pass, self.split..self.index_count);
+        self.draw_range(false, pass, self.split..self.quad_count);
     }
 
     pub fn draw_before_models_in_depth_pass(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -2213,7 +1995,7 @@ impl UiRenderer {
     }
 
     pub fn draw_after_models_in_depth_pass(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.draw_range(true, pass, self.split..self.index_count);
+        self.draw_range(true, pass, self.split..self.quad_count);
     }
 
     fn draw_range(
@@ -2222,6 +2004,9 @@ impl UiRenderer {
         pass: &mut wgpu::RenderPass<'_>,
         range: std::ops::Range<u32>,
     ) {
+        let Some((quads, start)) = self.quads.as_ref().filter(|_| !range.is_empty()) else {
+            return;
+        };
         let (normal, invert) = if in_depth_pass {
             (
                 &self.pipelines.normal_in_depth_pass,
@@ -2230,37 +2015,20 @@ impl UiRenderer {
         } else {
             (&self.pipelines.normal, &self.pipelines.invert)
         };
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.set_vertex_buffer(0, quads.slice(*start..));
         let start = self.invert.start.clamp(range.start, range.end);
         let end = self.invert.end.clamp(start, range.end);
-        if start == end {
-            self.draw_indices(normal, pass, range);
-            return;
+        for (pipeline, part) in [
+            (normal, range.start..start),
+            (invert, start..end),
+            (normal, end..range.end),
+        ] {
+            if !part.is_empty() {
+                pass.set_pipeline(pipeline);
+                pass.draw(0..4, part);
+            }
         }
-        self.draw_indices(normal, pass, range.start..start);
-        self.draw_indices(invert, pass, start..end);
-        self.draw_indices(normal, pass, end..range.end);
-    }
-
-    fn draw_indices(
-        &self,
-        pipeline: &wgpu::RenderPipeline,
-        pass: &mut wgpu::RenderPass<'_>,
-        range: std::ops::Range<u32>,
-    ) {
-        if range.is_empty() {
-            return;
-        }
-        pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, &self.bind_group, &[]);
-        let Some(vertices) = &self.vertices else {
-            return;
-        };
-        pass.set_vertex_buffer(0, vertices.slice());
-        pass.set_index_buffer(
-            self.quad_indices.buffer().slice(..),
-            wgpu::IndexFormat::Uint32,
-        );
-        pass.draw_indexed(range, 0, 0..1);
     }
 }
 
@@ -2291,13 +2059,14 @@ mod tests {
                     ui.set_icon_nudge(0.125);
                     let x = 48.0 + 18.0 * f32::from(column);
                     ui.icon(x, 100.0, 16.0, 16.0, column, [1.0; 4]);
-                    let (left, right) = (&ui.vertices[0], &ui.vertices[1]);
+                    let (left, right) = (ui.quads[0].corner(0), ui.quads[0].corner(1));
+                    let [from, to] = [0, 1].map(|corner| ui.quads[0].sample(corner)[0]);
                     let cell = (u32::from(column) % ICON_COLS * ICON_CELL) as f32;
-                    let width = right.pos[0] - left.pos[0];
+                    let width = right[0] - left[0];
                     (0..width as u32)
                         .map(|pixel| {
                             let along = (pixel as f32 + 0.5) / width;
-                            let u = left.uv[0] + along * (right.uv[0] - left.uv[0]);
+                            let u = from + along * (to - from);
                             let at = u * ICON_SHEET.0 as f32 - cell;
                             assert!(
                                 (0.1..=0.9).contains(&at.fract()),
@@ -2371,13 +2140,73 @@ mod tests {
         let mask = [0.0, 0.0, 16.0, 16.0];
         ui.glint_sprite(3.0, 4.0, 16.0, 16.0, [mask; 2], [32.0, 64.0, 16.0, 16.0]);
         assert_eq!(ui.index_count(), 6);
-        assert!(ui.vertices.iter().all(|v| v.shape == [0.0, 6.0]));
-        assert_eq!(ui.vertices[0].local, [0.5, 1.0]);
-        assert_eq!(ui.vertices[2].local, [0.75, 1.25]);
-        assert_eq!(ui.vertices[2].pos, [38.0, 40.0]);
+        let glint = &ui.quads[0];
+        assert_eq!(glint.kind(), quad::GLINT);
+        assert_eq!(glint.extra(), quad::pack_mask([32.0, 64.0, 16.0, 16.0]));
+        let [u, size] = quad::pack_mask(mask);
+        assert_eq!(glint.words(), [u, size, u, size]);
+        assert_eq!(glint.corner(2), [38.0, 40.0]);
         let shader = include_str!("ui.wgsl");
-        assert!(shader.contains("rotate(v.local, -50.0) + vec2<f32>(t / 3.0, 0.0)"));
-        assert!(shader.contains("rotate(v.local, 10.0) + vec2<f32>(-t / 4.873, 0.0)"));
+        assert!(shader.contains("rotate(local, -50.0) + vec2<f32>(t / 3.0, 0.0)"));
+        assert!(shader.contains("rotate(local, 10.0) + vec2<f32>(-t / 4.873, 0.0)"));
+        let tile = crate::entities::GLINT_TEXELS_PER_TILE;
+        assert!(shader.contains(&format!("const GLINT_TEXELS_PER_TILE: f32 = {tile:.1};")));
+    }
+
+    #[test]
+    fn the_parts_of_the_gui_sheet_cover_it_and_the_shader_knows_them() {
+        let mut row = 0;
+        for part in &GUI_PARTS {
+            assert_eq!(part.top, row);
+            assert!(part.to + part.rows <= GUI_SHEETS[part.sheet].1);
+            row += part.rows;
+        }
+        assert_eq!(row, GUI_HEIGHT);
+
+        let shader = include_str!("ui.wgsl");
+        for (name, (_, rows)) in ["GUI_SIZE", "CELLS_SIZE", "LARGE_ICONS_SIZE"]
+            .into_iter()
+            .zip(GUI_SHEETS)
+        {
+            let line = format!("const {name}: vec2<f32> = vec2<f32>({GUI_WIDTH}.0, {rows}.0);");
+            assert!(shader.contains(&line), "{line}");
+        }
+        for (name, top) in [
+            ("CELLS_TOP", mako_assets::GUI_GLYPH_TOP),
+            ("SKULLS_TOP", mako_assets::GUI_SKULL_TOP),
+            ("LARGE_ICONS_TOP", mako_assets::GUI_ICONS_EXTRA_TOP),
+        ] {
+            let line = format!("const {name}: f32 = {top}.0;");
+            assert!(shader.contains(&line), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_turned_picture_keeps_its_corners() {
+        let mut ui = Ui::new();
+        ui.begin(100, 100, 2.0);
+        let pos = [[1.0, 0.0], [5.0, 1.0], [4.0, 5.0], [0.0, 4.0]];
+        let upright = [[16.0, 32.0], [32.0, 32.0], [32.0, 48.0], [16.0, 48.0]];
+        for turn in 0..4 {
+            let mut uv = upright;
+            uv.rotate_left(turn);
+            ui.quad(10.0, 20.0, &pos, &uv, [1.0; 4]);
+            let quad = ui.quads[turn];
+            for corner in 0..4 {
+                let [x, y] = pos[corner];
+                assert_eq!(quad.corner(corner), [(x + 10.0) * 2.0, (y + 20.0) * 2.0]);
+                assert_eq!(quad.sample(corner), uv[corner], "turn {turn}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_shader_validates() {
+        use wgpu::naga::valid::{Capabilities, ValidationFlags, Validator};
+        let module = wgpu::naga::front::wgsl::parse_str(include_str!("ui.wgsl")).unwrap();
+        Validator::new(ValidationFlags::all(), Capabilities::all())
+            .validate(&module)
+            .unwrap();
     }
 
     #[test]
@@ -2385,16 +2214,23 @@ mod tests {
         let mut ui = Ui::new();
         ui.begin(100, 100, 2.0);
         ui.glint_icon(3.0, 4.0, 16.0, 16.0, 5);
-        assert_eq!(ui.vertices.len(), 4);
+        assert_eq!(ui.quads.len(), 1);
         let clock = crate::v774::GlintClock::new(0.0, 0.5);
+        let screen = ScreenUniform::new(&ui);
         let place = crate::v774::SpritePlace::default();
-        assert_eq!(ui.vertices[2].local, clock.item_uv(&place, [1.0, 1.0]));
-        assert_eq!(ui.vertices[2].pos, [38.0, 40.0]);
-        assert!(
-            ui.vertices
-                .iter()
-                .all(|v| v.color == [0.75, 0.75, 0.75, 1.0])
-        );
+        let shown = |glint: &Quad, place: &crate::v774::SpritePlace| {
+            let tiles = glint.glint_tiles([1.0, 1.0]);
+            let [right, down] = screen.item_glint_sides;
+            let end = clock.item_uv(place, [1.0, 1.0]);
+            (0..2).all(|axis| {
+                let at = screen.item_glint[axis] + right[axis] * tiles[0] + down[axis] * tiles[1];
+                (at - end[axis]).abs() < 1e-5
+            })
+        };
+        assert!(shown(&ui.quads[0], &place));
+        assert_eq!(ui.quads[0].corner(2), [38.0, 40.0]);
+        let tint = quad::pack_color([0.75, 0.75, 0.75, 1.0]);
+        assert_eq!(ui.quads[0].color(), quad::unpack_color(tint));
         ui.begin(100, 100, 2.0);
         let second = crate::v774::SpritePlace {
             at: [19.0, 1.0],
@@ -2402,15 +2238,16 @@ mod tests {
         };
         ui.set_icon_glint(5, vec![place, second]);
         ui.glint_icon(3.0, 4.0, 16.0, 16.0, 5);
-        assert_eq!(ui.vertices.len(), 8);
-        assert_eq!(ui.vertices[6].local, clock.item_uv(&second, [1.0, 1.0]));
+        assert_eq!(ui.quads.len(), 2);
+        assert!(shown(&ui.quads[0], &place) && shown(&ui.quads[1], &second));
+        assert!(!shown(&ui.quads[1], &place));
         ui.begin(100, 100, 2.0);
         ui.glint_icon(0.0, 0.0, 16.0, 16.0, u16::MAX);
         ui.set_item_glint(clock, 0.0);
         ui.glint_icon(0.0, 0.0, 16.0, 16.0, 5);
         ui.set_item_glint(clock, f32::NAN);
         ui.glint_icon(0.0, 0.0, 16.0, 16.0, 5);
-        assert!(ui.vertices.is_empty());
+        assert!(ui.quads.is_empty());
     }
 
     #[test]
@@ -2418,11 +2255,12 @@ mod tests {
         let mut ui = Ui::new();
         ui.begin(100, 100, 1.0);
         ui.glint_sprite(0.0, 0.0, 4.0, 4.0, [[0.0; 4]; 2], [0.0; 4]);
-        assert!(ui.vertices.iter().all(|v| v.color == [0.5, 0.25, 0.8, 1.0]));
+        let tint = |color| quad::unpack_color(quad::pack_color(color));
+        assert_eq!(ui.quads[0].color(), tint([0.5, 0.25, 0.8, 1.0]));
         ui.begin(100, 100, 1.0);
         ui.set_glint_tint([0.1, 0.9, 0.3]);
         ui.glint_sprite(0.0, 0.0, 4.0, 4.0, [[0.0; 4]; 2], [0.0; 4]);
-        assert!(ui.vertices.iter().all(|v| v.color == [0.1, 0.9, 0.3, 1.0]));
+        assert_eq!(ui.quads[0].color(), tint([0.1, 0.9, 0.3, 1.0]));
         ui.set_glint_tint([f32::INFINITY, 0.0, 0.0]);
         assert_eq!(ui.glint_tint, [0.5, 0.25, 0.8, 1.0]);
     }
@@ -2435,9 +2273,9 @@ mod tests {
         let mark = ui.vertex_count();
         ui.glint_sprite(0.0, 0.0, 10.0, 10.0, [[0.0; 4]; 2], [0.0; 4]);
         ui.scale_since(mark, (5.0, 5.0), (0.5, 2.0));
-        assert_eq!(ui.vertices[2].pos, [10.0, 10.0]);
-        assert_eq!(ui.vertices[4].pos, [2.5, -5.0]);
-        assert_eq!(ui.vertices[6].pos, [7.5, 15.0]);
+        assert_eq!(ui.quads[0].corner(2), [10.0, 10.0]);
+        assert_eq!(ui.quads[1].corner(0), [2.5, -5.0]);
+        assert_eq!(ui.quads[1].corner(2), [7.5, 15.0]);
     }
 
     #[test]
@@ -2448,12 +2286,9 @@ mod tests {
         let start = ui.vertex_count();
         ui.rect(20.0, 0.0, 10.0, 10.0, [1.0, 1.0, 1.0, 0.8], 0.0);
         ui.fade_since(start, 0.5);
-        assert!(ui.vertices[..start].iter().all(|v| v.color[3] == 0.8));
-        assert!(
-            ui.vertices[start..]
-                .iter()
-                .all(|v| (v.color[3] - 0.4).abs() < 1e-6)
-        );
+        assert_eq!(start, 4);
+        assert!((ui.quads[0].color()[3] - 0.8).abs() < 1e-4);
+        assert!((ui.quads[1].color()[3] - 0.4).abs() < 1e-4);
     }
 
     #[test]
@@ -2465,17 +2300,13 @@ mod tests {
         ui.rect(0.0, 0.0, 10.0, 10.0, rgb(0), 0.0);
         ui.set_clip(None);
         ui.rect(0.0, 0.0, 10.0, 10.0, rgb(0), 0.0);
-        assert!(ui.vertices[..4].iter().all(|v| v.clip == NO_CLIP));
-        assert!(
-            ui.vertices[4..8]
-                .iter()
-                .all(|v| v.clip == [10.0, 20.0, 50.0, 80.0])
-        );
-        assert!(ui.vertices[8..].iter().all(|v| v.clip == NO_CLIP));
+        assert_eq!(ui.quads[0].cut(), None);
+        assert_eq!(ui.quads[1].cut(), Some([10, 20, 50, 80]));
+        assert_eq!(ui.quads[2].cut(), None);
         ui.set_clip(Some((0.0, 0.0, 1.0, 1.0)));
         ui.begin(200, 200, 2.0);
         ui.rect(0.0, 0.0, 10.0, 10.0, rgb(0), 0.0);
-        assert!(ui.vertices.iter().all(|v| v.clip == NO_CLIP));
+        assert_eq!(ui.quads[0].cut(), None);
     }
 
     #[test]
@@ -2506,13 +2337,26 @@ mod tests {
         assert!(ui.text_width("\u{10FFFF}", 14.0, Weight::Regular) > 0.0);
         ui.rect(0.0, 0.0, 0.0, 10.0, rgb(0), 4.0);
         ui.rect(0.0, 0.0, 10.0, 10.0, rgba(0, 0.0), 4.0);
-        assert!(ui.vertices.is_empty());
+        assert!(ui.quads.is_empty());
         ui.rect(0.0, 0.0, 10.0, 10.0, rgb(0), 40.0);
-        assert_eq!(ui.vertices[0].shape[0], 5.0);
+        assert_eq!(ui.quads[0].values(), [5.0, 5.0, 5.0, 0.0]);
         ui.stroke(0.0, 0.0, 10.0, 10.0, rgb(0), 2.0, 0.0);
-        assert_eq!(ui.vertices.len(), 4);
+        assert_eq!(ui.quads.len(), 1);
         ui.stroke(0.0, 0.0, 10.0, 10.0, rgb(0), 2.0, 1.5);
-        assert_eq!(ui.vertices[4].shape, [2.0, -1.5]);
+        assert_eq!(ui.quads[1].values(), [5.0, 5.0, 2.0, 1.5]);
+    }
+
+    #[test]
+    fn square_rectangles_on_the_pixel_grid_need_no_smooth_edge() {
+        let mut ui = Ui::new();
+        ui.begin(100, 100, 2.0);
+        ui.rect(1.0, 2.0, 10.0, 4.5, rgb(0), 0.0);
+        ui.rect(1.25, 2.0, 10.0, 4.5, rgb(0), 0.0);
+        ui.rect(1.0, 2.0, 10.0, 4.5, rgb(0), 1.0);
+        let kinds: Vec<u32> = ui.quads.iter().map(Quad::kind).collect();
+        assert_eq!(kinds, [quad::FLAT, quad::SHAPE, quad::SHAPE]);
+        assert_eq!(ui.quads[0].corner(2), [22.0, 13.0]);
+        assert_eq!(ui.quads[1].corner(0), [1.5, 3.0]);
     }
 
     #[test]
@@ -2570,7 +2414,7 @@ mod tests {
         let turn = std::f32::consts::FRAC_PI_2;
         ui.particle(Particle::Petal, (50.0, 50.0), (10.0, 20.0), turn, [1.0; 4]);
         assert_eq!(ui.quad_count(), 1);
-        let first = ui.vertices[0].pos;
+        let first = ui.quads[0].corner(0);
         assert!((first[0] - 60.0).abs() < 1e-3 && (first[1] - 45.0).abs() < 1e-3);
         let uv = ui.particles[Particle::Petal as usize][0];
         assert!(uv.is_some());

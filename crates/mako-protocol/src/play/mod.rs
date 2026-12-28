@@ -1089,6 +1089,40 @@ mod tests {
     }
 
     #[test]
+    fn borrowed_chunk_packets_match_the_owned_ones() {
+        let mut column = Column::empty();
+        column.sections[2] = Some(Section::empty());
+        let pos = ColumnPos { x: 7, z: -9 };
+        let packet = c::ChunkData::from_column(pos, &column, true, true);
+        let mut bytes = packet.encode().unwrap();
+        assert_eq!(c::ChunkDataView::decode(&bytes).unwrap(), packet.view());
+        bytes.push(0);
+        assert!(matches!(
+            c::ChunkDataView::decode(&bytes),
+            Err(Error::TrailingBytes(1))
+        ));
+        bytes.truncate(bytes.len() - 2);
+        assert!(matches!(
+            c::ChunkDataView::decode(&bytes),
+            Err(Error::UnexpectedEof)
+        ));
+
+        let bulk = c::MapChunkBulk::from_columns(true, &[(pos, column.clone()), (pos, column)]);
+        let bulk = bulk.unwrap();
+        let mut bytes = bulk.encode().unwrap();
+        let view = c::MapChunkBulkView::decode(&bytes).unwrap();
+        assert_eq!(view, bulk.view());
+        assert_eq!(view.columns().unwrap().count(), 2);
+        bytes.pop();
+        let short = c::MapChunkBulkView::decode(&bytes).unwrap();
+        assert!(matches!(
+            short.columns().map(Iterator::count),
+            Err(Error::ChunkDataLength { .. })
+        ));
+        assert!(c::MapChunkBulkView::decode(&packet.encode().unwrap()).is_err());
+    }
+
+    #[test]
     fn entity_packets_round_trip() {
         use mako_world::FixedPos;
         let pos = FixedPos {

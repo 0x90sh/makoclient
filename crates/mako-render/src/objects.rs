@@ -10,7 +10,7 @@ use crate::entities::{
 use crate::mob_model::{cube_box, texture_origin};
 use crate::mob_parts::{ARMOR_STAND, BOAT, MINECART, Part};
 use crate::player_model::{
-    ARMOUR_SLOTS, Joint, PartKind, PlayerPose, display_matrix, hand_matrix, root_matrix,
+    ARMOUR_SLOTS, Joint, PartKind, PlayerPose, display_matrix, hand_from_arm, root_matrix,
 };
 use mako_physics::{copy_offsets, orb_color, stack_copies};
 use mako_world::SkinModel;
@@ -177,6 +177,11 @@ pub fn leash_points(from: Vec3, to: Vec3, segments: usize) -> impl Iterator<Item
         let hang = 1.0 - (2.0 * t - 1.0) * (2.0 * t - 1.0);
         from.lerp(to, t) - Vec3::Y * (hang * sag)
     })
+}
+
+/// The ends of each piece of a leash.
+fn leash_pieces(from: Vec3, to: Vec3, segments: usize) -> impl Iterator<Item = (Vec3, Vec3)> {
+    leash_points(from, to, segments).zip(leash_points(from, to, segments).skip(1))
 }
 
 fn radians(angles: [f32; 3]) -> Vec3 {
@@ -624,8 +629,7 @@ impl EntityMesh {
     }
 
     pub fn leash(&mut self, from: Vec3, to: Vec3, toward: Vec3, lamp: [f32; 3]) {
-        let points: Vec<Vec3> = leash_points(from, to, LEASH_SEGMENTS).collect();
-        for (i, pair) in points.windows(2).enumerate() {
+        for (i, (a, b)) in leash_pieces(from, to, LEASH_SEGMENTS).enumerate() {
             let shade = if i % 2 == 0 { 1.0 } else { 0.7 };
             let color = [
                 0.5 * shade * lamp[0],
@@ -633,14 +637,13 @@ impl EntityMesh {
                 0.3 * shade * lamp[2],
                 1.0,
             ];
-            self.ribbon(pair[0], pair[1], 0.012, toward, color);
+            self.ribbon(a, b, 0.012, toward, color);
         }
     }
 
     pub fn fishing_line(&mut self, from: Vec3, to: Vec3, toward: Vec3) {
-        let points: Vec<Vec3> = leash_points(from, to, LINE_SEGMENTS).collect();
-        for pair in points.windows(2) {
-            self.ribbon(pair[0], pair[1], 0.006, toward, [0.0, 0.0, 0.0, 1.0]);
+        for (a, b) in leash_pieces(from, to, LINE_SEGMENTS) {
+            self.ribbon(a, b, 0.006, toward, [0.0, 0.0, 0.0, 1.0]);
         }
     }
 
@@ -885,6 +888,12 @@ impl EntityMesh {
         crown: Option<&HeadItem<'_>>,
         lamp: [f32; 3],
     ) {
+        // Holograms are rows of bare invisible stands: only their names show.
+        let bare = held.is_none() && crown.is_none() && stand.armour.iter().all(Option::is_none);
+        if bare && !stand.visible {
+            self.set_lamp([1.0; 3]);
+            return;
+        }
         let scale = if stand.small { 0.5 } else { 1.0 };
         let base = root_matrix(stand.position, stand.yaw, false);
         let root = Mat4::from_translation(stand.position)
@@ -926,15 +935,10 @@ impl EntityMesh {
             joint.angles = angles[order[slot]];
         }
         self.set_lamp(lamp);
-        self.armour_set(
-            &stand.armour,
-            |part| skeleton.joint(part).matrix(),
-            root,
-            Mat3::IDENTITY,
-            extra[1],
-        );
+        let parts = skeleton.matrices(root);
+        self.armour_set(&stand.armour, &parts, Mat3::IDENTITY, extra[1]);
         if let Some(held) = held {
-            let hand = hand_matrix(root, &skeleton);
+            let hand = hand_from_arm(parts[PartKind::RightArm as usize]);
             self.held_item(
                 hand * display_matrix(&held.model.third_person),
                 held,
@@ -943,7 +947,7 @@ impl EntityMesh {
             );
         }
         if let Some(crown) = crown {
-            let head = root * skeleton.joint(PartKind::Head).matrix();
+            let head = parts[PartKind::Head as usize];
             self.held_item(
                 head * head_item_matrix(crown),
                 &crown.held,

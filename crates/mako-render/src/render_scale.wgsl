@@ -14,5 +14,5 @@ fn fullscreen(@builtin(vertex_index) index: u32) -> VertexOutput {
 
 @fragment
 fn upscale(input: VertexOutput) -> @location(0) vec4<f32> {
-    return vec4<f32>(textureSample(scene, linear_sampler, input.uv).rgb, 1.0);
+    return vec4<f32>(textureSampleLevel(scene, linear_sampler, input.uv, 0.0).rgb, 1.0);
 }

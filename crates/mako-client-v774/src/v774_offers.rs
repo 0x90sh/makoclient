@@ -180,7 +180,7 @@ pub fn block_properties(blocks: &BlockRegistry) -> HashMap<String, Properties> {
             continue;
         }
         let known = out.entry(name.to_string()).or_default();
-        for (key, value) in &info.properties {
+        for (key, value) in info.properties.iter() {
             let at = known.iter().position(|(name, _)| **name == **key);
             let at = at.unwrap_or_else(|| {
                 known.push((key.to_string(), Vec::new()));

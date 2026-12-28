@@ -1,7 +1,7 @@
-use std::io::{self, Read, Write};
+use std::io::{self, BufReader, Read, Write};
 
 use aes::Aes128;
-use aes::cipher::KeyIvInit;
+use aes::cipher::{BlockCipherEncrypt, KeyIvInit};
 use rsa::pkcs8::DecodePublicKey;
 use sha1::{Digest, Sha1};
 
@@ -9,8 +9,10 @@ use crate::error::{Error, Result};
 
 pub const SECRET_LEN: usize = 16;
 
+const DECRYPT_BATCH: usize = 120;
+const DECRYPT_LANES: usize = 8;
+
 type Encryptor = cfb8::Encryptor<Aes128>;
-type Decryptor = cfb8::Decryptor<Aes128>;
 
 pub fn shared_secret() -> Result<[u8; SECRET_LEN]> {
     let mut secret = [0; SECRET_LEN];
@@ -57,6 +59,44 @@ pub fn encrypt_for_server(public_key: &[u8], data: &[u8]) -> Result<Vec<u8>> {
     key.pkcs1v15_encrypt(data).map_err(|_| Error::Encryption)
 }
 
+/// AES-128 in CFB8 mode, decrypting many bytes at once. Every byte needs its own AES block, but
+/// the block only depends on the 16 encrypted bytes before it, which are all known up front, so
+/// the blocks go through the cipher in batches instead of one after the other.
+pub(crate) struct Decryptor {
+    cipher: Aes128,
+    iv: [u8; SECRET_LEN],
+    blocks: [aes::Block; DECRYPT_BATCH],
+}
+
+impl Decryptor {
+    pub(crate) fn new(secret: &[u8; SECRET_LEN]) -> Self {
+        Self {
+            cipher: <Aes128 as aes::cipher::KeyInit>::new(secret.into()),
+            iv: *secret,
+            blocks: [aes::Block::default(); DECRYPT_BATCH],
+        }
+    }
+
+    pub(crate) fn decrypt(&mut self, data: &mut [u8]) {
+        let mut encrypted = [0u8; SECRET_LEN + DECRYPT_BATCH];
+        for chunk in data.chunks_mut(DECRYPT_BATCH) {
+            let len = chunk.len();
+            encrypted[..SECRET_LEN].copy_from_slice(&self.iv);
+            encrypted[SECRET_LEN..SECRET_LEN + len].copy_from_slice(chunk);
+            let before = encrypted[..SECRET_LEN + len - 1].windows(SECRET_LEN);
+            for (block, before) in self.blocks.iter_mut().zip(before) {
+                block.copy_from_slice(before);
+            }
+            let used = len.next_multiple_of(DECRYPT_LANES);
+            self.cipher.encrypt_blocks(&mut self.blocks[..used]);
+            for (byte, block) in chunk.iter_mut().zip(&self.blocks) {
+                *byte ^= block[0];
+            }
+            self.iv.copy_from_slice(&encrypted[len..len + SECRET_LEN]);
+        }
+    }
+}
+
 pub struct CipherReader<R> {
     inner: R,
     cipher: Option<Decryptor>,
@@ -71,11 +111,24 @@ impl<R> CipherReader<R> {
     }
 
     pub fn enable(&mut self, secret: &[u8; SECRET_LEN]) {
-        self.cipher = Some(Decryptor::new(secret.into(), secret.into()));
+        self.cipher = Some(Decryptor::new(secret));
     }
 
     pub fn is_encrypted(&self) -> bool {
         self.cipher.is_some()
+    }
+}
+
+impl<R> CipherReader<BufReader<R>> {
+    /// Splits into the stream, the bytes that were read from it but not handed out yet (already
+    /// decrypted) and the cipher for the bytes that follow.
+    pub(crate) fn into_parts(self) -> (R, Vec<u8>, Option<Decryptor>) {
+        let mut cipher = self.cipher;
+        let mut pending = self.inner.buffer().to_vec();
+        if let Some(cipher) = &mut cipher {
+            cipher.decrypt(&mut pending);
+        }
+        (self.inner.into_inner(), pending, cipher)
     }
 }
 
@@ -204,6 +257,45 @@ mod tests {
             rest.push(byte[0]);
         }
         assert_eq!(rest, b"hello world");
+    }
+
+    #[test]
+    fn batched_decryption_matches_the_reference_cipher_for_any_split() {
+        let secret = [0x5au8; SECRET_LEN];
+        let plain: Vec<u8> = (0..1000u32).map(|i| (i * 37 % 251) as u8).collect();
+        let mut wire = plain.clone();
+        Encryptor::new(&secret.into(), &secret.into()).encrypt(&mut wire);
+        let mut reference = wire.clone();
+        cfb8::Decryptor::<Aes128>::new(&secret.into(), &secret.into()).decrypt(&mut reference);
+        assert_eq!(reference, plain);
+
+        for step in [1, 7, 8, 15, 16, 17, 119, 120, 121, 500, 1000] {
+            let mut data = wire.clone();
+            let mut decryptor = Decryptor::new(&secret);
+            for part in data.chunks_mut(step) {
+                decryptor.decrypt(part);
+            }
+            assert_eq!(data, plain, "split into {step} byte parts");
+        }
+        Decryptor::new(&secret).decrypt(&mut []);
+    }
+
+    #[test]
+    fn a_split_reader_hands_over_buffered_bytes_and_the_cipher_state() {
+        let secret = [9u8; SECRET_LEN];
+        let mut wire = b"first second third".to_vec();
+        Encryptor::new(&secret.into(), &secret.into()).encrypt(&mut wire);
+        let mut reader = CipherReader::new(BufReader::with_capacity(13, &wire[..]));
+        reader.enable(&secret);
+        let mut first = [0u8; 6];
+        reader.read_exact(&mut first).unwrap();
+        assert_eq!(&first, b"first ");
+        let (mut rest, pending, cipher) = reader.into_parts();
+        assert_eq!(pending, b"second ");
+        let mut third = Vec::new();
+        rest.read_to_end(&mut third).unwrap();
+        cipher.unwrap().decrypt(&mut third);
+        assert_eq!(third, b"third");
     }
 
     #[test]
