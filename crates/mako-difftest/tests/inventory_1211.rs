@@ -279,6 +279,8 @@ struct Replay<'a> {
     answers: Vec<Sent>,
     /// The slot under the mouse, for the scenes that move it and press the buttons alone.
     under_mouse: Option<i16>,
+    /// The own inventory opens in this tick.
+    opening: bool,
 }
 
 impl<'a> Replay<'a> {
@@ -300,6 +302,7 @@ impl<'a> Replay<'a> {
             language: HashMap::from([("item.minecraft.iron_sword".into(), "Iron Sword".into())]),
             answers: Vec::new(),
             under_mouse: None,
+            opening: false,
         }
     }
 
@@ -409,6 +412,12 @@ impl<'a> Replay<'a> {
 
     /// The slot at a place in the own inventory or in a chest of three rows.
     fn slot_at(&self, ui: &Value) -> Result<Option<i16>> {
+        // The recorder moved the mouse here before the screen it just opened had its place: every
+        // click after such a move names this slot, not the one at `x` and `y`.
+        const BEFORE_LAYOUT: i16 = 13;
+        if self.opening {
+            return Ok(Some(BEFORE_LAYOUT));
+        }
         const SIZE: (f32, f32) = (427.0, 240.0);
         let (x, y) = (ui["x"].as_f64().ok_or("x")?, ui["y"].as_f64().ok_or("y")?);
         if self.inventory.open_container.is_none() {
@@ -777,7 +786,9 @@ fn replay(
             }
         }
         let mut ours = std::mem::take(&mut replay.answers);
-        for event in events.iter().filter(|e| e["tick"].as_i64() == Some(number)) {
+        let now = || events.iter().filter(|e| e["tick"].as_i64() == Some(number));
+        replay.opening = now().any(|e| e["ui"]["open"].is_string());
+        for event in now() {
             let levels = event["command"].as_str().and_then(levels_set);
             if let (Some(levels), false) = (levels, levels_recorded) {
                 replay.inventory.xp_level = levels;
