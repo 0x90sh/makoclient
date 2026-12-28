@@ -1,0 +1,318 @@
+{
+ "name": "il_side",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 8.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -6
+   ],
+   "to": [
+    24,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:vindicator -8.0 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Tags:[\"m\",\"k0\"],equipment:{mainhand:{id:\"minecraft:iron_axe\",count:1}}}",
+    "summon minecraft:vindicator -4.8 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Tags:[\"m\",\"k1\"]}",
+    "summon minecraft:pillager -1.5999999999999996 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Tags:[\"m\",\"k2\"],equipment:{mainhand:{id:\"minecraft:crossbow\",count:1}}}",
+    "summon minecraft:pillager 1.6000000000000014 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Tags:[\"m\",\"k3\"],equipment:{mainhand:{id:\"minecraft:iron_axe\",count:1}}}",
+    "summon minecraft:evoker 4.800000000000001 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Tags:[\"m\",\"k4\"]}",
+    "summon minecraft:illusioner 8.0 4 9 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Tags:[\"m\",\"k5\"],equipment:{mainhand:{id:\"minecraft:bow\",count:1}}}"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "execute as @e[tag=m] at @s run rotate @s ~ 20"
+   ]
+  },
+  {
+   "tick": 26,
+   "commands": [
+    "execute as @e[tag=m] at @s run rotate @s ~ 0"
+   ]
+  },
+  {
+   "tick": 40,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 15,
+     "value": "5"
+    },
+    {
+     "tag": "k1",
+     "index": 15,
+     "value": "5"
+    },
+    {
+     "tag": "k2",
+     "index": 15,
+     "value": "5"
+    },
+    {
+     "tag": "k3",
+     "index": 15,
+     "value": "5"
+    },
+    {
+     "tag": "k4",
+     "index": 15,
+     "value": "5"
+    },
+    {
+     "tag": "k5",
+     "index": 15,
+     "value": "5"
+    }
+   ]
+  },
+  {
+   "tick": 60,
+   "server_swing": {
+    "tag": "m",
+    "hand": "main"
+   }
+  },
+  {
+   "tick": 90,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 15,
+     "value": "1"
+    },
+    {
+     "tag": "k1",
+     "index": 15,
+     "value": "1"
+    },
+    {
+     "tag": "k2",
+     "index": 15,
+     "value": "1"
+    },
+    {
+     "tag": "k3",
+     "index": 15,
+     "value": "1"
+    },
+    {
+     "tag": "k4",
+     "index": 15,
+     "value": "1"
+    },
+    {
+     "tag": "k5",
+     "index": 15,
+     "value": "1"
+    }
+   ]
+  },
+  {
+   "tick": 100,
+   "entity_data": [
+    {
+     "tag": "k4",
+     "index": 17,
+     "value": "1"
+    },
+    {
+     "tag": "k5",
+     "index": 17,
+     "value": "1"
+    }
+   ]
+  },
+  {
+   "tick": 120,
+   "entity_data": [
+    {
+     "tag": "k4",
+     "index": 17,
+     "value": "2"
+    },
+    {
+     "tag": "k5",
+     "index": 17,
+     "value": "2"
+    }
+   ]
+  },
+  {
+   "tick": 140,
+   "entity_data": [
+    {
+     "tag": "k4",
+     "index": 17,
+     "value": "3"
+    },
+    {
+     "tag": "k5",
+     "index": 17,
+     "value": "3"
+    }
+   ]
+  },
+  {
+   "tick": 160,
+   "entity_data": [
+    {
+     "tag": "k4",
+     "index": 17,
+     "value": "4"
+    },
+    {
+     "tag": "k5",
+     "index": 17,
+     "value": "4"
+    }
+   ]
+  },
+  {
+   "tick": 180,
+   "entity_data": [
+    {
+     "tag": "k4",
+     "index": 17,
+     "value": "5"
+    },
+    {
+     "tag": "k5",
+     "index": 17,
+     "value": "5"
+    }
+   ]
+  },
+  {
+   "tick": 200,
+   "entity_data": [
+    {
+     "tag": "k4",
+     "index": 17,
+     "value": "0"
+    },
+    {
+     "tag": "k5",
+     "index": 17,
+     "value": "0"
+    },
+    {
+     "tag": "k2",
+     "index": 17,
+     "value": "true"
+    }
+   ]
+  },
+  {
+   "tick": 230,
+   "entity_data": [
+    {
+     "tag": "k2",
+     "index": 17,
+     "value": "false"
+    }
+   ]
+  },
+  {
+   "tick": 240,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 16,
+     "value": "true"
+    },
+    {
+     "tag": "k1",
+     "index": 16,
+     "value": "true"
+    },
+    {
+     "tag": "k2",
+     "index": 16,
+     "value": "true"
+    },
+    {
+     "tag": "k3",
+     "index": 16,
+     "value": "true"
+    },
+    {
+     "tag": "k4",
+     "index": 16,
+     "value": "true"
+    },
+    {
+     "tag": "k5",
+     "index": 16,
+     "value": "true"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 18,
+   "keys": "",
+   "screenshot": "rest"
+  },
+  {
+   "ticks": 37,
+   "keys": "",
+   "screenshot": "angry"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "screenshot": "blow"
+  },
+  {
+   "ticks": 47,
+   "keys": "",
+   "screenshot": "spell"
+  },
+  {
+   "ticks": 105,
+   "keys": "",
+   "screenshot": "charge"
+  },
+  {
+   "ticks": 45,
+   "keys": "",
+   "screenshot": "cheer"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}
