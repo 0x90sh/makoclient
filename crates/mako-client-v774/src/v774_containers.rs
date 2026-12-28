@@ -24,7 +24,7 @@ use mako_protocol::v774::slot::{DataComponent, HolderSet, Slot};
 use mako_render::{BookAnim, Renderer, ScreenBookFace, Ui, Weight, gui_book_faces, rgb, rgba};
 use mako_world_v774::inventory::stack_limit;
 use mako_world_v774::lectern_ui;
-use mako_world_v774::menu_click::{Layout, MODE_CLONE, MODE_THROW, MenuCopy};
+use mako_world_v774::menu_click::{Layout, MODE_CLONE, MODE_SWAP, MODE_THROW, MenuCopy};
 use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, NO_SLOT, build_click, hashed_slot};
 use mako_world_v774::menu_results::{AnvilName, Rules, banner_layers};
 use mako_world_v774::merchant_ui::{BUTTON_HEIGHT, BUTTON_Y, TradeList, VISIBLE};
@@ -1290,6 +1290,8 @@ pub struct ContainerScreen {
     default_name: String,
     /// The extra mouse button that went down with a stack on the cursor.
     extra_held: Option<i8>,
+    /// A slot of the crafter that the last click turned off or on.
+    toggled: Option<ContainerSlotStateChanged>,
     name_focused: bool,
     anvil_input: Option<Slot>,
     anvil_cost: NumberText,
@@ -1432,6 +1434,7 @@ impl ContainerScreen {
             name: Field::new(MAX_NAME_CHARS),
             default_name: String::new(),
             extra_held: None,
+            toggled: None,
             name_focused: false,
             anvil_input: None,
             anvil_cost: NumberText::default(),
@@ -1481,6 +1484,9 @@ impl ContainerScreen {
         ops: Vec<ClickOp>,
     ) -> Vec<ContainerClick> {
         let layout = Layout::of(inventory);
+        for op in &ops {
+            self.toggle_slot(inventory, op);
+        }
         let lookups = &self.lookups;
         let curse = lookups.id("minecraft:enchantment", "minecraft:binding_curse");
         inventory.binding_curse = curse.and_then(|id| i32::try_from(id).ok());
@@ -2887,36 +2893,56 @@ impl ContainerScreen {
             None if outside => OUTSIDE,
             None => return out,
         };
-        out.extend(self.toggle_slot(inventory, slot));
-        out.extend(
-            self.menu_press(inventory, items, slot, button, shift)
-                .into_iter()
-                .map(ContainerPacket::Click),
-        );
+        let clicks = self.menu_press(inventory, items, slot, button, shift);
+        out.extend(self.take_toggled());
+        out.extend(clicks.into_iter().map(ContainerPacket::Click));
         out
     }
 
-    /// A press on an empty slot of the crafter's grid turns it off or on. The click itself follows.
-    pub fn toggle_slot(
-        &self,
-        inventory: &mut InventoryState,
-        slot: i16,
-    ) -> Option<ContainerPacket> {
-        let (container_id, _) = self.open.filter(|&(_, kind)| kind == MenuKind::Crafter)?;
-        if !(0..9).contains(&slot) || !inventory.menu_slot(slot as usize)?.is_empty() {
-            return None;
+    /// The packet for a slot of the crafter that a click turned off or on. It goes out before the
+    /// click.
+    pub fn take_toggled(&mut self) -> Option<ContainerPacket> {
+        self.toggled.take().map(ContainerPacket::SlotState)
+    }
+
+    /// Turns a slot of the crafter's grid off or on, as `op` does before it is played out
+    /// (`1.21.11-menu-results`, `k3_crafter_slots`): a plain click on an empty slot does both, and a
+    /// stack that comes into a slot by a click or a key turns it on.
+    pub fn toggle_slot(&mut self, inventory: &mut InventoryState, op: &ClickOp) {
+        let Some((container_id, _)) = self.open.filter(|&(_, kind)| kind == MenuKind::Crafter)
+        else {
+            return;
+        };
+        if !(0..9).contains(&op.slot)
+            || inventory
+                .menu_slot(op.slot as usize)
+                .is_none_or(|slot| !slot.is_empty())
+        {
+            return;
         }
-        let disabled = Self::property(inventory, slot) == 1;
-        if !disabled && !inventory.cursor.is_empty() {
-            return None;
-        }
-        let open = inventory.open_container.as_mut()?;
-        open.properties.insert(slot, i16::from(!disabled));
-        Some(ContainerPacket::SlotState(ContainerSlotStateChanged {
-            slot_id: i32::from(slot),
+        let disabled = Self::property(inventory, op.slot) == 1;
+        let toggles = match op.mode {
+            MODE_PICKUP => disabled || inventory.cursor.is_empty(),
+            MODE_SWAP => {
+                let from = match usize::try_from(op.button) {
+                    _ if op.button == OFFHAND_BUTTON => 45,
+                    Ok(column) => 36 + column,
+                    Err(_) => return,
+                };
+                let stack = inventory.player_slots.get(from);
+                disabled && stack.is_some_and(|stack| !stack.is_empty())
+            }
+            _ => false,
+        };
+        let Some(open) = inventory.open_container.as_mut().filter(|_| toggles) else {
+            return;
+        };
+        open.properties.insert(op.slot, i16::from(!disabled));
+        self.toggled = Some(ContainerSlotStateChanged {
+            slot_id: i32::from(op.slot),
             container_id,
             state: disabled,
-        }))
+        });
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -3116,9 +3142,10 @@ impl ContainerScreen {
     ) -> Vec<ContainerPacket> {
         self.scrolling = false;
         let slot = self.pointer_slot();
-        self.menu_release(inventory, items, slot, button, shift)
+        let clicks = self.menu_release(inventory, items, slot, button, shift);
+        self.take_toggled()
             .into_iter()
-            .map(ContainerPacket::Click)
+            .chain(clicks.into_iter().map(ContainerPacket::Click))
             .collect()
     }
 
@@ -3192,8 +3219,10 @@ impl ContainerScreen {
             return Some(vec![self.rename()]);
         }
         let slot = self.hovered()?;
-        self.menu_key(inventory, items, slot, input, 0, mods.ctrl, creative)
-            .map(|click| vec![ContainerPacket::Click(click)])
+        let click = self.menu_key(inventory, items, slot, input, 0, mods.ctrl, creative)?;
+        let mut out = Vec::from_iter(self.take_toggled());
+        out.push(ContainerPacket::Click(click));
+        Some(out)
     }
 }
 
@@ -4188,27 +4217,23 @@ mod tests {
     fn crafter_slots_toggle_when_empty() {
         let (mut screen, mut inventory) = opened(7);
         let point = point_of(MenuKind::Crafter, 4);
-        let packets = press(&mut screen, &mut inventory, point, 0, false);
-        assert_eq!(
-            packets,
-            vec![ContainerPacket::SlotState(ContainerSlotStateChanged {
-                slot_id: 4,
-                container_id: 3,
-                state: false,
-            })]
-        );
+        let toggled = |packets: &[ContainerPacket], on: bool| {
+            let [
+                ContainerPacket::SlotState(state),
+                ContainerPacket::Click(click),
+            ] = packets
+            else {
+                panic!("{packets:?}")
+            };
+            assert_eq!((state.slot_id, state.container_id, state.state), (4, 3, on));
+            assert_eq!(click.slot, 4);
+        };
+        toggled(&press(&mut screen, &mut inventory, point, 0, false), false);
         assert_eq!(ContainerScreen::property(&inventory, 4), 1);
-        inventory.cursor = stack(2, 1);
-        let packets = press(&mut screen, &mut inventory, point, 0, false);
-        assert_eq!(
-            packets,
-            vec![ContainerPacket::SlotState(ContainerSlotStateChanged {
-                slot_id: 4,
-                container_id: 3,
-                state: true,
-            })]
-        );
-        let packets = press(&mut screen, &mut inventory, point, 0, false);
+        let packets = press(&mut screen, &mut inventory, point, 0, true);
+        assert!(matches!(&packets[..], [ContainerPacket::Click(_)]));
+        toggled(&press(&mut screen, &mut inventory, point, 1, false), true);
+        let packets = press(&mut screen, &mut inventory, point, 0, true);
         assert!(matches!(&packets[..], [ContainerPacket::Click(_)]));
     }
 

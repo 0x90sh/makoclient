@@ -410,15 +410,9 @@ impl<'a> Replay<'a> {
         let mut ops: Vec<ClickOp> = Vec::new();
         let shift = ui["shift"].as_bool().unwrap_or(false);
         let button = i8::try_from(ui["button"].as_i64().unwrap_or(0))?;
-        let mut toggled = Vec::new();
         match ui["mouse"].as_str() {
             Some("press") => {
                 let slot = Self::slot_id(ui["slot"].as_i64())?;
-                if button == 0
-                    && let Some(packet) = self.screen.toggle_slot(&mut self.inventory, slot)
-                {
-                    toggled.push(sent(packet));
-                }
                 ops = self.pointer.press(
                     &self.inventory,
                     layout,
@@ -462,8 +456,10 @@ impl<'a> Replay<'a> {
             };
             ops.extend(op);
         }
-        let mut sent = toggled;
+        let mut out = Vec::new();
         for op in ops {
+            self.screen.toggle_slot(&mut self.inventory, &op);
+            out.extend(self.screen.take_toggled().map(sent));
             let click = build_click(
                 &mut self.inventory,
                 self.items,
@@ -471,14 +467,14 @@ impl<'a> Replay<'a> {
                 Some(layout),
                 &op,
             );
-            sent.push(Sent::Click(click));
-            sent.extend(self.sync());
+            out.push(Sent::Click(click));
+            out.extend(self.sync());
         }
         if ui["close"].as_str() == Some(KEY_ESCAPE_CLOSE) {
-            sent.push(Sent::Close(self.container_id()));
+            out.push(Sent::Close(self.container_id()));
             self.pointer.reset();
         }
-        Ok(sent)
+        Ok(out)
     }
 
     /// A press at a point of the window, for its buttons.

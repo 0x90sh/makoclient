@@ -3416,6 +3416,8 @@ impl Game {
             )
         };
         if let Some(packet) = click {
+            let toggled = Vec::from_iter(self.containers.take_toggled());
+            self.container_packets(toggled);
             self.send_click(&packet);
             self.container_changed();
         }
