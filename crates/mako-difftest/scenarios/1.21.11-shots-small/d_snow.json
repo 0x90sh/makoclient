@@ -1,0 +1,437 @@
+{
+ "name": "d_snow",
+ "loose": true,
+ "shot_after_frame": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "gamemode creative @p",
+  "kill @e[type=!minecraft:player]",
+  "fill -14 2 -12 14 14 30 minecraft:air",
+  "fill -14 2 31 14 8 62 minecraft:air",
+  "gamerule random_tick_speed 0"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 9,
+  "z": -5.5,
+  "yaw": 0,
+  "pitch": 40
+ },
+ "blocks": [
+  {
+   "from": [
+    -7,
+    3,
+    -7
+   ],
+   "to": [
+    7,
+    3,
+    7
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    -2
+   ],
+   "to": [
+    2,
+    7,
+    2
+   ],
+   "state": "minecraft:powder_snow"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -2
+   ],
+   "to": [
+    -3,
+    5,
+    -2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    -1
+   ],
+   "to": [
+    -3,
+    5,
+    -1
+   ],
+   "state": "minecraft:oak_leaves[persistent=true]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    0
+   ],
+   "to": [
+    -3,
+    5,
+    0
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    1
+   ],
+   "to": [
+    -3,
+    5,
+    1
+   ],
+   "state": "minecraft:smooth_stone_slab[type=bottom]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    2
+   ],
+   "to": [
+    -3,
+    5,
+    2
+   ],
+   "state": "minecraft:oak_stairs"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    3
+   ],
+   "to": [
+    -2,
+    5,
+    3
+   ],
+   "state": "minecraft:ice"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    3
+   ],
+   "to": [
+    -1,
+    5,
+    3
+   ],
+   "state": "minecraft:chest"
+  },
+  {
+   "from": [
+    0,
+    4,
+    3
+   ],
+   "to": [
+    0,
+    5,
+    3
+   ],
+   "state": "minecraft:oak_planks"
+  },
+  {
+   "from": [
+    1,
+    4,
+    3
+   ],
+   "to": [
+    1,
+    5,
+    3
+   ],
+   "state": "minecraft:lime_stained_glass"
+  },
+  {
+   "from": [
+    2,
+    4,
+    3
+   ],
+   "to": [
+    2,
+    5,
+    3
+   ],
+   "state": "minecraft:snow[layers=4]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    2
+   ],
+   "to": [
+    3,
+    5,
+    2
+   ],
+   "state": "minecraft:slime_block"
+  },
+  {
+   "from": [
+    3,
+    4,
+    1
+   ],
+   "to": [
+    3,
+    5,
+    1
+   ],
+   "state": "minecraft:glowstone"
+  },
+  {
+   "from": [
+    3,
+    4,
+    0
+   ],
+   "to": [
+    3,
+    5,
+    0
+   ],
+   "state": "minecraft:oak_fence"
+  },
+  {
+   "from": [
+    3,
+    4,
+    -1
+   ],
+   "to": [
+    3,
+    5,
+    -1
+   ],
+   "state": "minecraft:furnace"
+  },
+  {
+   "from": [
+    -2,
+    8,
+    -2
+   ],
+   "to": [
+    -1,
+    8,
+    2
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp @p 0.5 10 -7.5 0 40",
+    "setblock 0 9 -8 minecraft:barrier"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "gamemode spectator @p",
+    "tp @p 0.5 4.2 0.5 0 0"
+   ]
+  },
+  {
+   "tick": 194,
+   "commands": [
+    "gamemode creative @p",
+    "tp @p 0.5 4 0.5 0 0"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 140,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 40.0,
+   "f1": true
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 30.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 30.0,
+   "screenshot": "out0"
+  },
+  {
+   "ticks": 12,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "spec0"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 10.0,
+   "screenshot": "spec90"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 10.0,
+   "screenshot": "spec180"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 270.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 270.0,
+   "pitch": 10.0,
+   "screenshot": "spec270"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -70.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -70.0,
+   "screenshot": "spec_up"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 70.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 70.0,
+   "screenshot": "spec_down"
+  },
+  {
+   "ticks": 8,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 10.0,
+   "screenshot": "in0"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 10.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 90.0,
+   "pitch": 10.0,
+   "screenshot": "in90"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -70.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -70.0,
+   "screenshot": "in_up"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 70.0
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 70.0,
+   "screenshot": "in_down"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  }
+ ]
+}
