@@ -9293,6 +9293,7 @@ impl Game {
         for noise in self.block_noises.drain(..) {
             self.sounds.play_noise(&noise);
         }
+        crate::v774_mob_particles::tick(world, &self.entities, &mut self.effects);
     }
 
     /// What entities leave behind them: trails of arrows and rockets, the dust of a sprint and the
