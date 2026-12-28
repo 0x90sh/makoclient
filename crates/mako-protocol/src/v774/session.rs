@@ -2380,6 +2380,44 @@ mod tests {
         server.join().unwrap();
     }
 
+    /// `config_late` in `scenarios/1.21.11-network`, oracle run 52344347459: whoever answers after
+    /// the end of the configuration and before Join Game answers in the play state, here with the
+    /// real client's bytes. It loses the connection over "Acknowledge", which play doesn't have;
+    /// ours leaves that out.
+    #[test]
+    fn answers_after_the_configuration_are_packets_of_the_play_state() {
+        let pack = *b"makoPack\0\0\0\0\0\0\0\x01";
+        let (port, server) = after_login(move |s| {
+            s.finish();
+            for result in [3, 4, 0, 1] {
+                let mut answer = vec![0x30];
+                answer.extend(pack);
+                answer.push(result);
+                assert_eq!(s.read(), answer);
+            }
+            assert_eq!(s.read(), b"\x41\x0afixture:go\x02\x0a\0");
+            s.send(&super::super::play::tests::login());
+        });
+        let mut play = connect_local(port).unwrap().play().unwrap();
+        let sender = play.sender();
+        sender.accept_code_of_conduct().unwrap();
+        for result in [3, 4, 0, 1] {
+            sender
+                .reply_pack(u128::from_be_bytes(pack), result)
+                .unwrap();
+        }
+        let click = CustomClickAction {
+            id: "fixture:go".into(),
+            payload: Some(Nbt::Compound(Vec::new())),
+        };
+        sender.send_click(&click).unwrap();
+        assert!(matches!(
+            play.next_event(&ConnectOptions::default()).unwrap(),
+            PlayEvent::Joined(_)
+        ));
+        server.join().unwrap();
+    }
+
     /// `seen_reconfigure`: forty messages, then Start Configuration. The real client says "seen 40"
     /// (0x28) and then acknowledges.
     #[test]
