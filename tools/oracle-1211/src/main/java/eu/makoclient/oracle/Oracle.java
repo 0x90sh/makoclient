@@ -1792,6 +1792,21 @@ public final class Oracle {
 					menu.broadcastChanges();
 				});
 			}
+			if (event.mobUse != null) {
+				Scenario.Swing use = event.mobUse;
+				server.execute(() -> {
+					for (var entity : server.overworld().getAllEntities()) {
+						if (!(entity instanceof net.minecraft.world.entity.LivingEntity mob) || !entity.getTags().contains(use.tag)) {
+							continue;
+						}
+						if (use.hand.equals("stop")) {
+							mob.stopUsingItem();
+						} else {
+							mob.startUsingItem(use.hand.equals("off") ? net.minecraft.world.InteractionHand.OFF_HAND : net.minecraft.world.InteractionHand.MAIN_HAND);
+						}
+					}
+				});
+			}
 			if (event.serverClose) {
 				server.execute(() -> serverPlayer(mc).closeContainer());
 			}
