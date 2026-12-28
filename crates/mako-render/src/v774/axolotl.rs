@@ -3,6 +3,8 @@
 //! 52117287179): every angle of every pose with its frequency left open, then the mix. In all 1,848 frames
 //! the worst angle is 0.0002 radians off.
 
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
+
 use glam::Vec3;
 
 use super::animal_poses::Rig;
@@ -70,12 +72,12 @@ fn crawls(age: f32) -> (Stance, [Vec3; 2]) {
         tail: 0.09 * cos,
         side_gills: -gills,
         top_gills: gills,
-        front_leg: Vec3::new(1.0996, 1.5708 - 0.7 * cos, 0.0),
+        front_leg: Vec3::new(1.0996, FRAC_PI_2 - 0.7 * cos, 0.0),
         hind_leg: Vec3::new(0.9425, 1.4 + step, -0.1),
         ..Stance::default()
     };
     let right = [
-        Vec3::new(1.0996, -1.5708 - 0.7 * cos, 0.0),
+        Vec3::new(1.0996, -FRAC_PI_2 - 0.7 * cos, 0.0),
         Vec3::new(0.9425, -1.1 + step, 0.0),
     ];
     (stance, right)
@@ -90,7 +92,7 @@ fn hovers(age: f32) -> Stance {
         tail: 0.5 * cos,
         side_gills: -0.19 - 0.3 * cos,
         top_gills: 0.2 * cos,
-        front_leg: Vec3::new(0.7854 - 0.2 * cos, 2.042, 0.0),
+        front_leg: Vec3::new(FRAC_PI_4 - 0.2 * cos, 2.042, 0.0),
         hind_leg: Vec3::new(2.3562 - 0.11 * cos, 0.4712, 1.7279),
         ..Stance::default()
     }
@@ -106,8 +108,8 @@ fn swims(age: f32, pitch: f32) -> Stance {
         tail: 0.3 * (age * 0.297).cos(),
         side_gills: 0.9 + 0.3 * sin,
         top_gills: -0.8 - 0.5 * sin,
-        front_leg: Vec3::new(1.885, -0.1 - 0.2 * cos, 1.5708),
-        hind_leg: Vec3::new(1.885, -0.4 * sin, 1.5708),
+        front_leg: Vec3::new(1.885, -0.1 - 0.2 * cos, FRAC_PI_2),
+        hind_leg: Vec3::new(1.885, -0.4 * sin, FRAC_PI_2),
         ..Stance::default()
     }
 }
@@ -120,8 +122,8 @@ const DEAD: Stance = Stance {
     tail: 0.0,
     side_gills: 0.0,
     top_gills: 0.0,
-    front_leg: Vec3::new(0.7854, 2.042, 0.0),
-    hind_leg: Vec3::new(1.4137, 1.0996, 0.7854),
+    front_leg: Vec3::new(FRAC_PI_4, 2.042, 0.0),
+    hind_leg: Vec3::new(1.4137, 1.0996, FRAC_PI_4),
 };
 
 pub(super) fn axolotl(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
