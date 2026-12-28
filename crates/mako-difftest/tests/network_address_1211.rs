@@ -80,6 +80,28 @@ fn joins_look_up_and_announce_the_address_like_the_real_client() {
     }
 }
 
+/// The address of a Transfer packet is looked up like a typed one, also after a join by an SRV
+/// record.
+#[test]
+fn transfers_look_up_and_announce_the_address_like_the_real_client() {
+    for name in [
+        "transfer_srv",
+        "transfer_srv_other_port",
+        "transfer_name",
+        "transfer_after_srv",
+    ] {
+        let transfer = scenario("dns_transfer", name)["script"][0].clone();
+        let host = transfer["host"].as_str().unwrap();
+        let port = u16::try_from(transfer["port"].as_u64().unwrap()).unwrap();
+        let address = named(find_with(&record, host, Some(port)), pointer);
+        let real = connections("dns_transfer", name).remove(1);
+        assert_eq!(address.endpoint.port, real["port"], "{name}");
+        assert_eq!(address.endpoint.port, real["handshake"]["port"], "{name}");
+        assert_eq!(address.announced, real["handshake"]["host"], "{name}");
+        assert_eq!(real["handshake"]["intent"], 3, "{name}");
+    }
+}
+
 #[test]
 fn a_player_without_an_account_has_the_real_clients_id() {
     let real = connections("dns", "srv").remove(0);

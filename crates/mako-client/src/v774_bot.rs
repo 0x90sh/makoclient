@@ -267,6 +267,7 @@ impl Bot {
         match event {
             PlayEvent::Joined(login) => {
                 log::info!("joined 1.21.11: entity {}", login.entity_id);
+                self.outgoing.push(Outgoing::Joined);
                 self.local
                     .join(login.entity_id, login.spawn.game_mode, login.hardcore);
                 self.local.set_ultrawarm(self.ultrawarm);
@@ -439,7 +440,7 @@ fn receive(bot: &mut Bot, message: NetMessage) -> Result<()> {
                 .set_entity_names(crate::v774_game::report_entity_types());
         }
         NetMessage::Transferring(to) => bail!("the server transfers the bot to {to}"),
-        NetMessage::Transferred(..) => {}
+        NetMessage::Transferred(..) | NetMessage::TransferFailed(..) => {}
         NetMessage::Closed(reason) => bail!("the 1.21.11 connection ended: {reason}"),
     }
     Ok(())

@@ -241,5 +241,671 @@
     1
    ]
   ]
+ },
+ {
+  "name": "online_session_banned_message",
+  "stage": "play",
+  "track": true,
+  "end": 2000,
+  "end_ticks": 480,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "refuse": {
+   "/player/certificates": [
+    500,
+    {
+     "path": "/player/certificates",
+     "error": "INTERNAL_SERVER_ERROR"
+    }
+   ],
+   "/session/minecraft/join": [
+    403,
+    {
+     "path": "/session/minecraft/join",
+     "error": "ForbiddenOperationException",
+     "errorMessage": "UserBannedException"
+    }
+   ]
+  },
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_session_banned_both",
+  "stage": "play",
+  "track": true,
+  "end": 2000,
+  "end_ticks": 480,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "refuse": {
+   "/player/certificates": [
+    500,
+    {
+     "path": "/player/certificates",
+     "error": "INTERNAL_SERVER_ERROR"
+    }
+   ],
+   "/session/minecraft/join": [
+    403,
+    {
+     "path": "/session/minecraft/join",
+     "error": "UserBannedException",
+     "errorMessage": "The user is banned"
+    }
+   ]
+  },
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_session_forbidden_message",
+  "stage": "play",
+  "track": true,
+  "end": 2000,
+  "end_ticks": 480,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "refuse": {
+   "/player/certificates": [
+    500,
+    {
+     "path": "/player/certificates",
+     "error": "INTERNAL_SERVER_ERROR"
+    }
+   ],
+   "/session/minecraft/join": [
+    403,
+    {
+     "path": "/session/minecraft/join",
+     "error": "ForbiddenOperationException",
+     "errorMessage": "Invalid token"
+    }
+   ]
+  },
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_session_insufficient_message",
+  "stage": "play",
+  "track": true,
+  "end": 2000,
+  "end_ticks": 480,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "refuse": {
+   "/player/certificates": [
+    500,
+    {
+     "path": "/player/certificates",
+     "error": "INTERNAL_SERVER_ERROR"
+    }
+   ],
+   "/session/minecraft/join": [
+    403,
+    {
+     "path": "/session/minecraft/join",
+     "error": "InsufficientPrivilegesException",
+     "errorMessage": "Insufficient privileges"
+    }
+   ]
+  },
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_session_forbidden_empty",
+  "stage": "play",
+  "track": true,
+  "end": 2000,
+  "end_ticks": 480,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "refuse": {
+   "/player/certificates": [
+    500,
+    {
+     "path": "/player/certificates",
+     "error": "INTERNAL_SERVER_ERROR"
+    }
+   ],
+   "/session/minecraft/join": [
+    403,
+    null
+   ]
+  },
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_session_too_many_message",
+  "stage": "play",
+  "track": true,
+  "end": 2000,
+  "end_ticks": 480,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "refuse": {
+   "/player/certificates": [
+    500,
+    {
+     "path": "/player/certificates",
+     "error": "INTERNAL_SERVER_ERROR"
+    }
+   ],
+   "/session/minecraft/join": [
+    429,
+    {
+     "path": "/session/minecraft/join",
+     "error": "TooManyRequestsException",
+     "errorMessage": "The client has sent too many requests within a certain amount of time"
+    }
+   ]
+  },
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_session_too_many_empty",
+  "stage": "play",
+  "track": true,
+  "end": 2000,
+  "end_ticks": 480,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "refuse": {
+   "/player/certificates": [
+    500,
+    {
+     "path": "/player/certificates",
+     "error": "INTERNAL_SERVER_ERROR"
+    }
+   ],
+   "/session/minecraft/join": [
+    429,
+    null
+   ]
+  },
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_session_server_error",
+  "stage": "play",
+  "track": true,
+  "end": 2000,
+  "end_ticks": 480,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "refuse": {
+   "/player/certificates": [
+    500,
+    {
+     "path": "/player/certificates",
+     "error": "INTERNAL_SERVER_ERROR"
+    }
+   ],
+   "/session/minecraft/join": [
+    500,
+    {
+     "path": "/session/minecraft/join",
+     "error": "INTERNAL_SERVER_ERROR"
+    }
+   ]
+  },
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_session_server_error_empty",
+  "stage": "play",
+  "track": true,
+  "end": 2000,
+  "end_ticks": 480,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "refuse": {
+   "/player/certificates": [
+    500,
+    {
+     "path": "/player/certificates",
+     "error": "INTERNAL_SERVER_ERROR"
+    }
+   ],
+   "/session/minecraft/join": [
+    500,
+    null
+   ]
+  },
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_session_not_found",
+  "stage": "play",
+  "track": true,
+  "end": 2000,
+  "end_ticks": 480,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "refuse": {
+   "/player/certificates": [
+    500,
+    {
+     "path": "/player/certificates",
+     "error": "INTERNAL_SERVER_ERROR"
+    }
+   ],
+   "/session/minecraft/join": [
+    404,
+    {
+     "path": "/session/minecraft/join",
+     "error": "NOT_FOUND"
+    }
+   ]
+  },
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
  }
 ]

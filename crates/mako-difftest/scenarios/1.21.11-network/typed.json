@@ -1,0 +1,159 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "script": [
+   {
+    "at": 0,
+    "kind": "commands"
+   }
+  ],
+  "steps": [],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "typed_spaces",
+  "stage": "play",
+  "track": true,
+  "end": 11000,
+  "end_ticks": 620,
+  "script": [
+   {
+    "at": 0,
+    "kind": "commands"
+   }
+  ],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "say",
+    "text": "  before and after  "
+   },
+   {
+    "tick": 55,
+    "do": "say",
+    "text": "one two  three   four"
+   },
+   {
+    "tick": 70,
+    "do": "say",
+    "text": "/say2 a  b   c"
+   },
+   {
+    "tick": 85,
+    "do": "say",
+    "text": "/tell2 somebody   a  b"
+   },
+   {
+    "tick": 100,
+    "do": "say",
+    "text": " /say2 a space first"
+   },
+   {
+    "tick": 115,
+    "do": "say",
+    "text": "/ say2 a space after"
+   },
+   {
+    "tick": 130,
+    "do": "say",
+    "text": "/"
+   },
+   {
+    "tick": 145,
+    "do": "say",
+    "text": "/say2  two spaces after the name"
+   },
+   {
+    "tick": 160,
+    "do": "say",
+    "text": "//say2 twice"
+   },
+   {
+    "tick": 175,
+    "do": "say",
+    "text": "   "
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ }
+]

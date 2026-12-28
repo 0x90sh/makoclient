@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use mako_auth::{Endpoints, GameSession, Secret};
 use mako_client_base::net_types::Target;
-use mako_client_v774::v774_join::{connect_options_at, log_in_at};
+use mako_client_v774::v774_join::{apply_refresh, connect_options_at, log_in_at};
 use mako_protocol::v774::chat_sign::LastSeenTracker;
 use mako_protocol::v774::hud::clientbound::PlayerChat;
 use mako_protocol::v774::hud::serverbound::ChatMessage;
@@ -50,17 +50,21 @@ impl Player {
                 uuid: id.clone(),
                 access_token: Secret::new(format!("fixture-{}", name.to_lowercase())),
             }));
-        let (mut options, _signing) = connect_options_at(&target, accounts.clone());
-        assert!(options.chat_keys.is_some(), "{name} has no chat key");
-        if !signs {
-            options.chat_keys = None;
-        }
+        let (options, signing) = connect_options_at(&target, accounts.clone());
+        let mut signing = signing.filter(|_| signs);
         let mut play = log_in_at(&target, &options, accounts).unwrap();
         let sender = play.sender();
         assert!(sender.is_encrypted());
         let (tell, heard) = channel();
+        let ticks = play.sender();
+        std::thread::spawn(move || {
+            while ticks.end_tick().is_ok() {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
         std::thread::spawn(move || {
             loop {
+                apply_refresh(&mut play, signing.as_mut());
                 let told = match play.next_event(&options) {
                     Ok(PlayEvent::ChunkBatch(_)) => tell.send(Heard::Ready),
                     Ok(PlayEvent::PlayerChat(chat)) => tell.send(Heard::Player(chat)),
@@ -82,7 +86,11 @@ impl Player {
             heard,
         };
         player.until("the world", |heard| matches!(heard, Heard::Ready));
-        assert_eq!(player.sender.has_chat_signing(), signs);
+        let end = Instant::now() + PATIENCE;
+        while signs && !player.sender.has_chat_signing() {
+            assert!(Instant::now() < end, "{name} has no chat key");
+            std::thread::sleep(Duration::from_millis(50));
+        }
         player
     }
 

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -133,13 +134,15 @@ fn connect_options_with(
     now_ms: i64,
 ) -> (ConnectOptions, Option<ChatSigning>) {
     let mut options = ConnectOptions::default();
-    let Some(session) = target
-        .session
-        .as_ref()
-        .filter(|_| !is_loopback(&target.host))
-    else {
+    let Some(session) = &target.session else {
         return (options, None);
     };
+    // A world of our own needs no certificates. A server here that encrypts does: the first
+    // `apply_refresh` fetches them then.
+    if is_loopback(&target.host) {
+        let signing = ChatSigning::new(session.clone(), fetcher, i64::MIN);
+        return (options, Some(signing));
+    }
     let refresh_after_ms = match fetcher(session) {
         Ok(certificates) => {
             options.chat_keys = Some(certificates.to_chat_keys());
@@ -157,7 +160,9 @@ fn connect_options_with(
 }
 
 pub fn apply_refresh(play: &mut PlaySession, signing: Option<&mut ChatSigning>) {
-    let Some(signing) = signing else {
+    // Without encryption the real client signs nothing (`online_no_encryption` in
+    // `scenarios/1.21.11-network`).
+    let Some(signing) = signing.filter(|_| play.is_encrypted()) else {
         return;
     };
     let now = now_ms();
@@ -178,6 +183,62 @@ pub fn connect(target: &Target, options: &ConnectOptions) -> Result<PlaySession>
 
 pub fn failed_configuration(target: &Target) -> ConnectionEnded {
     ConnectionEnded(format!("cannot configure {}:{}", target.host, target.port))
+}
+
+/// The answers of the session service that the real client has words for: the key of its language
+/// file and the English text.
+const REFUSALS: [(&str, &str); 3] = [
+    (
+        "disconnect.loginFailedInfo.invalidSession",
+        "Invalid session (Try restarting your game and the launcher)",
+    ),
+    (
+        "disconnect.loginFailedInfo.insufficientPrivileges",
+        "Multiplayer is disabled. Please check your Microsoft account settings.",
+    ),
+    (
+        "disconnect.loginFailedInfo.serversUnavailable",
+        "The authentication servers are currently not reachable. Please try again.",
+    ),
+];
+
+/// Why the session service did not let the player join: a key of [`REFUSALS`], or our own words.
+fn refusal(error: &AuthError) -> String {
+    let known = match error {
+        AuthError::InvalidSession => 0,
+        AuthError::MultiplayerDisabled => 1,
+        AuthError::Offline => 2,
+        AuthError::Status { status, .. } if *status >= 500 => 2,
+        other => return other.to_string(),
+    };
+    REFUSALS[known].0.to_owned()
+}
+
+/// Why a join or a transfer failed, in the words of the real client (`online_session_*` in
+/// `online.json` and `transfer_*` in `dns_transfer.json`, `scenarios/1.21.11-network`).
+pub fn failure_text(
+    error: &anyhow::Error,
+    address: &str,
+    language: &HashMap<String, String>,
+) -> String {
+    let word = |key: &str, english: &str| match language.get(key) {
+        Some(text) => text.clone(),
+        None => english.to_owned(),
+    };
+    let cause = error
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<mako_protocol::Error>());
+    match cause {
+        Some(mako_protocol::Error::SessionJoin(reason)) => {
+            let known = REFUSALS.iter().find(|(key, _)| key == reason);
+            let reason = known.map_or_else(|| reason.clone(), |(key, text)| word(key, text));
+            word("disconnect.loginFailedInfo", "Failed to log in: %s").replacen("%s", &reason, 1)
+        }
+        // No address for the name.
+        Some(mako_protocol::Error::Connect(_)) => word("disconnect.unknownHost", "Unknown host"),
+        _ => crate::connect_error::friendly_connect_error(error, address)
+            .unwrap_or_else(|| format!("{error:#}")),
+    }
 }
 
 /// Logs in. The configuration runs with the session's first event.
@@ -202,7 +263,7 @@ pub fn log_in_at(
             let auth = Auth::new(accounts)?;
             let join = |server_hash: &str| {
                 auth.join_server(session, server_hash)
-                    .map_err(|error| error.to_string())
+                    .map_err(|error| refusal(&error))
             };
             let uuid = parse_uuid(&session.uuid).context("the session has an invalid UUID")?;
             v774::log_in(
@@ -366,19 +427,57 @@ mod tests {
     }
 
     #[test]
-    fn offline_and_loopback_targets_never_fetch() {
+    fn offline_targets_never_fetch_and_loopback_ones_not_before_the_login() {
         let calls = Arc::new(AtomicUsize::new(0));
-        for target in [
-            target("mc.example.com", false),
-            target("127.0.0.1:25565", true),
-            target("localhost", true),
+        for (target, signs) in [
+            (target("mc.example.com", false), false),
+            (target("127.0.0.1:25565", true), true),
+            (target("localhost", true), true),
         ] {
             let fetcher = counting(&calls, |_| Ok(certificates(5_000, 7)));
             let (options, signing) = connect_options_with(&target, fetcher, 0);
             assert!(options.chat_keys.is_none());
-            assert!(signing.is_none());
+            assert_eq!(signing.is_some(), signs);
         }
         assert_eq!(calls.load(Ordering::SeqCst), 0);
+    }
+
+    /// The texts of the real client's screens: `online_session_*` (run 52334062956) and
+    /// `transfer_unknown_name`.
+    #[test]
+    fn a_failed_join_says_what_the_real_client_says() {
+        let none = HashMap::new();
+        let text = |error: mako_protocol::Error, language: &HashMap<String, String>| {
+            failure_text(&anyhow::Error::new(error).context("x"), "h:1", language)
+        };
+        let refused = |error: AuthError| mako_protocol::Error::SessionJoin(refusal(&error));
+        assert_eq!(
+            text(refused(AuthError::InvalidSession), &none),
+            "Failed to log in: Invalid session (Try restarting your game and the launcher)"
+        );
+        assert_eq!(
+            text(refused(AuthError::MultiplayerDisabled), &none),
+            "Failed to log in: Multiplayer is disabled. Please check your Microsoft account settings."
+        );
+        let down = AuthError::Status {
+            service: "the session server",
+            status: 503,
+        };
+        assert_eq!(
+            text(refused(down), &none),
+            "Failed to log in: The authentication servers are currently not reachable. Please try again."
+        );
+        let unknown = || mako_protocol::Error::Connect("nowhere.mako.test:25565".into());
+        assert_eq!(text(unknown(), &none), "Unknown host");
+        let language = HashMap::from([
+            ("disconnect.unknownHost".into(), "Unbekannter Host".into()),
+            ("disconnect.loginFailedInfo".into(), "Fehler: %s".into()),
+        ]);
+        assert_eq!(text(unknown(), &language), "Unbekannter Host");
+        assert_eq!(
+            text(refused(AuthError::RateLimited), &language),
+            format!("Fehler: {}", AuthError::RateLimited)
+        );
     }
 
     #[test]
