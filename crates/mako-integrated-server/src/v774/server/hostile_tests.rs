@@ -57,12 +57,12 @@ const BLOCKS: &[u8] = br#"{
 
 const ITEMS: &[u8] = br#"{
     "minecraft:air": {},
-    "minecraft:stone": {"components": {"minecraft:max_stack_size": 64}},
-    "minecraft:chest": {"components": {"minecraft:max_stack_size": 64}},
-    "minecraft:barrel": {"components": {"minecraft:max_stack_size": 64}},
-    "minecraft:crafting_table": {"components": {"minecraft:max_stack_size": 64}},
-    "minecraft:oak_sign": {"components": {"minecraft:max_stack_size": 16}},
-    "minecraft:red_bed": {"components": {"minecraft:max_stack_size": 1}},
+    "minecraft:stone": {"components": {"minecraft:max_stack_size": 64, "minecraft:item_name": {"translate": "block.minecraft.stone"}}},
+    "minecraft:chest": {"components": {"minecraft:max_stack_size": 64, "minecraft:item_name": {"translate": "block.minecraft.chest"}}},
+    "minecraft:barrel": {"components": {"minecraft:max_stack_size": 64, "minecraft:item_name": {"translate": "block.minecraft.barrel"}}},
+    "minecraft:crafting_table": {"components": {"minecraft:max_stack_size": 64, "minecraft:item_name": {"translate": "block.minecraft.crafting_table"}}},
+    "minecraft:oak_sign": {"components": {"minecraft:max_stack_size": 16, "minecraft:item_name": {"translate": "block.minecraft.oak_sign"}}},
+    "minecraft:red_bed": {"components": {"minecraft:max_stack_size": 1, "minecraft:item_name": {"translate": "block.minecraft.red_bed"}}},
     "minecraft:oak_planks": {"components": {"minecraft:max_stack_size": 64}},
     "minecraft:stick": {"components": {"minecraft:max_stack_size": 64}},
     "minecraft:honeycomb": {"components": {"minecraft:max_stack_size": 64}},
@@ -293,6 +293,7 @@ fn a_guest_in_adventure_places_nothing() {
     ] {
         let mut server = Server::new(config());
         let _guest = server.guest(GUEST, mode, true);
+        server.send(OWNER, &command("clear Guest"));
         server.send(OWNER, &command("give Guest minecraft:stone 3"));
         let y = server.y;
         let [x, _, z] = server.session(GUEST).position().map(|v| v.floor() as i32);
@@ -376,9 +377,19 @@ fn a_guest_with_a_broken_packet_leaves() {
 struct Hostile {
     rng: Rng,
     y: i32,
+    items: Arc<ItemRegistry>,
 }
 
 impl Hostile {
+    fn item(&mut self) -> u16 {
+        self.below(self.items.item_count()) as u16
+    }
+
+    fn item_name(&mut self) -> String {
+        let item = self.item();
+        self.items.name(item).unwrap_or_default().to_owned()
+    }
+
     fn below(&mut self, n: usize) -> usize {
         (self.rng.seed() as u64 % n as u64) as usize
     }
@@ -497,10 +508,10 @@ impl Hostile {
         let who = self.pick(&["@s", "@a", "@e", "@p", "Guest", "Owner", "@e[", "\u{1f600}"]);
         let at = format!("{number} ~ {number}");
         match self.below(16) {
-            0 => format!("give {who} minecraft:stone {number}"),
+            0 => format!("give {who} {} {number}", self.item_name()),
             1 => format!("tp {who} {at}"),
             2 => format!("tp {at} {number} {number}"),
-            3 => format!("setblock {at} minecraft:chest"),
+            3 => format!("setblock {at} {}", self.item_name()),
             4 => format!("summon minecraft:pig {at}"),
             5 => format!("time set {number}"),
             6 => format!("time add {number}"),
@@ -530,7 +541,7 @@ impl Hostile {
         };
         let item_id = match self.below(4) {
             0 => self.int(),
-            _ => self.below(20) as i32,
+            _ => i32::from(self.item()),
         };
         let mut added = Vec::new();
         for _ in 0..self.below(3) {
@@ -800,6 +811,7 @@ fn storm(server: &mut Server, seed: u64, packets: usize) {
     let mut hostile = Hostile {
         rng: Rng::new(seed),
         y: server.y,
+        items: server.state.config.items.clone(),
     };
     let mut read = [0_u32; LATE_KINDS];
     let mut id = GUEST;
