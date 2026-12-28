@@ -1,0 +1,224 @@
+{
+ "name": "aw_angry_wardens",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 0
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -14
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    -6
+   ],
+   "to": [
+    -6,
+    7,
+    -2
+   ],
+   "state": "minecraft:bedrock"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    -5
+   ],
+   "to": [
+    -7,
+    7,
+    -3
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    -10
+   ],
+   "to": [
+    -2,
+    7,
+    -6
+   ],
+   "state": "minecraft:bedrock"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    -9
+   ],
+   "to": [
+    -3,
+    7,
+    -7
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    2,
+    4,
+    -10
+   ],
+   "to": [
+    6,
+    7,
+    -6
+   ],
+   "state": "minecraft:bedrock"
+  },
+  {
+   "from": [
+    3,
+    4,
+    -9
+   ],
+   "to": [
+    5,
+    7,
+    -7
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    6,
+    4,
+    -6
+   ],
+   "to": [
+    10,
+    7,
+    -2
+   ],
+   "state": "minecraft:bedrock"
+  },
+  {
+   "from": [
+    7,
+    4,
+    -5
+   ],
+   "to": [
+    9,
+    7,
+    -3
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    2
+   ],
+   "to": [
+    -6,
+    7,
+    6
+   ],
+   "state": "minecraft:bedrock"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    3
+   ],
+   "to": [
+    -7,
+    7,
+    5
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    6,
+    4,
+    2
+   ],
+   "to": [
+    10,
+    7,
+    6
+   ],
+   "state": "minecraft:bedrock"
+  },
+  {
+   "from": [
+    7,
+    4,
+    3
+   ],
+   "to": [
+    9,
+    7,
+    5
+   ],
+   "state": "minecraft:air"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 900
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamemode creative @p",
+    "gamerule mob_griefing false"
+   ]
+  },
+  {
+   "tick": 3,
+   "commands": [
+    "summon minecraft:villager 0.5 4 9.5 {NoAI:1b,PersistenceRequired:1b,Health:1024f,attributes:[{id:\"minecraft:max_health\",base:1024.0d},{id:\"minecraft:knockback_resistance\",base:1.0d}],UUID:[I;1,2,3,4]}",
+    "effect give @e[type=minecraft:villager] minecraft:regeneration infinite 4 true"
+   ]
+  },
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:warden -7.5 4 -3.5 {PersistenceRequired:1b,Brain:{memories:{\"minecraft:dig_cooldown\":{value:{},ttl:100000L}}},anger:{suspects:[{anger:18,uuid:[I;1,2,3,4]}]}}",
+    "summon minecraft:warden -3.5 4 -7.5 {PersistenceRequired:1b,Brain:{memories:{\"minecraft:dig_cooldown\":{value:{},ttl:100000L}}},anger:{suspects:[{anger:40,uuid:[I;1,2,3,4]}]}}",
+    "summon minecraft:warden 4.5 4 -7.5 {PersistenceRequired:1b,Brain:{memories:{\"minecraft:dig_cooldown\":{value:{},ttl:100000L}}},anger:{suspects:[{anger:62,uuid:[I;1,2,3,4]}]}}",
+    "summon minecraft:warden 8.5 4 -3.5 {PersistenceRequired:1b,Brain:{memories:{\"minecraft:dig_cooldown\":{value:{},ttl:100000L}}},anger:{suspects:[{anger:79,uuid:[I;1,2,3,4]}]}}",
+    "summon minecraft:warden -7.5 4 4.5 {PersistenceRequired:1b,Brain:{memories:{\"minecraft:dig_cooldown\":{value:{},ttl:100000L}}},anger:{suspects:[{anger:100,uuid:[I;1,2,3,4]}]}}",
+    "summon minecraft:warden 8.5 4 4.5 {PersistenceRequired:1b,Brain:{memories:{\"minecraft:dig_cooldown\":{value:{},ttl:100000L}}},anger:{suspects:[{anger:149,uuid:[I;1,2,3,4]}]}}"
+   ]
+  }
+ ],
+ "loose": true,
+ "received_wire": true,
+ "play_packets": true,
+ "entity_state": true,
+ "cleanup": [
+  "effect clear @p",
+  "kill @e[type=!minecraft:player]",
+  "gamerule mob_griefing true",
+  "gamemode survival @p"
+ ]
+}
