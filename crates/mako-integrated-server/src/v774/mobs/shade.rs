@@ -28,7 +28,7 @@ const ARRIVED: f64 = 0.5;
 const GIVES_UP: u32 = 200;
 
 /// The shade a skeleton runs to, and for how long it still tries.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub(super) struct Refuge {
     column: [f64; 2],
     ticks: u32,
