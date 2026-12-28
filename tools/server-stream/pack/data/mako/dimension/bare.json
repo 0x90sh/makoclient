@@ -1,0 +1,22 @@
+{
+ "type": "mako:bare",
+ "generator": {
+  "type": "minecraft:flat",
+  "settings": {
+   "biome": "mako:bare",
+   "features": false,
+   "lakes": false,
+   "layers": [
+    {
+     "block": "minecraft:stone",
+     "height": 3
+    },
+    {
+     "block": "minecraft:grass_block",
+     "height": 1
+    }
+   ],
+   "structure_overrides": []
+  }
+ }
+}

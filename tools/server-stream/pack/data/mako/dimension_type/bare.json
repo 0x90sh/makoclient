@@ -1,0 +1,13 @@
+{
+ "ambient_light": 0.0,
+ "coordinate_scale": 1.0,
+ "has_ceiling": false,
+ "has_fixed_time": true,
+ "has_skylight": true,
+ "height": 64,
+ "infiniburn": "#minecraft:infiniburn_overworld",
+ "logical_height": 64,
+ "min_y": 0,
+ "monster_spawn_block_light_limit": 0,
+ "monster_spawn_light_level": 0
+}
