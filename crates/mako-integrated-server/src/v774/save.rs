@@ -168,14 +168,20 @@ impl SavedVitalsV774 {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ItemPatch {
     pub version: u32,
+    /// What the item has beside its kind and count (`item_data.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<String>,
 }
 
 impl Default for ItemPatch {
     fn default() -> Self {
-        Self { version: 1 }
+        Self {
+            version: 1,
+            data: None,
+        }
     }
 }
 

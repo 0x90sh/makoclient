@@ -3,6 +3,7 @@ mod chests;
 mod crafting;
 mod drops;
 mod environment;
+mod item_data;
 mod items;
 mod joined;
 mod maps;

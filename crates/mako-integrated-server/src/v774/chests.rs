@@ -8,7 +8,8 @@ use std::collections::HashMap;
 use mako_protocol::v774::slot::Slot;
 use mako_world_v774::ItemRegistry;
 
-use super::save::{ItemPatch, SavedContainerV774, SavedItemV774, SavedSlotV774};
+use super::item_data::{Budget, from_saved, to_saved};
+use super::save::{SavedContainerV774, SavedSlotV774};
 
 pub const CHEST_SLOTS: usize = 27;
 /// `generic_9x3` in the `minecraft:menu` registry.
@@ -76,6 +77,7 @@ impl ChestStore {
     }
 
     pub fn to_saved(&self, items: &ItemRegistry) -> Vec<SavedContainerV774> {
+        let mut budget = Budget::world();
         let mut saved: Vec<SavedContainerV774> = self
             .chests
             .iter()
@@ -85,17 +87,9 @@ impl ChestStore {
                     .iter()
                     .enumerate()
                     .filter_map(|(index, slot)| {
-                        let name = u16::try_from(slot.item_id)
-                            .ok()
-                            .and_then(|id| items.name(id))
-                            .filter(|_| !slot.is_empty())?;
                         Some(SavedSlotV774 {
                             slot: index as i64,
-                            stack: SavedItemV774 {
-                                item: name.to_string(),
-                                count: i64::from(slot.count),
-                                patch: ItemPatch::default(),
-                            },
+                            stack: to_saved(slot, items, &mut budget)?,
                         })
                     })
                     .collect(),
@@ -111,19 +105,11 @@ impl ChestStore {
         for container in saved.iter().take(MAX_CONTAINERS) {
             let mut slots = vec![Slot::empty(); CHEST_SLOTS];
             for saved_slot in &container.items {
-                let (Ok(index), Some(item), Ok(count)) = (
-                    usize::try_from(saved_slot.slot),
-                    items.index(&saved_slot.stack.item),
-                    i32::try_from(saved_slot.stack.count),
-                ) else {
-                    continue;
-                };
-                if let Some(slot) = slots.get_mut(index) {
-                    *slot = Slot {
-                        count,
-                        item_id: i32::from(item),
-                        ..Slot::empty()
-                    };
+                let slot = usize::try_from(saved_slot.slot);
+                if let Some(slot) = slot.ok().and_then(|index| slots.get_mut(index))
+                    && let Some(stack) = from_saved(&saved_slot.stack, items)
+                {
+                    *slot = stack;
                 }
             }
             let [x, y, z] = container.position;
@@ -135,6 +121,8 @@ impl ChestStore {
 
 #[cfg(test)]
 mod tests {
+    use mako_protocol::v774::slot::DataComponent;
+
     use super::*;
 
     fn items() -> ItemRegistry {
@@ -152,7 +140,8 @@ mod tests {
         slots[4] = Slot {
             count: 12,
             item_id: stone,
-            ..Slot::empty()
+            added: vec![DataComponent::Damage(3)],
+            removed: Vec::new(),
         };
         store.set((1, 2, 3), &slots);
         store.set((9, 9, 9), &[Slot::empty(), Slot::empty()]);
