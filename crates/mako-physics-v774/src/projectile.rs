@@ -274,15 +274,10 @@ pub(crate) fn water_touch(world: &impl CollisionWorld, bounds: &Aabb) -> (bool, 
 }
 
 impl Projectile {
-    /// A projectile as the spawn packet places it. `yaw` and `pitch` are the
-    /// spawn angles, used while it does not move (a stuck arrow coming into
-    /// view).
+    /// A projectile as the spawn packet places and turns it. From there it follows its flight by a
+    /// fifth a tick, also when the packet's turn has nothing to do with it: a summoned arrow comes
+    /// with 0 and takes a second to point where it flies (`arrow_turn_sync`).
     pub fn new(kind: ProjectileKind, server: ServerState, yaw: f32, pitch: f32) -> Self {
-        let (yaw, pitch) = if length_sq(server.velocity) > 1e-12 {
-            motion_angles(server.velocity)
-        } else {
-            (yaw, pitch)
-        };
         Self {
             kind,
             pos: server.position,
@@ -339,6 +334,13 @@ impl Projectile {
     /// True once, on the first tick of a loyalty return: the client plays the return sound.
     pub fn take_return_sound(&mut self) -> bool {
         std::mem::take(&mut self.return_sound)
+    }
+
+    /// The server named the place again, and the turn with it.
+    pub fn turn(&mut self, yaw: f32, pitch: f32) {
+        if yaw.is_finite() && pitch.is_finite() {
+            (self.yaw, self.pitch) = (yaw, pitch);
+        }
     }
 
     /// Takes in what the server says now; only changes since the last call
@@ -781,7 +783,7 @@ mod tests {
         let mut p = Projectile::new(
             ProjectileKind::Arrow,
             server([4.0, 100.5, 0.5], [2.0, 0.0, 0.0]),
-            0.0,
+            90.0,
             0.0,
         );
         let mut scratch = Vec::new();
