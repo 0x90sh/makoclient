@@ -61,6 +61,8 @@ const ONCE: u64 = 1024 * 1024;
 const LARGEST: u32 = 256;
 /// A finer texture moves out for one that is at least this much nearer, as a square of the distance.
 const NEARER: u32 = 4;
+/// After this many copies without room no other is tried in a frame.
+const TRIES: usize = 8;
 /// A texture that was in view this many frames ago makes room for a finer one.
 const IDLE: u64 = 200;
 
@@ -253,12 +255,13 @@ impl Textures {
             (rank, path).cmp(&(far, other))
         });
         let mut waiting = self.nearest_coarse();
+        let mut tries = 0;
         for (path, (rank, own)) in copies {
             if self.read.1 >= LOADS || self.read.0 >= TEXELS {
                 return;
             }
             // This one would only have to give the room back to a nearer one.
-            if rank / NEARER > waiting {
+            if rank / NEARER > waiting || tries == TRIES {
                 return;
             }
             let picture = if self.known.contains_key(&*path) {
@@ -298,6 +301,7 @@ impl Textures {
                 return;
             } else {
                 waiting = waiting.min(rank);
+                tries += 1;
             }
         }
     }
