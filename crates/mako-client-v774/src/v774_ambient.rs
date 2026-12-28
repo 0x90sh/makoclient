@@ -1119,17 +1119,10 @@ impl Ambient {
     }
 }
 
-fn field<'a>(data: &'a Nbt, name: &str) -> Option<&'a Nbt> {
-    let Nbt::Compound(fields) = data else {
-        return None;
-    };
-    fields.iter().find(|(key, _)| key == name).map(|(_, v)| v)
-}
-
 /// Whether a vault's block entity data has an item on show.
 fn shows_item(data: Option<&Nbt>) -> bool {
-    data.and_then(|data| field(data, "shared_data"))
-        .is_some_and(|shared| field(shared, "display_item").is_some())
+    data.and_then(|data| data.get("shared_data"))
+        .is_some_and(|shared| shared.get("display_item").is_some())
 }
 
 /// The filled food slots of a campfire's block entity data.
