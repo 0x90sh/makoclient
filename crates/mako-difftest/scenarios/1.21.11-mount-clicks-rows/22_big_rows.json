@@ -1,0 +1,413 @@
+{
+ "name": "22_big_rows",
+ "wire": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "slot_rules": true,
+ "cleanup": [
+  "ride @p dismount",
+  "kill @e[tag=h]"
+ ],
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "send": {
+    "kind": "content",
+    "items": []
+   }
+  },
+  {
+   "tick": 1,
+   "command": "summon minecraft:horse 0.5 4 0.5 {Tame:1b,NoAI:1b,Silent:1b,Tags:[\"h\"],equipment:{saddle:{id:\"minecraft:saddle\"}}}"
+  },
+  {
+   "tick": 4,
+   "command": "ride @p mount @e[tag=h,limit=1]"
+  },
+  {
+   "tick": 10,
+   "ui": {
+    "open": "inventory"
+   }
+  },
+  {
+   "tick": 18,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:red_bed",
+      "count": 16,
+      "slot": 29
+     }
+    ]
+   }
+  },
+  {
+   "tick": 20,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 23,
+   "ui": {
+    "mouse": "press",
+    "slot": 29,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 24,
+   "ui": {
+    "mouse": "release",
+    "slot": 29,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 30,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:stone",
+      "count": 99,
+      "slot": 29
+     }
+    ]
+   }
+  },
+  {
+   "tick": 32,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 35,
+   "ui": {
+    "mouse": "press",
+    "slot": 29,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 36,
+   "ui": {
+    "mouse": "release",
+    "slot": 29,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 42,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:stone",
+      "count": 99,
+      "slot": 5
+     }
+    ]
+   }
+  },
+  {
+   "tick": 44,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 47,
+   "ui": {
+    "mouse": "press",
+    "slot": 5,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 48,
+   "ui": {
+    "mouse": "release",
+    "slot": 5,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 54,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:red_bed",
+      "count": 16,
+      "slot": 5
+     }
+    ]
+   }
+  },
+  {
+   "tick": 56,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 59,
+   "ui": {
+    "mouse": "press",
+    "slot": 5,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 60,
+   "ui": {
+    "mouse": "release",
+    "slot": 5,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 66,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:stone",
+      "count": 99,
+      "slot": 29
+     },
+     {
+      "item": "minecraft:stone",
+      "count": 50,
+      "slot": 4
+     },
+     {
+      "item": "minecraft:stone",
+      "count": 60,
+      "slot": 9
+     }
+    ]
+   }
+  },
+  {
+   "tick": 68,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 71,
+   "ui": {
+    "mouse": "press",
+    "slot": 29,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 72,
+   "ui": {
+    "mouse": "release",
+    "slot": 29,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 78,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:stone",
+      "count": 99,
+      "slot": 5
+     },
+     {
+      "item": "minecraft:stone",
+      "count": 50,
+      "slot": 31
+     },
+     {
+      "item": "minecraft:stone",
+      "count": 60,
+      "slot": 33
+     }
+    ]
+   }
+  },
+  {
+   "tick": 80,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 83,
+   "ui": {
+    "mouse": "press",
+    "slot": 5,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 84,
+   "ui": {
+    "mouse": "release",
+    "slot": 5,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 90,
+   "send": {
+    "kind": "content",
+    "container": true,
+    "items": [
+     {
+      "item": "minecraft:ender_pearl",
+      "count": 64,
+      "slot": 37
+     },
+     {
+      "item": "minecraft:ender_pearl",
+      "count": 9,
+      "slot": 28
+     }
+    ]
+   }
+  },
+  {
+   "tick": 92,
+   "send": {
+    "kind": "cursor",
+    "items": [
+     {
+      "item": "minecraft:air",
+      "count": 0,
+      "slot": 0
+     }
+    ]
+   }
+  },
+  {
+   "tick": 95,
+   "ui": {
+    "mouse": "press",
+    "slot": 37,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 96,
+   "ui": {
+    "mouse": "release",
+    "slot": 37,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 102,
+   "ui": {
+    "close": "escape"
+   }
+  },
+  {
+   "tick": 106,
+   "send": {
+    "kind": "content",
+    "items": []
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 114,
+   "keys": ""
+  }
+ ]
+}
