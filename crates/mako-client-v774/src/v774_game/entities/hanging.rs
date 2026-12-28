@@ -119,7 +119,7 @@ pub fn frame_rotation(entity: &Entity) -> i32 {
 
 /// The yaw one looks along who reads the item of a frame: at the wall, and an eighth of a turn more for
 /// each one the item is turned. On the ceiling one looks south, on the floor north. All 52 compasses of
-/// `dials_frames` (oracle run 52340442486) and nine on the floor (52352579159) point like that.
+/// `dials_in_frames` (oracle run 52340442486) and nine on the floor (52352579159) point like that.
 pub fn reading_yaw(entity: &Entity) -> f32 {
     yaw_at(facing(entity), frame_rotation(entity))
 }
@@ -479,7 +479,7 @@ mod tests {
         assert_eq!(kind_of("minecraft:item"), None);
     }
 
-    /// Read off the pictures of `dials_frames` (oracle run 52340442486): where a frame hangs, its side,
+    /// Read off the pictures of `dials_in_frames` (oracle run 52340442486): where a frame hangs, its side,
     /// the turns of its compass and the needle for four world spawns.
     #[test]
     fn compasses_in_frames_point_like_the_real_ones() {

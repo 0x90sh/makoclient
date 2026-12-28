@@ -1,0 +1,237 @@
+{
+ "creative": true,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "harness_gamma": 1.0,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @p",
+  "setworldspawn 0 4 0",
+  "time set 6000"
+ ],
+ "name": "own_from_outside",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 50.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -12
+   ],
+   "to": [
+    12,
+    3,
+    12
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "clear @p",
+    "setworldspawn 100 4 0",
+    "time set 6000",
+    "gamerule advance_time false"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "item replace entity @p container.0 with minecraft:compass",
+    "item replace entity @p weapon.offhand with minecraft:compass[lodestone_tracker={target:{pos:[I;10,4,3],dimension:\"minecraft:overworld\"},tracked:false}]"
+   ]
+  },
+  {
+   "tick": 171,
+   "commands": [
+    "setworldspawn -60 4 -80"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 50.0
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 50.0,
+   "screenshot": "b0",
+   "f5": 1
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 40.0,
+   "pitch": 50.0,
+   "screenshot": "b40"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 75.0,
+   "pitch": 50.0,
+   "screenshot": "b75"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 150.0,
+   "pitch": 50.0,
+   "screenshot": "b150"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": -100.0,
+   "pitch": 50.0,
+   "screenshot": "b-100"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": -100.0,
+   "pitch": -35.0,
+   "screenshot": "f-100",
+   "f5": 1
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 20.0,
+   "pitch": -35.0,
+   "screenshot": "f20"
+  },
+  {
+   "ticks": 10,
+   "keys": "",
+   "yaw": 55.0,
+   "pitch": -35.0,
+   "screenshot": "f55"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -35.0,
+   "screenshot": "f180"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -35.0,
+   "screenshot": "swing00"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -35.0,
+   "screenshot": "swing01"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -35.0,
+   "screenshot": "swing02"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -35.0,
+   "screenshot": "swing03"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -35.0,
+   "screenshot": "swing04"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -35.0,
+   "screenshot": "swing05"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -35.0,
+   "screenshot": "swing06"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -35.0,
+   "screenshot": "swing07"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -35.0,
+   "screenshot": "swing08"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -35.0,
+   "screenshot": "swing09"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -35.0,
+   "screenshot": "swing10"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -35.0,
+   "screenshot": "swing11"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -35.0,
+   "screenshot": "spawn2"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": 0.0,
+   "f5": 1
+  }
+ ]
+}
