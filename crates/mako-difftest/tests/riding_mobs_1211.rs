@@ -95,7 +95,7 @@ impl GridWorld {
         while let Some(at) = springs.pop() {
             if let Some(cell) = blocks.get_mut(&at)
                 && cell.0.kind == BlockKind::Water
-                && cell.1.is_source()
+                && cell.1 == FluidState::SOURCE
             {
                 *cell = rising;
                 springs.push((at.0, at.1 + 1, at.2));
