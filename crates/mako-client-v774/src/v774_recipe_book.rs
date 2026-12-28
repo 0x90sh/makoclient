@@ -368,6 +368,8 @@ const EMPTY_CELL: Cell = Cell {
 pub struct RecipeBookUi {
     entries: Vec<Entry>,
     craftable: Vec<bool>,
+    /// The item counts `craftable` was worked out from, `None` after the recipes changed.
+    evaluated: Option<Vec<(i32, i32)>>,
     collections: Vec<Collection>,
     by_category: [Vec<u32>; CATEGORIES],
     /// The grid the open screen has: 2 for the player inventory, 3 for the table.
@@ -612,6 +614,7 @@ impl RecipeBookUi {
         Self {
             entries: Vec::new(),
             craftable: Vec::new(),
+            evaluated: None,
             collections: Vec::new(),
             by_category: Default::default(),
             grid: GRID_PLAYER,
@@ -768,6 +771,7 @@ impl RecipeBookUi {
         self.entries.sort_by_key(|entry| entry.display_id);
         self.craftable.clear();
         self.craftable.resize(self.entries.len(), false);
+        self.evaluated = None;
         self.names.clear();
         self.collections.clear();
         for list in &mut self.by_category {
@@ -1056,14 +1060,19 @@ impl RecipeBookUi {
             self.dirty = true;
         }
         self.count_items(ctx.inventory);
-        self.used.clear();
-        self.used.resize(self.counts.len(), 0);
-        for at in 0..self.entries.len() {
-            let now = Self::can_craft(&self.entries[at], &self.counts, &mut self.used);
-            if self.craftable[at] != now {
-                self.craftable[at] = now;
-                self.dirty = true;
+        if self.evaluated.as_ref() != Some(&self.counts) {
+            self.used.clear();
+            self.used.resize(self.counts.len(), 0);
+            for at in 0..self.entries.len() {
+                let now = Self::can_craft(&self.entries[at], &self.counts, &mut self.used);
+                if self.craftable[at] != now {
+                    self.craftable[at] = now;
+                    self.dirty = true;
+                }
             }
+            let mut seen = self.evaluated.take().unwrap_or_default();
+            seen.clone_from(&self.counts);
+            self.evaluated = Some(seen);
         }
         if self.dirty {
             self.rebuild_view(ctx.lookups, ctx.items, ctx.language);

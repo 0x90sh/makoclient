@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use serde_json::Value;
 
 use crate::{BlockAtlas, Image, MipRule, finish_texture};
@@ -14,9 +16,10 @@ pub struct TileAnimation {
     pub x: u32,
     pub y: u32,
     pub size: u32,
-    pub frames: Vec<Vec<u8>>,
-    /// The smaller copies of each frame (1.21.11), empty where the renderer makes them.
-    pub mips: Vec<Vec<Vec<u8>>>,
+    /// Shared, so a copy of the animation costs no second set of pictures.
+    pub frames: Arc<[Vec<u8>]>,
+    /// The smaller copies of each frame (1.21.11), empty where the renderer makes them. Shared, too.
+    pub mips: Arc<[Vec<Vec<u8>>]>,
     pub sequence: Vec<(u32, u32)>,
     pub interpolate: bool,
 }
@@ -144,14 +147,14 @@ pub(crate) fn build(
             .map(|frame| finish_texture(frame, size, rule))
             .collect()
     } else {
-        Vec::new()
+        Arc::default()
     };
     Some(TileAnimation {
         name: name.to_owned(),
         x,
         y,
         size,
-        frames,
+        frames: frames.into(),
         mips,
         sequence,
         interpolate: meta.interpolate,
@@ -388,6 +391,13 @@ mod tests {
                 Some(10)
             ]
         );
+    }
+
+    #[test]
+    fn copies_share_their_frames() {
+        let animation = build(&atlas(), "t", &strip(3), br#"{"animation":{}}"#).unwrap();
+        assert_eq!(animation.frames.len(), 3);
+        assert!(Arc::ptr_eq(&animation.frames, &animation.clone().frames));
     }
 
     #[test]

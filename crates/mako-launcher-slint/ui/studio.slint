@@ -856,8 +856,9 @@ export component ThemeStudio inherits Rectangle {
                 }
 
                 HorizontalLayout {
-                    x: root.gutter;
-                    width: root.width - 2 * root.gutter - (root.window-mode ? window-buttons.width : 0px);
+                    // In its own window on macOS the traffic lights sit over the left end of this header.
+                    x: root.window-mode && Theme.native-title-bar ? max(root.gutter, 84px) : root.gutter;
+                    width: root.width - root.gutter - self.x - (root.window-mode && !Theme.native-title-bar ? window-buttons.width : 0px);
                     spacing: 0.75 * Theme.rem;
 
                     VerticalLayout {
@@ -946,7 +947,7 @@ export component ThemeStudio inherits Rectangle {
                 }
 
                 window-buttons := HorizontalLayout {
-                    visible: root.window-mode;
+                    visible: root.window-mode && !Theme.native-title-bar;
                     x: root.width - self.preferred-width;
                     y: 0;
                     width: self.preferred-width;

@@ -1,3 +1,5 @@
+use std::cell::OnceCell;
+
 use super::blocks::{Blocks, STONE, WATER};
 use super::climate::{Gen, SEA, Shape, pick, shape_of};
 
@@ -9,29 +11,19 @@ const BLEND: i32 = 3;
 const KERNEL: usize = 2 * BLEND as usize + 1;
 const WIDE: usize = GRID + 2 * BLEND as usize;
 
+// Cells and columns are computed when first read: filling a chunk touches a small part of the
+// region, and only nearby trees and lakes ask for the rest.
 pub struct Region {
+    g: Gen,
     origin_x: i32,
     origin_z: i32,
-    density: Vec<f32>,
+    weights: [[f32; KERNEL]; KERNEL],
+    cells: Vec<OnceCell<Shape>>,
+    columns: Vec<OnceCell<[f32; LEVELS]>>,
 }
 
 impl Region {
     pub fn new(g: &Gen, cx: i32, cz: i32) -> Self {
-        let origin_x = cx * 16 - REACH;
-        let origin_z = cz * 16 - REACH;
-        let mut cells = [[Shape {
-            base: 0.0,
-            spread: 0.0,
-            overhang: 0.0,
-        }; WIDE]; WIDE];
-        for (j, row) in cells.iter_mut().enumerate() {
-            for (i, cell) in row.iter_mut().enumerate() {
-                let x = origin_x + (i as i32 - BLEND) * CELL;
-                let z = origin_z + (j as i32 - BLEND) * CELL;
-                let climate = g.climate(x as f32, z as f32);
-                *cell = shape_of(pick(&climate), &climate);
-            }
-        }
         let mut weights = [[0.0f32; KERNEL]; KERNEL];
         for (dj, row) in weights.iter_mut().enumerate() {
             for (di, w) in row.iter_mut().enumerate() {
@@ -39,52 +31,64 @@ impl Region {
                 *w = 1.0 / (0.6 + (a * a + b * b) as f32).sqrt();
             }
         }
-        let mut density = vec![0.0f32; GRID * GRID * LEVELS];
-        for iz in 0..GRID {
-            for ix in 0..GRID {
-                let (mut base, mut spread, mut overhang, mut total) = (0.0, 0.0, 0.0, 0.0);
-                for (dj, row) in weights.iter().enumerate() {
-                    for (di, &w) in row.iter().enumerate() {
-                        let cell = &cells[iz + dj][ix + di];
-                        base += cell.base * w;
-                        spread += cell.spread * w;
-                        overhang += cell.overhang * w;
-                        total += w;
-                    }
-                }
-                let (base, spread, overhang) = (base / total, spread / total, overhang / total);
-                let x = (origin_x + ix as i32 * CELL) as f32;
-                let z = (origin_z + iz as i32 * CELL) as f32;
-                let wobble = g.height.fbm2(x / 70.0, z / 70.0, 3) * 1.6;
-                let target = base + spread * wobble;
-                let column = &mut density[(iz * GRID + ix) * LEVELS..][..LEVELS];
-                for (iy, slot) in column.iter_mut().enumerate() {
-                    let y = (iy * 8) as f32;
-                    let blob = g.overhang.fbm3(x / 38.0, y / 22.0, z / 38.0, 2) * 1.5;
-                    *slot = target - y + overhang * blob;
-                }
-            }
-        }
         Self {
-            origin_x,
-            origin_z,
-            density,
+            g: *g,
+            origin_x: cx * 16 - REACH,
+            origin_z: cz * 16 - REACH,
+            weights,
+            cells: vec![OnceCell::new(); WIDE * WIDE],
+            columns: vec![OnceCell::new(); GRID * GRID],
         }
     }
 
-    fn corners(&self, x: i32, z: i32) -> ([usize; 4], [f32; 4]) {
+    fn cell(&self, i: usize, j: usize) -> &Shape {
+        self.cells[j * WIDE + i].get_or_init(|| {
+            let x = self.origin_x + (i as i32 - BLEND) * CELL;
+            let z = self.origin_z + (j as i32 - BLEND) * CELL;
+            let climate = self.g.climate(x as f32, z as f32);
+            shape_of(pick(&climate), &climate)
+        })
+    }
+
+    fn column(&self, ix: usize, iz: usize) -> &[f32; LEVELS] {
+        self.columns[iz * GRID + ix].get_or_init(|| {
+            let (mut base, mut spread, mut overhang, mut total) = (0.0, 0.0, 0.0, 0.0);
+            for (dj, row) in self.weights.iter().enumerate() {
+                for (di, &w) in row.iter().enumerate() {
+                    let cell = self.cell(ix + di, iz + dj);
+                    base += cell.base * w;
+                    spread += cell.spread * w;
+                    overhang += cell.overhang * w;
+                    total += w;
+                }
+            }
+            let (base, spread, overhang) = (base / total, spread / total, overhang / total);
+            let x = (self.origin_x + ix as i32 * CELL) as f32;
+            let z = (self.origin_z + iz as i32 * CELL) as f32;
+            let wobble = self.g.height.fbm2(x / 70.0, z / 70.0, 3) * 1.6;
+            let target = base + spread * wobble;
+            let mut column = [0.0f32; LEVELS];
+            for (iy, slot) in column.iter_mut().enumerate() {
+                let y = (iy * 8) as f32;
+                let blob = self.g.overhang.fbm3(x / 38.0, y / 22.0, z / 38.0, 2) * 1.5;
+                *slot = target - y + overhang * blob;
+            }
+            column
+        })
+    }
+
+    fn corners(&self, x: i32, z: i32) -> ([&[f32; LEVELS]; 4], [f32; 4]) {
         let rx = x - self.origin_x;
         let rz = z - self.origin_z;
         let (ix, iz) = ((rx / CELL) as usize, (rz / CELL) as usize);
         let fx = (rx % CELL) as f32 / CELL as f32;
         let fz = (rz % CELL) as f32 / CELL as f32;
-        let at = |a: usize, b: usize| (b * GRID + a) * LEVELS;
         (
             [
-                at(ix, iz),
-                at(ix + 1, iz),
-                at(ix, iz + 1),
-                at(ix + 1, iz + 1),
+                self.column(ix, iz),
+                self.column(ix + 1, iz),
+                self.column(ix, iz + 1),
+                self.column(ix + 1, iz + 1),
             ],
             [
                 (1.0 - fx) * (1.0 - fz),
@@ -95,12 +99,8 @@ impl Region {
         )
     }
 
-    fn level(&self, base: &[usize; 4], w: &[f32; 4], iy: usize) -> f32 {
-        let d = &self.density;
-        d[base[0] + iy] * w[0]
-            + d[base[1] + iy] * w[1]
-            + d[base[2] + iy] * w[2]
-            + d[base[3] + iy] * w[3]
+    fn level(base: &[&[f32; LEVELS]; 4], w: &[f32; 4], iy: usize) -> f32 {
+        base[0][iy] * w[0] + base[1][iy] * w[1] + base[2][iy] * w[2] + base[3][iy] * w[3]
     }
 
     pub fn covers(&self, x: i32, z: i32) -> bool {
@@ -115,8 +115,8 @@ impl Region {
         }
         let (base, w) = self.corners(x, z);
         for iy in (0..LEVELS - 1).rev() {
-            let lo = self.level(&base, &w, iy);
-            let hi = self.level(&base, &w, iy + 1);
+            let lo = Self::level(&base, &w, iy);
+            let hi = Self::level(&base, &w, iy + 1);
             if lo.max(hi) <= 0.0 {
                 continue;
             }
@@ -137,8 +137,8 @@ impl Region {
                 let (base, w) = self.corners(cx * 16 + lx as i32, cz * 16 + lz as i32);
                 let mut top = -1;
                 for iy in 0..LEVELS - 1 {
-                    let lo = self.level(&base, &w, iy);
-                    let hi = self.level(&base, &w, iy + 1);
+                    let lo = Self::level(&base, &w, iy);
+                    let hi = Self::level(&base, &w, iy + 1);
                     for step in 0..8 {
                         let y = (iy * 8 + step) as i32;
                         let d = lo + (hi - lo) * step as f32 / 8.0;

@@ -1,7 +1,7 @@
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::thread::{Scope, ScopedJoinHandle};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -9,6 +9,9 @@ use glam::{DVec3, Vec3};
 use mako_assets::{
     AssetStore, BlockAtlas, MinecraftDir, VersionJar, decode_png, read_language_json,
 };
+use mako_client_base::auto_quality::Quality;
+use mako_client_base::hardware::{FirstStart, Machine};
+use mako_client_base::quality_control::{GameFrame, QualityControl};
 use mako_physics_v774::{
     BlockHit, BlockPhysicsTable, CollisionWorld, Input, InteractionPacket, WorldCollider,
 };
@@ -50,7 +53,6 @@ use mako_world_v774::{
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalPosition;
-use winit::dpi::PhysicalSize;
 use winit::event::{
     DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent,
 };
@@ -61,10 +63,10 @@ use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 use crate::framestats::{Entry, FrameStats, Lap, MOUSE_COUNTS_PER_EVENT};
 use crate::game_options::{Clouds, GameOptions, SmoothLighting};
 use crate::keybinds::{Action, Bind};
-use crate::limiter::{FrameLimiter, WindowActivity, lower_cap, vanilla_inactivity_cap};
+use crate::limiter::{FrameLimiter, Pace, WindowActivity, lower_cap, vanilla_inactivity_cap};
 use crate::net_types::{Target, parse_uuid};
 use crate::startup::mark;
-use crate::v774_ambient;
+use crate::v774_ambient::{self, Ambient};
 use crate::v774_chat::{
     ChatFormat, ChatOrder, ChatOverlay, ClickOutcome, ORDER_ERROR, chat_formats,
 };
@@ -159,17 +161,27 @@ const DEV_PLAYER_UUID: u128 = 0xe6fe4328f87735aa9a4415294b77b1e6;
 mod banners;
 mod block_things;
 mod bundle;
+pub(crate) mod chunks;
 mod conduits;
 mod dirty;
 pub(crate) mod entities;
+mod files;
 mod handover;
 mod lids;
 pub(crate) mod maps;
+mod mesh_pool;
+mod mouse_look;
+pub(crate) mod near;
 mod signs;
 mod skulls;
+use chunks::{ChunkDecoder, GameMessage, PendingChunk};
 use dirty::DirtyQueue;
 use entities::EntitiesV774Client;
 pub use entities::{default_skin_index, default_skin_model, default_skin_path, upside_down};
+use files::GameFiles;
+use mesh_pool::MeshPool;
+use mouse_look::MouseLook;
+use near::{Kinds, NearBlocks};
 
 pub const VERSION_ID: &str = "1.21.11";
 const OUTSIDE_WINDOW: i16 = -999;
@@ -180,7 +192,19 @@ const OFF_HAND_SLOT: i32 = 40;
 const EYE_HEIGHT: f64 = 1.62;
 const FLY_SPEED: f32 = 10.0;
 const FAST_FLY_FACTOR: f32 = 4.0;
+/// What the meshes built on the render thread may take of a frame.
 const MESH_BUDGET: Duration = Duration::from_millis(4);
+/// Changed sections one frame builds itself; more go to the mesh workers.
+const MAX_URGENT: usize = 64;
+/// The neighbours of a section, two for each axis.
+const SIDES: [[i32; 3]; 6] = [
+    [-1, 0, 0],
+    [1, 0, 0],
+    [0, -1, 0],
+    [0, 1, 0],
+    [0, 0, -1],
+    [0, 0, 1],
+];
 const MAX_EVENTS_PER_FRAME: usize = 512;
 // A hair under 90: `90f32.to_radians()` is past a quarter turn, which would point the flat part of
 // `Camera::forward` backwards for everything that takes a right hand side from it.
@@ -308,10 +332,12 @@ fn follow_waypoints(locator: &mut Locator, world: &World, motions: &Motions) {
 }
 
 pub struct Assets {
-    registry: BlockRegistry,
+    registry: Arc<BlockRegistry>,
     physics: BlockPhysicsTable,
+    block_kinds: Kinds,
+    ambient: Ambient,
     items: ItemRegistry,
-    models: ModelSetV774,
+    models: Arc<ModelSetV774>,
     atlas: BlockAtlas,
     /// The animated block textures (water, lava, magma, sea lantern, ...) from the jar's `.mcmeta`.
     animations: Vec<mako_assets::TileAnimation>,
@@ -324,7 +350,7 @@ pub struct Assets {
     language: std::collections::HashMap<String, String>,
     /// The language `language` is in.
     locale: String,
-    entity_textures: Vec<(u16, [u32; 2], Vec<u8>)>,
+    entity_textures: Vec<SheetCell>,
     /// The eighteen default skins (index, 64x64 image) for the tab list's faces.
     default_faces: Vec<(usize, mako_assets::Image)>,
     particle_sheet: mako_assets::Image,
@@ -353,8 +379,8 @@ pub struct Assets {
     /// The nether portal's animation strip and the nausea glow, for the screen overlays.
     portal_strip: Option<mako_assets::Image>,
     nausea: Option<mako_assets::Image>,
-    /// The game's files, for pictures a server names later (camera overlays).
-    jar: mako_assets::VersionJar,
+    /// The game's files, for what is needed later: items, mobs, banners, camera overlays.
+    files: GameFiles,
     label_font: Option<mako_assets::Image>,
     text_font: Option<Arc<mako_render::McFont>>,
     fire: Option<entities::FireAnimation>,
@@ -376,7 +402,7 @@ impl Assets {
 }
 
 pub struct Net {
-    rx: Receiver<NetMessage>,
+    rx: Receiver<GameMessage>,
     sender: PlaySender,
     /// The uuid the server gave the player at login.
     uuid: u128,
@@ -586,6 +612,7 @@ const OFF_HAND_MENU: usize = 45;
 fn refresh_player_preview(
     input: PreviewInput,
     world: &World,
+    files: &GameFiles,
     entities: &mut entities::EntitiesV774Client,
     last: &mut u64,
     renderer: &mut Renderer,
@@ -602,8 +629,7 @@ fn refresh_player_preview(
         .and_then(|stack| world.item_name(stack.item_id));
     if let Some(name) = held {
         entities.item_icon_origin(name, &mut |name| {
-            let dir = MinecraftDir::locate().ok()?;
-            dir.version(VERSION_ID).ok()?.held_item_v774(name)
+            files.plain(|jar| jar.held_item_v774(name))
         });
     }
     let Some(place) = input.place else {
@@ -663,6 +689,7 @@ fn refresh_player_preview(
 /// holds and is redrawn only when that item changes.
 fn refresh_smithing_stand(
     world: &World,
+    files: &GameFiles,
     textures: &ContainerTextures,
     shown: &mut i64,
     renderer: &Renderer,
@@ -721,15 +748,9 @@ fn refresh_smithing_stand(
         return;
     }
     *shown = key;
-    let Ok(dir) = MinecraftDir::locate() else {
-        return;
-    };
-    let Ok(mut jar) = dir.version(VERSION_ID) else {
-        return;
-    };
-    let mut load = |path: &str| {
-        jar.read(path)
-            .ok()
+    let load = |path: &str| {
+        files
+            .read(path)
             .and_then(|bytes| mako_assets::decode_png(&bytes).ok())
     };
     let Some(wood) = load("assets/minecraft/textures/entity/armorstand/wood.png") else {
@@ -807,6 +828,7 @@ fn refresh_smithing_stand(
 /// the banner in the result slot, redrawn only when one of them changed.
 fn refresh_loom_flags(
     world: &World,
+    files: &GameFiles,
     containers: &ContainerScreen,
     banners: &mut banners::Banners,
     textures: &ContainerTextures,
@@ -841,10 +863,7 @@ fn refresh_loom_flags(
         return;
     }
     *shown = key;
-    let mut read = |path: &str| {
-        let dir = MinecraftDir::locate().ok()?;
-        dir.version(VERSION_ID).ok()?.read(path).ok()
-    };
+    let mut read = |path: &str| files.read(path);
     let cells = crate::v774_containers::LOOM_FLAG_CELLS;
     let (width, height) = (banners::FLAG_WIDTH as usize, banners::FLAG_HEIGHT as usize);
     let mut strip = mako_assets::Image {
@@ -963,6 +982,10 @@ pub struct Game {
     mesher: MesherV774,
     biome_blend: u8,
     dirty: DirtyQueue,
+    /// Builds the meshes off the render thread; without it `mesher` builds them all.
+    pool: Option<MeshPool>,
+    /// Sections of `dirty` whose change has to show this frame.
+    urgent: Vec<SectionPos>,
     camera: Camera,
     /// Where the picture is taken from: the player's camera, or the F5 views behind or in front.
     view_cam: Camera,
@@ -1016,8 +1039,11 @@ pub struct Game {
     day: DayClock,
     flat_world: bool,
     grabbed: bool,
+    platform: mako_client_base::platform_input::PlatformInput,
     /// The view follows the cursor instead of raw mouse motion (Raw Input off).
     cursor_look: bool,
+    /// Mouse motion the view has not turned by yet.
+    look: MouseLook,
     last_frame: Instant,
     frame_ms: f32,
     corrections: Corrections,
@@ -1060,7 +1086,9 @@ pub struct Game {
     effects: Effects,
     elder: v774_elder::Curse,
     effect_list: EffectList,
-    ambient: v774_ambient::Ambient,
+    /// The block under the crosshair with its state, and the outline of that.
+    outlined: Option<([i32; 3], Option<BlockState>)>,
+    outline: ([i32; 3], Vec<[[f32; 3]; 2]>),
     particles: BlockParticles,
     particle_clock: f32,
     /// Harness ticks the particles have still to run (`harness_tick_clock` scenarios).
@@ -1130,6 +1158,8 @@ pub struct Game {
     sign_dirty: Vec<[i32; 3]>,
     lid_dirty: Vec<[i32; 3]>,
     skulls: skulls::Skulls,
+    /// What `banners`, `skulls` and `block_things` draw this frame.
+    near: NearBlocks,
     block_things: block_things::BlockThings,
     /// The view distance the server sent; the renderer draws the smaller of
     /// it and the Render Distance option.
@@ -1140,9 +1170,10 @@ pub struct Game {
     limiter: FrameLimiter,
     /// Focus, occlusion and minimized state for "Reduce FPS when".
     window_activity: WindowActivity,
-    motion: mako_rawinput::Motion,
     /// The last key, click, scroll or mouse movement: AFK starts from here.
     last_input: Instant,
+    /// Input came in since `last_input` was set: the clock is read once for all of it.
+    input_seen: bool,
     /// The locale the menus and chat translations were loaded for.
     loaded_locale: String,
     /// Server resource packs: the flow, the consent question and the pack list screen.
@@ -1191,6 +1222,8 @@ pub struct Game {
     shot_strafe: [bool; 3],
     /// True once the measured world has loaded and the clock was restarted.
     stats_live: bool,
+    first_start: Option<FirstStart>,
+    quality: QualityControl,
 }
 
 static ACTIVITY_HOOK: std::sync::OnceLock<fn(u8)> = std::sync::OnceLock::new();
@@ -1200,13 +1233,18 @@ pub fn set_activity_hook(hook: fn(u8)) {
 }
 
 pub fn run(start: Start, freecam: bool) -> Result<()> {
-    mako_render::request_gpu_timing(FrameStats::from_env().is_some());
+    run_with(start, freecam, None)
+}
+
+/// [`run`] with a measured run the caller set up; without one `MAKO_FRAME_STATS` decides.
+pub fn run_with(start: Start, freecam: bool, stats: Option<FrameStats>) -> Result<()> {
+    let stats = stats.or_else(FrameStats::from_env);
+    mako_render::request_gpu_timing(stats.is_some());
     let backends = mako_render::backend_candidates();
     let early_gpu = backends.first().copied().and_then(EarlyGpu::start);
-    let mut game = Game::new(start, freecam, load_assets()?)?;
+    let mut game = Game::new(start, freecam, load_assets()?, stats)?;
     game.early_gpu = early_gpu;
-    let (event_loop, motion) = mako_rawinput::event_loop()?;
-    game.motion = motion;
+    let event_loop = mako_client_base::platform_input::GameLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Poll);
     event_loop.run_app(&mut game)?;
     match game.failure {
@@ -1218,7 +1256,13 @@ pub fn run(start: Start, freecam: bool) -> Result<()> {
 impl Game {
     /// Builds the game state for a start; the window and renderer come later
     /// in `resumed`.
-    fn new(start: Start, freecam: bool, assets: Assets) -> Result<Self> {
+    fn new(
+        start: Start,
+        freecam: bool,
+        assets: Assets,
+        frame_stats: Option<FrameStats>,
+    ) -> Result<Self> {
+        let first_start = FirstStart::probe(crate::wheel::options_path().as_deref());
         GameOptions::take_over_video(crate::wheel::options_path().as_deref());
         #[allow(unused_mut)]
         let mut options = GameOptions::load_modern(crate::wheel::options_path().as_deref());
@@ -1244,6 +1288,11 @@ impl Game {
             Ok(None) => None,
             Err(error) => bail!("shot harness: {error:#}"),
         };
+        // A run that measures or takes pictures keeps the settings it was given.
+        let measured = frame_stats.is_some();
+        #[cfg(feature = "dev")]
+        let measured = measured || shots.is_some();
+        let first_start = first_start.filter(|_| !measured);
         let (net, player, target_name, worlds) = match start {
             Start::Connect(target) => {
                 let net = connect(&target, &options)?;
@@ -1317,6 +1366,18 @@ impl Game {
         let mut mesher = MesherV774::with_settings(terrain);
         let biome_blend = options.modern.int(Setting::BiomeBlend) as u8;
         mesher.set_biome_blend(biome_blend);
+        let threads = chunk_threads();
+        // The harness compares single frames: a mesh may not come in a frame later.
+        #[cfg(feature = "dev")]
+        let threads = threads && shots.is_none();
+        #[cfg(feature = "dev")]
+        let spread_icons = shots.is_none();
+        #[cfg(not(feature = "dev"))]
+        let spread_icons = true;
+        if spread_icons {
+            assets.icons.spread_builds();
+        }
+        let pool = threads.then(MeshPool::start).flatten();
         let mut game = Game {
             target_name,
             net,
@@ -1329,6 +1390,8 @@ impl Game {
             mesher,
             biome_blend,
             dirty: DirtyQueue::default(),
+            pool,
+            urgent: Vec::new(),
             camera: Camera::new(Vec3::new(0.0, 100.0, 0.0), 0.0, 0.0),
             view_cam: Camera::new(Vec3::new(0.0, 100.0, 0.0), 0.0, 0.0),
             view_medium: FogMedium::Air,
@@ -1366,7 +1429,9 @@ impl Game {
             day: DayClock::default(),
             flat_world: false,
             grabbed: false,
+            platform: Default::default(),
             cursor_look: false,
+            look: MouseLook::default(),
             last_frame: Instant::now(),
             frame_ms: 0.0,
             corrections: Corrections::default(),
@@ -1411,7 +1476,8 @@ impl Game {
             effects: Effects::new(particle_seed()),
             elder: Default::default(),
             effect_list: EffectList::default(),
-            ambient: Default::default(),
+            outlined: None,
+            outline: Default::default(),
             particles: BlockParticles::new(particle_seed()),
             particle_clock: 0.0,
             shot_particle_ticks: 0,
@@ -1458,14 +1524,15 @@ impl Game {
             sign_dirty: Vec::new(),
             lid_dirty: Vec::new(),
             skulls: skulls::Skulls::default(),
+            near: NearBlocks::default(),
             block_things: block_things::BlockThings::default(),
             server_distance: DEFAULT_RENDER_DISTANCE,
             sent_information,
             terrain,
             limiter: FrameLimiter::default(),
             window_activity: WindowActivity::default(),
-            motion: mako_rawinput::Motion::default(),
             last_input: Instant::now(),
+            input_seen: false,
             loaded_locale: locale,
             server_packs: PlayPacks::new(),
             waiting,
@@ -1474,7 +1541,7 @@ impl Game {
             pack_screen: None,
             credits_link: false,
             pack_disconnect: None,
-            frame_stats: FrameStats::from_env(),
+            frame_stats,
             #[cfg(feature = "dev")]
             shots,
             #[cfg(feature = "dev")]
@@ -1498,6 +1565,8 @@ impl Game {
             #[cfg(feature = "dev")]
             shot_strafe: [false; 3],
             stats_live: false,
+            first_start,
+            quality: QualityControl::new(measured),
             shell: false,
             early_gpu: None,
             exit: None,
@@ -1516,6 +1585,19 @@ impl Game {
         }
         Ok(game)
     }
+}
+
+/// The neighbours, as `SIDES` lists them, that show one of a section's changed cells: a mesh
+/// looks at most two cells past its section.
+fn touched_sides(cells: impl IntoIterator<Item = [u8; 3]>) -> [bool; 6] {
+    let mut touched = [false; 6];
+    for cell in cells {
+        for (axis, at) in cell.map(|at| at & 15).into_iter().enumerate() {
+            touched[axis * 2] |= at < 2;
+            touched[axis * 2 + 1] |= at > 13;
+        }
+    }
+    touched
 }
 
 /// The vignette to draw: none with Show Vignette off.
@@ -1547,10 +1629,10 @@ fn terrain_settings(options: &GameOptions) -> TerrainSettings {
     }
 }
 
-fn cloud_settings(options: &GameOptions) -> CloudSettings {
+fn cloud_settings(clouds: Clouds) -> CloudSettings {
     CloudSettings {
-        enabled: options.clouds != Clouds::Off,
-        fancy: options.clouds == Clouds::Fancy,
+        enabled: clouds != Clouds::Off,
+        fancy: clouds == Clouds::Fancy,
     }
 }
 
@@ -1564,6 +1646,11 @@ pub fn connect_saved(target: &Target) -> Result<Net> {
         target,
         &GameOptions::load_modern(crate::wheel::options_path().as_deref()),
     )
+}
+
+/// `MAKO_MESH_THREADS=0` decodes every chunk and builds every mesh on the render thread.
+fn chunk_threads() -> bool {
+    std::env::var_os("MAKO_MESH_THREADS").is_none_or(|v| v != "0")
 }
 
 pub fn connect(target: &Target, game_options: &GameOptions) -> Result<Net> {
@@ -1584,7 +1671,20 @@ pub fn connect(target: &Target, game_options: &GameOptions) -> Result<Net> {
         sender: play.sender(),
         uuid: play.configured().profile.uuid,
     };
-    spawn_network(play, target, options, signing, messages, Some(ready))?;
+    let mut decoder = chunk_threads().then(ChunkDecoder::start).flatten();
+    let send = move |mut message| {
+        // Reading the names from the game's report would hold up a frame.
+        if let NetMessage::Registries(lookups) = &mut message {
+            fill_entity_types(lookups);
+            fill_static_registries(lookups);
+        }
+        let message = match &mut decoder {
+            Some(decoder) => decoder.pass(message),
+            None => GameMessage::Net(message),
+        };
+        messages.send(message).is_ok()
+    };
+    run_network(play, target, options, signing, send, Some(ready))?;
     match waiting.recv() {
         Ok(Ready::Playing | Ready::Asks) => Ok(net),
         Ok(Ready::Failed(error)) => {
@@ -1691,183 +1791,313 @@ pub fn load_assets() -> Result<Assets> {
     load_assets_with(&dir, packs, stamp)
 }
 
-/// What the blocks report gives: the blocks, how they collide and their models.
-fn load_blocks(
-    dir: &MinecraftDir,
-    jar: VersionJar,
-) -> Result<(BlockRegistry, BlockPhysicsTable, ModelSetV774)> {
-    let report = dir.blocks_report_path(VERSION_ID).with_context(|| {
-        format!("no blocks report for {VERSION_ID}; run the Mojang data generator once")
-    })?;
-    let registry = BlockRegistry::from_file(&report)
-        .map_err(|error| anyhow!("cannot read the blocks report: {error}"))?;
-    mark("1.21.11 assets: blocks report read");
-    let models = ModelSetV774::build_parallel(&registry, || {
-        let mut jar = jar.clone();
-        move |path: &str| jar.read(path).ok()
-    });
-    log::info!(
-        "1.21.11 assets: {} block states, {} models, {} textures",
-        registry.state_count(),
-        models.model_count(),
-        models.textures().len()
-    );
-    mark("1.21.11 assets: block models baked");
-    let physics = BlockPhysicsTable::new(&registry);
-    Ok((registry, physics, models))
-}
-
-fn load_items(dir: &MinecraftDir) -> Result<ItemRegistry> {
-    Ok(dir
-        .items_report_path(VERSION_ID)
-        .map(|path| ItemRegistry::from_file(&path))
-        .transpose()
-        .map_err(|error| anyhow!("cannot read the items report: {error}"))?
-        .unwrap_or_else(ItemRegistry::empty))
-}
-
-fn joined<T>(thread: ScopedJoinHandle<'_, T>) -> T {
-    thread
-        .join()
-        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-}
-
 /// Builds the assets from the game's files with these resource packs on top.
 pub fn load_assets_with(
     dir: &MinecraftDir,
     packs: Vec<mako_assets::ResourcePack>,
     stamp: v774_packs::Stamp,
 ) -> Result<Assets> {
+    let report = dir.blocks_report_path(VERSION_ID).with_context(|| {
+        format!("no blocks report for {VERSION_ID}; run the Mojang data generator once")
+    })?;
     let jar = dir
         .version(VERSION_ID)
         .with_context(|| format!("Minecraft {VERSION_ID} is not installed"))?
         .with_packs(packs.clone());
-    std::thread::scope(|scope| load_parts(scope, dir, jar, &packs, stamp))
+    // Side by side the parts need more memory at once, so a small machine loads them in turn.
+    let split = std::thread::available_parallelism().is_ok_and(|cores| cores.get() > 2)
+        && mako_sysmem::total_memory().is_none_or(|bytes| bytes > 5 << 30);
+    std::thread::scope(|scope| {
+        let parts = Parts::start(scope, dir, &packs, &report, &jar, split)?;
+        load_pictures(&packs, stamp, jar.clone(), parts)
+    })
 }
 
-/// The parts that take long have a thread each; the many small pictures are read here.
-fn load_parts<'scope>(
-    scope: &'scope Scope<'scope, '_>,
-    dir: &'scope MinecraftDir,
-    mut jar: VersionJar,
-    packs: &'scope [mako_assets::ResourcePack],
-    stamp: v774_packs::Stamp,
-) -> Result<Assets> {
-    let game_jar = jar.clone();
-    let reader = jar.clone();
-    let blocks = scope.spawn(move || load_blocks(dir, reader));
-    let items = scope.spawn(move || load_items(dir));
-    let mut reader = jar.clone();
-    let textures = scope.spawn(move || -> Result<_> {
-        let atlas = reader
-            .block_atlas_with_entities()
-            .context("cannot build the block texture atlas")?;
-        mark("1.21.11 assets: block atlas packed");
-        let animations = reader.block_animations(&atlas);
-        mark("1.21.11 assets: animations read");
-        Ok((atlas, animations))
-    });
-    let mut reader = jar.clone();
-    let words = scope.spawn(move || {
-        let language = load_language(&mut reader, dir, packs);
-        mark("1.21.11 assets: language read");
-        language
-    });
-    let mut reader = jar.clone();
-    let text_font = scope.spawn(move || {
-        let font = load_text_font(&mut reader, dir, packs);
-        mark("1.21.11 assets: font read");
-        font
-    });
-    let panorama = scope.spawn(move || {
-        let faces = load_panorama(dir, packs);
-        mark("1.21.11 assets: panorama read");
-        faces
-    });
-    let mut reader = jar.clone();
-    let gui = scope.spawn(move || {
-        let sprites = SpriteSheet::load(&mut reader);
-        let locator = LocatorSprites::load(&mut reader);
-        mark("1.21.11 assets: sprites read");
-        let effects = dir
-            .registries_report_path(VERSION_ID)
-            .and_then(|path| {
-                mako_world_v774::ReportNames::from_file(&path, &["minecraft:mob_effect"]).ok()
-            })
-            .and_then(|mut names| names.pop());
-        let containers = ContainerTextures::load(&mut reader, effects.as_ref());
-        mark("1.21.11 assets: container textures read");
-        (sprites, locator, containers)
-    });
-    mako_render::v774::biome_tint::install_from_jar(&mut jar);
-    let mut entity_textures = Vec::new();
-    for (slot, path, tex_size) in entities::texture_plan() {
-        if let Some(image) = jar.entity_texture(path, tex_size[0], tex_size[1]) {
-            entity_textures.push((slot, tex_size, image.rgba));
-        } else {
-            log::warn!("missing entity texture {path}");
+/// A part of the assets: loaded already, or on its way on a thread of its own.
+enum Part<'scope, T> {
+    Done(T),
+    Running(std::thread::ScopedJoinHandle<'scope, Result<T>>),
+}
+
+impl<'scope, T: Send + 'scope> Part<'scope, T> {
+    /// Loads the part right here when `split` is off or no thread can be started.
+    fn start<'env>(
+        scope: &'scope std::thread::Scope<'scope, 'env>,
+        split: bool,
+        load: impl FnOnce() -> Result<T> + Copy + Send + 'scope,
+    ) -> Result<Self> {
+        if split
+            && let Ok(thread) = std::thread::Builder::new()
+                .name("mako-assets".into())
+                .spawn_scoped(scope, load)
+        {
+            return Ok(Self::Running(thread));
+        }
+        load().map(Self::Done)
+    }
+
+    fn finish(self) -> Result<T> {
+        match self {
+            Self::Done(part) => Ok(part),
+            Self::Running(thread) => thread
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
         }
     }
-    let default_faces: Vec<(usize, mako_assets::Image)> = (0..18)
-        .filter_map(|index| {
-            let image = jar.entity_texture(&entities::default_skin_path(index), 64, 64)?;
-            Some((
-                index,
-                mako_assets::Image {
-                    width: 64,
-                    height: 64,
-                    rgba: image.rgba,
-                },
-            ))
+}
+
+/// The blocks and items by the game's reports, and the tables made from them.
+struct Reports {
+    registry: BlockRegistry,
+    physics: BlockPhysicsTable,
+    block_kinds: Kinds,
+    ambient: Ambient,
+    items: ItemRegistry,
+}
+
+/// The blocks and how they look.
+struct Blocks {
+    reports: Reports,
+    models: ModelSetV774,
+    atlas: BlockAtlas,
+    animations: Vec<mako_assets::TileAnimation>,
+    tiles: Vec<[f32; 4]>,
+}
+
+/// The pictures of the menus and containers.
+struct GuiPictures {
+    sprites: SpriteSheet,
+    locator: LocatorSprites,
+    containers: ContainerTextures,
+}
+
+/// The parts that take long. The many small pictures are read on the thread that waits for them.
+struct Parts<'scope> {
+    blocks: Part<'scope, Blocks>,
+    language: Part<'scope, std::collections::HashMap<String, String>>,
+    text_font: Part<'scope, Option<Arc<mako_render::McFont>>>,
+    panorama: Part<'scope, Option<[mako_assets::Image; 6]>>,
+    gui: Part<'scope, GuiPictures>,
+    glint_sprites: Part<'scope, mako_render::v774::GlintSprites>,
+}
+
+impl<'scope> Parts<'scope> {
+    fn start<'env>(
+        scope: &'scope std::thread::Scope<'scope, 'env>,
+        dir: &'scope MinecraftDir,
+        packs: &'scope [mako_assets::ResourcePack],
+        report: &'scope Path,
+        jar: &'scope VersionJar,
+        split: bool,
+    ) -> Result<Self> {
+        Ok(Self {
+            blocks: Part::start(scope, split, move || load_blocks(dir, jar, report, split))?,
+            language: Part::start(scope, split, move || {
+                let language = load_language(&mut jar.clone(), dir, packs);
+                mark("1.21.11 assets: language read");
+                Ok(language)
+            })?,
+            text_font: Part::start(scope, split, move || {
+                let font = load_text_font(&mut jar.clone(), dir, packs);
+                mark("1.21.11 assets: font read");
+                Ok(font)
+            })?,
+            panorama: Part::start(scope, split, move || {
+                let faces = load_panorama(dir, packs);
+                mark("1.21.11 assets: panorama read");
+                Ok(faces)
+            })?,
+            gui: Part::start(scope, split, move || Ok(load_gui(&mut jar.clone(), dir)))?,
+            glint_sprites: Part::start(scope, split, move || {
+                Ok(crate::v774_glint_sprites::load(&mut jar.clone()))
+            })?,
         })
-        .collect();
-    for (slot, path) in entities::projectile_textures() {
-        let [w, h] = if path == entities::projectiles::STING_TEXTURE {
+    }
+}
+
+fn load_gui(jar: &mut VersionJar, dir: &MinecraftDir) -> GuiPictures {
+    let sprites = SpriteSheet::load(jar);
+    let locator = LocatorSprites::load(jar);
+    mark("1.21.11 assets: sprites read");
+    let effects = dir
+        .registries_report_path(VERSION_ID)
+        .and_then(|path| {
+            mako_world_v774::ReportNames::from_file(&path, &["minecraft:mob_effect"]).ok()
+        })
+        .and_then(|mut names| names.pop());
+    let containers = ContainerTextures::load(jar, effects.as_ref());
+    mark("1.21.11 assets: container textures read");
+    GuiPictures {
+        sprites,
+        locator,
+        containers,
+    }
+}
+
+fn load_reports(dir: &MinecraftDir, blocks: &Path) -> Result<Reports> {
+    let registry = BlockRegistry::from_file(blocks)
+        .map_err(|error| anyhow!("cannot read the blocks report: {error}"))?;
+    let items = dir
+        .items_report_path(VERSION_ID)
+        .map(|path| ItemRegistry::from_file(&path))
+        .transpose()
+        .map_err(|error| anyhow!("cannot read the items report: {error}"))?
+        .unwrap_or_else(ItemRegistry::empty);
+    crate::v774_player::share_item_report(dir, &items);
+    let physics = BlockPhysicsTable::new(&registry);
+    mark("1.21.11 assets: reports read");
+    Ok(Reports {
+        block_kinds: Kinds::new(&registry),
+        ambient: Ambient::new(&registry, &physics),
+        registry,
+        physics,
+        items,
+    })
+}
+
+fn load_blocks(dir: &MinecraftDir, jar: &VersionJar, report: &Path, split: bool) -> Result<Blocks> {
+    let mut textures = jar.clone();
+    let (reports, atlas) = std::thread::scope(|scope| {
+        let reports = Part::start(scope, split, || load_reports(dir, report))?;
+        let atlas = textures
+            .block_atlas_with_entities()
+            .context("cannot build the block texture atlas");
+        mark("1.21.11 assets: block atlas packed");
+        // When both fail, the reports are the ones to name.
+        let reports = reports.finish()?;
+        anyhow::Ok((reports, atlas?))
+    })?;
+    let (animations, models) = std::thread::scope(|scope| {
+        let animations = Part::start(scope, split, || Ok(jar.clone().block_animations(&atlas)))?;
+        let models = if split {
+            ModelSetV774::build_parallel(&reports.registry, || {
+                let mut jar = jar.clone();
+                move |path: &str| jar.read(path).ok()
+            })
+        } else {
+            ModelSetV774::build(&reports.registry, &mut |path| textures.read(path).ok())
+        };
+        mark("1.21.11 assets: block models baked");
+        anyhow::Ok((animations.finish()?, models))
+    })?;
+    mako_render::v774::biome_tint::install_from_jar(&mut textures);
+    log::info!(
+        "1.21.11 assets: {} block states, {} models, {} textures",
+        reports.registry.state_count(),
+        models.model_count(),
+        models.textures().len()
+    );
+    let tiles = models.tile_table(&atlas, true);
+    Ok(Blocks {
+        reports,
+        models,
+        atlas,
+        animations,
+        tiles,
+    })
+}
+
+/// A picture for the entity sheet: its cell there, its size and its pixels.
+type SheetCell = (u16, [u32; 2], Vec<u8>);
+
+/// Where a picture for the entity sheet comes from: its cell there, its file, its size and the name
+/// of its kind in the log.
+type SheetTexture = (u16, Cow<'static, str>, [u32; 2], &'static str);
+
+/// Every texture that goes into the entity sheet as it is in the jar.
+fn sheet_textures() -> Vec<SheetTexture> {
+    let mobs = entities::texture_plan()
+        .into_iter()
+        .map(|(slot, path, size)| (slot, Cow::Borrowed(path), size, "entity"));
+    let projectiles = entities::projectile_textures().map(|(slot, path)| {
+        let size = if path == entities::projectiles::STING_TEXTURE {
             mako_render::v774::stuck::STING_TEX_SIZE
         } else {
             mako_render::v774::PROJECTILE_TEX_SIZE
         };
-        if let Some(image) = jar.entity_texture(path, w, h) {
-            entity_textures.push((slot, [w, h], image.rgba));
+        (slot, Cow::Borrowed(path), size, "projectile")
+    });
+    let dragon = (
+        entities::dragon_slot(),
+        Cow::Borrowed("assets/minecraft/textures/entity/enderdragon/dragon.png"),
+        [256, 256],
+        "dragon",
+    );
+    let (slot, path, size) = entities::crystal_texture();
+    let crystal = (slot, Cow::Borrowed(path), size, "entity");
+    let armour = entities::armour_textures().into_iter().map(|(slot, path)| {
+        let size = mako_render::v774::ARMOUR_TEX_SIZE;
+        (slot, Cow::Owned(path), size, "armour")
+    });
+    mobs.chain(projectiles)
+        .chain([dragon, crystal])
+        .chain(armour)
+        .collect()
+}
+
+/// The entity sheet's textures by cell, and the default skins by their index. Those of
+/// `sheet_textures`, the beam, the knot and the skins are decoded together, on every core.
+fn load_entity_textures(
+    jar: &mut VersionJar,
+) -> (Vec<SheetCell>, Vec<(usize, mako_assets::Image)>) {
+    let sheet = sheet_textures();
+    let skins: Vec<String> = (0..18).map(entities::default_skin_path).collect();
+    let [beam_width, beam_height] = mako_render::v774::BEAM_TEX_SIZE;
+    let (knot_path, [knot_width, knot_height]) = entities::knot_texture();
+    let wanted: Vec<(&str, u32, u32)> = sheet
+        .iter()
+        .map(|(_, path, [width, height], _)| (&**path, *width, *height))
+        .chain([
+            (entities::beam_texture(), beam_width, beam_height),
+            (knot_path, knot_width, knot_height),
+        ])
+        .chain(skins.iter().map(|path| (path.as_str(), 64, 64)))
+        .collect();
+    let mut images = jar.entity_textures(&wanted).into_iter();
+    let mut textures = Vec::with_capacity(sheet.len() + 4);
+    for ((slot, path, size, name), image) in sheet.iter().zip(images.by_ref()) {
+        if let Some(image) = image {
+            textures.push((*slot, *size, image.rgba));
+        } else if *slot == entities::dragon_slot() {
+            log::warn!("missing dragon texture; dragon heads are not drawn");
         } else {
-            log::warn!("missing projectile texture {path}");
+            log::warn!("missing {name} texture {path}");
         }
     }
-    if let Some(image) = jar.entity_texture(
-        "assets/minecraft/textures/entity/enderdragon/dragon.png",
-        256,
-        256,
-    ) {
-        entity_textures.push((entities::dragon_slot(), [256, 256], image.rgba));
-    } else {
-        log::warn!("missing dragon texture; dragon heads are not drawn");
-    }
-    let (slot, path, [w, h]) = entities::crystal_texture();
-    if let Some(image) = jar.entity_texture(path, w, h) {
-        entity_textures.push((slot, [w, h], image.rgba));
-    } else {
-        log::warn!("missing entity texture {path}");
-    }
-    let [w, h] = mako_render::v774::BEAM_TEX_SIZE;
-    let beam = jar
-        .entity_texture(entities::beam_texture(), w, h)
+    let beam = images
+        .next()
+        .flatten()
         .and_then(|image| mako_render::v774::beam_cell(&image.rgba));
     if beam.is_none() {
         log::warn!("missing end crystal beam texture");
     }
-    let (path, [w, h]) = entities::knot_texture();
-    let knot = jar.entity_texture(path, w, h).map(|image| image.rgba);
+    let knot = images.next().flatten().map(|image| image.rgba);
     if knot.is_none() {
-        log::warn!("missing entity texture {path}");
+        log::warn!("missing entity texture {knot_path}");
     }
-    entity_textures.push((
+    textures.push((
         entities::beam_slot(),
         entities::LEASH_CELL_SIZE,
         entities::leash_cell(beam.as_deref(), knot.as_deref()),
     ));
-    entity_textures.extend(entities::shot_object_cells(|path, [w, h]| {
+    let skins = images
+        .enumerate()
+        .filter_map(|(index, image)| Some((index, image?)))
+        .collect();
+    textures.extend(entities::shot_object_cells(|path, [w, h]| {
         Some(jar.entity_texture(path, w, h)?.rgba)
     }));
+    (textures, skins)
+}
+
+/// Loads everything that has no part of its own, and puts the assets together.
+fn load_pictures(
+    packs: &[mako_assets::ResourcePack],
+    stamp: v774_packs::Stamp,
+    mut jar: VersionJar,
+    parts: Parts<'_>,
+) -> Result<Assets> {
+    let (mut entity_textures, default_faces) = load_entity_textures(&mut jar);
     let glint = jar.glint_texture_v774();
     if let Some(image) = &glint {
         // The item glint and, right of it in the same cell, the armour one.
@@ -1885,14 +2115,6 @@ fn load_parts<'scope>(
         entity_textures.push((entities::glint_slot(), [size * 2, size], rgba));
     } else {
         log::warn!("missing enchantment glint texture; enchanted things show no glint");
-    }
-    for (slot, path) in entities::armour_textures() {
-        let [w, h] = mako_render::v774::ARMOUR_TEX_SIZE;
-        if let Some(image) = jar.entity_texture(&path, w, h) {
-            entity_textures.push((slot, [w, h], image.rgba));
-        } else {
-            log::warn!("missing armour texture {path}");
-        }
     }
     mark("1.21.11 assets: entity textures read");
     let label_font = match jar.read(LABEL_FONT).and_then(|bytes| decode_png(&bytes)) {
@@ -1973,24 +2195,35 @@ fn load_parts<'scope>(
         .fire_texture(0)
         .zip(jar.fire_texture(1))
         .and_then(|(first, second)| entities::FireAnimation::new([first, second]));
-    let glint_sprites = Arc::new(crate::v774_glint_sprites::load(&mut jar));
-    let icons =
-        ItemIcons::new(move |path| jar.read(path).ok()).with_glint(Arc::clone(&glint_sprites));
     mark("1.21.11 assets: sky, weather and overlays read");
-    let (registry, physics, models) = joined(blocks)?;
-    let items = joined(items)?;
-    let (atlas, animations) = joined(textures)?;
-    let tiles = models.tile_table(&atlas, true);
-    let (sprites, locator, containers) = joined(gui);
-    let language = joined(words);
-    let text_font = joined(text_font);
-    let panorama = joined(panorama);
+    let Blocks {
+        reports,
+        models,
+        atlas,
+        animations,
+        tiles,
+    } = parts.blocks.finish()?;
+    let GuiPictures {
+        sprites,
+        locator,
+        containers,
+    } = parts.gui.finish()?;
+    let language = parts.language.finish()?;
+    let text_font = parts.text_font.finish()?;
+    let panorama = parts.panorama.finish()?;
+    let glint_sprites = Arc::new(parts.glint_sprites.finish()?);
+    let files = GameFiles::new(jar, packs.to_vec());
+    let icon_files = files.clone();
+    let icons = ItemIcons::new(move |path| icon_files.packed(|jar| jar.read(path).ok()))
+        .with_glint(Arc::clone(&glint_sprites));
     mark("1.21.11 assets ready");
     Ok(Assets {
-        physics,
-        registry,
-        items,
-        models,
+        registry: Arc::new(reports.registry),
+        physics: reports.physics,
+        block_kinds: reports.block_kinds,
+        ambient: reports.ambient,
+        items: reports.items,
+        models: Arc::new(models),
         atlas,
         animations,
         tiles,
@@ -2019,7 +2252,7 @@ fn load_parts<'scope>(
         spyglass,
         portal_strip,
         nausea,
-        jar: game_jar,
+        files,
         label_font,
         text_font,
         fire,
@@ -2139,6 +2372,10 @@ fn load_panorama(
                 scope.spawn(move || store.read(&name).and_then(|bytes| decode_png(&bytes)))
             })
             .collect();
+        let joined = |face: std::thread::ScopedJoinHandle<'_, _>| {
+            face.join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+        };
         faces.into_iter().map(joined).collect()
     });
     let mut faces = Vec::with_capacity(6);
@@ -2371,7 +2608,7 @@ fn follow_transfer(
     target: &mut Target,
     options: &mut ConnectOptions,
     (host, port): (String, i32),
-    tx: &Sender<NetMessage>,
+    send: &mut impl FnMut(NetMessage) -> bool,
 ) -> std::result::Result<(), String> {
     let failed = |reason: String| {
         format!("disconnected: Connection failed while transferring to the server\n{reason}")
@@ -2379,9 +2616,10 @@ fn follow_transfer(
     play.close();
     let port = u16::try_from(port).map_err(|_| failed(format!("bad port {port}")))?;
     log::info!("the server transfers the player to {host}:{port}");
-    let gone = |_| "window closed".to_string();
-    tx.send(NetMessage::Transferring(format!("{host}:{port}")))
-        .map_err(gone)?;
+    let gone = || "window closed".to_string();
+    if !send(NetMessage::Transferring(format!("{host}:{port}"))) {
+        return Err(gone());
+    }
     target.host = host;
     target.port = port;
     target.explicit_port = true;
@@ -2392,18 +2630,32 @@ fn follow_transfer(
         .map_err(|error| failed(error.root_cause().to_string()))?;
     next.reply_from_caller();
     let uuid = next.configured().profile.uuid;
-    tx.send(NetMessage::Transferred(next.sender(), uuid))
-        .map_err(gone)?;
+    if !send(NetMessage::Transferred(next.sender(), uuid)) {
+        return Err(gone());
+    }
     *play = next;
     Ok(())
 }
 
 pub fn spawn_network(
+    play: PlaySession,
+    target: &Target,
+    options: ConnectOptions,
+    signing: Option<v774_join::ChatSigning>,
+    tx: Sender<NetMessage>,
+    ready: Option<Sender<Ready>>,
+) -> Result<()> {
+    let send = move |message| tx.send(message).is_ok();
+    run_network(play, target, options, signing, send, ready)
+}
+
+/// Reads the connection on a thread of its own until it ends or `send` returns false.
+fn run_network(
     mut play: PlaySession,
     target: &Target,
     mut options: ConnectOptions,
     mut signing: Option<v774_join::ChatSigning>,
-    tx: Sender<NetMessage>,
+    mut send: impl FnMut(NetMessage) -> bool + Send + 'static,
     mut ready: Option<Sender<Ready>>,
 ) -> Result<()> {
     // The game answers pings and teleports in packet order, like the vanilla main thread.
@@ -2418,14 +2670,14 @@ pub fn spawn_network(
                 let event = match play.next_event(&options) {
                     Ok(PlayEvent::Transfer(transfer)) => {
                         let to = (transfer.0.host, transfer.0.port);
-                        match follow_transfer(&mut play, &mut target, &mut options, to, &tx) {
+                        match follow_transfer(&mut play, &mut target, &mut options, to, &mut send) {
                             Ok(()) => continue,
                             Err(reason) => break reason,
                         }
                     }
                     Err(mako_protocol::Error::Transferred { host, port }) => {
                         let to = (host, port);
-                        match follow_transfer(&mut play, &mut target, &mut options, to, &tx) {
+                        match follow_transfer(&mut play, &mut target, &mut options, to, &mut send) {
                             Ok(()) => continue,
                             Err(reason) => {
                                 if let Some(ready) = ready.take() {
@@ -2471,11 +2723,11 @@ pub fn spawn_network(
                     let ultrawarm = play.configured().dimension_ultrawarm(kind);
                     let sky_light = play.configured().dimension_has_sky_light(kind);
                     let light = dimension_light(&play.configured().dimension_light(kind));
-                    if tx.send(NetMessage::Ultrawarm(ultrawarm)).is_err()
-                        || tx.send(NetMessage::SkyLight(sky_light)).is_err()
-                        || tx.send(NetMessage::DimensionLight(light)).is_err()
-                        || tx.send(NetMessage::DimensionType(kind)).is_err()
-                        || tx.send(NetMessage::DimensionAir(air)).is_err()
+                    if !send(NetMessage::Ultrawarm(ultrawarm))
+                        || !send(NetMessage::SkyLight(sky_light))
+                        || !send(NetMessage::DimensionLight(light))
+                        || !send(NetMessage::DimensionType(kind))
+                        || !send(NetMessage::DimensionAir(air))
                     {
                         break "window closed".to_string();
                     }
@@ -2484,7 +2736,7 @@ pub fn spawn_network(
                         .dimension_info(kind)
                         .and_then(|(min_y, height)| Dimension::from_min_y_height(min_y, height));
                     if let Some(dimension) = dimension
-                        && tx.send(NetMessage::Dimension(dimension)).is_err()
+                        && !send(NetMessage::Dimension(dimension))
                     {
                         break "window closed".to_string();
                     }
@@ -2492,26 +2744,24 @@ pub fn spawn_network(
                 if matches!(&event, PlayEvent::Joined(_) | PlayEvent::Reconfigured) {
                     match RegistryLookups::from_session(play.configured()) {
                         Ok(lookups) => {
-                            if tx.send(NetMessage::Registries(Box::new(lookups))).is_err() {
+                            if !send(NetMessage::Registries(Box::new(lookups))) {
                                 break "window closed".to_string();
                             }
                         }
                         Err(error) => log::warn!("cannot read the registries: {error}"),
                     }
                     if let Some(registry) = play.configured().registry("minecraft:chat_type")
-                        && tx
-                            .send(NetMessage::ChatTypes(chat_formats(registry)))
-                            .is_err()
+                        && !send(NetMessage::ChatTypes(chat_formats(registry)))
                     {
                         break "window closed".to_string();
                     }
                 }
-                if tx.send(NetMessage::Event(Box::new(event))).is_err() {
+                if !send(NetMessage::Event(Box::new(event))) {
                     break "window closed".to_string();
                 }
             };
             play.close();
-            let _ = tx.send(NetMessage::Closed(reason));
+            send(NetMessage::Closed(reason));
         })
         .context("cannot start the network thread")?;
     Ok(())
@@ -2544,6 +2794,14 @@ pub fn hashed(slot: &Slot) -> Option<HashedSlot> {
     })
 }
 
+fn monitor_size(window: &Window) -> Option<(u32, u32)> {
+    let size = window
+        .current_monitor()
+        .or_else(|| window.available_monitors().next())?
+        .size();
+    Some((size.width, size.height))
+}
+
 fn refresh_millihertz(window: &Window) -> Option<u32> {
     window
         .current_monitor()
@@ -2553,29 +2811,40 @@ fn refresh_millihertz(window: &Window) -> Option<u32> {
 
 impl Game {
     fn open_graphics(&mut self, event_loop: &ActiveEventLoop) -> Result<Gfx> {
-        let (width, height) = self
-            .frame_stats
-            .as_ref()
-            .and_then(|stats| stats.window)
-            .unwrap_or((1280, 720));
+        let pixels = self.frame_stats.as_ref().and_then(|stats| stats.window);
         #[cfg(feature = "dev")]
-        let (width, height) = self
-            .shots
-            .as_ref()
-            .map_or((width, height), |shots| shots.window);
+        let pixels = self.shots.as_ref().map(|shots| shots.window).or(pixels);
         let window = Arc::new(
             event_loop
-                .create_window(
-                    Window::default_attributes()
-                        .with_title(format!("Mako Client {VERSION_ID} - {}", self.target_name))
-                        .with_window_icon(mako_client_base::window_icon::mako_icon())
-                        .with_inner_size(PhysicalSize::new(width, height)),
-                )
+                .create_window(mako_client_base::platform_input::window_attributes(
+                    format!("Mako Client {VERSION_ID} - {}", self.target_name),
+                    pixels,
+                ))
                 .context("cannot create window")?,
         );
         let mut renderer = self.open_renderer(&window)?;
+        self.fit_first_start(&renderer, &window);
+        // The title screen's renderer comes with the render scale already set.
+        if !self.quality.is_measured() {
+            renderer.set_render_scale(self.options.render_scale);
+        }
         self.install(&mut renderer);
         Ok(Gfx { window, renderer })
+    }
+
+    /// On a first start, gives the options the player has not chosen the values that suit this
+    /// machine.
+    fn fit_first_start(&mut self, renderer: &Renderer, window: &Window) {
+        let Some(first) = self.first_start.take() else {
+            return;
+        };
+        let machine = Machine::detect(renderer.adapter_info(), monitor_size(window));
+        let before = self.options.clone();
+        let tier = first.apply(&mut self.options, &machine);
+        log::info!("first start: {tier:?} settings for {machine:?}");
+        if self.options != before {
+            self.apply_options(false);
+        }
     }
 
     /// Opens the GPU on the first backend that starts, with the 1.21.11
@@ -2650,7 +2919,7 @@ impl Game {
     /// Uploads everything the 1.21.11 world, HUD and screens draw with.
     fn install(&mut self, renderer: &mut Renderer) {
         renderer.set_low_latency(self.options.low_latency);
-        renderer.set_cloud_settings(cloud_settings(&self.options));
+        renderer.set_cloud_settings(cloud_settings(self.drawn_quality().clouds));
         renderer.ui_mut().set_mc_font(self.assets.text_font.clone());
         if self.frame_stats.is_some() {
             renderer.track_presents();
@@ -2796,22 +3065,13 @@ impl Game {
         PhysicalPosition::new(f64::from(width / 2), f64::from(height / 2))
     }
 
-    pub fn mouse_moved(&mut self, delta: (f64, f64)) {
-        if !self.grabbed {
+    /// Turns the view by the mouse motion since the last call. Runs once a frame, before its
+    /// ticks, and ahead of a click that aims at once.
+    fn apply_look(&mut self) {
+        let Some((dx, dy)) = self.look.take() else {
             return;
-        }
-        self.last_input = Instant::now();
-        if !self.cursor_look {
-            self.turn_view(delta.0, delta.1);
-        }
-    }
-
-    fn take_motion(&mut self) {
-        self.motion.clone().drain(|delta| self.mouse_moved(delta));
-    }
-
-    fn turn_view(&mut self, dx: f64, dy: f64) {
-        if self.pause.is_open() {
+        };
+        if !self.grabbed || self.screen_wants_mouse() {
             return;
         }
         if self.freecam {
@@ -2829,6 +3089,7 @@ impl Game {
     }
 
     fn set_grab(&mut self, grab: bool) {
+        self.look.clear();
         if grab {
             self.set_fullscreen(self.options.fullscreen);
             let held: Vec<Bind> = self.held_keys.iter().map(|k| Bind::Key(*k)).collect();
@@ -2846,9 +3107,8 @@ impl Game {
             let result = if cursor_look {
                 Ok(())
             } else {
-                gfx.window
-                    .set_cursor_grab(CursorGrabMode::Locked)
-                    .or_else(|_| gfx.window.set_cursor_grab(CursorGrabMode::Confined))
+                let raw = self.options.modern.on(Setting::RawInput);
+                self.platform.grab(&gfx.window, raw)
             };
             if result.is_ok() {
                 self.cursor_look = cursor_look;
@@ -3331,7 +3591,16 @@ impl Game {
             let Some(net) = &self.net else {
                 return;
             };
-            match net.rx.try_recv() {
+            let message = match net.rx.try_recv() {
+                Ok(GameMessage::Net(message)) => Ok(message),
+                Ok(GameMessage::Chunk(chunk)) => {
+                    self.debug.frames.count_rx();
+                    self.insert_chunk(&chunk);
+                    continue;
+                }
+                Err(error) => Err(error),
+            };
+            match message {
                 Ok(NetMessage::Event(event)) => {
                     self.debug.frames.count_rx();
                     // The shot harness builds the oracle's world on the client only; our hosted
@@ -3344,15 +3613,18 @@ impl Game {
                 }
                 Ok(NetMessage::Dimension(dimension)) => self.reset_world(dimension),
                 Ok(NetMessage::Ultrawarm(flag)) => self.ultrawarm = flag,
-                Ok(NetMessage::SkyLight(flag)) => self.world.set_has_sky_light(flag),
+                Ok(NetMessage::SkyLight(flag)) => {
+                    self.world.set_has_sky_light(flag);
+                    if let Some(pool) = &mut self.pool {
+                        pool.set_has_sky_light(flag);
+                    }
+                }
                 Ok(NetMessage::DimensionLight(light)) => self.dimension_light = light,
                 Ok(NetMessage::DimensionType(kind)) => self.dimension_type = kind,
                 Ok(NetMessage::DimensionAir(air)) => self.dimension_air = air,
                 Ok(NetMessage::Registries(lookups)) => {
                     self.world.registries = *lookups;
                     self.refresh_dialogs();
-                    fill_entity_types(&mut self.world.registries);
-                    fill_static_registries(&mut self.world.registries);
                     let own_server = self.hosted.is_some() || self.in_harness();
                     let registries = &mut self.world.registries;
                     if own_server && registries.item_tag("planks").is_none() {
@@ -3454,6 +3726,9 @@ impl Game {
                         }
                     }
                     self.containers.set_lookups(&self.world.registries);
+                    if let Some(pool) = &mut self.pool {
+                        pool.set_biomes(&self.world.registries);
+                    }
                     self.weather.forget_biomes();
                     self.music_places = Places::new(&self.world.registries);
                 }
@@ -3506,6 +3781,21 @@ impl Game {
         }
     }
 
+    fn insert_chunk(&mut self, chunk: &PendingChunk) {
+        let (x, z) = (chunk.x, chunk.z);
+        match chunk.take() {
+            Some(Ok(decoded)) => {
+                if self.world.insert_chunk(decoded) {
+                    self.mark_column(x, z);
+                } else {
+                    log::warn!("chunk {x} {z} is for another dimension");
+                }
+            }
+            Some(Err(error)) => log::warn!("bad chunk {x} {z}: {error}"),
+            None => {}
+        }
+    }
+
     fn reset_world(&mut self, dimension: Dimension) {
         self.cracks.clear();
         self.world.reset(dimension);
@@ -3521,7 +3811,7 @@ impl Game {
         self.signs.clear();
         self.skulls.clear();
         self.block_things.clear();
-        self.dirty.clear();
+        self.forget_meshes();
         self.weather.clear();
         if let Some(gfx) = &mut self.gfx {
             gfx.renderer.set_rain_columns(&[], 0);
@@ -3537,9 +3827,70 @@ impl Game {
         self.apply_render_distance();
     }
 
+    /// The settings the player chose, within what the server sends. There is no far terrain here.
+    fn base_quality(&self) -> Quality {
+        let option = v774_settings::render_distance(&self.options);
+        let sent = u8::try_from(self.server_distance).unwrap_or(u8::MAX);
+        Quality {
+            far_distance: 0,
+            ..Quality::of(&self.options, sent.min(option))
+        }
+    }
+
+    /// The settings the world is drawn with: the player's, lowered by the automatic quality mode.
+    /// The server and the options file only ever see the player's.
+    fn drawn_quality(&self) -> Quality {
+        self.quality.drawn(self.base_quality())
+    }
+
+    /// Tells the automatic quality mode about the frame that begins now, and the renderer what the
+    /// mode changed.
+    fn judge_quality(&mut self, now: Instant, interval: Duration) {
+        let window = self.window_activity.state();
+        let frame = GameFrame {
+            now,
+            interval,
+            setting_fps: self.options.auto_quality_fps,
+            fps_limit: self.options.fps_limit(),
+            vsync: self.gfx.as_ref().is_some_and(|gfx| gfx.renderer.vsync()),
+            in_world: self.net.is_some() && self.worlds.is_none(),
+            playing: self.playing()
+                && !self.loading.is_open()
+                && self.reload.is_none()
+                && !window.unfocused
+                && !window.hidden
+                && self.inactivity_cap(now).is_none(),
+            meshes_done: self.meshes_done(),
+        };
+        let base = self.base_quality();
+        let before = self.quality.drawn(base);
+        let gfx = self.gfx.as_ref();
+        self.quality.frame(base, frame, || {
+            gfx.and_then(|gfx| refresh_millihertz(&gfx.window))
+        });
+        let drawn = self.quality.drawn(base);
+        if drawn == before {
+            return;
+        }
+        if let Some(gfx) = &mut self.gfx {
+            gfx.renderer.set_render_scale(drawn.render_scale);
+            gfx.renderer
+                .set_cloud_settings(cloud_settings(drawn.clouds));
+        }
+        self.apply_render_distance();
+    }
+
+    /// The cap of the "Reduce FPS when" option now, if it has one.
+    fn inactivity_cap(&self, now: Instant) -> Option<u32> {
+        vanilla_inactivity_cap(
+            self.options.modern.int(Setting::InactivityFpsLimit) == 1,
+            self.window_activity.state().hidden,
+            now.saturating_duration_since(self.last_input),
+        )
+    }
+
     fn apply_render_distance(&mut self) {
-        let option = u32::from(v774_settings::render_distance(&self.options));
-        let chunks = self.server_distance.min(option);
+        let chunks = u32::from(self.drawn_quality().render_distance);
         if chunks == self.render_distance {
             return;
         }
@@ -3717,12 +4068,15 @@ impl Game {
             }
             PlayEvent::SectionBlocksUpdate(update) => {
                 if self.local.apply_section_update(&mut self.world, &update) > 0 {
-                    let section = update.section;
-                    self.mark_section_with_neighbours(SectionPos {
-                        x: section.x,
-                        y: section.y,
-                        z: section.z,
-                    });
+                    let at = update.section;
+                    self.mark_changed_section(
+                        SectionPos {
+                            x: at.x,
+                            y: at.y,
+                            z: at.z,
+                        },
+                        touched_sides(update.records.iter().map(|r| [r.x, r.y, r.z])),
+                    );
                 }
             }
             PlayEvent::LightUpdate(update) => {
@@ -3774,7 +4128,7 @@ impl Game {
                     respawn.copy_metadata,
                     respawn.spawn.flat
                 );
-                self.dirty.clear();
+                self.forget_meshes();
                 self.particles.clear();
                 self.effects.clear();
                 self.level_events.clear();
@@ -4126,7 +4480,7 @@ impl Game {
                     event.b1,
                     event.block_id,
                 ) {
-                    self.mark_block(at[0], at[1], at[2]);
+                    self.mark_block_now(at);
                 }
                 let name = self
                     .world
@@ -4438,18 +4792,18 @@ impl Game {
 
     /// Sheet UVs of the four quarters of an item's icon, from a texture cell it is given now.
     fn item_texels(&mut self, name: &str) -> Option<[[f32; 4]; 4]> {
-        let registry = &self.assets.registry;
+        let (registry, files) = (&self.assets.registry, &self.assets.files);
         let (x, y) = self.entities.item_icon_origin(name, &mut |name| {
-            let dir = MinecraftDir::locate().ok()?;
-            let mut jar = dir.version(VERSION_ID).ok()?;
-            if let Some(model) = name.strip_prefix("model:") {
-                jar.held_model_v774(model)
-            } else if let Some(state) = name.strip_prefix("state:") {
-                let short = registry.short_name(state.parse().ok()?)?;
-                jar.held_model_v774(&format!("block/{short}"))
-            } else {
-                jar.held_item_v774(name)
-            }
+            files.plain(|jar| {
+                if let Some(model) = name.strip_prefix("model:") {
+                    jar.held_model_v774(model)
+                } else if let Some(state) = name.strip_prefix("state:") {
+                    let short = registry.short_name(state.parse().ok()?)?;
+                    jar.held_model_v774(&format!("block/{short}"))
+                } else {
+                    jar.held_item_v774(name)
+                }
+            })
         })?;
         let (w, h) = (
             mako_render::entities::SHEET_WIDTH as f32,
@@ -4513,7 +4867,7 @@ impl Game {
     }
 
     fn effect_setting(&self) -> mako_particles::Setting {
-        mako_particles::Setting::from_option(self.options.particles as u8)
+        mako_particles::Setting::from_option(self.drawn_quality().particles as u8)
     }
 
     fn crit_effect(&mut self, entity_id: i32, magic: bool) {
@@ -4794,11 +5148,50 @@ impl Game {
             .to_radians();
     }
 
+    /// Drops every mesh that is still to come.
+    fn forget_meshes(&mut self) {
+        self.dirty.clear();
+        self.urgent.clear();
+        if let Some(pool) = &mut self.pool {
+            pool.clear();
+        }
+    }
+
+    /// Whether a section of the column still waits for its mesh.
+    fn mesh_waits(&self, chunk_x: i32, chunk_z: i32) -> bool {
+        self.dirty.has_column(chunk_x, chunk_z)
+            || self
+                .pool
+                .as_ref()
+                .is_some_and(|pool| pool.has_column(chunk_x, chunk_z))
+    }
+
+    /// Whether the terrain on screen is up to date.
+    fn meshes_done(&self) -> bool {
+        self.dirty.is_empty() && self.pool.as_ref().is_none_or(MeshPool::is_idle)
+    }
+
     fn mark_section(&mut self, pos: SectionPos) {
         let min = self.world.dimension.min_section_y();
         let sections = self.world.dimension.sections() as i32;
         if pos.y >= min && pos.y < min + sections {
             self.dirty.insert(pos);
+        }
+    }
+
+    /// Queues a section whose change has to show this frame. One that has no mesh yet, as while
+    /// its chunk loads, waits its turn.
+    fn mark_section_now(&mut self, pos: SectionPos) {
+        let shown = match (&self.pool, &self.gfx) {
+            (Some(pool), Some(gfx)) => {
+                gfx.renderer.world().contains_section(pos)
+                    || !(self.dirty.contains(pos) || pool.has_section(pos))
+            }
+            _ => false,
+        };
+        self.mark_section(pos);
+        if shown && self.urgent.len() < MAX_URGENT {
+            self.urgent.push(pos);
         }
     }
 
@@ -4811,31 +5204,61 @@ impl Game {
         }
     }
 
-    fn mark_section_with_neighbours(&mut self, pos: SectionPos) {
-        self.mark_section(pos);
-        for (dx, dy, dz) in [
-            (1, 0, 0),
-            (-1, 0, 0),
-            (0, 1, 0),
-            (0, -1, 0),
-            (0, 0, 1),
-            (0, 0, -1),
-        ] {
-            self.mark_section(SectionPos {
+    /// Queues a section the server changed blocks of, and the neighbours that show it.
+    fn mark_changed_section(&mut self, pos: SectionPos, sides: [bool; 6]) {
+        let near = self.near_camera(pos.x, pos.z);
+        let touched = SIDES.into_iter().zip(sides).filter(|(_, touched)| *touched);
+        for [dx, dy, dz] in std::iter::once([0; 3]).chain(touched.map(|(side, _)| side)) {
+            let pos = SectionPos {
                 x: pos.x + dx,
                 y: pos.y + dy,
                 z: pos.z + dz,
-            });
+            };
+            if near {
+                self.mark_section_now(pos);
+            } else {
+                self.mark_section(pos);
+            }
         }
     }
 
+    /// The chunk column the camera is in.
+    fn camera_column(&self) -> (i32, i32) {
+        let eye = self.camera.eye();
+        ((eye.x.floor() as i32) >> 4, (eye.z.floor() as i32) >> 4)
+    }
+
+    /// Whether the column is the camera's or next to it, which holds all the player can reach.
+    fn near_camera(&self, chunk_x: i32, chunk_z: i32) -> bool {
+        let (x, z) = self.camera_column();
+        chunk_x.abs_diff(x) <= 1 && chunk_z.abs_diff(z) <= 1
+    }
+
     fn mark_block(&mut self, x: i32, y: i32, z: i32) {
+        let near = self.near_camera(x >> 4, z >> 4);
+        self.mark_block_sections([x, y, z], near);
+    }
+
+    /// Marks a block of which the mesh gives a part to an entity or takes it back: both have to
+    /// change in the same frame, however far away it is.
+    fn mark_block_now(&mut self, at: [i32; 3]) {
+        self.mark_block_sections(at, true);
+    }
+
+    fn mark_block_sections(&mut self, [x, y, z]: [i32; 3], now: bool) {
+        let mut mark = |pos: SectionPos| {
+            if now {
+                self.mark_section_now(pos);
+            } else {
+                self.mark_section(pos);
+            }
+        };
         let pos = SectionPos {
             x: x >> 4,
             y: y >> 4,
             z: z >> 4,
         };
-        self.mark_section(pos);
+        mark(pos);
         let edge = |local: i32| match local {
             0 => -1,
             15 => 1,
@@ -4843,19 +5266,19 @@ impl Game {
         };
         let (ex, ey, ez) = (edge(x & 15), edge(y & 15), edge(z & 15));
         if ex != 0 {
-            self.mark_section(SectionPos {
+            mark(SectionPos {
                 x: pos.x + ex,
                 ..pos
             });
         }
         if ey != 0 {
-            self.mark_section(SectionPos {
+            mark(SectionPos {
                 y: pos.y + ey,
                 ..pos
             });
         }
         if ez != 0 {
-            self.mark_section(SectionPos {
+            mark(SectionPos {
                 z: pos.z + ez,
                 ..pos
             });
@@ -4863,6 +5286,9 @@ impl Game {
     }
 
     fn mark_column(&mut self, chunk_x: i32, chunk_z: i32) {
+        if let Some(pool) = &mut self.pool {
+            pool.column_loaded();
+        }
         let min = self.world.dimension.min_section_y();
         let sections = self.world.dimension.sections() as i32;
         for (dx, dz) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
@@ -4870,20 +5296,20 @@ impl Game {
             if self.world.column(x, z).is_none() {
                 continue;
             }
-            for y in min..min + sections {
-                self.dirty.insert(SectionPos { x, y, z });
-            }
+            self.dirty.insert_column(x, z, min..min + sections);
         }
     }
 
     fn drop_column(&mut self, chunk_x: i32, chunk_z: i32) {
-        self.dirty
-            .retain(|pos| pos.x != chunk_x || pos.z != chunk_z);
+        let min = self.world.dimension.min_section_y();
+        let sections = self.world.dimension.sections() as i32;
+        self.dirty.remove_column(chunk_x, chunk_z);
+        if let Some(pool) = &mut self.pool {
+            pool.remove_column(chunk_x, chunk_z, min..min + sections);
+        }
         let Some(gfx) = &mut self.gfx else {
             return;
         };
-        let min = self.world.dimension.min_section_y();
-        let sections = self.world.dimension.sections() as i32;
         for y in min..min + sections {
             gfx.renderer.world_mut().remove_section(SectionPos {
                 x: chunk_x,
@@ -4893,32 +5319,59 @@ impl Game {
         }
     }
 
+    /// Brings the terrain up to date: what has to show this frame is built here, the rest goes
+    /// through the mesh workers. Empty meshes are uploaded too: that records their connectivity,
+    /// so all-solid sections occlude like on the 1.8.9 path.
     fn mesh_dirty(&mut self) {
         self.relight();
+        if self.meshes_done() {
+            return;
+        }
+        let center = self.camera_column();
+        self.dirty.set_center(center);
         let Some(gfx) = &mut self.gfx else {
             return;
         };
-        if self.dirty.is_empty() {
-            return;
-        }
+        let renderer = gfx.renderer.world_mut();
         let begun = Instant::now();
-        let eye = self.camera.eye();
-        self.dirty
-            .set_center(((eye.x.floor() as i32) >> 4, (eye.z.floor() as i32) >> 4));
-        while let Some(pos) = self.dirty.pop() {
-            let mesh = self.mesher.mesh_section(
-                &self.world,
-                &self.assets.registry,
-                &self.assets.models,
-                pos,
-            );
-            // Empty meshes are uploaded too: that records their connectivity,
-            // so all-solid sections occlude like on the 1.8.9 path.
-            gfx.renderer.world_mut().upload_section(pos, &mesh);
+        let (registry, models) = (&self.assets.registry, &self.assets.models);
+        let Some(pool) = &mut self.pool else {
+            while let Some(pos) = self.dirty.pop() {
+                let mesh = self.mesher.mesh_section(&self.world, registry, models, pos);
+                renderer.update_section(pos, mesh);
+                if begun.elapsed() >= MESH_BUDGET {
+                    break;
+                }
+            }
+            return;
+        };
+        for pos in self.urgent.drain(..) {
             if begun.elapsed() >= MESH_BUDGET {
                 break;
             }
+            if self.dirty.take(pos) {
+                pool.supersede(pos);
+                let mesh = self.mesher.mesh_section(&self.world, registry, models, pos);
+                renderer.update_section(pos, mesh);
+            }
         }
+        let budget = if self.loading.is_open() {
+            mesh_pool::Budget::LOADING
+        } else {
+            mesh_pool::Budget::PLAYING
+        };
+        let scene = mesh_pool::Scene {
+            world: &self.world,
+            registry,
+            models,
+            settings: self.terrain,
+            biome_blend: self.biome_blend,
+            lids: &self.lids,
+            signs: &self.signs,
+        };
+        pool.pump(&mut self.dirty, &scene, budget, &mut |pos, mesh| {
+            renderer.upload_section(pos, mesh);
+        });
     }
 
     /// Rain falls on the player's feet or on the top of the player's box (a Riptide trident
@@ -5123,7 +5576,7 @@ impl Game {
                 },
             );
         }
-        let sender = self.net.as_ref().map(|net| net.sender.clone());
+        let sender = self.net.as_ref().map(|net| &net.sender);
         let sent_at = Instant::now();
         let selected = self.local.selected_slot();
         for packet in self.outgoing.drain(..) {
@@ -5160,7 +5613,7 @@ impl Game {
                     MotionEvent::Swing
                 });
             }
-            let Some(sender) = &sender else {
+            let Some(sender) = sender else {
                 break;
             };
             if let Err(error) = packet.send(sender) {
@@ -5261,7 +5714,7 @@ impl Game {
                 self.loading.placed_in_air(),
                 || {
                     neighbours_loaded(cx, cz, |x, z| self.world.column(x, z).is_some())
-                        && (self.gfx.is_none() || !self.dirty.has_column(cx, cz))
+                        && (self.gfx.is_none() || !self.mesh_waits(cx, cz))
                 },
             )
         };
@@ -5418,7 +5871,9 @@ impl Game {
 
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
-        let raw_dt = (now - self.last_frame).as_secs_f32();
+        let interval = now - self.last_frame;
+        self.judge_quality(now, interval);
+        let raw_dt = interval.as_secs_f32();
         let dt = raw_dt.min(0.1);
         self.last_frame = now;
         // What a player sees moving by ticks runs one tick a frame on the harness tick clock.
@@ -5444,6 +5899,7 @@ impl Game {
         }
         self.stats_begin(now);
         let mut lap = Lap::start(self.stats_live);
+        self.apply_look();
         self.drain_network(event_loop);
         self.poll_packs(event_loop);
         self.update_loading(now);
@@ -5507,7 +5963,7 @@ impl Game {
         let target = hit.map(|hit| hit.pos);
         self.tick_particles(dt, hit);
         self.tick_music(dt);
-        let outline = self.block_outline(target.filter(|_| !self.hud_hidden));
+        self.update_outline(target.filter(|_| !self.hud_hidden));
         let dig = self
             .local
             .dig_progress()
@@ -5636,7 +6092,7 @@ impl Game {
             let partial = f64::from(self.particle_clock / PARTICLE_TICK);
             self.effects.fill(batch, partial);
             self.particles.fill(batch, partial);
-            let (outlined, shape) = &outline;
+            let (outlined, shape) = &self.outline;
             gfx.renderer.set_outline_shape(
                 *outlined,
                 shape,
@@ -5750,13 +6206,10 @@ impl Game {
                 .zip(&self.camera_overlays)
                 .any(|(now, drawn)| *now != drawn.as_deref())
             {
-                let jar = &mut self.assets.jar;
-                let images: Vec<_> = worn
-                    .iter()
-                    .flatten()
-                    .filter_map(|id| overlay_image(jar, id))
-                    .collect();
-                let image = stack_overlays(images);
+                let image = self.assets.files.packed(|jar| {
+                    let images = worn.iter().flatten();
+                    stack_overlays(images.filter_map(|id| overlay_image(jar, id)).collect())
+                });
                 gfx.renderer
                     .set_camera_overlay_texture(image.as_ref().map(|(image, blur)| (image, *blur)));
                 self.camera_overlays = worn.map(|id| id.map(Into::into));
@@ -5856,13 +6309,8 @@ impl Game {
                         })
                     })
                     .flatten();
-                let bake = |name: &str| {
-                    let dir = MinecraftDir::locate().ok()?;
-                    dir.version(VERSION_ID)
-                        .ok()?
-                        .with_packs(v774_packs::current_stack())
-                        .held_item_v774(name)
-                };
+                let files = &self.assets.files;
+                let bake = |name: &str| files.packed(|jar| jar.held_item_v774(name));
                 let uploads = if let Some(id) = held_map {
                     let (matrix, off_upload) = self.hand.fill_map(
                         &scene,
@@ -5880,10 +6328,7 @@ impl Game {
                             brightness: brightness * maps::HELD_LIGHT,
                         },
                         gfx.renderer.hand_v774_mut(),
-                        &mut |path| {
-                            let dir = MinecraftDir::locate().ok()?;
-                            dir.version(VERSION_ID).ok()?.read(path).ok()
-                        },
+                        &mut |path| files.read(path),
                     );
                     [None, off_upload]
                 } else {
@@ -6001,72 +6446,58 @@ impl Game {
                 water: Some(blocks),
             };
             let eye = self.camera.eye();
+            let files = &self.assets.files;
             self.entities.prepare_items(
                 &self.world,
                 [eye.x, eye.y, eye.z],
                 f64::from(self.render_distance) * 16.0 + 16.0,
                 &mut |name| {
-                    let dir = MinecraftDir::locate().ok()?;
-                    let mut jar = dir.version(VERSION_ID).ok()?;
-                    // `model:block/hopper` is a block model an entity carries, not an item.
-                    if let Some(model) = name.strip_prefix("model:") {
-                        jar.held_model_v774(model)
-                    } else if let Some(state) = name.strip_prefix("state:") {
-                        // A cart's or a block display's block, by state id.
-                        let registry = &self.assets.registry;
-                        let id = state.parse().ok()?;
-                        let short = registry.short_name(id)?;
-                        let properties: Vec<(&str, &str)> = registry
-                            .state(id)?
-                            .properties
-                            .iter()
-                            .map(|(key, value)| (key.as_ref(), value.as_ref()))
-                            .collect();
-                        registry
-                            .state(id)
-                            .and_then(|info| block_entity_sprite(&mut jar, short, &info.properties))
-                            .or_else(|| jar.held_state_v774(short, &properties))
-                            .or_else(|| jar.held_model_v774(&format!("block/{short}")))
-                    } else {
-                        jar.held_item_v774(name)
-                    }
+                    files.plain(|jar| {
+                        // `model:block/hopper` is a block model an entity carries, not an item.
+                        if let Some(model) = name.strip_prefix("model:") {
+                            jar.held_model_v774(model)
+                        } else if let Some(state) = name.strip_prefix("state:") {
+                            // A cart's or a block display's block, by state id, and for a falling
+                            // block the turn its start cell picks.
+                            let registry = &self.assets.registry;
+                            let (state, choice) = state.split_once('@').unwrap_or((state, "0"));
+                            let choice = choice.parse().ok()?;
+                            let id = state.parse().ok()?;
+                            let short = registry.short_name(id)?;
+                            let properties: Vec<(&str, &str)> = registry
+                                .state(id)?
+                                .properties
+                                .iter()
+                                .map(|(key, value)| (key.as_ref(), value.as_ref()))
+                                .collect();
+                            registry
+                                .state(id)
+                                .and_then(|info| block_entity_sprite(jar, short, &info.properties))
+                                .or_else(|| jar.held_choice_v774(short, &properties, choice))
+                                .or_else(|| jar.held_model_v774(&format!("block/{short}")))
+                        } else {
+                            jar.held_item_v774(name)
+                        }
+                    })
                 },
             );
-            // Opened once, and only when a picture has to be read.
-            let mut hanging_jar = None;
             self.entities.prepare_hanging(
                 &self.world,
                 [eye.x, eye.y, eye.z],
                 f64::from(self.render_distance) * 16.0 + 16.0,
-                &mut |path| {
-                    if hanging_jar.is_none() {
-                        let jar = MinecraftDir::locate().ok()?.version(VERSION_ID).ok()?;
-                        hanging_jar = Some(jar.with_packs(v774_packs::current_stack()));
-                    }
-                    hanging_jar.as_mut()?.read(path).ok()
-                },
+                &mut |path| files.packed(|jar| jar.read(path).ok()),
             );
-            // Opened once, and only when a trim has to be baked.
-            let mut trim_jar = None;
             self.entities.prepare_trims(
                 &self.world,
                 [eye.x, eye.y, eye.z],
                 f64::from(self.render_distance) * 16.0 + 16.0,
-                &mut |path| {
-                    if trim_jar.is_none() {
-                        trim_jar = MinecraftDir::locate().ok()?.version(VERSION_ID).ok();
-                    }
-                    trim_jar.as_mut()?.read(path).ok()
-                },
+                &mut |path| files.read(path),
             );
             self.entities.prepare_passive(
                 &self.world,
                 [eye.x, eye.y, eye.z],
                 f64::from(self.render_distance) * 16.0 + 16.0,
-                &mut |path| {
-                    let dir = MinecraftDir::locate().ok()?;
-                    dir.version(VERSION_ID).ok()?.read(path).ok()
-                },
+                &mut |path| files.read(path),
             );
             self.entities.set_lighting(gfx.renderer.world().lighting());
             self.entities
@@ -6126,41 +6557,38 @@ impl Game {
                         brightness: frame_map.brightness,
                     },
                     gfx.renderer.entities_v774_mut(),
-                    &mut |path| {
-                        let dir = MinecraftDir::locate().ok()?;
-                        dir.version(VERSION_ID).ok()?.read(path).ok()
-                    },
+                    &mut |path| files.read(path),
                 );
             }
+            self.near.find(
+                &self.world,
+                &self.assets.block_kinds,
+                eye.to_array(),
+                self.view_cam.eye().to_array(),
+            );
             let lighting = gfx.renderer.world().lighting();
             gfx.renderer.entities_v774_mut().set_lighting(lighting);
             self.banners.fill(
                 &self.world,
                 &self.assets.registry,
-                [eye.x, eye.y, eye.z],
+                &self.near,
                 game_ticks,
                 gfx.renderer.entities_v774_mut(),
-                &mut |path| {
-                    let dir = MinecraftDir::locate().ok()?;
-                    dir.version(VERSION_ID).ok()?.read(path).ok()
-                },
+                &mut |path| files.read(path),
             );
             self.skulls.fill(
                 &self.world,
                 &self.assets.registry,
-                [eye.x, eye.y, eye.z],
+                &self.near,
                 game_ticks,
                 &mut self.entities,
                 gfx.renderer.entities_v774_mut(),
             );
-            let readers = block_things::book_readers(&self.world, &self.local);
-            // Opened once for all the textures a frame may load.
-            let mut jar = None;
             self.block_things.fill(
                 &self.world,
                 &self.assets.registry,
-                [eye.x, eye.y, eye.z],
-                &readers,
+                &self.near,
+                &self.local,
                 &conduits::View {
                     camera: self.view_cam.sideways(),
                     partial: (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0),
@@ -6168,22 +6596,14 @@ impl Game {
                 },
                 Instant::now(),
                 gfx.renderer.entities_v774_mut(),
-                &mut |path| {
-                    if jar.is_none() {
-                        jar = MinecraftDir::locate().ok()?.version(VERSION_ID).ok();
-                    }
-                    jar.as_mut()?.read(path).ok()
-                },
+                &mut |path| files.read(path),
             );
             self.lids.fill(
                 &self.world,
                 [eye.x, eye.y, eye.z],
                 (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0),
                 gfx.renderer.entities_v774_mut(),
-                &mut |path| {
-                    let dir = MinecraftDir::locate().ok()?;
-                    dir.version(VERSION_ID).ok()?.read(path).ok()
-                },
+                &mut |path| files.read(path),
             );
             for (slot, image) in self.map_draw.drain_uploads() {
                 gfx.renderer.write_entity_v774_texture(
@@ -6272,6 +6692,7 @@ impl Game {
                 let signs = SignScene {
                     world: &self.world,
                     registry: &self.assets.registry,
+                    near: &self.near,
                     camera: &self.view_cam,
                     lang: self.chat.lang(),
                 };
@@ -6320,9 +6741,10 @@ impl Game {
                 let collider = WorldCollider::new(&self.world, &self.assets.registry)
                     .with_table(&self.assets.physics);
                 let world = &self.world;
+                let local = &self.local;
                 input.attack_ready = self.local.attack_ready(
                     &collider,
-                    || self.local.pick_targets(world),
+                    || local.targets_in_reach(world),
                     |id| {
                         world
                             .entities
@@ -6413,6 +6835,7 @@ impl Game {
                 refresh_player_preview(
                     preview_input,
                     &self.world,
+                    &self.assets.files,
                     &mut self.entities,
                     &mut self.preview_shown,
                     &mut gfx.renderer,
@@ -6657,6 +7080,7 @@ impl Game {
                 if self.containers.is_smithing() {
                     refresh_smithing_stand(
                         &self.world,
+                        &self.assets.files,
                         &self.assets.containers,
                         &mut self.stand_shown,
                         &gfx.renderer,
@@ -6669,6 +7093,7 @@ impl Game {
                     }
                     refresh_loom_flags(
                         &self.world,
+                        &self.assets.files,
                         &self.containers,
                         &mut self.banners,
                         &self.assets.containers,
@@ -6807,7 +7232,8 @@ impl Game {
                 .inventory_open
                 .then(|| effect_list_panel(self.creative.is_some(), plain, &self.recipe_book, size))
                 .flatten();
-            let looked_at = target.and_then(|pos| {
+            let named = target.filter(|_| self.mod_hud.mods.active(mako_mods::BLOCK_INFO));
+            let looked_at = named.and_then(|pos| {
                 let state = self.world.block(pos[0], pos[1], pos[2])?;
                 let name = self.assets.registry.block_name(state)?;
                 let key = format!("block.{}", name.replacen(':', ".", 1));
@@ -7566,6 +7992,7 @@ impl Game {
                         ..preview_input
                     },
                     &self.world,
+                    &self.assets.files,
                     &mut self.entities,
                     &mut self.preview_shown,
                     &mut gfx.renderer,
@@ -7640,6 +8067,11 @@ impl Game {
             let stats_phase = self.stats_live.then(|| lap.lap());
             self.view_cam.fov_y = self.camera.fov_y;
             let rendered = gfx.renderer.render(&self.view_cam);
+            if rendered {
+                let timings = gfx.renderer.last_timings();
+                let waited = timings.acquire + timings.wait;
+                self.quality.worked(now.elapsed().saturating_sub(waited));
+            }
             if let Some(s) = self.frame_stats.as_mut().filter(|_| rendered) {
                 s.phase(2, stats_phase.unwrap_or_default());
                 if Self::stats_finish(s, &mut gfx.renderer) {
@@ -7670,7 +8102,7 @@ impl Game {
         if !self.stats_live
             && self.worlds.is_none()
             && self.local.is_positioned()
-            && self.dirty.is_empty()
+            && self.meshes_done()
             && let Some(s) = &mut self.frame_stats
         {
             s.restart(now);
@@ -7712,6 +8144,11 @@ impl Game {
         }
         if stats.end(Instant::now(), renderer.presented_frames()) {
             stats.add_gpu(&renderer.gpu_timings());
+            let w = renderer.world().stats();
+            eprintln!(
+                "frame stats terrain: sections={} quads={}",
+                w.sections, w.drawn_quads
+            );
             return true;
         }
         false
@@ -7955,7 +8392,16 @@ impl Game {
     fn adopt_assets(&mut self, mut assets: Assets, stack: Vec<mako_assets::ResourcePack>) {
         let language = std::mem::take(&mut assets.language);
         assets.tiles = assets.models.tile_table(&assets.atlas, self.terrain.fancy);
+        #[cfg(feature = "dev")]
+        let spread_icons = self.shots.is_none();
+        #[cfg(not(feature = "dev"))]
+        let spread_icons = true;
+        if spread_icons {
+            assets.icons.spread_builds();
+        }
         self.assets = assets;
+        // The workers still build from the old models. The caller marks the world again.
+        self.forget_meshes();
         self.hand.forget_items();
         self.entities.forget_hanging_pictures();
         self.sounds.reload(stack);
@@ -8329,8 +8775,7 @@ impl Game {
         self.lids
             .tick(&mut self.world, &self.assets.registry, &mut self.lid_dirty);
         for i in 0..self.lid_dirty.len() {
-            let [x, y, z] = self.lid_dirty[i];
-            self.mark_block(x, y, z);
+            self.mark_block_now(self.lid_dirty[i]);
         }
     }
 
@@ -8343,13 +8788,12 @@ impl Game {
         self.sign_dirty.clear();
         self.signs.tick(
             &mut self.world,
-            &self.assets.registry,
+            &self.assets.block_kinds,
             [eye.x, eye.y, eye.z],
             &mut self.sign_dirty,
         );
         for i in 0..self.sign_dirty.len() {
-            let [x, y, z] = self.sign_dirty[i];
-            self.mark_block(x, y, z);
+            self.mark_block_now(self.sign_dirty[i]);
         }
     }
 
@@ -8367,9 +8811,10 @@ impl Game {
         });
         let weather = self.weather.state().view_combined();
         let world = &self.world;
-        let biome_name = |at: [i32; 3]| {
-            let id = world.biome(at[0], at[1], at[2])?;
-            world.registries.name("minecraft:worldgen/biome", id as i32)
+        let biome_name = |id: u32| {
+            world
+                .registries
+                .name(biome_tint::BIOME_REGISTRY_NAME, id as i32)
         };
         let feet = self.local.position();
         let sample = v774_ambient::Sample {
@@ -8381,8 +8826,8 @@ impl Game {
             held: held.flatten(),
             biome_name: &biome_name,
         };
-        self.ambient
-            .tick(world, &self.assets.registry, &mut self.effects, &sample);
+        let (ambient, registry) = (&self.assets.ambient, &self.assets.registry);
+        ambient.tick(world, registry, &mut self.effects, &sample);
     }
 
     /// The potion swirl around every entity that has visible mob effects.
@@ -8407,11 +8852,8 @@ impl Game {
             crate::v774_shot_trails::draw(&mut self.effects, trail);
         }
         for entity in self.world.entities.iter() {
-            if self
-                .world
-                .registries
-                .entity_type_name(entity.kind)
-                .is_some_and(|name| name.ends_with("spectral_arrow"))
+            let kind = self.world.registries.entity_type_name(entity.kind);
+            if kind.is_some_and(|name| name.ends_with("spectral_arrow"))
                 && !matches!(
                     entity.metadata.get(&10),
                     Some(mako_protocol::v774::metadata::EntityDataValue::Boolean(
@@ -8421,11 +8863,7 @@ impl Game {
             {
                 self.effects.spectral_arrow_trail(entity.position);
             }
-            if self
-                .world
-                .registries
-                .entity_type_name(entity.kind)
-                .is_some_and(|name| name.ends_with("firework_rocket"))
+            if kind.is_some_and(|name| name.ends_with("firework_rocket"))
                 && let Some(glider) = entities::boosted_by(entity)
                 && let Some((at, motion)) = self.boosting_rocket(glider)
             {
@@ -8450,10 +8888,7 @@ impl Game {
             if count == 0 {
                 continue;
             }
-            let (width, height) = self
-                .world
-                .registries
-                .entity_type_name(entity.kind)
+            let (width, height) = kind
                 .and_then(|name| {
                     if mako_physics_v774::pose::is_posed_player(name) {
                         let dims = mako_physics_v774::pose::remote_dimensions(entity, 1.0);
@@ -8566,15 +9001,21 @@ impl Game {
         }
     }
 
-    /// The block under the crosshair and the boxes of its selection outline.
-    fn block_outline(&self, target: Option<[i32; 3]>) -> ([i32; 3], Vec<[[f32; 3]; 2]>) {
-        let Some(block) = target else {
-            return ([0; 3], Vec::new());
-        };
-        let [x, y, z] = block;
-        let state = self.world.block(x, y, z);
-        let shape = v774_overlay::shape_boxes(&self.assets.registry, state, block);
-        (block, shape)
+    /// Makes the selection outline again when the block it goes around is another one: the block
+    /// and the boxes of its shape.
+    fn update_outline(&mut self, target: Option<[i32; 3]>) {
+        let outlined = target.map(|block| {
+            let [x, y, z] = block;
+            (block, self.world.block(x, y, z))
+        });
+        if self.outlined == outlined {
+            return;
+        }
+        self.outlined = outlined;
+        self.outline = outlined.map_or_else(Default::default, |(block, state)| {
+            let shape = v774_overlay::shape_boxes(&self.assets.registry, state, block);
+            (block, shape)
+        });
     }
 
     /// The oracle screenshot harness drives this game (dev builds only).
@@ -8587,6 +9028,7 @@ impl Game {
 
     /// Does what an F3 combination asks and says so in chat.
     fn debug_action(&mut self, action: DebugAction) {
+        self.apply_look();
         let now = Instant::now();
         let say = |chat: &mut ChatOverlay, key: &str| chat.debug_feedback(key, false, now);
         match action {
@@ -9377,7 +9819,7 @@ impl Game {
     /// A game shown by the title screen in its window: ending it returns
     /// there instead of closing the client.
     pub fn hosted(start: Start, assets: Assets) -> Result<Self> {
-        let mut game = Self::new(start, false, assets)?;
+        let mut game = Self::new(start, false, assets, FrameStats::from_env())?;
         game.shell = true;
         Ok(game)
     }
@@ -9406,6 +9848,7 @@ impl Game {
         {
             return Err(Box::new((error.into(), renderer)));
         }
+        self.fit_first_start(&renderer, &window);
         self.install(&mut renderer);
         self.last_frame = Instant::now();
         self.gfx = Some(Gfx { window, renderer });
@@ -9980,12 +10423,12 @@ impl Game {
         self.chat
             .set_look(crate::v774_chat::ChatLook::from_options(&self.options));
         self.sounds.set_volumes(&self.options);
+        let clouds = cloud_settings(self.drawn_quality().clouds);
         if let Some(gfx) = &mut self.gfx {
             gfx.renderer.set_vsync(self.options.vsync);
             gfx.renderer.set_low_latency(self.options.low_latency);
             gfx.renderer.set_brightness(self.options.gamma);
-            gfx.renderer
-                .set_cloud_settings(cloud_settings(&self.options));
+            gfx.renderer.set_cloud_settings(clouds);
         }
         self.limiter.reset();
         if let Some(hosted) = &self.hosted {
@@ -10072,6 +10515,7 @@ impl Game {
             .options
             .fullscreen_resolution
             .as_ref()
+            .filter(|_| mako_client_base::platform_input::EXCLUSIVE_FULLSCREEN)
             .and_then(|wanted| {
                 let monitor = gfx.window.current_monitor()?;
                 monitor.video_modes().find(|mode| {
@@ -10091,14 +10535,31 @@ impl Game {
         }
     }
 
-    /// Wayland ignores exclusive modes, so none are offered there.
+    /// Dead keys work while text is typed, and the Fullscreen option follows the green button of macOS.
+    fn sync_platform(&mut self) {
+        let Some(gfx) = &self.gfx else {
+            return;
+        };
+        let typing = self.chat.is_open() || self.server_screens.is_open() || self.worlds.is_some();
+        self.platform.typing(&gfx.window, typing);
+        if let Some(on) = self.platform.fullscreen_change(&gfx.window)
+            && on != self.options.fullscreen
+            && self.frame_stats.is_none()
+        {
+            self.options.fullscreen = on;
+            self.apply_options(true);
+        }
+    }
+
+    /// Wayland ignores exclusive modes, so none are offered there. Nor are they on macOS.
     fn list_video_modes(&self) {
         let wayland = cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some();
         let monitor = self
             .gfx
             .as_ref()
             .and_then(|gfx| gfx.window.current_monitor());
-        let modes = monitor.filter(|_| !wayland).map(|monitor| {
+        let offered = !wayland && mako_client_base::platform_input::EXCLUSIVE_FULLSCREEN;
+        let modes = monitor.filter(|_| offered).map(|monitor| {
             crate::v774_options::video_mode_names(monitor.video_modes().map(|m| mode_key(&m)))
         });
         crate::v774_options::set_video_modes(modes.unwrap_or_default());
@@ -10169,6 +10630,9 @@ impl Game {
                 .mod_hud
                 .use_item(pressed && !self.freecam, Instant::now()),
             _ => {}
+        }
+        if pressed && matches!(action, Action::Attack | Action::Use | Action::PickBlock) {
+            self.apply_look();
         }
         if !pressed {
             if action == Action::Attack && !self.freecam {
@@ -10515,7 +10979,10 @@ impl ApplicationHandler for Game {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
-        self.take_motion();
+        let event = self.platform.event(event, self.grabbed);
+        if let Some((dx, dy)) = self.platform.slow_motion() {
+            self.look.add(dx, dy);
+        }
         self.window_activity.event(&event);
         if matches!(
             event,
@@ -10524,7 +10991,12 @@ impl ApplicationHandler for Game {
                 | WindowEvent::MouseWheel { .. }
                 | WindowEvent::CursorMoved { .. }
         ) {
-            self.last_input = Instant::now();
+            self.input_seen = true;
+        }
+        if self.platform.fullscreen_key(&event) {
+            self.options.fullscreen = !self.options.fullscreen;
+            self.apply_options(true);
+            return;
         }
         if self.mod_menu_open() && self.mod_menu_event(&event) {
             return;
@@ -10543,6 +11015,7 @@ impl ApplicationHandler for Game {
         match event {
             WindowEvent::CloseRequested => self.finish(event_loop, Exit::Quit),
             WindowEvent::Resized(size) => {
+                self.quality.interrupt();
                 if let Some(gfx) = &mut self.gfx {
                     gfx.renderer.resize(size.width, size.height);
                 }
@@ -10565,7 +11038,7 @@ impl ApplicationHandler for Game {
                     let middle = self.window_middle();
                     let (dx, dy) = (position.x - middle.x, position.y - middle.y);
                     if (dx, dy) != (0.0, 0.0) {
-                        self.turn_view(dx, dy);
+                        self.look.add(dx, dy);
                         if let Some(gfx) = &self.gfx {
                             let _ = gfx.window.set_cursor_position(middle);
                         }
@@ -11089,36 +11562,42 @@ impl ApplicationHandler for Game {
     }
 
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
-        if let DeviceEvent::MouseMotion { delta } = event {
-            self.mouse_moved(delta);
+        if let DeviceEvent::MouseMotion { delta } = event
+            && self.grabbed
+        {
+            self.input_seen = true;
+            if !self.cursor_look
+                && let Some((dx, dy)) = self.platform.motion(delta)
+            {
+                self.look.add(dx, dy);
+            }
         }
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        self.take_motion();
+        self.sync_platform();
         let Some(gfx) = &self.gfx else {
             return;
         };
         // The player's Max Framerate, paced like the 1.8.9 path, lowered by
         // the vanilla "Reduce FPS when" option.
         let now = Instant::now();
+        if std::mem::take(&mut self.input_seen) {
+            self.last_input = now;
+        }
         if self.window_activity.minimized_check_due(now) {
             self.window_activity
                 .set_minimized(gfx.window.is_minimized());
         }
-        let afk_mode = self.options.modern.int(Setting::InactivityFpsLimit) == 1;
-        let cap = vanilla_inactivity_cap(
-            afk_mode,
-            self.window_activity.state().hidden,
-            now.saturating_duration_since(self.last_input),
-        );
+        let cap = self.inactivity_cap(now);
         let limit = match &self.frame_stats {
             Some(stats) => stats.fps_limit.or(self.options.fps_limit()),
             None => lower_cap(self.options.fps_limit(), cap),
         };
-        match self.limiter.wait_until(now, limit) {
-            Some(wake) => event_loop.set_control_flow(ControlFlow::WaitUntil(wake)),
-            None => {
+        match self.limiter.pace(now, limit) {
+            Pace::Sleep(at) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
+            Pace::Spin => event_loop.set_control_flow(ControlFlow::Poll),
+            Pace::Draw => {
                 event_loop.set_control_flow(ControlFlow::Poll);
                 gfx.window.request_redraw();
             }
@@ -11302,6 +11781,28 @@ fn size_text(bytes: u64) -> String {
 }
 
 #[cfg(test)]
+mod sheet_texture_tests {
+    use super::sheet_textures;
+
+    #[test]
+    fn every_sheet_texture_has_a_cell_of_its_own_and_is_an_entity_texture() {
+        let textures = sheet_textures();
+        let mut cells: Vec<u16> = textures.iter().map(|(cell, ..)| *cell).collect();
+        cells.sort_unstable();
+        cells.dedup();
+        assert_eq!(cells.len(), textures.len());
+        for (_, path, size, _) in &textures {
+            // Other paths are left out without a word.
+            assert!(
+                path.starts_with("assets/minecraft/textures/entity/"),
+                "{path}"
+            );
+            assert!(size.iter().all(|side| *side > 0), "{path}");
+        }
+    }
+}
+
+#[cfg(test)]
 mod horizon_tests {
     use super::horizon_height;
 
@@ -11390,6 +11891,52 @@ mod join_mouse_tests {
         assert!(takes_mouse(true, [false, false]));
         assert!(!takes_mouse(false, [false, false]));
         assert!(!takes_mouse(true, [false, true]));
+    }
+}
+
+#[cfg(test)]
+mod asset_part_tests {
+    use super::Part;
+
+    #[test]
+    fn a_part_gives_the_same_on_a_thread_and_without_one() {
+        for split in [false, true] {
+            let text = String::from("part");
+            std::thread::scope(|scope| {
+                let part = Part::start(scope, split, || Ok(text.len())).unwrap();
+                assert_eq!(part.finish().unwrap(), 4);
+                let error = Part::<usize>::start(scope, split, || anyhow::bail!("no {text}"))
+                    .and_then(Part::finish)
+                    .unwrap_err();
+                assert_eq!(error.to_string(), "no part");
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod touched_sides_tests {
+    use super::{SIDES, touched_sides};
+
+    #[test]
+    fn only_cells_near_a_side_touch_the_neighbour_there() {
+        assert_eq!(touched_sides([[2, 7, 13]]), [false; 6]);
+        assert_eq!(touched_sides([]), [false; 6]);
+        for (side, [dx, dy, dz]) in SIDES.into_iter().enumerate() {
+            for depth in [0, 1] {
+                let cell = [dx, dy, dz].map(|step| match step {
+                    -1 => depth,
+                    1 => 15 - depth,
+                    _ => 8,
+                });
+                let expected = std::array::from_fn(|i| i == side);
+                assert_eq!(touched_sides([[8, 8, 8], cell]), expected);
+            }
+        }
+        assert_eq!(
+            touched_sides([[0, 15, 8]]),
+            [true, false, false, true, false, false]
+        );
     }
 }
 
@@ -11511,7 +12058,7 @@ mod cloud_option_tests {
         let of = |line: &str| {
             let mut options = GameOptions::default();
             options.apply_lines(line);
-            let settings = cloud_settings(&options);
+            let settings = cloud_settings(options.clouds);
             (settings.enabled, settings.fancy)
         };
         assert!(!of("renderClouds:false").0);
@@ -11584,12 +12131,15 @@ mod second_game_tests {
         .unwrap();
         let mut jar = open();
         let mut reader = open();
+        let physics = BlockPhysicsTable::new(&registry);
         let assets = Assets {
-            physics: BlockPhysicsTable::new(&registry),
-            registry,
+            ambient: Ambient::new(&registry, &physics),
+            block_kinds: Kinds::new(&registry),
+            physics,
+            registry: Arc::new(registry),
             items: ItemRegistry::empty(),
             tiles: models.tile_table(&atlas, true),
-            models,
+            models: Arc::new(models),
             atlas,
             animations: Vec::new(),
             sprites: SpriteSheet::load(&mut jar),
@@ -11617,7 +12167,7 @@ mod second_game_tests {
             end_flash: None,
             portal_strip: None,
             nausea: None,
-            jar,
+            files: GameFiles::new(jar, Vec::new()),
             label_font: None,
             text_font: None,
             fire: None,
