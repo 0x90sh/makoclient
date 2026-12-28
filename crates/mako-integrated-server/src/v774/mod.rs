@@ -1,8 +1,12 @@
 mod announce;
+mod block_data;
 mod chests;
+mod commands;
 mod crafting;
+mod doubled;
 mod drops;
 mod environment;
+mod item_data;
 mod items;
 mod joined;
 mod maps;
@@ -41,8 +45,8 @@ pub use save::{
     read_mobs, read_player, write_chunks, write_containers, write_item_entities, write_meta,
     write_mobs, write_player,
 };
-pub use server::{LocalConnection, LocalServer, tick_millis};
-pub use session::{Distances, Output, Phase, ServerConfig, Session, SessionError};
+pub use server::{LocalConnection, LocalServer, last_tick, tick_millis};
+pub use session::{Distances, Output, Phase, PlayerMode, ServerConfig, Session, SessionError};
 pub use tcp::{DEFAULT_PORT, HostConfig, TcpHost};
 pub use terrain::{SEA_LEVEL, TerrainBlocks, TerrainWorld};
 pub use vitals::{

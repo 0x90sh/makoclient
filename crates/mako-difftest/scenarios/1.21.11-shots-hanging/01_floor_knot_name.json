@@ -1,0 +1,35 @@
+{
+ "name": "01_floor_knot_name",
+ "loose": true,
+ "shot_after_frame": true,
+ "frame_times": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "wire": true,
+ "all_packets": true,
+ "remote_motion": true,
+ "creative": true,
+ "cleanup": ["effect clear @p", "time set 6000", "weather clear 1000000", "fillbiome -12 0 -12 12 36 12 minecraft:plains", "kill @e[type=!minecraft:player]"],
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "blocks": [
+  {"from": [-6, 3, -5], "to": [6, 3, 7], "state": "minecraft:white_concrete"},
+  {"from": [-6, 9, -5], "to": [6, 9, 7], "state": "minecraft:white_concrete"},
+  {"from": [-6, 4, 7], "to": [6, 8, 7], "state": "minecraft:white_concrete"},
+  {"from": [-5, 8, -4], "to": [5, 8, 6], "state": "minecraft:light[level=15]"},
+  {"from": [3, 4, 4], "to": [3, 4, 4], "state": "minecraft:oak_fence"},
+  {"from": [-3, 4, 4], "to": [-3, 4, 4], "state": "minecraft:oak_fence"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["fillbiome -12 0 -12 12 36 12 minecraft:plains", "time set 6000", "weather clear 1000000"]},
+  {"tick": 100, "commands": ["summon minecraft:item_frame -1 4 4 {Facing:1b,Item:{id:\"minecraft:iron_ingot\",count:1,components:{\"minecraft:custom_name\":\"Frame\"}}}", "summon minecraft:item_frame 1 4 4 {Facing:1b,Item:{id:\"minecraft:iron_ingot\",count:1,components:{\"minecraft:custom_name\":\"Frame\"}}}", "summon minecraft:item_frame -1 7 6 {Facing:0b,Item:{id:\"minecraft:iron_ingot\",count:1,components:{\"minecraft:custom_name\":\"Frame\"}}}", "summon minecraft:item_frame 1 7 6 {Facing:0b,Item:{id:\"minecraft:iron_ingot\",count:1,components:{\"minecraft:custom_name\":\"Frame\"}}}", "summon minecraft:item_frame 0 5 6 {Facing:2b,Item:{id:\"minecraft:iron_ingot\",count:1,components:{\"minecraft:custom_name\":\"Frame\"}}}", "summon minecraft:cow 4.5 4 2.5 {NoAI:1b,Silent:1b,Rotation:[30f,0f],leash:[I;3,4,4]}", "summon minecraft:cow -3.5 4 2.5 {NoAI:1b,Silent:1b,Rotation:[-30f,0f],leash:[I;-3,4,4]}"]},
+  {"tick": 142, "commands": ["kill @e[type=!minecraft:player]"]}
+ ],
+ "steps": [
+  {"ticks": 100, "keys": "", "f1": true, "yaw": 0.0, "pitch": 0.0},
+  {"ticks": 30, "keys": "", "yaw": 0.0, "pitch": 30.0, "screenshot": "floor"},
+  {"ticks": 6, "keys": "", "yaw": 0.0, "pitch": 0.0, "screenshot": "name"},
+  {"ticks": 6, "keys": "", "yaw": 0.0, "pitch": -35.0, "screenshot": "up"},
+  {"ticks": 4, "keys": "", "yaw": 0.0, "pitch": -35.0}
+ ]
+}

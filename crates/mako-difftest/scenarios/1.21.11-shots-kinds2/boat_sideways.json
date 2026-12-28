@@ -1,0 +1,85 @@
+{
+ "name": "boat_sideways",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 6.0,
+  "z": -1.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    0,
+    3,
+    -2
+   ],
+   "to": [
+    0,
+    5,
+    -2
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:oak_boat -7.5 4 4 {Rotation:[180f,0f],Silent:1b,Invulnerable:1b,Passengers:[{id:\"minecraft:cow\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f]}]}",
+    "summon minecraft:oak_boat -5.0 4 4 {Rotation:[180f,0f],Silent:1b,Invulnerable:1b,Passengers:[{id:\"minecraft:pig\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f]}]}",
+    "summon minecraft:oak_boat -2.5 4 4 {Rotation:[180f,0f],Silent:1b,Invulnerable:1b,Passengers:[{id:\"minecraft:sheep\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f]}]}",
+    "summon minecraft:oak_boat 0.0 4 4 {Rotation:[180f,0f],Silent:1b,Invulnerable:1b,Passengers:[{id:\"minecraft:chicken\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f]}]}",
+    "summon minecraft:oak_boat 2.5 4 4 {Rotation:[180f,0f],Silent:1b,Invulnerable:1b,Passengers:[{id:\"minecraft:wolf\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f]}]}",
+    "summon minecraft:oak_boat 5.0 4 4 {Rotation:[180f,0f],Silent:1b,Invulnerable:1b,Passengers:[{id:\"minecraft:cat\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f]}]}",
+    "summon minecraft:oak_boat 7.5 4 4 {Rotation:[180f,0f],Silent:1b,Invulnerable:1b,Passengers:[{id:\"minecraft:villager\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f]}]}",
+    "summon minecraft:oak_boat -7.5 4 8 {Rotation:[180f,0f],Silent:1b,Invulnerable:1b,Passengers:[{id:\"minecraft:zombie\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f]}]}",
+    "summon minecraft:oak_boat -5.0 4 8 {Rotation:[180f,0f],Silent:1b,Invulnerable:1b,Passengers:[{id:\"minecraft:creeper\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f]}]}",
+    "summon minecraft:oak_boat -2.5 4 8 {Rotation:[180f,0f],Silent:1b,Invulnerable:1b,Passengers:[{id:\"minecraft:rabbit\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f]}]}",
+    "summon minecraft:oak_boat 0.0 4 8 {Rotation:[180f,0f],Silent:1b,Invulnerable:1b,Passengers:[{id:\"minecraft:goat\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f]}]}",
+    "summon minecraft:oak_boat 2.5 4 8 {Rotation:[180f,0f],Silent:1b,Invulnerable:1b,Passengers:[{id:\"minecraft:horse\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f]}]}",
+    "summon minecraft:oak_boat 5.0 4 8 {Rotation:[180f,0f],Silent:1b,Invulnerable:1b,Passengers:[{id:\"minecraft:spider\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f]}]}",
+    "summon minecraft:oak_boat 7.5 4 8 {Rotation:[180f,0f],Silent:1b,Invulnerable:1b,Passengers:[{id:\"minecraft:fox\",NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f]}]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

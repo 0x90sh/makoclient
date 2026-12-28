@@ -732,7 +732,7 @@ impl Environment {
 }
 
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct FogUniform {
     color_end: [f32; 4],
     eye_start: [f32; 4],

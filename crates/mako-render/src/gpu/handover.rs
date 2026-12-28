@@ -31,7 +31,6 @@ impl Renderer {
             hand_v774,
             gui_v774,
             gui_v774_at,
-            gui_v774_clip,
             gui_entities,
             hand_entities,
             outline_target,
@@ -65,6 +64,7 @@ impl Renderer {
             starfield: _,
             end_flash: _,
             glow_outline: _,
+            still,
             device: _,
             queue: _,
             config: _,
@@ -133,6 +133,7 @@ impl Renderer {
             upscaler: _,
         } = self;
         world.leave_game();
+        still.forget();
         ui.set_mc_font(None);
         *blur_background = false;
         *blur_look = BlurLook::default();
@@ -141,7 +142,6 @@ impl Renderer {
         hand_v774.clear();
         gui_v774.clear();
         *gui_v774_at = None;
-        *gui_v774_clip = None;
         gui_entities.clear();
         hand_entities.clear();
         outline_target.clear();

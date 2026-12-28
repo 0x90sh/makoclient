@@ -1,6 +1,6 @@
 //! Set Camera on a server of its own (`tools/net-fixture-server.py`, scenes `camera*.json` in
-//! `scenarios/1.21.11-network`, oracle runs 52137609721, 52139662573, 52141860299 and
-//! 52141803730): the real client looks through an entity in every game mode, in the same tick
+//! `scenarios/1.21.11-network`, oracle runs 52137609721, 52139662573, 52141860299,
+//! 52141803730 and 52156201595): the real client looks through an entity in every game mode, in the same tick
 //! clicks from the entity's eyes, slides and falls on without the keys and reports no movement.
 //! Our player gets the recorded packets and keys, and every tick it must stand where the real one
 //! stood, to the last bit, and send what the real one sent.
@@ -18,7 +18,9 @@ use mako_client_v774::v774_spectator_view::Watched;
 use mako_physics_v774::{Input, InteractionPacket, MovePacket, WorldCollider};
 use mako_protocol::Packet;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
-use mako_protocol::v774::entities::clientbound::{MoveEntityRot, RemoveEntities, SpawnEntity};
+use mako_protocol::v774::entities::clientbound::{
+    MoveEntityRot, RemoveEntities, SetPassengers, SpawnEntity,
+};
 use mako_protocol::v774::hud::clientbound::SetCamera;
 use mako_protocol::v774::play::clientbound::{PlayerAbilities, SyncPosition};
 use mako_world_v774::{
@@ -29,7 +31,13 @@ use serde_json::{Value, json};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
-const FILES: [&str; 4] = ["camera", "camera_aim", "camera_keys", "camera_more"];
+const FILES: [&str; 5] = [
+    "camera",
+    "camera_aim",
+    "camera_keys",
+    "camera_more",
+    "camera_moving",
+];
 const SET: &str = "1.21.11-network";
 const OWN_ID: i32 = 1;
 const TICK: f32 = 0.05;
@@ -39,8 +47,9 @@ const ENTITY_TYPES: usize = 157;
 const TICK_END: i64 = 0x0c;
 const TELEPORT_ANSWER: i64 = 0x00;
 const PLAYER_LOADED: i64 = 0x2b;
-const COMPARED: [i64; 15] = [
-    0x00, 0x19, 0x1d, 0x1e, 0x1f, 0x20, 0x23, 0x24, 0x27, 0x28, 0x29, 0x2a, 0x34, 0x3c, 0x3f,
+const COMPARED: [i64; 17] = [
+    0x00, 0x19, 0x1d, 0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x27, 0x28, 0x29, 0x2a, 0x34, 0x3c,
+    0x3f,
 ];
 
 fn read(kind: &str, name: &str) -> Result<Value> {
@@ -100,6 +109,8 @@ fn wire(packet: &Outgoing) -> Result<(i64, String)> {
         Outgoing::Input(p) => of(p),
         Outgoing::PlayerCommand(p) => of(p),
         Outgoing::Abilities(p) => of(p),
+        Outgoing::SteerBoat(p) => of(p),
+        Outgoing::MoveVehicle(p) => of(p),
         Outgoing::PlayerLoaded(p) => of(p),
         Outgoing::TickEnd(p) => of(p),
         Outgoing::PickBlock(p) => of(p),
@@ -114,20 +125,26 @@ fn wire(packet: &Outgoing) -> Result<(i64, String)> {
     }
 }
 
-/// The chunks of a scene: stone in the four layers above height 0.
-fn world(scene: &Value, blocks: &BlockRegistry) -> Result<World> {
+/// The entity types the scenes use, by number.
+fn entity_names() -> Vec<String> {
     let mut names: Vec<String> = (0..ENTITY_TYPES).map(|id| format!("mako:{id}")).collect();
     for (id, name) in [
         (5, "armor_stand"),
         (30, "cow"),
+        (89, "oak_boat"),
         (100, "pig"),
         (150, "zombie"),
     ] {
         names[id] = format!("minecraft:{name}");
     }
+    names
+}
+
+/// The chunks of a scene: stone in the four layers above height 0.
+fn world(scene: &Value, blocks: &BlockRegistry) -> Result<World> {
     let types = Registry {
         id: "minecraft:entity_type".into(),
-        entries: names
+        entries: entity_names()
             .into_iter()
             .map(|id| RegistryEntry { id, data: None })
             .collect(),
@@ -203,6 +220,7 @@ fn replay(scene: &Value, events: &Value, track: &Value) -> Result<(usize, usize)
     let mut local = LocalPlayer::new();
     local.join(OWN_ID, int(&scene["game_mode"]).unwrap_or(0) as i8, false);
     local.begin_loading();
+    local.set_entity_names(entity_names());
     let mut watched: Option<Watched> = None;
     let mut motions = Motions::default();
     let mut waiting: Vec<&Value> = Vec::new();
@@ -221,11 +239,15 @@ fn replay(scene: &Value, events: &Value, track: &Value) -> Result<(usize, usize)
         let camera = tracked
             .get(&level_tick)
             .and_then(|tick| tick["camera"].as_i64());
+        let riding = tracked
+            .get(&level_tick)
+            .and_then(|tick| tick["vehicle"].as_i64());
         let mut later = Vec::new();
         for event in std::mem::take(&mut waiting) {
             let kind = event["kind"].as_str().ok_or("kind")?;
             match kind {
                 "teleport" | "respawn" if answers == 0 => later.push(event),
+                "passengers" if riding != event["vehicle"].as_i64() => later.push(event),
                 "camera" if event["id"].as_i64() != camera && world_has(&world, event) => {
                     later.push(event);
                 }
@@ -245,6 +267,11 @@ fn replay(scene: &Value, events: &Value, track: &Value) -> Result<(usize, usize)
                 "camera" => {
                     let camera: SetCamera = sent_by_server(event)?;
                     watched = Watched::after(watched.take(), camera.camera_id, OWN_ID, &world);
+                }
+                "passengers" => {
+                    let set: SetPassengers = sent_by_server(event)?;
+                    local.passengers_changed(set.entity_id, &set.passengers);
+                    world.entities.set_passengers(&set);
                 }
                 "spawn" => world.entities.spawn(&sent_by_server::<SpawnEntity>(event)?),
                 "rotate_entity" => {
@@ -318,9 +345,17 @@ fn replay(scene: &Value, events: &Value, track: &Value) -> Result<(usize, usize)
             }
         }
         motions.track(&world.entities);
-        motions.advance(TICK, &world.entities);
         if let Some(watched) = &mut watched {
             watched.follow(&world, &motions);
+            // How an entity glides from one place to the next is tested elsewhere (`interp_1211`).
+            if let Some(place) = tracked.get(&level_tick).map(|tick| &tick["watched"])
+                && place.is_array()
+            {
+                for (axis, bits) in watched.feet.iter_mut().zip(list(place)) {
+                    let bits = bits.as_str().ok_or("bits")?;
+                    *axis = f64::from_bits(u64::from_str_radix(bits, 16)?);
+                }
+            }
         }
         local.set_watched(watched.clone());
         local.gather_pushers(&world, "MakoOracle");
@@ -329,6 +364,10 @@ fn replay(scene: &Value, events: &Value, track: &Value) -> Result<(usize, usize)
             local.advance(TICK, input, &collider, &mut out);
         }
         local.commit_predicted_placements(&mut world);
+        if let Some((id, position, yaw)) = local.controlled_vehicle() {
+            world.entities.place(id, position, yaw);
+        }
+        motions.advance(TICK, &world.entities);
         let ours = out.iter().map(wire).collect::<Result<Vec<_>>>()?;
         let ours: Vec<_> = ours.into_iter().filter(|(id, _)| *id != TICK_END).collect();
         if ours != step.sent {
@@ -382,6 +421,6 @@ fn a_camera_in_an_entity_stops_the_reports_and_aims_the_clicks() -> Result {
     }
     println!("{scenes} scenes, {ticks} ticks, {packets} packets");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert_eq!(scenes, 34);
+    assert_eq!(scenes, 46);
     Ok(())
 }

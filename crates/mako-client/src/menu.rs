@@ -31,6 +31,7 @@ use crate::net::Target;
 use crate::profile_chip::{self, Profile};
 use crate::scoreboard_ui::ping_icon;
 use crate::text::{draw_spans, spans_width, wrap_spans};
+use crate::version_chip::{self, Choice};
 use crate::widgets::{self, BUTTON_H, FIELD_H, Field, List, Rect, background, dim};
 use crate::world_screen::{Outcome, WorldScreen};
 use mako_inventory::text_edit::Clipboard;
@@ -324,6 +325,7 @@ pub enum MenuEvent {
     ImportLater,
     Accounts,
     SwitchAccount(AccountInfo),
+    SwitchVersion(ProtocolVersion),
     AddAccount {
         code: bool,
     },
@@ -384,6 +386,11 @@ pub struct Menu {
     look_inks: Option<((f32, f32), u64, TitleInks)>,
     /// The game version servers are pinged for and joined with.
     version: ProtocolVersion,
+    /// The versions of the switcher; it shows with two or more.
+    versions: Vec<Choice>,
+    versions_open: bool,
+    /// How wide the longest version is in the switcher.
+    version_text_w: f32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -567,6 +574,8 @@ enum Action {
     AskRemove(usize),
     ConfirmRemove,
     KeepAccount,
+    Versions,
+    PickVersion(usize),
 }
 
 const PING_WORKERS: usize = 4;
@@ -683,6 +692,9 @@ impl Menu {
             wallpaper: None,
             panorama: false,
             version: ProtocolVersion::V1_8_9,
+            versions: Vec::new(),
+            versions_open: false,
+            version_text_w: 0.0,
             lang: Arc::new(Translations::default()),
             lan: None,
             lan_tried: false,
@@ -809,6 +821,51 @@ impl Menu {
     /// the caller open its own world list for any version but 1.8.9.
     pub fn set_version(&mut self, version: ProtocolVersion) {
         self.version = version;
+        self.versions_open = false;
+    }
+
+    pub fn set_versions(&mut self, versions: Vec<Choice>) {
+        self.versions = versions;
+        self.versions_open = false;
+    }
+
+    fn versions_shown(&self) -> bool {
+        self.versions.len() > 1
+    }
+
+    /// The version switcher, left of the account chip.
+    fn version_chip(&self, w: f32) -> Rect {
+        let top = self.profile_top();
+        let right = if self.accounts_available {
+            profile_chip::rect(w, top, &self.username).x
+        } else {
+            w
+        };
+        version_chip::rect(right - PROFILE_GAP, top, self.version_text_w)
+    }
+
+    /// What a click can reach: only the switcher while its list is open.
+    fn targets(&self, size: (f32, f32)) -> Vec<Item> {
+        let items = self.items(size);
+        if !self.versions_open || self.page != Page::Title || self.notice.is_some() {
+            return items;
+        }
+        let list = version_chip::list(self.version_chip(size.0), self.versions.len());
+        items
+            .into_iter()
+            .filter(|item| item.id == Action::Versions)
+            .chain(
+                self.versions
+                    .iter()
+                    .enumerate()
+                    .map(|(index, choice)| Item {
+                        rect: version_chip::row(list, index),
+                        label: Cow::Borrowed(choice.version.game_version()),
+                        enabled: choice.installed,
+                        id: Action::PickVersion(index),
+                    }),
+            )
+            .collect()
     }
 
     pub fn set_panorama(&mut self, active: bool) {
@@ -967,7 +1024,7 @@ impl Menu {
     }
 
     pub fn button_center(&self, size: (f32, f32), label: &str) -> Option<(f32, f32)> {
-        self.items(size)
+        self.targets(size)
             .into_iter()
             .find(|item| item.label == label)
             .map(|item| {
@@ -982,7 +1039,7 @@ impl Menu {
         if let Some(worlds) = &self.worlds {
             return worlds.button_hovered(size);
         }
-        self.items(size)
+        self.targets(size)
             .iter()
             .any(|i| i.enabled && i.rect.contains(self.cursor))
     }
@@ -1305,6 +1362,14 @@ impl Menu {
                         label: Cow::Owned(format!("Account: {}", self.username)),
                         enabled: true,
                         id: Action::Accounts,
+                    });
+                }
+                if self.versions_shown() {
+                    items.push(Item {
+                        rect: self.version_chip(w),
+                        label: Cow::Owned(format!("Version: {}", self.version)),
+                        enabled: true,
+                        id: Action::Versions,
                     });
                 }
                 if self.import_offer.is_some() {
@@ -1652,7 +1717,7 @@ impl Menu {
     }
 
     fn title_layout(&self, (w, h): (f32, f32)) -> TitleLayout {
-        let top = if self.accounts_available {
+        let top = if self.accounts_available || self.versions_shown() {
             self.profile_top() + profile_chip::HEIGHT + 4.0
         } else {
             self.profile_top()
@@ -1800,6 +1865,14 @@ impl Menu {
                 return Some(MenuEvent::Import);
             }
             (Action::DismissNotice, _) => self.notice = None,
+            (Action::Versions, _) => self.versions_open = !self.versions_open,
+            (Action::PickVersion(index), _) => {
+                self.versions_open = false;
+                let choice = self.versions.get(index)?;
+                if choice.installed && choice.version != self.version {
+                    return Some(MenuEvent::SwitchVersion(choice.version));
+                }
+            }
             (Action::Accounts, _) if self.accounts_available => {
                 self.open_accounts();
                 return Some(MenuEvent::Accounts);
@@ -2018,11 +2091,19 @@ impl Menu {
         }
         let cursor = self.cursor;
         if let Some(item) = self
-            .items(size)
+            .targets(size)
             .into_iter()
-            .find(|i| i.enabled && i.rect.contains(cursor))
+            .find(|i| i.rect.contains(cursor))
+            .filter(|i| i.enabled || self.versions_open)
         {
-            return self.act(item.id, lang);
+            return if item.enabled {
+                self.act(item.id, lang)
+            } else {
+                None
+            };
+        }
+        if std::mem::take(&mut self.versions_open) {
+            return None;
         }
         let fields = Self::fields(size, &self.page);
         if let Page::Edit { focus, .. } = &mut self.page
@@ -2158,7 +2239,10 @@ impl Menu {
         match code {
             KeyCode::Escape => {
                 let back = match self.page {
-                    Page::Title => return None,
+                    Page::Title => {
+                        self.versions_open = false;
+                        return None;
+                    }
                     Page::Connecting { .. } | Page::LoadingTerrain { .. } => Action::CancelConnect,
                     _ => Action::Back,
                 };
@@ -2263,6 +2347,15 @@ impl Menu {
         let (w, h) = size;
         let palette = Palette::new(accent);
         let title = self.page == Page::Title;
+        if !title {
+            self.versions_open = false;
+        } else if self.versions_shown() {
+            self.version_text_w = self
+                .versions
+                .iter()
+                .map(|choice| font.width(choice.version.game_version()))
+                .fold(0.0, f32::max);
+        }
         // The renderer draws the panorama behind the UI on these pages.
         let panorama = self.panorama && matches!(self.page, Page::Title | Page::Servers { .. });
         let look = self.look.clone();
@@ -2722,21 +2815,29 @@ impl Menu {
                 rgba(WHITE, 0.42)
             },
         };
+        // Nothing behind the open version list lights up.
+        let cursor = if self.versions_open {
+            (-1.0, -1.0)
+        } else {
+            self.cursor
+        };
         for item in self.items(size) {
-            let hover = item.rect.contains(self.cursor);
+            let hover = item.rect.contains(cursor);
             if title && item.id == Action::Accounts {
-                profile_chip::draw(ui, font, item.rect, &self.profile, self.cursor);
+                profile_chip::draw(ui, font, item.rect, &self.profile, cursor);
+            } else if title && item.id == Action::Versions {
+                version_chip::draw(ui, font, item.rect, self.version, hover);
             } else if title
                 && vanilla
                 && let Some(glyph) = bar_glyph(item.id)
             {
-                widgets::button(ui, font, item.rect, "", true, self.cursor);
+                widgets::button(ui, font, item.rect, "", true, cursor);
                 vanilla_bar_icon(ui, item.rect, glyph, hover);
                 if hover {
                     tip = Some((item.rect, item.label));
                 }
             } else if title && vanilla && main_glyph(item.id).is_some() {
-                widgets::button(ui, font, item.rect, &item.label, item.enabled, self.cursor);
+                widgets::button(ui, font, item.rect, &item.label, item.enabled, cursor);
             } else if title && let Some(glyph) = main_glyph(item.id) {
                 main_button(ui, shape, item.rect, glyph, &item.label, hover);
             } else if title && let Some(glyph) = bar_glyph(item.id) {
@@ -2776,6 +2877,10 @@ impl Menu {
             } else {
                 bar_tooltip(ui, rect, &label);
             }
+        }
+        if self.versions_open {
+            let list = version_chip::list(self.version_chip(w), self.versions.len());
+            version_chip::draw_list(ui, font, list, &self.versions, self.version, self.cursor);
         }
     }
 
@@ -3887,6 +3992,82 @@ mod tests {
             m.key(KeyCode::Enter, None, false, &lang),
             Some(MenuEvent::PlayWorld("New World".into()))
         );
+    }
+
+    fn version_menu(installed: bool) -> Menu {
+        let mut m = menu();
+        m.set_versions(vec![
+            Choice {
+                version: ProtocolVersion::V1_8_9,
+                installed: true,
+            },
+            Choice {
+                version: ProtocolVersion::V1_21_11,
+                installed,
+            },
+        ]);
+        m
+    }
+
+    #[test]
+    fn the_version_switcher_offers_the_other_version() {
+        let size = (427.0, 240.0);
+        let lang = Arc::new(Translations::default());
+        let mut m = version_menu(true);
+        let pick = |m: &mut Menu, label: &str| {
+            let (x, y) = m.button_center(size, label).unwrap();
+            m.set_cursor(x, y);
+            m.click(size, &lang)
+        };
+        assert_eq!(pick(&mut m, "Version: 1.8.9"), None);
+        assert_eq!(
+            pick(&mut m, "1.21.11"),
+            Some(MenuEvent::SwitchVersion(ProtocolVersion::V1_21_11))
+        );
+        assert!(!m.versions_open);
+        m.set_version(ProtocolVersion::V1_21_11);
+        pick(&mut m, "Version: 1.21.11");
+        assert!(m.versions_open);
+        assert_eq!(pick(&mut m, "1.21.11"), None, "already plays");
+        assert!(!m.versions_open);
+    }
+
+    #[test]
+    fn the_open_version_list_keeps_clicks_from_the_screen_behind_it() {
+        let size = (427.0, 240.0);
+        let lang = Arc::new(Translations::default());
+        let mut m = version_menu(false);
+        click_label(&mut m, size, "Version: 1.8.9");
+        let (x, y) = m.button_center(size, "1.21.11").unwrap();
+        m.set_cursor(x, y);
+        assert!(!m.button_hovered(size));
+        assert_eq!(m.click(size, &lang), None, "not installed");
+        assert!(m.versions_open);
+        let quit = m.items(size).swap_remove(7);
+        assert_eq!(quit.id, Action::Quit);
+        m.set_cursor(quit.rect.x + 1.0, quit.rect.y + 1.0);
+        assert_eq!(m.click(size, &lang), None, "only closes the list");
+        assert!(!m.versions_open);
+        assert_eq!(m.click(size, &lang), Some(MenuEvent::Quit));
+        click_label(&mut m, size, "Version: 1.8.9");
+        assert_eq!(m.key(KeyCode::Escape, None, false, &lang), None);
+        assert!(!m.versions_open);
+    }
+
+    #[test]
+    fn the_version_switcher_fits_beside_the_account_and_hides_with_one_version() {
+        assert!(!has_label(&menu(), (427.0, 240.0), "Version: 1.8.9"));
+        for size in [(320.0, 184.0), (427.0, 240.0), (854.0, 480.0)] {
+            let mut m = version_menu(false);
+            m.version_text_w = 32.0;
+            m.set_accounts_available(true);
+            m.set_username("Sixteen_Letters_");
+            let items = m.items(size);
+            let find = |id| items.iter().find(|item| item.id == id).unwrap().rect;
+            let (chip, account) = (find(Action::Versions), find(Action::Accounts));
+            assert!(chip.x > 0.0 && chip.x + chip.w < account.x, "{size:?}");
+            assert!(chip.y + chip.h <= items[0].rect.y, "{size:?}");
+        }
     }
 
     #[test]

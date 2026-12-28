@@ -14,6 +14,7 @@ use mako_render::v774::held_trident_quads;
 use mako_render::v774::{EntityMeshV774, MobQuad};
 use mako_world::SkinModel;
 
+use crate::v774_game::entities::worn_head::{HeadKind, WornHeads};
 use crate::v774_item_use::{loaded_crossbow_model, on_last_point};
 
 const TICK_SECONDS: f32 = 0.05;
@@ -54,6 +55,8 @@ const BOW: &str = "minecraft:bow";
 const TRIDENT: &str = "minecraft:trident";
 const SHIELD: &str = "minecraft:shield";
 const SHIELD_RAISED: &str = "minecraft:shield_blocking";
+/// How many baked items the hands keep.
+const MAX_BAKED: usize = 128;
 /// The models of a loaded crossbow, which the client names instead of the item.
 const LOADED: [&str; 2] = ["minecraft:crossbow_arrow", "minecraft:crossbow_firework"];
 
@@ -115,6 +118,7 @@ pub fn use_icon(item: &str, using: HandUse) -> Option<&'static str> {
 pub fn hand_model(item: &str) -> &str {
     match item {
         TRIDENT => "minecraft:trident_in_hand",
+        "minecraft:spyglass" => "minecraft:spyglass_in_hand",
         "minecraft:wooden_spear" => "minecraft:wooden_spear_in_hand",
         "minecraft:stone_spear" => "minecraft:stone_spear_in_hand",
         "minecraft:copper_spear" => "minecraft:copper_spear_in_hand",
@@ -157,6 +161,20 @@ pub struct StackLook<'a> {
     pub colour: Option<u32>,
 }
 
+/// The material of a stack's trim, whatever item it is.
+pub fn trim_material<'a>(
+    stack: &Slot,
+    lookups: &'a mako_world_v774::RegistryLookups,
+) -> Option<&'a str> {
+    stack.added.iter().find_map(|component| match component {
+        DataComponent::Trim(trim) => match trim.material {
+            RegistryHolder::Registry(id) => lookups.name("minecraft:trim_material", id),
+            RegistryHolder::Direct(_) => None,
+        },
+        _ => None,
+    })
+}
+
 impl<'a> StackLook<'a> {
     pub fn of(
         name: &str,
@@ -166,15 +184,8 @@ impl<'a> StackLook<'a> {
         let armour = ["_helmet", "_chestplate", "_leggings", "_boots"]
             .iter()
             .any(|piece| name.ends_with(piece));
-        let trim = stack.added.iter().find_map(|component| match component {
-            DataComponent::Trim(trim) if armour => match trim.material {
-                RegistryHolder::Registry(id) => lookups.name("minecraft:trim_material", id),
-                RegistryHolder::Direct(_) => None,
-            },
-            _ => None,
-        });
         StackLook {
-            trim,
+            trim: trim_material(stack, lookups).filter(|_| armour),
             colour: stack_colour(name, stack, lookups),
         }
     }
@@ -203,6 +214,10 @@ pub fn coloured<'a>(
     stack: &Slot,
     lookups: &mako_world_v774::RegistryLookups,
 ) -> std::borrow::Cow<'a, str> {
+    let mut state = String::new();
+    if crate::v774_special_items::write_state(name, stack, lookups, &mut state) {
+        return format!("{name}{state}").into();
+    }
     let model = state_model(name, stack, |id| lookups.item_name(id)).unwrap_or(name);
     let look = StackLook::of(name, stack, lookups);
     if look.is_plain() {
@@ -281,6 +296,8 @@ pub struct HandItem<'a> {
     pub lowered: f32,
     /// The item shows the enchantment glint.
     pub glint: bool,
+    /// The texture cell of a head and its size.
+    pub skull: Option<(u16, [u32; 2])>,
 }
 
 /// Whether the own skin is not drawn: the Invisibility effect or spectator mode. Armour and held
@@ -371,6 +388,9 @@ pub struct Hand {
     swings: [Swing; 2],
     baked: HashMap<String, Option<HeldSprite>>,
     uploaded: [Option<String>; 2],
+    /// The name of a raised shield with patterns.
+    raised: String,
+    heads: WornHeads,
     quads: Vec<MobQuad>,
 }
 
@@ -503,10 +523,18 @@ impl Hand {
         };
         let light = pose.light(scene.yaw);
         self.quads.clear();
-        let item = item.map(|name| {
-            using
-                .and_then(|using| use_model(name, using))
-                .unwrap_or_else(|| hand_model(name))
+        // A shield with patterns is the raised one with the same patterns.
+        let state = item.and_then(|name| name.strip_prefix(SHIELD));
+        let state = state.filter(|state| state.starts_with('|') && using == Some(HandUse::Block));
+        if let Some(state) = state {
+            self.raised.clear();
+            self.raised.push_str(SHIELD_RAISED);
+            self.raised.push_str(state);
+        }
+        let item = item.map(|name| match (state, using) {
+            (Some(_), _) => self.raised.as_str(),
+            (_, Some(using)) => use_model(name, using).unwrap_or_else(|| hand_model(name)),
+            _ => hand_model(name),
         });
         let (item, colour) = match item.map(split_colour) {
             Some((name, colour)) => (Some(name), colour),
@@ -515,6 +543,10 @@ impl Hand {
         if let Some(name) = item
             && !self.baked.contains_key(name)
         {
+            // A server can give a shield any patterns, each a picture of its own.
+            if self.baked.len() >= MAX_BAKED {
+                self.baked.clear();
+            }
             self.baked.insert(name.to_string(), bake(name));
         }
         let sprite = item
@@ -535,6 +567,14 @@ impl Hand {
             sprite.model.first_person
         };
         let matrix: Mat4 = pose.item_modern() * display_matrix(&display);
+        let special = sprite.special.as_ref();
+        if let Some(kind) = special.and_then(|s| HeadKind::of_special(&s.kind)) {
+            let (slot, tex) = side.skull?;
+            self.heads
+                .hand_quads(kind, matrix, light, tex, &mut self.quads);
+            mesh.push(&self.quads, false, slot, tex, scene.brightness, false);
+            return None;
+        }
         if sprite.special.as_ref().is_some_and(|s| s.kind == "trident") {
             held_trident_quads(matrix, light, HELD_ATLAS as f32, &mut self.quads);
         } else {
@@ -627,6 +667,7 @@ mod tests {
                 name: item,
                 lowered: 0.0,
                 glint: false,
+                skull: None,
             },
             off: HandItem::default(),
             left_handed: false,
@@ -832,6 +873,7 @@ mod tests {
         let mut scene = scene(None);
         scene.off = HandItem {
             glint: false,
+            skull: None,
             name: Some("minecraft:crossbow_arrow"),
             lowered: 0.0,
         };
@@ -871,6 +913,40 @@ mod tests {
         assert_eq!(mesh.quad_count(), 12);
     }
 
+    /// `special_main` and `special_off`, oracle run 52185731957: a head shows at the lower edge.
+    #[test]
+    fn a_head_is_drawn_from_its_own_model_in_both_hands() {
+        let mut scene = scene(Some("minecraft:player_head"));
+        scene.main.skull = Some((70, [64, 64]));
+        scene.off = HandItem {
+            name: Some("minecraft:zombie_head"),
+            skull: Some((71, [64, 64])),
+            ..HandItem::default()
+        };
+        let bake = |name: &str| {
+            let kind = match name {
+                "minecraft:player_head" => "player_head",
+                _ => "head:zombie",
+            };
+            let mut head = sprite();
+            head.model.quads.clear();
+            head.special = Some(mako_assets::SpecialItem {
+                kind: kind.to_string(),
+                ground: ItemDisplay::default(),
+                fixed: ItemDisplay::default(),
+                gui: ItemDisplay::default(),
+                on_shelf: ItemDisplay::default(),
+            });
+            Some(head)
+        };
+        let mut hand = Hand::default();
+        let mut mesh = EntityMeshV774::default();
+        let uploads = hand.fill(&scene, [60, 61], bake, &mut mesh);
+        assert!(uploads.iter().all(Option::is_none));
+        // A player's head has its hat around it.
+        assert_eq!(mesh.quad_count(), 12 + 6);
+    }
+
     #[test]
     fn the_off_hand_draws_its_item_in_its_own_slot_and_nothing_when_empty() {
         let mut hand = Hand::default();
@@ -880,6 +956,7 @@ mod tests {
             name: Some("minecraft:torch"),
             lowered: 0.0,
             glint: false,
+            skull: None,
         };
         let [main, off] = hand.fill(&scene, [60, 61], |_| Some(sprite()), &mut mesh);
         assert_eq!(main.map(|u| u.slot), Some(60));
