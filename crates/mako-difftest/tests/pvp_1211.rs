@@ -65,6 +65,7 @@ const SETS: &[&str] = &[
     "1.21.11-place-tick",
     "1.21.11-current-edge",
     "1.21.11-current-edge-more",
+    "1.21.11-brush",
     "1.21.11-spectator-more",
     "1.21.11-spectator-switch",
 ];
@@ -157,6 +158,7 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (1242, "minecraft:firework_rocket", json!({})),
         (1282, "minecraft:end_crystal", json!({})),
         (1295, "minecraft:shield", shield),
+        (1425, "minecraft:brush", json!({"minecraft:max_damage": 64})),
         (1299, "minecraft:iron_spear", spear),
         (1303, "minecraft:totem_of_undying", json!({})),
         (1120, "minecraft:glass_bottle", json!({})),
@@ -696,6 +698,9 @@ impl Game {
             if first {
                 self.local.press(Key::Hotbar(i16::try_from(int(key)? - 1)?));
             }
+        }
+        if first && let Some(slot) = step["slot"].as_i64() {
+            self.local.select_slot(i16::try_from(slot)?);
         }
         let extra = |key: &str| {
             if first {
