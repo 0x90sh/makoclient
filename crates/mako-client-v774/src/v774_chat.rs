@@ -61,7 +61,7 @@ thread_local! {
 
 /// Tells the texts that name a key (`{"keybind":"key.jump"}`) which ones the player has set.
 pub fn name_keys(options: &GameOptions, lang: &HashMap<String, String>) {
-    let name = |bind| crate::v774_options::bind_name(bind, lang);
+    let name = |bind| crate::v774_key_names::bind_name(bind, lang);
     let shared = Action::ALL
         .into_iter()
         .filter(|action| !OLD_KEYS.contains(action))

@@ -23,9 +23,10 @@ use winit::keyboard::KeyCode;
 use crate::game_options::{
     ChatVisibility, Clouds, GameOptions, Particles, SkinPart, Slider, SmoothLighting, UNLIMITED_FPS,
 };
-use crate::keybinds::{Action, Bind, write_key_label};
+use crate::keybinds::{Action, Bind};
 use crate::v774_edit::{Field, Mods};
 use crate::v774_focus::{Way, step};
+use crate::v774_key_names::write_bind;
 use crate::v774_settings::{self, BindCategory, Kind, MAX_DISTANCE, ModernBind, Setting};
 use crate::widgets::Rect;
 
@@ -1296,42 +1297,6 @@ fn clash(which: BindRef, other: BindRef, options: &GameOptions) -> bool {
         && bind != Bind::None
         && other.get(options) == bind
         && (changed(which) || changed(other))
-}
-
-/// The name of a bound key in the player's language, as the controls list shows it.
-pub fn bind_name(bind: Bind, lang: &Lang) -> String {
-    let mut name = String::new();
-    write_bind(bind, lang, &mut name, &mut String::new());
-    name
-}
-
-fn write_bind(bind: Bind, lang: &Lang, out: &mut String, number: &mut String) {
-    match bind {
-        Bind::None => out.push_str(tr(lang, "key.keyboard.unknown", "Not Bound")),
-        Bind::Mouse(0) => out.push_str(tr(lang, "key.mouse.left", "Left Button")),
-        Bind::Mouse(1) => out.push_str(tr(lang, "key.mouse.right", "Right Button")),
-        Bind::Mouse(2) => out.push_str(tr(lang, "key.mouse.middle", "Middle Button")),
-        Bind::Mouse(index) => {
-            number.clear();
-            let _ = write!(number, "{}", u32::from(index) + 1);
-            compose(out, tr(lang, "key.mouse", "Button %1$s"), &[number]);
-        }
-        Bind::Key(code) => {
-            // The real client names the modifiers in full ("Left Control"); the shared label
-            // (also the 1.8.9 one) shortens it.
-            let named = match code {
-                KeyCode::ControlLeft => Some(("key.keyboard.left.control", "Left Control")),
-                KeyCode::ControlRight => Some(("key.keyboard.right.control", "Right Control")),
-                KeyCode::SuperLeft => Some(("key.keyboard.left.win", "Left Win")),
-                KeyCode::SuperRight => Some(("key.keyboard.right.win", "Right Win")),
-                _ => None,
-            };
-            match named {
-                Some((key, fallback)) => out.push_str(tr(lang, key, fallback)),
-                None => write_key_label(out, code),
-            }
-        }
-    }
 }
 
 /// What a click or key did, for the pause menu to apply and save.

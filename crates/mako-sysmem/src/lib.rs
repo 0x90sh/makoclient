@@ -3,6 +3,7 @@ pub mod cache_groups;
 pub mod cores;
 #[allow(unsafe_code)]
 pub mod helpers;
+pub mod keyboard;
 pub mod power;
 #[cfg(any(windows, test))]
 pub mod raw_mouse;

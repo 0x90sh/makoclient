@@ -62,6 +62,7 @@ pub mod v774_item_attack;
 pub mod v774_item_name;
 pub mod v774_item_use;
 pub mod v774_join;
+pub mod v774_key_names;
 pub mod v774_known_data;
 pub mod v774_level_events;
 mod v774_lightning;
