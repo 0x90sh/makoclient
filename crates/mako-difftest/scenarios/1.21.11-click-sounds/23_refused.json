@@ -1,0 +1,416 @@
+{
+ "name": "own_refused",
+ "start": {
+  "x": 0.5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 37
+ },
+ "master_volume": 1.0,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 10
+  },
+  {
+   "ticks": 14,
+   "pitch": 37.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 15
+  },
+  {
+   "ticks": 14,
+   "pitch": 37.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 15
+  },
+  {
+   "ticks": 14,
+   "pitch": 37.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 15
+  },
+  {
+   "ticks": 14,
+   "pitch": 37.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 15
+  },
+  {
+   "ticks": 14,
+   "pitch": 37.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 15
+  },
+  {
+   "ticks": 14,
+   "pitch": 37.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 15
+  },
+  {
+   "ticks": 14,
+   "pitch": 37.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 15
+  },
+  {
+   "ticks": 14,
+   "pitch": 37.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 15
+  },
+  {
+   "ticks": 14,
+   "pitch": 37.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 15
+  },
+  {
+   "ticks": 14,
+   "pitch": 37.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 15
+  },
+  {
+   "ticks": 14,
+   "pitch": 37.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 15
+  },
+  {
+   "ticks": 14,
+   "pitch": 37.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 15
+  },
+  {
+   "ticks": 14,
+   "pitch": 37.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 15
+  },
+  {
+   "ticks": 14,
+   "pitch": 37.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 15
+  },
+  {
+   "ticks": 14,
+   "pitch": 37.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V"
+  },
+  {
+   "ticks": 15
+  }
+ ],
+ "events": [
+  {
+   "tick": 10,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 4 2 minecraft:oak_trapdoor[half=bottom]",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 20,
+   "server_block": {
+    "pos": [
+     0,
+     4,
+     2
+    ],
+    "state": "minecraft:bedrock",
+    "silent": true
+   }
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 4 2 minecraft:oak_fence_gate",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 50,
+   "server_block": {
+    "pos": [
+     0,
+     4,
+     2
+    ],
+    "state": "minecraft:bedrock",
+    "silent": true
+   }
+  },
+  {
+   "tick": 70,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 4 2 minecraft:stone_button[face=floor]",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 80,
+   "server_block": {
+    "pos": [
+     0,
+     4,
+     2
+    ],
+    "state": "minecraft:bedrock",
+    "silent": true
+   }
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 4 2 minecraft:netherrack",
+    "item replace entity @p weapon.mainhand with minecraft:flint_and_steel"
+   ]
+  },
+  {
+   "tick": 110,
+   "server_block": {
+    "pos": [
+     0,
+     4,
+     2
+    ],
+    "state": "minecraft:bedrock",
+    "silent": true
+   }
+  },
+  {
+   "tick": 130,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 4 2 minecraft:oak_log",
+    "item replace entity @p weapon.mainhand with minecraft:iron_axe"
+   ]
+  },
+  {
+   "tick": 140,
+   "server_block": {
+    "pos": [
+     0,
+     4,
+     2
+    ],
+    "state": "minecraft:bedrock",
+    "silent": true
+   }
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 4 2 minecraft:dirt",
+    "item replace entity @p weapon.mainhand with minecraft:iron_hoe"
+   ]
+  },
+  {
+   "tick": 170,
+   "server_block": {
+    "pos": [
+     0,
+     4,
+     2
+    ],
+    "state": "minecraft:bedrock",
+    "silent": true
+   }
+  },
+  {
+   "tick": 190,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:water_bucket"
+   ]
+  },
+  {
+   "tick": 200,
+   "server_block": {
+    "pos": [
+     0,
+     4,
+     2
+    ],
+    "state": "minecraft:bedrock",
+    "silent": true
+   }
+  },
+  {
+   "tick": 220,
+   "commands": [
+    "gamemode adventure @p"
+   ]
+  },
+  {
+   "tick": 221,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 4 2 minecraft:oak_trapdoor[half=bottom]",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 251,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 4 2 minecraft:oak_trapdoor[half=bottom]",
+    "item replace entity @p weapon.mainhand with minecraft:stone"
+   ]
+  },
+  {
+   "tick": 281,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 4 2 minecraft:stone_button[face=floor]",
+    "item replace entity @p weapon.mainhand with minecraft:air"
+   ]
+  },
+  {
+   "tick": 311,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 4 2 minecraft:netherrack",
+    "item replace entity @p weapon.mainhand with minecraft:flint_and_steel"
+   ]
+  },
+  {
+   "tick": 341,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 4 2 minecraft:oak_log",
+    "item replace entity @p weapon.mainhand with minecraft:iron_axe"
+   ]
+  },
+  {
+   "tick": 371,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 4 2 minecraft:dirt",
+    "item replace entity @p weapon.mainhand with minecraft:iron_hoe"
+   ]
+  },
+  {
+   "tick": 401,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:water_bucket"
+   ]
+  },
+  {
+   "tick": 431,
+   "commands": [
+    "fill -1 4 1 1 6 3 minecraft:air",
+    "setblock 0 4 2 minecraft:stone",
+    "item replace entity @p weapon.mainhand with minecraft:spyglass"
+   ]
+  }
+ ],
+ "received_wire": true,
+ "play_packets": true,
+ "held_state": true,
+ "loose": true,
+ "cleanup": [
+  "gamemode survival @p",
+  "clear @p"
+ ]
+}
