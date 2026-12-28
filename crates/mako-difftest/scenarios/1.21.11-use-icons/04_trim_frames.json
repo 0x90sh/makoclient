@@ -1,0 +1,80 @@
+{
+ "name": "04_trim_frames",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    16
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    5
+   ],
+   "to": [
+    8,
+    10,
+    5
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "clear @p"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:item_frame -2 6 4 {Facing:2b,Item:{id:\"minecraft:iron_chestplate\",count:1,components:{\"minecraft:trim\":{material:\"minecraft:quartz\",pattern:\"minecraft:silence\"}}}}",
+    "summon minecraft:item_frame -1 6 4 {Facing:2b,Item:{id:\"minecraft:iron_chestplate\",count:1,components:{\"minecraft:trim\":{material:\"minecraft:netherite\",pattern:\"minecraft:silence\"}}}}",
+    "summon minecraft:item_frame 0 6 4 {Facing:2b,Item:{id:\"minecraft:iron_chestplate\",count:1,components:{\"minecraft:trim\":{material:\"minecraft:amethyst\",pattern:\"minecraft:silence\"}}}}",
+    "summon minecraft:item_frame 1 6 4 {Facing:2b,Item:{id:\"minecraft:diamond_helmet\",count:1,components:{\"minecraft:trim\":{material:\"minecraft:gold\",pattern:\"minecraft:silence\"}}}}",
+    "summon minecraft:item_frame 2 6 4 {Facing:2b,Item:{id:\"minecraft:copper_chestplate\",count:1,components:{\"minecraft:trim\":{material:\"minecraft:copper\",pattern:\"minecraft:silence\"}}}}",
+    "summon minecraft:item_frame 3 6 4 {Facing:2b,Item:{id:\"minecraft:golden_chestplate\",count:1,components:{\"minecraft:trim\":{material:\"minecraft:gold\",pattern:\"minecraft:silence\"}}}}",
+    "summon minecraft:item_frame -2 5 4 {Facing:2b,Item:{id:\"minecraft:leather_chestplate\",count:1,components:{\"minecraft:trim\":{material:\"minecraft:emerald\",pattern:\"minecraft:silence\"}}}}",
+    "summon minecraft:item_frame -1 5 4 {Facing:2b,Item:{id:\"minecraft:leather_chestplate\",count:1,components:{\"minecraft:trim\":{material:\"minecraft:gold\",pattern:\"minecraft:silence\"},\"minecraft:dyed_color\":255}}}",
+    "summon minecraft:item_frame 0 5 4 {Facing:2b,Item:{id:\"minecraft:turtle_helmet\",count:1,components:{\"minecraft:trim\":{material:\"minecraft:amethyst\",pattern:\"minecraft:silence\"}}}}",
+    "summon minecraft:item_frame 1 5 4 {Facing:2b,Item:{id:\"minecraft:chainmail_boots\",count:1,components:{\"minecraft:trim\":{material:\"minecraft:lapis\",pattern:\"minecraft:silence\"}}}}",
+    "summon minecraft:item_frame 2 5 4 {Facing:2b,Item:{id:\"minecraft:diamond_leggings\",count:1,components:{\"minecraft:trim\":{material:\"minecraft:redstone\",pattern:\"minecraft:silence\"}}}}",
+    "summon minecraft:item_frame 3 5 4 {Facing:2b,Item:{id:\"minecraft:diamond_boots\",count:1,components:{\"minecraft:trim\":{material:\"minecraft:emerald\",pattern:\"minecraft:silence\"}}}}",
+    "summon minecraft:item -1.5 4 3 {NoGravity:1b,PickupDelay:32767,Item:{id:\"minecraft:iron_chestplate\",count:1,components:{\"minecraft:trim\":{material:\"minecraft:quartz\",pattern:\"minecraft:silence\"}}}}",
+    "summon minecraft:item -0.5 4 3 {NoGravity:1b,PickupDelay:32767,Item:{id:\"minecraft:iron_chestplate\",count:1,components:{\"minecraft:trim\":{material:\"minecraft:netherite\",pattern:\"minecraft:silence\"}}}}",
+    "summon minecraft:item 0.5 4 3 {NoGravity:1b,PickupDelay:32767,Item:{id:\"minecraft:iron_chestplate\",count:1,components:{\"minecraft:trim\":{material:\"minecraft:amethyst\",pattern:\"minecraft:silence\"}}}}",
+    "summon minecraft:item 1.5 4 3 {NoGravity:1b,PickupDelay:32767,Item:{id:\"minecraft:diamond_helmet\",count:1,components:{\"minecraft:trim\":{material:\"minecraft:gold\",pattern:\"minecraft:silence\"}}}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "frames"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

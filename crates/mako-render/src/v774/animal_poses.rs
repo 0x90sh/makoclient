@@ -2,7 +2,7 @@
 //! sleep: read off the parts of the real client's models as it drew them, frame by frame
 //! (`record_model` of `1.21.11-model-mobs`, oracle run 52117287179).
 
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, FRAC_PI_8, PI};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_4, FRAC_PI_6, FRAC_PI_8, PI};
 
 use glam::{Mat4, Vec3};
 
@@ -13,6 +13,9 @@ use crate::player_model::Joint;
 pub type Act = fn(&mut Rig<'_>, &MobPose, &Look);
 
 const LIMB_FREQUENCY: f32 = 0.6662;
+const FRAC_PI_12: f32 = PI / 12.0;
+/// The head of a grazing horse hangs at 125 degrees.
+const GRAZING_HEAD: f32 = 125.0 * PI / 180.0;
 
 /// The parts of one model, by name.
 pub struct Rig<'a> {
@@ -255,6 +258,40 @@ pub fn fox(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
 }
 
 /// The haunches and forelegs of a hopping rabbit.
+/// How an allay hovers, flies and carries: its bob, the beat of its wings and the arms it holds an
+/// item out with (`1.21.11-model-mobs`, oracle run 52117287179, and `1.21.11-mob-items`, 52146212719).
+pub fn allay(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
+    let flies = (pose.limb_amount / 0.3).min(1.0);
+    let hovers = 1.0 - flies;
+    let sway = pose.age * PI / 20.0;
+    for name in ["head", "body"] {
+        rig.with(name, |j| j.pivot.y += 0.25 * sway.cos() * hovers);
+    }
+    rig.with("body", |j| j.angles.x = FRAC_PI_4 * flies);
+    let arm = 25f32.to_radians() - 13.5f32.to_radians() * sway.sin() * hovers * (1.0 - look.holds);
+    rig.pair("arm", |j, side| {
+        j.angles = Vec3::new(
+            -PI / 3.0 * look.holds,
+            -side * 16f32.to_radians() * look.holds,
+            -side * arm,
+        );
+    });
+    let beat = (pose.age * PI / 9.0 + pose.limb_swing).cos();
+    let wing = -FRAC_PI_4 + pose.limb_amount + 27f32.to_radians() * beat;
+    rig.pair("wing", |j, side| {
+        j.angles = Vec3::new(25f32.to_radians() * hovers, -side * wing, 0.0);
+    });
+}
+
+/// A copper golem holds what it carries out in both arms.
+pub fn copper_golem(rig: &mut Rig<'_>, _: &MobPose, look: &Look) {
+    if look.holds > 0.0 {
+        rig.pair("arm", |j, side| {
+            j.angles = Vec3::new(-50.0, 6.5 * side, 3.7 * side) * PI / 180.0;
+        });
+    }
+}
+
 pub fn rabbit(rig: &mut Rig<'_>, _: &MobPose, look: &Look) {
     let hop = (look.hop * PI).sin();
     rig.pair("haunch", |j, _| j.angles.x += hop * 0.8727);
@@ -621,23 +658,46 @@ pub fn parrot(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
     });
 }
 
-pub fn horse(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
+/// Rearing and grazing were recorded on a horse that stands and looks ahead (`1.21.11-model-horses`,
+/// oracle run 52146212719); how they mix with a step or a look is assumed.
+pub fn horse(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
     let amount = pose.limb_amount;
+    let size = rig.size();
+    let (rears, grazes) = (look.rears, look.grazes);
+    let free = 1.0 - rears.max(grazes);
     rig.with("head_parts", |j| {
         let nod = if amount > 0.2 {
             (pose.limb_swing * 0.8).cos() * 0.15 * amount
         } else {
             0.0
         };
-        j.angles.x += pose.head_pitch.to_radians() + nod;
-        j.angles.y = pose.head_yaw.clamp(-20.0, 20.0).to_radians();
+        let chews = GRAZING_HEAD + pose.age.sin() * 0.05;
+        j.pivot.y += (7.0 * grazes - 8.0 * rears) * size;
+        j.pivot.z += (-4.0 * size - j.pivot.z) * rears;
+        j.angles.x += (pose.head_pitch.to_radians() + nod) * free;
+        j.angles.x += (chews - FRAC_PI_6) * grazes - FRAC_PI_12 * rears;
+        j.angles.y = pose.head_yaw.clamp(-20.0, 20.0).to_radians() * free;
     });
-    let size = rig.size();
     rig.with("tail", |j| {
         j.pivot.y += amount * size;
         j.pivot.z += amount * 2.0 * size;
         j.angles.x += amount * 0.75;
+        if look.wags {
+            j.angles.y = (pose.age * 0.7).cos();
+        }
     });
+    if rears > 0.0 {
+        rig.with("body", |j| j.angles.x -= FRAC_PI_4 * rears);
+        rig.pair("hind_leg", |j, _| {
+            j.angles.x = j.angles.x * (1.0 - rears) + FRAC_PI_12 * rears;
+        });
+        let kick = (pose.age * 0.6).cos();
+        rig.pair("front_leg", |j, side| {
+            j.pivot.y -= 12.0 * rears * size;
+            j.pivot.z += 4.0 * rears * size;
+            j.angles.x = j.angles.x * (1.0 - rears) - (FRAC_PI_3 + side * kick) * rears;
+        });
+    }
 }
 
 pub fn snow_golem(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
