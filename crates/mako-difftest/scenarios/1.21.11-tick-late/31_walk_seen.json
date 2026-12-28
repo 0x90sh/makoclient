@@ -54,7 +54,7 @@
   {
    "ticks": 10,
    "keys": "",
-   "perspective": 1
+   "f5": 1
   },
   {
    "ticks": 3,
@@ -104,7 +104,8 @@
   {
    "ticks": 3,
    "keys": "W",
-   "screenshot": "f5"
+   "screenshot": "f5",
+   "f5": 2
   }
  ]
 }
