@@ -3163,6 +3163,7 @@ impl EntitiesV774Client {
         let item = item.as_ref();
         let look = ItemLook {
             count: stack.count,
+            item_id: stack.item_id,
             uuid: entity.uuid,
             position,
             age,
