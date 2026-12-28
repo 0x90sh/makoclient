@@ -108,18 +108,29 @@ fn registry_climate(world: &World, id: i32) -> Climate {
         .map_or(climate(0.8), biome_climate)
 }
 
-/// Whether a block of this kind stops falling rain: it blocks movement or
-/// holds fluid.
-pub fn stops_rain(kind: BlockKind) -> bool {
+/// Whether falling rain stops here: at a fluid, also one inside another block, and at what blocks
+/// movement.
+pub fn stops_rain(registry: &BlockRegistry, table: &BlockPhysicsTable, state: u32) -> bool {
+    blocks_motion(registry, table, state)
+        || !table.fluid(registry, state).is_empty()
+        || !table.lava(registry, state).is_empty()
+}
+
+/// Whether the real client counts a block among those that block movement, which is not the same as
+/// having a collision box (`debug_heights_1211` in mako-difftest has the recorded ones).
+pub fn blocks_motion(registry: &BlockRegistry, table: &BlockPhysicsTable, state: u32) -> bool {
     !matches!(
-        kind,
+        table.get(registry, state).kind,
         BlockKind::Air
+            | BlockKind::Water
+            | BlockKind::Lava
+            | BlockKind::BubbleColumnUp
+            | BlockKind::BubbleColumnDown
             | BlockKind::Cobweb
             | BlockKind::PowderSnow
             | BlockKind::SweetBerryBush
             | BlockKind::Climbable
             | BlockKind::Scaffolding { .. }
-            | BlockKind::Dripstone(_)
             | BlockKind::LadderNorth
             | BlockKind::LadderSouth
             | BlockKind::LadderEast
@@ -173,7 +184,7 @@ fn precipitation_height(
     let column = world.column(x >> 4, z >> 4)?;
     let min_y = world.dimension.min_y;
     let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
-    let stops = |state| stops_rain(physics.get(registry, state).kind);
+    let stops = |state| stops_rain(registry, physics, state);
     for (index, section) in column.sections.iter().enumerate().rev() {
         let base = min_y + index as i32 * 16;
         if let Section::Uniform(state) = section {

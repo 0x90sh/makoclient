@@ -6,10 +6,10 @@
 //! ("Debug screen").
 
 use mako_audio::MAX_VOICES;
-use mako_physics_v774::{BlockKind, BlockPhysicsTable};
+use mako_physics_v774::BlockPhysicsTable;
 use mako_world_v774::{BlockRegistry, Section, World};
 
-use crate::v774_weather::stops_rain;
+use crate::v774_weather::{blocks_motion, stops_rain};
 
 /// `C: 18/26136 (s) D: 16, pC: 000, pU: 00, aB: 04`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -188,22 +188,13 @@ pub struct Counted {
 }
 
 impl Counted {
-    /// Water and lava are no floor, leaves with water in them are (`l02_heights`, oracle run
-    /// 52340086864).
+    /// Water and lava are no floor, leaves with water in them are (`l02_heights` and
+    /// `l06_heights_more`, oracle runs 52340086864 and 52355970273).
     pub fn of(registry: &BlockRegistry, table: &BlockPhysicsTable, state: u32) -> Self {
-        let kind = table.get(registry, state).kind;
-        let motion = stops_rain(kind);
-        let fluid = matches!(
-            kind,
-            BlockKind::Water
-                | BlockKind::Lava
-                | BlockKind::BubbleColumnUp
-                | BlockKind::BubbleColumnDown
-        );
         Self {
             surface: !registry.is_air(state),
-            floor: motion && !fluid,
-            motion,
+            floor: blocks_motion(registry, table, state),
+            motion: stops_rain(registry, table, state),
             leaves: registry
                 .block_name(state)
                 .is_some_and(|name| name.ends_with("_leaves")),
