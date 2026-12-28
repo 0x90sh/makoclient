@@ -894,7 +894,7 @@ pub const MOB_MODELS: [MobModel; 47] = [
         "assets/minecraft/textures/entity/piglin/piglin_brute.png",
         [64, 64],
         1.0,
-        &PIGLIN_PARTS,
+        &PIGLIN_BRUTE_PARTS,
     ),
     model(
         "minecraft:zombie_villager",
@@ -2496,13 +2496,43 @@ static PIGLIN_PARTS: [MobPart; 8] = [
         .of(0),
 ];
 
+/// What a brute wears over its trunk and both kinds over their legs. The growth is fitted to four pictures of each
+/// (`1.21.11-shots-piglins`, oracle run 52363353417); the sheet of a plain piglin is empty there.
+const BRUTE_BODY: [Cube; 2] = [
+    ZOMBIE_BODY,
+    c([16.0, 32.0], [-4.0, 0.0, -2.0], [8.0, 12.0, 4.0]).grow(0.25),
+];
+const TROUSERS_R: [Cube; 2] = [
+    BIPED_LEG_R[0],
+    c([0.0, 32.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0]).grow(0.25),
+];
+const TROUSERS_L: [Cube; 2] = [
+    PIGLIN_LEG_L[0],
+    c([0.0, 48.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0]).grow(0.25),
+];
+
+static PIGLIN_BRUTE_PARTS: [MobPart; 8] = [
+    part("head", &PIGLIN_HEAD, [0.0, 0.0, 0.0]).look(),
+    part("body", &BRUTE_BODY, [0.0, 0.0, 0.0]),
+    part("right_arm", &BIPED_ARM_R, [-5.0, 2.0, 0.0]).arm(PI),
+    part("left_arm", &PIGLIN_ARM_L, [5.0, 2.0, 0.0]).arm(0.0),
+    part("right_leg", &TROUSERS_R, [-1.9, 12.0, 0.0]).limb(0.0, LEG_SWING),
+    part("left_leg", &TROUSERS_L, [1.9, 12.0, 0.0]).limb(PI, LEG_SWING),
+    part("left_ear", &PIGLIN_EAR_L, [4.5, -6.0, 0.0])
+        .rot(0.0, 0.0, -std::f32::consts::FRAC_PI_6)
+        .of(0),
+    part("right_ear", &PIGLIN_EAR_R, [-4.5, -6.0, 0.0])
+        .rot(0.0, 0.0, std::f32::consts::FRAC_PI_6)
+        .of(0),
+];
+
 static ZOMBIFIED_PIGLIN_PARTS: [MobPart; 8] = [
     part("head", &PIGLIN_HEAD, [0.0, 0.0, 0.0]).look(),
     part("body", &[ZOMBIE_BODY], [0.0, 0.0, 0.0]),
     part("right_arm", &BIPED_ARM_R, [-5.0, 2.0, 0.0]).anim(PartAnim::RaisedArm { side: 1.0 }),
     part("left_arm", &PIGLIN_ARM_L, [5.0, 2.0, 0.0]).anim(PartAnim::RaisedArm { side: -1.0 }),
-    part("right_leg", &BIPED_LEG_R, [-1.9, 12.0, 0.0]).limb(0.0, LEG_SWING),
-    part("left_leg", &PIGLIN_LEG_L, [1.9, 12.0, 0.0]).limb(PI, LEG_SWING),
+    part("right_leg", &TROUSERS_R, [-1.9, 12.0, 0.0]).limb(0.0, LEG_SWING),
+    part("left_leg", &TROUSERS_L, [1.9, 12.0, 0.0]).limb(PI, LEG_SWING),
     part("left_ear", &PIGLIN_EAR_L, [4.5, -6.0, 0.0])
         .rot(0.0, 0.0, -std::f32::consts::FRAC_PI_6)
         .of(0),
@@ -4262,6 +4292,32 @@ mod tests {
             }
         }
         assert!(compared > 100, "{compared}");
+    }
+
+    /// Which parts wear something over them, and by how much, from pictures (oracle run 52363353417).
+    #[test]
+    fn brutes_and_zombified_piglins_wear_an_outer_layer() {
+        let worn = |name: &str| {
+            let parts = mob_model(name).unwrap().parts;
+            let worn = parts.iter().filter(|part| part.name != "head");
+            worn.filter_map(|part| {
+                let [skin, over] = part.cubes else {
+                    return None;
+                };
+                assert_eq!(over.origin, skin.origin, "{name} {}", part.name);
+                assert_eq!(over.size, skin.size, "{name} {}", part.name);
+                assert_eq!((skin.inflate, over.inflate), (0.0, 0.25));
+                Some((part.name, over.uv))
+            })
+            .collect::<Vec<_>>()
+        };
+        let legs = [("right_leg", [0.0, 32.0]), ("left_leg", [0.0, 48.0])];
+        assert_eq!(
+            worn("minecraft:piglin_brute"),
+            [("body", [16.0, 32.0]), legs[0], legs[1]]
+        );
+        assert_eq!(worn("minecraft:zombified_piglin"), legs);
+        assert_eq!(worn("minecraft:piglin"), []);
     }
 
     /// Left- and right-handed piglins and a brute: idle, walking, pulling (one with Quick
