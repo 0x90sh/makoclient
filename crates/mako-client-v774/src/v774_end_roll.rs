@@ -4,7 +4,7 @@
 //!
 //! The words are the player's own `texts/end.txt`, `credits.json` and `postcredits.txt`, read through
 //! the resource packs. Layout, speed, keys and length are measured on the real client with words of our
-//! own (server stream runs 52212023875 and 52301185765).
+//! own (server stream runs 52212023875, 52301185765, 52304336075 and 52306190341).
 
 use mako_assets::Image;
 use mako_protocol::v774::play::clientbound::GameEvent;
