@@ -1,0 +1,43 @@
+# Hit the parts of a hovering ender dragon: its neck from a stand and while sprinting at it, then its body
+# from the side, its tail and a wing above. Every hit names the id of a part, not the dragon's own.
+# expect-log: the dragon is hurt
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /gamerule mob_griefing false
+3
+chat /effect give Bot resistance 60 4 true
+3
+chat /tp Bot 212.5 67 -190.5 0 0
+40
+chat /summon ender_dragon 212.5 68 -181.5 {Tags:[d],Silent:1b,DragonPhase:10}
+40
+repeat 4
+chat /tp Bot 212.5 67 -190.5 0 0
+10
+60 yaw=0 pitch=0 lclick=12
+chat /tp Bot 212.5 67 -194.5 0 0
+10
+12 forward sprint yaw=0 pitch=0 lclick=3
+10
+chat /tp Bot 217.5 67 -181.5 90 0
+10
+24 yaw=90 pitch=0 lclick=12
+24 yaw=90 pitch=-60 lclick=12
+chat /tp Bot 212.5 67 -174.5 180 0
+10
+24 yaw=180 pitch=-20 lclick=12
+end
+chat /execute as @e[tag=d] run data get entity @s Health
+3
+chat /execute if entity @e[tag=d] unless entity @e[tag=d,nbt={Health:200.0f}] run say the dragon is hurt
+10
+chat /tp @e[tag=d] 212.5 -200 -181.5
+3
+chat /kill @e[tag=d]
+3
+chat /gamerule mob_griefing true
+3
+chat /effect clear Bot
+3
