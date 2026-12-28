@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use rayon::prelude::*;
 use serde_json::Value;
 
 use crate::{BlockAtlas, Image, MipRule, finish_texture};
@@ -139,11 +140,14 @@ pub(crate) fn build(
     // The smaller copies take up to a third more.
     let copies = if atlas.mips.is_some() { bytes / 3 } else { 0 };
     *left = left.checked_sub(bytes + copies)?;
-    let mut frames: Vec<Vec<u8>> = (0..count).map(|i| scaled_frame(strip, i, size)).collect();
+    let mut frames: Vec<Vec<u8>> = (0..count)
+        .into_par_iter()
+        .map(|i| scaled_frame(strip, i, size))
+        .collect();
     let mips = if atlas.mips.is_some() {
         let rule = MipRule::from_mcmeta(mcmeta);
         frames
-            .iter_mut()
+            .par_iter_mut()
             .map(|frame| finish_texture(frame, size, rule))
             .collect()
     } else {

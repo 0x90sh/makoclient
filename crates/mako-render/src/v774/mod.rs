@@ -56,7 +56,7 @@ pub use end_crystal::{
 pub(crate) use entities::glow::GlowOutline;
 pub use entities::{
     CELL_SIZE, EntitiesV774, EntityMeshV774, EntityVertex, GLINT_TEX_SIZE, GlintClock,
-    SHEET_HEIGHT, SHEET_SIZE, SHEET_SLOTS, SOLID_ALPHA, sheet_uv,
+    SHEET_HEIGHT, SHEET_SIZE, SHEET_SLOTS, SOLID_ALPHA, cell_origin, sheet_uv,
 };
 pub use flames::{FLAME_TEX_SIZE, fire_immune, flame_quads, layer_count};
 pub use ghast_nautilus::{drop_lower_lip, state_model};
@@ -67,7 +67,7 @@ pub use mesher::{
 pub use mob_models::{
     ARMOUR_TEX_SIZE, ArmourPiece, Baby, DEFAULT_STAND_POSES, Glow, GlowKind, GuardianPose,
     MAX_PARTS, MOB_MODELS, MobModel, MobPart, MobPose, MobQuad, PartAnim, PiglinArms,
-    VILLAGER_TEX_SIZE, build_quads, mob_model, villager_layer_quads,
+    VILLAGER_TEX_SIZE, build_quads, mob_model, phantom_beat, villager_layer_quads,
 };
 pub use models::{MAX_V774_TILES, ModelSetV774, TintKind, V774Model, V774Quad};
 pub use passive_models::{Layer, Layers, Look, PASSIVE_MODELS, PModel, passive_model};

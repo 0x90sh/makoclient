@@ -8,7 +8,9 @@ use std::fs;
 use std::path::Path;
 
 use glam::{DMat4, DVec3, EulerRot, Mat4, Quat, Vec3};
-use mako_render::v774::{GuardianPose, Look, MAX_PARTS, MobPose, mob_model, passive_model};
+use mako_render::v774::{
+    GuardianPose, Look, MAX_PARTS, MobPose, mob_model, passive_model, phantom_beat,
+};
 use serde_json::Value;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -67,8 +69,12 @@ fn real(frame: &Value, path: &str) -> Result<Mat4> {
 }
 
 fn check(file: &str) -> Result {
+    check_kinds(&format!("1.21.11-model-animals/{file}"), |_| true)
+}
+
+fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("traces/1.21.11-model-animals")
+        .join("traces")
         .join(file);
     let trace: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
     let mut mats = [Mat4::IDENTITY; MAX_PARTS];
@@ -78,7 +84,7 @@ fn check(file: &str) -> Result {
         for frame in tick["models"].as_array().into_iter().flatten() {
             let kind = frame["type"].as_str().ok_or("type")?;
             let (passive, mob) = (passive_model(kind), mob_model(kind));
-            if passive.is_none() && mob.is_none() {
+            if !wanted(kind) || passive.is_none() && mob.is_none() {
                 continue;
             }
             let state = &frame["state"];
@@ -107,6 +113,12 @@ fn check(file: &str) -> Result {
                     ..GuardianPose::default()
                 },
                 swim_in_water: flag("isInWater"),
+                holding: [flag("isHoldingItem"); 2],
+                nose_rate: (number_of("entityId") % 10.0) * 0.01,
+                beat: phantom_beat(
+                    i32::try_from(frame["id"].as_i64().ok_or("id")?)?,
+                    number(&state["ageInTicks"])?,
+                ),
                 ..MobPose::default()
             };
             let look = Look {
@@ -130,6 +142,14 @@ fn check(file: &str) -> Result {
                 lie: number_of("lieDownAmount"),
                 lie_tail: number_of("lieDownAmountTail"),
                 relax: number_of("relaxStateOneAmount"),
+                rears: number_of("standAnimation"),
+                grazes: number_of("eatAnimation"),
+                wags: flag("animateTail"),
+                holds: if kind == "minecraft:copper_golem" {
+                    f32::from(u8::from(holds_out(frame)))
+                } else {
+                    number_of("holdingAnimationProgress")
+                },
                 ..look
             };
             let mut ours: Vec<&str> = Vec::new();
@@ -146,6 +166,15 @@ fn check(file: &str) -> Result {
                 * Mat4::from_translation(Vec3::new(0.0, -24.016, 0.0));
             let names = frame["parts"].as_object().ok_or("parts")?;
             for (part, ours) in ours.into_iter().zip(&mats) {
+                // Our boxes of a golem's and a witch's head are parts of their own.
+                let split = match kind {
+                    "minecraft:copper_golem" => matches!(part, "nose" | "rod" | "ball"),
+                    "minecraft:witch" => part.starts_with("hat_"),
+                    _ => false,
+                };
+                if split {
+                    continue;
+                }
                 let known = OURS_ONLY.iter().any(|name| part.starts_with(name));
                 let Some(part) = shape_part(kind, part, |name| names.contains_key(name)) else {
                     continue;
@@ -278,6 +307,11 @@ fn flies(frame: &Value) -> Result<bool> {
     Ok(number(&frame["parts"]["left_leg"][3])? > 0.6)
 }
 
+/// Nor that a copper golem holds something; its arms are turned out then.
+fn holds_out(frame: &Value) -> bool {
+    frame["parts"]["body/left_arm"][4] != 0.0
+}
+
 fn perched(frame: &Value) -> Result<bool> {
     Ok(number(&frame["parts"]["body"][1])? > 18.0)
 }
@@ -285,6 +319,19 @@ fn perched(frame: &Value) -> Result<bool> {
 #[test]
 fn grown_animals_stand_and_walk_like_the_real_ones() -> Result {
     check("01_walk.json")
+}
+
+#[test]
+fn horses_rear_and_graze_like_the_real_ones() -> Result {
+    check_kinds("1.21.11-model-horses/rearing.json", |_| true)
+}
+
+/// Recorded in oracle run 52117287179, the phantom turning and tilting with its look.
+#[test]
+fn a_phantom_beats_its_wings_and_tilts_like_the_real_one() -> Result {
+    check_kinds("1.21.11-model-mobs/a3_big.json", |kind| {
+        kind == "minecraft:phantom"
+    })
 }
 
 #[test]
@@ -305,4 +352,14 @@ fn mobs_move_like_the_real_ones() -> Result {
 #[test]
 fn animals_creep_hop_ram_and_lie_like_the_real_ones() -> Result {
     check("05_moods.json")
+}
+
+#[test]
+fn allays_golems_and_witches_stand_and_hold_like_the_real_ones() -> Result {
+    check_kinds("1.21.11-mob-items/turned.json", |kind| {
+        matches!(
+            kind,
+            "minecraft:allay" | "minecraft:copper_golem" | "minecraft:witch" | "minecraft:vex"
+        )
+    })
 }

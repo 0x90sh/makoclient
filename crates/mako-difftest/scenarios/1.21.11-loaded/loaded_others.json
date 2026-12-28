@@ -1,0 +1,77 @@
+{
+ "name": "loaded_others",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    12
+   ],
+   "to": [
+    10,
+    12,
+    12
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 5.0
+ },
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "clear @p",
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 4,
+   "commands": [
+    "summon minecraft:mannequin -5.5 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,hide_description:1b,Rotation:[160f,0f],equipment:{mainhand:{id:\"minecraft:crossbow\",count:1,components:{\"minecraft:charged_projectiles\":[{id:\"minecraft:arrow\"}]}}}}",
+    "summon minecraft:mannequin -3.5 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,hide_description:1b,Rotation:[180f,0f],equipment:{offhand:{id:\"minecraft:crossbow\",count:1,components:{\"minecraft:charged_projectiles\":[{id:\"minecraft:arrow\"}]}}}}",
+    "summon minecraft:mannequin -1.5 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,hide_description:1b,Rotation:[200f,0f],equipment:{mainhand:{id:\"minecraft:crossbow\",count:1,components:{\"minecraft:charged_projectiles\":[{id:\"minecraft:firework_rocket\"}]}}}}",
+    "summon minecraft:mannequin 0.5 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,hide_description:1b,Rotation:[180f,0f],equipment:{mainhand:{id:\"minecraft:crossbow\",count:1,components:{\"minecraft:charged_projectiles\":[{id:\"minecraft:arrow\"}]}},offhand:{id:\"minecraft:crossbow\",count:1,components:{\"minecraft:charged_projectiles\":[{id:\"minecraft:firework_rocket\"}]}}}}",
+    "summon minecraft:mannequin 2.5 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,hide_description:1b,Rotation:[180f,0f],equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1},offhand:{id:\"minecraft:crossbow\",count:1,components:{\"minecraft:charged_projectiles\":[{id:\"minecraft:arrow\"}]}}}}",
+    "summon minecraft:mannequin 4.5 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,hide_description:1b,Rotation:[90f,0f],equipment:{mainhand:{id:\"minecraft:crossbow\",count:1,components:{\"minecraft:charged_projectiles\":[{id:\"minecraft:arrow\"}]}}}}",
+    "summon minecraft:mannequin 6.5 4 7 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,hide_description:1b,Rotation:[180f,0f],equipment:{mainhand:{id:\"minecraft:crossbow\",count:1}}}",
+    "summon minecraft:pillager -3 4 9.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],IsImmuneToZombification:1b,equipment:{mainhand:{id:\"minecraft:crossbow\",count:1,components:{\"minecraft:charged_projectiles\":[{id:\"minecraft:arrow\"}]}}}}",
+    "summon minecraft:piglin 0 4 9.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],IsImmuneToZombification:1b,equipment:{mainhand:{id:\"minecraft:crossbow\",count:1,components:{\"minecraft:charged_projectiles\":[{id:\"minecraft:arrow\"}]}}}}",
+    "summon minecraft:zombie 3 4 9.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,NoGravity:1b,Rotation:[180f,0f],IsImmuneToZombification:1b,equipment:{mainhand:{id:\"minecraft:crossbow\",count:1,components:{\"minecraft:charged_projectiles\":[{id:\"minecraft:arrow\"}]}}}}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

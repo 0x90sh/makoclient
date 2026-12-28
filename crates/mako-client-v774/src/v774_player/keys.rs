@@ -398,6 +398,17 @@ impl LocalPlayer {
         }
     }
 
+    /// A brush stops without a packet once the crosshair is not on a block (`wall_away`,
+    /// `wall_gone`).
+    pub(super) fn stop_brushing(&mut self, world: &impl CollisionWorld) {
+        if self.item_user.is_using() && self.active_use().tool == Some(HeldTool::Brush) {
+            let aim = self.aim(world);
+            if aim.block.is_none() || aim.entity.is_some() {
+                self.item_user.stop();
+            }
+        }
+    }
+
     /// Puts what drops and uses left into the inventory, before the server answers.
     pub fn commit_spent(&mut self, world: &mut World) {
         for (slot, left) in self.spent.drain(..) {

@@ -15,6 +15,7 @@ mod skin;
 mod store;
 mod tile_items;
 mod tiles;
+mod trim_textures;
 mod unicode_font;
 mod unicode_pages;
 
@@ -41,6 +42,8 @@ pub use font_glyphs::{
     glyph_widths, sheet_code,
 };
 pub use install::{ASSET_INDEX, GAME_VERSION, MISSING_FILES_EXIT_CODE};
+pub use trim_textures::{dyed_case, paint_trim, read_with_trims, trimmed_case};
+
 pub use items::{
     ContextDisplays, GuiQuad, HELD_ATLAS, HeldModel, HeldQuad, HeldSprite, HeldTexture, ICON,
     ItemDisplay, ItemModel, ItemModels, Layer, SpecialItem, TINT_NONE, TINT_STACK, frame_key,
