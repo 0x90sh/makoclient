@@ -1004,9 +1004,20 @@ pub(crate) fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
         "decorated_pot" => {
             let folder = "entity/decorated_pot/decorated_pot";
             let base = (POT_BASE_TEXTURE, POT_BASE_TEXTURE);
-            let mut elements: Vec<Value> = pot_base_quads()
-                .iter()
-                .filter_map(|quad| quad_element(quad, &format!("{folder}_base"), base))
+            // The base is built for a pot that faces south, the item faces north.
+            let turned = pot_base_quads().into_iter().map(|quad| ShapeQuad {
+                corners: quad.corners.map(|[x, y, z]| [16.0 - x, y, 16.0 - z]),
+                direction: match quad.direction {
+                    NORTH => SOUTH,
+                    SOUTH => NORTH,
+                    WEST => EAST,
+                    EAST => WEST,
+                    side => side,
+                },
+                ..quad
+            });
+            let mut elements: Vec<Value> = turned
+                .filter_map(|quad| quad_element(&quad, &format!("{folder}_base"), base))
                 .collect();
             let side = format!("{folder}_side");
             elements.extend((POT_FACING..=POT_OPPOSITE).filter_map(|wall| {
