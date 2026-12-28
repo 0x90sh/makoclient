@@ -466,6 +466,28 @@ pub fn pufferfish(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
     }
 }
 
+/// A squid turns about a point half a block above its feet. The recorded matrices of a grown one and a baby
+/// (`1.21.11-shots-kinds2/squid_still`, oracle run 52197354986).
+pub fn squid(rig: &mut Rig<'_>, pose: &MobPose, look: &Look) {
+    let size = if pose.baby { 0.5 } else { 1.0 };
+    rig.lean = Mat4::from_translation(Vec3::Y * 0.5 * size)
+        * Mat4::from_rotation_x(look.tilt.to_radians())
+        * Mat4::from_rotation_y(look.roll.to_radians())
+        * Mat4::from_translation(Vec3::Y * -1.2 * size);
+    for arm in [
+        "tentacle0",
+        "tentacle1",
+        "tentacle2",
+        "tentacle3",
+        "tentacle4",
+        "tentacle5",
+        "tentacle6",
+        "tentacle7",
+    ] {
+        rig.with(arm, |j| j.angles.x = look.arms);
+    }
+}
+
 pub fn tadpole(rig: &mut Rig<'_>, pose: &MobPose, _: &Look) {
     rig.with("tail", |j| j.angles.y = tail_beat(pose, 0.3, 0.25));
 }
