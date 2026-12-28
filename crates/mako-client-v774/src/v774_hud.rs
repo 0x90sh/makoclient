@@ -151,6 +151,9 @@ pub trait IconSource {
     /// The icon atlas slot of an item by its full name.
     fn icon(&mut self, name: &str) -> Option<u16>;
 
+    /// The next icon is the one of this slot of a window (0 the player's, -1 the cursor).
+    fn at(&mut self, _window: i32, _slot: usize) {}
+
     /// How much of a cooldown group's cooldown is left, from 1 to 0.
     fn cooldown(&self, _group: &str) -> f32 {
         0.0
@@ -484,7 +487,9 @@ pub fn menu_icons(
     resolve: IconResolver,
 ) -> [SlotIcon; PLAYER_MENU_SLOTS] {
     let mut icons = [SlotIcon::EMPTY; PLAYER_MENU_SLOTS];
-    for (icon, slot) in icons.iter_mut().zip(&inventory.player_slots) {
+    let slots = icons.iter_mut().zip(&inventory.player_slots);
+    for (menu, (icon, slot)) in slots.enumerate() {
+        resolve.at(0, menu);
         *icon = slot_icon(slot, lookups, items, resolve);
     }
     icons

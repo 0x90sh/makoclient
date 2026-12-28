@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::time::Duration;
 
 use mako_assets::{HeldSprite, MinecraftDir, VersionJar};
 
@@ -48,6 +49,9 @@ pub struct ItemBaker {
 
 /// More is asked for later: a server that shows ever new blocks fills no queue.
 const LONGEST_QUEUE: usize = 256;
+/// How long the jar stays open after the last item. Opening it reads the names of its 28,000
+/// files, which take several megabytes.
+const KEEP_OPEN: Duration = Duration::from_secs(5);
 
 impl ItemBaker {
     /// Orders an item; false when that has to wait.
@@ -56,7 +60,9 @@ impl ItemBaker {
             return false;
         }
         if self.worker.is_none() {
-            self.worker = start();
+            self.worker = start(KEEP_OPEN, || {
+                MinecraftDir::locate().ok()?.version(VERSION_ID).ok()
+            });
         }
         let Some(worker) = &self.worker else {
             return false;
@@ -97,24 +103,25 @@ impl ItemBaker {
     }
 }
 
-fn start() -> Option<Worker> {
+fn start(
+    keep: Duration,
+    mut open: impl FnMut() -> Option<VersionJar> + Send + 'static,
+) -> Option<Worker> {
     let (jobs, orders) = channel::<(String, Source)>();
     let (finished, done) = channel();
     let spawned = std::thread::Builder::new()
         .name("item baker".into())
         .spawn(move || {
-            // The jar stays open as long as there is work.
+            mako_sysmem::background::lower_current_thread();
             while let Ok(first) = orders.recv() {
-                let mut jar = MinecraftDir::locate()
-                    .ok()
-                    .and_then(|dir| dir.version(VERSION_ID).ok());
+                let mut jar = open();
                 let mut order = Some(first);
                 while let Some((name, source)) = order {
                     let sprite = jar.as_mut().and_then(|jar| bake(jar, &name, &source));
                     if finished.send((name, sprite)).is_err() {
                         return;
                     }
-                    order = orders.try_recv().ok();
+                    order = orders.recv_timeout(keep).ok();
                 }
             }
         });
@@ -124,5 +131,34 @@ fn start() -> Option<Worker> {
             log::warn!("no thread for the models of items: {error}");
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    #[test]
+    fn the_jar_stays_open_for_a_while_after_the_last_item() {
+        let opened = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&opened);
+        let keep = Duration::from_millis(400);
+        let worker = start(keep, move || {
+            count.fetch_add(1, Ordering::Relaxed);
+            None
+        })
+        .unwrap();
+        let bake = || {
+            worker.jobs.send(("apple".into(), Source::Item)).unwrap();
+            assert_eq!(worker.done.recv().unwrap().0, "apple");
+            opened.load(Ordering::Relaxed)
+        };
+        assert_eq!(bake(), 1);
+        std::thread::sleep(keep / 8);
+        assert_eq!(bake(), 1);
+        std::thread::sleep(keep * 3);
+        assert_eq!(bake(), 2);
     }
 }

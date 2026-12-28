@@ -1988,7 +1988,9 @@ impl ContainerScreen {
             return;
         };
         self.icons.clear();
+        let window = inventory.open_container.as_ref().map_or(0, |open| open.id);
         for menu in 0..kind.total_slots() {
+            resolve.at(window, menu);
             let icon = match inventory.menu_slot(menu) {
                 Some(slot) => slot_icon(slot, lookups, items, &mut *resolve),
                 None => SlotIcon::EMPTY,

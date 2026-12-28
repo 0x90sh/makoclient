@@ -1297,6 +1297,11 @@ mod tests {
             .collect();
         assert_eq!(places.len(), names.len());
         assert_eq!(items.drain_uploads().count(), names.len());
+        // The large atlas each came with is given back.
+        assert!(!sprite(false).atlas.rgba.is_empty());
+        let kept = items.models.baked.iter().filter_map(Baked::sprite);
+        let empty = kept.filter(|sprite| sprite.atlas.rgba.capacity() == 0);
+        assert_eq!(empty.count(), names.len());
         items.frame = 2;
         for name in &names {
             items.ensure(name, &mut bake);

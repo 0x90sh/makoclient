@@ -225,6 +225,7 @@ const FLASH_SOUND_DISTANCE: f64 = 10.0;
 /// Item icons with the player's cooldowns.
 struct Cooling<'a, F> {
     icon: F,
+    place: &'a std::cell::Cell<Option<crate::v774_icons::Place>>,
     cooldowns: &'a ItemCooldowns,
     partial: f32,
 }
@@ -232,6 +233,10 @@ struct Cooling<'a, F> {
 impl<F: FnMut(&str) -> Option<u16>> IconSource for Cooling<'_, F> {
     fn icon(&mut self, name: &str) -> Option<u16> {
         (self.icon)(name)
+    }
+
+    fn at(&mut self, window: i32, slot: usize) {
+        self.place.set(Some((window, slot)));
     }
 
     fn cooldown(&self, group: &str) -> f32 {
@@ -621,13 +626,12 @@ const OFF_HAND_MENU: usize = 45;
 type Place = Option<(String, [i32; 3])>;
 
 /// A player head in the default skin of this index.
-fn default_head_icon(
-    read: &mut crate::v774_icons::Reader,
-    index: &str,
-) -> Option<mako_assets::Image> {
-    let skin = read(&entities::default_skin_path(index.parse().unwrap_or(15)))?;
-    let skin = mako_assets::decode_png(&skin).ok()?;
-    crate::v774_icons::build_head_icon(read, &skin)
+fn default_head_painter(index: &str) -> crate::v774_icons::Painter {
+    let path = entities::default_skin_path(index.parse().unwrap_or(15));
+    Box::new(move |read| {
+        let skin = mako_assets::decode_png(&read(&path)?).ok()?;
+        crate::v774_icons::build_head_icon(read, &skin)
+    })
 }
 
 fn death_place(spawn: &mako_protocol::v774::play::SpawnInfo) -> Place {
@@ -7113,7 +7117,10 @@ impl Game {
             );
             let dials = &mut self.dials;
             dials.advance_to(self.local.screen_time(), &dial_view);
+            // The slot the next icon is for, if it is one of a window.
+            let place = std::cell::Cell::new(None);
             let mut icon_slot = |name: &str| {
+                let place = place.take();
                 let mut upload =
                     |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
                 let dial = match dynamic::parse_lodestone_key(name) {
@@ -7136,43 +7143,67 @@ impl Game {
                     Some((_, state)) if state.starts_with("state:") => {
                         icon_cache.slot(name, &mut upload)
                     }
-                    // The default skin stands in while the head's own loads.
+                    // The default skin stands in while the head's own loads and its icon is
+                    // painted, unless the slot shows another one.
                     Some((item, layers)) if layers.starts_with("head:") => {
                         let (index, textures) = layers["head:".len()..].split_once(':')?;
-                        match head_icons.skin(textures) {
-                            Some((hash, skin)) => {
-                                let key = format!("{item}|skin:{hash}");
-                                icon_cache.slot_with(&key, &mut upload, |read| {
-                                    crate::v774_icons::build_head_icon(read, skin)
+                        if let Some((hash, skin)) = head_icons.skin(textures) {
+                            let key = format!("{item}|skin:{hash}");
+                            let painter = || -> crate::v774_icons::Painter {
+                                let skin = skin.clone();
+                                Box::new(move |read| {
+                                    crate::v774_icons::build_head_icon(read, &skin)
                                 })
-                            }
-                            None => {
-                                let key = format!("{item}|default:{index}");
-                                icon_cache.slot_with(&key, &mut upload, |read| {
-                                    default_head_icon(read, index)
-                                })
-                            }
+                            };
+                            return icon_cache.slot_of_look(
+                                &key,
+                                place,
+                                &mut upload,
+                                painter,
+                                |icons, upload| {
+                                    let key = format!("{item}|default:{index}");
+                                    icons.stand_in(&key, upload, || default_head_painter(index))
+                                },
+                            );
                         }
+                        let key = format!("{item}|default:{index}");
+                        icon_cache.slot_later(&key, &mut upload, || default_head_painter(index))
                     }
                     Some((item, layers)) if layers.starts_with("skin:") => {
                         let index = &layers["skin:".len()..];
                         let key = format!("{item}|default:{index}");
-                        icon_cache
-                            .slot_with(&key, &mut upload, |read| default_head_icon(read, index))
+                        icon_cache.slot_later(&key, &mut upload, || default_head_painter(index))
                     }
                     Some((_, layers)) if layers.starts_with("texture:") => {
-                        icon_cache.slot_with(name, &mut upload, |read| {
-                            crate::v774_icons::build_textured_head_icon(
-                                read,
-                                &layers["texture:".len()..],
-                            )
-                        })
+                        let painter = || -> crate::v774_icons::Painter {
+                            let texture = layers["texture:".len()..].to_string();
+                            Box::new(move |read| {
+                                crate::v774_icons::build_textured_head_icon(read, &texture)
+                            })
+                        };
+                        icon_cache.slot_of_look(
+                            name,
+                            place,
+                            &mut upload,
+                            painter,
+                            |icons, upload| icons.without_look(name, upload),
+                        )
                     }
                     Some((_, look)) if look.starts_with("tint:") || look.starts_with("trim:") => {
-                        icon_cache.slot_with(name, &mut upload, |read| {
-                            let (item, colour) = v774_hand::split_colour(name);
-                            crate::v774_icons::build_icon_tinted(read, item, colour)
-                        })
+                        let painter = || -> crate::v774_icons::Painter {
+                            let look = name.to_string();
+                            Box::new(move |read| {
+                                let (item, colour) = v774_hand::split_colour(&look);
+                                crate::v774_icons::build_icon_tinted(read, item, colour)
+                            })
+                        };
+                        icon_cache.slot_of_look(
+                            name,
+                            place,
+                            &mut upload,
+                            painter,
+                            |icons, upload| icons.without_look(name, upload),
+                        )
                     }
                     Some((item, layers)) => icon_cache.slot_with(name, &mut upload, |read| {
                         banner_item_icon(banner_cache, item, layers, read)
@@ -7192,6 +7223,7 @@ impl Game {
             let (cooldowns, partial) = self.local.item_cooldowns();
             let mut resolve = Cooling {
                 icon: icon_slot,
+                place: &place,
                 cooldowns,
                 partial,
             };
@@ -7265,6 +7297,7 @@ impl Game {
                 (Some(creative), true) => {
                     let lookups = &self.world.registries;
                     let items = &self.assets.items;
+                    resolve.at(-1, 0);
                     let carried =
                         slot_icon(&self.world.inventory.cursor, lookups, items, &mut resolve);
                     let grid = creative
@@ -7277,6 +7310,7 @@ impl Game {
                     (carried, grid)
                 }
                 (None, true) => {
+                    resolve.at(-1, 0);
                     let carried = slot_icon(
                         &self.world.inventory.cursor,
                         &self.world.registries,

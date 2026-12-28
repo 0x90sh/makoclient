@@ -61,11 +61,13 @@ pub fn table_icons(
 ) -> [SlotIcon; CRAFTING_TABLE_SLOTS] {
     let mut icons = [SlotIcon::EMPTY; CRAFTING_TABLE_SLOTS];
     if let Some(open) = &inventory.open_container {
-        for (icon, slot) in icons
+        for (index, (icon, slot)) in icons
             .iter_mut()
             .zip(&open.slots)
             .take(CRAFTING_TABLE_CRAFT_SLOTS)
+            .enumerate()
         {
+            resolve.at(open.id, index);
             *icon = slot_icon(slot, lookups, items, &mut *resolve);
         }
     }
@@ -74,6 +76,7 @@ pub fn table_icons(
         .enumerate()
         .skip(CRAFTING_TABLE_CRAFT_SLOTS)
     {
+        resolve.at(0, index - 1);
         *icon = slot_icon(
             &inventory.player_slots[index - 1],
             lookups,
