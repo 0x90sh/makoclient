@@ -53,6 +53,7 @@ use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::slot::DataComponent;
 use mako_protocol::v774::slot::ProfileKind;
 use mako_protocol::v774::slot::Slot;
+use mako_render::v774::riptide;
 use mako_render::v774::skin_layers;
 use mako_render::v774::stuck::{STING_TEX_SIZE, Stuck, stuck_matrices, stuck_quads};
 use mako_render::v774::use_arms::{ArmUse, settled};
@@ -4224,6 +4225,12 @@ impl EntitiesV774Client {
             accessories,
             ..mob_pose
         };
+        // Around an invisible player too (`1.21.11-shots-swirl/r3_invisible`, oracle run 52301566226).
+        if mob_pose.spinning && matches!(name, "minecraft:player" | "minecraft:mannequin") {
+            let eye = camera.eye_offset();
+            riptide::swirl_quads(model, &mob_pose, eye, &mut self.accessory_quads);
+            shot_objects::push_swirl(&mut self.accessory_quads, brightness, mesh);
+        }
         model.quads_and_parts(&mob_pose, &mut self.quads, &mut self.part_mats.0);
         self.accessory_quads.clear();
         if elytra.is_some() && model.wears_wings() {
@@ -4586,7 +4593,10 @@ impl EntitiesV774Client {
         }
         if let (Some(state), Some(body)) = (carried_block, model.part_index("body")) {
             let matrix = mako_render::v774::mob_models::carried_block(self.part_mats.0[body]);
-            self.dropped.draw_state(state, matrix, brightness, mesh);
+            // Only the fronts of its sides (`1.21.11-shots-carried/ender_flowers`, oracle run
+            // 52306416297).
+            self.dropped
+                .draw_displayed_state(state, matrix, brightness, mesh);
         }
         for (item, used) in hands.iter_mut().zip(used) {
             // Its texture may still be on the way.
