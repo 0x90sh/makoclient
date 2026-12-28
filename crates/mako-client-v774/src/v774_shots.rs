@@ -1452,6 +1452,10 @@ impl Shots {
             if event["server_close"].as_bool() == Some(true) {
                 commands.push("server_close".into());
             }
+            if let Some(data) = event["harness_window_data"].as_array() {
+                let values = data.iter().map(|value| format!(" {value}"));
+                commands.push(values.fold("window_data".into(), |line, value| line + &value));
+            }
             if event["respawn"].as_bool() == Some(true) {
                 commands.push("respawn".into());
             }
@@ -4464,6 +4468,16 @@ impl Shots {
             // Our world is always at noon, the time the oracle's scenarios set.
             ("time", _) => {}
             ("fake", _) => self.fake(rest(line, 1), &mut out)?,
+            // What the server answers to a button of the open window, by property index.
+            ("window_data", _) => {
+                for (property, value) in (0..).zip(rest(line, 1).split_whitespace()) {
+                    out.push(PlayEvent::ContainerSetData(slot_cb::ContainerSetData {
+                        container_id: self.window_id,
+                        property,
+                        value: value.parse().context("window data")?,
+                    }));
+                }
+            }
             ("tablist", _) => {
                 let json: Value = serde_json::from_str(rest(line, 1)).context("tab list JSON")?;
                 let line = |key: &str| json[key].as_str().unwrap_or("").to_string();
