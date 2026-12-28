@@ -5834,7 +5834,8 @@ mod tests {
     fn fill_skips_unknown_kinds_the_local_player_and_out_of_range_entities() {
         let world = world_with_entities();
         let zombie_quads = mob_model("minecraft:zombie").unwrap().quad_count();
-        let player_quads = mob_model("minecraft:player").unwrap().quad_count();
+        // The server has not named any skin layer, so only the six parts of the body.
+        let player_quads = mob_model("minecraft:player").unwrap().quad_count() / 2;
 
         let mut client = EntitiesV774Client::default();
         let facing_entities =
@@ -7099,10 +7100,10 @@ mod tests {
             },
             &mut mesh,
         );
-        // Existing zombie(36+1) + player(72+1) + slime(36, its skin from both sides, which hides the shadow) + stand(48+0) + mannequin(72+1) + villager(54 + 3*60 + 1)
+        // Existing zombie(36+1) + player without layers(36+1) + slime(36, its skin from both sides, which hides the shadow) + stand(48+0) + mannequin(72+1) + villager(54 + 3*60 + 1)
         assert_eq!(
             mesh.quad_count(),
-            (36 + 1) + (72 + 1) + 36 + 48 + (72 + 1) + (54 + 180 + 1)
+            (36 + 1) + (36 + 1) + 36 + 48 + (72 + 1) + (54 + 180 + 1)
         );
         assert_eq!(shadow_radius("minecraft:slime", false, 2), 0.5);
         assert_eq!(shadow_radius("minecraft:husk", true, 1), 0.25);
