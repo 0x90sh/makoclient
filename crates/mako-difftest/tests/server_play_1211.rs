@@ -474,6 +474,7 @@ fn packs_asked_together_are_settled_together_like_the_real_client() {
                 .iter()
                 .find(|s| s["name"] == name)
                 .unwrap();
+            let left = real["closed_by_client"] == true;
             let real: Vec<(u128, i64)> = real["statuses"]
                 .as_array()
                 .unwrap()
@@ -495,7 +496,7 @@ fn packs_asked_together_are_settled_together_like_the_real_client() {
             let accept = script["presses"].get(0) == Some(&Value::from(0));
             assert_eq!(
                 replay(&mut flow, &events, accept, &base, sha1),
-                real,
+                (real, left),
                 "{name}"
             );
             seen += 1;
@@ -505,13 +506,14 @@ fn packs_asked_together_are_settled_together_like_the_real_client() {
 }
 
 /// Gives the flow the events of one moment together, then does what it asks for until it is done.
+/// Returns the statuses it sent and whether it left the server.
 fn replay(
     flow: &mut Flow,
     events: &[&Value],
     accept: bool,
     base: &str,
     sha1: &str,
-) -> Vec<(u128, i64)> {
+) -> (Vec<(u128, i64)>, bool) {
     let cancelled = AtomicBool::new(false);
     let mut sent = Vec::new();
     for moment in events.chunk_by(|a, b| a["at"] == b["at"]) {
@@ -539,11 +541,11 @@ fn replay(
                     queue.extend(flow.downloaded(offer.uuid, result));
                 }
                 Step::Reload => queue.extend(flow.reloaded(true)),
-                Step::Disconnect(text) => panic!("{text}"),
+                Step::Disconnect(_) => return (sent, true),
             }
         }
     }
-    sent
+    (sent, false)
 }
 
 /// A pack accepted in configuration state, then a second one in play state, then both removed one
