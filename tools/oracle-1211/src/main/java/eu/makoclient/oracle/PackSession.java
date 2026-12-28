@@ -485,7 +485,7 @@ final class PackSession {
 		}
 	}
 
-	/** Types into the first text box of the screen (the pack search box). */
+	/** Types into the first text box of the screen (the pack search box), or on a sign. */
 	private static void typeText(Screen screen, String text) throws Exception {
 		for (AbstractWidget widget : widgets(screen)) {
 			if (widget instanceof EditBox box) {
@@ -494,7 +494,22 @@ final class PackSession {
 				return;
 			}
 		}
-		throw new IllegalStateException("no text box on the screen");
+		if (!(screen instanceof net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen)) {
+			throw new IllegalStateException("no text box on the screen");
+		}
+		// The sign editor takes the characters itself.
+		for (java.lang.reflect.Constructor<?> make : net.minecraft.client.input.CharacterEvent.class.getConstructors()) {
+			if (Arrays.stream(make.getParameterTypes()).allMatch(type -> type == int.class)) {
+				for (int c : text.codePoints().toArray()) {
+					Object[] args = new Object[make.getParameterCount()];
+					Arrays.fill(args, 0);
+					args[0] = c;
+					screen.charTyped((net.minecraft.client.input.CharacterEvent) make.newInstance(args));
+				}
+				return;
+			}
+		}
+		throw new IllegalStateException("no way to type");
 	}
 
 	/** Opens the chat, types a line and presses Enter. */
