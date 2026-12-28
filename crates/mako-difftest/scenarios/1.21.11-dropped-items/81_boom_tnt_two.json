@@ -1,0 +1,78 @@
+{
+ "name": "boom_tnt_two",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "projectiles": true,
+ "items": true,
+ "wire": true,
+ "received_wire": true,
+ "loose": true,
+ "food": 20,
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    24
+   ],
+   "state": "minecraft:obsidian"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    14
+   ],
+   "to": [
+    2,
+    5,
+    14
+   ],
+   "state": "minecraft:obsidian"
+  }
+ ],
+ "events": [
+  {
+   "tick": 5,
+   "commands": [
+    "summon minecraft:item 1.0 4 12.0 {Item:{id:'minecraft:diamond',count:1},Motion:[0d,0d,0d],PickupDelay:2000s,Health:30000s}",
+    "summon minecraft:item -1.0 4 11.0 {Item:{id:'minecraft:stone',count:1},Motion:[0d,0d,0d],PickupDelay:2000s,Health:30000s}",
+    "summon minecraft:item 0.5 4 16.5 {Item:{id:'minecraft:apple',count:1},Motion:[0d,0d,0d],PickupDelay:2000s,Health:30000s}",
+    "summon minecraft:item 0.5 6 14.5 {Item:{id:'minecraft:dirt',count:1},Motion:[0d,0d,0d],PickupDelay:2000s,Health:30000s}"
+   ]
+  },
+  {
+   "tick": 25,
+   "commands": [
+    "summon minecraft:tnt 0.5 4 12.5 {fuse:10}"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "summon minecraft:creeper -0.5 4 10.5 {ignited:1b,Fuse:5s,Silent:1b,NoAI:1b}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "clear @a",
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 110,
+   "keys": ""
+  }
+ ],
+ "creative": true
+}
