@@ -1,0 +1,242 @@
+{
+ "name": "fa_roll",
+ "record_model": true,
+ "entity_state": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 4.5,
+  "yaw": 0.0,
+  "pitch": 34.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -8
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:blue_concrete"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    9
+   ],
+   "to": [
+    9,
+    9,
+    9
+   ],
+   "state": "minecraft:blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:armadillo -1.38 4 7.0 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[180f,0f],Age:-24000,Tags:[\"m\",\"k0\"]}",
+    "summon minecraft:armadillo -0.12 4 7.0 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[135f,0f],Tags:[\"m\",\"k1\"]}",
+    "summon minecraft:armadillo 1.12 4 7.0 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[90f,0f],Tags:[\"m\",\"k2\"]}",
+    "summon minecraft:armadillo 2.38 4 7.0 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[0f,0f],Tags:[\"m\",\"k3\"]}"
+   ]
+  },
+  {
+   "tick": 30,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 17,
+     "value": "ROLLING"
+    },
+    {
+     "tag": "k1",
+     "index": 17,
+     "value": "ROLLING"
+    },
+    {
+     "tag": "k2",
+     "index": 17,
+     "value": "ROLLING"
+    },
+    {
+     "tag": "k3",
+     "index": 17,
+     "value": "ROLLING"
+    }
+   ]
+  },
+  {
+   "tick": 41,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 17,
+     "value": "SCARED"
+    },
+    {
+     "tag": "k1",
+     "index": 17,
+     "value": "SCARED"
+    },
+    {
+     "tag": "k2",
+     "index": 17,
+     "value": "SCARED"
+    },
+    {
+     "tag": "k3",
+     "index": 17,
+     "value": "SCARED"
+    }
+   ]
+  },
+  {
+   "tick": 101,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 17,
+     "value": "UNROLLING"
+    },
+    {
+     "tag": "k1",
+     "index": 17,
+     "value": "UNROLLING"
+    },
+    {
+     "tag": "k2",
+     "index": 17,
+     "value": "UNROLLING"
+    },
+    {
+     "tag": "k3",
+     "index": 17,
+     "value": "UNROLLING"
+    }
+   ]
+  },
+  {
+   "tick": 141,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 17,
+     "value": "IDLE"
+    },
+    {
+     "tag": "k1",
+     "index": 17,
+     "value": "IDLE"
+    },
+    {
+     "tag": "k2",
+     "index": 17,
+     "value": "IDLE"
+    },
+    {
+     "tag": "k3",
+     "index": 17,
+     "value": "IDLE"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 28,
+   "keys": "",
+   "screenshot": "rest"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "r33"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "r35"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "r36"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "r38"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "r40"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "ball"
+  },
+  {
+   "ticks": 44,
+   "keys": "",
+   "screenshot": "u104"
+  },
+  {
+   "ticks": 16,
+   "keys": "",
+   "screenshot": "u120"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "u125"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "u127"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "u129"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "u131"
+  },
+  {
+   "ticks": 5,
+   "keys": "",
+   "screenshot": "u136"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p"
+ ]
+}

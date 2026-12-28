@@ -1,0 +1,217 @@
+{
+ "name": "fb_tongue",
+ "record_model": true,
+ "entity_state": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 4.5,
+  "yaw": 0.0,
+  "pitch": 34.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -8
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:blue_concrete"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    9
+   ],
+   "to": [
+    9,
+    9,
+    9
+   ],
+   "state": "minecraft:blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:frog -1.08 4 6.6 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[180f,0f],Tags:[\"m\",\"k0\"]}",
+    "summon minecraft:frog -0.03 4 6.6 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[135f,0f],Tags:[\"m\",\"k1\"]}",
+    "summon minecraft:frog 1.02 4 6.6 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[90f,0f],Tags:[\"m\",\"k2\"]}",
+    "summon minecraft:frog 2.08 4 6.6 {Silent:1b,PersistenceRequired:1b,NoAI:1b,Invulnerable:1b,Rotation:[0f,0f],Tags:[\"m\",\"k3\"]}"
+   ]
+  },
+  {
+   "tick": 30,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 6,
+     "value": "USING_TONGUE"
+    },
+    {
+     "tag": "k1",
+     "index": 6,
+     "value": "USING_TONGUE"
+    },
+    {
+     "tag": "k2",
+     "index": 6,
+     "value": "USING_TONGUE"
+    },
+    {
+     "tag": "k3",
+     "index": 6,
+     "value": "USING_TONGUE"
+    }
+   ]
+  },
+  {
+   "tick": 50,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 6,
+     "value": "STANDING"
+    },
+    {
+     "tag": "k1",
+     "index": 6,
+     "value": "STANDING"
+    },
+    {
+     "tag": "k2",
+     "index": 6,
+     "value": "STANDING"
+    },
+    {
+     "tag": "k3",
+     "index": 6,
+     "value": "STANDING"
+    }
+   ]
+  },
+  {
+   "tick": 62,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 6,
+     "value": "LONG_JUMPING"
+    },
+    {
+     "tag": "k1",
+     "index": 6,
+     "value": "LONG_JUMPING"
+    },
+    {
+     "tag": "k2",
+     "index": 6,
+     "value": "LONG_JUMPING"
+    },
+    {
+     "tag": "k3",
+     "index": 6,
+     "value": "LONG_JUMPING"
+    }
+   ]
+  },
+  {
+   "tick": 90,
+   "entity_data": [
+    {
+     "tag": "k0",
+     "index": 6,
+     "value": "STANDING"
+    },
+    {
+     "tag": "k1",
+     "index": 6,
+     "value": "STANDING"
+    },
+    {
+     "tag": "k2",
+     "index": 6,
+     "value": "STANDING"
+    },
+    {
+     "tag": "k3",
+     "index": 6,
+     "value": "STANDING"
+    }
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 28,
+   "keys": "",
+   "screenshot": "rest"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "t32"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t33"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t34"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t35"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t37"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t39"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t41"
+  },
+  {
+   "ticks": 29,
+   "keys": "",
+   "screenshot": "jump"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "gamemode survival @p"
+ ]
+}
