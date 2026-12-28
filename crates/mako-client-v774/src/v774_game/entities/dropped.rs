@@ -836,7 +836,10 @@ impl DroppedItems {
         mesh: &mut EntityMeshV774,
     ) {
         let (name, colour) = split_colour(name);
-        let Some((sprite, slot)) = self.models.named(name).and_then(Baked::drawable) else {
+        let Some(baked) = self.models.named(name) else {
+            return;
+        };
+        let Some((sprite, slot)) = baked.drawable() else {
             return;
         };
         let matrix = head
@@ -845,7 +848,7 @@ impl DroppedItems {
             * Mat4::from_scale(Vec3::new(0.625, -0.625, -0.625))
             * display_matrix(&sprite.model.head);
         self.quads.clear();
-        push_quads(sprite, matrix, &mut self.quads);
+        push_quads(baked, sprite, matrix, None, &mut self.quads);
         push_item(&self.quads, sprite, colour, slot, brightness, mesh);
     }
 
