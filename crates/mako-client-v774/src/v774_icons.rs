@@ -451,15 +451,15 @@ fn slot_shade(normal: Vec3, front_light: bool) -> f32 {
 }
 
 /// The side a face of a turned element is lit as: the one it looks at most. Halfway between two it is
-/// the one that comes first here (`turned_cubes` and `turned_sides`, oracle runs 52344878181 and
-/// 52349799732).
+/// the one that comes first here: down, north, west, up, south, east (72 cubes seen from five sides,
+/// oracle runs 52344878181, `turned_cubes`, and 52349799732, `turned_sides`).
 fn lit_side(outward: Vec3) -> Vec3 {
     const SIDES: [Vec3; 6] = [
         [0.0, -1.0, 0.0],
         [0.0, 0.0, -1.0],
+        [-1.0, 0.0, 0.0],
         [0.0, 1.0, 0.0],
         [0.0, 0.0, 1.0],
-        [-1.0, 0.0, 0.0],
         [1.0, 0.0, 0.0],
     ];
     let facing = |side: &Vec3| -> f32 { side.iter().zip(outward).map(|(a, b)| a * b).sum() };
@@ -2065,17 +2065,8 @@ mod tests {
             ("z", 45.0, "down", 101, 101),
         ];
         for (axis, angle, face, side, front) in real {
-            let element = serde_json::json!({
-                "rotation": {"origin": [8, 8, 8], "axis": axis, "angle": angle}
-            });
-            let normal = match face {
-                "north" => [8.0, 8.0, 7.0],
-                "east" => [9.0, 8.0, 8.0],
-                "up" => [8.0, 9.0, 8.0],
-                _ => [8.0, 7.0, 8.0],
-            };
-            let turned = turn_element_point(&element, normal).map(|at| at - 8.0);
-            let seen = rotate_x(rotate_y(lit_side(turned), 225.0), 30.0);
+            let lit = turned_side(axis, angle, face);
+            let seen = rotate_x(rotate_y(lit, 225.0), 30.0);
             for (front_light, real) in [(false, side), (true, front)] {
                 let ours = (slot_shade(seen, front_light) * 255.0).round() as i32;
                 assert!(
@@ -2084,6 +2075,45 @@ mod tests {
                 );
             }
         }
+        // Seen from other sides, with the light of `front` (`turned_sides`, oracle run 52349799732).
+        let real = [
+            (30.0, 45.0, "x", -45.0, "south", 252),
+            (30.0, 45.0, "x", 45.0, "south", 101),
+            (30.0, 45.0, "y", -45.0, "south", 203),
+            (30.0, 45.0, "z", -45.0, "west", 203),
+            (30.0, 45.0, "z", 45.0, "west", 101),
+            (30.0, 135.0, "x", -45.0, "up", 203),
+            (30.0, 135.0, "y", -45.0, "west", 203),
+            (30.0, 135.0, "z", 45.0, "up", 156),
+            (30.0, 315.0, "y", -45.0, "east", 203),
+            (30.0, 315.0, "z", -45.0, "up", 252),
+            (30.0, 315.0, "z", 45.0, "down", 101),
+            (-30.0, 45.0, "z", -45.0, "down", 151),
+            (-30.0, 225.0, "x", 45.0, "north", 211),
+        ];
+        for (tilt, turn, axis, angle, face, real) in real {
+            let seen = rotate_x(rotate_y(turned_side(axis, angle, face), turn), tilt);
+            let ours = (slot_shade(seen, true) * 255.0).round() as i32;
+            assert!(
+                (ours - real).abs() <= 1,
+                "{turn} {axis} {angle} {face}: {ours}, not {real}"
+            );
+        }
+    }
+
+    fn turned_side(axis: &str, angle: f32, face: &str) -> Vec3 {
+        let element = serde_json::json!({
+            "rotation": {"origin": [8, 8, 8], "axis": axis, "angle": angle}
+        });
+        let outward = match face {
+            "north" => [8.0, 8.0, 7.0],
+            "south" => [8.0, 8.0, 9.0],
+            "east" => [9.0, 8.0, 8.0],
+            "west" => [7.0, 8.0, 8.0],
+            "up" => [8.0, 9.0, 8.0],
+            _ => [8.0, 7.0, 8.0],
+        };
+        lit_side(turn_element_point(&element, outward).map(|at| at - 8.0))
     }
 
     #[test]
