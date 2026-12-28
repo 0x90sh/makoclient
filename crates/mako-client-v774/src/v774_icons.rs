@@ -944,7 +944,7 @@ fn special_elements(kind: &str, node: &Value) -> Option<Vec<Value>> {
         "decorated_pot" => {
             let folder = "entity/decorated_pot/decorated_pot";
             let base = (POT_BASE_TEXTURE, POT_BASE_TEXTURE);
-            let mut elements: Vec<Value> = pot_base_quads()
+            let mut elements: Vec<Value> = pot_base_quads("south")
                 .iter()
                 .filter_map(|quad| quad_element(quad, &format!("{folder}_base"), base))
                 .collect();

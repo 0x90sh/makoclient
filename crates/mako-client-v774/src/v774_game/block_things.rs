@@ -323,7 +323,7 @@ impl BlockThings {
                     let tiles = sherd_tiles(entry.and_then(|entry| entry.data.as_ref()));
                     self.quads.clear();
                     self.quads.extend(
-                        pot_base_quads()
+                        pot_base_quads(facing)
                             .iter()
                             .map(|q| mob_quad(q, corner, [0.0, 0.0], CELL as f32)),
                     );
