@@ -435,7 +435,7 @@ impl TickingState {
 
     /// The time that `seconds` are for the player and the screen, which run on in a frozen world.
     pub fn own(&self, seconds: f32) -> f32 {
-        seconds * self.rate / TICK_RATE
+        seconds * (self.rate / TICK_RATE)
     }
 
     pub fn still(&self) -> bool {
