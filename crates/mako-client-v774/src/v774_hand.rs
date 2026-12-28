@@ -605,14 +605,13 @@ impl Hand {
                 let before = self.quads.len();
                 held_quads(matrix, quads, HELD_ATLAS as f32, light, &mut self.quads);
                 // The real client leaves out the sides turned away, which show through leaves
-                // (`1.21.11-shots-held-tints/01_hand`, oracle run 52131077166).
-                let mirrored = matrix.determinant() < 0.0;
+                // (`1.21.11-shots-held-tints/01_hand`, oracle run 52131077166). A mirrored model
+                // shows the inside of its far sides (`1.21.11-item-mirrored`, run 52354411626).
                 let mut index = 0;
                 self.quads.retain(|quad| {
                     index += 1;
                     let [corner, right, _, down] = quad.corners;
-                    let away = (right - corner).cross(down - corner).dot(corner) > 0.0;
-                    index <= before || away != mirrored
+                    index <= before || (right - corner).cross(down - corner).dot(corner) > 0.0
                 });
             }
         }
@@ -975,6 +974,34 @@ mod tests {
         assert!(uploads.iter().all(Option::is_none));
         // A player's head has its hat around it.
         assert_eq!(mesh.quad_count(), 12 + 6);
+    }
+
+    /// The shader draws only quads whose corners go round clockwise as the eye sees them.
+    #[test]
+    fn a_mirrored_item_shows_sides_that_are_drawn() {
+        for (scale, normal) in [(1.0, 1.0), (-1.0, -1.0)] {
+            for left_handed in [false, true] {
+                let mut slab = sprite();
+                let mut back = slab.model.quads[0];
+                back.corners.reverse();
+                back.normal = back.normal.map(|v| -v);
+                back.corners = back.corners.map(|[x, y, z]| [x, y, z - 0.1]);
+                slab.model.quads.push(back);
+                slab.model.first_person.scale[0] *= scale;
+                let front = slab.model.quads[0].normal;
+                let mut scene = scene(Some("minecraft:stick"));
+                scene.left_handed = left_handed;
+                let mut hand = Hand::default();
+                let mut mesh = EntityMeshV774::default();
+                hand.fill(&scene, [60, 61], |_| Some(slab.clone()), &mut mesh);
+                assert_eq!(hand.quads.len(), 1);
+                let [corner, right, _, down] = hand.quads[0].corners;
+                assert!((right - corner).cross(down - corner).dot(corner) > 0.0);
+                // The side toward the eye, and of a mirrored one the inside of the other.
+                let toward = -hand.quads[0].normal.dot(corner).signum();
+                assert_eq!((toward, front[2].abs()), (normal, 1.0));
+            }
+        }
     }
 
     #[test]

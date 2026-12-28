@@ -1428,6 +1428,8 @@ fn push_model(
     out: &mut Vec<MobQuad>,
 ) {
     let size = HELD_ATLAS as f32;
+    // Mirroring turns every side over (`1.21.11-item-mirrored`, run 52354411626).
+    let facing = matrix.determinant().signum();
     if baked.trident {
         let first = out.len();
         held_trident_quads(matrix, Mat3::IDENTITY, size, out);
@@ -1436,14 +1438,13 @@ fn push_model(
             quad.uvs = quad.uvs.map(|[u, v]| [u + x, v + y]);
         }
     } else if let Some(viewer) = viewer.filter(|_| sides == Sides::Front) {
-        // Mirroring turns every side over.
-        let facing = matrix.determinant().signum();
         let seen = (viewer.eye, 0.0, facing);
         push_seen_quads(model, matrix, size, seen, out);
     } else if let Some(viewer) =
         viewer.filter(|viewer| baked.closed && !baked.surrounds(&matrix, viewer.eye))
     {
-        push_seen_quads(model, matrix, size, (viewer.eye, SIDE_SWAY, 1.0), out);
+        let seen = (viewer.eye, SIDE_SWAY, facing);
+        push_seen_quads(model, matrix, size, seen, out);
     } else {
         held_quads(matrix, model, size, Mat3::IDENTITY, out);
     }
@@ -2342,10 +2343,22 @@ mod tests {
         let viewer = |eye: Vec3| Some(Onlooker { eye, view });
         let seen = normals(at(0.0), viewer(Vec3::new(5.0, 5.0, 5.0)));
         assert_eq!(seen, [Vec3::X, Vec3::Y, Vec3::Z]);
-        // Mirrored, as a left hand holds it, the outside stays outside.
+        // Mirrored, the inside of the far sides shows (`mirror_stand`, run 52354411626).
         let mirrored = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
         let seen = normals(mirrored, viewer(Vec3::new(5.0, 5.0, 5.0)));
-        assert_eq!(seen, [Vec3::X, Vec3::Y, Vec3::Z]);
+        assert_eq!(seen, [Vec3::NEG_X, Vec3::NEG_Y, Vec3::NEG_Z]);
+        // The shader draws only quads whose corners go round clockwise as the eye sees them.
+        for matrix in [Mat4::IDENTITY, mirrored] {
+            let eye = Vec3::splat(5.0);
+            let mut quads = Vec::new();
+            let placed = (matrix, By::Itself);
+            push_quads(&baked, item, placed, Sides::Both, viewer(eye), &mut quads);
+            let drawn = quads.iter().filter(|quad| {
+                let [corner, right, _, down] = quad.corners;
+                (right - corner).cross(down - corner).dot(corner - eye) > 0.0
+            });
+            assert_eq!(drawn.count(), 3);
+        }
         // Level with the block, a little above its top: the bobbing view may see the top.
         let seen = normals(at(0.0), viewer(Vec3::new(5.0, 0.9, 0.5)));
         assert_eq!(seen, [Vec3::X, Vec3::Y]);
