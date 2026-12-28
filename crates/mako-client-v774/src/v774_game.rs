@@ -3163,6 +3163,7 @@ impl Game {
                 self.server_hud.tags.set_font(font);
                 self.sign_text.set_font(font);
                 self.displays.set_font(font);
+                self.displays.set_text_font(self.assets.text_font.clone());
             } else {
                 log::warn!("{LABEL_FONT} is not a 128x128 glyph sheet; name tags stay hidden");
             }
@@ -7035,6 +7036,9 @@ impl Game {
                     light: &|sky, block| lighting.light(sky, block),
                 };
                 self.displays.fill(&displays, gfx.renderer.entities_mut());
+                for (cell, picture) in self.displays.letters().take_fresh() {
+                    gfx.renderer.set_letter(cell, &picture);
+                }
             }
             let mut input = HudInput::from_player(&self.local, self.grabbed, self.freecam);
             input.attack_indicator =

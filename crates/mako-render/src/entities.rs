@@ -105,6 +105,8 @@ const BORDER_ORIGIN: (u32, u32) = (0, MAP_ART_TOP);
 pub const BORDER_TEXTURE_SIZE: u32 = 256;
 const MAP_BACKGROUND_ORIGIN: (u32, u32) = (BORDER_TEXTURE_SIZE, MAP_ART_TOP);
 const MAP_ICONS_ORIGIN: (u32, u32) = (BORDER_TEXTURE_SIZE + MAP_PIXELS, MAP_ART_TOP);
+/// The part beside the art of the maps, where the 1.21.11 client puts letters.
+pub(crate) const LETTERS_ORIGIN: (u32, u32) = (BORDER_TEXTURE_SIZE + 2 * MAP_PIXELS, MAP_ART_TOP);
 pub const SKIN_SIZE: u32 = 64;
 pub(crate) const SKULL_SKIN_ROWS: u32 = 16;
 const STEVE_ORIGIN: (u32, u32) = (0, 0);
@@ -3665,7 +3667,13 @@ impl EntityRenderer {
         self.glint_time = if seconds.is_finite() { seconds } else { 0.0 };
     }
 
-    fn write_region(&self, queue: &GatedQueue, data: &[u8], origin: (u32, u32), layout: Region) {
+    pub(crate) fn write_region(
+        &self,
+        queue: &GatedQueue,
+        data: &[u8],
+        origin: (u32, u32),
+        layout: Region,
+    ) {
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &self.sheet,
@@ -4043,7 +4051,7 @@ impl EntityRenderer {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Region {
+pub(crate) struct Region {
     offset: u64,
     stride: u32,
     width: u32,
@@ -4058,7 +4066,7 @@ impl Region {
         start..start + last_row + self.width as usize * 4
     }
 
-    fn image(width: u32, height: u32) -> Self {
+    pub(crate) fn image(width: u32, height: u32) -> Self {
         Self {
             offset: 0,
             stride: width * 4,

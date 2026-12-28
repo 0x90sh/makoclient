@@ -6,21 +6,22 @@
 //! synched duration and after the synched delay.
 
 use std::collections::HashMap;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use glam::{DVec3, Mat4, Quat, Vec3};
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::nbt::Nbt;
-use mako_render::{Camera, EntityMesh, Frustum, LabelLine, rgb};
+use mako_render::v774::letters::WorldLetter;
+use mako_render::{Camera, EntityMesh, Frustum, LabelLine, McFont, rgb};
 use mako_world_v774::display::{self, Align, Billboard, Kind, Transformation};
 use mako_world_v774::{Entity, World};
 use rustc_hash::FxHashMap;
 
 use crate::chat::Span;
 use crate::font::{BitmapFont, Format};
-use crate::text::{colored_glyphs, span_lines};
 use crate::v774_chat::{FlatSpan, MARK_ITALIC, MARK_STRIKE, MARK_UNDERLINE, flatten};
 use crate::v774_game::entities::kinds::ById;
+use crate::v774_world_letters::{LetterInk, WorldLetters};
 
 type Lang = HashMap<String, String>;
 
@@ -32,6 +33,11 @@ const LINE_HEIGHT: f32 = 10.0;
 /// Real frames put the text and its box one text unit right of the name tag layout (the best
 /// shift of our frames onto the real ones was 1 to 2 screen pixels, a unit being 1.7 at 5 blocks).
 const TEXT_SHIFT: f32 = 1.0;
+/// Frames for which a full sheet of letters stays as it is, so that texts with more letters than it
+/// holds do not fill it anew in every frame.
+const FULL_FRAMES: u64 = 200;
+/// The colour of a letter's shadow.
+const SHADOW: f32 = 0.25;
 const TICK: f32 = 0.05;
 const FAR: f32 = 4096.0;
 /// Blocks at view range 1.
@@ -57,6 +63,8 @@ struct Line {
 #[derive(Debug)]
 struct Row {
     glyphs: Vec<(u8, f32, [f32; 4], bool)>,
+    /// What the sheet of the name tags does not have.
+    letters: Vec<(WorldLetter, [f32; 4])>,
     strokes: Vec<LabelLine>,
     width: f32,
 }
@@ -313,9 +321,12 @@ pub struct DisplayScene<'a> {
 pub struct Displays {
     kinds: ById<Option<Kind>>,
     font: BitmapFont,
+    letters: WorldLetters,
     layouts: FxHashMap<i32, (Layout, u64)>,
     motion: Interpolator,
     frame: u64,
+    /// The frame in which the cells of the letters were last given out anew.
+    filled: u64,
 }
 
 impl Default for Displays {
@@ -323,9 +334,11 @@ impl Default for Displays {
         Self {
             kinds: ById::default(),
             font: BitmapFont::from_atlas(&[]),
+            letters: WorldLetters::default(),
             layouts: FxHashMap::default(),
             motion: Interpolator::default(),
             frame: 0,
+            filled: 0,
         }
     }
 }
@@ -346,38 +359,66 @@ fn spans_of(flat: Vec<FlatSpan>) -> Vec<Span> {
         .collect()
 }
 
+/// The sheet of the name tags, and the game's whole font for what that does not have.
+struct Fonts<'a> {
+    sheet: &'a BitmapFont,
+    letters: &'a mut WorldLetters,
+}
+
+impl Fonts<'_> {
+    /// How far `c` moves the pen, and its ink when it is not on the sheet.
+    fn letter(&mut self, c: char, bold: bool) -> Option<(f32, Option<LetterInk>)> {
+        if c.is_ascii() {
+            return None;
+        }
+        let letter = self.letters.letter(c)?;
+        let bold = if bold { 1.0 } else { 0.0 };
+        Some((letter.advance + bold, letter.ink))
+    }
+
+    fn width(&mut self, text: &str, bold: bool) -> f32 {
+        text.chars()
+            .map(|c| match self.letter(c, bold) {
+                Some((advance, _)) => advance,
+                None => self.sheet.char_advance_styled(c, bold),
+            })
+            .sum()
+    }
+}
+
 /// Breaks `spans` at newlines and, between words, where a line would pass `max` text units.
-fn wrap(font: &BitmapFont, spans: &[Span], max: f32) -> Vec<Line> {
+fn wrap(font: &mut Fonts<'_>, spans: &[Span], max: f32) -> Vec<Line> {
     let mut lines = Vec::new();
     let mut current: Vec<Span> = Vec::new();
     let mut width = 0.0f32;
-    let finish = |current: &mut Vec<Span>, width: &mut f32, lines: &mut Vec<Line>| {
-        // A trailing space is not part of the line.
-        let mut trimmed = *width;
-        if let Some(last) = current.last_mut()
-            && last.text.ends_with(' ')
-        {
-            last.text.pop();
-            trimmed -= font.width_styled(" ", last.format.bold);
-        }
-        lines.push(Line {
-            spans: std::mem::take(current),
-            width: trimmed.max(0.0),
-        });
-        *width = 0.0;
-    };
+    let finish =
+        |font: &mut Fonts<'_>, current: &mut Vec<Span>, width: &mut f32, lines: &mut Vec<Line>| {
+            // A trailing space is not part of the line.
+            let mut trimmed = *width;
+            if let Some(last) = current.last_mut()
+                && last.text.ends_with(' ')
+            {
+                last.text.pop();
+                trimmed -= font.width(" ", last.format.bold);
+            }
+            lines.push(Line {
+                spans: std::mem::take(current),
+                width: trimmed.max(0.0),
+            });
+            *width = 0.0;
+        };
     for span in spans {
         let mut segments = span.text.split('\n').peekable();
         while let Some(segment) = segments.next() {
             for word in segment.split_inclusive(' ') {
-                let w = font.width_styled(word, span.format.bold);
+                let w = font.width(word, span.format.bold);
                 let w_trim = if word.ends_with(' ') {
-                    w - font.width_styled(" ", span.format.bold)
+                    w - font.width(" ", span.format.bold)
                 } else {
                     w
                 };
                 if width > 0.0 && width + w_trim > max {
-                    finish(&mut current, &mut width, &mut lines);
+                    finish(font, &mut current, &mut width, &mut lines);
                 }
                 width += w;
                 current.push(Span {
@@ -387,12 +428,12 @@ fn wrap(font: &BitmapFont, spans: &[Span], max: f32) -> Vec<Line> {
                 });
             }
             if segments.peek().is_some() {
-                finish(&mut current, &mut width, &mut lines);
+                finish(font, &mut current, &mut width, &mut lines);
             }
         }
     }
     if !current.is_empty() || lines.is_empty() {
-        finish(&mut current, &mut width, &mut lines);
+        finish(font, &mut current, &mut width, &mut lines);
     }
     lines
 }
@@ -481,18 +522,68 @@ pub fn billboard_rotation(mode: Billboard, yaw: f32, pitch: f32, forward: Vec3) 
     Billboards::new(forward).turn(mode, yaw, pitch)
 }
 
-fn lay_out(font: &BitmapFont, text: &Nbt, lang: &Lang, line_width: i32) -> Layout {
+/// Puts the letters of a line in their places.
+fn row_of(font: &mut Fonts<'_>, line: &Line) -> Row {
+    let mut row = Row {
+        glyphs: Vec::new(),
+        letters: Vec::new(),
+        strokes: Vec::new(),
+        width: line.width,
+    };
+    let mut pen = 0.0f32;
+    for Span {
+        text,
+        color,
+        format,
+    } in &line.spans
+    {
+        let start = pen;
+        for c in text.chars() {
+            let Some((advance, ink)) = font.letter(c, format.bold) else {
+                let (code, advance, echo) = font.sheet.label_char(c, *format);
+                row.glyphs.push((code, pen, *color, format.italic));
+                if let Some(dx) = echo {
+                    row.glyphs.push((code, pen + dx, *color, format.italic));
+                }
+                pen += advance;
+                continue;
+            };
+            let copies = if format.bold { 2 } else { 1 };
+            for x in (0..copies).map(|copy| pen + copy as f32) {
+                if let Some(ink) = ink {
+                    let letter = WorldLetter {
+                        cell: ink.cell,
+                        at: [x, ink.top],
+                        size: ink.size,
+                        texels: ink.texels,
+                        italic: format.italic,
+                    };
+                    row.letters.push((letter, *color));
+                }
+            }
+            pen += advance;
+        }
+        let stroke = |from, y| LabelLine {
+            from,
+            to: pen,
+            y,
+            color: *color,
+        };
+        if format.strike {
+            row.strokes.push(stroke(start, 3.0));
+        }
+        if format.underline {
+            row.strokes.push(stroke(start - 1.0, 8.0));
+        }
+    }
+    row
+}
+
+fn lay_out(font: &mut Fonts<'_>, text: &Nbt, lang: &Lang, line_width: i32) -> Layout {
     let spans = spans_of(flatten(text, lang));
     let lines = wrap(font, &spans, line_width.max(1) as f32);
     let width = lines.iter().map(|l| l.width).fold(0.0, f32::max);
-    let rows = lines
-        .iter()
-        .map(|line| Row {
-            glyphs: colored_glyphs(font, &line.spans).collect(),
-            strokes: span_lines(font, &line.spans).collect(),
-            width: line.width,
-        })
-        .collect();
+    let rows = lines.iter().map(|line| row_of(font, line)).collect();
     Layout {
         text: text.clone(),
         line_width,
@@ -512,6 +603,17 @@ impl Displays {
         self.layouts.clear();
     }
 
+    /// The game's whole font, for the letters the sheet does not have.
+    pub fn set_text_font(&mut self, font: Option<Arc<McFont>>) {
+        self.letters.set_font(font);
+        self.layouts.clear();
+    }
+
+    /// The letters that have to be written into the entity sheet before the next frame is drawn.
+    pub fn letters(&mut self) -> &mut WorldLetters {
+        &mut self.letters
+    }
+
     pub fn clear(&mut self) {
         self.layouts.clear();
         self.motion.clear();
@@ -521,6 +623,11 @@ impl Displays {
     pub fn fill(&mut self, scene: &DisplayScene<'_>, mesh: &mut EntityMesh) {
         self.frame = self.frame.wrapping_add(1);
         self.motion.advance(scene.dt);
+        if self.letters.is_full() && self.frame.wrapping_sub(self.filled) > FULL_FRAMES {
+            self.filled = self.frame;
+            self.letters.start_over();
+            self.layouts.clear();
+        }
         let world = scene.world;
         let camera = scene.camera;
         let eye = camera.eye();
@@ -573,7 +680,11 @@ impl Displays {
                 .get(&entity.id)
                 .is_some_and(|(l, _)| l.line_width == style.line_width && &l.text == text);
             if !known {
-                let layout = lay_out(&self.font, text, scene.lang, style.line_width);
+                let mut fonts = Fonts {
+                    sheet: &self.font,
+                    letters: &mut self.letters,
+                };
+                let layout = lay_out(&mut fonts, text, scene.lang, style.line_width);
                 self.layouts.insert(entity.id, (layout, self.frame));
             }
             let Some((layout, _)) = self.layouts.get(&entity.id) else {
@@ -640,12 +751,23 @@ impl Displays {
                 let tint = move |[r, g, b, a]: [f32; 4]| {
                     [r * light[0], g * light[1], b * light[2], a * alpha]
                 };
+                let y = index as f32 * LINE_HEIGHT;
+                for (letter, color) in &row.letters {
+                    let color = tint(*color);
+                    if style.shadow {
+                        let [r, g, b, a] = color;
+                        let dark = [r * SHADOW, g * SHADOW, b * SHADOW, a];
+                        let below = (left + 1.0, y + 1.0);
+                        mesh.display_letter(&m, style.see_through, below, letter, dark);
+                    }
+                    mesh.display_letter(&m, style.see_through, (left, y), letter, color);
+                }
                 let glyphs = row.glyphs.iter();
                 let strokes = row.strokes.iter();
                 mesh.display_line(
                     &m,
                     style.see_through,
-                    (left, index as f32 * LINE_HEIGHT),
+                    (left, y),
                     style.shadow,
                     (
                         glyphs.map(move |&(c, x, color, i)| (c, x, tint(color), i)),
@@ -677,18 +799,45 @@ mod tests {
     }
 
     #[test]
+    fn letters_beyond_the_sheet_have_their_width_and_their_place() {
+        let file =
+            br#"{"providers": [{"type": "space", "advances": {"\u00e4": 9, "\u65e5": 12}}]}"#;
+        let mut read = |path: &str| path.ends_with("font/default.json").then(|| file.to_vec());
+        let sheet = BitmapFont::from_atlas(&[]);
+        let mut letters = WorldLetters::default();
+        letters.set_font(McFont::load(&mut read).map(Arc::new));
+        let mut font = Fonts {
+            sheet: &sheet,
+            letters: &mut letters,
+        };
+        let a = sheet.char_advance_styled('a', false);
+        assert_eq!(font.width("a\u{e4}\u{65e5}", false), a + 21.0);
+        assert_eq!(font.width("\u{e4}", true), 10.0);
+        let lines = wrap(&mut font, &spans("\u{e4}\u{e4} \u{e4}\u{e4}"), 30.0);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].width, 18.0);
+        let row = row_of(&mut font, &lines[0]);
+        assert_eq!((row.glyphs.len(), row.width), (0, 18.0));
+    }
+
+    #[test]
     fn newlines_and_the_line_width_break_lines() {
         let font = BitmapFont::from_atlas(&[]);
-        let lines = wrap(&font, &spans("ab\ncd"), 200.0);
+        let mut letters = WorldLetters::default();
+        let mut font = Fonts {
+            sheet: &font,
+            letters: &mut letters,
+        };
+        let lines = wrap(&mut font, &spans("ab\ncd"), 200.0);
         assert_eq!(lines.len(), 2);
-        let long = wrap(&font, &spans("aaaa bbbb cccc"), 40.0);
+        let long = wrap(&mut font, &spans("aaaa bbbb cccc"), 40.0);
         assert!(long.len() >= 2);
         assert!(long.iter().all(|l| l.width <= 40.0));
         assert!(
             long.iter()
                 .all(|l| !l.spans.last().unwrap().text.ends_with(' '))
         );
-        assert_eq!(wrap(&font, &spans(""), 200.0).len(), 1);
+        assert_eq!(wrap(&mut font, &spans(""), 200.0).len(), 1);
     }
 
     #[test]

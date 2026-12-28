@@ -1704,6 +1704,11 @@ impl Renderer {
         self.entity_renderer.set_label_font(&self.queue, sheet)
     }
 
+    /// Writes a letter into its cell of the entity sheet (see `v774::letters`).
+    pub fn set_letter(&self, cell: u16, image: &Image) -> bool {
+        self.entity_renderer.set_letter(&self.queue, cell, image)
+    }
+
     pub fn set_gui_atlas(&self, rgba: &[u8]) -> bool {
         self.entity_renderer.set_font(&self.queue, rgba);
         self.ui_renderer.set_gui(&self.queue, rgba)

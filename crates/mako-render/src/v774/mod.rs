@@ -22,6 +22,7 @@ pub mod golem_statue;
 pub mod hand;
 pub mod hanging;
 pub mod leash;
+pub mod letters;
 pub mod mesher;
 pub mod mob_models;
 pub mod models;
