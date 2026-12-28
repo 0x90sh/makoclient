@@ -4121,14 +4121,15 @@ mod tests {
         assert_eq!(event.source_type_id, DAMAGE_PLAYER_ATTACK);
         assert_eq!(event.source_cause_id, Some(1));
         let mob = mobs.get(id).unwrap();
-        assert_eq!(mob.health, 16.0);
+        // The real zombie loses 3.936 by a blow of 4 (`1.21.11-mob-gear-2/e_armour`).
+        assert_eq!(mob.health, 16.064);
         // Pushed away from the attacker (who stands at -z): +z, up 0.4.
         assert!((mob.velocity[2] - 0.4).abs() < 1.0e-9, "{:?}", mob.velocity);
         assert!((mob.velocity[1] - 0.4).abs() < 1.0e-9);
         // A second hit inside the invulnerability window does nothing.
         let (second, _) = mobs.player_attack(id, attacker(100), 4.0, 1.6, &fx.items);
         assert!(!second);
-        assert_eq!(mobs.get(id).unwrap().health, 16.0);
+        assert_eq!(mobs.get(id).unwrap().health, 16.064);
     }
 
     #[test]
