@@ -1,5 +1,5 @@
 //! Whole entity boxes sent to the GPU as one record of 188 bytes each, in place of 24 vertices of
-//! 40; `entity_boxes.wgsl` turns a record into the faces.
+//! 44; `entity_boxes.wgsl` turns a record into the faces.
 
 use std::ops::Range;
 use std::sync::LazyLock;
@@ -9,7 +9,7 @@ use glam::Vec3;
 
 use crate::player_model::{FACE_POINTS, entity_lights};
 
-use super::entities::{EntityVertex, SHEET_HEIGHT, SHEET_SIZE, gui_shade, lamps};
+use super::entities::{EntityVertex, SHEET_HEIGHT, SHEET_SIZE, behind, gui_shade, lamps};
 use super::mob_models::MobQuad;
 
 /// A box the vertex shader `vs_box` turns into the 24 vertices of its faces.
@@ -213,6 +213,7 @@ impl BoxRecord {
                 uv: [f32::from(u) / SHEET[0], f32::from(v) / SHEET[1]],
                 color: [shade * r, shade * g, shade * b, alpha],
                 hurt: self.hurt,
+                behind: behind(shade, self.shades[face ^ 1]),
             }
         })
     }

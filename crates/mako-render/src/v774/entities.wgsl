@@ -20,6 +20,7 @@ struct VertexIn {
     @location(1) uv: vec2<f32>,
     @location(2) color: vec4<f32>,
     @location(3) hurt: vec4<f32>,
+    @location(4) behind: f32,
 };
 
 struct VertexOut {
@@ -73,7 +74,7 @@ fn vs_main(v: VertexIn) -> VertexOut {
     let flash = select(saturate(fog.hit.w * HURT_MIX) * v.hurt.a, FLASH_MIX, white);
     out.hit = vec4<f32>(select(fog.hit.rgb, vec3<f32>(1.0), white) * v.hurt.rgb, flash);
     out.rel = v.pos - frame.origin.xyz - fog.eye_start.xyz;
-    out.behind = 1.0;
+    out.behind = v.behind;
     return out;
 }
 
