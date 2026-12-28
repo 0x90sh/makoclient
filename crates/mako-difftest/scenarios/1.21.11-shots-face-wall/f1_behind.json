@@ -1,0 +1,243 @@
+{
+ "name": "f1_behind",
+ "loose": true,
+ "shot_after_frame": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 1.0,
+ "creative": true,
+ "options": {
+  "particles": 2,
+  "cloudStatus": 0
+ },
+ "start": {
+  "x": -5,
+  "y": 4,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 12.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -11,
+    3,
+    -4
+   ],
+   "to": [
+    11,
+    3,
+    6
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -11,
+    4,
+    6
+   ],
+   "to": [
+    11,
+    7,
+    6
+   ],
+   "state": "minecraft:black_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 18000",
+    "weather clear 1000000",
+    "gamerule random_tick_speed 0",
+    "gamerule advance_time false",
+    "setblock -9 4 5 minecraft:hopper",
+    "setblock -7 4 5 minecraft:chorus_plant[up=true,down=true]",
+    "setblock -5 4 5 minecraft:copper_grate",
+    "setblock -3 4 5 minecraft:mangrove_roots",
+    "setblock -1 4 5 minecraft:hopper[facing=west]",
+    "setblock 1 4 4 minecraft:hopper",
+    "setblock 3 4 4 minecraft:chorus_plant[up=true,down=true]",
+    "setblock 5 4 4 minecraft:copper_grate",
+    "setblock 7 4 4 minecraft:mangrove_roots",
+    "setblock 9 4 4 minecraft:hopper[facing=west]",
+    "setblock 1 4 5 minecraft:torch",
+    "setblock 3 4 5 minecraft:torch",
+    "setblock 5 4 5 minecraft:torch",
+    "setblock 7 4 5 minecraft:torch",
+    "setblock 9 4 5 minecraft:torch"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "tp @p -5 4 0.5 0 12"
+   ]
+  },
+  {
+   "tick": 92,
+   "commands": [
+    "tp @p 5 4 -0.5 0 12"
+   ]
+  },
+  {
+   "tick": 104,
+   "commands": [
+    "tp @p -5 8 2 0 55"
+   ]
+  },
+  {
+   "tick": 116,
+   "commands": [
+    "tp @p 5 8 1 0 55"
+   ]
+  },
+  {
+   "tick": 128,
+   "commands": [
+    "tp @p -8.5 6.2 4.2 0 60"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp @p 1.5 6.2 3.2 0 60"
+   ]
+  },
+  {
+   "tick": 152,
+   "commands": [
+    "tp @p -10.5 4 2.5 -60 15"
+   ]
+  },
+  {
+   "tick": 164,
+   "commands": [
+    "tp @p 10.5 4 1.5 60 15"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": "",
+   "f1": true,
+   "yaw": 0.0,
+   "pitch": 12.0
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 12
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 12,
+   "screenshot": "frontl"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 12
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 12,
+   "screenshot": "frontr"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 55
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 55,
+   "screenshot": "abovel"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 55
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 55,
+   "screenshot": "abover"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 60
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 60,
+   "screenshot": "in_hopper"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 60
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0,
+   "pitch": 60,
+   "screenshot": "in_hopper2"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": -60,
+   "pitch": 15
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -60,
+   "pitch": 15,
+   "screenshot": "sidel"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 60,
+   "pitch": 15
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 60,
+   "pitch": 15,
+   "screenshot": "sider"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "time set 6000",
+  "gamerule random_tick_speed 3",
+  "fill -11 3 -4 11 8 6 minecraft:air"
+ ]
+}
