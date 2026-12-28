@@ -770,6 +770,13 @@ fn full_block(
         if b.max_x - b.min_x > 0.999 && b.max_y - b.min_y > 0.999 && b.max_z - b.min_z > 0.999)
 }
 
+/// The lowest surface a shadow lies on: it reaches no farther down than to its side, and into the block
+/// there. Displays of the radii 0.25 and 0.75 at ten heights and of two strengths
+/// (`1.21.11-shots-kinds/shadow_reach*`, oracle run 52193586833).
+fn lowest_ground(feet: f64, radius: f64, weight: f32) -> i32 {
+    (feet - radius.min(f64::from(2.0 * weight))).floor() as i32
+}
+
 /// Draws `shadow` block by block: in every column under its disk, the part of the disk over the top of
 /// every full block at or under the feet, so that one behind glass shows too, each in the light over that
 /// block. With no blocks to look at, the ground is flat at the feet. Returns how many blocks it looked at.
@@ -833,10 +840,10 @@ fn push_shadow(
     };
     let across = |from: f64, to: f64| from.floor() as i32..to.ceil() as i32;
     let columns = across(x0, x1).len() * across(z0, z1).len();
-    let depth = ((2.0 * weight).ceil() as i32)
+    let top = (feet.y + 1e-3).floor() as i32 - 1;
+    let depth = (top - lowest_ground(feet.y, radius, weight) + 1)
         .min(MAX_SHADOW_DEPTH)
         .min((MAX_SHADOW_BLOCKS / columns.max(1)) as i32 - 1);
-    let top = (feet.y + 1e-3).floor() as i32 - 1;
     let mut looked_at = 0;
     for bx in across(x0, x1) {
         for bz in across(z0, z1) {
@@ -4874,6 +4881,29 @@ mod tests {
         };
         assert_eq!(shadow_cost(1, true, mob(0.0)), (1, 1));
         assert_eq!(shadow_cost(1, true, mob(1.2)), (2, 1));
+    }
+
+    /// The heights in the recorded pictures at which a shadow was still on the floor, and the next at which
+    /// it was gone; 0.45 is from `1.21.11-shots-shadow/shadow_height`.
+    #[test]
+    fn a_shadow_reaches_as_far_down_as_to_its_side() {
+        for (radius, strength, there, gone) in [
+            (0.25, 1.0, 1.2, 1.4),
+            (0.25, 4.0, 1.2, 1.4),
+            (0.45, 1.0, 1.0, 1.5),
+            (0.75, 4.0, 1.6, 1.8),
+        ] {
+            let parts = |height: f64| {
+                let shadow = Shadow {
+                    feet: DVec3::new(8.0, 4.0 + height, 8.0),
+                    radius,
+                    strength,
+                };
+                shadow_cost(1, true, shadow).1
+            };
+            assert!(parts(there) > 0, "{radius} {strength}");
+            assert_eq!(parts(gone), 0, "{radius} {strength}");
+        }
     }
 
     /// Over a floor of stone: a barrier lets the shadow fall through, glass takes one and lets another
