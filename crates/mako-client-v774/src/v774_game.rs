@@ -8666,7 +8666,6 @@ impl Game {
         self.world_day = None;
         self.day = DayClock::default();
         self.chat.leave_server();
-        self.server_packs.enter_configuration();
         self.wait_for_server(label);
     }
 

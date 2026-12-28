@@ -101,9 +101,6 @@ pub struct Flow {
     running: Option<Running>,
     max_packs: usize,
     max_bytes: u64,
-    /// Play state: nobody leaves because a required pack fails to download (recorded:
-    /// `lone_required_bad` in `traces/1.21.11-server-play/pack_prompts.json`).
-    play: bool,
 }
 
 /// True for an address the client may fetch: http or https with a host and no credentials.
@@ -130,7 +127,6 @@ impl Flow {
             running: None,
             max_packs,
             max_bytes,
-            play: false,
         }
     }
 
@@ -138,13 +134,7 @@ impl Flow {
     /// unanswered is gone and never answered (recorded: `quick_finish_then_second` in
     /// `traces/1.21.11-server-play/config_packs.json`).
     pub fn enter_play(&mut self) {
-        self.play = true;
         self.entries.retain(|entry| entry.state != State::Asking);
-    }
-
-    /// The server configures the client again.
-    pub fn enter_configuration(&mut self) {
-        self.play = false;
     }
 
     /// True while the running download belongs to a pack that was removed or replaced, so the
@@ -225,18 +215,6 @@ impl Flow {
             .position(|entry| entry.offer.uuid == uuid)
     }
 
-    /// The pack will not be used. The real client sends nothing when the player turns down a
-    /// pack the server requires; it just leaves (recorded: `forced_decline` in
-    /// `traces/1.21.11-packs/packserver.json`).
-    fn refuse(&self, offer: &Offer, status: i32, steps: &mut Vec<Step>) {
-        if !(offer.forced && status == DECLINED) {
-            steps.push(Step::Reply(offer.uuid, status));
-        }
-        if offer.forced && !(self.play && status == FAILED_DOWNLOAD) {
-            steps.push(Step::Disconnect(REQUIRED_DISCONNECT.into()));
-        }
-    }
-
     /// The server pushed a pack.
     pub fn push(&mut self, offer: Offer) -> Vec<Step> {
         let mut steps = Vec::new();
@@ -255,15 +233,18 @@ impl Flow {
             }
         }
         if self.entries.len() >= self.max_packs {
-            self.refuse(&offer, FAILED_DOWNLOAD, &mut steps);
+            steps.push(Step::Reply(offer.uuid, FAILED_DOWNLOAD));
             return steps;
         }
         match self.consent {
             Consent::Allowed => {
                 self.accept(offer, &mut steps);
             }
-            Consent::Denied if !offer.forced => self.refuse(&offer, DECLINED, &mut steps),
-            // A required pack is asked about even after a no (`declined_then_required`).
+            Consent::Denied if !offer.forced => {
+                steps.push(Step::Reply(offer.uuid, DECLINED));
+            }
+            // A required pack is asked about even after a no (`declined_then_required`
+            // in `pack_prompts.json`).
             Consent::Ask | Consent::Denied => {
                 self.entries.push(Entry {
                     offer: offer.clone(),
@@ -350,7 +331,9 @@ impl Flow {
     /// Packs asked for together are answered once the last download has ended: all of them are
     /// downloaded, or the failed ones fail and the others are discarded (recorded:
     /// `three_at_once`, `three_middle_bad` and `failed_packs.json`). Packs that are on the stack
-    /// already stay.
+    /// already stay, and so does the player, even without a pack the server requires
+    /// (`lone_required_bad` in `pack_prompts.json`, `configuration_lone_required_bad` in
+    /// `pack_answers.json`).
     fn settle_downloads(&mut self, steps: &mut Vec<Step>) {
         let has = |state| self.entries.iter().any(|entry| entry.state == state);
         if has(State::Downloading) {
@@ -370,11 +353,12 @@ impl Flow {
             .partition(|entry| matches!(entry.state, State::Fetched | State::Failed));
         self.entries = kept;
         for entry in settled {
-            if entry.state == State::Fetched {
-                steps.push(Step::Reply(entry.offer.uuid, DISCARDED));
+            let status = if entry.state == State::Fetched {
+                DISCARDED
             } else {
-                self.refuse(&entry.offer, FAILED_DOWNLOAD, steps);
-            }
+                FAILED_DOWNLOAD
+            };
+            steps.push(Step::Reply(entry.offer.uuid, status));
         }
     }
 
@@ -653,9 +637,8 @@ mod tests {
 
     /// `lone_required_bad_twice` and `required_active_then_bad_then_good`.
     #[test]
-    fn nobody_leaves_in_play_because_a_required_pack_fails() {
+    fn nobody_leaves_because_a_required_pack_fails() {
         let mut flow = Flow::new();
-        flow.enter_play();
         flow.push(required(1));
         flow.answer(1, true);
         for uuid in [1, 2] {

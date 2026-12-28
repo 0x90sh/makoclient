@@ -463,7 +463,7 @@ fn two_packs_asked_together_answer_like_the_real_client() {
 fn packs_asked_together_are_settled_together_like_the_real_client() {
     let pack = fs::read(root().join("fixtures/mako-test-pack.zip")).unwrap();
     let base = serve(pack);
-    let (mut seen, mut stuck, mut asked) = (0, 0, 0);
+    let (mut seen, mut stuck, mut lost, mut asked) = (0, 0, 0, 0);
     for file in [
         "three_packs",
         "failed_packs",
@@ -503,6 +503,13 @@ fn packs_asked_together_are_settled_together_like_the_real_client() {
                 stuck += 1;
                 continue;
             }
+            // The real client lost its connection here before the first pack ("Pipeline has no outbound
+            // protocol configured"), so the session says nothing about packs.
+            if name == "declined_then_optional_then_required" {
+                assert!(statuses.is_empty(), "{name}");
+                lost += 1;
+                continue;
+            }
             let ours = replay(script, &base, sha1);
             assert_eq!((ours.sent, ours.left), (statuses, left), "{name}");
             if file == "pack_prompts" || file == "pack_answers" {
@@ -513,7 +520,7 @@ fn packs_asked_together_are_settled_together_like_the_real_client() {
             seen += 1;
         }
     }
-    assert_eq!((seen, stuck, asked), (0, 0, 0));
+    assert_eq!((seen, stuck, lost, asked), (0, 0, 0, 0));
 }
 
 const ACCEPTED: i64 = 3;

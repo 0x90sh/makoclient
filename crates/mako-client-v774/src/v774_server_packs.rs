@@ -177,10 +177,6 @@ impl PlayPacks {
         self.flow.enter_play();
     }
 
-    pub fn enter_configuration(&mut self) {
-        self.flow.enter_configuration();
-    }
-
     pub fn push(&mut self, offer: Offer) -> PackEffects {
         let steps = self.flow.push(offer);
         self.run(steps)
