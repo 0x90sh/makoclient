@@ -1,5 +1,7 @@
 mod effects;
 pub mod firework;
+#[cfg(test)]
+mod kinds_189;
 mod rng;
 pub mod spawn;
 mod spec;
