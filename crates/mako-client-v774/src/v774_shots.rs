@@ -198,9 +198,8 @@ const KEEP_PLACE_AND_MOTION: u32 = 0x01 | 0x02 | 0x04 | 0x20 | 0x40 | 0x80;
 const MIN_Y: i32 = -64;
 const SECTIONS: usize = 24;
 const BIOME_CELLS: usize = 64;
-/// The game's default render distance, which the recorder does not change. The horizon of its
-/// pictures shows it: 181, 208, 255 is the fog of 12 chunks (184, 210, 255 with 16).
-const RECORDER_VIEW_DISTANCE: i32 = 12;
+/// The render distance of most recordings, for one that does not tell its own.
+const RECORDER_VIEW_DISTANCE: i32 = 16;
 
 /// The picture of the oracle's `palette` map: every colour code from 0 to 247 in 8 x 8 pixel
 /// cells, left to right and top to bottom (`createMap` in the oracle's `Oracle.java`).
@@ -819,7 +818,7 @@ pub struct Shots {
     /// player goes ahead (`sent_ahead`) and the scene's blocks follow after them.
     normal_world: bool,
     sent_ahead: bool,
-    /// The real run's render distance in chunks: the scenario's option, or the game's default.
+    /// The real run's render distance in chunks (`recorder_view_distance`).
     view_distance: i32,
     player_name: String,
     /// `harness_death`: the death message and score the real server would send.
@@ -1762,7 +1761,10 @@ impl Shots {
             })
             .collect();
         let normal_world = json["harness_normal_world"].as_bool().unwrap_or(false);
-        let view_distance = recorder_view_distance(&json);
+        let recorded = state_dir.as_ref().and_then(|dir| {
+            std::fs::read_to_string(dir.join(format!("{scenario}.view-distance"))).ok()
+        });
+        let view_distance = recorder_view_distance(&json, recorded.as_deref());
         // Models are picked by position: pick them as at the oracle's height.
         mako_render::v774::models::PICK_Y_OFFSET
             .store(-Y_SHIFT, std::sync::atomic::Ordering::Relaxed);
@@ -6666,12 +6668,16 @@ impl Shots {
     }
 }
 
-/// The render distance of the real run. `harness_view_distance` is not read: the recorder does not
-/// know it, and most scenes that have it name a distance that the real run did not have.
-fn recorder_view_distance(scenario: &Value) -> i32 {
-    scenario["options"]["renderDistance"]
-        .as_f64()
-        .map_or(RECORDER_VIEW_DISTANCE, |chunks| chunks.round() as i32)
+/// The render distance of the real run: the scenario's option, or what `shot-scenarios.yml` found
+/// in the run's log (`<scenario>.view-distance` beside its state). The real client picks 12 or 16
+/// when it starts and keeps it. `harness_view_distance` is not read: the recorder does not know it.
+fn recorder_view_distance(scenario: &Value, recorded: Option<&str>) -> i32 {
+    let option = scenario["options"]["renderDistance"].as_f64();
+    option
+        .map(|chunks| chunks.round() as i32)
+        .or_else(|| recorded?.trim().parse().ok())
+        .filter(|chunks| (2..=32).contains(chunks))
+        .unwrap_or(RECORDER_VIEW_DISTANCE)
 }
 
 /// The biome of the recorder's world, an index of the hosted server's biome registry: the game's
@@ -7481,11 +7487,13 @@ mod tests {
 
     #[test]
     fn a_scene_has_the_distance_and_the_biome_of_the_recorder() {
-        let named = serde_json::json!({"harness_view_distance": 16});
+        let named = serde_json::json!({"harness_view_distance": 8});
         let set =
             serde_json::json!({"harness_view_distance": 16, "options": {"renderDistance": 4.0}});
-        assert_eq!(recorder_view_distance(&named), 12);
-        assert_eq!(recorder_view_distance(&set), 4);
+        assert_eq!(recorder_view_distance(&named, None), 16);
+        assert_eq!(recorder_view_distance(&named, Some("12\n")), 12);
+        assert_eq!(recorder_view_distance(&named, Some("900")), 16);
+        assert_eq!(recorder_view_distance(&set, Some("12")), 4);
         let biome = |dimension, normal_world| {
             let id = recorder_biome(dimension, normal_world) as usize;
             mako_integrated_server::v774::BIOME_NAMES[id]
