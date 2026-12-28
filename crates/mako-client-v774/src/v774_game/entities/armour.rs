@@ -5,8 +5,9 @@
 //! custom `equippable` component that points an item at other textures. Trims
 //! are baked by `trims`.
 
+use glam::Vec3;
 use mako_protocol::v774::slot::{DataComponent, Slot};
-use mako_render::v774::ArmourPiece;
+use mako_render::v774::{ArmourPiece, MobQuad};
 
 use crate::v774_game::sheet::Area;
 
@@ -25,6 +26,27 @@ const LEATHER: usize = 0;
 const TURTLE: usize = 7;
 /// Leather that was never dyed (the `dyed_color` default).
 const UNDYED_LEATHER: u32 = 0xa0_65_40;
+
+/// How much nearer to the eye each layer over a piece of armour is drawn, as a part of its distance,
+/// and in the flat picture of the inventory, in its pixels.
+const LAYER_NEARER: f32 = 1.0 / 8192.0;
+const LAYER_NEARER_FLAT: f32 = 0.02;
+
+/// Lays the `layer`th texture (the leather overlay, then the trim) over its armour. It has the same
+/// place as the armour and wins on every side: on one seen from inside, a larger box would be hidden
+/// behind it (`1.21.11-shots-packhelmet/hl_leather`, oracle run 52309913922). A piece's boxes overlap
+/// in one plane (the leggings' waist and legs), where rounding would let a leg's plain armour cover
+/// the trim of the waist (run 51050061287), so each layer is a hair nearer to the `eye`, which moves
+/// nothing on the screen. `None` is the inventory's picture, seen along z.
+pub fn lay_over(quads: &mut [MobQuad], layer: u8, eye: Option<Vec3>) {
+    let layer = f32::from(layer);
+    for corner in quads.iter_mut().flat_map(|quad| &mut quad.corners) {
+        *corner += match eye {
+            Some(eye) => (eye - *corner) * (LAYER_NEARER * layer),
+            None => Vec3::Z * (LAYER_NEARER_FLAT * layer),
+        };
+    }
+}
 
 /// Texture cells: the outer layer of each material, the leggings layer of each
 /// material but turtle, then the two leather overlays.
@@ -194,6 +216,29 @@ mod tests {
             dyed.overlay,
             Some(armour_start() + OUTER_CELLS + LEGGINGS_CELLS + 1)
         );
+    }
+
+    #[test]
+    fn a_layer_is_nearer_to_the_eye_on_every_side_and_moves_nothing_on_the_screen() {
+        let eye = Vec3::new(0.3, 1.6, -2.0);
+        let model = mako_render::v774::mob_model("minecraft:zombie").unwrap();
+        let mut mats = [glam::Mat4::IDENTITY; mako_render::v774::MAX_PARTS];
+        model.quads_and_parts(&Default::default(), &mut Vec::new(), &mut mats);
+        let mut armour = Vec::new();
+        assert!(model.armour_quads(&mats, ArmourPiece::Head, 0.0, &mut armour));
+        let mut trim = armour.clone();
+        lay_over(&mut trim, 2, Some(eye));
+        let mut flat = armour.clone();
+        lay_over(&mut flat, 1, None);
+        for ((under, over), flat) in armour.iter().zip(&trim).zip(&flat) {
+            for ((under, over), flat) in under.corners.iter().zip(over.corners).zip(flat.corners) {
+                let (far, near) = (*under - eye, over - eye);
+                assert!(near.length() < far.length());
+                assert!((near.normalize() - far.normalize()).length() < 1e-6);
+                assert_eq!((flat.x, flat.y), (under.x, under.y));
+                assert!(flat.z > under.z);
+            }
+        }
     }
 
     #[test]
