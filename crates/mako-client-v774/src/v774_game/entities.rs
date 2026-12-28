@@ -1935,7 +1935,8 @@ fn reader_of(
         _ => {}
     }
     let Some(pose) = motions.sample(entity.id) else {
-        return ((entity.position[0], entity.position[2]), 0.0);
+        // It comes into sight in this frame: its body starts where the head looks.
+        return ((entity.position[0], entity.position[2]), entity.head_yaw);
     };
     let yaw = match role {
         Role::Item => dropped::reading_yaw(entity.uuid, pose.age),
@@ -5718,6 +5719,7 @@ mod tests {
             });
         }
         let mut motions = Motions::default();
+        motions.track(&world.entities);
         for _ in 0..3 {
             motions.advance(0.05, &world.entities);
         }
