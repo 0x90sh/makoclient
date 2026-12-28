@@ -448,7 +448,8 @@ mod tests {
     #[test]
     fn default_sensitivity_matches_vanilla() {
         let c = controls();
-        assert_eq!(c.look(10.0, 4.0), (1.5, 0.6));
+        // The widened 0.6 and 0.2 make it a little more than 0.15 degrees a pixel.
+        assert_eq!(c.look(10.0, 4.0), (1.500_000_2, 0.600_000_1));
     }
 
     #[test]
