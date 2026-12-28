@@ -126,8 +126,10 @@ fn stacks_get_the_hashes_of_the_real_client() -> Result {
                 else {
                     continue;
                 };
-                if let Some(sent) = received(kind, wire)? {
-                    slot = sent;
+                let at = format!("{scene} {}", tick["tick"]);
+                match received(kind, wire) {
+                    Ok(sent) => slot = sent.unwrap_or(slot),
+                    Err(error) => wrong.push(format!("{at}: {kind}: {error}: {wire}")),
                 }
                 if kind != "click_window" {
                     continue;
@@ -137,7 +139,6 @@ fn stacks_get_the_hashes_of_the_real_client() -> Result {
                     continue;
                 };
                 let ours = hashed_slot(&slot, &lookups).ok_or("nothing in the slot")?;
-                let at = format!("{scene} {}", tick["tick"]);
                 let real_hashes: BTreeMap<_, _> = real.components.iter().copied().collect();
                 let our_hashes: BTreeMap<_, _> = ours.components.iter().copied().collect();
                 stacks += 1;
