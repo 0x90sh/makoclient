@@ -221,7 +221,7 @@ impl TileView {
         eye: [f32; 3],
         mobs: bool,
         skin: impl Fn(&SkullOwner) -> Option<u16>,
-        lamp: impl Fn(Vec3) -> [f32; 3],
+        lamp: impl Fn(Vec3) -> mako_render::Lamp,
     ) {
         self.push_models_in_view(mesh, world, eye, mobs, |_, _, _| true, skin, lamp);
     }
@@ -237,7 +237,7 @@ impl TileView {
         mobs: bool,
         visible: impl Fn([i32; 3], Vec3, Vec3) -> bool,
         skin: impl Fn(&SkullOwner) -> Option<u16>,
-        lamp: impl Fn(Vec3) -> [f32; 3],
+        lamp: impl Fn(Vec3) -> mako_render::Lamp,
     ) {
         let Some(mesher) = &self.mesher else {
             return;
