@@ -213,7 +213,7 @@ final class FakePlayer {
 		});
 	}
 
-	private static Component parseText(String json) {
+	static Component parseText(String json) {
 		try {
 			com.google.gson.JsonElement element = com.google.gson.JsonParser.parseString(json);
 			Object codec = Class.forName("net.minecraft.network.chat.ComponentSerialization").getField("CODEC").get(null);
@@ -224,7 +224,7 @@ final class FakePlayer {
 				return component;
 			}
 		} catch (ReflectiveOperationException | RuntimeException e) {
-			System.out.println("[mako-oracle] fake player list name: " + e);
+			System.out.println("[mako-oracle] text: " + e);
 		}
 		return Component.literal(json);
 	}

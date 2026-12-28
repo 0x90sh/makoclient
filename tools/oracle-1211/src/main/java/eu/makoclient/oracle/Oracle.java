@@ -4255,7 +4255,7 @@ public final class Oracle {
 				applyData(menu, window.kind, window.data);
 			}
 			return menu;
-		}, Component.literal(window.title)));
+		}, window.title == null ? Component.literal("Container") : FakePlayer.parseText(window.title.toString())));
 	}
 
 	/**
