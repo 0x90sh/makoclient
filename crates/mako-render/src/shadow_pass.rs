@@ -41,6 +41,14 @@ pub(crate) struct ShadowSetup {
     pub parts: ShadowParts,
 }
 
+/// The largest shadow map a pack gets. A larger one takes more memory than most cards can spare.
+const MAX_SHADOW_MAP: u32 = 8192;
+
+/// The side of the shadow map for a pack that asks for `wanted`, on a device with textures up to `max_size`.
+fn map_side(wanted: u32, max_size: u32) -> u32 {
+    wanted.clamp(1, max_size.clamp(1, MAX_SHADOW_MAP))
+}
+
 impl ShadowSetup {
     /// `None` if the pack has no use for a shadow map. `max_size` is the largest texture of the device.
     pub fn new(pack: &CompiledPack, max_size: u32) -> Option<Self> {
@@ -49,7 +57,7 @@ impl ShadowSetup {
         }
         let mut config = pack.shadow.clone();
         let wanted = config.resolution;
-        config.resolution = wanted.clamp(1, max_size.max(1));
+        config.resolution = map_side(wanted, max_size);
         if config.resolution < wanted {
             log::warn!(
                 "shader pack {}: a shadow map of {wanted} is too large, using {}",
@@ -317,6 +325,14 @@ pub(crate) fn compare_sampler(device: &wgpu::Device, config: &ShadowConfig) -> w
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pack_cannot_ask_for_a_huge_shadow_map() {
+        assert_eq!(map_side(2048, 16384), 2048);
+        assert_eq!(map_side(32768, 16384), MAX_SHADOW_MAP);
+        assert_eq!(map_side(4096, 2048), 2048);
+        assert_eq!(map_side(0, 0), 1);
+    }
 
     const CAMERA: DVec3 = DVec3::new(12.3, 70.6, -45.1);
 

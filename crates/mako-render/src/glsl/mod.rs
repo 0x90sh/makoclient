@@ -62,6 +62,8 @@ pub use uniforms::ShaderPlayer;
 use uniforms::{History, SLOTS, Slot};
 use wgsl::{Adapter, Extras, Light};
 
+/// How much memory the textures a pack brings may take together.
+const MAX_PICTURE_BYTES: u64 = 512 << 20;
 /// For `lightmap` and `noisetex`; see `wgsl.rs`. Not part of the layout translated programs know.
 const SMOOTH_SAMPLER_BINDING: u32 = 16;
 const REPEAT_SAMPLER_BINDING: u32 = 17;
@@ -764,9 +766,16 @@ impl Images {
             view
         });
         let limit = device.limits().max_texture_dimension_2d;
+        let mut left = MAX_PICTURE_BYTES;
         let pictures = pack.custom_textures.iter().map(|picture| {
             let image = match mako_assets::decode_png(&picture.png) {
-                Ok(image) if image.width.max(image.height) <= limit => image,
+                Ok(image)
+                    if image.width.max(image.height) <= limit
+                        && image.rgba.len() as u64 <= left =>
+                {
+                    left -= image.rgba.len() as u64;
+                    image
+                }
                 Ok(_) => {
                     log::warn!("shader pack {}: {} is too large", pack.name, picture.path);
                     return blank.clone();

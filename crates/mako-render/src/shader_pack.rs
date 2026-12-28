@@ -293,11 +293,13 @@ impl Files {
     fn read(&mut self, name: &str, max: u64) -> Result<Option<String>, ShaderPackError> {
         let mut bytes = Vec::new();
         match self {
-            Self::Folder(dir) => match File::open(dir.join(name)) {
+            Self::Folder(dir) if !linked(dir, name) => match File::open(dir.join(name)) {
                 Ok(file) => file.take(max + 1).read_to_end(&mut bytes)?,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
                 Err(error) => return Err(error.into()),
             },
+            // A link could lead anywhere, so it counts as no file.
+            Self::Folder(_) => return Ok(None),
             Self::Zip(archive) => match archive.by_name(name) {
                 Ok(entry) => entry.take(max + 1).read_to_end(&mut bytes)?,
                 Err(zip::result::ZipError::FileNotFound) => return Ok(None),
@@ -311,6 +313,16 @@ impl Files {
             .map(Some)
             .map_err(|_| ShaderPackError::NotText(name.to_string()))
     }
+}
+
+/// Whether `name` below `dir` is, or lies behind, a symbolic link.
+fn linked(dir: &Path, name: &str) -> bool {
+    let mut path = dir.to_path_buf();
+    Path::new(name).components().any(|part| {
+        path.push(part);
+        path.symlink_metadata()
+            .is_ok_and(|metadata| metadata.is_symlink())
+    })
 }
 
 fn parse_passes(names: &[String]) -> Result<Vec<Pass>, ShaderPackError> {
