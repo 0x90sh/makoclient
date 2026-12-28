@@ -175,6 +175,7 @@ mod tests {
         let mut mobs = quiet();
         mobs.set_sky(sky);
         let mut seen = Vec::new();
+        let mut trail = std::collections::HashMap::<i32, Vec<String>>::new();
         for _ in 0..40 {
             let ids: Vec<i32> = starts
                 .iter()
@@ -199,6 +200,23 @@ mod tests {
                     let Some(mob) = mobs.get(*id) else {
                         continue;
                     };
+                    let states = trail.entry(*id).or_default();
+                    if states.len() > 8 {
+                        states.remove(0);
+                    }
+                    states.push(format!(
+                        "{:.2} {:.2} {:.3} {:.3} {:?} {:?} path {:?} blocked {} shade {} hold {}",
+                        mob.position[0],
+                        mob.position[2],
+                        mob.velocity[0],
+                        mob.velocity[2],
+                        mob.goal,
+                        mob.refuge,
+                        mob.path,
+                        mob.blocked,
+                        Mobs::in_shade(&mut fx.ctx(), mob.position),
+                        mob.target.is_some()
+                    ));
                     if mob.burning > 0 {
                         seen.lit.get_or_insert(tick);
                     }
@@ -206,14 +224,7 @@ mod tests {
                         seen.shade.get_or_insert(tick);
                     } else if seen.shade.is_some() {
                         if !seen.left {
-                            println!(
-                                "DEBUG {id} {tick} {seen:?} {:?} {:?} {:?} {:?} {}",
-                                mob.position,
-                                mob.velocity,
-                                mob.goal,
-                                mob.refuge,
-                                mob.target.is_some()
-                            );
+                            println!("DEBUG {id} {tick} {seen:?} {:#?}", trail[id]);
                         }
                         seen.left = true;
                     }
