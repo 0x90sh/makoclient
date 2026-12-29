@@ -1,0 +1,41 @@
+{
+ "name": "message_lines",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [],
+ "events": [
+  {
+   "tick": 2,
+   "harness_pack_offer": {
+    "forced": false,
+    "prompt": {
+     "text": "First line\n",
+     "color": "yellow",
+     "extra": [
+      {
+       "text": "Second line\n\n",
+       "italic": true
+      },
+      {
+       "text": "Fourth line",
+       "color": "white",
+       "strikethrough": true
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "question"
+  }
+ ]
+}

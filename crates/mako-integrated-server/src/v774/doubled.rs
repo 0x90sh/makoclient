@@ -60,6 +60,13 @@ fn partner_side(facing: Horizontal, half: &str) -> Horizontal {
     }
 }
 
+/// The side, by name, on which the other half of the double chest `state` stands.
+pub(super) fn partner_of(registry: &BlockRegistry, state: BlockState) -> Option<&'static str> {
+    let half = registry.property(state, "type")?;
+    let half = HALVES.into_iter().find(|h| *h == half)?;
+    Some(partner_side(facing(registry, state)?, half).name())
+}
+
 /// The single chest at `pos` that looks to `ahead` and can join `name`.
 fn free_half(
     registry: &BlockRegistry,

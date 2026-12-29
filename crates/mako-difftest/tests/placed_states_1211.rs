@@ -271,15 +271,10 @@ fn place(
     ))
 }
 
-/// Lily pads and frogspawn are placed by the item use after the click. The others take their state
-/// from the blocks around them or change those, which is not predicted yet; redstone wire is
-/// (`placement_1211.rs`), by the client itself.
-fn leaves_out(first_item: &str, scene: &str) -> bool {
-    match first_item {
-        "lily_pad" | "tuff_wall" | "pale_moss_carpet" | "note_block" | "redstone" => true,
-        "snow" | "snow_block" => scene.starts_with("grass_") || scene.starts_with("water_"),
-        _ => false,
-    }
+/// Lily pads and frogspawn are placed by the item use after the click, and redstone wire by the
+/// client itself (`placement_1211.rs`).
+fn leaves_out(first_item: &str) -> bool {
+    matches!(first_item, "lily_pad" | "redstone")
 }
 
 #[test]
@@ -310,7 +305,7 @@ fn placed_blocks_turn_as_in_1_21_11() -> Result {
             fields.next().ok_or("common")?,
             fields.next().ok_or("rest")?,
         );
-        if leaves_out(items[0], name) {
+        if leaves_out(items[0]) {
             continue;
         }
         let views = views(&game, name)?;

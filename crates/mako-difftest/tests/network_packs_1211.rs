@@ -1,7 +1,7 @@
 //! Known Packs on 1.21.11 against the real client: which of the packs a server offers it
 //! confirms, that the names a server then sends without data get the data of the player's
 //! own game, and when it leaves instead. Recorded by Oracle traces run 52113178603 from
-//! `scenarios/1.21.11-network/join.json` (`packs_*`).
+//! `scenarios/1.21.11-network/join.json` (`packs_*`; `own_data_no_tags` by run 52391954124).
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -91,6 +91,35 @@ fn we_leave_where_the_real_client_leaves() {
         let error = session.map(|_| ()).unwrap_err();
         assert_eq!(error.to_string(), LEFT, "{name}");
     }
+}
+
+#[test]
+fn a_server_with_its_own_registries_and_no_tags_is_joined_like_the_real_client_does() {
+    let recorded = connections("join", "own_data_no_tags").remove(0);
+    assert!(
+        recorded["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["dir"] == "in" && e["state"] == "play"),
+        "the real client joined"
+    );
+    let (port, server) = replay(&recorded);
+    let options = ConnectOptions {
+        known_data: KnownDataHook(Some(Arc::new(Names))),
+        ..ConnectOptions::default()
+    };
+    let session = v774::connect("127.0.0.1", port, "MakoOracle", 0, None, &options).unwrap();
+    assert!(session.tags.is_empty());
+    let answers = |sent: Vec<Sent>| {
+        sent.into_iter()
+            .filter(|p| !(p.id == 0 || p.state == "config" && p.id == CONFIG_KNOWN_PACKS))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        answers(server.join().unwrap().sent),
+        answers(sent_before_play(&recorded))
+    );
 }
 
 #[test]

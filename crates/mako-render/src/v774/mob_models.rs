@@ -6,6 +6,9 @@ use mako_assets::{Image, VersionJar};
 
 use super::animal_poses::{Line, along};
 use super::by_name::ByName;
+use super::skin_layers;
+use super::spear_arm::stab;
+use super::spear_mobs::{MobSpear, hold_spear, strikes_its_own_way};
 use super::swim_stroke;
 use super::use_arms::{ArmUse, used_arm};
 pub use crate::mob_parts::MAX_PARTS;
@@ -77,6 +80,12 @@ pub enum PartAnim {
     },
     /// A witch's nose wobbles and is lifted over what she holds.
     WitchNose,
+    /// A half of a phantom's wing, `side` is +1 for the left wing and -1 for the right.
+    PhantomWing {
+        side: f32,
+    },
+    /// A half of a phantom's tail, which goes up and down twice in a beat of the wings.
+    PhantomTail,
     GolemLeg {
         side: f32,
     },
@@ -87,6 +96,8 @@ pub enum PartAnim {
     Stand {
         slot: u8,
     },
+    /// The plate under an armour stand: it keeps the world's directions, however the stand is turned.
+    StandPlate,
     Hostile(HostileAnim),
 }
 
@@ -439,14 +450,18 @@ const ENDERMAN_LIMB_L: [Cube; 1] = [c([56.0, 0.0], [-1.0, -2.0, -1.0], [2.0, 30.
 const ENDERMAN_LEG: [Cube; 1] = [c([56.0, 0.0], [-1.0, 0.0, -1.0], [2.0, 30.0, 2.0])];
 const ENDERMAN_LEG_L: [Cube; 1] = [c([56.0, 0.0], [-1.0, 0.0, -1.0], [2.0, 30.0, 2.0]).flip()];
 
+/// How far an angry enderman's head goes up, in pixels (oracle runs 52324079553 and 52324085794).
+const HEAD_RAISE: f32 = 5.0;
+
+// The joints are the recorded ones of both runs, the boxes fit their pictures.
 static ENDERMAN_PARTS: [MobPart; 7] = [
-    part("head", &ZOMBIE_HEAD, [0.0, -14.0, 0.0]).look(),
+    part("head", &ZOMBIE_HEAD, [0.0, -13.0, 0.0]).look(),
     part("hat", &ENDERMAN_HAT, [0.0, 0.0, 0.0]).of(BIPED_HEAD),
     part("body", &ENDERMAN_BODY, [0.0, -14.0, 0.0]),
     part("right_arm", &ENDERMAN_LIMB, [-5.0, -12.0, 0.0]).clamped_limb(PI, 0.5, 0.4),
     part("left_arm", &ENDERMAN_LIMB_L, [5.0, -12.0, 0.0]).clamped_limb(0.0, 0.5, 0.4),
-    part("right_leg", &ENDERMAN_LEG, [-2.0, -6.0, 0.0]).clamped_limb(0.0, LEG_SWING * 0.5, 0.4),
-    part("left_leg", &ENDERMAN_LEG_L, [2.0, -6.0, 0.0]).clamped_limb(PI, LEG_SWING * 0.5, 0.4),
+    part("right_leg", &ENDERMAN_LEG, [-2.0, -5.0, 0.0]).clamped_limb(0.0, LEG_SWING * 0.5, 0.4),
+    part("left_leg", &ENDERMAN_LEG_L, [2.0, -5.0, 0.0]).clamped_limb(PI, LEG_SWING * 0.5, 0.4),
 ];
 
 const QUAD_LEG_SHORT: [Cube; 1] = [c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 6.0, 4.0])];
@@ -468,9 +483,12 @@ static PIG_PARTS: [MobPart; 6] = [
 
 const VILLAGER_HEAD: [Cube; 1] = [c([0.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0])];
 const VILLAGER_NOSE: [Cube; 1] = [c([24.0, 0.0], [-1.0, -1.0, -6.0], [2.0, 4.0, 2.0])];
+/// The robe of villagers, illagers and witches. Its height and growth are fitted to pictures of ten kinds from
+/// behind (`1.21.11-shots-villagers`, oracle run 52345046681); it ends in the last row of the texture.
+const VILLAGER_ROBE: Cube = c([0.0, 38.0], [-4.0, 0.0, -3.0], [8.0, 20.0, 6.0]);
 const VILLAGER_BODY: [Cube; 2] = [
     c([16.0, 20.0], [-4.0, 0.0, -3.0], [8.0, 12.0, 6.0]),
-    c([0.0, 38.0], [-4.0, 0.0, -3.0], [8.0, 18.0, 6.0]).grow(0.5),
+    VILLAGER_ROBE.grow(0.5),
 ];
 const VILLAGER_ARMS: [Cube; 3] = [
     c([44.0, 22.0], [-8.0, -2.0, -2.0], [4.0, 8.0, 4.0]),
@@ -609,9 +627,6 @@ const CAPE_REST: f32 = 6.0 * PI / 180.0;
 // The wings hang from the model's root, not from the body: these are their own offsets and turns,
 // read from the real client's elytra model (model recorder, oracle run 51050258324).
 const WING_SNEAK_DROP: f32 = 3.0;
-/// How far forward a player holds a spear's arm: 43 to 47 degrees in real frames (oracle run
-/// 51038635567, `hold_side`), where any other item's arm is at 18.
-const SPEAR_ARM: f32 = FRAC_PI_4;
 /// The turns of folded wings, see [`MobPose::wings`].
 const WINGS_FOLDED: [f32; 3] = [PI / 12.0, 0.0, -PI / 12.0];
 const CAPE_CUBE: [Cube; 1] = [c([0.0, 0.0], [-5.0, 0.0, -1.0], [10.0, 16.0, 1.0])];
@@ -681,8 +696,10 @@ const STAND_STICK_L: [Cube; 1] = [c([48.0, 16.0], [1.0, 3.0, -1.0], [2.0, 7.0, 2
 const STAND_WAIST: [Cube; 1] = [c([0.0, 48.0], [-4.0, 10.0, -1.0], [8.0, 2.0, 2.0])];
 const STAND_BASE: [Cube; 1] = [c([0.0, 32.0], [-6.0, 11.0, -6.0], [12.0, 1.0, 12.0])];
 
-static ARMOR_STAND_PARTS: [MobPart; 10] = [
-    part("head", &STAND_HEAD, [0.0, 1.0, 0.0]).anim(PartAnim::Stand { slot: 0 }),
+static ARMOR_STAND_PARTS: [MobPart; 12] = [
+    part("head", &STAND_HEAD, [0.0, 1.0, 0.0])
+        .head()
+        .anim(PartAnim::Stand { slot: 0 }),
     part("body", &STAND_BODY, [0.0, 0.0, 0.0]).anim(PartAnim::Stand { slot: 1 }),
     part("right_arm", &STAND_ARM_R, [-5.0, 2.0, 0.0]).anim(PartAnim::Stand { slot: 3 }),
     part("left_arm", &STAND_ARM_L, [5.0, 2.0, 0.0]).anim(PartAnim::Stand { slot: 2 }),
@@ -691,7 +708,11 @@ static ARMOR_STAND_PARTS: [MobPart; 10] = [
     part("right_body_stick", &STAND_STICK_R, [0.0, 0.0, 0.0]).anim(PartAnim::Stand { slot: 1 }),
     part("left_body_stick", &STAND_STICK_L, [0.0, 0.0, 0.0]).anim(PartAnim::Stand { slot: 1 }),
     part("shoulder_stick", &STAND_WAIST, [0.0, 0.0, 0.0]).anim(PartAnim::Stand { slot: 1 }),
-    part("base_plate", &STAND_BASE, [0.0, 12.0, 0.0]),
+    part("base_plate", &STAND_BASE, [0.0, 12.0, 0.0]).anim(PartAnim::StandPlate),
+    // Leggings and boots hang a pixel higher than the stand's own legs (fitted to the pictures of
+    // `1.21.11-shots-inner/in_armour`, oracle run 52346625682, with place and growth left open).
+    part("right_leg_armour", &[], [-1.9, 11.0, 0.0]).anim(PartAnim::Stand { slot: 5 }),
+    part("left_leg_armour", &[], [1.9, 11.0, 0.0]).anim(PartAnim::Stand { slot: 4 }),
 ];
 
 pub const DEFAULT_STAND_POSES: [[f32; 3]; 6] = [
@@ -834,7 +855,9 @@ pub const MOB_MODELS: [MobModel; 47] = [
         [64, 64],
         1.0,
         &ARMOR_STAND_PARTS,
-    ),
+    )
+    // Small ones (`1.21.11-shots-stands/al_small`, oracle run 52356430427).
+    .with_baby(Baby::Biped),
     model(
         "minecraft:mannequin",
         "assets/minecraft/textures/entity/player/slim/alex.png",
@@ -884,13 +907,13 @@ pub const MOB_MODELS: [MobModel; 47] = [
         "assets/minecraft/textures/entity/piglin/piglin_brute.png",
         [64, 64],
         1.0,
-        &PIGLIN_PARTS,
+        &PIGLIN_BRUTE_PARTS,
     ),
     model(
         "minecraft:zombie_villager",
         "assets/minecraft/textures/entity/zombie_villager/zombie_villager.png",
         [64, 64],
-        0.9375,
+        1.0,
         &ZOMBIE_VILLAGER_PARTS,
     )
     .with_baby(Baby::Biped)
@@ -1137,11 +1160,23 @@ pub const ARMOUR_TEX_SIZE: [u32; 2] = [64, 32];
 /// as the 1.8.9 armour in `player_model`, which match the real client).
 const ARMOUR_OUTER: f32 = 1.0;
 const ARMOUR_LEGGINGS: f32 = 0.5;
+/// The same on the legs: a tenth of a pixel less, so that the two don't lie in one plane (fitted to the
+/// pictures of `1.21.11-shots-inner/in_armour`, oracle run 52346625682, with the growth of every part open).
+const ARMOUR_BOOTS_LEG: f32 = 0.9;
+const ARMOUR_LEGGINGS_LEG: f32 = 0.4;
 
-static HELMET_CUBES: [(&str, Cube); 1] = [(
-    "head",
-    c([0.0, 0.0], [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0]).grow(ARMOUR_OUTER),
-)];
+/// The helmet and its second layer. The game's own textures are empty there, packs paint it. Its
+/// growth was fitted to `1.21.11-shots-packhelmet` (oracle run 52309913922), each axis open: 1.5.
+static HELMET_CUBES: [(&str, Cube); 2] = [
+    (
+        "head",
+        c([0.0, 0.0], [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0]).grow(ARMOUR_OUTER),
+    ),
+    (
+        "head",
+        c([32.0, 0.0], [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0]).grow(1.5),
+    ),
+];
 static CHEST_CUBES: [(&str, Cube); 3] = [
     (
         "body",
@@ -1165,24 +1200,24 @@ static LEGS_CUBES: [(&str, Cube); 3] = [
     ),
     (
         "right_leg",
-        c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0]).grow(ARMOUR_LEGGINGS),
+        c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0]).grow(ARMOUR_LEGGINGS_LEG),
     ),
     (
         "left_leg",
         c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0])
-            .grow(ARMOUR_LEGGINGS)
+            .grow(ARMOUR_LEGGINGS_LEG)
             .flip(),
     ),
 ];
 static FEET_CUBES: [(&str, Cube); 2] = [
     (
         "right_leg",
-        c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0]).grow(ARMOUR_OUTER),
+        c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0]).grow(ARMOUR_BOOTS_LEG),
     ),
     (
         "left_leg",
         c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0])
-            .grow(ARMOUR_OUTER)
+            .grow(ARMOUR_BOOTS_LEG)
             .flip(),
     ),
 ];
@@ -1245,12 +1280,16 @@ pub struct MobPose {
     /// An item in the right and left hand: the arm is raised a little
     /// (vanilla `ArmPose.ITEM`).
     pub holding: [bool; 2],
-    /// The item in the right or left hand is a spear: a player holds that arm further out.
-    pub spear: [bool; 2],
+    /// The swing is a stab: a spear is in the swinging hand.
+    pub stabs: bool,
     /// An enderman holds a block before it, its arms still ([`carried_block`]).
     pub carries_block: bool,
+    /// An enderman that has been looked at: the head goes up, its jaw (the hat) stays.
+    pub raises_head: bool,
     /// What a player uses the items in the right and the left arm for.
     pub uses: [ArmUse; 2],
+    /// The spear a mob holds.
+    pub mob_spear: Option<MobSpear>,
     /// A player's arm that holds a spyglass to the eye: right, left.
     pub spyglass: [bool; 2],
     /// The mob is attacking someone: zombies lift their arms higher, skeletons raise them or
@@ -1284,6 +1323,8 @@ pub struct MobPose {
     pub upside_down: f32,
     /// Bit 0: a cape hangs on the back; bit 1: an elytra is worn (folded wings).
     pub accessories: u8,
+    /// The outer layers of a player's skin that are shown ([`skin_layers`]).
+    pub layers: u8,
     /// How far the cape swings back and to the side beyond its rest, in radians.
     pub cape: [f32; 2],
     /// The spin of a riptide launch: the body lies along the look and turns about itself.
@@ -1299,6 +1340,8 @@ pub struct MobPose {
     pub guardian: GuardianPose,
     /// How fast a witch's nose wobbles, in radians a tick.
     pub nose_rate: f32,
+    /// How far a phantom is in the beat of its wings, in radians ([`phantom_beat`]).
+    pub beat: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1340,9 +1383,11 @@ impl Default for MobPose {
             swing_off_hand: false,
             on_ground: false,
             holding: [false; 2],
-            spear: [false; 2],
+            stabs: false,
             carries_block: false,
+            raises_head: false,
             uses: [ArmUse::None; 2],
+            mob_spear: None,
             spyglass: [false; 2],
             sneaking: false,
             riding: false,
@@ -1356,6 +1401,7 @@ impl Default for MobPose {
             stand_poses: None,
             upside_down: 0.0,
             accessories: 0,
+            layers: skin_layers::ALL,
             cape: [0.0; 2],
             spinning: false,
             gliding: false,
@@ -1364,6 +1410,7 @@ impl Default for MobPose {
             wings: WINGS_FOLDED,
             guardian: GuardianPose::default(),
             nose_rate: 0.0,
+            beat: 0.0,
         }
     }
 }
@@ -1402,7 +1449,7 @@ fn triangle(p: f32, q: f32) -> f32 {
 /// A rider's legs (pitch, spread, roll) and the pitch added to its arms, as recorded in
 /// `1.21.11-model-riders`.
 const RIDING_LEG: Vec3 = Vec3::new(-1.4137, 0.3142, 0.0785);
-const RIDING_ARM: f32 = -0.6283;
+pub(super) const RIDING_ARM: f32 = -0.6283;
 /// The arm of an attacking piglin that holds a melee weapon (`1.21.11-model-pose`).
 const PIGLIN_WEAPON_ARM: f32 = -1.8;
 /// How far an admiring piglin bows its head.
@@ -1572,15 +1619,10 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                 let busy = side
                     .filter(|_| player)
                     .and_then(|side| used_arm(pose.uses, side, a.x, look));
-                if let Some([pitch, yaw]) = busy {
-                    (a.x, a.y) = (pitch, yaw);
-                } else if let Some(side) = side.filter(|&side| !piglin && pose.holding[side]) {
-                    let raise = if player && pose.spear[side] {
-                        SPEAR_ARM
-                    } else {
-                        PI / 10.0
-                    };
-                    a.x = a.x * 0.5 - raise;
+                if let Some([pitch, yaw, roll]) = busy {
+                    *a = Vec3::new(pitch, yaw, roll);
+                } else if side.is_some_and(|side| !piglin && pose.holding[side]) {
+                    a.x = a.x * 0.5 - PI / 10.0;
                 }
                 if (player || piglin)
                     && let Some(side) = side
@@ -1681,6 +1723,8 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     joints[i].angles.x = -0.9;
                 }
             }
+            PartAnim::PhantomWing { side } => a.z = side * PHANTOM_WING * pose.beat.cos(),
+            PartAnim::PhantomTail => a.x = -PHANTOM_TAIL_SWING * (1.0 + (2.0 * pose.beat).cos()),
             PartAnim::GolemLeg { side } => {
                 a.x = side * 1.5 * triangle(pose.limb_swing, 13.0) * amount;
             }
@@ -1712,6 +1756,7 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     deg[2].to_radians(),
                 );
             }
+            PartAnim::StandPlate => a.y = -pose.body_yaw.to_radians(),
         }
         // A piglin's ears flap with its age, wider and faster along while it walks. Fitted to
         // the recorded models (`1.21.11-model-pose/piglin_ears`, Oracle run 51069149228).
@@ -1803,6 +1848,8 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
             );
         }
     }
+    let step = (stride + PI).cos() * amount;
+    hold_spear(joints, parts, pose, [bob, sway], step);
 }
 
 const SPYGLASS_ARM_RAISE: f32 = PI * 2.0 / 3.0;
@@ -1860,7 +1907,7 @@ pub fn carried_block(body: Mat4) -> Mat4 {
 impl MobPose {
     /// Whether a piglin in this state attacks with the weapon in its main hand.
     fn piglin_fights(&self) -> bool {
-        self.aggressive && self.holding[usize::from(self.left_handed)]
+        self.aggressive && self.mob_spear.is_none() && self.holding[usize::from(self.left_handed)]
     }
 }
 
@@ -1870,12 +1917,21 @@ fn wing_turn(pose: &MobPose, side: f32) -> Vec3 {
 }
 
 /// The joints of a model in one state: the walk and idle motion, the attack, then the stroke.
-fn pose_joints(joints: &mut [Joint], parts: &[MobPart], walk: &MobPose, pose: &MobPose) {
+pub(super) fn pose_joints(joints: &mut [Joint], parts: &[MobPart], walk: &MobPose, pose: &MobPose) {
     animate(joints, parts, walk);
     attack_swing(joints, parts, pose);
     swim_limbs(joints, parts, pose);
     if pose.carries_block {
         carrying_arms(joints, parts);
+    }
+    if pose.raises_head {
+        for (joint, part) in joints.iter_mut().zip(parts) {
+            match part.name {
+                "head" => joint.pivot.y -= HEAD_RAISE,
+                "hat" => joint.pivot.y += HEAD_RAISE,
+                _ => {}
+            }
+        }
     }
 }
 
@@ -1920,6 +1976,12 @@ fn attack_swing(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
     joints[left].pivot.z = -sin * 5.0;
     joints[left].pivot.x = cos * 5.0;
     let arm = if pose.swing_off_hand { left } else { right };
+    if pose.stabs {
+        if !strikes_its_own_way(&parts[arm], pose) {
+            joints[arm].angles.x += stab(progress).to_radians();
+        }
+        return;
+    }
     if !raised(right) {
         joints[right].angles.y += twist;
     }
@@ -2038,49 +2100,38 @@ pub(super) fn baby_matrices(style: Baby) -> Option<(Mat4, Mat4)> {
 
 pub const VILLAGER_TEX_SIZE: [u32; 2] = [64, 64];
 
+/// The clothes on the head of a villager and a zombie villager: on its skin, the hat over it and the brim.
+const VILLAGER_HEAD_LAYER: Cube = c([0.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0]);
+const VILLAGER_HAT_LAYER: Cube = c([32.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0]);
+const VILLAGER_BRIM_LAYER: Cube = c([30.0, 47.0], [-8.0, -8.0, -6.0], [16.0, 16.0, 1.0]);
+
 /// Clothing overlay quads (biome type, profession, level badge) on a villager's
-/// part matrices from [`MobModel::quads_and_parts`].
-pub fn villager_layer_quads(mats: &[Mat4; MAX_PARTS], grow: f32, out: &mut Vec<MobQuad>) {
+/// part matrices from [`MobModel::quads_and_parts`]. Without `head` they leave the head bare.
+pub fn villager_layer_quads(
+    mats: &[Mat4; MAX_PARTS],
+    grow: f32,
+    head: bool,
+    out: &mut Vec<MobQuad>,
+) {
     out.clear();
     let inv = [
         1.0 / VILLAGER_TEX_SIZE[0] as f32,
         1.0 / VILLAGER_TEX_SIZE[1] as f32,
     ];
-    let head = mats[0];
-    push_cube(
-        out,
-        head,
-        &c([0.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0]).grow(grow),
-        inv,
-        "head",
-        false,
-        false,
-    );
-    push_cube(
-        out,
-        head,
-        &c([32.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0]).grow(0.5 + grow),
-        inv,
-        "head",
-        false,
-        false,
-    );
-    push_cube(
-        out,
-        head * Mat4::from_rotation_x(-FRAC_PI_2),
-        &c([30.0, 47.0], [-8.0, -8.0, -6.0], [16.0, 16.0, 1.0]).grow(grow),
-        inv,
-        "head",
-        false,
-        false,
-    );
+    if head {
+        let hat = mats[0];
+        let brim = hat * Mat4::from_rotation_x(-FRAC_PI_2);
+        for (mat, cube) in [
+            (hat, VILLAGER_HEAD_LAYER.grow(grow)),
+            (hat, VILLAGER_HAT_LAYER.grow(0.5 + grow)),
+            (brim, VILLAGER_BRIM_LAYER.grow(grow)),
+        ] {
+            push_cube(out, mat, &cube, inv, "head", false, false);
+        }
+    }
     for (part_index, name, cube) in [
         (2usize, "body", VILLAGER_BODY[0].grow(grow)),
-        (
-            2,
-            "body",
-            c([0.0, 38.0], [-4.0, 0.0, -3.0], [8.0, 18.0, 6.0]).grow(0.5 + grow),
-        ),
+        (2, "body", VILLAGER_ROBE.grow(0.5 + grow)),
         (3, "arms", VILLAGER_ARMS[0].grow(grow)),
         (3, "arms", VILLAGER_ARMS[1].grow(grow)),
         (3, "arms", VILLAGER_ARMS[2].grow(grow)),
@@ -2088,6 +2139,13 @@ pub fn villager_layer_quads(mats: &[Mat4; MAX_PARTS], grow: f32, out: &mut Vec<M
         (5, "left_leg", VILLAGER_LEG_L[0].grow(grow)),
     ] {
         push_cube(out, mats[part_index], &cube, inv, name, false, false);
+    }
+}
+
+impl MobQuad {
+    /// Whether it belongs to the clothes on a zombie villager's head.
+    pub fn is_on_villagers_head(&self) -> bool {
+        matches!(self.part, "head_layer" | "hat_layer" | "brim_layer")
     }
 }
 
@@ -2118,7 +2176,7 @@ impl MobModel {
 
     /// The matrix the parts hang from in a model of this scale, and a baby's own matrices for its
     /// head and its body.
-    fn root(&self, pose: &MobPose, scale: f32) -> (Mat4, Option<(Mat4, Mat4)>) {
+    pub(super) fn root(&self, pose: &MobPose, scale: f32) -> (Mat4, Option<(Mat4, Mat4)>) {
         let whole_baby = if pose.baby && self.baby == Baby::Whole {
             0.5
         } else {
@@ -2131,7 +2189,14 @@ impl MobModel {
         } else {
             Mat4::IDENTITY
         };
+        // A phantom flies along its look (the recorded matrices of `1.21.11-model-mobs`).
+        let tilt = if self.name == "minecraft:phantom" {
+            Mat4::from_rotation_x(pose.head_pitch.to_radians())
+        } else {
+            Mat4::IDENTITY
+        };
         let root = body_frame(pose)
+            * tilt
             * flip
             * Mat4::from_scale(Vec3::new(-scale, -scale, scale))
             * Mat4::from_translation(Vec3::new(0.0, -MODEL_LIFT, 0.0));
@@ -2281,7 +2346,7 @@ impl MobModel {
                     part.translucent,
                 );
             };
-            for cube in part.cubes {
+            for cube in skin_layers::shown_cubes(self.name, part, pose.layers) {
                 if part.hollow {
                     // The insides first: only faces seen from the front are drawn, and what is drawn
                     // later covers them.
@@ -2322,7 +2387,12 @@ impl MobModel {
             1.0 / ARMOUR_TEX_SIZE[1] as f32,
         ];
         for (name, cube) in cubes {
-            let Some(index) = self.part_index(name) else {
+            let own = match *name {
+                "right_leg" => self.part_index("right_leg_armour"),
+                "left_leg" => self.part_index("left_leg_armour"),
+                _ => None,
+            };
+            let Some(index) = own.or_else(|| self.part_index(name)) else {
                 continue;
             };
             let mut cube = *cube;
@@ -2445,13 +2515,43 @@ static PIGLIN_PARTS: [MobPart; 8] = [
         .of(0),
 ];
 
+/// What a brute wears over its trunk and both kinds over their legs. The growth is fitted to four pictures of each
+/// (`1.21.11-shots-piglins`, oracle run 52363353417); the sheet of a plain piglin is empty there.
+const BRUTE_BODY: [Cube; 2] = [
+    ZOMBIE_BODY,
+    c([16.0, 32.0], [-4.0, 0.0, -2.0], [8.0, 12.0, 4.0]).grow(0.25),
+];
+const TROUSERS_R: [Cube; 2] = [
+    BIPED_LEG_R[0],
+    c([0.0, 32.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0]).grow(0.25),
+];
+const TROUSERS_L: [Cube; 2] = [
+    PIGLIN_LEG_L[0],
+    c([0.0, 48.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0]).grow(0.25),
+];
+
+static PIGLIN_BRUTE_PARTS: [MobPart; 8] = [
+    part("head", &PIGLIN_HEAD, [0.0, 0.0, 0.0]).look(),
+    part("body", &BRUTE_BODY, [0.0, 0.0, 0.0]),
+    part("right_arm", &BIPED_ARM_R, [-5.0, 2.0, 0.0]).arm(PI),
+    part("left_arm", &PIGLIN_ARM_L, [5.0, 2.0, 0.0]).arm(0.0),
+    part("right_leg", &TROUSERS_R, [-1.9, 12.0, 0.0]).limb(0.0, LEG_SWING),
+    part("left_leg", &TROUSERS_L, [1.9, 12.0, 0.0]).limb(PI, LEG_SWING),
+    part("left_ear", &PIGLIN_EAR_L, [4.5, -6.0, 0.0])
+        .rot(0.0, 0.0, -std::f32::consts::FRAC_PI_6)
+        .of(0),
+    part("right_ear", &PIGLIN_EAR_R, [-4.5, -6.0, 0.0])
+        .rot(0.0, 0.0, std::f32::consts::FRAC_PI_6)
+        .of(0),
+];
+
 static ZOMBIFIED_PIGLIN_PARTS: [MobPart; 8] = [
     part("head", &PIGLIN_HEAD, [0.0, 0.0, 0.0]).look(),
     part("body", &[ZOMBIE_BODY], [0.0, 0.0, 0.0]),
     part("right_arm", &BIPED_ARM_R, [-5.0, 2.0, 0.0]).anim(PartAnim::RaisedArm { side: 1.0 }),
     part("left_arm", &PIGLIN_ARM_L, [5.0, 2.0, 0.0]).anim(PartAnim::RaisedArm { side: -1.0 }),
-    part("right_leg", &BIPED_LEG_R, [-1.9, 12.0, 0.0]).limb(0.0, LEG_SWING),
-    part("left_leg", &PIGLIN_LEG_L, [1.9, 12.0, 0.0]).limb(PI, LEG_SWING),
+    part("right_leg", &TROUSERS_R, [-1.9, 12.0, 0.0]).limb(0.0, LEG_SWING),
+    part("left_leg", &TROUSERS_L, [1.9, 12.0, 0.0]).limb(PI, LEG_SWING),
     part("left_ear", &PIGLIN_EAR_L, [4.5, -6.0, 0.0])
         .rot(0.0, 0.0, -std::f32::consts::FRAC_PI_6)
         .of(0),
@@ -2463,18 +2563,21 @@ static ZOMBIFIED_PIGLIN_PARTS: [MobPart; 8] = [
 const ZV_ARM_L: [Cube; 1] = [c([44.0, 22.0], [-1.0, -2.0, -2.0], [4.0, 12.0, 4.0]).flip()];
 const ZV_ARM_R: [Cube; 1] = [c([44.0, 22.0], [-3.0, -2.0, -2.0], [4.0, 12.0, 4.0])];
 
-const ZV_BODY_LAYER: [Cube; 1] = [c([16.0, 22.0], [-4.0, 0.0, -2.0], [8.0, 12.0, 4.0]).grow(0.1)];
-const ZV_JACKET: [Cube; 1] = [c([0.0, 38.0], [-4.0, 0.0, -3.0], [8.0, 18.0, 6.0]).grow(0.5)];
-const ZV_ARM_R_LAYER: [Cube; 1] = [c([44.0, 22.0], [-3.0, -2.0, -2.0], [4.0, 12.0, 4.0]).grow(0.1)];
-const ZV_ARM_L_LAYER: [Cube; 1] = [c([44.0, 22.0], [-1.0, -2.0, -2.0], [4.0, 12.0, 4.0])
-    .grow(0.1)
-    .flip()];
+// The clothes on trunk, arms, head and legs. 0.01 is chosen, not measured, so that two faces don't fight for the
+// same place; the pictures show no gap, and on the trunk they can't tell 0 from 0.04.
+const ZV_BODY_LAYER: [Cube; 1] = [VILLAGER_BODY[0].grow(0.01)];
+/// It lies closer to the body than a living villager's (same pictures).
+const ZV_JACKET: [Cube; 1] = [VILLAGER_ROBE.grow(0.05)];
+const ZV_ARM_R_LAYER: [Cube; 1] = [ZV_ARM_R[0].grow(0.01)];
+const ZV_ARM_L_LAYER: [Cube; 1] = [ZV_ARM_L[0].grow(0.01)];
 
-const ZV_HEAD_LAYER: [Cube; 1] = [c([0.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0]).grow(0.01)];
-const ZV_HAT_LAYER: [Cube; 1] = [c([32.0, 0.0], [-4.0, -10.0, -4.0], [8.0, 10.0, 8.0]).grow(0.51)];
-const ZV_BRIM_LAYER: [Cube; 1] = [c([30.0, 47.0], [-8.0, -8.0, -6.0], [16.0, 16.0, 1.0])];
+const ZV_HEAD_LAYER: [Cube; 1] = [VILLAGER_HEAD_LAYER.grow(0.01)];
+const ZV_HAT_LAYER: [Cube; 1] = [VILLAGER_HAT_LAYER.grow(0.51)];
+const ZV_BRIM_LAYER: [Cube; 1] = [VILLAGER_BRIM_LAYER];
+const ZV_LEG_R_LAYER: [Cube; 1] = [VILLAGER_LEG_R[0].grow(0.01)];
+const ZV_LEG_L_LAYER: [Cube; 1] = [VILLAGER_LEG_L[0].grow(0.01)];
 
-static ZOMBIE_VILLAGER_PARTS: [MobPart; 14] = [
+static ZOMBIE_VILLAGER_PARTS: [MobPart; 16] = [
     part("head", &VILLAGER_HEAD, [0.0, 0.0, 0.0]).look(),
     part("nose", &VILLAGER_NOSE, [0.0, -2.0, 0.0]).of(BIPED_HEAD),
     part("body", &[VILLAGER_BODY[0]], [0.0, 0.0, 0.0]),
@@ -2493,6 +2596,12 @@ static ZOMBIE_VILLAGER_PARTS: [MobPart; 14] = [
         .over(),
     part("left_arm_layer", &ZV_ARM_L_LAYER, [0.0, 0.0, 0.0])
         .of(4)
+        .over(),
+    part("right_leg_layer", &ZV_LEG_R_LAYER, [0.0, 0.0, 0.0])
+        .of(5)
+        .over(),
+    part("left_leg_layer", &ZV_LEG_L_LAYER, [0.0, 0.0, 0.0])
+        .of(6)
         .over(),
     part("head_layer", &ZV_HEAD_LAYER, [0.0, 0.0, 0.0])
         .of(BIPED_HEAD)
@@ -2627,25 +2736,44 @@ const PHANTOM_TIP_R: [Cube; 1] = [c([16.0, 24.0], [-13.0, 0.0, 0.0], [13.0, 1.0,
 const PHANTOM_TAIL: [Cube; 1] = [c([3.0, 20.0], [-2.0, 0.0, 0.0], [3.0, 2.0, 6.0])];
 const PHANTOM_TAIL_TIP: [Cube; 1] = [c([4.0, 29.0], [-1.0, 0.0, 0.0], [1.0, 1.0, 6.0])];
 
+/// How far a half of a wing goes up and down, and a half of the tail up from its lowest place, in
+/// radians. Fitted to 447 recorded frames (`1.21.11-model-mobs`, oracle runs 52115108719 and
+/// 52117287179), all within 0.0002.
+const PHANTOM_WING: f32 = 16.0 * PI / 180.0;
+const PHANTOM_TAIL_SWING: f32 = 5.0 * PI / 180.0;
+/// Radians a tick, and how many ticks a phantom is ahead of the one with the id before it.
+const PHANTOM_BEAT: f64 = 0.13;
+const PHANTOM_AHEAD: f64 = 3.0;
+
+/// How far the phantom with this id is in the beat of its wings at this age, in radians.
+pub fn phantom_beat(id: i32, age: f32) -> f32 {
+    let ticks = f64::from(id) * PHANTOM_AHEAD + f64::from(age);
+    (ticks * PHANTOM_BEAT).rem_euclid(std::f64::consts::TAU) as f32
+}
+
 static PHANTOM_PARTS: [MobPart; 8] = [
-    part("body", &PHANTOM_BODY, [0.0, 22.0, 0.0]).rot(-0.1, 0.0, 0.0),
+    part("body", &PHANTOM_BODY, [0.0, 21.0, 3.0]).rot(-0.1, 0.0, 0.0),
     part("head", &PHANTOM_HEAD, [0.0, 1.0, -7.0])
         .rot(0.2, 0.0, 0.0)
         .of(0),
-    part("left_wing", &PHANTOM_WING_L, [2.0, -2.0, -8.0])
-        .rot(0.0, 0.0, 0.174_532_9)
+    part("left_wing_base", &PHANTOM_WING_L, [2.0, -2.0, -8.0])
+        .anim(PartAnim::PhantomWing { side: 1.0 })
         .of(0),
     part("left_wing_tip", &PHANTOM_TIP_L, [6.0, 0.0, 0.0])
-        .rot(0.0, 0.0, 0.174_532_9)
+        .anim(PartAnim::PhantomWing { side: 1.0 })
         .of(2),
-    part("right_wing", &PHANTOM_WING_R, [-3.0, -2.0, -8.0])
-        .rot(0.0, 0.0, -0.174_532_9)
+    part("right_wing_base", &PHANTOM_WING_R, [-3.0, -2.0, -8.0])
+        .anim(PartAnim::PhantomWing { side: -1.0 })
         .of(0),
     part("right_wing_tip", &PHANTOM_TIP_R, [-6.0, 0.0, 0.0])
-        .rot(0.0, 0.0, -0.174_532_9)
+        .anim(PartAnim::PhantomWing { side: -1.0 })
         .of(4),
-    part("tail", &PHANTOM_TAIL, [0.0, -2.0, 1.0]).of(0),
-    part("tail_tip", &PHANTOM_TAIL_TIP, [0.0, 0.5, 6.0]).of(6),
+    part("tail_base", &PHANTOM_TAIL, [0.0, -2.0, 1.0])
+        .anim(PartAnim::PhantomTail)
+        .of(0),
+    part("tail_tip", &PHANTOM_TAIL_TIP, [0.0, 0.5, 6.0])
+        .anim(PartAnim::PhantomTail)
+        .of(6),
 ];
 
 // ---- Blaze ---------------------------------------------------------------------------------
@@ -2841,16 +2969,16 @@ static VEX_PARTS: [MobPart; 6] = [
 
 // ---- Bogged and parched: skeletons with their own layers ------------------------------------
 
-const BOGGED_MUSHROOM_RED: [Cube; 2] = [
-    c([50.0, 16.0], [-3.0, -4.0, 0.0], [6.0, 4.0, 0.0]),
-    c([50.0, 16.0], [0.0, -4.0, -3.0], [0.0, 4.0, 6.0]),
-];
-const BOGGED_MUSHROOM_BROWN: [Cube; 2] = [
-    c([52.0, 22.0], [-2.0, -3.0, 0.0], [3.0, 3.0, 0.0]),
-    c([52.0, 22.0], [0.0, -3.0, -2.0], [0.0, 3.0, 3.0]),
-];
+// Each mushroom of a bogged is two crossed planes on the recorded parts. Their places in the texture and
+// their sizes are fitted to a real picture from behind (`1.21.11-shots-mob-elytra/04_stand_and_others`,
+// oracle run 52103824979) and checked from the front (`1.21.11-shots-mob-spears/a_mt_bones`, run
+// 52315337461).
+const BOGGED_RED: [Cube; 1] = [c([50.0, 16.0], [-3.0, -3.0, 0.0], [6.0, 4.0, 0.0])];
+const BOGGED_BROWN: [Cube; 1] = [c([50.0, 22.0], [-3.0, -3.0, 0.0], [6.0, 4.0, 0.0])];
+/// It grows out of the back of the head.
+const BOGGED_BROWN_BACK: [Cube; 1] = [c([51.0, 28.0], [-2.0, -4.0, 0.0], [4.0, 4.0, 0.0])];
 
-static BOGGED_PARTS: [MobPart; 14] = [
+static BOGGED_PARTS: [MobPart; 18] = [
     part("head", &ZOMBIE_HEAD, [0.0, 0.0, 0.0]).look(),
     part("body", &[ZOMBIE_BODY], [0.0, 0.0, 0.0]),
     part("right_arm", &SKELETON_ARM, [-5.0, 2.0, 0.0]).anim(PartAnim::SkeletonArm { side: 1.0 }),
@@ -2875,30 +3003,45 @@ static BOGGED_PARTS: [MobPart; 14] = [
     part("left_leg_layer", &STRAY_LEG_L_OUT, [0.0, 0.0, 0.0])
         .of(5)
         .over(),
-    part("red_mushroom", &BOGGED_MUSHROOM_RED, [3.0, -8.0, 3.0]).of(0),
-    part("brown_mushroom", &BOGGED_MUSHROOM_BROWN, [-3.0, -8.0, 2.0]).of(0),
+    part("red_mushroom_1", &BOGGED_RED, [3.0, -8.0, 3.0])
+        .rot(0.0, FRAC_PI_4, 0.0)
+        .of(0),
+    part("red_mushroom_2", &BOGGED_RED, [3.0, -8.0, 3.0])
+        .rot(0.0, 3.0 * FRAC_PI_4, 0.0)
+        .of(0),
+    part("brown_mushroom_1", &BOGGED_BROWN, [-3.0, -8.0, -3.0])
+        .rot(0.0, FRAC_PI_4, 0.0)
+        .of(0),
+    part("brown_mushroom_2", &BOGGED_BROWN, [-3.0, -8.0, -3.0])
+        .rot(0.0, 3.0 * FRAC_PI_4, 0.0)
+        .of(0),
+    part("brown_mushroom_3", &BOGGED_BROWN_BACK, [-2.0, -1.0, 4.0])
+        .rot(-FRAC_PI_2, 0.0, FRAC_PI_4)
+        .of(0),
+    part("brown_mushroom_4", &BOGGED_BROWN_BACK, [-2.0, -1.0, 4.0])
+        .rot(-FRAC_PI_2, 0.0, 3.0 * FRAC_PI_4)
+        .of(0),
 ];
 
 const PARCHED_ARM_L: [Cube; 1] = [c([56.0, 16.0], [-1.0, -2.0, -1.0], [2.0, 12.0, 2.0])];
+// The cloths of a parched: places in its texture, sizes and growth fitted together to four real
+// pictures of `1.21.11-shots-mob-spears/a_mt_bones` (oracle run 52315337461).
 const PARCHED_HEAD_CLOTH: [Cube; 1] =
     [c([0.0, 32.0], [-4.0, -8.0, -4.0], [8.0, 8.0, 8.0]).grow(0.2)];
 const PARCHED_BODY_CLOTH: [Cube; 1] =
-    [c([16.0, 32.0], [-4.0, 0.0, -2.0], [8.0, 12.0, 4.0]).grow(0.2)];
-const PARCHED_ARM_CLOTH: [Cube; 1] =
-    [c([40.0, 32.0], [-1.0, -2.0, -1.0], [2.0, 12.0, 2.0]).grow(0.2)];
-const PARCHED_ARM_L_CLOTH: [Cube; 1] =
-    [c([48.0, 48.0], [-1.0, -2.0, -1.0], [2.0, 12.0, 2.0]).grow(0.2)];
-const PARCHED_LEG_CLOTH: [Cube; 1] =
-    [c([0.0, 48.0], [-1.0, 0.0, -1.0], [2.0, 12.0, 2.0]).grow(0.2)];
-const PARCHED_LEG_L_CLOTH: [Cube; 1] = [c([0.0, 48.0], [-1.0, 0.0, -1.0], [2.0, 12.0, 2.0])
-    .grow(0.2)
-    .flip()];
+    [c([16.0, 48.0], [-4.0, 0.0, -2.0], [8.0, 12.0, 4.0]).grow(0.025)];
+const PARCHED_ARM_CLOTH: [Cube; 1] = [c([42.0, 33.0], [-1.5, -2.0, -1.5], [3.0, 12.0, 3.0])];
+const PARCHED_ARM_L_CLOTH: [Cube; 1] = [c([40.0, 48.0], [-1.5, -2.0, -1.5], [3.0, 12.0, 3.0])];
+const PARCHED_LEG_CLOTH: [Cube; 1] = [c([0.0, 49.0], [-1.5, 0.0, -1.5], [3.0, 12.0, 3.0])];
+const PARCHED_LEG_L_CLOTH: [Cube; 1] = [c([4.0, 49.0], [-1.5, 0.0, -1.5], [3.0, 12.0, 3.0])];
 
+/// The arms move like those of the other skeletons, from shoulders that are half a pixel further out
+/// (`1.21.11-shots-mob-spears/a_mt_bones`, oracle run 52315337461; a swing brings them to 5).
 static PARCHED_PARTS: [MobPart; 12] = [
     part("head", &ZOMBIE_HEAD, [0.0, 0.0, 0.0]).look(),
     part("body", &[ZOMBIE_BODY], [0.0, 0.0, 0.0]),
-    part("right_arm", &SKELETON_ARM, [-5.0, 2.0, 0.0]).arm(PI),
-    part("left_arm", &PARCHED_ARM_L, [5.0, 2.0, 0.0]).arm(0.0),
+    part("right_arm", &SKELETON_ARM, [-5.5, 2.0, 0.0]).anim(PartAnim::SkeletonArm { side: 1.0 }),
+    part("left_arm", &PARCHED_ARM_L, [5.5, 2.0, 0.0]).anim(PartAnim::SkeletonArm { side: -1.0 }),
     part("right_leg", &SKELETON_LEG, [-2.0, 12.0, 0.0]).limb(0.0, LEG_SWING),
     part("left_leg", &SKELETON_LEG_L, [2.0, 12.0, 0.0]).limb(PI, LEG_SWING),
     part("head_cloth", &PARCHED_HEAD_CLOTH, [0.0, 0.0, 0.0]).of(0),
@@ -3613,16 +3756,22 @@ mod tests {
         let forward = |spear| {
             let mut quads = Vec::new();
             let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+            let held = if spear {
+                ArmUse::Spear(None)
+            } else {
+                ArmUse::None
+            };
             let pose = MobPose {
                 holding: [true, false],
-                spear: [spear, false],
+                uses: [held, ArmUse::None],
                 ..pose()
             };
             model.quads_and_parts(&pose, &mut quads, &mut mats);
             mats[hand].transform_vector3(Vec3::Y).normalize()
         };
         let apart = forward(true).angle_between(forward(false));
-        assert!((apart - (SPEAR_ARM - PI / 10.0)).abs() < 1e-3, "{apart}");
+        // 44.2 degrees forward and 5.7 inwards against 18 forward.
+        assert!((0.44..0.48).contains(&apart), "{apart}");
     }
 
     #[test]
@@ -4060,7 +4209,6 @@ mod tests {
                     // the feet, so its recorded matrix leaves the scale out.
                     let scale = match record["type"].as_str() {
                         Some("minecraft:husk") => 1.0625,
-                        Some("minecraft:zombie_villager") => 0.9375,
                         Some("minecraft:wither_skeleton") => 1.2,
                         _ => 1.0,
                     };
@@ -4171,6 +4319,32 @@ mod tests {
             }
         }
         assert!(compared > 100, "{compared}");
+    }
+
+    /// Which parts wear something over them, and by how much, from pictures (oracle run 52363353417).
+    #[test]
+    fn brutes_and_zombified_piglins_wear_an_outer_layer() {
+        let worn = |name: &str| {
+            let parts = mob_model(name).unwrap().parts;
+            let worn = parts.iter().filter(|part| part.name != "head");
+            worn.filter_map(|part| {
+                let [skin, over] = part.cubes else {
+                    return None;
+                };
+                assert_eq!(over.origin, skin.origin, "{name} {}", part.name);
+                assert_eq!(over.size, skin.size, "{name} {}", part.name);
+                assert_eq!((skin.inflate, over.inflate), (0.0, 0.25));
+                Some((part.name, over.uv))
+            })
+            .collect::<Vec<_>>()
+        };
+        let legs = [("right_leg", [0.0, 32.0]), ("left_leg", [0.0, 48.0])];
+        assert_eq!(
+            worn("minecraft:piglin_brute"),
+            [("body", [16.0, 32.0]), legs[0], legs[1]]
+        );
+        assert_eq!(worn("minecraft:zombified_piglin"), legs);
+        assert_eq!(worn("minecraft:piglin"), []);
     }
 
     /// Left- and right-handed piglins and a brute: idle, walking, pulling (one with Quick
@@ -4572,20 +4746,26 @@ mod tests {
             (ArmourPiece::Feet, 2),
             (ArmourPiece::Legs, 3),
             (ArmourPiece::Chest, 3),
-            (ArmourPiece::Head, 1),
+            (ArmourPiece::Head, 2),
         ] {
             assert!(player.armour_quads(&mats, piece, 0.0, &mut armour));
             assert_eq!(armour.len(), cubes * 6, "{piece:?}");
         }
         // The helmet is the 8 pixel head inflated by one pixel on each side
-        // (and so half a pixel outside the player's 0.5 hat layer).
+        // (and so half a pixel outside the player's 0.5 hat layer), its second
+        // layer by one and a half.
         let width = |quads: &[MobQuad]| {
             let xs = quads.iter().flat_map(|q| q.corners.map(|c| c.x));
             let (lo, hi) = xs.fold((f32::MAX, f32::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)));
             hi - lo
         };
         player.armour_quads(&mats, ArmourPiece::Head, 0.0, &mut armour);
-        let helmet = width(&armour);
+        let (helmet, second) = armour.split_at(6);
+        let (helmet, second) = (width(helmet), width(second));
+        assert!(
+            (second - 11.0 * PIXEL * player.scale).abs() < 1e-4,
+            "{second}"
+        );
         assert!(
             (helmet - 10.0 * PIXEL * player.scale).abs() < 1e-4,
             "{helmet}"
@@ -4630,6 +4810,38 @@ mod tests {
                 * Mat4::from_rotation_z(0.05 * side)
                 * Mat4::from_rotation_x(-0.5);
             assert!((root * arm).abs_diff_eq(part(name), 1e-3), "{name}");
+        }
+    }
+
+    /// The joints the real client gave calm and angry endermen, some looking 40 degrees down
+    /// (`1.21.11-shots-angry-enderman`, oracle runs 52324079553 and 52324085794).
+    #[test]
+    fn an_angry_enderman_raises_its_head_over_its_jaw() {
+        let model = mob_model("minecraft:enderman").unwrap();
+        let root = Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0))
+            * Mat4::from_translation(Vec3::new(0.0, -MODEL_LIFT, 0.0));
+        let at = |x: f32, y: f32| Mat4::from_translation(Vec3::new(x, y, 0.0) / 16.0);
+        for (raises_head, head, jaw) in [(false, -13.0, 0.0), (true, -18.0, 5.0)] {
+            for pitch in [0.0, 40.0f32] {
+                let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+                let pose = MobPose {
+                    raises_head,
+                    head_pitch: pitch,
+                    body_yaw: 180.0,
+                    ..MobPose::default()
+                };
+                model.quads_and_parts(&pose, &mut Vec::new(), &mut mats);
+                let part = |name: &str| mats[model.part_index(name).unwrap()];
+                let look = root * at(0.0, head) * Mat4::from_rotation_x(pitch.to_radians());
+                assert!(look.abs_diff_eq(part("head"), 1e-4), "{pitch}");
+                assert!((look * at(0.0, jaw)).abs_diff_eq(part("hat"), 1e-4));
+                assert!((root * at(0.0, -14.0)).abs_diff_eq(part("body"), 1e-4));
+                for (leg, side) in [("right_leg", 1.0), ("left_leg", -1.0)] {
+                    let turn = Quat::from_euler(EulerRot::ZYX, 0.005 * side, 0.005 * side, 0.0);
+                    let hip = root * at(-2.0 * side, -5.0) * Mat4::from_quat(turn);
+                    assert!(hip.abs_diff_eq(part(leg), 1e-4), "{leg}");
+                }
+            }
         }
     }
 
@@ -4827,6 +5039,77 @@ mod tests {
         assert_eq!(armour.len(), 18);
     }
 
+    /// The recorded joint of the plate turns by minus the angle of the body (`1.21.11-shots-inner/in_armour`,
+    /// oracle run 52346625682: 180, 90, 0 and -135 degrees), and boots hang a pixel above the legs' ends.
+    #[test]
+    fn the_plate_of_an_armour_stand_stays_with_the_world() {
+        let stand = mob_model("minecraft:armor_stand").unwrap();
+        let mut quads = Vec::new();
+        let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+        let mut plate: Vec<Vec3> = Vec::new();
+        for yaw in [0.0, 90.0, 180.0, -135.0, 30.0] {
+            let mut turned = pose();
+            turned.body_yaw = yaw;
+            turned.stand_poses = Some([[0.0; 3]; 6]);
+            stand.quads_and_parts(&turned, &mut quads, &mut mats);
+            let corners = quads.iter().filter(|quad| quad.part == "base_plate");
+            let corners: Vec<Vec3> = corners.flat_map(|quad| quad.corners).collect();
+            if plate.is_empty() {
+                plate.clone_from(&corners);
+            }
+            assert_eq!(corners.len(), 24);
+            for (corner, first) in corners.iter().zip(&plate) {
+                assert!(corner.distance(*first) < 1e-4, "{yaw}: {corner} {first}");
+            }
+            let lowest = |quads: &[MobQuad]| {
+                let heights = quads.iter().flat_map(|quad| quad.corners.map(|c| c.y));
+                heights.fold(f32::MAX, f32::min)
+            };
+            let mut boots = Vec::new();
+            stand.armour_quads(&mats, ArmourPiece::Feet, 0.0, &mut boots);
+            // The plate ends where 12 pixels of leg would; the boots are 12 long and grown by 0.9.
+            let above = (lowest(&boots) - lowest(&quads)) / PIXEL;
+            assert!((above - 0.1).abs() < 1e-3, "{above}");
+        }
+    }
+
+    /// The parts of a small armour stand recorded in the real client (`1.21.11-shots-stands/al_small`, oracle
+    /// run 52356430427): where they hang and how large they are.
+    #[test]
+    fn a_small_armour_stand_has_the_recorded_parts() {
+        let stand = mob_model("minecraft:armor_stand").unwrap();
+        let mut small = pose();
+        small.baby = true;
+        small.show_arms = true;
+        small.body_yaw = 180.0;
+        small.stand_poses = Some([[0.0; 3]; 6]);
+        let mut quads = Vec::new();
+        let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+        stand.quads_and_parts(&small, &mut quads, &mut mats);
+        let feet = mats[stand.part_index("body").unwrap()].w_axis.truncate();
+        for (part, [x, y], size) in [
+            ("head", [0.0, 12.75], 0.75),
+            ("body", [0.0, 12.0], 0.5),
+            ("right_arm", [-2.5, 13.0], 0.5),
+            ("left_arm", [2.5, 13.0], 0.5),
+            ("right_leg", [-0.95, 18.0], 0.5),
+            ("left_leg", [0.95, 18.0], 0.5),
+            ("base_plate", [0.0, 18.0], 0.5),
+        ] {
+            let matrix = mats[stand.part_index(part).unwrap()];
+            let from_body = (matrix.w_axis.truncate() - feet) / PIXEL;
+            let recorded = Vec3::new(-x, 12.0 - y, 0.0);
+            assert!(
+                from_body.distance(recorded) < 1e-3,
+                "{part}: {from_body} {recorded}"
+            );
+            assert!(
+                (matrix.y_axis.truncate().length() - size).abs() < 1e-5,
+                "{part}"
+            );
+        }
+    }
+
     #[test]
     fn villager_layers_cover_head_hat_brim_body_arms_and_legs() {
         let villager = mob_model("minecraft:villager").unwrap();
@@ -4834,8 +5117,54 @@ mod tests {
         let mut mats = [Mat4::IDENTITY; MAX_PARTS];
         villager.quads_and_parts(&pose(), &mut quads, &mut mats);
         let mut layer = Vec::new();
-        villager_layer_quads(&mats, 0.02, &mut layer);
+        villager_layer_quads(&mats, 0.02, true, &mut layer);
         assert_eq!(layer.len(), 10 * 6);
+        // Without the head, its box, the hat and the brim are gone.
+        villager_layer_quads(&mats, 0.02, false, &mut layer);
+        assert_eq!(layer.len(), 7 * 6);
+    }
+
+    /// The layer on the trunk once had the net of another box and lay inside the body.
+    #[test]
+    fn a_zombie_villagers_clothes_lie_around_its_body() {
+        let parts = mob_model("minecraft:zombie_villager").unwrap().parts;
+        let mut layers = 0;
+        for layer in parts {
+            let Some(under) = layer.name.strip_suffix("_layer") else {
+                continue;
+            };
+            let Some(under) = parts.iter().find(|part| part.name == under) else {
+                continue;
+            };
+            let (over, under) = (&layer.cubes[0], &under.cubes[0]);
+            assert_eq!(over.uv, under.uv, "{}", layer.name);
+            assert_eq!(over.size, under.size, "{}", layer.name);
+            assert_eq!(over.origin, under.origin, "{}", layer.name);
+            assert!(over.inflate > under.inflate, "{}", layer.name);
+            layers += 1;
+        }
+        assert_eq!(layers, 6);
+    }
+
+    /// 20 pixels from the neck, half a pixel wider all round, on a zombie villager a twentieth
+    /// (`1.21.11-shots-villagers`, oracle run 52345046681).
+    #[test]
+    fn robes_hang_as_far_down_as_in_the_pictures() {
+        for (name, grown) in [
+            ("minecraft:villager", 0.5),
+            ("minecraft:evoker", 0.5),
+            ("minecraft:zombie_villager", 0.05),
+        ] {
+            let model = mob_model(name).unwrap();
+            let robe = model
+                .parts
+                .iter()
+                .flat_map(|part| part.cubes)
+                .find(|cube| cube.uv == [0.0, 38.0])
+                .unwrap();
+            assert_eq!(robe.origin[1] + robe.size[1], 20.0, "{name}");
+            assert_eq!(robe.inflate, grown, "{name}");
+        }
     }
 
     #[test]

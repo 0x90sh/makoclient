@@ -1,0 +1,35 @@
+{
+ "name": "mh_weapons",
+ "start": {"x": 0.5, "y": 4, "z": 0.5, "yaw": 0, "pitch": 0},
+ "blocks": [
+  {"from": [-22, 3, -3], "to": [22, 3, 28], "state": "minecraft:stone"}
+ ],
+ "steps": [
+  {"ticks": 1010, "keys": ""}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["gamerule mob_drops true", "time set 18000", "kill @e[type=!minecraft:player]", "difficulty normal", "attribute @p minecraft:max_health base set 1024", "effect give @p minecraft:instant_health 1 20", "gamemode survival @p"]},
+  {"tick": 5, "commands": ["summon minecraft:zombie .5 4 6.5 {PersistenceRequired:1b,equipment:{}}}"]},
+  {"tick": 245, "commands": ["kill @e[type=!minecraft:player]"]},
+  {"tick": 255, "commands": ["summon minecraft:zombie .5 4 6.5 {PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:iron_sword\"}}}}"]},
+  {"tick": 495, "commands": ["kill @e[type=!minecraft:player]"]},
+  {"tick": 505, "commands": ["summon minecraft:zombie .5 4 6.5 {PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:iron_shovel\"}}}}"]},
+  {"tick": 745, "commands": ["kill @e[type=!minecraft:player]"]},
+  {"tick": 755, "commands": ["summon minecraft:zombie .5 4 6.5 {PersistenceRequired:1b,equipment:{mainhand:{id:\"minecraft:iron_spear\"}}}}"]},
+  {"tick": 995, "commands": ["kill @e[type=!minecraft:player]"]}
+ ],
+ "loose": true,
+ "settle": 30,
+ "received_wire": true,
+ "play_packets": true,
+ "entity_state": true,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "attribute @p minecraft:max_health base set 20",
+  "effect clear @p",
+  "difficulty normal",
+  "time set 6000",
+  "clear @p",
+  "gamemode survival @p"
+ ]
+}

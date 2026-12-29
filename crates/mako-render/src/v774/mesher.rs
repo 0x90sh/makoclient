@@ -1,4 +1,5 @@
 use mako_world::SectionPos;
+use mako_world_v774::light::LightTable;
 use mako_world_v774::{BlockRegistry, BlockState, Section, World};
 
 use crate::mesher::{
@@ -16,7 +17,7 @@ use super::surroundings::{
     FACE_OFFSETS, PAD, PAD_LAYER, SECTION_ROWS, SECTION_SIZE, Surroundings, brighter, cell_light,
     columns_around, pad_index,
 };
-pub use super::tinter::{DEFAULT_BIOME_BLEND, tint_rgb};
+pub use super::tinter::{DEFAULT_BIOME_BLEND, block_tint, tint_rgb};
 use super::tinter::{Ground, Tinter};
 
 const MODEL_UNITS: u32 = 128;
@@ -133,6 +134,12 @@ impl VertexLight {
             | (self.block() << BLOCK_LIGHT_SHIFT)
             | (self.occlusion().min(AO_MASK) << AO_SHIFT)
     }
+}
+
+/// The light a shining block's own sides have at least: a sea lantern in a dark wall keeps its full
+/// 15, though the cell in front of it has 14 (`1.21.11-shots-boss-light`, oracle run 52323078224).
+fn own_light(state: BlockState) -> u8 {
+    cell_light(0, LightTable::get().profile(state).emission)
 }
 
 /// The light words of a face's four vertices, from the lights at the corners of the side it is
@@ -293,11 +300,9 @@ impl LoneBlockLight {
         }
         let own = pad_index(Self::MIDDLE, Self::MIDDLE, Self::MIDDLE);
         let shaded = models.model(state).is_some_and(|m| m.ambient_occlusion);
-        let smooth = if shaded && !models.emits(state) {
-            smooth
-        } else {
-            0
-        };
+        let emits = models.emits(state);
+        let smooth = if shaded && !emits { smooth } else { 0 };
+        let glow = if emits { own_light(state) } else { 0 };
         if models.emissive(state) {
             return SideLights([[VertexLight::flat(u8::MAX); 4]; 12]);
         }
@@ -308,6 +313,9 @@ impl LoneBlockLight {
             } else {
                 own
             };
+            if emits {
+                return [VertexLight::flat(brighter(self.around.light[cell], glow)); 4];
+            }
             self.around.face_lights(cell, face, smooth)
         }))
     }
@@ -456,6 +464,7 @@ impl MesherV774 {
                 let shift = models.shift(primary, at);
                 let emits = look.more & EMITS != 0;
                 let emissive = look.more & EMISSIVE != 0;
+                let own = if emits { own_light(state) } else { 0 };
                 let mut known = 0u16;
 
                 // A waterlogged block or a water plant is drawn with the water that fills its cell.
@@ -526,7 +535,8 @@ impl MesherV774 {
                             corner_words(shape, &lit[side])
                         } else {
                             let from = if emissive { i } else { front };
-                            [around.flat_light(from).word(); 4]
+                            let light = brighter(around.light[from], own);
+                            [VertexLight::flat(light).word(); 4]
                         };
                         let tint = if quad.tinted() {
                             *block_tint.get_or_insert_with(|| {
@@ -1092,7 +1102,13 @@ mod tests {
         assert!(world.set_block(x, y, 5, second));
         let mut mesher = MesherV774::with_settings(TerrainSettings::default());
         let mesh = mesher.mesh_section(&world, &reg, &models, SectionPos { x: 0, y: -4, z: 0 });
-        mesh.counts[PASS_CUTOUT] / 4
+        // Glass is blended.
+        let pass = if first == 1 {
+            mesh.counts[PASS_CUTOUT] + mesh.counts[PASS_TRANSLUCENT]
+        } else {
+            mesh.counts[PASS_CUTOUT]
+        };
+        pass / 4
     }
 
     #[test]
@@ -1353,6 +1369,39 @@ mod tests {
             floor_corners(1, &[[4, -62, 5], [4, -62, 4]])[&(false, false)],
             4
         );
+    }
+
+    #[test]
+    fn the_sides_of_a_shining_block_have_its_own_light() {
+        for level in [15, 13, 9] {
+            let shining = (0..30_000)
+                .find(|&state| LightTable::get().profile(state).emission == level)
+                .unwrap();
+            let report = format!(
+                r#"{{"minecraft:air": {{"states": [{{"id": 0, "default": true}}]}},
+                "minecraft:glowstone": {{"states": [{{"id": {shining}, "default": true}}]}}}}"#
+            );
+            let reg = BlockRegistry::from_blocks_report(report.as_bytes()).unwrap();
+            let mut assets = sample_assets();
+            assets.insert(
+                "assets/minecraft/blockstates/glowstone.json".to_string(),
+                br#"{"variants": {"": {"model": "minecraft:block/stone"}}}"#.to_vec(),
+            );
+            let models = ModelSetV774::build(&reg, &mut |p| assets.get(p).cloned());
+            let mut world = World::new(Dimension::OVERWORLD);
+            world.load_chunk(&empty_chunk(0, 0, 15, 0)).unwrap();
+            assert!(world.set_block(5, -63, 5, shining));
+            let mut mesher = MesherV774::with_settings(TerrainSettings::default());
+            let section = SectionPos { x: 0, y: -4, z: 0 };
+            let mesh = mesher.mesh_section(&world, &reg, &models, section);
+            assert_eq!(mesh.vertices.len(), 24);
+            for vertex in &mesh.vertices {
+                assert_eq!(vertex.unpack_model().block, u32::from(level) * 16);
+            }
+            let mut lone = LoneBlockLight::default();
+            let sides = lone.look(&world, &reg, &models, shining, [5, -63, 5], 2);
+            assert_eq!(sides.at([0.5; 3], 2, true).block, f32::from(level));
+        }
     }
 
     #[test]

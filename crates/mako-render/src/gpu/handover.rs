@@ -35,6 +35,7 @@ impl Renderer {
             hand_entities,
             outline_target,
             outline_shape,
+            outline_blended,
             water_overlay,
             screen_overlay,
             clouds,
@@ -156,6 +157,7 @@ impl Renderer {
         hand_entities.clear();
         outline_target.clear();
         outline_shape.set(&[]);
+        *outline_blended = false;
         water_overlay.set_view(None);
         screen_overlay.set_view(OverlayView::default());
         clouds.set_layer(None);

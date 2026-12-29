@@ -1,0 +1,1531 @@
+{
+ "version": "1.21.11",
+ "sha1": "13b8b2582fe10bbde29eab27f073a6ae2b56e01c",
+ "scenarios": [
+  {
+   "name": "warmup",
+   "stage": "play",
+   "frames": [
+    {
+     "ms": 2,
+     "state": "config",
+     "id": 2,
+     "hex": "0f6d696e6563726166743a6272616e6406666162726963"
+    },
+    {
+     "ms": 2,
+     "state": "config",
+     "id": 0,
+     "hex": "05656e5f75731000017f01000100"
+    },
+    {
+     "ms": 61,
+     "state": "config",
+     "id": 7,
+     "hex": "01096d696e65637261667404636f726507312e32312e3131"
+    },
+    {
+     "ms": 1803,
+     "state": "config",
+     "id": 3,
+     "hex": ""
+    }
+   ],
+   "statuses": [],
+   "dimensions": {
+    "minecraft:overworld": 0,
+    "minecraft:the_nether": 3,
+    "minecraft:the_end": 2
+   },
+   "play_start": 0,
+   "dimension_index": 0,
+   "sent": [],
+   "closed_by_client": true,
+   "final": false
+  },
+  {
+   "name": "good_then_text_then_good",
+   "stage": "play",
+   "frames": [
+    {
+     "ms": 2,
+     "state": "config",
+     "id": 2,
+     "hex": "0f6d696e6563726166743a6272616e6406666162726963"
+    },
+    {
+     "ms": 2,
+     "state": "config",
+     "id": 0,
+     "hex": "05656e5f75731000017f01000100"
+    },
+    {
+     "ms": 66,
+     "state": "config",
+     "id": 7,
+     "hex": "01096d696e65637261667404636f726507312e32312e3131"
+    },
+    {
+     "ms": 1649,
+     "state": "config",
+     "id": 3,
+     "hex": ""
+    },
+    {
+     "ms": 2,
+     "state": "play",
+     "id": 10,
+     "hex": "4084a482"
+    },
+    {
+     "ms": 177,
+     "state": "play",
+     "id": 0,
+     "hex": "01"
+    },
+    {
+     "ms": 190,
+     "state": "play",
+     "id": 13,
+     "hex": "05656e5f75731000017f01000100"
+    },
+    {
+     "ms": 502,
+     "state": "play",
+     "id": 43,
+     "hex": ""
+    },
+    {
+     "ms": 1295,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000103"
+    },
+    {
+     "ms": 1318,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000104"
+    },
+    {
+     "ms": 2545,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000100"
+    },
+    {
+     "ms": 6022,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000203"
+    },
+    {
+     "ms": 6031,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000204"
+    },
+    {
+     "ms": 6044,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000206"
+    },
+    {
+     "ms": 7072,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000100"
+    },
+    {
+     "ms": 10016,
+     "state": "play",
+     "id": 27,
+     "hex": "000000000000271e"
+    },
+    {
+     "ms": 11031,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000303"
+    },
+    {
+     "ms": 11039,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000304"
+    },
+    {
+     "ms": 12069,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000100"
+    },
+    {
+     "ms": 12069,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000300"
+    }
+   ],
+   "statuses": [
+    {
+     "ms": 1295,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 3
+    },
+    {
+     "ms": 1318,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 4
+    },
+    {
+     "ms": 2545,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 0
+    },
+    {
+     "ms": 6022,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 3
+    },
+    {
+     "ms": 6031,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 4
+    },
+    {
+     "ms": 6044,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 6
+    },
+    {
+     "ms": 7072,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 0
+    },
+    {
+     "ms": 11031,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000003",
+     "status": 3
+    },
+    {
+     "ms": 11039,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000003",
+     "status": 4
+    },
+    {
+     "ms": 12069,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 0
+    },
+    {
+     "ms": 12069,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000003",
+     "status": 0
+    }
+   ],
+   "dimensions": {
+    "minecraft:overworld": 0,
+    "minecraft:the_nether": 3,
+    "minecraft:the_end": 2
+   },
+   "play_start": 0,
+   "dimension_index": 0,
+   "sent": [
+    {
+     "ms": 303,
+     "kind": "pack"
+    },
+    {
+     "ms": 6015,
+     "kind": "pack"
+    },
+    {
+     "ms": 11018,
+     "kind": "pack"
+    }
+   ],
+   "final": true
+  },
+  {
+   "name": "good_and_text_then_good",
+   "stage": "play",
+   "frames": [
+    {
+     "ms": 3,
+     "state": "config",
+     "id": 2,
+     "hex": "0f6d696e6563726166743a6272616e6406666162726963"
+    },
+    {
+     "ms": 3,
+     "state": "config",
+     "id": 0,
+     "hex": "05656e5f75731000017f01000100"
+    },
+    {
+     "ms": 30,
+     "state": "config",
+     "id": 7,
+     "hex": "01096d696e65637261667404636f726507312e32312e3131"
+    },
+    {
+     "ms": 1599,
+     "state": "config",
+     "id": 3,
+     "hex": ""
+    }
+   ],
+   "statuses": [],
+   "dimensions": {
+    "minecraft:overworld": 0,
+    "minecraft:the_nether": 3,
+    "minecraft:the_end": 2
+   },
+   "play_start": 0,
+   "dimension_index": 0,
+   "sent": [],
+   "closed_by_client": true,
+   "final": false
+  },
+  {
+   "name": "good_after_text",
+   "stage": "play",
+   "frames": [
+    {
+     "ms": 2,
+     "state": "config",
+     "id": 2,
+     "hex": "0f6d696e6563726166743a6272616e6406666162726963"
+    },
+    {
+     "ms": 2,
+     "state": "config",
+     "id": 0,
+     "hex": "05656e5f75731000017f01000100"
+    },
+    {
+     "ms": 63,
+     "state": "config",
+     "id": 7,
+     "hex": "01096d696e65637261667404636f726507312e32312e3131"
+    },
+    {
+     "ms": 1611,
+     "state": "config",
+     "id": 3,
+     "hex": ""
+    },
+    {
+     "ms": 1,
+     "state": "play",
+     "id": 10,
+     "hex": "40a80000"
+    },
+    {
+     "ms": 36,
+     "state": "play",
+     "id": 0,
+     "hex": "01"
+    },
+    {
+     "ms": 71,
+     "state": "play",
+     "id": 43,
+     "hex": ""
+    },
+    {
+     "ms": 1612,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000103"
+    },
+    {
+     "ms": 1628,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000104"
+    },
+    {
+     "ms": 1635,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000106"
+    },
+    {
+     "ms": 6054,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000203"
+    },
+    {
+     "ms": 6063,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000204"
+    },
+    {
+     "ms": 7097,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000200"
+    },
+    {
+     "ms": 10045,
+     "state": "play",
+     "id": 27,
+     "hex": "000000000000273d"
+    }
+   ],
+   "statuses": [
+    {
+     "ms": 1612,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 3
+    },
+    {
+     "ms": 1628,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 4
+    },
+    {
+     "ms": 1635,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 6
+    },
+    {
+     "ms": 6054,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 3
+    },
+    {
+     "ms": 6063,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 4
+    },
+    {
+     "ms": 7097,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 0
+    }
+   ],
+   "dimensions": {
+    "minecraft:overworld": 0,
+    "minecraft:the_nether": 3,
+    "minecraft:the_end": 2
+   },
+   "play_start": 0,
+   "dimension_index": 0,
+   "sent": [
+    {
+     "ms": 343,
+     "kind": "pack"
+    },
+    {
+     "ms": 6047,
+     "kind": "pack"
+    }
+   ],
+   "final": true
+  },
+  {
+   "name": "good_then_text_then_removed",
+   "stage": "play",
+   "frames": [
+    {
+     "ms": 4,
+     "state": "config",
+     "id": 2,
+     "hex": "0f6d696e6563726166743a6272616e6406666162726963"
+    },
+    {
+     "ms": 4,
+     "state": "config",
+     "id": 0,
+     "hex": "05656e5f75731000017f01000100"
+    },
+    {
+     "ms": 67,
+     "state": "config",
+     "id": 7,
+     "hex": "01096d696e65637261667404636f726507312e32312e3131"
+    },
+    {
+     "ms": 1586,
+     "state": "config",
+     "id": 3,
+     "hex": ""
+    },
+    {
+     "ms": 42,
+     "state": "play",
+     "id": 10,
+     "hex": "40a80000"
+    },
+    {
+     "ms": 67,
+     "state": "play",
+     "id": 0,
+     "hex": "01"
+    },
+    {
+     "ms": 107,
+     "state": "play",
+     "id": 43,
+     "hex": ""
+    },
+    {
+     "ms": 1544,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000103"
+    },
+    {
+     "ms": 1609,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000104"
+    },
+    {
+     "ms": 2620,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000100"
+    },
+    {
+     "ms": 6062,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000203"
+    },
+    {
+     "ms": 6096,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000204"
+    },
+    {
+     "ms": 6101,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000206"
+    },
+    {
+     "ms": 7149,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000100"
+    },
+    {
+     "ms": 10024,
+     "state": "play",
+     "id": 27,
+     "hex": "0000000000002728"
+    }
+   ],
+   "statuses": [
+    {
+     "ms": 1544,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 3
+    },
+    {
+     "ms": 1609,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 4
+    },
+    {
+     "ms": 2620,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 0
+    },
+    {
+     "ms": 6062,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 3
+    },
+    {
+     "ms": 6096,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 4
+    },
+    {
+     "ms": 6101,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 6
+    },
+    {
+     "ms": 7149,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 0
+    }
+   ],
+   "dimensions": {
+    "minecraft:overworld": 0,
+    "minecraft:the_nether": 3,
+    "minecraft:the_end": 2
+   },
+   "play_start": 0,
+   "dimension_index": 0,
+   "sent": [
+    {
+     "ms": 324,
+     "kind": "pack"
+    },
+    {
+     "ms": 6030,
+     "kind": "pack"
+    },
+    {
+     "ms": 11026,
+     "kind": "pop"
+    },
+    {
+     "ms": 13015,
+     "kind": "pop"
+    }
+   ],
+   "final": true
+  },
+  {
+   "name": "good_then_empty_then_good",
+   "stage": "play",
+   "frames": [
+    {
+     "ms": 2,
+     "state": "config",
+     "id": 2,
+     "hex": "0f6d696e6563726166743a6272616e6406666162726963"
+    },
+    {
+     "ms": 2,
+     "state": "config",
+     "id": 0,
+     "hex": "05656e5f75731000017f01000100"
+    },
+    {
+     "ms": 29,
+     "state": "config",
+     "id": 7,
+     "hex": "01096d696e65637261667404636f726507312e32312e3131"
+    },
+    {
+     "ms": 1577,
+     "state": "config",
+     "id": 3,
+     "hex": ""
+    },
+    {
+     "ms": 0,
+     "state": "play",
+     "id": 10,
+     "hex": "40a80000"
+    },
+    {
+     "ms": 77,
+     "state": "play",
+     "id": 0,
+     "hex": "01"
+    },
+    {
+     "ms": 122,
+     "state": "play",
+     "id": 43,
+     "hex": ""
+    },
+    {
+     "ms": 1537,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000103"
+    },
+    {
+     "ms": 1602,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000104"
+    },
+    {
+     "ms": 2642,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000100"
+    },
+    {
+     "ms": 6054,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000203"
+    },
+    {
+     "ms": 6087,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000204"
+    },
+    {
+     "ms": 6093,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000206"
+    },
+    {
+     "ms": 7129,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000100"
+    },
+    {
+     "ms": 10004,
+     "state": "play",
+     "id": 27,
+     "hex": "0000000000002714"
+    },
+    {
+     "ms": 11039,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000303"
+    },
+    {
+     "ms": 11073,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000304"
+    },
+    {
+     "ms": 12105,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000100"
+    },
+    {
+     "ms": 12105,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000300"
+    }
+   ],
+   "statuses": [
+    {
+     "ms": 1537,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 3
+    },
+    {
+     "ms": 1602,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 4
+    },
+    {
+     "ms": 2642,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 0
+    },
+    {
+     "ms": 6054,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 3
+    },
+    {
+     "ms": 6087,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 4
+    },
+    {
+     "ms": 6093,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 6
+    },
+    {
+     "ms": 7129,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 0
+    },
+    {
+     "ms": 11039,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000003",
+     "status": 3
+    },
+    {
+     "ms": 11073,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000003",
+     "status": 4
+    },
+    {
+     "ms": 12105,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 0
+    },
+    {
+     "ms": 12105,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000003",
+     "status": 0
+    }
+   ],
+   "dimensions": {
+    "minecraft:overworld": 0,
+    "minecraft:the_nether": 3,
+    "minecraft:the_end": 2
+   },
+   "play_start": 0,
+   "dimension_index": 0,
+   "sent": [
+    {
+     "ms": 340,
+     "kind": "pack"
+    },
+    {
+     "ms": 6039,
+     "kind": "pack"
+    },
+    {
+     "ms": 11008,
+     "kind": "pack"
+    }
+   ],
+   "final": true
+  },
+  {
+   "name": "good_and_empty_then_good",
+   "stage": "play",
+   "frames": [
+    {
+     "ms": 2,
+     "state": "config",
+     "id": 2,
+     "hex": "0f6d696e6563726166743a6272616e6406666162726963"
+    },
+    {
+     "ms": 2,
+     "state": "config",
+     "id": 0,
+     "hex": "05656e5f75731000017f01000100"
+    },
+    {
+     "ms": 70,
+     "state": "config",
+     "id": 7,
+     "hex": "01096d696e65637261667404636f726507312e32312e3131"
+    },
+    {
+     "ms": 1601,
+     "state": "config",
+     "id": 3,
+     "hex": ""
+    },
+    {
+     "ms": 42,
+     "state": "play",
+     "id": 10,
+     "hex": "40a80000"
+    },
+    {
+     "ms": 87,
+     "state": "play",
+     "id": 0,
+     "hex": "01"
+    },
+    {
+     "ms": 133,
+     "state": "play",
+     "id": 43,
+     "hex": ""
+    },
+    {
+     "ms": 1538,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000103"
+    },
+    {
+     "ms": 1538,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000203"
+    },
+    {
+     "ms": 1603,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000104"
+    },
+    {
+     "ms": 1603,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000204"
+    },
+    {
+     "ms": 1607,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000106"
+    },
+    {
+     "ms": 1607,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000206"
+    },
+    {
+     "ms": 7048,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000303"
+    },
+    {
+     "ms": 7081,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000304"
+    },
+    {
+     "ms": 8112,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000300"
+    },
+    {
+     "ms": 10035,
+     "state": "play",
+     "id": 27,
+     "hex": "0000000000002733"
+    }
+   ],
+   "statuses": [
+    {
+     "ms": 1538,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 3
+    },
+    {
+     "ms": 1538,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 3
+    },
+    {
+     "ms": 1603,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 4
+    },
+    {
+     "ms": 1603,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 4
+    },
+    {
+     "ms": 1607,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 6
+    },
+    {
+     "ms": 1607,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 6
+    },
+    {
+     "ms": 7048,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000003",
+     "status": 3
+    },
+    {
+     "ms": 7081,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000003",
+     "status": 4
+    },
+    {
+     "ms": 8112,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000003",
+     "status": 0
+    }
+   ],
+   "dimensions": {
+    "minecraft:overworld": 0,
+    "minecraft:the_nether": 3,
+    "minecraft:the_end": 2
+   },
+   "play_start": 0,
+   "dimension_index": 0,
+   "sent": [
+    {
+     "ms": 300,
+     "kind": "pack"
+    },
+    {
+     "ms": 300,
+     "kind": "pack"
+    },
+    {
+     "ms": 7016,
+     "kind": "pack"
+    }
+   ],
+   "final": true
+  },
+  {
+   "name": "good_after_empty",
+   "stage": "play",
+   "frames": [
+    {
+     "ms": 2,
+     "state": "config",
+     "id": 2,
+     "hex": "0f6d696e6563726166743a6272616e6406666162726963"
+    },
+    {
+     "ms": 2,
+     "state": "config",
+     "id": 0,
+     "hex": "05656e5f75731000017f01000100"
+    },
+    {
+     "ms": 66,
+     "state": "config",
+     "id": 7,
+     "hex": "01096d696e65637261667404636f726507312e32312e3131"
+    },
+    {
+     "ms": 1582,
+     "state": "config",
+     "id": 3,
+     "hex": ""
+    },
+    {
+     "ms": 41,
+     "state": "play",
+     "id": 10,
+     "hex": "40a80000"
+    },
+    {
+     "ms": 62,
+     "state": "play",
+     "id": 0,
+     "hex": "01"
+    },
+    {
+     "ms": 107,
+     "state": "play",
+     "id": 43,
+     "hex": ""
+    },
+    {
+     "ms": 1526,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000103"
+    },
+    {
+     "ms": 1589,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000104"
+    },
+    {
+     "ms": 1597,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000106"
+    },
+    {
+     "ms": 6048,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000203"
+    },
+    {
+     "ms": 6082,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000204"
+    },
+    {
+     "ms": 7098,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000200"
+    },
+    {
+     "ms": 10024,
+     "state": "play",
+     "id": 27,
+     "hex": "0000000000002727"
+    }
+   ],
+   "statuses": [
+    {
+     "ms": 1526,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 3
+    },
+    {
+     "ms": 1589,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 4
+    },
+    {
+     "ms": 1597,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 6
+    },
+    {
+     "ms": 6048,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 3
+    },
+    {
+     "ms": 6082,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 4
+    },
+    {
+     "ms": 7098,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 0
+    }
+   ],
+   "dimensions": {
+    "minecraft:overworld": 0,
+    "minecraft:the_nether": 3,
+    "minecraft:the_end": 2
+   },
+   "play_start": 0,
+   "dimension_index": 0,
+   "sent": [
+    {
+     "ms": 324,
+     "kind": "pack"
+    },
+    {
+     "ms": 6032,
+     "kind": "pack"
+    }
+   ],
+   "final": true
+  },
+  {
+   "name": "good_then_empty_then_removed",
+   "stage": "play",
+   "frames": [
+    {
+     "ms": 8,
+     "state": "config",
+     "id": 2,
+     "hex": "0f6d696e6563726166743a6272616e6406666162726963"
+    },
+    {
+     "ms": 8,
+     "state": "config",
+     "id": 0,
+     "hex": "05656e5f75731000017f01000100"
+    },
+    {
+     "ms": 66,
+     "state": "config",
+     "id": 7,
+     "hex": "01096d696e65637261667404636f726507312e32312e3131"
+    },
+    {
+     "ms": 1615,
+     "state": "config",
+     "id": 3,
+     "hex": ""
+    },
+    {
+     "ms": 1,
+     "state": "play",
+     "id": 10,
+     "hex": "40a80000"
+    },
+    {
+     "ms": 64,
+     "state": "play",
+     "id": 0,
+     "hex": "01"
+    },
+    {
+     "ms": 100,
+     "state": "play",
+     "id": 43,
+     "hex": ""
+    },
+    {
+     "ms": 1540,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000103"
+    },
+    {
+     "ms": 1606,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000104"
+    },
+    {
+     "ms": 2633,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000100"
+    },
+    {
+     "ms": 6042,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000203"
+    },
+    {
+     "ms": 6075,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000204"
+    },
+    {
+     "ms": 6081,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000206"
+    },
+    {
+     "ms": 7118,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000100"
+    },
+    {
+     "ms": 10028,
+     "state": "play",
+     "id": 27,
+     "hex": "000000000000272c"
+    }
+   ],
+   "statuses": [
+    {
+     "ms": 1541,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 3
+    },
+    {
+     "ms": 1606,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 4
+    },
+    {
+     "ms": 2633,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 0
+    },
+    {
+     "ms": 6042,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 3
+    },
+    {
+     "ms": 6075,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 4
+    },
+    {
+     "ms": 6081,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 6
+    },
+    {
+     "ms": 7118,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 0
+    }
+   ],
+   "dimensions": {
+    "minecraft:overworld": 0,
+    "minecraft:the_nether": 3,
+    "minecraft:the_end": 2
+   },
+   "play_start": 0,
+   "dimension_index": 0,
+   "sent": [
+    {
+     "ms": 318,
+     "kind": "pack"
+    },
+    {
+     "ms": 6026,
+     "kind": "pack"
+    },
+    {
+     "ms": 11013,
+     "kind": "pop"
+    },
+    {
+     "ms": 13021,
+     "kind": "pop"
+    }
+   ],
+   "final": true
+  },
+  {
+   "name": "configuration_good_then_text",
+   "stage": "play",
+   "frames": [
+    {
+     "ms": 5,
+     "state": "config",
+     "id": 2,
+     "hex": "0f6d696e6563726166743a6272616e6406666162726963"
+    },
+    {
+     "ms": 5,
+     "state": "config",
+     "id": 0,
+     "hex": "05656e5f75731000017f01000100"
+    },
+    {
+     "ms": 62,
+     "state": "config",
+     "id": 7,
+     "hex": "01096d696e65637261667404636f726507312e32312e3131"
+    },
+    {
+     "ms": 1371,
+     "state": "config",
+     "id": 6,
+     "hex": "6d616b6f5061636b000000000000000103"
+    },
+    {
+     "ms": 1436,
+     "state": "config",
+     "id": 6,
+     "hex": "6d616b6f5061636b000000000000000104"
+    },
+    {
+     "ms": 2451,
+     "state": "config",
+     "id": 6,
+     "hex": "6d616b6f5061636b000000000000000100"
+    },
+    {
+     "ms": 8262,
+     "state": "config",
+     "id": 3,
+     "hex": ""
+    },
+    {
+     "ms": 1,
+     "state": "play",
+     "id": 10,
+     "hex": "40a80000"
+    },
+    {
+     "ms": 65,
+     "state": "play",
+     "id": 0,
+     "hex": "01"
+    },
+    {
+     "ms": 102,
+     "state": "play",
+     "id": 43,
+     "hex": ""
+    },
+    {
+     "ms": 335,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000203"
+    },
+    {
+     "ms": 368,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000204"
+    },
+    {
+     "ms": 376,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000206"
+    },
+    {
+     "ms": 1416,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000100"
+    },
+    {
+     "ms": 6062,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000303"
+    },
+    {
+     "ms": 6095,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000304"
+    },
+    {
+     "ms": 7137,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000100"
+    },
+    {
+     "ms": 7137,
+     "state": "play",
+     "id": 48,
+     "hex": "6d616b6f5061636b000000000000000300"
+    },
+    {
+     "ms": 10013,
+     "state": "play",
+     "id": 27,
+     "hex": "000000000000271d"
+    }
+   ],
+   "statuses": [
+    {
+     "ms": 1371,
+     "state": "config",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 3
+    },
+    {
+     "ms": 1436,
+     "state": "config",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 4
+    },
+    {
+     "ms": 2451,
+     "state": "config",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 0
+    },
+    {
+     "ms": 335,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 3
+    },
+    {
+     "ms": 368,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 4
+    },
+    {
+     "ms": 376,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000002",
+     "status": 6
+    },
+    {
+     "ms": 1416,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 0
+    },
+    {
+     "ms": 6062,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000003",
+     "status": 3
+    },
+    {
+     "ms": 6095,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000003",
+     "status": 4
+    },
+    {
+     "ms": 7137,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000001",
+     "status": 0
+    },
+    {
+     "ms": 7137,
+     "state": "play",
+     "uuid": "6d616b6f5061636b0000000000000003",
+     "status": 0
+    }
+   ],
+   "dimensions": {
+    "minecraft:overworld": 0,
+    "minecraft:the_nether": 3,
+    "minecraft:the_end": 2
+   },
+   "config_events": 1,
+   "play_start": 0,
+   "dimension_index": 0,
+   "sent": [
+    {
+     "ms": 303,
+     "kind": "pack"
+    },
+    {
+     "ms": 6046,
+     "kind": "pack"
+    }
+   ],
+   "final": true
+  }
+ ]
+}

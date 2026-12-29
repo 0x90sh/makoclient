@@ -104,14 +104,16 @@ fn sub_rect(rect: [f32; 4], rng: &mut Rng) -> [f32; 4] {
 
 /// The tint a block's particles take from the colour the mesher paints its
 /// tinted faces (`None` for untinted blocks). A grass block stays white: its
-/// particle texture is dirt.
+/// particle texture is dirt. So do the petals, where only the stems are tinted.
 pub fn tint_of(short_name: &str, mesher_rgb: Option<u32>) -> [f32; 3] {
-    match mesher_rgb {
-        Some(rgb) if short_name != "grass_block" => {
-            [16, 8, 0].map(|shift| ((rgb >> shift) & 0xFF) as f32 / 255.0)
-        }
-        _ => [1.0; 3],
-    }
+    mesher_rgb
+        .filter(|_| !matches!(short_name, "grass_block" | "pink_petals" | "wildflowers"))
+        .map_or([1.0; 3], rgb)
+}
+
+/// The channels of `0xRRGGBB`, from 0 to 1.
+pub fn rgb(packed: u32) -> [f32; 3] {
+    [16, 8, 0].map(|shift| ((packed >> shift) & 0xFF) as f32 / 255.0)
 }
 
 /// How far `aabb` gets along `step`: `collide_swept` without stepping up, into a kept buffer.
@@ -233,6 +235,8 @@ pub struct BlockParticles {
     boxes: Vec<Aabb>,
     cursor: usize,
     rng: Rng,
+    /// How many of them there were when the world stopped.
+    shown: Option<usize>,
 }
 
 impl BlockParticles {
@@ -242,7 +246,14 @@ impl BlockParticles {
             boxes: Vec::new(),
             cursor: 0,
             rng: Rng::new(seed),
+            shown: None,
         }
+    }
+
+    /// While the server's world stands still, new ones wait unseen for its next tick (`dig_seen` in
+    /// `1.21.11-tick-late`, oracle run 52306916348).
+    pub fn stand_still(&mut self, still: bool) {
+        self.shown = still.then(|| self.shown.unwrap_or(self.items.len()));
     }
 
     pub fn clear(&mut self) {
@@ -331,7 +342,7 @@ impl BlockParticles {
         let t = partial.clamp(0.0, 1.0);
         // Relative to the batch's origin in f64, like every other particle.
         let origin = batch.origin.as_dvec3().to_array();
-        for particle in &self.items {
+        for particle in self.items.iter().take(self.shown.unwrap_or(usize::MAX)) {
             let position = [0, 1, 2].map(|axis| {
                 let at = particle.prev[axis] + (particle.pos[axis] - particle.prev[axis]) * t;
                 (at - origin[axis]) as f32
@@ -630,7 +641,9 @@ mod tests {
     #[test]
     fn grass_and_leaf_tints_apply_but_a_grass_block_stays_white() {
         assert_eq!(tint_of("stone", None), [1.0; 3]);
-        assert_eq!(tint_of("grass_block", Some(0x7C_BD_6B)), [1.0; 3]);
+        for name in ["grass_block", "pink_petals", "wildflowers"] {
+            assert_eq!(tint_of(name, Some(0x7C_BD_6B)), [1.0; 3], "{name}");
+        }
         let leaves = tint_of("oak_leaves", Some(0x48_B5_18));
         assert!((leaves[0] - 72.0 / 255.0).abs() < 1e-6);
         assert!((leaves[1] - 181.0 / 255.0).abs() < 1e-6);
@@ -667,5 +680,22 @@ mod tests {
         }
         assert_eq!(particles.items.len(), CAP);
         assert_eq!(particles.cursor, (70 * 64 - CAP) % CAP);
+    }
+
+    #[test]
+    fn pieces_made_in_a_still_world_wait_for_its_next_tick() {
+        let mut particles = BlockParticles::new(1);
+        let shown = |particles: &BlockParticles| {
+            let mut batch = ParticleBatch::default();
+            particles.fill(&mut batch, 1.0);
+            batch.blocks.len()
+        };
+        particles.hit([0, 5, 0], 1, CUBE, STONE);
+        particles.stand_still(true);
+        particles.destroy([0, 5, 0], STONE);
+        particles.stand_still(true);
+        assert_eq!(shown(&particles), 1);
+        particles.stand_still(false);
+        assert_eq!(shown(&particles), 65);
     }
 }

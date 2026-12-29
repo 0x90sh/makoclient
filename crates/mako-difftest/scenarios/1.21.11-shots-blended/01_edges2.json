@@ -1,0 +1,1090 @@
+{
+ "name": "01_edges2",
+ "loose": true,
+ "shot_after_frame": true,
+ "harness_tick_clock": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "cleanup": [
+  "effect clear @p",
+  "time set 6000",
+  "weather clear 1000000",
+  "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+  "kill @e[type=!minecraft:player]",
+  "gamerule random_tick_speed 3",
+  "fill -16 4 -6 16 9 40 minecraft:air"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 25.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -6
+   ],
+   "to": [
+    16,
+    3,
+    40
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    4
+   ],
+   "to": [
+    -9,
+    4,
+    4
+   ],
+   "state": "minecraft:tripwire_hook[facing=north,attached=true]"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    4
+   ],
+   "to": [
+    -7,
+    4,
+    4
+   ],
+   "state": "minecraft:vine[south=true]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    4
+   ],
+   "to": [
+    -5,
+    4,
+    4
+   ],
+   "state": "minecraft:water_cauldron[level=3]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    4
+   ],
+   "to": [
+    -3,
+    4,
+    4
+   ],
+   "state": "minecraft:cauldron"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    4
+   ],
+   "to": [
+    -1,
+    4,
+    4
+   ],
+   "state": "minecraft:lava_cauldron"
+  },
+  {
+   "from": [
+    1,
+    4,
+    4
+   ],
+   "to": [
+    1,
+    4,
+    4
+   ],
+   "state": "minecraft:powder_snow_cauldron[level=3]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    4
+   ],
+   "to": [
+    3,
+    4,
+    4
+   ],
+   "state": "minecraft:end_rod"
+  },
+  {
+   "from": [
+    5,
+    4,
+    4
+   ],
+   "to": [
+    5,
+    4,
+    4
+   ],
+   "state": "minecraft:lever[face=floor]"
+  },
+  {
+   "from": [
+    7,
+    4,
+    4
+   ],
+   "to": [
+    7,
+    4,
+    4
+   ],
+   "state": "minecraft:amethyst_cluster"
+  },
+  {
+   "from": [
+    9,
+    4,
+    4
+   ],
+   "to": [
+    9,
+    4,
+    4
+   ],
+   "state": "minecraft:bell"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    10
+   ],
+   "to": [
+    -9,
+    4,
+    10
+   ],
+   "state": "minecraft:activator_rail"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    10
+   ],
+   "to": [
+    -7,
+    4,
+    10
+   ],
+   "state": "minecraft:detector_rail"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    10
+   ],
+   "to": [
+    -5,
+    4,
+    10
+   ],
+   "state": "minecraft:soul_fire"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    10
+   ],
+   "to": [
+    -3,
+    4,
+    10
+   ],
+   "state": "minecraft:spore_blossom"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    10
+   ],
+   "to": [
+    -1,
+    4,
+    10
+   ],
+   "state": "minecraft:hanging_roots"
+  },
+  {
+   "from": [
+    1,
+    4,
+    10
+   ],
+   "to": [
+    1,
+    4,
+    10
+   ],
+   "state": "minecraft:dandelion"
+  },
+  {
+   "from": [
+    3,
+    4,
+    10
+   ],
+   "to": [
+    3,
+    4,
+    10
+   ],
+   "state": "minecraft:sea_pickle[waterlogged=false,pickles=3]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    10
+   ],
+   "to": [
+    5,
+    4,
+    10
+   ],
+   "state": "minecraft:turtle_egg[eggs=3]"
+  },
+  {
+   "from": [
+    7,
+    4,
+    10
+   ],
+   "to": [
+    7,
+    4,
+    10
+   ],
+   "state": "minecraft:heavy_core"
+  },
+  {
+   "from": [
+    9,
+    4,
+    10
+   ],
+   "to": [
+    9,
+    4,
+    10
+   ],
+   "state": "minecraft:trial_spawner"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    16
+   ],
+   "to": [
+    -9,
+    4,
+    16
+   ],
+   "state": "minecraft:vault"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    16
+   ],
+   "to": [
+    -7,
+    4,
+    16
+   ],
+   "state": "minecraft:candle[candles=3,lit=false]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    16
+   ],
+   "to": [
+    -5,
+    4,
+    16
+   ],
+   "state": "minecraft:lightning_rod"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    16
+   ],
+   "to": [
+    -3,
+    4,
+    16
+   ],
+   "state": "minecraft:grindstone[face=floor]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    16
+   ],
+   "to": [
+    -1,
+    4,
+    16
+   ],
+   "state": "minecraft:sculk_shrieker"
+  },
+  {
+   "from": [
+    1,
+    4,
+    16
+   ],
+   "to": [
+    1,
+    4,
+    16
+   ],
+   "state": "minecraft:sculk_sensor"
+  },
+  {
+   "from": [
+    3,
+    4,
+    16
+   ],
+   "to": [
+    3,
+    4,
+    16
+   ],
+   "state": "minecraft:composter[level=4]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    16
+   ],
+   "to": [
+    5,
+    4,
+    16
+   ],
+   "state": "minecraft:sniffer_egg"
+  },
+  {
+   "from": [
+    7,
+    4,
+    16
+   ],
+   "to": [
+    7,
+    4,
+    16
+   ],
+   "state": "minecraft:resin_clump[down=true]"
+  },
+  {
+   "from": [
+    9,
+    4,
+    16
+   ],
+   "to": [
+    9,
+    4,
+    16
+   ],
+   "state": "minecraft:pale_moss_carpet[north=low,south=tall]"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    22
+   ],
+   "to": [
+    -9,
+    4,
+    22
+   ],
+   "state": "minecraft:stonecutter"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    22
+   ],
+   "to": [
+    -7,
+    4,
+    22
+   ],
+   "state": "minecraft:respawn_anchor[charges=4]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    22
+   ],
+   "to": [
+    -5,
+    4,
+    22
+   ],
+   "state": "minecraft:cave_vines[berries=true]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    22
+   ],
+   "to": [
+    -3,
+    4,
+    22
+   ],
+   "state": "minecraft:weeping_vines"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    22
+   ],
+   "to": [
+    -1,
+    4,
+    22
+   ],
+   "state": "minecraft:twisting_vines"
+  },
+  {
+   "from": [
+    1,
+    4,
+    22
+   ],
+   "to": [
+    1,
+    4,
+    22
+   ],
+   "state": "minecraft:pitcher_plant[half=lower]"
+  },
+  {
+   "from": [
+    3,
+    4,
+    22
+   ],
+   "to": [
+    3,
+    4,
+    22
+   ],
+   "state": "minecraft:firefly_bush"
+  },
+  {
+   "from": [
+    5,
+    4,
+    22
+   ],
+   "to": [
+    5,
+    4,
+    22
+   ],
+   "state": "minecraft:enchanting_table"
+  },
+  {
+   "from": [
+    7,
+    4,
+    22
+   ],
+   "to": [
+    7,
+    4,
+    22
+   ],
+   "state": "minecraft:end_portal_frame[eye=true]"
+  },
+  {
+   "from": [
+    9,
+    4,
+    22
+   ],
+   "to": [
+    9,
+    4,
+    22
+   ],
+   "state": "minecraft:potted_crimson_roots"
+  },
+  {
+   "from": [
+    -9,
+    4,
+    28
+   ],
+   "to": [
+    -9,
+    4,
+    28
+   ],
+   "state": "minecraft:wildflowers[flower_amount=4]"
+  },
+  {
+   "from": [
+    -7,
+    4,
+    28
+   ],
+   "to": [
+    -7,
+    4,
+    28
+   ],
+   "state": "minecraft:copper_chain"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    28
+   ],
+   "to": [
+    -5,
+    4,
+    28
+   ],
+   "state": "minecraft:iron_door[half=lower]"
+  },
+  {
+   "from": [
+    -3,
+    4,
+    28
+   ],
+   "to": [
+    -3,
+    4,
+    28
+   ],
+   "state": "minecraft:tube_coral[waterlogged=false]"
+  },
+  {
+   "from": [
+    -1,
+    4,
+    28
+   ],
+   "to": [
+    -1,
+    4,
+    28
+   ],
+   "state": "minecraft:tube_coral_fan[waterlogged=false]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    28
+   ],
+   "to": [
+    1,
+    4,
+    28
+   ],
+   "state": "minecraft:lily_pad"
+  },
+  {
+   "from": [
+    3,
+    4,
+    28
+   ],
+   "to": [
+    3,
+    4,
+    28
+   ],
+   "state": "minecraft:nether_wart[age=3]"
+  },
+  {
+   "from": [
+    5,
+    4,
+    28
+   ],
+   "to": [
+    5,
+    4,
+    28
+   ],
+   "state": "minecraft:cake"
+  },
+  {
+   "from": [
+    7,
+    4,
+    28
+   ],
+   "to": [
+    7,
+    4,
+    28
+   ],
+   "state": "minecraft:anvil"
+  },
+  {
+   "from": [
+    9,
+    4,
+    28
+   ],
+   "to": [
+    9,
+    4,
+    28
+   ],
+   "state": "minecraft:chorus_plant[north=true,up=true]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "fillbiome -12 0 -12 12 36 12 minecraft:plains",
+    "time set 6000",
+    "weather clear 1000000",
+    "gamerule random_tick_speed 0",
+    "fillbiome -12 0 13 12 36 37 minecraft:plains"
+   ]
+  },
+  {
+   "tick": 50,
+   "commands": [
+    "tp @p -7.5 4 1.7999999999999998 0 25"
+   ]
+  },
+  {
+   "tick": 62,
+   "commands": [
+    "tp @p -2.5 4 1.7999999999999998 0 25"
+   ]
+  },
+  {
+   "tick": 74,
+   "commands": [
+    "tp @p 2.5 4 1.7999999999999998 0 25"
+   ]
+  },
+  {
+   "tick": 86,
+   "commands": [
+    "tp @p 7.5 4 1.7999999999999998 0 25"
+   ]
+  },
+  {
+   "tick": 98,
+   "commands": [
+    "tp @p -7.5 4 7.8 0 25"
+   ]
+  },
+  {
+   "tick": 110,
+   "commands": [
+    "tp @p -2.5 4 7.8 0 25"
+   ]
+  },
+  {
+   "tick": 122,
+   "commands": [
+    "tp @p 2.5 4 7.8 0 25"
+   ]
+  },
+  {
+   "tick": 134,
+   "commands": [
+    "tp @p 7.5 4 7.8 0 25"
+   ]
+  },
+  {
+   "tick": 146,
+   "commands": [
+    "tp @p -7.5 4 13.8 0 25"
+   ]
+  },
+  {
+   "tick": 158,
+   "commands": [
+    "tp @p -2.5 4 13.8 0 25"
+   ]
+  },
+  {
+   "tick": 170,
+   "commands": [
+    "tp @p 2.5 4 13.8 0 25"
+   ]
+  },
+  {
+   "tick": 182,
+   "commands": [
+    "tp @p 7.5 4 13.8 0 25"
+   ]
+  },
+  {
+   "tick": 194,
+   "commands": [
+    "tp @p -7.5 4 19.8 0 25"
+   ]
+  },
+  {
+   "tick": 206,
+   "commands": [
+    "tp @p -2.5 4 19.8 0 25"
+   ]
+  },
+  {
+   "tick": 218,
+   "commands": [
+    "tp @p 2.5 4 19.8 0 25"
+   ]
+  },
+  {
+   "tick": 230,
+   "commands": [
+    "tp @p 7.5 4 19.8 0 25"
+   ]
+  },
+  {
+   "tick": 242,
+   "commands": [
+    "tp @p -7.5 4 25.8 0 25"
+   ]
+  },
+  {
+   "tick": 254,
+   "commands": [
+    "tp @p -2.5 4 25.8 0 25"
+   ]
+  },
+  {
+   "tick": 266,
+   "commands": [
+    "tp @p 2.5 4 25.8 0 25"
+   ]
+  },
+  {
+   "tick": 278,
+   "commands": [
+    "tp @p 7.5 4 25.8 0 25"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0,
+   "screenshot": "r00"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0,
+   "screenshot": "r01"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0,
+   "screenshot": "r02"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0,
+   "screenshot": "r03"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0,
+   "screenshot": "r10"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0,
+   "screenshot": "r11"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0,
+   "screenshot": "r12"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0,
+   "screenshot": "r13"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0,
+   "screenshot": "r20"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0,
+   "screenshot": "r21"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0,
+   "screenshot": "r22"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0,
+   "screenshot": "r23"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0,
+   "screenshot": "r30"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0,
+   "screenshot": "r31"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0,
+   "screenshot": "r32"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0,
+   "screenshot": "r33"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0,
+   "screenshot": "r40"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0,
+   "screenshot": "r41"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0,
+   "screenshot": "r42"
+  },
+  {
+   "ticks": 11,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 25.0,
+   "screenshot": "r43"
+  }
+ ]
+}
