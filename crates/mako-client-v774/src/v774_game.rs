@@ -6831,6 +6831,8 @@ impl Game {
             self.entities
                 .set_view_options(self.options.entity_shadows, draw_range);
             self.entities.set_sky_lost(sky_lost);
+            self.entities
+                .set_world_age(self.shot_game_time.unwrap_or(self.game_ticks) as i64);
             self.entities.set_own_hand(Some(entities::OwnHand {
                 id: self.local.entity_id(),
                 feet: self.local.feet(),

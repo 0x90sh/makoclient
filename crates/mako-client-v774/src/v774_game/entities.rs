@@ -1693,6 +1693,8 @@ pub struct EntitiesV774Client {
     draw_range: DrawRange,
     lighting: LightingState,
     sky_lost: u8,
+    /// The ticks the server counts for its world.
+    world_age: i64,
     display_motion: crate::v774_displays::Interpolator,
     /// The boxes of the block a shadow is looking at, kept to not allocate each frame.
     shadow_boxes: Vec<mako_physics_v774::Aabb>,
@@ -3060,6 +3062,10 @@ impl EntitiesV774Client {
     /// The levels of light the sky has lost to the night and the weather.
     pub fn set_sky_lost(&mut self, levels: u8) {
         self.sky_lost = levels;
+    }
+
+    pub fn set_world_age(&mut self, ticks: i64) {
+        self.world_age = ticks;
     }
 
     /// The renderer's lighting (sun, gamma, ambient light) for the next [`Self::fill`].
