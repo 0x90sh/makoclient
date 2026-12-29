@@ -8810,6 +8810,7 @@ impl Game {
         self.sounds.stop_all_records();
         self.loops.clear();
         self.titles = Default::default();
+        self.end_roll = None;
         self.elder = Default::default();
         // The recipes and advancements go, the server's links in the pause menu stay
         // (`leftovers_reconfigure` in `scenarios/1.21.11-network`).

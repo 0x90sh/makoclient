@@ -4623,7 +4623,7 @@ impl EntitiesV774Client {
                         continue;
                     };
                     model.armour_quads(mats, piece, 0.0, &mut self.armour_quads);
-                    armour::lay_over(&mut self.armour_quads, over, Some(camera.eye_offset()));
+                    armour::lay_over(&mut self.armour_quads, over, Some(viewer));
                     let quads = &self.armour_quads;
                     mesh.push_tinted(quads, false, cell, ARMOUR_TEX_SIZE, brightness, false, tint);
                     if glint {
@@ -4636,7 +4636,7 @@ impl EntitiesV774Client {
                 if let Some(cell) = trim.and_then(|look| self.trims.cell(look)) {
                     let over = u8::try_from(layers.len()).unwrap_or(u8::MAX).max(2);
                     model.armour_quads(mats, piece, 0.0, &mut self.armour_quads);
-                    armour::lay_over(&mut self.armour_quads, over, Some(camera.eye_offset()));
+                    armour::lay_over(&mut self.armour_quads, over, Some(viewer));
                     let quads = &self.armour_quads;
                     mesh.push(quads, false, cell, ARMOUR_TEX_SIZE, brightness, false);
                     if glint {
@@ -4676,7 +4676,7 @@ impl EntitiesV774Client {
                     continue;
                 };
                 model.armour_quads(&self.part_mats.0, piece, 0.0, &mut self.armour_quads);
-                armour::lay_over(&mut self.armour_quads, layer, Some(camera.eye_offset()));
+                armour::lay_over(&mut self.armour_quads, layer, Some(viewer));
                 mesh.push(
                     &self.armour_quads,
                     false,
