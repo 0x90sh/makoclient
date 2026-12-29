@@ -73,6 +73,7 @@ const SETS: &[&str] = &[
     "1.21.11-border-more",
     "1.21.11-border-rule",
     "1.21.11-border-side",
+    "1.21.11-border-last",
     "1.21.11-adventure",
     "1.21.11-place-tick",
     "1.21.11-current-edge",
@@ -755,6 +756,9 @@ impl Game {
         let collider = WorldCollider::new(&self.world, &self.blocks).with_table(&self.table);
         self.local.advance(TICK, input, &collider, &mut self.out);
         self.local.commit_predicted_placements(&mut self.world);
+        if let Some((id, position, yaw)) = self.local.controlled_vehicle() {
+            self.world.entities.place(id, position, yaw);
+        }
         self.world.ui.border.tick();
     }
 
@@ -910,6 +914,17 @@ impl Game {
                     ours.unwrap_or_default(),
                     string(&hand[name]),
                 );
+            }
+        }
+        let border = &want["border"];
+        for partial in [0.0, 0.25, 1.0] {
+            let edges = self.world.ui.border.edges(partial);
+            for (edge, ours) in ["MinX", "MinZ", "MaxX", "MaxZ"].iter().zip(edges) {
+                let name = format!("get{edge}@{partial:?}");
+                if let Some(theirs) = border.get(&name) {
+                    let theirs = f64::from_bits(hex64(theirs)?);
+                    check(&name, format!("{ours:e}"), format!("{theirs:e}"));
+                }
             }
         }
         Ok(diffs)
