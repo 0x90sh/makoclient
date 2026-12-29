@@ -5,3 +5,9 @@ threads-required = "num-test-threads"
 [[profile.default.overrides]]
 filter = "test(draw_counts_on_the_bench_hills_scene)"
 success-output = "final"
+
+# Each limit case measures its own wall time. The lock that runs them one at a time does nothing under
+# nextest, where every test is a process of its own.
+[[profile.default.overrides]]
+filter = "package(mako-shaderpack) & binary(limits)"
+threads-required = "num-test-threads"

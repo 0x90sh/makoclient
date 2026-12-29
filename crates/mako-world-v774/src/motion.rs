@@ -3,6 +3,7 @@
 //! stepped over three ticks (matching vanilla) and sampled with partial ticks.
 
 use mako_protocol::v774::metadata::EntityDataValue;
+use mako_protocol::v774::slot::{DataComponent, Slot};
 use rustc_hash::FxHashMap;
 use std::f32::consts::PI;
 
@@ -14,6 +15,8 @@ pub const TICK_SECONDS: f64 = 0.05;
 
 const LERP_STEPS: u32 = 3;
 const SWING_TICKS: i32 = 6;
+/// The `swing_animation` type of an item that is stabbed with (Minecraft Wiki, "Slot data").
+const STAB: i32 = 2;
 const HURT_TICKS: i32 = 10;
 /// The living-entity health entry of the entity data.
 const HEALTH_INDEX: u8 = 9;
@@ -168,6 +171,8 @@ pub struct EntityPose {
     pub swing: f32,
     /// The swing uses the off hand (Animate action 3), so the other arm moves.
     pub swing_off_hand: bool,
+    /// The swing is a stab.
+    pub stabs: bool,
     pub hurt: bool,
     /// The swim lean, 0 (upright) to 1 (fully leant), blended by the partial tick.
     pub swim: f32,
@@ -969,6 +974,9 @@ const STILL_SWING_TYPES: &[&str] = &[
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Motion {
     uuid: u128,
+    /// It takes no ticks, and is drawn at the end of its last one until the next.
+    frozen: bool,
+    settled: bool,
     seen: ([f64; 3], f32, f32),
     target: [f64; 3],
     target_yaw: f32,
@@ -1005,6 +1013,9 @@ pub struct Motion {
     swinging: bool,
     swing_off_hand: bool,
     swing_ticks: i32,
+    /// How long a swing takes, and whether it is a stab.
+    swing_length: i32,
+    stabs: bool,
     swing: f32,
     prev_swing: f32,
     hurt_time: i32,
@@ -1060,6 +1071,8 @@ impl Motion {
             .map(|p| if p.abs() > CAPE_SNAP { 0.0 } else { p });
         Self {
             uuid: entity.uuid,
+            frozen: false,
+            settled: false,
             seen: (entity.position, entity.yaw, entity.pitch),
             seen_teleports: entity.teleports,
             seen_places: entity.places,
@@ -1095,6 +1108,8 @@ impl Motion {
             swinging: false,
             swing_off_hand: false,
             swing_ticks: 0,
+            swing_length: SWING_TICKS,
+            stabs: false,
             swing: 0.0,
             prev_swing: 0.0,
             hurt_time: 0,
@@ -1264,7 +1279,10 @@ impl Motion {
     pub fn event(&mut self, event: MotionEvent) {
         match event {
             MotionEvent::Swing | MotionEvent::SwingOffHand => {
-                if !self.swinging || self.swing_ticks >= SWING_TICKS / 2 || self.swing_ticks < 0 {
+                if !self.swinging
+                    || self.swing_ticks >= self.swing_length / 2
+                    || self.swing_ticks < 0
+                {
                     self.swing_ticks = -1;
                     self.swinging = true;
                     self.swing_off_hand = event == MotionEvent::SwingOffHand;
@@ -1385,14 +1403,14 @@ impl Motion {
         if self.ticks_swing {
             if self.swinging {
                 self.swing_ticks += 1;
-                if self.swing_ticks >= SWING_TICKS {
+                if self.swing_ticks >= self.swing_length {
                     self.swing_ticks = 0;
                     self.swinging = false;
                 }
             } else {
                 self.swing_ticks = 0;
             }
-            self.swing = self.swing_ticks as f32 / SWING_TICKS as f32;
+            self.swing = self.swing_ticks as f32 / self.swing_length as f32;
         }
 
         let dx = self.pos[0] - self.prev_pos[0];
@@ -1597,6 +1615,7 @@ impl Motion {
             age: self.age as f32 + t,
             swing: self.prev_swing + swing_delta * t,
             swing_off_hand: self.swing_off_hand,
+            stabs: self.stabs,
             hurt: self.hurt_time > 0 || self.death_time > 0,
             swim: self.prev_swim + (self.swim - self.prev_swim) * t,
             gliding: self.gliding.map(|ticks| ticks as f32 + t),
@@ -1606,6 +1625,24 @@ impl Motion {
             cape_lag: std::array::from_fn(|i| lerp(self.prev_cape_lag[i], self.cape_lag[i]) as f32),
         }
     }
+}
+
+/// Whether somebody with `stack` in the main hand stabs, and how many ticks a blow takes then. It is the same
+/// for players and mobs: 19 with an iron or golden spear and 15 with one of stone, also an aggressive
+/// skeleton's, and 6 with a sword, an axe, a bow, a crossbow or nothing (`1.21.11-shots-mob-spears`, oracle runs
+/// 52307558600 and 52315337461; `1.21.11-model-pose/swing_mobs`; the illagers of 52334807539). A piglin strikes
+/// for 19 ticks with the empty off hand while the spear is in the other, and a zombie for 6 with the spear in the
+/// off hand.
+fn swing_of(stack: Option<&Slot>, stabs: &FxHashMap<i32, i32>) -> (bool, i32) {
+    let Some(stack) = stack.filter(|stack| !stack.is_empty()) else {
+        return (false, SWING_TICKS);
+    };
+    let own = stack.added.iter().find_map(|component| match component {
+        DataComponent::SwingAnimation(swing) => Some((swing.kind == STAB, swing.duration.max(1))),
+        _ => None,
+    });
+    own.or_else(|| Some((true, *stabs.get(&stack.item_id)?)))
+        .unwrap_or((false, SWING_TICKS))
 }
 
 /// The number of the 16-block section around a place, as the protocol packs it into a long
@@ -1620,11 +1657,14 @@ pub struct Motions {
     accumulator: f64,
     /// How many ticks have run.
     ticks: u64,
+    frozen: bool,
     motions: FxHashMap<i32, Motion>,
     flights: FxHashMap<i32, Flight>,
     moods: FxHashMap<i32, Moods>,
     /// Who used an item in a tick, and for how many ticks by then; see [`Self::drain_used`].
     used: Vec<(i32, u32)>,
+    /// How many ticks a stab takes, by the item id of the spear.
+    stabs: FxHashMap<i32, i32>,
     /// The item id of the shield, which turns the body of who holds it up.
     shield: Option<i32>,
     /// Scratch for `seat_riders`: who rides what this tick.
@@ -1645,6 +1685,12 @@ impl Motions {
         self.flights.clear();
         self.moods.clear();
         self.accumulator = 0.0;
+    }
+
+    /// The items that are stabbed with, and for how many ticks.
+    pub fn set_stabs(&mut self, items: impl Iterator<Item = (i32, i32)>) {
+        self.stabs.clear();
+        self.stabs.extend(items);
     }
 
     pub fn set_shield(&mut self, item_id: Option<i32>) {
@@ -1718,6 +1764,19 @@ impl Motions {
         }
     }
 
+    /// While the server's world stands still, only what `runs` says moves on. The rest stays where
+    /// its last tick ended.
+    pub fn freeze(&mut self, frozen: bool, entities: &EntityStore, runs: impl Fn(&Entity) -> bool) {
+        if !frozen && !std::mem::replace(&mut self.frozen, frozen) {
+            return;
+        }
+        self.frozen = frozen;
+        for (id, motion) in &mut self.motions {
+            motion.frozen = frozen && !entities.get(*id).is_some_and(&runs);
+            motion.settled |= motion.frozen;
+        }
+    }
+
     /// The entities that used an item in the ticks since the last call, once for every tick, with the
     /// ticks of use at its end. The first tick is 0.
     pub fn drain_used(&mut self) -> std::vec::Drain<'_, (i32, u32)> {
@@ -1747,7 +1806,8 @@ impl Motions {
             }
             self.ticks += 1;
             for (id, motion) in &mut self.motions {
-                if let Some(entity) = entities.get(*id) {
+                if let Some(entity) = entities.get(*id).filter(|_| !motion.frozen) {
+                    motion.settled = false;
                     // Nobody sends the own model's data, its hand and its flags change together.
                     let item = if motion.exact {
                         flagged_item(entity)
@@ -1755,6 +1815,9 @@ impl Motions {
                         entities.item_in_use(*id)
                     };
                     motion.shield = self.shield.is_some() && item == self.shield;
+                    // The main hand's item tells how a blow goes, even one of the other arm.
+                    let stack = entity.equipment.get(&0);
+                    (motion.stabs, motion.swing_length) = swing_of(stack, &self.stabs);
                     motion.tick(entity, item.is_some());
                     // What sits on something goes where that goes.
                     if motion.loose
@@ -1773,16 +1836,23 @@ impl Motions {
             }
             self.seat_riders(entities);
             for (id, flight) in &mut self.flights {
-                if let (Some(entity), Some(motion)) = (entities.get(*id), self.motions.get(id)) {
+                if let (Some(entity), Some(motion)) = (entities.get(*id), self.motions.get(id))
+                    && !motion.frozen
+                {
                     flight.tick(entity, motion.prev_yaw, motion.prev_pos[1]);
                 }
             }
             for (id, moods) in &mut self.moods {
-                if let Some(entity) = entities.get(*id) {
+                if let Some(entity) = entities.get(*id)
+                    && !self.motions.get(id).is_some_and(|motion| motion.frozen)
+                {
                     moods.tick(entity);
                 }
             }
             for (id, motion) in &mut self.motions {
+                if motion.frozen {
+                    continue;
+                }
                 motion.follow_cape();
                 motion.change_section(self.ticks, entities.arrival(*id));
             }
@@ -1794,6 +1864,7 @@ impl Motions {
         self.rides.clear();
         for (id, motion) in &self.motions {
             if motion.seat.is_some()
+                && !motion.frozen
                 && let Some(entity) = entities.get(*id)
             {
                 let riders = &entity.passengers;
@@ -1853,6 +1924,14 @@ impl Motions {
         (self.accumulator / TICK_SECONDS).clamp(0.0, 1.0) as f32
     }
 
+    /// Where between its last two ticks an entity is drawn.
+    pub fn partial_of(&self, id: i32) -> f32 {
+        match self.motions.get(&id) {
+            Some(motion) if motion.settled => 1.0,
+            _ => self.partial(),
+        }
+    }
+
     pub fn get(&self, id: i32) -> Option<&Motion> {
         self.motions.get(&id)
     }
@@ -1864,7 +1943,8 @@ impl Motions {
     }
 
     pub fn sample(&self, id: i32) -> Option<EntityPose> {
-        self.motions.get(&id).map(|m| m.sample(self.partial()))
+        let partial = self.partial_of(id);
+        self.motions.get(&id).map(|m| m.sample(partial))
     }
 
     /// The dust of a sprint does not leave the block the body was in at the last move packet while the
@@ -1884,13 +1964,13 @@ impl Motions {
     /// How many ticks the entity has been dying, `None` while it lives.
     pub fn dying(&self, id: i32) -> Option<f32> {
         let ticks = self.motions.get(&id)?.death_time;
-        (ticks > 0).then(|| ticks as f32 + self.partial())
+        (ticks > 0).then(|| ticks as f32 + self.partial_of(id))
     }
 
     pub fn mood(&self, id: i32) -> Mood {
         self.moods
             .get(&id)
-            .map_or_else(Mood::default, |moods| moods.sample(self.partial()))
+            .map_or_else(Mood::default, |moods| moods.sample(self.partial_of(id)))
     }
 
     /// Where a dragon has been.
@@ -1901,7 +1981,7 @@ impl Motions {
     /// The entity's own yaw at the partial tick (a boat or a minecart is drawn at it).
     pub fn sample_yaw(&self, id: i32) -> Option<f32> {
         let m = self.motions.get(&id)?;
-        Some(lerp_angle(m.prev_yaw, m.yaw, self.partial()))
+        Some(lerp_angle(m.prev_yaw, m.yaw, self.partial_of(id)))
     }
 
     #[cfg(test)]
@@ -2041,6 +2121,66 @@ mod tests {
         assert!(pose.age > 1.0 && pose.age < 2.0, "{pose:?}");
     }
 
+    /// A pig that the server moved in a frozen world was seen at its old place until the world went
+    /// on (`moved_seen`, oracle run 52309040229). Whoever rides or plays goes on.
+    #[test]
+    fn a_frozen_world_leaves_everything_where_its_last_tick_ended() {
+        let mut store = EntityStore::new();
+        let mut motions = Motions::default();
+        for id in [7, 8] {
+            store.spawn(&spawn(id, 1, 0.0, 64.0, 0.0, 0));
+        }
+        motions.track(&store);
+        for entity_id in [7, 8] {
+            assert!(store.move_rel(&MoveEntityPos {
+                entity_id,
+                dx: 3 * 4096,
+                dy: 0,
+                dz: 0,
+                on_ground: false,
+            }));
+        }
+        let tick = TICK_SECONDS as f32;
+        let seen = |motions: &Motions| {
+            [7, 8].map(|id| (motions.sample(id).unwrap().position[0] * 1000.0).round() / 1000.0)
+        };
+        motions.advance(tick, &store);
+        motions.freeze(true, &store, |entity| entity.id == 8);
+        assert_eq!(seen(&motions), [1.0, 0.0]);
+        motions.advance(tick, &store);
+        motions.freeze(true, &store, |entity| entity.id == 8);
+        assert_eq!(seen(&motions), [1.0, 1.0]);
+        motions.freeze(false, &store, |_| true);
+        assert_eq!(seen(&motions), [1.0, 1.0]);
+        motions.advance(tick, &store);
+        assert_eq!(seen(&motions), [1.0, 2.0]);
+        motions.advance(tick, &store);
+        assert_eq!(seen(&motions), [2.0, 3.0]);
+    }
+
+    #[test]
+    fn a_frozen_world_holds_dropped_items() {
+        let mut store = EntityStore::new();
+        store.spawn(&spawn(7, 1, 0.0, 64.0, 0.0, 0));
+        let mut motions = Motions::default();
+        motions.track_rules(&store, |_| motion_rules("minecraft:item"));
+        let mut height = 64.0;
+        let mut fall = |motions: &mut Motions| {
+            let mut asked = 0;
+            motions.advance_with(TICK_SECONDS as f32, &store, |_| {
+                height -= 1.0;
+                asked += 1;
+                Some([0.0, height, 0.0])
+            });
+            (asked, motions.get(7).unwrap().position()[1])
+        };
+        assert_eq!(fall(&mut motions), (1, 63.0));
+        motions.freeze(true, &store, |_| false);
+        assert_eq!(fall(&mut motions), (0, 63.0));
+        motions.freeze(false, &store, |_| true);
+        assert_eq!(fall(&mut motions), (1, 62.0));
+    }
+
     #[test]
     fn yaw_lerp_takes_the_short_way_around() {
         assert_eq!(wrap_degrees(190.0), -170.0);
@@ -2080,6 +2220,57 @@ mod tests {
         advance_ticks(&mut motions, &store, 2);
         // The recorded client keeps the angle in 0..360 after the lerp (`1.21.11-interp`).
         assert!((motions.get(7).unwrap().yaw - 191.25).abs() < 1e-4);
+    }
+
+    /// A stab with a netherite spear takes 23 ticks, a blow with anything else 6
+    /// (`1.21.11-spear-pose/third_stab`, oracle run 52185235259), also a mob's, and the main hand's item
+    /// decides for both arms (`1.21.11-shots-mob-spears/ms_off`, 52307558600).
+    #[test]
+    fn a_stab_takes_as_long_as_the_spear_says() {
+        const SPEAR: i32 = 9;
+        const AXE: i32 = 3;
+        for name in [
+            "minecraft:player",
+            "minecraft:zombie",
+            "minecraft:piglin",
+            "minecraft:skeleton",
+            "minecraft:vindicator",
+        ] {
+            for (hand, item, stabs, length) in [
+                (0, SPEAR, true, 23),
+                (0, AXE, false, 6),
+                (1, SPEAR, false, 6),
+            ] {
+                for blow in [MotionEvent::Swing, MotionEvent::SwingOffHand] {
+                    let mut store = EntityStore::new();
+                    store.spawn(&spawn(7, 1, 0.0, 64.0, 0.0, 0));
+                    store.get_mut(7).unwrap().equipment.insert(
+                        hand,
+                        Slot {
+                            count: 1,
+                            item_id: item,
+                            ..Slot::default()
+                        },
+                    );
+                    let mut motions = Motions::default();
+                    motions.set_stabs([(SPEAR, 23)].into_iter());
+                    motions.track_rules(&store, |_| motion_rules(name));
+                    advance_ticks(&mut motions, &store, 1);
+                    motions.event(7, blow);
+                    let mut ticks = 0;
+                    loop {
+                        advance_ticks(&mut motions, &store, 1);
+                        ticks += 1;
+                        if !motions.motions[&7].swinging {
+                            break;
+                        }
+                        assert_eq!(motions.motions[&7].stabs, stabs);
+                        assert!(ticks < 40);
+                    }
+                    assert_eq!(ticks, length + 1, "{name} {hand} {item} {blow:?}");
+                }
+            }
+        }
     }
 
     /// The recorded swing of the legs at an even pace, and how far they walk in a tick.

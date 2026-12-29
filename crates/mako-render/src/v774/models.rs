@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::hash::Hash;
+use std::ops::Range;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use glam::Vec3;
@@ -202,6 +203,11 @@ impl V774Model {
         self.len == 0
     }
 
+    /// Whether the faces are drawn after everything solid and blend with what is behind them.
+    pub fn is_blended(&self) -> bool {
+        usize::from(self.pass) == PASS_TRANSLUCENT
+    }
+
     /// The bits of [`cell`] a state with this model has.
     fn cell_bits(&self) -> u8 {
         [
@@ -399,6 +405,8 @@ pub struct ModelSetV774 {
     fluid_tiles: [[u16; 2]; 2],
     /// The tile of water's side behind glass and leaves.
     water_overlay: u16,
+    /// The states of the piston's head, which lie together.
+    piston_heads: Range<BlockState>,
 }
 
 impl Default for ModelSetV774 {
@@ -422,6 +430,7 @@ impl ModelSetV774 {
             textures: vec!["stone".to_string()],
             fluid_tiles: [[0; 2]; 2],
             water_overlay: 0,
+            piston_heads: 0..0,
         }
     }
 
@@ -466,6 +475,12 @@ impl ModelSetV774 {
             let Some(entry) = registry.block(state_id) else {
                 continue;
             };
+            if entry.short_name == "piston_head" {
+                if set.piston_heads.end == 0 {
+                    set.piston_heads.start = state_id;
+                }
+                set.piston_heads.end = state_id + 1;
+            }
             let mut look = StateLook {
                 more: light_flags(&entry.short_name, &info.properties),
                 ..StateLook::UNKNOWN
@@ -605,6 +620,10 @@ impl ModelSetV774 {
             None if state == AIR => StateLook::AIR,
             None => StateLook::UNKNOWN,
         }
+    }
+
+    pub(super) fn is_piston_head(&self, state: BlockState) -> bool {
+        self.piston_heads.contains(&state)
     }
 
     /// The fluid in a cell of this state: water for waterlogged blocks and water plants.
@@ -926,6 +945,7 @@ fn shades_though_clear(name: &str) -> bool {
             | "trial_spawner"
             | "vault"
             | "chiseled_bookshelf"
+            | "mangrove_roots"
     )
 }
 
@@ -1397,8 +1417,10 @@ impl Builder {
                     PASS_CUTOUT as u8
                 }
                 BlockRenderClass::Opaque | BlockRenderClass::Air => PASS_OPAQUE as u8,
-                BlockRenderClass::Cutout => PASS_CUTOUT as u8,
-                BlockRenderClass::Translucent | BlockRenderClass::Liquid => PASS_TRANSLUCENT as u8,
+                BlockRenderClass::Cutout if !is_blended(short_name) => PASS_CUTOUT as u8,
+                BlockRenderClass::Cutout
+                | BlockRenderClass::Translucent
+                | BlockRenderClass::Liquid => PASS_TRANSLUCENT as u8,
             };
             let occludes =
                 render_class == BlockRenderClass::Opaque && covers_all_faces(&baked_model.quads);
@@ -1435,6 +1457,12 @@ impl Builder {
         self.baked.insert(key, built);
         built
     }
+}
+
+/// Blocks with clear pixels whose edges blend with what is behind them, like stained glass. Those of
+/// all others are cut out (`1.21.11-shots-blended`: 50 kinds of blocks in oracle run 52324661606).
+fn is_blended(name: &str) -> bool {
+    matches!(name, "glass" | "glass_pane" | "redstone_wire" | "tripwire")
 }
 
 /// Seen in clumps of every see-through block (`1.21.11-shots-inner-faces`, oracle run 52111006470)
@@ -1656,6 +1684,14 @@ mod tests {
             r##"{"parent": "minecraft:block/cube_all", "textures": {"all": "minecraft:block/oak_leaves"}}"##,
         );
         files
+    }
+
+    /// Whether the floor beside a block is darker (`1.21.11-shots-fog-row/e_kinds`, oracle run
+    /// 52337471120).
+    #[test]
+    fn mangrove_roots_darken_corners_and_glass_does_not() {
+        assert!(shades_though_clear("mangrove_roots") && shades_though_clear("spawner"));
+        assert!(!shades_though_clear("glass") && !shades_though_clear("tinted_glass"));
     }
 
     /// Real shulker boxes at noon: the sides toward north and south keep 0.73 of the top's
@@ -1933,6 +1969,40 @@ mod tests {
         assert_eq!(covered_sides(&back), 1 << Dir::East.index());
         assert_eq!(covered_sides(&back[..1]), 0);
         assert_eq!(covered_sides(&[]), 0);
+    }
+
+    #[test]
+    fn glass_wire_and_string_blend_and_other_clear_pixels_are_cut_out() {
+        let report = br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:glass": {"states": [{"id": 1, "default": true}]},
+            "minecraft:glass_pane": {"states": [{"id": 2, "default": true}]},
+            "minecraft:redstone_wire": {"states": [{"id": 3, "default": true}]},
+            "minecraft:tripwire": {"states": [{"id": 4, "default": true}]},
+            "minecraft:red_stained_glass": {"states": [{"id": 5, "default": true}]},
+            "minecraft:iron_bars": {"states": [{"id": 6, "default": true}]},
+            "minecraft:rail": {"states": [{"id": 7, "default": true}]},
+            "minecraft:cobweb": {"states": [{"id": 8, "default": true}]}
+        }"#;
+        let reg = BlockRegistry::from_blocks_report(report).unwrap();
+        let mut assets = sample_assets();
+        for id in 1..=8 {
+            let name = reg.short_name(id).unwrap();
+            assets.insert(
+                format!("assets/minecraft/blockstates/{name}.json"),
+                br#"{"variants": {"": {"model": "minecraft:block/oak_leaves"}}}"#.to_vec(),
+            );
+        }
+        let set = ModelSetV774::build(&reg, &mut |p| assets.get(p).cloned());
+        for id in 1..=8 {
+            let pass = if id < 6 {
+                PASS_TRANSLUCENT
+            } else {
+                PASS_CUTOUT
+            };
+            assert_eq!(usize::from(set.model(id).unwrap().pass), pass, "{id}");
+            assert_eq!(set.model(id).unwrap().is_blended(), id < 6, "{id}");
+        }
     }
 
     #[test]

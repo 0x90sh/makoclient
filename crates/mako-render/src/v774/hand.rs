@@ -2,7 +2,7 @@
 //! player skin and the held item, both in view space.
 
 use glam::{Mat3, Mat4, Vec3};
-use mako_assets::{HeldModel, ItemDisplay, TINT_STACK};
+use mako_assets::{HeldQuad, ItemDisplay, TINT_STACK};
 use mako_world::SkinModel;
 
 use super::mob_models::MobQuad;
@@ -99,13 +99,13 @@ pub fn display_matrix(display: &ItemDisplay) -> Mat4 {
 /// `atlas_size` pixels.
 pub fn held_quads(
     matrix: Mat4,
-    held: &HeldModel,
+    held: &[HeldQuad],
     atlas_size: f32,
     light: Mat3,
     out: &mut Vec<MobQuad>,
 ) {
     let normals = light * Mat3::from_mat4(matrix).inverse().transpose();
-    for quad in &held.quads {
+    for quad in held {
         out.push(MobQuad {
             corners: quad
                 .corners
@@ -125,7 +125,7 @@ pub fn held_quads(
 
 #[cfg(test)]
 mod tests {
-    use mako_assets::HeldQuad;
+    use mako_assets::HeldModel;
 
     use super::*;
 
@@ -249,7 +249,7 @@ mod tests {
             head: ItemDisplay::default(),
         };
         let mut out = Vec::new();
-        held_quads(Mat4::IDENTITY, &held, 108.0, Mat3::IDENTITY, &mut out);
+        held_quads(Mat4::IDENTITY, &held.quads, 108.0, Mat3::IDENTITY, &mut out);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].uvs, [[0.0, 0.0], [0.5, 0.0], [0.5, 1.0], [0.0, 1.0]]);
         assert_eq!(out[0].normal, Vec3::Z);

@@ -72,6 +72,14 @@ pub(super) fn search_items() -> Vec<SearchItem> {
         .collect()
 }
 
+/// The offer with the price of today.
+fn offer_now(item: &str, offer: Offer) -> Offer {
+    match offer {
+        Offer::Coins(listed) => Offer::Coins(crate::coins::price_of(item, listed)),
+        other => other,
+    }
+}
+
 fn entry_at(items: &[Item], index: usize) -> Option<Entry> {
     if let Some(item) = items.get(index) {
         let owned = item.owned();
@@ -84,7 +92,7 @@ fn entry_at(items: &[Item], index: usize) -> Option<Entry> {
         return Some(Entry {
             name: item.name.clone(),
             about: item.about.clone(),
-            offer: item.offer,
+            offer: offer_now(&item.grant, item.offer),
             cape: item.cape,
             hat: None,
             owned,
@@ -106,7 +114,7 @@ fn entry_at(items: &[Item], index: usize) -> Option<Entry> {
     Some(Entry {
         name: hat.label.clone(),
         about: hat.about.clone(),
-        offer,
+        offer: offer_now(&hat.item, offer),
         cape: None,
         hat: Some(hat.item.clone()),
         owned,
@@ -240,7 +248,9 @@ fn footer(entry: &Entry, confirm: bool, buy: &Buy, balance: Result<u64, Missing>
         Offer::Coins(price) => price,
     };
     match buy {
-        Buy::Requested(item) | Buy::Sending(item) if **item == *entry.id => return Footer::Buying,
+        Buy::Requested(item, _) | Buy::Sending(item) if **item == *entry.id => {
+            return Footer::Buying;
+        }
         Buy::Done { item, .. } if **item == *entry.id => return Footer::Bought,
         _ => {}
     }
@@ -321,10 +331,14 @@ fn buy_message(buy: &Buy) -> Option<Cow<'static, str>> {
             crate::coins::label(*price),
             crate::coins::label(*balance)
         ))),
+        Buy::PriceChanged { price, .. } => Some(Cow::Owned(format!(
+            "The price is now {} coins. You were not charged.",
+            crate::coins::label(u64::from(*price))
+        ))),
         Buy::NotForSale => Some(Cow::Borrowed("This item is not for sale right now.")),
         Buy::Owned => Some(Cow::Borrowed("You already own this item.")),
         Buy::Failed(text) => Some(Cow::Borrowed(text)),
-        Buy::Idle | Buy::Requested(_) | Buy::Sending(_) | Buy::Done { .. } => None,
+        Buy::Idle | Buy::Requested(..) | Buy::Sending(_) | Buy::Done { .. } => None,
     }
 }
 
@@ -768,13 +782,13 @@ impl ModMenu {
                 crate::coins::clear_buy();
                 self.store_confirm = Some((index, Instant::now()));
             }
-            Footer::Confirm(_) => {
+            Footer::Confirm(price) => {
                 let asked = self.store_confirm.map(|(_, at)| at.elapsed());
                 if asked.is_some_and(is_double_click) {
                     return;
                 }
                 self.store_confirm = None;
-                crate::coins::request_buy(&entry.id);
+                crate::coins::request_buy(&entry.id, price);
             }
             _ => {}
         }
@@ -2077,6 +2091,22 @@ mod tests {
             Some("10 coins for every 30 minutes you play, up to 60 a day.")
         );
         assert_eq!(earn_text(2, &status), None);
+    }
+
+    #[test]
+    fn a_changed_price_is_told_and_nothing_was_charged() {
+        let changed = Buy::PriceChanged {
+            item: "hat_tricorn".into(),
+            price: 1_200,
+        };
+        assert_eq!(
+            buy_message(&changed).as_deref(),
+            Some("The price is now 1,200 coins. You were not charged.")
+        );
+        let hat = entry(Offer::Coins(1_200), false);
+        assert_eq!(footer(&hat, false, &changed, Ok(1_500)), Footer::Buy(1_200));
+        assert_eq!(offer_now("hat_tricorn", Offer::Code), Offer::Code);
+        assert_eq!(offer_now("not_changed", Offer::Coins(5)), Offer::Coins(5));
     }
 
     #[test]

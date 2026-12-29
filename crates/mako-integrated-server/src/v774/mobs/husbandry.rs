@@ -265,7 +265,7 @@ impl Mob {
         self.farm.cooldown = self.farm.cooldown.saturating_sub(1);
         self.farm.tempt_pause = self.farm.tempt_pause.saturating_sub(1);
         match self.kind {
-            MobKind::Chicken if !self.farm.is_baby() => self.lay(out),
+            MobKind::Chicken if !self.farm.is_baby() && !self.jockey.ridden => self.lay(out),
             MobKind::Sheep => {
                 self.graze(ctx, out);
                 None

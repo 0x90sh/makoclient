@@ -4,6 +4,8 @@ name: Dev build (fast)
 # Cross-compiled from Linux with mingw-w64 and NSIS. The target folder stays on the runner between runs and the
 # release profile here has no LTO and 16 codegen units, so a small change rebuilds in minutes. The game is a bit
 # slower than the `Dev build` workflow's installer (fat LTO, PGO, v3): use that one for FPS checks.
+# Rust is pinned: programs cross-built by 1.101.0 with Ubuntu's mingw-w64 (binutils 2.41) crash at start with
+# 0xc0000005, even an empty one. The smoke job catches it if a newer pin brings that back.
 # Only workflow_dispatch: pull requests never run on this runner.
 on:
   workflow_dispatch:
@@ -18,6 +20,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: '1'
+  RUSTUP_TOOLCHAIN: '1.100.0'
   CARGO_PROFILE_RELEASE_LTO: 'false'
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
   CARGO_PROFILE_RELEASE_INCREMENTAL: 'true'
@@ -28,8 +31,9 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ env.RUSTUP_TOOLCHAIN }}
           targets: x86_64-pc-windows-gnu
       - run: tools/mingw-w64.sh >> "$GITHUB_PATH"
         timeout-minutes: 8
@@ -37,7 +41,16 @@ jobs:
         with:
           tool: tauri-cli@2
       - name: Build the Dev installer
-        run: CARGO_TARGET_DIR="$HOME/.cache/mako/target-dev-windows" bash tools/package-launcher-windows-cross.sh
+        run: |
+          # One build cache per Rust version; the runner's disk has no room for a second one.
+          cache="$HOME/.cache/mako/target-dev-windows-$RUSTUP_TOOLCHAIN"
+          for old in "$HOME"/.cache/mako/target-dev-windows*; do
+            if [ "$old" != "$cache" ]; then rm -rf "$old"; fi
+          done
+          df -h "$HOME"
+          CARGO_TARGET_DIR="$cache" bash tools/package-launcher-windows-cross.sh
+          df -h "$HOME"
+          du -sh "$cache"
       - uses: actions/upload-artifact@v7
         with:
           name: dev-windows-x64
@@ -61,3 +74,11 @@ jobs:
         run: |
           Expand-Archive dev/MakoClient-Dev-*.zip -DestinationPath dev/portable
           ./tools/smoke-launcher.ps1 dev/portable/mako-launcher.exe
+      - name: The client starts
+        shell: pwsh
+        run: |
+          # An unknown game version ends the client with code 1 right after start, without a window or a report.
+          $client = Start-Process dev/portable/mako-client.exe -ArgumentList '--no-crash-reports', '--game-version', '0' -PassThru
+          $null = $client.Handle
+          if (-not $client.WaitForExit(20000)) { Stop-Process -Id $client.Id -Force; throw 'mako-client.exe did not exit.' }
+          if ($client.ExitCode -ne 1) { throw "mako-client.exe exited with code 0x$($client.ExitCode.ToString('x8'))" }

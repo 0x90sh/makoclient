@@ -6,6 +6,7 @@ use mako_world_v774::{BlockRegistry, BlockRenderClass, BlockState, RegistryLooku
 
 use super::doubled::{self, is_chest};
 use super::joined::join;
+use super::powered::power;
 use super::turned::{another_face, turned};
 use super::world::ServerWorld;
 
@@ -1164,7 +1165,8 @@ pub fn resolve(
         base
     };
     let mut placement = resolve_family(registry, tags, world, base, click)?;
-    join(registry, world, &mut placement.cells);
+    power(registry, world, &mut placement.cells);
+    join(registry, tags, world, &mut placement.cells);
     Some(placement)
 }
 

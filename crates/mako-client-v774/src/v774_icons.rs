@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use mako_assets::{
     Image, MISSING_MODEL, decode_png, is_model_texture, look_parts, missing_texture,
+    turn_element_point,
 };
 use mako_render::ui::{ICON_SIZE, ICON_SLOTS};
 use mako_render::v774::block_entities::{
@@ -449,6 +450,41 @@ fn slot_shade(normal: Vec3, front_light: bool) -> f32 {
     SLOT_WHITE * (0.4 + lit(lamps[0]) + lit(lamps[1])).min(1.0)
 }
 
+/// The side a face of a turned element is lit as: the one it looks at most, by its corners as they are
+/// rounded, and the first one here if two are the same. `along` and `down` are the edges of the face
+/// from its first corner, `outward` tells its front from its back. 197 faces of cubes seen from six
+/// sides are lit like that (oracle runs 52344878181, `turned_cubes`, and 52349799732, `turned_sides`),
+/// and so are the panes of the calibrated sculk sensor, which look exactly between two sides.
+fn lit_side(along: Vec3, down: Vec3, outward: Vec3) -> Vec3 {
+    const SIDES: [Vec3; 6] = [
+        [0.0, -1.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 0.0, -1.0],
+        [0.0, 0.0, 1.0],
+        [-1.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+    ];
+    let dot = |a: Vec3, b: Vec3| -> f32 { a.iter().zip(b).map(|(a, b)| a * b).sum() };
+    let normal = [
+        along[1] * down[2] - along[2] * down[1],
+        along[2] * down[0] - along[0] * down[2],
+        along[0] * down[1] - along[1] * down[0],
+    ];
+    let front = if dot(normal, outward) < 0.0 {
+        -1.0
+    } else {
+        1.0
+    };
+    let mut most = (0.0, outward);
+    for side in SIDES {
+        let facing = dot(normal, side) * front;
+        if facing > most.0 {
+            most = (facing, side);
+        }
+    }
+    most.1
+}
+
 /// A textured parallelogram in icon pixels with a depth.
 struct Patch {
     origin: [f32; 3],
@@ -571,24 +607,7 @@ fn draw_elements(
         let (Some(from), Some(to)) = (corner("from"), corner("to")) else {
             continue;
         };
-        let turn = element.get("rotation").and_then(|r| {
-            let origin = vec3(r.get("origin"), [8.0; 3]);
-            let angle = r.get("angle")?.as_f64()? as f32;
-            let axis = r.get("axis")?.as_str()?.to_string();
-            Some((origin, angle, axis))
-        });
-        let turned = |p: Vec3| -> Vec3 {
-            let Some((origin, angle, axis)) = &turn else {
-                return p;
-            };
-            let local = [p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]];
-            let r = match axis.as_str() {
-                "x" => rotate_x(local, *angle),
-                "y" => rotate_y(local, *angle),
-                _ => rotate_z(local, *angle),
-            };
-            [r[0] + origin[0], r[1] + origin[1], r[2] + origin[2]]
-        };
+        let turned = |p: Vec3| turn_element_point(element, p);
         let Some(faces) = element.get("faces").and_then(Value::as_object) else {
             continue;
         };
@@ -659,8 +678,10 @@ fn draw_elements(
                 "up" => [0.0, 1.0, 0.0],
                 _ => [0.0, -1.0, 0.0],
             };
-            let outward = normal_to_view(outward);
-            let shade = slot_shade(outward, model.front_light);
+            let from_p0 = |p: Vec3| [p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]];
+            let outward = from_p0(turned(add(corner0, outward)));
+            let side = lit_side(from_p0(pu), from_p0(pv), outward);
+            let shade = slot_shade(normal_to_view(side), model.front_light);
             // Screen: x right, y down, z toward the viewer.
             let screen = |p: Vec3| [32.5 + SIZE as f32 * p[0], 32.5 - SIZE as f32 * p[1], p[2]];
             let (sa, sb, sc) = (screen(a), screen(b), screen(c));
@@ -674,7 +695,7 @@ fn draw_elements(
                 tint,
                 shade,
             };
-            if outward[2] <= 0.0 && !model.front_light {
+            if normal_to_view(outward)[2] <= 1e-4 {
                 continue;
             }
             patches.push(patch);
@@ -2019,6 +2040,136 @@ mod tests {
         assert!((shown(block([0.0, 0.0, -1.0]), false) - 101).abs() <= 1);
         assert!((shown([0.0, 0.0, 1.0], false) - 130).abs() <= 2);
         assert_eq!(shown([0.0, 0.0, 1.0], true), 252);
+    }
+
+    /// How bright the visible faces of a cube are whose one element is turned, with the light of
+    /// `side` and of `front` (`turned_cubes`, oracle run 52344878181).
+    #[test]
+    fn faces_of_turned_elements_are_as_bright_as_the_real_ones() {
+        let real = [
+            ("x", -45.0, "north", 101, 101),
+            ("x", -45.0, "east", 164, 203),
+            ("x", -45.0, "up", 101, 156),
+            ("x", -22.5, "north", 101, 156),
+            ("x", -22.5, "east", 164, 203),
+            ("x", -22.5, "up", 252, 252),
+            ("x", 22.5, "north", 101, 156),
+            ("x", 22.5, "east", 164, 203),
+            ("x", 22.5, "up", 252, 252),
+            ("x", 45.0, "north", 101, 156),
+            ("x", 45.0, "east", 164, 203),
+            ("x", 45.0, "down", 101, 101),
+            ("y", -45.0, "north", 101, 156),
+            ("y", -45.0, "up", 252, 252),
+            ("y", -22.5, "north", 101, 156),
+            ("y", -22.5, "east", 164, 203),
+            ("y", -22.5, "up", 252, 252),
+            ("y", 22.5, "north", 101, 156),
+            ("y", 22.5, "east", 164, 203),
+            ("y", 22.5, "up", 252, 252),
+            ("y", 45.0, "east", 101, 156),
+            ("y", 45.0, "up", 252, 252),
+            ("z", -45.0, "north", 101, 156),
+            ("z", -45.0, "east", 101, 101),
+            ("z", -45.0, "up", 252, 252),
+            ("z", -22.5, "north", 101, 156),
+            ("z", -22.5, "east", 164, 203),
+            ("z", -22.5, "up", 252, 252),
+            ("z", 22.5, "north", 101, 156),
+            ("z", 22.5, "east", 164, 203),
+            ("z", 22.5, "up", 252, 252),
+            ("z", 45.0, "north", 101, 156),
+            ("z", 45.0, "east", 252, 252),
+            ("z", 45.0, "down", 101, 101),
+        ];
+        // The lamps make some whole sides brighter by up to 2, and the sides here differ by 40 or more.
+        for (axis, angle, face, side, front) in real {
+            let lit = turned_side(axis, angle, face);
+            let seen = rotate_x(rotate_y(lit, 225.0), 30.0);
+            for (front_light, real) in [(false, side), (true, front)] {
+                let ours = (slot_shade(seen, front_light) * 255.0).round() as i32;
+                assert!(
+                    (ours - real).abs() <= 2,
+                    "{axis} {angle} {face}: {ours}, not {real}"
+                );
+            }
+        }
+        // Seen from other sides, with the light of `front` (`turned_sides`, oracle run 52349799732).
+        let real = [
+            (30.0, 45.0, "x", -45.0, "south", 252),
+            (30.0, 45.0, "x", 45.0, "south", 101),
+            (30.0, 45.0, "y", -45.0, "south", 203),
+            (30.0, 45.0, "z", -45.0, "west", 203),
+            (30.0, 45.0, "z", 45.0, "west", 101),
+            (30.0, 135.0, "x", -45.0, "up", 203),
+            (30.0, 135.0, "y", -45.0, "west", 203),
+            (30.0, 135.0, "z", 45.0, "up", 156),
+            (30.0, 315.0, "y", -45.0, "east", 203),
+            (30.0, 315.0, "z", -45.0, "up", 252),
+            (30.0, 315.0, "z", 45.0, "down", 101),
+            (-30.0, 45.0, "z", -45.0, "down", 151),
+            (-30.0, 225.0, "x", 45.0, "north", 211),
+        ];
+        for (tilt, turn, axis, angle, face, real) in real {
+            let seen = rotate_x(rotate_y(turned_side(axis, angle, face), turn), tilt);
+            let ours = (slot_shade(seen, true) * 255.0).round() as i32;
+            assert!(
+                (ours - real).abs() <= 2,
+                "{turn} {axis} {angle} {face}: {ours}, not {real}"
+            );
+        }
+    }
+
+    /// The panes of the calibrated sculk sensor that are seen in its icon look exactly between south
+    /// and west, and all of them are lit like the south (`turned_items`, oracle run 52344878181).
+    #[test]
+    fn panes_through_their_axis_are_lit_as_the_first_of_two_sides() {
+        let element = |origin: Vec3, angle: f32, rescale: bool| {
+            serde_json::json!({
+                "rotation": {"origin": origin, "axis": "y", "angle": angle, "rescale": rescale}
+            })
+        };
+        for (face, from, to, element) in [
+            (
+                "west",
+                [8.0, 8.0, 0.0],
+                [8.0, 20.0, 16.0],
+                element([8.0, 9.0, 8.0], 45.0, true),
+            ),
+            (
+                "south",
+                [9.0, 8.0, 3.0],
+                [17.0, 16.0, 3.0],
+                element([13.0, 12.0, 3.0], -45.0, false),
+            ),
+        ] {
+            assert_eq!(side_of(&element, face, from, to), [0.0, 0.0, 1.0], "{face}");
+        }
+    }
+
+    fn turned_side(axis: &str, angle: f32, face: &str) -> Vec3 {
+        let element = serde_json::json!({
+            "rotation": {"origin": [8, 8, 8], "axis": axis, "angle": angle}
+        });
+        side_of(&element, face, [4.0; 3], [12.0; 3])
+    }
+
+    fn side_of(element: &Value, face: &str, from: Vec3, to: Vec3) -> Vec3 {
+        let (corner, u, v) = face_frame(face, from, to).unwrap();
+        let outward = match face {
+            "north" => [0.0, 0.0, -1.0],
+            "south" => [0.0, 0.0, 1.0],
+            "east" => [1.0, 0.0, 0.0],
+            "west" => [-1.0, 0.0, 0.0],
+            "up" => [0.0, 1.0, 0.0],
+            _ => [0.0, -1.0, 0.0],
+        };
+        let start = turn_element_point(element, corner);
+        let edge = |step: Vec3| {
+            let end = turn_element_point(element, [0, 1, 2].map(|i| corner[i] + step[i]));
+            [0, 1, 2].map(|i| end[i] - start[i])
+        };
+        lit_side(edge(u), edge(v), edge(outward))
     }
 
     #[test]

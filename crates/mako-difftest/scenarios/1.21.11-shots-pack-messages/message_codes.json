@@ -1,0 +1,27 @@
+{
+ "name": "message_codes",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [],
+ "events": [
+  {
+   "tick": 2,
+   "harness_pack_offer": {
+    "forced": false,
+    "prompt": "\u00a7cRed \u00a7lbold\u00a7r plain \u00a7n\u00a7eyellow line"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "question"
+  }
+ ]
+}

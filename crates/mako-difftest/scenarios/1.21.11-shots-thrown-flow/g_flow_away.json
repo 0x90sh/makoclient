@@ -1,0 +1,170 @@
+{
+ "name": "g_flow_away",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "record_draws": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    2,
+    -10
+   ],
+   "to": [
+    10,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    5
+   ],
+   "to": [
+    4,
+    3,
+    5
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    6
+   ],
+   "to": [
+    4,
+    3,
+    6
+   ],
+   "state": "minecraft:water[level=1]"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    7
+   ],
+   "to": [
+    4,
+    3,
+    7
+   ],
+   "state": "minecraft:water[level=2]"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    8
+   ],
+   "to": [
+    4,
+    3,
+    8
+   ],
+   "state": "minecraft:water[level=3]"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    9
+   ],
+   "to": [
+    4,
+    3,
+    9
+   ],
+   "state": "minecraft:water[level=4]"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    10
+   ],
+   "to": [
+    4,
+    3,
+    10
+   ],
+   "state": "minecraft:water[level=5]"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    11
+   ],
+   "to": [
+    4,
+    3,
+    11
+   ],
+   "state": "minecraft:water[level=6]"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    12
+   ],
+   "to": [
+    4,
+    3,
+    12
+   ],
+   "state": "minecraft:water[level=7]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 12,
+   "keys": "",
+   "pitch": 10.0
+  },
+  {
+   "ticks": 1,
+   "keys": "V",
+   "pitch": 10.0
+  },
+  {
+   "ticks": 120,
+   "keys": "",
+   "pitch": 10.0
+  }
+ ],
+ "loose": true,
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:fishing_rod",
+   "count": 1
+  }
+ ],
+ "remote_motion": true,
+ "entity_state": true
+}

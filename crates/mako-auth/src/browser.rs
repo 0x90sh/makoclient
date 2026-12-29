@@ -14,11 +14,17 @@ const WAIT_STEP: Duration = Duration::from_millis(100);
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
 
 pub struct BrowserSignIn {
-    listener: TcpListener,
+    callback: Callback,
     authorization: Url,
-    redirect: Url,
-    state: Secret,
     verifier: Secret,
+}
+
+/// Waits on this computer for the browser to come back with a code.
+pub(crate) struct Callback {
+    pub listener: TcpListener,
+    pub redirect: Url,
+    pub state: Secret,
+    pub done_page: &'static str,
 }
 
 fn random_secret() -> Result<Secret, AuthError> {
@@ -57,10 +63,13 @@ impl Auth {
             ("code_challenge_method", "S256"),
         ]);
         Ok(BrowserSignIn {
-            listener,
+            callback: Callback {
+                listener,
+                redirect,
+                state,
+                done_page: SIGNED_IN_PAGE,
+            },
             authorization,
-            redirect,
-            state,
             verifier,
         })
     }
@@ -72,14 +81,20 @@ impl BrowserSignIn {
     }
 
     pub(crate) fn redirect_uri(&self) -> &str {
-        self.redirect.as_str()
+        self.callback.redirect.as_str()
     }
 
     pub(crate) fn verifier(&self) -> &str {
         self.verifier.expose()
     }
 
-    fn callback(&self, request: &str) -> Option<Result<Secret, AuthError>> {
+    pub(crate) fn wait(&self, cancelled: &dyn Fn() -> bool) -> Result<Secret, AuthError> {
+        self.callback.wait(cancelled)
+    }
+}
+
+impl Callback {
+    fn read(&self, request: &str) -> Option<Result<Secret, AuthError>> {
         let mut parts = request.split_ascii_whitespace();
         if parts.next()? != "GET" {
             return None;
@@ -122,8 +137,12 @@ impl BrowserSignIn {
             }
             match self.listener.accept() {
                 Ok((mut stream, _)) => {
-                    let callback = request_line(&mut stream).and_then(|line| self.callback(&line));
-                    respond(&mut stream, callback.as_ref().map(Result::is_ok));
+                    let callback = request_line(&mut stream).and_then(|line| self.read(&line));
+                    respond(
+                        &mut stream,
+                        callback.as_ref().map(Result::is_ok),
+                        self.done_page,
+                    );
                     if let Some(result) = callback {
                         return result;
                     }
@@ -189,16 +208,22 @@ const SIGNED_IN_PAGE: &str = return_page!(
     "You can close this tab. It moves on to <a href=\"https://makoclient.com/\">makoclient.com</a> in a moment."
 );
 
+pub(crate) const DISCORD_PAGE: &str = return_page!(
+    "Discord answered",
+    "",
+    "Mako Launcher is back in front and finishes the link. You can close this tab."
+);
+
 const NOT_SIGNED_IN_PAGE: &str = return_page!(
     "Sign-in did not finish",
     "",
     "Go back to Mako Launcher to try again. You can close this tab."
 );
 
-fn respond(stream: &mut TcpStream, signed_in: Option<bool>) {
+fn respond(stream: &mut TcpStream, signed_in: Option<bool>, done_page: &str) {
     let (status, body) = if let Some(signed_in) = signed_in {
         let page = if signed_in {
-            SIGNED_IN_PAGE
+            done_page
         } else {
             NOT_SIGNED_IN_PAGE
         };
@@ -259,7 +284,7 @@ mod tests {
             .query_pairs()
             .into_owned()
             .collect();
-        let port = sign_in.redirect.port().unwrap();
+        let port = sign_in.callback.redirect.port().unwrap();
         assert_eq!(params["redirect_uri"], format!("http://localhost:{port}/"));
         assert_eq!(params["code_challenge_method"], "S256");
         assert!(!params.contains_key("code_verifier"));
@@ -300,7 +325,7 @@ mod tests {
             .find(|(name, _)| name == "state")
             .map(|(_, value)| value.into_owned())
             .unwrap();
-        let port = sign_in.redirect.port().unwrap();
+        let port = sign_in.callback.redirect.port().unwrap();
         let target = format!("/?error=access_denied&state={state}");
         std::thread::scope(|threads| {
             threads.spawn(|| {

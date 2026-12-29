@@ -9,7 +9,7 @@ use std::path::Path;
 
 use glam::{DMat4, DVec3, EulerRot, Mat4, Quat, Vec3};
 use mako_render::v774::{
-    GuardianPose, Look, MAX_PARTS, MobPose, PandaLook, mob_model, passive_model,
+    GuardianPose, Look, MAX_PARTS, MobPose, PandaLook, mob_model, passive_model, phantom_beat,
 };
 use serde_json::Value;
 
@@ -84,6 +84,7 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
     let mut mats = [Mat4::IDENTITY; MAX_PARTS];
     let mut worst: Vec<(f32, String)> = Vec::new();
     let mut frames = 0;
+    let mut rolling = 0;
     for tick in trace["ticks"].as_array().ok_or("ticks")? {
         for frame in tick["models"].as_array().into_iter().flatten() {
             let kind = frame["type"].as_str().ok_or("type")?;
@@ -115,6 +116,12 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                 swim_in_water: flag("isInWater"),
                 holding: [flag("isHoldingItem"); 2],
                 nose_rate: (number_of("entityId") % 10.0) * 0.01,
+                beat: if kind == "minecraft:phantom" {
+                    let id = frame["id"].as_i64().ok_or("id")?;
+                    phantom_beat(i32::try_from(id)?, number(&state["ageInTicks"])?)
+                } else {
+                    0.0
+                },
                 ..MobPose::default()
             };
             let look = Look {
@@ -182,6 +189,19 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
             let over = Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0) / 16.0)
                 * Mat4::from_translation(Vec3::new(0.0, -24.016, 0.0));
             let names = frame["parts"].as_object().ok_or("parts")?;
+            // A gap of ours, not of the recording: ours has no roll yet. The real bee turns its "bone",
+            // and with it everything that hangs from it, when the server sets flag 2 of field 17
+            // (oracle run 52362720135). Only that turn is taken out; where the bone is and how all other
+            // parts sit on it is compared.
+            let mut level = Mat4::IDENTITY;
+            if kind == "minecraft:bee" && number_of("rollAmount") > 0.0 {
+                rolling += 1;
+                let bone = ours.iter().position(|part| *part == "bone").ok_or("bone")?;
+                let theirs = lean * over * real(frame, "bone")?;
+                level = mats[bone] * Mat4::from_scale(Vec3::splat(1.0 / 16.0));
+                level.w_axis = theirs.w_axis;
+                level *= theirs.inverse();
+            }
             for (part, ours) in ours.into_iter().zip(&mats) {
                 // Our boxes of a golem's and a witch's head are parts of their own.
                 let split = match kind {
@@ -219,7 +239,7 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
                 {
                     continue;
                 }
-                let theirs = lean * over * real(frame, path)?;
+                let theirs = level * lean * over * real(frame, path)?;
                 let ours = *ours * Mat4::from_scale(Vec3::splat(1.0 / 16.0));
                 let off = [Vec3::ZERO, Vec3::X * 8.0, Vec3::Y * 8.0, Vec3::Z * 8.0]
                     .map(|p| {
@@ -243,6 +263,8 @@ fn check_kinds(file: &str, wanted: impl Fn(&str) -> bool) -> Result {
         }
     }
     assert!(frames > 50, "{file}: {frames} frames");
+    let known = usize::from(file.ends_with("/13_angry_bees_wolves.json"));
+    assert_eq!(rolling, known, "{file}: frames of a bee that rolls");
     worst.sort_by(|a, b| b.0.total_cmp(&a.0));
     // The walks that are lines between fitted points are off by a little more.
     let allowed = |place: &str| match place.split(' ').next() {
@@ -345,6 +367,20 @@ fn grown_animals_stand_and_walk_like_the_real_ones() -> Result {
 #[test]
 fn horses_rear_and_graze_like_the_real_ones() -> Result {
     check_kinds("1.21.11-model-horses/rearing.json", |_| true)
+}
+
+/// Recorded in oracle run 52117287179, the phantom turning and tilting with its look.
+#[test]
+fn a_phantom_beats_its_wings_and_tilts_like_the_real_one() -> Result {
+    check_kinds("1.21.11-model-mobs/a3_big.json", |kind| {
+        kind == "minecraft:phantom"
+    })
+}
+
+/// Calm and angry ones side by side.
+#[test]
+fn angry_bees_and_wolves_stand_like_the_real_ones() -> Result {
+    check("13_angry_bees_wolves.json")
 }
 
 #[test]

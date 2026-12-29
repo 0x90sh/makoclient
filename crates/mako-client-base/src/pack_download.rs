@@ -15,6 +15,16 @@ pub const MAX_DOWNLOAD: u64 = 250 * 1024 * 1024;
 pub const CACHE_LIMIT: u64 = 512 * 1024 * 1024;
 const CACHE_FOLDER: &str = "server-resource-packs";
 
+/// A download that arrived as it should but is no pack that can be read.
+#[derive(Debug)]
+pub struct NoPack;
+
+impl std::fmt::Display for NoPack {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("cannot open downloaded resource pack")
+    }
+}
+
 pub fn cache_folder(client_cache: &Path) -> PathBuf {
     client_cache.join(CACHE_FOLDER)
 }
@@ -107,12 +117,12 @@ pub fn download(
     if let Some((cache, hash)) = &cached {
         match cache.keep(hash, &mut part) {
             Ok(path) => {
-                return open_pack(&path).context("cannot open downloaded resource pack");
+                return open_pack(&path).context(NoPack);
             }
             Err(error) => log::warn!("cannot cache resource pack: {error:#}"),
         }
     }
-    part.open().context("cannot open downloaded resource pack")
+    part.open().context(NoPack)
 }
 
 #[cfg(test)]

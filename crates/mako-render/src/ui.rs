@@ -194,6 +194,8 @@ pub struct Ui {
     mc: Option<mc_text::McState>,
     /// The game font while it is set aside, see `swap_mc_font`.
     parked_mc: Option<mc_text::McState>,
+    /// The font of the last `wide_glyph`.
+    wide: Option<mc_text::McState>,
     /// Where each baked particle shape sits in the glyph atlas, small and large; baked on first use.
     particles: [[Option<[f32; 4]>; 2]; PARTICLE_SHAPES],
     /// Glyph atlas rectangles of `mask_icon` pictures, by picture address and pixel size.
@@ -239,6 +241,7 @@ impl Ui {
             unfinished: false,
             mc: None,
             parked_mc: None,
+            wide: None,
             particles: [[None; 2]; PARTICLE_SHAPES],
             masks: HashMap::new(),
         }
@@ -1173,7 +1176,8 @@ impl Ui {
         self.faces.clear();
         self.particles = [[None; 2]; PARTICLE_SHAPES];
         self.masks.clear();
-        for mc in [&mut self.mc, &mut self.parked_mc].into_iter().flatten() {
+        let fonts = [&mut self.mc, &mut self.parked_mc, &mut self.wide];
+        for mc in fonts.into_iter().flatten() {
             mc.forget_glyphs();
         }
         self.uploads.restart();

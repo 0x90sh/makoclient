@@ -201,8 +201,8 @@ pub struct Projectile {
 pub fn motion_angles(v: [f64; 3]) -> (f32, f32) {
     let horizontal = (v[0] * v[0] + v[2] * v[2]).sqrt();
     (
-        v[0].atan2(v[2]).to_degrees() as f32,
-        v[1].atan2(horizontal).to_degrees() as f32,
+        libm::atan2(v[0], v[2]).to_degrees() as f32,
+        libm::atan2(v[1], horizontal).to_degrees() as f32,
     )
 }
 

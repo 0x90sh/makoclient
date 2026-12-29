@@ -1,0 +1,100 @@
+{
+ "name": "sh_third",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_hand": true,
+ "record_model": false,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 10.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    22
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "clear @p",
+    "time set 6000",
+    "weather clear",
+    "item replace entity @p hotbar.0 with minecraft:iron_spear"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "rest",
+   "f5": 1
+  },
+  {
+   "ticks": 6,
+   "keys": "U",
+   "screenshot": "u06"
+  },
+  {
+   "ticks": 20,
+   "keys": "U",
+   "screenshot": "u26"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "back"
+  },
+  {
+   "ticks": 1,
+   "keys": "C",
+   "screenshot": "s01"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s04"
+  },
+  {
+   "ticks": 4,
+   "keys": "",
+   "screenshot": "s08"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "s14"
+  }
+ ],
+ "cleanup": [
+  "clear @p"
+ ]
+}
