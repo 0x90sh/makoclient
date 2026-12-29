@@ -37,7 +37,7 @@ pub use animation::{Animator, TileAnimation, TileUpdate};
 pub use atlas::{MAX_ATLAS_SIZE, pack_atlas};
 pub use block_models::{
     BakedModel, BakedQuad, Blockstate, Dir, ModelJsonCache, MultipartCase, Variant, When, bake,
-    bake_cached, bake_variants, bake_variants_cached, blockstate_path,
+    bake_cached, bake_variants, bake_variants_cached, blockstate_path, turn_element_point,
 };
 pub use font_glyphs::{
     Glyph, SHEET_CELL, SHEET_HIGH, SHEET_LEAD, SPACE_WIDTH, bold_offset, glyph_advance, glyph_for,
