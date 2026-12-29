@@ -69,6 +69,7 @@ fn scenario_situation(name: &str) -> Situation {
         boss_music: name.contains("dimension_end"),
         creative: name.contains("creative"),
         eyes_in_water: name.starts_with("underwater_"),
+        credits: false,
         place: Place::builtin(
             Some(biome.unwrap_or("plains")),
             name.contains("dimension_end"),

@@ -37,6 +37,13 @@ pub struct LightTable {
     states: Vec<u8>,
 }
 
+impl LightProfile {
+    /// Whether a side of the block can stop light by its shape.
+    pub fn shaped(&self) -> bool {
+        self.faces != [0; 6]
+    }
+}
+
 impl LightTable {
     pub fn get() -> &'static Self {
         static TABLE: OnceLock<LightTable> = OnceLock::new();
@@ -93,6 +100,17 @@ impl LightTable {
                 dampening: MAX,
                 faces: [0; 6],
             })
+    }
+
+    /// Whether this is a table for a registry of `count` block states.
+    pub fn covers(&self, count: usize) -> bool {
+        self.states.len() == count
+    }
+
+    /// Whether light stops between `from` and its neighbour `to` in `dir` (down, up, north, south,
+    /// west, east) by the shape of the two.
+    pub fn seals(&self, from: BlockState, to: BlockState, dir: usize) -> bool {
+        self.sealed(self.profile(from), self.profile(to), dir)
     }
 
     /// Whether the two faces that meet between a cell and its neighbour in `dir` cover the whole

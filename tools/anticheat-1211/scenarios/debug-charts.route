@@ -1,6 +1,7 @@
 # The packets of the debug charts while moving and fighting: a ping every tick, and the server's tick
 # times asked for and given back, alone, together and one after the other.
 # target: follow
+# expect-log: hit sent: minecraft:player
 chat /effect clear Bot
 3
 chat /clear Bot

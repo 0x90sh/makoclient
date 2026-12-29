@@ -1,0 +1,30 @@
+{
+ "name": "message_unknown_key",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [],
+ "events": [
+  {
+   "tick": 2,
+   "harness_pack_offer": {
+    "forced": false,
+    "prompt": {
+     "translate": "server.pack.question",
+     "fallback": "Take our pack?"
+    }
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "question"
+  }
+ ]
+}

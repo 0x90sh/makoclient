@@ -1578,7 +1578,7 @@ impl Player {
     fn apply_elytra_travel(&mut self) {
         let look = view_vector(self.yaw, self.pitch);
         let pitch_rad = self.pitch * DEG_TO_RAD;
-        let cos_pitch = f64::from(pitch_rad).cos();
+        let cos_pitch = libm::cos(f64::from(pitch_rad));
         let cos_sq = cos_pitch * cos_pitch;
         let horiz_look = (look[0] * look[0] + look[2] * look[2]).sqrt();
         let horiz_vel =
@@ -2028,7 +2028,7 @@ impl Player {
         if wanted_sq < MIN_LENGTH_SQ {
             return false;
         }
-        ((g * dx + h * dz) / (wanted_sq * moved_sq).sqrt()).acos() < MAX_ANGLE
+        libm::acos((g * dx + h * dz) / (wanted_sq * moved_sq).sqrt()) < MAX_ANGLE
     }
 
     fn back_off_from_edge(
@@ -2607,6 +2607,47 @@ mod tests {
         let _ = p.tick(jump, &world);
         assert!(!p.on_ground);
         assert!(p.position[1] > 1.0);
+    }
+
+    /// A blast takes the block below the player and pushes him in the same tick. The real client
+    /// stays at the height of the rim and slides on; every position is one it sent to our Grim test
+    /// server (run 52346191908, eight times the same).
+    #[test]
+    fn a_blast_that_takes_the_floor_leaves_the_player_on_the_rim() {
+        let mut world = TestWorld::default();
+        for x in -104..=-98 {
+            for z in -106..=-98 {
+                world.blocks.insert((x, 99, z), BlockPhysics::SOLID);
+            }
+        }
+        let mut p = Player::new(-100.5, 100.0, -100.5, 0.0, 0.0);
+        for _ in 0..20 {
+            let _ = p.tick(Input::default(), &world);
+        }
+        assert!(p.on_ground);
+        world.blocks.remove(&(-101, 99, -101));
+        for (v, push) in
+            p.velocity
+                .iter_mut()
+                .zip([0.0, -0.313_925_474_144_222_17, -0.448_064_906_255_737_47])
+        {
+            *v += push;
+        }
+        for z in [
+            -100.948_064_906_255_74,
+            -101.192_708_373_487_35,
+            -101.326_283_722_110_94,
+            -101.399_215_870_930_69,
+            -101.439_036_828_811_58,
+            -101.460_779_074_339_97,
+            -101.472_650_341_777_34,
+            -101.479_132_054_551_02,
+            -101.482_671_070_136_5,
+        ] {
+            let _ = p.tick(Input::default(), &world);
+            assert_eq!(p.position, [-100.5, 100.0, z]);
+            assert!(p.on_ground);
+        }
     }
 
     #[test]

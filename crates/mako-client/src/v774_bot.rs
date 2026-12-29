@@ -10,17 +10,20 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use mako_assets::MinecraftDir;
+use mako_physics_v774::combat::{PickTarget, entity_reach_distance};
 use mako_physics_v774::{BlockPhysicsTable, Input, InteractionPacket, WorldCollider};
 use mako_protocol::v774::PlayEvent;
+use mako_protocol::v774::entities::serverbound::{Interact, InteractKind};
 use mako_protocol::v774::play::serverbound::{CLIENT_COMMAND_RESPAWN, ClientCommand};
-use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry, World};
+use mako_world_v774::{BlockRegistry, Dimension, Entity, ItemRegistry, World, sizes};
 
 use crate::bot::route::{Frame, Route};
 use crate::game_options::GameOptions;
 use crate::net::Target;
 use crate::v774_controls::Controls;
+use crate::v774_end_roll;
 use crate::v774_game::mouse_look::{self, MouseLook};
-use crate::v774_game::{NetMessage, VERSION_ID, spawn_network};
+use crate::v774_game::{NetMessage, VERSION_ID, fill_entity_types, spawn_network};
 use crate::v774_join;
 use crate::v774_player::{Key, LocalPlayer, Outgoing};
 
@@ -29,6 +32,8 @@ const SETTLE_TICKS: u32 = 60;
 const MOUSE_DEGREES_PER_COUNT: f32 = 0.15;
 const ENTITY_PLAYER: &str = "minecraft:player";
 const TARGET_BODY_HEIGHT: f64 = 1.0;
+/// Middle to middle in blocks, only to name the entity in the log line of a push.
+const TOUCH: f64 = 1.0;
 const CONNECTION_LOST: &str = "the 1.21.11 connection was lost";
 
 struct Data {
@@ -100,6 +105,9 @@ struct Bot {
     ride_ticks: u32,
     /// The current dimension type's `ultrawarm` flag, given to the player on join.
     ultrawarm: bool,
+    /// How many ticks an end poem stays open, and how many are left of the one that is.
+    poem_length: u32,
+    poem: Option<u32>,
 }
 
 impl mouse_look::Frame for Bot {
@@ -136,6 +144,8 @@ impl Bot {
             steering: false,
             ride_ticks: 0,
             ultrawarm: false,
+            poem_length: 0,
+            poem: None,
         }
     }
 
@@ -161,6 +171,42 @@ impl Bot {
                 entity.yaw
             );
         }
+    }
+
+    fn who(&self, id: i32) -> String {
+        if id == self.local.entity_id() {
+            return "we".into();
+        }
+        format!("{} {id}", self.world.entity_name(id).unwrap_or("unknown"))
+    }
+
+    /// The log line for a click on an entity. `eye` is where the player looked from; the distance
+    /// goes to the box at the place the server gave.
+    fn clicked(&self, click: &Interact, eye: [f64; 3]) -> String {
+        let what = match click.kind {
+            InteractKind::Attack => "hit sent",
+            InteractKind::Interact { .. } | InteractKind::InteractAt { .. } => "use sent",
+        };
+        let distance = self.world.entities.get(click.target).and_then(|entity| {
+            let name = self.world.entity_name(entity.id)?;
+            let target = PickTarget::from_entity(name, entity, entity.position, None)?;
+            Some(entity_reach_distance(eye, &target.bounds))
+        });
+        let distance = distance.map_or("unknown".into(), |far| format!("{far:.4}"));
+        format!("{what}: {} at distance {distance}", self.who(click.target))
+    }
+
+    /// A mob or player at the player's place, for the log line of a push.
+    fn touching(&self) -> Option<&Entity> {
+        let at = self.local.position();
+        self.world.entities.iter().find(|entity| {
+            entity.id != self.local.entity_id()
+                && (0..3).all(|axis| (entity.position[axis] - at[axis]).abs() < TOUCH)
+                && self
+                    .world
+                    .entity_name(entity.id)
+                    .is_some_and(sizes::pushes_player)
+        })
     }
 
     fn nearest_other_player(&self) -> Option<[f64; 3]> {
@@ -249,6 +295,14 @@ impl Bot {
         }
         if let PlayEvent::EntityMotion(motion) = &event {
             self.world.entities.set_velocity(motion);
+            if motion.entity_id == self.local.entity_id() && motion.velocity.0 != [0.0; 3] {
+                log::info!("knockback received {:?}", motion.velocity.0);
+            }
+        }
+        if let PlayEvent::DamageEvent(damage) = &event
+            && let Some(cause) = damage.source_cause_id
+        {
+            log::info!("{} hurt by {}", self.who(damage.entity_id), self.who(cause));
         }
         if let PlayEvent::Position(sync) = &event {
             log::info!(
@@ -282,6 +336,7 @@ impl Bot {
                     respawn.copy_metadata,
                     respawn.spawn.flat
                 );
+                self.poem = None;
                 self.terrain_wait = Some(0);
                 let entity_id = self.local.entity_id();
                 let hardcore = self.local.hardcore();
@@ -293,6 +348,10 @@ impl Bot {
                 );
                 self.local.set_ultrawarm(self.ultrawarm);
                 self.local.begin_loading();
+            }
+            PlayEvent::GameEvent(event) if v774_end_roll::starts(&event) => {
+                log::info!("the end poem opens for {} ticks", self.poem_length);
+                self.poem = Some(self.poem_length);
             }
             PlayEvent::Chunk(chunk) => {
                 if self.world.load_chunk(&chunk).is_ok() {
@@ -440,12 +499,10 @@ fn receive(bot: &mut Bot, message: NetMessage) -> Result<()> {
         | NetMessage::ChatTypes(_)
         | NetMessage::Server(..)
         | NetMessage::Config(_) => {}
-        NetMessage::Registries(lookups) => {
+        NetMessage::Registries(mut lookups) => {
+            // Without the names the crosshair finds no entity and nothing pushes the player.
+            fill_entity_types(&mut lookups);
             bot.world.registries = *lookups;
-            // Only the local player's mount lookup gets the names: the rest of the bot keeps
-            // treating unnamed entities as before (Grim runs stay as they were).
-            bot.local
-                .set_entity_names(crate::v774_game::report_entity_types());
         }
         NetMessage::Transferring(to) => bail!("the server transfers the bot to {to}"),
         NetMessage::Transferred(..) => {}
@@ -476,7 +533,7 @@ fn receive_within(rx: &Receiver<NetMessage>, bot: &mut Bot, wait: Duration) -> R
 pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) -> Result<()> {
     let mut data = load_data()?;
     let (options, signing) = v774_join::connect_options(target);
-    log::info!("connecting to {}:{}", target.host, target.port);
+    mako_client_base::crash_log::connecting(&target.host, target.port);
     let play = v774_join::connect(target, &options)?;
     let sender = play.sender();
     let (tx, rx) = mpsc::channel();
@@ -548,9 +605,23 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
             _ => None,
         };
         let default = Frame::default();
-        let used = frame.unwrap_or(&default);
+        let mut used = frame.unwrap_or(&default);
         if frame.is_some() {
             route_tick += 1;
+        }
+        if let Some(length) = used.poem {
+            bot.poem_length = length;
+        }
+        // The end poem takes the keys, and the server hears that it is over when it closes.
+        if let Some(left) = bot.poem {
+            used = &default;
+            bot.poem = left.checked_sub(1);
+            if bot.poem.is_none() {
+                log::info!("the end poem closes after {} ticks", bot.poem_length);
+                bot.outgoing.push(Outgoing::Command(ClientCommand {
+                    action: CLIENT_COMMAND_RESPAWN,
+                }));
+            }
         }
         if let Some(chat) = &used.chat {
             let sent = match chat.strip_prefix('/') {
@@ -608,6 +679,11 @@ fn advance(bot: &mut Bot, data: &Data, input: Input) {
     }
 }
 
+fn is_still(bot: &Bot) -> bool {
+    let [x, _, z] = bot.local.velocity();
+    x == 0.0 && z == 0.0
+}
+
 fn run_tick(
     bot: &mut Bot,
     data: &Data,
@@ -653,6 +729,8 @@ fn run_tick(
         bot.use_down = false;
     }
     let input = Bot::input_of(frame);
+    let eye = bot.local.eye().to_array();
+    let still = is_still(bot) && input == Input::default();
     bot.local.gather_pushers(&bot.world, &bot.name);
     let ride_before = if trace && bot.ride_ticks < RIDE_TRACE_TICKS {
         bot.local.ride_report()
@@ -666,6 +744,12 @@ fn run_tick(
             bot.local.ride_report().unwrap_or_default()
         );
         bot.ride_ticks += 1;
+    }
+    if still
+        && !is_still(bot)
+        && let Some(by) = bot.touching()
+    {
+        log::info!("pushed by {} in tick {number}", bot.who(by.id));
     }
     bot.local.commit_predicted_placements(&mut bot.world);
     let steered = bot.local.controlled_vehicle();
@@ -682,6 +766,11 @@ fn run_tick(
         bot.steering = steered.is_some();
         bot.ride_ticks = 0;
         log::info!("steering mount {}", if bot.steering { "on" } else { "off" });
+    }
+    for packet in &bot.outgoing {
+        if let Outgoing::Interact(InteractionPacket::Attack(click)) = packet {
+            log::info!("{} in tick {number}", bot.clicked(click, eye));
+        }
     }
     for packet in bot.outgoing.drain(..) {
         if let Outgoing::PlayerCommand(command) = &packet
@@ -732,6 +821,8 @@ fn run_tick(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mako_protocol::v774::entities::LpVec3;
+    use mako_protocol::v774::entities::clientbound::SpawnEntity;
     use mako_protocol::v774::hud::clientbound::{
         InitializeBorder, SetBorderCenter, SetBorderLerpSize, SetBorderSize,
     };
@@ -860,5 +951,122 @@ mod tests {
 
         drop(tx);
         assert!(receive_within(&rx, &mut bot, Duration::from_secs(30)).is_err());
+    }
+
+    const OWN_ID: i32 = 7;
+    const HORSE: i32 = 25;
+    const PARTNER: i32 = 26;
+
+    /// The bot on a stone floor, a horse 2 blocks in front of it (east) and a player behind it.
+    fn beside_a_horse(names: &[&str]) -> (Bot, Data) {
+        let mut bot = Bot::new("Bot".into(), ItemRegistry::empty());
+        let blocks = br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:stone": {"states": [{"id": 1, "default": true}]}
+        }"#;
+        let registry = BlockRegistry::from_blocks_report(blocks).unwrap();
+        let sections = Dimension::OVERWORLD.sections();
+        bot.world.insert_column(
+            0,
+            0,
+            mako_world_v774::Column {
+                sections: vec![mako_world_v774::Section::Uniform(0); sections],
+                biomes: Vec::new(),
+                sky_light: Vec::new(),
+                block_light: Vec::new(),
+                block_entities: Default::default(),
+            },
+        );
+        for x in 0..16 {
+            for z in 0..16 {
+                bot.world.set_block(x, 66, z, 1);
+            }
+        }
+        let names: Vec<String> = names.iter().map(|name| name.to_string()).collect();
+        let mut lookups = mako_world_v774::RegistryLookups::empty();
+        lookups.set_names("minecraft:entity_type", &names);
+        bot.world.registries = lookups;
+        bot.local.join(OWN_ID, 0, false);
+        bot.apply(PlayEvent::Position(SyncPosition {
+            teleport_id: 1,
+            position: [4.5, 67.0, 8.5],
+            motion: [0.0; 3],
+            yaw: -90.0,
+            pitch: 20.0,
+            relative: 0,
+        }));
+        bot.local.finish_loading(&mut bot.outgoing);
+        bot.outgoing.clear();
+        for (entity_id, kind, x) in [(HORSE, 0, 6.5), (PARTNER, 1, 1.5)] {
+            bot.apply(PlayEvent::SpawnEntity(Box::new(SpawnEntity {
+                entity_id,
+                uuid: entity_id as u128,
+                kind,
+                position: [x, 67.0, 8.5],
+                velocity: LpVec3([0.0; 3]),
+                pitch: 0,
+                yaw: 0,
+                head_yaw: 0,
+                data: 0,
+            })));
+        }
+        let data = Data {
+            physics: BlockPhysicsTable::new(&registry),
+            items: ItemRegistry::empty(),
+            registry,
+        };
+        (bot, data)
+    }
+
+    fn click(bot: &mut Bot, data: &Data, key: Key) -> Vec<String> {
+        let eye = bot.local.eye().to_array();
+        bot.local.press(key);
+        bot.local.gather_pushers(&bot.world, &bot.name);
+        mouse_look::frame(bot, |bot| {
+            let collider = WorldCollider::new(&bot.world, &data.registry).with_table(&data.physics);
+            bot.local.advance(
+                TICK.as_secs_f32(),
+                Input::default(),
+                &collider,
+                &mut bot.outgoing,
+            );
+        });
+        let sent = std::mem::take(&mut bot.outgoing);
+        let clicks = sent.iter().filter_map(|packet| match packet {
+            Outgoing::Interact(InteractionPacket::Attack(click)) => Some(click),
+            _ => None,
+        });
+        clicks.map(|click| bot.clicked(click, eye)).collect()
+    }
+
+    #[test]
+    fn a_click_reaches_an_entity_only_when_its_kind_has_a_name() {
+        let named = ["minecraft:horse", ENTITY_PLAYER];
+        let (mut bot, data) = beside_a_horse(&named);
+        let used = click(&mut bot, &data, Key::Use);
+        assert!(!used.is_empty());
+        for line in used {
+            assert!(
+                line.starts_with("use sent: minecraft:horse 25 at distance 1."),
+                "{line}"
+            );
+        }
+        let (mut bot, data) = beside_a_horse(&named);
+        let hit = click(&mut bot, &data, Key::Attack);
+        assert_eq!(hit.len(), 1);
+        assert!(hit[0].starts_with("hit sent: minecraft:horse 25 at distance 1."));
+
+        let (mut bot, data) = beside_a_horse(&[]);
+        assert_eq!(click(&mut bot, &data, Key::Use), Vec::<String>::new());
+        let (mut bot, data) = beside_a_horse(&[]);
+        assert_eq!(click(&mut bot, &data, Key::Attack), Vec::<String>::new());
+    }
+
+    #[test]
+    fn it_turns_to_another_player_and_not_to_a_horse() {
+        let (bot, _) = beside_a_horse(&["minecraft:horse", ENTITY_PLAYER]);
+        assert_eq!(bot.nearest_other_player(), Some([1.5, 67.0, 8.5]));
+        let (bot, _) = beside_a_horse(&[]);
+        assert_eq!(bot.nearest_other_player(), None);
     }
 }

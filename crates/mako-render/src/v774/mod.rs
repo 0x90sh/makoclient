@@ -32,9 +32,13 @@ mod passive_more;
 mod prebake;
 pub mod primed;
 pub mod projectiles;
+pub mod riptide;
 pub(crate) mod see_through;
 pub mod shot_objects;
+pub mod skin_layers;
 pub mod sky_light;
+pub(crate) mod spear_arm;
+pub mod spear_mobs;
 pub mod starfield;
 mod still_blocks;
 pub mod stuck;
@@ -65,7 +69,8 @@ pub use flames::{FLAME_TEX_SIZE, fire_immune, flame_quads, layer_count};
 pub use ghast_nautilus::{drop_lower_lip, state_model};
 pub use glint_sprites::{GlintSprites, SpritePlace};
 pub use mesher::{
-    CornerLight, DEFAULT_BIOME_BLEND, LoneBlockLight, MesherV774, SideLights, mesh_column, tint_rgb,
+    CornerLight, DEFAULT_BIOME_BLEND, LoneBlockLight, MesherV774, SideLights, block_tint,
+    mesh_column, tint_rgb,
 };
 pub use mob_models::{
     ARMOUR_TEX_SIZE, ArmourPiece, Baby, DEFAULT_STAND_POSES, Glow, GlowKind, GuardianPose,

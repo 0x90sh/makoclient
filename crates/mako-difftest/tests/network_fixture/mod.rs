@@ -92,6 +92,43 @@ fn frame(id: u8, body: &[u8]) -> Vec<u8> {
     out
 }
 
+fn take_var_int(data: &mut &[u8]) -> usize {
+    let mut value = 0;
+    for shift in (0..35).step_by(7) {
+        let byte = data[0];
+        *data = &data[1..];
+        value |= usize::from(byte & 0x7f) << shift;
+        if byte & 0x80 == 0 {
+            break;
+        }
+    }
+    value
+}
+
+fn take_string(data: &mut &[u8]) -> Vec<u8> {
+    let length = take_var_int(data);
+    let (text, rest) = data.split_at(length);
+    *data = rest;
+    [var_int(length), text.to_vec()].concat()
+}
+
+/// A recorded Registry Data of names only, with an empty compound as each entry's data: the
+/// game's own values are never logged (`own_data` in the fixture server).
+fn with_data(names_only: &[u8]) -> Vec<u8> {
+    let mut data = names_only;
+    take_var_int(&mut data);
+    data = &data[1..];
+    let mut body = take_string(&mut data);
+    let count = take_var_int(&mut data);
+    body.extend(var_int(count));
+    for _ in 0..count {
+        body.extend(take_string(&mut data));
+        data = &data[1..];
+        body.extend([1, 10, 0]);
+    }
+    frame(0x07, &body)
+}
+
 /// The packets too long for the log: the recorded registries and tags.
 fn long_frames() -> HashMap<String, Vec<u8>> {
     let mut out = HashMap::new();
@@ -156,6 +193,9 @@ pub fn replay(connection: &Value) -> (u16, JoinHandle<Served>) {
                 let bytes = match event["frames"].as_str() {
                     Some(bytes) => unhex(bytes),
                     None if event["kind"] == "tags" => long["tags"].clone(),
+                    None if event["own_data"] == true => {
+                        with_data(&long[event["id"].as_str().unwrap()])
+                    }
                     None => long[event["id"].as_str().unwrap()].clone(),
                 };
                 if stream.write_all(&bytes).is_err() {

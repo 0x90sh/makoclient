@@ -96,7 +96,7 @@ fn capture(dir: &Path, message: &str, location: &str) {
         thread: thread.name().unwrap_or("unnamed"),
         gpu: &gpu_summary(),
         backtrace: &backtrace,
-        log_tail: &crate::crash_log::snapshot(),
+        log_tail: &mako_client_base::crash_log::snapshot(),
     };
     let stamp = now.strftime("%Y-%m-%d_%H.%M.%S");
     let name = match COUNT.fetch_add(1, Ordering::Relaxed) {

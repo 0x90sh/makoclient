@@ -1,0 +1,43 @@
+{
+ "name": "consent_854x480",
+ "window": [
+  854,
+  480
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [],
+ "events": [
+  {
+   "tick": 2,
+   "harness_pack_offer": {
+    "forced": false,
+    "prompt": "This server uses textures of its own for its games, its menus and its items. Without them you see blocks of the plain game in their place and cannot tell the teams apart. It is about forty megabytes and is only used on this server."
+   }
+  },
+  {
+   "tick": 42,
+   "harness_pack_offer": {
+    "forced": true,
+    "prompt": "This server uses textures of its own for its games, its menus and its items. Without them you see blocks of the plain game in their place and cannot tell the teams apart. It is about forty megabytes and is only used on this server."
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "plain"
+  },
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "required"
+  }
+ ]
+}

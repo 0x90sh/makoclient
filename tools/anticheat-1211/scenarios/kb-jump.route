@@ -1,5 +1,6 @@
 # Jump around while receiving knockback.
 # target: attack
+# expect-log: knockback received
 chat /effect clear Bot
 3
 chat /clear Bot
