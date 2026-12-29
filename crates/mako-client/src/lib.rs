@@ -334,7 +334,13 @@ fn run_client() -> Result<()> {
                     settings.fullscreen,
                 )
             });
-            return v774_game::run_with(v774_game::Start::Connect(target), has("--freecam"), stats);
+            let cosmetics = if stats.is_none() {
+                app::cosmetics_without_title(session)
+            } else {
+                cosmetics_sync::CosmeticsSync::disabled()
+            };
+            let start = v774_game::Start::Connect(target);
+            return v774_game::run_with(start, has("--freecam"), stats, cosmetics);
         }
         let seconds = value("--seconds")
             .map(str::parse)

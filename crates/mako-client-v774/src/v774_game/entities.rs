@@ -4,6 +4,7 @@
 
 pub(super) mod armour;
 mod cages;
+pub mod cosmetics;
 mod custom_armour;
 pub(super) mod dropped;
 mod end_crystal;
@@ -38,6 +39,7 @@ use crate::v774_draw_range::DrawRange;
 use crate::v774_hand::{coloured, hand_model, is_spear};
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
@@ -1083,9 +1085,15 @@ struct Done {
     cape: bool,
 }
 
+enum Source {
+    Url(String),
+    /// A PNG that is already here.
+    Picture(Arc<[u8]>),
+}
+
 struct Job {
     hash: String,
-    url: String,
+    source: Source,
     /// A cape (64 x 32, kept in the top half of its cell) instead of a skin.
     cape: bool,
 }
@@ -1134,6 +1142,10 @@ fn write_cached(path: &Path, bytes: &[u8]) {
 }
 
 fn load_skin(auth: Option<&Auth>, cache: Option<&Path>, job: &Job) -> Option<Image> {
+    let url = match &job.source {
+        Source::Url(url) => url,
+        Source::Picture(png) => return decode_job(png, job.cape),
+    };
     let path = cache.map(|dir| dir.join("skins").join(format!("{}.png", job.hash)));
     if let Some(path) = &path
         && let Some(bytes) = read_cached(path)
@@ -1143,7 +1155,7 @@ fn load_skin(auth: Option<&Auth>, cache: Option<&Path>, job: &Job) -> Option<Ima
         }
         let _ = std::fs::remove_file(path);
     }
-    let bytes = match auth?.fetch_skin(&job.url) {
+    let bytes = match auth?.fetch_skin(url) {
         Ok(bytes) => bytes,
         Err(error) => {
             log::debug!("cannot download a v774 skin: {error}");
@@ -1265,12 +1277,23 @@ impl EntityTextures {
         match self.states.get(hash) {
             Some(SkinState::Loading { .. } | SkinState::Ready(_)) => {}
             Some(SkinState::Missing(at)) if at.elapsed() < RETRY_AFTER => {}
-            Some(SkinState::Missing(_)) | None => self.load(hash, url, false, false),
+            Some(SkinState::Missing(_)) | None => {
+                self.load(hash, Source::Url(url.to_string()), false, false);
+            }
         }
     }
 
+    /// The cell of a cape whose PNG is already here. `name` is no hash, so no address of a server
+    /// can stand for it.
+    fn picture_slot(&mut self, name: &str, png: &Arc<[u8]>) -> Option<u16> {
+        self.slot_of(name, true, || Source::Picture(Arc::clone(png)))
+    }
+
     fn texture_slot(&mut self, url: &str, cape: bool) -> Option<u16> {
-        let hash = texture_hash(url)?;
+        self.slot_of(texture_hash(url)?, cape, || Source::Url(url.to_string()))
+    }
+
+    fn slot_of(&mut self, hash: &str, cape: bool, source: impl FnOnce() -> Source) -> Option<u16> {
         let own = self.own.as_deref() == Some(hash);
         match self.states.get(hash) {
             Some(SkinState::Ready(index)) => {
@@ -1293,12 +1316,12 @@ impl EntityTextures {
             Some(SkinState::Missing(_)) | None => {}
         }
         if own || self.has_room() {
-            self.load(hash, url, cape, true);
+            self.load(hash, source(), cape, true);
         }
         None
     }
 
-    fn load(&mut self, hash: &str, url: &str, cape: bool, body: bool) {
+    fn load(&mut self, hash: &str, source: Source, cape: bool, body: bool) {
         if self.states.len() >= MAX_LOADED_SKINS && !self.states.contains_key(hash) {
             self.states.retain(
                 |_, state| !matches!(state, SkinState::Missing(at) if at.elapsed() >= RETRY_AFTER),
@@ -1312,7 +1335,7 @@ impl EntityTextures {
         }
         let job = Job {
             hash: hash.to_string(),
-            url: url.to_string(),
+            source,
             cape,
         };
         let sent = self.jobs.as_ref().is_some_and(|j| j.send(job).is_ok());
@@ -1661,6 +1684,7 @@ pub struct EntitiesV774Client {
     /// The entity the camera sits in, which is not drawn.
     pub watched: Option<i32>,
     textures: EntityTextures,
+    pub cosmetics: cosmetics::Cosmetics,
     skins: SkinProperties,
     worn_heads: worn_head::WornHeads,
     scale_attribute: Option<i32>,
@@ -2484,7 +2508,7 @@ impl EntitiesV774Client {
         let wings =
             !hands.hidden && chest.is_some_and(|stack| armour::wears_wings(worn_item(6), stack));
         let cape = self
-            .own_cape(world, uuid)
+            .shown_cape(world, uuid, wings)
             .filter(|_| hands.layers & skin_layers::CAPE != 0 && !hands.hidden)
             .map(|cell| (cell, [64, 64]));
         let pose = MobPose {
@@ -2660,6 +2684,19 @@ impl EntitiesV774Client {
     pub fn own_cape(&mut self, world: &World, uuid: u128) -> Option<u16> {
         let skin = player_skin_of(&mut self.skins, &mut self.own_profile, world, uuid)?;
         self.textures.cape_slot(skin.cape_url.as_deref()?)
+    }
+
+    /// The cape the local player's model wears, or with `wings` the one its wings are painted with:
+    /// Mako capes have no picture for wings.
+    pub fn shown_cape(&mut self, world: &World, uuid: u128, wings: bool) -> Option<u16> {
+        let mako = (!wings).then(|| self.mako_cape(uuid, true)).flatten();
+        mako.or_else(|| self.own_cape(world, uuid))
+    }
+
+    /// The texture cell of a player's Mako cape once it is ready.
+    fn mako_cape(&mut self, uuid: u128, own: bool) -> Option<u16> {
+        let (name, png) = self.cosmetics.cape(uuid, own)?;
+        self.textures.picture_slot(&name, &png)
     }
 
     /// The texture cell and arm model of the local player's skin: the
@@ -3880,9 +3917,15 @@ impl EntitiesV774Client {
         // cape or a texture already in the entity sheet, named by the profile.
         let mut cape: Option<(u16, [u32; 2])> = None;
         let mut wings: Option<(u16, [u32; 2])> = None;
+        let mut mako_cape: Option<(u16, [u32; 2])> = None;
         let shows_cape = |_: &&str| skin_parts::shows_cape(model.name, entity);
         let (slot, tex_size) = if model.name == "minecraft:player" {
             let own = self.own_profile.uuid == Some(entity.uuid);
+            if skin_parts::shows_cape(model.name, entity) {
+                mako_cape = self
+                    .mako_cape(entity.uuid, own)
+                    .map(|slot| (slot, [64, 64]));
+            }
             let parsed = player_skin_of(&mut self.skins, &mut self.own_profile, world, entity.uuid);
             let downloaded = parsed
                 .as_ref()
@@ -4225,9 +4268,11 @@ impl EntitiesV774Client {
             if elytra.is_some() {
                 accessories |= 2;
                 wing_cell = Some(wings.or(cape).unwrap_or(ELYTRA_CELL));
-            } else if cape.is_some() && body == Body::Shown {
+            } else if let Some(cape) = mako_cape.or(cape)
+                && body == Body::Shown
+            {
                 accessories |= 1;
-                cape_cell = cape;
+                cape_cell = Some(cape);
             }
         }
         let mob_pose = MobPose {
