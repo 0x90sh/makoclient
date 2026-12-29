@@ -2,6 +2,7 @@ mod backend;
 mod browser;
 mod certificates;
 pub mod channel;
+mod discord;
 mod error;
 mod microsoft;
 mod minecraft;
@@ -21,11 +22,12 @@ use reqwest::blocking::{Client, RequestBuilder};
 use serde::de::DeserializeOwned;
 
 pub use backend::{
-    BackendConfig, CoinStatus, Daily, EarnRule, Equipped, MAX_CODE_CHARS, MAX_LOOKUP,
-    MAX_PLAY_REPORT, Me, Played, PlayerCosmetics, Purchase, Redeem,
+    BackendConfig, CoinStatus, Daily, EarnRule, Equipped, Lookup, LookupAge, MAX_CODE_CHARS,
+    MAX_LOOKUP, MAX_PLAY_REPORT, Me, Played, PlayerCosmetics, Purchase, Redeem,
 };
 pub use browser::BrowserSignIn;
 pub use certificates::PlayerCertificates;
+pub use discord::{DiscordSignIn, DiscordStatus, DiscordUser, LinkError};
 pub use error::{AuthError, XboxProblem};
 pub use mako_protocol::play::players::texture_hash;
 pub use microsoft::{DeviceCode, MicrosoftTokens, Poll, SCOPE};

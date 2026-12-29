@@ -1,0 +1,126 @@
+{
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 6.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -6
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    9,
+    -4
+   ],
+   "to": [
+    8,
+    9,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    7
+   ],
+   "to": [
+    6,
+    7,
+    7
+   ],
+   "state": "minecraft:light_blue_concrete"
+  },
+  {
+   "from": [
+    0,
+    8,
+    1
+   ],
+   "to": [
+    1,
+    8,
+    1
+   ],
+   "state": "minecraft:light[level=15]"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "entity_state": true,
+ "name": "st_players",
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:mannequin 2.9 4 4.4 {Invulnerable:1b,Rotation:[180f,0f],Tags:[\"m\",\"rm\"],main_hand:\"right\",equipment:{mainhand:{id:\"minecraft:iron_spear\",count:1}}}",
+    "summon minecraft:mannequin 1.3 4 4.4 {Invulnerable:1b,Rotation:[180f,0f],Tags:[\"m\",\"ro\"],main_hand:\"right\",equipment:{offhand:{id:\"minecraft:iron_spear\",count:1}}}",
+    "summon minecraft:mannequin -0.3 4 4.4 {Invulnerable:1b,Rotation:[180f,0f],Tags:[\"m\",\"lm\"],main_hand:\"left\",equipment:{mainhand:{id:\"minecraft:iron_spear\",count:1}}}",
+    "summon minecraft:mannequin -1.9 4 4.4 {Invulnerable:1b,Rotation:[180f,0f],Tags:[\"m\",\"lo\"],main_hand:\"left\",equipment:{offhand:{id:\"minecraft:iron_spear\",count:1}}}"
+   ]
+  },
+  {
+   "tick": 40,
+   "server_swing": {
+    "tag": "m",
+    "hand": "main"
+   }
+  },
+  {
+   "tick": 75,
+   "server_swing": {
+    "tag": "m",
+    "hand": "off"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 38,
+   "keys": "",
+   "screenshot": "rest"
+  },
+  {
+   "ticks": 6,
+   "keys": "",
+   "screenshot": "main"
+  },
+  {
+   "ticks": 35,
+   "keys": "",
+   "screenshot": "off"
+  },
+  {
+   "ticks": 30,
+   "keys": ""
+  }
+ ]
+}

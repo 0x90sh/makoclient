@@ -1,5 +1,6 @@
 # W-tap combo: hit while sprinting, release forward for 2 ticks, sprint again.
 # target: follow
+# expect-log: hit sent: minecraft:player
 chat /effect clear Bot
 3
 chat /clear Bot

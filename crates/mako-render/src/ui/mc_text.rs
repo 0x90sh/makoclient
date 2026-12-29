@@ -48,6 +48,14 @@ pub(super) struct McState {
 }
 
 impl McState {
+    fn new(font: Arc<McFont>) -> Self {
+        Self {
+            font,
+            glyphs: GlyphTable::new(),
+            rng: SCRAMBLE_SEED,
+        }
+    }
+
     pub(super) fn forget_glyphs(&mut self) {
         self.glyphs.clear();
     }
@@ -69,11 +77,7 @@ impl Ui {
     /// into the atlas now, so the first frame does not stall on them.
     pub fn set_mc_font(&mut self, font: Option<Arc<McFont>>) {
         self.generation = self.generation.wrapping_add(1);
-        self.mc = font.map(|font| McState {
-            font,
-            glyphs: GlyphTable::new(),
-            rng: SCRAMBLE_SEED,
-        });
+        self.mc = font.map(McState::new);
         let Some(chars) = self.mc.as_ref().map(|m| m.font.chars().to_vec()) else {
             return;
         };
@@ -91,6 +95,31 @@ impl Ui {
 
     pub fn has_mc_font(&self) -> bool {
         self.mc.is_some()
+    }
+
+    /// One glyph of `font` with its line top at `y`, in a line that is otherwise drawn in
+    /// another font. The game font stays as it is.
+    pub fn wide_glyph(
+        &mut self,
+        font: &Arc<McFont>,
+        c: char,
+        (x, y): (f32, f32),
+        scale: f32,
+        italic: bool,
+        color: Color,
+    ) {
+        if !self
+            .wide
+            .as_ref()
+            .is_some_and(|wide| Arc::ptr_eq(&wide.font, font))
+        {
+            self.wide = Some(McState::new(Arc::clone(font)));
+        }
+        std::mem::swap(&mut self.mc, &mut self.wide);
+        if let Some(ink) = self.mc_glyph(c).ink {
+            self.mc_quad(x, y, &ink, scale, italic, pack_color(color));
+        }
+        std::mem::swap(&mut self.mc, &mut self.wide);
     }
 
     fn mc_glyph(&mut self, c: char) -> McGlyph {

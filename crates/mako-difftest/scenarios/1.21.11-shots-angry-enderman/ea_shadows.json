@@ -1,0 +1,98 @@
+{
+ "name": "ea_shadows",
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "record_model": true,
+ "start": {
+  "x": 0.5,
+  "y": 6.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 22.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -8
+   ],
+   "to": [
+    24,
+    3,
+    30
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -24,
+    4,
+    26
+   ],
+   "to": [
+    24,
+    24,
+    26
+   ],
+   "state": "minecraft:light_blue_concrete"
+  },
+  {
+   "from": [
+    -1,
+    5,
+    -1
+   ],
+   "to": [
+    1,
+    5,
+    1
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "clear @p",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:ghast -15.0 4 17.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"m\",\"k0\"]}",
+    "summon minecraft:happy_ghast -9.0 4 17.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"m\",\"k1\"]}",
+    "summon minecraft:happy_ghast -4.5 4 14.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"m\",\"k2\"],Age:-24000}",
+    "summon minecraft:nautilus -1.5 4 12.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Tags:[\"m\",\"k3\"]}",
+    "summon minecraft:nautilus 1.0 4 12.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Tags:[\"m\",\"k4\"],Age:-24000}",
+    "summon minecraft:zombie_nautilus 3.5 4 12.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Tags:[\"m\",\"k5\"]}",
+    "summon minecraft:wither 8.5 4 14.0 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"m\",\"k6\"]}",
+    "summon minecraft:wandering_trader -3.0 4 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"m\",\"s0\"]}",
+    "summon minecraft:wandering_trader -1.6 4 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"m\",\"s1\"],Age:-24000}",
+    "summon minecraft:zombie_nautilus 0.2 4 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Tags:[\"m\",\"s2\"],Age:-24000}",
+    "summon minecraft:axolotl 1.9 4 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[90f,0f],Tags:[\"m\",\"s3\"]}",
+    "summon minecraft:copper_golem 3.3 4 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"m\",\"s4\"]}",
+    "summon minecraft:enderman 4.8 4 8.5 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[180f,0f],Tags:[\"m\",\"s5\"]}"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 40,
+   "keys": "",
+   "screenshot": "a"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ]
+}

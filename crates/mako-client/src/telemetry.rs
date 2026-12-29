@@ -1444,7 +1444,7 @@ fn hide_windows_users(text: &str) -> String {
 }
 
 pub fn anonymize(text: &str) -> String {
-    let mut text = crate::crash_log::hide_servers(&mako_auth::redact(text));
+    let mut text = mako_client_base::crash_log::hide_servers(&mako_auth::redact(text));
     for var in ["HOME", "USERPROFILE"] {
         if let Some(home) = std::env::var_os(var).and_then(|home| home.into_string().ok())
             && home.len() > 3

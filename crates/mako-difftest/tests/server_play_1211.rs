@@ -19,7 +19,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use mako_client_base::pack_download::download;
-use mako_client_base::server_packs::{Flow, Offer, REQUIRED_DISCONNECT, Step};
+use mako_client_base::server_packs::{FetchError, Flow, Offer, REQUIRED_DISCONNECT, Step};
 use mako_client_v774::mods::Mods;
 use mako_client_v774::v774_hud_mods::ModHud;
 use mako_client_v774::v774_server_screens::ServerScreens;
@@ -135,6 +135,9 @@ fn unhex(text: &str) -> Vec<u8> {
         .collect()
 }
 
+/// An archive that ends at once.
+const EMPTY_ARCHIVE: &[u8] = b"PK\x05\x06\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
+
 fn serve(pack: Vec<u8>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -142,13 +145,22 @@ fn serve(pack: Vec<u8>) -> String {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { return };
             let mut request = [0u8; 2048];
-            let _ = stream.read(&mut request);
+            let read = stream.read(&mut request).unwrap_or(0);
+            // Like `broken_pack` of `tools/pack-fixture-server.py`: no archive, and one without a
+            // `pack.mcmeta` (the recorded one holds a text file, this one nothing).
+            let pack = if request[..read].starts_with(b"GET /broken/text.zip") {
+                b"This is not an archive.\n"
+            } else if request[..read].starts_with(b"GET /broken/empty.zip") {
+                EMPTY_ARCHIVE
+            } else {
+                &pack[..]
+            };
             let head = format!(
                 "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/zip\r\nConnection: close\r\n\r\n",
                 pack.len()
             );
             let _ = stream.write_all(head.as_bytes());
-            let _ = stream.write_all(&pack);
+            let _ = stream.write_all(pack);
         }
     });
     format!("http://127.0.0.1:{port}")
@@ -160,7 +172,9 @@ fn offer_of(event: &Value, base: &str, sha1: &str) -> Offer {
     let id = event["id"].as_u64().unwrap_or(1);
     let mut bytes = b"makoPack".to_vec();
     bytes.extend(id.to_be_bytes());
-    let hash = if event["hash"] == "bad" {
+    let hash = if event["broken"].is_string() {
+        String::new()
+    } else if event["hash"] == "bad" {
         "0123456789abcdef0123456789abcdef01234567".to_owned()
     } else {
         sha1.to_owned()
@@ -169,12 +183,16 @@ fn offer_of(event: &Value, base: &str, sha1: &str) -> Offer {
         uuid: u128::from_be_bytes(bytes.try_into().unwrap()),
         url: if event["url"] == "bad" {
             "not a url".into()
+        } else if let Some(kind) = event["broken"].as_str() {
+            format!("{base}/broken/{kind}.zip")
         } else {
             format!("{base}/pack.zip")
         },
         hash,
         forced: event["forced"] == true,
-        prompt: event["prompt"].as_str().map(str::to_owned),
+        prompt: event["prompt"]
+            .as_str()
+            .map(|text| mako_protocol::v774::nbt::Nbt::String(text.to_owned())),
     }
 }
 
@@ -231,7 +249,7 @@ fn run(scenario: &Value, base: &str, sha1: &str) -> Outcome {
                     Step::Download(offer) => {
                         let result =
                             download(&offer.url, &offer.hash, None, &cancelled, &|_, _| {})
-                                .map_err(|error| format!("{error:#}"));
+                                .map_err(FetchError::from);
                         next.extend(flow.downloaded(offer.uuid, result));
                     }
                     Step::Reload => next.extend(flow.reloaded(true)),
@@ -257,7 +275,6 @@ fn play_pack_responses_match_the_real_client_byte_for_byte() {
         "play_invalid_url",
         "play_forced_accept",
         "play_forced_decline",
-        "play_forced_bad_hash",
         "play_pop_unknown",
     ] {
         let real = recorded(name);
@@ -297,10 +314,10 @@ fn a_refused_forced_pack_ends_with_the_real_disconnect_text() {
     );
     // The recorded client left by itself, and did so in play only for a refused forced pack.
     assert_eq!(recorded("play_forced_decline")["closed_by_client"], true);
-    // A forced pack that fails to download in play state keeps the player in the world: the
-    // client sent only "accepted" and was still connected after 14 s.
-    let bad = recorded("play_forced_bad_hash");
-    assert_eq!(bad["statuses"].as_array().unwrap().len(), 1);
+    // The next session of that recording, `play_forced_bad_hash`, says nothing about failed packs:
+    // after that no the client did not fetch packs any more (see `replay`'s test).
+    let next = recorded("play_forced_bad_hash");
+    assert_eq!(next["statuses"].as_array().unwrap().len(), 1);
 }
 
 fn link_labels(scenario: &str, lang: &HashMap<String, String>) -> Vec<String> {
@@ -435,7 +452,7 @@ fn two_packs_asked_together_answer_like_the_real_client() {
     while !sink.downloads.is_empty() {
         let offer = sink.downloads.remove(0);
         let result = download(&offer.url, &offer.hash, None, &cancelled, &|_, _| {})
-            .map_err(|error| format!("{error:#}"));
+            .map_err(FetchError::from);
         sink.take(flow.downloaded(offer.uuid, result));
     }
     assert!(std::mem::take(&mut sink.reload));
@@ -454,17 +471,26 @@ fn two_packs_asked_together_answer_like_the_real_client() {
     assert_eq!(frames, real);
 }
 
-/// Three packs at once, one after the other, and with one of them broken (oracle runs 52124751841
-/// and 52125569687): what was asked for together is answered together, and one failed download
-/// discards the others.
+/// Several packs at once and one after the other, required and optional ones, broken ones, and what
+/// counts after an answer (oracle runs 52124751841, 52125569687, 52340151969, 52336841721 and
+/// 52339842805): the statuses, whether the client leaves by itself, and the message of each
+/// question.
 #[test]
 fn packs_asked_together_are_settled_together_like_the_real_client() {
     let pack = fs::read(root().join("fixtures/mako-test-pack.zip")).unwrap();
     let base = serve(pack);
-    let mut seen = 0;
-    for file in ["three_packs.json", "failed_packs.json"] {
-        let recording = json(&format!("traces/1.21.11-server-play/{file}"));
-        let scripts = json(&format!("scenarios/1.21.11-server-play/{file}"));
+    let (mut seen, mut stuck, mut lost, mut asked) = (0, 0, 0, 0);
+    for file in [
+        "three_packs",
+        "failed_packs",
+        "required_packs",
+        "pack_prompts",
+        "pack_answers",
+        "unloadable_packs",
+        "packs_after_unloadable",
+    ] {
+        let recording = json(&format!("traces/1.21.11-server-play/{file}.json"));
+        let scripts = json(&format!("scenarios/1.21.11-server-play/{file}.json"));
         let sha1 = recording["sha1"].as_str().unwrap();
         for script in scripts.as_array().unwrap() {
             let name = script["name"].as_str().unwrap();
@@ -474,7 +500,9 @@ fn packs_asked_together_are_settled_together_like_the_real_client() {
                 .iter()
                 .find(|s| s["name"] == name)
                 .unwrap();
-            let real: Vec<(u128, i64)> = real["statuses"]
+            // The recorder itself ends a session without packs.
+            let left = real["closed_by_client"] == true && name != "warmup";
+            let statuses: Vec<(u128, i64)> = real["statuses"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -486,64 +514,128 @@ fn packs_asked_together_are_settled_together_like_the_real_client() {
                     )
                 })
                 .collect();
-            let mut flow = Flow::new();
-            let mut events: Vec<&Value> = script["config"].as_array().unwrap().iter().collect();
-            if events.is_empty() {
-                flow.enter_play();
-                events.extend(script["script"].as_array().unwrap());
+            // Once a player has turned down a required pack, the real client accepts packs but never
+            // fetches one again until it is started anew. We do not copy that.
+            if name.contains("_after_a_decline") {
+                assert!(matches!(statuses[..], [(_, ACCEPTED)]), "{name}");
+                stuck += 1;
+                continue;
             }
-            let accept = script["presses"].get(0) == Some(&Value::from(0));
-            assert_eq!(
-                replay(&mut flow, &events, accept, &base, sha1),
-                real,
-                "{name}"
-            );
+            // The real client lost its connection here before the first pack ("Pipeline has no outbound
+            // protocol configured"), so the session says nothing about packs.
+            let lost_ones = [
+                "declined_then_optional_then_required",
+                "good_after_required_text",
+                "good_and_text_then_good",
+            ];
+            if lost_ones.contains(&name) {
+                assert!(statuses.is_empty(), "{name}");
+                lost += 1;
+                continue;
+            }
+            let ours = replay(script, &base, sha1);
+            assert_eq!((ours.sent, ours.left), (statuses, left), "{name}");
+            if file == "pack_prompts" || file == "pack_answers" {
+                let real = questions(file, name);
+                assert_eq!(ours.prompts, real, "{name}");
+                asked += real.len();
+            }
             seen += 1;
         }
     }
-    assert_eq!(seen, 15);
+    assert_eq!((seen, stuck, lost, asked), (79, 4, 3, 27));
 }
 
-/// Gives the flow the events of one moment together, then does what it asks for until it is done.
-fn replay(
-    flow: &mut Flow,
-    events: &[&Value],
-    accept: bool,
-    base: &str,
-    sha1: &str,
-) -> Vec<(u128, i64)> {
+const ACCEPTED: i64 = 3;
+
+/// The server's message in each question the real client showed in a session, as it was when the
+/// recorder answered.
+fn questions(file: &str, name: &str) -> Vec<Option<String>> {
+    let session = json(&format!("traces/1.21.11-server-play/{file}_session.json"));
+    let shown = |label: &str| {
+        let probes = session.as_array().unwrap().iter().rev();
+        let mut probes = probes.filter(|p| p["scenario"] == name && p["label"] == label);
+        let texts = widgets(probes.next()?);
+        let text = texts.iter().find(|w| w.starts_with("MultiLineTextWidget|"));
+        let message = text.unwrap().split('|').nth(1).unwrap();
+        let from_server = message.split_once("\n\nMessage from server:\n");
+        Some(from_server.map(|(_, prompt)| prompt.to_owned()))
+    };
+    (0..)
+        .map_while(|index| shown(&format!("prompt-{index}")))
+        .collect()
+}
+
+/// What a client did with a session's packs.
+#[derive(Default)]
+struct Replay {
+    sent: Vec<(u128, i64)>,
+    /// The server's message in each question that was answered.
+    prompts: Vec<Option<String>>,
+    left: bool,
+}
+
+/// Gives a flow the packs of a session, those of one moment together, and does what it asks for
+/// until it is done.
+fn replay(script: &Value, base: &str, sha1: &str) -> Replay {
     let cancelled = AtomicBool::new(false);
-    let mut sent = Vec::new();
-    for moment in events.chunk_by(|a, b| a["at"] == b["at"]) {
-        let mut queue = VecDeque::new();
-        for event in moment {
-            let offer = offer_of(event, base, sha1);
-            queue.extend(match event["kind"].as_str().unwrap() {
-                "pack" => flow.push(offer),
-                "pop" => flow.pop(Some(offer.uuid)),
-                other => panic!("{other}"),
-            });
+    let mut out = Replay::default();
+    let mut flow = Flow::new();
+    let mut presses = script["presses"].as_array().unwrap().iter();
+    // Where the recorder took a picture of the question, that stood for longer than a second.
+    let moment = if script["prompt_shot"].is_string() {
+        1000
+    } else {
+        0
+    };
+    let at = |event: &Value| event["at"].as_i64().unwrap_or(0);
+    for state in ["config", "script"] {
+        if state == "script" {
+            flow.enter_play();
         }
-        let mut asked = false;
-        while let Some(step) = queue.pop_front() {
-            match step {
-                Step::Reply(uuid, result) => sent.push((uuid, i64::from(result))),
-                Step::Ask(offer) => {
-                    if !std::mem::replace(&mut asked, true) {
-                        queue.extend(flow.answer(offer.uuid, accept));
+        let events = script[state].as_array().unwrap();
+        for events in events.chunk_by(|a, b| at(b) - at(a) <= moment) {
+            let mut queue = VecDeque::new();
+            for event in events {
+                let offer = offer_of(event, base, sha1);
+                queue.extend(match event["kind"].as_str().unwrap() {
+                    "pack" => flow.push(offer),
+                    "pop" => flow.pop(Some(offer.uuid)),
+                    other => panic!("{other}"),
+                });
+            }
+            // One question for all of them, which shows the last.
+            let question = |step: &Step| match step {
+                Step::Ask(offer) => Some(offer.clone()),
+                _ => None,
+            };
+            if let Some(offer) = queue.iter().rev().find_map(question) {
+                queue.retain(|step| question(step).is_none());
+                out.prompts
+                    .push(offer.prompt.as_ref().map(|text| text.plain_text()));
+                let accept = presses.next().is_some_and(|button| button == 0);
+                queue.extend(flow.answer(offer.uuid, accept));
+            }
+            while let Some(step) = queue.pop_front() {
+                match step {
+                    Step::Reply(uuid, result) => out.sent.push((uuid, i64::from(result))),
+                    Step::Ask(_) => panic!("a question without a pack"),
+                    Step::Download(offer) => {
+                        let result =
+                            download(&offer.url, &offer.hash, None, &cancelled, &|_, _| {})
+                                .map_err(FetchError::from);
+                        queue.extend(flow.downloaded(offer.uuid, result));
+                    }
+                    Step::Reload => queue.extend(flow.reloaded(true)),
+                    Step::Disconnect(_) => {
+                        out.left = true;
+                        return out;
                     }
                 }
-                Step::Download(offer) => {
-                    let result = download(&offer.url, &offer.hash, None, &cancelled, &|_, _| {})
-                        .map_err(|error| format!("{error:#}"));
-                    queue.extend(flow.downloaded(offer.uuid, result));
-                }
-                Step::Reload => queue.extend(flow.reloaded(true)),
-                Step::Disconnect(text) => panic!("{text}"),
             }
         }
     }
-    sent
+    out
 }
 
 /// A pack accepted in configuration state, then a second one in play state, then both removed one
@@ -580,7 +672,7 @@ fn a_play_pack_after_a_configuration_pack_answers_like_the_real_client() {
                     Step::Download(offer) => {
                         let result =
                             download(&offer.url, &offer.hash, None, &cancelled, &|_, _| {})
-                                .map_err(|error| format!("{error:#}"));
+                                .map_err(FetchError::from);
                         next.extend(flow.downloaded(offer.uuid, result));
                     }
                     Step::Reload => next.extend(flow.reloaded(true)),

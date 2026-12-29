@@ -2,7 +2,9 @@ use std::sync::{Arc, Mutex};
 
 use glam::DVec3;
 use mako_assets::{AssetStore, MinecraftDir};
-use mako_audio::{Audio, Category, Listener, PlayRequest, SoundFiles, Volumes};
+use mako_audio::{
+    Audio, Category, Listener, LiveRequest, LiveSound, LiveState, PlayRequest, SoundFiles, Volumes,
+};
 use mako_protocol::v774::hud::SoundHolder;
 use mako_protocol::v774::hud::clientbound::{LevelEvent, Sound, SoundEntity, StopSound};
 use mako_protocol::v774::play::clientbound::Explosion;
@@ -10,6 +12,7 @@ use mako_world_v774::block_sounds::{self, BlockSound, Role};
 use mako_world_v774::{BlockRegistry, BlockState, SoundEventRegistry};
 
 use crate::v774_block_noises::Noise;
+use crate::v774_click_sounds::{ClickSound, Event, Manner};
 use crate::v774_game::VERSION_ID;
 
 /// Sounds playing at once, as the real client counts them on its debug screen (`180/247`, run
@@ -425,6 +428,37 @@ impl Sounds {
         self.block_role(registry, state, Role::Hit, at);
     }
 
+    /// What a click of the own player sounds like.
+    pub fn play_click(&mut self, sound: &ClickSound) {
+        let (volume, pitch) = match sound.manner {
+            Manner::Plain {
+                volume,
+                pitch: [least, most],
+            } => (volume, least + self.roll() * (most - least)),
+            Manner::Eat => (
+                eat_volume(self.roll()),
+                spread_pitch(self.roll(), self.roll()),
+            ),
+            Manner::Drink => (DRINK_VOLUME, drink_pitch(self.roll())),
+        };
+        let resolved = match &sound.event {
+            Event::Named(name) => Some((&**name, None)),
+            Event::Holder(holder) => self.resolve(holder),
+        };
+        let Some((event, range)) = resolved else {
+            return;
+        };
+        self.play(PlayRequest {
+            event: event.to_string(),
+            at: Some(sound.at),
+            volume,
+            pitch,
+            category: Some(sound.category),
+            seed: None,
+            range,
+        });
+    }
+
     /// A sound a block near the player makes by itself.
     pub fn play_noise(&self, noise: &Noise) {
         self.play_event(
@@ -434,6 +468,34 @@ impl Sounds {
             noise.pitch,
             noise.category,
         );
+    }
+
+    /// A sound that its owner steers and that stops when it lets go; `at` of `None` plays it
+    /// everywhere.
+    pub fn follow(
+        &self,
+        event: &str,
+        category: Category,
+        at: Option<[f64; 3]>,
+        looping: bool,
+        start: LiveState,
+    ) -> LiveSound {
+        self.hear(&PlayRequest {
+            event: event.to_string(),
+            at,
+            volume: start.volume,
+            pitch: start.pitch,
+            category: Some(category),
+            seed: None,
+            range: None,
+        });
+        let request = LiveRequest {
+            event: event.to_string(),
+            category,
+            placed: at.is_some(),
+            looping,
+        };
+        self.audio.play_live(request, start)
     }
 
     /// A sound of any category; `at` of `None` plays it without a position.

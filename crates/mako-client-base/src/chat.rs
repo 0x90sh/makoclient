@@ -13,7 +13,7 @@ const MAX_DEPTH: usize = 32;
 const MAX_SPANS: usize = 256;
 const WHITE: u32 = 0xffffff;
 
-const NAMED: [(&str, char, u32); 16] = [
+pub const NAMED: [(&str, char, u32); 16] = [
     ("black", '0', 0x000000),
     ("dark_blue", '1', 0x0000aa),
     ("dark_green", '2', 0x00aa00),
@@ -280,10 +280,11 @@ pub fn sign_text(spans: &[Span], max_chars: usize) -> String {
     let mut used = 0;
     let (mut color, mut bold) = ('r', false);
     for span in spans {
-        let code = NAMED
-            .iter()
-            .find(|(_, _, value)| span.color != white && rgb(*value) == span.color)
-            .map_or('r', |(_, code, _)| *code);
+        let code = if span.color == white {
+            'r'
+        } else {
+            nearest_code(span.color)
+        };
         if code != color || (bold && !span.format.bold) {
             out.push('§');
             out.push(code);
@@ -510,7 +511,7 @@ fn walk(
                     .get("color")
                     .and_then(Value::as_str)
                     .and_then(named)
-                    .unwrap_or(inherited.color),
+                    .map_or(inherited.color, rgb),
                 format: Format {
                     italic: flag(map, "italic", inherited.format.italic),
                     bold: flag(map, "bold", inherited.format.bold),
@@ -551,11 +552,28 @@ fn walk(
     }
 }
 
-fn named(name: &str) -> Option<Color> {
+pub fn named(name: &str) -> Option<u32> {
+    if let Some(hex) = name.strip_prefix('#') {
+        return u32::from_str_radix(hex, 16).ok().filter(|v| *v <= WHITE);
+    }
     NAMED
         .iter()
         .find(|(n, _, _)| *n == name)
-        .map(|(_, _, c)| rgb(*c))
+        .map(|(_, _, c)| *c)
+}
+
+fn nearest_code(color: Color) -> char {
+    let distance = |value: u32| -> f32 {
+        rgb(value)
+            .iter()
+            .zip(color)
+            .map(|(a, b)| (a - b) * (a - b))
+            .sum()
+    };
+    NAMED
+        .iter()
+        .min_by(|a, b| distance(a.2).total_cmp(&distance(b.2)))
+        .map_or('r', |(_, code, _)| *code)
 }
 
 fn flag(map: &serde_json::Map<String, Value>, key: &str, inherited: bool) -> bool {
@@ -677,6 +695,44 @@ mod tests {
         assert_eq!(sign_text(&parse(json, &lang()), 3), "§c§lPla");
         let legacy = parse("\"§aGo\"", &lang());
         assert_eq!(sign_text(&legacy, 64), "§aGo");
+    }
+
+    #[test]
+    fn hex_colours_are_drawn_and_inherited() {
+        let json = r##"{"text":"a","color":"#12ab34","extra":[{"text":"b"},{"text":"c","color":"#FF8800"},{"text":"d","color":"red"}]}"##;
+        let spans = parse_with_base(json, &lang(), rgb(0x808080));
+        let drawn: Vec<(&str, Color)> = spans.iter().map(|s| (s.text.as_str(), s.color)).collect();
+        assert_eq!(
+            drawn,
+            [
+                ("ab", rgb(0x12ab34)),
+                ("c", rgb(0xff8800)),
+                ("d", rgb(0xff5555)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_bad_hex_colour_keeps_the_inherited_one() {
+        for bad in ["#", "#zzzzzz", "#1000000", "12ab34"] {
+            assert_eq!(named(bad), None, "{bad}");
+            let json = format!(r#"{{"text":"a","color":"{bad}"}}"#);
+            let spans = parse_with_base(&json, &lang(), rgb(0x808080));
+            assert_eq!(spans[0].color, rgb(0x808080), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_legacy_hex_sequence_shows_its_last_digit_as_the_real_client_does() {
+        let spans = legacy("§x§1§2§a§b§3§cHi", rgb(WHITE));
+        assert_eq!(plain(&spans), "Hi");
+        assert_eq!(spans[0].color, rgb(0xff5555));
+    }
+
+    #[test]
+    fn sign_text_maps_hex_colours_to_the_nearest_code() {
+        let json = r##"{"text":"","extra":[{"text":"a","color":"#fe5050"},{"text":"b","color":"#f8a808"},{"text":"c","color":"#010101"},{"text":"d","color":"#fefefe"}]}"##;
+        assert_eq!(sign_text(&parse(json, &lang()), 64), "§ca§6b§0c§fd");
     }
 
     #[test]

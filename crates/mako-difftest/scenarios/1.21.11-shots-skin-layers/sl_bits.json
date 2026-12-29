@@ -1,0 +1,195 @@
+{
+ "name": "sl_bits",
+ "record_model": false,
+ "entity_state": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @p",
+  "gamemode survival @p"
+ ],
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.0,
+  "yaw": 0.0,
+  "pitch": 6.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -8
+   ],
+   "to": [
+    14,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    -14,
+    4,
+    14
+   ],
+   "to": [
+    14,
+    14,
+    14
+   ],
+   "state": "minecraft:light_blue_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear",
+    "team add hid",
+    "team modify hid nametagVisibility never"
+   ]
+  },
+  {
+   "tick": 3,
+   "server_fake_player": {
+    "name": "Sknone",
+    "tag": "f"
+   }
+  },
+  {
+   "tick": 4,
+   "server_fake_player": {
+    "name": "Skcape",
+    "tag": "f",
+    "parts": 1
+   }
+  },
+  {
+   "tick": 5,
+   "server_fake_player": {
+    "name": "Skjack",
+    "tag": "f",
+    "parts": 2
+   }
+  },
+  {
+   "tick": 6,
+   "server_fake_player": {
+    "name": "Sklsl",
+    "tag": "f",
+    "parts": 4
+   }
+  },
+  {
+   "tick": 7,
+   "server_fake_player": {
+    "name": "Skrsl",
+    "tag": "f",
+    "parts": 8
+   }
+  },
+  {
+   "tick": 8,
+   "server_fake_player": {
+    "name": "Sklleg",
+    "tag": "f",
+    "parts": 16
+   }
+  },
+  {
+   "tick": 9,
+   "server_fake_player": {
+    "name": "Skrleg",
+    "tag": "f",
+    "parts": 32
+   }
+  },
+  {
+   "tick": 10,
+   "server_fake_player": {
+    "name": "Skhat",
+    "tag": "f",
+    "parts": 64
+   }
+  },
+  {
+   "tick": 11,
+   "server_fake_player": {
+    "name": "Skall",
+    "tag": "f",
+    "parts": 127
+   }
+  },
+  {
+   "tick": 16,
+   "commands": [
+    "team join hid Sknone",
+    "team join hid Skcape",
+    "team join hid Skjack",
+    "team join hid Sklsl",
+    "team join hid Skrsl",
+    "team join hid Sklleg",
+    "team join hid Skrleg",
+    "team join hid Skhat",
+    "team join hid Skall"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "tp Sknone 5.10 4 5.5 180 0",
+    "tp Skcape 3.95 4 5.5 180 0",
+    "tp Skjack 2.80 4 5.5 180 0",
+    "tp Sklsl 1.65 4 5.5 180 0",
+    "tp Skrsl 0.50 4 5.5 180 0",
+    "tp Sklleg -0.65 4 5.5 180 0",
+    "tp Skrleg -1.80 4 5.5 180 0",
+    "tp Skhat -2.95 4 5.5 180 0",
+    "tp Skall -4.10 4 5.5 180 0"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "tp Sknone 5.10 4 5.5 0 0",
+    "tp Skcape 3.95 4 5.5 0 0",
+    "tp Skjack 2.80 4 5.5 0 0",
+    "tp Sklsl 1.65 4 5.5 0 0",
+    "tp Skrsl 0.50 4 5.5 0 0",
+    "tp Sklleg -0.65 4 5.5 0 0",
+    "tp Skrleg -1.80 4 5.5 0 0",
+    "tp Skhat -2.95 4 5.5 0 0",
+    "tp Skall -4.10 4 5.5 0 0"
+   ]
+  },
+  {
+   "tick": 108,
+   "server_fake_player": {
+    "all": true
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "front"
+  },
+  {
+   "ticks": 50,
+   "keys": "",
+   "screenshot": "back"
+  },
+  {
+   "ticks": 16,
+   "keys": ""
+  }
+ ]
+}
