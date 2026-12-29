@@ -13,6 +13,7 @@ use mako_assets::{
 use mako_client_base::auto_quality::Quality;
 use mako_client_base::hardware::{FirstStart, Machine};
 use mako_client_base::quality_control::{GameFrame, QualityControl};
+use mako_client_cosmetics::cosmetics_sync::CosmeticsSync;
 use mako_physics_v774::{
     BlockHit, BlockPhysicsTable, CollisionWorld, Input, InteractionPacket, UseAction,
     WorldCollider, raycast_pick_block, view_vector,
@@ -756,7 +757,7 @@ fn refresh_player_preview(
         input.hidden,
         input.left_handed,
         input.layers,
-        entities.own_cape(world, input.uuid),
+        [false, true].map(|wings| entities.shown_cape(world, input.uuid, wings)),
     )
         .hash(&mut hasher);
     for menu in (5..9).chain([hotbar_menu(input.selected), OFF_HAND_MENU]) {
@@ -1332,17 +1333,23 @@ pub fn set_activity_hook(hook: fn(u8)) {
 }
 
 pub fn run(start: Start, freecam: bool) -> Result<()> {
-    run_with(start, freecam, None)
+    run_with(start, freecam, None, CosmeticsSync::disabled())
 }
 
 /// [`run`] with a measured run the caller set up; without one `MAKO_FRAME_STATS` decides.
-pub fn run_with(start: Start, freecam: bool, stats: Option<FrameStats>) -> Result<()> {
+pub fn run_with(
+    start: Start,
+    freecam: bool,
+    stats: Option<FrameStats>,
+    cosmetics: CosmeticsSync,
+) -> Result<()> {
     let stats = stats.or_else(FrameStats::from_env);
     mako_render::request_gpu_timing(stats.is_some());
     let backends = mako_render::backend_candidates();
     let early_gpu = backends.first().copied().and_then(EarlyGpu::start);
     let mut game = Game::new(start, freecam, load_assets()?, stats)?;
     game.early_gpu = early_gpu;
+    game.lend_cosmetics(cosmetics);
     let event_loop = mako_client_base::platform_input::GameLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Poll);
     event_loop.run_app(&mut game)?;
@@ -6229,6 +6236,14 @@ impl Game {
         let tick_dt = own_dt;
         self.poll_packs(event_loop);
         self.update_loading(now);
+        let playing = self.in_world();
+        self.entities.cosmetics.update(
+            now,
+            playing,
+            self.mod_hud.mods.cosmetics_allowed(),
+            self.net.as_ref().map(|net| net.uuid),
+            self.world.players.iter().map(|player| player.uuid),
+        );
         self.serve_chat_suggestions();
         if self.freecam {
             let speed = if self.controls.fast() {
@@ -10539,13 +10554,32 @@ impl Game {
         Ok(())
     }
 
+    /// The title screen's cosmetics run on in the game until it takes them back.
+    pub fn lend_cosmetics(&mut self, sync: CosmeticsSync) {
+        // Pictures for a comparison don't show the cape of whoever takes them.
+        #[cfg(feature = "dev")]
+        if self.shots.is_some() {
+            self.entities.cosmetics.wear_for_pictures();
+            return;
+        }
+        self.entities.cosmetics.lend(sync);
+    }
+
+    pub fn take_cosmetics(&mut self) -> CosmeticsSync {
+        self.entities.cosmetics.give_back()
+    }
+
+    fn in_world(&self) -> bool {
+        self.net.is_some() && self.worlds.is_none() && !self.loading.is_open()
+    }
+
     pub fn renderer_mut(&mut self) -> Option<&mut Renderer> {
         self.gfx.as_mut().map(|gfx| &mut gfx.renderer)
     }
 
     pub fn perf_view(&self) -> PerfView {
         PerfView {
-            in_world: self.net.is_some() && self.worlds.is_none() && !self.loading.is_open(),
+            in_world: self.in_world(),
             gui_open: !self.grabbed,
             entities: u32::try_from(self.world.entities.iter().count()).unwrap_or(u32::MAX),
             render_distance: u8::try_from(self.render_distance).unwrap_or(u8::MAX),
@@ -11727,6 +11761,10 @@ impl mouse_look::Frame for Game {
 }
 
 impl ApplicationHandler for Game {
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.take_cosmetics().finish();
+    }
+
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.gfx.is_some() {
             return;

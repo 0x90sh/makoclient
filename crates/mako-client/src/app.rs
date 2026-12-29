@@ -548,6 +548,31 @@ fn settings_path() -> Option<std::path::PathBuf> {
     config_dir().map(|dir| dir.join("settings.json"))
 }
 
+/// Puts on the cape and the hat the player chose last.
+fn wear(settings: &Settings) {
+    crate::cosmetics::set(settings.cape);
+    crate::model_cosmetics::set_hat(settings.hat.as_deref());
+}
+
+fn start_cosmetics(
+    session: Option<mako_auth::GameSession>,
+) -> crate::cosmetics_sync::CosmeticsSync {
+    crate::cape_catalog::start();
+    crate::cosmetics_sync::CosmeticsSync::start_after(
+        crate::startup::wait_for_first_frame,
+        mako_auth::Endpoints::default(),
+        session,
+    )
+}
+
+/// The cosmetics of a 1.21.11 game that joins or hosts without the title screen.
+pub(crate) fn cosmetics_without_title(
+    session: Option<mako_auth::GameSession>,
+) -> crate::cosmetics_sync::CosmeticsSync {
+    wear(&Settings::load(settings_path().as_deref()));
+    start_cosmetics(session)
+}
+
 /// A server swing of the player's own arm, which vanilla answers with a swing packet.
 fn is_own_swing(id: i32, event: EntityEvent, own: Option<i32>) -> bool {
     event == EntityEvent::Swing && own == Some(id)
@@ -1693,16 +1718,10 @@ impl App {
     pub fn new(options: Options) -> Self {
         let now = Instant::now();
         let settings = Settings::load(settings_path().as_deref());
-        crate::cosmetics::set(settings.cape);
-        crate::model_cosmetics::set_hat(settings.hat.as_deref());
+        wear(&settings);
         let publish_endpoint = crate::screenshot_upload::endpoint(settings.screenshot_publish);
         let cosmetics_sync = if options.benchmark.is_none() && !options.smoke {
-            crate::cape_catalog::start();
-            crate::cosmetics_sync::CosmeticsSync::start_after(
-                crate::startup::wait_for_first_frame,
-                mako_auth::Endpoints::default(),
-                options.session.clone(),
-            )
+            start_cosmetics(options.session.clone())
         } else {
             crate::cosmetics_sync::CosmeticsSync::disabled()
         };
@@ -2390,6 +2409,8 @@ impl App {
                     started.elapsed().as_millis()
                 );
                 self.menu.page = Page::Title;
+                let idle = crate::cosmetics_sync::CosmeticsSync::disabled();
+                game.lend_cosmetics(std::mem::replace(&mut self.cosmetics_sync, idle));
                 self.hosted = Some(game);
             }
             Err(failed) => {
@@ -2453,10 +2474,11 @@ impl App {
         let Some(exit) = self.hosted.as_mut().and_then(|game| game.take_exit()) else {
             return;
         };
-        let Some(game) = self.hosted.take() else {
+        let Some(mut game) = self.hosted.take() else {
             return;
         };
         let started = Instant::now();
+        self.cosmetics_sync = game.take_cosmetics();
         let (gfx, assets) = game.detach();
         self.mod_menu.reload(&mut self.mods);
         if let Some(shell) = &mut self.modern {
@@ -10814,7 +10836,8 @@ impl App {
 
 impl ApplicationHandler for App {
     fn exiting(&mut self, _: &ActiveEventLoop) {
-        if let Some(game) = self.hosted.take() {
+        if let Some(mut game) = self.hosted.take() {
+            self.cosmetics_sync = game.take_cosmetics();
             // Saves a 1.21.11 singleplayer world while its server shuts down.
             drop(game.detach());
         }
