@@ -96,6 +96,8 @@ pub enum PartAnim {
     Stand {
         slot: u8,
     },
+    /// The plate under an armour stand: it keeps the world's directions, however the stand is turned.
+    StandPlate,
     Hostile(HostileAnim),
 }
 
@@ -694,8 +696,10 @@ const STAND_STICK_L: [Cube; 1] = [c([48.0, 16.0], [1.0, 3.0, -1.0], [2.0, 7.0, 2
 const STAND_WAIST: [Cube; 1] = [c([0.0, 48.0], [-4.0, 10.0, -1.0], [8.0, 2.0, 2.0])];
 const STAND_BASE: [Cube; 1] = [c([0.0, 32.0], [-6.0, 11.0, -6.0], [12.0, 1.0, 12.0])];
 
-static ARMOR_STAND_PARTS: [MobPart; 10] = [
-    part("head", &STAND_HEAD, [0.0, 1.0, 0.0]).anim(PartAnim::Stand { slot: 0 }),
+static ARMOR_STAND_PARTS: [MobPart; 12] = [
+    part("head", &STAND_HEAD, [0.0, 1.0, 0.0])
+        .head()
+        .anim(PartAnim::Stand { slot: 0 }),
     part("body", &STAND_BODY, [0.0, 0.0, 0.0]).anim(PartAnim::Stand { slot: 1 }),
     part("right_arm", &STAND_ARM_R, [-5.0, 2.0, 0.0]).anim(PartAnim::Stand { slot: 3 }),
     part("left_arm", &STAND_ARM_L, [5.0, 2.0, 0.0]).anim(PartAnim::Stand { slot: 2 }),
@@ -704,7 +708,11 @@ static ARMOR_STAND_PARTS: [MobPart; 10] = [
     part("right_body_stick", &STAND_STICK_R, [0.0, 0.0, 0.0]).anim(PartAnim::Stand { slot: 1 }),
     part("left_body_stick", &STAND_STICK_L, [0.0, 0.0, 0.0]).anim(PartAnim::Stand { slot: 1 }),
     part("shoulder_stick", &STAND_WAIST, [0.0, 0.0, 0.0]).anim(PartAnim::Stand { slot: 1 }),
-    part("base_plate", &STAND_BASE, [0.0, 12.0, 0.0]),
+    part("base_plate", &STAND_BASE, [0.0, 12.0, 0.0]).anim(PartAnim::StandPlate),
+    // Leggings and boots hang a pixel higher than the stand's own legs (fitted to the pictures of
+    // `1.21.11-shots-inner/in_armour`, oracle run 52346625682, with place and growth left open).
+    part("right_leg_armour", &[], [-1.9, 11.0, 0.0]).anim(PartAnim::Stand { slot: 5 }),
+    part("left_leg_armour", &[], [1.9, 11.0, 0.0]).anim(PartAnim::Stand { slot: 4 }),
 ];
 
 pub const DEFAULT_STAND_POSES: [[f32; 3]; 6] = [
@@ -847,7 +855,9 @@ pub const MOB_MODELS: [MobModel; 47] = [
         [64, 64],
         1.0,
         &ARMOR_STAND_PARTS,
-    ),
+    )
+    // Small ones (`1.21.11-shots-stands/al_small`, oracle run 52356430427).
+    .with_baby(Baby::Biped),
     model(
         "minecraft:mannequin",
         "assets/minecraft/textures/entity/player/slim/alex.png",
@@ -1150,6 +1160,10 @@ pub const ARMOUR_TEX_SIZE: [u32; 2] = [64, 32];
 /// as the 1.8.9 armour in `player_model`, which match the real client).
 const ARMOUR_OUTER: f32 = 1.0;
 const ARMOUR_LEGGINGS: f32 = 0.5;
+/// The same on the legs: a tenth of a pixel less, so that the two don't lie in one plane (fitted to the
+/// pictures of `1.21.11-shots-inner/in_armour`, oracle run 52346625682, with the growth of every part open).
+const ARMOUR_BOOTS_LEG: f32 = 0.9;
+const ARMOUR_LEGGINGS_LEG: f32 = 0.4;
 
 /// The helmet and its second layer. The game's own textures are empty there, packs paint it. Its
 /// growth was fitted to `1.21.11-shots-packhelmet` (oracle run 52309913922), each axis open: 1.5.
@@ -1186,24 +1200,24 @@ static LEGS_CUBES: [(&str, Cube); 3] = [
     ),
     (
         "right_leg",
-        c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0]).grow(ARMOUR_LEGGINGS),
+        c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0]).grow(ARMOUR_LEGGINGS_LEG),
     ),
     (
         "left_leg",
         c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0])
-            .grow(ARMOUR_LEGGINGS)
+            .grow(ARMOUR_LEGGINGS_LEG)
             .flip(),
     ),
 ];
 static FEET_CUBES: [(&str, Cube); 2] = [
     (
         "right_leg",
-        c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0]).grow(ARMOUR_OUTER),
+        c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0]).grow(ARMOUR_BOOTS_LEG),
     ),
     (
         "left_leg",
         c([0.0, 16.0], [-2.0, 0.0, -2.0], [4.0, 12.0, 4.0])
-            .grow(ARMOUR_OUTER)
+            .grow(ARMOUR_BOOTS_LEG)
             .flip(),
     ),
 ];
@@ -1742,6 +1756,7 @@ fn animate(joints: &mut [Joint], parts: &[MobPart], pose: &MobPose) {
                     deg[2].to_radians(),
                 );
             }
+            PartAnim::StandPlate => a.y = -pose.body_yaw.to_radians(),
         }
         // A piglin's ears flap with its age, wider and faster along while it walks. Fitted to
         // the recorded models (`1.21.11-model-pose/piglin_ears`, Oracle run 51069149228).
@@ -2372,7 +2387,12 @@ impl MobModel {
             1.0 / ARMOUR_TEX_SIZE[1] as f32,
         ];
         for (name, cube) in cubes {
-            let Some(index) = self.part_index(name) else {
+            let own = match *name {
+                "right_leg" => self.part_index("right_leg_armour"),
+                "left_leg" => self.part_index("left_leg_armour"),
+                _ => None,
+            };
+            let Some(index) = own.or_else(|| self.part_index(name)) else {
                 continue;
             };
             let mut cube = *cube;
@@ -5017,6 +5037,77 @@ mod tests {
         let mut armour = Vec::new();
         assert!(stand.armour_quads(&mats, ArmourPiece::Chest, 0.0, &mut armour));
         assert_eq!(armour.len(), 18);
+    }
+
+    /// The recorded joint of the plate turns by minus the angle of the body (`1.21.11-shots-inner/in_armour`,
+    /// oracle run 52346625682: 180, 90, 0 and -135 degrees), and boots hang a pixel above the legs' ends.
+    #[test]
+    fn the_plate_of_an_armour_stand_stays_with_the_world() {
+        let stand = mob_model("minecraft:armor_stand").unwrap();
+        let mut quads = Vec::new();
+        let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+        let mut plate: Vec<Vec3> = Vec::new();
+        for yaw in [0.0, 90.0, 180.0, -135.0, 30.0] {
+            let mut turned = pose();
+            turned.body_yaw = yaw;
+            turned.stand_poses = Some([[0.0; 3]; 6]);
+            stand.quads_and_parts(&turned, &mut quads, &mut mats);
+            let corners = quads.iter().filter(|quad| quad.part == "base_plate");
+            let corners: Vec<Vec3> = corners.flat_map(|quad| quad.corners).collect();
+            if plate.is_empty() {
+                plate.clone_from(&corners);
+            }
+            assert_eq!(corners.len(), 24);
+            for (corner, first) in corners.iter().zip(&plate) {
+                assert!(corner.distance(*first) < 1e-4, "{yaw}: {corner} {first}");
+            }
+            let lowest = |quads: &[MobQuad]| {
+                let heights = quads.iter().flat_map(|quad| quad.corners.map(|c| c.y));
+                heights.fold(f32::MAX, f32::min)
+            };
+            let mut boots = Vec::new();
+            stand.armour_quads(&mats, ArmourPiece::Feet, 0.0, &mut boots);
+            // The plate ends where 12 pixels of leg would; the boots are 12 long and grown by 0.9.
+            let above = (lowest(&boots) - lowest(&quads)) / PIXEL;
+            assert!((above - 0.1).abs() < 1e-3, "{above}");
+        }
+    }
+
+    /// The parts of a small armour stand recorded in the real client (`1.21.11-shots-stands/al_small`, oracle
+    /// run 52356430427): where they hang and how large they are.
+    #[test]
+    fn a_small_armour_stand_has_the_recorded_parts() {
+        let stand = mob_model("minecraft:armor_stand").unwrap();
+        let mut small = pose();
+        small.baby = true;
+        small.show_arms = true;
+        small.body_yaw = 180.0;
+        small.stand_poses = Some([[0.0; 3]; 6]);
+        let mut quads = Vec::new();
+        let mut mats = [Mat4::IDENTITY; MAX_PARTS];
+        stand.quads_and_parts(&small, &mut quads, &mut mats);
+        let feet = mats[stand.part_index("body").unwrap()].w_axis.truncate();
+        for (part, [x, y], size) in [
+            ("head", [0.0, 12.75], 0.75),
+            ("body", [0.0, 12.0], 0.5),
+            ("right_arm", [-2.5, 13.0], 0.5),
+            ("left_arm", [2.5, 13.0], 0.5),
+            ("right_leg", [-0.95, 18.0], 0.5),
+            ("left_leg", [0.95, 18.0], 0.5),
+            ("base_plate", [0.0, 18.0], 0.5),
+        ] {
+            let matrix = mats[stand.part_index(part).unwrap()];
+            let from_body = (matrix.w_axis.truncate() - feet) / PIXEL;
+            let recorded = Vec3::new(-x, 12.0 - y, 0.0);
+            assert!(
+                from_body.distance(recorded) < 1e-3,
+                "{part}: {from_body} {recorded}"
+            );
+            assert!(
+                (matrix.y_axis.truncate().length() - size).abs() < 1e-5,
+                "{part}"
+            );
+        }
     }
 
     #[test]
