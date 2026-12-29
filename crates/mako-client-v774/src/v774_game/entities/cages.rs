@@ -526,6 +526,7 @@ fn standing(position: [f64; 3], partial: f32) -> EntityPose {
         limb_amount: 0.0,
         age: partial,
         swing: 0.0,
+        stabs: false,
         swing_off_hand: false,
         hurt: false,
         swim: 0.0,

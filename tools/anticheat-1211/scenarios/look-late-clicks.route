@@ -1,5 +1,6 @@
 # Motion and clicks in the frame of a tick: the click goes where the view was, the turn follows.
 # target: follow
+# expect-log: hit sent: minecraft:player
 chat /effect clear Bot
 3
 chat /clear Bot

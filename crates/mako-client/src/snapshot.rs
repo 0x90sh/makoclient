@@ -478,6 +478,7 @@ fn scene_ping(
         version: Some("1.8.9".into()),
         protocol: Some(mako_protocol::PROTOCOL_VERSION),
         favicon: None,
+        sprites: Vec::new(),
     }
 }
 
@@ -519,6 +520,7 @@ fn servers_scene(
                     max,
                     millis,
                     favicon,
+                    sprites,
                     ..
                 } => crate::menu::Ping::Online {
                     motd,
@@ -528,6 +530,7 @@ fn servers_scene(
                     version: Some(version.into()),
                     protocol: Some(protocol),
                     favicon,
+                    sprites,
                 },
                 other => other,
             }

@@ -628,7 +628,7 @@ impl Mount {
                     return;
                 }
                 let [lx, _, lz] = crate::math::view_vector(self.yaw, self.pitch);
-                let len = lx.hypot(lz);
+                let len = libm::hypot(lx, lz);
                 let push = f64::from(DASH_HORIZONTAL * scale)
                     * self.stats.speed
                     * f64::from(self.speed_factor(world));

@@ -64,6 +64,7 @@ look-late-clicks 14
 look-sensitivity 18
 packed-ice 15
 pillar 13
+place-around 35
 place-directional 20
 place-door-bed 14
 place-hold-blocked 12
@@ -84,6 +85,7 @@ ride-pig 20
 ride-strider 20
 riptide-rain 18
 riptide-water 17
+run-gap 42
 shield-block 43
 shield-sword 30
 slabs 13

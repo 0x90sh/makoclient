@@ -14,6 +14,7 @@ pub mod entity_use;
 pub mod falling;
 mod fire;
 pub mod hurt;
+pub mod instruments;
 pub mod interact;
 pub mod item_use;
 pub mod math;
@@ -37,7 +38,7 @@ pub use clicks::{Click, click, click_on};
 pub use collision::{
     BlockKind, BlockPhysics, BlockPhysicsTable, CollisionResult, CollisionWorld, FluidState,
     StairCorner, StairShape, WithEntityBoxes, WorldCollider, classify_block, collide_swept,
-    has_collision,
+    has_collision, push_block_boxes,
 };
 pub use combat::{
     AttackCooldown, AttackInput, AttackOutcome, EntityHit, PickTarget, WeaponKind,
@@ -74,7 +75,7 @@ pub use raycast::{
 };
 pub use shot::{Shot, ShotKind, ShotPose};
 pub use still_water::{floats, raycast_source, raycast_still_water};
-pub use support::{Spot, is_covered, is_full_of_water, is_solid, is_sturdy, is_wet};
+pub use support::{Spot, is_covered, is_full_of_water, is_solid, is_sturdy, is_tagged, is_wet};
 pub use vehicle::{
     Boat, BoatStatus, Glide, PLAYER_RIDING_OFFSET, boat_seat, boat_seat_position, clamp_to_boat,
     passenger_attachment, seat_offset, turn_with_boat,

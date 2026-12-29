@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 use std::io::{self, Write};
-use std::sync::{Mutex, TryLockError};
+use std::sync::{Mutex, PoisonError, TryLockError};
 
 const LINES: usize = 200;
 const MAX_LINE: usize = 1024;
@@ -36,6 +36,15 @@ pub fn snapshot() -> String {
     }
 }
 
+/// Logs the server this run connects to and hides its address in every later line. The join code calls this itself,
+/// because a log line can hold text that a server chose.
+pub fn connecting(host: &str, port: u16) {
+    TAIL.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remember(host);
+    log::info!("{CONNECTING}{host}:{port}");
+}
+
 /// `text` without the addresses of the servers this run connected to.
 pub fn hide_servers(text: &str) -> String {
     match TAIL.try_lock() {
@@ -60,6 +69,18 @@ impl Tail {
         }
     }
 
+    fn remember(&mut self, host: &str) {
+        let host = host.trim_matches(['[', ']']);
+        if host.len() < MIN_HOST {
+            return;
+        }
+        self.hosts.retain(|known| !known.eq_ignore_ascii_case(host));
+        if self.hosts.len() == MAX_HOSTS {
+            self.hosts.pop_front();
+        }
+        self.hosts.push_back(host.to_owned());
+    }
+
     fn push(&mut self, bytes: &[u8]) {
         for &byte in bytes {
             if byte == b'\n' {
@@ -74,14 +95,6 @@ impl Tail {
         let raw = String::from_utf8_lossy(&self.partial).into_owned();
         self.partial.clear();
         let raw = raw.trim_end_matches('\r');
-        if let Some(host) = connecting_host(raw)
-            && !self.hosts.iter().any(|known| known == host)
-        {
-            if self.hosts.len() == MAX_HOSTS {
-                self.hosts.pop_front();
-            }
-            self.hosts.push_back(host.to_owned());
-        }
         let line = clean(raw, &self.hosts);
         if self.lines.len() == LINES {
             self.lines.pop_front();
@@ -97,17 +110,6 @@ impl Tail {
         }
         text
     }
-}
-
-/// The host in a line such as `connecting to mc.example.net:25565`.
-fn connecting_host(line: &str) -> Option<&str> {
-    let (_, address) = line.split_once(CONNECTING)?;
-    let address = address.split_whitespace().next()?;
-    let host = match address.rsplit_once(':') {
-        Some((host, port)) if port.bytes().all(|b| b.is_ascii_digit()) => host,
-        _ => address,
-    };
-    (host.len() >= MIN_HOST).then_some(host)
 }
 
 fn hide_hosts(text: &str, hosts: &VecDeque<String>) -> String {
@@ -212,7 +214,14 @@ mod tests {
     use super::*;
 
     fn text_of(input: &str) -> String {
+        text_after_joining(&[], input)
+    }
+
+    fn text_after_joining(hosts: &[&str], input: &str) -> String {
         let mut tail = Tail::new();
+        for host in hosts {
+            tail.remember(host);
+        }
         tail.push(input.as_bytes());
         tail.text()
     }
@@ -257,7 +266,8 @@ mod tests {
 
     #[test]
     fn the_server_stays_hidden_in_every_line_after_the_join() {
-        let text = text_of(
+        let text = text_after_joining(
+            &["Play.Example.net"],
             "connecting to Play.Example.net:25565\nlogged in to play.example.net:25565 as Steve\nconnection failed: Connection refused: no further information: play.example.net\ndisplay.example.network is another word\n",
         );
         assert!(!text.to_lowercase().contains("play.example.net:"), "{text}");
@@ -273,12 +283,40 @@ mod tests {
             text.contains("display.example.network is another word"),
             "{text}"
         );
-        let text = text_of("connecting to [2001:db8::7]:25565\nlost [2001:db8::7]:25565 ä\n");
-        assert!(text.ends_with("lost <server>:25565 ä\n"), "{text}");
+        for host in ["[2001:db8::7]", "2001:db8::7"] {
+            let text = text_after_joining(&[host], "lost [2001:db8::7]:25565 ä\n");
+            assert_eq!(text, "lost [<server>]:25565 ä\n");
+        }
         assert_eq!(
-            text_of("connecting to mc\nmc is short\n").lines().last(),
-            Some("mc is short")
+            text_after_joining(&["mc"], "mc is short\n"),
+            "mc is short\n"
         );
+    }
+
+    #[test]
+    fn text_from_a_server_cannot_push_out_its_address() {
+        let mut input = String::new();
+        for n in 0..MAX_HOSTS * 2 {
+            input += &format!("chat: connecting to fake{n}.example.org:25565\n");
+        }
+        input += "kicked by play.example.net\nfake0.example.org\n";
+        let text = text_after_joining(&["play.example.net"], &input);
+        assert!(
+            text.ends_with("kicked by <server>\nfake0.example.org\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_server_joined_again_is_the_last_to_be_forgotten() {
+        let others: Vec<String> = (1..MAX_HOSTS)
+            .map(|n| format!("s{n}.example.org"))
+            .collect();
+        let mut hosts = vec!["play.example.net"];
+        hosts.extend(others.iter().map(String::as_str));
+        hosts.extend(["PLAY.example.net", "new.example.org"]);
+        let text = text_after_joining(&hosts, "play.example.net s1.example.org s2.example.org\n");
+        assert_eq!(text, "<server> s1.example.org <server>\n");
     }
 
     #[test]

@@ -475,9 +475,9 @@ fn overlay_cells(display: &RecipeDisplay, lookups: &RegistryLookups) -> [Option<
 }
 
 /// The fuels a furnace's ghost shows in turn, a `#` for the items of a tag without those in
-/// `#non_flammable_wood`: 151 turns of the real client (oracle runs 52147519512, `first_fuel`, and
-/// 52145649419, `ghost_fuels`). The fuels after the banners were not recorded.
-const GHOST_FUELS: [&str; 28] = [
+/// `#non_flammable_wood`: a whole round of the real client and the start of the next one (oracle runs
+/// 52147519512, `first_fuel`, 52145649419, `ghost_fuels`, and 52340249219, `z_fuels_after_banners`).
+const GHOST_FUELS: [&str; 62] = [
     "lava_bucket",
     "coal_block",
     "blaze_rod",
@@ -506,9 +506,44 @@ const GHOST_FUELS: [&str; 28] = [
     "crafting_table",
     "daylight_detector",
     "#banners",
+    "bow",
+    "fishing_rod",
+    "ladder",
+    "#signs",
+    "#hanging_signs",
+    "wooden_shovel",
+    "wooden_sword",
+    "wooden_spear",
+    "wooden_hoe",
+    "wooden_axe",
+    "wooden_pickaxe",
+    "#wooden_doors",
+    "#boats",
+    "#wool",
+    "#wooden_buttons",
+    "stick",
+    "#saplings",
+    "bowl",
+    "#wool_carpets",
+    "dried_kelp_block",
+    "crossbow",
+    "bamboo",
+    "dead_bush",
+    "short_dry_grass",
+    "tall_dry_grass",
+    "scaffolding",
+    "loom",
+    "barrel",
+    "cartography_table",
+    "fletching_table",
+    "smithing_table",
+    "composter",
+    "mangrove_roots",
+    "leaf_litter",
 ];
 
-fn ghost_fuels(lookups: &RegistryLookups, out: &mut Vec<i32>) {
+/// Every fuel in the order the ghost shows them.
+pub fn ghost_fuels(lookups: &RegistryLookups, out: &mut Vec<i32>) {
     let some = |tag| {
         let items = lookups.item_tag(tag).unwrap_or_default();
         &items[..items.len().min(MAX_GHOST_ITEMS)]

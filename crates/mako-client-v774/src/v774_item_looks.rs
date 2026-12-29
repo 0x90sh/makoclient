@@ -60,7 +60,8 @@ fn look_in(
         },
         None => Cow::Borrowed(own?),
     };
-    if let Some((definitions, items)) = known {
+    // Asked for every item in the world in every frame, and most packs define a few items only.
+    if let Some((definitions, items)) = known.filter(|(definitions, _)| definitions.has(&name)) {
         let mut facts = Facts::at(place);
         facts.named = asked.is_some_and(|_| own != Some(&*name));
         let item_name = |id: i32| lookups.item_name(id);

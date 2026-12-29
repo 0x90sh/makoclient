@@ -18,15 +18,19 @@ use mako_protocol::v774::hud::clientbound::Sound;
 use mako_protocol::v774::hud::clientbound::{Animate, DamageEvent, TakeItemEntity};
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
-use mako_protocol::v774::slot::{Slot, clientbound::SetEquipment};
+use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, ItemRegistry};
 
+mod gear;
 mod husbandry;
+mod jockey;
 mod lightning;
+mod loot;
 
 pub use husbandry::{Husbandry, ItemUse};
 pub(crate) use lightning::DAMAGE_LIGHTNING;
 
+use super::item_data::Budget;
 use super::items::{ItemDrop, Rng};
 use super::mob_path::{self as path, Shapes};
 use super::mob_sounds as snd;
@@ -34,6 +38,9 @@ use super::registries::{ARROW_KIND, EXPERIENCE_ORB_KIND, MOB_KIND_BASE};
 use super::save::{SavedMobV774, SavedMobsV774};
 use super::server::{MAX_QUANTIZED_DELTA, angle_byte, quantized};
 use super::world::ServerWorld;
+use gear::Gear;
+use jockey::Jockey;
+pub use loot::ENCHANTMENT as LOOTING;
 use mako_physics_v774::collision::push_block_boxes;
 use mako_physics_v774::{Aabb, BlockPhysicsTable};
 
@@ -96,11 +103,15 @@ const BABY_ZOMBIE_EXPERIENCE: i32 = 12;
 const NIGHT_DARKENING: i32 = 11;
 const ANIMAL_LIGHT: i32 = 9;
 const HOSTILE_CAP: usize = 70;
+/// How likely the sun sets a monster on fire in a tick (`1.21.11-mob-gear-2/d_sun`, Oracle run
+/// 52342336122: 10 zombies after 23.5 ticks on average, and 30 helmets worn 740 times in 38,790
+/// ticks, which happens every second time).
+const SUNBURN_CHANCE: f64 = 0.04;
+const BURN_TICKS: u32 = 160;
 const PASSIVE_CAP: usize = 10;
 const IDLE_BEFORE_DESPAWN: u32 = 600;
 /// A kill counts as the player's this long after their last hit.
 const PLAYER_KILL_TICKS: u32 = 100;
-const RARE_DROP_CHANCE: f64 = 0.025;
 const SPAWN_EVERY: u64 = 20;
 const PACK_ATTEMPTS: usize = 4;
 const CHUNK_POPULATE_CHANCE: f64 = 0.1;
@@ -348,6 +359,14 @@ impl MobKind {
         })
     }
 
+    /// The armour points it has without wearing any.
+    fn armour(self) -> f32 {
+        match self {
+            Self::Zombie => 2.0,
+            _ => 0.0,
+        }
+    }
+
     /// Melee damage on Normal difficulty.
     fn melee_damage(self) -> f32 {
         match self {
@@ -444,6 +463,10 @@ pub fn armour_piece(name: &str) -> (f32, f32) {
         ("chainmail", "chestplate") => 5.0,
         ("chainmail", "leggings") => 4.0,
         ("chainmail", "boots") => 1.0,
+        ("copper", "helmet") => 2.0,
+        ("copper", "chestplate") => 4.0,
+        ("copper", "leggings") => 3.0,
+        ("copper", "boots") => 1.0,
         ("iron", "helmet") => 2.0,
         ("iron", "chestplate") => 6.0,
         ("iron", "leggings") => 5.0,
@@ -462,12 +485,16 @@ pub fn armour_piece(name: &str) -> (f32, f32) {
     (points, toughness)
 }
 
-/// Whether armour softens this kind of damage: mob blows, arrows, explosions and
-/// lightning do; falls and fire do not.
+/// Whether armour softens this kind of damage: blows, arrows, explosions and lightning do; falls
+/// and fire do not.
 pub fn armour_applies(damage_type: i32) -> bool {
     matches!(
         damage_type,
-        DAMAGE_MOB_ATTACK | DAMAGE_MOB_PROJECTILE | DAMAGE_EXPLOSION | DAMAGE_LIGHTNING
+        DAMAGE_PLAYER_ATTACK
+            | DAMAGE_MOB_ATTACK
+            | DAMAGE_MOB_PROJECTILE
+            | DAMAGE_EXPLOSION
+            | DAMAGE_LIGHTNING
     )
 }
 
@@ -542,6 +569,11 @@ pub fn blast_knockback(eye: [f64; 3], center: [f64; 3], impact: f64) -> [f64; 3]
 pub fn is_night(time_of_day: i64) -> bool {
     let t = time_of_day.rem_euclid(DAY_LENGTH);
     (13_000..23_000).contains(&t)
+}
+
+/// Monsters burn and spiders are calm.
+fn is_sunny(time_of_day: i64) -> bool {
+    !(12_542..23_460).contains(&time_of_day.rem_euclid(DAY_LENGTH))
 }
 
 fn is_solid(blocks: &BlockRegistry, state: u32) -> bool {
@@ -908,9 +940,16 @@ pub struct Mob {
     door_ticks: u32,
     ambient_time: i32,
     bow: Bow,
+    /// What it wears and holds, once it has been dressed.
+    gear: Option<Gear>,
+    /// The Looting of the weapon that hits it.
+    looting: i32,
+    jockey: Jockey,
     aggressive: bool,
     /// Ticks spent walking at the target since it last stood still or hit.
     chase_ticks: u32,
+    /// The tick in which a zombie last began to go for its target.
+    chase_began: Option<u64>,
     sent_living_flags: i8,
     sent_mob_flags: i8,
     sent_climbing: i8,
@@ -927,8 +966,6 @@ pub struct Mob {
 /// What a skeleton's bow goal remembers.
 #[derive(Debug, Clone, Copy, Default)]
 struct Bow {
-    /// The item id of the bow it was shown holding, 0 before the first tick.
-    item: i32,
     drawing: Option<u32>,
     wait: i32,
     /// Ticks the target has been in sight (positive) or out of it (negative).
@@ -945,6 +982,11 @@ const CREEPER_CANCEL: f64 = 7.0;
 const CREEPER_POWER: f64 = 3.0;
 const MELEE_COOLDOWN: u32 = 20;
 const MELEE_STOP_DISTANCE: f64 = 1.3;
+/// A zombie that has caught up begins anew, at the earliest this long after the last time, and is
+/// ready to hit at once: after the first blow the second comes 10 or 11 ticks later, all others 20
+/// (12 zombies in `1.21.11-mobs-ai`, `-ai2`, `-ai3` and `1.21.11-mob-gear-3/a_weapons`).
+const CHASE_AGAIN: u64 = 20;
+const QUICKEST_BLOW: u32 = 10;
 const SKELETON_RANGE: f64 = 15.0;
 
 impl Mob {
@@ -996,8 +1038,12 @@ impl Mob {
             door_ticks: 0,
             ambient_time: 0,
             bow: Bow::default(),
+            gear: None,
+            looting: 0,
+            jockey: Jockey::default(),
             aggressive: false,
             chase_ticks: 0,
+            chase_began: None,
             sent_living_flags: 0,
             sent_mob_flags: 0,
             sent_climbing: 0,
@@ -1062,23 +1108,7 @@ impl Mob {
     }
 
     fn equipment_payload(&self) -> Option<Vec<u8>> {
-        if self.bow.item == 0 {
-            return None;
-        }
-        (SetEquipment {
-            entity_id: self.id,
-            slots: vec![(
-                0,
-                Slot {
-                    count: 1,
-                    item_id: self.bow.item,
-                    added: Vec::new(),
-                    removed: Vec::new(),
-                },
-            )],
-        })
-        .encode()
-        .ok()
+        self.gear.as_ref()?.payload(self.id)
     }
 
     /// A spider pushing into a wall goes up it.
@@ -1452,6 +1482,8 @@ pub struct Attacker {
     pub falling: bool,
     /// Ticks since the player's last attack.
     pub since_last_attack: u64,
+    /// The level of Looting on the weapon.
+    pub looting: i32,
 }
 
 /// Damage and attack speed of a held item, from the Wiki's Damage page; copper tools count as
@@ -1520,6 +1552,8 @@ pub struct Mobs {
     rng: Option<Rng>,
     populated: std::collections::HashSet<(i32, i32)>,
     pending_loot: Vec<PendingLoot>,
+    /// Dropped pieces of equipment, still without their wear.
+    pending_gear: Vec<(Slot, [f64; 3])>,
     bolts: Vec<lightning::Bolt>,
     spawn_time: i64,
     /// The `doMobSpawning` rule turned off.
@@ -1637,7 +1671,8 @@ impl Mobs {
     }
 
     /// The mobs that stay with the world (the ones dying or about to vanish are left out).
-    pub fn to_saved(&self) -> SavedMobsV774 {
+    pub fn to_saved(&self, items: &ItemRegistry) -> SavedMobsV774 {
+        let mut budget = Budget::world();
         let mut populated: Vec<[i32; 2]> = self.populated.iter().map(|&(x, z)| [x, z]).collect();
         populated.sort_unstable();
         SavedMobsV774 {
@@ -1661,6 +1696,12 @@ impl Mobs {
                     sheared: mob.farm.sheared,
                     growth: mob.farm.growth,
                     breed_wait: mob.farm.breed_wait(),
+                    rides: mob.jockey.steed.is_some(),
+                    ridden: mob.jockey.ridden,
+                    gear: mob
+                        .gear
+                        .as_ref()
+                        .map(|gear| gear.to_saved(items, &mut budget)),
                 })
                 .collect(),
             populated,
@@ -1668,7 +1709,7 @@ impl Mobs {
     }
 
     /// Puts saved mobs back; unknown kinds are skipped.
-    pub fn restore(&mut self, saved: &SavedMobsV774) {
+    pub fn restore(&mut self, saved: &SavedMobsV774, items: &ItemRegistry) {
         self.populated
             .extend(saved.populated.iter().map(|c| (c[0], c[1])));
         for entry in &saved.mobs {
@@ -1684,13 +1725,20 @@ impl Mobs {
                 mob.farm.sheared = entry.sheared;
                 mob.farm.growth = entry.growth.clamp(0, 24_000);
                 mob.farm.set_breed_wait(entry.breed_wait);
+                mob.jockey.steed = entry.rides.then_some(0);
+                mob.jockey.ridden = entry.ridden;
+                let gear = entry.gear.as_ref();
+                mob.gear = gear.map(|gear| Gear::from_saved(gear, items));
             }
         }
+        self.remount();
     }
 
     /// The packets that show everything to a player who just joined.
     pub fn announce(&self) -> Vec<Vec<u8>> {
         let mut payloads: Vec<Vec<u8>> = self.list.iter().flat_map(Mob::spawn_payloads).collect();
+        let ridden = self.list.iter().filter(|mob| mob.jockey.rider.is_some());
+        payloads.extend(ridden.filter_map(Mob::passengers_payload));
         payloads.extend(self.orbs.iter().flat_map(Orb::spawn_payloads));
         payloads.extend(self.arrows.iter().flat_map(Arrow::spawn_payloads));
         payloads
@@ -1731,8 +1779,7 @@ impl Mobs {
         if !self.no_spawning && self.ticks.is_multiple_of(SPAWN_EVERY) {
             self.spawn_cycle(ctx, players, time_of_day, out);
         }
-        let day_tick = time_of_day.rem_euclid(DAY_LENGTH);
-        let sunny = !(12_542..23_460).contains(&day_tick);
+        let sunny = is_sunny(time_of_day);
         let mut dead_ids = Vec::new();
         let mut index = 0;
         while index < self.list.len() {
@@ -1742,7 +1789,8 @@ impl Mobs {
             );
             let near = Self::nearest_player(players, mob.position);
             // Animals never leave by distance; their chunks are not populated a second time.
-            let far = mob.kind.hostile()
+            let leaves = mob.kind.hostile() || mob.jockey.ridden;
+            let far = leaves
                 && !mob.persistent
                 && near.is_none_or(|(_, distance)| distance > DESPAWN_FAR);
             let near_distance = near.map_or(f64::MAX, |(_, d)| d);
@@ -1750,9 +1798,9 @@ impl Mobs {
             if (far || (peaceful && mob.kind.hostile())) && !mob.is_dead() {
                 remove = true;
             } else if near_distance <= reach || mob.is_dead() {
-                remove = self.step_mob(&mut mob, ctx, players, sunny, out);
+                remove = self.step_mob(&mut mob, ctx, players, time_of_day, out);
             }
-            if !remove && mob.kind.hostile() && !mob.persistent {
+            if !remove && leaves && !mob.persistent {
                 if near_distance <= DESPAWN_NEAR {
                     mob.idle = 0;
                 } else {
@@ -1778,6 +1826,7 @@ impl Mobs {
             self.list[index] = mob;
             index += 1;
         }
+        self.seat_riders(out);
         if !dead_ids.is_empty()
             && let Ok(payload) = (RemoveEntities {
                 entity_ids: dead_ids,
@@ -1801,14 +1850,25 @@ impl Mobs {
         mob: &mut Mob,
         ctx: &mut World,
         players: &[PlayerRef],
-        sunny: bool,
+        time_of_day: i64,
         out: &mut MobOutput,
     ) -> bool {
+        let sunny = is_sunny(time_of_day);
+        if mob.gear.is_none() {
+            // Its own draw, so that what it wears does not change what it does later.
+            let mut rng = Rng::new((mob.id as u64).rotate_left(40) ^ self.ticks);
+            let gear = Gear::roll(mob.kind, self.difficulty, time_of_day, ctx.items, &mut rng);
+            mob.gear = Some(gear);
+            out.broadcast.extend(mob.equipment_payload());
+        }
+        self.take_seat(mob);
         mob.age += 1;
         mob.hurt_time = mob.hurt_time.saturating_sub(1);
         if mob.is_dead() {
             mob.death_time += 1;
-            Self::physics(mob, ctx, Intent::default());
+            if mob.jockey.steed.is_none() {
+                Self::physics(mob, ctx, Intent::default());
+            }
             if mob.death_time >= DEATH_TICKS {
                 if let Ok(payload) = (EntityEvent {
                     entity_id: mob.id,
@@ -1832,24 +1892,36 @@ impl Mobs {
         let z = mob.position[2].floor() as i32;
         let head_y = (mob.position[1] + height).floor() as i32;
         let in_water = water_at(ctx.world, ctx.blocks, x, mob.position[1].floor() as i32, z);
-        if mob.kind.burns() && sunny && !in_water && Self::sky_exposed(ctx, x, head_y, z) {
-            mob.burning = mob.burning.max(160);
+        if mob.kind.burns()
+            && sunny
+            && !in_water
+            && Self::sky_exposed(ctx, x, head_y, z)
+            && mob.rng.unit() < SUNBURN_CHANCE
+        {
+            // A helmet keeps the fire off and wears down instead, half as often.
+            if mob.gear.as_ref().is_some_and(Gear::has_helmet) {
+                if mob.rng.unit() < 0.5
+                    && let Some(gear) = &mut mob.gear
+                {
+                    let id = mob.id;
+                    out.broadcast.extend(gear.wear_helmet(id, ctx.items));
+                }
+            } else {
+                mob.burning = mob.burning.max(BURN_TICKS);
+            }
         }
         if in_water {
             mob.burning = 0;
         }
         if mob.burning > 0 {
+            let hurts = mob.burning.is_multiple_of(20);
             mob.burning -= 1;
-            if mob.age.is_multiple_of(20) {
+            if hurts {
                 self.damage_mob(mob, 1.0, DAMAGE_ON_FIRE, None, None, out);
                 if mob.is_dead() {
                     return false;
                 }
             }
-        }
-        if mob.kind == MobKind::Skeleton && mob.bow.item == 0 {
-            mob.bow.item = ctx.items.index("minecraft:bow").map_or(0, i32::from);
-            out.broadcast.extend(mob.equipment_payload());
         }
         let mut intent = self.think(mob, ctx, players, sunny, out);
         if let Some(name) = mob.farm_tick(ctx, out) {
@@ -1865,7 +1937,10 @@ impl Mobs {
         } else {
             self.farm_intent(mob, ctx, players, &mut intent);
         }
-        Self::steer(mob, ctx, &mut intent);
+        let rides = self.lead(mob, &mut intent);
+        if !rides {
+            Self::steer(mob, ctx, &mut intent);
+        }
         let changed = mob.changed_entries();
         if !changed.is_empty() {
             out.broadcast.extend(mob.data_payload(changed));
@@ -1875,7 +1950,11 @@ impl Mobs {
         }
         let before = mob.position;
         let pushing = intent.walk_to.is_some();
-        Self::physics(mob, ctx, intent);
+        if rides {
+            Self::look(mob, intent);
+        } else {
+            Self::physics(mob, ctx, intent);
+        }
         if mob.kind == MobKind::Zombie
             && self.difficulty == Difficulty::Hard
             && mob.id.rem_euclid(10) == 0
@@ -2258,10 +2337,19 @@ impl Mobs {
                     // `1.21.11-mobs-ai3`: 1.26 and 1.31 at the stops) and its walk dies down.
                     let flat = (player.position[0] - mob.position[0])
                         .hypot(player.position[2] - mob.position[2]);
+                    let began = *mob.chase_began.get_or_insert(self.ticks);
                     if flat <= MELEE_STOP_DISTANCE {
                         intent.walk_to = None;
                         intent.hold = true;
                         mob.chase_ticks = 0;
+                        if mob.kind == MobKind::Zombie
+                            && mob.jockey.steed.is_none()
+                            && self.ticks - began >= CHASE_AGAIN
+                            && mob.attack_cooldown <= MELEE_COOLDOWN - QUICKEST_BLOW
+                        {
+                            mob.chase_began = Some(self.ticks);
+                            mob.attack_cooldown = 0;
+                        }
                     } else {
                         mob.chase_ticks += 1;
                         if mob.chase_ticks > ARMS_DELAY && mob.kind == MobKind::Zombie {
@@ -2303,7 +2391,8 @@ impl Mobs {
                         );
                         out.hits.push(PlayerHit {
                             entity_id: player.entity_id,
-                            amount: mob.kind.melee_damage(),
+                            amount: mob.kind.melee_damage()
+                                + mob.gear.as_ref().map_or(0.0, |gear| gear.attack(ctx.items)),
                             from: mob.position,
                             attacker: Some(mob.id),
                             damage_type: DAMAGE_MOB_ATTACK,
@@ -2318,6 +2407,7 @@ impl Mobs {
         mob.forget();
         mob.aggressive = false;
         mob.chase_ticks = 0;
+        mob.chase_began = None;
         mob.bow.drawing = None;
         mob.bow.seen = 0;
         mob.bow.strafing = -1;
@@ -2940,6 +3030,15 @@ impl Mobs {
             mob.last_damage = amount;
             mob.hurt_time = HURT_INVULNERABLE;
         }
+        if damage_type != DAMAGE_GENERIC_KILL {
+            let (worn, toughness, left) = mob.gear.as_ref().map_or((0.0, 0.0, 1.0), |gear| {
+                (gear.armour.0, gear.armour.1, gear.protection())
+            });
+            if armour_applies(damage_type) {
+                dealt = armour_reduction(dealt, mob.kind.armour() + worn, toughness);
+            }
+            dealt *= left;
+        }
         mob.health = (mob.health - dealt).max(0.0);
         if !mob.kind.hostile() && damage_type != DAMAGE_FALL {
             // Hurt animals run somewhere near, whatever hurt them.
@@ -3015,8 +3114,9 @@ impl Mobs {
             .player_hit
             .is_some_and(|hit| mob.age.saturating_sub(hit) <= PLAYER_KILL_TICKS);
         let at = [mob.position[0], mob.position[1] + 0.3, mob.position[2]];
+        let mut count_of = 1;
         let rare = match mob.kind {
-            MobKind::Zombie if by_player && rng.unit() < RARE_DROP_CHANCE => {
+            MobKind::Zombie if by_player && rng.unit() < loot::rare_chance(mob.looting) => {
                 let pick = ((rng.unit() * 3.0) as usize).min(2);
                 Some(
                     [
@@ -3026,13 +3126,16 @@ impl Mobs {
                     ][pick],
                 )
             }
-            MobKind::Spider if by_player && rng.unit() < 1.0 / 3.0 => Some("minecraft:spider_eye"),
+            MobKind::Spider if by_player => {
+                count_of = loot::count(-1, 1, mob.looting, &mut rng);
+                (count_of > 0).then_some("minecraft:spider_eye")
+            }
             _ => None,
         };
         if let Some(name) = rare {
             self.pending_loot.push(PendingLoot {
                 name: name.to_string(),
-                count: 1,
+                count: count_of,
                 position: at,
             });
         }
@@ -3046,8 +3149,12 @@ impl Mobs {
                 "minecraft:chicken" if mob.burning > 0 => "minecraft:cooked_chicken",
                 other => other,
             };
-            let count = low + (rng.unit() * f64::from(high - low + 1)) as i32;
-            let count = count.min(*high);
+            let looting = if low == high && mob.kind == MobKind::Sheep {
+                0
+            } else {
+                mob.looting
+            };
+            let count = loot::count(*low, *high, looting, &mut rng);
             if count <= 0 {
                 continue;
             }
@@ -3060,11 +3167,26 @@ impl Mobs {
         if !by_player {
             return;
         }
-        let value = if mob.kind.hostile() && mob.farm.is_baby() {
+        if mob.jockey.steed.is_some() {
+            self.pending_loot.push(PendingLoot {
+                name: jockey::DISC.to_string(),
+                count: 1,
+                position: at,
+            });
+        }
+        let mut value = if mob.kind.hostile() && mob.farm.is_baby() {
             BABY_ZOMBIE_EXPERIENCE
+        } else if mob.jockey.ridden {
+            jockey::EXPERIENCE
         } else {
             mob.kind.experience(&mut rng)
         };
+        if let Some(gear) = &mob.gear {
+            let (dropped, experience) = gear.drops(mob.looting, &mut rng);
+            value += experience;
+            let dropped = dropped.into_iter().map(|piece| (piece, at));
+            self.pending_gear.extend(dropped);
+        }
         let orb = Orb {
             id: self.allocate(),
             position: [mob.position[0], mob.position[1] + 0.25, mob.position[2]],
@@ -3206,6 +3328,16 @@ impl Mobs {
                 pickup_delay: super::items::BLOCK_PICKUP_DELAY,
             });
         }
+        for (mut stack, position) in std::mem::take(&mut self.pending_gear) {
+            gear::wear(&mut stack, items, self.rng());
+            let velocity = [self.rng().spread(0.1), 0.2, self.rng().spread(0.1)];
+            out.drops.push(ItemDrop {
+                stack,
+                position,
+                velocity,
+                pickup_delay: super::items::BLOCK_PICKUP_DELAY,
+            });
+        }
     }
 
     /// A player hits the mob `id`. `base` and `speed` come from [`weapon`].
@@ -3242,6 +3374,7 @@ impl Mobs {
             attacker.sprinting,
         );
         mob.player_hit = Some(mob.age);
+        mob.looting = attacker.looting.clamp(0, loot::MOST);
         let (applied, _) = self.damage_mob(
             &mut mob,
             damage,
@@ -3250,6 +3383,7 @@ impl Mobs {
             None,
             &mut out,
         );
+        mob.looting = 0;
         if applied {
             mob.provoked = true;
             if mob.kind.hostile() {
@@ -3561,6 +3695,9 @@ impl Mobs {
             let farm = Husbandry::wild(colour, baby);
             out.broadcast
                 .extend(self.spawn_with(kind, at, yaw, farm, false));
+            if kind == MobKind::Zombie && baby {
+                self.maybe_ride(out);
+            }
             spawned += 1;
         }
         spawned
@@ -3673,6 +3810,8 @@ fn blast_resistance(name: Option<&str>) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use mako_protocol::v774::slot::clientbound::SetEquipment;
+
     use super::*;
     use crate::v774::world::{FlatBlocks, ServerWorld};
     use mako_world_v774::Dimension;
@@ -3729,7 +3868,13 @@ mod tests {
             f64::from(self.world.surface_y())
         }
 
-        fn tick(&mut self, mobs: &mut Mobs, players: &[PlayerRef], time: i64, out: &mut MobOutput) {
+        pub(super) fn tick(
+            &mut self,
+            mobs: &mut Mobs,
+            players: &[PlayerRef],
+            time: i64,
+            out: &mut MobOutput,
+        ) {
             let mut ctx = World {
                 world: &mut self.world,
                 blocks: &self.blocks,
@@ -3969,6 +4114,7 @@ mod tests {
             sprinting: false,
             falling: false,
             since_last_attack: since,
+            looting: 0,
         }
     }
 
@@ -3994,14 +4140,15 @@ mod tests {
         assert_eq!(event.source_type_id, DAMAGE_PLAYER_ATTACK);
         assert_eq!(event.source_cause_id, Some(1));
         let mob = mobs.get(id).unwrap();
-        assert_eq!(mob.health, 16.0);
+        // The real zombie loses 3.936 by a blow of 4 (`1.21.11-mob-gear-2/e_armour`).
+        assert_eq!(mob.health, 16.064);
         // Pushed away from the attacker (who stands at -z): +z, up 0.4.
         assert!((mob.velocity[2] - 0.4).abs() < 1.0e-9, "{:?}", mob.velocity);
         assert!((mob.velocity[1] - 0.4).abs() < 1.0e-9);
         // A second hit inside the invulnerability window does nothing.
         let (second, _) = mobs.player_attack(id, attacker(100), 4.0, 1.6, &fx.items);
         assert!(!second);
-        assert_eq!(mobs.get(id).unwrap().health, 16.0);
+        assert_eq!(mobs.get(id).unwrap().health, 16.064);
     }
 
     #[test]
@@ -4326,21 +4473,22 @@ mod tests {
 
     #[test]
     fn mobs_survive_a_save_and_do_not_repopulate_their_chunks() {
+        let fx = Fixture::new();
         let mut mobs = quiet();
         mobs.mark_populated([(1, 2), (-3, 4)]);
         let (id, _) = mobs.spawn(MobKind::Cow, [3.5, 64.0, 9.5], 90.0);
         mobs.list.iter_mut().find(|m| m.id == id).unwrap().health = 4.0;
         mobs.spawn(MobKind::Zombie, [5.5, 64.0, 9.5], 0.0);
-        let saved = mobs.to_saved();
+        let saved = mobs.to_saved(&fx.items);
         assert_eq!(saved.mobs.len(), 2);
         assert!(saved.populated.contains(&[-3, 4]) && saved.populated.contains(&[1, 2]));
         let mut back = quiet();
-        back.restore(&saved);
+        back.restore(&saved, &fx.items);
         assert_eq!(back.len(), 2);
         let cow = back.iter().find(|m| m.kind == MobKind::Cow).unwrap();
         assert_eq!(cow.position, [3.5, 64.0, 9.5]);
         assert!((cow.health - 4.0).abs() < 1e-6);
-        assert_eq!(back.to_saved(), saved);
+        assert_eq!(back.to_saved(&fx.items), saved);
     }
 
     #[test]
@@ -4472,10 +4620,11 @@ mod tests {
                 let dz = player_z - hit.from[2];
                 let kb = hit_knockback([0.0, dz.signum()], hit.knockback, air == 0);
                 velocity = kb[2];
-                air = 7;
+                air = 8;
             }
             player_z += velocity;
-            velocity *= if air > 0 { 0.91 } else { 0.546 };
+            // The ground slows the first tick, seven in the air follow (ticks 40 to 49 there).
+            velocity *= if matches!(air, 1..=7) { 0.91 } else { 0.546 };
             air = air.saturating_sub(1);
             if velocity.abs() < 0.003 {
                 velocity = 0.0;
@@ -4529,12 +4678,12 @@ mod tests {
             f64::from(real_motions) / f64::from(real_moves),
             motions as f64 / moves as f64
         );
-        // The hits come every 20 to 25 ticks in both.
-        let gap = |h: &[i64]| (h[3] - h[0]) as f64 / 3.0;
-        assert!(
-            (gap(&real_hits) - gap(&hits)).abs() < 5.0,
-            "{real_hits:?} {hits:?}"
-        );
+        // The second blow comes after 11 ticks, the others after 19 to 21.
+        assert!(hits.len() >= 6, "{hits:?}");
+        for (real, ours) in real_hits.windows(2).zip(hits.windows(2)) {
+            let (real, ours) = (real[1] - real[0], ours[1] - ours[0]);
+            assert!((real - ours).abs() <= 2, "{real_hits:?} {hits:?}");
+        }
         let real_share = f64::from(real_motions) / f64::from(real_moves);
         assert!((real_share - motions as f64 / moves as f64).abs() < 0.15);
     }
@@ -4717,6 +4866,7 @@ mod tests {
                     sprinting: false,
                     falling: false,
                     since_last_attack: 100,
+                    looting: 0,
                 };
                 mobs.player_attack(id, swing, 3.0, 4.0, &fx.items);
             }

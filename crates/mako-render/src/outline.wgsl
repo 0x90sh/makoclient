@@ -63,7 +63,7 @@ fn vs_segment(
     out.clip = line(
         outline.view_proj * vec4<f32>(start, 1.0),
         outline.view_proj * vec4<f32>(end, 1.0),
-        width,
+        width * select(max(outline.viewport.x / 1920.0, 1.0), 1.0, width > 2.5),
         vertex,
     );
     out.color = color;

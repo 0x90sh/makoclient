@@ -314,8 +314,9 @@ pub struct FrameContext<'a> {
     pub blocks: &'a BlockRegistry,
     /// The world as loaded so far.
     pub world: &'a World,
-    /// The width of the interface in GUI pixels, as the last frame had it.
+    /// The size of the interface in whole GUI pixels, as the last frame had it.
     pub gui_width: f32,
+    pub gui_height: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -588,6 +589,8 @@ struct Timed {
     blocks: Vec<([i32; 3], String)>,
     /// Block events the server sends at this tick (`server_block_event`: position, event, parameter).
     block_events: Vec<([i32; 3], String, u8, u8)>,
+    /// What the server puts into slots of the open window (`send` of kind `slot`).
+    window_slots: Vec<(i16, String, i32)>,
     /// Server screens the oracle's real server opens: `harness_dialog`, `harness_sign`,
     /// `harness_advancement` and `harness_open_book` events.
     screens: Vec<ScreenEvent>,
@@ -865,6 +868,7 @@ struct Fake {
     entity: Option<i32>,
     tags: Vec<String>,
     skin: Option<String>,
+    cape: Option<String>,
     slim: bool,
     hat: bool,
     /// The skin parts the real server's player has from the start (all shown with `hat`): the
@@ -1351,6 +1355,18 @@ impl Shots {
                     )])
                 })
                 .unwrap_or_default();
+            let send = &event["send"];
+            let window_slots: Vec<(i16, String, i32)> = send["items"]
+                .as_array()
+                .filter(|_| send["kind"] == "slot" && send["container"] == true)
+                .into_iter()
+                .flatten()
+                .filter_map(|item| {
+                    let slot = i16::try_from(item["slot"].as_i64()?).ok()?;
+                    let count = item["count"].as_i64().unwrap_or(1) as i32;
+                    Some((slot, item["item"].as_str()?.to_string(), count))
+                })
+                .collect();
             let block_events: Vec<([i32; 3], String, u8, u8)> = event["server_block_event"]
                 .as_object()
                 .and_then(|b| {
@@ -1650,6 +1666,7 @@ impl Shots {
                 || key.is_some()
                 || !presses.is_empty()
                 || !inputs.is_empty()
+                || !window_slots.is_empty()
                 || scroll.is_some()
                 || close
                 || close_screens
@@ -1683,6 +1700,7 @@ impl Shots {
                     commands,
                     blocks,
                     block_events,
+                    window_slots,
                     screens,
                 });
             }
@@ -1963,6 +1981,11 @@ impl Shots {
                 }
                 if let Some(code) = json["language"].as_str() {
                     text.push_str(&format!("lang:{code}\n"));
+                }
+                for (bind, key) in json["binds"].as_object().into_iter().flatten() {
+                    if let Some(key) = key.as_str() {
+                        text.push_str(&format!("key_{bind}:{key}\n"));
+                    }
                 }
                 text
             },
@@ -2324,6 +2347,20 @@ impl Shots {
                     .events
                     .extend(Self::block_action(ctx.blocks, at, &block, kind, param));
             }
+            for (slot, item, count) in
+                std::mem::take(&mut self.events[self.next_event].window_slots)
+            {
+                if let Some(item) = Self::item_slot(items, &item, count) {
+                    frame.events.push(PlayEvent::ContainerSetSlot(Box::new(
+                        slot_cb::ContainerSetSlot {
+                            container_id: self.window_id,
+                            state_id: 2,
+                            slot,
+                            item,
+                        },
+                    )));
+                }
+            }
             self.next_event += 1;
             let screen = self.events[self.next_event - 1].screen.take();
             if let Some(menu) = self.events[self.next_event - 1].menu.take() {
@@ -2337,6 +2374,13 @@ impl Shots {
             frame.screenshot_message = self.events[self.next_event - 1].screenshot_message.take();
             let centered = self.events[self.next_event - 1].centered;
             let middle = ctx.gui_width / 2.0;
+            // Where a centred panel starts: the corner is on a whole GUI pixel.
+            let corner = |width: f32, height: f32| {
+                let start = |all: f32, own: f32| ((all - own) / 2.0).floor();
+                (start(ctx.gui_width, width), start(ctx.gui_height, height))
+            };
+            let window = corner(176.0, 166.0);
+            let creative_panel = corner(195.0, 136.0);
             frame.close_inventory |= self.events[self.next_event - 1].close;
             frame.close_screens |= self.events[self.next_event - 1].close_screens;
             // An open book pushes a 176x166 window 77 to the right.
@@ -2351,37 +2395,35 @@ impl Shots {
                 frame.click_right = self.events[self.next_event - 1].click_right;
                 frame.click_shift = self.events[self.next_event - 1].click_shift;
                 if self.window_opened {
-                    // A 176x166 window, centred in the 427x240 GUI with integer halves.
                     self.clicks_made += 1;
                     frame.container_clicks.push((
-                        125.0 + shift + click.0,
-                        37.0 + click.1,
+                        window.0 + shift + click.0,
+                        window.1 + click.1,
                         self.events[self.next_event - 1].click_right,
                     ));
                 } else if centered {
                     frame.clicks.push((middle + click.0, click.1));
                 } else if self.recipes || !self.creative {
                     // The oracle's x and y are relative to the panel's corner; only the creative
-                    // panel (195x136 in the 427x240 GUI) is clicked this way.
+                    // panel is clicked this way.
                     frame.panel_clicks.push(click);
                 } else {
-                    frame.clicks.push((click.0 + 116.0, click.1 + 52.0));
+                    let (left, top) = creative_panel;
+                    frame.clicks.push((left + click.0, top + click.1));
                 }
             }
             if centered && let Some(drag) = self.events[self.next_event - 1].drag {
                 frame.drags.push(drag.map(|(x, y)| (middle + x, y)));
             }
             if let Some((x, y)) = self.events[self.next_event - 1].hover {
-                // The 176x166 panel is centred in the 427x240 GUI with integer halves, the
-                // creative panel is 195x136.
                 let at = if centered {
                     (middle + x, y)
                 } else if self.creative && !self.window_opened {
-                    (116.0 + x, 52.0 + y)
+                    (creative_panel.0 + x, creative_panel.1 + y)
                 } else if self.window_opened {
-                    (125.0 + shift + x, 37.0 + y)
+                    (window.0 + shift + x, window.1 + y)
                 } else {
-                    (125.0 + x, 37.0 + y)
+                    (window.0 + x, window.1 + y)
                 };
                 self.cursor = Some(at);
                 frame.cursor = Some(at);
@@ -2700,27 +2742,27 @@ fn text(value: &str) -> Nbt {
 }
 
 /// A JSON text component as the network NBT form: objects become compounds, flags become
-/// bytes, and an array becomes an empty text with the parts as `extra`.
+/// bytes, and the first text of an array the parent of the others, which take its style (the
+/// grey bars of `1.21.11-shots-key-names`).
 fn component(json: &Value) -> Nbt {
     match json {
         Value::String(s) => Nbt::String(s.clone()),
         Value::Number(n) => Nbt::String(n.to_string()),
         Value::Bool(b) => Nbt::String(b.to_string()),
         Value::Array(parts) => {
-            let (first, rest) = match parts.split_first() {
-                Some((Value::String(s), rest)) if s.is_empty() => (None, rest),
-                Some((first, rest)) => (Some(first), rest),
-                None => (None, parts.as_slice()),
+            let Some((first, rest)) = parts.split_first() else {
+                return text("");
             };
-            let mut extra: Vec<Nbt> = first.into_iter().map(component).collect();
-            extra.extend(rest.iter().map(component));
-            Nbt::Compound(vec![
-                ("text".to_string(), text("")),
-                (
-                    "extra".to_string(),
-                    Nbt::List(extra.into_iter().map(wrap).collect()),
-                ),
-            ])
+            let mut parent = match wrap(component(first)) {
+                Nbt::Compound(fields) => fields,
+                other => vec![("text".to_string(), other)],
+            };
+            let rest = rest.iter().map(|part| wrap(component(part)));
+            match parent.iter_mut().find(|(key, _)| key == "extra") {
+                Some((_, Nbt::List(extra))) => extra.extend(rest),
+                _ => parent.push(("extra".to_string(), Nbt::List(rest.collect()))),
+            }
+            Nbt::Compound(parent)
         }
         Value::Object(fields) => Nbt::Compound(
             fields
@@ -4395,10 +4437,17 @@ impl Shots {
                 for (id, _, kind, tags) in &self.summoned {
                     if tags.iter().any(|t| t == tag) {
                         let value = match &value {
-                            // A horse's own flags.
+                            // Until when a bee or a wolf is angry.
+                            EntityDataValue::Int(end)
+                                if index == 18 && kind.ends_with("bee")
+                                    || index == 21 && kind.ends_with("wolf") =>
+                            {
+                                EntityDataValue::Long(i64::from(*end))
+                            }
+                            // The own flags of a horse and of a bee.
                             EntityDataValue::Int(flags)
                                 if index == 17
-                                    && ["horse", "donkey", "mule"]
+                                    && ["horse", "donkey", "mule", "bee"]
                                         .iter()
                                         .any(|name| kind.ends_with(name)) =>
                             {
@@ -4904,6 +4953,14 @@ impl Shots {
                         .or_else(|| {
                             let main = other.strip_prefix("inventory.")?.parse::<i16>().ok()?;
                             (0..27).contains(&main).then_some(9 + main)
+                        })
+                        .or_else(|| {
+                            let all = other.strip_prefix("container.")?.parse::<i16>().ok()?;
+                            match all {
+                                0..9 => Some(MENU_HOTBAR + all),
+                                9..36 => Some(all),
+                                _ => None,
+                            }
                         }) {
                         Some(menu) => menu,
                         None => bail!("item replace slot {other} is not replayed"),
@@ -5987,22 +6044,19 @@ impl Shots {
                 // Passengers:[{id:"minecraft:villager",...},...]: each rider summoned at the same
                 // spot and all linked like the server's Set Passengers.
                 if let Some(at) = line.find("Passengers:[") {
-                    let list = line[at..].split("}]").next().unwrap_or("");
-                    let riders: Vec<(String, bool)> = list
-                        .split("id:\"")
-                        .skip(1)
-                        .map(|r| {
-                            (
-                                r.split('"').next().unwrap_or("").to_string(),
-                                r.contains("Fire:"),
-                            )
-                        })
-                        .collect();
                     let mut ids = Vec::new();
-                    for (rider, burning) in riders {
-                        let fire = if burning { "Fire:32000s," } else { "" };
+                    for rider in objects_in(&line[at..]) {
+                        let Some((_, rest)) = rider.split_once("id:\"") else {
+                            continue;
+                        };
+                        let (kind, _) = rest.split_once('"').unwrap_or((rest, ""));
+                        let turn = if rider.contains("Rotation:[") {
+                            ""
+                        } else {
+                            "Rotation:[0f,0f],"
+                        };
                         let rider_line = format!(
-                            "summon {rider} {} {} {} {{{fire}NoAI:1b,Silent:1b,Invulnerable:1b,Rotation:[0f,0f]}}",
+                            "summon {kind} {} {} {} {{{turn}{rider}}}",
                             word(2),
                             word(3),
                             word(4)
@@ -6365,6 +6419,7 @@ impl Shots {
             };
             for name in names {
                 let skin = json["skin"].as_str().map(str::to_string);
+                let cape = json["cape"].as_str().map(str::to_string);
                 let slim = flag("slim") == Some(true);
                 let mut fake = Fake {
                     uuid: mako_protocol::v774::address::offline_uuid(&name),
@@ -6376,6 +6431,7 @@ impl Shots {
                         .into_iter()
                         .collect(),
                     skin,
+                    cape,
                     slim,
                     hat: flag("hat") == Some(true),
                     parts: match json["parts"].as_i64() {
@@ -6393,15 +6449,23 @@ impl Shots {
                     living: 0,
                     equipment: Default::default(),
                 };
-                let properties = fake.skin.iter().map(|hash| {
-                    let metadata = if fake.slim {
-                        r#","metadata":{"model":"slim"}"#
-                    } else {
-                        ""
-                    };
-                    let textures = format!(
-                        r#"{{"textures":{{"SKIN":{{"url":"http://textures.minecraft.net/texture/{hash}"{metadata}}}}}}}"#
-                    );
+                let address = "http://textures.minecraft.net/texture/";
+                let metadata = if fake.slim {
+                    r#","metadata":{"model":"slim"}"#
+                } else {
+                    ""
+                };
+                let skin = fake.skin.iter();
+                let textures: Vec<String> = skin
+                    .map(|hash| format!(r#""SKIN":{{"url":"{address}{hash}"{metadata}}}"#))
+                    .chain(
+                        fake.cape
+                            .iter()
+                            .map(|hash| format!(r#""CAPE":{{"url":"{address}{hash}"}}"#)),
+                    )
+                    .collect();
+                let properties = (!textures.is_empty()).then(|| {
+                    let textures = format!(r#"{{"textures":{{{}}}}}"#, textures.join(","));
                     mako_protocol::v774::login::ProfileProperty {
                         name: "textures".to_string(),
                         value: base64::engine::general_purpose::STANDARD.encode(textures),
@@ -6419,7 +6483,7 @@ impl Shots {
                     entries: vec![entity_cb::PlayerInfoEntry {
                         uuid: fake.uuid,
                         name: Some(fake.name.clone()),
-                        properties: properties.collect(),
+                        properties: properties.into_iter().collect(),
                         game_mode: Some(0),
                         listed: Some(fake.listed),
                         latency: Some(fake.latency),
@@ -7342,7 +7406,7 @@ fn passive_meta(raw_type: &str, line: &str) -> Vec<EntityDataEntry> {
                 out.push(entry(20, EntityDataValue::Int(collar.unwrap_or(14))));
             }
             if line.contains("AngerTime:") {
-                out.push(entry(21, EntityDataValue::Long(600)));
+                out.push(entry(21, EntityDataValue::Long(i64::MAX)));
             }
         }
         "minecraft:fox" => {
@@ -7577,9 +7641,44 @@ fn harness_statistic_entries(
     out
 }
 
+/// What stands between the braces of each compound in the first list of `nbt`.
+fn objects_in(nbt: &str) -> Vec<&str> {
+    let (mut out, mut depth, mut start) = (Vec::new(), 0, 0);
+    let list = nbt.find('[').map_or("", |at| &nbt[at + 1..]);
+    for (at, sign) in list.char_indices() {
+        match sign {
+            '{' => {
+                depth += 1;
+                if depth == 1 {
+                    start = at + 1;
+                }
+            }
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    out.push(&list[start..at]);
+                }
+            }
+            ']' if depth == 0 => break,
+            _ => {}
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn riders_keep_what_they_carry_to_themselves() {
+        let nbt = "Passengers:[{id:\"a\",equipment:{mainhand:{id:\"b\"}},Tags:[\"m\"]},{id:\"c\"}],Tags:[\"d\"]}";
+        let riders = objects_in(nbt);
+        assert_eq!(riders.len(), 2);
+        assert!(riders[0].contains("mainhand") && riders[1] == "id:\"c\"");
+        assert!(objects_in("Passengers:[]").is_empty() && objects_in("Passengers:").is_empty());
+        assert!(objects_in("Passengers:[}{id:1").is_empty());
+    }
 
     #[test]
     fn listed_entities_become_summons_and_levels_have_their_points() {

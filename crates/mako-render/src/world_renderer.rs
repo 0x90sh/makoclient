@@ -1,6 +1,6 @@
 use mako_assets::Image;
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -621,6 +621,10 @@ pub struct WorldRenderer {
     fade_clock: f64,
     /// The sections that are coming out of the fog, and since when.
     fading: HashMap<SectionPos, f64, CoordBuild>,
+    /// Sections that are here without a face. Their first block shows at once (oracle run
+    /// 52338154374). Only kept once `remember_empty_sections` was called.
+    empty: HashSet<SectionPos, CoordBuild>,
+    remember_empty: bool,
     fade_eye: Vec3,
     regions: HashMap<(i32, i32), Region, CoordBuild>,
     /// Where each slot is in the list of its region.
@@ -1414,6 +1418,8 @@ impl WorldRenderer {
             fade_seconds: 0.0,
             fade_clock: 0.0,
             fading: HashMap::default(),
+            empty: HashSet::default(),
+            remember_empty: false,
             fade_eye: Vec3::ZERO,
             regions: HashMap::default(),
             places: Vec::new(),
@@ -1748,7 +1754,6 @@ impl WorldRenderer {
         companions.clone()
     }
 
-    #[cfg(test)]
     pub fn boss_darken(&self) -> f32 {
         self.boss_darken
     }
@@ -1885,6 +1890,11 @@ impl WorldRenderer {
             Some(section) => mesh.digest != 0 && section.digest == mesh.digest,
             None => mesh.is_empty(),
         };
+        let was_empty = if mesh.is_empty() {
+            self.remember_empty && !self.empty.insert(pos)
+        } else {
+            self.empty.remove(&pos)
+        };
         if same && !opened {
             return None;
         }
@@ -1917,7 +1927,8 @@ impl WorldRenderer {
                 };
                 self.lookup.insert(pos, slot);
                 let center = section_min(pos) + Vec3::splat(SECTION_EXTENT * 0.5);
-                if self.fade_seconds > 0.0 && center.distance(self.fade_eye) > FADE_NEAR {
+                let far = center.distance(self.fade_eye) > FADE_NEAR;
+                if self.fade_seconds > 0.0 && far && !was_empty {
                     self.fading.insert(pos, self.fade_clock);
                 }
                 slot
@@ -2080,6 +2091,14 @@ impl WorldRenderer {
     pub fn reset_fades(&mut self) {
         self.fade_seconds = 0.0;
         self.fading.clear();
+        self.empty.clear();
+        self.remember_empty = false;
+    }
+
+    /// From now on the first block of a section that was here without one does not fade. Has to be
+    /// called before the first section comes: most of them do while the loading screen is open.
+    pub fn remember_empty_sections(&mut self) {
+        self.remember_empty = true;
     }
 
     /// Brings new sections out of the fog, one frame of `dt` seconds on. The shader does the
@@ -2164,8 +2183,7 @@ impl WorldRenderer {
         self.sun_brightness = brightness.clamp(0.0, 1.0);
     }
 
-    /// The 1.21.11 boss bar world darkening, 0 to 1; terrain light is multiplied by the measured
-    /// factor for it (the wither's `darken` flag).
+    /// The 1.21.11 boss bar world darkening, 0 to 1 (the wither's `darken` flag).
     pub fn set_boss_darken(&mut self, amount: f32) {
         self.boss_darken = amount.clamp(0.0, 1.0);
     }
@@ -2179,6 +2197,7 @@ impl WorldRenderer {
             sun: self.sun_brightness,
             gamma: self.gamma,
             dimming: [self.dimming(), self.darkness[1]],
+            boss: self.boss_darken,
             ambient: self.ambient_light,
             flicker: self.torch_flicker,
             end: self.end_light,
@@ -2380,6 +2399,8 @@ impl WorldRenderer {
             fade_seconds: _,
             fade_clock: _,
             fading: _,
+            empty: _,
+            remember_empty: _,
             fade_eye: _,
             see_through: _,
             atlas_sampler: _,
@@ -2461,6 +2482,7 @@ impl WorldRenderer {
         self.generation += 1;
         self.looks += 1;
         self.occlusion.clear();
+        self.empty.clear();
         let resident: Vec<SectionPos> = self.resident_positions().collect();
         for pos in resident {
             self.remove_section(pos);
@@ -2483,6 +2505,7 @@ impl WorldRenderer {
         self.generation += 1;
         self.looks_changed_at(pos);
         self.occlusion.forget(pos);
+        self.empty.remove(&pos);
         self.drop_resident(pos);
     }
 
@@ -2980,7 +3003,7 @@ impl WorldRenderer {
             view_proj: relative.view_proj.to_cols_array_2d(),
             light: self.light_params(),
             extra: self.light_extra(),
-            // The fourth lane carries the boss darkening as float bits; the terrain shader reads it.
+            // The fourth lane carries the boss darkening as float bits; the light map reads it.
             origin: relative
                 .origin
                 .extend(self.boss_darken.to_bits() as i32)
@@ -3509,6 +3532,27 @@ mod tests {
         assert_eq!(r.fading.len(), 1);
         r.advance_fades(0.75, Vec3::ZERO, 0.5);
         assert_eq!(r.fading.len(), 0);
+    }
+
+    /// Blocks placed over 50 blocks away into sections without any, and into one that was emptied before,
+    /// stand there in full from their first picture on (`s0_first_block`, oracle run 52338154374).
+    #[test]
+    fn the_first_block_of_an_empty_section_shows_at_once() {
+        let mut r = renderer();
+        let far = SectionPos { x: 9, y: 4, z: 9 };
+        r.remember_empty_sections();
+        // It came while the loading screen was open, before the first frame of the world.
+        r.update_section(far, empty(Connectivity::OPEN));
+        r.advance_fades(0.75, Vec3::ZERO, 0.05);
+        r.upload_section(far, &quad());
+        assert!(r.fading.is_empty());
+        r.update_section(far, empty(Connectivity::OPEN));
+        r.upload_section(far, &quad());
+        assert!(r.fading.is_empty());
+        r.update_section(far, empty(Connectivity::OPEN));
+        r.remove_section(far);
+        r.upload_section(far, &quad());
+        assert_eq!(r.fading.len(), 1, "it was unloaded in between");
     }
 
     #[test]

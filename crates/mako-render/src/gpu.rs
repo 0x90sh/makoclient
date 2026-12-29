@@ -212,6 +212,8 @@ pub struct Renderer {
     outline_target: Vec<(Vec3, Vec3)>,
     outline_block: IVec3,
     outline_contrast: bool,
+    /// Whether the outlined block is a blended one: its outline goes on top of its faces.
+    outline_blended: bool,
     outline_shape: crate::v774::outline_edges::OutlineShape,
     sky: SkyRenderer,
     water_overlay: WaterOverlay,
@@ -1280,6 +1282,7 @@ impl Renderer {
             outline_target: Vec::new(),
             outline_block: IVec3::ZERO,
             outline_contrast: false,
+            outline_blended: false,
             outline_shape: Default::default(),
             sky,
             water_overlay,
@@ -2181,14 +2184,18 @@ impl Renderer {
     }
 
     /// Outlines the 1.21.11 block at `block`: the edges of all its boxes (in block units) together.
-    /// `high_contrast` is the option High Contrast Block Outline.
+    /// `high_contrast` is the option High Contrast Block Outline. `blended` is whether the faces of
+    /// the block blend like stained glass: its outline is then drawn after them
+    /// (`1.21.11-shots-blended/02_outline`, oracle run 52328976424).
     pub fn set_outline_shape(
         &mut self,
         block: [i32; 3],
         boxes: &[[[f32; 3]; 2]],
         high_contrast: bool,
+        blended: bool,
     ) {
         self.outline_contrast = high_contrast;
+        self.outline_blended = blended;
         self.outline_block = IVec3::from_array(block);
         self.outline_shape.set(boxes);
     }
@@ -2895,6 +2902,7 @@ impl Renderer {
             &view_proj,
             [lit, gamma, ambient, self.started.elapsed().as_secs_f32()],
             self.world.light_extra(),
+            self.world.boss_darken(),
         );
         self.sky.prepare(
             &mut self.frame_uniforms,
@@ -3022,6 +3030,7 @@ impl Renderer {
             camera,
             &view_proj,
             [self.world.light_params(), self.world.light_extra()],
+            self.world.boss_darken(),
             &fog,
             &self.particle_batch,
         );
@@ -3315,7 +3324,9 @@ impl Renderer {
             if let Some(cracks) = &self.cracks {
                 cracks.draw(&mut pass);
             }
-            self.outline.draw(&mut pass);
+            if !self.outline_blended {
+                self.outline.draw(&mut pass);
+            }
             timer.mark(&mut pass, Section::BlockEntities);
             self.entities_v774_renderer.draw_water_masks(&mut pass);
             // Lightning is seen through stained glass, ice and water; rain is not.
@@ -3324,6 +3335,9 @@ impl Renderer {
                 self.weather_renderer.draw_bolts(&mut pass);
             }
             self.world.draw_translucent(&mut pass);
+            if self.outline_blended {
+                self.outline.draw(&mut pass);
+            }
             timer.mark(&mut pass, Section::Translucent);
             let border = self.border.as_ref().filter(|border| border.is_shown());
             if border.is_none() {

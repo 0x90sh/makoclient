@@ -1,0 +1,191 @@
+{
+ "name": "a_mt_stab",
+ "record_model": true,
+ "harness_gamma": 0.5,
+ "harness_tick_clock": true,
+ "harness_view_distance": 16,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 6.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -20,
+    3,
+    -6
+   ],
+   "to": [
+    20,
+    3,
+    36
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    9,
+    -4
+   ],
+   "to": [
+    8,
+    9,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    7
+   ],
+   "to": [
+    6,
+    7,
+    7
+   ],
+   "state": "minecraft:light_blue_concrete"
+  },
+  {
+   "from": [
+    0,
+    8,
+    1
+   ],
+   "to": [
+    1,
+    8,
+    1
+   ],
+   "state": "minecraft:light[level=15]"
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "entity_state": true,
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "time set 6000",
+    "weather clear"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:piglin 3.7 4 4.4 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[215f,0f],Tags:[\"m\",\"k0\"],equipment:{mainhand:{id:\"minecraft:golden_spear\",count:1}},IsImmuneToZombification:1b}",
+    "summon minecraft:zombie 2.1 4 4.4 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[215f,0f],Tags:[\"m\",\"k1\"],equipment:{mainhand:{id:\"minecraft:iron_spear\",count:1}}}",
+    "summon minecraft:skeleton 0.5 4 4.4 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[215f,0f],Tags:[\"m\",\"k2\"],equipment:{mainhand:{id:\"minecraft:iron_spear\",count:1}}}",
+    "summon minecraft:piglin_brute -1.1 4 4.4 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[215f,0f],Tags:[\"m\",\"k3\"],equipment:{mainhand:{id:\"minecraft:golden_spear\",count:1}},IsImmuneToZombification:1b}",
+    "summon minecraft:wither_skeleton -2.7 4 4.4 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[215f,0f],Tags:[\"m\",\"k4\"],equipment:{mainhand:{id:\"minecraft:stone_spear\",count:1}}}",
+    "summon minecraft:zombie -4.3 4 4.4 {NoAI:1b,Silent:1b,Invulnerable:1b,PersistenceRequired:1b,Rotation:[215f,0f],Tags:[\"m\",\"k5\"],equipment:{mainhand:{id:\"minecraft:iron_sword\",count:1}}}"
+   ]
+  },
+  {
+   "tick": 40,
+   "server_swing": {
+    "tag": "m",
+    "hand": "main"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 38,
+   "keys": "",
+   "screenshot": "rest"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s01"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s02"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s03"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s04"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s05"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s06"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s07"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s08"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s09"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s10"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s11"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "s12"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s15"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s18"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s21"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "screenshot": "s24"
+  },
+  {
+   "ticks": 5,
+   "keys": ""
+  }
+ ]
+}
