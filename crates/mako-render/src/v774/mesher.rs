@@ -1092,7 +1092,13 @@ mod tests {
         assert!(world.set_block(x, y, 5, second));
         let mut mesher = MesherV774::with_settings(TerrainSettings::default());
         let mesh = mesher.mesh_section(&world, &reg, &models, SectionPos { x: 0, y: -4, z: 0 });
-        mesh.counts[PASS_CUTOUT] / 4
+        // Glass is blended.
+        let pass = if first == 1 {
+            mesh.counts[PASS_CUTOUT] + mesh.counts[PASS_TRANSLUCENT]
+        } else {
+            mesh.counts[PASS_CUTOUT]
+        };
+        pass / 4
     }
 
     #[test]
