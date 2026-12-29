@@ -1,0 +1,32 @@
+# Fights in a walled pit: many first steps off a wall in the air.
+# target: follow
+# expect-log: hit sent: minecraft:player
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 205.5 67 -40.5 -90 0
+5
+chat /fill 209 67 -43 214 69 -38 stone
+5
+chat /fill 210 67 -42 213 69 -39 air
+5
+chat /tp Target 210.5 67 -40.5
+3
+chat /tp Bot 212.5 67 -40.5 90 0
+5
+20
+20 aim=player
+repeat 110
+1 aim=player late lclick
+1 turn=14 late lclick
+1 turn=-3 late
+1 turn=-11 late lclick
+1 late
+1 aim=player late
+end
+20
+chat /tp Bot 205.5 67 -40.5 -90 0
+5
+chat /fill 209 67 -43 214 69 -38 air
+5
