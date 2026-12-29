@@ -36,6 +36,7 @@ pub(crate) mod worn_head;
 use crate::v774_displays::{Billboards, Placement, Reach, wide_view};
 use crate::v774_draw_range::DrawRange;
 use crate::v774_hand::{coloured, hand_model, is_spear};
+use crate::v774_item_use::STABS;
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -56,7 +57,7 @@ use mako_protocol::v774::slot::Slot;
 use mako_render::v774::riptide;
 use mako_render::v774::skin_layers;
 use mako_render::v774::stuck::{STING_TEX_SIZE, Stuck, stuck_matrices, stuck_quads};
-use mako_render::v774::use_arms::{ArmUse, settled};
+use mako_render::v774::use_arms::{ArmUse, grip, settled};
 use mako_render::v774::{
     ARMOUR_TEX_SIZE, ArmourPiece, DEFAULT_STAND_POSES, EntityMeshV774, FLAME_TEX_SIZE, GlowKind,
     GuardianPose, MAX_PARTS, MOB_MODELS, MobModel, MobPose, PROJECTILE_TEX_SIZE, PartAnim,
@@ -2242,6 +2243,11 @@ impl EntitiesV774Client {
         let shield = shield.map(|id| id as i32);
         self.motions.set_shield(shield);
         self.own.motions.set_shield(shield);
+        for motions in [&mut self.motions, &mut self.own.motions] {
+            motions.set_stabs(STABS.iter().filter_map(|&(name, ticks)| {
+                Some((world.registries.id("minecraft:item", name)? as i32, ticks))
+            }));
+        }
         let falling = &self.falling;
         self.dropped.prepare(
             world,
@@ -2492,13 +2498,10 @@ impl EntitiesV774Client {
             head_yaw: look.head_yaw,
             head_pitch: look.head_pitch,
             holding: items.each_ref().map(Option::is_some),
-            spear: items.each_ref().map(|item| {
-                item.as_ref()
-                    .is_some_and(|(name, _)| is_spear(hand_model(name)))
-            }),
             uses: settled(
                 items.each_ref().map(|item| match item {
                     Some((name, _)) if crate::v774_hand::is_loaded(name) => ArmUse::Loaded,
+                    Some((name, _)) if is_spear(hand_model(name)) => ArmUse::Spear(None),
                     _ => ArmUse::None,
                 }),
                 usize::from(hands.left_handed),
@@ -4061,7 +4064,7 @@ impl EntitiesV774Client {
                     entity.metadata.get(&AVATAR_MAIN_HAND),
                     Some(EntityDataValue::HumanoidArm(0))
                 );
-        let [main_item, off_item] = hands.map(|item| item.is_some());
+        let [main_item, off_item] = hands.map(|item| using::lifts_arm(name, item));
         // The arms that hold a spyglass to the eye, in model order: right, left.
         let spyglass = match entity.metadata.get(&LIVING_FLAGS) {
             Some(EntityDataValue::Byte(flags)) if humanoid && flags & 1 != 0 => {
@@ -4113,6 +4116,7 @@ impl EntitiesV774Client {
         .flatten()
         .and_then(|blocks| crate::v774_view::bed_facing_yaw(blocks, absolute.to_array()));
         let carried_block = carried_block(name, entity);
+        let mob_spear = using::mob_spear(world, entity, name, left_handed, pose.using);
         let raises_head = enderman::is_angry(name, entity);
         let mob_pose = MobPose {
             carries_block: carried_block.is_some(),
@@ -4130,10 +4134,8 @@ impl EntitiesV774Client {
             } else {
                 [main_item, off_item]
             },
-            spear: {
-                let [main, off] = hands.map(|item| item.is_some_and(is_spear));
-                if left_main { [off, main] } else { [main, off] }
-            },
+            stabs: (humanoid || mob_spear.is_some()) && pose.stabs,
+            mob_spear,
             uses: settled(
                 if left_main { [uses[1], uses[0]] } else { uses },
                 usize::from(left_main),
@@ -4642,6 +4644,12 @@ impl EntitiesV774Client {
                 matrix *= Mat4::from_translation(Vec3::X * if left { -inward } else { inward });
                 if name == "minecraft:vex" {
                     matrix = holders::vex_fist(matrix, left);
+                }
+                if humanoid || mob_spear.is_some() {
+                    let stab = (mob_pose.stabs && mob_pose.swing_off_hand == left)
+                        .then_some(mob_pose.swing.min(1.0));
+                    let using = using::spear_in_use(world, entity, hand, pose.using);
+                    matrix *= grip(using, stab, left);
                 }
                 if let Some(kind) = self.dropped.skull(item) {
                     if let Some(placed) = self.dropped.skull_held(item, matrix, left) {
@@ -6110,6 +6118,88 @@ mod tests {
             mesh.quad_count(),
             mob_model("minecraft:zombie").unwrap().quad_count(),
         )
+    }
+
+    /// From the packet to the picture: a mob with a spear stabs, for as long as the spear takes. Two clients
+    /// see the same mob, one of them its blow too; the arm of the two differs by the stab alone. The angles
+    /// are those of the curve of a stab at whole ticks of 19; 500 recorded frames of mobs lie on it within
+    /// 0.1 degrees (`1.21.11-shots-mob-spears`, oracle run 52307558600).
+    #[test]
+    fn a_mobs_blow_with_a_spear_is_drawn_as_a_stab() {
+        use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+        let registry = |id: &str, names: &[&str]| Registry {
+            id: id.into(),
+            entries: names
+                .iter()
+                .map(|name| RegistryEntry {
+                    id: (*name).into(),
+                    data: None,
+                })
+                .collect(),
+        };
+        for name in ["minecraft:zombie", "minecraft:piglin"] {
+            let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+            world.registries = mako_world_v774::RegistryLookups::from_registries(
+                &[
+                    registry("minecraft:entity_type", &[name]),
+                    registry("minecraft:item", &["minecraft:air", "minecraft:iron_spear"]),
+                ],
+                &[],
+            )
+            .expect("valid registry");
+            world.entities.spawn(&spawn(1, 10, 0, 2.0, 64.0, 0.0));
+            let spear = Slot {
+                item_id: 1,
+                count: 1,
+                ..Slot::empty()
+            };
+            let mob = world.entities.get_mut(1).unwrap();
+            mob.equipment.insert(MAIN_HAND, spear);
+            let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
+            let scene = EntityScene {
+                world: &world,
+                camera: &camera,
+                aspect: 16.0 / 9.0,
+                dt: 0.05,
+                local_id: 2,
+                viewer: Viewer::default(),
+                render_distance: 8,
+                water: None,
+            };
+            let arm = mob_model(name)
+                .unwrap()
+                .quads(&MobPose::default())
+                .iter()
+                .filter(|quad| !quad.overlay)
+                .position(|quad| quad.part == "right_arm")
+                .unwrap();
+            let mut clients = [(); 2].map(|()| {
+                let mut client = EntitiesV774Client::default();
+                client.prepare_items(&world, [0.0; 3], 100.0, &mut |_| Bake::done(None));
+                client
+            });
+            let mut mesh = EntityMeshV774::default();
+            let mut angles = Vec::new();
+            for tick in 0..40 {
+                if tick == 3 {
+                    clients[1]
+                        .motions
+                        .event(1, MotionEvent::from_animation(0).unwrap());
+                }
+                let [still, struck] = clients.each_mut().map(|client| {
+                    client.fill(&scene, &mut mesh);
+                    let side = &mesh.vertices()[arm * 4..][..4];
+                    (Vec3::from(side[3].pos) - Vec3::from(side[0].pos)).normalize()
+                });
+                angles.push(still.dot(struck).clamp(-1.0, 1.0).acos().to_degrees());
+            }
+            let first = angles.iter().position(|angle| *angle > 1.0).unwrap();
+            for (tick, angle) in [(1, 90.0), (2, 73.7), (4, 30.0), (12, 26.9), (15, 1.9)] {
+                let ours = angles[first + tick - 1];
+                assert!((ours - angle).abs() < 0.5, "{name} tick {tick}: {ours}");
+            }
+            assert!(angles[first + 18..].iter().all(|angle| *angle < 0.5));
+        }
     }
 
     /// A player walks 0.2 blocks a tick (`walk`, oracle run 52181329928): the box goes with the
