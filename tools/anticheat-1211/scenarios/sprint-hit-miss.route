@@ -1,5 +1,6 @@
 # Sprint hit versus sprint miss versus standing hit.
 # target: follow
+# expect-log: hit sent: minecraft:player
 chat /effect clear Bot
 3
 chat /clear Bot
