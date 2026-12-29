@@ -148,7 +148,7 @@ pub fn item<'a>(world: &'a World, entity: &Entity, kind: &str) -> Option<Cow<'a,
         _ => return None,
     };
     if let Some(stack) = stack_of(entity).filter(|stack| !stack.is_empty()) {
-        return item_look(world, stack);
+        return item_look(world, stack, mako_assets::Place::Ground);
     }
     let id = world.registries.item_id(default)?;
     world.item_name(i32::try_from(id).ok()?).map(Cow::Borrowed)

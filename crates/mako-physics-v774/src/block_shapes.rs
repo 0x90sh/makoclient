@@ -140,6 +140,7 @@ fn is_passable(short_name: &str) -> bool {
             | "pink_petals"
             | "wildflowers"
             | "pale_hanging_moss"
+            | "pitcher_plant"
     ) || ["_button", "_coral_wall_fan"]
         .iter()
         .any(|suffix| short_name.ends_with(suffix))

@@ -336,6 +336,12 @@ pub struct SavedMobV774 {
     pub growth: i32,
     #[serde(default)]
     pub breed_wait: u32,
+    /// It sits on the chicken under it.
+    #[serde(default)]
+    pub rides: bool,
+    /// A chicken that is or was ridden.
+    #[serde(default)]
+    pub ridden: bool,
     /// What it wears and holds; worlds of an older Mako do not say.
     #[serde(default)]
     pub gear: Option<Vec<SavedSlotV774>>,
@@ -1918,6 +1924,8 @@ mod tests {
             sheared: false,
             growth: 0,
             breed_wait: 0,
+            rides: false,
+            ridden: false,
             gear: None,
         };
         let data = SavedMobsV774 {

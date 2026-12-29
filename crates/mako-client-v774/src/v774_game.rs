@@ -13,6 +13,7 @@ use mako_assets::{
 use mako_client_base::auto_quality::Quality;
 use mako_client_base::hardware::{FirstStart, Machine};
 use mako_client_base::quality_control::{GameFrame, QualityControl};
+use mako_client_cosmetics::cosmetics_sync::CosmeticsSync;
 use mako_physics_v774::{
     BlockHit, BlockPhysicsTable, CollisionWorld, Input, InteractionPacket, UseAction,
     WorldCollider, raycast_pick_block, view_vector,
@@ -25,7 +26,9 @@ use mako_protocol::v774::hud::clientbound::LevelEvent;
 use mako_protocol::v774::metadata::{EntityDataValue, ParticleData};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound::SyncPosition;
-use mako_protocol::v774::play::serverbound::{ChangeGameMode, SwingArm, TeleportToEntity};
+use mako_protocol::v774::play::serverbound::{
+    CLIENT_COMMAND_RESPAWN, ChangeGameMode, ClientCommand, SwingArm, TeleportToEntity,
+};
 use mako_protocol::v774::screens::DialogRef;
 use mako_protocol::v774::session::DimensionLightData;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
@@ -43,7 +46,7 @@ use mako_render::v774::biome_tint;
 use mako_render::v774::end_flash::{self, EndFlash};
 use mako_render::v774::fog::{END_COLOR, FogMedium, Sight, rain_range};
 use mako_render::v774::sky_light::{DimensionLight, sky_darkening};
-use mako_render::v774::{GlintClock, MesherV774, ModelSetV774, TintKind, tint_rgb};
+use mako_render::v774::{GlintClock, MesherV774, ModelSetV774, TintKind, block_tint, tint_rgb};
 use mako_render::{
     Camera, CloudSettings, DayClock, EarlyGpu, Renderer, SkyState, TerrainSettings, TextureFilter,
     WeatherView,
@@ -96,6 +99,7 @@ use crate::v774_edit::Mods;
 use crate::v774_effect_list::EffectList;
 use crate::v774_effects::{self, EffectMarks, Effects};
 use crate::v774_elder;
+use crate::v774_end_roll::{self, EndRoll};
 use crate::v774_entity_events::{self, Body};
 use crate::v774_event_particles::{self, BoneMeal, EventBlock};
 use crate::v774_hand::{self, Blow, Hand, HandItem, HandScene};
@@ -173,7 +177,7 @@ pub(crate) mod chunks;
 mod conduits;
 mod dirty;
 pub(crate) mod entities;
-mod files;
+pub(crate) mod files;
 mod handover;
 mod item_baker;
 mod lids;
@@ -375,6 +379,7 @@ pub struct Assets {
     entity_textures: Vec<SheetCell>,
     /// The cells of the entity sheet that the packs have a finer texture for.
     fine_cells: Vec<(u16, entities::fine_cells::FineCell)>,
+    villager_hats: entities::villager_hats::VillagerHats,
     /// The eighteen default skins (index, 64x64 image) for the tab list's faces.
     default_faces: Vec<(usize, mako_assets::Image)>,
     particle_sheet: mako_assets::Image,
@@ -735,7 +740,9 @@ fn refresh_player_preview(
         if *last != 0 {
             *last = 0;
             renderer.set_gui_v774_at(None);
-            renderer.gui_v774_mut().clear();
+            let mesh = renderer.gui_v774_mut();
+            mesh.clear();
+            mesh.set_fine_cells(std::iter::empty());
         }
         return;
     };
@@ -750,7 +757,7 @@ fn refresh_player_preview(
         input.hidden,
         input.left_handed,
         input.layers,
-        entities.own_cape(world, input.uuid),
+        [false, true].map(|wings| entities.shown_cape(world, input.uuid, wings)),
     )
         .hash(&mut hasher);
     for menu in (5..9).chain([hotbar_menu(input.selected), OFF_HAND_MENU]) {
@@ -762,6 +769,12 @@ fn refresh_player_preview(
             .map(|stack| (stack.item_id, stack.added.len()))
             .hash(&mut hasher);
     }
+    // A finer copy of what it wears came, moved or went.
+    for (cell, _) in renderer.gui_v774_mut().used_fine_cells() {
+        let copy = entities.fine_copy(cell);
+        copy.map(|copy| (copy.at, copy.scale.map(f32::to_bits)))
+            .hash(&mut hasher);
+    }
     let key = hasher.finish() | 1;
     renderer.set_gui_v774_at(Some(place.at));
     if key == *last {
@@ -770,6 +783,9 @@ fn refresh_player_preview(
     *last = key;
     let tilt = mako_render::player_model::InventoryLook::new(place.look.0, place.look.1);
     let matrix = mako_render::player_model::inventory_matrix(0.0, 0.0, place.scale, tilt);
+    renderer
+        .gui_v774_mut()
+        .set_fine_cells(entities.fine_cells());
     entities.fill_inventory_player(
         world,
         input.uuid,
@@ -1132,6 +1148,8 @@ pub struct Game {
     ctrl: bool,
     shift: bool,
     death: Death,
+    /// The end poem and the credits, over everything else.
+    end_roll: Option<EndRoll>,
     /// The server window that was open when the player died.
     hurt_view: HurtView,
     cursor: (f32, f32),
@@ -1196,7 +1214,6 @@ pub struct Game {
     /// Seconds the item glint has scrolled (the oracle's pinned clock in a shot).
     glint_seconds: f32,
     weather: Weather,
-    way_back: crate::v774_end::WayBack,
     server_hud: ServerHud,
     titles: crate::v774_titles::Titles,
     captions: crate::v774_captions::Captions,
@@ -1316,17 +1333,23 @@ pub fn set_activity_hook(hook: fn(u8)) {
 }
 
 pub fn run(start: Start, freecam: bool) -> Result<()> {
-    run_with(start, freecam, None)
+    run_with(start, freecam, None, CosmeticsSync::disabled())
 }
 
 /// [`run`] with a measured run the caller set up; without one `MAKO_FRAME_STATS` decides.
-pub fn run_with(start: Start, freecam: bool, stats: Option<FrameStats>) -> Result<()> {
+pub fn run_with(
+    start: Start,
+    freecam: bool,
+    stats: Option<FrameStats>,
+    cosmetics: CosmeticsSync,
+) -> Result<()> {
     let stats = stats.or_else(FrameStats::from_env);
     mako_render::request_gpu_timing(stats.is_some());
     let backends = mako_render::backend_candidates();
     let early_gpu = backends.first().copied().and_then(EarlyGpu::start);
     let mut game = Game::new(start, freecam, load_assets()?, stats)?;
     game.early_gpu = early_gpu;
+    game.lend_cosmetics(cosmetics);
     let event_loop = mako_client_base::platform_input::GameLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Poll);
     event_loop.run_app(&mut game)?;
@@ -1535,6 +1558,7 @@ impl Game {
             ctrl: false,
             shift: false,
             death: Death::default(),
+            end_roll: None,
             hurt_view: HurtView::default(),
             cursor: (0.0, 0.0),
             entities: EntitiesV774Client::default(),
@@ -1583,7 +1607,6 @@ impl Game {
             fire_clock: 0.0,
             glint_seconds: 0.0,
             weather: Weather::default(),
-            way_back: Default::default(),
             server_hud: ServerHud::default(),
             titles: crate::v774_titles::Titles::default(),
             captions: Default::default(),
@@ -2204,6 +2227,7 @@ fn load_pictures(
     parts: Parts<'_>,
 ) -> Result<Assets> {
     let (mut entity_textures, default_faces) = load_entity_textures(&mut jar);
+    let villager_hats = entities::villager_hats::VillagerHats::read(&mut jar);
     let mut fine_cells = Vec::new();
     if !packs.is_empty() {
         for (slot, path, size, _) in sheet_textures() {
@@ -2358,6 +2382,7 @@ fn load_pictures(
         locale: "en_us".into(),
         entity_textures,
         fine_cells,
+        villager_hats,
         default_faces,
         particle_sheet,
         glint,
@@ -3126,6 +3151,7 @@ impl Game {
         ) {
             log::warn!("the ground shadow texture was rejected");
         }
+        self.entities.villager_hats = self.assets.villager_hats;
         self.entities.forget_fine_cells();
         for (slot, fine) in &self.assets.fine_cells {
             self.entities.set_fine_cell(*slot, Some(fine.clone()));
@@ -4124,7 +4150,6 @@ impl Game {
         }
         match event {
             PlayEvent::Joined(login) => {
-                self.way_back.arrived();
                 self.hud.locator.clear();
                 self.world.inventory.new_player();
                 self.chat
@@ -4272,9 +4297,9 @@ impl Game {
                 self.spawn = Some((spawn.global_pos.dimension.clone(), [at.x, at.y, at.z]));
             }
             PlayEvent::Respawn(respawn) => {
-                self.way_back.arrived();
                 // Also into the same dimension (`respawn_*`, oracle run 52137609721).
                 self.watched = None;
+                self.end_roll = None;
                 self.world.inventory.new_player();
                 self.mod_hud.respawned();
                 self.hud.locator.respawned();
@@ -4295,7 +4320,7 @@ impl Game {
                 self.level_events.clear();
                 self.sounds.stop_all_records();
                 self.loops.clear();
-                self.music.dimension_changed(&self.sounds);
+                self.music.stop_for_now(&self.sounds);
                 self.weather.clear();
                 let entity_id = self.local.entity_id();
                 let hardcore = self.local.hardcore();
@@ -4439,8 +4464,8 @@ impl Game {
                     self.loading.chunks_coming(Instant::now());
                 }
                 self.weather.on_game_event(event.reason, event.value);
-                if let Some(command) = self.way_back.answer(&event) {
-                    self.outgoing.push(Outgoing::Command(command));
+                if v774_end_roll::starts(&event) {
+                    self.open_end_roll();
                 }
                 if v774_elder::is_curse(&event) {
                     self.effects.start_curse();
@@ -4652,7 +4677,7 @@ impl Game {
                 self.level_event(&packet);
                 if packet.event == LEVEL_EVENT_BLOCK_BREAK
                     && !own
-                    && let Some(texture) = self.particle_texture(packet.data as BlockState)
+                    && let Some(texture) = self.crumb_texture(packet.data as BlockState, at)
                 {
                     self.particles.destroy(at, texture);
                 }
@@ -4796,6 +4821,14 @@ impl Game {
                     ParticleData::BlockState(state) => self.particle_texture(state as BlockState),
                     _ => None,
                 };
+                let tinted = match packet.particle.data {
+                    ParticleData::BlockState(state)
+                        if packet.particle.id != v774_more_particles::ID_FALLING_DUST =>
+                    {
+                        block.and_then(|block| self.crumb_tint(state as BlockState, &block))
+                    }
+                    _ => None,
+                };
                 let item = match &packet.particle.data {
                     ParticleData::Item(slot) if !slot.is_empty() => {
                         self.item_particle_texture(slot.item_id)
@@ -4804,8 +4837,14 @@ impl Game {
                         .and_then(|name| self.item_particle_texture_named(name)),
                 };
                 self.ready_effects();
-                self.effects
-                    .on_packet_with_item(&packet, [eye.x, eye.y, eye.z], |_| block, item);
+                let (world, blend) = (&self.world, self.biome_blend);
+                self.effects.on_packet_with(
+                    &packet,
+                    [eye.x, eye.y, eye.z],
+                    |_| block,
+                    |at| tinted.map(|kind| v774_particles::rgb(block_tint(world, kind, at, blend))),
+                    item,
+                );
                 let (own, entities) = (&self.local, &self.world.entities);
                 self.effects
                     .aim_signals(|entity| own.feet_of(entity, entities));
@@ -4966,11 +5005,11 @@ impl Game {
                 if let Some(event) = brushed {
                     self.level_sound(at, event, 1.0, 1.0);
                 }
-                if let Some(texture) = self.particle_texture(data as BlockState) {
+                if let Some(texture) = self.crumb_texture(data as BlockState, at) {
                     self.particles.destroy(at, texture);
                 }
             }
-            2013 => target.texture = state.and_then(|state| self.particle_texture(state)),
+            2013 => target.texture = state.and_then(|state| self.crumb_texture(state, at)),
             _ => {}
         }
         let eye = (event == 2003)
@@ -5051,14 +5090,13 @@ impl Game {
     /// What a sprinter at `feet` kicks up: pieces of the block 0.2 below, none of one without a
     /// model (air, a barrier).
     fn sprint_texture(&self, [x, y, z]: [f64; 3]) -> Option<Texture> {
-        let state =
-            self.world
-                .block(x.floor() as i32, (y - 0.2).floor() as i32, z.floor() as i32)?;
+        let [x, y, z] = [x, y - 0.2, z].map(|v| v.floor() as i32);
+        let state = self.world.block(x, y, z)?;
         let model = self.assets.models.model(state)?;
         if model.is_empty() {
             return None;
         }
-        self.particle_texture(state)
+        self.crumb_texture(state, [x, y, z])
     }
 
     /// Readies the effects for particles the client makes: the option and the camera.
@@ -5591,6 +5629,7 @@ impl Game {
             return;
         };
         let renderer = gfx.renderer.world_mut();
+        renderer.remember_empty_sections();
         let begun = Instant::now();
         let (registry, models) = (&self.assets.registry, &self.assets.models);
         let Some(pool) = &mut self.pool else {
@@ -5786,11 +5825,11 @@ impl Game {
             self.world.entities.place(id, position, yaw);
         }
         if let Some(used) = self.local.take_tool_use() {
-            if let Some(event) = used.event {
-                self.ready_effects();
-                self.event_particles(event, 0, used.at);
-            }
-            self.level_sound(used.at, used.sound, 1.0, 1.0);
+            self.ready_effects();
+            self.event_particles(used.event, 0, used.at);
+        }
+        for sound in self.local.drain_click_sounds() {
+            self.sounds.play_click(&sound);
         }
         let mut strokes: Vec<_> = self.local.drain_brush_strokes().collect();
         let mut crumbs: Vec<_> = self.local.drain_eat_crumbs().collect();
@@ -5800,7 +5839,7 @@ impl Game {
             let texture = self
                 .world
                 .block(x, y, z)
-                .and_then(|state| self.particle_texture(state));
+                .and_then(|state| self.crumb_texture(state, stroke.hit.pos));
             if let Some(texture) = texture {
                 self.ready_effects();
                 self.effects
@@ -5912,7 +5951,7 @@ impl Game {
                     .on_block_broken(&self.assets.registry, state, at);
                 self.own_break = Some((at, Instant::now()));
             }
-            if let Some(texture) = state.and_then(|state| self.particle_texture(state)) {
+            if let Some(texture) = state.and_then(|state| self.crumb_texture(state, at)) {
                 self.particles.destroy(at, texture);
             }
         }
@@ -6037,6 +6076,7 @@ impl Game {
                 self.pack_screen.is_some(),
                 self.debug_options.is_some(),
                 self.worlds.is_some(),
+                self.end_roll.is_some(),
             ],
         ) {
             self.set_grab(true);
@@ -6196,6 +6236,14 @@ impl Game {
         let tick_dt = own_dt;
         self.poll_packs(event_loop);
         self.update_loading(now);
+        let playing = self.in_world();
+        self.entities.cosmetics.update(
+            now,
+            playing,
+            self.mod_hud.mods.cosmetics_allowed(),
+            self.net.as_ref().map(|net| net.uuid),
+            self.world.players.iter().map(|player| player.uuid),
+        );
         self.serve_chat_suggestions();
         if self.freecam {
             let speed = if self.controls.fast() {
@@ -6289,6 +6337,9 @@ impl Game {
                     .outline_shown(&self.world, &self.assets.registry, hit)
         });
         self.update_outline(outlined.map(|hit| hit.pos));
+        if self.end_roll.as_mut().is_some_and(|roll| roll.advance(dt)) {
+            self.close_end_roll();
+        }
         let dig = self
             .local
             .dig_progress()
@@ -6427,10 +6478,14 @@ impl Game {
             self.effects.fill(batch, f64::from(world_partial));
             self.particles.fill(batch, f64::from(world_partial));
             let (outlined, shape) = &self.outline;
+            let model = self
+                .outlined
+                .and_then(|(_, state)| self.assets.models.model(state?));
             gfx.renderer.set_outline_shape(
                 *outlined,
                 shape,
                 self.options.modern.on(Setting::HighContrastBlockOutline),
+                model.is_some_and(|model| model.is_blended()),
             );
             let changed = self.cracks.update(
                 dig,
@@ -6618,8 +6673,20 @@ impl Game {
                     ))
                 };
                 let (main_name, off_name) = (name(frame.visible, false), name(off.visible, true));
-                let [main_skull, off_skull] = [(frame.visible, 1), (off.visible, 2)]
-                    .map(|(stack, hand)| self.entities.hand_skull(&self.world, uuid ^ hand, stack));
+                let files = &self.assets.files;
+                let bake = |name: &str| {
+                    files.packed(|jar| match crate::v774_dynamic_icons::frame_model(name) {
+                        Some(model) => jar.held_model_v774(&model, mako_assets::ICON),
+                        None => crate::v774_special_items::held_item(jar, name, mako_assets::ICON),
+                    })
+                };
+                let [main_skull, off_skull] =
+                    [(&main_name, frame.visible, 1), (&off_name, off.visible, 2)].map(
+                        |(look, stack, hand)| {
+                            let kind = self.hand.head(look.as_deref()?, bake)?;
+                            self.entities.hand_skull(kind, uuid ^ hand, stack)
+                        },
+                    );
                 let [main, off_hand] = self.entities.rod_models(
                     self.local.entity_id(),
                     [main_name.as_deref(), off_name.as_deref()],
@@ -6662,13 +6729,6 @@ impl Game {
                         })
                     })
                     .flatten();
-                let files = &self.assets.files;
-                let bake = |name: &str| {
-                    files.packed(|jar| match crate::v774_dynamic_icons::frame_model(name) {
-                        Some(model) => jar.held_model_v774(&model, mako_assets::ICON),
-                        None => crate::v774_special_items::held_item(jar, name, mako_assets::ICON),
-                    })
-                };
                 let uploads = if let Some(id) = held_map {
                     let (matrix, off_upload) = self.hand.fill_map(
                         &scene,
@@ -6786,6 +6846,8 @@ impl Game {
             self.entities
                 .set_view_options(self.options.entity_shadows, draw_range);
             self.entities.set_sky_lost(sky_lost);
+            self.entities
+                .set_world_age(self.shot_game_time.unwrap_or(self.game_ticks) as i64);
             self.entities.set_own_hand(Some(entities::OwnHand {
                 id: self.local.entity_id(),
                 feet: self.local.feet(),
@@ -6863,8 +6925,10 @@ impl Game {
                 f64::from(self.render_distance) * 16.0 + 16.0,
                 &mut |path| files.packed(|jar| jar.read(path).ok()),
             );
+            let figure = gfx.renderer.gui_v774_mut();
+            self.entities.note_fine_cells(figure.used_fine_cells());
             let mesh = gfx.renderer.entities_v774_mut();
-            self.entities.note_fine_cells(mesh.used_fine_cells());
+            self.entities.note_more_fine_cells(mesh.used_fine_cells());
             self.entities.prepare_passive(
                 &self.world,
                 [eye.x, eye.y, eye.z],
@@ -7255,6 +7319,14 @@ impl Game {
                 let mut upload =
                     |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
                 worlds.resolve_icons(&mut |key, image| {
+                    icons.slot_with(key, &mut upload, |_| Some(image.clone()))
+                });
+            }
+            if let Some(roll) = &mut self.end_roll {
+                let icons = &mut self.assets.icons;
+                let mut upload =
+                    |slot, image: &mako_assets::Image| renderer.set_server_icon(slot, image);
+                roll.resolve_icons(&mut |key, image| {
                     icons.slot_with(key, &mut upload, |_| Some(image.clone()))
                 });
             }
@@ -7702,7 +7774,8 @@ impl Game {
                 looked_at,
                 menu_open,
             );
-            let starfield = gfx.renderer.has_starfield() && self.loading.shows_starfield();
+            let starfield = gfx.renderer.has_starfield()
+                && (self.loading.shows_starfield() || self.end_roll.is_some());
             let ui = gfx.renderer.ui_mut();
             ui.begin(width, height, scale);
             ui.set_icon_nudge(ICON_NUDGE);
@@ -8256,6 +8329,9 @@ impl Game {
                     );
                 }
             }
+            if let Some(roll) = &mut self.end_roll {
+                roll.draw(ui, starfield);
+            }
             let toast_mode = self
                 .options
                 .modern
@@ -8269,6 +8345,7 @@ impl Game {
             if self.server_hud.tab_held
                 && !self.hud_hidden
                 && !self.death.screen_open()
+                && self.end_roll.is_none()
                 && TabList::shows(&self.world, self.singleplayer)
             {
                 let source = TabSource {
@@ -8389,7 +8466,7 @@ impl Game {
                 screen.draw(ui, cursor, self.chat.lang(), &self.debug.entries);
             }
             if let Some(consent) = &self.consent {
-                consent.draw(ui, cursor);
+                consent.draw(ui, cursor, !self.loading.is_open());
             }
             // A screen the server or a death opened takes the menu's place.
             if (self.death.screen_open() || self.inventory_open || self.server_screens.is_open())
@@ -8504,6 +8581,7 @@ impl Game {
                     && (menu_look.is_some()
                         || screen_look.is_some()
                             && (self.pause.wants_blur()
+                                || self.consent.is_some()
                                 || self.pack_screen.is_some()
                                 || self.debug_options.is_some()
                                 || self.server_screens.wants_blur()
@@ -8633,6 +8711,7 @@ impl Game {
                 .boss_bars
                 .iter()
                 .any(|bar| bar.flags & BOSS_MUSIC_FLAG != 0),
+            credits: self.end_roll.is_some(),
             place,
         };
         let modern = &self.options.modern;
@@ -8731,6 +8810,7 @@ impl Game {
         self.sounds.stop_all_records();
         self.loops.clear();
         self.titles = Default::default();
+        self.end_roll = None;
         self.elder = Default::default();
         // The recipes and advancements go, the server's links in the pause menu stay
         // (`leftovers_reconfigure` in `scenarios/1.21.11-network`).
@@ -8742,7 +8822,6 @@ impl Game {
         self.world_day = None;
         self.day = DayClock::default();
         self.chat.leave_server();
-        self.server_packs.enter_configuration();
         self.wait_for_server(label);
     }
 
@@ -9156,7 +9235,23 @@ impl Game {
         })
     }
 
-    /// The particle texture and tint of a block state, `None` for air,
+    /// The texture of the pieces that fly off a block, in the colour its faces have at `at`.
+    fn crumb_texture(&self, state: BlockState, at: [i32; 3]) -> Option<Texture> {
+        let mut texture = self.particle_texture(state)?;
+        if let Some(kind) = self.crumb_tint(state, &texture) {
+            let rgb = block_tint(&self.world, kind, at, self.biome_blend);
+            texture.tint = v774_particles::rgb(rgb);
+        }
+        Some(texture)
+    }
+
+    /// What tints the pieces of a block, `None` for white ones: those of some tinted blocks are.
+    fn crumb_tint(&self, state: BlockState, texture: &Texture) -> Option<TintKind> {
+        let kind = self.assets.models.model(state)?.tint_kind;
+        (kind != TintKind::None && texture.tint != [1.0; 3]).then_some(kind)
+    }
+
+    /// The particle texture of a block state and its tint without a biome, `None` for air,
     /// liquids and states without a model.
     fn particle_texture(&self, state: BlockState) -> Option<Texture> {
         let assets = &self.assets;
@@ -9478,7 +9573,7 @@ impl Game {
             };
             let [x, y, z] = hit.pos;
             let state = self.world.block(x, y, z);
-            let Some(texture) = state.and_then(|state| self.particle_texture(state)) else {
+            let Some(texture) = state.and_then(|state| self.crumb_texture(state, hit.pos)) else {
                 continue;
             };
             let shape = v774_overlay::shape_boxes(&self.assets.registry, state, hit.pos);
@@ -9833,14 +9928,15 @@ impl Game {
     /// The oracle screenshot harness: applies the scenario's packets and asks for the frames.
     #[cfg(feature = "dev")]
     fn drive_shots(&mut self, event_loop: &ActiveEventLoop, now: Instant) {
-        let gui_width = self.gui_geometry().0.0.ceil();
+        let (gui_width, gui_height) = self.gui_geometry().0;
         let Some(shots) = &mut self.shots else {
             return;
         };
         let mut frame = shots.frame(
             now,
             &crate::v774_shots::FrameContext {
-                gui_width,
+                gui_width: gui_width.ceil(),
+                gui_height: gui_height.ceil(),
                 entity_id: self.local.entity_id(),
                 items: &self.assets.items,
                 blocks: &self.assets.registry,
@@ -10459,13 +10555,32 @@ impl Game {
         Ok(())
     }
 
+    /// The title screen's cosmetics run on in the game until it takes them back.
+    pub fn lend_cosmetics(&mut self, sync: CosmeticsSync) {
+        // Pictures for a comparison don't show the cape of whoever takes them.
+        #[cfg(feature = "dev")]
+        if self.shots.is_some() {
+            self.entities.cosmetics.wear_for_pictures();
+            return;
+        }
+        self.entities.cosmetics.lend(sync);
+    }
+
+    pub fn take_cosmetics(&mut self) -> CosmeticsSync {
+        self.entities.cosmetics.give_back()
+    }
+
+    fn in_world(&self) -> bool {
+        self.net.is_some() && self.worlds.is_none() && !self.loading.is_open()
+    }
+
     pub fn renderer_mut(&mut self) -> Option<&mut Renderer> {
         self.gfx.as_mut().map(|gfx| &mut gfx.renderer)
     }
 
     pub fn perf_view(&self) -> PerfView {
         PerfView {
-            in_world: self.net.is_some() && self.worlds.is_none() && !self.loading.is_open(),
+            in_world: self.in_world(),
             gui_open: !self.grabbed,
             entities: u32::try_from(self.world.entities.iter().count()).unwrap_or(u32::MAX),
             render_distance: u8::try_from(self.render_distance).unwrap_or(u8::MAX),
@@ -10523,6 +10638,7 @@ impl Game {
         self.server_packs = PlayPacks::new();
         self.advancements = Default::default();
         self.death = Death::default();
+        self.end_roll = None;
         self.local = LocalPlayer::new();
         self.outgoing.clear();
         self.level_events.clear();
@@ -10617,6 +10733,7 @@ impl Game {
             || self.waiting.is_some()
             || self.pack_screen.is_some()
             || self.debug_options.is_some()
+            || self.end_roll.is_some()
     }
 
     fn stopwatch_input(&mut self, code: Option<i32>) -> bool {
@@ -11524,6 +11641,25 @@ impl Game {
         }
     }
 
+    /// The end poem takes the place of every other screen, also of one that rolls already
+    /// (`fast` in server stream run 52301185765).
+    fn open_end_roll(&mut self) {
+        self.close_screens_for_death();
+        self.end_roll = Some(EndRoll::open(&self.assets.files, &self.player.name));
+        self.set_grab(false);
+    }
+
+    /// The server puts the player back when it hears this.
+    fn close_end_roll(&mut self) {
+        if self.end_roll.take().is_some() {
+            let action = CLIENT_COMMAND_RESPAWN;
+            self.outgoing
+                .push(Outgoing::Command(ClientCommand { action }));
+            self.music.stop_for_now(&self.sounds);
+            self.take_mouse_after_loading();
+        }
+    }
+
     fn score_death(&mut self) {
         let line = self.chat.lang().get("deathScreen.score.value");
         self.death
@@ -11626,6 +11762,10 @@ impl mouse_look::Frame for Game {
 }
 
 impl ApplicationHandler for Game {
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.take_cosmetics().finish();
+    }
+
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.gfx.is_some() {
             return;
@@ -11689,6 +11829,9 @@ impl ApplicationHandler for Game {
                 self.held_keys.clear();
                 self.controls.clear();
                 self.debug.release_keys();
+                if let Some(roll) = &mut self.end_roll {
+                    roll.release_keys();
+                }
                 // Vanilla pauses when the window loses focus while in the world.
                 if self.playing() && self.options.pause_on_lost_focus {
                     self.open_pause();
@@ -11940,6 +12083,9 @@ impl ApplicationHandler for Game {
                     }
                     return;
                 }
+                if self.end_roll.is_some() {
+                    return;
+                }
                 if self.death.screen_open() {
                     if pressed && button == MouseButton::Left {
                         let (size, cursor) = self.gui_geometry();
@@ -12114,6 +12260,12 @@ impl ApplicationHandler for Game {
                             self.sounds.play_button_click();
                         }
                         self.pause_action(action, event_loop);
+                    }
+                    return;
+                }
+                if let Some(roll) = &mut self.end_roll {
+                    if roll.key(code, pressed) {
+                        self.close_end_roll();
                     }
                     return;
                 }
@@ -12481,6 +12633,7 @@ fn held_shape(
         first_person_left: None,
         contexts: Box::default(),
         stack_colour: 0xff_ffff,
+        more: Vec::new(),
     })
 }
 
@@ -12982,6 +13135,7 @@ mod second_game_tests {
             locale: "en_us".into(),
             entity_textures: Vec::new(),
             fine_cells: Vec::new(),
+            villager_hats: Default::default(),
             default_faces: Vec::new(),
             particle_sheet: picture(1),
             glint: None,

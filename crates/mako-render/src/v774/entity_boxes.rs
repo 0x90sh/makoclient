@@ -1,5 +1,5 @@
 //! Whole entity boxes sent to the GPU as one record of 188 bytes each, in place of 24 vertices of
-//! 40; `entity_boxes.wgsl` turns a record into the faces.
+//! 44; `entity_boxes.wgsl` turns a record into the faces.
 
 use std::ops::Range;
 use std::sync::LazyLock;
@@ -9,7 +9,7 @@ use glam::Vec3;
 
 use crate::player_model::{FACE_POINTS, entity_lights};
 
-use super::entities::{EntityVertex, SHEET_HEIGHT, SHEET_SIZE, gui_shade, lamps};
+use super::entities::{EntityVertex, SHEET_HEIGHT, SHEET_SIZE, behind, gui_shade, lamps, winding};
 use super::mob_models::MobQuad;
 
 /// A box the vertex shader `vs_box` turns into the 24 vertices of its faces.
@@ -162,7 +162,8 @@ fn shades(quads: &[MobQuad; FACES], shading: Shading) -> [f32; FACES] {
 }
 
 impl BoxRecord {
-    /// `None` when the quads are not the six faces of a box, as `push_cube` makes them.
+    /// `None` when the quads are not the six faces of a box, as `push_cube` makes them, or when the box is
+    /// turned inside out: `vs_box` lights the back of every face from the side across.
     pub(super) fn new(
         quads: &[MobQuad; FACES],
         cell: Cell,
@@ -171,6 +172,9 @@ impl BoxRecord {
         hurt: [u8; 4],
     ) -> Option<Self> {
         let corners = box_corners(quads)?.map(|corner| corner.to_array());
+        if quads.iter().step_by(2).any(|quad| winding(quad) < 0.0) {
+            return None;
+        }
         let mut cuts = [[0; 4]; FACES];
         for (quad, place) in quads.iter().zip(&mut cuts) {
             *place = cut(quad, cell)?;
@@ -213,6 +217,7 @@ impl BoxRecord {
                 uv: [f32::from(u) / SHEET[0], f32::from(v) / SHEET[1]],
                 color: [shade * r, shade * g, shade * b, alpha],
                 hurt: self.hurt,
+                behind: behind(shade, self.shades[face ^ 1]),
             }
         })
     }
@@ -442,6 +447,27 @@ mod tests {
             let shade = lamps(quad.normal, false) * 0.8;
             assert_eq!(vertex.color, [shade * 0.5, shade * 0.75, shade, 1.0]);
             assert_eq!(vertex.hurt, [1, 2, 3, 255]);
+        }
+    }
+
+    /// From behind a face is lit as if it looked at the viewer: `vs_box` takes the light of the face
+    /// across from it, its neighbour in the record.
+    #[test]
+    fn the_face_across_has_the_light_of_the_turned_normal() {
+        let quads = cube(1);
+        let quads = quads.first_chunk().unwrap();
+        let brightness = 0.7;
+        for nether in [false, true] {
+            let shades = shades(quads, Shading::Lit { brightness, nether });
+            for (face, quad) in quads.iter().enumerate() {
+                let turned = lamps(-quad.normal, nether) * brightness;
+                assert!((shades[face ^ 1] - turned).abs() < 1e-6, "face {face}");
+            }
+        }
+        // The lamps of the screens turn the normal themselves.
+        let shades = shades(quads, Shading::Gui { brightness });
+        for faces in shades.as_chunks::<2>().0 {
+            assert!((faces[0] - faces[1]).abs() < 1e-6);
         }
     }
 

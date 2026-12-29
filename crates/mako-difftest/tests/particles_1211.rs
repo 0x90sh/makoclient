@@ -500,7 +500,7 @@ fn born_state_matches_the_real_particles() {
         let mut packet = packet(&c);
         packet.count = if c.count > 0 { 100 } else { 0 };
         for _ in 0..reps {
-            effects.on_packet_with_item(&packet, c.at, |_| None, Some(item()));
+            effects.on_packet_with(&packet, c.at, |_| None, |_| None, Some(item()));
         }
         let ours = effects.particles();
         if ours.is_empty() {

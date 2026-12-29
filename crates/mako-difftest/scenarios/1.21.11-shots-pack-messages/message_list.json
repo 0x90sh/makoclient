@@ -1,0 +1,41 @@
+{
+ "name": "message_list",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [],
+ "events": [
+  {
+   "tick": 2,
+   "harness_pack_offer": {
+    "forced": false,
+    "prompt": {
+     "text": "",
+     "extra": [
+      {
+       "text": "A"
+      },
+      {
+       "text": "B",
+       "color": "blue"
+      },
+      {
+       "keybind": "key.jump"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "question"
+  }
+ ]
+}

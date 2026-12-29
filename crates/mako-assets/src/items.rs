@@ -591,6 +591,14 @@ impl Default for ItemDisplay {
 }
 
 impl ItemDisplay {
+    /// The display of the other hand.
+    pub fn mirrored(mut self) -> Self {
+        self.translation[0] = -self.translation[0];
+        self.rotation[1] = -self.rotation[1];
+        self.rotation[2] = -self.rotation[2];
+        self
+    }
+
     pub fn from_json(value: Option<&Value>) -> Self {
         let triple = |key: &str, default: f32| -> Vec3 {
             let read = |i: usize| {
@@ -1269,8 +1277,67 @@ pub struct HeldSprite {
     /// The model's own first-person left-hand display, when it has one (`firstperson_lefthand`).
     pub first_person_left: Option<ItemDisplay>,
     pub contexts: Box<ContextDisplays>,
+    /// The further models of a composite whose displays are not those above.
+    pub more: Vec<MorePart>,
     /// The colour of the faces with [`TINT_STACK`] when the stack has none of its own.
     pub stack_colour: u32,
+}
+
+/// The displays of a model for every place it is shown in.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Displays {
+    pub third_person: ItemDisplay,
+    /// The model's own left-hand entries, when it has them.
+    pub third_person_left: Option<ItemDisplay>,
+    pub first_person: ItemDisplay,
+    pub first_person_left: Option<ItemDisplay>,
+    pub head: ItemDisplay,
+    pub gui: ItemDisplay,
+    pub ground: ItemDisplay,
+    pub fixed: ItemDisplay,
+    pub on_shelf: ItemDisplay,
+}
+
+/// A further model of a composite: its quads are those from `first` to the next part.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MorePart {
+    pub first: usize,
+    pub displays: Displays,
+}
+
+impl HeldSprite {
+    /// The displays of the model, of a composite those of its first one.
+    pub fn displays(&self) -> Displays {
+        Displays {
+            third_person: self.model.third_person,
+            third_person_left: self.contexts.third_person_left,
+            first_person: self.model.first_person,
+            first_person_left: self.first_person_left,
+            head: self.model.head,
+            gui: self.contexts.gui,
+            ground: self.contexts.ground,
+            fixed: self.contexts.fixed,
+            on_shelf: self.contexts.on_shelf,
+        }
+    }
+
+    /// Every part's displays with its quads.
+    pub fn parts(&self) -> impl Iterator<Item = (Displays, &[HeldQuad])> {
+        let quads = &self.model.quads;
+        let starts = self.more.iter().map(|part| part.first);
+        let ends = starts.chain([quads.len()]);
+        let displays = self.more.iter().map(|part| part.displays);
+        let mut first = 0;
+        [self.displays()]
+            .into_iter()
+            .chain(displays)
+            .zip(ends)
+            .map(move |(displays, end)| {
+                let part = quads.get(first..end).unwrap_or_default();
+                first = end;
+                (displays, part)
+            })
+    }
 }
 
 /// One texture (`minecraft:item/apple`) in the atlas of a [`HeldSprite`]: its first texel and how
@@ -1426,7 +1493,7 @@ fn bake_held_v774(
     Some(sprite)
 }
 
-/// Bakes the models a look lists into one sprite. It takes the displays of the first.
+/// Bakes the models a look lists into one sprite.
 fn bake_look<'a>(
     read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     parts: impl Iterator<Item = (&'a str, Vec<Option<u32>>)>,
@@ -1551,6 +1618,18 @@ fn low_uv(quad: &HeldQuad) -> [f32; 2] {
 /// Puts the quads of `more` with those of `whole`, and its textures into the free cells after
 /// them. Quads whose texture finds no room are left out.
 fn add_sprite(whole: &mut HeldSprite, more: HeldSprite) {
+    // An entity's texture fills the whole atlas.
+    if whole.special.is_some() {
+        return;
+    }
+    let displays = more.displays();
+    let last = whole.more.last().map(|part| part.displays);
+    if last.unwrap_or_else(|| whole.displays()) != displays {
+        whole.more.push(MorePart {
+            first: whole.model.quads.len(),
+            displays,
+        });
+    }
     widen(whole, cell_side(&more.atlas));
     let (side, from_side) = (cell_side(&whole.atlas), cell_side(&more.atlas));
     let used = |sprite: &HeldSprite| {
@@ -1712,6 +1791,7 @@ fn bake_held_trident(
     Some(HeldSprite {
         textures: Arc::default(),
         stack_colour: WHITE,
+        more: Vec::new(),
         model: HeldModel {
             quads: Vec::new(),
             block: false,
@@ -1832,6 +1912,7 @@ fn bake_base_v774(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>, base: &str) -> 
     Some(HeldSprite {
         textures: Arc::default(),
         stack_colour: WHITE,
+        more: Vec::new(),
         model: HeldModel {
             quads: Vec::new(),
             block: true,
@@ -2012,6 +2093,7 @@ fn bake_model_with(
     Some(HeldSprite {
         textures: held_textures.into(),
         stack_colour: WHITE,
+        more: Vec::new(),
         contexts,
         model: HeldModel {
             quads,
@@ -2125,6 +2207,7 @@ fn bake_state_v774(
     Some(HeldSprite {
         textures,
         stack_colour: WHITE,
+        more: Vec::new(),
         model: HeldModel {
             quads,
             block: true,
@@ -2221,6 +2304,7 @@ fn bake_shield(
     Some(HeldSprite {
         textures: Arc::default(),
         stack_colour: WHITE,
+        more: Vec::new(),
         model: HeldModel {
             quads,
             block: true,
@@ -2557,7 +2641,9 @@ mod tests {
                 r#"{{"parent":"minecraft:item/generated","textures":{{"layer0":"{texture}"}}}}"#
             )
         };
+        let large = r#"{"parent":"shop:item/a","display":{"head":{"scale":[2,2,2]}}}"#;
         let files = HashMap::from([
+            ("assets/shop/models/item/large.json", large.to_string()),
             ("assets/shop/models/item/a.json", flat("shop:item/a")),
             ("assets/minecraft/models/item/b.json", flat("item/b")),
             (
@@ -2597,6 +2683,14 @@ mod tests {
             assert_eq!(colour_at(low_uv(first)), [255, 0, 0]);
             assert_eq!(colour_at(low_uv(second)), [0, 0, 255]);
         }
+        assert!(sprite.more.is_empty(), "both are shown the same way");
+        let look = "look:shop:item/a+shop:item/large+shop:item/large";
+        let sprite = bake_held_v774(&mut read, look, ICON).unwrap();
+        let heads: Vec<_> = sprite
+            .parts()
+            .map(|(displays, quads)| (displays.head.scale, quads.len()))
+            .collect();
+        assert_eq!(heads, [([1.0; 3], half), ([2.0; 3], 2 * half)]);
         assert!(bake_held_v774(&mut read, "look:", ICON).is_none());
         let lost = bake_held_v774(&mut read, "look:minecraft:builtin/missing", ICON).unwrap();
         assert_eq!(lost.model.quads.len(), 6);

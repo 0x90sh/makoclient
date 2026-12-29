@@ -670,6 +670,14 @@ fn classify_render_class(short_name: &str) -> BlockRenderClass {
     {
         return BlockRenderClass::Translucent;
     }
+    // Full cubes that stop light in the real client (oracle run 52352274960), whatever their names
+    // end with.
+    if matches!(
+        short_name,
+        "jack_o_lantern" | "muddy_mangrove_roots" | "sea_lantern"
+    ) {
+        return BlockRenderClass::Opaque;
+    }
     if short_name.starts_with("potted_")
         || [
             "_leaves",
@@ -1298,6 +1306,8 @@ struct RegistryOrder {
 #[derive(Debug, Clone, Default)]
 pub struct RegistryLookups {
     songs: Vec<JukeboxSong>,
+    /// By instrument registry id; `None` where the server sent no data.
+    instruments: Vec<Option<Instrument>>,
     orders: FxHashMap<String, RegistryOrder>,
     tags: FxHashMap<String, FxHashMap<String, Box<[i32]>>>,
     /// Highest level of each enchantment, by registry id, from the server's registry data.
@@ -1334,6 +1344,33 @@ fn jukebox_song(data: &Nbt) -> Option<JukeboxSong> {
     Some(JukeboxSong {
         sound_event: strip_minecraft_prefix(sound_event).to_string(),
         description: data.get("description")?.clone(),
+    })
+}
+
+const REGISTRY_INSTRUMENT: &str = "minecraft:instrument";
+
+/// What a goat horn plays, from the server's registry, and how many blocks away it is heard.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Instrument {
+    pub sound_event: String,
+    pub range: f32,
+}
+
+fn instrument(data: &Nbt) -> Option<Instrument> {
+    let sound = data.get("sound_event")?;
+    let sound_event = match sound {
+        Nbt::String(name) => name.as_str(),
+        other => other.get("sound_id")?.as_str()?,
+    };
+    let range = match data.get("range")? {
+        Nbt::Float(range) => *range,
+        Nbt::Double(range) => *range as f32,
+        Nbt::Int(range) => *range as f32,
+        _ => return None,
+    };
+    Some(Instrument {
+        sound_event: strip_minecraft_prefix(sound_event).to_string(),
+        range,
     })
 }
 
@@ -1515,6 +1552,11 @@ impl RegistryLookups {
         self.songs.get(usize::try_from(id).ok()?)
     }
 
+    /// The horn sound with registry id `id`.
+    pub fn instrument(&self, id: i32) -> Option<&Instrument> {
+        self.instruments.get(usize::try_from(id).ok()?)?.as_ref()
+    }
+
     pub fn empty() -> Self {
         Self::default()
     }
@@ -1532,6 +1574,7 @@ impl RegistryLookups {
         }
         let mut orders = FxHashMap::default();
         let mut songs = Vec::new();
+        let mut instruments = Vec::new();
         let mut enchantment_max_levels = Vec::new();
         let mut enchantment_attributes = Vec::new();
         let mut biomes = Vec::new();
@@ -1589,6 +1632,13 @@ impl RegistryLookups {
                     .map(|entry| entry.data.clone())
                     .collect();
             }
+            if registry.id == REGISTRY_INSTRUMENT {
+                instruments = registry
+                    .entries
+                    .iter()
+                    .map(|entry| entry.data.as_ref().and_then(instrument))
+                    .collect();
+            }
             if registry.id == REGISTRY_JUKEBOX_SONG {
                 for entry in &registry.entries {
                     songs.push(
@@ -1633,6 +1683,7 @@ impl RegistryLookups {
         }
         Ok(Self {
             songs,
+            instruments,
             orders,
             tags: tag_map,
             enchantment_max_levels,
@@ -1838,6 +1889,20 @@ mod tests {
             "states": [{"id": 22, "default": true, "properties": {"level": "0"}}]
         }
     }"#;
+
+    #[test]
+    fn a_full_cube_is_opaque_though_it_is_called_a_lantern_or_roots() {
+        for name in ["jack_o_lantern", "muddy_mangrove_roots", "sea_lantern"] {
+            assert_eq!(classify_render_class(name), BlockRenderClass::Opaque);
+        }
+        for name in ["soul_lantern", "mangrove_roots", "warped_roots"] {
+            assert_eq!(
+                classify_render_class(name),
+                BlockRenderClass::Cutout,
+                "{name}"
+            );
+        }
+    }
 
     #[test]
     fn parses_blocks_report_and_sorts_variant_keys() {

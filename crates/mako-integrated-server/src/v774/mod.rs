@@ -1,4 +1,5 @@
 mod announce;
+mod around;
 mod block_data;
 mod chests;
 mod commands;
@@ -14,6 +15,7 @@ mod mob_path;
 mod mob_sounds;
 mod mobs;
 mod placement;
+mod powered;
 mod recipes;
 mod registries;
 mod save;

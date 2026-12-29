@@ -6,10 +6,21 @@ use mako_auth::CoinStatus;
 #[allow(dead_code)]
 pub enum Buy {
     Idle,
-    Requested(String),
+    /// The item and the price the player was shown.
+    Requested(String, u32),
     Sending(String),
-    Done { item: String, balance: u64 },
-    NotEnough { price: u64, balance: u64 },
+    Done {
+        item: String,
+        balance: u64,
+    },
+    NotEnough {
+        price: u64,
+        balance: u64,
+    },
+    PriceChanged {
+        item: String,
+        price: u32,
+    },
     Owned,
     NotForSale,
     Failed(&'static str),
@@ -29,6 +40,8 @@ struct State {
     balance: Option<u64>,
     status: Option<CoinStatus>,
     buy: Buy,
+    /// The prices that are no longer those of the catalog, which is read once at the start.
+    prices: Vec<(String, u32)>,
     toast: Option<String>,
 }
 
@@ -38,6 +51,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     balance: None,
     status: None,
     buy: Buy::Idle,
+    prices: Vec::new(),
     toast: None,
 });
 
@@ -80,33 +94,51 @@ impl State {
         }
     }
 
-    fn request(&mut self, item: &str) -> bool {
-        if item.is_empty() || matches!(self.buy, Buy::Requested(_) | Buy::Sending(_)) {
+    fn request(&mut self, item: &str, price: u32) -> bool {
+        if item.is_empty() || matches!(self.buy, Buy::Requested(..) | Buy::Sending(_)) {
             return false;
         }
-        self.buy = Buy::Requested(item.to_string());
+        self.buy = Buy::Requested(item.to_string(), price);
         true
     }
 
+    fn answer(&mut self, buy: Buy) {
+        if let Buy::PriceChanged { item, price } = &buy {
+            self.prices.retain(|(known, _)| known != item);
+            self.prices.push((item.clone(), *price));
+        }
+        self.buy = buy;
+    }
+
+    fn price_of(&self, item: &str, listed: u32) -> u32 {
+        let known = self.prices.iter().find(|(known, _)| known == item);
+        known.map_or(listed, |&(_, price)| price)
+    }
+
     fn clear(&mut self) {
-        if !matches!(self.buy, Buy::Requested(_) | Buy::Sending(_)) {
+        if !matches!(self.buy, Buy::Requested(..) | Buy::Sending(_)) {
             self.buy = Buy::Idle;
         }
     }
 
-    fn take(&mut self) -> Option<String> {
-        let Buy::Requested(item) = &self.buy else {
+    fn take(&mut self) -> Option<(String, u32)> {
+        let Buy::Requested(item, price) = &self.buy else {
             return None;
         };
-        let item = item.clone();
+        let (item, price) = (item.clone(), *price);
         self.buy = Buy::Sending(item.clone());
-        Some(item)
+        Some((item, price))
     }
 }
 
 #[allow(dead_code)]
-pub fn request_buy(item: &str) -> bool {
-    state().request(item)
+pub fn request_buy(item: &str, price: u32) -> bool {
+    state().request(item, price)
+}
+
+/// What `item` costs now, when the catalog says `listed`.
+pub fn price_of(item: &str, listed: u32) -> u32 {
+    state().price_of(item, listed)
 }
 
 #[allow(dead_code)]
@@ -114,7 +146,7 @@ pub fn clear_buy() {
     state().clear();
 }
 
-pub fn take_buy() -> Option<String> {
+pub fn take_buy() -> Option<(String, u32)> {
     state().take()
 }
 
@@ -129,7 +161,7 @@ pub fn reset() {
 }
 
 pub fn set_buy(buy: Buy) {
-    state().buy = buy;
+    state().answer(buy);
 }
 
 pub fn set_balance(balance: u64) {
@@ -201,6 +233,7 @@ mod tests {
             balance: None,
             status: None,
             buy: Buy::Idle,
+            prices: Vec::new(),
             toast: None,
         };
         assert_eq!(state.missing(), Missing::SignedOut);
@@ -218,13 +251,14 @@ mod tests {
             balance: None,
             status: None,
             buy: Buy::Idle,
+            prices: Vec::new(),
             toast: None,
         };
-        assert!(!state.request(""));
-        assert!(state.request("some_cape"));
-        assert!(!state.request("other"));
-        assert_eq!(state.buy, Buy::Requested("some_cape".into()));
-        assert_eq!(state.take().as_deref(), Some("some_cape"));
+        assert!(!state.request("", 5));
+        assert!(state.request("some_cape", 500));
+        assert!(!state.request("other", 5));
+        assert_eq!(state.buy, Buy::Requested("some_cape".into(), 500));
+        assert_eq!(state.take(), Some(("some_cape".into(), 500)));
         assert_eq!(state.take(), None);
         assert_eq!(state.buy, Buy::Sending("some_cape".into()));
         state.clear();
@@ -232,5 +266,16 @@ mod tests {
         state.buy = Buy::Owned;
         state.clear();
         assert_eq!(state.buy, Buy::Idle);
+
+        for price in [700, 600] {
+            state.answer(Buy::PriceChanged {
+                item: "some_cape".into(),
+                price,
+            });
+        }
+        state.clear();
+        assert_eq!(state.price_of("some_cape", 500), 600);
+        assert_eq!(state.price_of("other", 500), 500);
+        assert_eq!(state.prices.len(), 1);
     }
 }

@@ -133,7 +133,7 @@ fn physics_of(state: &str) -> Result<BlockPhysics> {
     };
     Ok(match short {
         "air" => BlockPhysics::AIR,
-        "stone" | "obsidian" | "sand" | "dirt" => BlockPhysics::SOLID,
+        "stone" | "obsidian" | "sand" | "dirt" | "grass_block" => BlockPhysics::SOLID,
         "kelp" | "kelp_plant" | "seagrass" | "tall_seagrass" | "tube_coral" | "light" => {
             kind(BlockKind::Passable)
         }

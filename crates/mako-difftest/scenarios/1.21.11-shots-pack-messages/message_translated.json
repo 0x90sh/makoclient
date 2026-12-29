@@ -1,0 +1,36 @@
+{
+ "name": "message_translated",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [],
+ "events": [
+  {
+   "tick": 2,
+   "harness_pack_offer": {
+    "forced": false,
+    "prompt": {
+     "translate": "multiplayer.player.joined",
+     "color": "light_purple",
+     "with": [
+      {
+       "text": "Somebody",
+       "color": "dark_red"
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "screenshot": "question"
+  }
+ ]
+}
