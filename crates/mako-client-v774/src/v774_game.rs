@@ -6649,8 +6649,20 @@ impl Game {
                     ))
                 };
                 let (main_name, off_name) = (name(frame.visible, false), name(off.visible, true));
-                let [main_skull, off_skull] = [(frame.visible, 1), (off.visible, 2)]
-                    .map(|(stack, hand)| self.entities.hand_skull(&self.world, uuid ^ hand, stack));
+                let files = &self.assets.files;
+                let bake = |name: &str| {
+                    files.packed(|jar| match crate::v774_dynamic_icons::frame_model(name) {
+                        Some(model) => jar.held_model_v774(&model, mako_assets::ICON),
+                        None => crate::v774_special_items::held_item(jar, name, mako_assets::ICON),
+                    })
+                };
+                let [main_skull, off_skull] =
+                    [(&main_name, frame.visible, 1), (&off_name, off.visible, 2)].map(
+                        |(look, stack, hand)| {
+                            let kind = self.hand.head(look.as_deref()?, bake)?;
+                            self.entities.hand_skull(kind, uuid ^ hand, stack)
+                        },
+                    );
                 let [main, off_hand] = self.entities.rod_models(
                     self.local.entity_id(),
                     [main_name.as_deref(), off_name.as_deref()],
@@ -6693,13 +6705,6 @@ impl Game {
                         })
                     })
                     .flatten();
-                let files = &self.assets.files;
-                let bake = |name: &str| {
-                    files.packed(|jar| match crate::v774_dynamic_icons::frame_model(name) {
-                        Some(model) => jar.held_model_v774(&model, mako_assets::ICON),
-                        None => crate::v774_special_items::held_item(jar, name, mako_assets::ICON),
-                    })
-                };
                 let uploads = if let Some(id) = held_map {
                     let (matrix, off_upload) = self.hand.fill_map(
                         &scene,
@@ -12577,6 +12582,7 @@ fn held_shape(
         first_person_left: None,
         contexts: Box::default(),
         stack_colour: 0xff_ffff,
+        more: Vec::new(),
     })
 }
 

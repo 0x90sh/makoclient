@@ -453,6 +453,7 @@ mod tests {
             first_person_left: None,
             contexts: Box::default(),
             stack_colour: 0,
+            more: Vec::new(),
         })
     }
 

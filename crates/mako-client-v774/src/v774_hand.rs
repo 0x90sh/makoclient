@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use glam::{Mat3, Mat4};
-use mako_assets::{HELD_ATLAS, HeldSprite, ItemDisplay};
+use mako_assets::{Displays, HELD_ATLAS, HeldSprite, ItemDisplay};
 use mako_protocol::v774::slot::{DataComponent, RegistryHolder, Slot};
 use mako_render::first_person::{BRUSH_STROKE_TICKS, Bobbing, HandPose, HandUse};
 use mako_render::player_model::{ArmPose, PartKind};
@@ -287,7 +287,7 @@ pub fn push_item(
         } else {
             [1.0; 3]
         };
-        mesh.push_tinted(run, false, slot, [HELD_ATLAS; 2], brightness, false, tint);
+        mesh.push_one_sided(run, slot, [HELD_ATLAS; 2], brightness, tint);
     }
 }
 
@@ -400,14 +400,27 @@ pub struct HandUpload {
 
 /// The display of a left-hand item: the same numbers mirrored (the left hand's own entry in the
 /// model, or the right hand's when it has none).
-fn left_display(sprite: &HeldSprite) -> ItemDisplay {
-    let mut display = sprite
+fn left_display(displays: &Displays) -> ItemDisplay {
+    displays
         .first_person_left
-        .unwrap_or(sprite.model.first_person);
-    display.translation[0] = -display.translation[0];
-    display.rotation[1] = -display.rotation[1];
-    display.rotation[2] = -display.rotation[2];
-    display
+        .unwrap_or(displays.first_person)
+        .mirrored()
+}
+
+/// The model of `name`, loaded with `bake` the first time.
+fn baked_once<'a>(
+    baked: &'a mut HashMap<String, Option<HeldSprite>>,
+    name: &str,
+    bake: &mut impl FnMut(&str) -> Option<HeldSprite>,
+) -> Option<&'a HeldSprite> {
+    if !baked.contains_key(name) {
+        // A server can give a shield any patterns, each a picture of its own.
+        if baked.len() >= MAX_BAKED {
+            baked.clear();
+        }
+        baked.insert(name.to_string(), bake(name));
+    }
+    baked.get(name)?.as_ref()
 }
 
 fn bare_arm(
@@ -463,6 +476,18 @@ impl Hand {
     pub fn forget_items(&mut self) {
         self.baked.clear();
         self.uploaded = [None, None];
+    }
+
+    /// The head that an item in a hand is drawn as. Its look says so and not its name: a stick can
+    /// have the look of a head (`1.21.11-item-models/hand_off`, picture `o13`, run 52178169998).
+    pub fn head(
+        &mut self,
+        look: &str,
+        mut bake: impl FnMut(&str) -> Option<HeldSprite>,
+    ) -> Option<HeadKind> {
+        let (name, _) = split_colour(hand_model(look));
+        let sprite = baked_once(&mut self.baked, name, &mut bake)?;
+        HeadKind::of_special(&sprite.special.as_ref()?.kind)
     }
 
     /// Fills `mesh` with the arms that hold a map and returns the matrix of the map's own
@@ -589,18 +614,10 @@ impl Hand {
             Some((name, colour)) => (Some(name), colour),
             None => (None, None),
         };
-        if let Some(name) = item
-            && !self.baked.contains_key(name)
-        {
-            // A server can give a shield any patterns, each a picture of its own.
-            if self.baked.len() >= MAX_BAKED {
-                self.baked.clear();
-            }
-            self.baked.insert(name.to_string(), bake(name));
-        }
-        let sprite = item
-            .and_then(|name| self.baked.get(name))
-            .and_then(Option::as_ref);
+        let sprite = match item {
+            Some(name) => baked_once(&mut self.baked, name, bake),
+            None => None,
+        };
         let Some(sprite) = sprite else {
             // A bare main hand shows the arm; a bare off hand shows nothing.
             if !off_hand && !scene.invisible {
@@ -610,12 +627,16 @@ impl Hand {
             }
             return None;
         };
-        let display = if left {
-            left_display(sprite)
-        } else {
-            sprite.model.first_person
+        let held = pose.item_modern();
+        let placed = |displays: &Displays| -> Mat4 {
+            let display = if left {
+                left_display(displays)
+            } else {
+                displays.first_person
+            };
+            held * display_matrix(&display)
         };
-        let matrix: Mat4 = pose.item_modern() * display_matrix(&display);
+        let matrix = placed(&sprite.displays());
         let special = sprite.special.as_ref();
         if let Some(kind) = special.and_then(|s| HeadKind::of_special(&s.kind)) {
             let (slot, tex) = side.skull?;
@@ -627,21 +648,21 @@ impl Hand {
         if sprite.special.as_ref().is_some_and(|s| s.kind == "trident") {
             held_trident_quads(matrix, light, HELD_ATLAS as f32, &mut self.quads);
         } else {
-            held_quads(
-                matrix,
-                &sprite.model,
-                HELD_ATLAS as f32,
-                light,
-                &mut self.quads,
-            );
-            // The real client leaves out the sides turned away, which show through leaves
-            // (`1.21.11-shots-held-tints/01_hand`, oracle run 52131077166).
-            let mirrored = matrix.determinant() < 0.0;
-            self.quads.retain(|quad| {
-                let [corner, right, _, down] = quad.corners;
-                let away = (right - corner).cross(down - corner).dot(corner) > 0.0;
-                away != mirrored
-            });
+            // Every model of a composite has its own place in the hand.
+            for (displays, quads) in sprite.parts() {
+                let matrix = placed(&displays);
+                let before = self.quads.len();
+                held_quads(matrix, quads, HELD_ATLAS as f32, light, &mut self.quads);
+                // The real client leaves out the sides turned away, which show through leaves
+                // (`1.21.11-shots-held-tints/01_hand`, oracle run 52131077166). A mirrored model
+                // shows the inside of its far sides (`1.21.11-item-mirrored`, run 52354411626).
+                let mut index = 0;
+                self.quads.retain(|quad| {
+                    index += 1;
+                    let [corner, right, _, down] = quad.corners;
+                    index <= before || (right - corner).cross(down - corner).dot(corner) > 0.0
+                });
+            }
         }
         push_item(
             &self.quads,
@@ -702,6 +723,7 @@ mod tests {
             first_person_left: None,
             contexts: Box::default(),
             stack_colour: 0xff_ffff,
+            more: Vec::new(),
             atlas: Image {
                 width: HELD_ATLAS,
                 height: HELD_ATLAS,
@@ -1047,11 +1069,46 @@ mod tests {
             Some(head)
         };
         let mut hand = Hand::default();
+        // The look decides, whatever the item is called.
+        let head = |look: &str| hand.head(look, bake);
+        assert_eq!(
+            ["minecraft:player_head", "mako:skull"].map(head),
+            [Some(HeadKind::Player), Some(HeadKind::Zombie)]
+        );
+        assert_eq!(hand.head("minecraft:stick", |_| Some(sprite())), None);
         let mut mesh = EntityMeshV774::default();
         let uploads = hand.fill(&scene, [60, 61], bake, &mut mesh);
         assert!(uploads.iter().all(Option::is_none));
         // A player's head has its hat around it.
         assert_eq!(mesh.quad_count(), 12 + 6);
+    }
+
+    /// The shader draws only quads whose corners go round clockwise as the eye sees them.
+    #[test]
+    fn a_mirrored_item_shows_sides_that_are_drawn() {
+        for (scale, normal) in [(1.0, 1.0), (-1.0, -1.0)] {
+            for left_handed in [false, true] {
+                let mut slab = sprite();
+                let mut back = slab.model.quads[0];
+                back.corners.reverse();
+                back.normal = back.normal.map(|v| -v);
+                back.corners = back.corners.map(|[x, y, z]| [x, y, z - 0.1]);
+                slab.model.quads.push(back);
+                slab.model.first_person.scale[0] *= scale;
+                let front = slab.model.quads[0].normal;
+                let mut scene = scene(Some("minecraft:stick"));
+                scene.left_handed = left_handed;
+                let mut hand = Hand::default();
+                let mut mesh = EntityMeshV774::default();
+                hand.fill(&scene, [60, 61], |_| Some(slab.clone()), &mut mesh);
+                assert_eq!(hand.quads.len(), 1);
+                let [corner, right, _, down] = hand.quads[0].corners;
+                assert!((right - corner).cross(down - corner).dot(corner) > 0.0);
+                // The side toward the eye, and of a mirrored one the inside of the other.
+                let toward = -hand.quads[0].normal.dot(corner).signum();
+                assert_eq!((toward, front[2].abs()), (normal, 1.0));
+            }
+        }
     }
 
     #[test]

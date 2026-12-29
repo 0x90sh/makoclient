@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use glam::{Mat3, Mat4, Vec3};
 use mako_assets::{
-    HELD_ATLAS, HeldModel, HeldQuad, HeldSprite, HeldTexture, Image, ItemDisplay, TINT_STACK,
+    Displays, HELD_ATLAS, HeldModel, HeldQuad, HeldSprite, HeldTexture, Image, Place, TINT_STACK,
 };
 use mako_protocol::v774::metadata::EntityDataValue;
 use mako_protocol::v774::slot::Slot;
@@ -197,8 +197,50 @@ pub type Baker<'a> = &'a mut dyn FnMut(&str) -> Bake;
 
 /// The display contexts of an item display, 0 (none) to 9 (on a shelf).
 const CONTEXTS: usize = 10;
+const HEAD: u8 = 5;
 const GROUND: u8 = 7;
 const FIXED: u8 = 8;
+
+/// Where a model is for each place it is shown in, one model of a composite each.
+struct Shown {
+    /// The end of its quads.
+    end: usize,
+    /// [`context_matrix`] of every display context.
+    contexts: [Mat4; CONTEXTS],
+    /// [`held_matrix`] against the right and the left arm.
+    held: [Mat4; 2],
+}
+
+/// Which of the matrices of a [`Shown`] places its model.
+#[derive(Clone, Copy)]
+enum By {
+    /// The model as it is, all of a composite in one.
+    Itself,
+    Context(u8),
+    /// In the left hand, or in the right one.
+    Hand(bool),
+}
+
+impl Shown {
+    fn new(end: usize, displays: &Displays) -> Self {
+        Self {
+            end,
+            contexts: std::array::from_fn(|context| context_matrix(displays, context as u8)),
+            held: [false, true].map(|left| held_matrix(displays, Mat4::IDENTITY, left)),
+        }
+    }
+
+    fn matrix(&self, by: By) -> Mat4 {
+        match by {
+            By::Itself => Mat4::IDENTITY,
+            By::Context(context) => {
+                let context = self.contexts.get(usize::from(context));
+                *context.unwrap_or(&self.contexts[0])
+            }
+            By::Hand(left) => self.held[usize::from(left)],
+        }
+    }
+}
 
 /// An item or block model, taken from the jar once, with what drawing it needs every frame.
 struct Baked {
@@ -207,11 +249,10 @@ struct Baked {
     item: Option<Item>,
     skull: Option<HeadKind>,
     trident: bool,
-    /// [`context_matrix`] of every display context.
-    contexts: [Mat4; CONTEXTS],
-    /// [`held_matrix`] against the right and the left arm.
-    held: [Mat4; 2],
-    /// The middle and half the size of the box around the quads; an entity model has none.
+    /// The model, or the models of a composite.
+    shown: Vec<Shown>,
+    /// The middle and half the size of the box around the quads; an entity model and a composite
+    /// have none.
     bounds: Option<(Vec3, Vec3)>,
     /// See [`closed`].
     closed: bool,
@@ -227,24 +268,24 @@ impl Baked {
         let known = sprite.as_ref();
         let special = known.and_then(|sprite| sprite.special.as_ref());
         let lowest = known.and_then(|sprite| {
-            let corners = sprite.model.quads.iter().flat_map(|quad| quad.corners);
-            lowest_point(&context_matrix(sprite, GROUND), corners.map(Vec3::from))
+            let lowest = |(displays, quads): (Displays, &[HeldQuad])| {
+                let corners = quads.iter().flat_map(|quad| quad.corners);
+                lowest_point(&context_matrix(&displays, GROUND), corners.map(Vec3::from))
+            };
+            sprite.parts().filter_map(lowest).reduce(f32::min)
+        });
+        let mut end = 0;
+        let shown = known.into_iter().flat_map(HeldSprite::parts);
+        let shown = shown.map(|(displays, quads)| {
+            end += quads.len();
+            Shown::new(end, &displays)
         });
         Self {
             lowest: lowest.unwrap_or_default(),
             key: key.into(),
             skull: special.and_then(|special| HeadKind::of_special(&special.kind)),
             trident: special.is_some_and(|special| special.kind == "trident"),
-            contexts: std::array::from_fn(|context| {
-                known.map_or(Mat4::IDENTITY, |sprite| {
-                    context_matrix(sprite, context as u8)
-                })
-            }),
-            held: [false, true].map(|left| {
-                known.map_or(Mat4::IDENTITY, |sprite| {
-                    held_matrix(sprite, Mat4::IDENTITY, left)
-                })
-            }),
+            shown: shown.collect(),
             bounds: known.and_then(bounds),
             closed: known.is_some_and(closed),
             item: sprite.map(Item::new),
@@ -271,6 +312,13 @@ impl Baked {
         })
     }
 
+    /// Where its first model is, which for all but composites is the whole.
+    fn matrix(&self, by: By) -> Mat4 {
+        self.shown
+            .first()
+            .map_or(Mat4::IDENTITY, |shown| shown.matrix(by))
+    }
+
     fn sprite(&self) -> Option<&HeldSprite> {
         Some(&self.item.as_ref()?.sprite)
     }
@@ -288,7 +336,7 @@ impl Baked {
 }
 
 fn bounds(sprite: &HeldSprite) -> Option<(Vec3, Vec3)> {
-    if sprite.special.is_some() {
+    if sprite.special.is_some() || !sprite.more.is_empty() {
         return None;
     }
     let corners = sprite.model.quads.iter().flat_map(|quad| quad.corners);
@@ -480,7 +528,14 @@ impl DroppedItems {
                     .equipment
                     .get(&hand)
                     .filter(|stack| !stack.is_empty())
-                    .and_then(|stack| super::item_look(world, stack))
+                    .and_then(|stack| {
+                        let place = if hand == super::worn_head::HEAD {
+                            Place::Head
+                        } else {
+                            super::arm_place(world, entity, hand)
+                        };
+                        super::item_look(world, stack, place)
+                    })
                     .filter(|name| {
                         hand != super::worn_head::HEAD || super::worn_head::is_item_head(name)
                     })
@@ -495,7 +550,7 @@ impl DroppedItems {
             if kind.shows_ground_item
                 && let Some(stack) = entity.equipment.get(&MAIN_HAND)
                 && !stack.is_empty()
-                && let Some(item) = super::item_look(world, stack)
+                && let Some(item) = super::item_look(world, stack, Place::Ground)
             {
                 self.ensure(&item, bake);
             }
@@ -509,19 +564,22 @@ impl DroppedItems {
                 }
             }
             let item: Option<Cow<'_, str>> = match kind.role {
-                Role::Item => stack_of(entity).and_then(|stack| super::item_look(world, stack)),
+                Role::Item => {
+                    stack_of(entity).and_then(|stack| super::item_look(world, stack, Place::Ground))
+                }
                 Role::Projectile(kind) if kind.is_item() => {
                     name().and_then(|name| thrown_item(world, entity, name))
                 }
                 Role::Hanging(hanging::Kind::ItemFrame | hanging::Kind::GlowItemFrame) => {
-                    hanging::frame_stack(entity).and_then(|stack| super::item_look(world, stack))
+                    hanging::frame_stack(entity)
+                        .and_then(|stack| super::item_look(world, stack, Place::Fixed))
                 }
                 Role::Display(display::Kind::Item) => {
-                    let look =
-                        display::item(entity).and_then(|(stack, _)| super::item_look(world, stack));
-                    if let Some(name) = look {
-                        self.ensure(&name, bake);
-                        self.ensure(hand_model(&name), bake);
+                    if let Some((stack, context)) = display::item(entity)
+                        && let Some(name) =
+                            super::item_look(world, stack, super::display_place(context))
+                    {
+                        self.ensure(super::displayed_model(&name, context), bake);
                     }
                     None
                 }
@@ -624,7 +682,14 @@ impl DroppedItems {
             && let Some((item, slot)) = baked.drawable()
             && baked.in_view(&pose, self.viewer)
         {
-            push_quads(baked, item, pose, sides, self.viewer, &mut self.quads);
+            push_quads(
+                baked,
+                item,
+                (pose, By::Itself),
+                sides,
+                self.viewer,
+                &mut self.quads,
+            );
             mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
         }
     }
@@ -663,7 +728,7 @@ impl DroppedItems {
             push_quads(
                 baked,
                 item,
-                matrix,
+                (matrix, By::Itself),
                 Sides::Both,
                 self.viewer,
                 &mut self.quads,
@@ -692,7 +757,7 @@ impl DroppedItems {
             push_quads(
                 baked,
                 item,
-                Mat4::IDENTITY,
+                (Mat4::IDENTITY, By::Itself),
                 Sides::Both,
                 None,
                 &mut self.quads,
@@ -755,12 +820,11 @@ impl DroppedItems {
         if let Some(baked) = self.models.named(name)
             && let Some((item, slot)) = baked.drawable()
         {
-            let context = baked.contexts.get(usize::from(context));
-            let matrix = pose * *context.unwrap_or(&baked.contexts[0]);
-            if !baked.in_view(&matrix, self.viewer) {
+            let by = By::Context(context);
+            if !baked.in_view(&(pose * baked.matrix(by)), self.viewer) {
                 return;
             }
-            push_quads(baked, item, matrix, sides, self.viewer, &mut self.quads);
+            push_quads(baked, item, (pose, by), sides, self.viewer, &mut self.quads);
             self.textures = Arc::clone(&item.sprite.textures);
             push_item(&self.quads, &item.sprite, colour, slot, brightness, mesh);
         }
@@ -1088,12 +1152,11 @@ impl DroppedItems {
         let Some((item, slot)) = baked.drawable() else {
             return;
         };
-        let matrix = arm * baked.held[usize::from(left)];
         self.quads.clear();
         push_quads(
             baked,
             item,
-            matrix,
+            (arm, By::Hand(left)),
             Sides::Both,
             self.viewer,
             &mut self.quads,
@@ -1150,13 +1213,13 @@ impl DroppedItems {
             let placed = display_matrix(&special.on_shelf);
             return skull.map(|y| placed.transform_point3(Vec3::new(0.5, y, 0.5)).y);
         }
+        let shelf = baked.matrix(By::Context(9));
         if !sprite.model.block {
-            return [0.0, 1.0]
-                .map(|y| baked.contexts[9].transform_point3(Vec3::new(0.5, y, 0.5)).y);
+            return [0.0, 1.0].map(|y| shelf.transform_point3(Vec3::new(0.5, y, 0.5)).y);
         }
         let corners = sprite.model.quads.iter().flat_map(|quad| quad.corners);
         corners
-            .map(|corner| baked.contexts[9].transform_point3(Vec3::from(corner)).y)
+            .map(|corner| shelf.transform_point3(Vec3::from(corner)).y)
             .map(|y| [y, y])
             .reduce(|[low, high], [y, _]| [low.min(y), high.max(y)])
             .unwrap_or([0.0; 2])
@@ -1199,7 +1262,14 @@ impl DroppedItems {
     pub fn skull_held(&self, name: &str, arm: Mat4, left: bool) -> Option<Mat4> {
         let baked = self.models.named(name)?;
         baked.sprite()?.special.as_ref()?;
-        Some(arm * baked.held[usize::from(left)])
+        Some(arm * baked.matrix(By::Hand(left)))
+    }
+
+    /// An item in the head slot that only looks like a skull.
+    pub fn skull_worn(&self, name: &str, head: Mat4) -> Option<Mat4> {
+        let sprite = self.models.named(name)?.sprite()?;
+        sprite.special.as_ref()?;
+        Some(on_head(head, 0.0) * display_matrix(&sprite.model.head))
     }
 
     /// Where a skull is in an item display under `pose` for the display `context`.
@@ -1243,13 +1313,9 @@ impl DroppedItems {
             return;
         };
         let sprite = &item.sprite;
-        let matrix = head
-            * Mat4::from_translation(Vec3::new(aside, -0.25, 0.0))
-            * Mat4::from_rotation_y(std::f32::consts::PI)
-            * Mat4::from_scale(Vec3::new(0.625, -0.625, -0.625))
-            * display_matrix(&sprite.model.head);
+        let placed = (on_head(head, aside), By::Context(HEAD));
         self.quads.clear();
-        push_quads(baked, item, matrix, Sides::Both, None, &mut self.quads);
+        push_quads(baked, item, placed, Sides::Both, None, &mut self.quads);
         push_item(&self.quads, sprite, colour, slot, brightness, mesh);
     }
 
@@ -1270,7 +1336,7 @@ impl DroppedItems {
             push_quads(
                 baked,
                 item,
-                matrix,
+                (matrix, By::Itself),
                 Sides::Both,
                 self.viewer,
                 &mut self.quads,
@@ -1302,14 +1368,13 @@ impl DroppedItems {
         let sprite = &item.sprite;
         let n = copies(count);
         let shifts = copy_offsets(n);
-        let display = baked.contexts[usize::from(GROUND)];
         self.textures = Arc::clone(&sprite.textures);
         for shift in shifts.iter().take(n) {
-            let matrix = resting(look, *shift, display, baked.lowest);
+            let pose = resting(look, *shift, Mat4::IDENTITY, baked.lowest);
             push_quads(
                 baked,
                 item,
-                matrix,
+                (pose, By::Context(GROUND)),
                 Sides::Both,
                 self.viewer,
                 &mut self.quads,
@@ -1319,17 +1384,46 @@ impl DroppedItems {
     }
 }
 
-/// An item's quads under `matrix`: its baked ones, or the trident's own model. The sides of a
-/// closed model that `viewer` is behind are left out, its other sides cover them.
+/// An item's quads under a pose, each of its models as `by` places it there: its baked ones, or the
+/// trident's own model. The sides of a closed model that `viewer` is behind are left out, its other
+/// sides cover them.
 fn push_quads(
     baked: &Baked,
     item: &Item,
+    (pose, by): (Mat4, By),
+    sides: Sides,
+    viewer: Option<Onlooker>,
+    out: &mut Vec<MobQuad>,
+) {
+    let mut first = 0;
+    for shown in &baked.shown {
+        let quads = item.sprite.model.quads.get(first..shown.end);
+        first = shown.end;
+        let matrix = pose * shown.matrix(by);
+        push_model(
+            baked,
+            item,
+            quads.unwrap_or_default(),
+            matrix,
+            sides,
+            viewer,
+            out,
+        );
+    }
+}
+
+fn push_model(
+    baked: &Baked,
+    item: &Item,
+    model: &[HeldQuad],
     matrix: Mat4,
     sides: Sides,
     viewer: Option<Onlooker>,
     out: &mut Vec<MobQuad>,
 ) {
-    let (model, size) = (&item.sprite.model, HELD_ATLAS as f32);
+    let size = HELD_ATLAS as f32;
+    // Mirroring turns every side over (`1.21.11-item-mirrored`, run 52354411626).
+    let facing = matrix.determinant().signum();
     if baked.trident {
         let first = out.len();
         held_trident_quads(matrix, Mat3::IDENTITY, size, out);
@@ -1338,14 +1432,13 @@ fn push_quads(
             quad.uvs = quad.uvs.map(|[u, v]| [u + x, v + y]);
         }
     } else if let Some(viewer) = viewer.filter(|_| sides == Sides::Front) {
-        // Mirroring turns every side over.
-        let facing = matrix.determinant().signum();
         let seen = (viewer.eye, 0.0, facing);
         push_seen_quads(model, matrix, size, seen, out);
     } else if let Some(viewer) =
         viewer.filter(|viewer| baked.closed && !baked.surrounds(&matrix, viewer.eye))
     {
-        push_seen_quads(model, matrix, size, (viewer.eye, SIDE_SWAY, 1.0), out);
+        let seen = (viewer.eye, SIDE_SWAY, facing);
+        push_seen_quads(model, matrix, size, seen, out);
     } else {
         held_quads(matrix, model, size, Mat3::IDENTITY, out);
     }
@@ -1364,14 +1457,14 @@ fn front_of(quad: &HeldQuad) -> Vec3 {
 /// [`held_quads`] of the sides that `eye` is not further behind than `sway`, or in front of with a
 /// `facing` of -1.
 fn push_seen_quads(
-    model: &HeldModel,
+    model: &[HeldQuad],
     matrix: Mat4,
     size: f32,
     (eye, sway, facing): (Vec3, f32, f32),
     out: &mut Vec<MobQuad>,
 ) {
     let normals = Mat3::from_mat4(matrix).inverse().transpose();
-    for quad in &model.quads {
+    for quad in model {
         let normal = (normals * Vec3::from(quad.normal)).normalize_or_zero();
         let corner = matrix.transform_point3(Vec3::from(quad.corners[0]));
         let front = (normals * front_of(quad)).normalize_or_zero();
@@ -1398,14 +1491,11 @@ fn push_seen_quads(
 /// Where a held item sits against the arm matrix `arm`: out in front of the hand with the
 /// model's third person display. A left hand mirrors the model's left-hand entry, or the right
 /// one's when it has none: the shield, the bow and every tool have their own.
-fn held_matrix(sprite: &HeldSprite, arm: Mat4, left: bool) -> Mat4 {
+fn held_matrix(displays: &Displays, arm: Mat4, left: bool) -> Mat4 {
     let side = if left { -1.0 } else { 1.0 };
-    let mut display = sprite.model.third_person;
+    let mut display = displays.third_person;
     if left {
-        display = sprite.contexts.third_person_left.unwrap_or(display);
-        display.translation[0] = -display.translation[0];
-        display.rotation[1] = -display.rotation[1];
-        display.rotation[2] = -display.rotation[2];
+        display = displays.third_person_left.unwrap_or(display).mirrored();
     }
     arm * Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2)
         * Mat4::from_rotation_y(std::f32::consts::PI)
@@ -1413,47 +1503,43 @@ fn held_matrix(sprite: &HeldSprite, arm: Mat4, left: bool) -> Mat4 {
         * display_matrix(&display)
 }
 
+/// Where the head slot has the middle of an item, from the matrix of the head.
+fn on_head(head: Mat4, aside: f32) -> Mat4 {
+    head * Mat4::from_translation(Vec3::new(aside, -0.25, 0.0))
+        * Mat4::from_rotation_y(std::f32::consts::PI)
+        * Mat4::from_scale(Vec3::new(0.625, -0.625, -0.625))
+}
+
 /// The model's transform in a display `context`, from the Minecraft Wiki's model page: the hand
 /// contexts use the model's own display entries; the others the defaults of the `generated` item
 /// parent (flat items) or the `block` parent (cubes). The result takes the model's 0..1 space to
 /// one centred on the origin.
-fn context_matrix(sprite: &HeldSprite, context: u8) -> Mat4 {
-    let model = &sprite.model;
-    let contexts = &sprite.contexts;
-    // A left hand mirrors the display it uses.
-    let left = |display: &ItemDisplay| {
-        let mut mirrored = *display;
-        mirrored.translation[0] = -mirrored.translation[0];
-        mirrored.rotation[1] = -mirrored.rotation[1];
-        mirrored.rotation[2] = -mirrored.rotation[2];
-        display_matrix(&mirrored)
+fn context_matrix(displays: &Displays, context: u8) -> Mat4 {
+    let display = match context {
+        1 => displays
+            .third_person_left
+            .unwrap_or(displays.third_person)
+            .mirrored(),
+        2 => displays.third_person,
+        3 => displays
+            .first_person_left
+            .unwrap_or(displays.first_person)
+            .mirrored(),
+        4 => displays.first_person,
+        HEAD => displays.head,
+        6 => displays.gui,
+        GROUND => displays.ground,
+        FIXED => displays.fixed,
+        9 => displays.on_shelf,
+        _ => return Mat4::from_translation(Vec3::splat(-0.5)),
     };
-    match context {
-        1 => left(
-            contexts
-                .third_person_left
-                .as_ref()
-                .unwrap_or(&model.third_person),
-        ),
-        2 => display_matrix(&model.third_person),
-        3 => left(
-            sprite
-                .first_person_left
-                .as_ref()
-                .unwrap_or(&model.first_person),
-        ),
-        4 => display_matrix(&model.first_person),
-        5 => display_matrix(&model.head),
-        6 => display_matrix(&contexts.gui),
-        7 => display_matrix(&contexts.ground),
-        8 => display_matrix(&contexts.fixed),
-        9 => display_matrix(&contexts.on_shelf),
-        _ => Mat4::from_translation(Vec3::splat(-0.5)),
-    }
+    display_matrix(&display)
 }
 
 #[cfg(test)]
 mod tests {
+    use mako_assets::ItemDisplay;
+
     use super::*;
 
     fn sprite(block: bool) -> HeldSprite {
@@ -1481,6 +1567,7 @@ mod tests {
             first_person_left: None,
             contexts: Box::default(),
             stack_colour: 0xff_ffff,
+            more: Vec::new(),
             atlas: Image {
                 width: HELD_ATLAS,
                 height: HELD_ATLAS,
@@ -1528,6 +1615,43 @@ mod tests {
         assert_eq!(items.drain_uploads().count(), 1);
     }
 
+    /// `1.21.11-item-models/place_display1` and `place_stand1`, oracle run 52188722072.
+    #[test]
+    fn each_model_of_a_composite_has_its_own_display() {
+        let mut both = sprite(false);
+        let quad = both.model.quads[0];
+        both.model.quads.push(quad);
+        let moved = |x: f32| ItemDisplay {
+            translation: [x, 0.0, 0.0],
+            ..ItemDisplay::default()
+        };
+        let displays = mako_assets::Displays {
+            third_person: moved(0.25),
+            head: moved(0.5),
+            ground: moved(2.0),
+            ..both.displays()
+        };
+        both.more = vec![mako_assets::MorePart { first: 1, displays }];
+        let mut items = DroppedItems::default();
+        items.ensure("shop:both", &mut |_| Bake::done(Some(both.clone())));
+        let mut mesh = EntityMeshV774::default();
+        let apart = |items: &DroppedItems| {
+            assert_eq!(items.quads.len(), 2);
+            items.quads[1].corners[0] - items.quads[0].corners[0]
+        };
+        items.draw_display_item("shop:both", GROUND, Mat4::IDENTITY, 1.0, &mut mesh);
+        assert!(apart(&items).abs_diff_eq(Vec3::X * 2.0, 1e-5));
+        items.draw_display_item("shop:both", FIXED, Mat4::IDENTITY, 1.0, &mut mesh);
+        assert!(apart(&items).abs_diff_eq(Vec3::ZERO, 1e-5));
+        items.draw_worn("shop:both", Mat4::IDENTITY, 0.0, 1.0, &mut mesh);
+        assert!(apart(&items).abs_diff_eq(Vec3::X * -0.3125, 1e-5));
+        items.draw_held("shop:both", Mat4::IDENTITY, false, 1.0, false, &mut mesh);
+        assert!((apart(&items).length() - 0.25).abs() < 1e-5);
+        // As it is, without a display, all of it is one model.
+        items.draw_sprite("shop:both", Mat4::IDENTITY, 1.0, &mut mesh);
+        assert!(apart(&items).abs_diff_eq(Vec3::ZERO, 1e-5));
+    }
+
     #[test]
     fn a_held_item_sits_in_the_hand_in_front_of_the_body() {
         // Body yaw 0 faces +Z; the right hand is on -X, the left on +X.
@@ -1551,7 +1675,9 @@ mod tests {
         let mut shield = sprite(true);
         shield.model.third_person = display([10.0, 6.0, -4.0]);
         shield.contexts.third_person_left = Some(display([10.0, 6.0, 12.0]));
-        let at = |left| held_matrix(&shield, Mat4::IDENTITY, left).transform_point3(Vec3::ZERO);
+        let at = |left| {
+            held_matrix(&shield.displays(), Mat4::IDENTITY, left).transform_point3(Vec3::ZERO)
+        };
         let (left, right) = (at(true), at(false));
         assert!((left.y - right.y).abs() < 1e-5, "{left} {right}");
         assert!((left.z - right.z).abs() < 1e-5, "{left} {right}");
@@ -2210,7 +2336,8 @@ mod tests {
         let view = crate::v774_displays::wide_view(&camera, 1.0);
         let normals = |matrix: Mat4, viewer: Option<Onlooker>| {
             let mut quads = Vec::new();
-            push_quads(&baked, item, matrix, Sides::Both, viewer, &mut quads);
+            let placed = (matrix, By::Itself);
+            push_quads(&baked, item, placed, Sides::Both, viewer, &mut quads);
             quads.iter().map(|quad| quad.normal).collect::<Vec<_>>()
         };
         let at = |x: f32| Mat4::from_translation(Vec3::new(x, 0.0, 0.0));
@@ -2221,10 +2348,22 @@ mod tests {
         let viewer = |eye: Vec3| Some(Onlooker { eye, view });
         let seen = normals(at(0.0), viewer(Vec3::new(5.0, 5.0, 5.0)));
         assert_eq!(seen, [Vec3::X, Vec3::Y, Vec3::Z]);
-        // Mirrored, as a left hand holds it, the outside stays outside.
+        // Mirrored, the inside of the far sides shows (`mirror_stand`, run 52354411626).
         let mirrored = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
         let seen = normals(mirrored, viewer(Vec3::new(5.0, 5.0, 5.0)));
-        assert_eq!(seen, [Vec3::X, Vec3::Y, Vec3::Z]);
+        assert_eq!(seen, [Vec3::NEG_X, Vec3::NEG_Y, Vec3::NEG_Z]);
+        // The shader draws only quads whose corners go round clockwise as the eye sees them.
+        for matrix in [Mat4::IDENTITY, mirrored] {
+            let eye = Vec3::splat(5.0);
+            let mut quads = Vec::new();
+            let placed = (matrix, By::Itself);
+            push_quads(&baked, item, placed, Sides::Both, viewer(eye), &mut quads);
+            let drawn = quads.iter().filter(|quad| {
+                let [corner, right, _, down] = quad.corners;
+                (right - corner).cross(down - corner).dot(corner - eye) > 0.0
+            });
+            assert_eq!(drawn.count(), 3);
+        }
         // Level with the block, a little above its top: the bobbing view may see the top.
         let seen = normals(at(0.0), viewer(Vec3::new(5.0, 0.9, 0.5)));
         assert_eq!(seen, [Vec3::X, Vec3::Y]);
@@ -2272,7 +2411,8 @@ mod tests {
                 let mut quads = Vec::new();
                 let viewer = Some(Onlooker { eye, view });
                 let item = baked.item.as_ref().unwrap();
-                push_quads(&baked, item, matrix, Sides::Front, viewer, &mut quads);
+                let placed = (matrix, By::Itself);
+                push_quads(&baked, item, placed, Sides::Front, viewer, &mut quads);
                 quads.iter().map(|quad| quad.normal).collect::<Vec<_>>()
             };
             let outside = Vec3::splat(5.0);
@@ -2313,7 +2453,8 @@ mod tests {
             let viewer = Some(Onlooker { eye, view });
             let item = baked.item.as_ref().unwrap();
             let sides = Sides::Front;
-            push_quads(&baked, item, Mat4::IDENTITY, sides, viewer, &mut quads);
+            let placed = (Mat4::IDENTITY, By::Itself);
+            push_quads(&baked, item, placed, sides, viewer, &mut quads);
             let seen: Vec<_> = quads.iter().map(|quad| quad.normal).collect();
             assert_eq!(seen, [lit], "{eye}");
         }
@@ -2330,13 +2471,13 @@ mod tests {
         let size = HELD_ATLAS as f32;
         held_quads(
             Mat4::IDENTITY,
-            &potion.model,
+            &potion.model.quads,
             size,
             Mat3::IDENTITY,
             &mut all,
         );
         let viewer = (eye, SIDE_SWAY, 1.0);
-        push_seen_quads(&potion.model, Mat4::IDENTITY, size, viewer, &mut seen);
+        push_seen_quads(&potion.model.quads, Mat4::IDENTITY, size, viewer, &mut seen);
         let parts = |quads: &[MobQuad]| quads.iter().map(|quad| quad.part).collect::<Vec<_>>();
         all.retain(|quad| quad.normal.min_element() >= 0.0);
         assert_eq!(parts(&seen), parts(&all));
