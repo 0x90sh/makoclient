@@ -834,6 +834,8 @@ pub struct LocalPlayer {
     vehicle_boxes: Vec<Aabb>,
     /// The world border of the tick that runs.
     border: WorldBorder,
+    /// The held attack key was last over what the player may not dig.
+    kept_out: bool,
     riding: Option<Riding>,
     /// Entity type names for the vehicle lookup when the world's registries have none.
     entity_names: Vec<String>,
@@ -1251,7 +1253,11 @@ impl LocalPlayer {
                 }
                 None => {
                     let mut waiting = Waiting::new(entity, boat);
-                    if let Some(place) = world.entities.first_place(entity.id) {
+                    // One that has had ticks is where it is now (`boat_moved_far_off`,
+                    // `boat_again_at_once` in `1.21.11-border-last`).
+                    if self.others.of(entity).is_none()
+                        && let Some(place) = world.entities.first_place(entity.id)
+                    {
                         waiting.start_at(place);
                     }
                     self.waiting.push(waiting);
@@ -1868,6 +1874,7 @@ impl LocalPlayer {
             in_rain: false,
             vehicle_boxes: Vec::new(),
             border: WorldBorder::default(),
+            kept_out: false,
             riding: None,
             entity_names: Vec::new(),
             waiting: Vec::new(),
@@ -3473,20 +3480,18 @@ impl LocalPlayer {
         if self.miss_delay > 0 || self.item_user.is_using() {
             return;
         }
-        // Over air an adventurer's dig ends too, unlike one in survival (`walk_match`).
-        let kept_out = match self.game_mode {
-            GAME_MODE_SPECTATOR => true,
-            GAME_MODE_ADVENTURE => {
-                aim.entity.is_none() && aim.block.is_none_or(|hit| !self.may_break(world, hit.pos))
+        let adventure = self.game_mode == GAME_MODE_ADVENTURE;
+        self.kept_out = match aim.block {
+            _ if self.game_mode == GAME_MODE_SPECTATOR => true,
+            _ if aim.entity.is_some() => false,
+            Some(hit) => {
+                !self.may_break(world, hit.pos) || !v774_border::holds(&self.border, hit.pos)
             }
-            _ => {
-                aim.entity.is_none()
-                    && aim
-                        .block
-                        .is_some_and(|hit| !v774_border::holds(&self.border, hit.pos))
-            }
+            // Over air an adventurer's dig ends (`walk_match`). One in survival ends only if it
+            // waited over a block out of reach (`survival_onto_outside`).
+            None => adventure || self.kept_out,
         };
-        if kept_out && !self.goes_on_digging(aim, out) {
+        if self.kept_out && !self.goes_on_digging(aim, out) {
             return;
         }
         if aim.entity.is_some() {

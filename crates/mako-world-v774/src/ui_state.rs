@@ -448,11 +448,13 @@ impl WorldBorder {
         before + f64::from(partial) * (now - before)
     }
 
-    /// The smallest x and z and the largest x and z inside.
+    /// The smallest x and z and the largest x and z inside, never beyond the limit of the server
+    /// (`border_limit` in `1.21.11-network`).
     pub fn edges(&self, partial: f32) -> [f64; 4] {
         let half = self.size(partial) / 2.0;
+        let limit = f64::from(self.portal_teleport_boundary);
         let [x, z] = self.center;
-        [x - half, z - half, x + half, z + half]
+        [x - half, z - half, x + half, z + half].map(|edge| edge.max(-limit).min(limit))
     }
 
     pub fn moves(&self) -> BorderMove {
@@ -1064,6 +1066,31 @@ mod tests {
             ),
             (8, 9, 10)
         );
+    }
+
+    /// `border_limit` in `1.21.11-network`, run 52556170442.
+    #[test]
+    fn the_border_never_lies_beyond_the_limit_the_server_sends() {
+        let edges = |center_x, diameter, limit| {
+            let mut border = WorldBorder::default();
+            border.apply_initialize(&InitializeBorder {
+                center_x,
+                center_z: 0.0,
+                old_diameter: diameter,
+                new_diameter: diameter,
+                lerp_time: 0,
+                portal_teleport_boundary: limit,
+                warning_blocks: 5,
+                warning_time: 15,
+            });
+            border.edges(1.0)
+        };
+        let wide = 59_999_968.0;
+        assert_eq!(edges(0.0, wide, 100), [-100.0, -100.0, 100.0, 100.0]);
+        assert_eq!(edges(50.0, 120.0, 100), [-10.0, -60.0, 100.0, 60.0]);
+        assert_eq!(edges(0.0, wide, 1000), [-1000.0, -1000.0, 1000.0, 1000.0]);
+        // Not recorded: it only must not crash.
+        edges(0.0, wide, i32::MIN);
     }
 
     /// `shrink_seconds` in `1.21.11-border`: from 16 to 6 in 100 ticks.
