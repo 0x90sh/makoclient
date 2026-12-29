@@ -87,6 +87,8 @@ Run: `toolsnticheat-test.ps1` builds the world from `tools/anticheat/world.rout
 
 One full run on 2026-11-17 (Paper 1.8.8, GrimAC 2.3.74): 0 flags in all 23 route scenarios. An earlier hit-stand run had 2 Reach flags (3.0217 and 3.0052 blocks). It did not repeat after the bot picked targets before entity smoothing, like app.rs. Needs repeat runs.
 
+Words for windows in a route, 1.21.11 only, on the first tick of their line and in their order: `inventory` (the inventory key: opens the own inventory or closes the window), `close`, `over=P`, `down=P`, `up=P`, `click=P` (down and up) and `key=1..9`, `key=offhand`, `key=drop` over the place the pointer was left at. With a button held a stack spreads over the slots the pointer moves on; `over=P` where the pointer already is moves it within that slot. `P` is a slot number of the window, `panel` (bare panel), `beside` (outside the window) or `X,Y` in GUI pixels from the panel's corner. `button=0..4` (left, right, middle, the two side buttons) and `shift` count for the whole line. While a window is open the movement keys and the mouse do nothing, as in the game, and a word without an open window ends the route with an error. The log has a line for every click, `window clicks: N`, and `window answers: N corrected, N repeated` for the slots the server sent after a click.
+
 Not done: repeat runs for Reach, GitHub issues, .sh scripts untested on Linux.
 
 ### Route scenario results (2026-11-18, merged main, Paper 1.8.8 + GrimAC 2.3.74)

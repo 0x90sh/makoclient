@@ -83,7 +83,7 @@ use crate::v774_containers::{
 };
 use crate::v774_controls::{Controls, Toolbar};
 use crate::v774_corrections::{Correction, Corrections};
-use crate::v774_crafting::{draw_table, table_icons, table_open, table_slot_at};
+use crate::v774_crafting::{draw_table, menu_slot_under, table_icons, table_open};
 use crate::v774_creative::Creative;
 use crate::v774_death::{Death, DeathClick};
 use crate::v774_debug::{self, DebugAction, DebugScreen};
@@ -102,7 +102,7 @@ use crate::v774_hand::{self, Blow, Hand, HandItem, HandScene};
 use crate::v774_hud::bundle_tooltip::{self, BundleView};
 use crate::v774_hud::{
     AttackIndicator, Backdrop, Hud, HudInput, IconSource, MENU_HOTBAR_END, MENU_HOTBAR_FIRST,
-    SlotIcon, SpriteSheet, draw_inventory, inventory_slot_at, item_icon, menu_icons, slot_icon,
+    SlotIcon, SpriteSheet, draw_inventory, item_icon, menu_icons, slot_icon,
 };
 use crate::v774_hud_mods::{self, ModHud, ModInput};
 use crate::v774_hurt::HurtView;
@@ -197,7 +197,6 @@ use mouse_look::{Frame as _, MouseLook};
 use near::{Kinds, NearBlocks};
 
 pub const VERSION_ID: &str = "1.21.11";
-const OUTSIDE_WINDOW: i16 = -999;
 const WRITABLE_BOOK: &str = "minecraft:writable_book";
 const OFF_HAND_MENU_INDEX: usize = 45;
 const DAY_TICKS: u64 = 24_000;
@@ -3363,15 +3362,19 @@ impl Game {
                 items: &self.assets.items,
                 language: self.chat.lang(),
             };
+            let was_open = self.recipe_book.is_open();
             let pressed =
                 self.recipe_book
                     .press(logical, size, screen, container_id, self.shift, &ctx);
             self.send_book_packets();
+            if !table && self.recipe_book.is_open() != was_open {
+                self.containers.own_book_toggled();
+            }
             if pressed == Press::Handled {
                 return;
             }
         }
-        let menu = Self::menu_slot_under(logical, size, layout, table);
+        let menu = menu_slot_under(logical, size, layout, table);
         let packets = self.containers.menu_press(
             &mut self.world.inventory,
             &self.assets.items,
@@ -3382,25 +3385,6 @@ impl Game {
         for packet in packets {
             self.send_click(&packet);
         }
-    }
-
-    /// The menu slot of the player inventory or crafting table screen under
-    /// `logical`: a menu index, `OUTSIDE_WINDOW` beside the panel, -1 on bare panel.
-    fn menu_slot_under(logical: (f32, f32), size: (f32, f32), layout: f32, table: bool) -> i16 {
-        let slot = if table {
-            table_slot_at(logical, layout, size.1)
-        } else {
-            inventory_slot_at(logical, layout, size.1)
-        };
-        if let Some(slot) = slot {
-            return slot;
-        }
-        let (left, top) = crate::v774_hud::inventory_origin(layout, size.1);
-        let inside = logical.0 >= left
-            && logical.0 < left + crate::v774_hud::INV_PANEL_WIDTH
-            && logical.1 >= top
-            && logical.1 < top + crate::v774_hud::INV_PANEL_HEIGHT;
-        if inside { -1 } else { OUTSIDE_WINDOW }
     }
 
     /// A mouse button went up on the inventory or crafting screen.
@@ -3429,7 +3413,7 @@ impl Game {
         }
         let table = table_open(&self.world.inventory);
         let layout = self.recipe_book.layout(size.0);
-        let slot = Self::menu_slot_under(logical, size, layout, table);
+        let slot = menu_slot_under(logical, size, layout, table);
         let packets = self.containers.menu_release(
             &mut self.world.inventory,
             &self.assets.items,
@@ -3458,7 +3442,7 @@ impl Game {
         }
         let table = table_open(&self.world.inventory);
         let layout = self.recipe_book.layout(size.0);
-        let slot = Self::menu_slot_under(logical, size, layout, table);
+        let slot = menu_slot_under(logical, size, layout, table);
         self.containers
             .menu_drag(&self.world.inventory, &self.assets.items, slot);
     }
@@ -3479,7 +3463,7 @@ impl Game {
         let (size, cursor) = self.gui_geometry();
         let table = table_open(&self.world.inventory);
         let layout = self.recipe_book.layout(size.0);
-        Self::menu_slot_under(cursor, size, layout, table)
+        menu_slot_under(cursor, size, layout, table)
     }
 
     fn menu_input(&self, bind: Bind) -> BoundInput {
@@ -3596,9 +3580,8 @@ impl Game {
     fn container_packets(&mut self, packets: Vec<ContainerPacket>) {
         for packet in packets {
             if let ContainerPacket::Click(click) = &packet {
-                self.bundle_before_click(click);
-            }
-            if let ContainerPacket::Close(_) = packet {
+                self.send_click(click);
+            } else if let ContainerPacket::Close(_) = packet {
                 self.close_inventory();
                 self.set_grab(true);
             } else if let Some(net) = &self.net
@@ -4373,7 +4356,13 @@ impl Game {
             PlayEvent::ContainerSetData(data) => {
                 self.world.inventory.apply_data(&data);
             }
-            PlayEvent::SetCursorItem(item) => self.world.inventory.apply_cursor(&item),
+            // The creative window keeps its own stack on the cursor, whatever the server says
+            // (oracle runs 52301449752 and 52313357947).
+            PlayEvent::SetCursorItem(item) => {
+                if self.creative.is_none() {
+                    self.world.inventory.apply_cursor(&item);
+                }
+            }
             PlayEvent::SetPlayerInventory(slot) => {
                 self.world.inventory.apply_player_inventory(&slot);
             }
@@ -8087,7 +8076,7 @@ impl Game {
                 } else {
                     let layout = self.recipe_book.layout(ui.size().0);
                     let table = table_open(&self.world.inventory);
-                    let menu = Self::menu_slot_under(logical, ui.size(), layout, table);
+                    let menu = menu_slot_under(logical, ui.size(), layout, table);
                     (menu >= 0).then_some(menu)
                 };
                 let stack = hovered
@@ -9801,6 +9790,7 @@ impl Game {
 
     fn open_inventory_screen(&mut self) {
         self.inventory_open = true;
+        self.containers.own_inventory_opened();
         self.recipe_book.screen_opened(Screen::Inventory);
         self.creative = (self.local.game_mode() == GAME_MODE_CREATIVE).then(|| {
             let mut creative = Creative::new(&self.assets.items, self.chat.lang());
