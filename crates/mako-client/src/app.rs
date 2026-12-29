@@ -2729,7 +2729,7 @@ impl App {
         let (sender, receiver) = channel();
         self.server = Some(format!("{}:{}", target.host, target.port));
         self.player_name = target.name.clone();
-        log::info!("connecting to {}:{}", target.host, target.port);
+        mako_client_base::crash_log::connecting(&target.host, target.port);
         std::thread::spawn(move || {
             let _ = sender.send(NetSession::connect(&target));
         });

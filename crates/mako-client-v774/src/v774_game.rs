@@ -1768,7 +1768,7 @@ pub fn connect(target: &Target, game_options: &GameOptions) -> Result<Net> {
         ready: ready.clone(),
     })));
     options.client_information = v774_settings::client_information(game_options);
-    log::info!("connecting to {}:{}", target.host, target.port);
+    mako_client_base::crash_log::connecting(&target.host, target.port);
     let play = v774_join::log_in(target, &options)?;
     let net = Net {
         rx,
@@ -2752,7 +2752,8 @@ fn follow_transfer(
     };
     play.close();
     let port = u16::try_from(port).map_err(|_| failed(format!("bad port {port}")))?;
-    log::info!("the server transfers the player to {host}:{port}");
+    log::info!("the server transfers the player");
+    mako_client_base::crash_log::connecting(&host, port);
     let gone = || "window closed".to_string();
     if !send(NetMessage::Transferring(format!("{host}:{port}"))) {
         return Err(gone());

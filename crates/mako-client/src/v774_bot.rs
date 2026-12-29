@@ -472,7 +472,7 @@ fn receive_within(rx: &Receiver<NetMessage>, bot: &mut Bot, wait: Duration) -> R
 pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) -> Result<()> {
     let mut data = load_data()?;
     let (options, signing) = v774_join::connect_options(target);
-    log::info!("connecting to {}:{}", target.host, target.port);
+    mako_client_base::crash_log::connecting(&target.host, target.port);
     let play = v774_join::connect(target, &options)?;
     let sender = play.sender();
     let (tx, rx) = mpsc::channel();
