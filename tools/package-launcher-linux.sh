@@ -53,8 +53,8 @@ fi
 command -v cargo-tauri >/dev/null || { echo "Install the Tauri CLI first: cargo install tauri-cli --version '^2' --locked" >&2; exit 1; }
 export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD-}"
 
-# The client build runs the build scripts of all its dependencies and, with --pgo, the client itself. None of that
-# needs the signing key, so it does not see it.
+# The builds run the build scripts of all their dependencies and, with --pgo, the client itself. None of that needs
+# the signing key, so it does not see it. Only the finished AppImage is signed with it.
 keyless=(env -u TAURI_SIGNING_PRIVATE_KEY -u TAURI_SIGNING_PRIVATE_KEY_PASSWORD)
 
 cd "$root"
@@ -86,15 +86,14 @@ else
 fi
 python3 - "$client" "$work/tauri.linux.json" "$unsigned" "$client_v3" <<'PY'
 import json, os, sys
-signed = sys.argv[3] == "0"
+updates = sys.argv[3] == "0"
 resources = {sys.argv[1]: "mako-client"}
 if sys.argv[4]:
     resources[sys.argv[4]] = "mako-client-v3"
 config = {
-    "bundle": {"active": True, "targets": ["appimage"], "createUpdaterArtifacts": signed,
-               "resources": resources},
+    "bundle": {"active": True, "targets": ["appimage"], "resources": resources},
 }
-if signed:
+if updates:
     config["plugins"] = {"updater": {"pubkey": os.environ["MAKO_UPDATE_PUBKEY"], "requireSignedVersion": True}}
 json.dump(config, open(sys.argv[2], "w"))
 PY
@@ -106,7 +105,7 @@ backup="$work/Cargo.toml.orig"
 cp "$manifest" "$backup"
 restore() { cp "$backup" "$manifest"; }
 trap restore EXIT
-(cd crates/mako-launcher && NO_STRIP=true cargo tauri build --bundles appimage "${configs[@]}" >"$work/build.log" 2>&1) || {
+(cd crates/mako-launcher && NO_STRIP=true "${keyless[@]}" cargo tauri build --bundles appimage "${configs[@]}" >"$work/build.log" 2>&1) || {
   echo "Build failed. Last lines of $work/build.log:" >&2
   tail -n 40 "$work/build.log" >&2
   exit 1
@@ -115,7 +114,16 @@ trap restore EXIT
 bundle="$target/release/bundle/appimage"
 appimage="$(find "$bundle" -maxdepth 1 -name '*.AppImage' -printf '%T@ %p\n' | sort -rn | head -n1 | cut -d' ' -f2-)"
 [ -f "$appimage" ] || { echo "No AppImage in $bundle" >&2; exit 1; }
-[ "$unsigned" = 1 ] || [ -f "$appimage.sig" ] || { echo "Bundle output is incomplete in $bundle" >&2; exit 1; }
+if [ "$unsigned" = 0 ]; then
+  rm -f "$appimage.sig"
+  if [ -f "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+    env -u TAURI_SIGNING_PRIVATE_KEY cargo tauri signer sign --private-key-path "$TAURI_SIGNING_PRIVATE_KEY" \
+      --app-version "$version" "$appimage"
+  else
+    cargo tauri signer sign --app-version "$version" "$appimage"
+  fi
+  [ -f "$appimage.sig" ] || { echo "Signing did not write $appimage.sig" >&2; exit 1; }
+fi
 host_arch="$(uname -m)"
 case "$host_arch" in
   x86_64) linux_platform=linux-x86_64 ;;

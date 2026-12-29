@@ -39,7 +39,6 @@ mod catalog_icons;
 mod commands;
 mod containers;
 mod crash;
-mod crash_log;
 mod enchant_ui;
 mod environment;
 mod favicon;
@@ -164,7 +163,9 @@ fn run_client() -> Result<()> {
     env_logger::Builder::from_env(
         env_logger::Env::default().default_filter_or("info,wgpu_hal=off,wgpu_core=warn"),
     )
-    .target(env_logger::Target::Pipe(Box::new(crash_log::Tee)))
+    .target(env_logger::Target::Pipe(Box::new(
+        mako_client_base::crash_log::Tee,
+    )))
     .init();
 
     crash::install();
