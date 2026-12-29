@@ -178,6 +178,7 @@ public final class NetSession {
 		entry.put("game_time", mc.level.getGameTime());
 		entry.put("day_time", mc.level.getDayTime());
 		entry.put("border", mc.level.getWorldBorder().getSize());
+		entry.put("border_state", BorderRecorder.state(mc));
 	}
 
 	private static String bits(double value) {
