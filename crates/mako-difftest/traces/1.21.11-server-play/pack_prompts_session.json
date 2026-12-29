@@ -1,0 +1,1353 @@
+[
+  {
+    "scenario": "warmup",
+    "label": "observe",
+    "levelTicks": 0,
+    "screen": "ConnectScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "warmup",
+    "label": "observe",
+    "levelTicks": 1,
+    "screen": "LevelLoadingScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "warmup",
+    "label": "observe",
+    "levelTicks": 8,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "warmup",
+    "label": "observe",
+    "levelTicks": 126,
+    "screen": "DisconnectedScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "warmup",
+    "label": "disconnected",
+    "levelTicks": 126,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,89,80,9",
+      "MultiLineTextWidget|Disconnected|180,118,66,9",
+      "Plain|Back to Server List|113,139,200,20"
+    ]
+  },
+  {
+    "scenario": "prompt_in_configuration",
+    "label": "observe",
+    "levelTicks": 0,
+    "screen": "ConnectScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "prompt_in_configuration",
+    "label": "observe",
+    "levelTicks": 0,
+    "screen": "PackConfirmScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "prompt_in_configuration",
+    "label": "prompt-0",
+    "levelTicks": 0,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server recommends the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dWould you like to download and install it automagically?\n\nMessage from server:\nSecond message",
+      "ConfirmScreen.yesButtonComponent\u003dYes",
+      "ConfirmScreen.noButtonComponent\u003dNo",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server recommends the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server recommends the use of a custom resource pack.|58,71,310,9",
+      "MultiLineTextWidget|Would you like to download and install it automagically?\n\nMessage from server:\nSecond message|76,88,274,36",
+      "Plain|Yes|61,148,150,20",
+      "Plain|No|215,148,150,20"
+    ]
+  },
+  {
+    "scenario": "prompt_in_configuration",
+    "label": "observe",
+    "levelTicks": 0,
+    "screen": "ConnectScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "prompt_in_configuration",
+    "label": "observe",
+    "levelTicks": 1,
+    "screen": "LevelLoadingScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_in_configuration",
+    "label": "observe",
+    "levelTicks": 3,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_in_configuration",
+    "label": "observe",
+    "levelTicks": 282,
+    "screen": "DisconnectedScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "prompt_in_configuration",
+    "label": "disconnected",
+    "levelTicks": 282,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,89,80,9",
+      "MultiLineTextWidget|Disconnected|180,118,66,9",
+      "Plain|Back to Server List|113,139,200,20"
+    ]
+  },
+  {
+    "scenario": "prompt_in_configuration_required",
+    "label": "observe",
+    "levelTicks": 0,
+    "screen": "ConnectScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "prompt_in_configuration_required",
+    "label": "observe",
+    "levelTicks": 0,
+    "screen": "PackConfirmScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "prompt_in_configuration_required",
+    "label": "prompt-0",
+    "levelTicks": 0,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server recommends the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dWould you like to download and install it automagically?\n\nMessage from server:\nSecond message",
+      "ConfirmScreen.yesButtonComponent\u003dYes",
+      "ConfirmScreen.noButtonComponent\u003dNo",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server recommends the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server recommends the use of a custom resource pack.|58,71,310,9",
+      "MultiLineTextWidget|Would you like to download and install it automagically?\n\nMessage from server:\nSecond message|76,88,274,36",
+      "Plain|Yes|61,148,150,20",
+      "Plain|No|215,148,150,20"
+    ]
+  },
+  {
+    "scenario": "prompt_in_configuration_required",
+    "label": "observe",
+    "levelTicks": 0,
+    "screen": "ConnectScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "prompt_in_configuration_required",
+    "label": "observe",
+    "levelTicks": 1,
+    "screen": "LevelLoadingScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_in_configuration_required",
+    "label": "observe",
+    "levelTicks": 4,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_in_configuration_required",
+    "label": "observe",
+    "levelTicks": 281,
+    "screen": "DisconnectedScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "prompt_in_configuration_required",
+    "label": "disconnected",
+    "levelTicks": 281,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,89,80,9",
+      "MultiLineTextWidget|Disconnected|180,118,66,9",
+      "Plain|Back to Server List|113,139,200,20"
+    ]
+  },
+  {
+    "scenario": "prompt_two_messages",
+    "label": "observe",
+    "levelTicks": 0,
+    "screen": "ConnectScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "prompt_two_messages",
+    "label": "observe",
+    "levelTicks": 1,
+    "screen": "LevelLoadingScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_two_messages",
+    "label": "observe",
+    "levelTicks": 3,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_two_messages",
+    "label": "observe",
+    "levelTicks": 7,
+    "screen": "PackConfirmScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_two_messages",
+    "label": "prompt-0",
+    "levelTicks": 7,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server recommends the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dWould you like to download and install it automagically?\n\nMessage from server:\nFirst message",
+      "ConfirmScreen.yesButtonComponent\u003dYes",
+      "ConfirmScreen.noButtonComponent\u003dNo",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server recommends the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server recommends the use of a custom resource pack.|58,71,310,9",
+      "MultiLineTextWidget|Would you like to download and install it automagically?\n\nMessage from server:\nFirst message|76,88,274,36",
+      "Plain|Yes|61,148,150,20",
+      "Plain|No|215,148,150,20"
+    ]
+  },
+  {
+    "scenario": "prompt_two_messages",
+    "label": "prompt-0",
+    "levelTicks": 8,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server recommends the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dWould you like to download and install it automagically?\n\nMessage from server:\nSecond message",
+      "ConfirmScreen.yesButtonComponent\u003dYes",
+      "ConfirmScreen.noButtonComponent\u003dNo",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server recommends the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server recommends the use of a custom resource pack.|58,71,310,9",
+      "MultiLineTextWidget|Would you like to download and install it automagically?\n\nMessage from server:\nSecond message|76,88,274,36",
+      "Plain|Yes|61,148,150,20",
+      "Plain|No|215,148,150,20"
+    ]
+  },
+  {
+    "scenario": "prompt_two_messages",
+    "label": "observe",
+    "levelTicks": 33,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_two_messages",
+    "label": "observe",
+    "levelTicks": 281,
+    "screen": "DisconnectedScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "prompt_two_messages",
+    "label": "disconnected",
+    "levelTicks": 281,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,89,80,9",
+      "MultiLineTextWidget|Disconnected|180,118,66,9",
+      "Plain|Back to Server List|113,139,200,20"
+    ]
+  },
+  {
+    "scenario": "prompt_required_then_optional",
+    "label": "observe",
+    "levelTicks": 0,
+    "screen": "ConnectScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "prompt_required_then_optional",
+    "label": "observe",
+    "levelTicks": 1,
+    "screen": "LevelLoadingScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_required_then_optional",
+    "label": "observe",
+    "levelTicks": 3,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_required_then_optional",
+    "label": "observe",
+    "levelTicks": 8,
+    "screen": "PackConfirmScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_required_then_optional",
+    "label": "prompt-0",
+    "levelTicks": 8,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server recommends the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dWould you like to download and install it automagically?\n\nMessage from server:\nSecond message",
+      "ConfirmScreen.yesButtonComponent\u003dYes",
+      "ConfirmScreen.noButtonComponent\u003dNo",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server recommends the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server recommends the use of a custom resource pack.|58,71,310,9",
+      "MultiLineTextWidget|Would you like to download and install it automagically?\n\nMessage from server:\nSecond message|76,88,274,36",
+      "Plain|Yes|61,148,150,20",
+      "Plain|No|215,148,150,20"
+    ]
+  },
+  {
+    "scenario": "prompt_required_then_optional",
+    "label": "observe",
+    "levelTicks": 33,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_required_then_optional",
+    "label": "observe",
+    "levelTicks": 286,
+    "screen": "DisconnectedScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "prompt_required_then_optional",
+    "label": "disconnected",
+    "levelTicks": 286,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,72,80,9",
+      "MultiLineTextWidget|Internal Exception: io.netty.channel.unix.Errors$NativeIoException: recvAddress(..) failed with error(-104): Connection reset by peer|46,101,334,18",
+      "Plain|Open Report Directory|113,131,200,20",
+      "Plain|Back to Server List|113,155,200,20"
+    ]
+  },
+  {
+    "scenario": "prompt_optional_then_required",
+    "label": "observe",
+    "levelTicks": 0,
+    "screen": "ConnectScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "prompt_optional_then_required",
+    "label": "observe",
+    "levelTicks": 1,
+    "screen": "LevelLoadingScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_optional_then_required",
+    "label": "observe",
+    "levelTicks": 3,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_optional_then_required",
+    "label": "observe",
+    "levelTicks": 8,
+    "screen": "PackConfirmScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_optional_then_required",
+    "label": "prompt-0",
+    "levelTicks": 8,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server requires the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dRejecting this custom resource pack will disconnect you from this server.\n\nMessage from server:\nSecond message",
+      "ConfirmScreen.yesButtonComponent\u003dProceed",
+      "ConfirmScreen.noButtonComponent\u003dDisconnect",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server requires the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server requires the use of a custom resource pack.|66,67,294,9",
+      "MultiLineTextWidget|Rejecting this custom resource pack will disconnect you from this server.\n\nMessage from server:\nSecond message|27,84,372,45",
+      "Plain|Proceed|61,153,150,20",
+      "Plain|Disconnect|215,153,150,20"
+    ]
+  },
+  {
+    "scenario": "prompt_optional_then_required",
+    "label": "observe",
+    "levelTicks": 33,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_optional_then_required",
+    "label": "observe",
+    "levelTicks": 281,
+    "screen": "DisconnectedScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "prompt_optional_then_required",
+    "label": "disconnected",
+    "levelTicks": 281,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,89,80,9",
+      "MultiLineTextWidget|Disconnected|180,118,66,9",
+      "Plain|Back to Server List|113,139,200,20"
+    ]
+  },
+  {
+    "scenario": "prompt_only_the_second",
+    "label": "observe",
+    "levelTicks": 0,
+    "screen": "ConnectScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "prompt_only_the_second",
+    "label": "observe",
+    "levelTicks": 1,
+    "screen": "LevelLoadingScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_only_the_second",
+    "label": "observe",
+    "levelTicks": 3,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_only_the_second",
+    "label": "observe",
+    "levelTicks": 7,
+    "screen": "PackConfirmScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_only_the_second",
+    "label": "prompt-0",
+    "levelTicks": 7,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server recommends the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dWould you like to download and install it automagically?\n\nMessage from server:\nSecond message",
+      "ConfirmScreen.yesButtonComponent\u003dYes",
+      "ConfirmScreen.noButtonComponent\u003dNo",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server recommends the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server recommends the use of a custom resource pack.|58,71,310,9",
+      "MultiLineTextWidget|Would you like to download and install it automagically?\n\nMessage from server:\nSecond message|76,88,274,36",
+      "Plain|Yes|61,148,150,20",
+      "Plain|No|215,148,150,20"
+    ]
+  },
+  {
+    "scenario": "prompt_only_the_second",
+    "label": "observe",
+    "levelTicks": 32,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_only_the_second",
+    "label": "observe",
+    "levelTicks": 281,
+    "screen": "DisconnectedScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "prompt_only_the_second",
+    "label": "disconnected",
+    "levelTicks": 281,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,89,80,9",
+      "MultiLineTextWidget|Disconnected|180,118,66,9",
+      "Plain|Back to Server List|113,139,200,20"
+    ]
+  },
+  {
+    "scenario": "prompt_only_the_first",
+    "label": "observe",
+    "levelTicks": 0,
+    "screen": "ConnectScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "prompt_only_the_first",
+    "label": "observe",
+    "levelTicks": 1,
+    "screen": "LevelLoadingScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_only_the_first",
+    "label": "observe",
+    "levelTicks": 3,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_only_the_first",
+    "label": "observe",
+    "levelTicks": 7,
+    "screen": "PackConfirmScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_only_the_first",
+    "label": "prompt-0",
+    "levelTicks": 7,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server recommends the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dWould you like to download and install it automagically?",
+      "ConfirmScreen.yesButtonComponent\u003dYes",
+      "ConfirmScreen.noButtonComponent\u003dNo",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server recommends the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server recommends the use of a custom resource pack.|58,85,310,9",
+      "MultiLineTextWidget|Would you like to download and install it automagically?|76,102,274,9",
+      "Plain|Yes|61,135,150,20",
+      "Plain|No|215,135,150,20"
+    ]
+  },
+  {
+    "scenario": "prompt_only_the_first",
+    "label": "observe",
+    "levelTicks": 32,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_only_the_first",
+    "label": "observe",
+    "levelTicks": 285,
+    "screen": "DisconnectedScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "prompt_only_the_first",
+    "label": "disconnected",
+    "levelTicks": 285,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,72,80,9",
+      "MultiLineTextWidget|Internal Exception: io.netty.channel.unix.Errors$NativeIoException: recvAddress(..) failed with error(-104): Connection reset by peer|46,101,334,18",
+      "Plain|Open Report Directory|113,131,200,20",
+      "Plain|Back to Server List|113,155,200,20"
+    ]
+  },
+  {
+    "scenario": "prompt_no_message",
+    "label": "observe",
+    "levelTicks": 0,
+    "screen": "ConnectScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "prompt_no_message",
+    "label": "observe",
+    "levelTicks": 1,
+    "screen": "LevelLoadingScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_no_message",
+    "label": "observe",
+    "levelTicks": 3,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_no_message",
+    "label": "observe",
+    "levelTicks": 8,
+    "screen": "PackConfirmScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_no_message",
+    "label": "prompt-0",
+    "levelTicks": 8,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server requires the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dRejecting this custom resource pack will disconnect you from this server.",
+      "ConfirmScreen.yesButtonComponent\u003dProceed",
+      "ConfirmScreen.noButtonComponent\u003dDisconnect",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server requires the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server requires the use of a custom resource pack.|66,80,294,9",
+      "MultiLineTextWidget|Rejecting this custom resource pack will disconnect you from this server.|27,97,372,18",
+      "Plain|Proceed|61,139,150,20",
+      "Plain|Disconnect|215,139,150,20"
+    ]
+  },
+  {
+    "scenario": "prompt_no_message",
+    "label": "observe",
+    "levelTicks": 33,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_no_message",
+    "label": "observe",
+    "levelTicks": 282,
+    "screen": "DisconnectedScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "prompt_no_message",
+    "label": "disconnected",
+    "levelTicks": 282,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,89,80,9",
+      "MultiLineTextWidget|Disconnected|180,118,66,9",
+      "Plain|Back to Server List|113,139,200,20"
+    ]
+  },
+  {
+    "scenario": "prompt_later",
+    "label": "observe",
+    "levelTicks": 0,
+    "screen": "ConnectScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "prompt_later",
+    "label": "observe",
+    "levelTicks": 1,
+    "screen": "LevelLoadingScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_later",
+    "label": "observe",
+    "levelTicks": 3,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_later",
+    "label": "observe",
+    "levelTicks": 7,
+    "screen": "PackConfirmScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_later",
+    "label": "prompt-0",
+    "levelTicks": 7,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server recommends the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dWould you like to download and install it automagically?\n\nMessage from server:\nFirst message",
+      "ConfirmScreen.yesButtonComponent\u003dYes",
+      "ConfirmScreen.noButtonComponent\u003dNo",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server recommends the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server recommends the use of a custom resource pack.|58,71,310,9",
+      "MultiLineTextWidget|Would you like to download and install it automagically?\n\nMessage from server:\nFirst message|76,88,274,36",
+      "Plain|Yes|61,148,150,20",
+      "Plain|No|215,148,150,20"
+    ]
+  },
+  {
+    "scenario": "prompt_later",
+    "label": "prompt-0",
+    "levelTicks": 20,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server recommends the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dWould you like to download and install it automagically?\n\nMessage from server:\nSecond message",
+      "ConfirmScreen.yesButtonComponent\u003dYes",
+      "ConfirmScreen.noButtonComponent\u003dNo",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server recommends the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server recommends the use of a custom resource pack.|58,71,310,9",
+      "MultiLineTextWidget|Would you like to download and install it automagically?\n\nMessage from server:\nSecond message|76,88,274,36",
+      "Plain|Yes|61,148,150,20",
+      "Plain|No|215,148,150,20"
+    ]
+  },
+  {
+    "scenario": "prompt_later",
+    "label": "observe",
+    "levelTicks": 45,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "prompt_later",
+    "label": "observe",
+    "levelTicks": 286,
+    "screen": "DisconnectedScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "prompt_later",
+    "label": "disconnected",
+    "levelTicks": 286,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,72,80,9",
+      "MultiLineTextWidget|Internal Exception: io.netty.channel.unix.Errors$NativeIoException: recvAddress(..) failed with error(-104): Connection reset by peer|46,101,334,18",
+      "Plain|Open Report Directory|113,131,200,20",
+      "Plain|Back to Server List|113,155,200,20"
+    ]
+  },
+  {
+    "scenario": "lone_required_bad",
+    "label": "observe",
+    "levelTicks": 0,
+    "screen": "ConnectScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "lone_required_bad",
+    "label": "observe",
+    "levelTicks": 1,
+    "screen": "LevelLoadingScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "lone_required_bad",
+    "label": "observe",
+    "levelTicks": 3,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "lone_required_bad",
+    "label": "observe",
+    "levelTicks": 8,
+    "screen": "PackConfirmScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "lone_required_bad",
+    "label": "prompt-0",
+    "levelTicks": 8,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server requires the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dRejecting this custom resource pack will disconnect you from this server.\n\nMessage from server:\nFirst message",
+      "ConfirmScreen.yesButtonComponent\u003dProceed",
+      "ConfirmScreen.noButtonComponent\u003dDisconnect",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server requires the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server requires the use of a custom resource pack.|66,67,294,9",
+      "MultiLineTextWidget|Rejecting this custom resource pack will disconnect you from this server.\n\nMessage from server:\nFirst message|27,84,372,45",
+      "Plain|Proceed|61,153,150,20",
+      "Plain|Disconnect|215,153,150,20"
+    ]
+  },
+  {
+    "scenario": "lone_required_bad",
+    "label": "observe",
+    "levelTicks": 33,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "lone_required_bad",
+    "label": "observe",
+    "levelTicks": 282,
+    "screen": "DisconnectedScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "lone_required_bad",
+    "label": "disconnected",
+    "levelTicks": 282,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,89,80,9",
+      "MultiLineTextWidget|Disconnected|180,118,66,9",
+      "Plain|Back to Server List|113,139,200,20"
+    ]
+  },
+  {
+    "scenario": "lone_required_bad_beside_an_optional",
+    "label": "observe",
+    "levelTicks": 0,
+    "screen": "ConnectScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "lone_required_bad_beside_an_optional",
+    "label": "observe",
+    "levelTicks": 1,
+    "screen": "LevelLoadingScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "lone_required_bad_beside_an_optional",
+    "label": "observe",
+    "levelTicks": 2,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "lone_required_bad_beside_an_optional",
+    "label": "observe",
+    "levelTicks": 7,
+    "screen": "PackConfirmScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "lone_required_bad_beside_an_optional",
+    "label": "prompt-0",
+    "levelTicks": 7,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server recommends the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dWould you like to download and install it automagically?\n\nMessage from server:\nFirst message",
+      "ConfirmScreen.yesButtonComponent\u003dYes",
+      "ConfirmScreen.noButtonComponent\u003dNo",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server recommends the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server recommends the use of a custom resource pack.|58,71,310,9",
+      "MultiLineTextWidget|Would you like to download and install it automagically?\n\nMessage from server:\nFirst message|76,88,274,36",
+      "Plain|Yes|61,148,150,20",
+      "Plain|No|215,148,150,20"
+    ]
+  },
+  {
+    "scenario": "lone_required_bad_beside_an_optional",
+    "label": "observe",
+    "levelTicks": 32,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "lone_required_bad_beside_an_optional",
+    "label": "observe",
+    "levelTicks": 285,
+    "screen": "DisconnectedScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "lone_required_bad_beside_an_optional",
+    "label": "disconnected",
+    "levelTicks": 285,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,72,80,9",
+      "MultiLineTextWidget|Internal Exception: io.netty.channel.unix.Errors$NativeIoException: recvAddress(..) failed with error(-104): Connection reset by peer|46,101,334,18",
+      "Plain|Open Report Directory|113,131,200,20",
+      "Plain|Back to Server List|113,155,200,20"
+    ]
+  },
+  {
+    "scenario": "lone_required_bad_twice",
+    "label": "observe",
+    "levelTicks": 0,
+    "screen": "ConnectScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "lone_required_bad_twice",
+    "label": "observe",
+    "levelTicks": 1,
+    "screen": "LevelLoadingScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "lone_required_bad_twice",
+    "label": "observe",
+    "levelTicks": 8,
+    "screen": "PackConfirmScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "lone_required_bad_twice",
+    "label": "prompt-0",
+    "levelTicks": 8,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server requires the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dRejecting this custom resource pack will disconnect you from this server.\n\nMessage from server:\nFirst message",
+      "ConfirmScreen.yesButtonComponent\u003dProceed",
+      "ConfirmScreen.noButtonComponent\u003dDisconnect",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server requires the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server requires the use of a custom resource pack.|66,67,294,9",
+      "MultiLineTextWidget|Rejecting this custom resource pack will disconnect you from this server.\n\nMessage from server:\nFirst message|27,84,372,45",
+      "Plain|Proceed|61,153,150,20",
+      "Plain|Disconnect|215,153,150,20"
+    ]
+  },
+  {
+    "scenario": "lone_required_bad_twice",
+    "label": "observe",
+    "levelTicks": 33,
+    "screen": "LevelLoadingScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "lone_required_bad_twice",
+    "label": "observe",
+    "levelTicks": 282,
+    "screen": "DisconnectedScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "lone_required_bad_twice",
+    "label": "disconnected",
+    "levelTicks": 282,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,89,80,9",
+      "MultiLineTextWidget|Disconnected|180,118,66,9",
+      "Plain|Back to Server List|113,139,200,20"
+    ]
+  },
+  {
+    "scenario": "required_then_optional_declined",
+    "label": "observe",
+    "levelTicks": 0,
+    "screen": "ConnectScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "required_then_optional_declined",
+    "label": "observe",
+    "levelTicks": 1,
+    "screen": "LevelLoadingScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "required_then_optional_declined",
+    "label": "observe",
+    "levelTicks": 3,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "required_then_optional_declined",
+    "label": "observe",
+    "levelTicks": 8,
+    "screen": "PackConfirmScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "required_then_optional_declined",
+    "label": "prompt-0",
+    "levelTicks": 8,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server recommends the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dWould you like to download and install it automagically?\n\nMessage from server:\nSecond message",
+      "ConfirmScreen.yesButtonComponent\u003dYes",
+      "ConfirmScreen.noButtonComponent\u003dNo",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server recommends the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server recommends the use of a custom resource pack.|58,71,310,9",
+      "MultiLineTextWidget|Would you like to download and install it automagically?\n\nMessage from server:\nSecond message|76,88,274,36",
+      "Plain|Yes|61,148,150,20",
+      "Plain|No|215,148,150,20"
+    ]
+  },
+  {
+    "scenario": "required_then_optional_declined",
+    "label": "observe",
+    "levelTicks": 33,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "required_then_optional_declined",
+    "label": "observe",
+    "levelTicks": 281,
+    "screen": "DisconnectedScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "required_then_optional_declined",
+    "label": "disconnected",
+    "levelTicks": 281,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,89,80,9",
+      "MultiLineTextWidget|Disconnected|180,118,66,9",
+      "Plain|Back to Server List|113,139,200,20"
+    ]
+  },
+  {
+    "scenario": "two_optional_declined",
+    "label": "observe",
+    "levelTicks": 0,
+    "screen": "ConnectScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "two_optional_declined",
+    "label": "observe",
+    "levelTicks": 1,
+    "screen": "LevelLoadingScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "two_optional_declined",
+    "label": "observe",
+    "levelTicks": 3,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "two_optional_declined",
+    "label": "observe",
+    "levelTicks": 8,
+    "screen": "PackConfirmScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "two_optional_declined",
+    "label": "prompt-0",
+    "levelTicks": 8,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server recommends the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dWould you like to download and install it automagically?\n\nMessage from server:\nSecond message",
+      "ConfirmScreen.yesButtonComponent\u003dYes",
+      "ConfirmScreen.noButtonComponent\u003dNo",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server recommends the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server recommends the use of a custom resource pack.|58,71,310,9",
+      "MultiLineTextWidget|Would you like to download and install it automagically?\n\nMessage from server:\nSecond message|76,88,274,36",
+      "Plain|Yes|61,148,150,20",
+      "Plain|No|215,148,150,20"
+    ]
+  },
+  {
+    "scenario": "two_optional_declined",
+    "label": "observe",
+    "levelTicks": 33,
+    "screen": "none",
+    "chunk": true
+  },
+  {
+    "scenario": "two_optional_declined",
+    "label": "observe",
+    "levelTicks": 281,
+    "screen": "DisconnectedScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "two_optional_declined",
+    "label": "disconnected",
+    "levelTicks": 281,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,89,80,9",
+      "MultiLineTextWidget|Disconnected|180,118,66,9",
+      "Plain|Back to Server List|113,139,200,20"
+    ]
+  },
+  {
+    "scenario": "declined_then_required",
+    "label": "observe",
+    "levelTicks": 0,
+    "screen": "ConnectScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "declined_then_required",
+    "label": "observe",
+    "levelTicks": 1,
+    "screen": "LevelLoadingScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "declined_then_required",
+    "label": "observe",
+    "levelTicks": 8,
+    "screen": "PackConfirmScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "declined_then_required",
+    "label": "prompt-0",
+    "levelTicks": 8,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server recommends the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dWould you like to download and install it automagically?\n\nMessage from server:\nFirst message",
+      "ConfirmScreen.yesButtonComponent\u003dYes",
+      "ConfirmScreen.noButtonComponent\u003dNo",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server recommends the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server recommends the use of a custom resource pack.|58,71,310,9",
+      "MultiLineTextWidget|Would you like to download and install it automagically?\n\nMessage from server:\nFirst message|76,88,274,36",
+      "Plain|Yes|61,148,150,20",
+      "Plain|No|215,148,150,20"
+    ]
+  },
+  {
+    "scenario": "declined_then_required",
+    "label": "observe",
+    "levelTicks": 33,
+    "screen": "LevelLoadingScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "declined_then_required",
+    "label": "observe",
+    "levelTicks": 102,
+    "screen": "PackConfirmScreen",
+    "chunk": true
+  },
+  {
+    "scenario": "declined_then_required",
+    "label": "prompt-1",
+    "levelTicks": 102,
+    "class": "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl$PackConfirmScreen",
+    "title": "This server requires the use of a custom resource pack.",
+    "texts": [
+      "ConfirmScreen.message\u003dRejecting this custom resource pack will disconnect you from this server.\n\nMessage from server:\nSecond message",
+      "ConfirmScreen.yesButtonComponent\u003dProceed",
+      "ConfirmScreen.noButtonComponent\u003dDisconnect",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dThis server requires the use of a custom resource pack."
+    ],
+    "widgets": [
+      "StringWidget|This server requires the use of a custom resource pack.|66,67,294,9",
+      "MultiLineTextWidget|Rejecting this custom resource pack will disconnect you from this server.\n\nMessage from server:\nSecond message|27,84,372,45",
+      "Plain|Proceed|61,153,150,20",
+      "Plain|Disconnect|215,153,150,20"
+    ]
+  },
+  {
+    "scenario": "declined_then_required",
+    "label": "observe",
+    "levelTicks": 126,
+    "screen": "DisconnectedScreen",
+    "chunk": false
+  },
+  {
+    "scenario": "declined_then_required",
+    "label": "disconnected",
+    "levelTicks": 126,
+    "class": "net.minecraft.client.gui.screens.DisconnectedScreen",
+    "title": "Connection Lost",
+    "texts": [
+      "DisconnectedScreen.TO_SERVER_LIST\u003dBack to Server List",
+      "DisconnectedScreen.TO_TITLE\u003dBack to Title Screen",
+      "DisconnectedScreen.REPORT_TO_SERVER_TITLE\u003dReport To Server",
+      "DisconnectedScreen.OPEN_REPORT_DIR_TITLE\u003dOpen Report Directory",
+      "DisconnectedScreen.buttonText\u003dBack to Server List",
+      "Screen.USAGE_NARRATION\u003dUse mouse cursor or Tab button to select element",
+      "Screen.title\u003dConnection Lost"
+    ],
+    "widgets": [
+      "StringWidget|Connection Lost|173,89,80,9",
+      "MultiLineTextWidget|This server requires a custom resource pack|96,118,235,9",
+      "Plain|Back to Server List|113,139,200,20"
+    ]
+  }
+]
