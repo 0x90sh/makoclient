@@ -1027,7 +1027,7 @@ mod tests {
                 old_diameter: from,
                 new_diameter: target,
                 lerp_time,
-                portal_teleport_boundary: 0,
+                portal_teleport_boundary: DEFAULT_BORDER_PORTAL,
                 warning_blocks,
                 warning_time,
             });
