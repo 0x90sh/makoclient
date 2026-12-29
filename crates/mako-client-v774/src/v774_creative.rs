@@ -1113,6 +1113,7 @@ impl Creative {
             }
         }
         inventory.cursor = view.cursor;
+        inventory.bundle_sound = view.bundle_sound;
         if self.survival {
             return inventory.creative_changes();
         }

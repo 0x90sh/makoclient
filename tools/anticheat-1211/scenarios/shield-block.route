@@ -1,5 +1,6 @@
 # Hold a shield while the target hits: standing, walking, strafing, sneaking and sprint-jumping.
 # target: attack
+# expect-log: knockback received
 chat /effect clear Bot
 3
 chat /clear Bot

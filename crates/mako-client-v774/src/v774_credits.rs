@@ -28,6 +28,10 @@ const GREY: u32 = 0xaaaaaa;
 const WHITE: u32 = 0xffffff;
 const GAME_VERSION: &str = "1.21.11";
 const BANNER: &str = "============";
+/// A server's resource pack can bring its own credits. The game's have 210 KB and 4001 lines, none
+/// longer than 93 letters; what goes beyond these is cut off.
+pub(crate) const MAX_LINES: usize = 10_000;
+const MAX_LETTERS: usize = 256;
 
 /// A logo tile: a square piece of the jar picture drawn through an icon slot.
 pub(crate) struct Tile {
@@ -46,7 +50,7 @@ impl Tile {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     /// Centred on the window.
     Centred,
     /// A job title: 128 left of the centre.
@@ -55,10 +59,10 @@ enum Kind {
     Name,
 }
 
-struct Line {
-    text: String,
-    color: u32,
-    kind: Kind,
+pub(crate) struct Line {
+    pub text: String,
+    pub color: u32,
+    pub kind: Kind,
 }
 
 pub struct CreditsRoll {
@@ -225,29 +229,27 @@ pub(crate) fn tiles(image: &Image, name: &str, cell: u32, rows: u32, size: f32) 
 
 /// The roll's lines from `credits.json`: for a section three banner lines (name between two rows
 /// of `=`) and two blank lines, then for each discipline its name and two blank lines, for each
-/// title the title line and its names, two blank lines after. A server never sends this, so a bad
-/// file only shortens the roll.
-fn lines_of(bytes: &[u8]) -> Vec<Line> {
+/// title the title line and its names, two blank lines after. A title without a text keeps its line
+/// (`Name 3` in server stream run 52301185765). A bad file only shortens the roll.
+pub(crate) fn lines_of(bytes: &[u8]) -> Vec<Line> {
     let Ok(serde_json::Value::Array(sections)) = serde_json::from_slice::<serde_json::Value>(bytes)
     else {
         return Vec::new();
     };
     let mut lines = Vec::new();
+    let push = |lines: &mut Vec<Line>, text: &str, color: u32, kind: Kind| {
+        if lines.len() < MAX_LINES {
+            let text = text.chars().take(MAX_LETTERS).collect();
+            lines.push(Line { text, color, kind });
+        }
+    };
     let blank = |lines: &mut Vec<Line>, count: usize| {
         for _ in 0..count {
-            lines.push(Line {
-                text: String::new(),
-                color: WHITE,
-                kind: Kind::Centred,
-            });
+            push(lines, "", WHITE, Kind::Centred);
         }
     };
     let centred = |lines: &mut Vec<Line>, text: &str, color: u32| {
-        lines.push(Line {
-            text: text.to_owned(),
-            color,
-            kind: Kind::Centred,
-        });
+        push(lines, text, color, Kind::Centred);
     };
     for section in &sections {
         let name = section["section"].as_str().unwrap_or("");
@@ -263,27 +265,12 @@ fn lines_of(bytes: &[u8]) -> Vec<Line> {
             }
             for title in discipline["titles"].as_array().into_iter().flatten() {
                 let label = title["title"].as_str().unwrap_or("");
-                if !label.is_empty() {
-                    lines.push(Line {
-                        text: label.to_owned(),
-                        color: GREY,
-                        kind: Kind::Title,
-                    });
-                }
+                push(&mut lines, label, GREY, Kind::Title);
                 for person in title["names"].as_array().into_iter().flatten() {
-                    lines.push(Line {
-                        text: person.as_str().unwrap_or("").to_owned(),
-                        color: WHITE,
-                        kind: if label.is_empty() {
-                            Kind::Centred
-                        } else {
-                            Kind::Name
-                        },
-                    });
+                    let name = person.as_str().unwrap_or("");
+                    push(&mut lines, name, WHITE, Kind::Name);
                 }
-                if !label.is_empty() {
-                    blank(&mut lines, 2);
-                }
+                blank(&mut lines, 2);
             }
         }
     }
@@ -320,6 +307,20 @@ mod tests {
         assert_eq!(lines[1].color, YELLOW);
         assert_eq!(lines[8].kind, Kind::Title);
         assert_eq!(lines[9].kind, Kind::Name);
+    }
+
+    #[test]
+    fn endless_credits_are_cut_off() {
+        let sections = format!("[{}{{}}]", "{},".repeat(100_000));
+        assert_eq!(lines_of(sections.as_bytes()).len(), MAX_LINES);
+        let names = format!(
+            r#"[{{"disciplines":[{{"titles":[{{"names":[{}"{}"]}}]}}]}}]"#,
+            r#""","#.repeat(100_000),
+            "x".repeat(100_000)
+        );
+        assert_eq!(lines_of(names.as_bytes()).len(), MAX_LINES);
+        let long = format!(r#"[{{"section":"{}"}}]"#, "x".repeat(100_000));
+        assert_eq!(lines_of(long.as_bytes())[1].text.len(), MAX_LETTERS);
     }
 
     #[test]

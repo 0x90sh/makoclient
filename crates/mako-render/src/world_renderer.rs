@@ -1,6 +1,6 @@
 use mako_assets::Image;
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -597,6 +597,7 @@ pub struct WorldRenderer {
     atlas_copies: Option<u8>,
     tile_override: Option<Vec<[f32; 4]>>,
     terrain: TerrainSettings,
+    texture_filter: TextureFilter,
     pages: Vec<Page>,
     spare_page: Option<SparePage>,
     trim_at: Option<Instant>,
@@ -620,6 +621,10 @@ pub struct WorldRenderer {
     fade_clock: f64,
     /// The sections that are coming out of the fog, and since when.
     fading: HashMap<SectionPos, f64, CoordBuild>,
+    /// Sections that are here without a face. Their first block shows at once (oracle run
+    /// 52338154374). Only kept once `remember_empty_sections` was called.
+    empty: HashSet<SectionPos, CoordBuild>,
+    remember_empty: bool,
     fade_eye: Vec3,
     regions: HashMap<(i32, i32), Region, CoordBuild>,
     /// Where each slot is in the list of its region.
@@ -774,14 +779,39 @@ fn tile_table(atlas_tiles: &HashMap<String, UvRect>, fancy: bool) -> [[f32; 4]; 
     out
 }
 
+/// The Texture Filtering option of 1.21.11. Terrain of 1.8.9 has none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TextureFilter {
+    None,
+    #[default]
+    Rgss,
+    /// At most two to the power of this many reads (1 to 3).
+    Anisotropic(u8),
+}
+
+impl TextureFilter {
+    /// As `terrain.wgsl` reads it.
+    fn number(self) -> f32 {
+        match self {
+            Self::None => 0.0,
+            Self::Rgss => 1.0,
+            Self::Anisotropic(bits) => 1.0 + f32::from(bits.clamp(1, 3)),
+        }
+    }
+}
+
+/// `terrain.wgsl` packs the side of a tile into 14 bits.
+const _: () = assert!(mako_assets::MAX_ATLAS_SIZE < 1 << 14);
+
 /// The tile table as the terrain shader in use reads it. The 1.21.11 one wants the outer texel edges
 /// of each tile, and in the last entry the side of the atlas and the smallest copy to use, as powers
-/// of two. `copies` is how many smaller copies came with a 1.21.11 atlas.
+/// of two, and the [`TextureFilter`]. `copies` is how many smaller copies came with a 1.21.11 atlas.
 fn shader_tiles(
     mut tiles: [[f32; 4]; MAX_TILES],
     copies: Option<u8>,
     atlas: &wgpu::Texture,
     settings: &TerrainSettings,
+    filter: TextureFilter,
 ) -> [[f32; 4]; MAX_TILES] {
     let Some(copies) = copies else {
         return tiles;
@@ -794,7 +824,12 @@ fn shader_tiles(
         *v1 = (*v1 * height + 0.5).round();
     }
     let smallest = copies.min(settings.mipmap_levels);
-    tiles[MAX_TILES - 1] = [atlas.width().ilog2() as f32, f32::from(smallest), 0.0, 0.0];
+    tiles[MAX_TILES - 1] = [
+        atlas.width().ilog2() as f32,
+        f32::from(smallest),
+        filter.number(),
+        0.0,
+    ];
     tiles
 }
 
@@ -1224,6 +1259,7 @@ impl WorldRenderer {
                 atlas_copies,
                 &atlas_texture,
                 &terrain,
+                TextureFilter::default(),
             ),
         };
         let statics_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1362,6 +1398,7 @@ impl WorldRenderer {
             atlas_copies,
             tile_override: None,
             terrain,
+            texture_filter: TextureFilter::default(),
             pages: Vec::new(),
             spare_page: None,
             trim_at: None,
@@ -1381,6 +1418,8 @@ impl WorldRenderer {
             fade_seconds: 0.0,
             fade_clock: 0.0,
             fading: HashMap::default(),
+            empty: HashSet::default(),
+            remember_empty: false,
             fade_eye: Vec3::ZERO,
             regions: HashMap::default(),
             places: Vec::new(),
@@ -1715,7 +1754,6 @@ impl WorldRenderer {
         companions.clone()
     }
 
-    #[cfg(test)]
     pub fn boss_darken(&self) -> f32 {
         self.boss_darken
     }
@@ -1852,6 +1890,11 @@ impl WorldRenderer {
             Some(section) => mesh.digest != 0 && section.digest == mesh.digest,
             None => mesh.is_empty(),
         };
+        let was_empty = if mesh.is_empty() {
+            self.remember_empty && !self.empty.insert(pos)
+        } else {
+            self.empty.remove(&pos)
+        };
         if same && !opened {
             return None;
         }
@@ -1884,7 +1927,8 @@ impl WorldRenderer {
                 };
                 self.lookup.insert(pos, slot);
                 let center = section_min(pos) + Vec3::splat(SECTION_EXTENT * 0.5);
-                if self.fade_seconds > 0.0 && center.distance(self.fade_eye) > FADE_NEAR {
+                let far = center.distance(self.fade_eye) > FADE_NEAR;
+                if self.fade_seconds > 0.0 && far && !was_empty {
                     self.fading.insert(pos, self.fade_clock);
                 }
                 slot
@@ -2047,6 +2091,14 @@ impl WorldRenderer {
     pub fn reset_fades(&mut self) {
         self.fade_seconds = 0.0;
         self.fading.clear();
+        self.empty.clear();
+        self.remember_empty = false;
+    }
+
+    /// From now on the first block of a section that was here without one does not fade. Has to be
+    /// called before the first section comes: most of them do while the loading screen is open.
+    pub fn remember_empty_sections(&mut self) {
+        self.remember_empty = true;
     }
 
     /// Brings new sections out of the fog, one frame of `dt` seconds on. The shader does the
@@ -2131,8 +2183,7 @@ impl WorldRenderer {
         self.sun_brightness = brightness.clamp(0.0, 1.0);
     }
 
-    /// The 1.21.11 boss bar world darkening, 0 to 1; terrain light is multiplied by the measured
-    /// factor for it (the wither's `darken` flag).
+    /// The 1.21.11 boss bar world darkening, 0 to 1 (the wither's `darken` flag).
     pub fn set_boss_darken(&mut self, amount: f32) {
         self.boss_darken = amount.clamp(0.0, 1.0);
     }
@@ -2146,6 +2197,7 @@ impl WorldRenderer {
             sun: self.sun_brightness,
             gamma: self.gamma,
             dimming: [self.dimming(), self.darkness[1]],
+            boss: self.boss_darken,
             ambient: self.ambient_light,
             flicker: self.torch_flicker,
             end: self.end_light,
@@ -2233,6 +2285,13 @@ impl WorldRenderer {
         }
     }
 
+    pub fn set_texture_filter(&mut self, filter: TextureFilter) {
+        if filter != self.texture_filter {
+            self.texture_filter = filter;
+            self.update_tiles();
+        }
+    }
+
     fn view_atlas(&mut self) {
         let (view, sampler) = atlas_view_and_sampler(
             &self.device,
@@ -2290,6 +2349,7 @@ impl WorldRenderer {
             atlas_tiles: _,
             atlas_copies: _,
             terrain: _,
+            texture_filter: _,
             pages: _,
             spare_page: _,
             palettes: _,
@@ -2339,6 +2399,8 @@ impl WorldRenderer {
             fade_seconds: _,
             fade_clock: _,
             fading: _,
+            empty: _,
+            remember_empty: _,
             fade_eye: _,
             see_through: _,
             atlas_sampler: _,
@@ -2396,7 +2458,13 @@ impl WorldRenderer {
             }
             None => tile_table(&self.atlas_tiles, self.terrain.fancy),
         };
-        let tiles = shader_tiles(tiles, self.atlas_copies, &self.atlas_texture, &self.terrain);
+        let tiles = shader_tiles(
+            tiles,
+            self.atlas_copies,
+            &self.atlas_texture,
+            &self.terrain,
+            self.texture_filter,
+        );
         let statics = StaticsUniform { tiles };
         self.queue
             .write_buffer(&self.statics_buffer, 0, bytemuck::bytes_of(&statics));
@@ -2414,6 +2482,7 @@ impl WorldRenderer {
         self.generation += 1;
         self.looks += 1;
         self.occlusion.clear();
+        self.empty.clear();
         let resident: Vec<SectionPos> = self.resident_positions().collect();
         for pos in resident {
             self.remove_section(pos);
@@ -2436,6 +2505,7 @@ impl WorldRenderer {
         self.generation += 1;
         self.looks_changed_at(pos);
         self.occlusion.forget(pos);
+        self.empty.remove(&pos);
         self.drop_resident(pos);
     }
 
@@ -2933,7 +3003,7 @@ impl WorldRenderer {
             view_proj: relative.view_proj.to_cols_array_2d(),
             light: self.light_params(),
             extra: self.light_extra(),
-            // The fourth lane carries the boss darkening as float bits; the terrain shader reads it.
+            // The fourth lane carries the boss darkening as float bits; the light map reads it.
             origin: relative
                 .origin
                 .extend(self.boss_darken.to_bits() as i32)
@@ -3464,6 +3534,27 @@ mod tests {
         assert_eq!(r.fading.len(), 0);
     }
 
+    /// Blocks placed over 50 blocks away into sections without any, and into one that was emptied before,
+    /// stand there in full from their first picture on (`s0_first_block`, oracle run 52338154374).
+    #[test]
+    fn the_first_block_of_an_empty_section_shows_at_once() {
+        let mut r = renderer();
+        let far = SectionPos { x: 9, y: 4, z: 9 };
+        r.remember_empty_sections();
+        // It came while the loading screen was open, before the first frame of the world.
+        r.update_section(far, empty(Connectivity::OPEN));
+        r.advance_fades(0.75, Vec3::ZERO, 0.05);
+        r.upload_section(far, &quad());
+        assert!(r.fading.is_empty());
+        r.update_section(far, empty(Connectivity::OPEN));
+        r.upload_section(far, &quad());
+        assert!(r.fading.is_empty());
+        r.update_section(far, empty(Connectivity::OPEN));
+        r.remove_section(far);
+        r.upload_section(far, &quad());
+        assert_eq!(r.fading.len(), 1, "it was unloaded in between");
+    }
+
     #[test]
     fn a_fading_section_carries_its_start_until_it_is_out_of_the_fog() {
         let mut r = renderer();
@@ -3601,12 +3692,14 @@ mod tests {
         let (width, height) = (old.image.width, old.image.height);
         let [w, h] = [width, height].map(|side| side as f32);
         let tiles = [[0.5 / w, 0.5 / h, 15.5 / w, 15.5 / h]; MAX_TILES];
-        let table =
-            |copies, levels| shader_tiles(tiles, copies, &r.atlas_texture, &settings(levels));
+        let table = |copies, levels| {
+            let filter = TextureFilter::Anisotropic(9);
+            shader_tiles(tiles, copies, &r.atlas_texture, &settings(levels), filter)
+        };
         assert_eq!(table(None, 4), tiles);
         assert_eq!(table(Some(2), 4)[0], [0.0, 0.0, 16.0, 16.0]);
         let last = |copies, levels| table(copies, levels)[MAX_TILES - 1];
-        assert_eq!(last(Some(2), 4), [width.ilog2() as f32, 2.0, 0.0, 0.0]);
+        assert_eq!(last(Some(2), 4), [width.ilog2() as f32, 2.0, 4.0, 0.0]);
         assert_eq!(last(Some(2), 1)[1], 1.0);
         r.set_atlas(&old);
         assert!(!r.see_through_hides());

@@ -2,6 +2,7 @@
 //! 128x128 texture cells. Vertex colors carry directional shading, brightness
 //! and the hurt tint, so the shader stays a plain textured-quad pass.
 
+use std::borrow::Cow;
 use std::sync::{Arc, OnceLock};
 pub(crate) mod glow;
 
@@ -41,8 +42,8 @@ pub const SHEET_SLOTS: u16 = (SHEET_SIZE / CELL_SIZE) as u16 * (SHEET_HEIGHT / C
 
 const VERTEX_SIZE: usize = std::mem::size_of::<EntityVertex>();
 
-const QUAD_ATTRIBUTES: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![
-    0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Unorm8x4
+const QUAD_ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
+    0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Unorm8x4, 4 => Float32
 ];
 
 const QUAD_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
@@ -61,6 +62,8 @@ pub struct EntityVertex {
     /// The light on a hurt entity, which its hit colour is dimmed by, and 255; on a flashing TNT
     /// the light and [`WHITE_MARK`]; else all 0.
     pub hurt: [u8; 4],
+    /// How much brighter the face is when it is seen from behind.
+    pub behind: f32,
 }
 
 impl EntityVertex {
@@ -105,7 +108,35 @@ pub(super) fn quad_vertices(
         uv: cell.uv(quad.uvs[i]),
         color: colors[i],
         hurt,
+        behind: 1.0,
     }))
+}
+
+/// Lights the back of a quad as if it looked at the viewer (`1.21.11-shots-inner`), like the faces of a
+/// [`BoxRecord`]. A quad that does not look where its normal says, a flame for one, stays as it is.
+#[inline]
+fn light_behind(vertices: &mut [EntityVertex; 4], quad: &MobQuad, shade: impl Fn(Vec3) -> f32) {
+    if winding(quad) > 0.99 {
+        let behind = behind(shade(quad.normal), shade(-quad.normal));
+        for vertex in vertices {
+            vertex.behind = behind;
+        }
+    }
+}
+
+/// 1.0 when the corners of a quad go round it as they do on the outside of a box, -1.0 when they go the
+/// other way, and less when it does not look where its normal says.
+#[inline]
+pub(super) fn winding(quad: &MobQuad) -> f32 {
+    let [a, b, c, _] = quad.corners;
+    let side = (c - a).cross(b - a);
+    side.normalize_or_zero().dot(quad.normal)
+}
+
+/// How much brighter a face lit by `shade` is when it is seen from behind, where the light is `across`.
+#[inline]
+pub(super) fn behind(shade: f32, across: f32) -> f32 {
+    across / shade.max(1e-3)
 }
 
 /// The shade of a face under the entity pass's two lamps. In the Nether the second one shines from
@@ -170,6 +201,9 @@ pub const SOLID_ALPHA: f32 = 2.0;
 
 /// Added to the vertex alpha of a see-through layer, which is drawn however faint it is.
 const LAYER_ALPHA: f32 = 4.0;
+
+/// The alpha of an opaque quad that is only seen from the front.
+const ONE_SIDED: f32 = 1.25;
 
 /// How far a hurt entity's texture is mixed toward the hit colour (measured on the real client:
 /// red channel up, green and blue down by about 0.3 of the way to pure red).
@@ -286,6 +320,8 @@ pub struct EntityMeshV774 {
     sprites: Arc<GlintSprites>,
     origin: IVec3,
     light_tint: Option<[f32; 3]>,
+    /// Turns and moves the quads pushed next.
+    pose: Option<Mat4>,
     lighting: Option<Lighting>,
     nether: bool,
     shadows_hidden: bool,
@@ -295,6 +331,24 @@ pub struct EntityMeshV774 {
 }
 
 impl EntityMeshV774 {
+    /// Puts what is pushed next into another place: the mob in a spawner. Shadows and starfields
+    /// stay where they are.
+    pub fn set_pose(&mut self, pose: Option<Mat4>) {
+        self.pose = pose;
+    }
+
+    fn posed<'a>(&self, quads: &'a [MobQuad]) -> Cow<'a, [MobQuad]> {
+        let Some(pose) = self.pose else {
+            return Cow::Borrowed(quads);
+        };
+        let turned = |quad: &MobQuad| MobQuad {
+            corners: quad.corners.map(|corner| pose.transform_point3(corner)),
+            normal: pose.transform_vector3(quad.normal).normalize_or_zero(),
+            ..*quad
+        };
+        Cow::Owned(quads.iter().map(turned).collect())
+    }
+
     /// The cells whose texture there is in a finer size, with the copy that lies on the sheet: whatever is
     /// pushed from such a cell shows its copy instead.
     pub fn set_fine_cells(&mut self, cells: impl Iterator<Item = (u16, Option<FineCopy>)>) {
@@ -492,6 +546,7 @@ impl EntityMeshV774 {
         left: u32,
         uv: impl Fn([f32; 2]) -> [f32; 2],
     ) {
+        let quads = &*self.posed(quads);
         if self.glint.strength <= 0.0 {
             return;
         }
@@ -510,6 +565,7 @@ impl EntityMeshV774 {
                     uv: uv(texel),
                     color: [origin[0], origin[1], self.glint.strength, 1.0],
                     hurt: [0; 4],
+                    behind: 1.0,
                 });
             }
         }
@@ -526,6 +582,7 @@ impl EntityMeshV774 {
         tex_size: [u32; 2],
         shift: [f32; 2],
     ) {
+        let quads = &*self.posed(quads);
         let Cell { origin, size } = self.cell(slot, tex_size);
         let origin_and_size = [
             origin[0] / SHEET_SIZE as f32,
@@ -543,6 +600,7 @@ impl EntityMeshV774 {
                     uv: [uv[0] + shift[0], uv[1] + shift[1]],
                     color: origin_and_size,
                     hurt: [0; 4],
+                    behind: 1.0,
                 });
             }
         }
@@ -560,6 +618,7 @@ impl EntityMeshV774 {
                 uv: [0.0; 2],
                 color: [0.0; 4],
                 hurt: [0; 4],
+                behind: 1.0,
             }));
     }
 
@@ -630,6 +689,7 @@ impl EntityMeshV774 {
         tint: [f32; 3],
         alpha: f32,
     ) {
+        let quads = &*self.posed(quads);
         let light = self.light_tint.unwrap_or([1.0; 3]);
         let tint = [tint[0] * light[0], tint[1] * light[1], tint[2] * light[2]];
         let hurt = if hurt {
@@ -663,9 +723,10 @@ impl EntityMeshV774 {
                 continue;
             }
             let color = vertex_color(self.shade(quad.normal), brightness, tint, alpha);
-            let Some(vertices) = quad_vertices(quad, cell, [color; 4], hurt) else {
+            let Some(mut vertices) = quad_vertices(quad, cell, [color; 4], hurt) else {
                 continue;
             };
+            light_behind(&mut vertices, quad, |normal| self.shade(normal));
             if quad.translucent {
                 self.translucent_vertices.extend(vertices);
             } else {
@@ -706,6 +767,21 @@ impl EntityMeshV774 {
         }
     }
 
+    /// Like [`Self::push_tinted`] for items and blocks, whose faces are not seen from behind
+    /// (`1.21.11-item-models`, oracle run 52188722072: a model with holes in its texture).
+    pub fn push_one_sided(
+        &mut self,
+        quads: &[MobQuad],
+        slot: u16,
+        tex_size: [u32; 2],
+        brightness: f32,
+        tint: [f32; 3],
+    ) {
+        self.push_alpha(
+            quads, false, slot, tex_size, brightness, false, tint, ONE_SIDED,
+        );
+    }
+
     /// The body of an invisible entity for its own team and for spectators. The hurt flash does not
     /// colour it.
     pub fn push_see_through(
@@ -715,6 +791,7 @@ impl EntityMeshV774 {
         tex_size: [u32; 2],
         brightness: f32,
     ) {
+        let quads = &*self.posed(quads);
         let light = self.light_tint.unwrap_or([1.0; 3]);
         let cell = self.cell(slot, tex_size);
         for quad in quads {
@@ -732,6 +809,7 @@ impl EntityMeshV774 {
     /// Quads blended in the given order over what is behind them, seen from both sides. One that is
     /// behind an earlier one does not show there (the passing elder guardian).
     pub fn push_layers(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], alpha: f32) {
+        let quads = &*self.posed(quads);
         let cell = self.cell(slot, tex_size);
         for quad in quads {
             let shade = self.shade(quad.normal);
@@ -752,6 +830,7 @@ impl EntityMeshV774 {
         light: [f32; 3],
         white: bool,
     ) {
+        let quads = &*self.posed(quads);
         let mark = if white {
             let [r, g, b, _] = hurt_mark(1.0, light);
             [r, g, b, WHITE_MARK]
@@ -786,6 +865,7 @@ impl EntityMeshV774 {
     /// Quads drawn in one colour without face shading (a beacon beam); an
     /// alpha under one is blended over what is behind them, back faces left out.
     pub fn push_flat(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], color: [f32; 4]) {
+        let quads = &*self.posed(quads);
         let cell = self.cell(slot, tex_size);
         let vertices = if color[3] < 1.0 {
             &mut self.translucent_vertices
@@ -824,6 +904,7 @@ impl EntityMeshV774 {
                         uv: cell.uv(v.uv),
                         color: [r, g, b, 1.0],
                         hurt: [0; 4],
+                        behind: 1.0,
                     }
                 });
                 mesh.opaque.loose().extend([a, c, c, b]);
@@ -836,6 +917,7 @@ impl EntityMeshV774 {
     /// base geometry, which the pass's less-or-equal depth test lets through; the texture is
     /// transparent but for the eyes.
     pub fn push_emissive(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2]) {
+        let quads = &*self.posed(quads);
         let cell = self.cell(slot, tex_size);
         let base = |quad: &MobQuad| !quad.overlay && !quad.translucent;
         let mut quads = quads;
@@ -859,6 +941,7 @@ impl EntityMeshV774 {
     /// A glowing layer drawn at `alpha` (the warden's pulsing spots and heart): the model's base
     /// quads again with `slot`, blended over what is behind them, at full brightness.
     pub fn push_glow(&mut self, quads: &[MobQuad], slot: u16, tex_size: [u32; 2], alpha: f32) {
+        let quads = &*self.posed(quads);
         if alpha <= 0.0 {
             return;
         }
@@ -1555,6 +1638,8 @@ pub(super) fn noop_device() -> (wgpu::Device, wgpu::Queue) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mob_parts::c;
+    use crate::v774::mob_models::push_cube;
 
     #[test]
     fn the_shader_knows_the_size_of_the_sheet() {
@@ -1598,6 +1683,86 @@ mod tests {
             let shade = lamps(quad.normal, true) * 0.7;
             assert!((vertices[0].color[0] - shade).abs() < 1e-6);
         }
+    }
+
+    /// Few boxes are sent as vertices once something else follows them, such as the bow in the hand of a stray.
+    /// Their two sides keep the light they have as records, also in a mesh that is added to another one,
+    /// and a box that leaves out faces has it, too. A box that a server's display turns inside out
+    /// (a scale below zero) is never a record and has one light on both sides.
+    #[test]
+    fn a_box_has_the_same_light_on_both_sides_however_it_is_sent() {
+        let cubes = |count: usize, mirror: f32| {
+            let mut quads = Vec::new();
+            for i in 0..count {
+                let m = Mat4::from_translation(Vec3::new(i as f32, 1.0, -2.0))
+                    * Mat4::from_rotation_y(0.4)
+                    * Mat4::from_rotation_x(1.2)
+                    * Mat4::from_scale(Vec3::new(mirror, -1.0, 1.0) / 16.0);
+                let cube = c([4.0, 8.0], [-1.0, 2.0, -3.0], [2.0, 5.0, 4.0]);
+                let cube = if i % 2 == 0 { cube } else { cube.flip() };
+                push_cube(&mut quads, m, &cube, [1.0 / 64.0; 2], "part", false, false);
+            }
+            quads
+        };
+        let light = |v: &EntityVertex| (v.color[0], v.color[0] * v.behind);
+        let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() + (a.1 - b.1).abs() < 1e-5;
+        for (nether, mirror) in [(false, -1.0), (true, -1.0), (false, 1.0), (true, 1.0)] {
+            let mesh = |quads: &[MobQuad], other: bool| {
+                let mut mesh = EntityMeshV774::default();
+                mesh.set_nether(nether);
+                mesh.push(quads, false, 0, [64, 64], 0.7, false);
+                if other {
+                    mesh.push(&[quad(5.0)], false, 0, [64, 64], 0.7, false);
+                }
+                mesh
+            };
+            let quads = cubes(3, mirror);
+            let inside_out = mirror > 0.0;
+            let records = mesh(&quads, false);
+            let count = if inside_out { 0 } else { 3 };
+            assert_eq!(records.opaque.boxes().len(), count);
+            let sent = mesh(&quads, true);
+            assert!(sent.opaque.boxes().is_empty());
+            let mut added = EntityMeshV774::default();
+            added.append(&records);
+            added.push(&[quad(5.0)], false, 0, [64, 64], 0.7, false);
+            assert!(added.opaque.boxes().is_empty());
+            let expected: Vec<_> = quads
+                .iter()
+                .map(|quad| {
+                    let back = if inside_out {
+                        quad.normal
+                    } else {
+                        -quad.normal
+                    };
+                    [quad.normal, back].map(|n| lamps(n, nether) * 0.7)
+                })
+                .collect();
+            for vertices in [
+                records.opaque.flattened(),
+                sent.vertices(),
+                added.vertices(),
+            ] {
+                for (face, [front, back]) in vertices.as_chunks::<4>().0.iter().zip(&expected) {
+                    assert!(face.iter().all(|v| near(light(v), (*front, *back))));
+                }
+            }
+            let cut = mesh(&quads[1..6], false);
+            assert_eq!(cut.vertices().len(), 5 * 4);
+            for (face, [front, back]) in
+                cut.vertices().as_chunks::<4>().0.iter().zip(&expected[1..])
+            {
+                assert!(face.iter().all(|v| near(light(v), (*front, *back))));
+            }
+        }
+        // A quad that looks elsewhere than its normal says keeps its light from behind.
+        let mut mesh = EntityMeshV774::default();
+        let flame = MobQuad {
+            normal: Vec3::Y,
+            ..quad(0.0)
+        };
+        mesh.push(&[flame], false, 0, [64, 64], 0.7, false);
+        assert!(mesh.vertices().iter().all(|v| v.behind == 1.0));
     }
 
     /// The clock, the speed option and the translation of the real client's glint matrix.

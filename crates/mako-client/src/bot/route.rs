@@ -67,6 +67,8 @@ pub struct Frame {
     pub late: bool,
     /// The Sensitivity option from this tick on, 0 to 1 (1.21.11 only).
     pub sensitivity: Option<f32>,
+    /// How many ticks the end poem stays open from now on (1.21.11 only).
+    pub poem: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -201,6 +203,7 @@ struct Segment {
     ping_chart: bool,
     late: bool,
     sensitivity: Option<f32>,
+    poem: Option<u32>,
 }
 
 impl Segment {
@@ -256,6 +259,9 @@ impl Segment {
                     }
                     segment.sensitivity = Some(sensitivity);
                 }
+                ("poem", Some(v)) => {
+                    segment.poem = Some(v.parse().context("poem must be a number of ticks")?);
+                }
                 ("slot", Some(v)) => {
                     let slot: u8 = v.parse().context("slot must be 0 to 8")?;
                     if slot > 8 {
@@ -295,6 +301,7 @@ impl Segment {
             ping_chart: self.ping_chart,
             late: self.late,
             sensitivity: self.sensitivity.filter(|_| first),
+            poem: self.poem.filter(|_| first),
         }
     }
 }
@@ -511,6 +518,13 @@ mod tests {
     }
 
     #[test]
+    fn the_length_of_the_poem_is_set_once() {
+        let route = Route::parse("2 forward poem=60").unwrap();
+        assert_eq!(route.frame(0).unwrap().poem, Some(60));
+        assert_eq!(route.frame(1).unwrap().poem, None);
+    }
+
+    #[test]
     fn bad_routes_are_rejected() {
         assert!(Route::parse("0 forward").is_err());
         assert!(Route::parse("5 fly").is_err());
@@ -519,6 +533,8 @@ mod tests {
         assert!(Route::parse("2 slot=9").is_err());
         assert!(Route::parse("2 yaw=nan").is_err());
         assert!(Route::parse("2 sens=1.5").is_err());
+        assert!(Route::parse("2 poem").is_err());
+        assert!(Route::parse("2 poem=-1").is_err());
         assert!(Route::parse("jump").is_err());
     }
 

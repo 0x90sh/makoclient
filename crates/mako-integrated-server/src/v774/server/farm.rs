@@ -10,6 +10,13 @@ use super::State;
 const SHEARS_DURABILITY: i32 = 238;
 const USE_REACH: f64 = 6.0;
 
+/// Whether a player at `from` gets at a mob: the client reaches three blocks to its body, and it may
+/// have moved since.
+pub(super) fn within_reach(from: [f64; 3], mob: [f64; 3]) -> bool {
+    let apart: f64 = (0..3).map(|axis| (mob[axis] - from[axis]).powi(2)).sum();
+    apart <= USE_REACH * USE_REACH
+}
+
 impl State {
     /// A use click on a mob with what the player holds. Returns true when it was about a mob.
     pub(super) fn use_on_mob(&mut self, id: u64, interact: &Interact) -> bool {
@@ -23,11 +30,11 @@ impl State {
             return true;
         };
         let at = peer.session.position();
-        let near = (0..3)
-            .map(|axis| (mob[axis] - at[axis]).powi(2))
-            .sum::<f64>()
-            <= USE_REACH * USE_REACH;
-        if peer.session.phase() != Phase::Play || peer.session.vitals().dead || !near {
+        if peer.session.phase() != Phase::Play
+            || peer.session.vitals().dead
+            || peer.session.is_spectator()
+            || !within_reach(at, mob)
+        {
             return true;
         }
         let Some(item) = peer.session.hand_item_name(hand) else {

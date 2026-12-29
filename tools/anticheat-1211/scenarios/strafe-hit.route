@@ -1,5 +1,6 @@
 # Strafe around the target while hitting.
 # target: follow
+# expect-log: hit sent: minecraft:player
 chat /effect clear Bot
 3
 chat /clear Bot

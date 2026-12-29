@@ -60,6 +60,30 @@ function Invoke-Checked {
   if ($LASTEXITCODE -ne 0) { throw "$File $($Arguments -join ' ') failed with exit code $LASTEXITCODE" }
 }
 
+# The build scripts of all dependencies run during the builds and must not see the signing key. Only the signing
+# command gets it.
+$signingKey = $env:TAURI_SIGNING_PRIVATE_KEY
+$signingPassword = $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+
+function Hide-SigningKey {
+  $env:TAURI_SIGNING_PRIVATE_KEY = $null
+  $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = $null
+}
+
+function Invoke-Sign {
+  param([string]$File, [string[]]$Options = @())
+  $arguments = @("tauri", "signer", "sign") + $Options
+  $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = $signingPassword
+  if ([IO.File]::Exists($signingKey)) {
+    $arguments += @("--private-key-path", $signingKey)
+  } else {
+    $env:TAURI_SIGNING_PRIVATE_KEY = $signingKey
+  }
+  try { Invoke-Checked cargo ($arguments + $File) }
+  finally { Hide-SigningKey }
+}
+
+Hide-SigningKey
 Push-Location $root
 try {
   $metadata = cargo metadata --no-deps --format-version 1 | ConvertFrom-Json
@@ -121,7 +145,6 @@ try {
       targets = @("nsis")
       resources = $resources
     }
-    if ($Release) { $bundle.createUpdaterArtifacts = $true }
     $config = @{ bundle = $bundle }
     if ($Dev) {
       foreach ($key in $devConfig.Keys) { $config[$key] = $devConfig[$key] }
@@ -142,6 +165,12 @@ try {
     }
     $setup = Get-ChildItem (Join-Path $buildDir "bundle\nsis") -Filter "*-setup.exe" |
       Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($Release) {
+      $signature = "$($setup.FullName).sig"
+      if (Test-Path -LiteralPath $signature) { Remove-Item -LiteralPath $signature -Force }
+      Invoke-Sign $setup.FullName @("--app-version", $version)
+      if (-not (Test-Path -LiteralPath $signature)) { throw "Signing did not write $signature" }
+    }
     $installerPath = Join-Path $out "$name-setup.exe"
     Copy-Item $setup.FullName $installerPath -Force
     Write-Host "Installer: $installerPath"
@@ -171,14 +200,7 @@ try {
         foreach ($entry in $installed.GetEnumerator()) { $fileArgs += @("--file", "$($entry.Key)=$($entry.Value)") }
         Invoke-Checked node $fileArgs
         $fileList = Join-Path $releaseDir "files-$winPlatform.json"
-        $signingKey = $env:TAURI_SIGNING_PRIVATE_KEY
-        if (Test-Path -LiteralPath $signingKey -PathType Leaf) {
-          $env:TAURI_SIGNING_PRIVATE_KEY = $null
-          try { Invoke-Checked cargo @("tauri", "signer", "sign", "--private-key-path", $signingKey, $fileList) }
-          finally { $env:TAURI_SIGNING_PRIVATE_KEY = $signingKey }
-        } else {
-          Invoke-Checked cargo @("tauri", "signer", "sign", $fileList)
-        }
+        Invoke-Sign $fileList
         $manifestArgs += @("--files", $fileList)
       }
       Invoke-Checked node $manifestArgs
@@ -189,5 +211,7 @@ try {
   }
 } finally {
   Pop-Location
+  $env:TAURI_SIGNING_PRIVATE_KEY = $signingKey
+  $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = $signingPassword
   if ($Dev) { $env:TAURI_CONFIG = $previousTauriConfig }
 }

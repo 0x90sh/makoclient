@@ -10,7 +10,8 @@ use crossbeam_queue::ArrayQueue;
 
 use crate::catalog::{Caption, Catalog, bare};
 use crate::category::{Category, Volumes};
-use crate::core::{Command, Core, PlayRequest, SoundFiles};
+use crate::core::{Command, Core, LiveRequest, PlayRequest, SoundFiles};
+use crate::live::{Live, LiveSound, LiveState};
 use crate::mixer::{Listener, MAX_VOICES, Mixer};
 use crate::music::MusicContext;
 
@@ -22,6 +23,7 @@ const SCRATCH_VALUES: usize = 16_384;
 
 enum Request {
     Play(PlayRequest),
+    PlayLive(LiveRequest, Arc<Live>),
     Music(Option<MusicContext>),
     PlayTrack(String),
     StopTrack,
@@ -175,6 +177,22 @@ impl Audio {
 
     pub fn play_request(&self, request: PlayRequest) {
         self.send(Request::Play(request));
+    }
+
+    /// Plays a sound that can still change; it stops when the returned handle is dropped.
+    pub fn play_live(&self, request: LiveRequest, state: LiveState) -> LiveSound {
+        let (sound, live) = LiveSound::new(state);
+        match &self.requests {
+            Some(tx) => {
+                if let Err(error) = tx.send(Request::PlayLive(request, live))
+                    && let Request::PlayLive(_, live) = error.0
+                {
+                    live.end();
+                }
+            }
+            None => live.end(),
+        }
+        sound
     }
 
     pub fn stop_sound(&self, category: Option<Category>, name: Option<&str>) {
@@ -512,6 +530,7 @@ fn worker<F: SoundFiles>(files: F, catalog: Catalog, ends: WorkerEnds, voices: u
                 }
             }
             Ok(Request::Play(request)) => core.play(&request),
+            Ok(Request::PlayLive(request, live)) => core.play_live(&request, live),
             Ok(Request::Music(context)) => {
                 core.set_music(context, started.elapsed().as_secs_f64());
             }
