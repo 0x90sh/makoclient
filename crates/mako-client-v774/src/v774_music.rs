@@ -220,6 +220,8 @@ pub struct Situation {
     pub creative: bool,
     pub eyes_in_water: bool,
     pub boss_music: bool,
+    /// The end poem or the credits after it.
+    pub credits: bool,
     pub place: Place,
 }
 
@@ -271,6 +273,9 @@ pub fn choose(situation: &Situation) -> Option<Wanted> {
     let full = |track| Some(Wanted { track, gain: 1.0 });
     if !situation.in_world {
         return full(Track::MENU);
+    }
+    if situation.credits {
+        return full(Track::CREDITS);
     }
     if situation.in_end && situation.boss_music {
         return full(Track::DRAGON);
@@ -336,8 +341,8 @@ impl Music {
         self.pending_toast = false;
     }
 
-    /// A respawn into another dimension.
-    pub fn dimension_changed(&mut self, sounds: &Sounds) {
+    /// A respawn into another dimension, and the end of the credits before it.
+    pub fn stop_for_now(&mut self, sounds: &Sounds) {
         if self.manager.dimension_changed().stop {
             sounds.stop_track();
             self.toast = None;
@@ -572,6 +577,29 @@ mod tests {
         assert_eq!(choose(&Situation::default()).unwrap().track.min_delay, 20);
     }
 
+    /// Oracle run 52304336075, scene `end_first`, with the "constant" frequency: the wait in the tick
+    /// the roll closes, in the tick of the Respawn, and one later.
+    #[test]
+    fn the_credits_music_ends_with_the_roll() {
+        let mut manager = TrackMusic::new();
+        let mut roll = |min: i32, _: i32| min;
+        manager.set_frequency(Frequency::Constant, None, &mut roll);
+        let mut tick = |manager: &mut TrackMusic, track: Track| {
+            manager.tick(Some(&track), 1.0, true, &mut roll);
+            (manager.playing(), manager.wait())
+        };
+        while tick(&mut manager, Track::CREDITS).0.is_none() {}
+        assert_eq!(
+            tick(&mut manager, Track::CREDITS),
+            (Some("music.credits"), 100)
+        );
+        assert!(manager.dimension_changed().stop);
+        assert_eq!(tick(&mut manager, Track::GAME), (None, 99));
+        assert!(!manager.dimension_changed().stop);
+        assert_eq!(tick(&mut manager, Track::GAME), (None, 99));
+        assert_eq!(tick(&mut manager, Track::GAME), (None, 98));
+    }
+
     #[test]
     fn the_overworld_plays_game_or_creative_music() {
         assert_eq!(event(&at("minecraft:plains")), Some("music.game"));
@@ -629,6 +657,12 @@ mod tests {
             ..end
         };
         assert_eq!(event(&fight), Some("music.dragon"));
+        // Its own track from the tick after the poem opened on, also over the dragon's (run 52304336075).
+        let credits = Situation {
+            credits: true,
+            ..fight
+        };
+        assert_eq!(event(&credits), Some("music.credits"));
         // The End biomes in another dimension are plain places.
         assert_eq!(event(&at("minecraft:the_end")), Some("music.game"));
         let elsewhere = Situation {
