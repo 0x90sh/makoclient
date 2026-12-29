@@ -11,7 +11,8 @@ and, in "then", the ones that follow it (after a transfer). Keys of a connection
 
 "login": events before Login Success. "config": events after the registries. "script": play events with "at"
 (milliseconds after the join). "end": how long play runs. "known_packs": the list to offer as [namespace, id,
-version], or null to send none. "registries", "tags", "features": false leaves them out. "no_position",
+version], or null to send none. "registries", "tags", "features": false leaves them out. "registries": "own"
+sends some with their data, some empty and no others, like a limbo server. "no_position",
 "no_wait_event", "no_chunk", "chunks", "floor", "y", "game_mode": the join, as in the pack server; "enforce":
 false says that secure chat is not enforced.
 "refuse": {"/path": [status, body]} is what the account services answer instead (with --accounts, see
@@ -25,6 +26,7 @@ join once more. Any other event is one of the pack server's kinds or one of the 
 server listens after a login or configuration event before the next one.
 """
 import argparse
+import glob
 import hashlib
 import importlib.util
 import json
@@ -35,6 +37,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SPEC = importlib.util.spec_from_file_location("pack_fixture", os.path.join(HERE, "pack-fixture-server.py"))
@@ -56,6 +59,13 @@ CHAT_KINDS = ("player_chat", "player_info", "delete_chat")
 SIGNATURES = {}
 SESSIONS = {}
 KEYS = {}
+# A limbo server's own registries: these with data, these without entries, the rest left out.
+OWN_DATA = (
+    "cat_variant", "chat_type", "chicken_variant", "cow_variant", "damage_type", "dimension_type",
+    "frog_variant", "painting_variant", "pig_variant", "wolf_sound_variant", "wolf_variant",
+    "worldgen/biome", "zombie_nautilus_variant",
+)
+OWN_EMPTY = ("banner_pattern", "enchantment", "instrument", "jukebox_song", "trim_material", "trim_pattern")
 
 
 class Closed(Exception):
@@ -75,6 +85,11 @@ def nbt_value(value):
         return 8, struct.pack(">H", len(data)) + data
     if isinstance(value, list):
         items = [nbt_value(item) for item in value]
+        if len({kind for kind, _ in items}) > 1:
+            if all(isinstance(item, (int, float)) for item in value):
+                items = [nbt_value(float(item)) for item in value]
+            else:
+                items = [nbt_value(item if isinstance(item, dict) else {"": item}) for item in value]
         kind = items[0][0] if items else 0
         return 9, bytes([kind]) + struct.pack(">i", len(items)) + b"".join(body for _, body in items)
     out = b""
@@ -104,8 +119,11 @@ class Connection:
 
     def send(self, data, note):
         entry = {"ms": self.ms(), "state": self.state, "dir": "out", **note}
-        if len(data) <= LONGEST_LOGGED or note.get("kind") in CHAT_KINDS or any(
-            inner["kind"] in CHAT_KINDS for inner in note.get("events", [])
+        # The game's own data never goes into a log.
+        if not note.get("own_data") and (
+            len(data) <= LONGEST_LOGGED
+            or note.get("kind") in CHAT_KINDS
+            or any(inner["kind"] in CHAT_KINDS for inner in note.get("events", []))
         ):
             entry["frames"] = data.hex()
         self.log["events"].append(entry)
@@ -417,6 +435,47 @@ def login(conn, spec, extra):
     conn.state = "config"
 
 
+def game_data():
+    """The 1.21.11 jar the recorder's build downloaded."""
+    roots = [os.path.expanduser("~/.gradle/caches/fabric-loom"), os.path.join(HERE, "oracle-1211", ".gradle")]
+    for root in roots:
+        for path in sorted(glob.glob(os.path.join(root, "**", "*.jar"), recursive=True)):
+            if "1.21.11" in path:
+                jar = zipfile.ZipFile(path)
+                if "data/minecraft/damage_type/arrow.json" in jar.namelist():
+                    return jar
+    raise SystemExit("no 1.21.11 jar with the game's data")
+
+
+def own_registries(conn, recorded):
+    """The registries of a server with its own data, under the entry names of the recorded ones."""
+    jar = game_data()
+    for wire in recorded["minecraft:registry_data"]:
+        registry, i = base.read_string(wire, 0)
+        path = registry.removeprefix("minecraft:")
+        if path in OWN_EMPTY:
+            conn.send(frame(0x07, string(registry) + varint(0)), {"kind": "registry", "id": registry})
+        if path not in OWN_DATA:
+            continue
+        count = shift = 0
+        while True:
+            byte = wire[i]
+            i += 1
+            count |= (byte & 0x7F) << shift
+            shift += 7
+            if not byte & 0x80:
+                break
+        body = string(registry) + varint(count)
+        for _ in range(count):
+            name, i = base.read_string(wire, i)
+            i += 1
+            data = json.loads(jar.read(f"data/minecraft/{path}/{name.removeprefix('minecraft:')}.json"))
+            # Timelines are named by tags, which this server does not send.
+            data.pop("timelines", None)
+            body += string(name) + b"\x01" + network_nbt(data)
+        conn.send(frame(0x07, body), {"kind": "registry", "id": registry, "own_data": True})
+
+
 def configure(conn, spec, recorded, extra):
     if spec.get("features", True):
         conn.send(frame(0x0C, recorded["minecraft:update_enabled_features"][0]), {"kind": "features"})
@@ -424,7 +483,9 @@ def configure(conn, spec, recorded, extra):
     if packs is not None:
         conn.send(frame(0x0E, known_packs(packs)), {"kind": "known_packs", "packs": packs})
         conn.wait_for(0x07)
-    if spec.get("registries", True):
+    if spec.get("registries", True) == "own":
+        own_registries(conn, recorded)
+    elif spec.get("registries", True):
         for wire in recorded["minecraft:registry_data"]:
             conn.send(frame(0x07, wire), {"kind": "registry", "id": base.read_string(wire, 0)[0]})
     if spec.get("tags", True):

@@ -17,7 +17,7 @@ use crate::v774_game::NetMessage;
 use crate::v774_game::chunks::GameMessage;
 use crate::v774_loading::Label;
 use crate::v774_options::{Lang, checkbox_sprite, draw_button, shadowed};
-use crate::v774_pack_screen::wrap;
+use crate::v774_pack_screen::wrap_text;
 use crate::widgets::Rect;
 
 /// What the thread that joins waits for.
@@ -119,7 +119,7 @@ impl Conduct {
         };
         let inner = w - BOX_MARGIN - 2.0 * BOX_PADDING;
         if self.lines.borrow().0 != inner {
-            *self.lines.borrow_mut() = (inner, wrap(ui, &self.text, inner, false));
+            *self.lines.borrow_mut() = (inner, wrap_text(ui, &self.text, inner));
         }
         let check_text = tr(
             "multiplayer.codeOfConduct.check",

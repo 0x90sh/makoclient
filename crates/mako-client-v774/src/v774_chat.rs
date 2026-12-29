@@ -25,7 +25,8 @@ use mako_render::{Color, Ui, Weight, rgb, rgba};
 use mako_world_v774::{BlockRegistry, RegistryLookups};
 use winit::keyboard::KeyCode;
 
-use crate::chat::Span;
+pub use crate::chat::named;
+use crate::chat::{NAMED, Span};
 use crate::chat_history::ChatHistory;
 use crate::clipboard::SystemClipboard;
 use crate::font::Format;
@@ -33,7 +34,7 @@ use crate::game_options::{ChatVisibility, GameOptions};
 use crate::keybinds::Action;
 use crate::text_field;
 use crate::titles::ActionLine;
-use crate::v774_chat_events::{ClickEvent, SpanEvents, parse_events, same_events};
+use crate::v774_chat_events::{ClickEvent, HoverEvent, SpanEvents, parse_events, same_events};
 pub use crate::v774_command_line::Doubt;
 use crate::v774_command_line::{CommandLine, Hint, KnownNames};
 use crate::v774_offers::{Names, Offers, block_properties};
@@ -133,25 +134,6 @@ const TOOLTIP_PAD: f32 = 4.0;
 const TOOLTIP_PITCH: f32 = 10.0;
 const TOOLTIP_TITLE_GAP: f32 = 2.0;
 
-const NAMED: [(&str, char, u32); 16] = [
-    ("black", '0', 0x000000),
-    ("dark_blue", '1', 0x0000aa),
-    ("dark_green", '2', 0x00aa00),
-    ("dark_aqua", '3', 0x00aaaa),
-    ("dark_red", '4', 0xaa0000),
-    ("dark_purple", '5', 0xaa00aa),
-    ("gold", '6', 0xffaa00),
-    ("gray", '7', 0xaaaaaa),
-    ("dark_gray", '8', 0x555555),
-    ("blue", '9', 0x5555ff),
-    ("green", 'a', 0x55ff55),
-    ("aqua", 'b', 0x55ffff),
-    ("red", 'c', 0xff5555),
-    ("light_purple", 'd', 0xff55ff),
-    ("yellow", 'e', 0xffff55),
-    ("white", 'f', 0xffffff),
-];
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FlatSpan {
     pub text: String,
@@ -189,16 +171,6 @@ fn style_of_span(span: &FlatSpan) -> Style {
         marks: span.marks,
         events: span.events.clone(),
     }
-}
-
-pub fn named(name: &str) -> Option<u32> {
-    if let Some(hex) = name.strip_prefix('#') {
-        return u32::from_str_radix(hex, 16).ok().filter(|v| *v <= WHITE);
-    }
-    NAMED
-        .iter()
-        .find(|(n, _, _)| *n == name)
-        .map(|(_, _, c)| *c)
 }
 
 fn apply_code(code: char, state: &Style, base: &Style) -> Style {
@@ -1506,6 +1478,42 @@ impl ChatOverlay {
         let mut spans = vec![plain(before), link, plain(after)];
         spans.retain(|span| !span.text.is_empty());
         self.push_now(spans, false, now);
+    }
+
+    /// The line that says the own world is open to the network (real frames `lan_start-started` and, with the
+    /// tooltip over the port, `lan_chat-over_port`). The tooltip says that a click copies the port.
+    pub fn world_opened(&mut self, port: u16, now: Instant) {
+        let port = port.to_string();
+        let translated = |key: &str, english: &'static str| {
+            let text = self.lang.get(key);
+            text.map_or_else(|| english.to_owned(), String::clone)
+        };
+        let template = translated("commands.publish.started", "Local game hosted on port %s");
+        let (before, after) = template.split_once("%s").unwrap_or((&template, ""));
+        let plain = |text: String| FlatSpan {
+            text,
+            color: WHITE,
+            bold: false,
+            marks: 0,
+            events: None,
+        };
+        let hover = translated("chat.copy.click", "Click to Copy to Clipboard");
+        let mut number = plain(port.clone());
+        number.color = 0x55ff55;
+        number.events = Some(Arc::new(SpanEvents {
+            click: Some(ClickEvent::CopyToClipboard(port.clone())),
+            hover: Some(HoverEvent {
+                lines: vec![vec![plain(hover)]],
+                item: None,
+            }),
+            insertion: Some(port),
+        }));
+        let spans = vec![
+            plain(format!("{before}[")),
+            number,
+            plain(format!("]{after}")),
+        ];
+        self.push_now(spans, true, now);
     }
 
     /// The "[Debug]:" line of an F3 combination; `key` is its text in the language file.

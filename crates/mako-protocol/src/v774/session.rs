@@ -1500,12 +1500,22 @@ fn configuration_loop(session: &mut ConfiguredSession, options: &ConnectOptions)
                     .known_data
                     .answer(&session.server_known_packs)
                     .is_empty();
-                if options.known_data.0.is_some()
-                    && (!tagged
-                        || session.registries.is_empty()
-                        || !options.known_data.fill(&mut session.registries, confirmed))
-                {
-                    return Err(Error::LoginDisconnected(PROTOCOL_ERROR.into()));
+                if options.known_data.0.is_some() {
+                    // Only the entries of a confirmed pack need tags; a server that sends its
+                    // own data may send none (`own_data_no_tags`).
+                    let reason = if confirmed && !tagged {
+                        Some("no tags for the confirmed data pack")
+                    } else if session.registries.is_empty() {
+                        Some("no registries")
+                    } else if !options.known_data.fill(&mut session.registries, confirmed) {
+                        Some("a registry entry without data")
+                    } else {
+                        None
+                    };
+                    if let Some(reason) = reason {
+                        log::warn!("leaving in configuration: {reason}");
+                        return Err(Error::LoginDisconnected(PROTOCOL_ERROR.into()));
+                    }
                 }
                 io.writer.switch(
                     &io.codec,

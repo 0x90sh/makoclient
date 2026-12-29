@@ -195,9 +195,9 @@ pub(super) fn wounds(world: &World, entity: &Entity) -> f32 {
     }
 }
 
-/// What the entity data of `entity` says about its look. The indices are those of the 1.21.11
-/// entity data of each type, read from the real client's synced data (checklist row).
-pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
+/// What the entity data of `entity` says about its look at this age of the world. The indices are those
+/// of the 1.21.11 entity data of each type, read from the real client's synced data (checklist row).
+pub fn look_of(name: &str, world: &World, entity: &Entity, world_age: i64) -> Look {
     use mako_protocol::v774::metadata::EntityDataValue as V;
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
     let meta = |index: u8| entity.metadata.get(&index);
@@ -210,6 +210,8 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
         _ => 0,
     };
     let flag = |index: u8| matches!(meta(index), Some(V::Boolean(true)));
+    // The server says until when bees and wolves are angry (`1.21.11-shots-anger`, oracle run 52362720135).
+    let angry = |index: u8| matches!(meta(index), Some(V::Long(end)) if *end > world_age);
     let registry_name = |registry: &str, index: u8| -> Option<&str> {
         let id = match meta(index) {
             Some(
@@ -288,7 +290,7 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
         }
         "bee" => {
             let flags = byte(17);
-            look.angry = flags & 0x02 != 0;
+            look.angry = angry(18);
             look.flag = flags & 0x08 != 0;
             look.stung = flags & 0x04 != 0;
         }
@@ -331,7 +333,7 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
             }
             look.tame = byte(17) & 4 != 0;
             look.sitting = byte(17) & 1 != 0;
-            look.angry = matches!(meta(21), Some(V::Long(t)) if *t > 0);
+            look.angry = angry(21);
             look.flag = dyed;
             look.wounds = wounds(world, entity);
             if look.tame {
@@ -480,7 +482,7 @@ impl EntitiesV774Client {
             let Some(name) = name() else {
                 continue;
             };
-            let look = look_of(name, world, entity);
+            let look = look_of(name, world, entity, self.world_age);
             let model = state_model(model, &look, is_baby(name, entity));
             for layer in model.layers_of(&look).as_slice() {
                 textures.want(layer.path, layer.tex_size, rank);
@@ -520,7 +522,7 @@ impl EntitiesV774Client {
     ) {
         let world = scene.world;
         let eye = self.eye(scene);
-        let mut look = look_of(name, world, entity);
+        let mut look = look_of(name, world, entity, self.world_age);
         let swimming_water = scene
             .water
             .as_ref()
@@ -641,7 +643,7 @@ impl EntitiesV774Client {
         match (&vehicle, flight) {
             (Some(vehicle), _) => mako_render::v774::pose_vehicle(model, vehicle, mats),
             (None, Some(flight)) => {
-                let flight = flight.sample(self.motions.partial());
+                let flight = flight.sample(self.motions.partial_of(entity.id));
                 let pose = DragonPose {
                     position,
                     flap: flight.flap,
@@ -831,6 +833,47 @@ mod tests {
         "oak", "spruce", "birch", "jungle", "acacia", "cherry", "dark_oak", "pale_oak", "mangrove",
         "bamboo",
     ];
+
+    /// The four values the recording gives them, at the world's age of its pictures (`1.21.11-shots-anger`,
+    /// oracle run 52362720135). A bee's other flags were once taken for its anger.
+    #[test]
+    fn bees_and_wolves_are_angry_until_the_time_the_server_names() {
+        use mako_protocol::v774::entities::{LpVec3, clientbound::SpawnEntity};
+        use mako_protocol::v774::metadata::clientbound::SetEntityData;
+        use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
+
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        world.entities.spawn(&SpawnEntity {
+            entity_id: 1,
+            uuid: 1,
+            kind: 0,
+            position: [0.0; 3],
+            velocity: LpVec3([0.0; 3]),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        let mut angry = |name: &str, index: u8, value: EntityDataValue, world_age: i64| {
+            let entries = vec![EntityDataEntry { index, value }];
+            let entity_id = 1;
+            world
+                .entities
+                .apply_metadata(&SetEntityData { entity_id, entries });
+            look_of(name, &world, world.entities.get(1).unwrap(), world_age).angry
+        };
+        for (name, index) in [("minecraft:bee", 18), ("minecraft:wolf", 21)] {
+            let mut until =
+                |end: i64, age: i64| angry(name, index, EntityDataValue::Long(end), age);
+            assert!(!until(-1, 62), "{name}");
+            assert!(!until(5, 96), "{name}");
+            assert!(until(110, 96), "{name}");
+            assert!(!until(110, 116), "{name}");
+            assert!(until(1_000_000_000, 186), "{name}");
+        }
+        assert!(!angry("minecraft:bee", 18, EntityDataValue::Long(-1), 0));
+        assert!(!angry("minecraft:bee", 17, EntityDataValue::Byte(2), 0));
+    }
 
     /// Every texture that a mob or vehicle can show, with its size.
     fn all_textures() -> Vec<(&'static str, [u32; 2])> {

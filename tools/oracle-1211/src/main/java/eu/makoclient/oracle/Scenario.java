@@ -26,6 +26,12 @@ final class Scenario {
 	/** The items it asks about, all when empty: for a probe in the dark. */
 	@SerializedName("block_place_items")
 	List<String> blockPlaceItems = new ArrayList<>();
+	/** Asks the client what placed blocks take from their neighbours (BlockPlaceProbe). */
+	@SerializedName("block_place_around")
+	boolean blockPlaceAround;
+	/** Single placings among several blocks (BlockPlaceProbe). */
+	@SerializedName("block_place_cases")
+	List<PlaceCase> blockPlaceCases = new ArrayList<>();
 	@SerializedName("entity_use_probe")
 	boolean entityUseProbe;
 	/** Records the tooltip lines of every stack in the open menu at the last tick. */
@@ -259,6 +265,15 @@ final class Scenario {
 		double z;
 		float yaw;
 		float pitch;
+	}
+
+	static final class PlaceCase {
+		String item;
+		float yaw;
+		float pitch = 20.0F;
+		String face = "up";
+		/** Whole states by their place from the target cell, up to two blocks away: "0 -1 0". */
+		Map<String, String> blocks = new LinkedHashMap<>();
 	}
 
 	static final class MapSpec {

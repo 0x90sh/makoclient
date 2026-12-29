@@ -58,13 +58,16 @@ use crate::ride_ready::{WALK_STEPS, Waiting, camel_pose, horse_standing};
 use crate::v774_adventure;
 use crate::v774_bob::{BobTick, ViewBob};
 use crate::v774_effects::{EffectMarks, METADATA_EFFECT_PARTICLES, METADATA_EFFECTS_AMBIENT};
+use crate::v774_hand::SWING_TICKS;
 use crate::v774_hand_motion::{HandFrame, HandMotion, HandTick};
 use crate::v774_item_attack::{self, HeldAttack};
 use crate::v774_item_use::{self, HeldTool, HeldUse};
 use crate::v774_particles;
 
+mod click_sounds;
 mod keys;
 
+use click_sounds::{ClickSound, ItemSounds, default_sounds};
 pub use keys::Key;
 use keys::{Aim, Clicks, Screen, same_item};
 
@@ -281,6 +284,8 @@ struct DigData {
     uses: FxHashMap<Box<str>, HeldUse>,
     /// Items that stab, need a charge or have their own reach.
     attacks: FxHashMap<Box<str>, HeldAttack>,
+    /// Items that name the sound of their bite, their levelling or their stab.
+    sounds: FxHashMap<Box<str>, ItemSounds>,
     /// What a used up item leaves in the hand (`use_remainder`): its name and count.
     remainders: FxHashMap<Box<str>, (Box<str>, i32)>,
     /// Items whose report name translation is a block. This keeps wheat, whose item and
@@ -375,6 +380,7 @@ impl DigData {
         let mut tools = FxHashMap::default();
         let mut uses = FxHashMap::default();
         let mut attacks = FxHashMap::default();
+        let mut sounds = FxHashMap::default();
         let mut remainders = FxHashMap::default();
         let mut gliders = FxHashSet::default();
         let mut camera_overlays = FxHashMap::default();
@@ -428,6 +434,10 @@ impl DigData {
             if held_use != HeldUse::default() {
                 uses.insert(item.name.as_str().into(), held_use);
             }
+            let heard = default_sounds(&item.components);
+            if heard != ItemSounds::default() {
+                sounds.insert(item.name.as_str().into(), heard);
+            }
             let attack = v774_item_attack::default_attack(&item.components);
             if attack != HeldAttack::default() {
                 attacks.insert(item.name.as_str().into(), attack);
@@ -458,6 +468,7 @@ impl DigData {
             tools,
             uses,
             attacks,
+            sounds,
             remainders,
             block_items,
             attributes,
@@ -539,6 +550,9 @@ impl DigData {
         let mut held = v774_item_use::patched(base, slot);
         held.charge_ticks =
             v774_item_use::crossbow_charge_ticks(slot, |id| lookups.name(REGISTRY_ENCHANTMENT, id));
+        held.spear = self
+            .item_name(slot.item_id, lookups)
+            .and_then(|name| v774_item_use::spear_windows(name, slot));
         if let UseAction::Trident {
             riptide,
             last_point,
@@ -574,6 +588,18 @@ struct DigEffects {
     haste: u16,
     conduit_power: u16,
     mining_fatigue: u16,
+}
+
+impl DigEffects {
+    /// Read off the hand in ten scenes with a sword (`1.21.11-shots-blow/h_*`, oracle run 52324386624).
+    fn blow_ticks(self) -> i32 {
+        let haste = i32::from(self.haste.max(self.conduit_power));
+        if haste > 0 {
+            (SWING_TICKS - haste).max(1)
+        } else {
+            SWING_TICKS + 2 * i32::from(self.mining_fatigue)
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -683,16 +709,15 @@ fn portal_step(strength: f32, inside: bool) -> (f32, bool) {
 /// its sound and the block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ToolUse {
-    pub event: Option<i32>,
-    pub sound: &'static str,
+    pub event: i32,
     pub at: [i32; 3],
 }
 
 /// What `item` does to the block called `block` when the click swings.
-fn tool_use(item: &str, block: &str) -> Option<(Option<i32>, &'static str)> {
+fn tool_use(item: &str, block: &str) -> Option<i32> {
     let item = item.strip_prefix("minecraft:").unwrap_or(item);
     if item == "honeycomb" {
-        return Some((Some(3003), "item.honeycomb.wax_on"));
+        return Some(3003);
     }
     if !item.ends_with("_axe") {
         return None;
@@ -700,13 +725,11 @@ fn tool_use(item: &str, block: &str) -> Option<(Option<i32>, &'static str)> {
     let oxidized = ["exposed_", "weathered_", "oxidized_"]
         .iter()
         .any(|stage| block.starts_with(stage));
-    Some(if block.starts_with("waxed_") {
-        (Some(3004), "item.axe.wax_off")
-    } else if oxidized {
-        (Some(3005), "item.axe.scrape")
+    if block.starts_with("waxed_") {
+        Some(3004)
     } else {
-        (None, "item.axe.strip")
-    })
+        oxidized.then_some(3005)
+    }
 }
 
 pub struct LocalPlayer {
@@ -840,6 +863,7 @@ pub struct LocalPlayer {
     motion_sounds: Vec<MotionSound>,
     eat_crumbs: Vec<EatCrumbs>,
     brush_strokes: Vec<BrushStroke>,
+    click_sounds: Vec<ClickSound>,
     left_handed: bool,
     tick_count: u64,
     /// The loading terrain screen is up: ticks send only Client Tick End (see `begin_loading`).
@@ -1343,6 +1367,11 @@ impl LocalPlayer {
                     continue;
                 }
             }
+            // Whoever has no ticks pushes nobody (`push_walk_frozen` and `push_stand_frozen` in
+            // `1.21.11-tick`, oracle run 52309040229).
+            if world.ui.ticking.still() && !world.runs_frozen(entity, self.entity_id) {
+                continue;
+            }
             self.pushing.push(entity.id);
         }
     }
@@ -1844,6 +1873,7 @@ impl LocalPlayer {
             motion_sounds: Vec::new(),
             eat_crumbs: Vec::new(),
             brush_strokes: Vec::new(),
+            click_sounds: Vec::new(),
             left_handed: false,
             tick_count: 0,
             loading: false,
@@ -2679,7 +2709,7 @@ impl LocalPlayer {
                     remaining: BRUSH_USE_TICKS - drawn + 1.0,
                 },
                 Some(HeldTool::Horn) => HandUse::Horn,
-                None => return None,
+                None => HandUse::Spear(v774_item_use::spear_use(held.spear?, drawn)),
             },
             UseAction::Bow => HandUse::Bow { drawn },
             UseAction::Crossbow { .. } => HandUse::Crossbow {
@@ -3112,6 +3142,15 @@ impl LocalPlayer {
             || leather(LEGS_MENU_SLOT, "leggings");
     }
 
+    fn active_spear(&self, offhand: bool) -> Option<[i32; 4]> {
+        let held = if offhand {
+            self.offhand_use
+        } else {
+            self.held_use
+        };
+        held.spear
+    }
+
     fn active_use(&self) -> HeldUse {
         if self.using_offhand {
             self.offhand_use
@@ -3172,6 +3211,11 @@ impl LocalPlayer {
         !short.ends_with("_sword")
             && !short.ends_with("_spear")
             && !matches!(short, "trident" | "mace" | "debug_stick")
+    }
+
+    /// How many ticks an own blow takes that is not a stab.
+    pub fn blow_ticks(&self) -> i32 {
+        self.dig_effects.blow_ticks()
     }
 
     fn dig_speed(&self, world: &impl CollisionWorld, hit: Option<&BlockHit>) -> f32 {
@@ -3264,6 +3308,7 @@ impl LocalPlayer {
         // (`spear_mid`, `spear_out`, `spear_mine`).
         if self.held_attack.stabs {
             self.send_selected_before(out.len(), out);
+            self.sound_of_stab(world);
             let packets = self.interactor.stab();
             out.extend(packets.map(Outgoing::Interact));
             return;
@@ -3588,6 +3633,10 @@ impl LocalPlayer {
             self.others.track_rules(&view.world.entities, |entity| {
                 let name = view.world.registries.entity_type_name(entity.kind);
                 motion_rules_for(name.unwrap_or(""), entity)
+            });
+            let still = view.world.ui.ticking.still();
+            self.others.freeze(still, &view.world.entities, |entity| {
+                view.world.runs_frozen(entity, self.entity_id)
             });
             self.others.advance(TICK_SECONDS, &view.world.entities);
         }
@@ -4045,9 +4094,8 @@ impl LocalPlayer {
         true
     }
 
-    /// What waxing, unwaxing, scraping or stripping the block under the crosshair looks and
-    /// sounds like: the server tells everyone but the player who did it (Minecraft Wiki,
-    /// Honeycomb and Axe).
+    /// What waxing, unwaxing or scraping the block under the crosshair looks like: the server
+    /// tells everyone but the player who did it (Minecraft Wiki, Honeycomb and Axe).
     fn tool_use_on(
         &self,
         world: &impl CollisionWorld,
@@ -4066,11 +4114,7 @@ impl LocalPlayer {
         let item = self
             .dig_data
             .item_name(stack.item_id, &view.world.registries)?;
-        tool_use(item, view.registry.short_name(state)?).map(|(event, sound)| ToolUse {
-            event,
-            sound,
-            at: hit.pos,
-        })
+        tool_use(item, view.registry.short_name(state)?).map(|event| ToolUse { event, at: hit.pos })
     }
 
     pub fn take_tool_use(&mut self) -> Option<ToolUse> {
@@ -4149,22 +4193,29 @@ impl LocalPlayer {
                         if crystal {
                             self.spend(offhand);
                         }
+                        if self.placed.get().is_none() {
+                            self.sound_on_block(world, hit, offhand, bypass_actions);
+                        }
                         if let Some(used) = self.tool_use_on(world, hit, offhand, bypass_actions) {
                             self.tool_use = Some(used);
                         }
                         self.show_placed(sequence, offhand);
                         return;
                     }
-                    HitUseResult::Fail => return,
+                    HitUseResult::Fail => {
+                        self.sound_of_lighting(world, hit, offhand, bypass_actions);
+                        return;
+                    }
                     HitUseResult::Consume => {
                         if held.action.starts(context) && !self.cooling_down(stack, world) {
                             self.start_use(offhand);
+                            self.sound_of_start(world, offhand);
                         }
                         return;
                     }
                 }
             }
-            if self.use_in_air(world, offhand, hit.map(|hit| hit.pos), out) {
+            if self.use_in_air(world, offhand, hit.as_ref(), out) {
                 return;
             }
         }
@@ -4208,7 +4259,7 @@ impl LocalPlayer {
         &mut self,
         world: &impl CollisionWorld,
         offhand: bool,
-        on_block: Option<[i32; 3]>,
+        on_block: Option<&BlockHit>,
         out: &mut Vec<Outgoing>,
     ) -> bool {
         let (stack, held, hand) = if offhand {
@@ -4235,7 +4286,7 @@ impl LocalPlayer {
                 .item_name(stack.item_id, &view.world.registries)
         });
         let thrown = name.is_some_and(v774_item_use::is_thrown);
-        let pours = on_block.is_some_and(|at| self.may_use_on(world, stack, at))
+        let pours = on_block.is_some_and(|hit| self.may_use_on(world, stack, hit.pos))
             && name.is_some_and(v774_item_use::pours_fluid);
         let rocket = held.action == UseAction::Rocket && self.player.fall_flying;
         let used_up = name.is_some_and(v774_item_use::is_used_up);
@@ -4252,6 +4303,9 @@ impl LocalPlayer {
             .flatten();
         // Whatever works at once swings and leaves the other hand alone (`use_hold`, `mace_wind`,
         // `water_bucket_floor`).
+        if let Some(hit) = on_block.filter(|_| pours) {
+            self.sound_of_pouring(world, hit, offhand);
+        }
         if thrown || pours || rocket {
             out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
             self.hand_motion.used(offhand);
@@ -4268,8 +4322,10 @@ impl LocalPlayer {
         let context = self.use_context(world);
         if held.action.starts(context) && held.tool != Some(HeldTool::Brush) {
             self.start_use(offhand);
+            self.sound_of_start(world, offhand);
             return true;
         }
+        self.sound_of_filling(world, offhand);
         false
     }
 
@@ -4371,6 +4427,7 @@ impl LocalPlayer {
                     .use_on_entity(hand, target, location, self.player.crouching, kind);
             self.interact(packets, out);
             if consumed {
+                self.sound_on_entity(world, target, kind, offhand);
                 return;
             }
             if !viewer.spectator && self.use_in_air(world, offhand, None, out) {
@@ -4380,7 +4437,10 @@ impl LocalPlayer {
     }
 
     fn start_use(&mut self, offhand: bool) {
-        self.hand_motion.used(offhand);
+        // A spear is levelled from where it is (`first_netherite`).
+        if self.active_spear(offhand).is_none() {
+            self.hand_motion.used(offhand);
+        }
         self.using_offhand = offhand;
         self.using_id = if offhand {
             self.offhand.item_id
@@ -4609,6 +4669,7 @@ impl LocalPlayer {
                     yaw: self.player.yaw,
                     left_arm: self.using_offhand != self.left_handed,
                 });
+                self.sound_of_brush(world, hit.pos);
             }
             if matches!(held.action, UseAction::Consume { .. })
                 && v774_motion_sounds::consume_due(held.consume_ticks, held_ticks)
@@ -4633,12 +4694,14 @@ impl LocalPlayer {
                         item_id: slot.item_id,
                     });
                 }
-                self.motion_sounds.push(MotionSound {
-                    kind: MotionKind::Consume { drink: held.drink },
-                    at: self.player.position,
-                    probe: self.player.position,
-                    tick: self.tick_count,
-                });
+                if !self.sound_of_bite(world, held.drink) {
+                    self.motion_sounds.push(MotionSound {
+                        kind: MotionKind::Consume { drink: held.drink },
+                        at: self.player.position,
+                        probe: self.player.position,
+                        tick: self.tick_count,
+                    });
+                }
             }
         }
         let input = Input {
@@ -4788,6 +4851,7 @@ impl LocalPlayer {
             hands_busy: self.hands_busy,
             attacks: self.interactor.attacks(),
             selected: self.selected_slot(),
+            stays_up: self.held_use.spear.is_some(),
         });
     }
 
@@ -5317,22 +5381,16 @@ mod tests {
 
     #[test]
     fn honeycomb_and_axe_clicks_name_what_they_did() {
-        assert_eq!(
-            tool_use("minecraft:honeycomb", "copper_block"),
-            Some((Some(3003), "item.honeycomb.wax_on"))
-        );
+        assert_eq!(tool_use("minecraft:honeycomb", "copper_block"), Some(3003));
         assert_eq!(
             tool_use("minecraft:iron_axe", "waxed_oxidized_copper"),
-            Some((Some(3004), "item.axe.wax_off"))
+            Some(3004)
         );
         assert_eq!(
             tool_use("minecraft:iron_axe", "oxidized_copper"),
-            Some((Some(3005), "item.axe.scrape"))
+            Some(3005)
         );
-        assert_eq!(
-            tool_use("minecraft:iron_axe", "oak_log"),
-            Some((None, "item.axe.strip"))
-        );
+        assert_eq!(tool_use("minecraft:iron_axe", "oak_log"), None);
         assert_eq!(tool_use("minecraft:iron_pickaxe", "oxidized_copper"), None);
     }
 
@@ -6530,6 +6588,30 @@ mod tests {
     #[test]
     fn scale_attribute_network_id_is_resolved_with_the_report_names() {
         assert_eq!(dig_data().scale_attribute, Some(25));
+    }
+
+    /// `1.21.11-shots-blow/h_*`, oracle run 52324386624; with haste V the hand did not move at all.
+    #[test]
+    fn blows_take_as_long_as_recorded_under_haste_and_fatigue() {
+        for (haste, conduit_power, mining_fatigue, ticks) in [
+            (0, 0, 0, 6),
+            (1, 0, 0, 5),
+            (2, 0, 0, 4),
+            (3, 0, 0, 3),
+            (5, 0, 0, 1),
+            (0, 0, 1, 8),
+            (0, 0, 3, 12),
+            (0, 1, 0, 5),
+            (2, 0, 1, 4),
+            (1, 3, 0, 3),
+        ] {
+            let effects = DigEffects {
+                haste,
+                conduit_power,
+                mining_fatigue,
+            };
+            assert_eq!(effects.blow_ticks(), ticks, "{effects:?}");
+        }
     }
 
     #[test]

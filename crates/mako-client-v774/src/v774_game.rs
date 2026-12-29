@@ -13,6 +13,7 @@ use mako_assets::{
 use mako_client_base::auto_quality::Quality;
 use mako_client_base::hardware::{FirstStart, Machine};
 use mako_client_base::quality_control::{GameFrame, QualityControl};
+use mako_client_cosmetics::cosmetics_sync::CosmeticsSync;
 use mako_physics_v774::{
     BlockHit, BlockPhysicsTable, CollisionWorld, Input, InteractionPacket, UseAction,
     WorldCollider, raycast_pick_block, view_vector,
@@ -45,7 +46,7 @@ use mako_render::v774::biome_tint;
 use mako_render::v774::end_flash::{self, EndFlash};
 use mako_render::v774::fog::{END_COLOR, FogMedium, Sight, rain_range};
 use mako_render::v774::sky_light::{DimensionLight, sky_darkening};
-use mako_render::v774::{GlintClock, MesherV774, ModelSetV774, TintKind, tint_rgb};
+use mako_render::v774::{GlintClock, MesherV774, ModelSetV774, TintKind, block_tint, tint_rgb};
 use mako_render::{
     Camera, CloudSettings, DayClock, EarlyGpu, Renderer, SkyState, TerrainSettings, TextureFilter,
     WeatherView,
@@ -101,7 +102,7 @@ use crate::v774_elder;
 use crate::v774_end_roll::{self, EndRoll};
 use crate::v774_entity_events::{self, Body};
 use crate::v774_event_particles::{self, BoneMeal, EventBlock};
-use crate::v774_hand::{self, Hand, HandItem, HandScene};
+use crate::v774_hand::{self, Blow, Hand, HandItem, HandScene};
 use crate::v774_hud::bundle_tooltip::{self, BundleView};
 use crate::v774_hud::{
     AttackIndicator, Backdrop, Hud, HudInput, IconSource, MENU_HOTBAR_END, MENU_HOTBAR_FIRST,
@@ -380,6 +381,7 @@ pub struct Assets {
     entity_textures: Vec<SheetCell>,
     /// The cells of the entity sheet that the packs have a finer texture for.
     fine_cells: Vec<(u16, entities::fine_cells::FineCell)>,
+    villager_hats: entities::villager_hats::VillagerHats,
     /// The eighteen default skins (index, 64x64 image) for the tab list's faces.
     default_faces: Vec<(usize, mako_assets::Image)>,
     particle_sheet: mako_assets::Image,
@@ -743,7 +745,9 @@ fn refresh_player_preview(
         if *last != 0 {
             *last = 0;
             renderer.set_gui_v774_at(None);
-            renderer.gui_v774_mut().clear();
+            let mesh = renderer.gui_v774_mut();
+            mesh.clear();
+            mesh.set_fine_cells(std::iter::empty());
         }
         return;
     };
@@ -758,7 +762,7 @@ fn refresh_player_preview(
         input.hidden,
         input.left_handed,
         input.layers,
-        entities.own_cape(world, input.uuid),
+        [false, true].map(|wings| entities.shown_cape(world, input.uuid, wings)),
     )
         .hash(&mut hasher);
     for menu in (5..9).chain([hotbar_menu(input.selected), OFF_HAND_MENU]) {
@@ -770,6 +774,12 @@ fn refresh_player_preview(
             .map(|stack| (stack.item_id, stack.added.len()))
             .hash(&mut hasher);
     }
+    // A finer copy of what it wears came, moved or went.
+    for (cell, _) in renderer.gui_v774_mut().used_fine_cells() {
+        let copy = entities.fine_copy(cell);
+        copy.map(|copy| (copy.at, copy.scale.map(f32::to_bits)))
+            .hash(&mut hasher);
+    }
     let key = hasher.finish() | 1;
     renderer.set_gui_v774_at(Some(place.at));
     if key == *last {
@@ -778,6 +788,9 @@ fn refresh_player_preview(
     *last = key;
     let tilt = mako_render::player_model::InventoryLook::new(place.look.0, place.look.1);
     let matrix = mako_render::player_model::inventory_matrix(0.0, 0.0, place.scale, tilt);
+    renderer
+        .gui_v774_mut()
+        .set_fine_cells(entities.fine_cells());
     entities.fill_inventory_player(
         world,
         input.uuid,
@@ -1325,17 +1338,23 @@ pub fn set_activity_hook(hook: fn(u8)) {
 }
 
 pub fn run(start: Start, freecam: bool) -> Result<()> {
-    run_with(start, freecam, None)
+    run_with(start, freecam, None, CosmeticsSync::disabled())
 }
 
 /// [`run`] with a measured run the caller set up; without one `MAKO_FRAME_STATS` decides.
-pub fn run_with(start: Start, freecam: bool, stats: Option<FrameStats>) -> Result<()> {
+pub fn run_with(
+    start: Start,
+    freecam: bool,
+    stats: Option<FrameStats>,
+    cosmetics: CosmeticsSync,
+) -> Result<()> {
     let stats = stats.or_else(FrameStats::from_env);
     mako_render::request_gpu_timing(stats.is_some());
     let backends = mako_render::backend_candidates();
     let early_gpu = backends.first().copied().and_then(EarlyGpu::start);
     let mut game = Game::new(start, freecam, load_assets()?, stats)?;
     game.early_gpu = early_gpu;
+    game.lend_cosmetics(cosmetics);
     let event_loop = mako_client_base::platform_input::GameLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Poll);
     event_loop.run_app(&mut game)?;
@@ -1777,7 +1796,7 @@ pub fn connect(target: &Target, game_options: &GameOptions) -> Result<Net> {
         ready: ready.clone(),
     })));
     options.client_information = v774_settings::client_information(game_options);
-    log::info!("connecting to {}:{}", target.host, target.port);
+    mako_client_base::crash_log::connecting(&target.host, target.port);
     let play = v774_join::log_in(target, &options)?;
     let net = Net {
         rx,
@@ -2213,6 +2232,7 @@ fn load_pictures(
     parts: Parts<'_>,
 ) -> Result<Assets> {
     let (mut entity_textures, default_faces) = load_entity_textures(&mut jar);
+    let villager_hats = entities::villager_hats::VillagerHats::read(&mut jar);
     let mut fine_cells = Vec::new();
     if !packs.is_empty() {
         for (slot, path, size, _) in sheet_textures() {
@@ -2367,6 +2387,7 @@ fn load_pictures(
         locale: "en_us".into(),
         entity_textures,
         fine_cells,
+        villager_hats,
         default_faces,
         particle_sheet,
         glint,
@@ -2524,6 +2545,13 @@ fn load_panorama(
         }
     }
     crate::v774_loading::shrink_panorama(faces.try_into().ok()?)
+}
+
+/// The game's own font for the server list, also while another version is selected.
+pub fn load_list_font() -> Option<Arc<mako_render::McFont>> {
+    let dir = MinecraftDir::locate().ok()?;
+    let mut jar = dir.version(VERSION_ID).ok()?;
+    load_text_font(&mut jar, &dir, &[])
 }
 
 /// The game's own font, from the font JSON in the jar and the unifont files in
@@ -2754,7 +2782,8 @@ fn follow_transfer(
     };
     play.close();
     let port = u16::try_from(port).map_err(|_| failed(format!("bad port {port}")))?;
-    log::info!("the server transfers the player to {host}:{port}");
+    log::info!("the server transfers the player");
+    mako_client_base::crash_log::connecting(&host, port);
     let gone = || "window closed".to_string();
     if !send(NetMessage::Transferring(format!("{host}:{port}"))) {
         return Err(gone());
@@ -3134,6 +3163,7 @@ impl Game {
         ) {
             log::warn!("the ground shadow texture was rejected");
         }
+        self.entities.villager_hats = self.assets.villager_hats;
         self.entities.forget_fine_cells();
         for (slot, fine) in &self.assets.fine_cells {
             self.entities.set_fine_cell(*slot, Some(fine.clone()));
@@ -3476,7 +3506,7 @@ impl Game {
         self.bundle_before_click(click);
         if swings(click) {
             self.send(&SwingArm { hand: 0 }, "a swing");
-            self.hand.swing(false);
+            swing_hand(&mut self.hand, &self.world, &self.local, false);
             self.entities.own_event(MotionEvent::Swing);
         }
         self.send(click, "a container click");
@@ -3691,7 +3721,7 @@ impl Game {
         for (slot, item) in writes {
             if slot == crate::v774_creative::DROP_SLOT {
                 self.send(&SwingArm { hand: 0 }, "a swing");
-                self.hand.swing(false);
+                swing_hand(&mut self.hand, &self.world, &self.local, false);
                 self.entities.own_event(MotionEvent::Swing);
             }
             self.send(&SetCreativeModeSlot { slot, item }, "a creative slot");
@@ -4565,6 +4595,8 @@ impl Game {
                 self.world.players.apply_update(&p)
             }
             PlayEvent::BossEvent(p) => self.world.ui.apply_boss_event(&p),
+            PlayEvent::TickingState(p) => self.world.ui.apply_ticking_state(&p),
+            PlayEvent::TickingStep(p) => self.world.ui.apply_ticking_step(&p),
             PlayEvent::TrackedWaypoint(p) => self.hud.locator.apply(&p),
             PlayEvent::Objective(p) => self.world.ui.scoreboard.apply_objective(&p),
             PlayEvent::DisplayObjective(p) => self.world.ui.scoreboard.apply_display(&p),
@@ -4665,7 +4697,7 @@ impl Game {
                 self.level_event(&packet);
                 if packet.event == LEVEL_EVENT_BLOCK_BREAK
                     && !own
-                    && let Some(texture) = self.particle_texture(packet.data as BlockState)
+                    && let Some(texture) = self.crumb_texture(packet.data as BlockState, at)
                 {
                     self.particles.destroy(at, texture);
                 }
@@ -4809,6 +4841,14 @@ impl Game {
                     ParticleData::BlockState(state) => self.particle_texture(state as BlockState),
                     _ => None,
                 };
+                let tinted = match packet.particle.data {
+                    ParticleData::BlockState(state)
+                        if packet.particle.id != v774_more_particles::ID_FALLING_DUST =>
+                    {
+                        block.and_then(|block| self.crumb_tint(state as BlockState, &block))
+                    }
+                    _ => None,
+                };
                 let item = match &packet.particle.data {
                     ParticleData::Item(slot) if !slot.is_empty() => {
                         self.item_particle_texture(slot.item_id)
@@ -4817,8 +4857,14 @@ impl Game {
                         .and_then(|name| self.item_particle_texture_named(name)),
                 };
                 self.ready_effects();
-                self.effects
-                    .on_packet_with_item(&packet, [eye.x, eye.y, eye.z], |_| block, item);
+                let (world, blend) = (&self.world, self.biome_blend);
+                self.effects.on_packet_with(
+                    &packet,
+                    [eye.x, eye.y, eye.z],
+                    |_| block,
+                    |at| tinted.map(|kind| v774_particles::rgb(block_tint(world, kind, at, blend))),
+                    item,
+                );
                 let (own, entities) = (&self.local, &self.world.entities);
                 self.effects
                     .aim_signals(|entity| own.feet_of(entity, entities));
@@ -4979,11 +5025,11 @@ impl Game {
                 if let Some(event) = brushed {
                     self.level_sound(at, event, 1.0, 1.0);
                 }
-                if let Some(texture) = self.particle_texture(data as BlockState) {
+                if let Some(texture) = self.crumb_texture(data as BlockState, at) {
                     self.particles.destroy(at, texture);
                 }
             }
-            2013 => target.texture = state.and_then(|state| self.particle_texture(state)),
+            2013 => target.texture = state.and_then(|state| self.crumb_texture(state, at)),
             _ => {}
         }
         let eye = (event == 2003)
@@ -5064,14 +5110,13 @@ impl Game {
     /// What a sprinter at `feet` kicks up: pieces of the block 0.2 below, none of one without a
     /// model (air, a barrier).
     fn sprint_texture(&self, [x, y, z]: [f64; 3]) -> Option<Texture> {
-        let state =
-            self.world
-                .block(x.floor() as i32, (y - 0.2).floor() as i32, z.floor() as i32)?;
+        let [x, y, z] = [x, y - 0.2, z].map(|v| v.floor() as i32);
+        let state = self.world.block(x, y, z)?;
         let model = self.assets.models.model(state)?;
         if model.is_empty() {
             return None;
         }
-        self.particle_texture(state)
+        self.crumb_texture(state, [x, y, z])
     }
 
     /// Readies the effects for particles the client makes: the option and the camera.
@@ -5604,6 +5649,7 @@ impl Game {
             return;
         };
         let renderer = gfx.renderer.world_mut();
+        renderer.remember_empty_sections();
         let begun = Instant::now();
         let (registry, models) = (&self.assets.registry, &self.assets.models);
         let Some(pool) = &mut self.pool else {
@@ -5799,11 +5845,11 @@ impl Game {
             self.world.entities.place(id, position, yaw);
         }
         if let Some(used) = self.local.take_tool_use() {
-            if let Some(event) = used.event {
-                self.ready_effects();
-                self.event_particles(event, 0, used.at);
-            }
-            self.level_sound(used.at, used.sound, 1.0, 1.0);
+            self.ready_effects();
+            self.event_particles(used.event, 0, used.at);
+        }
+        for sound in self.local.drain_click_sounds() {
+            self.sounds.play_click(&sound);
         }
         let mut strokes: Vec<_> = self.local.drain_brush_strokes().collect();
         let mut crumbs: Vec<_> = self.local.drain_eat_crumbs().collect();
@@ -5813,7 +5859,7 @@ impl Game {
             let texture = self
                 .world
                 .block(x, y, z)
-                .and_then(|state| self.particle_texture(state));
+                .and_then(|state| self.crumb_texture(state, stroke.hit.pos));
             if let Some(texture) = texture {
                 self.ready_effects();
                 self.effects
@@ -5898,15 +5944,19 @@ impl Game {
             }
             if let Outgoing::Interact(InteractionPacket::Swing(swing)) = &packet {
                 let off_hand = swing.hand == mako_physics_v774::OFF_HAND;
-                self.hand.swing(off_hand);
+                swing_hand(&mut self.hand, &self.world, &self.local, off_hand);
                 self.entities.own_event(if off_hand {
                     MotionEvent::SwingOffHand
                 } else {
                     MotionEvent::Swing
                 });
             }
+            if matches!(packet, Outgoing::TickEnd(_)) {
+                self.hand
+                    .tick(|off_hand| own_blow(&self.world, &self.local, off_hand));
+            }
             let Some(sender) = sender else {
-                break;
+                continue;
             };
             self.debug.frames.count_tx();
             if let Err(error) = packet.send(sender) {
@@ -5921,7 +5971,7 @@ impl Game {
                     .on_block_broken(&self.assets.registry, state, at);
                 self.own_break = Some((at, Instant::now()));
             }
-            if let Some(texture) = state.and_then(|state| self.particle_texture(state)) {
+            if let Some(texture) = state.and_then(|state| self.crumb_texture(state, at)) {
                 self.particles.destroy(at, texture);
             }
         }
@@ -6174,17 +6224,6 @@ impl Game {
         let raw_dt = interval.as_secs_f32();
         let dt = raw_dt.min(0.1);
         self.last_frame = now;
-        // What a player sees moving by ticks runs one tick a frame on the harness tick clock.
-        #[cfg(feature = "dev")]
-        let tick_dt = if self.shots.is_some()
-            && entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed)
-        {
-            0.05
-        } else {
-            dt
-        };
-        #[cfg(not(feature = "dev"))]
-        let tick_dt = dt;
         self.frame_ms = raw_dt * 1000.0;
         if let Some(hook) = ACTIVITY_HOOK.get() {
             hook(if self.worlds.is_some() {
@@ -6198,8 +6237,33 @@ impl Game {
         self.stats_begin(now);
         let mut lap = Lap::start(self.stats_live);
         self.drain_network(event_loop);
+        let ticking = &mut self.world.ui.ticking;
+        let own_dt = ticking.own(dt);
+        let world_dt = ticking.world(own_dt);
+        let own_elapsed = ticking.own(raw_dt);
+        let still = world_dt == 0.0 && own_dt > 0.0;
+        self.entities.set_frozen(still);
+        // What a player sees moving by ticks runs one tick a frame on the harness tick clock.
+        #[cfg(feature = "dev")]
+        let tick_dt = if self.shots.is_some()
+            && entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            0.05
+        } else {
+            own_dt
+        };
+        #[cfg(not(feature = "dev"))]
+        let tick_dt = own_dt;
         self.poll_packs(event_loop);
         self.update_loading(now);
+        let playing = self.in_world();
+        self.entities.cosmetics.update(
+            now,
+            playing,
+            self.mod_hud.mods.cosmetics_allowed(),
+            self.net.as_ref().map(|net| net.uuid),
+            self.world.players.iter().map(|player| player.uuid),
+        );
         self.serve_chat_suggestions();
         if self.freecam {
             let speed = if self.controls.fast() {
@@ -6214,7 +6278,7 @@ impl Game {
             }
             self.camera.translate(self.controls.movement(), dt, speed);
         } else {
-            mouse_look::frame(self, |game| game.step_player(dt, raw_dt));
+            mouse_look::frame(self, |game| game.step_player(own_dt, own_elapsed));
             self.follow_player();
         }
         self.update_view();
@@ -6230,8 +6294,8 @@ impl Game {
         }
         #[cfg(feature = "dev")]
         self.drive_shots(event_loop, now);
-        self.day.advance(dt);
-        self.weather.advance(dt);
+        self.day.advance(world_dt);
+        self.weather.advance(world_dt);
         self.debug.frames.advance(dt);
         self.debug.frames.times.push(raw_dt * 1000.0);
         let ticks = self.local.screen_ticks();
@@ -6247,7 +6311,7 @@ impl Game {
         if std::mem::replace(&mut self.server_tick, number) != number {
             self.server_ticks.push(millis);
         }
-        self.hand.advance(tick_dt);
+        self.hand.set_partial(self.local.tick_fraction());
         let first_person = self.perspective.is_first();
         self.local.set_first_person(first_person);
         let scoping = self.in_world_view() && first_person && self.local.scoping();
@@ -6278,8 +6342,14 @@ impl Game {
         });
         let hit = self.crosshair_hit();
         let target = hit.map(|hit| hit.pos);
-        self.tick_particles(dt, hit);
-        self.tick_music(dt);
+        self.tick_particles(own_dt, still, hit);
+        // The real client draws a world that stands still as it was after its last tick.
+        let world_partial = if still {
+            1.0
+        } else {
+            (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
+        };
+        self.tick_music(own_dt);
         let outlined = hit.filter(|hit| {
             !self.hud_hidden
                 && self
@@ -6329,9 +6399,9 @@ impl Game {
         let in_end = self.world_on_screen() && skybox == Skybox::End;
         let in_nether = self.world_on_screen() && skybox == Skybox::None;
         let sight = self.sight(eye.to_array());
-        let world_age = self.shot_world_time.unwrap_or_else(|| {
-            self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
-        });
+        let world_age = self
+            .shot_world_time
+            .unwrap_or_else(|| self.game_ticks + f64::from(world_partial));
         let flash = self
             .sees_end_flashes()
             .then(|| EndFlash::at(world_age))
@@ -6342,7 +6412,7 @@ impl Game {
         }
         let pulsing = self.options.modern.get(Setting::DarknessEffectScale);
         let darkness = self.local.sight().dimming(pulsing);
-        self.torch_flicker.advance(dt);
+        self.torch_flicker.advance(world_dt);
         let night_vision = self.night_vision();
         let button_sprites = self.button_sprites();
         self.send_book_packets();
@@ -6406,7 +6476,8 @@ impl Game {
             });
             gfx.renderer.set_torch_flicker(self.torch_flicker.value());
             gfx.renderer.set_water_view(water_view);
-            gfx.renderer.advance_block_animations(f64::from(dt), true);
+            gfx.renderer
+                .advance_block_animations(f64::from(world_dt), true);
             gfx.renderer.world_mut().advance_fades(
                 self.options.modern.get(Setting::ChunkFade),
                 eye.as_vec3(),
@@ -6419,19 +6490,22 @@ impl Game {
                 &self.assets,
                 &self.options,
                 [eye.x as f32, eye.y as f32, eye.z as f32],
-                dt,
+                world_dt,
             );
             let batch = gfx.renderer.particle_batch_mut();
             batch.clear();
             batch.origin = self.view_cam.render_origin();
-            let partial = f64::from(self.particle_clock / PARTICLE_TICK);
-            self.effects.fill(batch, partial);
-            self.particles.fill(batch, partial);
+            self.effects.fill(batch, f64::from(world_partial));
+            self.particles.fill(batch, f64::from(world_partial));
             let (outlined, shape) = &self.outline;
+            let model = self
+                .outlined
+                .and_then(|(_, state)| self.assets.models.model(state?));
             gfx.renderer.set_outline_shape(
                 *outlined,
                 shape,
                 self.options.modern.on(Setting::HighContrastBlockOutline),
+                model.is_some_and(|model| model.is_blended()),
             );
             let changed = self.cracks.update(
                 dig,
@@ -6619,8 +6693,20 @@ impl Game {
                     ))
                 };
                 let (main_name, off_name) = (name(frame.visible, false), name(off.visible, true));
-                let [main_skull, off_skull] = [(frame.visible, 1), (off.visible, 2)]
-                    .map(|(stack, hand)| self.entities.hand_skull(&self.world, uuid ^ hand, stack));
+                let files = &self.assets.files;
+                let bake = |name: &str| {
+                    files.packed(|jar| match crate::v774_dynamic_icons::frame_model(name) {
+                        Some(model) => jar.held_model_v774(&model, mako_assets::ICON),
+                        None => crate::v774_special_items::held_item(jar, name, mako_assets::ICON),
+                    })
+                };
+                let [main_skull, off_skull] =
+                    [(&main_name, frame.visible, 1), (&off_name, off.visible, 2)].map(
+                        |(look, stack, hand)| {
+                            let kind = self.hand.head(look.as_deref()?, bake)?;
+                            self.entities.hand_skull(kind, uuid ^ hand, stack)
+                        },
+                    );
                 let [main, off_hand] = self.entities.rod_models(
                     self.local.entity_id(),
                     [main_name.as_deref(), off_name.as_deref()],
@@ -6663,13 +6749,6 @@ impl Game {
                         })
                     })
                     .flatten();
-                let files = &self.assets.files;
-                let bake = |name: &str| {
-                    files.packed(|jar| match crate::v774_dynamic_icons::frame_model(name) {
-                        Some(model) => jar.held_model_v774(&model, mako_assets::ICON),
-                        None => crate::v774_special_items::held_item(jar, name, mako_assets::ICON),
-                    })
-                };
                 let uploads = if let Some(id) = held_map {
                     let (matrix, off_upload) = self.hand.fill_map(
                         &scene,
@@ -6718,7 +6797,7 @@ impl Game {
                 .with_table(&self.assets.physics);
             let local = (self.local.entity_id(), self.local.eye().to_array());
             self.entities
-                .advance_projectiles(dt, &self.world, &blocks, local);
+                .advance_projectiles(world_dt, &self.world, &blocks, local);
             let own = mako_physics_v774::Collector {
                 id: local.0,
                 feet: self.local.position(),
@@ -6732,7 +6811,7 @@ impl Game {
                 smooth: self.terrain.smooth_lighting,
             };
             self.entities
-                .advance_falling(dt, &self.world, &blocks, looks);
+                .advance_falling(world_dt, &self.world, &blocks, looks);
             for at in self.entities.drain_return_sounds() {
                 self.sounds.play_event(
                     TRIDENT_RETURN_SOUND,
@@ -6787,6 +6866,8 @@ impl Game {
             self.entities
                 .set_view_options(self.options.entity_shadows, draw_range);
             self.entities.set_sky_lost(sky_lost);
+            self.entities
+                .set_world_age(self.shot_game_time.unwrap_or(self.game_ticks) as i64);
             self.entities.set_own_hand(Some(entities::OwnHand {
                 id: self.local.entity_id(),
                 feet: self.local.feet(),
@@ -6802,7 +6883,7 @@ impl Game {
                 world: &self.world,
                 camera: &self.view_cam,
                 aspect,
-                dt,
+                dt: own_dt,
                 local_id: self.local.entity_id(),
                 viewer: entities::visibility::Viewer {
                     name: &self.player.name,
@@ -6864,8 +6945,10 @@ impl Game {
                 f64::from(self.render_distance) * 16.0 + 16.0,
                 &mut |path| files.packed(|jar| jar.read(path).ok()),
             );
+            let figure = gfx.renderer.gui_v774_mut();
+            self.entities.note_fine_cells(figure.used_fine_cells());
             let mesh = gfx.renderer.entities_v774_mut();
-            self.entities.note_fine_cells(mesh.used_fine_cells());
+            self.entities.note_more_fine_cells(mesh.used_fine_cells());
             self.entities.prepare_passive(
                 &self.world,
                 [eye.x, eye.y, eye.z],
@@ -6925,12 +7008,11 @@ impl Game {
                 let shown = own.into_iter().chain(others);
                 v774_debug_world::hitboxes(gfx.renderer.boxes_mut(), &lines, scale, shown);
             }
-            let partial = (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0);
             self.entities
-                .draw_cages(&scene, partial, gfx.renderer.entities_v774_mut());
+                .draw_cages(&scene, world_partial, gfx.renderer.entities_v774_mut());
             let view = glam::Mat3::from_rotation_y(self.view_cam.yaw)
                 * glam::Mat3::from_rotation_x(self.view_cam.pitch);
-            for age in self.effects.curse_ages(partial) {
+            for age in self.effects.curse_ages(world_partial) {
                 self.elder.draw(
                     age,
                     self.view_cam.eye(),
@@ -6938,9 +7020,9 @@ impl Game {
                     gfx.renderer.entities_v774_mut(),
                 );
             }
-            let game_ticks = self.shot_game_time.unwrap_or_else(|| {
-                self.game_ticks + f64::from(self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0)
-            });
+            let game_ticks = self
+                .shot_game_time
+                .unwrap_or_else(|| self.game_ticks + f64::from(world_partial));
             // Clouds move with the world's age, which a shot takes from the real client's run.
             gfx.renderer
                 .set_cloud_ticks(self.shot_world_time.unwrap_or(game_ticks));
@@ -7011,7 +7093,7 @@ impl Game {
                 &conduits::View {
                     camera: self.view_cam.sideways(),
                     eye,
-                    partial: (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0),
+                    partial: world_partial,
                     game_ticks: self.shot_world_time.unwrap_or(game_ticks),
                 },
                 Instant::now(),
@@ -7021,7 +7103,7 @@ impl Game {
             self.lids.fill(
                 &self.world,
                 [eye.x, eye.y, eye.z],
-                (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0),
+                world_partial,
                 gfx.renderer.entities_v774_mut(),
                 &mut |path| files.packed(|jar| jar.read(path).ok()),
             );
@@ -7113,7 +7195,7 @@ impl Game {
                     camera: &self.view_cam,
                     aspect: view_width as f32 / (view_height.max(1) as f32),
                     lang: self.chat.lang(),
-                    dt,
+                    dt: world_dt,
                     draw_range,
                     light: &|sky, block| lighting.light(sky, block),
                 };
@@ -7675,7 +7757,7 @@ impl Game {
             });
             self.hud.advance(tick_dt, &input);
             self.titles.advance(tick_dt);
-            self.death.advance(dt);
+            self.death.advance(own_dt);
             let (width, height) = gfx.renderer.size();
             crate::v774_options::set_gui_scale_max(v774_settings::max_gui_scale(width, height));
             let scale = v774_settings::scale_in_window(width, height, self.options.gui_scale);
@@ -8404,7 +8486,7 @@ impl Game {
                 screen.draw(ui, cursor, self.chat.lang(), &self.debug.entries);
             }
             if let Some(consent) = &self.consent {
-                consent.draw(ui, cursor);
+                consent.draw(ui, cursor, !self.loading.is_open());
             }
             // A screen the server or a death opened takes the menu's place.
             if (self.death.screen_open() || self.inventory_open || self.server_screens.is_open())
@@ -8519,6 +8601,7 @@ impl Game {
                     && (menu_look.is_some()
                         || screen_look.is_some()
                             && (self.pause.wants_blur()
+                                || self.consent.is_some()
                                 || self.pack_screen.is_some()
                                 || self.debug_options.is_some()
                                 || self.server_screens.wants_blur()
@@ -8747,6 +8830,7 @@ impl Game {
         self.sounds.stop_all_records();
         self.loops.clear();
         self.titles = Default::default();
+        self.end_roll = None;
         self.elder = Default::default();
         // The recipes and advancements go, the server's links in the pause menu stay
         // (`leftovers_reconfigure` in `scenarios/1.21.11-network`).
@@ -8758,7 +8842,6 @@ impl Game {
         self.world_day = None;
         self.day = DayClock::default();
         self.chat.leave_server();
-        self.server_packs.enter_configuration();
         self.wait_for_server(label);
     }
 
@@ -9172,7 +9255,23 @@ impl Game {
         })
     }
 
-    /// The particle texture and tint of a block state, `None` for air,
+    /// The texture of the pieces that fly off a block, in the colour its faces have at `at`.
+    fn crumb_texture(&self, state: BlockState, at: [i32; 3]) -> Option<Texture> {
+        let mut texture = self.particle_texture(state)?;
+        if let Some(kind) = self.crumb_tint(state, &texture) {
+            let rgb = block_tint(&self.world, kind, at, self.biome_blend);
+            texture.tint = v774_particles::rgb(rgb);
+        }
+        Some(texture)
+    }
+
+    /// What tints the pieces of a block, `None` for white ones: those of some tinted blocks are.
+    fn crumb_tint(&self, state: BlockState, texture: &Texture) -> Option<TintKind> {
+        let kind = self.assets.models.model(state)?.tint_kind;
+        (kind != TintKind::None && texture.tint != [1.0; 3]).then_some(kind)
+    }
+
+    /// The particle texture of a block state and its tint without a biome, `None` for air,
     /// liquids and states without a model.
     fn particle_texture(&self, state: BlockState) -> Option<Texture> {
         let assets = &self.assets;
@@ -9344,6 +9443,7 @@ impl Game {
         for noise in self.block_noises.drain(..) {
             self.sounds.play_noise(&noise);
         }
+        crate::v774_mob_particles::tick(world, &self.entities, &mut self.effects);
     }
 
     /// What entities leave behind them: trails of arrows and rockets, the dust of a sprint and the
@@ -9410,9 +9510,14 @@ impl Game {
             .effect_swirl(feet, 0.6, height, self.local.effect_marks());
     }
 
-    fn tick_particles(&mut self, dt: f32, hit: Option<BlockHit>) {
+    /// `still`: the server's world has no ticks now, only the player has.
+    fn tick_particles(&mut self, dt: f32, still: bool, hit: Option<BlockHit>) {
+        self.particles.stand_still(still);
+        self.effects.stand_still(still);
         self.particle_clock += dt;
-        self.fire_clock += dt / PARTICLE_TICK;
+        if !still {
+            self.fire_clock += dt / PARTICLE_TICK;
+        }
         let mut ticks = 0;
         if entities::SHOT_TICK_CLOCK.load(std::sync::atomic::Ordering::Relaxed) {
             // The shot harness runs one particle tick per scenario tick, whatever the frames take.
@@ -9429,8 +9534,9 @@ impl Game {
             .dig_progress()
             .filter(|_| self.in_world_view())
             .and_then(|(pos, _)| hit.filter(|hit| hit.pos == [pos.x, pos.y, pos.z]));
-        self.game_ticks += f64::from(ticks);
-        for _ in 0..ticks {
+        let world_ticks = if still { 0 } else { ticks };
+        self.game_ticks += f64::from(world_ticks);
+        for _ in 0..world_ticks {
             self.tick_rain();
             let eye = self.view_cam.eye().to_array();
             self.weather.tick_haze(&self.world, eye);
@@ -9462,14 +9568,16 @@ impl Game {
             self.hit_ticks = 0;
         }
         for _ in 0..ticks {
-            self.particles.tick(&collider, light);
-            let (own, entities) = (&self.local, &self.world.entities);
-            self.effects
-                .aim_signals(|entity| own.feet_of(entity, entities));
-            self.effects.tick_in(light, |x, y, z| {
-                CollisionWorld::fluid_state(&collider, x, y, z).amount > 0
-            });
-            self.level_events.tick(&self.sounds);
+            if !still {
+                self.particles.tick(&collider, light);
+                let (own, entities) = (&self.local, &self.world.entities);
+                self.effects
+                    .aim_signals(|entity| own.feet_of(entity, entities));
+                self.effects.tick_in(light, |x, y, z| {
+                    CollisionWorld::fluid_state(&collider, x, y, z).amount > 0
+                });
+                self.level_events.tick(&self.sounds);
+            }
             if let Some(hit) = digging {
                 if self.hit_ticks.is_multiple_of(HIT_SOUND_TICKS) {
                     let [x, y, z] = hit.pos;
@@ -9485,7 +9593,7 @@ impl Game {
             };
             let [x, y, z] = hit.pos;
             let state = self.world.block(x, y, z);
-            let Some(texture) = state.and_then(|state| self.particle_texture(state)) else {
+            let Some(texture) = state.and_then(|state| self.crumb_texture(state, hit.pos)) else {
                 continue;
             };
             let shape = v774_overlay::shape_boxes(&self.assets.registry, state, hit.pos);
@@ -9840,14 +9948,15 @@ impl Game {
     /// The oracle screenshot harness: applies the scenario's packets and asks for the frames.
     #[cfg(feature = "dev")]
     fn drive_shots(&mut self, event_loop: &ActiveEventLoop, now: Instant) {
-        let gui_width = self.gui_geometry().0.0.ceil();
+        let (gui_width, gui_height) = self.gui_geometry().0;
         let Some(shots) = &mut self.shots else {
             return;
         };
         let mut frame = shots.frame(
             now,
             &crate::v774_shots::FrameContext {
-                gui_width,
+                gui_width: gui_width.ceil(),
+                gui_height: gui_height.ceil(),
                 entity_id: self.local.entity_id(),
                 items: &self.assets.items,
                 blocks: &self.assets.registry,
@@ -10407,6 +10516,7 @@ impl Game {
         })();
         match result {
             Ok((hosted, net)) => {
+                self.pause.set_owner(Some(hosted.owner()));
                 self.hosted = Some(hosted);
                 self.net = Some(net);
                 self.wait_for_server(Label::Joining);
@@ -10465,13 +10575,32 @@ impl Game {
         Ok(())
     }
 
+    /// The title screen's cosmetics run on in the game until it takes them back.
+    pub fn lend_cosmetics(&mut self, sync: CosmeticsSync) {
+        // Pictures for a comparison don't show the cape of whoever takes them.
+        #[cfg(feature = "dev")]
+        if self.shots.is_some() {
+            self.entities.cosmetics.wear_for_pictures();
+            return;
+        }
+        self.entities.cosmetics.lend(sync);
+    }
+
+    pub fn take_cosmetics(&mut self) -> CosmeticsSync {
+        self.entities.cosmetics.give_back()
+    }
+
+    fn in_world(&self) -> bool {
+        self.net.is_some() && self.worlds.is_none() && !self.loading.is_open()
+    }
+
     pub fn renderer_mut(&mut self) -> Option<&mut Renderer> {
         self.gfx.as_mut().map(|gfx| &mut gfx.renderer)
     }
 
     pub fn perf_view(&self) -> PerfView {
         PerfView {
-            in_world: self.net.is_some() && self.worlds.is_none() && !self.loading.is_open(),
+            in_world: self.in_world(),
             gui_open: !self.grabbed,
             entities: u32::try_from(self.world.entities.iter().count()).unwrap_or(u32::MAX),
             render_distance: u8::try_from(self.render_distance).unwrap_or(u8::MAX),
@@ -10522,6 +10651,7 @@ impl Game {
         }
         drop(net);
         self.pause.close();
+        self.pause.set_owner(None);
         self.close_inventory();
         self.reload_overlay = None;
         self.waiting = None;
@@ -11223,6 +11353,26 @@ impl Game {
                     },
                 ));
             }
+            PauseAction::OpenToLan(guests, port) => {
+                // The picture tool has no server of its own.
+                let pictures = self.in_harness();
+                let opened = match &mut self.hosted {
+                    Some(hosted) => hosted.open_to_lan(&self.player.name, guests, port),
+                    None if pictures => Ok(()),
+                    None => return,
+                };
+                match opened {
+                    Ok(()) => {
+                        self.pause.opened_to_lan();
+                        self.set_grab(true);
+                        self.chat.world_opened(port, Instant::now());
+                    }
+                    Err(error) => {
+                        log::warn!("the world is not open to the network: {error:#}");
+                        self.pause.lan_refused();
+                    }
+                }
+            }
             PauseAction::Packs => {
                 if let Ok(dir) = MinecraftDir::locate() {
                     self.pack_screen =
@@ -11632,6 +11782,10 @@ impl mouse_look::Frame for Game {
 }
 
 impl ApplicationHandler for Game {
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.take_cosmetics().finish();
+    }
+
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.gfx.is_some() {
             return;
@@ -12322,6 +12476,26 @@ impl ApplicationHandler for Game {
     }
 }
 
+/// Swings the own hand, or stabs with what is in it.
+fn swing_hand(hand: &mut Hand, world: &World, local: &LocalPlayer, off_hand: bool) {
+    hand.swing(off_hand, own_blow(world, local, off_hand));
+}
+
+/// How the own player strikes with one hand.
+fn own_blow(world: &World, local: &LocalPlayer, off_hand: bool) -> Blow {
+    let stack = if off_hand {
+        world.inventory.player_slots.get(OFF_HAND_MENU_INDEX)
+    } else {
+        Some(held_stack(&world.inventory, local))
+    };
+    let stab = stack
+        .and_then(|stack| crate::v774_item_use::stab_ticks(world.item_name(stack.item_id), stack));
+    Blow {
+        ticks: stab.unwrap_or_else(|| local.blow_ticks()),
+        stabs: stab.is_some(),
+    }
+}
+
 /// The main hand stack. The selected slot lives in the player only: the inventory's own
 /// `held_slot` is the integrated server's and stays 0 on the client.
 fn held_stack<'a>(inventory: &'a InventoryState, local: &LocalPlayer) -> &'a Slot {
@@ -12479,6 +12653,7 @@ fn held_shape(
         first_person_left: None,
         contexts: Box::default(),
         stack_colour: 0xff_ffff,
+        more: Vec::new(),
     })
 }
 
@@ -12980,6 +13155,7 @@ mod second_game_tests {
             locale: "en_us".into(),
             entity_textures: Vec::new(),
             fine_cells: Vec::new(),
+            villager_hats: Default::default(),
             default_faces: Vec::new(),
             particle_sheet: picture(1),
             glint: None,

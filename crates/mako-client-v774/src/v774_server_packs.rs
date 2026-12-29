@@ -11,7 +11,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use mako_assets::ResourcePack;
 use mako_client_base::pack_download;
-use mako_client_base::server_packs::{self, Flow, Offer, Step};
+use mako_client_base::server_packs::{self, FetchError, Flow, Offer, Step};
 use mako_protocol::v774::configuration::clientbound::AddResourcePack;
 
 pub fn offer(pack: &AddResourcePack) -> Offer {
@@ -20,7 +20,7 @@ pub fn offer(pack: &AddResourcePack) -> Offer {
         url: pack.url.clone(),
         hash: pack.hash.clone(),
         forced: pack.forced,
-        prompt: pack.prompt.as_ref().map(|text| text.plain_text()),
+        prompt: pack.prompt.clone(),
     }
 }
 
@@ -29,7 +29,7 @@ pub fn fetch(
     offer: &Offer,
     cancelled: &AtomicBool,
     progress: &dyn Fn(u64, Option<u64>),
-) -> Result<ResourcePack, String> {
+) -> Result<ResourcePack, FetchError> {
     let cache = mako_client_base::skins::cache_dir().map(|dir| pack_download::cache_folder(&dir));
     pack_download::download(
         &offer.url,
@@ -38,7 +38,7 @@ pub fn fetch(
         cancelled,
         progress,
     )
-    .map_err(|error| format!("{error:#}"))
+    .map_err(FetchError::from)
 }
 
 /// What the game has to do after a step.
@@ -149,8 +149,8 @@ impl Batch {
 /// The packs of one connection, in configuration and play state.
 pub struct PlayPacks {
     flow: Flow,
-    done: Receiver<(u128, Result<ResourcePack, String>)>,
-    sender: Sender<(u128, Result<ResourcePack, String>)>,
+    done: Receiver<(u128, Result<ResourcePack, FetchError>)>,
+    sender: Sender<(u128, Result<ResourcePack, FetchError>)>,
     cancelled: Arc<AtomicBool>,
     batch: Batch,
 }
@@ -175,10 +175,6 @@ impl PlayPacks {
 
     pub fn enter_play(&mut self) {
         self.flow.enter_play();
-    }
-
-    pub fn enter_configuration(&mut self) {
-        self.flow.enter_configuration();
     }
 
     pub fn push(&mut self, offer: Offer) -> PackEffects {
@@ -206,7 +202,7 @@ impl PlayPacks {
     pub fn poll(&mut self) -> PackEffects {
         let mut effects = PackEffects::default();
         while let Ok((uuid, result)) = self.done.try_recv() {
-            if result.is_err() && !self.flow.download_abandoned() {
+            if matches!(result, Err(FetchError::Failed(_))) && !self.flow.download_abandoned() {
                 self.batch.failed += 1;
             }
             let steps = self.flow.downloaded(uuid, result);
@@ -262,7 +258,7 @@ impl PlayPacks {
                         });
                     if let Err(error) = spawned {
                         log::warn!("cannot start the resource pack download: {error}");
-                        let _ = failed.send((uuid, Err(error.to_string())));
+                        let _ = failed.send((uuid, Err(FetchError::Failed(error.to_string()))));
                     }
                 }
                 Step::Reload => effects.reload = true,

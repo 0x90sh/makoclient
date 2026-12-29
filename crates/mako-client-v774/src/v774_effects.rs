@@ -278,6 +278,8 @@ pub struct Effects {
     requests: Vec<mako_particles::SpawnRequest>,
     /// The ages in ticks of the elder guardians passing before the camera.
     curses: Vec<u32>,
+    /// What is seen while the server's world stands still.
+    still: Option<ParticleSystem>,
 }
 
 fn frames(pos: [f64; 3], first: usize, count: i32, max_age: i32) -> Particle {
@@ -296,17 +298,19 @@ fn frames(pos: [f64; 3], first: usize, count: i32, max_age: i32) -> Particle {
     particle
 }
 
+fn modern_system(seed: u64) -> ParticleSystem {
+    let mut system = ParticleSystem::new(seed);
+    system.sheet_rows = SHEET_ROWS;
+    system.sheet_inset = SHEET_INSET;
+    system.spark_cell = Some(more::SPARK_CELL as i32);
+    system.sparks_always = true;
+    system
+}
+
 impl Effects {
     pub fn new(seed: u64) -> Self {
         Self {
-            system: {
-                let mut system = ParticleSystem::new(seed);
-                system.sheet_rows = SHEET_ROWS;
-                system.sheet_inset = SHEET_INSET;
-                system.spark_cell = Some(more::SPARK_CELL as i32);
-                system.sparks_always = true;
-                system
-            },
+            system: modern_system(seed),
             world: World::new(),
             emitters: Vec::new(),
             requests: Vec::with_capacity(64),
@@ -315,10 +319,26 @@ impl Effects {
             viewer: None,
             debris: 0,
             stars: Vec::new(),
+            still: None,
+        }
+    }
+
+    /// While the server's world stands still, new particles wait unseen for its next tick, like the
+    /// pieces of a broken block (`BlockParticles::stand_still`).
+    pub fn stand_still(&mut self, still: bool) {
+        if !still {
+            self.still = None;
+        } else if self.still.is_none() {
+            let mut seen = modern_system(0);
+            for particle in self.system.particles() {
+                seen.push(*particle);
+            }
+            self.still = Some(seen);
         }
     }
 
     pub fn clear(&mut self) {
+        self.still = None;
         self.system.clear();
         self.emitters.clear();
         self.stars.clear();
@@ -456,7 +476,7 @@ impl Effects {
         eye: [f64; 3],
         block: impl Fn(i32) -> Option<Texture>,
     ) {
-        self.on_packet_with_item(packet, eye, block, None);
+        self.on_packet_with(packet, eye, block, |_| None, None);
     }
 
     /// The live particles, for tests and statistics.
@@ -464,12 +484,14 @@ impl Effects {
         self.system.particles()
     }
 
-    /// Like `on_packet`, with the texture of the item an Item particle carries.
-    pub fn on_packet_with_item(
+    /// Like `on_packet`, with the texture of the item an Item particle carries. `tint` gives the
+    /// colour of the pieces that are born in a block, where it depends on the place.
+    pub fn on_packet_with(
         &mut self,
         packet: &LevelParticles,
         eye: [f64; 3],
         block: impl Fn(i32) -> Option<Texture>,
+        tint: impl Fn([i32; 3]) -> Option<[f32; 3]>,
         item: Option<ItemTexture>,
     ) {
         if packet.particle.id == ID_ELDER_GUARDIAN {
@@ -513,13 +535,18 @@ impl Effects {
             (_, Kind::More(More::Item | More::ItemFixed)) if item.is_none() => return,
             _ => None,
         };
+        let sprite_at = |pos: [f64; 3]| match (sprite, tint(pos.map(|v| v.floor() as i32))) {
+            (Some(Sprite::Block { rect, .. }), Some(tint)) => Some(Sprite::Block { rect, tint }),
+            _ => sprite,
+        };
         // The count is a plain Int. Zero means one particle that uses the
         // offset as its velocity; a negative count gets the same treatment
         // instead of nothing, and a huge one is capped below.
         if packet.count <= 0 {
             let vel = [0, 1, 2].map(|axis| f64::from(packet.offset[axis] * packet.speed));
             if self.admit(id, at, long, always) {
-                self.spawn_packet(kind, at, vel, sprite, &packet.particle.data, item.as_ref());
+                let data = &packet.particle.data;
+                self.spawn_packet(kind, at, vel, sprite_at(at), data, item.as_ref());
             }
             return;
         }
@@ -535,7 +562,8 @@ impl Effects {
                 rng.gaussian() * speed,
             ];
             if self.admit(id, pos, long, always) {
-                self.spawn_packet(kind, pos, vel, sprite, &packet.particle.data, item.as_ref());
+                let data = &packet.particle.data;
+                self.spawn_packet(kind, pos, vel, sprite_at(pos), data, item.as_ref());
             }
         }
     }
@@ -1332,7 +1360,10 @@ impl Effects {
     /// Adds the particles to the batch. It clears the batch first, so call it
     /// before the other particle layers fill theirs.
     pub fn fill(&self, batch: &mut ParticleBatch, partial: f64) {
-        self.system.fill(batch, partial);
+        self.still
+            .as_ref()
+            .unwrap_or(&self.system)
+            .fill(batch, partial);
     }
 }
 
@@ -1396,6 +1427,8 @@ fn modern(id: i32, mut particle: Particle, vel: [f64; 3], rng: &mut Rng) -> Part
         }
         SMOKE_LARGE => {
             particle.scale *= 0.75;
+            // The same greys: 834 of blazes from 0.001 to 0.300, middle 0.155 (run 52193580171).
+            particle.colour = [(rng.unit() * 0.3) as f32; 3];
             particle.max_age = (life(rng, 8.0) as f64 * 2.5) as i32;
             particle.vel = born_slowly(vel, rng);
         }
@@ -1689,15 +1722,17 @@ mod tests {
 
     #[test]
     fn smoke_is_black_to_dark_grey() {
-        let mut rng = Rng::new(7);
-        let shades: Vec<f32> = (0..500)
-            .filter_map(|_| {
-                let smoke = make(SMOKE, [0.0; 3], [0.0; 3], None, &mut rng)?;
-                Some(modern(SMOKE, smoke, [0.0; 3], &mut rng).colour[0])
-            })
-            .collect();
-        assert!(shades.iter().all(|shade| (0.0..0.3).contains(shade)));
-        assert!(shades.iter().any(|&shade| shade > 0.28));
+        for kind in [SMOKE, SMOKE_LARGE] {
+            let mut rng = Rng::new(7);
+            let shades: Vec<f32> = (0..500)
+                .filter_map(|_| {
+                    let smoke = make(kind, [0.0; 3], [0.0; 3], None, &mut rng)?;
+                    Some(modern(kind, smoke, [0.0; 3], &mut rng).colour[0])
+                })
+                .collect();
+            assert!(shades.iter().all(|shade| (0.0..0.3).contains(shade)));
+            assert!(shades.iter().any(|&shade| shade > 0.28));
+        }
     }
 
     /// Prints what our particles of each hit and smoke type do, to set beside the real
@@ -2004,6 +2039,35 @@ mod tests {
     }
 
     #[test]
+    fn every_block_piece_has_the_colour_of_its_own_place() {
+        let mut effects = Effects::new(1);
+        let mut block = packet(ID_BLOCK, 60, [0.5, 6.5, 4.5]);
+        block.offset = [3.0, 0.0, 0.0];
+        block.particle.data = ParticleData::BlockState(9);
+        let texture = Texture {
+            rect: [0.0; 4],
+            tint: [1.0; 3],
+        };
+        let red = |x: i32| x as f32 / 100.0;
+        let tint = |[x, y, z]: [i32; 3]| {
+            assert_eq!([y, z], [6, 4]);
+            (x != 0).then(|| [red(x), 0.0, 0.0])
+        };
+        effects.on_packet_with(&block, [0.0; 3], |_| Some(texture), tint, None);
+        let mut places = std::collections::BTreeSet::new();
+        for piece in effects.system.particles() {
+            let Sprite::Block { tint, .. } = piece.sprite else {
+                panic!("no block piece");
+            };
+            let x = piece.pos[0].floor() as i32;
+            let expected = if x == 0 { [1.0; 3] } else { [red(x), 0.0, 0.0] };
+            assert_eq!(tint, expected, "{x}");
+            places.insert(x);
+        }
+        assert!(places.len() > 5, "{places:?}");
+    }
+
+    #[test]
     fn a_sweep_slash_plays_eight_frames_in_four_ticks() {
         let mut effects = Effects::new(1);
         effects.spawn(Kind::Sweep, [0.0, 70.0, 0.0], [1.0, 0.0, 0.0], None);
@@ -2126,5 +2190,24 @@ mod tests {
             assert!(cells.iter().any(|(c, _)| *c == cell), "{cell}");
         }
         assert!(cells.iter().all(|(c, _)| *c < 16 * SHEET_ROWS as usize));
+    }
+
+    #[test]
+    fn particles_made_in_a_still_world_wait_for_its_next_tick() {
+        let mut effects = Effects::new(1);
+        let shown = |effects: &Effects| {
+            let mut batch = ParticleBatch::default();
+            effects.fill(&mut batch, 1.0);
+            batch.sheet.len()
+        };
+        let sweep = |effects: &mut Effects| effects.spawn(Kind::Sweep, [0.5; 3], [0.0; 3], None);
+        sweep(&mut effects);
+        effects.stand_still(true);
+        sweep(&mut effects);
+        sweep(&mut effects);
+        effects.stand_still(true);
+        assert_eq!(shown(&effects), 1);
+        effects.stand_still(false);
+        assert_eq!(shown(&effects), 3);
     }
 }

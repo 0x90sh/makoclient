@@ -1,6 +1,8 @@
 # Two players hit the Bot from both sides. The Bot stands, hits back, sprints, strafes and steps back.
 # target: attack
 # target2: attack-east
+# expect-log: hit sent: minecraft:player
+# expect-log: knockback received
 chat /effect clear Bot
 3
 chat /clear Bot

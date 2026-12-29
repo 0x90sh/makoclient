@@ -1,0 +1,13 @@
+[
+ {"name": "warmup", "stage": "play", "config": [], "config_settle": 1.5, "script": [], "presses": [0], "end": 6000, "end_ticks": 180},
+ {"name": "optional_text", "stage": "play", "config": [], "config_settle": 1.5, "script": [{"at": 300, "kind": "pack", "id": 1, "broken": "text"}], "presses": [0, 0], "end": 14000, "end_ticks": 340},
+ {"name": "required_text", "stage": "play", "config": [], "config_settle": 1.5, "script": [{"at": 300, "kind": "pack", "id": 1, "forced": true, "broken": "text"}], "presses": [0, 0], "end": 14000, "end_ticks": 340},
+ {"name": "required_text_beside_a_good_one", "stage": "play", "config": [], "config_settle": 1.5, "script": [{"at": 300, "kind": "pack", "id": 1, "forced": true}, {"at": 300, "kind": "pack", "id": 2, "forced": true, "broken": "text"}], "presses": [0, 0], "end": 14000, "end_ticks": 340},
+ {"name": "good_after_required_text", "stage": "play", "config": [], "config_settle": 1.5, "script": [{"at": 300, "kind": "pack", "id": 1, "forced": true, "broken": "text"}, {"at": 6000, "kind": "pack", "id": 2, "forced": true}], "presses": [0, 0], "end": 14000, "end_ticks": 340},
+ {"name": "configuration_required_text", "stage": "play", "config": [{"at": 0, "kind": "pack", "id": 1, "forced": true, "broken": "text"}], "config_settle": 8, "script": [], "presses": [0, 0], "end": 14000, "end_ticks": 340},
+ {"name": "optional_empty", "stage": "play", "config": [], "config_settle": 1.5, "script": [{"at": 300, "kind": "pack", "id": 1, "broken": "empty"}], "presses": [0, 0], "end": 14000, "end_ticks": 340},
+ {"name": "required_empty", "stage": "play", "config": [], "config_settle": 1.5, "script": [{"at": 300, "kind": "pack", "id": 1, "forced": true, "broken": "empty"}], "presses": [0, 0], "end": 14000, "end_ticks": 340},
+ {"name": "required_empty_beside_a_good_one", "stage": "play", "config": [], "config_settle": 1.5, "script": [{"at": 300, "kind": "pack", "id": 1, "forced": true}, {"at": 300, "kind": "pack", "id": 2, "forced": true, "broken": "empty"}], "presses": [0, 0], "end": 14000, "end_ticks": 340},
+ {"name": "good_after_required_empty", "stage": "play", "config": [], "config_settle": 1.5, "script": [{"at": 300, "kind": "pack", "id": 1, "forced": true, "broken": "empty"}, {"at": 6000, "kind": "pack", "id": 2, "forced": true}], "presses": [0, 0], "end": 14000, "end_ticks": 340},
+ {"name": "configuration_required_empty", "stage": "play", "config": [{"at": 0, "kind": "pack", "id": 1, "forced": true, "broken": "empty"}], "config_settle": 8, "script": [], "presses": [0, 0], "end": 14000, "end_ticks": 340}
+]

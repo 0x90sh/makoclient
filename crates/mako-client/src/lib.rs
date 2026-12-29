@@ -39,7 +39,6 @@ mod catalog_icons;
 mod commands;
 mod containers;
 mod crash;
-mod crash_log;
 mod enchant_ui;
 mod environment;
 mod favicon;
@@ -88,6 +87,7 @@ mod safe_mode;
 mod sandbox;
 mod saves;
 mod screen_effects;
+mod server_sprites;
 mod settings;
 mod shader_options;
 mod shader_packs;
@@ -163,7 +163,9 @@ fn run_client() -> Result<()> {
     env_logger::Builder::from_env(
         env_logger::Env::default().default_filter_or("info,wgpu_hal=off,wgpu_core=warn"),
     )
-    .target(env_logger::Target::Pipe(Box::new(crash_log::Tee)))
+    .target(env_logger::Target::Pipe(Box::new(
+        mako_client_base::crash_log::Tee,
+    )))
     .init();
 
     crash::install();
@@ -333,7 +335,13 @@ fn run_client() -> Result<()> {
                     settings.fullscreen,
                 )
             });
-            return v774_game::run_with(v774_game::Start::Connect(target), has("--freecam"), stats);
+            let cosmetics = if stats.is_none() {
+                app::cosmetics_without_title(session)
+            } else {
+                cosmetics_sync::CosmeticsSync::disabled()
+            };
+            let start = v774_game::Start::Connect(target);
+            return v774_game::run_with(start, has("--freecam"), stats, cosmetics);
         }
         let seconds = value("--seconds")
             .map(str::parse)
