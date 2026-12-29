@@ -20,6 +20,7 @@ struct VertexIn {
     @location(1) uv: vec2<f32>,
     @location(2) color: vec4<f32>,
     @location(3) hurt: vec4<f32>,
+    @location(4) behind: f32,
 };
 
 struct VertexOut {
@@ -29,6 +30,8 @@ struct VertexOut {
     @location(2) rel: vec3<f32>,
     // The hit colour, and how much of it goes over the texel.
     @location(3) hit: vec4<f32>,
+    // How much brighter the face is from behind, where it is lit as if it looked at the viewer.
+    @location(4) @interpolate(flat) behind: f32,
 };
 
 const HURT_MIX: f32 = 0.3;
@@ -71,6 +74,7 @@ fn vs_main(v: VertexIn) -> VertexOut {
     let flash = select(saturate(fog.hit.w * HURT_MIX) * v.hurt.a, FLASH_MIX, white);
     out.hit = vec4<f32>(select(fog.hit.rgb, vec3<f32>(1.0), white) * v.hurt.rgb, flash);
     out.rel = v.pos - frame.origin.xyz - fog.eye_start.xyz;
+    out.behind = v.behind;
     return out;
 }
 
@@ -92,7 +96,8 @@ fn fs_main(v: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec
         || coverage * alpha < 0.1 && !((shadow || layer) && coverage >= 0.5)) {
         discard;
     }
-    let shaded = mix(texel.rgb * v.color.rgb, v.hit.rgb, v.hit.a);
+    let light = v.color.rgb * select(v.behind, 1.0, front);
+    let shaded = mix(texel.rgb * light, v.hit.rgb, v.hit.a);
     let f = fog_at(v.rel);
     return vec4<f32>(mix(shaded, fog.color_end.rgb, f), coverage * alpha);
 }

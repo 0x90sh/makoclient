@@ -66,5 +66,8 @@ fn vs_box(@builtin(vertex_index) index: u32, b: BoxIn) -> VertexOut {
     v.uv = vec2<f32>(f32(across), f32(down)) / SHEET_PARTS;
     v.color = vec4<f32>(b.color.rgb * shade, b.color.a);
     v.hurt = b.hurt;
+    // The inside of a hat, seen through its holes, has the light of the side across from it
+    // (`1.21.11-shots-inner`).
+    v.behind = select(shades.y, shades.x, odd) / max(shade, 1e-3);
     return placed(v);
 }
