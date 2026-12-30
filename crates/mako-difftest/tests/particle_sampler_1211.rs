@@ -100,6 +100,7 @@ fn made(name: &str, ticks: u32) -> Vec<Particle> {
         let sample = Sample {
             feet,
             night: false,
+            chirps: false,
             game_time: i64::from(tick),
             raining: false,
             thundering: false,
