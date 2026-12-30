@@ -45,7 +45,7 @@ impl<'a> Rig<'a> {
     }
 
     /// Both parts called `left_<name>` and `right_<name>`; `side` is 1 on the left, -1 on the right.
-    fn pair(&mut self, name: &str, mut act: impl FnMut(&mut Joint, f32)) {
+    pub(super) fn pair(&mut self, name: &str, mut act: impl FnMut(&mut Joint, f32)) {
         self.with_side("left_", name, |joint| act(joint, 1.0));
         self.with_side("right_", name, |joint| act(joint, -1.0));
     }

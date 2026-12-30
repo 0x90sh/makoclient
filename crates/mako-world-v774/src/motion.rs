@@ -1856,10 +1856,13 @@ impl Motions {
                 }
             }
             for (id, moods) in &mut self.moods {
+                let motion = self.motions.get(id);
                 if let Some(entity) = entities.get(*id)
-                    && !self.motions.get(id).is_some_and(|motion| motion.frozen)
+                    && !motion.is_some_and(|motion| motion.frozen)
                 {
-                    moods.tick(entity);
+                    let walks = motion
+                        .is_some_and(|motion| motion.limb_amount > crate::axolotl::STILL_LEGS);
+                    moods.tick(entity, walks);
                 }
             }
             for (id, motion) in &mut self.motions {
