@@ -2270,7 +2270,7 @@ impl GlslPipeline {
                         };
                         parts.particles.draw_pack(pass, &look);
                     }
-                    None => parts.particles.draw(pass),
+                    None => parts.particles.draw(pass, false),
                 }
                 Section::Particles
             }

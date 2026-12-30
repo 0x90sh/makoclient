@@ -32,8 +32,7 @@ fn vs_main(v: VertexIn) -> VertexOut {
     return out;
 }
 
-@fragment
-fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
+fn cloud(v: VertexOut) -> vec4<f32> {
     if clouds.fog.w < 0.0 {
         let fade = 1.0 - clamp(length(v.rel) / -clouds.fog.w, 0.0, 1.0);
         return vec4<f32>(clouds.color.rgb * v.shade, clouds.color.a * fade);
@@ -47,6 +46,34 @@ fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
 }
 
 @fragment
+fn fs_main(v: VertexOut) -> @location(0) vec4<f32> {
+    return cloud(v);
+}
+
+@fragment
 fn fs_depth() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0);
+}
+
+/// The depth of the nearest see-through block of every pixel (`v774/behind_glass.rs`).
+@group(1) @binding(0) var see_through: texture_depth_2d;
+
+fn before_glass(clip: vec4<f32>) -> bool {
+    return clip.z <= textureLoad(see_through, vec2<i32>(clip.xy), 0);
+}
+
+@fragment
+fn fs_behind(v: VertexOut) -> @location(0) vec4<f32> {
+    if before_glass(v.clip) {
+        discard;
+    }
+    return cloud(v);
+}
+
+@fragment
+fn fs_depth_behind(v: VertexOut) -> @location(0) vec4<f32> {
+    if before_glass(v.clip) {
+        discard;
+    }
     return vec4<f32>(0.0);
 }

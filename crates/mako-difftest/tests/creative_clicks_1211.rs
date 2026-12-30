@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use mako_client_v774::keybinds::{Action, Bind, KeyBinds};
 use mako_client_v774::v774_containers::{ContainerScreen, swings};
@@ -27,7 +28,7 @@ use mako_protocol::v774::slot::serverbound::{SelectBundleItem, SetCreativeModeSl
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::bundle::BundleSound;
 use mako_world_v774::{InventoryState, ItemRegistry, RegistryLookups, bundle};
-use serde_json::Value;
+use serde_json::{Value, json};
 use winit::keyboard::KeyCode;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -42,9 +43,18 @@ const KEYS_SET: &str = "1.21.11-menu-keys";
 /// Bundle tooltips, the wheel over a bundle and clicks that fill and empty one.
 /// Recorded in a game session of its own, where the client first tells the server every slot.
 const ALONE: &str = "110_right_outside_every_tab";
+/// Recorded in one game session with the scene before it, so the client still knows what it told the
+/// server there.
+const SAME_SESSION: &str = "16_outside_list";
 const BUNDLE_SET: &str = "1.21.11-bundle-tooltip";
 /// Stacks with a `max_stack_size` of their own.
 const BIG_SET: &str = "1.21.11-creative-big-stacks";
+
+/// Presses and releases on the bare panel between the slots and beside the window, with every mouse
+/// button, in the player's own inventory and in creative.
+const PANEL_SET: &str = "1.21.11-panel-clicks";
+/// Stacks whose own `equippable` component differs from that of their item, in the survival tab.
+const WEAR_SET: &str = "1.21.11-wear-creative";
 const GLFW_E: i64 = 69;
 
 fn dir(kind: &str, set: &str) -> PathBuf {
@@ -163,6 +173,26 @@ fn registry(path: &Path) -> Result<(ItemRegistry, HashMap<String, i32>)> {
     Ok((ItemRegistry::from_listing(listing), ids))
 }
 
+/// The numbers of entity types, sounds and the like that the hash of a component needs.
+fn name_static_registries(lookups: &mut RegistryLookups) -> Result {
+    let known = serde_json::from_slice::<Value>(&fs::read(dir(
+        "fixtures",
+        "static-registries-1211.json",
+    ))?)?;
+    for (registry, ids) in known.as_object().ok_or("static registries")? {
+        let mut names = Vec::new();
+        for (name, id) in ids.as_object().ok_or("ids")? {
+            let id = usize::try_from(id.as_u64().ok_or("id")?)?;
+            if names.len() <= id {
+                names.resize(id + 1, String::new());
+            }
+            names[id].clone_from(name);
+        }
+        lookups.set_names(registry, &names);
+    }
+    Ok(())
+}
+
 fn lookups(path: &Path) -> Result<RegistryLookups> {
     let names: Vec<String> = serde_json::from_slice(&fs::read(path)?)?;
     let registry = |id: &str, names: Vec<String>| Registry {
@@ -183,7 +213,9 @@ fn lookups(path: &Path) -> Result<RegistryLookups> {
         registry("minecraft:enchantment", names),
         registry("minecraft:item", items),
     ];
-    Ok(RegistryLookups::from_registries(&registries, &[])?)
+    let mut lookups = RegistryLookups::from_registries(&registries, &[])?;
+    name_static_registries(&mut lookups)?;
+    Ok(lookups)
 }
 
 fn stack(ids: &HashMap<String, i32>, lookups: &RegistryLookups, spec: &Value) -> Result<Slot> {
@@ -335,6 +367,9 @@ struct Player<'a> {
     survival: Option<ContainerScreen>,
     /// The menu slot under the mouse, which only a move changes.
     pointer: Option<i16>,
+    last_press: Option<(i16, i8)>,
+    /// Where the last move of the mouse went in the own inventory.
+    mouse: Value,
     /// What the real client sends a tick after the move that caused it.
     later: Vec<Sent>,
     is_creative: bool,
@@ -349,6 +384,7 @@ impl Player<'_> {
         let mut out = Vec::new();
         if ui["open"].as_str() == Some("inventory") && !self.is_creative {
             let mut screen = ContainerScreen::new();
+            screen.own_inventory_opened();
             screen.set_lookups(self.lookups);
             self.survival = Some(screen);
             return Ok(out);
@@ -359,9 +395,12 @@ impl Player<'_> {
         if ui["open"].as_str() == Some("inventory") {
             let mut screen = Creative::new(self.items, &HashMap::new());
             screen.set_operator(self.operator);
-            if self.operator {
-                screen.resolve_variants(self.lookups, &|_| String::new());
-            }
+            let (items, lookups) = (self.items, self.lookups);
+            screen.resolve_variants(lookups, &|slot| {
+                let item = u16::try_from(slot.item_id).ok();
+                let item = item.and_then(|id| items.item(id));
+                item.map_or(String::new(), |item| item.short_name.replace('_', " "))
+            });
             self.screen = Some(screen);
             let writes = self.inventory.creative_changes();
             push(&mut out, writes);
@@ -469,11 +508,27 @@ impl Player<'_> {
             select(&mut out, None, left);
             return Ok(out);
         }
+        // The button alone, through the game's own mouse handler, where the mouse is. Two on one
+        // slot are a double click in every scene that has them.
+        for (list, mouse) in [("buttons_press", "press"), ("buttons_lift", "release")] {
+            if let Some(button) = ui[list][0].as_i64() {
+                let (x, y) = (&self.mouse["x"], &self.mouse["y"]);
+                let event =
+                    json!({"mouse": mouse, "x": x, "y": y, "button": button, "double": true});
+                return self.act_survival(&event);
+            }
+        }
+        if ui["mouse"].as_str() == Some("move") {
+            self.mouse = ui.clone();
+        }
         let (left, top) = inventory_origin(SIZE.0, SIZE.1);
-        let point = (
-            left + ui["x"].as_f64().ok_or("x")? as f32,
-            top + ui["y"].as_f64().ok_or("y")? as f32,
-        );
+        let point = match ui["slot"].as_i64() {
+            Some(slot) => slot_point(slot).ok_or("no such slot")?,
+            None => (
+                left + ui["x"].as_f64().ok_or("x")? as f32,
+                top + ui["y"].as_f64().ok_or("y")? as f32,
+            ),
+        };
         let hover = inventory_slot_at(point, SIZE.0, SIZE.1).unwrap_or_else(|| {
             let inside = point.0 >= left && point.0 < left + 176.0 && point.1 >= top;
             if inside && point.1 < top + 166.0 {
@@ -513,7 +568,15 @@ impl Player<'_> {
                     _ => Vec::new(),
                 }
             }
-            Some("press") => screen.menu_press(inventory, self.items, hover, button, shift),
+            Some("press") => {
+                // Ours tells a double click by the clock, the recording says what one is.
+                let again = self.last_press == Some((hover, button));
+                if again && !ui["double"].as_bool().unwrap_or(false) {
+                    std::thread::sleep(Duration::from_millis(300));
+                }
+                self.last_press = Some((hover, button));
+                screen.menu_press(inventory, self.items, hover, button, shift)
+            }
             Some("release") => screen.menu_release(inventory, self.items, hover, button, shift),
             Some(_) => {
                 screen.menu_drag(inventory, self.items, hover);
@@ -549,6 +612,15 @@ impl Player<'_> {
     }
 }
 
+/// A point on a slot of the player's own menu.
+fn slot_point(slot: i64) -> Option<(f32, f32)> {
+    let (left, top) = inventory_origin(SIZE.0, SIZE.1);
+    let points = (0..166).flat_map(|y| (0..176).map(move |x| (left + x as f32, top + y as f32)));
+    points
+        .into_iter()
+        .find(|&point| inventory_slot_at(point, SIZE.0, SIZE.1).map(i64::from) == Some(slot))
+}
+
 #[test]
 fn creative_clicks_and_keys_match_the_real_client() -> Result {
     let (scenarios, packets) = replay(SET)?;
@@ -567,6 +639,20 @@ fn bundle_selection_and_clicks_match_the_real_client() -> Result {
 fn stacks_with_a_limit_of_their_own_match_the_real_client() -> Result {
     let (scenarios, packets) = replay(BIG_SET)?;
     assert!(scenarios == 10 && packets > 200, "{scenarios} {packets}");
+    Ok(())
+}
+
+#[test]
+fn clicks_on_bare_panel_match_the_real_client() -> Result {
+    let (scenarios, packets) = replay(PANEL_SET)?;
+    assert!(scenarios == 6 && packets > 90, "{scenarios} {packets}");
+    Ok(())
+}
+
+#[test]
+fn stacks_the_server_makes_wearable_match_the_real_client() -> Result {
+    let (scenarios, packets) = replay(WEAR_SET)?;
+    assert!(scenarios == 4 && packets > 300, "{scenarios} {packets}");
     Ok(())
 }
 
@@ -608,6 +694,8 @@ fn replay(set: &str) -> Result<(usize, usize)> {
         screen: None,
         survival: None,
         pointer: None,
+        last_press: None,
+        mouse: Value::Null,
         later: Vec::new(),
         is_creative: true,
         operator: false,
@@ -628,8 +716,13 @@ fn replay(set: &str) -> Result<(usize, usize)> {
             let stack = bundle::bundle_at(&player.inventory, &items, menu)?;
             Some((menu, index, stack.clone()))
         });
-        if set == BUNDLE_SET || name == ALONE {
+        let own_menu = matches!(set, BUNDLE_SET | PANEL_SET);
+        if own_menu || name == ALONE {
+            let told = std::mem::take(&mut player.inventory.creative_sent);
             player.inventory = InventoryState::default();
+            if name == SAME_SESSION {
+                player.inventory.creative_sent = told;
+            }
         }
         set_inventory(
             &mut player.inventory,
@@ -647,7 +740,7 @@ fn replay(set: &str) -> Result<(usize, usize)> {
         player.survival = None;
         player.pointer = None;
         player.later.clear();
-        player.is_creative = scenario["creative"].as_bool().unwrap_or(set != BUNDLE_SET);
+        player.is_creative = scenario["creative"].as_bool().unwrap_or(!own_menu);
         player.binds = Binds::of(&scenario)?;
         let events = scenario["events"].as_array().ok_or("events")?;
         for tick in trace["ticks"].as_array().ok_or("ticks")?.iter().skip(1) {
@@ -664,7 +757,9 @@ fn replay(set: &str) -> Result<(usize, usize)> {
                             push(&mut ours, writes);
                         }
                     }
-                    "recv_container_set_content" if set == BIG_SET => {
+                    "recv_container_set_content"
+                        if matches!(set, BIG_SET | PANEL_SET | WEAR_SET) =>
+                    {
                         let packet =
                             body::<ContainerSetContent>(p["wire"].as_str().ok_or("wire")?)?;
                         player.inventory.apply_content(&packet, player.items);
@@ -675,7 +770,9 @@ fn replay(set: &str) -> Result<(usize, usize)> {
                     }
                     "recv_set_cursor_item" => {
                         let packet = body::<SetCursorItem>(p["wire"].as_str().ok_or("wire")?)?;
-                        player.inventory.apply_cursor(&packet);
+                        if player.screen.is_none() {
+                            player.inventory.apply_cursor(&packet);
+                        }
                     }
                     _ => {}
                 }
@@ -749,6 +846,8 @@ fn stacks_of_the_operator_tab_carry_their_state() -> Result {
         screen: None,
         survival: None,
         pointer: None,
+        last_press: None,
+        mouse: Value::Null,
         later: Vec::new(),
         is_creative: true,
         operator: true,

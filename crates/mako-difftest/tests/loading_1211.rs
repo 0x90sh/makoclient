@@ -274,15 +274,19 @@ fn death_respawn_loading_sends_the_real_packets() -> Result {
     check("death", &period)
 }
 
-/// Before the server has placed the player nothing goes out, loading or not.
+/// Before the server has placed the player only Client Tick End goes out: the real client sent 82
+/// of them and nothing else in 4 s (`join_never_positioned` in `traces/1.21.11-network/limbo.json`).
 #[test]
-fn an_unpositioned_loading_player_sends_nothing() -> Result {
+fn an_unpositioned_loading_player_sends_only_tick_ends() -> Result {
     let mut local = LocalPlayer::new();
     local.join(1, 0, false);
     local.begin_loading();
     let mut out = Vec::new();
     local.advance(0.05, Input::default(), &Ground { top: 0 }, &mut out);
-    assert!(out.is_empty(), "an unpositioned player sends nothing");
+    assert!(
+        matches!(out.as_slice(), [Outgoing::TickEnd(_)]),
+        "an unpositioned player sends only the tick end: {out:?}"
+    );
     assert_eq!(body(&play_sb::ClientTickEnd)?, Vec::<u8>::new());
     Ok(())
 }

@@ -6,6 +6,7 @@ mod spawn;
 mod species;
 #[cfg(test)]
 mod testing;
+mod tnt;
 mod walk;
 
 use mako_integrated_server::{SavedMob, SavedMobs, knockback_189};
@@ -238,9 +239,19 @@ struct Arrow {
     stuck: u32,
 }
 
+/// One explosion, for its particles.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Blast {
+    pub at: [f64; 3],
+    pub power: f32,
+    pub cells: Vec<[i32; 3]>,
+}
+
 pub struct Mobs {
     list: Vec<Mob>,
     arrows: Vec<Arrow>,
+    primed: Vec<tnt::Primed>,
+    blasts: Vec<Blast>,
     populated: FxHashSet<(i32, i32)>,
     parked: FxHashMap<(i32, i32), Vec<Mob>>,
     parked_total: usize,
@@ -459,6 +470,8 @@ impl Mobs {
         Self {
             list: Vec::new(),
             arrows: Vec::new(),
+            primed: Vec::new(),
+            blasts: Vec::new(),
             populated: FxHashSet::default(),
             parked: FxHashMap::default(),
             parked_total: 0,
@@ -509,6 +522,10 @@ impl Mobs {
 
     pub fn drain_sounds(&mut self) -> impl Iterator<Item = MobSound> + '_ {
         self.out.sounds.drain(..)
+    }
+
+    pub fn drain_blasts(&mut self) -> impl Iterator<Item = Blast> + '_ {
+        self.blasts.drain(..)
     }
 
     pub fn add(&mut self, species: Species, pos: [f64; 3]) -> Option<i32> {
@@ -656,6 +673,7 @@ impl Mobs {
         self.settle_deaths(world, survival);
         self.fly_arrows(world, player, survival, &target);
         self.run_actions(world, player, survival, changed);
+        self.burn_fuses(world, player, survival, changed);
         self.sync(world);
     }
 
@@ -1392,8 +1410,20 @@ impl Mobs {
             mob.gone = true;
         }
         world.entities.remove(id);
-        let cells = blast_cells(world, at, CREEPER_POWER, &mut self.rng);
-        if let Some(hit) = impact(world, at, CREEPER_POWER, &player.bb)
+        self.blast(world, player, survival, at, CREEPER_POWER, changed);
+    }
+
+    fn blast(
+        &mut self,
+        world: &mut World,
+        player: &mut Player,
+        survival: &mut Survival,
+        at: [f64; 3],
+        power: f32,
+        changed: &mut Vec<[i32; 3]>,
+    ) {
+        let cells = blast_cells(world, at, power, &mut self.rng);
+        if let Some(hit) = impact(world, at, power, &player.bb)
             && survival.hurt_player(world, Damage::Explosion, hit.damage)
         {
             player.motion_x += hit.push[0];
@@ -1402,7 +1432,7 @@ impl Mobs {
         }
         let mut list = std::mem::take(&mut self.list);
         for mob in &mut list {
-            if mob.id == id || !mob.alive() {
+            if mob.gone || !mob.alive() {
                 continue;
             }
             let (width, height) = mob.species.size();
@@ -1413,7 +1443,7 @@ impl Mobs {
                     height,
                 },
             );
-            if let Some(hit) = impact(world, at, CREEPER_POWER, &body) {
+            if let Some(hit) = impact(world, at, power, &body) {
                 for axis in 0..3 {
                     mob.body.vel[axis] += hit.push[axis];
                 }
@@ -1421,7 +1451,17 @@ impl Mobs {
             }
         }
         self.list = list;
-        survival.blast_blocks(world, &cells, CREEPER_POWER as u32, changed);
+        self.push_primed(world, at, power);
+        self.chain_tnt(world, &cells, changed);
+        survival.blast_blocks(world, &cells, power as u32, changed);
+        let pitch = (1.0 + (self.rng.unit() - self.rng.unit()) * 0.2) * 0.7;
+        self.out.sounds.push(MobSound {
+            event: "random.explode",
+            at,
+            volume: 4.0,
+            pitch: pitch as f32,
+        });
+        self.blasts.push(Blast { at, power, cells });
     }
 
     fn sync(&mut self, world: &mut World) {

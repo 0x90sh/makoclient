@@ -1,0 +1,114 @@
+{
+ "name": "slime_low_ceiling",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    2,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    44
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    2
+   ],
+   "to": [
+    6,
+    3,
+    9
+   ],
+   "state": "minecraft:slime_block"
+  },
+  {
+   "from": [
+    -6,
+    5,
+    2
+   ],
+   "to": [
+    6,
+    5,
+    9
+   ],
+   "state": "minecraft:oak_trapdoor[facing=north,half=top,open=false,powered=false,waterlogged=false]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "commands": [
+    "tp @p 0.5 4.0 3.5"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "effect give @p minecraft:instant_health 1 4 true",
+  "attribute @p minecraft:movement_efficiency base reset",
+  "attribute @p minecraft:step_height base reset"
+ ],
+ "steps": [
+  {
+   "ticks": 8,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "J"
+  },
+  {
+   "ticks": 16,
+   "keys": ""
+  },
+  {
+   "ticks": 12,
+   "keys": "J"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 6,
+   "keys": "N"
+  },
+  {
+   "ticks": 3,
+   "keys": "NJ"
+  },
+  {
+   "ticks": 14,
+   "keys": "N"
+  },
+  {
+   "ticks": 3,
+   "keys": "WJ"
+  },
+  {
+   "ticks": 12,
+   "keys": ""
+  }
+ ]
+}

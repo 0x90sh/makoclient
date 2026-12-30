@@ -472,18 +472,39 @@ pub fn emptied(bucket: &str, at: [i32; 3]) -> Option<ClickSound> {
     })
 }
 
+/// A bottle of water: a potion that holds `minecraft:water`.
+pub const WATER_BOTTLE: &str = "minecraft:potion";
+
 /// An empty bucket or bottle takes the liquid of `block`. Both take water out of a waterlogged
 /// block as well, a bucket also powder snow (Minecraft Wiki, Bucket and Glass Bottle).
-pub fn filled(item: &str, block: &str, waterlogged: bool, feet: [f64; 3]) -> Option<ClickSound> {
+/// The item that comes of it stands beside the sound.
+pub fn filled(
+    item: &str,
+    block: &str,
+    waterlogged: bool,
+    feet: [f64; 3],
+) -> Option<(&'static str, ClickSound)> {
     let water = waterlogged || matches!(block, "water" | "bubble_column");
-    let (event, category) = match (item.strip_prefix("minecraft:").unwrap_or(item), block) {
-        ("glass_bottle", _) if water => ("item.bottle.fill", Category::Neutral),
-        ("bucket", _) if water => ("item.bucket.fill", Category::Player),
-        ("bucket", "lava") => ("item.bucket.fill_lava", Category::Player),
-        ("bucket", "powder_snow") => ("item.bucket.fill_powder_snow", Category::Player),
+    let (full, event, category) = match (item.strip_prefix("minecraft:").unwrap_or(item), block) {
+        ("glass_bottle", _) if water => (WATER_BOTTLE, "item.bottle.fill", Category::Neutral),
+        ("bucket", _) if water => (
+            "minecraft:water_bucket",
+            "item.bucket.fill",
+            Category::Player,
+        ),
+        ("bucket", "lava") => (
+            "minecraft:lava_bucket",
+            "item.bucket.fill_lava",
+            Category::Player,
+        ),
+        ("bucket", "powder_snow") => (
+            "minecraft:powder_snow_bucket",
+            "item.bucket.fill_powder_snow",
+            Category::Player,
+        ),
         _ => return None,
     };
-    Some(from_player(event.into(), category, 1.0, feet))
+    Some((full, from_player(event.into(), category, 1.0, feet)))
 }
 
 #[cfg(test)]

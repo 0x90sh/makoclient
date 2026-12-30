@@ -179,6 +179,7 @@ fn replay_book(name: &str) -> Result<Outcome> {
                     state_id: 0,
                     slots: slots.clone(),
                     properties: Default::default(),
+                    mount: None,
                 });
                 // The player's storage sits at menu slots 10 to 45 on the table.
                 for (index, slot) in slots.iter().enumerate().skip(10) {

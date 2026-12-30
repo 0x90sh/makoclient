@@ -92,7 +92,7 @@ fn load(id: &str, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<[Vec<
     }))
 }
 
-fn split(id: &str) -> Option<(&str, &str)> {
+pub(super) fn split(id: &str) -> Option<(&str, &str)> {
     let (namespace, name) = id.split_once(':').unwrap_or(("minecraft", id));
     let safe = |part: &str| {
         let allowed = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || b"_-./".contains(&c);

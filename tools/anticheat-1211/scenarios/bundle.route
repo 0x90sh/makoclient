@@ -1,0 +1,48 @@
+# A bundle is emptied with the use key held: the arm swings for the click and for every stack that comes out, always
+# the main one for the stacks, and the player walks slowly meanwhile.
+# expect-log: click with minecraft:bundle and nothing: use_item swing swing
+# expect-log: click with minecraft:bundle and nothing: swing
+# expect-log: click with minecraft:stick and minecraft:bundle: use_item use_item swing_off swing
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /gamemode survival Bot
+3
+chat /tp Bot 212.5 67 -40.5 90 0
+40
+chat /item replace entity Bot weapon.mainhand with bundle[bundle_contents=[{id:stone},{id:dirt},{id:sand},{id:clay},{id:ice}]]
+10
+1 slot=0 pitch=-30
+30 rhold
+10
+chat /item replace entity Bot weapon.mainhand with bundle[bundle_contents=[{id:stone},{id:dirt},{id:sand},{id:clay},{id:ice}]]
+10
+10 forward
+30 forward rhold
+10 forward
+10
+chat /item replace entity Bot weapon.mainhand with bundle[bundle_contents=[{id:stone},{id:dirt},{id:sand},{id:clay},{id:ice}]]
+10
+1 rclick
+6
+1 rclick
+6
+1 rclick
+10
+chat /item replace entity Bot weapon.mainhand with stick
+3
+chat /item replace entity Bot weapon.offhand with bundle[bundle_contents=[{id:stone},{id:dirt},{id:sand}]]
+10
+30 rhold
+10
+chat /item replace entity Bot weapon.mainhand with bundle
+3
+20 rhold
+10
+chat /kill @e[type=item]
+3
+chat /clear Bot
+3
+1 pitch=0
+20

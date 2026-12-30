@@ -652,8 +652,8 @@ impl HdSlots {
         mut upload: impl FnMut(u16, CapeChoice) -> bool,
     ) {
         self.frame += 1;
-        let hard = std::mem::take(&mut self.hard);
-        let soft = std::mem::take(&mut self.soft);
+        let mut hard = std::mem::take(&mut self.hard);
+        let mut soft = std::mem::take(&mut self.soft);
         for at in 0..HD_SLOTS {
             if self.revoked[at] {
                 self.slots[at] = None;
@@ -700,6 +700,9 @@ impl HdSlots {
                 _ => {}
             }
         }
+        hard.clear();
+        soft.clear();
+        (self.hard, self.soft) = (hard, soft);
     }
 }
 
@@ -708,7 +711,12 @@ pub fn hd_face(choice: CapeChoice) -> Option<u16> {
 }
 
 pub fn hd_slot(choice: CapeChoice) -> Option<u16> {
-    hd_slots().want(choice, true).map(mako_render::hd_cape_slot)
+    hd_worn(choice).map(mako_render::hd_cape_slot)
+}
+
+/// Asks for a cape that somebody in view wears. Gives the index of the renderer's HD cape that has it.
+pub fn hd_worn(choice: CapeChoice) -> Option<u16> {
+    hd_slots().want(choice, true)
 }
 
 struct HdImages {

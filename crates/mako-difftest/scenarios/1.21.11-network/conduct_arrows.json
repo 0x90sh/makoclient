@@ -1,0 +1,945 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "arrows_end",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Rule 1. Be nice to each other.\nRule 2. Be nice to each other.\nRule 3. Be nice to each other.\nRule 4. Be nice to each other.\nRule 5. Be nice to each other.\nRule 6. Be nice to each other.\nRule 7. Be nice to each other.\nRule 8. Be nice to each other.\nRule 9. Be nice to each other.\nRule 10. Be nice to each other.\nRule 11. Be nice to each other.\nRule 12. Be nice to each other.\nRule 13. Be nice to each other.\nRule 14. Be nice to each other.\nRule 15. Be nice to each other.\nRule 16. Be nice to each other.",
+    "quiet": 6.6
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_end_00_start",
+    "key": 258
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_end_01_tab",
+    "key": 265
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_end_02_up",
+    "key": 264
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_end_03_down",
+    "key": 264
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_end_04_down",
+    "key": 264
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_end_05_down",
+    "key": 264
+   },
+   {
+    "screen": "Screen",
+    "after": 12,
+    "shot": "arrows_end_06_down"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "arrows_text",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Rule 1. Be nice to each other.\nRule 2. Be nice to each other.\nRule 3. Be nice to each other.",
+    "quiet": 7.2
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_text_00_start",
+    "key": 258
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_text_01_tab",
+    "key": 262
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_text_02_right",
+    "key": 263
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_text_03_left",
+    "key": 32
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_text_04_space",
+    "key": 257
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_text_05_enter",
+    "key": 264
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_text_06_down",
+    "key": 265
+   },
+   {
+    "screen": "Screen",
+    "after": 12,
+    "shot": "arrows_text_07_up"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "arrows_buttons",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Rule 1. Be nice to each other.\nRule 2. Be nice to each other.\nRule 3. Be nice to each other.",
+    "quiet": 9.6
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_buttons_00_start",
+    "key": 258
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_buttons_01_tab",
+    "key": 258
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_buttons_02_tab",
+    "key": 258
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_buttons_03_tab",
+    "key": 264
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_buttons_04_down",
+    "key": 263
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_buttons_05_left",
+    "key": 262
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_buttons_06_right",
+    "key": 262
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_buttons_07_right",
+    "key": 264
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_buttons_08_down",
+    "key": 265
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_buttons_09_up",
+    "key": 265
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_buttons_10_up",
+    "key": 265
+   },
+   {
+    "screen": "Screen",
+    "after": 12,
+    "shot": "arrows_buttons_11_up"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "arrows_check",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Rule 1. Be nice to each other.\nRule 2. Be nice to each other.\nRule 3. Be nice to each other.",
+    "quiet": 6.6
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_check_00_start",
+    "key": 258
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_check_01_tab",
+    "key": 258
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_check_02_tab",
+    "key": 263
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_check_03_left",
+    "key": 262
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_check_04_right",
+    "key": 265
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_check_05_up",
+    "key": 265
+   },
+   {
+    "screen": "Screen",
+    "after": 12,
+    "shot": "arrows_check_06_up"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "arrows_back",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Rule 1. Be nice to each other.\nRule 2. Be nice to each other.\nRule 3. Be nice to each other.",
+    "quiet": 6.0
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_back_00_start",
+    "key": 258,
+    "modifiers": 1
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_back_01_back",
+    "key": 258,
+    "modifiers": 1
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_back_02_back",
+    "key": 258,
+    "modifiers": 1
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_back_03_back",
+    "key": 258,
+    "modifiers": 1
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "arrows_back_04_back",
+    "key": 258,
+    "modifiers": 1
+   },
+   {
+    "screen": "Screen",
+    "after": 12,
+    "shot": "arrows_back_05_back"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "none_up",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Rule 1. Be nice to each other.\nRule 2. Be nice to each other.\nRule 3. Be nice to each other.",
+    "quiet": 3.6
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "none_up_00_start",
+    "key": 265
+   },
+   {
+    "screen": "Screen",
+    "after": 12,
+    "shot": "none_up_01_up"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "none_left",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Rule 1. Be nice to each other.\nRule 2. Be nice to each other.\nRule 3. Be nice to each other.",
+    "quiet": 3.6
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "none_left_00_start",
+    "key": 263
+   },
+   {
+    "screen": "Screen",
+    "after": 12,
+    "shot": "none_left_01_left"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "none_right",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Rule 1. Be nice to each other.\nRule 2. Be nice to each other.\nRule 3. Be nice to each other.",
+    "quiet": 3.6
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "none_right_00_start",
+    "key": 262
+   },
+   {
+    "screen": "Screen",
+    "after": 12,
+    "shot": "none_right_01_right"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "none_enter",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Rule 1. Be nice to each other.\nRule 2. Be nice to each other.\nRule 3. Be nice to each other.",
+    "quiet": 3.6
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "none_enter_00_start",
+    "key": 257
+   },
+   {
+    "screen": "Screen",
+    "after": 12,
+    "shot": "none_enter_01_enter"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "refuse_space",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "conduct",
+    "text": "Rule 1. Be nice to each other.\nRule 2. Be nice to each other.\nRule 3. Be nice to each other.",
+    "quiet": 6.0
+   }
+  ],
+  "answers": [
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "refuse_space_00_start",
+    "key": 258
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "refuse_space_01_tab",
+    "key": 258
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "refuse_space_02_tab",
+    "key": 258
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "refuse_space_03_tab",
+    "key": 258
+   },
+   {
+    "screen": "CodeOfConduct",
+    "after": 12,
+    "shot": "refuse_space_04_tab",
+    "key": 32
+   },
+   {
+    "screen": "Screen",
+    "after": 12,
+    "shot": "refuse_space_05_space"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "join_enter",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "keep_alive",
+    "id": 1,
+    "quiet": 6
+   }
+  ],
+  "answers": [
+   {
+    "screen": "ConnectScreen",
+    "after": 12,
+    "shot": "join_enter_00_start",
+    "key": 258
+   },
+   {
+    "screen": "ConnectScreen",
+    "after": 12,
+    "shot": "join_enter_01_tab",
+    "key": 264
+   },
+   {
+    "screen": "ConnectScreen",
+    "after": 12,
+    "shot": "join_enter_02_down",
+    "key": 265
+   },
+   {
+    "screen": "ConnectScreen",
+    "after": 12,
+    "shot": "join_enter_03_up",
+    "key": 257
+   },
+   {
+    "screen": "Screen",
+    "after": 12,
+    "shot": "join_enter_04_enter"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "reconfigure_tab",
+  "stage": "play",
+  "track": true,
+  "end": 12000,
+  "end_ticks": 640,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ]
+  ],
+  "script": [
+   {
+    "at": 1500,
+    "kind": "reconfigure",
+    "quiet": 4.0,
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ]
+    ],
+    "join_after": 5
+   }
+  ],
+  "answers": [
+   {
+    "screen": "Reconfig",
+    "after": 12,
+    "shot": "reconfigure_tab_00_start",
+    "key": 258
+   },
+   {
+    "screen": "Reconfig",
+    "after": 12,
+    "shot": "reconfigure_tab_01_tab",
+    "key": 257
+   },
+   {
+    "screen": "Screen",
+    "after": 12,
+    "shot": "reconfigure_tab_02_enter"
+   }
+  ]
+ }
+]

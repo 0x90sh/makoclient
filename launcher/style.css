@@ -2728,6 +2728,13 @@ dialog::backdrop {
 .quick-setup .dialog-actions {
   justify-content: center;
 }
+.quick-setup-details {
+  color: var(--soft);
+  font-size: 0.75rem;
+}
+.quick-setup .dialog-actions + .dialog-actions {
+  margin-top: 0.75rem;
+}
 .quick-setup-warning {
   margin: 0.75rem 0;
   padding: 0.75rem 1rem;

@@ -744,6 +744,14 @@ impl ServerWorld {
         }
     }
 
+    /// The biome of a column, as its number in `BIOME_NAMES`; a flat world is plains.
+    pub fn biome_at(&self, x: i32, z: i32) -> u8 {
+        match &self.ground {
+            Ground::Flat(_) => 0,
+            Ground::Generated(world) => world.biome_at(x, z),
+        }
+    }
+
     /// Whether what falls on this column is rain: deserts and savannas stay dry and cold
     /// biomes get snow.
     pub fn rains_at(&self, x: i32, z: i32) -> bool {

@@ -24,8 +24,10 @@ use crate::game_options::{
     ChatVisibility, Clouds, GameOptions, Particles, SkinPart, Slider, SmoothLighting, UNLIMITED_FPS,
 };
 use crate::keybinds::{Action, Bind};
+use crate::v774_devices;
 use crate::v774_edit::{Field, Mods};
 use crate::v774_focus::{Way, step};
+use crate::v774_frames::{self, Behind};
 use crate::v774_key_names::write_bind;
 use crate::v774_settings::{self, BindCategory, Kind, MAX_DISTANCE, ModernBind, Setting};
 use crate::widgets::Rect;
@@ -60,15 +62,6 @@ const DONE_W: f32 = 200.0;
 const KNOB_W: f32 = 8.0;
 /// The space a button keeps free left and right of its label.
 const LABEL_MARGIN: f32 = 2.0;
-
-/// Alpha of the black over the blurred world behind every menu, as in the game's own picture
-/// (`inworld_menu_background`). Eight real menus of oracle run 52215333049 have 0.245 to 0.254,
-/// against the same sky beside the tabs of the Statistics page, where nothing lies over it.
-pub const MENU_SHADE: f32 = 64.0 / 255.0;
-/// Alpha of the list background texture (112 of 255) and of the separator lines (51 and 191).
-const LIST_SHADE: f32 = 112.0 / 255.0;
-const SEPARATOR_LIGHT: f32 = 51.0 / 255.0;
-const SEPARATOR_DARK: f32 = 191.0 / 255.0;
 
 const WHITE: u32 = 0xffffff;
 /// The Language page's accuracy note (the brightest pixel of the real frame's text).
@@ -328,9 +321,8 @@ const SOUNDS: &[Row] = &[
     pair(m(Setting::MusicFrequency), m(Setting::MusicToast)),
 ];
 
-/// Video settings that change something in this client. The vanilla entries Chunk Builder, Improved
-/// Transparency and Autosave Indicator are left out until the renderer has them; the saved values
-/// stay in options.txt.
+/// Video settings that change something in this client. The vanilla entry Autosave Indicator is left
+/// out: the real one never showed in a recorded world. The saved value stays in options.txt.
 const VIDEO: &[Row] = &[
     Row::Header("options.video.display.header", "Display"),
     Row::Wide(o(Opt::FullscreenResolution)),
@@ -340,12 +332,12 @@ const VIDEO: &[Row] = &[
     Row::Header("options.video.quality.header", "Quality & Performance"),
     Row::Wide(m(Setting::GraphicsPreset)),
     pair(m(Setting::BiomeBlend), o(Opt::RenderDistance)),
-    Row::Left(m(Setting::SimulationDistance)),
+    pair(m(Setting::ChunkBuilder), m(Setting::SimulationDistance)),
     pair(o(Opt::SmoothLighting), o(Opt::Clouds)),
     pair(o(Opt::Particles), o(Opt::Mipmap)),
     pair(o(Opt::EntityShadows), m(Setting::EntityDistance)),
     pair(m(Setting::MenuBlur), m(Setting::CloudRange)),
-    Row::Left(m(Setting::CutoutLeaves)),
+    pair(m(Setting::CutoutLeaves), m(Setting::ImprovedTransparency)),
     pair(m(Setting::TextureFiltering), m(Setting::Anisotropy)),
     pair(m(Setting::WeatherRadius), o(Opt::AutoQuality)),
     Row::Header("options.video.preferences.header", "Preferences"),
@@ -877,20 +869,6 @@ fn number_with(
 }
 
 /// Writes the widget text of an option into `texts.out`.
-/// The device after `current` in the list, the system default (empty) before the first and
-/// after the last; a saved device that is gone goes back to the default.
-fn next_device(current: &str, devices: &[String]) -> String {
-    let next = if current.is_empty() {
-        devices.first()
-    } else {
-        devices
-            .iter()
-            .position(|name| name == current)
-            .and_then(|at| devices.get(at + 1))
-    };
-    next.cloned().unwrap_or_default()
-}
-
 fn write_label(opt: Opt, options: &GameOptions, lang: &Lang, texts: &mut Texts) {
     let Texts { out, a, b } = texts;
     out.clear();
@@ -1473,34 +1451,17 @@ const HEADER_GAP: f32 = 18.0;
 
 /// Where a row's buttons go. The Options page is a grid of two 150 wide columns 8 apart (measured
 /// on the real frame: left edge 59, right column 217), the list pages use 10 apart.
-/// In a world the list sits on a black 44 % panel between the header and footer separators (the
-/// jar's `inworld_menu_list_background`, `inworld_header_separator` and
-/// `inworld_footer_separator`: 2 px lines of white at 20 % and black at 75 %); header and footer
-/// show the blurred world as it is. Measured on the real Controls frame.
-pub fn draw_list_chrome(ui: &mut Ui, w: f32, top: f32, bottom: f32) {
-    ui.rect(0.0, top, w, bottom - top, rgba(0, LIST_SHADE), 0.0);
-    draw_separators(ui, w, top, bottom);
-}
-
-/// The header and footer lines of a page whose middle has no shade (the create world screen).
-pub fn draw_separators(ui: &mut Ui, w: f32, top: f32, bottom: f32) {
-    ui.rect(0.0, top - 2.0, w, 1.0, rgba(0xffffff, SEPARATOR_LIGHT), 0.0);
-    ui.rect(0.0, top - 1.0, w, 1.0, rgba(0, SEPARATOR_DARK), 0.0);
-    ui.rect(0.0, bottom, w, 1.0, rgba(0, SEPARATOR_DARK), 0.0);
-    ui.rect(
-        0.0,
-        bottom + 1.0,
-        w,
-        1.0,
-        rgba(0xffffff, SEPARATOR_LIGHT),
-        0.0,
+/// In a world the list sits on a black 44 % panel between the header and footer lines; header and
+/// footer show the blurred world as it is. Measured on the real Controls frame.
+pub fn draw_list_chrome(ui: &mut Ui, w: f32, top: f32, bottom: f32, scroll: f32) {
+    v774_frames::list(
+        ui,
+        Behind::World,
+        Rect::new(0.0, top, w, bottom - top),
+        scroll,
     );
-}
-
-/// The shade of the Statistics page: like behind the other menus, but only below the tabs.
-pub fn draw_shade_below(ui: &mut Ui, top: f32) {
-    let (w, h) = ui.size();
-    ui.rect(0.0, top, w, h - top, rgba(0, MENU_SHADE), 0.0);
+    v774_frames::header_line(ui, Behind::World, (0.0, top, w));
+    v774_frames::footer_line(ui, Behind::World, (0.0, bottom, w));
 }
 
 /// The list pages' top and bottom for a window `height` high.
@@ -1820,6 +1781,10 @@ impl OptionsScreen {
         self.keyboard = false;
         self.sliding = false;
         self.focus = hit.spot().or(self.focus);
+        if let Hit::Item(_, rect) = hit {
+            self.size = size;
+            self.reveal(rect);
+        }
         if let Hit::Item(Item::Opt(opt), rect) = hit
             && opt.slider(options).is_some()
         {
@@ -1888,7 +1853,7 @@ impl OptionsScreen {
             }
             Hit::Item(Item::Device, _) => {
                 options.sound_device =
-                    next_device(&options.sound_device, &mako_audio::output_devices());
+                    v774_devices::after(&options.sound_device, &v774_devices::listed());
                 Outcome::Changed
             }
             Hit::Item(Item::Off(..) | Item::Plain(..) | Item::Narrator | Item::Difficulty, _) => {
@@ -2314,10 +2279,8 @@ impl OptionsScreen {
             // The search box: a 1 px frame round black, 200 by 15, below the title. It is white
             // while the box has the keyboard, and the hint shows while it has not.
             let typing = matches!(self.focus, None | Some(Spot::Search));
-            let frame = if typing { WHITE } else { 0xa0a0a0 };
             let Rect { x: left, y, w, h } = search_rect(x);
-            ui.rect(left, y, w, h, rgb(frame), 0.0);
-            ui.rect(left + 1.0, y + 1.0, w - 2.0, h - 2.0, rgba(0, 1.0), 0.0);
+            v774_frames::field(ui, search_rect(x), typing);
             if !typing && self.search.text().is_empty() {
                 let hint = tr(&self.lang, "gui.language.search", "Search...");
                 // The hint stands 6 below the top of its box, the text here only 4.
@@ -2329,7 +2292,7 @@ impl OptionsScreen {
         }
         // The Options page itself is a plain grid on the blurred world: no list, no separators.
         if !matches!(self.page, Page::Options | Page::Credits) {
-            draw_list_chrome(ui, w, top, bottom);
+            draw_list_chrome(ui, w, top, bottom, self.scroll);
         }
         if self.page == Page::Language {
             let Texts { out, .. } = &mut self.texts;
@@ -2368,16 +2331,14 @@ impl OptionsScreen {
             let thumb = (track * track / (track + max))
                 .floor()
                 .clamp(32.0, track - 8.0);
-            let thumb_y = top + (track - thumb) * self.scroll / max;
+            let thumb_y = top + ((track - thumb) * self.scroll / max).floor();
             // 8 right of the row's right edge: 155 (buttons), 135 (languages), 168 (key binds).
             let bar_x = x + match self.page {
                 Page::Language => 143.0,
                 Page::KeyBinds => 178.0,
                 _ => 163.0,
             };
-            ui.rect(bar_x, top, 6.0, track, rgba(0x000000, 1.0), 0.0);
-            ui.rect(bar_x, thumb_y, 6.0, thumb, rgba(0x808080, 1.0), 0.0);
-            ui.rect(bar_x, thumb_y, 5.0, thumb - 1.0, rgba(0xc0c0c0, 1.0), 0.0);
+            v774_frames::scroll_bar(ui, Rect::new(bar_x, top, 6.0, track), thumb_y, thumb);
         }
         for (hit, rect) in self.footer((w, h)).into_iter().flatten() {
             let (key, fallback) = match hit {
@@ -2501,7 +2462,7 @@ impl OptionsScreen {
                     let name = if options.sound_device.is_empty() {
                         tr(&self.lang, "options.audioDevice.default", "System Default")
                     } else {
-                        &options.sound_device
+                        v774_devices::label(&options.sound_device)
                     };
                     generic(
                         out,
@@ -2831,13 +2792,13 @@ fn draw_slider_widget(ui: &mut Ui, rect: Rect, t: f32, lit: bool, held: bool) ->
     };
     let track = sprites.slider[usize::from(held)];
     crate::v774_containers::draw_button(ui, track, rect.x, rect.y, rect.w);
-    let [u, v, _, _] = sprites.handle[usize::from(lit)];
+    let handle = sprites.handle[usize::from(lit)];
     ui.sprite(
         rect.x + (t * (rect.w - KNOB_W)).floor(),
         rect.y,
         KNOB_W,
         BUTTON_H,
-        [u, v, KNOB_W, BUTTON_H],
+        handle,
         rgb(WHITE),
     );
     true
@@ -3046,16 +3007,6 @@ pub fn load_translations(code: &str) -> Lang {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_device_button_goes_round_the_devices_and_the_default() {
-        let devices = ["a".to_string(), "b".to_string()];
-        assert_eq!(next_device("", &devices), "a");
-        assert_eq!(next_device("a", &devices), "b");
-        assert_eq!(next_device("b", &devices), "");
-        assert_eq!(next_device("gone", &devices), "");
-        assert_eq!(next_device("", &[]), "");
-    }
 
     const SIZE: (f32, f32) = (427.0, 240.0);
 
@@ -3559,6 +3510,20 @@ mod tests {
         )));
     }
 
+    /// `1.21.11-audio-device-lost/03_after`: a click on the Device button, whose row ends 5 px below
+    /// the list, scrolls the list by those 5 px and the second click by nothing.
+    #[test]
+    fn a_click_on_a_row_that_is_cut_off_scrolls_it_into_the_list() {
+        let mut options = GameOptions::default();
+        let mut screen = screen(Page::Sounds);
+        for _ in 0..2 {
+            let rect = rect_of(&screen, Item::Device);
+            let at = (rect.x + 5.0, rect.y + 5.0);
+            screen.press(MouseButton::Left, at, SIZE, &mut options);
+            assert_eq!(screen.scroll, 5.0);
+        }
+    }
+
     #[test]
     fn scrolling_stays_inside_the_list() {
         let mut screen = screen(Page::Video);
@@ -3596,8 +3561,10 @@ mod tests {
             m(Setting::InactivityFpsLimit),
             m(Setting::GraphicsPreset),
             m(Setting::BiomeBlend),
+            m(Setting::ChunkBuilder),
             m(Setting::SimulationDistance),
             m(Setting::CutoutLeaves),
+            m(Setting::ImprovedTransparency),
             m(Setting::TextureFiltering),
             m(Setting::Anisotropy),
             m(Setting::WeatherRadius),

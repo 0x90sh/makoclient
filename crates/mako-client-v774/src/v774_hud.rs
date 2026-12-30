@@ -2,9 +2,9 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use crate::v774_locator::{Locator, LocatorView};
-use mako_assets::{Image, VersionJar, decode_png};
+use mako_assets::VersionJar;
 use mako_protocol::v774::slot::{DataComponent, Slot};
-use mako_render::{Renderer, Ui, Weight, rgb, rgba};
+use mako_render::{Picture, Ui, Weight, rgb, rgba};
 use mako_world_v774::{InventoryState, ItemRegistry, PLAYER_MENU_SLOTS, RegistryLookups};
 
 use crate::held_name;
@@ -16,6 +16,7 @@ pub use item_bars::ItemBar;
 
 use crate::v774_chat::{FlatSpan, spans_width};
 use crate::v774_containers::{ContainerTextures, Sprite as ContainerSprite, digits};
+use crate::v774_pictures;
 use crate::v774_player::{LocalPlayer, MAX_AIR_SUPPLY};
 use crate::v774_server_hud::{draw_spans, team_rgb};
 use crate::v774_spectator_menu::{Entry, Member, Menu, SLOTS};
@@ -1359,47 +1360,23 @@ fn placements() -> Vec<Placement> {
 }
 
 pub struct SpriteSheet {
-    images: Vec<(u32, u32, Option<Image>)>,
+    pictures: Vec<Picture>,
 }
 
 impl SpriteSheet {
     pub fn load(jar: &mut VersionJar) -> Self {
-        let images = placements()
-            .into_iter()
-            .map(|sprite| {
-                let image = match jar.read(&sprite.path).and_then(|bytes| decode_png(&bytes)) {
-                    Ok(image) if image.width == sprite.w && image.height == sprite.h => Some(image),
-                    Ok(image) => {
-                        log::warn!(
-                            "HUD sprite {} is {}x{}, expected {}x{}; skipping",
-                            sprite.path,
-                            image.width,
-                            image.height,
-                            sprite.w,
-                            sprite.h
-                        );
-                        None
-                    }
-                    Err(error) => {
-                        log::warn!("cannot read the HUD sprite {}: {error}", sprite.path);
-                        None
-                    }
-                };
-                (sprite.x, sprite.y, image)
-            })
-            .collect();
-        Self { images }
-    }
-
-    pub fn upload(&self, renderer: &Renderer) {
-        for (x, y, image) in &self.images {
-            let Some(image) = image else {
-                continue;
-            };
-            if !renderer.set_gui_region(*x, *y, image) {
-                log::warn!("cannot upload a HUD sprite at {x},{y}");
+        let mut pictures = Vec::new();
+        for sprite in placements() {
+            let place = [sprite.x, sprite.y, sprite.w, sprite.h];
+            if let Some(picture) = v774_pictures::sprite(jar, &sprite.path, place) {
+                v774_pictures::keep(&mut pictures, picture);
             }
         }
+        Self { pictures }
+    }
+
+    pub fn pictures(&self) -> &[Picture] {
+        &self.pictures
     }
 }
 
@@ -2035,6 +2012,16 @@ impl Hud {
         let y = hotbar_top(height);
         let tint = rgb(self.colors.hotbar_tint.unwrap_or(WHITE));
         ui.sprite(x, y, HOTBAR_WIDTH, HOTBAR_HEIGHT, HOTBAR.src(), tint);
+        // Below the items: a pack may fill its middle (`hud_basics`, run 52212135877).
+        let (sx, sy) = selection_rect(width, height, input.selected_slot);
+        ui.sprite(
+            sx,
+            sy,
+            SELECTION_WIDTH,
+            SELECTION_HEIGHT,
+            HOTBAR_SELECTION.src(),
+            rgb(self.colors.hotbar_selection.unwrap_or(WHITE)),
+        );
         for (index, icon) in input.hotbar.iter().enumerate() {
             draw_stack(ui, x + 3.0 + index as f32 * SLOT_STEP, y + 3.0, *icon);
         }
@@ -2050,15 +2037,6 @@ impl Hud {
         if input.attack_indicator == AttackIndicator::Hotbar {
             hotbar_attack_indicator(ui, width, height, input);
         }
-        let (sx, sy) = selection_rect(width, height, input.selected_slot);
-        ui.sprite(
-            sx,
-            sy,
-            SELECTION_WIDTH,
-            SELECTION_HEIGHT,
-            HOTBAR_SELECTION.src(),
-            rgb(self.colors.hotbar_selection.unwrap_or(WHITE)),
-        );
     }
 
     fn hearts(&self, ui: &mut Ui, width: f32, height: f32, input: &HudInput, rows: u32) {

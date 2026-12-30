@@ -6,8 +6,8 @@ use glam::{Mat4, Vec3};
 use mako_render::v774::farm_animals;
 use mako_render::v774::passive_models::{BASE, CAT_NAMES, PModel, WOLF_NAMES};
 use mako_render::v774::{
-    DragonPose, EntityMeshV774, Look, MAX_PARTS, MobPose, MobQuad, PandaLook, drop_lower_lip,
-    is_dragon, keep_dragon_eyes, pose_dragon, state_model,
+    AxolotlLook, DragonPose, EntityMeshV774, Look, MAX_PARTS, MobPose, MobQuad, PandaLook,
+    drop_lower_lip, is_dragon, keep_dragon_eyes, pose_dragon, state_model,
 };
 use mako_world_v774::Entity;
 use mako_world_v774::World;
@@ -302,10 +302,6 @@ pub fn look_of(name: &str, world: &World, entity: &Entity, world_age: i64) -> Lo
         "llama" | "trader_llama" => {
             look.variant = int(20).unwrap_or(0).clamp(0, 3) as u8;
         }
-        "camel" | "camel_husk" => {
-            // Negative last pose change tick: the camel sits (measured with `LastPoseTick`).
-            look.sitting = matches!(meta(19), Some(V::Long(t)) if *t < 0);
-        }
         // The pumpkin bit is set by default (measured: the default byte is 0x10).
         "snow_golem" => {
             look.flag = meta(16).is_none_or(|v| matches!(v, V::Byte(b) if b & 0x10 != 0))
@@ -506,6 +502,12 @@ impl EntitiesV774Client {
         self.passive.drain_uploads()
     }
 
+    /// The game time that animals are drawn at, for those that tell when they began something.
+    pub fn set_game_time_of_animals(&mut self, ticks: f64) {
+        self.motions.set_game_time(ticks);
+        self.leashes.game_time = ticks;
+    }
+
     /// Draws one passive mob; false when its textures are not loaded yet.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_passive(
@@ -531,7 +533,7 @@ impl EntitiesV774Client {
         (look.creep, look.ask, look.ram, look.hop) = (mood.creep, mood.ask, mood.ram, mood.hop);
         look.flap = mood.flap;
         (look.arms, look.tilt, look.roll) = (mood.arms, mood.tilt, mood.roll);
-        look.idle = mood.idle;
+        (look.idle, look.dash, look.tired) = (mood.idle, mood.dash, mood.tired);
         (look.rears, look.grazes, look.wags) = (mood.rears, mood.grazes, mood.wags);
         look.chews = mood.chews;
         let panda = mood.panda;
@@ -544,10 +546,19 @@ impl EntitiesV774Client {
             eats: panda.eats,
             sulks: panda.sulks,
         };
+        look.axolotl = AxolotlLook {
+            dead: mood.axolotl.dead,
+            water: mood.axolotl.water,
+            ground: mood.axolotl.ground,
+            moving: mood.axolotl.moving,
+        };
         look.holds = mood.holds;
         if name == "minecraft:copper_golem" {
             let item = entity.equipment.get(&super::dropped::MAIN_HAND);
             look.holds = f32::from(u8::from(item.is_some_and(|stack| !stack.is_empty())));
+        }
+        if matches!(name, "minecraft:camel" | "minecraft:camel_husk") {
+            (look.sitting, look.since_change) = self.motions.camel_rest(entity);
         }
         look.lid = mood.lid;
         look.paddle = self.pictures as f32 * 0.937;
@@ -770,7 +781,11 @@ impl EntitiesV774Client {
                 self.dropped
                     .draw_primed(None, grown, [brightness; 3], white, mesh);
             } else {
-                self.dropped.draw_content(content, matrix, brightness, mesh);
+                let skull = matches!(content, super::vehicles::Content::State(state)
+                    if self.draw_skull_state(state, matrix, entity.uuid, brightness, mesh));
+                if !skull {
+                    self.dropped.draw_content(content, matrix, brightness, mesh);
+                }
             }
         }
         // A leaning cart would show its flat shadow in mid-air.
