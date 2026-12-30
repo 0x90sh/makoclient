@@ -227,34 +227,55 @@ def falls(join, rounds):
     return answers
 
 
+def keyboard(*words):
+    """The key of the game window on the virtual screen (--keys)."""
+    if args.keys:
+        subprocess.run(["xdotool", *words], check=False)
+
+
 def wander(join, rounds):
-    """What Grim says when the player sits down on a horse that may already walk by itself (as in the first
-    form of the route ride-mount-walking), and on one that had no will of its own until then."""
+    """What Grim says when the player sits down with the forward key held: on a horse that may already walk by
+    itself (as in the first form of the route ride-mount-walking), on one that had no will of its own until then,
+    and on one that got it two ticks before."""
     x, y, z = -100.5, 67, -100.5
     horse = "@e[tag=ridden,limit=1]"
     answers = []
+    if args.keys:
+        found = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "."], capture_output=True, text=True)
+        windows = found.stdout.split()
+        print(args.client, "windows", windows, flush=True)
+        for window in windows[-1:]:
+            keyboard("mousemove", "400", "300")
+            keyboard("windowfocus", window)
     for number in range(rounds):
-        for kind in ("early", "still"):
+        for kind in ("early", "still", "soon"):
             speed, ai = ("0.0d", "0b") if kind == "early" else ("0.225d", "1b")
             rcon(args.rcon, args.password, [
                 "kill @e[tag=ridden]", "kill @e[type=minecraft:item]", f"tp {join.name} {x} {y} {z} -90 20",
                 f'summon minecraft:horse {x + 3.5} {y} {z} {{Tags:["ridden"],Tame:1b,NoAI:{ai},Rotation:[-90f,0f],'
                 f'attributes:[{{id:"minecraft:movement_speed",base:{speed}}}],'
                 'equipment:{saddle:{id:"minecraft:saddle",count:1}}}'])
-            if join.over.wait(1):
+            if join.over.wait(0.9):
                 return answers
             before, _ = flags(0)
             first = len(join.events)
+            seat = [f"data get entity {horse} Pos", f"ride {join.name} mount {horse}"]
             if kind == "early":
                 rcon(args.rcon, args.password, [f"attribute {horse} minecraft:movement_speed base set 0.225"])
-                time.sleep(0.25)
-                said = rcon(args.rcon, args.password, [f"data get entity {horse} Pos",
-                                                       f"ride {join.name} mount {horse}"])
-            else:
-                said = rcon(args.rcon, args.password, [f"data merge entity {horse} {{NoAI:0b}}",
-                                                       f"data get entity {horse} Pos",
-                                                       f"ride {join.name} mount {horse}"])
-            if join.over.wait(1.2):
+                time.sleep(0.05)
+            keyboard("keydown", "w")
+            time.sleep(0.2)
+            if kind != "early":
+                awake = f"data merge entity {horse} {{NoAI:0b}}"
+                if kind == "still":
+                    seat = [awake, *seat]
+                else:
+                    rcon(args.rcon, args.password, [awake])
+                    time.sleep(0.08)
+            said = rcon(args.rcon, args.password, seat)
+            over = join.over.wait(1.0)
+            keyboard("keyup", "w")
+            if over or join.over.wait(0.15):
                 return answers
             after, _ = flags(0)
             answers.append({"kind": kind, "first": first, "last": len(join.events), "said": said,
@@ -262,7 +283,7 @@ def wander(join, rounds):
             print(args.client, number, kind, said, [line.split("Simulation")[-1] for line in after[len(before):]],
                   flush=True)
             rcon(args.rcon, args.password, [f"ride {join.name} dismount"])
-            if join.over.wait(0.4):
+            if join.over.wait(0.3):
                 return answers
     return answers
 
@@ -277,6 +298,7 @@ parser.add_argument("--hops", type=int, default=0, help="join this often and tel
 parser.add_argument("--blasts", type=int, default=0, help="this many rounds of blasts in each of the --hops joins")
 parser.add_argument("--falls", type=int, default=0, help="this many rounds of far falls in each of the --hops joins")
 parser.add_argument("--wander", type=int, default=0, help="this many rounds on a horse that may walk")
+parser.add_argument("--keys", action="store_true", help="hold the forward key of the game window")
 args = parser.parse_args()
 
 listener = socket.create_server(("127.0.0.1", args.listen))
