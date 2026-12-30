@@ -4542,10 +4542,6 @@ impl LocalPlayer {
                 (ChunkAck::WaitingForPing(n), true) => ChunkAck::WaitingForPing(n + 1),
                 (state, true) => state,
             };
-            if let Some(riding) = &mut self.riding {
-                let [x, _, z] = riding.kind.position();
-                riding.adrift = !world.is_loaded((x.floor() as i32) >> 4, (z.floor() as i32) >> 4);
-            }
             let shown = PredictedCells {
                 world,
                 cells: &cells,
@@ -4555,6 +4551,10 @@ impl LocalPlayer {
                 world: &shown,
                 boxes: &boxes,
             };
+            if let Some(riding) = &mut self.riding {
+                let [x, _, z] = riding.kind.position();
+                riding.adrift = !world.is_loaded((x.floor() as i32) >> 4, (z.floor() as i32) >> 4);
+            }
             self.tick(input, &shown, &moving, out);
         }
         self.vehicle_boxes = boxes;
