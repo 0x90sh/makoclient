@@ -4529,6 +4529,9 @@ impl App {
                         for cue in out.sounds.drain(..) {
                             sounds.named(cue.name, cue.at, cue.volume, cue.pitch);
                         }
+                        for at in out.lit_tnt.drain(..) {
+                            mobs.light_tnt(world, at);
+                        }
                         for (at, state) in out.broken.drain(..) {
                             if let Some(survival) = survival {
                                 survival.world_broke(world, at, state);
@@ -4604,6 +4607,11 @@ impl App {
                     clicker.tick(world, &picked, click_input, &env, actions);
                     world.entities.tick_smoothing();
                     tick_input.using_item = clicker.is_using();
+                    for at in clicker.drain_lit_tnt() {
+                        if local {
+                            mobs.light_tnt(world, at);
+                        }
+                    }
                     if let Some(survival) = survival {
                         let mut changed = Vec::new();
                         survival.after_clicks(world, clicker, &mut changed);
@@ -4872,6 +4880,15 @@ impl App {
         if self.survival.is_some() {
             for (id, event) in self.mobs.drain_events() {
                 self.animator.event(id, event);
+            }
+            for blast in self.mobs.drain_blasts() {
+                let event = ParticleEvent::Explosion {
+                    center: blast.at.map(|v| v as f32),
+                    radius: blast.power,
+                    blocks: blast.cells.iter().map(|&[x, y, z]| (x, y, z)).collect(),
+                };
+                let eye = self.sim.player.eye_position();
+                self.particles.apply(&[event], eye, &self.world);
             }
             for sound in self.mobs.drain_sounds() {
                 self.sounds
@@ -12195,6 +12212,57 @@ mod tests {
         };
         assert!(accounts[0].active);
         assert!(!accounts[1].active);
+    }
+
+    #[test]
+    fn a_click_with_flint_and_steel_blows_up_singleplayer_tnt() {
+        let root = tempfile::tempdir().unwrap();
+        let saves = Saves::new(Some(root.path().to_path_buf()));
+        let (folder, _) = saves.create("Boom", 1, GameMode::Creative, 0).unwrap();
+        let mut app = zoom_app();
+        app.enter_world_in(&saves, &folder);
+        app.mobs.set_spawning(false);
+        let play = |app: &mut App, ticks: u32| {
+            for _ in 0..ticks {
+                app.run_physics(crate::sim::TICK_SECONDS as f32).unwrap();
+            }
+        };
+        play(&mut app, 20);
+        let p = &mut app.sim.player;
+        p.pitch = 90.0;
+        let under = [
+            p.x.floor() as i32,
+            (p.y - 0.5).floor() as i32,
+            p.z.floor() as i32,
+        ];
+        let [x, y, z] = under;
+        app.world.set_block(x, y + 1, z, BlockState::AIR);
+        app.world.set_block(x, y, z, BlockState::new(BLOCK_TNT, 0));
+        app.world.inventory.set_slot(
+            mako_world::inventory::HOTBAR_START,
+            Some(mako_world::ItemStack::new(259, 1, 0)),
+        );
+        app.world.inventory.select(0);
+        app.use_clicks = 1;
+        play(&mut app, 2);
+        assert!(app.world.block(x, y, z).is_air());
+        let tnt = |app: &App| {
+            let lit = |e: &Entity| {
+                matches!(
+                    e.kind,
+                    EntityKind::Object {
+                        kind: OBJECT_TNT,
+                        ..
+                    }
+                )
+            };
+            app.world.entities.iter().filter(|(_, e)| lit(e)).count()
+        };
+        assert_eq!(tnt(&app), 1);
+        assert!(!app.world.block(x, y - 2, z).is_air());
+        play(&mut app, 85);
+        assert_eq!(tnt(&app), 0);
+        assert!(app.world.block(x, y - 2, z).is_air(), "no crater");
     }
 
     #[test]
