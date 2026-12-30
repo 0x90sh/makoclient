@@ -483,6 +483,7 @@ fn apply(app: &AppWindow, model: &Model) {
             state.set_files_visible(true);
             state.set_files_text(line.title.as_str().into());
             state.set_files_detail(line.detail.as_str().into());
+            state.set_files_left(line.left.as_str().into());
             state.set_files_percent(line.percent.map_or(-1.0, f32::from));
             state.set_files_failed(line.failed);
         }
@@ -554,6 +555,18 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             snapshot.account = accounts::fixture_view(&["MakoPlayer", "BlueShark", "Reef_Runner"]);
             app.global::<AccountState>().set_menu_open(true);
         }
+        "signed-out-known" => {
+            snapshot.account = accounts::fixture_view(&["MakoPlayer", "BlueShark"]);
+            snapshot.account.phase = AccountPhase::SignedOut;
+            app.global::<AccountState>().set_menu_open(true);
+        }
+        "no-head" => {
+            snapshot.account = accounts::fixture_view(&["MakoPlayer"]);
+            snapshot.account.accounts[0].head = None;
+            if let AccountPhase::SignedIn { head, .. } = &mut snapshot.account.phase {
+                *head = None;
+            }
+        }
         "sign-in-dialog" => {
             snapshot.account = accounts::fixture_view(&[]);
             app.global::<AccountState>().set_dialog_open(true);
@@ -619,7 +632,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         "picker" => state.set_picker_open(true),
         "toast" => state.set_toast("Game stopped.".into()),
         other => bail!(
-            "unknown play state {other}, use one of idle, starting, running, safe-mode, crashed, no-client, beta-locked, signed-out, signed-in, account-menu-open, several-accounts, sign-in-dialog, sign-in-browser, sign-in-waiting, sign-in-failed, dev, downloading, download-started, download-failed, download-cancelled, picker, toast"
+            "unknown play state {other}, use one of idle, starting, running, safe-mode, crashed, no-client, beta-locked, signed-out, signed-in, account-menu-open, several-accounts, signed-out-known, no-head, sign-in-dialog, sign-in-browser, sign-in-waiting, sign-in-failed, dev, downloading, download-started, download-failed, download-cancelled, picker, toast"
         ),
     }
     apply(app, &Model::build(&snapshot, &ui));

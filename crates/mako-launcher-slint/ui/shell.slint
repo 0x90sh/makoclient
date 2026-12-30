@@ -12,6 +12,7 @@ import { SettingsPage, SettingsState } from "pages/settings.slint";
 import { Pressable } from "pressable.slint";
 import { StudioPart, PickZone, StudioLayers } from "pick.slint";
 import { SafeZone } from "snap.slint";
+import { Intro } from "intro.slint";
 
 export enum Page { play, mods, packs, servers, settings }
 
@@ -236,8 +237,9 @@ export component LauncherShell inherits Rectangle {
     }
 
     title-bar := Rectangle {
-        y: 0;
+        y: -0.875 * Theme.rem * (1 - Intro.out(1180, 1520));
         height: Theme.bar;
+        opacity: Intro.part(1180, 1420);
 
         // A press on the empty bar hands the window to the system's move (Rust: `window_drag.rs`); a second press
         // soon after maximises or restores it. `WindowMoveArea` waited for a drag past a threshold, which Windows
@@ -334,6 +336,8 @@ export component LauncherShell inherits Rectangle {
                 has-head: AccountState.has-head;
                 chevron: AccountState.entries.length > 0;
                 open: AccountState.menu-open;
+                inviting: AccountState.inviting;
+                asks: AccountState.asks;
                 clicked => { AccountState.chip-clicked(); }
             }
         }
@@ -404,6 +408,7 @@ export component LauncherShell inherits Rectangle {
     footer := Rectangle {
         y: root.height - self.height;
         height: Theme.footer-height;
+        opacity: Intro.part(1360, 1600);
 
         version-text := Shade {
             x: root.inline;

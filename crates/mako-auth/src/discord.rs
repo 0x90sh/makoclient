@@ -8,7 +8,7 @@ use serde_json::json;
 use thiserror::Error;
 
 use crate::browser::{Callback, DISCORD_PAGE};
-use crate::{Auth, AuthError, Secret, valid_token};
+use crate::{Auth, AuthError, Reply, Secret, valid_token};
 
 const SERVICE: &str = "the Mako account server";
 /// Registered as redirects of our Discord app, so they cannot be random. The server allows only these.
@@ -34,8 +34,24 @@ pub enum LinkError {
     Unavailable,
     #[error("The browser could not be opened. Close other launchers and try again.")]
     Browser,
-    #[error("The Mako server did not answer. Try again later.")]
+    #[error("{}", sign_in_problem(.0))]
     Auth(#[from] AuthError),
+}
+
+/// Signing in to Mako goes through Mojang, so the text says which of the two refused it.
+fn sign_in_problem(error: &AuthError) -> String {
+    match error {
+        AuthError::Offline => {
+            "Mako or Mojang did not answer. Check your internet connection and try again.".into()
+        }
+        AuthError::InvalidSession => {
+            "Your Minecraft sign-in is no longer valid. Sign in again.".into()
+        }
+        AuthError::Unexpected(_) | AuthError::Status { .. } => {
+            format!("Signing in to Mako did not work: {error}")
+        }
+        other => other.to_string(),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -127,10 +143,14 @@ impl Auth {
         request: RequestBuilder,
         token: &Secret,
     ) -> Result<T, LinkError> {
+        Ok(self.discord_reply(request, token)?.json(SERVICE)?)
+    }
+
+    fn discord_reply(&self, request: RequestBuilder, token: &Secret) -> Result<Reply, LinkError> {
         let reply = self.send(request.bearer_auth(token.expose()))?;
         let status = reply.status.as_u16();
         match status {
-            200..=299 => Ok(reply.json(SERVICE)?),
+            200..=299 => Ok(reply),
             401 => Err(AuthError::InvalidSession.into()),
             404 => Err(LinkError::Unavailable),
             429 => Err(LinkError::RateLimited),
@@ -153,6 +173,12 @@ impl Auth {
 
     pub fn discord_status(&self, token: &Secret) -> Result<DiscordStatus, LinkError> {
         checked(self.discord(self.http().get(self.discord_url("")), token)?)
+    }
+
+    /// The profile picture of the linked Discord account, as a PNG file. Our server fetches it from Discord.
+    pub fn discord_picture(&self, token: &Secret) -> Result<Vec<u8>, LinkError> {
+        let request = self.http().get(self.discord_url("/picture"));
+        Ok(self.discord_reply(request, token)?.body)
     }
 
     pub fn discord_start(&self, token: &Secret) -> Result<DiscordSignIn, LinkError> {
@@ -304,6 +330,21 @@ mod tests {
     }
 
     #[test]
+    fn the_picture_comes_from_our_server_and_may_be_missing() {
+        let server = MockServer::start(|request| {
+            assert_eq!(request.path, "/v1/me/discord/picture");
+            assert_eq!(request.header("authorization"), Some("Bearer m1.a.b"));
+            (200, vec![1, 2, 3])
+        });
+        assert_eq!(auth(&server).discord_picture(&token()), Ok(vec![1, 2, 3]));
+        let server = MockServer::start(|_| json(404, json!({ "error": "not_found" })));
+        assert_eq!(
+            auth(&server).discord_picture(&token()),
+            Err(LinkError::Unavailable)
+        );
+    }
+
+    #[test]
     fn unlinking_is_a_signed_in_post() {
         let server = MockServer::start(|request| {
             assert_eq!(request.path, "/v1/me/discord/unlink");
@@ -328,5 +369,26 @@ mod tests {
             let server = MockServer::start(move |_| json(status, json!({ "error": error })));
             assert_eq!(auth(&server).discord_status(&token()), Err(expected));
         }
+    }
+
+    #[test]
+    fn a_failed_sign_in_names_who_refused_it() {
+        let text = |error: AuthError| LinkError::from(error).to_string();
+        assert_eq!(
+            text(AuthError::Offline),
+            "Mako or Mojang did not answer. Check your internet connection and try again."
+        );
+        assert_eq!(
+            text(AuthError::Status {
+                service: "the Mojang session server",
+                status: 400
+            }),
+            "Signing in to Mako did not work: the Mojang session server answered with error 400."
+        );
+        assert_eq!(
+            text(AuthError::InvalidSession),
+            "Your Minecraft sign-in is no longer valid. Sign in again."
+        );
+        assert_eq!(text(AuthError::Banned), AuthError::Banned.to_string());
     }
 }
