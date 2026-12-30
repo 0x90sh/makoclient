@@ -853,6 +853,8 @@ pub struct Shots {
     biome_cells: HashMap<(i32, i32), Vec<[i32; BIOME_CELLS]>>,
     /// The biome of the recorder's world.
     biome: i32,
+    /// The biomes of the scenario folder's `worldpack`.
+    own_biomes: Vec<RegistryEntry>,
 }
 
 /// The yellow system line a vanilla server broadcasts when a player joins or leaves.
@@ -2100,6 +2102,7 @@ impl Shots {
             team_of: HashMap::new(),
             biome_cells: HashMap::new(),
             biome: recorder_biome(json["dimension"].as_str(), normal_world),
+            own_biomes: pack_entries("worldgen/biome"),
         })
     }
 
@@ -2215,30 +2218,15 @@ impl Shots {
                 data: None,
             })
             .collect();
-        let folders = |path: PathBuf| std::fs::read_dir(path).into_iter().flatten().flatten();
-        let scenario = std::env::var_os("MAKO_SHOT_SCENARIO").map(PathBuf::from);
-        for pack in folders(scenario.unwrap_or_default().with_file_name("worldpack")) {
-            for space in folders(pack.path().join("data")) {
-                for file in folders(space.path().join("painting_variant")) {
-                    let path = file.path();
-                    let json = std::fs::read(&path).ok();
-                    let json = json.and_then(|json| serde_json::from_slice::<Value>(&json).ok());
-                    if let (Some(json), Some(name)) = (json, path.file_stem()) {
-                        entries.push(RegistryEntry {
-                            id: format!(
-                                "{}:{}",
-                                space.file_name().to_string_lossy(),
-                                name.to_string_lossy()
-                            ),
-                            data: Some(json_nbt(&json)),
-                        });
-                    }
-                }
-            }
-        }
+        entries.extend(pack_entries("painting_variant"));
         // The real server numbers them by name, whatever the namespace.
         entries.sort_by(|a, b| a.id.split(':').nth(1).cmp(&b.id.split(':').nth(1)));
         entries
+    }
+
+    /// The biomes of the scenario folder's `worldpack`.
+    pub fn biomes(&self) -> &[RegistryEntry] {
+        &self.own_biomes
     }
 
     /// `datapack enable "file/two"` and the like. Whether it was such a command.
@@ -6971,6 +6959,43 @@ fn recorder_biome(dimension: Option<&str>, normal_world: bool) -> i32 {
         .unwrap_or(0) as i32
 }
 
+/// The place of a biome in the registry `RegistryLookups::put_biomes` makes: the hosted server's
+/// come first, then those of the scene's pack with a name of their own.
+fn biome_id(own: &[RegistryEntry], name: &str) -> Option<usize> {
+    let hosted = &mako_integrated_server::v774::BIOME_NAMES;
+    let new = own.iter().map(|entry| entry.id.as_str());
+    let new = new.filter(|id| !hosted.contains(id));
+    hosted.iter().copied().chain(new).position(|id| id == name)
+}
+
+/// The entries of a registry in the packs of the scenario folder's `worldpack`, by name.
+fn pack_entries(registry: &str) -> Vec<RegistryEntry> {
+    let folders = |path: PathBuf| std::fs::read_dir(path).into_iter().flatten().flatten();
+    let scenario = std::env::var_os("MAKO_SHOT_SCENARIO").map(PathBuf::from);
+    let mut entries = Vec::new();
+    for pack in folders(scenario.unwrap_or_default().with_file_name("worldpack")) {
+        for space in folders(pack.path().join("data")) {
+            for file in folders(space.path().join(registry)) {
+                let path = file.path();
+                let json = std::fs::read(&path).ok();
+                let json = json.and_then(|json| serde_json::from_slice::<Value>(&json).ok());
+                if let (Some(json), Some(name)) = (json, path.file_stem()) {
+                    entries.push(RegistryEntry {
+                        id: format!(
+                            "{}:{}",
+                            space.file_name().to_string_lossy(),
+                            name.to_string_lossy()
+                        ),
+                        data: Some(json_nbt(&json)),
+                    });
+                }
+            }
+        }
+    }
+    entries.sort_by(|a, b| a.id.cmp(&b.id));
+    entries
+}
+
 /// A biome section as the Chunk Biomes packet carries it: 8 bits per cell, no palette.
 fn biome_container(
     ids: &[i32; BIOME_CELLS],
@@ -7011,9 +7036,7 @@ impl Shots {
                 .with_context(|| format!("fillbiome coordinate {i}"))
         };
         let name = words.get(7).context("fillbiome needs a biome")?;
-        let id = mako_integrated_server::v774::BIOME_NAMES
-            .iter()
-            .position(|known| known == name)
+        let id = biome_id(&self.own_biomes, name)
             .with_context(|| format!("unknown biome {name}"))? as i32;
         let (x1, x2) = (number(1)?.min(number(4)?), number(1)?.max(number(4)?));
         let (y1, y2) = (number(2)? + Y_SHIFT, number(5)? + Y_SHIFT);
@@ -7803,6 +7826,42 @@ mod tests {
             biome(Some("minecraft:the_nether"), false),
             "minecraft:plains"
         );
+    }
+
+    #[test]
+    fn the_biomes_of_a_scenes_pack_come_after_the_games_own() {
+        let entry = |id: &str, temperature| RegistryEntry {
+            id: id.into(),
+            data: Some(json_nbt(&serde_json::json!({"temperature": temperature}))),
+        };
+        let own = [
+            entry("lobby:cold", -0.5),
+            entry("minecraft:forest", 1.5),
+            entry("lobby:hot", 2.0),
+        ];
+        let hosted = mako_integrated_server::v774::BIOME_NAMES;
+        let named = hosted.map(|id| RegistryEntry {
+            id: id.into(),
+            data: None,
+        });
+        let registry = mako_protocol::v774::configuration::Registry {
+            id: "minecraft:worldgen/biome".into(),
+            entries: named.to_vec(),
+        };
+        let mut lookups =
+            mako_world_v774::RegistryLookups::from_registries(&[registry], &[]).unwrap();
+        lookups.put_biomes(&own);
+        for entry in &own {
+            let id = biome_id(&own, &entry.id).unwrap() as i32;
+            assert_eq!(
+                lookups.name("minecraft:worldgen/biome", id),
+                Some(&*entry.id)
+            );
+            assert!(lookups.biome_info(id).is_some());
+        }
+        assert_eq!(biome_id(&own, "lobby:hot"), Some(hosted.len() + 1));
+        assert_eq!(biome_id(&own, "minecraft:plains"), Some(0));
+        assert_eq!(biome_id(&own, "lobby:gone"), None);
     }
 
     #[test]

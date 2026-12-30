@@ -97,6 +97,10 @@ Marketing: "A mod can never steal your account."
 - Nobody gets in under the name or with the account of the player whose world it is.
 - Items that guests left in a world before guests were checked (development builds of December 2026) were saved by name only, so nobody can say whose they are. Nobody gets them. The files stay in the world's `players` folder, and the log names the file when a guest of that name joins.
 - A guest has 30 seconds to say who it is. At most 32 guests do that at the same time, at most 8 of them from one address. Each has a thread of its own, so a slow or silent guest, or a session service that hangs, does not hold up the game or the other guests.
+- What a guest writes reaches the others only as text: at most 256 characters, and the few characters nobody can type in the game (`§`, line breaks and other control characters) send the guest away. So does writing too fast: about ten lines or commands at once, or two a second for ten seconds. Both are what the real host does (runs 52818416406 and 52818421797). The player whose world it is, and guests who may use commands, can write as fast as they like, as there.
+- How a guest looks reaches the others only as what the host knows: a guest names a slot, a pose or a swing, never the packet the others get. A stack a guest holds up can carry a lot (names, lore, books), so one over 64 KiB is shown to the others without all that, and is told only when it changes, at most once a tick. Swings are told at most five in a tick and then not for three ticks. The host tells poses by itself, from where the player stands, once a tick.
+- The host's own skin comes from Mojang with its signature, as its game got it, and is asked for only when the first guest is in.
+- The host does not check chat signatures and hands none on. A line always carries the account the guest joined with, so nobody can write in the name of another. The real client shows a grey bar beside a line without a signature, so a guest sees it beside every line (run 52824022613).
 - `--host --lan` on the command line, a flat world for development that is not saved, does not check its guests.
 
 ## Backend

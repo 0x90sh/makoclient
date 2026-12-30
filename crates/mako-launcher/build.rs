@@ -13,7 +13,7 @@ const COMMANDS: &[&str] = &[
     "edit_server",
     "remove_server",
     "ping_server",
-    "version_art",
+    "version_pictures",
     "mod_catalog",
     "install_mod",
     "add_own_mod",

@@ -75,6 +75,37 @@ fn open_to_sky(world: &mut ServerWorld, [x, y, z]: [i32; 3]) -> bool {
     !world.any_from(x, y, z, &|state| state != mako_world_v774::AIR)
 }
 
+/// Whether the point this far above `position` is in water.
+pub fn water_above(
+    world: &mut ServerWorld,
+    blocks: &BlockRegistry,
+    [x, y, z]: [f64; 3],
+    height: f64,
+) -> bool {
+    let y = y + height;
+    let cell = [x, y, z].map(|v| v.floor() as i32);
+    fluid_height(world, blocks, cell, "water").is_some_and(|height| f64::from(cell[1]) + height > y)
+}
+
+/// Whether a body of this height stands in water.
+pub fn touches_water(
+    world: &mut ServerWorld,
+    blocks: &BlockRegistry,
+    [x, y, z]: [f64; 3],
+    height: f64,
+) -> bool {
+    let from = [x - HALF_WIDTH + SKIN, y + SKIN, z - HALF_WIDTH + SKIN];
+    let to = [
+        x + HALF_WIDTH - SKIN,
+        y + height - SKIN,
+        z + HALF_WIDTH - SKIN,
+    ];
+    cells(from, to).any(|cell| {
+        fluid_height(world, blocks, cell, "water")
+            .is_some_and(|height| f64::from(cell[1]) + height > y)
+    })
+}
+
 pub fn surroundings(
     world: &mut ServerWorld,
     blocks: &BlockRegistry,
@@ -113,9 +144,7 @@ pub fn surroundings(
         }
     }
     let eye = y + EYE_HEIGHT;
-    let eye_cell = [x.floor() as i32, eye.floor() as i32, z.floor() as i32];
-    around.eyes_in_water = fluid_height(world, blocks, eye_cell, "water")
-        .is_some_and(|height| f64::from(eye_cell[1]) + height > eye);
+    around.eyes_in_water = water_above(world, blocks, position, EYE_HEIGHT);
     around.in_wall = cells(
         [x - HEAD_HALF_WIDTH, eye, z - HEAD_HALF_WIDTH],
         [x + HEAD_HALF_WIDTH, eye, z + HEAD_HALF_WIDTH],

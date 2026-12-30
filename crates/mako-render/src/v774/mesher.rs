@@ -187,14 +187,15 @@ impl Surroundings {
         self.cells[i] & cell::OCCLUDES != 0
     }
 
+    /// Whether the cell stops the light of a corner: an opaque full block. Leaves do not, even when
+    /// they are drawn solid.
+    fn blocks_corner(&self, i: usize) -> bool {
+        self.cells[i] & (cell::OCCLUDES | cell::LEAVES) == cell::OCCLUDES
+    }
+
     /// Whether the cell darkens the corners next to it.
     fn shades(&self, i: usize) -> bool {
         self.cells[i] & (cell::OCCLUDES | cell::SHADES) != 0
-    }
-
-    /// Whether the cell stops the light of a corner: an opaque full block or leaves.
-    fn blocks_corner(&self, i: usize) -> bool {
-        self.cells[i] & (cell::OCCLUDES | cell::LEAVES) != 0
     }
 
     fn flat_light(&self, i: usize) -> VertexLight {
@@ -505,8 +506,13 @@ impl MesherV774 {
                                 Joined::Stacked => shape.cull < 2,
                                 Joined::All => true,
                             };
-                            if joined && same_block(registry, state, around.states[next].into()) {
-                                continue;
+                            if around.cells[next] & cell::DRAWN != 0 {
+                                let beside = around.states[next].into();
+                                if joined && same_kind(registry, state, beside)
+                                    || models.hides_side(beside, model, shape.cull)
+                                {
+                                    continue;
+                                }
                             }
                         }
 
@@ -595,13 +601,16 @@ impl MesherV774 {
     }
 }
 
-/// Whether two states are of one block.
-fn same_block(registry: &BlockRegistry, a: BlockState, b: BlockState) -> bool {
+/// Whether two states are of one block; all kinds of bars count as one.
+fn same_kind(registry: &BlockRegistry, a: BlockState, b: BlockState) -> bool {
     a == b
         || registry
             .block(a)
             .zip(registry.block(b))
-            .is_some_and(|(a, b)| a.short_name == b.short_name)
+            .is_some_and(|(a, b)| {
+                a.short_name == b.short_name
+                    || a.short_name.ends_with("_bars") && b.short_name.ends_with("_bars")
+            })
 }
 
 /// Which sides of a section see each other, from its open cells.
@@ -1084,11 +1093,23 @@ mod tests {
             ]},
             "minecraft:mangrove_roots": {"states": [{"id": 4, "default": true}]},
             "minecraft:oak_leaves": {"states": [{"id": 5, "default": true}]},
-            "minecraft:water": {"states": [{"id": 6, "default": true, "properties": {"level": "0"}}]}
+            "minecraft:water": {"states": [{"id": 6, "default": true, "properties": {"level": "0"}}]},
+            "minecraft:glass_pane": {"states": [{"id": 7, "default": true}]},
+            "minecraft:red_stained_glass_pane": {"states": [{"id": 8, "default": true}]},
+            "minecraft:iron_bars": {"states": [{"id": 9, "default": true}]},
+            "minecraft:copper_bars": {"states": [{"id": 10, "default": true}]}
         }"#;
         let reg = BlockRegistry::from_blocks_report(report).unwrap();
         let mut assets = sample_assets();
-        for name in ["glass", "copper_grate", "mangrove_roots"] {
+        for name in [
+            "glass",
+            "copper_grate",
+            "mangrove_roots",
+            "glass_pane",
+            "red_stained_glass_pane",
+            "iron_bars",
+            "copper_bars",
+        ] {
             assets.insert(
                 format!("assets/minecraft/blockstates/{name}.json"),
                 br#"{"variants": {"": {"model": "minecraft:block/oak_leaves"}}}"#.to_vec(),
@@ -1102,13 +1123,13 @@ mod tests {
         assert!(world.set_block(x, y, 5, second));
         let mut mesher = MesherV774::with_settings(TerrainSettings::default());
         let mesh = mesher.mesh_section(&world, &reg, &models, SectionPos { x: 0, y: -4, z: 0 });
-        // Glass is blended.
-        let pass = if first == 1 {
-            mesh.counts[PASS_CUTOUT] + mesh.counts[PASS_TRANSLUCENT]
+        // Glass is blended. The water in state 3 is no face of the pair.
+        let blended = if second == 3 {
+            0
         } else {
-            mesh.counts[PASS_CUTOUT]
+            mesh.counts[PASS_TRANSLUCENT]
         };
-        pass / 4
+        (mesh.counts[PASS_CUTOUT] + blended) / 4
     }
 
     #[test]
@@ -1121,6 +1142,20 @@ mod tests {
         }
         assert_eq!(pair_faces(4, 4, true), 10);
         assert_eq!(pair_faces(4, 4, false), 12);
+    }
+
+    /// `1.21.11-shots-inner-sides/g_panes`, oracle run 52833057218. The test's blocks are cubes.
+    #[test]
+    fn panes_and_bars_leave_out_the_ends_between_them() {
+        for same in [7, 8, 9, 10] {
+            assert_eq!(pair_faces(same, same, false), 10, "{same}");
+        }
+        // Iron bars and copper bars.
+        assert_eq!(pair_faces(9, 10, false), 10);
+        // Another colour, and bars beside a pane.
+        for (first, second) in [(7, 8), (8, 7), (9, 7), (7, 9)] {
+            assert_eq!(pair_faces(first, second, false), 12, "{first} {second}");
+        }
     }
 
     const FLUID_REPORT: &[u8] = br#"{
@@ -1322,10 +1357,22 @@ mod tests {
 
     /// Like [`floor_corners`] with the floor block and its walls moved along x, to `column`.
     fn floor_corners_at(column: i32, floor: u32, walls: &[[i32; 3]]) -> HashMap<(bool, bool), u32> {
+        let walls: Vec<_> = walls.iter().map(|&at| (at, 1)).collect();
+        floor_corners_among(true, column, floor, &walls)
+    }
+
+    /// Like [`floor_corners_at`] with walls of any block state, and see-through leaves on or off.
+    fn floor_corners_among(
+        fancy: bool,
+        column: i32,
+        floor: u32,
+        walls: &[([i32; 3], u32)],
+    ) -> HashMap<(bool, bool), u32> {
         let report = br#"{
             "minecraft:air": {"states": [{"id": 0, "default": true}]},
             "minecraft:stone": {"states": [{"id": 1, "default": true}]},
-            "minecraft:glowstone": {"states": [{"id": 2, "default": true}]}
+            "minecraft:glowstone": {"states": [{"id": 2, "default": true}]},
+            "minecraft:oak_leaves": {"states": [{"id": 3, "default": true}]}
         }"#;
         let reg = BlockRegistry::from_blocks_report(report).unwrap();
         let mut assets = sample_assets();
@@ -1339,12 +1386,12 @@ mod tests {
             world.load_chunk(&empty_chunk(x, 0, 15, 0)).unwrap();
         }
         assert!(world.set_block(column, -63, 5, floor));
-        for &[x, y, z] in walls {
-            assert!(world.set_block(x + column - 5, y, z, 1));
+        for &([x, y, z], state) in walls {
+            assert!(world.set_block(x + column - 5, y, z, state));
         }
         let mut mesher = MesherV774::with_settings(TerrainSettings {
             smooth_lighting: 2,
-            fancy: true,
+            fancy,
             ..TerrainSettings::default()
         });
         let mesh = mesher.mesh_section(&world, &reg, &models, SectionPos { x: 0, y: -4, z: 0 });
@@ -1415,6 +1462,27 @@ mod tests {
         // With the east wall as one of the two, the stand-in is that wall.
         let east = [[6, -62, 5], [5, -62, 4], [6, -61, 5], [5, -61, 4]];
         assert_eq!(floor_corners(1, &east)[&(true, false)], 6);
+    }
+
+    /// A corner of a wall in the canopy of `1.21.11-shots-canopy` (`in_c`, oracle run 52821173911):
+    /// leaves on both sides and behind the corner, and beyond the sides leaves or a snow block. The
+    /// real client darkens it for all three, with see-through leaves on and off.
+    #[test]
+    fn leaves_beyond_the_sides_do_not_hide_a_diagonal() {
+        const STONE: u32 = 1;
+        const LEAVES: u32 = 3;
+        let around = [[4, -62, 5], [5, -62, 4], [4, -62, 4]].map(|at| (at, LEAVES));
+        for fancy in [true, false] {
+            let corner = |beyond: [u32; 2]| {
+                let mut walls = around.to_vec();
+                walls.extend([([4, -61, 5], beyond[0]), ([5, -61, 4], beyond[1])]);
+                floor_corners_among(fancy, 5, 1, &walls)[&(false, false)]
+            };
+            assert_eq!(corner([LEAVES, LEAVES]), 6);
+            assert_eq!(corner([STONE, LEAVES]), 6);
+            assert_eq!(corner([LEAVES, STONE]), 6);
+            assert_eq!(corner([STONE, STONE]), 4);
+        }
     }
 
     #[test]
@@ -1501,10 +1569,57 @@ mod tests {
             "minecraft:dirt": {"states": [{"id": 2, "default": true}]},
             "minecraft:grass_block": {"states": [{"id": 3, "default": true}]},
             "minecraft:short_grass": {"states": [{"id": 4, "default": true}]},
-            "minecraft:poppy": {"states": [{"id": 5, "default": true}]}
+            "minecraft:poppy": {"states": [{"id": 5, "default": true}]},
+            "minecraft:stone_slab": {"states": [{"id": 6, "default": true}]},
+            "minecraft:snow": {"states": [{"id": 7, "default": true}]},
+            "minecraft:stone_stairs": {"states": [{"id": 8, "default": true}]}
         }"#;
         let reg = BlockRegistry::from_blocks_report(report).unwrap();
         let mut files = sample_assets();
+        let part = |low: [u8; 3], high: [u8; 3]| {
+            let side = |name: &str, at_edge: bool| {
+                let cull = if at_edge {
+                    format!(r#", "cullface": "{name}""#)
+                } else {
+                    String::new()
+                };
+                format!(r##""{name}": {{"texture": "#all"{cull}}}"##)
+            };
+            let sides = [
+                side("down", low[1] == 0),
+                side("up", high[1] == 16),
+                side("north", low[2] == 0),
+                side("south", high[2] == 16),
+                side("west", low[0] == 0),
+                side("east", high[0] == 16),
+            ];
+            format!(
+                r#"{{"from": {low:?}, "to": {high:?}, "faces": {{{}}}}}"#,
+                sides.join(", ")
+            )
+        };
+        for (name, parts) in [
+            ("stone_slab", vec![part([0; 3], [16, 8, 16])]),
+            ("snow", vec![part([0; 3], [16, 4, 16])]),
+            (
+                "stone_stairs",
+                vec![part([0; 3], [16, 8, 16]), part([8, 8, 0], [16; 3])],
+            ),
+        ] {
+            files.insert(
+                format!("assets/minecraft/blockstates/{name}.json"),
+                format!(r#"{{"variants": {{"": {{"model": "minecraft:block/{name}"}}}}}}"#)
+                    .into_bytes(),
+            );
+            files.insert(
+                format!("assets/minecraft/models/block/{name}.json"),
+                format!(
+                    r#"{{"textures": {{"all": "minecraft:block/stone"}}, "elements": [{}]}}"#,
+                    parts.join(", ")
+                )
+                .into_bytes(),
+            );
+        }
         for name in ["stone", "dirt", "grass_block"] {
             let model = format!(r#"{{"model": "minecraft:block/{name}""#);
             files.insert(
@@ -1566,10 +1681,21 @@ mod tests {
                     _ => 0,
                 };
                 assert!(world.set_block(x, -43, z, plant));
+                // Eight floors of slabs, snow and stairs in section -2.
+                for floor in 0..8 {
+                    let block = [6, 7, 8, 6]
+                        [(x.div_euclid(4) + z.div_euclid(4) + floor).rem_euclid(4) as usize];
+                    assert!(world.set_block(x, -32 + floor * 2, z, 1));
+                    assert!(world.set_block(x, -31 + floor * 2, z, block));
+                }
             }
         }
         let mut mesher = MesherV774::with_settings(TerrainSettings::default());
-        for (label, section) in [("stone", -4), ("grass plain", -3)] {
+        for (label, section) in [
+            ("stone", -4),
+            ("grass plain", -3),
+            ("slabs, stairs, snow", -2),
+        ] {
             let pos = SectionPos {
                 x: 0,
                 y: section,

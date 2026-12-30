@@ -645,14 +645,18 @@ pub fn flatten_marked(
     color: u32,
     marks: u8,
 ) -> Vec<FlatSpan> {
-    let mut out = Vec::new();
     let base = Style {
         color,
         bold: false,
         marks,
         events: None,
     };
-    with_text_budget(|| walk(tag, &base, lang, 0, &mut out));
+    flatten_within(tag, lang, &base)
+}
+
+fn flatten_within(tag: &Nbt, lang: &HashMap<String, String>, base: &Style) -> Vec<FlatSpan> {
+    let mut out = Vec::new();
+    with_text_budget(|| walk(tag, base, lang, 0, &mut out));
     out.retain(|span| !span.text.is_empty());
     out
 }
@@ -665,16 +669,23 @@ pub struct ChatFormat {
 }
 
 impl ChatFormat {
-    fn new(key: &str, parameters: &[i32], color: Option<u32>) -> Self {
+    fn new(key: &str, parameters: &[i32]) -> Self {
         Self {
             key: key.into(),
             parameters: parameters.to_vec(),
+            style: BASE,
+        }
+    }
+
+    /// Real frames (oracle run 52824022613): a whisper is grey and italic from end to end.
+    fn whisper(key: &str, parameters: &[i32]) -> Self {
+        Self {
             style: Style {
-                color: color.unwrap_or(BASE.color),
-                bold: false,
-                marks: 0,
-                events: None,
+                color: GRAY,
+                marks: MARK_ITALIC,
+                ..BASE
             },
+            ..Self::new(key, parameters)
         }
     }
 
@@ -697,27 +708,21 @@ impl ChatFormat {
 
     fn vanilla(name: &str) -> Option<Self> {
         Some(match name {
-            "minecraft:chat" => Self::new("chat.type.text", &[SENDER, CONTENT], None),
-            "minecraft:say_command" => {
-                Self::new("chat.type.announcement", &[SENDER, CONTENT], None)
+            "minecraft:chat" => Self::new("chat.type.text", &[SENDER, CONTENT]),
+            "minecraft:say_command" => Self::new("chat.type.announcement", &[SENDER, CONTENT]),
+            "minecraft:msg_command_incoming" => {
+                Self::whisper("commands.message.display.incoming", &[SENDER, CONTENT])
             }
-            "minecraft:msg_command_incoming" => Self::new(
-                "commands.message.display.incoming",
-                &[SENDER, CONTENT],
-                Some(GRAY),
-            ),
-            "minecraft:msg_command_outgoing" => Self::new(
-                "commands.message.display.outgoing",
-                &[TARGET, CONTENT],
-                Some(GRAY),
-            ),
+            "minecraft:msg_command_outgoing" => {
+                Self::whisper("commands.message.display.outgoing", &[TARGET, CONTENT])
+            }
             "minecraft:team_msg_command_incoming" => {
-                Self::new("chat.type.team.text", &[TARGET, SENDER, CONTENT], None)
+                Self::new("chat.type.team.text", &[TARGET, SENDER, CONTENT])
             }
             "minecraft:team_msg_command_outgoing" => {
-                Self::new("chat.type.team.sent", &[TARGET, SENDER, CONTENT], None)
+                Self::new("chat.type.team.sent", &[TARGET, SENDER, CONTENT])
             }
-            "minecraft:emote_command" => Self::new("chat.type.emote", &[SENDER, CONTENT], None),
+            "minecraft:emote_command" => Self::new("chat.type.emote", &[SENDER, CONTENT]),
             _ => return None,
         })
     }
@@ -759,19 +764,17 @@ pub fn chat_formats(registry: &Registry) -> Vec<ChatFormat> {
                 .as_ref()
                 .and_then(ChatFormat::from_data)
                 .or_else(|| ChatFormat::vanilla(&entry.id))
-                .unwrap_or_else(|| ChatFormat::new("chat.type.text", &[SENDER, CONTENT], None))
+                .unwrap_or_else(|| ChatFormat::new("chat.type.text", &[SENDER, CONTENT]))
         })
         .collect()
 }
 
 fn decorate(
     bound: &ChatTypeBound,
-    content: Vec<FlatSpan>,
+    content: &Nbt,
     lang: &HashMap<String, String>,
     formats: &[ChatFormat],
 ) -> Vec<FlatSpan> {
-    let sender = flatten(&bound.name, lang);
-    let target = bound.target_name.as_ref().map(|name| flatten(name, lang));
     let (key, parameters, base) = match &bound.chat_type {
         ChatTypeHolder::Direct(direct) => (
             direct.chat.translation_key.as_str(),
@@ -789,6 +792,11 @@ fn decorate(
             }
         }
     };
+    // What has no looks of its own takes those of the chat type, the names too.
+    let sender = flatten_within(&bound.name, lang, &base);
+    let target = bound.target_name.as_ref();
+    let target = target.map(|name| flatten_within(name, lang, &base));
+    let content = flatten_within(content, lang, &base);
     let positional = |index: i32| -> &[FlatSpan] {
         match index {
             0 => &sender,
@@ -890,7 +898,8 @@ struct Message {
     spans: Vec<FlatSpan>,
     signature: Option<Box<[u8; SIGNATURE_LEN]>>,
     at: Instant,
-    /// A server message (System Chat, Disguised Chat): its lines carry the grey tag bar.
+    /// A server message (System Chat, Disguised Chat) or one of a player without a signature: its
+    /// lines carry the grey tag bar (real frames, oracle runs 52818421797 and 52824022613).
     server: bool,
 }
 
@@ -1261,6 +1270,9 @@ pub struct ChatOverlay {
     /// The server's enforces-secure-chat flag (Login packet): an unsigned player message then
     /// shows the validation error instead of its text, as the real client does.
     enforce_secure_chat: bool,
+    /// The player, in a world of their own. There the real game signs their lines; ours cannot, but
+    /// nobody else can have written them.
+    host: Option<u128>,
     /// Players with a chat session (a profile key): only their signatures can be verified, so
     /// only their messages can be deleted by signature.
     sessions: std::collections::HashSet<u128>,
@@ -1304,6 +1316,7 @@ impl ChatOverlay {
             lang,
             formats: Vec::new(),
             enforce_secure_chat: false,
+            host: None,
             sessions: std::collections::HashSet::new(),
             messages: VecDeque::new(),
             delayed: VecDeque::new(),
@@ -1351,6 +1364,11 @@ impl ChatOverlay {
 
     pub fn set_enforce_secure_chat(&mut self, enforce: bool) {
         self.enforce_secure_chat = enforce;
+    }
+
+    /// Whose world this is, when it is the player's own.
+    pub fn set_host(&mut self, host: Option<u128>) {
+        self.host = host;
     }
 
     /// A Player Info Update gave (or took) this player's chat session.
@@ -1551,31 +1569,34 @@ impl ChatOverlay {
         {
             return;
         }
-        let content = if self.enforce_secure_chat && chat.signature.is_none() {
-            vec![FlatSpan {
-                events: None,
-                text: self
-                    .lang
-                    .get("chat.validation_error")
-                    .map_or("Chat validation error", String::as_str)
-                    .into(),
-                color: 0xff5555,
-                bold: false,
-                marks: MARK_ITALIC,
-            }]
+        let unsigned = chat.signature.is_none();
+        let content = if self.enforce_secure_chat && unsigned {
+            Nbt::Compound(vec![
+                (
+                    "translate".into(),
+                    Nbt::String("chat.validation_error".into()),
+                ),
+                (
+                    "fallback".into(),
+                    Nbt::String("Chat validation error".into()),
+                ),
+                ("color".into(), Nbt::String("red".into())),
+                ("italic".into(), Nbt::Byte(1)),
+            ])
         } else {
             match &chat.unsigned_content {
-                Some(component) => flatten(component, &self.lang),
-                None => flatten(&Nbt::String(chat.plain_message.clone()), &self.lang),
+                Some(component) => component.clone(),
+                None => Nbt::String(chat.plain_message.clone()),
             }
         };
-        let spans = decorate(&chat.chat_type, content, &self.lang, &self.formats);
+        let spans = decorate(&chat.chat_type, &content, &self.lang, &self.formats);
         let signature = if self.sessions.contains(&chat.sender) {
             chat.signature.clone()
         } else {
             None
         };
-        self.push_delayed(spans, signature, false, now);
+        let marked = unsigned && !self.enforce_secure_chat && self.host != Some(chat.sender);
+        self.push_delayed(spans, signature, marked, now);
     }
 
     pub fn delete(&mut self, packet: &DeleteChat) {
@@ -1622,8 +1643,7 @@ impl ChatOverlay {
         if self.look.visibility != ChatVisibility::Shown {
             return;
         }
-        let content = flatten(&chat.message, &self.lang);
-        let spans = decorate(&chat.chat_type, content, &self.lang, &self.formats);
+        let spans = decorate(&chat.chat_type, &chat.message, &self.lang, &self.formats);
         self.push_delayed(spans, None, true, now);
     }
 
@@ -3814,7 +3834,12 @@ mod tests {
             ]
         );
         let lines: Vec<_> = overlay.lines.iter().collect();
-        assert!(lines[1].pieces.iter().any(|piece| piece.color == GRAY));
+        // Steve is green by himself; the rest of a whisper is grey, all of it is italic.
+        let whisper = &lines[1].pieces;
+        assert!(whisper.iter().all(|piece| piece.marks == MARK_ITALIC));
+        let grey = whisper.iter().filter(|piece| piece.color == GRAY);
+        let grey: String = grey.map(|piece| piece.text.as_str()).collect();
+        assert_eq!(grey, " whispers to you: hello");
         assert!(lines[2].pieces.iter().any(|piece| piece.color == 0xffaa00));
     }
 
@@ -4373,6 +4398,26 @@ mod tests {
                 "<Steve> signed".to_string()
             ]
         );
+    }
+
+    #[test]
+    fn lines_nobody_signed_carry_the_grey_bar_except_the_hosts_own() {
+        let now = Instant::now();
+        let mut overlay = ChatOverlay::new(lang());
+        let bars = |overlay: &mut ChatOverlay| {
+            overlay.player_chat(&player_chat("unsigned"), now);
+            overlay.player_chat(&signed_chat("signed", 1), now);
+            let mut ui = Ui::new();
+            draw(overlay, &mut ui, now);
+            let bars: Vec<bool> = overlay.lines.iter().map(|line| line.server).collect();
+            overlay.lines.clear();
+            bars
+        };
+        assert_eq!(bars(&mut overlay), [true, false]);
+        overlay.set_host(Some(player_chat("").sender));
+        assert_eq!(bars(&mut overlay), [false, false]);
+        overlay.set_host(Some(player_chat("").sender + 1));
+        assert_eq!(bars(&mut overlay), [true, false]);
     }
 
     #[test]

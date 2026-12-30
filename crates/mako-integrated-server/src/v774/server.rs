@@ -1,6 +1,7 @@
+mod chat;
 mod commands;
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -11,20 +12,24 @@ use mako_protocol::packet::{Packet, packet_id};
 use mako_protocol::v774::entities::clientbound as ent_cb;
 use mako_protocol::v774::entities::serverbound::{Interact, InteractKind};
 use mako_protocol::v774::hud::clientbound::{DamageEvent, TakeItemEntity};
+use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::play::BlockPos;
-use mako_protocol::v774::play::clientbound::{self as play_cb, BlockUpdate, KeepAlive};
+use mako_protocol::v774::play::clientbound::{self as play_cb, BlockUpdate};
 use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{BlockState, menu_index_to_player_inventory_slot};
 
+#[cfg(test)]
+mod chat_tests;
 mod farm;
 #[cfg(test)]
 mod hostile_tests;
 mod lids;
 mod line;
+#[cfg(test)]
+mod looks_tests;
 mod players;
 
 use self::line::{Entrance, Outlet, Queue};
-pub use self::players::Looks;
 use super::chests::ChestStore;
 use super::doubled;
 use super::guests::{DUPLICATE_LOGIN, Guest, NAME_TAKEN, goodbye};
@@ -45,7 +50,6 @@ use crate::overworld::GENERATOR_VERSION;
 use crate::save::{PlayerState, SaveError, now_ms};
 
 const TICK: Duration = Duration::from_millis(50);
-const KEEP_ALIVE_TICKS: u64 = 300;
 const AUTOSAVE_TICKS: u64 = 900;
 const TIME_SYNC_TICKS: u64 = 20;
 /// How often columns nobody is near are dropped, and how far past the view distance they stay
@@ -79,6 +83,8 @@ enum Inbound {
     Close(u64),
     SetBlock(BlockPos, u32),
     GetBlock(i32, i32, i32, Sender<Option<BlockState>>),
+    /// What the guests see of the player whose world it is.
+    OwnerSkin(Vec<ProfileProperty>),
     Shutdown,
 }
 
@@ -161,6 +167,10 @@ pub(super) struct Entry {
 }
 
 impl Entry {
+    pub(super) fn dress_owner(&self, skin: Vec<ProfileProperty>) {
+        let _ = self.inbox.send(Inbound::OwnerSkin(skin));
+    }
+
     /// `guests` is what a guest may do and, once it has logged in, who it is.
     pub(super) fn connect(
         &self,
@@ -334,11 +344,18 @@ struct Peer {
     /// The packets of a guest that wait for their turn.
     queue: Option<Queue>,
     announced: bool,
-    told_looks: Looks,
+    /// What the others were told about both hands and the armour.
+    told_equipment: [Slot; 6],
+    /// How many ticks the player has been dead for.
+    lain: u32,
     last_pos: [f64; 3],
     last_yaw: i8,
     last_pitch: i8,
     last_attack: u64,
+    /// How many player messages this one got; each carries its number.
+    lines_told: i32,
+    /// Falls by one with every tick (`chat.rs`).
+    haste: u32,
 }
 
 impl Peer {
@@ -386,7 +403,8 @@ fn player_data(target: &SaveTarget, session: &Session) -> PlayerDataV774 {
 struct State {
     config: ServerConfig,
     world: ServerWorld,
-    peers: HashMap<u64, Peer>,
+    /// By number, so in the order they came.
+    peers: BTreeMap<u64, Peer>,
     save: Option<SaveTarget>,
     save_error: Option<SaveError>,
     tick: u64,
@@ -441,7 +459,7 @@ impl State {
     fn tick_entities(&mut self) {
         let mut moves: Vec<(u64, Vec<Vec<u8>>)> = Vec::new();
         for (id, peer) in &mut self.peers {
-            if !peer.announced || peer.session.phase() != Phase::Play {
+            if !peer.announced || peer.session.phase() != Phase::Play || peer.gone() {
                 continue;
             }
             let entity_id = peer.session.entity_id();
@@ -992,11 +1010,20 @@ impl State {
                 {
                     self.set_difficulty(difficulty);
                 }
-                if let Some(typed) = out.command.take()
-                    && self.run_command(id, &typed, &mut out).is_err()
-                {
-                    self.leave(id);
-                    return;
+                let mut typed_something = false;
+                if let Some(line) = out.line.take() {
+                    self.say(id, &line);
+                    typed_something = true;
+                }
+                if let Some(typed) = out.command.take() {
+                    typed_something = true;
+                    if self.turned_away(id, &typed) {
+                        return;
+                    }
+                    if self.run_command(id, &typed, &mut out).is_err() {
+                        self.leave(id);
+                        return;
+                    }
                 }
                 if entered {
                     for event in self.weather.joining() {
@@ -1006,6 +1033,7 @@ impl State {
                     }
                 }
                 self.broadcast(&out.broadcast);
+                self.broadcast_except(id, &out.others);
                 self.spawn_drops(std::mem::take(&mut out.drops));
                 if let Some(peer) = self.peers.get(&id) {
                     for payload in out.own {
@@ -1017,6 +1045,9 @@ impl State {
                 }
                 if entered {
                     self.announce_join(id);
+                }
+                if typed_something {
+                    self.hurry(id);
                 }
             }
             Err(_) => self.leave(id),
@@ -1209,6 +1240,9 @@ impl State {
 
     fn tick(&mut self) {
         self.tick += 1;
+        for peer in self.peers.values_mut() {
+            peer.haste = peer.haste.saturating_sub(1);
+        }
         self.tick_guests();
         self.update_lids(true);
         self.world_age += 1;
@@ -1244,18 +1278,11 @@ impl State {
                 }
             }
         }
-        self.tell_looks();
         self.tick_entities();
+        self.tell_bodies();
         self.tick_items();
         self.tick_mobs();
-        if self.tick.is_multiple_of(KEEP_ALIVE_TICKS)
-            && let Ok(payload) = (KeepAlive {
-                id: self.tick as i64,
-            })
-            .encode()
-        {
-            self.broadcast(&[payload]);
-        }
+        self.tell_pings();
         let mut sends: Vec<(u64, Vec<Vec<u8>>)> = Vec::new();
         let mut broadcasts = Vec::new();
         let mut drops = Vec::new();
@@ -1394,14 +1421,18 @@ impl State {
                         tx,
                         queue,
                         announced: false,
-                        told_looks: Looks::default(),
+                        told_equipment: Default::default(),
+                        lain: 0,
                         last_pos: [0.0; 3],
                         last_yaw: 0,
                         last_pitch: 0,
                         last_attack: 0,
+                        lines_told: 0,
+                        haste: 0,
                     },
                 );
             }
+            Inbound::OwnerSkin(skin) => self.dress_owner(skin),
             Inbound::Packet(id, payload) => {
                 match self.peers.get_mut(&id).map(|peer| &mut peer.queue) {
                     Some(Some(queue)) => {
@@ -1459,7 +1490,7 @@ fn thread_main(
     let mut state = State {
         config,
         world,
-        peers: HashMap::new(),
+        peers: BTreeMap::new(),
         items,
         mobs: Mobs::new(0x6d6f_6273),
         physics,
@@ -1536,7 +1567,7 @@ mod tests {
             physics: mako_physics_v774::BlockPhysicsTable::new(&config.blocks),
             config,
             world,
-            peers: HashMap::new(),
+            peers: BTreeMap::new(),
             save: None,
             save_error: None,
             tick: 0,
@@ -1609,11 +1640,14 @@ mod tests {
                 tx: Outlet::new(tx, None),
                 queue: None,
                 announced: false,
-                told_looks: Looks::default(),
+                told_equipment: Default::default(),
+                lain: 0,
                 last_pos: [0.0; 3],
                 last_yaw: 0,
                 last_pitch: 0,
                 last_attack: 0,
+                lines_told: 0,
+                haste: 0,
             };
             state.peers.insert(1, peer);
             state.handle(message);
