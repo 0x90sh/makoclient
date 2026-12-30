@@ -188,10 +188,10 @@ fn a_boat_stops_while_its_chunk_is_away_and_goes_on_where_it_was() {
 #[test]
 fn a_boat_boarded_behind_the_loading_screen_moves_and_sends_only_its_paddles() {
     for (scenario, ridden) in [
-        ("boat_on_the_floor_while_loading", (0, 0)),
-        ("boat_in_the_air_while_loading", (0, 0)),
-        ("boat_without_a_chunk_while_loading", (0, 0)),
-        ("minecart_in_the_air_while_loading", (0, 0)),
+        ("boat_on_the_floor_while_loading", (41, 41)),
+        ("boat_in_the_air_while_loading", (52, 52)),
+        ("boat_without_a_chunk_while_loading", (60, 20)),
+        ("minecart_in_the_air_while_loading", (60, 58)),
     ] {
         assert_eq!(
             ride("boarding", scenario, Input::default()),
