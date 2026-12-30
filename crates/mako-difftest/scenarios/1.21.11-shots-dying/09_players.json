@@ -1,0 +1,249 @@
+{
+ "name": "09_players",
+ "harness_view_distance": 16,
+ "harness_tick_clock": true,
+ "record_model": true,
+ "shot_after_frame": true,
+ "entity_state": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 15.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -6
+   ],
+   "to": [
+    13,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    11
+   ],
+   "to": [
+    0,
+    11,
+    11
+   ],
+   "state": "minecraft:black_concrete"
+  },
+  {
+   "from": [
+    1,
+    4,
+    11
+   ],
+   "to": [
+    13,
+    11,
+    11
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamerule minecraft:mob_drops false",
+    "gamerule minecraft:show_death_messages false"
+   ]
+  },
+  {
+   "tick": 1,
+   "server_fake_player": {
+    "name": "Bot",
+    "tag": "d",
+    "parts": 127
+   }
+  },
+  {
+   "tick": 2,
+   "server_fake_player": {
+    "name": "Ann",
+    "tag": "d",
+    "parts": 127
+   }
+  },
+  {
+   "tick": 3,
+   "server_fake_player": {
+    "name": "Cap",
+    "tag": "d",
+    "parts": 127
+   }
+  },
+  {
+   "tick": 6,
+   "commands": [
+    "tp Bot 3.6 4 5.5 90 0",
+    "tp Ann 0.6 4 5.5 180 0",
+    "tp Cap -2.6 4 5.5 45 0",
+    "item replace entity Bot armor.head with minecraft:iron_helmet",
+    "item replace entity Bot armor.chest with minecraft:iron_chestplate",
+    "item replace entity Bot armor.legs with minecraft:iron_leggings",
+    "item replace entity Bot armor.feet with minecraft:iron_boots",
+    "item replace entity Bot weapon.mainhand with minecraft:iron_sword",
+    "item replace entity Cap armor.chest with minecraft:elytra",
+    "item replace entity Cap weapon.offhand with minecraft:torch"
+   ]
+  },
+  {
+   "tick": 10,
+   "server_fake_player": {
+    "name": "Ann",
+    "update": true,
+    "sneak": true
+   }
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "kill @e[tag=d]"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "before",
+   "f1": true
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t00"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t01"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t02"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t03"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t04"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t05"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t06"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t07"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t08"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t09"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t10"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t11"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t12"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t13"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t14"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t15"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t16"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t17"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t18"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t19"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t20"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t21"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t22"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "t23"
+  }
+ ]
+}

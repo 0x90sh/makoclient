@@ -1,0 +1,119 @@
+{
+ "name": "10_far",
+ "harness_view_distance": 16,
+ "harness_tick_clock": true,
+ "record_model": true,
+ "shot_after_frame": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 3.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -14,
+    3,
+    -6
+   ],
+   "to": [
+    14,
+    3,
+    46
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "gamerule minecraft:mob_drops false",
+    "gamerule minecraft:show_death_messages false",
+    "summon minecraft:zombie 3.5 4 20.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[180f,0f]}",
+    "summon minecraft:cow -2.5 4 20.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[90f,0f]}",
+    "summon minecraft:enderman 6.5 4 40.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[180f,0f]}",
+    "summon minecraft:cow -6.5 4 40.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,DeathLootTable:\"minecraft:empty\",Tags:[\"d\"],Rotation:[90f,0f]}"
+   ]
+  },
+  {
+   "tick": 30,
+   "commands": [
+    "kill @e[tag=d]"
+   ]
+  }
+ ],
+ "cleanup": [
+  "tp @e[type=!minecraft:player] 0 -60 0"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "before",
+   "f1": true
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t01"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t03"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t05"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t07"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t09"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t11"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t13"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t15"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t17"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t19"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t21"
+  },
+  {
+   "ticks": 2,
+   "keys": "",
+   "screenshot": "t23"
+  }
+ ]
+}
