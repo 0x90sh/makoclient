@@ -5,6 +5,7 @@ mod acl_tests;
 mod tauri_update;
 mod window;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Instant;
@@ -13,7 +14,7 @@ use account::Accounts;
 use anyhow::{Context, Result};
 use mako_launcher_core::{
     account, client_binary, crash, delta, download, import, keychain, link, mods, packs, peakstone,
-    preferences, process, quick_setup, servers, update, version_art, versions,
+    preferences, process, quick_setup, servers, update, version_offers, versions,
 };
 use preferences::{GraphicsApi, Preferences};
 use process::{ClientProcess, Session};
@@ -35,6 +36,7 @@ struct Launcher {
     accounts: Arc<Accounts>,
     quick_setup: Arc<quick_setup::QuickSetup>,
     downloader: Arc<download::VersionInstaller>,
+    offers: Arc<version_offers::Offers>,
     minecraft_dir: PathBuf,
     game_files_ready: bool,
     game_files_present: bool,
@@ -78,6 +80,8 @@ struct Snapshot {
     game_files: GameFilesView,
     download: download::Progress,
     installed_versions: Vec<String>,
+    /// Versions our server keeps closed.
+    closed_versions: Vec<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -135,6 +139,7 @@ impl Launcher {
             },
             download: self.downloader.progress(),
             installed_versions,
+            closed_versions: self.offers.view().closed_versions(),
         })
     }
 
@@ -202,6 +207,9 @@ fn save_preferences(
     with_launcher(state, |launcher| {
         if launcher.updates.installing() {
             anyhow::bail!("Wait for the launcher update to finish.");
+        }
+        if launcher.preferences.game_version != preferences.game_version {
+            launcher.offers.view().check(&preferences.game_version)?;
         }
         if launcher.preferences.safe_mode && !preferences.safe_mode {
             preferences.leave_safe_mode();
@@ -408,13 +416,18 @@ fn remove_server(
     change_servers(state, |dir| servers::remove(dir, index, &current))
 }
 
+/// Asks our server which versions are open and returns the picture of each line as a data URL.
 #[tauri::command]
-async fn version_art(app: tauri::AppHandle, line: String) -> Option<String> {
-    let cache = app.path().app_cache_dir().ok()?.join("version-art");
-    tauri::async_runtime::spawn_blocking(move || version_art::load(&line, &cache))
-        .await
-        .ok()
-        .flatten()
+async fn version_pictures(
+    state: State<'_, Mutex<Launcher>>,
+) -> std::result::Result<HashMap<String, String>, String> {
+    let offers = with_launcher(state, |launcher| Ok(launcher.offers.clone()))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        offers.refresh();
+        offers.view().picture_urls()
+    })
+    .await
+    .map_err(|_| "Could not load the version pictures.".to_string())
 }
 
 #[tauri::command]
@@ -563,6 +576,10 @@ async fn start_client(
         if launcher.downloader.running() {
             anyhow::bail!("Wait for the Minecraft files to finish downloading.");
         }
+        launcher
+            .offers
+            .view()
+            .check(&launcher.preferences.game_version)?;
         launcher.launch_in_progress = true;
         Ok((
             launcher.accounts.clone(),
@@ -602,7 +619,8 @@ async fn start_client(
             (process::Start::Multiplayer, Some(address)) => process::Start::Join(address),
             (start, _) => start,
         };
-        let args = process::arguments(&launcher.preferences, session.as_ref(), start)?;
+        let mut args = process::arguments(&launcher.preferences, session.as_ref(), start)?;
+        args.extend(launcher.offers.view().arguments());
         let provider: Arc<dyn link::Provider> = Arc::new(launcher.accounts.clone());
         launcher.process.launch(
             &launcher.client_path,
@@ -635,23 +653,24 @@ fn resolve_game_files(own_dir: &std::path::Path, version_id: &str) -> download::
 #[tauri::command]
 async fn ensure_game_files(state: State<'_, Mutex<Launcher>>) -> CommandResult {
     let (own_dir, version_id) = with_launcher(state.clone(), |launcher| {
-        Ok((
-            launcher.minecraft_dir.clone(),
-            launcher.preferences.game_version.clone(),
-        ))
+        let version_id = launcher.preferences.game_version.clone();
+        launcher.offers.view().check(&version_id)?;
+        Ok((launcher.minecraft_dir.clone(), version_id))
     })?;
-    let files = {
+    let (files, next) = {
         let own_dir = own_dir.clone();
-        let version_id = version_id.clone();
-        tauri::async_runtime::spawn_blocking(move || resolve_game_files(&own_dir, &version_id))
-            .await
-            .map_err(|_| "Could not check the Minecraft files.".to_string())?
+        tauri::async_runtime::spawn_blocking(move || {
+            let next = download::next_download(&own_dir, &version_id).to_owned();
+            (resolve_game_files(&own_dir, &version_id), next)
+        })
+        .await
+        .map_err(|_| "Could not check the Minecraft files.".to_string())?
     };
     with_launcher(state, |launcher| {
         let missing = files == download::GameFiles::Missing && launcher.needs_game_files();
         launcher.game_files_ready = !missing;
         if missing && !launcher.downloader.running() {
-            launcher.downloader.start(own_dir, version_id)?;
+            launcher.downloader.start(own_dir, next)?;
         }
         launcher.snapshot()
     })
@@ -1152,6 +1171,9 @@ fn main() -> Result<()> {
                 accounts: accounts.clone(),
                 quick_setup: Arc::default(),
                 downloader: Arc::default(),
+                offers: Arc::new(version_offers::Offers::kept(
+                    app.path().app_cache_dir().ok().map(|dir| dir.join("versions")),
+                )),
                 minecraft_dir,
                 game_files_ready: false,
                 game_files_present: false,
@@ -1173,7 +1195,7 @@ fn main() -> Result<()> {
                 std::thread::spawn(move || accounts.warm_session());
             }
         })
-        .invoke_handler(tauri::generate_handler![get_state, save_preferences, launch_client, join_server, saved_servers, add_server, edit_server, remove_server, ping_server, version_art, mod_catalog, install_mod, add_own_mod, remove_mod, mod_icon, pack_search, install_pack, remove_pack, pack_icon, sign_in, cancel_sign_in, sign_out, switch_account, remove_account, recheck_beta, stop_client, read_client_log, read_crash_report, open_crash_report, check_for_updates, install_update, ensure_game_files, download_version, cancel_download, import_detect, import_preview, import_apply, import_undo, import_hint, import_hint_mark, start_quick_setup, cancel_quick_setup, undo_quick_setup])
+        .invoke_handler(tauri::generate_handler![get_state, save_preferences, launch_client, join_server, saved_servers, add_server, edit_server, remove_server, ping_server, version_pictures, mod_catalog, install_mod, add_own_mod, remove_mod, mod_icon, pack_search, install_pack, remove_pack, pack_icon, sign_in, cancel_sign_in, sign_out, switch_account, remove_account, recheck_beta, stop_client, read_client_log, read_crash_report, open_crash_report, check_for_updates, install_update, ensure_game_files, download_version, cancel_download, import_detect, import_preview, import_apply, import_undo, import_hint, import_hint_mark, start_quick_setup, cancel_quick_setup, undo_quick_setup])
         .build(tauri::generate_context!())
         .context("Could not start Mako launcher.")?
         .run(|app, event| {

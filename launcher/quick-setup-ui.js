@@ -20,10 +20,29 @@ export const MODES = [
 
 export const DEFAULT_MODE = "max";
 
+// Quick setup measures this version; its video settings do nothing in another one.
+export const QUICK_SETUP_VERSION = "1.8.9";
 export const QUICK_SETUP_WAIT = "Sign in and let the game files download first.";
+export const QUICK_SETUP_OTHER_VERSION = "Only for Minecraft 1.8.9. Choose it on Play.";
 
-export function canOfferQuickSetup({ clientAvailable, signedIn, devBuild, filesPresent }) {
-  return Boolean(clientAvailable && (signedIn || devBuild) && filesPresent);
+export function canOfferQuickSetup({
+  clientAvailable,
+  signedIn,
+  devBuild,
+  filesPresent,
+  gameVersion,
+}) {
+  return Boolean(
+    clientAvailable &&
+      (signedIn || devBuild) &&
+      filesPresent &&
+      gameVersion === QUICK_SETUP_VERSION,
+  );
+}
+
+export function quickSetupHint(ready, gameVersion) {
+  if (gameVersion !== QUICK_SETUP_VERSION) return QUICK_SETUP_OTHER_VERSION;
+  return ready ? "" : QUICK_SETUP_WAIT;
 }
 
 export function modeLabel(id) {

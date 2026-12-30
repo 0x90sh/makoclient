@@ -18,6 +18,8 @@ export struct VersionCard {
     summary: string,
     /// 0 peaks (1.8), 1 isle (1.21), 2 storm (26), 3 dusk (everything else): the art `artFor` picks in app.js.
     art: int,
+    /// The picture from our server. Empty until it is there, then the card shows `art`.
+    picture: image,
     ready: bool,
     selected: bool,
 }
@@ -61,6 +63,8 @@ export global PlayState {
 
     callback launch();
     callback stop();
+    /// The version picker opens.
+    callback choose-version();
     callback pick-version(string);
     callback leave-safe-mode();
     callback recheck-beta();
@@ -432,6 +436,7 @@ component ReefScene inherits Rectangle {
 component VersionCardView inherits Rectangle {
     in property <VersionCard> card;
     in property <length> art-height;
+    property <bool> has-picture: root.card.picture.width > 0;
     callback chosen;
     border-radius: 12px;
     clip: true;
@@ -446,13 +451,20 @@ component VersionCardView inherits Rectangle {
         y: 0;
         width: root.width;
         height: root.art-height;
-        source: root.card.art == 0 ? @image-url("../../../../launcher/assets/peaks.png")
+        source: root.has-picture ? root.card.picture
+            : root.card.art == 0 ? @image-url("../../../../launcher/assets/peaks.png")
             : root.card.art == 1 ? @image-url("../../../../launcher/assets/isle.png")
             : root.card.art == 2 ? @image-url("../../../../launcher/assets/storm.png")
             : @image-url("../../../../launcher/assets/dusk.png");
         image-fit: cover;
-        image-rendering: pixelated;
-        colorize: root.card.ready ? transparent : Theme.a(Theme.bg, 184);
+        image-rendering: root.has-picture ? ImageRendering.smooth : ImageRendering.pixelated;
+    }
+
+    if !root.card.ready: Rectangle {
+        y: 0;
+        width: root.width;
+        height: root.art-height;
+        background: Theme.a(Theme.bg, 184);
     }
 
     if !root.card.ready: Text {
@@ -727,13 +739,17 @@ export component PlayPage inherits Rectangle {
                 enabled: PlayState.can-launch;
                 picker-enabled: PlayState.can-pick-version;
                 clicked => { PlayState.launch(); }
-                pick => { PlayState.picker-open = true; }
+                pick => {
+                    PlayState.picker-open = true;
+                    PlayState.choose-version();
+                }
             }
 
             if PlayState.beta-locked: VerticalLayout {
                 x: (banner.width - self.width) / 2;
                 y: (banner.height - self.height) / 2;
                 width: 24 * Theme.rem;
+                height: self.preferred-height;
                 spacing: 0.75 * Theme.rem;
 
                 Text {

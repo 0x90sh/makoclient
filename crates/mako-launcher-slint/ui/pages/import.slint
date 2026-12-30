@@ -370,11 +370,16 @@ export component ImportHint inherits Rectangle {
         spacing: 0.5 * Theme.rem;
         alignment: start;
 
-        Text {
-            text: ImportState.hint-text;
-            color: ImportState.hint-kind == 3 ? Theme.bad-soft : Theme.soft;
-            font-size: 0.875 * Theme.rem;
-            vertical-alignment: center;
+        // As much room before the buttons as on the left.
+        HorizontalLayout {
+            padding-right: 0.75 * Theme.rem;
+
+            Text {
+                text: ImportState.hint-text;
+                color: ImportState.hint-kind == 3 ? Theme.bad-soft : Theme.soft;
+                font-size: 0.875 * Theme.rem;
+                vertical-alignment: center;
+            }
         }
         if ImportState.hint-kind == 0: DialogButton {
             y: (parent.height - self.height) / 2;
