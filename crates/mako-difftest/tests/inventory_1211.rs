@@ -35,8 +35,9 @@ use mako_world_v774::ItemRegistry;
 use mako_world_v774::RegistryLookups;
 use mako_world_v774::lectern_ui;
 use mako_world_v774::machine_rules::{Machine, MachineRules};
-use mako_world_v774::menu_click::{Layout, OFFHAND_BUTTON, OUTSIDE};
-use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, build_click};
+use mako_world_v774::menu_click::{Layout, MODE_CLONE, MODE_PICKUP, OFFHAND_BUTTON, OUTSIDE};
+use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, NO_SLOT, build_click};
+use mako_world_v774::menus::{MOUNT_SLOTS, mount_menu};
 use mako_world_v774::merchant_ui::TradeList;
 use serde_json::{Value, json};
 use winit::keyboard::KeyCode;
@@ -270,7 +271,11 @@ struct Replay<'a> {
     lookups: &'a RegistryLookups,
     inventory: InventoryState,
     pointer: MenuPointer,
+    /// The middle or a side button that went down with a stack on the cursor.
+    extra_held: Option<i8>,
     trade_list: TradeList,
+    /// The mob the scene puts the player on.
+    mount: Option<String>,
     /// The buttons, the name field and the lists of our screens.
     screen: ContainerScreen,
     textures: ContainerTextures,
@@ -296,7 +301,9 @@ impl<'a> Replay<'a> {
             lookups,
             inventory,
             pointer: MenuPointer::new(),
+            extra_held: None,
             trade_list: TradeList::default(),
+            mount: None,
             screen,
             textures: ContainerTextures::empty(),
             language: HashMap::from([("item.minecraft.iron_sword".into(), "Iron Sword".into())]),
@@ -353,6 +360,15 @@ impl<'a> Replay<'a> {
             }
             "recv_container_set_content" => {
                 let packet = decode_clientbound::<ContainerSetContent>(wire)?;
+                // The recorder does not note Open Horse Screen, which comes right before.
+                if let Some(mount) = &self.mount
+                    && packet.container_id != 0
+                    && inventory.open_container.is_none()
+                {
+                    let columns = (packet.items.len() - MOUNT_SLOTS - 36) / 3;
+                    let kind = mount_menu(mount, columns as i32).ok_or("a mob without a window")?;
+                    inventory.open_mount(packet.container_id, kind, 0, Nbt::String("".into()));
+                }
                 inventory.apply_content(&packet, self.items);
             }
             "recv_container_set_slot" => {
@@ -384,11 +400,13 @@ impl<'a> Replay<'a> {
             "recv_set_experience" => {
                 inventory.xp_level = decode_clientbound::<SetExperience>(wire)?.level;
             }
-            // Traders, dropped items, unlocked recipes and blocks, which no slot depends on.
+            // Traders, mounts, dropped items, unlocked recipes and blocks, which no slot depends on.
             "recv_add_entity"
             | "recv_set_entity_data"
             | "recv_move_entity"
             | "recv_entity_position_sync"
+            | "recv_set_passengers"
+            | "recv_set_equipment"
             | "recv_set_entity_motion"
             | "recv_remove_entities"
             | "recv_recipe_book_add"
@@ -402,10 +420,13 @@ impl<'a> Replay<'a> {
         Ok(())
     }
 
-    fn slot_id(slot: Option<i64>) -> Result<i16> {
-        Ok(match slot {
-            None => OUTSIDE,
-            Some(-1) => OUTSIDE,
+    /// What the pointer of a scene is on: a slot, a point of the bare panel or beside the window.
+    fn slot_id(ui: &Value, layout: Layout) -> Result<i16> {
+        Ok(match ui["slot"].as_i64() {
+            // A place where a slot would be that this window does not have is bare panel.
+            Some(slot) if usize::try_from(slot).is_ok_and(|slot| !layout.shows(slot)) => NO_SLOT,
+            None if ui["x"].as_f64().is_some_and(|x| x >= 0.0) => NO_SLOT,
+            None | Some(-1) => OUTSIDE,
             Some(slot) => i16::try_from(slot)?,
         })
     }
@@ -474,8 +495,21 @@ impl<'a> Replay<'a> {
         let shift = ui["shift"].as_bool().unwrap_or(false);
         let button = i8::try_from(ui["button"].as_i64().unwrap_or(0))?;
         match ui["mouse"].as_str() {
+            Some("press") if button > 1 => {
+                self.extra_held = (!self.inventory.cursor.is_empty()).then_some(button);
+            }
+            Some("release") if button > 1 => {
+                if self.extra_held.take() == Some(button) {
+                    ops.push(ClickOp {
+                        slot: Self::slot_id(ui, layout)?,
+                        button,
+                        mode: if button == 2 { MODE_CLONE } else { MODE_PICKUP },
+                        drag: None,
+                    });
+                }
+            }
             Some("press") => {
-                let slot = Self::slot_id(ui["slot"].as_i64())?;
+                let slot = Self::slot_id(ui, layout)?;
                 ops = self.pointer.press(
                     &self.inventory,
                     layout,
@@ -486,11 +520,11 @@ impl<'a> Replay<'a> {
                 );
             }
             Some("drag") => {
-                let slot = Self::slot_id(ui["slot"].as_i64())?;
+                let slot = Self::slot_id(ui, layout)?;
                 self.pointer.drag(&self.inventory, self.items, layout, slot);
             }
             Some("release") => {
-                let slot = Self::slot_id(ui["slot"].as_i64())?;
+                let slot = Self::slot_id(ui, layout)?;
                 ops = self
                     .pointer
                     .release(&self.inventory, layout, slot, button, shift);
@@ -758,6 +792,7 @@ fn replay(
         )
     })?)?;
     let mut replay = Replay::new(items, lookups, initial_inventory(&scenario, ids, lookups)?);
+    replay.mount = summoned(&scenario);
     replay.inventory.creative = scenario["creative"].as_bool().unwrap_or(false);
     // Without `all_packets` the recorder leaves out what it has no name for.
     let all_packets = scenario["all_packets"].as_bool().unwrap_or(false);
@@ -861,6 +896,24 @@ fn inventory_and_container_clicks_match_the_real_client() -> Result {
 #[test]
 fn clicks_on_oversized_stacks_match_the_real_client() -> Result {
     replay_set("1.21.11-big-stacks", 42, &[])
+}
+
+/// The first mob a scene summons.
+fn summoned(scenario: &Value) -> Option<String> {
+    let commands = scenario["events"].as_array()?;
+    let command = commands.iter().find_map(|event| {
+        let command = event["command"].as_str()?;
+        command.strip_prefix("summon ")
+    })?;
+    command.split(' ').next().map(str::to_string)
+}
+
+/// Every kind of click on every slot of a horse's, a donkey's and a llama's window (oracle run
+/// 52212888706), on the bare panel of a donkey's (52301449752), and on stacks that are too big and
+/// on cursed armour (52358811106), and with such stacks between the player's rows (52370360357).
+#[test]
+fn clicks_in_the_window_of_a_mount_match_the_real_client() -> Result {
+    replay_set("1.21.11-mount-clicks", 7, &[])
 }
 
 /// The off-hand key over every kind of slot. Only the player's own menu shows the off hand itself.
