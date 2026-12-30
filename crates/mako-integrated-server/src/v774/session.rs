@@ -306,6 +306,10 @@ pub struct Output {
     pub drops: Vec<ItemDrop>,
     /// What the player typed after a slash; the server runs it.
     pub command: Option<String>,
+    /// The command came in the packet that has no room for signatures.
+    pub bare_command: bool,
+    /// What the player typed without a slash; the server hands it on.
+    pub line: Option<String>,
     /// A difficulty the player chose in the options; the server applies it.
     pub difficulty: Option<super::mobs::Difficulty>,
     /// A bed the player used; the server knows the time and the monsters.
@@ -371,6 +375,8 @@ pub struct Session {
     name: String,
     client_view_distance: i8,
     looks: Looks,
+    /// What the player wants to see of the chat, as the Client Information packet numbers it.
+    chat_mode: i32,
     client_brand: Option<String>,
     entity_id: i32,
     position: [f64; 3],
@@ -623,6 +629,7 @@ impl Session {
             name: String::new(),
             client_view_distance: 8,
             looks: Looks::default(),
+            chat_mode: 0,
             client_brand: None,
             entity_id: 1,
             position: [0.0; 3],
@@ -743,6 +750,10 @@ impl Session {
 
     pub fn looks(&self) -> Looks {
         self.looks
+    }
+
+    pub fn chat_mode(&self) -> i32 {
+        self.chat_mode
     }
 
     /// The name of the item in the main hand.
@@ -1122,6 +1133,7 @@ impl Session {
                 let info = cfg_sb::ClientInformation::decode(payload)?;
                 self.client_view_distance = info.view_distance;
                 self.looks = Looks::of(&info);
+                self.chat_mode = info.chat_mode;
                 Ok(())
             }
             cfg_sb::PluginMessage::ID => {
@@ -1840,6 +1852,12 @@ impl Session {
             play_sb::ChatCommand::ID => {
                 let command = play_sb::ChatCommand::decode(payload)?;
                 out.command = Some(command.command);
+                out.bare_command = true;
+                Ok(())
+            }
+            mako_protocol::v774::hud::serverbound::ChatMessage::ID => {
+                let line = mako_protocol::v774::hud::serverbound::ChatMessage::decode(payload)?;
+                out.line = Some(line.message);
                 Ok(())
             }
             mako_protocol::v774::hud::serverbound::ChatCommandSigned::ID => {
@@ -1964,6 +1982,7 @@ impl Session {
                 let info =
                     mako_protocol::v774::hud::serverbound::ClientInformation::decode(payload)?;
                 self.looks = Looks::of(&info.0);
+                self.chat_mode = info.0.chat_mode;
                 Ok(())
             }
             mako_protocol::v774::hud::serverbound::PingRequest::ID => {

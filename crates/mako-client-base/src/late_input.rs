@@ -32,7 +32,7 @@ impl LateInput {
         Self::new(std::env::var_os("MAKO_LATE_INPUT").is_none_or(|value| value != "0"))
     }
 
-    fn new(enabled: bool) -> Self {
+    pub fn new(enabled: bool) -> Self {
         Self {
             enabled,
             free: None,

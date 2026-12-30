@@ -214,7 +214,9 @@ jobs:
               python3 -I -c 'import cryptography' || sudo apt-get install -y python3-cryptography
               extra+=("-PoracleAccounts=http://127.0.0.1:25590")
               case "$SCENARIOS" in *-offline) extra+=("-PoracleNoAccount=true") ;; esac
-              python3 -I tools/lan-guest.py --port 25571 --accounts 25590 --out "$out/guests.json" > "$out/guests.log" 2>&1 &
+              guests=tools/lan-guest.py
+              case "$SCENARIOS" in *-chat) guests=tools/lan-chat.py ;; esac
+              python3 -I "$guests" --port 25571 --accounts 25590 --out "$out/guests.json" > "$out/guests.log" 2>&1 &
               ;;
           esac
           cd "tools/$ORACLE"
