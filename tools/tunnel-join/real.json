@@ -1,0 +1,236 @@
+[
+ {
+  "name": "set_a",
+  "stage": "play",
+  "track": true,
+  "steps": [
+   {
+    "tick": 300,
+    "do": "say",
+    "text": "/tp @s 210 67 100.5 -90 0"
+   },
+   {
+    "tick": 315,
+    "do": "say",
+    "text": "/tp @s 208.98185359655486 67 100.69999998807907 -90 0"
+   }
+  ],
+  "end_ticks": 340
+ },
+ {
+  "name": "a1",
+  "stage": "play",
+  "track": true,
+  "steps": [
+   {
+    "tick": 300,
+    "do": "say",
+    "text": "/tp @s 210 67 100.5 -90 0"
+   },
+   {
+    "tick": 315,
+    "do": "say",
+    "text": "/tp @s 208.98185359655486 67 100.69999998807907 -90 0"
+   }
+  ],
+  "end_ticks": 340
+ },
+ {
+  "name": "a2",
+  "stage": "play",
+  "track": true,
+  "steps": [
+   {
+    "tick": 300,
+    "do": "say",
+    "text": "/tp @s 210 67 100.5 -90 0"
+   },
+   {
+    "tick": 315,
+    "do": "say",
+    "text": "/tp @s 208.98185359655486 67 100.69999998807907 -90 0"
+   }
+  ],
+  "end_ticks": 340
+ },
+ {
+  "name": "a3",
+  "stage": "play",
+  "track": true,
+  "steps": [
+   {
+    "tick": 300,
+    "do": "say",
+    "text": "/tp @s 210 67 100.5 -90 0"
+   },
+   {
+    "tick": 315,
+    "do": "say",
+    "text": "/tp @s 208.98185359655486 67 100.69999998807907 -90 0"
+   }
+  ],
+  "end_ticks": 340
+ },
+ {
+  "name": "a4",
+  "stage": "play",
+  "track": true,
+  "steps": [
+   {
+    "tick": 300,
+    "do": "say",
+    "text": "/tp @s 210 67 100.5 -90 0"
+   },
+   {
+    "tick": 315,
+    "do": "say",
+    "text": "/tp @s 208.98185359655486 67 100.69999998807907 -90 0"
+   }
+  ],
+  "end_ticks": 340
+ },
+ {
+  "name": "a5",
+  "stage": "play",
+  "track": true,
+  "steps": [
+   {
+    "tick": 300,
+    "do": "say",
+    "text": "/tp @s 210 67 100.5 -90 0"
+   },
+   {
+    "tick": 315,
+    "do": "say",
+    "text": "/tp @s 208.98185359655486 67 100.69999998807907 -90 0"
+   }
+  ],
+  "end_ticks": 340
+ },
+ {
+  "name": "a6",
+  "stage": "play",
+  "track": true,
+  "steps": [
+   {
+    "tick": 300,
+    "do": "say",
+    "text": "/tp @s 210 67 100.5 -90 0"
+   },
+   {
+    "tick": 315,
+    "do": "say",
+    "text": "/tp @s 203.3 67 100.5 -90 0"
+   }
+  ],
+  "end_ticks": 340
+ },
+ {
+  "name": "b1",
+  "stage": "play",
+  "track": true,
+  "steps": [
+   {
+    "tick": 300,
+    "do": "say",
+    "text": "/tp @s 210 67 100.5 -90 0"
+   },
+   {
+    "tick": 315,
+    "do": "say",
+    "text": "/tp @s 203.3 67 100.5 -90 0"
+   }
+  ],
+  "end_ticks": 340
+ },
+ {
+  "name": "b2",
+  "stage": "play",
+  "track": true,
+  "steps": [
+   {
+    "tick": 300,
+    "do": "say",
+    "text": "/tp @s 210 67 100.5 -90 0"
+   },
+   {
+    "tick": 315,
+    "do": "say",
+    "text": "/tp @s 203.3 67 100.5 -90 0"
+   }
+  ],
+  "end_ticks": 340
+ },
+ {
+  "name": "b3",
+  "stage": "play",
+  "track": true,
+  "steps": [
+   {
+    "tick": 300,
+    "do": "say",
+    "text": "/tp @s 210 67 100.5 -90 0"
+   },
+   {
+    "tick": 315,
+    "do": "say",
+    "text": "/tp @s 203.3 67 100.5 -90 0"
+   }
+  ],
+  "end_ticks": 340
+ },
+ {
+  "name": "b4",
+  "stage": "play",
+  "track": true,
+  "steps": [
+   {
+    "tick": 300,
+    "do": "say",
+    "text": "/tp @s 210 67 100.5 -90 0"
+   },
+   {
+    "tick": 315,
+    "do": "say",
+    "text": "/tp @s 203.3 67 100.5 -90 0"
+   }
+  ],
+  "end_ticks": 340
+ },
+ {
+  "name": "b5",
+  "stage": "play",
+  "track": true,
+  "steps": [
+   {
+    "tick": 300,
+    "do": "say",
+    "text": "/tp @s 210 67 100.5 -90 0"
+   },
+   {
+    "tick": 315,
+    "do": "say",
+    "text": "/tp @s 203.3 67 100.5 -90 0"
+   }
+  ],
+  "end_ticks": 340
+ },
+ {
+  "name": "b6",
+  "stage": "play",
+  "track": true,
+  "steps": [
+   {
+    "tick": 300,
+    "do": "say",
+    "text": "/tp @s 210 67 100.5 -90 0"
+   },
+   {
+    "tick": 315,
+    "do": "say",
+    "text": "/tp @s 203.3 67 100.5 -90 0"
+   }
+  ],
+  "end_ticks": 340
+ }
+]

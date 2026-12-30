@@ -573,6 +573,14 @@ pub fn run(target: &Target, route: Option<&Route>, seconds: u64, label: &str) ->
             .world
             .column((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4)
             .is_some();
+        // Test only: wait for the chunks around as the windowed game does.
+        let loaded = loaded
+            && (std::env::var_os("MAKO_BOT_WAIT").is_none()
+                || mako_client_v774::v774_loading::neighbours_loaded(
+                    (at[0].floor() as i32) >> 4,
+                    (at[2].floor() as i32) >> 4,
+                    |x, z| bot.world.column(x, z).is_some(),
+                ));
         // Like the windowed game, tick as soon as the server has placed the player, loaded
         // chunks or not: ticks without chunks still send Client Tick End.
         let _ = loaded;

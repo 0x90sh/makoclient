@@ -842,6 +842,7 @@ pub struct LocalPlayer {
     sleep_ticks: u8,
     /// Ticks since the player died; its body is gone after `BODY_TICKS`.
     dead_ticks: u8,
+    join_trace: u32,
     score: i32,
     view_bob: ViewBob,
     /// The field of view modifier before and after the last tick.
@@ -1854,6 +1855,7 @@ impl LocalPlayer {
             bed: None,
             sleep_ticks: 0,
             dead_ticks: 0,
+            join_trace: 0,
             score: 0,
             view_bob: ViewBob::default(),
             fov: [1.0; 2],
@@ -4532,6 +4534,28 @@ impl LocalPlayer {
                 boxes: &boxes,
             };
             self.tick(input, &shown, &moving, out);
+            if std::env::var_os("MAKO_JOIN_TRACE").is_some() && self.join_trace < 400 {
+                self.join_trace += 1;
+                let (cx, cz) = ((px.floor() as i32) >> 4, (pz.floor() as i32) >> 4);
+                let near: String = (-1..=1)
+                    .flat_map(|dx| (-1..=1).map(move |dz| (dx, dz)))
+                    .map(|(dx, dz)| {
+                        if world.is_loaded(cx + dx, cz + dz) {
+                            '1'
+                        } else {
+                            '0'
+                        }
+                    })
+                    .collect();
+                log::info!(
+                    "join trace {} pos {:?} vel {:?} pose {:?} loading {} near {near}",
+                    self.join_trace,
+                    self.player.position,
+                    self.player.velocity,
+                    self.player.pose,
+                    self.loading
+                );
+            }
         }
         self.vehicle_boxes = boxes;
         self.predict_breaks(world, out);

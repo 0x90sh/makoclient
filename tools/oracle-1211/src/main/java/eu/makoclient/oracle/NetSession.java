@@ -176,6 +176,16 @@ public final class NetSession {
 		entry.put("yaw", mc.player.getYRot());
 		entry.put("pitch", mc.player.getXRot());
 		entry.put("on_ground", mc.player.onGround());
+		entry.put("pose", mc.player.getPose().name());
+		entry.put("bb_height", mc.player.getBbHeight());
+		StringBuilder near = new StringBuilder();
+		for (int dx = -1; dx <= 1; dx++) {
+			for (int dz = -1; dz <= 1; dz++) {
+				near.append(mc.level.getChunkSource().hasChunk(((int) Math.floor(mc.player.getX()) >> 4) + dx,
+						((int) Math.floor(mc.player.getZ()) >> 4) + dz) ? '1' : '0');
+			}
+		}
+		entry.put("near", near.toString());
 		entry.put("flying", mc.player.getAbilities().flying);
 		entry.put("camera", mc.getCameraEntity() == null ? null : mc.getCameraEntity().getId());
 		Entity vehicle = mc.player.getVehicle();
