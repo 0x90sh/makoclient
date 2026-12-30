@@ -1,0 +1,107 @@
+[
+ {
+  "name": "levitation_20",
+  "floor": true,
+  "end": 6000,
+  "script": [
+   {
+    "kind": "raw",
+    "at": 1500,
+    "id": 130,
+    "hex": "0118011406"
+   }
+  ]
+ },
+ {
+  "name": "levitation_20_gone_late",
+  "floor": true,
+  "end": 7000,
+  "script": [
+   {
+    "kind": "raw",
+    "at": 1500,
+    "id": 130,
+    "hex": "0118011406"
+   },
+   {
+    "kind": "raw",
+    "at": 4000,
+    "id": 76,
+    "hex": "0118"
+   }
+  ]
+ },
+ {
+  "name": "levitation_20_gone_early",
+  "floor": true,
+  "end": 5000,
+  "script": [
+   {
+    "kind": "raw",
+    "at": 1500,
+    "id": 130,
+    "hex": "0118012806"
+   },
+   {
+    "kind": "raw",
+    "at": 2500,
+    "id": 76,
+    "hex": "0118"
+   }
+  ]
+ },
+ {
+  "name": "slow_falling_20",
+  "floor": true,
+  "y": 60.0,
+  "end": 7000,
+  "script": [
+   {
+    "kind": "raw",
+    "at": 300,
+    "id": 130,
+    "hex": "011b001406"
+   }
+  ]
+ },
+ {
+  "name": "slow_falling_20_gone_late",
+  "floor": true,
+  "y": 60.0,
+  "end": 8000,
+  "script": [
+   {
+    "kind": "raw",
+    "at": 300,
+    "id": 130,
+    "hex": "011b001406"
+   },
+   {
+    "kind": "raw",
+    "at": 4000,
+    "id": 76,
+    "hex": "011b"
+   }
+  ]
+ },
+ {
+  "name": "slow_falling_endless",
+  "floor": true,
+  "y": 60.0,
+  "end": 6000,
+  "script": [
+   {
+    "kind": "raw",
+    "at": 300,
+    "id": 130,
+    "hex": "011b00ffffffff0f06"
+   },
+   {
+    "kind": "raw",
+    "at": 3500,
+    "id": 76,
+    "hex": "011b"
+   }
+  ]
+ }
+]
