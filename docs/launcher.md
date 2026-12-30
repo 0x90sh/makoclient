@@ -330,7 +330,7 @@ Validation: headless Edge screenshots of the browser preview at 1024x640 and 192
 - The top bar has no pills: the tabs, the Dev badge and the account control are plain text on the background; hover only changes the text colour.
 - Signed out, the account control shows "Sign in" (no Microsoft logo in the top bar since 2026-11-29; the Sign in with Microsoft button in the panel keeps it). Signed in, it shows the player's own head (cut from their skin, fetched at runtime and cached by texture hash) and the name; without a skin it shows only the name.
 - With at least one account the control opens a menu: every account (click to make it active, the cross removes it) and "Add account". Adding opens the usual sign-in panel; cancelling it returns to the active account.
-- Each account has its own keychain item keyed by the Minecraft profile UUID. `accounts.json` next to `preferences.json` keeps only UUID, name and the active account. Launch uses the active account. Up to 8 accounts. The old single stored token is migrated on the next start, so an existing sign-in stays.
+- Each account has its own keychain item keyed by the Minecraft profile UUID. If the Windows Credential Manager is full, the item is an encrypted file in `sign-in` instead (see `05-security.md`). `accounts.json` next to `preferences.json` keeps only UUID, name and the active account. Launch uses the active account. Up to 8 accounts. The old single stored token is migrated on the next start, so an existing sign-in stays.
 
 ## In-game account switcher
 

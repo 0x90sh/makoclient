@@ -228,7 +228,7 @@ Real chunks cannot reach a render distance of 10,000 chunks, so singleplayer can
 1. Launcher: Microsoft authorization code with PKCE and a loopback callback, or the device code flow via link. Both use our Azure client ID (`consumers` tenant, scope `XboxLive.signin offline_access`).
 2. Xbox Live → XSTS token (relying party `rp://api.minecraftservices.com/`).
 3. Minecraft token (`login_with_xbox`) + check that the account owns the game (`entitlements/mcstore`) + profile.
-4. Refresh token in the OS keychain. Minecraft token only in memory.
+4. Refresh token in the OS keychain, or on Windows in an encrypted file if the keychain is full. Minecraft token only in memory.
 5. The launcher starts the game only for an owner (the owner gate) and passes name, UUID and Minecraft token on the game's stdin (`--session-from-stdin`), never on the command line.
 6. Online-mode servers: the game answers the Encryption Request (RSA PKCS#1 v1.5 with the server key, Minecraft's signed SHA-1 server hash), joins through `sessionserver.mojang.com/session/minecraft/join` and switches both directions to AES-128/CFB8.
 7. Our backend **never** receives Microsoft tokens. See [05-security.md](05-security.md#login-to-our-backend).

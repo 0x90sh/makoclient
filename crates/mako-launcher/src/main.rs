@@ -1132,7 +1132,7 @@ fn main() -> Result<()> {
                 ),
                 account::DEV_BUILD,
                 mako_auth::Endpoints::default(),
-                keychain::TokenStore::new(Box::new(keychain::SystemKeychain)),
+                keychain::TokenStore::system(config_path.with_file_name("sign-in")),
                 app.path().app_cache_dir().ok().map(|dir| dir.join("skins")),
                 config_path.with_file_name("accounts.json").into(),
                 config_path.with_file_name("entitlements.json").into(),

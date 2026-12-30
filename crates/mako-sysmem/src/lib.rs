@@ -9,6 +9,8 @@ pub mod power;
 pub mod raw_mouse;
 pub mod threads;
 mod trim;
+#[cfg(windows)]
+pub mod user_secret;
 
 #[cfg(target_os = "linux")]
 mod linux;
