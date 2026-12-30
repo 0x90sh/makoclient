@@ -198,6 +198,7 @@ class Guest:
         self.reading = self.writing = None
         self.threshold = None
         self.state = "login"
+        self.chunks = None
 
     def note(self, kind, **more):
         entry = {"ms": int((time.monotonic() - self.started) * 1000), "state": self.state, "kind": kind, **more}
@@ -336,6 +337,8 @@ def in_configuration(guest, packet_id, body):
     elif packet_id == 0x05:
         guest.send(0x05, body)
     elif packet_id == 0x0E:
+        # English, 12 chunks, chat on, colours, the whole skin, right hand, no filter, listed, all particles.
+        guest.send(0x00, string("en_us") + bytes([12, 0, 1, 0x7F, 1, 0, 1, 0]))
         guest.send(0x07, body)
 
 
@@ -350,6 +353,9 @@ def player_info(guest, body):
 
 
 def in_play(guest, packet_id, body):
+    if packet_id == 0x2C and guest.chunks:
+        guest.chunks.write(body.hex() + "\n")
+        guest.chunks.flush()
     if packet_id == 0x20:
         guest.note("disconnect", reason=nbt(body, 1, body[0])[0])
     elif packet_id == 0x2B:
@@ -396,6 +402,7 @@ def run(probe, address, service, log, until):
     guest = None
     try:
         guest = Guest(address, log)
+        guest.chunks = probe.get("chunks")
         play(guest, probe, account, sent, service, address, until)
         guest.note("left")
     except Closed:
@@ -470,6 +477,7 @@ def main():
     parser.add_argument("--out", required=True)
     parser.add_argument("--wait", type=int, default=1500, help="how long to wait for the host, in seconds")
     parser.add_argument("--end-the-world", action="store_true", help="in the end, join with the account of the host")
+    parser.add_argument("--chunks", help="only one guest, that writes the chunks it gets into this file")
     args = parser.parse_args()
     heard = []
     service = Service(args.accounts, {HOST[0]: HOST[1:]})
@@ -508,6 +516,16 @@ def main():
     # The id of a host without an account is made from its name.
     host_id = result["status"]["players"]["sample"][0]["id"].replace("-", "")
     result["host"]["id"] = SELF["id"] = LAST[0]["account"]["id"] = host_id
+    if args.chunks:
+        with open(args.chunks, "w") as chunks:
+            probe = {"probe": "chunks", "account": ALICE, "stay": True, "chunks": chunks}
+            service.next = {}
+            end = time.monotonic() + 25
+            thread, log = start(probe, lambda: end)
+            thread.join()
+        del probe["chunks"]
+        write()
+        return
     slow = []
     for probe in SLOW:
         name = probe.get("account", {}).get("name")
