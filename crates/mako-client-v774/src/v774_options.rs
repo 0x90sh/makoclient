@@ -328,9 +328,8 @@ const SOUNDS: &[Row] = &[
     pair(m(Setting::MusicFrequency), m(Setting::MusicToast)),
 ];
 
-/// Video settings that change something in this client. The vanilla entries Chunk Builder, Improved
-/// Transparency and Autosave Indicator are left out until the renderer has them; the saved values
-/// stay in options.txt.
+/// Video settings that change something in this client. The vanilla entry Autosave Indicator is left
+/// out: the real one never showed in a recorded world. The saved value stays in options.txt.
 const VIDEO: &[Row] = &[
     Row::Header("options.video.display.header", "Display"),
     Row::Wide(o(Opt::FullscreenResolution)),
@@ -340,12 +339,12 @@ const VIDEO: &[Row] = &[
     Row::Header("options.video.quality.header", "Quality & Performance"),
     Row::Wide(m(Setting::GraphicsPreset)),
     pair(m(Setting::BiomeBlend), o(Opt::RenderDistance)),
-    Row::Left(m(Setting::SimulationDistance)),
+    pair(m(Setting::ChunkBuilder), m(Setting::SimulationDistance)),
     pair(o(Opt::SmoothLighting), o(Opt::Clouds)),
     pair(o(Opt::Particles), o(Opt::Mipmap)),
     pair(o(Opt::EntityShadows), m(Setting::EntityDistance)),
     pair(m(Setting::MenuBlur), m(Setting::CloudRange)),
-    Row::Left(m(Setting::CutoutLeaves)),
+    pair(m(Setting::CutoutLeaves), m(Setting::ImprovedTransparency)),
     pair(m(Setting::TextureFiltering), m(Setting::Anisotropy)),
     pair(m(Setting::WeatherRadius), o(Opt::AutoQuality)),
     Row::Header("options.video.preferences.header", "Preferences"),
@@ -3596,8 +3595,10 @@ mod tests {
             m(Setting::InactivityFpsLimit),
             m(Setting::GraphicsPreset),
             m(Setting::BiomeBlend),
+            m(Setting::ChunkBuilder),
             m(Setting::SimulationDistance),
             m(Setting::CutoutLeaves),
+            m(Setting::ImprovedTransparency),
             m(Setting::TextureFiltering),
             m(Setting::Anisotropy),
             m(Setting::WeatherRadius),

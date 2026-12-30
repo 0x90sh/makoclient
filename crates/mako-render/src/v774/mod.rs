@@ -1,5 +1,6 @@
 mod animal_poses;
 pub mod axolotl;
+mod behind_glass;
 pub mod biome_tint;
 pub mod block_entities;
 pub mod block_things;
@@ -55,6 +56,7 @@ mod young;
 
 pub use animal_poses::panda_paws;
 pub use axolotl::AxolotlLook;
+pub(crate) use behind_glass::BehindGlass;
 pub use dragon::{
     DRAGON_DISSOLVE, DRAGON_EYES, DRAGON_EYES_AT, DRAGON_MODEL, DRAGON_TEX_SIZE, DRAGON_TEXTURE,
     DRAGON_TRAIL, DragonPose, is_dragon, keep_dragon_eyes, pose_dragon,

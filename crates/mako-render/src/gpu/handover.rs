@@ -60,6 +60,7 @@ impl Renderer {
             particle_batch,
             crack_list,
             face_crack_list,
+            behind_glass,
             sky_state: _,
             weather: _,
             surface: _,
@@ -184,6 +185,7 @@ impl Renderer {
         particle_batch.clear();
         crack_list.clear();
         face_crack_list.clear();
+        *behind_glass = None;
         self.set_custom_sky(None);
         self.set_outline_style(OutlineStyle::default());
         self.set_camera_overlay_texture(None);

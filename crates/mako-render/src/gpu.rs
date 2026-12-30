@@ -207,6 +207,8 @@ pub struct Renderer {
     entity_renderer: EntityRenderer,
     entities_v774_renderer: crate::v774::EntitiesV774,
     glow_outline: crate::v774::GlowOutline,
+    /// The 1.21.11 option Improved Transparency, `None` while it is off.
+    behind_glass: Option<crate::v774::BehindGlass>,
     still: StillTerrain,
     outline: OutlineRenderer,
     outline_target: Vec<(Vec3, Vec3)>,
@@ -1269,6 +1271,7 @@ impl Renderer {
             entities: EntityMesh::with_box_instances(),
             entities_v774: crate::v774::EntityMeshV774::default(),
             glow_outline,
+            behind_glass: None,
             still,
             hand_v774: crate::v774::EntityMeshV774::default(),
             gui_v774: crate::v774::EntityMeshV774::default(),
@@ -1521,6 +1524,13 @@ impl Renderer {
 
     pub fn last_timings(&self) -> RenderTimings {
         self.last_timings
+    }
+
+    /// Shows clouds, rain and particles behind stained glass, ice and water (1.21.11).
+    pub fn set_improved_transparency(&mut self, on: bool) {
+        if on != self.behind_glass.is_some() {
+            self.behind_glass = on.then(|| crate::v774::BehindGlass::new(&self.device));
+        }
     }
 
     pub fn set_terrain_settings(&mut self, settings: crate::mesher::TerrainSettings) {
@@ -3216,6 +3226,36 @@ impl Renderer {
                 self.cull_readback = late;
             }
         } else if !panorama_only {
+            let mut behind_glass = self
+                .behind_glass
+                .as_mut()
+                .filter(|_| shader_scene.is_none() && self.world.shows_glass());
+            if let Some(glass) = &mut behind_glass {
+                // The colour is not drawn to and cleared by the next pass; the pipeline needs one.
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("glass depth"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: world_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(clear),
+                            store: wgpu::StoreOp::Discard,
+                        },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: glass.target(scene_size, DEPTH_FORMAT),
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    ..Default::default()
+                });
+                self.world.draw_glass_depth(&mut pass);
+            }
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("world"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -3333,6 +3373,11 @@ impl Renderer {
             let bolts_first = self.world.see_through_hides();
             if bolts_first {
                 self.weather_renderer.draw_bolts(&mut pass);
+            }
+            if let Some(glass) = &behind_glass {
+                self.weather_renderer.draw_rain_behind(&mut pass, glass);
+                self.clouds.draw_behind(&mut pass, glass);
+                self.particles.draw_behind(&mut pass, glass);
             }
             self.world.draw_translucent(&mut pass);
             if self.outline_blended {

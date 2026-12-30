@@ -1,0 +1,121 @@
+{
+ "name": "a_semi",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "creative": true,
+ "options": {
+  "prioritizeChunkUpdates": 1
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    1,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "weather clear 1000000",
+    "time set 6000"
+   ]
+  },
+  {
+   "tick": 288,
+   "commands": [
+    "setblock 6 4 6 minecraft:gold_block"
+   ]
+  },
+  {
+   "tick": 308,
+   "commands": [
+    "setblock 3 4 3 minecraft:sea_lantern"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 60,
+   "keys": "",
+   "pitch": 30.0,
+   "yaw": 0.0,
+   "slot": 0
+  },
+  {
+   "ticks": 1,
+   "keys": "C",
+   "screenshot": "b0"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "b1"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "b2"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "b3"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "b4"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "b5"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "b25"
+  },
+  {
+   "ticks": 200,
+   "keys": "",
+   "screenshot": "b225"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "near"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "lamp"
+  },
+  {
+   "ticks": 1,
+   "keys": "C"
+  },
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "deeper"
+  }
+ ],
+ "cleanup": [
+  "fill -8 1 -8 8 8 8 minecraft:air"
+ ]
+}
