@@ -11,6 +11,7 @@ use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState, Dimensio
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::block_data::{BlockDataStore, kind_of};
+use super::block_entities::BlockEntities;
 use super::chests::BlockKey;
 use crate::save::SaveError;
 
@@ -668,6 +669,7 @@ pub struct ServerWorld {
     ground: Ground,
     block_data: BlockDataStore,
     registry: Option<Arc<BlockRegistry>>,
+    block_entities: BlockEntities,
     /// The world has a block data file that this version cannot read and must not replace.
     foreign_block_data: bool,
 }
@@ -684,6 +686,7 @@ impl From<Ground> for ServerWorld {
             ground,
             block_data: BlockDataStore::default(),
             registry: None,
+            block_entities: BlockEntities::default(),
             foreign_block_data: false,
         }
     }
@@ -890,8 +893,9 @@ impl ServerWorld {
         set
     }
 
-    /// The names of the blocks, without which no block keeps data.
+    /// The names of the blocks, without which no block has or keeps data.
     pub fn set_registry(&mut self, registry: Arc<BlockRegistry>) {
+        self.block_entities = BlockEntities::new(&registry);
         self.registry = Some(registry);
     }
 
@@ -952,7 +956,18 @@ impl ServerWorld {
             Ground::Flat(world) => world.chunk_packet(cx, cz),
             Ground::Generated(world) => world.chunk_packet(cx, cz),
         };
-        chunk.block_entities = self.block_data.in_chunk(cx, cz);
+        let low = self.dimension().min_y;
+        let column = match &mut self.ground {
+            Ground::Flat(world) => world.column(cx, cz),
+            Ground::Generated(world) => world.column(cx, cz),
+        };
+        chunk.block_entities = self.block_entities.of_column(column, low);
+        for entity in &mut chunk.block_entities {
+            let (x, z) = (cx * 16 + i32::from(entity.x), cz * 16 + i32::from(entity.z));
+            if let Some(data) = self.block_data.get((x, i32::from(entity.y), z)) {
+                entity.data = Some(data.clone());
+            }
+        }
         chunk
     }
 
