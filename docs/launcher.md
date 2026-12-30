@@ -589,7 +589,7 @@ Validation: browser preview at 1180x780 and 1920x1080 with sample servers; real 
 - The catalogue lists 1.8.9, every 26.x and every 1.21.x release (18 in total), taken from Mojang's public version manifest. Only 1.8.9 is available. `protocol` is optional: releases without a verified number have none, and the earlier unverified numbers and summaries for 1.20.6, 1.16.5, 1.12.2 and 1.7.10 are gone.
 - The dialog shows three cards: 1.8.9, 26.x and 1.21.x. A card opens its line: the picture on the left and, on the right, the game settings (1.8.9, which is selected at once) or the plain two-column list of exact versions under one "Coming soon" heading (26.x, 1.21.x; not selectable yet). No boxes or pills around rows; a value is plain text that opens a menu. The heading with Back and Close stays visible while scrolling.
 - The dialog is up to 84 rem wide with cards that follow the window height (`--art-h: clamp(14rem, 56vh, 38rem)`). Checked at 1024x640, 1180x780 and 1920x1080 without scrolling.
-- Cards use our own art only. Official Minecraft version art stays out of the launcher (no Mojang assets).
+- Cards use our own art only. Official Minecraft version art stays out of the launcher (no Mojang assets). Replaced on 2026-12-30, see [Versions from our server](#versions-from-our-server-2026-12-30).
 
 Validation: `cargo clippy -p mako-launcher --all-targets -- -D warnings`, `cargo test -p mako-launcher` (45 passed, 1 ignored), browser preview at 1280x800 and 1024x640 (both steps, arrow keys, Back, Close, unavailable versions stay unselected). `tools/test-launcher.py` follows the new markup but was not run (Linux only).
 
@@ -823,3 +823,16 @@ After the founder's try with a bright landscape: the picture now shows as it is.
 - **Settings > Discord** (`DiscordCard` in `ui/pages/discord.slint`): one row with the logo, one sentence and one button. A linked account shows its picture and name. Without a Minecraft sign-in the button signs in. Screenshot state `--page settings --state discord-sign-in`.
 - **Download card** (`DownloadCard` in `ui/pages/play.slint`): title, a bar with the shark at its front, the size and speed at the left and the time left at the right. A failure shows its reason and "Retry".
 - **Start animation** (`ui/intro.slint`): a drop of water appears where the Play button will be, the shark swims into it and splashes, the drop becomes the button and the launcher opens out of it. It takes 1.8 seconds, plays once per start, and a click skips it. It does not play with "Light launcher" on or when Windows' "Animation effects" are off. Every value is computed from one clock (`Intro.at`), so `--page play --state intro-600 --screenshot out.png` shows any moment. The window is see-through until it is open. macOS keeps its solid window, because there the system draws the title bar.
+
+## Versions from our server: 2026-12-30
+
+- **Open or closed.** `GET /v1/versions` on our server lists every version family (1.8, 1.21, 26) with a switch and the name of its picture. A player can choose a version when the launcher can play it (`versions.rs`) and the server has it open. So a version can be in a release first and open for everybody later, without a new launcher. The same switch closes a version again if something is wrong with it: the card shows "Coming soon", Play refuses it with a sentence, and the game's title screen leaves it out (`--closed-version <id>`). A running game goes on.
+- **No answer.** The last answer stays in the cache folder (`versions/versions.json`). Without any answer, every version this launcher can play is open: a server that is down must not lock the game. A Dev build ignores the switch.
+- **Pictures.** They are never in this repository. The launcher loads each one once, checks it against the SHA-256 in its name, and keeps it in the cache folder until the server shows another one. Until then, and when a picture cannot be read, the card shows our own pixel art.
+- **When it asks.** At the start and when the version picker opens, at most every five minutes.
+- **Names.** A family with one playable version is called like that version ("Mako 1.21.11"), otherwise "Mako 1.21.x" with the number of versions.
+- **Try it.** New launcher: `--screenshot out.png --page play --state picker-closed`, or `picker-kept` for the versions and pictures this computer has from the server. Old launcher in the browser: `?closed`.
+
+## Java for the block list: 2026-12-30
+
+The first start of 1.21.11 builds a list of blocks and items with Mojang's own generator, a Java program inside the server file. The game itself never uses Java. A player without Java 21 had to install one by hand. Now the launcher takes Java from Mojang's public list (`launchermeta.mojang.com`, the one the Minecraft launcher reads), about 85 MB, checks every file against its SHA-1, uses it once in the work folder and deletes it. A Java that is already there is used first. Systems Mojang has no Java for, for example Linux on ARM, still get the hint to install one. `cargo test -p mako-launcher-core -- --ignored installs_from_mojang` runs the whole installation.

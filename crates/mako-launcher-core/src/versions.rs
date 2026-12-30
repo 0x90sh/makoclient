@@ -64,11 +64,33 @@ pub fn playable(id: &str) -> Option<&'static GameVersion> {
     find(id).filter(|version| version.available)
 }
 
+/// The family a version belongs to: "1.8.9" is in "1.8", "1.21" and "1.21.11" are in "1.21", "26.1.2" is in "26".
+pub fn line(id: &str) -> &str {
+    let dots = if id.starts_with("1.") { 2 } else { 1 };
+    id.match_indices('.')
+        .nth(dots - 1)
+        .map_or(id, |(at, _)| &id[..at])
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
 
     use super::*;
+
+    #[test]
+    fn versions_belong_to_a_line() {
+        for (id, expected) in [
+            ("1.8.9", "1.8"),
+            ("1.21", "1.21"),
+            ("1.21.11", "1.21"),
+            ("26.3", "26"),
+            ("26.1.2", "26"),
+            ("27", "27"),
+        ] {
+            assert_eq!(line(id), expected, "{id}");
+        }
+    }
 
     #[test]
     fn registry_has_unique_ids_and_a_playable_default() {

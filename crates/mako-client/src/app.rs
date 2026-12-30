@@ -250,6 +250,8 @@ pub struct Options {
     pub record_packets: bool,
     /// Play 1.21.11 from this title screen instead of 1.8.9.
     pub modern: bool,
+    /// Versions the launcher does not offer right now, so the title screen does not either.
+    pub closed_versions: Vec<String>,
 }
 
 struct Gfx {
@@ -1897,7 +1899,7 @@ impl App {
                     menu.set_version(mako_protocol::ProtocolVersion::V1_21_11);
                 }
                 if !options.checker && options.benchmark.is_none() {
-                    menu.set_versions(crate::version_chip::choices());
+                    menu.set_versions(crate::version_chip::choices(&options.closed_versions));
                 }
                 menu
             },
@@ -12148,6 +12150,7 @@ mod tests {
             backends: mako_render::backend_candidates(),
             record_packets: false,
             modern: false,
+            closed_versions: Vec::new(),
         });
         app.game_options = GameOptions::default();
         app.mods = Mods::new(ModConfig::default(), None);

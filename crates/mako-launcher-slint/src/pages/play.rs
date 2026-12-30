@@ -7,6 +7,9 @@ mod accounts;
 mod files;
 mod model;
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -15,9 +18,9 @@ use anyhow::{Result, bail};
 use mako_launcher_core::download::Progress;
 use mako_launcher_core::process::{self, Session, WindowControl};
 use mako_launcher_core::versions;
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel, Weak};
 
-use super::awake;
+use super::{awake, listing};
 use crate::launcher::{self, Files, Handle, Snapshot};
 use crate::ui::{AccountState, AppWindow, LaunchPhase, Page, PlayState, VersionCard};
 use model::{Model, Pending, Phase, Ui};
@@ -26,6 +29,8 @@ pub const NAME: &str = "play";
 
 const POLL: Duration = Duration::from_millis(500);
 const TOAST_TIME: Duration = Duration::from_millis(3500);
+/// Twice the size of a version card, for screens with 200 percent scaling.
+const PICTURE_SIDE: u32 = 1080;
 
 pub fn init(_app: &AppWindow) {}
 
@@ -123,6 +128,10 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         let controller = controller.clone();
         move |id| controller.pick_version(id.as_str().to_owned())
     });
+    state.on_choose_version({
+        let launcher = controller.launcher.clone();
+        move || launcher::refresh_offers(&launcher)
+    });
     state.on_leave_safe_mode({
         let controller = controller.clone();
         move || controller.leave_safe_mode()
@@ -152,6 +161,7 @@ pub fn attach(app: &AppWindow, launcher: Handle) {
         }
     });
     accounts::attach(&controller, app);
+    launcher::refresh_offers(&controller.launcher);
     controller.watch();
 }
 
@@ -458,6 +468,30 @@ fn phase(phase: Phase) -> LaunchPhase {
     }
 }
 
+thread_local! {
+    /// The version pictures by file, so that a new model does not decode them again.
+    static PICTURES: RefCell<HashMap<PathBuf, Image>> = RefCell::default();
+}
+
+/// An empty picture lets the card show our own art.
+fn picture(file: Option<&Path>) -> Image {
+    let Some(file) = file else {
+        return Image::default();
+    };
+    PICTURES.with_borrow_mut(|known| {
+        known
+            .entry(file.to_path_buf())
+            .or_insert_with(|| {
+                std::fs::read(file)
+                    .ok()
+                    .and_then(|bytes| listing::pixels(bytes, PICTURE_SIDE))
+                    .map(Image::from_rgba8)
+                    .unwrap_or_default()
+            })
+            .clone()
+    })
+}
+
 /// Copies a model into the Slint properties. Runs on the main thread.
 fn apply(app: &AppWindow, model: &Model) {
     let state = app.global::<PlayState>();
@@ -497,6 +531,7 @@ fn apply(app: &AppWindow, model: &Model) {
             name: card.name.as_str().into(),
             summary: card.summary.as_str().into(),
             art: card.art,
+            picture: picture(card.picture.as_deref()),
             ready: card.ready,
             selected: card.selected,
         })
@@ -531,6 +566,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             ready: true,
             progress: Progress::Idle,
         },
+        offers: mako_launcher_core::version_offers::View::default(),
     };
     let mut ui = Ui::default();
     let state = app.global::<PlayState>();
@@ -630,9 +666,18 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
             state.set_toast("Download cancelled.".into());
         }
         "picker" => state.set_picker_open(true),
+        "picker-closed" => {
+            snapshot.offers.closed.push("1.21".into());
+            state.set_picker_open(true);
+        }
+        // With what our server told the launcher on this computer.
+        "picker-kept" => {
+            snapshot.offers = launcher::kept_offers(&launcher::Folders::for_user()?).view();
+            state.set_picker_open(true);
+        }
         "toast" => state.set_toast("Game stopped.".into()),
         other => bail!(
-            "unknown play state {other}, use one of idle, starting, running, safe-mode, crashed, no-client, beta-locked, signed-out, signed-in, account-menu-open, several-accounts, signed-out-known, no-head, sign-in-dialog, sign-in-browser, sign-in-waiting, sign-in-failed, dev, downloading, download-started, download-failed, download-cancelled, picker, toast"
+            "unknown play state {other}, use one of idle, starting, running, safe-mode, crashed, no-client, beta-locked, signed-out, signed-in, account-menu-open, several-accounts, signed-out-known, no-head, sign-in-dialog, sign-in-browser, sign-in-waiting, sign-in-failed, dev, downloading, download-started, download-failed, download-cancelled, picker, picker-closed, picker-kept, toast"
         ),
     }
     apply(app, &Model::build(&snapshot, &ui));

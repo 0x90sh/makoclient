@@ -2,8 +2,11 @@
 //! without a window. The rules follow `updateSession`, `launchLabel`, `exitMessage` and `betaState` in
 //! `launcher/app.js`.
 
+use std::path::{Path, PathBuf};
+
 use mako_launcher_core::account::Phase as AccountPhase;
 use mako_launcher_core::beta;
+use mako_launcher_core::version_offers;
 use mako_launcher_core::versions::{self, GameVersion};
 
 use crate::launcher::{Files, Snapshot};
@@ -51,6 +54,8 @@ pub struct Card {
     pub name: String,
     pub summary: String,
     pub art: i32,
+    /// The picture from our server, once it is on this computer.
+    pub picture: Option<PathBuf>,
     pub ready: bool,
     pub selected: bool,
 }
@@ -108,9 +113,7 @@ fn exit_message(snapshot: &Snapshot) -> Option<String> {
         return None;
     }
     if session.failed && session.exit_code == Some(MISSING_FILES_EXIT_CODE) {
-        return Some(
-            "The Minecraft 1.8.9 files are missing. Press Play to download them.".to_owned(),
-        );
+        return Some("The Minecraft files are missing. Press Play to download them.".to_owned());
     }
     if session.failed {
         return Some(match session.exit_code {
@@ -128,16 +131,6 @@ fn exit_message(snapshot: &Snapshot) -> Option<String> {
     })
 }
 
-/// "1.8.9" is in line "1.8"; "26.1.2" is in line "26".
-fn line_of(id: &str) -> String {
-    let mut parts = id.split('.');
-    match (parts.next(), parts.next()) {
-        (Some("1"), Some(minor)) => format!("1.{minor}"),
-        (Some(major), _) => major.to_owned(),
-        _ => id.to_owned(),
-    }
-}
-
 fn art_of(line: &str) -> i32 {
     match line {
         "1.8" => 0,
@@ -153,30 +146,32 @@ fn line_key(line: &str) -> (u32, u32) {
 }
 
 /// One card for each version family, oldest on the left (1.8, then 1.21.x, then 26.x).
-pub fn cards(all: &[GameVersion], selected: &str) -> Vec<Card> {
-    let mut lines: Vec<(String, Vec<&GameVersion>)> = Vec::new();
+pub fn cards(all: &[GameVersion], selected: &str, offers: &version_offers::View) -> Vec<Card> {
+    let mut lines: Vec<(&str, Vec<&GameVersion>)> = Vec::new();
     for version in all {
-        let line = line_of(version.id);
+        let line = versions::line(version.id);
         match lines.iter_mut().find(|(name, _)| *name == line) {
             Some((_, versions)) => versions.push(version),
             None => lines.push((line, vec![version])),
         }
     }
     lines.sort_by_key(|(line, _)| line_key(line));
-    let selected_line = line_of(selected);
+    let selected_line = versions::line(selected);
     lines
         .into_iter()
         .map(|(line, versions)| {
             let playable: Vec<_> = versions
                 .iter()
-                .filter(|version| version.available)
+                .copied()
+                .filter(|version| version.available && offers.is_open(version.id))
                 .collect();
             let pick = playable
                 .iter()
                 .find(|version| version.id == selected)
                 .or(playable.first());
-            let (name, summary) = match versions.as_slice() {
-                [only] => (only.id.to_owned(), only.summary.to_owned()),
+            // A family with one version, or with one that can be played, is called like that version.
+            let (name, summary) = match (versions.as_slice(), playable.as_slice()) {
+                ([only], _) | (_, [only]) => (only.id.to_owned(), only.summary.to_owned()),
                 _ => (format!("{line}.x"), format!("{} versions", versions.len())),
             };
             Card {
@@ -185,7 +180,8 @@ pub fn cards(all: &[GameVersion], selected: &str) -> Vec<Card> {
                     .unwrap_or_default(),
                 name: format!("Mako {name}"),
                 summary,
-                art: art_of(&line),
+                art: art_of(line),
+                picture: offers.picture(line).map(Path::to_path_buf),
                 ready: pick.is_some(),
                 selected: line == selected_line,
             }
@@ -250,7 +246,7 @@ impl Model {
                 }
             }),
             files: files_line(&snapshot.files, running, ui.files_speed),
-            cards: cards(versions::VERSIONS, &version),
+            cards: cards(versions::VERSIONS, &version, &snapshot.offers),
             account: super::accounts::Model::build(snapshot, ui.pending),
             version,
         }
@@ -287,6 +283,7 @@ pub mod tests {
                 ready: true,
                 progress: Progress::Idle,
             },
+            offers: version_offers::View::default(),
         }
     }
 
@@ -429,12 +426,18 @@ pub mod tests {
 
     #[test]
     fn version_cards_group_the_families_oldest_first() {
-        let cards = cards(versions::VERSIONS, "1.8.9");
+        let cards = cards(
+            versions::VERSIONS,
+            "1.8.9",
+            &version_offers::View::default(),
+        );
         let names: Vec<_> = cards.iter().map(|card| card.name.as_str()).collect();
-        assert_eq!(names, ["Mako 1.8.9", "Mako 1.21.x", "Mako 26.x"]);
+        assert_eq!(names, ["Mako 1.8.9", "Mako 1.21.11", "Mako 26.x"]);
         assert!(cards[0].ready && cards[0].selected);
         assert_eq!(cards[0].id, "1.8.9");
         assert_eq!(cards[0].summary, "Legacy PvP");
+        assert_eq!(cards[1].id, "1.21.11");
+        assert_eq!(cards[1].summary, "Modern SMP");
         assert_eq!(cards[0].art, 0);
         assert_eq!((cards[1].art, cards[2].art), (1, 2));
         assert!(!cards[2].ready && !cards[2].selected);
@@ -442,10 +445,15 @@ pub mod tests {
     }
 
     #[test]
-    fn lines_and_art() {
-        assert_eq!(line_of("1.8.9"), "1.8");
-        assert_eq!(line_of("1.21"), "1.21");
-        assert_eq!(line_of("26.1.2"), "26");
+    fn the_server_closes_a_card_and_gives_it_a_picture() {
+        let mut state = snapshot();
+        assert_eq!(Model::build(&state, &Ui::default()).cards[1].picture, None);
+        state.offers.closed.push("1.21".into());
+        state.offers.pictures.insert("1.21".into(), "a.jpg".into());
+        let cards = Model::build(&state, &Ui::default()).cards;
+        assert_eq!(cards[1].ready, mako_launcher_core::account::DEV_BUILD);
+        assert_eq!(cards[1].picture.as_deref(), Some(Path::new("a.jpg")));
+        assert!(cards[0].ready && cards[0].picture.is_none());
         assert_eq!(art_of("27"), 3);
     }
 
