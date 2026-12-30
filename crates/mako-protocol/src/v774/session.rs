@@ -2,7 +2,7 @@ use std::collections::{HashMap, VecDeque};
 use std::io::{self, BufReader, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::PROTOCOL;
@@ -47,8 +47,9 @@ use crate::recording::{Direction, RecordSink, Recorder, State};
 use crate::status;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long a server may be silent during login and configuration: the real client gives up after
-/// 30 s with "Timed out" (`silent_server` in `scenarios/1.21.11-server-play`).
+/// How long a server may be silent in any state: the real client gives up after 30 s with
+/// "Timed out" (`silent_server` in `scenarios/1.21.11-server-play` for login and configuration,
+/// `silence.json` in `scenarios/1.21.11-network` for the world).
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// The real client stays in configuration as long as the server keeps talking (75 s recorded, so a
@@ -67,7 +68,6 @@ const MAX_CONFIGURATION_PACKETS: usize = 1 << 16;
 /// Encryption Response, of which a recording has only that it went out (protocol wiki).
 const ENCRYPTION_RESPONSE: u8 = 0x01;
 const MAX_BRAND_CHARS: usize = 256;
-const PLAY_READ_TIMEOUT: Duration = Duration::from_secs(35);
 /// Read buffers that grew for a packet larger than this are given back after it. Chunks stay
 /// well below.
 const KEPT_PAYLOAD_BYTES: usize = 1024 * 1024;
@@ -146,7 +146,9 @@ pub struct Cancel(Arc<Mutex<Joining>>);
 #[derive(Default)]
 struct Joining {
     cancelled: bool,
-    stream: Option<TcpStream>,
+    /// The handle of the session and no copy: on Windows a copy made right after the connect may
+    /// never learn that it is connected, and then it cannot be shut down.
+    stream: Weak<TcpStream>,
 }
 
 impl Cancel {
@@ -157,26 +159,30 @@ impl Cancel {
     pub fn cancel(&self) {
         let mut joining = self.joining();
         joining.cancelled = true;
-        if let Some(stream) = joining.stream.take() {
-            let _ = stream.shutdown(Shutdown::Both);
+        if let Some(stream) = joining.stream.upgrade()
+            && let Err(error) = stream.shutdown(Shutdown::Both)
+        {
+            log::warn!("cannot close the connection of a cancelled join: {error}");
         }
     }
 
-    fn watch(&self, stream: &TcpStream) -> Result<()> {
+    fn watch(&self, stream: &Arc<TcpStream>) -> Result<()> {
         let mut joining = self.joining();
         if joining.cancelled {
             return Err(Error::Cancelled);
         }
-        joining.stream = Some(stream.try_clone()?);
+        joining.stream = Arc::downgrade(stream);
         Ok(())
     }
 
-    /// What ended the connection: a cancelled one fails with whatever its reader runs into.
+    /// What ended an open connection: a cancelled one fails with whatever its reader runs into, a
+    /// silent one with a timeout that each system names differently.
     fn cause(&self, error: Error) -> Error {
-        if self.joining().cancelled {
-            Error::Cancelled
-        } else {
-            error
+        use std::io::ErrorKind::{TimedOut, WouldBlock};
+        match error {
+            _ if self.joining().cancelled => Error::Cancelled,
+            Error::Io(io) if matches!(io.kind(), TimedOut | WouldBlock) => Error::Silent,
+            error => error,
         }
     }
 }
@@ -267,14 +273,14 @@ struct Shared {
     /// The client is in configuration state: nothing of the play state may go out. Changed only
     /// while the writer is held.
     configuring: AtomicBool,
-    stream: TcpStream,
+    stream: Arc<TcpStream>,
 }
 
 #[derive(Clone)]
 pub struct SharedWriter(Arc<Shared>);
 
 impl SharedWriter {
-    fn new(writer: Writer, stream: TcpStream) -> Self {
+    fn new(writer: Writer, stream: Arc<TcpStream>) -> Self {
         Self(Arc::new(Shared {
             writer: Mutex::new(writer),
             configuring: AtomicBool::new(false),
@@ -539,7 +545,7 @@ pub struct SessionIo {
     pub reader: Reader,
     pub writer: SharedWriter,
     pub codec: FrameCodec,
-    pub stream: TcpStream,
+    pub stream: Arc<TcpStream>,
 }
 
 pub struct ConfiguredSession {
@@ -711,7 +717,6 @@ impl ConfiguredSession {
     }
 
     pub fn play(self) -> Result<PlaySession> {
-        self.io.stream.set_read_timeout(Some(PLAY_READ_TIMEOUT))?;
         let next = self.signer(self.chat_keys.as_ref())?;
         Ok(PlaySession {
             scratch: FrameScratch::new(),
@@ -1089,15 +1094,11 @@ impl PlaySession {
             return Ok(PlayEvent::ServerLinks(Box::new(links)));
         }
         if let Some(configuration) = self.ahead.take() {
-            let stream = &self.session.io.stream;
-            stream.set_read_timeout(Some(READ_TIMEOUT))?;
             let started = Instant::now();
             match configuration {
                 Configuration::First => configure(&mut self.session, options)?,
                 Configuration::Again => configuration_loop(&mut self.session, options)?,
             }
-            let stream = &self.session.io.stream;
-            stream.set_read_timeout(Some(PLAY_READ_TIMEOUT))?;
             log::info!("configured after {} ms", started.elapsed().as_millis());
             return Ok(PlayEvent::Reconfigured);
         }
@@ -1431,13 +1432,17 @@ pub fn log_in_recorded(
 ) -> Result<ConfiguredSession> {
     let tap = recorder.as_ref().map(Recorder::sink);
     let tap = tap.as_ref();
-    match open_session(host, port, &player, join, options, tap) {
+    let opened = match status::connect(host, port, CONNECT_TIMEOUT) {
+        Ok(stream) => open_session(stream, (host, port), &player, join, options, tap)
+            .map_err(|error| options.cancel.cause(error)),
+        Err(error) => Err(error),
+    };
+    match opened {
         Ok(session) => Ok(ConfiguredSession {
             recorder,
             ..session
         }),
         Err(error) => {
-            let error = options.cancel.cause(error);
             record::note(tap, State::Login, &format!("ended: {error}"));
             Err(error)
         }
@@ -1445,14 +1450,14 @@ pub fn log_in_recorded(
 }
 
 fn open_session(
-    host: &str,
-    port: u16,
+    stream: TcpStream,
+    (host, port): (&str, u16),
     player: &LoginStart,
     join: Option<SessionJoin<'_>>,
     options: &ConnectOptions,
     tap: Option<&RecordSink>,
 ) -> Result<ConfiguredSession> {
-    let stream = status::connect(host, port, CONNECT_TIMEOUT)?;
+    let stream = Arc::new(stream);
     options.cancel.watch(&stream)?;
     log::info!("connected, logging in");
     record::note(tap, State::Handshake, "connected");
@@ -1489,7 +1494,7 @@ fn open_session(
         name: success.name,
         properties: success.properties,
     };
-    let shutdown = stream.try_clone()?;
+    let shutdown = Arc::clone(&stream);
     Ok(ConfiguredSession {
         profile,
         registries: Vec::new(),
@@ -2600,6 +2605,31 @@ mod tests {
             let _ = s.read();
         });
         connect_local(port).unwrap();
+        server.join().unwrap();
+    }
+
+    /// The real client leaves 30.0 s after the last packet, also in the world, and says
+    /// "Timed out" (`silence.json` in `scenarios/1.21.11-network`).
+    #[test]
+    fn a_server_that_falls_silent_is_left_after_thirty_seconds() {
+        let (done, wait) = std::sync::mpsc::channel::<()>();
+        let (port, server) = after_login(move |s| {
+            s.send(&cb::FinishConfiguration);
+            let _ = s.read();
+            let _ = wait.recv();
+        });
+        let mut play = connect_local(port).unwrap().play().unwrap();
+        let stream = &play.session.io.stream;
+        assert_eq!(
+            stream.read_timeout().unwrap(),
+            Some(Duration::from_secs(30))
+        );
+        stream
+            .set_read_timeout(Some(Duration::from_millis(20)))
+            .unwrap();
+        let error = play.next_event(&ConnectOptions::default()).unwrap_err();
+        assert_eq!(error.to_string(), "Timed out");
+        drop(done);
         server.join().unwrap();
     }
 
@@ -3773,6 +3803,8 @@ mod tests {
             s.handshake_and_start();
             there.send(()).unwrap();
             assert_gone(&mut s);
+            // Windows wakes the client's reader only when this side closes as well.
+            drop(s);
             assert_gone(&mut ServerSide::accept(&listener));
         });
         let options = cancel_when(reached);

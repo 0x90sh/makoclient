@@ -4621,6 +4621,7 @@ impl LocalPlayer {
             // The real client does not move the player while the screen is up: its motion and
             // ground flag stay as the Respawn left them (`1.21.11-dimension` traces, motion 0.0
             // and off the ground until the tick the screen closes).
+            self.ride_while_loading(input, moving, out);
             out.push(Outgoing::TickEnd(ClientTickEnd));
             return;
         }
@@ -4761,6 +4762,29 @@ impl LocalPlayer {
         // By id, also when one with a lower id came into view later (`order_a`, `order_ab`).
         self.pushing.sort_unstable();
         self.push_apart(world);
+    }
+
+    /// A boat or a passive seat moves with its rider also behind the loading screen, but only the
+    /// paddles of the boat go out (`boarding.json` in `scenarios/1.21.11-network`; a steered horse
+    /// was not recorded).
+    fn ride_while_loading(
+        &mut self,
+        input: Input,
+        moving: &impl CollisionWorld,
+        out: &mut Vec<Outgoing>,
+    ) {
+        let Some(riding) = self.riding.as_mut().filter(|riding| !riding.adrift) else {
+            return;
+        };
+        match &mut riding.kind {
+            RideKind::Boat(boat) => {
+                out.push(Outgoing::SteerBoat(boat.tick(moving)));
+                boat.set_keys(input);
+                self.player.position = boat.rider_position();
+            }
+            RideKind::Passive(ride) => self.player.position = ride.tick(),
+            RideKind::Mount(_) => {}
+        }
     }
 
     /// A tick on a vehicle. A steered boat moves first and sends its paddles; the rider sends
