@@ -648,6 +648,8 @@ struct PreviewPlace {
     look: (f32, f32),
     /// Pixels per model block.
     scale: f32,
+    /// What the model may not reach out of with something on its head, in pixels of the screen.
+    window: Option<[u32; 4]>,
 }
 
 #[derive(Clone, Copy)]
@@ -777,6 +779,9 @@ fn refresh_player_preview(
         return;
     };
     let (slot, model) = entities.own_skin(world, input.uuid);
+    let own_head = entities.own_head_key(world, input.uuid);
+    // The real client cuts a dragon's head and a sword off there (`1.21.11-shots-own-head/doll`).
+    renderer.set_gui_v774_window(place.window.filter(|_| own_head.is_some()));
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     (
         slot,
@@ -789,7 +794,7 @@ fn refresh_player_preview(
         input.layers,
         [false, true].map(|wings| entities.shown_cape(world, input.uuid, wings)),
         entities.cosmetics.hd_front(input.uuid, true),
-        entities.own_head_key(world, input.uuid),
+        own_head,
     )
         .hash(&mut hasher);
     for menu in (5..9).chain([hotbar_menu(input.selected), OFF_HAND_MENU]) {
@@ -7560,6 +7565,7 @@ impl Game {
                         (origin.1 + crate::v774_hud::INV_PREVIEW_LOOK.1 - mouse.1).round(),
                     ),
                     scale: mako_render::player_model::INVENTORY_MODEL_SCALE,
+                    window: Some(crate::v774_hud::preview_window(origin, scale)),
                 })
             } else if let Some(model) = creative_model {
                 let mouse = (self.cursor.0 / scale, self.cursor.1 / scale);
@@ -7570,6 +7576,7 @@ impl Game {
                         (model.look.1 - mouse.1).round(),
                     ),
                     scale: model.scale,
+                    window: None,
                 })
             } else if !self.inventory_open {
                 self.mod_hud
@@ -7578,6 +7585,7 @@ impl Game {
                         at: view.at,
                         look: view.look,
                         scale: view.scale,
+                        window: None,
                     })
             } else {
                 None
@@ -7599,6 +7607,7 @@ impl Game {
                 // The player's own picture has to be made again afterwards.
                 self.preview_shown = 1;
                 gfx.renderer.set_gui_v774_at(Some(at));
+                gfx.renderer.set_gui_v774_window(None);
             } else if menu_dolls {
                 gfx.renderer.set_gui_v774_at(None);
             } else {
@@ -8835,6 +8844,7 @@ impl Game {
                             at: view.at,
                             look: view.look,
                             scale: view.scale,
+                            window: None,
                         }
                     });
                 refresh_player_preview(

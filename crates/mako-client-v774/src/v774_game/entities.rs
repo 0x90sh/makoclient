@@ -6046,7 +6046,7 @@ mod tests {
             mako_world_v774::RegistryLookups::from_registries(&registries, &[]).unwrap();
         world.inventory.player_slots.resize(46, Slot::default());
         let mut client = EntitiesV774Client::default();
-        let mut doll = |client: &mut EntitiesV774Client, world: &World| {
+        let doll = |client: &mut EntitiesV774Client, world: &World| {
             let hands = PreviewHands {
                 selected: 0,
                 left_handed: false,

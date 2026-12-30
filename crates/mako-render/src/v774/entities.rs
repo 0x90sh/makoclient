@@ -1568,12 +1568,27 @@ impl EntitiesV774 {
         !self.gui.is_empty()
     }
 
-    pub fn draw_gui(&self, pass: &mut wgpu::RenderPass<'_>) {
+    /// Draws the model of a screen, of which only the part in `window` is seen, if there is one.
+    pub fn draw_gui(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        window: Option<[u32; 4]>,
+        target: (u32, u32),
+    ) {
         if self.gui.is_empty() {
             return;
         }
+        if let Some(window) = window {
+            let Some([x, y, width, height]) = crate::sky::clamp_rect(window, target) else {
+                return;
+            };
+            pass.set_scissor_rect(x, y, width, height);
+        }
         self.begin(pass, &self.bind_groups().gui);
         self.gui.draw(pass, &self.pipelines);
+        if window.is_some() {
+            pass.set_scissor_rect(0, 0, target.0, target.1);
+        }
     }
 
     pub fn has_hand(&self) -> bool {
