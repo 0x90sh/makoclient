@@ -4615,6 +4615,14 @@ impl Game {
             PlayEvent::ResetScore(p) => self.world.ui.scoreboard.reset_score(&p),
             PlayEvent::Team(p) => self.world.ui.scoreboard.apply_team(&p),
             PlayEvent::TabList(p) => self.world.ui.apply_tab_list(&p),
+            border @ (PlayEvent::InitializeBorder(_)
+            | PlayEvent::BorderCenter(_)
+            | PlayEvent::BorderLerpSize(_)
+            | PlayEvent::BorderSize(_)
+            | PlayEvent::BorderWarningDelay(_)
+            | PlayEvent::BorderWarningDistance(_)) => {
+                self.world.ui.border.apply(&border);
+            }
             PlayEvent::PlayerInfoRemove(p) => {
                 self.world.players.apply_remove(&p);
             }
@@ -5836,8 +5844,12 @@ impl Game {
             } else {
                 elapsed
             };
+            let before = self.local.ticks();
             self.local
                 .advance(local_dt, input, &collider, &mut self.outgoing);
+            for _ in before..self.local.ticks() {
+                self.world.ui.border.tick();
+            }
         }
         self.open_book_editor_if_used();
         // The blocks this tick breaks are still in the world here: their sound and particles

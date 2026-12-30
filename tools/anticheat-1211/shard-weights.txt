@@ -122,3 +122,4 @@ water-current 25
 window-anvil 34
 window-clicks 35
 window-stacks 34
+world-border 45

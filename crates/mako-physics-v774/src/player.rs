@@ -119,6 +119,7 @@ pub enum MovePacket {
 /// An entity that pushes the player: its feet centre and its box.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pusher {
+    pub id: i32,
     pub x: f64,
     pub z: f64,
     pub bounds: Aabb,
@@ -418,22 +419,27 @@ impl Player {
         }
         let bounds = self.aabb();
         for pusher in pushers {
-            if !bounds.intersects(&pusher.bounds) {
-                continue;
+            if let Some([x, z]) = self.push_from(&bounds, pusher) {
+                self.velocity[0] += x;
+                self.velocity[2] += z;
             }
-            let mut dx = self.position[0] - pusher.x;
-            let mut dz = self.position[2] - pusher.z;
-            let largest = dx.abs().max(dz.abs());
-            if largest < PUSH_MIN_OFFSET {
-                continue;
-            }
-            let root = largest.sqrt();
-            dx /= root;
-            dz /= root;
-            let scale = (1.0 / root).min(1.0);
-            self.velocity[0] += dx * scale * PUSH_STRENGTH;
-            self.velocity[2] += dz * scale * PUSH_STRENGTH;
         }
+    }
+
+    /// What `pusher` adds to the velocity on x and z of the player in `bounds`.
+    pub fn push_from(&self, bounds: &Aabb, pusher: &Pusher) -> Option<[f64; 2]> {
+        if !bounds.intersects(&pusher.bounds) {
+            return None;
+        }
+        let dx = self.position[0] - pusher.x;
+        let dz = self.position[2] - pusher.z;
+        let largest = dx.abs().max(dz.abs());
+        if largest < PUSH_MIN_OFFSET {
+            return None;
+        }
+        let root = largest.sqrt();
+        let scale = (1.0 / root).min(1.0);
+        Some([dx, dz].map(|part| part / root * scale * PUSH_STRENGTH))
     }
 
     pub fn aabb(&self) -> Aabb {
@@ -2403,7 +2409,8 @@ fn rotate_vector(v: [f64; 3], pitch_deg: f32, yaw_deg: f32) -> [f64; 3] {
     [x2, y1, z2]
 }
 
-/// The world a spectator moves in: loaded where the real one is, and empty.
+/// The world a spectator moves in: loaded where the real one is, and empty, without the wall of
+/// the world border too (`spectator` in `1.21.11-border`).
 struct Void<'a, W: CollisionWorld>(&'a W);
 
 impl<W: CollisionWorld> CollisionWorld for Void<'_, W> {
@@ -2433,6 +2440,10 @@ struct WalkerView<'a, W: CollisionWorld> {
 }
 
 impl<W: CollisionWorld> CollisionWorld for WalkerView<'_, W> {
+    fn border_walls(&self, body: &Aabb, motion: [f64; 3], out: &mut Vec<Aabb>) {
+        self.inner.border_walls(body, motion, out);
+    }
+
     fn block_physics(&self, x: i32, y: i32, z: i32) -> crate::collision::BlockPhysics {
         self.inner.block_physics(x, y, z)
     }

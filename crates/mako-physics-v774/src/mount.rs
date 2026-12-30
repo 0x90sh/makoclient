@@ -925,6 +925,10 @@ struct LavaFloor<'a, W> {
 }
 
 impl<W: CollisionWorld> CollisionWorld for LavaFloor<'_, W> {
+    fn border_walls(&self, body: &Aabb, motion: [f64; 3], out: &mut Vec<Aabb>) {
+        self.world.border_walls(body, motion, out);
+    }
+
     fn block_physics(&self, x: i32, y: i32, z: i32) -> BlockPhysics {
         self.world.block_physics(x, y, z)
     }
