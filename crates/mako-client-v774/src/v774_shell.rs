@@ -27,6 +27,7 @@ enum AssetState {
 enum Pending {
     Connect(Target, Receiver<Result<Net>>, Cancel),
     Worlds(Target),
+    Options(Target),
 }
 
 pub struct Shell {
@@ -92,6 +93,11 @@ impl Shell {
         self.pending = Some(Pending::Worlds(player));
     }
 
+    pub fn open_options(&mut self, player: Target) {
+        self.load();
+        self.pending = Some(Pending::Options(player));
+    }
+
     /// Drops a join in progress and closes its connection.
     pub fn cancel(&mut self) {
         if let Some(Pending::Connect(_, _, cancel)) = self.pending.take() {
@@ -127,6 +133,7 @@ impl Shell {
         }
         let start = match self.pending.take()? {
             Pending::Worlds(player) => Start::Singleplayer(player),
+            Pending::Options(player) => Start::Options(player),
             Pending::Connect(target, receiver, cancel) => match receiver.try_recv() {
                 Ok(Ok(net)) => Start::Connected(target, net),
                 Ok(Err(error)) => {

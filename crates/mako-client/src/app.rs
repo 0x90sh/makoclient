@@ -2497,9 +2497,11 @@ impl App {
                 self.menu.set_cursor(x as f32 / scale, y as f32 / scale);
             }
             self.gfx = Some(Gfx { window, renderer });
-            // The game saved what its video settings changed; the title must not write it back.
-            if !crate::safe_mode::active() {
-                self.game_options.reload_video(options_path().as_deref());
+            // The game saved what was changed in it; the title must not write it back.
+            if !crate::safe_mode::active()
+                && let Some(path) = options_path()
+            {
+                self.take_saved_options(&path);
             }
             // The renderer has the textures of the other game, so there is nothing to show until these are there.
             let loaded = LoadedPacks::load(
@@ -2541,6 +2543,15 @@ impl App {
                 log::info!("disconnected: {reason}");
                 self.menu.page = Page::Disconnected { kind, reason };
             }
+        }
+    }
+
+    fn take_saved_options(&mut self, path: &std::path::Path) {
+        let packs = std::mem::take(&mut self.game_options.resource_packs);
+        self.game_options = GameOptions::load_modern(Some(path));
+        crate::model_cosmetics::set_hats_replace_helmets(self.game_options.hat_replaces_helmet);
+        if self.game_options.resource_packs != packs {
+            self.local_packs = open_selected_packs(&self.game_options.resource_packs);
         }
     }
 
@@ -3388,7 +3399,7 @@ impl App {
                     self.leave_game(Page::Servers { selected: None });
                 }
             }
-            MenuEvent::Options => self.options_menu.open(false, None),
+            MenuEvent::Options => self.open_title_options(),
             MenuEvent::Store => self.mod_menu.open_store(),
             MenuEvent::Themes => self.mod_menu.open_themes(),
             MenuEvent::Mods => self.mod_menu.open(crate::mod_menu::Page::Mods),
@@ -3444,6 +3455,22 @@ impl App {
                     importer.mark_hint(HintState::Dismissed);
                 }
             }
+        }
+    }
+
+    fn open_title_options(&mut self) {
+        if self.modern.is_none() {
+            self.options_menu.open(false, None);
+            return;
+        }
+        match Target::parse("127.0.0.1", &self.options.name) {
+            Ok(player) => {
+                let player = self.connect_target(player);
+                if let Some(shell) = &mut self.modern {
+                    shell.open_options(player);
+                }
+            }
+            Err(error) => log::warn!("cannot open the 1.21.11 options: {error:#}"),
         }
     }
 
@@ -6780,6 +6807,10 @@ impl App {
         let size = (width as f32 / scale, height as f32 / scale);
         self.mod_menu.finish_edit(&self.mods);
         self.mod_menu.close();
+        if self.modern.is_some() {
+            self.open_title_options();
+            return;
+        }
         if self.in_game && self.hud.screen == Screen::Playing {
             self.open_screen(Screen::Paused);
         }
@@ -12178,6 +12209,22 @@ mod tests {
         assert_eq!(app.game_options.render_distance, 7);
         app.switch_version(V1_21_11);
         assert_eq!(app.game_options.render_distance, 20);
+    }
+
+    #[test]
+    fn what_a_1_21_11_game_saved_stays_when_the_title_screen_saves() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("options.txt");
+        let mut saved = GameOptions::default().for_modern();
+        saved.fov = 95.0;
+        saved.resource_packs = vec!["programmer_art".into()];
+        saved.save(Some(&path)).unwrap();
+        let mut app = zoom_app();
+        app.game_options = GameOptions::default().for_modern();
+
+        app.take_saved_options(&path);
+        assert_eq!(app.game_options.fov, 95.0);
+        assert_eq!(app.game_options.resource_packs, ["programmer_art"]);
     }
 
     #[test]

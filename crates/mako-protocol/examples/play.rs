@@ -72,7 +72,7 @@ fn main() -> ExitCode {
             Ok(PlayEvent::DisguisedChat(c)) => {
                 println!("disguised chat: {}", c.message.plain_text())
             }
-            Ok(PlayEvent::ChunkBatch(size)) => chunks += size,
+            Ok(PlayEvent::ChunkBatch { size, .. }) => chunks += size,
             Ok(PlayEvent::Respawn(r)) => {
                 dimension_type = r.spawn.dimension_type;
                 println!("respawn: dimension {}", r.spawn.dimension);
