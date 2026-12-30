@@ -376,7 +376,7 @@ impl Staying {
 }
 
 struct World {
-    _owner: Guest,
+    owner: Guest,
     door: LanDoor,
     _host: TcpHost,
 }
@@ -409,7 +409,7 @@ fn world(host: &Value, service: &Service) -> World {
         )
         .unwrap();
     World {
-        _owner: owner,
+        owner,
         door,
         _host: hosted,
     }
@@ -547,7 +547,13 @@ fn a_guest_with_the_account_of_the_host_stays_outside() {
 fn our_client_joins_our_world_with_its_account() {
     const ALICE: &str = "0f1c5e0a4b7d4c0e8a3a5d2f6b9e1c01";
     let service = Service::start();
-    let world = world(&trace()["host"], &service);
+    let mut world = world(&trace()["host"], &service);
+    world.owner.send(&LoginAcknowledged);
+    configure(&mut world.owner);
+    assert_eq!(
+        packet_id(&world.owner.read().unwrap()).unwrap(),
+        play_cb::Login::ID
+    );
     let target = |token: &str| {
         let session = GameSession {
             name: "Alice".into(),
@@ -567,7 +573,12 @@ fn our_client_joins_our_world_with_its_account() {
     assert!(play.sender().is_encrypted());
     while !matches!(play.next_event(&options).unwrap(), PlayEvent::Joined(_)) {}
     let host = id_of(&trace()["host"]);
+    let begin = Instant::now();
     let host = loop {
+        assert!(
+            begin.elapsed() < Duration::from_secs(20),
+            "the host is not in the list"
+        );
         if let PlayEvent::PlayerInfoUpdate(info) = play.next_event(&options).unwrap()
             && let Some(entry) = info.entries.into_iter().find(|entry| entry.uuid == host)
         {

@@ -1,6 +1,6 @@
 //! A player's body as everybody sees it: the flags and the pose of its entity data, what it wears
-//! and holds, and its swings. What goes out when is what a real host sent (Oracle traces run
-//! 52830430334).
+//! and holds, and its swings. What goes out when is what a real host sent (Oracle traces runs
+//! 52830430334 and 52835020315).
 
 use mako_physics_v774::{BlockPhysicsTable, Pose};
 use mako_protocol::v774::configuration::serverbound::ClientInformation;
