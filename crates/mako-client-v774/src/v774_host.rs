@@ -6,7 +6,7 @@ use mako_assets::MinecraftDir;
 use mako_auth::Endpoints;
 use mako_integrated_server::v774::{
     Distances, FlatBlocks, Guests, HostConfig, LanDoor, LocalServer, OpenWorld, PlayerMode,
-    RecipeBook, SavesV774, ServerConfig, SpawnLists, TcpHost, item_blocks,
+    RecipeBook, SavesV774, ServerConfig, SpawnLists, TcpHost, VanillaFiles, item_blocks,
 };
 use mako_protocol::v774::address::offline_uuid;
 use mako_world_v774::{BlockRegistry, ItemRegistry};
@@ -72,6 +72,17 @@ fn read_registries() -> Option<(BlockRegistry, Option<ItemRegistry>)> {
     let blocks = BlockRegistry::from_file(&report).ok()?;
     let items = ItemRegistry::from_file(&report.with_file_name("items.json")).ok();
     Some((blocks, items))
+}
+
+fn vanilla_files() -> Option<VanillaFiles> {
+    let dir = MinecraftDir::locate().ok()?;
+    let report = dir.blocks_report_path(VERSION_ID)?;
+    Some(VanillaFiles {
+        jar: dir.version_jar_path(VERSION_ID).ok()?,
+        biome_parameters: report
+            .parent()?
+            .join("biome_parameters/minecraft/overworld.json"),
+    })
 }
 
 type TagFiles = std::collections::HashMap<String, Vec<String>>;
@@ -201,12 +212,13 @@ pub fn open_world(
         one_player: config.bind.ip().is_loopback(),
         ..ServerConfig::default()
     };
-    let target = saves()
+    let mut target = saves()
         .open_locked(folder, blocks.clone(), items)
         .with_context(|| format!("cannot open the world {folder}"))?;
     if let Some(name) = nameless {
         target.hand_over_nameless_player(offline_uuid(name));
     }
+    target.vanilla = vanilla_files();
     let name = target.meta.name.clone();
     let owner = Guests {
         mode: target.meta.game_mode.into(),

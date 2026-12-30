@@ -7,7 +7,7 @@ use mako_protocol::v774::hud::clientbound::BlockEvent;
 use mako_protocol::v774::play::BlockPos;
 
 use super::State;
-use crate::v774::chests::{Storage, stores_items};
+use crate::v774::chests::{Storage, has_lid};
 use crate::v774::items::Rng;
 use crate::v774::mob_sounds as snd;
 use crate::v774::mobs::sound_payload;
@@ -74,7 +74,7 @@ impl State {
         for (x, y, z) in storage.keys() {
             let state = self.world.block(x, y, z).unwrap_or_default();
             let name = self.config.blocks.short_name(state);
-            if let Some(name) = name.filter(|name| stores_items(name)) {
+            if let Some(name) = name.filter(|name| has_lid(name)) {
                 halves.push((BlockPos { x, y, z }, state, name.to_string()));
             }
         }

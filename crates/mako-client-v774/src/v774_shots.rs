@@ -6524,6 +6524,20 @@ impl Shots {
                 };
                 out.extend(fake.entity.map(|id| living_flags(id, fake.living)));
             }
+            // Only for our own scenes: the pose, the shared flags and the flags of a living entity.
+            if let (Some(pose), Some(entity_id)) = (json["pose"].as_i64(), fake.entity) {
+                let flags =
+                    |key: &str| EntityDataValue::Byte(json[key].as_i64().unwrap_or(0) as u8 as i8);
+                let entry = |index, value| EntityDataEntry { index, value };
+                out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+                    entity_id,
+                    entries: vec![
+                        entry(0, flags("flags")),
+                        entry(6, EntityDataValue::Pose(pose as i32)),
+                        entry(8, flags("living_flags")),
+                    ],
+                }));
+            }
             if let (Some(sneak), Some(entity_id)) = (flag("sneak"), fake.entity) {
                 out.push(PlayEvent::SetEntityData(meta_cb::SetEntityData {
                     entity_id,

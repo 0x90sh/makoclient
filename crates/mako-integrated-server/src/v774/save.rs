@@ -15,12 +15,16 @@ use crate::overworld::GENERATOR_VERSION;
 use crate::save::{GameMode, PlayerState, SaveError, clean_name, folder_name, valid_folder};
 use crate::save::{now_ms, write_atomic};
 
+use super::terrain_vanilla::VanillaFiles;
 use super::world::first_use_order;
 
 pub const FORMAT_VERSION: u32 = 1;
 /// The world file of a hardcore world. A version that knows only format 1 would play it as a
 /// normal one and write it back without the mark; this makes it refuse.
 const HARDCORE_FORMAT: u32 = 2;
+const VANILLA_FORMAT: u32 = 3;
+pub(super) const VANILLA_GENERATOR: u32 = 3;
+const VANILLA_SWITCH: &str = "MAKO_VANILLA_WORLDGEN";
 pub const PLAYER_FORMAT: u32 = 1;
 pub const ENTITY_FORMAT: u32 = 1;
 
@@ -133,6 +137,13 @@ impl WorldMetaV774 {
             over: false,
             player: None,
         })
+    }
+
+    fn use_vanilla_generator(&mut self) {
+        if self.world_type == WorldTypeV774::Generated {
+            self.format = VANILLA_FORMAT;
+            self.generator = VANILLA_GENERATOR;
+        }
     }
 
     fn validate(&self) -> Result<(), SaveError> {
@@ -381,11 +392,23 @@ struct MobFileV774 {
     data: SavedMobsV774,
 }
 
-/// The stored items of one chest or barrel.
+/// The state of the fire and the work of a furnace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedStoveV774 {
+    pub lit_left: i32,
+    pub lit_total: i32,
+    pub cook: i32,
+    pub cook_total: i32,
+    pub experience_hundredths: i64,
+}
+
+/// The stored items of one container block.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedContainerV774 {
     pub position: [i32; 3],
     pub items: Vec<SavedSlotV774>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub furnace: Option<SavedStoveV774>,
 }
 
 impl SavedContainerV774 {
@@ -744,6 +767,7 @@ pub struct SaveTarget {
     pub containers: Vec<SavedContainerV774>,
     pub blocks: Arc<BlockRegistry>,
     pub items: Arc<ItemRegistry>,
+    pub vanilla: Option<VanillaFiles>,
     _lock: SaveLock,
 }
 
@@ -967,7 +991,10 @@ impl SavesV774 {
         now: i64,
     ) -> Result<(String, WorldMetaV774), SaveError> {
         let root = self.root.as_ref().ok_or(SaveError::NoRoot)?;
-        let meta = WorldMetaV774::new(name, seed, game_mode, world_type, now)?;
+        let mut meta = WorldMetaV774::new(name, seed, game_mode, world_type, now)?;
+        if std::env::var_os(VANILLA_SWITCH).is_some_and(|value| value == "1") {
+            meta.use_vanilla_generator();
+        }
         fs::create_dir_all(root).map_err(SaveError::io("worlds folder"))?;
         let base = folder_name(&meta.name);
         for attempt in 0..FOLDER_ATTEMPTS {
@@ -1010,7 +1037,7 @@ impl SavesV774 {
     pub fn set_hardcore(&self, folder: &str) -> Result<(), SaveError> {
         let dir = self.dir(folder)?;
         let mut meta = read_meta(&dir)?;
-        meta.format = HARDCORE_FORMAT;
+        meta.format = meta.format.max(HARDCORE_FORMAT);
         meta.hardcore = true;
         meta.difficulty = 3;
         write_meta(&dir, &meta)
@@ -1063,6 +1090,7 @@ impl SavesV774 {
             containers,
             blocks,
             items,
+            vanilla: None,
             _lock: lock,
         })
     }
@@ -1091,13 +1119,16 @@ pub fn read_meta(dir: &Path) -> Result<WorldMetaV774, SaveError> {
     }
     let header: Header =
         serde_json::from_str(&text).map_err(|_| SaveError::damaged(WHAT, "it cannot be read"))?;
-    if header.format > HARDCORE_FORMAT {
+    if header.format > VANILLA_FORMAT {
         return Err(SaveError::Newer {
             what: WHAT,
             found: header.format,
         });
     }
-    if !matches!(header.format, FORMAT_VERSION | HARDCORE_FORMAT) {
+    if !matches!(
+        header.format,
+        FORMAT_VERSION | HARDCORE_FORMAT | VANILLA_FORMAT
+    ) {
         return Err(SaveError::Unknown {
             what: WHAT,
             found: header.format,
@@ -1615,6 +1646,35 @@ mod tests {
     }
 
     #[test]
+    fn only_a_generated_world_takes_the_vanilla_generator() {
+        let root = tempfile::tempdir().expect("folder");
+        let saves = SavesV774::new(Some(root.path().to_path_buf()));
+        let new =
+            |kind| WorldMetaV774::new("Vanilla", 7, GameMode::Survival, kind, 500).expect("meta");
+        let mut flat = new(WorldTypeV774::Flat);
+        flat.use_vanilla_generator();
+        assert_eq!(flat.generator, GENERATOR_VERSION);
+        assert_eq!(flat.format, FORMAT_VERSION);
+        let (folder, _) = saves
+            .create(
+                "Vanilla",
+                7,
+                GameMode::Survival,
+                WorldTypeV774::Generated,
+                500,
+            )
+            .expect("world");
+        let dir = root.path().join(&folder);
+        let mut meta = read_meta(&dir).expect("read");
+        meta.use_vanilla_generator();
+        write_meta(&dir, &meta).expect("write");
+        saves.set_hardcore(&folder).expect("hardcore");
+        let meta = read_meta(&dir).expect("read");
+        assert_eq!(meta.generator, VANILLA_GENERATOR);
+        assert_eq!(meta.format, VANILLA_FORMAT);
+    }
+
+    #[test]
     fn the_world_type_round_trips_and_defaults_to_flat() {
         let (_guard, saves) = saves();
         let (folder, meta) = saves
@@ -2000,6 +2060,13 @@ mod tests {
                     patch: ItemPatch::default(),
                 },
             }],
+            furnace: Some(SavedStoveV774 {
+                lit_left: 30,
+                lit_total: 1600,
+                cook: 7,
+                cook_total: 200,
+                experience_hundredths: 70,
+            }),
         };
         let mut bad = chest.clone();
         bad.items[0].stack.count = 500;

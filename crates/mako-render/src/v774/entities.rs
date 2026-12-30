@@ -4,6 +4,7 @@
 
 use std::borrow::Cow;
 use std::sync::{Arc, OnceLock};
+pub(crate) mod cosmetics;
 pub(crate) mod glow;
 pub(crate) mod hd_capes;
 
@@ -24,7 +25,7 @@ use super::end_crystal::BeamVertex;
 use rustc_hash::FxHashMap;
 
 use super::entity_boxes::{
-    BOX_LAYOUT, BoxRecord, BoxedQuads, Cell, FACES, Run, Shading, shader_source,
+    BOX_LAYOUT, BoxRecord, BoxedQuads, Cell, FACES, Lamps, Run, Shading, shader_source,
 };
 use super::glint_sprites::{GlintSprites, SpritePlace};
 use super::mob_models::MobQuad;
@@ -63,7 +64,8 @@ pub struct EntityVertex {
     /// The light on a hurt entity, which its hit colour is dimmed by, and 255; on a flashing TNT
     /// the light and [`WHITE_MARK`]; else all 0.
     pub hurt: [u8; 4],
-    /// How much brighter the face is when it is seen from behind.
+    /// How much brighter the face is when it is seen from behind. In the charges, whose two sides are alike:
+    /// how much of them is added.
     pub behind: f32,
 }
 
@@ -724,15 +726,44 @@ impl EntityMeshV774 {
         };
         let cell = self.cell(slot, tex_size);
         let color = [tint[0], tint[1], tint[2], alpha];
-        let shading = if self.gui_lamps {
+        self.push_shaded(quads, overlay, cell, self.lit(brightness), color, hurt);
+    }
+
+    /// Faces lit by the lamps of the place, in light this bright.
+    fn lit(&self, brightness: f32) -> Shading {
+        if self.gui_lamps {
             Shading::Gui { brightness }
         } else {
             Shading::Lit {
                 brightness,
                 nether: self.nether,
             }
+        }
+    }
+
+    /// Faces that shine by themselves, this bright.
+    fn radiant(&self, glow: f32) -> Shading {
+        let lamps = if self.gui_lamps {
+            Lamps::Gui
+        } else {
+            Lamps::World {
+                nether: self.nether,
+            }
         };
-        let mut quads = quads;
+        Shading::Radiant { glow, lamps }
+    }
+
+    /// Quads that have their place already, `color` times what `shading` gives their faces.
+    fn push_shaded(
+        &mut self,
+        mut quads: &[MobQuad],
+        overlay: bool,
+        cell: Cell,
+        shading: Shading,
+        color: [f32; 4],
+        hurt: [u8; 4],
+    ) {
+        let [r, g, b, alpha] = color;
         while let Some((quad, rest)) = quads.split_first() {
             let boxed = self.opaque.push_box(
                 quads,
@@ -747,7 +778,8 @@ impl EntityMeshV774 {
             if quad.overlay != overlay {
                 continue;
             }
-            let color = vertex_color(self.shade(quad.normal), brightness, tint, alpha);
+            let shade = shading.of(quad.normal);
+            let color = [shade * r, shade * g, shade * b, alpha];
             let Some(mut vertices) = quad_vertices(quad, cell, [color; 4], hurt) else {
                 continue;
             };
@@ -1139,6 +1171,7 @@ pub struct EntitiesV774 {
     hand_glint: Batch,
     hand: BoxedBatch,
     gui: BoxedBatch,
+    gui_charge: Batch,
     glowing: Batch,
 }
 
@@ -1331,6 +1364,7 @@ impl EntitiesV774 {
             layers: Batch::EMPTY,
             hand: BoxedBatch::default(),
             gui: BoxedBatch::default(),
+            gui_charge: Batch::EMPTY,
             glowing: Batch::EMPTY,
         }
     }
@@ -1547,11 +1581,15 @@ impl EntitiesV774 {
         mesh: &EntityMeshV774,
     ) {
         self.gui.runs.clear();
+        self.gui_charge = Batch::EMPTY;
         if mesh.is_empty() {
             return;
         }
         uniforms.set_view(Slot::GuiV774, view_proj, Vec3::ZERO);
-        let quads = self.gui.prepare(arena, &mesh.opaque);
+        let quads = self
+            .gui
+            .prepare(arena, &mesh.opaque)
+            .max(self.gui_charge.prepare(arena, &mesh.charge_vertices));
         self.quad_indices.ensure(&self.device, quads);
     }
 
@@ -1574,6 +1612,10 @@ impl EntitiesV774 {
         }
         self.begin(pass, &self.bind_groups().gui);
         self.gui.draw(pass, &self.pipelines);
+        if self.gui_charge.quads > 0 {
+            pass.set_pipeline(&self.pipelines.charge);
+            self.gui_charge.draw(pass);
+        }
     }
 
     pub fn has_hand(&self) -> bool {

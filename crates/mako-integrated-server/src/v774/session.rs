@@ -57,10 +57,8 @@ use mako_world_v774::{
 };
 use thiserror::Error;
 
-use super::chests::{
-    CHEST_SLOTS, ChestStore, MENU_CHEST, MENU_DOUBLE_CHEST, Storage, stores_items,
-};
-use super::crafting::{Crafting, MODE_PICKUP, MODE_QUICK_MOVE};
+use super::chests::{ChestStore, Storage, menu_of, stores_items};
+use super::crafting::Crafting;
 use super::doubled;
 use super::item_data;
 use super::mob_sounds::{GENERIC_BURN as SOUND_BURN, GENERIC_EXTINGUISH as SOUND_EXTINGUISH};
@@ -96,12 +94,16 @@ const ACTION_DROP_STACK: i32 = 3;
 const ACTION_DROP_ITEM: i32 = 4;
 const ACTION_SWAP_HANDS: i32 = 6;
 const ACTION_PERFORM_RESPAWN: i32 = 0;
+const ACTION_RELEASE_USE_ITEM: i32 = 5;
 /// Player Abilities (minecraft.wiki/w/Java_Edition_protocol).
 const ABILITY_FLYING: i8 = 0x02;
+mod food;
 mod held;
 #[cfg(test)]
 mod sign_tests;
 mod signs;
+mod use_blocks;
+mod windows;
 
 /// The sneak key in Player Input (minecraft.wiki/w/Java_Edition_protocol).
 const INPUT_SNEAK: u8 = 0x20;
@@ -116,7 +118,6 @@ const DEATH_SCATTER: f64 = 0.5;
 /// Menu slots 0 to 4 are the crafting result and grid, 5 to 45 hold armor,
 /// the inventory, the hotbar and the off hand.
 const FIRST_DROPPED_MENU_SLOT: usize = 5;
-const OUTSIDE_SLOT: i16 = -999;
 const CHEST_STORAGE_FIRST: usize = 9;
 const CHEST_STORAGE_END: usize = 45;
 const MAX_EDIT_DISTANCE_SQ: f64 = 8.0 * 8.0;
@@ -310,6 +311,7 @@ pub struct Output {
     pub broadcast: Vec<Vec<u8>>,
     /// What everybody but this player gets.
     pub others: Vec<Vec<u8>>,
+    pub pressed: Option<(BlockPos, u64)>,
     /// Items the player's actions put into the world.
     pub drops: Vec<ItemDrop>,
     /// What the player typed after a slash; the server runs it.
@@ -416,6 +418,8 @@ pub struct Session {
     inventory_signature: u64,
     chest: Option<(i32, Storage)>,
     last_chest_id: i32,
+    window_kind: i32,
+    drag: Option<(i8, Vec<usize>)>,
     /// The sign whose editor the player has open.
     sign: Option<BlockPos>,
     vitals: Vitals,
@@ -432,6 +436,7 @@ pub struct Session {
     /// Ticks spent freezing in powder snow, 0 to 140 (entity data 7).
     frozen: i32,
     digging: Option<(BlockPos, u64)>,
+    eating: Option<food::Eating>,
     rng: Rng,
 }
 
@@ -692,6 +697,9 @@ impl Session {
             ticks: 0,
             frozen: 0,
             digging: None,
+            eating: None,
+            window_kind: 0,
+            drag: None,
             rng: Rng::new(0),
         }
     }
@@ -840,6 +848,7 @@ impl Session {
         if !change.damaged {
             return Ok(());
         }
+        self.vitals.hurt_exhausts();
         out.woken |= self.sleep.is_some();
         let cause = event.map_or(super::mobs::DAMAGE_GENERIC, |e| e.source_type_id);
         if let Some(event) = event {
@@ -911,6 +920,12 @@ impl Session {
         })
     }
 
+    pub(super) fn attacked(&mut self) {
+        if self.mode.mortal() {
+            self.vitals.attacked();
+        }
+    }
+
     pub fn inventory(&self) -> &InventoryState {
         &self.inventory
     }
@@ -923,6 +938,7 @@ impl Session {
         self.ticks += 1;
         if self.phase == Phase::Play {
             self.check_recipe_unlocks(out)?;
+            self.tick_eating(out)?;
         }
         if self.phase != Phase::Play || !self.mode.mortal() {
             return Ok(());
@@ -1195,17 +1211,17 @@ impl Session {
         }
     }
 
-    fn spawn_info(&self, flat: bool) -> SpawnInfo {
+    fn spawn_info(&self, world: &ServerWorld) -> SpawnInfo {
         SpawnInfo {
             dimension_type: 0,
             dimension: registries::OVERWORLD.into(),
-            hashed_seed: 0,
+            hashed_seed: world.hashed_seed(),
             game_mode: self.mode.id() as i8,
             previous_game_mode: self
                 .previous_mode
                 .map_or(PREVIOUS_GAME_MODE_NONE, PlayerMode::id),
             debug: false,
-            flat,
+            flat: world.is_flat(),
             death: None,
             portal_cooldown: 0,
             sea_level: self.config.dimension.min_y + 63,
@@ -1282,10 +1298,11 @@ impl Session {
             reduced_debug_info: false,
             respawn_screen: true,
             limited_crafting: false,
-            spawn: self.spawn_info(world.is_flat()),
+            spawn: self.spawn_info(world),
             enforces_secure_chat: false,
         })?;
         self.send_recipe_book(out)?;
+        self.send_cooking_inputs(out)?;
         self.spawn_tail(world, out)
     }
 
@@ -1601,7 +1618,7 @@ impl Session {
         self.loaded.clear();
         self.last_move = None;
         out.send(&play_cb::Respawn {
-            spawn: self.spawn_info(world.is_flat()),
+            spawn: self.spawn_info(world),
             copy_metadata: 0,
         })?;
         self.spawn_tail(world, out)
@@ -1783,6 +1800,9 @@ impl Session {
         }
         if self.mode.mortal() {
             if let Some(from) = self.last_move {
+                if self.on_ground && !on_ground && position[1] > from[1] {
+                    self.vitals.jumped(self.sprinting);
+                }
                 let resets_fall = self.resetting_block(world, position);
                 let scale = self.landing_scale(world, position);
                 let fall = self.vitals.fall_distance + (from[1] - position[1]).max(0.0);
@@ -1933,6 +1953,9 @@ impl Session {
             }
             play_sb::SetHeldSlot::ID => {
                 let held = play_sb::SetHeldSlot::decode(payload)?;
+                if i32::from(held.slot) != i32::from(self.inventory.held_slot) {
+                    self.stop_eating_in(MAIN_HAND, out)?;
+                }
                 self.inventory.set_held_slot(i32::from(held.slot));
                 Ok(())
             }
@@ -1981,6 +2004,9 @@ impl Session {
             UseItem::ID => {
                 let used = UseItem::decode(payload)?;
                 if self.vitals.dead {
+                    return Ok(());
+                }
+                if self.start_eating(used.hand, out)? {
                     return Ok(());
                 }
                 self.put_on_held(&used, out)
@@ -2187,8 +2213,12 @@ impl Session {
     }
 
     fn stored(&self, storage: Storage) -> Vec<Slot> {
+        let rows = self.rows_of(storage);
         let chests = self.chests();
-        storage.keys().flat_map(|key| chests.slots(key)).collect()
+        storage
+            .keys()
+            .flat_map(|key| chests.slots(key).into_iter().take(rows))
+            .collect()
     }
 
     /// The storage whose window the player has open; a spectator does not lift the lid.
@@ -2227,14 +2257,15 @@ impl Session {
                 second,
             },
         };
-        self.open_chest(storage, storage.title(name), out)
+        let kind = menu_of(name, storage.second.is_some());
+        self.open_chest(storage, kind, storage.title(name), out)
     }
 
-    /// Opens a chest as a menu of three rows, or six for a double one, whose lower rows mirror
-    /// the player's storage.
+    /// Opens the window of a block, whose lower rows mirror the player's storage.
     fn open_chest(
         &mut self,
         storage: Storage,
+        kind: i32,
         title: &str,
         out: &mut Output,
     ) -> Result<(), SessionError> {
@@ -2244,11 +2275,8 @@ impl Session {
         self.last_chest_id = self.last_chest_id % 100 + 1;
         let id = self.last_chest_id;
         self.chest = Some((id, storage));
-        let kind = if storage.second.is_some() {
-            MENU_DOUBLE_CHEST
-        } else {
-            MENU_CHEST
-        };
+        self.window_kind = kind;
+        self.prepare_window(storage);
         let title = Nbt::Compound(vec![("translate".into(), Nbt::String(title.into()))]);
         self.inventory.open_container = Some(OpenContainer {
             id,
@@ -2264,7 +2292,8 @@ impl Session {
             kind,
             title,
         })?;
-        self.send_chest(storage, out)
+        self.send_chest(storage, out)?;
+        self.sync_stove(out)
     }
 
     /// Reloads the chest rows (another player may have changed them) and
@@ -2297,43 +2326,20 @@ impl Session {
             return Ok(());
         };
         let stale = click.state_id != open.state_id;
+        let dragging = windows::still_dragging(click);
         open.slots = stored;
         open.slots.extend_from_slice(
             &self.inventory.player_slots[CHEST_STORAGE_FIRST..CHEST_STORAGE_END],
         );
+        if dragging && !stale {
+            return self.apply_window_click(click, storage, out);
+        }
         open.state_id = open.state_id.wrapping_add(1);
         if !stale {
-            let held = self.inventory.cursor.clone();
-            let done = match click.mode {
-                MODE_PICKUP => {
-                    self.inventory
-                        .container_click(click.slot, click.button, &self.config.items)
-                }
-                MODE_QUICK_MOVE => self
-                    .inventory
-                    .container_quick_move(click.slot, &self.config.items),
-                _ => None,
-            };
-            if done.is_some() && click.slot == OUTSIDE_SLOT {
-                let thrown = held.count - self.inventory.cursor.count.max(0);
-                if thrown > 0 {
-                    self.throw(
-                        Slot {
-                            count: thrown,
-                            ..held
-                        },
-                        out,
-                    );
-                }
-            }
-            if let Some(open) = &self.inventory.open_container {
-                let mut chests = self.chests();
-                for (key, rows) in storage.keys().zip(open.slots.chunks(CHEST_SLOTS)) {
-                    chests.set(key, rows);
-                }
-            }
+            self.apply_window_click(click, storage, out)?;
         }
-        self.send_chest(storage, out)
+        self.send_chest(storage, out)?;
+        self.sync_stove(out)
     }
 
     /// Leaves the chest menu; the carried stack goes back to the inventory.
@@ -2342,6 +2348,7 @@ impl Session {
             return;
         }
         self.inventory.open_container = None;
+        self.drag = None;
         let cursor = std::mem::replace(&mut self.inventory.cursor, Slot::empty());
         let (_, rest) = self.inventory.insert_stack(cursor, &self.config.items);
         if !rest.is_empty() {
@@ -2485,6 +2492,7 @@ impl Session {
                 }
                 out.send(&ack)
             }
+            (_, ACTION_RELEASE_USE_ITEM) => self.stop_eating(out),
             (_, ACTION_DROP_STACK) => self.drop_held(true, out),
             (_, ACTION_DROP_ITEM) => self.drop_held(false, out),
             (_, ACTION_SWAP_HANDS) => self.swap_hands(out),
@@ -2746,6 +2754,15 @@ impl Session {
                 sequence: action.sequence,
             });
         }
+        if let Some(state) = clicked
+            && !of_the_item
+            && self.within_reach(action.location)
+            && self.use_block(action.location, state, world, out)?
+        {
+            return out.send(&AcknowledgeBlockChange {
+                sequence: action.sequence,
+            });
+        }
         if clicked.is_some_and(|state| self.is_crafting_table(state))
             && self.within_reach(action.location)
         {
@@ -2904,6 +2921,7 @@ mod tests {
     use mako_world_v774::World;
     use mako_world_v774::inventory::{CLICK_LEFT, CLICK_RIGHT};
 
+    use crate::v774::crafting::{MODE_PICKUP, MODE_QUICK_MOVE};
     use crate::v774::world::FlatBlocks;
 
     const UUID: u128 = 0x1111_2222_3333_4444_5555_6666_7777_8888;
@@ -5574,7 +5592,7 @@ mod tests {
             .find(|p| packet_id(p).unwrap() == OpenScreen::ID)
             .map(|p| OpenScreen::decode(p).unwrap())
             .unwrap();
-        assert_eq!(screen.kind, MENU_CHEST);
+        assert_eq!(screen.kind, menu_of("chest", false));
         let content = inventory_content(&out);
         assert_eq!(content.items.len(), 63);
         assert_eq!(

@@ -99,6 +99,32 @@ pub fn group_of_state(registry: &BlockRegistry, state: BlockState) -> Option<&'s
     group_of_name(name)
 }
 
+/// The event of a click on a door, trapdoor, fence gate or button (`part`), which was `open`
+/// before it. Plain wood has no name of its own in the events of gates.
+pub fn use_event(block: &str, part: &str, open: bool) -> String {
+    let wood = if matches!(block, "stone_button" | "polished_blackstone_button") {
+        "stone_"
+    } else if block.starts_with("cherry_") {
+        "cherry_wood_"
+    } else if block.starts_with("bamboo_") {
+        "bamboo_wood_"
+    } else if block.starts_with("crimson_") || block.starts_with("warped_") {
+        "nether_wood_"
+    } else if block.contains("copper_") {
+        "copper_"
+    } else if part == "fence_gate" {
+        ""
+    } else {
+        "wooden_"
+    };
+    let action = match (part, open) {
+        ("button", _) => "click_on",
+        (_, true) => "close",
+        (_, false) => "open",
+    };
+    format!("block.{wood}{part}.{action}")
+}
+
 const INSIDE_STEP: [&str; 8] = [
     "powder_snow",
     "sculk_vein",

@@ -1424,7 +1424,7 @@ fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
 
 /// The bindings of the samplers and textures, in the order [`UiRenderer::make_bind_group`] takes them.
 const SAMPLER_BINDINGS: [u32; 3] = [2, 5, 9];
-const TEXTURE_BINDINGS: [u32; 10] = [1, 3, 4, 6, 7, 8, 10, 11, 12, 13];
+const TEXTURE_BINDINGS: [u32; 11] = [1, 3, 4, 6, 7, 8, 10, 11, 12, 13, 14];
 
 impl UiRenderer {
     pub fn new(
@@ -1553,6 +1553,7 @@ impl UiRenderer {
                 texture_entry(11),
                 texture_entry(12),
                 texture_entry(13),
+                texture_entry(14),
             ],
         });
         let bind_group = Self::make_bind_group(
@@ -1571,6 +1572,7 @@ impl UiRenderer {
                 &empty,
                 &empty,
                 &empty,
+                &view,
             ],
         );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -1823,6 +1825,7 @@ impl UiRenderer {
                 &cells,
                 &large_icons,
                 &self.fine,
+                &self.atlas_view,
             ],
         );
     }
