@@ -42,6 +42,7 @@ mod v774_debug_charts;
 mod v774_debug_options;
 mod v774_debug_world;
 pub mod v774_demo;
+mod v774_devices;
 pub mod v774_dialog;
 pub mod v774_displays;
 pub mod v774_draw_range;
