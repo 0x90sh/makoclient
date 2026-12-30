@@ -29,6 +29,8 @@ const ARMOUR_MENU: [usize; 4] = [8, 7, 6, 5];
 
 pub(super) struct Hats {
     pub(super) own: Option<Arc<str>>,
+    /// The camera is in the own head.
+    pub(super) from_within: bool,
     slots: Slots,
     white: bool,
     /// What everybody wears in the pictures of the shot tool.
@@ -40,6 +42,7 @@ impl Default for Hats {
     fn default() -> Self {
         Self {
             own: None,
+            from_within: false,
             slots: Slots::new(COSMETIC_PLACES),
             white: false,
             #[cfg(feature = "dev")]
@@ -161,6 +164,10 @@ impl EntitiesV774Client {
             return None;
         }
         let own = self.own_profile.uuid == Some(entity.uuid);
+        // A sleeper sees the own body, with nothing of ours before the eyes.
+        if own && self.cosmetics.hats.from_within {
+            return None;
+        }
         let stacks = PIECES.map(|piece| entity.equipment.get(&armour::equipment_slot(piece)));
         self.hat_over(world, entity.uuid, own, stacks)
     }
@@ -476,6 +483,46 @@ mod tests {
         let mut mesh = drawn_by(&mut client, &helmet, true);
         mesh.toggle_worn();
         assert_eq!(text(&mesh.vertices()), text(&worn(None, &helmet)));
+    }
+
+    /// The own player in bed with a helmet on, seen from within its head or from outside.
+    fn asleep(item: Option<&str>, within: bool) -> Vec<EntityVertex> {
+        let (empty, helmet) = (Slot::default(), stack(HELMET));
+        let mut client = client(item);
+        client.set_own(OwnView {
+            id: 7,
+            uuid: PLAYER_UUID,
+            shown: true,
+            from_within: within,
+            feet: [4.0, 64.0, 0.0],
+            yaw: 0.0,
+            pitch: 0.0,
+            pose: mako_physics_v774::Pose::Sleeping,
+            burning: false,
+            invisible: false,
+            glowing: false,
+            left_handed: false,
+            skin_parts: 0x7f,
+            using: None,
+            stuck: [0; 2],
+            spinning: false,
+            cape_step: 0.0,
+            equipment: [&empty, &empty, &empty, &empty, &empty, &helmet],
+        });
+        let mut world = world(&[]);
+        world.entities.clear();
+        let mut mesh = drawn_by(&mut client, &world, true);
+        mesh.toggle_worn();
+        mesh.vertices()
+    }
+
+    #[test]
+    fn the_own_hat_is_not_before_the_eyes_in_bed() {
+        let _setting = hats_replace_helmets(true);
+        assert_eq!(of_a_hat(&asleep(Some(HAT), false)), 2 * BOX);
+        let helmet = asleep(None, true);
+        assert!(!helmet.is_empty());
+        assert_eq!(text(&asleep(Some(HAT), true)), text(&helmet));
     }
 
     #[test]

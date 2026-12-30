@@ -7110,6 +7110,7 @@ impl Game {
             let own_shown = third_person || in_bed;
             self.entities.set_own(entities::OwnView {
                 shown: own_shown,
+                from_within: !third_person,
                 ..Self::own_view(
                     &self.local,
                     &self.world,
@@ -9090,6 +9091,7 @@ impl Game {
             id: local.entity_id(),
             uuid,
             shown: true,
+            from_within: false,
             feet: local.feet(),
             yaw: local.yaw(),
             pitch: local.pitch(),

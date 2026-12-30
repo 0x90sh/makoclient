@@ -1603,6 +1603,8 @@ pub struct OwnView<'a> {
     pub uuid: u128,
     /// The model is drawn: the camera is outside the head.
     pub shown: bool,
+    /// The camera is in the head. In bed the model is drawn all the same.
+    pub from_within: bool,
     /// The feet this frame (interpolated between ticks).
     pub feet: [f64; 3],
     pub yaw: f32,
@@ -2236,6 +2238,7 @@ impl EntitiesV774Client {
     /// leaves the head finds a swimmer level and a walker in the middle of a step.
     pub fn set_own(&mut self, view: OwnView<'_>) {
         self.own.shown = view.shown;
+        self.cosmetics.hats.from_within = view.from_within;
         self.own_cape_step = view.cape_step;
         if view.shown {
             self.own_profile.set(view.uuid, fetch_own_profile);
@@ -5699,6 +5702,7 @@ mod tests {
             id: 7,
             uuid: 0,
             shown: true,
+            from_within: false,
             feet: [0.0; 3],
             yaw: 0.0,
             pitch: 0.0,
@@ -5735,6 +5739,7 @@ mod tests {
                     id: 7,
                     uuid: 0,
                     shown,
+                    from_within: false,
                     feet: [0.0, 0.0, 3.0],
                     yaw: 0.0,
                     pitch: if shown { 30.0 } else { 0.0 },
