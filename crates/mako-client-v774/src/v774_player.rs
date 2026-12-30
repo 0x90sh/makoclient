@@ -2738,6 +2738,7 @@ impl LocalPlayer {
                     remaining: BRUSH_USE_TICKS - drawn + 1.0,
                 },
                 Some(HeldTool::Horn) => HandUse::Horn,
+                Some(HeldTool::Bundle) => return None,
                 None => HandUse::Spear(v774_item_use::spear_use(held.spear?, drawn)),
             },
             UseAction::Bow => HandUse::Bow { drawn },
@@ -4215,7 +4216,10 @@ impl LocalPlayer {
     /// the next hand try. A miss skips empty hands entirely (`miss_empty` /
     /// `offhand_miss_stone`).
     fn use_item(&mut self, world: &impl CollisionWorld, aim: Aim, out: &mut Vec<Outgoing>) {
-        self.hand_motion.allow_shrink();
+        // Nothing gets shorter in empty hands (`bundle_switch`).
+        if !self.held.is_empty() || !self.offhand.is_empty() {
+            self.hand_motion.allow_shrink();
+        }
         // An entity only the weapon reaches still hides the block behind it.
         let hit = aim.block.filter(|_| aim.entity.is_none());
         if let Some(target) = self.entity_to_use(world, aim) {
@@ -4446,6 +4450,10 @@ impl LocalPlayer {
         if held.action.starts(context) && held.tool != Some(HeldTool::Brush) && !framed {
             self.start_use(offhand);
             self.sound_of_start(world, offhand);
+            if held.tool == Some(HeldTool::Bundle) {
+                self.hand_motion.uses_bundle();
+                out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+            }
             return true;
         }
         let Some(filling) = self.filling(world, offhand) else {
@@ -4846,8 +4854,11 @@ impl LocalPlayer {
         self.stop_brushing(world);
         let held_ticks = self.item_user.use_ticks();
         if self.item_user.is_using() {
-            self.hand_motion.allow_shrink();
             let held = self.active_use();
+            // A bundle loses what it holds and never itself (`bundle_taken`).
+            if held.tool != Some(HeldTool::Bundle) {
+                self.hand_motion.allow_shrink();
+            }
             if held.tool == Some(HeldTool::Brush)
                 && brush_stroke_due(held_ticks)
                 && let Some(hit) = self.crosshair_hit(world)
@@ -5012,6 +5023,7 @@ impl LocalPlayer {
             }
         };
         self.after_move(world);
+        self.empty_bundle(out);
         if let Some(packet) = tick.input_packet {
             out.push(Outgoing::Input(packet));
         }
@@ -5066,6 +5078,7 @@ impl LocalPlayer {
             self.player.apply_rocket_boost();
         }
         self.after_move(world);
+        self.empty_bundle(out);
         // Vanilla sends the glide start from inside the update, before the input packet.
         if tick.start_gliding {
             out.push(Outgoing::PlayerCommand(PlayerCommand {

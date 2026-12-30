@@ -97,6 +97,7 @@ const SETS: &[&str] = &[
     "1.21.11-fill-swing",
     "1.21.11-use-map-eye",
     WEAR_SET,
+    "1.21.11-bundle-use",
 ];
 /// Stacks that can be worn, or can't, by a use from the hand and with wings on the chest.
 const WEAR_SET: &str = "1.21.11-wear-use";
@@ -173,6 +174,7 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         || json!({"minecraft:tool": {"rules": [], "can_destroy_blocks_in_creative": false}});
     let mut trident = no_creative();
     trident["minecraft:max_damage"] = json!(250);
+    let bundle = json!({"minecraft:bundle_contents": []});
     let block = |name: &str| json!({"translation": format!("block.minecraft.{name}")});
     let armour = |slot: &str, life: i32| json!({"minecraft:equippable": {"slot": slot}, "minecraft:max_damage": life});
     let kept_on = json!({"minecraft:equippable": {"slot": "head", "swappable": false}});
@@ -228,6 +230,9 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (1242, "minecraft:firework_rocket", json!({})),
         (1282, "minecraft:end_crystal", json!({})),
         (1295, "minecraft:shield", shield),
+        (921, "minecraft:stone_sword", no_creative()),
+        (1036, "minecraft:bundle", bundle.clone()),
+        (1051, "minecraft:red_bundle", bundle),
         (1425, "minecraft:brush", json!({"minecraft:max_damage": 64})),
         (1299, "minecraft:iron_spear", spear),
         (1303, "minecraft:totem_of_undying", json!({})),
