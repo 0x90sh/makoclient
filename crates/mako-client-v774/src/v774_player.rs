@@ -4254,11 +4254,14 @@ impl LocalPlayer {
             self.dig_data
                 .item_name(stack.item_id, &view.world.registries)
         });
-        let thrown = name.is_some_and(v774_item_use::is_thrown);
+        let at_once = name.is_some_and(v774_item_use::works_at_once);
         let pours = on_block.is_some_and(|hit| self.may_use_on(world, stack, hit.pos))
             && name.is_some_and(v774_item_use::pours_fluid);
         let rocket = held.action == UseAction::Rocket && self.player.fall_flying;
         let used_up = name.is_some_and(v774_item_use::is_used_up);
+        // An eye does nothing when it points at a frame that has one (`e08_frame`).
+        let framed = name == Some("minecraft:ender_eye")
+            && on_block.is_some_and(|hit| self.is_portal_frame(world, hit.pos));
         let put_on = world.dig_world().and_then(|view| {
             let lookups = &view.world.registries;
             WornOn::by_use(self.dig_data.item(stack, lookups), stack, lookups)
@@ -4279,7 +4282,7 @@ impl LocalPlayer {
         if let Some(hit) = on_block.filter(|_| pours) {
             self.sound_of_pouring(world, hit, offhand);
         }
-        if thrown || pours || rocket {
+        if at_once || pours || rocket {
             out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
             self.hand_motion.used(offhand);
             if used_up || pours {
@@ -4308,13 +4311,21 @@ impl LocalPlayer {
         }
         // A brush works on blocks only (`air`, `wall_far`).
         let context = self.use_context(world);
-        if held.action.starts(context) && held.tool != Some(HeldTool::Brush) {
+        if held.action.starts(context) && held.tool != Some(HeldTool::Brush) && !framed {
             self.start_use(offhand);
             self.sound_of_start(world, offhand);
             return true;
         }
         self.sound_of_filling(world, offhand);
         false
+    }
+
+    fn is_portal_frame(&self, world: &impl CollisionWorld, at: [i32; 3]) -> bool {
+        world.dig_world().is_some_and(|view| {
+            self.block_now(&view, at)
+                .and_then(|state| view.registry.short_name(state))
+                == Some("end_portal_frame")
+        })
     }
 
     /// Whether a click with `stack` puts it on the entity `target`.

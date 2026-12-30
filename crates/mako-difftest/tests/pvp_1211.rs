@@ -84,6 +84,7 @@ const SETS: &[&str] = &[
     "1.21.11-spectator-switch",
     "1.21.11-attribute-limits",
     "1.21.11-tick",
+    "1.21.11-use-map-eye",
     WEAR_SET,
 ];
 /// Stacks that can be worn, or can't, by a use from the hand and with wings on the chest.
@@ -186,6 +187,9 @@ fn items() -> Vec<(i32, &'static str, Value)> {
             for_mobs("body", "can_wear_horse_armor"),
         ),
         (1352, "minecraft:goat_horn", json!({})),
+        (1104, "minecraft:filled_map", json!({})),
+        (1128, "minecraft:ender_eye", json!({})),
+        (1231, "minecraft:map", json!({})),
         (1, "minecraft:stone", block("stone")),
         (28, "minecraft:dirt", block("dirt")),
         (321, "minecraft:obsidian", block("obsidian")),
