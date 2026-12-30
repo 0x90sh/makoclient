@@ -793,6 +793,9 @@ impl Creative {
         }
         match target {
             Target::Menu(_) => self.run_all(ops, inventory, items),
+            // With nothing on the cursor a press beside the window tells what the server was not told
+            // yet (oracle runs 52301449752 and 52313357947).
+            Target::Outside if self.survival => inventory.creative_changes(),
             _ => self.click_elsewhere(target, button, shift, inventory, items),
         }
     }
@@ -884,9 +887,11 @@ impl Creative {
         }
         let held = !inventory.cursor.is_empty();
         let pressed_with_item = self.pointer.dragging();
-        let ops = self
+        let mut ops = self
             .pointer
             .release(inventory, Layout::Player, slot, button, shift);
+        // What is no slot of the player's is handled below; the bare panel does nothing here.
+        ops.retain(|op| op.slot != NO_SLOT);
         if !ops.is_empty() {
             return self.run_all(ops, inventory, items);
         }

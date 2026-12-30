@@ -70,6 +70,20 @@ impl MenuPointer {
         self.double = false;
     }
 
+    /// A window opened: the button that goes up next does nothing there, unless it went down on a
+    /// slot, on the bare panel or beside the window before. A press that a button of the window
+    /// takes does not count (oracle run 52306636740).
+    pub fn window_opened(&mut self) {
+        self.reset();
+        self.skip_next_release();
+    }
+
+    /// The button that goes up next does nothing, see [`Self::window_opened`]. The recipe book does
+    /// this too when it opens or closes beside the player's own inventory.
+    pub fn skip_next_release(&mut self) {
+        self.skip_release = true;
+    }
+
     pub fn dragging(&self) -> bool {
         self.dragging
     }
@@ -172,6 +186,10 @@ impl MenuPointer {
         let on_slot = slot >= 0;
         if self.double && on_slot && button == 0 && layout.can_pick_up_all_from(slot as usize) {
             self.double = false;
+            // With a stack on the cursor the second press began a drag, which ends here: the next
+            // press is one of its own (`1.21.11-panel-clicks/17_after_double_own`).
+            self.dragging = false;
+            self.drag_slots.clear();
             let mut out = Vec::new();
             if shift {
                 if !self.last_quick_moved.is_empty() {
@@ -222,7 +240,9 @@ impl MenuPointer {
                 mode: MODE_QUICK_CRAFT,
                 drag: Some(self.drag_slots.clone()),
             });
-        } else if !inventory.cursor.is_empty() && slot != NO_SLOT {
+        } else if !inventory.cursor.is_empty() {
+            // On the bare panel too, where the click names [`NO_SLOT`] and changes nothing
+            // (`1.21.11-panel-clicks`).
             let quick = slot != OUTSIDE && shift;
             if quick {
                 self.remember_quick_moved(inventory, layout, slot);
