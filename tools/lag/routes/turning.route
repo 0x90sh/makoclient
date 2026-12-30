@@ -1,0 +1,19 @@
+# Sprint and sprint-jump on flat ground while the view turns all the time, with strafes and short stops.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /tp Bot 212.5 67 -90.5 0 0
+40
+60 forward sprint turn=6
+60 forward sprint jump turn=-7
+20 forward sprint left turn=3
+20 forward sprint right jump turn=-3
+repeat 6
+4 forward sprint
+2
+3 back
+2 left
+3 forward sprint jump
+end
+60 forward sprint jump left turn=9

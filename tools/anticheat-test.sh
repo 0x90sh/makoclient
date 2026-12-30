@@ -40,7 +40,7 @@ if [[ -n "$mc_version" && "$mc_version" != 1.8.* ]]; then
   modern=1
   routes="$root/tools/anticheat-1211"
   client_version=(--game-version 1.21.11)
-  server_args=(--mc-version "$mc_version" --ops "Bot,Target,Target2")
+  server_args=(--mc-version "$mc_version" --ops "Bot,Old,Target,Target2,MakoOracle")
 fi
 mkdir -p "$runs"
 

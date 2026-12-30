@@ -1,0 +1,54 @@
+# Short draws of a bow: let go after 1 to 12 ticks, standing, walking and sprinting, and drawn again at once.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /give Bot bow 1
+3
+chat /give Bot arrow 64
+10
+chat /tp Bot 212.5 67 -90.5 90 -5
+40
+1 slot=0
+repeat 2
+1 rhold
+10
+2 rhold
+10
+3 rhold
+10
+5 rhold
+10
+8 rhold
+10
+end
+2 rhold forward
+12 forward
+3 rhold forward
+12 forward
+5 rhold forward
+12 forward
+8 rhold forward
+12 forward
+chat /tp Bot 212.5 67 -90.5 90 -5
+30
+10 forward sprint
+2 rhold forward sprint
+12 forward sprint
+4 rhold forward sprint
+12 forward sprint
+7 rhold forward sprint
+12 forward sprint
+12 rhold forward sprint
+12 forward sprint
+chat /tp Bot 212.5 67 -90.5 90 -5
+30
+repeat 6
+6 rhold forward sprint jump
+2 forward sprint jump
+end
+repeat 6
+3 rhold forward sprint jump
+3 forward sprint jump
+end
+20 forward

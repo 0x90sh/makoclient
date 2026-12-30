@@ -1,0 +1,52 @@
+# Walk, sprint and sprint-jump over a floor of slabs with gaps, slabs one block up and single stairs.
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /fill 203 67 -24 236 69 -18 air
+3
+chat /fill 203 67 -21 206 67 -19 stone_slab[type=bottom]
+3
+chat /fill 208 67 -21 209 67 -19 stone_slab[type=bottom]
+3
+chat /fill 210 67 -21 211 67 -19 stone
+3
+chat /fill 212 68 -21 213 68 -19 stone_slab[type=bottom]
+3
+chat /fill 215 67 -21 215 67 -19 stone_slab[type=bottom]
+3
+chat /fill 217 67 -21 217 67 -19 stone_slab[type=bottom]
+3
+chat /fill 219 67 -21 224 67 -19 stone_slab[type=bottom]
+3
+chat /fill 226 67 -21 226 67 -19 stone_stairs[facing=east]
+3
+chat /fill 227 67 -21 228 67 -19 stone_slab[type=top]
+10
+chat /tp Bot 200.5 67 -19.5 -90 0
+30
+90 forward
+chat /tp Bot 200.5 67 -19.5 -90 0
+30
+100 forward sprint
+chat /tp Bot 200.5 67 -19.5 -90 0
+30
+100 forward sprint jump
+chat /tp Bot 201.3 67 -19.5 -90 0
+30
+100 forward sprint jump
+chat /tp Bot 219.5 67.5 -19.5 -90 0
+30
+30 jump
+repeat 4
+5 forward jump
+5 back jump
+end
+chat /tp Bot 200.5 67 -19.5 -90 0
+30
+repeat 8
+6 forward jump
+5 forward
+end
+chat /fill 203 67 -24 236 69 -18 air
+10

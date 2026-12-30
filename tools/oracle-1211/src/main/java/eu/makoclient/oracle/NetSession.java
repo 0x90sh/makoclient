@@ -26,6 +26,7 @@ public final class NetSession {
 	private static Screen answered;
 	private static int screenAge;
 	private static int nextAnswer;
+	private static boolean aiming;
 
 	private NetSession() {
 	}
@@ -101,6 +102,10 @@ public final class NetSession {
 		}
 		if (levelTicks <= 1) {
 			hold(mc, "");
+			aiming = false;
+		}
+		if (aiming) {
+			aim(mc);
 		}
 		for (Map<String, Object> entry : list) {
 			if (((Number) entry.get("tick")).intValue() != levelTicks) {
@@ -119,12 +124,39 @@ public final class NetSession {
 					KeyMapping.click(mc.options.keyPickItem.getDefaultKey());
 				}
 			}
+			aiming = Boolean.TRUE.equals(entry.get("aim"));
+			if (entry.get("yaw") instanceof Number yaw) {
+				look(mc, yaw.doubleValue(), mc.player.getXRot());
+			}
+			if (entry.get("pitch") instanceof Number pitch) {
+				look(mc, mc.player.getYRot(), pitch.doubleValue());
+			}
 			if (entry.get("turn") instanceof List<?> turn) {
 				mc.player.turn(((Number) turn.get(0)).doubleValue() / 0.15, ((Number) turn.get(1)).doubleValue() / 0.15);
 			}
 			if (entry.get("slot") instanceof Number slot) {
 				KeyMapping.click(mc.options.keyHotbarSlots[slot.intValue() - 1].getDefaultKey());
 			}
+		}
+	}
+
+	private static void look(Minecraft mc, double yaw, double pitch) {
+		double turn = Math.IEEEremainder(yaw - mc.player.getYRot(), 360.0);
+		mc.player.turn(turn / 0.15, (pitch - mc.player.getXRot()) / 0.15);
+	}
+
+	/** Turns the view to the nearest other player, as somebody in a fight does. */
+	private static void aim(Minecraft mc) {
+		Entity nearest = null;
+		for (Entity entity : mc.level.entitiesForRendering()) {
+			if (entity instanceof net.minecraft.world.entity.player.Player && entity != mc.player
+					&& (nearest == null || entity.distanceToSqr(mc.player) < nearest.distanceToSqr(mc.player))) {
+				nearest = entity;
+			}
+		}
+		if (nearest != null) {
+			double yaw = Math.toDegrees(Math.atan2(mc.player.getX() - nearest.getX(), nearest.getZ() - mc.player.getZ()));
+			look(mc, yaw, mc.player.getXRot());
 		}
 	}
 
@@ -156,6 +188,10 @@ public final class NetSession {
 		entry.put("yaw", mc.player.getYRot());
 		entry.put("pitch", mc.player.getXRot());
 		entry.put("on_ground", mc.player.onGround());
+		entry.put("nanos", System.nanoTime());
+		entry.put("using", mc.player.isUsingItem());
+		entry.put("sprinting", mc.player.isSprinting());
+		entry.put("pose", mc.player.getPose().name());
 		entry.put("flying", mc.player.getAbilities().flying);
 		entry.put("camera", mc.getCameraEntity() == null ? null : mc.getCameraEntity().getId());
 		Entity vehicle = mc.player.getVehicle();
