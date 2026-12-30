@@ -1,0 +1,267 @@
+//! Clicks in the window of a container, and what a furnace window shows while it works.
+
+use mako_protocol::v774::containers::PropertySet;
+use mako_protocol::v774::containers::clientbound::DeclareRecipes;
+use mako_protocol::v774::entities::serverbound::ContainerClick;
+use mako_protocol::v774::slot::Slot;
+use mako_protocol::v774::slot::clientbound::ContainerSetData;
+use mako_world_v774::menu_click::{
+    Layout, MODE_PICKUP, MODE_QUICK_CRAFT, MODE_THROW, MenuCopy, OUTSIDE,
+};
+use mako_world_v774::{MenuKind, RegistryLookups};
+
+use super::{Output, PlayerMode, Session, SessionError};
+use crate::v774::chests::Storage;
+use crate::v774::furnace::{Cooker, STOVE_SLOTS};
+
+const DRAG_START: i8 = 0;
+const DRAG_ADD: i8 = 1;
+const DRAG_END: i8 = 2;
+const DRAG_RIGHT: i8 = 1;
+const DRAG_MIDDLE: i8 = 2;
+const INPUT_SETS: [&str; 3] = [
+    "minecraft:furnace_input",
+    "minecraft:blast_furnace_input",
+    "minecraft:smoker_input",
+];
+
+pub(super) fn still_dragging(click: &ContainerClick) -> bool {
+    click.mode == MODE_QUICK_CRAFT && click.button & 3 != DRAG_END
+}
+
+impl Session {
+    pub(super) fn rows_of(&self, storage: Storage) -> usize {
+        MenuKind::from_id(self.window_kind)
+            .map_or(0, |kind| kind.container_slots() / storage.keys().count())
+    }
+
+    fn stove_window(&self) -> bool {
+        matches!(
+            MenuKind::from_id(self.window_kind),
+            Some(MenuKind::Furnace | MenuKind::BlastFurnace | MenuKind::Smoker)
+        )
+    }
+
+    pub(super) fn send_cooking_inputs(&self, out: &mut Output) -> Result<(), SessionError> {
+        let property_sets: Vec<PropertySet> = Cooker::ALL
+            .into_iter()
+            .zip(INPUT_SETS)
+            .map(|(cooker, name)| PropertySet {
+                name: name.into(),
+                items: self.config.recipes.cooking_inputs(cooker),
+            })
+            .collect();
+        if property_sets.iter().all(|set| set.items.is_empty()) {
+            return Ok(());
+        }
+        out.send(&DeclareRecipes {
+            property_sets,
+            stonecutter: Vec::new(),
+        })
+    }
+
+    pub(super) fn prepare_window(&mut self, storage: Storage) {
+        self.drag = None;
+        if !self.stove_window() {
+            return;
+        }
+        for (inputs, cooker) in self.inventory.cooking_inputs.iter_mut().zip(Cooker::ALL) {
+            *inputs = self.config.recipes.cooking_inputs(cooker);
+        }
+        self.chests().wake_stove(storage.first);
+    }
+
+    pub(super) fn apply_window_click(
+        &mut self,
+        click: &ContainerClick,
+        storage: Storage,
+        out: &mut Output,
+    ) -> Result<(), SessionError> {
+        let Some(layout) = Layout::of(&self.inventory) else {
+            return Ok(());
+        };
+        let items = self.config.items.clone();
+        let lookups = RegistryLookups::default();
+        let mut menu = MenuCopy::of(&self.inventory, layout, &items, &lookups);
+        let before = menu.slots.clone();
+        let held = menu.cursor.clone();
+        if click.mode == MODE_QUICK_CRAFT {
+            let phase = click.button & 3;
+            let button = (click.button >> 2) & 3;
+            match phase {
+                DRAG_START => self.drag = Some((button, Vec::new())),
+                DRAG_ADD => {
+                    if let Ok(slot) = usize::try_from(click.slot)
+                        && let Some((started, slots)) = &mut self.drag
+                        && *started == button
+                        && slot < before.len()
+                        && !slots.contains(&slot)
+                        && layout.can_drag_to(&self.inventory, &items, &lookups, slot, slots.len())
+                    {
+                        slots.push(slot);
+                    }
+                }
+                DRAG_END => {
+                    if let Some((started, slots)) = self.drag.take()
+                        && started == button
+                    {
+                        if button != DRAG_MIDDLE {
+                            menu.finish_drag(&slots, button == DRAG_RIGHT);
+                        } else if self.mode == PlayerMode::Creative {
+                            menu.finish_creative_drag(&slots);
+                        }
+                    }
+                }
+                _ => self.drag = None,
+            }
+        } else {
+            self.drag = None;
+            menu.click(click.slot, click.button, click.mode);
+        }
+        let slot = usize::try_from(click.slot).ok();
+        let thrown: Option<Slot> = if click.mode == MODE_THROW {
+            slot.and_then(|slot| {
+                let was = before.get(slot)?;
+                let count = was.count - menu.slots.get(slot)?.count;
+                (count > 0).then(|| Slot {
+                    count,
+                    ..was.clone()
+                })
+            })
+        } else if click.mode == MODE_PICKUP && click.slot == OUTSIDE {
+            let count = held.count - menu.cursor.count.max(0);
+            (count > 0).then(|| Slot { count, ..held })
+        } else {
+            None
+        };
+        menu.commit(&mut self.inventory, &before);
+        if let Some(stack) = thrown {
+            self.throw(stack, out);
+        }
+        let taken = self.stove_window()
+            && self
+                .inventory
+                .menu_slot(STOVE_SLOTS - 1)
+                .map_or(0, |s| s.count)
+                < before.get(STOVE_SLOTS - 1).map_or(0, |s| s.count);
+        let rows = self.rows_of(storage);
+        if let Some(open) = &self.inventory.open_container
+            && rows > 0
+        {
+            let mut chests = self.chests();
+            for (key, kept) in storage.keys().zip(open.slots.chunks(rows)) {
+                chests.set(key, kept);
+            }
+        }
+        if taken {
+            let experience = self.chests().take_experience(storage.first);
+            let extra = self.rng.unit() < f64::from(experience.fract());
+            let points = experience.floor() as i32 + i32::from(extra);
+            if points > 0 {
+                self.add_experience(points, out)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn sync_stove(&mut self, out: &mut Output) -> Result<(), SessionError> {
+        let Some((id, storage)) = self.chest else {
+            return Ok(());
+        };
+        if !self.stove_window() {
+            return Ok(());
+        }
+        let stored = self.stored(storage);
+        let changed = self
+            .inventory
+            .open_container
+            .as_ref()
+            .is_some_and(|open| open.slots.get(..STOVE_SLOTS) != Some(stored.as_slice()));
+        if changed {
+            self.send_chest(storage, out)?;
+        }
+        let progress = self.chests().stove(storage.first).progress();
+        for (property, value) in (0i16..).zip(progress) {
+            let value = value.clamp(0, i32::from(i16::MAX)) as i16;
+            let Some(open) = &mut self.inventory.open_container else {
+                break;
+            };
+            if open.properties.insert(property, value) != Some(value) {
+                out.send(&ContainerSetData {
+                    container_id: id,
+                    property,
+                    value,
+                })?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use mako_world_v774::inventory::{CLICK_LEFT, OpenContainer, PLAYER_MENU_SLOTS};
+    use mako_world_v774::{BlockRegistry, Dimension, ItemRegistry};
+
+    use super::super::ServerConfig;
+    use super::*;
+    use crate::v774::recipes::RecipeBook;
+    use crate::v774::world::{FlatBlocks, ServerWorld};
+
+    #[test]
+    fn a_shift_click_puts_ore_and_coal_into_their_furnace_slots() {
+        let items = ItemRegistry::from_items_report(
+            br#"{"minecraft:air": {}, "minecraft:coal": {}, "minecraft:iron_ingot": {},
+                "minecraft:raw_iron": {}}"#,
+        )
+        .unwrap();
+        let recipe = r#"{"type":"minecraft:smelting","ingredient":"minecraft:raw_iron","result":{"id":"minecraft:iron_ingot"}}"#;
+        let recipes = RecipeBook::load(&items, &[recipe.as_bytes().to_vec()], &mut |_| None);
+        let stack = |name: &str| Slot {
+            count: 3,
+            item_id: i32::from(items.index(name).unwrap()),
+            added: Vec::new(),
+            removed: Vec::new(),
+        };
+        const BLOCKS: &[u8] = br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:furnace": {"states": [{"id": 5, "default": true}]}
+        }"#;
+        let mut session = Session::new(ServerConfig {
+            blocks: Arc::new(BlockRegistry::from_blocks_report(BLOCKS).unwrap()),
+            items: Arc::new(items.clone()),
+            recipes: Arc::new(recipes),
+            ..Default::default()
+        });
+        let mut world = ServerWorld::flat(Dimension::OVERWORLD, FlatBlocks::default());
+        world.set_block(1, -60, 1, 5);
+        session.inventory.player_slots = vec![Slot::empty(); PLAYER_MENU_SLOTS];
+        session.inventory.player_slots[9] = stack("minecraft:raw_iron");
+        session.inventory.player_slots[10] = stack("minecraft:coal");
+        let pos = mako_protocol::v774::play::BlockPos { x: 1, y: -60, z: 1 };
+        let mut out = Output::default();
+        session.use_storage(pos, 5, &mut world, &mut out).unwrap();
+        assert!(matches!(
+            session.inventory.open_container,
+            Some(OpenContainer { kind: 14, .. })
+        ));
+        for slot in [3, 4] {
+            let open = session.inventory.open_container.as_ref().unwrap();
+            let click = ContainerClick {
+                container_id: open.id,
+                state_id: open.state_id,
+                slot,
+                button: CLICK_LEFT,
+                mode: 1,
+                changed_slots: Vec::new(),
+                cursor: None,
+            };
+            session.click_container(&click, &mut out).unwrap();
+        }
+        let kept = session.chests().slots((1, -60, 1));
+        assert_eq!(kept[0], stack("minecraft:raw_iron"));
+        assert_eq!(kept[1], stack("minecraft:coal"));
+    }
+}

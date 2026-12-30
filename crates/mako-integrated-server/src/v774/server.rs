@@ -29,6 +29,7 @@ mod line;
 #[cfg(test)]
 mod looks_tests;
 mod players;
+mod stoves;
 
 use self::line::{Entrance, Outlet, Queue};
 use super::chests::ChestStore;
@@ -1294,6 +1295,7 @@ impl State {
         self.tick_guests();
         self.update_lids(true);
         self.release_buttons(false);
+        self.tick_stoves();
         self.world_age += 1;
         self.time_of_day += 1;
         let events: Vec<Vec<u8>> = self

@@ -381,11 +381,23 @@ struct MobFileV774 {
     data: SavedMobsV774,
 }
 
-/// The stored items of one chest or barrel.
+/// The state of the fire and the work of a furnace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedStoveV774 {
+    pub lit_left: i32,
+    pub lit_total: i32,
+    pub cook: i32,
+    pub cook_total: i32,
+    pub experience_hundredths: i64,
+}
+
+/// The stored items of one container block.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedContainerV774 {
     pub position: [i32; 3],
     pub items: Vec<SavedSlotV774>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub furnace: Option<SavedStoveV774>,
 }
 
 impl SavedContainerV774 {
@@ -2000,6 +2012,13 @@ mod tests {
                     patch: ItemPatch::default(),
                 },
             }],
+            furnace: Some(SavedStoveV774 {
+                lit_left: 30,
+                lit_total: 1600,
+                cook: 7,
+                cook_total: 200,
+                experience_hundredths: 70,
+            }),
         };
         let mut bad = chest.clone();
         bad.items[0].stack.count = 500;
