@@ -10903,13 +10903,15 @@ impl ApplicationHandler for App {
                 self.hosted_cursor = Some((position.x, position.y));
             }
             let redraw = matches!(event, WindowEvent::RedrawRequested);
-            if redraw {
+            // The 1.21.11 game may wait between the ticks of a frame and its picture.
+            let waits = |app: &Self| app.hosted.as_ref().is_some_and(|game| game.picture_waits());
+            if redraw && !waits(self) {
                 self.begin_hosted_frame();
             }
             if let Some(game) = &mut self.hosted {
                 game.window_event(event_loop, window_id, event);
             }
-            if redraw {
+            if redraw && !waits(self) {
                 self.end_hosted_frame();
             }
             self.after_hosted(event_loop);
