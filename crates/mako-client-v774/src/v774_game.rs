@@ -472,6 +472,8 @@ impl Drop for Net {
 pub enum Start {
     Connect(Target),
     Singleplayer(Target),
+    /// Only the options of the title screen; the game ends when they are left.
+    Options(Target),
     /// Joined already: the title screen connected on a worker thread.
     Connected(Target, Net),
 }
@@ -1097,6 +1099,7 @@ pub struct Game {
     singleplayer: bool,
     hosted: Option<crate::v774_host::Hosted>,
     worlds: Option<WorldScreen>,
+    title_options: Option<Instant>,
     assets: Assets,
     world: World,
     mesher: MesherV774,
@@ -1437,6 +1440,7 @@ impl Game {
         #[cfg(feature = "dev")]
         let measured = measured || shots.is_some();
         let first_start = first_start.filter(|_| !measured);
+        let title_options = matches!(start, Start::Options(_)).then(Instant::now);
         let (net, player, target_name, worlds) = match start {
             Start::Connect(target) => {
                 let net = connect(&target, &options)?;
@@ -1453,6 +1457,7 @@ impl Game {
                 "Singleplayer".to_string(),
                 Some(WorldScreen::new(crate::v774_host::saves())),
             ),
+            Start::Options(player) => (None, player, "Options".to_string(), None),
         };
         let singleplayer = worlds.is_some();
         let mut loading = LoadingScreen::default();
@@ -1500,6 +1505,9 @@ impl Game {
         let language = assets.language.clone();
         let mut pause = Pause::new(singleplayer);
         pause.set_language(language.clone());
+        if title_options.is_some() {
+            pause.open_options(&options);
+        }
         let sent_information = net
             .as_ref()
             .map(|_| v774_settings::client_information(&options));
@@ -1530,6 +1538,7 @@ impl Game {
             singleplayer,
             hosted: None,
             worlds,
+            title_options,
             assets,
             world,
             mesher,
@@ -2862,6 +2871,8 @@ fn follow_transfer(
     let failed = |reason: String| {
         format!("disconnected: Connection failed while transferring to the server\n{reason}")
     };
+    let old = play.sender();
+    while matches!(old.answer_cookie(), Ok(true)) {}
     play.close();
     let port = u16::try_from(port).map_err(|_| failed(format!("bad port {port}")))?;
     log::info!("the server transfers the player");
@@ -3351,6 +3362,7 @@ impl Game {
     }
 
     fn set_grab(&mut self, grab: bool) {
+        let grab = grab && self.title_options.is_none();
         self.look.clear();
         if grab {
             self.set_fullscreen(self.options.fullscreen);
@@ -3924,6 +3936,7 @@ impl Game {
                             .registries
                             .set_names("minecraft:entity_type", &shots.entity_type_names());
                         self.world.registries.set_paintings(&shots.paintings());
+                        self.world.registries.put_biomes(shots.biomes());
                         for (registry, names) in [
                             (
                                 "minecraft:cat_variant",
@@ -6458,7 +6471,7 @@ impl Game {
         self.last_frame = now;
         self.frame_ms = raw_dt * 1000.0;
         if let Some(hook) = ACTIVITY_HOOK.get() {
-            hook(if self.worlds.is_some() {
+            hook(if self.worlds.is_some() || self.title_options.is_some() {
                 0
             } else if self.singleplayer {
                 1
@@ -8137,6 +8150,57 @@ impl Game {
                 }
                 return;
             }
+            if let Some(since) = self.title_options {
+                let cursor = (
+                    self.cursor.0 / scale.max(1.0),
+                    self.cursor.1 / scale.max(1.0),
+                );
+                crate::v774_options::set_button_sprites(button_sprites);
+                crate::v774_frames::set(self.assets.containers.frames());
+                crate::v774_options::begin_buttons();
+                let speed = f64::from(self.options.modern.get(Setting::PanoramaSpeed));
+                let panorama = self
+                    .assets
+                    .panorama
+                    .is_some()
+                    .then(|| since.elapsed().as_secs_f64() * speed);
+                if self.pack_screen.is_none() {
+                    self.pause.draw(ui, cursor, &self.options);
+                }
+                self.server_screens.draw(
+                    ui,
+                    (cursor, true),
+                    self.chat.lang(),
+                    now,
+                    &self.assets.containers,
+                );
+                if let Some(screen) = &self.pack_screen {
+                    screen.draw(ui, cursor, Some(&self.assets.containers));
+                }
+                if let Some(screen) = &self.debug_options {
+                    screen.draw(ui, cursor, self.chat.lang(), &self.debug.entries);
+                }
+                if let Some(overlay) = &self.reload_overlay {
+                    let monochrome = self.options.modern.on(Setting::MonochromeLogo);
+                    overlay.draw(ui, monochrome, now);
+                }
+                let toast_time = self.options.modern.get(Setting::NotificationTime);
+                self.advancements.toasts.update(toast_now, toast_time);
+                self.advancements
+                    .toasts
+                    .draw(ui, toast_now, &self.assets.containers);
+                gfx.renderer.set_plain_panorama(panorama);
+                gfx.renderer.set_starfield_backdrop(false);
+                gfx.renderer.set_background_blur(false);
+                if self.screenshot_pending {
+                    gfx.renderer.request_screenshot();
+                }
+                gfx.renderer.render(&self.camera);
+                if std::mem::take(&mut self.screenshot_pending) {
+                    self.save_screenshot(now);
+                }
+                return;
+            }
             let menu_shows_hud = self.mod_menu.as_ref().is_some_and(|menu| menu.shows_hud());
             // The HUD editor draws the widgets itself, the boss bars and sidebar among them.
             let editing = menu_open && !menu_shows_hud;
@@ -9770,6 +9834,7 @@ impl Game {
             thundering: weather.thunder > 0.9,
             held: held.flatten(),
             biome_name: &biome_name,
+            biome_blend: self.biome_blend,
         };
         let (ambient, registry) = (&self.assets.ambient, &self.assets.registry);
         ambient.tick(
@@ -11763,8 +11828,10 @@ impl Game {
             PauseAction::OpenToLan(guests, port) => {
                 // The picture tool has no server of its own.
                 let pictures = self.in_harness();
+                let session = self.player.session.as_ref();
+                let account = session.map(|session| session.uuid.clone());
                 let opened = match &mut self.hosted {
-                    Some(hosted) => hosted.open_to_lan(&self.player.name, guests, port),
+                    Some(hosted) => hosted.open_to_lan(&self.player.name, account, guests, port),
                     None if pictures => Ok(()),
                     None => return,
                 };
@@ -11786,6 +11853,13 @@ impl Game {
                         Some(PackScreen::open(&dir, &self.options, &self.assets.language));
                 }
             }
+        }
+        self.leave_title_options();
+    }
+
+    fn leave_title_options(&mut self) {
+        if self.title_options.is_some() && self.pause.at_main() {
+            self.exit = Some(Exit::Menu(None));
         }
     }
 
@@ -13666,6 +13740,22 @@ mod second_game_tests {
 
     fn load(code: &str) -> Lang {
         Lang::from([("key".into(), code.into())])
+    }
+
+    #[test]
+    fn options_from_the_title_screen_are_the_pause_menus_and_lead_back_to_it() {
+        let (_root, assets) = assets();
+        let player = Target::parse("127.0.0.1", "Steve").unwrap();
+        let mut game = Game::hosted(Start::Options(player), assets).unwrap();
+        assert!(game.worlds.is_none() && game.net.is_none());
+        assert!(game.pause.is_open() && !game.pause.at_main());
+        game.leave_title_options();
+        assert_eq!(game.take_exit(), None);
+
+        let action = game.pause.escape(&mut game.options);
+        assert_eq!(action, PauseAction::Options { save: true });
+        game.leave_title_options();
+        assert_eq!(game.take_exit(), Some(Exit::Menu(None)));
     }
 
     #[test]

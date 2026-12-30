@@ -14,6 +14,7 @@ use mako_world_v774::{AIR, BlockRegistry, BlockRenderClass, BlockState, BlockSta
 use rustc_hash::FxHashMap;
 
 use super::block_entities;
+use super::hidden_sides::Sides;
 use super::mesher::{on_cell_side, side_position};
 use super::prebake::{Pick, Prebaked, prebake};
 use crate::mesher::{PASS_CUTOUT, PASS_OPAQUE, PASS_TRANSLUCENT};
@@ -51,7 +52,7 @@ pub enum TintKind {
     State(u32),
 }
 
-/// Which sides of a see-through block are not drawn against the same block.
+/// Which sides of a see-through block are not drawn against a block of its kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Joined {
     None,
@@ -191,6 +192,8 @@ pub struct V774Model {
     pub is_liquid: bool,
     pub is_translucent: bool,
     pub joined: Joined,
+    /// Which of the set's [`Sides`] the block has.
+    sides: u16,
     pub tint_kind: TintKind,
     /// Which of the set's position shifts the block takes, or `NO_SHIFT`.
     shift: u8,
@@ -396,6 +399,8 @@ pub struct ModelSetV774 {
     quads: Vec<QuadRef>,
     boxes: Vec<[[f32; 3]; 2]>,
     models: Vec<V774Model>,
+    /// What the models cover of the six sides of their cell; the first covers nothing.
+    sides: Vec<Sides>,
     /// The water model drawn in the cell of a waterlogged block or a water plant, or `NO_MODEL`.
     water: u32,
     /// A chest state's model without the lid, drawn while the lid swings as its own entity.
@@ -425,6 +430,7 @@ impl ModelSetV774 {
             quads: Vec::new(),
             boxes: Vec::new(),
             models: Vec::new(),
+            sides: vec![Sides::NONE],
             water: NO_MODEL,
             lidless: Default::default(),
             textures: vec!["stone".to_string()],
@@ -670,6 +676,15 @@ impl ModelSetV774 {
 
     pub fn model(&self, state: BlockState) -> Option<&V774Model> {
         self.models.get(self.look(state).model as usize)
+    }
+
+    /// Whether a block of state `beside`, which is no full block, hides `side` of the model's.
+    pub(super) fn hides_side(&self, beside: BlockState, model: &V774Model, side: u8) -> bool {
+        let sides = |model: &V774Model| self.sides.get(usize::from(model.sides));
+        self.model(beside)
+            .filter(|other| other.sides != 0)
+            .and_then(|other| sides(model).zip(sides(other)))
+            .is_some_and(|(own, other)| own.hidden(usize::from(side), other))
     }
 
     /// The models a block of this state at `at` is made of, when they depend on where it is;
@@ -975,6 +990,7 @@ struct Builder {
     /// and the blocks of one family repeat them.
     quad_runs: HashMap<Vec<QuadRef>, u32>,
     box_runs: HashMap<Vec<[[u32; 3]; 2]>, u32>,
+    sides: HashMap<Sides, u16>,
     /// The model files read so far. Most models share their parents, and every state of a block
     /// is baked from the same few files.
     json: ModelJsonCache,
@@ -1017,6 +1033,20 @@ impl Builder {
         }
         let start = store_run(&mut set.quads, &mut self.quad_runs, run.clone(), &run);
         (start, run.len() as u32)
+    }
+
+    /// Stores what a model covers of its sides; most cover nothing or all.
+    fn store_sides(&mut self, set: &mut ModelSetV774, sides: Sides) -> u16 {
+        if sides == Sides::NONE {
+            return 0;
+        }
+        *self.sides.entry(sides).or_insert_with(|| {
+            let index = u16::try_from(set.sides.len()).unwrap_or(0);
+            if index != 0 {
+                set.sides.push(sides);
+            }
+            index
+        })
     }
 
     /// Stores the element boxes of a model, given in sixteenths of a block; returns where they
@@ -1109,6 +1139,7 @@ impl Builder {
             is_liquid: false,
             is_translucent: false,
             joined: Joined::None,
+            sides: 0,
             tint_kind: TintKind::None,
             shift: NO_SHIFT,
             particle: tile,
@@ -1245,6 +1276,7 @@ impl Builder {
             is_liquid: true,
             is_translucent: is_water,
             joined: Joined::None,
+            sides: 0,
             tint_kind: if is_water {
                 TintKind::Water
             } else {
@@ -1428,6 +1460,7 @@ impl Builder {
             let enclosed =
                 (occludes || is_leaves) && baked_model.quads.iter().all(|quad| quad.cull.is_some());
             let shift = set.shift_index(short_name);
+            let sides = self.store_sides(set, Sides::of(short_name, occludes, &baked_model.quads));
             let index = set.models.len() as u32;
             set.models.push(V774Model {
                 enclosed,
@@ -1448,6 +1481,7 @@ impl Builder {
                 is_liquid: false,
                 is_translucent: render_class == BlockRenderClass::Translucent,
                 joined: joined(short_name),
+                sides,
                 tint_kind: classify_tint(short_name),
                 shift,
                 particle,
@@ -1465,13 +1499,19 @@ fn is_blended(name: &str) -> bool {
     matches!(name, "glass" | "glass_pane" | "redstone_wire" | "tripwire")
 }
 
-/// Seen in clumps of every see-through block (`1.21.11-shots-inner-faces`, oracle run 52111006470)
-/// and in a wall of mangrove roots (oracle run 52105137377).
+/// Seen in clumps of every see-through block (`1.21.11-shots-inner-faces`, oracle run 52111006470),
+/// in a wall of mangrove roots (oracle run 52105137377), and at the ends of panes and bars
+/// (`1.21.11-shots-inner-sides`, oracle run 52833057218).
 fn joined(name: &str) -> Joined {
     match name {
         "mangrove_roots" => Joined::Stacked,
         "glass" => Joined::All,
-        _ if name.ends_with("copper_grate") => Joined::All,
+        _ if ["copper_grate", "glass_pane", "_bars"]
+            .iter()
+            .any(|kind| name.ends_with(kind)) =>
+        {
+            Joined::All
+        }
         _ => Joined::None,
     }
 }
@@ -1860,6 +1900,7 @@ mod tests {
             is_liquid: false,
             is_translucent: false,
             joined: Joined::None,
+            sides: 0,
             tint_kind: TintKind::None,
             shift: NO_SHIFT,
             particle: 0,

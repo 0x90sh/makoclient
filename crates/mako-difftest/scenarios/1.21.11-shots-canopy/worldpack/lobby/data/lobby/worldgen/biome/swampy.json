@@ -1,0 +1,14 @@
+{
+ "has_precipitation": true,
+ "temperature": 0.8,
+ "downfall": 0.9,
+ "effects": {
+  "water_color": "#617b64",
+  "grass_color": "#ff8040",
+  "grass_color_modifier": "swamp"
+ },
+ "spawners": {},
+ "spawn_costs": {},
+ "carvers": [],
+ "features": []
+}
