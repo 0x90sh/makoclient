@@ -24,6 +24,5 @@ pub use climate::{BiomeEval, BiomeSource};
 pub use data::WorldgenData;
 pub use density::{BlendedSeed, Options};
 pub use noise::PerlinRandom;
-pub use noise::PerlinRandom;
 pub use rng::seed_from_text;
 pub use zoom::{zoom, zoom_seed};
