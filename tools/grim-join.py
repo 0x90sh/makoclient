@@ -37,7 +37,23 @@ FEET = (-100.5, 100, -100.5)
 # so long that the server has unloaded the far chunks too, and to a place where nobody has been on this server.
 FALL_FROM = (288.6850330622161, 67.0, -90.5, -90, 19.95)
 FALL_TO = (200.5, 79.0, 185.5, -90, 0)
-FALLS = (("again", 3), ("unloaded", 14), ("new", 3))
+FALLS = (("lava", 3), ("shaft", 3))
+LAVA = {"lava": (454.65, 69.0, 510.5, 90, 0), "shaft": (454.5, 75.0, 510.5, 90, 0)}
+# The arena of the anticheat route lava-shaft.
+ARENA = ('forceload add 448 496 472 524',
+         'fill 450 66 500 470 66 520 stone',
+         'fill 450 67 500 470 82 520 air',
+         'kill @e[type=!minecraft:player,x=450,y=67,z=500,dx=21,dy=16,dz=21]',
+         'fill 453 67 509 453 77 511 stone',
+         'fill 454 67 509 454 77 509 stone',
+         'fill 454 67 511 454 77 511 stone',
+         'fill 455 67 509 457 68 511 stone',
+         'fill 458 67 509 458 68 511 stone',
+         'fill 455 67 508 457 68 508 stone',
+         'fill 455 67 512 457 68 512 stone',
+         'fill 454 67 510 454 72 510 minecraft:lava[level=8]',
+         'fill 454 73 510 454 73 510 minecraft:lava',
+         'fill 455 73 509 455 77 511 stone')
 
 
 def varint_at(data, at):
@@ -190,9 +206,12 @@ def new_place():
 def falls(join, rounds):
     """What Grim says to each far teleport into the air, and where in the events it is."""
     answers = []
+    rcon(args.rcon, args.password, ARENA[:1])
+    time.sleep(1)
+    print(rcon(args.rcon, args.password, [*ARENA, f"effect give {join.name} minecraft:fire_resistance 100000 0 true"]))
     for number in range(rounds):
         for kind, wait in FALLS:
-            target = new_place() if kind == "new" else FALL_TO
+            target = LAVA[kind]
             for place, stay in ((FALL_FROM, wait), (target, 3)):
                 before, _ = flags(0)
                 first = len(join.events)
