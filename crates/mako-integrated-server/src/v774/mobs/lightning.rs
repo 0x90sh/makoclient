@@ -7,7 +7,6 @@ use mako_protocol::v774::entities::clientbound::{RemoveEntities, SpawnEntity};
 use mako_world_v774::AIR;
 
 use super::{MobOutput, Mobs, PlayerHit, PlayerRef, World};
-use crate::v774::registries::LIGHTNING_KIND;
 
 /// The chance of a chunk per tick.
 const STRIKE_CHANCE: f64 = 1.0 / 100_000.0;
@@ -102,7 +101,7 @@ impl Mobs {
         let spawn = SpawnEntity {
             entity_id: id,
             uuid: 0x4d61_6b6f_0000_4000_8000_0000_0000_0000 | u128::from(id.unsigned_abs()),
-            kind: LIGHTNING_KIND,
+            kind: self.entity_ids.lightning_bolt,
             position: at,
             velocity: LpVec3([0.0; 3]),
             pitch: 0,

@@ -7,7 +7,6 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use mako_protocol::v774::chunk::BlockEntity;
 use mako_protocol::v774::nbt::{Nbt, read_network_nbt, write_network_nbt};
 
 use super::chests::BlockKey;
@@ -138,22 +137,6 @@ impl BlockDataStore {
 
     pub fn has_chunk(&self, chunk: (i32, i32)) -> bool {
         self.chunks.contains_key(&chunk)
-    }
-
-    pub fn in_chunk(&self, cx: i32, cz: i32) -> Vec<BlockEntity> {
-        let Some(chunk) = self.chunks.get(&(cx, cz)) else {
-            return Vec::new();
-        };
-        let block_entity = |(&(x, y, z), entry): (&BlockKey, &Entry)| {
-            Some(BlockEntity {
-                x: (x & 15) as u8,
-                z: (z & 15) as u8,
-                y: i16::try_from(y).ok()?,
-                kind: kind_of(&entry.block)?,
-                data: Some(entry.data.clone()),
-            })
-        };
-        chunk.blocks.iter().filter_map(block_entity).collect()
     }
 
     /// Leaves out what does not fit the world: an older Mako changes blocks without the data.
@@ -298,14 +281,12 @@ mod tests {
     }
 
     #[test]
-    fn data_goes_with_its_block_and_shows_in_its_chunk() {
+    fn data_goes_with_its_block() {
         let mut store = BlockDataStore::default();
         assert!(store.set((-1, 70, 17), "oak_sign", text("a")));
         assert!(store.set((-2, 71, 17), "oak_wall_hanging_sign", text("b")));
-        let chunk = store.in_chunk(-1, 1);
-        assert_eq!(chunk.len(), 2);
-        assert_eq!((chunk[1].x, chunk[1].y, chunk[1].z), (15, 70, 1));
-        assert_eq!((chunk[0].kind, chunk[1].kind), (8, 7));
+        assert!(store.has_chunk((-1, 1)));
+        assert_eq!(store.entries, 2);
         store.block_changed((-1, 70, 17), Some("oak_sign"));
         assert_eq!(store.get((-1, 70, 17)), Some(&text("a")));
         store.block_changed((-1, 70, 17), Some("stone"));
@@ -332,12 +313,12 @@ mod tests {
         );
         assert!(!store.set((4, 105, 4), "oak_sign", full.clone()));
         assert!(store.set((16, 105, 4), "oak_sign", full), "the next column");
-        let column: usize = store
-            .in_chunk(0, 0)
-            .iter()
-            .map(|block| encoded(block.data.as_ref().unwrap()).unwrap().len())
+        let column = &store.chunks[&(0, 0)];
+        let blocks = column.blocks.values();
+        let bytes: usize = blocks
+            .map(|entry| encoded(&entry.data).unwrap().len())
             .sum();
-        assert_eq!(column, store.chunks[&(0, 0)].bytes);
+        assert_eq!(bytes, column.bytes);
         store.bytes = MAX_TOTAL_BYTES;
         assert!(!store.set((0, 0, 0), "oak_sign", text("a")));
     }

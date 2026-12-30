@@ -14,8 +14,8 @@ use mako_protocol::v774::slot::Slot;
 use mako_world_v774::inventory::same_kind;
 use mako_world_v774::{BlockRegistry, BlockRenderClass, ItemRegistry, max_stack_size};
 
+use super::game_data::EntityIds;
 use super::item_data::{Budget, from_saved, to_saved};
-use super::registries::ITEM_KIND;
 use super::save::SavedItemEntityV774;
 use super::server::{MAX_QUANTIZED_DELTA, quantized};
 use super::world::ServerWorld;
@@ -276,11 +276,11 @@ impl ItemEntity {
     }
 
     /// The packets that show this item to a client that has not seen it.
-    fn spawn_payloads(&self) -> Vec<Vec<u8>> {
+    fn spawn_payloads(&self, ids: &EntityIds) -> Vec<Vec<u8>> {
         let spawn = (SpawnEntity {
             entity_id: self.id,
             uuid: self.uuid(),
-            kind: ITEM_KIND,
+            kind: ids.item,
             position: self.position,
             velocity: LpVec3(self.velocity),
             pitch: 0,
@@ -363,11 +363,16 @@ pub struct ItemEntities {
     list: Vec<ItemEntity>,
     next_id: i32,
     ticks: u64,
+    entity_ids: EntityIds,
 }
 
 impl ItemEntities {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub(super) fn set_entity_ids(&mut self, ids: EntityIds) {
+        self.entity_ids = ids;
     }
 
     pub fn restore(saved: &[SavedItemEntityV774], items: &ItemRegistry) -> Self {
@@ -442,7 +447,7 @@ impl ItemEntities {
         }
         let id = self.allocate();
         let entity = ItemEntity::new(id, drop);
-        payloads.extend(entity.spawn_payloads());
+        payloads.extend(entity.spawn_payloads(&self.entity_ids));
         self.list.push(entity);
         payloads
     }
@@ -451,7 +456,7 @@ impl ItemEntities {
     pub fn announce(&self) -> Vec<Vec<u8>> {
         self.list
             .iter()
-            .flat_map(ItemEntity::spawn_payloads)
+            .flat_map(|item| item.spawn_payloads(&self.entity_ids))
             .collect()
     }
 
@@ -768,7 +773,7 @@ mod tests {
         let payloads = entities.spawn(drop_at([0.5, 0.0, 0.5], [0.1, 0.2, 0.0], 10));
         assert_eq!(payloads.len(), 2);
         let spawn = SpawnEntity::decode(&payloads[0]).unwrap();
-        assert_eq!(spawn.kind, ITEM_KIND);
+        assert_eq!(spawn.kind, EntityIds::default().item);
         assert_eq!(spawn.position, [0.5, 0.0, 0.5]);
         let data = SetEntityData::decode(&payloads[1]).unwrap();
         assert_eq!(data.entity_id, spawn.entity_id);

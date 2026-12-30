@@ -189,6 +189,7 @@ pub fn open_world(
     let config_with_recipes = ServerConfig {
         recipes: Arc::new(read_recipes(&items)),
         spawns: Arc::new(read_spawn_lists()),
+        data: crate::v774_host_data::read_game_data(),
         distances: Some(distances.clone()),
         one_player: config.bind.ip().is_loopback(),
         ..ServerConfig::default()
@@ -230,6 +231,7 @@ pub fn start(config: HostConfig) -> Result<Hosted> {
                     .unwrap_or_default(),
                 recipes: Arc::new(items.as_ref().map_or_else(RecipeBook::empty, read_recipes)),
                 spawns: Arc::new(read_spawn_lists()),
+                data: crate::v774_host_data::read_game_data(),
                 ..ServerConfig::default()
             },
         ),
