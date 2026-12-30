@@ -727,10 +727,10 @@ impl WorldScreen {
             draw_button(ui, rect, &self.label(button, lang), enabled, hover, TEXT);
         }
         if let Some(message) = &self.message {
-            // A server's reason for a kick can be long: its last line stays above the buttons.
+            // A server's reason for a kick can be long: its last line stays above the footer.
             let mut lines = crate::v774_pack_screen::wrap_text(ui, message, w - 20.0);
             lines.truncate(MESSAGE_LINES);
-            let top = h - 66.0 - LINE_H * lines.len().saturating_sub(1) as f32;
+            let top = h - LIST_FOOT - 3.0 - LINE_H * lines.len() as f32;
             if lines.len() > 1 {
                 let height = LINE_H * lines.len() as f32 + 3.0;
                 ui.rect(0.0, top - 3.0, w, height, [0.0, 0.0, 0.0, 0.8], 0.0);
