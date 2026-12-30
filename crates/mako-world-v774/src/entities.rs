@@ -154,8 +154,10 @@ fn angle(degrees: f32) -> f32 {
 #[derive(Debug, Clone, Default)]
 pub struct EntityStore {
     entities: FxHashMap<i32, Entity>,
-    /// Numbers the entities in the order the server added them.
-    arrivals: FxHashMap<i32, u64>,
+    /// Numbers the entities in the order the server added them, with the place each came to.
+    arrivals: FxHashMap<i32, (u64, [f64; 3])>,
+    /// The place the server named last, for what the local player has moved since.
+    told: FxHashMap<i32, [f64; 3]>,
     arrived: u64,
     /// The item an entity had in its hand when the server said that it uses it.
     used: FxHashMap<i32, i32>,
@@ -185,12 +187,23 @@ impl EntityStore {
 
     /// The place of an entity in the order the server added them.
     pub fn arrival(&self, id: i32) -> u64 {
-        self.arrivals.get(&id).copied().unwrap_or(0)
+        self.arrivals.get(&id).map_or(0, |(number, _)| *number)
+    }
+
+    /// Where the server added an entity. `None` if it was moved more than 64 blocks since: then it
+    /// is there at once (`order_a` in `1.21.11-pvp-heights`, 189 blocks; `boat_tp_far`).
+    pub fn first_place(&self, id: i32) -> Option<[f64; 3]> {
+        let (_, first) = self.arrivals.get(&id)?;
+        let now = self.entities.get(&id)?.position;
+        let apart: f64 = (0..3).map(|axis| (now[axis] - first[axis]).powi(2)).sum();
+        (apart <= 4096.0).then_some(*first)
     }
 
     pub fn spawn(&mut self, p: &SpawnEntity) {
         self.arrived += 1;
-        self.arrivals.insert(p.entity_id, self.arrived);
+        self.arrivals
+            .insert(p.entity_id, (self.arrived, p.position));
+        self.told.remove(&p.entity_id);
         self.used.remove(&p.entity_id);
         self.entities.insert(
             p.entity_id,
@@ -225,6 +238,7 @@ impl EntityStore {
         let mut removed = 0;
         for id in &p.entity_ids {
             self.arrivals.remove(id);
+            self.told.remove(id);
             self.used.remove(id);
             if self.entities.remove(id).is_some() {
                 removed += 1;
@@ -237,7 +251,8 @@ impl EntityStore {
         let Some(e) = self.entities.get_mut(&p.entity_id) else {
             return false;
         };
-        e.position = moved(e.position, p.dx, p.dy, p.dz);
+        let from = self.told.remove(&p.entity_id).unwrap_or(e.position);
+        e.position = moved(from, p.dx, p.dy, p.dz);
         e.on_ground = p.on_ground;
         e.count_move();
         true
@@ -247,7 +262,8 @@ impl EntityStore {
         let Some(e) = self.entities.get_mut(&p.entity_id) else {
             return false;
         };
-        e.position = moved(e.position, p.dx, p.dy, p.dz);
+        let from = self.told.remove(&p.entity_id).unwrap_or(e.position);
+        e.position = moved(from, p.dx, p.dy, p.dz);
         e.yaw = byte_angle(p.yaw);
         e.pitch = byte_angle(p.pitch);
         e.on_ground = p.on_ground;
@@ -278,6 +294,7 @@ impl EntityStore {
         let Some(e) = self.entities.get_mut(&p.entity_id) else {
             return false;
         };
+        self.told.remove(&p.entity_id);
         e.position = p.position;
         e.yaw = angle(p.yaw);
         e.pitch = angle(p.pitch);
@@ -297,6 +314,7 @@ impl EntityStore {
                 incoming
             }
         };
+        self.told.remove(&p.entity_id);
         e.position = [
             apply(REL_X, e.position[0], p.position[0]),
             apply(REL_Y, e.position[1], p.position[1]),
@@ -331,6 +349,7 @@ impl EntityStore {
         let Some(step) = p.steps.last() else {
             return true;
         };
+        self.told.remove(&p.entity_id);
         e.position = [
             f64::from(step.position[0]),
             f64::from(step.position[1]),
@@ -365,11 +384,14 @@ impl EntityStore {
         true
     }
 
-    /// Puts an entity the local player moves itself (the boat it steers) where it went.
+    /// Puts an entity the local player moves itself (the boat it steers) where it went. The next
+    /// move of the server still counts from the place the server named last (`boat_again_soon`,
+    /// `horse_again_at_once` in `1.21.11-border-last`).
     pub fn place(&mut self, id: i32, position: [f64; 3], yaw: f32) -> bool {
         let Some(e) = self.entities.get_mut(&id) else {
             return false;
         };
+        self.told.entry(id).or_insert(e.position);
         e.position = position;
         e.yaw = yaw;
         true
@@ -505,6 +527,7 @@ impl EntityStore {
     pub fn clear(&mut self) {
         self.entities.clear();
         self.used.clear();
+        self.told.clear();
     }
 }
 

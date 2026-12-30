@@ -987,6 +987,10 @@ pub trait CollisionWorld {
         )
     }
 
+    /// Adds the wall of the world border where it stops a body that wants to move by `motion`.
+    /// Worlds with a border override this.
+    fn border_walls(&self, _body: &Aabb, _motion: [f64; 3], _out: &mut Vec<Aabb>) {}
+
     fn is_loaded(&self, chunk_x: i32, chunk_z: i32) -> bool;
 
     /// The water in the block. Worlds that know the `level` of flowing water override this;
@@ -1140,6 +1144,10 @@ pub struct WithEntityBoxes<'a, W> {
 }
 
 impl<W: CollisionWorld> CollisionWorld for WithEntityBoxes<'_, W> {
+    fn border_walls(&self, body: &Aabb, motion: [f64; 3], out: &mut Vec<Aabb>) {
+        self.world.border_walls(body, motion, out);
+    }
+
     fn block_physics(&self, x: i32, y: i32, z: i32) -> BlockPhysics {
         self.world.block_physics(x, y, z)
     }
@@ -1293,7 +1301,11 @@ pub fn has_collision(aabb: &Aabb, world: &impl CollisionWorld) -> bool {
             boxes.clear();
             world.block_boxes(x, y, z, boxes);
             boxes.iter().any(|b| deflated.intersects(b))
-        })
+        }) || {
+            boxes.clear();
+            world.border_walls(aabb, [0.0; 3], boxes);
+            boxes.iter().any(|b| deflated.intersects(b))
+        }
     })
 }
 
@@ -1320,6 +1332,7 @@ fn collide_move(
     .all(|&size| size > 1.0e-6);
     if thick && let Some(cells) = Cells::reaching(&query) {
         cells.collect(world, boxes);
+        world.border_walls(aabb, [dx, dy, dz], boxes);
         let moved = collide_axes(aabb, dx, dy, dz, boxes);
         let rest = |wanted: f64, moved: f64| {
             wanted != 0.0 && moved.abs() < COLLISION_EPSILON && moved.to_bits() != 0
@@ -1329,6 +1342,7 @@ fn collide_move(
         }
     }
     collect_around(&query, world, boxes);
+    world.border_walls(aabb, [dx, dy, dz], boxes);
     collide_axes(aabb, dx, dy, dz, boxes)
 }
 
@@ -1421,6 +1435,8 @@ fn collide_stepping(
         .unwrap_or_else(|| Cells::around(&swept))
         .collect(world, boxes);
     boxes.retain(|b| swept.intersects(b));
+    // The wall of the border does swallow it (`glide_outside`: 5.7e-17 sideways).
+    world.border_walls(aabb, [dx, dy, dz], boxes);
     let (mut rx, mut ry, mut rz) = collide_axes(aabb, dx, dy, dz, boxes);
     let collided_x = (rx - dx).abs() > COLLISION_EPSILON;
     let collided_y = (ry - dy).abs() > COLLISION_EPSILON;
@@ -1436,6 +1452,7 @@ fn collide_stepping(
         let step_expanded = start.expand_towards(dx, step_height, dz);
         // All of them: a box out of the way can still end the rest of a move (`collide_move`).
         collect_around(&step_expanded, world, boxes);
+        world.border_walls(aabb, [dx, dy, dz], boxes);
 
         let base_dist = rx * rx + rz * rz;
         // The lowest ledge that gets the player further wins, not the highest in reach

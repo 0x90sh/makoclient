@@ -1,0 +1,47 @@
+{
+ "name": "pose_corner",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": 0.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["worldborder damage amount 0", "worldborder center 0.5 0.5", "worldborder set 7"]},
+  {"tick": 10, "commands": ["tp @p 4.5 4 4.5 0 0"]},
+  {"tick": 18, "commands": ["tp @p 5.5 4 4.5 0 0"]},
+  {"tick": 26, "commands": ["tp @p 4.5 4 5.5 0 0"]},
+  {"tick": 34, "commands": ["tp @p 5.5 4 5.5 0 0"]},
+  {"tick": 42, "commands": ["tp @p 4.95 4 4.95 0 0"]},
+  {"tick": 50, "commands": ["tp @p 7 4 4.2 0 0"]},
+  {"tick": 58, "commands": ["tp @p 2 4 4.5 0 0"]},
+  {"tick": 66, "commands": ["tp @p 3.9 4 4.5 0 0"]}
+ ],
+ "cleanup": ["attribute @p minecraft:scale base set 1", "worldborder center 0 0", "worldborder set 59999968", "gamemode survival @p", "kill @e[type=!minecraft:player]", "fill -8 4 -8 8 12 40 minecraft:air", "tp @p 0.5 4 0.5"],
+ "steps": [
+  {"ticks": 10, "keys": ""},
+  {"ticks": 3, "keys": ""},
+  {"ticks": 5, "keys": "N"},
+  {"ticks": 3, "keys": ""},
+  {"ticks": 5, "keys": "N"},
+  {"ticks": 3, "keys": ""},
+  {"ticks": 5, "keys": "N"},
+  {"ticks": 3, "keys": ""},
+  {"ticks": 5, "keys": "N"},
+  {"ticks": 3, "keys": ""},
+  {"ticks": 5, "keys": "N"},
+  {"ticks": 3, "keys": ""},
+  {"ticks": 5, "keys": "N"},
+  {"ticks": 3, "keys": ""},
+  {"ticks": 5, "keys": "N"},
+  {"ticks": 3, "keys": ""},
+  {"ticks": 5, "keys": "N"},
+  {"ticks": 6, "keys": ""}
+ ],
+ "border_state": true
+}
