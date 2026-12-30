@@ -1080,7 +1080,8 @@ impl PassiveRide {
             item.tick(world, &mut Vec::new());
             self.at = item.position();
         } else {
-            self.glide.step(&mut self.at, &mut self.yaw, &mut 0.0);
+            self.glide
+                .step(&mut self.at, &mut self.yaw, &mut 0.0, |_| true);
         }
         let (mut up, mut forward, side) = self.seat;
         if let Some(walk) = &mut self.walk {
@@ -1331,16 +1332,15 @@ impl LocalPlayer {
             if !boat && !ridden_along && MountKind::of(name).is_none() {
                 continue;
             }
+            let aboard = entity.passengers.contains(&self.entity_id);
             match self
                 .waiting
                 .iter_mut()
                 .find(|waiting| waiting.id == entity.id)
             {
-                Some(waiting) => {
-                    waiting.observe(entity, entity.passengers.contains(&self.entity_id));
-                }
+                Some(waiting) => waiting.observe(entity, aboard),
                 None => {
-                    let mut waiting = Waiting::new(entity, boat);
+                    let mut waiting = Waiting::new(entity, boat, aboard);
                     // One that has had ticks is where it is now (`boat_moved_far_off`,
                     // `boat_again_at_once` in `1.21.11-border-last`).
                     if self.others.of(entity).is_none()

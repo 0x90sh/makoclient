@@ -34,6 +34,7 @@ const SETS: &[&str] = &[
     "1.21.11-ride-grim",
     "1.21.11-ride-boat-floors",
     "1.21.11-ride-nautilus",
+    "1.21.11-ride-late",
 ];
 const TICK: f32 = 0.05;
 /// The relative motion bits of Player Position.

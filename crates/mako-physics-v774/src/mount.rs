@@ -15,7 +15,9 @@ use mako_protocol::v774::play::serverbound::MoveVehicle;
 use mako_world_v774::Walk;
 
 use crate::aabb::Aabb;
-use crate::collision::{BlockKind, BlockPhysics, CollisionResult, CollisionWorld, collide_swept};
+use crate::collision::{
+    BlockKind, BlockPhysics, CollisionResult, CollisionWorld, collide_swept, has_collision,
+};
 use crate::footing;
 use crate::math::{cos, floor_double, sin, wrap_degrees_f32};
 use crate::player::{Input, MIN_MOVE_SQ, fluid_height_of, water_depth};
@@ -532,8 +534,13 @@ impl Mount {
             self.input()
         };
         self.in_lava_at_start = self.kind == MountKind::Strider && self.lava_at(world);
-        self.glide
-            .step(&mut self.position, &mut self.yaw, &mut self.pitch);
+        let (width, height) = (self.width, self.height);
+        self.glide.step(
+            &mut self.position,
+            &mut self.yaw,
+            &mut self.pitch,
+            |[x, y, z]| !has_collision(&Aabb::from_feet(x, y, z, width, height), world),
+        );
         // A slow drift stops dead: each part of the motion below 0.003 is dropped before the
         // mob moves (`ride_horse_walk`: the slide after the keys are let go ends at tick 77).
         for part in &mut self.velocity {
