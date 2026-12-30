@@ -38,9 +38,9 @@ use mako_protocol::v774::play::clientbound::{
     LookAtAnchor, PlayerLookAt, SectionBlocksUpdate, SetExperience, SetHealth, SyncPosition,
 };
 use mako_protocol::v774::play::serverbound::{
-    ChunkBatchReceived, ClientCommand, ClientTickEnd, ConfirmTeleport, MovePlayerPosRot,
-    MovePlayerRot, MoveVehicle, PickItemFromBlock, PickItemFromEntity, PlayerAbilities,
-    PlayerInput, PlayerLoaded, Pong, SetHeldSlot, SteerBoat,
+    ClientCommand, ClientTickEnd, ConfirmTeleport, MovePlayerPosRot, MovePlayerRot, MoveVehicle,
+    PickItemFromBlock, PickItemFromEntity, PlayerAbilities, PlayerInput, PlayerLoaded, Pong,
+    SetHeldSlot, SteerBoat,
 };
 use mako_protocol::v774::session::PlayEvent;
 use mako_protocol::v774::slot::{DataComponent, Slot};
@@ -233,7 +233,6 @@ pub enum Outgoing {
     PlayerLoaded(PlayerLoaded),
     PickBlock(PickItemFromBlock),
     PickEntity(PickItemFromEntity),
-    ChunkBatchReceived(ChunkBatchReceived),
     CookieResponse,
     AcknowledgeConfiguration,
     Difficulty(mako_protocol::v774::hud::serverbound::ChangeDifficulty),
@@ -274,7 +273,6 @@ impl Outgoing {
             Self::PlayerLoaded(packet) => sender.send(packet),
             Self::PickBlock(packet) => sender.send(packet),
             Self::PickEntity(packet) => sender.send(packet),
-            Self::ChunkBatchReceived(packet) => sender.send(packet),
             Self::CookieResponse => sender.answer_cookie().map(drop),
             Self::AcknowledgeConfiguration => sender.acknowledge_configuration(),
             Self::Difficulty(packet) => sender.send(packet),
@@ -3044,11 +3042,6 @@ impl LocalPlayer {
         match event {
             PlayEvent::Position(sync) => self.apply_position(sync, out),
             PlayEvent::Ping(id) => out.push(Outgoing::Pong(Pong { id: *id })),
-            PlayEvent::ChunkBatch {
-                chunks_per_tick, ..
-            } => out.push(Outgoing::ChunkBatchReceived(ChunkBatchReceived {
-                chunks_per_tick: *chunks_per_tick,
-            })),
             PlayEvent::CookieRequest(_) => out.push(Outgoing::CookieResponse),
             PlayEvent::SpawnEntity(spawn) => {
                 if self.spawned.len() < MAX_AGES || self.spawned.contains_key(&spawn.entity_id) {
