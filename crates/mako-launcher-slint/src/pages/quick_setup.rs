@@ -10,7 +10,9 @@ use std::time::Duration;
 
 use anyhow::{Result, bail};
 use mako_launcher_core::preferences::GraphicsApi;
-use mako_launcher_core::quick_setup::{Cap, Choice, Mode, Outcome, Progress, Report, Video};
+use mako_launcher_core::quick_setup::{
+    Choice, Measured, Mode, Outcome, Progress, Report, Video, error_report,
+};
 use slint::{ComponentHandle, ModelRc, VecModel, Weak};
 
 use crate::launcher::{self, Handle, QuickSetupView};
@@ -59,14 +61,6 @@ fn mode_of(index: i32) -> Mode {
     }
 }
 
-fn mode_label(mode: Mode) -> &'static str {
-    match mode {
-        Mode::Max => "Max performance",
-        Mode::Balanced => "Balanced",
-        Mode::PowerSaver => "Power saver",
-    }
-}
-
 fn api_name(api: GraphicsApi) -> &'static str {
     match api {
         GraphicsApi::Dx12 => "DirectX 12",
@@ -93,13 +87,6 @@ fn describe_video(video: Video) -> String {
     parts.join(", ")
 }
 
-fn describe_cap(cap: Cap) -> String {
-    match cap {
-        Cap::Limit { fps } => format!("Frame rate capped at {fps} FPS."),
-        Cap::Uncapped => "No frame rate limit, VSync off.".to_owned(),
-    }
-}
-
 /// "1234" as "1,234".
 fn with_commas(number: u64) -> String {
     let digits = number.to_string();
@@ -113,21 +100,73 @@ fn with_commas(number: u64) -> String {
     text
 }
 
+fn looks(video: Video) -> &'static str {
+    if !video.fancy {
+        "simple graphics for more speed"
+    } else if video.render_distance >= 16 {
+        "the best-looking graphics"
+    } else if video.render_distance >= 12 {
+        "normal graphics"
+    } else {
+        "slightly simpler graphics"
+    }
+}
+
+fn fps_text(fps: f64, held: bool) -> String {
+    let fps = with_commas(fps.round() as u64);
+    if held {
+        format!("{fps} FPS (screen limit)")
+    } else {
+        format!("{fps} FPS")
+    }
+}
+
 /// The sentence under the results.
 fn result_line(report: &Report) -> String {
     let Some(choice) = report.choice else {
-        return "No graphics API worked on this PC. Nothing was changed.".into();
+        return "The test did not work on this PC. Nothing was changed.".into();
     };
     if !report.applied {
         return "The settings could not be saved. Nothing was changed.".into();
     }
-    format!(
-        "{}: {}, {}. {}",
-        mode_label(report.mode),
-        api_name(choice.api),
-        describe_video(choice.video),
-        describe_cap(choice.cap)
-    )
+    let mut line = format!(
+        "Done. Your game now uses {}, with no FPS limit.",
+        looks(choice.video)
+    );
+    let chosen = report
+        .runs
+        .iter()
+        .find(|run| run.api == choice.api && run.video == choice.video);
+    match chosen {
+        Some(run) if run.held => {
+            line.push_str(" Your screen held the test back, so the real speed is unknown.");
+        }
+        Some(run) if run.outcome == Outcome::Ok => {
+            let fps = with_commas(run.fps.round() as u64);
+            line.push_str(&format!(" It reached about {fps} FPS in the test."));
+        }
+        _ => {}
+    }
+    line
+}
+
+fn result_details(report: &Report) -> String {
+    match report.choice {
+        Some(choice) if report.applied => format!(
+            "{} · {} · {} · no FPS limit, VSync off",
+            report.mode.label(),
+            api_name(choice.api),
+            describe_video(choice.video)
+        ),
+        _ => String::new(),
+    }
+}
+
+fn faster<'a>(best: Option<&'a Measured>, run: &'a Measured) -> Option<&'a Measured> {
+    match best {
+        Some(best) if run.outcome != Outcome::Ok || run.fps <= best.fps => Some(best),
+        _ => Some(run),
+    }
 }
 
 /// "Vulkan · 1,234 FPS": the last result, for Settings.
@@ -138,19 +177,14 @@ fn last_result_text(progress: &Progress) -> String {
     let Some(choice) = report.choice else {
         return String::new();
     };
-    let fps = report
+    let best = report
         .runs
         .iter()
         .filter(|run| run.api == choice.api && run.outcome == Outcome::Ok)
-        .fold(0.0_f64, |best, run| best.max(run.fps));
-    if fps > 0.0 {
-        format!(
-            "{} · {} FPS",
-            api_name(choice.api),
-            with_commas(fps.round() as u64)
-        )
-    } else {
-        api_name(choice.api).to_owned()
+        .fold(None, faster);
+    match best {
+        Some(run) => format!("{} · {}", api_name(choice.api), fps_text(run.fps, run.held)),
+        None => api_name(choice.api).to_owned(),
     }
 }
 
@@ -163,27 +197,25 @@ struct ApiLine {
 
 /// One line per graphics API: its best run, or why it did not work.
 fn api_lines(report: &Report) -> Vec<ApiLine> {
-    let mut best: Vec<(GraphicsApi, Outcome, f64)> = Vec::new();
+    let mut best: Vec<&Measured> = Vec::new();
     for run in &report.runs {
-        match best.iter_mut().find(|(api, _, _)| *api == run.api) {
-            None => best.push((run.api, run.outcome, run.fps)),
-            Some(current) if run.outcome == Outcome::Ok && run.fps > current.2 => {
-                *current = (run.api, run.outcome, run.fps);
-            }
+        match best.iter_mut().find(|current| current.api == run.api) {
+            None => best.push(run),
+            Some(current) if run.outcome == Outcome::Ok && run.fps > current.fps => *current = run,
             Some(_) => {}
         }
     }
     best.into_iter()
-        .map(|(api, outcome, fps)| ApiLine {
-            name: api_name(api),
-            value: match outcome {
-                Outcome::Ok => format!("{} FPS", with_commas(fps.round() as u64)),
+        .map(|run| ApiLine {
+            name: api_name(run.api),
+            value: match run.outcome {
+                Outcome::Ok => fps_text(run.fps, run.held),
                 Outcome::Crashed => "Crashed".into(),
                 Outcome::Timeout => "Did not start".into(),
                 Outcome::Failed => "Not working".into(),
             },
-            failed: outcome != Outcome::Ok,
-            best: report.choice.is_some_and(|choice| choice.api == api),
+            failed: run.outcome != Outcome::Ok,
+            best: report.choice.is_some_and(|choice| choice.api == run.api),
         })
         .collect()
 }
@@ -243,11 +275,16 @@ fn advance(state: &QuickSetupState<'_>, view: &QuickSetupView) {
                 .collect();
             state.set_apis(ModelRc::new(VecModel::from(lines)));
             state.set_choice(result_line(report).into());
+            state.set_details(result_details(report).into());
+            state.set_report(report.copy_text.as_str().into());
+            state.set_copied(false);
             state.set_applied(report.applied);
             state.set_stage(2);
         }
-        Progress::Failed { message } if stage == 1 => {
+        Progress::Failed { message, copy_text } if stage == 1 => {
             state.set_error(format!("Quick setup failed. {}", sentence(message)).into());
+            state.set_report(copy_text.as_str().into());
+            state.set_copied(false);
             state.set_stage(3);
         }
         Progress::Cancelled if stage == 1 => state.set_stage(0),
@@ -379,9 +416,12 @@ impl Controller {
     fn fail(&self, error: &anyhow::Error) {
         AWAITING_RUN.store(false, Ordering::Release);
         let message = sentence(&format!("{error:#}"));
+        let report = error_report(&message);
         let _ = self.window.upgrade_in_event_loop(move |app| {
             let state = app.global::<QuickSetupState>();
             state.set_error(message.into());
+            state.set_report(report.into());
+            state.set_copied(false);
             state.set_stage(3);
             state.set_dialog_open(true);
         });
@@ -436,7 +476,6 @@ impl Controller {
 /// Puts Quick setup into a fixed state for the screenshot mode: `quick-intro`, `quick-battery`, `quick-running`,
 /// `quick-done`, `quick-failed-api` or `quick-error`.
 pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
-    use mako_launcher_core::quick_setup::{Measured, Mode};
     let video = Video {
         render_distance: 8,
         fancy: false,
@@ -449,6 +488,10 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         fps,
         low1_fps: fps * 0.7,
         gpu: None,
+        present_mode: "Mailbox".into(),
+        resolution: "1920x1080".into(),
+        held: false,
+        error: None,
     };
     let report = |second: Outcome| Report {
         mode: Mode::Max,
@@ -459,11 +502,12 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         choice: Some(Choice {
             api: GraphicsApi::Vulkan,
             video,
-            cap: Cap::Uncapped,
         }),
         target_fps: 1432,
         on_battery: false,
         applied: true,
+        refresh_hz: Some(60),
+        copy_text: "Mako optimize report".into(),
     };
     let state = app.global::<QuickSetupState>();
     state.set_dialog_open(true);
@@ -502,6 +546,7 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
         "quick-error" => {
             view.progress = Progress::Failed {
                 message: "The game did not start".into(),
+                copy_text: error_report("The game did not start"),
             };
             1
         }
@@ -515,7 +560,6 @@ pub fn fixture(app: &AppWindow, name: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mako_launcher_core::quick_setup::Measured;
 
     #[test]
     fn the_previous_result_is_ignored_until_the_new_run_reports() {
@@ -526,7 +570,8 @@ mod tests {
         assert!(is_stale(
             &awaiting,
             &Progress::Failed {
-                message: "old".into()
+                message: "old".into(),
+                copy_text: String::new(),
             }
         ));
         let running = Progress::Running {
@@ -554,6 +599,8 @@ mod tests {
             target_fps: 240,
             on_battery: false,
             applied,
+            refresh_hz: Some(60),
+            copy_text: String::new(),
         }
     }
 
@@ -565,6 +612,10 @@ mod tests {
             fps,
             low1_fps: fps,
             gpu: None,
+            present_mode: "Mailbox".into(),
+            resolution: "1920x1080".into(),
+            held: false,
+            error: None,
         }
     }
 
@@ -581,14 +632,6 @@ mod tests {
             describe_video(video()),
             "render distance 12, Fancy, smooth lighting max"
         );
-        assert_eq!(
-            describe_cap(Cap::Limit { fps: 60 }),
-            "Frame rate capped at 60 FPS."
-        );
-        assert_eq!(
-            describe_cap(Cap::Uncapped),
-            "No frame rate limit, VSync off."
-        );
     }
 
     #[test]
@@ -596,19 +639,33 @@ mod tests {
         let choice = Choice {
             api: GraphicsApi::Vulkan,
             video: video(),
-            cap: Cap::Uncapped,
         };
         assert_eq!(
             result_line(&report(None, false, Vec::new())),
-            "No graphics API worked on this PC. Nothing was changed."
+            "The test did not work on this PC. Nothing was changed."
         );
         assert_eq!(
             result_line(&report(Some(choice), false, Vec::new())),
             "The settings could not be saved. Nothing was changed."
         );
+        let fast = run(GraphicsApi::Vulkan, Outcome::Ok, 1500.4);
         assert_eq!(
-            result_line(&report(Some(choice), true, Vec::new())),
-            "Balanced: Vulkan, render distance 12, Fancy, smooth lighting max. No frame rate limit, VSync off."
+            result_line(&report(Some(choice), true, vec![fast])),
+            "Done. Your game now uses normal graphics, with no FPS limit. It reached about 1,500 FPS in the test."
+        );
+        let held = Measured {
+            held: true,
+            ..run(GraphicsApi::Vulkan, Outcome::Ok, 60.0)
+        };
+        let finished = report(Some(choice), true, vec![held]);
+        assert_eq!(
+            result_line(&finished),
+            "Done. Your game now uses normal graphics, with no FPS limit. Your screen held the test back, so the real speed is unknown."
+        );
+        assert_eq!(api_lines(&finished)[0].value, "60 FPS (screen limit)");
+        assert_eq!(
+            result_details(&finished),
+            "Balanced · Vulkan · render distance 12, Fancy, smooth lighting max · no FPS limit, VSync off"
         );
     }
 
@@ -617,7 +674,6 @@ mod tests {
         let choice = Choice {
             api: GraphicsApi::Vulkan,
             video: video(),
-            cap: Cap::Uncapped,
         };
         let finished = report(
             Some(choice),
