@@ -630,6 +630,8 @@ impl Player {
         self.fall_flying = false;
         self.crouching = false;
         self.pose = Pose::Standing;
+        // The first tick after the loading screen is this one, not the one after getting off.
+        self.just_loaded = false;
         self.scan_mediums(world);
         if kept_dry {
             self.in_water = false;

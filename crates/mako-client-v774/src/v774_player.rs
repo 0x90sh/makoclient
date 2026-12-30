@@ -6695,6 +6695,22 @@ mod tests {
         assert!(local.position()[0] < 0.4);
     }
 
+    /// Whoever sits in a boat when the screen closes has had that first tick there: a teleport under
+    /// the roof later pushes them out like anybody (`1.21.11-push-out`).
+    #[test]
+    fn the_first_tick_after_loading_is_over_when_it_was_a_ride() {
+        let (mut local, mut out) = joined();
+        local.begin_loading();
+        local.update_mount(Some(boat_mount(true)));
+        local.finish_loading(&mut out);
+        local.advance(0.05, Input::default(), &LowRoof, &mut out);
+        assert!(local.is_riding());
+        local.update_mount(None);
+        local.apply_position(&sync([0.4, 64.0, 0.5]), &mut out);
+        local.advance(0.05, Input::default(), &LowRoof, &mut out);
+        assert!(local.position()[0] < 0.4);
+    }
+
     #[test]
     fn velocity_packet_only_applies_to_the_local_entity() {
         let (mut local, _) = joined();
