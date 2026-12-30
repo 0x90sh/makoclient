@@ -36,7 +36,6 @@ modern=0
 client_version=()
 server_args=()
 if [[ -n "$mc_version" && "$mc_version" != 1.8.* ]]; then
-  [[ "$mc_version" == 1.21.11 ]] || { echo "only 1.21.11 has a modern client; got $mc_version" >&2; exit 2; }
   modern=1
   routes="$root/tools/anticheat-1211"
   client_version=(--game-version 1.21.11)
