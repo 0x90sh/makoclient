@@ -15,6 +15,7 @@ use mako_client_base::hardware::{FirstStart, Machine};
 use mako_client_base::late_input::LateInput;
 use mako_client_base::quality_control::{GameFrame, QualityControl};
 use mako_client_cosmetics::cosmetics_sync::CosmeticsSync;
+use mako_client_cosmetics::model_cosmetics;
 use mako_physics_v774::{
     BlockHit, BlockPhysicsTable, CollisionWorld, Input, InteractionPacket, UseAction,
     WorldCollider, raycast_pick_block, view_vector,
@@ -795,6 +796,7 @@ fn refresh_player_preview(
         input.layers,
         [false, true].map(|wings| entities.shown_cape(world, input.uuid, wings)),
         entities.cosmetics.hd_front(input.uuid, true),
+        entities.cosmetics.own_hat_key(input.uuid),
     )
         .hash(&mut hasher);
     for menu in (5..9).chain([hotbar_menu(input.selected), OFF_HAND_MENU]) {
@@ -6518,6 +6520,7 @@ impl Game {
         self.poll_packs(event_loop);
         self.update_loading(now);
         let playing = self.in_world();
+        model_cosmetics::set_hats_replace_helmets(self.options.hat_replaces_helmet);
         self.entities.cosmetics.update(
             now,
             playing,
@@ -7186,6 +7189,7 @@ impl Game {
             let own_shown = third_person || in_bed;
             self.entities.set_own(entities::OwnView {
                 shown: own_shown,
+                from_within: !third_person,
                 ..Self::own_view(
                     &self.local,
                     &self.world,
@@ -9137,6 +9141,10 @@ impl Game {
             let stats_phase = self.stats_live.then(|| lap.lap());
             self.view_cam.fov_y = self.camera.fov_y;
             mako_client_cosmetics::cosmetics::pump_hd(&mut gfx.renderer);
+            let renderer = &gfx.renderer;
+            self.entities
+                .cosmetics
+                .load_hats(|at, image| renderer.write_entity_v774_region(at, image));
             crate::v774_chat::end_tooltips();
             let rendered = gfx.renderer.render(&self.view_cam);
             if rendered {
@@ -9292,6 +9300,7 @@ impl Game {
             id: local.entity_id(),
             uuid,
             shown: true,
+            from_within: false,
             feet: local.feet(),
             yaw: local.yaw(),
             pitch: local.pitch(),
@@ -11472,6 +11481,7 @@ impl Game {
         let Some(menu) = &mut self.mod_menu else {
             return;
         };
+        menu.set_options(&self.options);
         let centre = menu.open(screen);
         self.set_grab(false);
         if let (Some((x, y)), Some(gfx)) = (centre, &self.gfx) {
@@ -11519,6 +11529,7 @@ impl Game {
         let Some(menu) = &mut self.mod_menu else {
             return false;
         };
+        menu.set_options(&self.options);
         let reply = self
             .mod_hud
             .with_seen(Instant::now(), |mods, frame| {
@@ -11526,6 +11537,13 @@ impl Game {
             })
             .unwrap_or_default();
         let closed = reply.closed || !menu.is_open();
+        // The one option of the game that its rows change.
+        if let Some(options) = menu.take_options() {
+            self.options.hat_replaces_helmet = options.hat_replaces_helmet;
+            if let Err(error) = self.options.save(crate::wheel::options_path().as_deref()) {
+                log::warn!("cannot save the options: {error}");
+            }
+        }
         if reply.click {
             self.sounds.play_event(
                 "ui.button.click",

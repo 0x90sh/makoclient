@@ -1,4 +1,4 @@
-//! The Mako capes of the players. Who wears which one comes from the same [`CosmeticsSync`] as in
+//! The Mako cosmetics of the players; what is said here of the capes goes for the hats too (`hats`). Who wears which one comes from the same [`CosmeticsSync`] as in
 //! 1.8.9, which the title screen lends to the game: one sign-in for both, and play time goes on.
 
 use std::sync::Arc;
@@ -6,22 +6,30 @@ use std::time::Instant;
 
 use mako_client_cosmetics::cosmetics::{self, CapeChoice};
 use mako_client_cosmetics::cosmetics_sync::CosmeticsSync;
+use mako_client_cosmetics::model_cosmetics;
 use mako_render::badge::Badge;
-use mako_render::v774::{CELL_SIZE, EntityMeshV774, HdFront, cell_origin};
+use mako_render::v774::{CELL_SIZE, COSMETIC_CELLS, EntityMeshV774, HdFront, cell_origin};
 use mako_render::{HD_CAPE_FRONT, HD_CAPES};
 
 use super::EntitiesV774Client;
+use super::hats::Hats;
 use crate::v774_game::sheet::{Area, COLUMNS};
 
 /// The pictures of the HD capes lie side by side in a block of this many columns and two rows of the
 /// entity sheet. The block starts at a multiple of it, so it never runs over the end of a row.
 pub const HD_COLUMNS: u16 = 4;
-/// From the first cell of the block to its last one, with what lies beside it.
+/// From the first cell of the block to its last one, with what lies beside it: the hats ([`hat_cells`]).
 pub const HD_CELLS: u16 = COLUMNS + HD_COLUMNS;
 const _: () = assert!(
     HD_CAPES as u32 * HD_CAPE_FRONT.0 <= HD_COLUMNS as u32 * CELL_SIZE
         && HD_CAPE_FRONT.1 <= 2 * CELL_SIZE
+        && COSMETIC_CELLS <= COLUMNS - HD_COLUMNS
 );
+
+/// The first of the `COSMETIC_CELLS` cells of the hats. The sheet has no others left.
+pub(super) fn hat_cells() -> u16 {
+    Area::HdCapes.start() + HD_COLUMNS
+}
 
 fn hd_front(index: u16) -> HdFront {
     let [x, y] = cell_origin(Area::HdCapes.start());
@@ -38,9 +46,10 @@ pub struct Cosmetics {
     /// `None` in a run that measures or takes pictures.
     sync: Option<CosmeticsSync>,
     own: CapeChoice,
+    pub(super) hats: Hats,
     /// A server can turn Mako's cosmetics off.
-    allowed: bool,
-    /// Nick Hider hides the own skin: the own cape goes with it.
+    pub(super) allowed: bool,
+    /// Nick Hider hides the own skin: the own cape and hat go with it.
     pub(super) own_hidden: bool,
     /// Asks for the HD picture of a cape and gives the place that has it.
     hd: fn(CapeChoice) -> Option<u16>,
@@ -51,6 +60,7 @@ impl Default for Cosmetics {
         Self {
             sync: None,
             own: CapeChoice::NONE,
+            hats: Hats::default(),
             allowed: true,
             own_hidden: false,
             hd: cosmetics::hd_worn,
@@ -65,6 +75,7 @@ impl Cosmetics {
 
     pub fn give_back(&mut self) -> CosmeticsSync {
         self.own = CapeChoice::NONE;
+        self.hats.own = None;
         self.sync.take().unwrap_or_else(CosmeticsSync::disabled)
     }
 
@@ -82,6 +93,7 @@ impl Cosmetics {
         };
         self.allowed = allowed;
         self.own = cosmetics::effective();
+        self.hats.own = model_cosmetics::effective_hat();
         sync.play(now, playing);
         let players = players.filter(|_| allowed);
         sync.tick(now, cosmetics::current(), own_uuid, players);
@@ -119,11 +131,13 @@ impl Cosmetics {
         (self.hd)(self.choice(uuid, own)?).map(hd_front)
     }
 
-    /// The cape the own player wears in the pictures of the shot tool (`MAKO_SHOT_CAPE=mako_beta`).
+    /// What is worn in the pictures of the shot tool: the own player's cape (`MAKO_SHOT_CAPE=mako_beta`) and
+    /// everybody's hat.
     #[cfg(feature = "dev")]
     pub fn wear_for_pictures(&mut self) {
         let item = std::env::var("MAKO_SHOT_CAPE").unwrap_or_default();
         self.own = CapeChoice::from_item(&item).unwrap_or(CapeChoice::NONE);
+        self.hats.wear_for_pictures();
     }
 
     #[cfg(test)]
@@ -419,6 +433,7 @@ mod tests {
         let (width, height) = HD_CAPE_FRONT;
         let first = Area::HdCapes.start();
         let last = Area::DragonAndSkins.start();
+        let hats = hat_cells()..hat_cells() + COSMETIC_CELLS;
         let mut taken = std::collections::HashSet::new();
         for index in 0..HD_CAPES {
             let [x, y] = hd_front(index).at;
@@ -426,6 +441,7 @@ mod tests {
             for (x, y) in (x..x + width).flat_map(|x| (y..y + height).map(move |y| (x, y))) {
                 let cell = (y / CELL_SIZE) as u16 * COLUMNS + (x / CELL_SIZE) as u16;
                 assert!((first..last).contains(&cell), "{index}: cell {cell}");
+                assert!(!hats.contains(&cell), "{index}: cell {cell}");
                 assert!(taken.insert((x, y)), "{index}: {x}, {y}");
             }
         }

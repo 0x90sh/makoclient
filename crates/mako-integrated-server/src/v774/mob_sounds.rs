@@ -1,6 +1,8 @@
 //! Sound event ids of the 1.21.11 built-in registry that mobs play (generated from the game's
 //! `registries.json` report: `minecraft:sound_event` protocol ids).
 
+pub const SOUND_CATEGORY_BLOCKS: i32 = 4;
+
 pub const PIG_AMBIENT: i32 = 1214; // entity.pig.ambient
 pub const PIG_HURT: i32 = 1216; // entity.pig.hurt
 pub const PIG_DEATH: i32 = 1215; // entity.pig.death

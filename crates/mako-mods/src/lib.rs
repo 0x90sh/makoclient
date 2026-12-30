@@ -72,6 +72,9 @@ pub use nick::{
 pub use old_animations::{OldAnimations, block_hit_swing, use_swing_active};
 pub use particle_pool::{DEFAULT_DENSITY, DEFAULT_SPEED, Drift, ParticlePool};
 pub use paths::{config_dir, config_dir_from, player_file};
+
+pub const MAX_SERVERS: usize = 4096;
+pub const MAX_SERVERS_FILE_BYTES: u64 = MAX_SERVERS as u64 * (80 << 10);
 pub use shaders::ShaderSettings;
 pub use sneak::SneakToggle;
 pub use sprint::SprintToggle;

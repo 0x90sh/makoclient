@@ -721,7 +721,12 @@ fn section_rows(section: Section) -> &'static [Row] {
 fn limited_rows(section: Section) -> &'static [Row] {
     match section {
         Section::General => &[Row::Accent, Row::Blur],
-        Section::Hud => &[Row::Guides, Row::Snap, Row::ResetLayout],
+        Section::Hud => &[
+            Row::Flag(Flag::HatReplacesHelmet),
+            Row::Guides,
+            Row::Snap,
+            Row::ResetLayout,
+        ],
         _ => &[],
     }
 }
@@ -7252,6 +7257,27 @@ mod tests {
         assert!(saved.enabled(mako_mods::FPS));
         assert!(saved.placement(mako_mods::FPS).is_some());
         assert!(!yield_to_screen(&mut host, &mods, &mut controls));
+    }
+
+    #[test]
+    fn the_menu_of_1_21_11_changes_whether_hats_replace_helmets() {
+        use crate::v774_mod_menu::ModMenuHost;
+
+        let fixture = Fixture::new();
+        let mut mods = Mods::new(ModConfig::default(), None);
+        let mut host = crate::v774_mod_menu_host::Host::new();
+        let mut options = GameOptions::default();
+        host.menu.open(Page::Settings);
+        host.set_options(&options);
+        host.menu.show_section("HUD");
+        host.menu.skip_animation();
+        draw(&mut host.menu, &mods, &fixture);
+        assert!(host.take_options().is_none());
+        let switch = Hit::Flag(Flag::HatReplacesHelmet);
+        click(&mut host.menu, &mut mods, &fixture, switch);
+        options.hat_replaces_helmet = false;
+        assert!(host.take_options().is_some_and(|taken| taken == options));
+        assert!(host.take_options().is_none());
     }
 
     #[test]
