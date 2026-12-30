@@ -67,6 +67,11 @@ PROBES = [
     {"probe": "name_with_space", "sent": {"name": "Bob B", "id": NOWHERE}},
     {"probe": "name_with_umlaut", "sent": {"name": "B\u00f6b", "id": NOWHERE}},
     {"probe": "name_with_dash", "account": {"name": "Bob-B", "id": BOB["id"]}},
+    {"probe": "name_with_first_signs", "sent": {"name": "!\"#$%&'()*+,-./", "id": NOWHERE}},
+    {"probe": "name_with_other_signs", "sent": {"name": ":;<=>?@[\\]^`{|}~", "id": NOWHERE}},
+    {"probe": "name_with_delete", "sent": {"name": "Bob\x7f", "id": NOWHERE}},
+    {"probe": "name_with_tab", "sent": {"name": "Bob\tB", "id": NOWHERE}},
+    {"probe": "name_with_section_sign", "sent": {"name": "\u00a7aBob", "id": NOWHERE}},
     {"probe": "name_too_long", "sent": {"name": "Bob_with_17_chars", "id": NOWHERE}},
     {"probe": "host_account", "account": SELF},
     {"probe": "host_name", "sent": SELF},
@@ -75,6 +80,16 @@ PROBES = [
     {"probe": "same_account_again", "account": ALICE, "stay": True},
     {"probe": "same_name_no_account", "sent": ALICE},
     {"probe": "another", "account": CAROL},
+    {"probe": "stays_no_account", "sent": BOB, "stay": True},
+    {"probe": "same_name_with_account", "account": BOB},
+    {"probe": "no_account_again", "sent": BOB, "stay": True},
+    {"probe": "fourth", "sent": {"name": "Guest_4", "id": NOWHERE}, "stay": True},
+    {"probe": "fifth", "sent": {"name": "Guest_5", "id": NOWHERE}, "stay": True},
+    {"probe": "sixth", "sent": {"name": "Guest_6", "id": NOWHERE}, "stay": True},
+    {"probe": "seventh", "sent": {"name": "Guest_7", "id": NOWHERE}, "stay": True},
+    {"probe": "eighth", "sent": {"name": "Guest_8", "id": NOWHERE}, "stay": True},
+    {"probe": "world_is_full", "sent": {"name": "Guest_9", "id": NOWHERE}},
+    {"probe": "world_is_full_account", "account": CAROL},
 ]
 # These take long and need nobody else, so they run side by side.
 SLOW = [
@@ -89,6 +104,8 @@ GONE = [
     {"probe": "service_gone_network", "account": ALICE, "network": True},
     {"probe": "service_gone_no_account", "sent": BOB},
 ]
+# The service is back, and says that the guest is the host. This may end the world.
+LAST = [{"probe": "host_account_other_name", "account": {"name": "Renamed", "id": HOST[2]}}]
 
 
 class Closed(Exception):
@@ -279,7 +296,8 @@ def answer_request(guest, probe, account, service, body):
     if do == "garbage":
         parts[0] = os.urandom(len(parts[0]))
     guest.send(0x01, b"".join(varint(len(part)) + part for part in parts))
-    if do == "short_secret":
+    if do and do != "no_acknowledge":
+        # The host cannot know the secret, so what it still says is not encrypted.
         return False
     guest.encrypt(secret)
     return True
@@ -485,6 +503,9 @@ def main():
         return thread, log
 
     result["status"] = status(addresses[False])
+    # The id of a host without an account is made from its name.
+    host_id = result["status"]["players"]["sample"][0]["id"].replace("-", "")
+    result["host"]["id"] = SELF["id"] = LAST[0]["account"]["id"] = host_id
     slow = []
     for probe in SLOW:
         name = probe.get("account", {}).get("name")
@@ -503,7 +524,7 @@ def main():
         if probe.get("stay"):
             thread, log = start(probe, lambda: leave[0] or float("inf"))
             staying.append(thread)
-            time.sleep(5)
+            time.sleep(3)
         else:
             end = time.monotonic() + 25
             thread, log = start(probe, lambda end=end: end)
@@ -517,7 +538,11 @@ def main():
     service.next = {}
     service.server.shutdown()
     service.server.server_close()
-    for probe in GONE:
+    for probe in GONE + LAST:
+        if probe in LAST:
+            players, heard_by = service.players, service.heard
+            service = Service(args.accounts, players)
+            service.heard = heard_by
         end = time.monotonic() + 60
         thread, log = start(probe, lambda end=end: end)
         thread.join()
