@@ -329,9 +329,12 @@ pub struct PlaySender {
     writer: SharedWriter,
     codec: FrameCodec,
     chat: SharedChat,
+    cookies_due: CookiesDue,
     tap: Option<RecordSink>,
     encrypted: bool,
 }
+
+type CookiesDue = Arc<Mutex<VecDeque<play_sb::CookieResponse>>>;
 
 impl PlaySender {
     /// Whether the server had the connection encrypted at login.
@@ -347,6 +350,19 @@ impl PlaySender {
             return Ok(());
         }
         send_tapped(self.tap.as_ref(), &mut *writer, &self.codec, packet)
+    }
+
+    pub fn answer_cookie(&self) -> Result<bool> {
+        let due = self
+            .cookies_due
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front();
+        let Some(answer) = due else {
+            return Ok(false);
+        };
+        self.send(&answer)?;
+        Ok(true)
     }
 
     /// Ends a client tick. A chat session that is due goes out right before the end of the tick, as
@@ -724,6 +740,7 @@ impl ConfiguredSession {
             session: self,
             positioned: false,
             caller_replies: false,
+            cookies_due: CookiesDue::default(),
             received: Default::default(),
             loaded: false,
             chunk_rate: ChunkRate::new(Instant::now()),
@@ -750,7 +767,10 @@ pub enum PlayEvent {
         content: Nbt,
         action_bar: bool,
     },
-    ChunkBatch(i32),
+    ChunkBatch {
+        size: i32,
+        chunks_per_tick: f32,
+    },
     Chunk(Box<ChunkData>),
     Unload(UnloadChunk),
     BlockUpdate(play_cb::BlockUpdate),
@@ -932,9 +952,11 @@ pub struct PlaySession {
     bundled: VecDeque<PlayEvent>,
     /// Configuration-state links, handed to the game right after the Joined event.
     links_due: Option<screens_cb::ServerLinks>,
-    /// The caller answers Ping and Confirm Teleportation itself, in step with the packets it
-    /// sends from its game loop, like the vanilla client does on its main thread.
+    /// The caller answers Ping, Confirm Teleportation, Chunk Batch Finished and Cookie Request
+    /// itself, in step with the packets it sends from its game loop, like the vanilla client does
+    /// on its main thread.
     caller_replies: bool,
+    cookies_due: CookiesDue,
     chat: SharedChat,
     received: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
@@ -962,10 +984,12 @@ fn now_ms() -> Result<i64> {
 }
 
 impl PlaySession {
-    /// Makes the caller send Confirm Teleportation (after a Position event) and Pong (after a
-    /// Ping event) itself. Servers that track the player with transactions (GrimAC) expect the
-    /// teleport confirmation and the position echo between the Pongs that surround the
-    /// teleport, which only holds when everything is answered in packet order.
+    /// Makes the caller send Confirm Teleportation (after a Position event), Pong (after a
+    /// Ping event), Chunk Batch Received (after a ChunkBatch event) and, with
+    /// [`PlaySender::answer_cookie`], the Cookie Response (after a CookieRequest event) itself.
+    /// Servers that track the player with transactions (GrimAC) expect the teleport confirmation
+    /// and the position echo between the Pongs that surround the teleport, which only holds when
+    /// everything is answered in packet order.
     pub fn reply_from_caller(&mut self) {
         self.caller_replies = true;
     }
@@ -983,6 +1007,7 @@ impl PlaySession {
             writer: self.session.io.writer.clone(),
             codec: self.session.io.codec,
             chat: self.chat.clone(),
+            cookies_due: self.cookies_due.clone(),
             tap: self.session.tap(),
             encrypted: self.session.io.reader.is_encrypted(),
         }
@@ -1170,19 +1195,24 @@ impl PlaySession {
             },
             PlayPacket::ChunkBatchFinished(batch) => {
                 let chunks_per_tick = self.chunk_rate.finish_batch(batch.size, Instant::now());
-                send_tapped(
-                    tap,
-                    &mut io.writer,
-                    &io.codec,
-                    &play_sb::ChunkBatchReceived { chunks_per_tick },
-                )?;
+                if !self.caller_replies {
+                    send_tapped(
+                        tap,
+                        &mut io.writer,
+                        &io.codec,
+                        &play_sb::ChunkBatchReceived { chunks_per_tick },
+                    )?;
+                }
                 // A caller that answers for itself sends Player Loaded when its loading screen
                 // closes (the real client does that after every Join Game and Respawn).
                 if self.positioned && !self.loaded && !self.caller_replies {
                     send_tapped(tap, &mut io.writer, &io.codec, &play_sb::PlayerLoaded)?;
                     self.loaded = true;
                 }
-                PlayEvent::ChunkBatch(batch.size)
+                PlayEvent::ChunkBatch {
+                    size: batch.size,
+                    chunks_per_tick,
+                }
             }
             PlayPacket::StartConfiguration => {
                 self.ahead = Some(Configuration::Again);
@@ -1338,12 +1368,15 @@ impl PlaySession {
             PlayPacket::ChunkBiomes(b) => PlayEvent::ChunkBiomes(b),
             PlayPacket::UpdateTags(t) => PlayEvent::UpdateTags(t.0.registries),
             PlayPacket::CookieRequest(request) => {
-                send_tapped(
-                    tap,
-                    &mut io.writer,
-                    &io.codec,
-                    &play_sb::CookieResponse(options.cookies.answer(request.0.clone())),
-                )?;
+                let answer = play_sb::CookieResponse(options.cookies.answer(request.0.clone()));
+                if self.caller_replies {
+                    self.cookies_due
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push_back(answer);
+                } else {
+                    send_tapped(tap, &mut io.writer, &io.codec, &answer)?;
+                }
                 PlayEvent::CookieRequest(request.0.key)
             }
             PlayPacket::StoreCookie(c) => {
@@ -2795,7 +2828,11 @@ mod tests {
         assert!(matches!(err, Error::Kicked(ref m) if m == "Bye"));
         assert!(matches!(&events[0], PlayEvent::Joined(l) if l.entity_id == 7));
         assert!(matches!(&events[1], PlayEvent::Position(p) if p.teleport_id == 9));
-        assert!(events.contains(&PlayEvent::ChunkBatch(9)));
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, PlayEvent::ChunkBatch { size: 9, .. }))
+        );
         assert!(events.contains(&PlayEvent::Reconfigured));
         assert!(events.contains(&PlayEvent::Chat {
             text: "Welcome".into(),
