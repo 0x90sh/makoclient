@@ -1,0 +1,1 @@
+{"name":"00_warmup","loose":true,"harness_gamma":0.5,"harness_view_distance":16,"creative":true,"options":{"cloudStatus":0,"particles":2},"start":{"x":0.5,"y":4,"z":0.5,"yaw":0,"pitch":0},"blocks":[{"from":[-8,3,-8],"to":[8,3,8],"state":"minecraft:stone"}],"dump_biomes":true,"steps":[{"ticks":200,"keys":""}]}
