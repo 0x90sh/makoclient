@@ -10,13 +10,20 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use mako_client_v774::v774_containers::{
+    ContainerPacket, ContainerScreen, ContainerTextures, PlayerView, swings,
+};
+use mako_client_v774::v774_edit::Mods;
 use mako_client_v774::v774_hud::{inventory_origin, inventory_slot_at};
+use mako_client_v774::v774_menu_keys::BoundInput;
 use mako_protocol::Packet;
+use mako_protocol::v774::configuration::clientbound::UpdateTags;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::containers::clientbound::DeclareRecipes;
 use mako_protocol::v774::entities::clientbound::{CloseContainer, OpenScreen};
 use mako_protocol::v774::entities::serverbound::ContainerClick;
 use mako_protocol::v774::nbt::Nbt;
+use mako_protocol::v774::play::clientbound::SetExperience;
 use mako_protocol::v774::play::serverbound::{ContainerButtonClick, SelectTrade};
 use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetData, ContainerSetSlot, MerchantOffers, SetCursorItem,
@@ -29,9 +36,10 @@ use mako_world_v774::RegistryLookups;
 use mako_world_v774::lectern_ui;
 use mako_world_v774::machine_rules::{Machine, MachineRules};
 use mako_world_v774::menu_click::{Layout, OFFHAND_BUTTON, OUTSIDE};
-use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, build_click, hashed_slot};
+use mako_world_v774::menu_pointer::{ClickOp, MenuPointer, build_click};
 use mako_world_v774::merchant_ui::TradeList;
 use serde_json::{Value, json};
+use winit::keyboard::KeyCode;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
@@ -41,6 +49,9 @@ const GLFW_1: i64 = 49;
 const GLFW_9: i64 = 57;
 const GLFW_F: i64 = 70;
 const GLFW_Q: i64 = 81;
+const GLFW_A: i64 = 65;
+const GLFW_BACKSPACE: i64 = 259;
+const GLFW_DELETE: i64 = 261;
 
 fn dir(kind: &str) -> PathBuf {
     dir_in(SET, kind)
@@ -77,8 +88,16 @@ fn decode_clientbound<P: Packet>(wire: &str) -> Result<P> {
     Ok(P::decode(&bytes)?)
 }
 
+fn fixture(name: &str) -> Result<Vec<u8>> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("fixtures")
+        .join(name);
+    Ok(fs::read(path)?)
+}
+
 fn registry(path: &Path) -> Result<(ItemRegistry, HashMap<String, i32>)> {
     let list: Value = serde_json::from_slice(&fs::read(path)?)?;
+    let durability: Value = serde_json::from_slice(&fixture("item-durability-1211.json")?)?;
     let mut listing = Vec::new();
     let mut ids = HashMap::new();
     for (index, entry) in list.as_array().ok_or("items.json")?.iter().enumerate() {
@@ -91,6 +110,16 @@ fn registry(path: &Path) -> Result<(ItemRegistry, HashMap<String, i32>)> {
             components.insert(
                 "minecraft:equippable".into(),
                 serde_json::json!({ "slot": slot }),
+            );
+        }
+        let wears = &durability[&name];
+        if let Some(most) = wears.get("max_damage") {
+            components.insert("minecraft:max_damage".into(), most.clone());
+        }
+        if let Some(material) = wears.get("repairable") {
+            components.insert(
+                "minecraft:repairable".into(),
+                serde_json::json!({ "items": material }),
             );
         }
         ids.insert(name.clone(), index as i32);
@@ -161,16 +190,79 @@ fn initial_inventory(
     Ok(inventory)
 }
 
+fn nbt(value: &Value) -> Result<Nbt> {
+    Ok(match value {
+        Value::String(text) => Nbt::String(text.clone()),
+        Value::Number(number) => Nbt::Int(i32::try_from(number.as_i64().ok_or("number")?)?),
+        Value::Array(list) => Nbt::List(list.iter().map(nbt).collect::<Result<_>>()?),
+        Value::Object(map) => Nbt::Compound(
+            map.iter()
+                .map(|(key, value)| Ok((key.clone(), nbt(value)?)))
+                .collect::<Result<_>>()?,
+        ),
+        _ => return Err("no such data".into()),
+    })
+}
+
+/// The enchantments with their rules from the game's data files, and the real tags of 1.21.11.
 fn lookups(path: &Path) -> Result<RegistryLookups> {
     let names: Vec<String> = serde_json::from_slice(&fs::read(path)?)?;
-    let registry = Registry {
+    let rules: Value = serde_json::from_slice(&fixture("enchantment-rules-1211.json")?)?;
+    let enchantments = Registry {
         id: "minecraft:enchantment".into(),
         entries: names
             .into_iter()
-            .map(|id| RegistryEntry { id, data: None })
+            .map(|id| {
+                let data = Some(nbt(rules
+                    .get(&id)
+                    .ok_or("an enchantment without rules")?)?);
+                Ok(RegistryEntry { id, data })
+            })
+            .collect::<Result<_>>()?,
+    };
+    let patterns: Value =
+        serde_json::from_slice(&fs::read(dir("traces").join("banner_patterns.json"))?)?;
+    let patterns = Registry {
+        id: "minecraft:banner_pattern".into(),
+        entries: patterns["names"]
+            .as_array()
+            .ok_or("banner patterns")?
+            .iter()
+            .filter_map(|id| {
+                Some(RegistryEntry {
+                    id: id.as_str()?.into(),
+                    data: None,
+                })
+            })
             .collect(),
     };
-    Ok(RegistryLookups::from_registries(&[registry], &[])?)
+    let mut registries = vec![enchantments, patterns];
+    let sent: Value = serde_json::from_slice(&fs::read(
+        dir_in("1.21.11-tooltips", "traces").join("registry-names.json"),
+    )?)?;
+    for id in ["minecraft:trim_material", "minecraft:trim_pattern"] {
+        let names = sent[id].as_array().ok_or(id)?;
+        let entries = names.iter().filter_map(|name| {
+            let id = name.as_str()?.to_owned();
+            Some(RegistryEntry { id, data: None })
+        });
+        registries.push(Registry {
+            id: id.into(),
+            entries: entries.collect(),
+        });
+    }
+    let tags = String::from_utf8(fixture("update-tags-1211.hex")?)?;
+    let tags = decode_clientbound::<UpdateTags>(tags.trim())?;
+    let mut lookups = RegistryLookups::from_registries(&registries, &tags.registries)?;
+    let items: Value = serde_json::from_slice(&fs::read(dir("traces").join("items.json"))?)?;
+    let items: Vec<String> = items
+        .as_array()
+        .ok_or("items.json")?
+        .iter()
+        .filter_map(|item| Some(item["name"].as_str()?.to_owned()))
+        .collect();
+    lookups.set_names("minecraft:item", &items);
+    Ok(lookups)
 }
 
 struct Replay<'a> {
@@ -179,13 +271,71 @@ struct Replay<'a> {
     inventory: InventoryState,
     pointer: MenuPointer,
     trade_list: TradeList,
+    /// The buttons, the name field and the lists of our screens.
+    screen: ContainerScreen,
+    textures: ContainerTextures,
+    language: HashMap<String, String>,
+    /// Packets that follow from what the server sent.
+    answers: Vec<Sent>,
     /// The slot under the mouse, for the scenes that move it and press the buttons alone.
     under_mouse: Option<i16>,
     /// The own inventory opens in this tick.
     opening: bool,
 }
 
-impl Replay<'_> {
+impl<'a> Replay<'a> {
+    fn new(
+        items: &'a ItemRegistry,
+        lookups: &'a RegistryLookups,
+        inventory: InventoryState,
+    ) -> Self {
+        let mut screen = ContainerScreen::new();
+        screen.set_lookups(lookups);
+        Self {
+            items,
+            lookups,
+            inventory,
+            pointer: MenuPointer::new(),
+            trade_list: TradeList::default(),
+            screen,
+            textures: ContainerTextures::empty(),
+            language: HashMap::from([("item.minecraft.iron_sword".into(), "Iron Sword".into())]),
+            answers: Vec::new(),
+            under_mouse: None,
+            opening: false,
+        }
+    }
+
+    fn sync(&mut self) -> Vec<Sent> {
+        self.screen
+            .sync(
+                &mut self.inventory,
+                self.lookups,
+                self.items,
+                &self.language,
+            )
+            .into_iter()
+            .map(sent)
+            .collect()
+    }
+
+    /// What stands in the slots and on the cursor, as the recorder writes it.
+    fn shown(&self) -> (Vec<Option<String>>, Option<String>) {
+        let text = |slot: &Slot| {
+            (!slot.is_empty()).then(|| {
+                let name = u16::try_from(slot.item_id)
+                    .ok()
+                    .and_then(|id| self.items.name(id));
+                format!("{}*{}", name.unwrap_or("?"), slot.count)
+            })
+        };
+        let slots = match &self.inventory.open_container {
+            Some(open) => open.slots.iter().map(text).collect(),
+            None => self.inventory.player_slots.iter().map(text).collect(),
+        };
+        (slots, text(&self.inventory.cursor))
+    }
+
     fn layout(&self) -> Option<Layout> {
         Layout::of(&self.inventory)
     }
@@ -197,7 +347,10 @@ impl Replay<'_> {
     fn apply_received(&mut self, kind: &str, wire: &str) -> Result {
         let inventory = &mut self.inventory;
         match kind {
-            "recv_open_screen" => inventory.open_screen(&decode_clientbound::<OpenScreen>(wire)?),
+            "recv_open_screen" => {
+                inventory.open_screen(&decode_clientbound::<OpenScreen>(wire)?);
+                self.screen.open(inventory, &self.language);
+            }
             "recv_container_set_content" => {
                 let packet = decode_clientbound::<ContainerSetContent>(wire)?;
                 inventory.apply_content(&packet, self.items);
@@ -228,14 +381,24 @@ impl Replay<'_> {
                 );
                 self.pointer.reset();
             }
-            // The trader of a scene and a recipe learnt, which no slot depends on.
+            "recv_set_experience" => {
+                inventory.xp_level = decode_clientbound::<SetExperience>(wire)?.level;
+            }
+            // Traders, dropped items, unlocked recipes and blocks, which no slot depends on.
             "recv_add_entity"
             | "recv_set_entity_data"
             | "recv_move_entity"
-            | "recv_sound"
-            | "recv_recipe_book_add" => {}
+            | "recv_entity_position_sync"
+            | "recv_set_entity_motion"
+            | "recv_remove_entities"
+            | "recv_recipe_book_add"
+            | "recv_block_update"
+            | "recv_block_changed_ack"
+            | "recv_sound" => {}
             other => return Err(format!("unhandled {other}").into()),
         }
+        let answers = self.sync();
+        self.answers.extend(answers);
         Ok(())
     }
 
@@ -301,6 +464,12 @@ impl Replay<'_> {
                 return self.action(&json!({"mouse": mouse, "slot": slot, "button": button}));
             }
         }
+        if ui["x"].is_number() && self.screen.is_open(&self.inventory) {
+            return self.press_button(ui);
+        }
+        if self.screen.typing() && (ui["key"].is_number() || ui["text"].is_string()) {
+            return self.type_name(ui);
+        }
         let mut ops: Vec<ClickOp> = Vec::new();
         let shift = ui["shift"].as_bool().unwrap_or(false);
         let button = i8::try_from(ui["button"].as_i64().unwrap_or(0))?;
@@ -350,40 +519,142 @@ impl Replay<'_> {
             };
             ops.extend(op);
         }
-        let mut sent = Vec::new();
+        let mut out = Vec::new();
         for op in ops {
+            self.screen.toggle_slot(&mut self.inventory, &op);
+            out.extend(self.screen.take_toggled().map(sent));
             let click = build_click(
                 &mut self.inventory,
                 self.items,
+                self.lookups,
                 Some(layout),
                 &op,
-                &|slot| hashed_slot(slot, self.lookups),
             );
-            sent.push(Sent::Click(click));
+            out.extend(self.sync());
+            if swings(&click) {
+                out.push(Sent::Swing);
+            }
+            out.push(Sent::Click(click));
         }
         if ui["close"].as_str() == Some(KEY_ESCAPE_CLOSE) {
             let container_id = self.container_id();
-            sent.push(Sent::Close(container_id));
+            out.push(Sent::Close(container_id));
             self.inventory
                 .close_container(&CloseContainer { container_id });
             self.pointer.reset();
         }
-        Ok(sent)
+        Ok(out)
+    }
+
+    /// The mouse at a point of the window, for its buttons and its scroll bar.
+    fn press_button(&mut self, ui: &Value) -> Result<Vec<Sent>> {
+        let point = (
+            ui["x"].as_f64().ok_or("x")? as f32,
+            ui["y"].as_f64().ok_or("y")? as f32,
+        );
+        match ui["mouse"].as_str() {
+            Some("press") => {}
+            Some("drag") => {
+                self.screen.drag(point, WINDOW);
+                return Ok(Vec::new());
+            }
+            _ => {
+                self.screen.release();
+                return Ok(Vec::new());
+            }
+        }
+        let player = PlayerView {
+            xp_level: self.inventory.xp_level,
+            creative: self.inventory.creative,
+        };
+        let packets = self.screen.press(
+            &mut self.inventory,
+            self.items,
+            &self.textures,
+            point,
+            WINDOW,
+            i8::try_from(ui["button"].as_i64().unwrap_or(0))?,
+            false,
+            player,
+        );
+        Ok(packets.into_iter().map(sent).collect())
+    }
+
+    /// Keys while the name field of the anvil takes them.
+    fn type_name(&mut self, ui: &Value) -> Result<Vec<Sent>> {
+        let mods = Mods {
+            ctrl: ui["ctrl"].as_bool().unwrap_or(false),
+            ..Mods::default()
+        };
+        let mut presses: Vec<(KeyCode, Option<String>)> = ui["text"]
+            .as_str()
+            .unwrap_or_default()
+            .chars()
+            .map(|c| (KeyCode::KeyX, Some(c.to_string())))
+            .collect();
+        presses.extend(match ui["key"].as_i64() {
+            Some(GLFW_A) => Some((KeyCode::KeyA, None)),
+            Some(GLFW_BACKSPACE) => Some((KeyCode::Backspace, None)),
+            Some(GLFW_DELETE) => Some((KeyCode::Delete, None)),
+            _ => None,
+        });
+        let mut out = Vec::new();
+        for (code, text) in presses {
+            let packets = self.screen.key(
+                &mut self.inventory,
+                self.items,
+                code,
+                text.as_deref(),
+                BoundInput::default(),
+                mods,
+                false,
+                &self.language,
+            );
+            out.extend(packets.into_iter().flatten().map(sent));
+        }
+        Ok(out)
     }
 }
 
-#[derive(Debug)]
+/// The size of the loom's and the stonecutter's window, whose buttons the scenes press.
+const WINDOW: (f32, f32) = (176.0, 166.0);
+
+#[derive(Debug, PartialEq)]
 enum Sent {
+    Swing,
     Select(i32),
     Click(ContainerClick),
     Close(i32),
+    Button(i8),
+    Rename,
+    Other(String),
+    /// The slots and buttons of a drag, sorted.
+    Dragged(Vec<(i16, i8)>),
+}
+
+fn sent(packet: ContainerPacket) -> Sent {
+    match packet {
+        ContainerPacket::Click(click) => Sent::Click(click),
+        ContainerPacket::Button(press) => Sent::Button(press.button),
+        ContainerPacket::Rename(_) => Sent::Rename,
+        ContainerPacket::SelectTrade(select) => Sent::Select(select.slot),
+        ContainerPacket::Close(close) => Sent::Close(close.container_id),
+        ContainerPacket::SlotState(_) => Sent::Other("slot state".into()),
+        ContainerPacket::Beacon(_) => Sent::Other("beacon".into()),
+    }
 }
 
 fn recorded(tick: &Value) -> Result<Vec<Sent>> {
     let mut out = Vec::new();
+    let mut before = "";
     for p in tick["packets"].as_array().ok_or("packets")? {
-        match p["type"].as_str().ok_or("type")? {
+        let kind = p["type"].as_str().ok_or("type")?;
+        match kind {
             "click_window" => {
+                // Every other swing is of the hand in the world.
+                if before == "swing" {
+                    out.push(Sent::Swing);
+                }
                 let mut bytes = vec![u8::try_from(ContainerClick::ID)?];
                 bytes.extend(from_hex(p["wire"].as_str().ok_or("wire")?)?);
                 out.push(Sent::Click(ContainerClick::decode(&bytes)?));
@@ -395,40 +666,54 @@ fn recorded(tick: &Value) -> Result<Vec<Sent>> {
                 out.push(Sent::Select(SelectTrade::decode(&bytes)?.slot));
             }
             "close_window" => out.push(Sent::Close(p["window"].as_i64().unwrap_or(0) as i32)),
+            "container_button" => {
+                let mut bytes = vec![u8::try_from(ContainerButtonClick::ID)?];
+                bytes.extend(from_hex(p["wire"].as_str().ok_or("wire")?)?);
+                out.push(Sent::Button(ContainerButtonClick::decode(&bytes)?.button));
+            }
+            "other" => match p["class"].as_str().ok_or("class")? {
+                "ServerboundRenameItemPacket" => out.push(Sent::Rename),
+                "ServerboundContainerSlotStateChangedPacket" => {
+                    out.push(Sent::Other("slot state".into()));
+                }
+                _ => {}
+            },
             _ => {}
         }
+        before = kind;
     }
     Ok(out)
 }
 
 /// The game keeps dragged-over slots in a hash set, so the order of the
 /// add-slot packets is arbitrary: compare each run of them as a group.
-fn canonical(list: Vec<Sent>) -> Vec<String> {
+fn canonical(list: Vec<Sent>) -> Vec<Sent> {
     let mut out = Vec::new();
-    let mut group: Vec<String> = Vec::new();
-    let flush = |group: &mut Vec<String>, out: &mut Vec<String>| {
+    let mut group = Vec::new();
+    let flush = |group: &mut Vec<(i16, i8)>, out: &mut Vec<Sent>| {
         if !group.is_empty() {
-            group.sort();
-            out.push(format!("drag slots {group:?}"));
-            group.clear();
+            group.sort_unstable();
+            out.push(Sent::Dragged(std::mem::take(group)));
         }
     };
     for entry in list {
         match entry {
             Sent::Click(click) if click.mode == 5 && click.button & 3 == 1 => {
-                group.push(format!("{} {}", click.slot, click.button));
+                group.push((click.slot, click.button));
             }
-            Sent::Click(click) => {
+            Sent::Click(mut click) => {
                 flush(&mut group, &mut out);
-                out.push(format!("{click:?}"));
+                // The order of a stack's components changes with each start of the game.
+                let changed = click.changed_slots.iter_mut().map(|(_, stack)| stack);
+                for stack in changed.chain([&mut click.cursor]).flatten() {
+                    stack.components.sort_unstable();
+                    stack.remove_components.sort_unstable();
+                }
+                out.push(Sent::Click(click));
             }
-            Sent::Select(slot) => {
+            other => {
                 flush(&mut group, &mut out);
-                out.push(format!("select trade {slot}"));
-            }
-            Sent::Close(window) => {
-                flush(&mut group, &mut out);
-                out.push(format!("close {window}"));
+                out.push(other);
             }
         }
     }
@@ -458,6 +743,8 @@ fn replay(
     items: &ItemRegistry,
     lookups: &RegistryLookups,
     ids: &HashMap<String, i32>,
+    recipes: &str,
+    shows: bool,
 ) -> Result<bool> {
     let scenario: Value = serde_json::from_slice(&fs::read(
         dir_in(set, "scenarios").join(format!("{name}.json")),
@@ -470,15 +757,17 @@ fn replay(
             trace_path.display()
         )
     })?)?;
-    let mut replay = Replay {
-        items,
-        lookups,
-        inventory: initial_inventory(&scenario, ids, lookups)?,
-        pointer: MenuPointer::new(),
-        trade_list: TradeList::default(),
-        under_mouse: None,
-        opening: false,
-    };
+    let mut replay = Replay::new(items, lookups, initial_inventory(&scenario, ids, lookups)?);
+    replay.inventory.creative = scenario["creative"].as_bool().unwrap_or(false);
+    // Without `all_packets` the recorder leaves out what it has no name for.
+    let all_packets = scenario["all_packets"].as_bool().unwrap_or(false);
+    let levels_recorded = scenario["play_packets"].as_bool().unwrap_or(false);
+    let recipes = decode_clientbound::<DeclareRecipes>(recipes)?;
+    replay.inventory.set_property_sets(&recipes.property_sets);
+    replay
+        .inventory
+        .set_stonecutter_inputs(&recipes.stonecutter, lookups);
+    replay.screen.set_recipes(&recipes);
     let curse = lookups.id("minecraft:enchantment", "minecraft:binding_curse");
     replay.inventory.binding_curse = curse.map(|id| id as i32);
     if let Some(state) = first_click_state(&trace) {
@@ -486,22 +775,27 @@ fn replay(
     }
     let events = scenario["events"].as_array().ok_or("events")?;
     let mut replayed = true;
+    // Until a menu opens the slots can still hold what the scene before left.
+    let mut opened = false;
     for tick in trace["ticks"].as_array().ok_or("ticks")?.iter().skip(1) {
         let number = tick["tick"].as_i64().ok_or("tick")?;
-        if let Some(wire) = tick["ui"]["update_recipes"].as_str() {
-            let recipes = decode_clientbound::<DeclareRecipes>(wire)?;
-            replay.inventory.set_property_sets(&recipes.property_sets);
-        }
         for p in tick["packets"].as_array().ok_or("packets")? {
             let kind = p["type"].as_str().ok_or("type")?;
             if kind.starts_with("recv_") {
                 replay.apply_received(kind, p["wire"].as_str().ok_or("wire")?)?;
             }
         }
-        let mut ours = Vec::new();
+        let mut ours = std::mem::take(&mut replay.answers);
         let now = || events.iter().filter(|e| e["tick"].as_i64() == Some(number));
         replay.opening = now().any(|e| e["ui"]["open"].is_string());
         for event in now() {
+            let levels = event["command"].as_str().and_then(levels_set);
+            if let (Some(levels), false) = (levels, levels_recorded) {
+                replay.inventory.xp_level = levels;
+            }
+            if let Some(slot) = event["held_slot"].as_i64() {
+                replay.inventory.set_held_slot(slot as i32);
+            }
             if replay.layout().is_none() && replay.inventory.open_container.is_some() {
                 replayed = false;
             }
@@ -512,6 +806,9 @@ fn replay(
         if replay.layout().is_none() {
             return Ok(false);
         }
+        if !all_packets {
+            ours.retain(|sent| !matches!(sent, Sent::Rename | Sent::Other(_)));
+        }
         let real = recorded(tick)?;
         let (ours, real) = (canonical(ours), canonical(real));
         if ours != real {
@@ -519,30 +816,83 @@ fn replay(
                 format!("{name} tick {number}:\n  ours {ours:#?}\n  real {real:#?}").into(),
             );
         }
+        let ui = &tick["ui"];
+        let window = replay
+            .inventory
+            .open_container
+            .as_ref()
+            .map_or(0, |open| open.id);
+        opened |= window != 0;
+        if !shows || !opened || ui["window"].as_i64() != Some(i64::from(window)) {
+            continue;
+        }
+        let (slots, cursor) = replay.shown();
+        let real: Vec<Option<String>> = serde_json::from_value(ui["slots"].clone())?;
+        let differs: Vec<String> = slots
+            .iter()
+            .zip(&real)
+            .enumerate()
+            .filter(|(_, (ours, real))| ours != real)
+            .map(|(slot, (ours, real))| format!("slot {slot}: ours {ours:?}, real {real:?}"))
+            .collect();
+        if !differs.is_empty() || cursor.as_deref() != ui["cursor"].as_str() {
+            return Err(format!(
+                "{name} tick {number}: {differs:?}, cursor: ours {cursor:?}, real {}",
+                ui["cursor"]
+            )
+            .into());
+        }
     }
     Ok(replayed)
 }
 
+/// The levels a scene gives the player.
+fn levels_set(command: &str) -> Option<i32> {
+    let rest = command.trim_start_matches('/').strip_prefix("xp set @p ")?;
+    rest.strip_suffix(" levels")?.parse().ok()
+}
+
 #[test]
 fn inventory_and_container_clicks_match_the_real_client() -> Result {
-    replay_set(SET, 58, &["059_loom_slot_validity"])
+    replay_set(SET, 59, &[])
 }
 
 /// Stacks larger than their item allows, sent into every kind of slot.
 #[test]
 fn clicks_on_oversized_stacks_match_the_real_client() -> Result {
-    let skipped = [
-        "033_menu_blast_furnace",
-        "034_menu_smoker",
-        "040_menu_cartography",
-    ];
-    replay_set("1.21.11-big-stacks", 39, &skipped)
+    replay_set("1.21.11-big-stacks", 42, &[])
 }
 
 /// The off-hand key over every kind of slot. Only the player's own menu shows the off hand itself.
 #[test]
 fn the_off_hand_key_matches_the_real_client() -> Result {
-    replay_set("1.21.11-offhand-key", 15, &["12_cartography"])
+    replay_set("1.21.11-offhand-key", 16, &[])
+}
+
+/// The recipe update of the real server, which also says what the machines take.
+fn recorded_recipes() -> Result<String> {
+    let trace: Value = serde_json::from_slice(&fs::read(
+        dir_in("1.21.11-menu-clicks", "traces").join("07_stonecutter.json"),
+    )?)?;
+    trace["ticks"]
+        .as_array()
+        .ok_or("ticks")?
+        .iter()
+        .find_map(|tick| tick["ui"]["update_recipes"].as_str())
+        .map(str::to_owned)
+        .ok_or_else(|| "no recipe update recorded".into())
+}
+
+/// Every kind of click in every window: the packets, and what the slots and the cursor show.
+#[test]
+fn clicks_in_every_window_match_the_real_client() -> Result {
+    replay_set("1.21.11-menu-clicks", 16, &[])
+}
+
+/// What the anvil, the grindstone, the loom and the others give, and taking it.
+#[test]
+fn results_of_every_window_match_the_real_client() -> Result {
+    replay_set("1.21.11-menu-results", 43, &[])
 }
 
 /// A stack that is still on the cursor when a window closes stays with that window, and the own
@@ -564,6 +914,8 @@ fn replay_set(set: &str, matching: usize, skipped: &[&str]) -> Result {
     }
     let (items, ids) = registry(&traces.join("items.json"))?;
     let lookups = lookups(&traces.join("enchantments.json"))?;
+    let recipes = recorded_recipes()?;
+    let shows = set.starts_with("1.21.11-menu-");
     let mut names: Vec<String> = fs::read_dir(dir_in(set, "scenarios"))?
         .filter_map(|e| e.ok())
         .filter_map(|e| e.file_name().to_str().map(str::to_owned))
@@ -574,7 +926,7 @@ fn replay_set(set: &str, matching: usize, skipped: &[&str]) -> Result {
     let mut matched = 0;
     let mut left_out = Vec::new();
     for name in &names {
-        match replay(set, name, &items, &lookups, &ids) {
+        match replay(set, name, &items, &lookups, &ids, &recipes, shows) {
             Ok(true) => matched += 1,
             Ok(false) => left_out.push(name.as_str()),
             Err(error) => failures.push(error.to_string()),
@@ -783,7 +1135,9 @@ fn trading_matches_the_real_client() -> Result {
         "001_merchant_trades",
         &items,
         &lookups,
-        &ids
+        &ids,
+        &recorded_recipes()?,
+        false,
     )?);
     Ok(())
 }
@@ -801,15 +1155,8 @@ fn lectern_buttons_match_the_real_client() -> Result {
         dir_in(set, "scenarios").join("001_lectern_pages.json"),
     )?)?;
     let trace: Value = serde_json::from_slice(&fs::read(traces.join("lectern_pages.json"))?)?;
-    let mut replay = Replay {
-        items: &items,
-        lookups: &lookups,
-        inventory: initial_inventory(&scenario, &ids, &lookups)?,
-        pointer: MenuPointer::new(),
-        trade_list: TradeList::default(),
-        under_mouse: None,
-        opening: false,
-    };
+    let inventory = initial_inventory(&scenario, &ids, &lookups)?;
+    let mut replay = Replay::new(&items, &lookups, inventory);
     let events = scenario["events"].as_array().ok_or("events")?;
     let mut pressed = 0;
     for tick in trace["ticks"].as_array().ok_or("ticks")?.iter().skip(1) {
