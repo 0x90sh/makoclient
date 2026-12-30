@@ -175,9 +175,10 @@ fn registry(path: &Path) -> Result<(ItemRegistry, HashMap<String, i32>)> {
 
 /// The numbers of entity types, sounds and the like that the hash of a component needs.
 fn name_static_registries(lookups: &mut RegistryLookups) -> Result {
-    let known = serde_json::from_slice::<Value>(&fs::read(
-        dir("fixtures", "static-registries-1211.json"),
-    )?)?;
+    let known = serde_json::from_slice::<Value>(&fs::read(dir(
+        "fixtures",
+        "static-registries-1211.json",
+    ))?)?;
     for (registry, ids) in known.as_object().ok_or("static registries")? {
         let mut names = Vec::new();
         for (name, id) in ids.as_object().ok_or("ids")? {
@@ -756,7 +757,9 @@ fn replay(set: &str) -> Result<(usize, usize)> {
                             push(&mut ours, writes);
                         }
                     }
-                    "recv_container_set_content" if matches!(set, BIG_SET | PANEL_SET | WEAR_SET) => {
+                    "recv_container_set_content"
+                        if matches!(set, BIG_SET | PANEL_SET | WEAR_SET) =>
+                    {
                         let packet =
                             body::<ContainerSetContent>(p["wire"].as_str().ok_or("wire")?)?;
                         player.inventory.apply_content(&packet, player.items);

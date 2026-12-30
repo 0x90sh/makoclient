@@ -360,6 +360,7 @@ pub fn on_last_point(slot: &Slot, default_max: Option<i32>) -> bool {
     let (mut max, mut damage) = (default_max, 0);
     for component in &slot.added {
         match component {
+            DataComponent::Unbreakable => return false,
             DataComponent::MaxDamage(value) => max = Some(*value),
             DataComponent::Damage(value) => damage = *value,
             _ => {}

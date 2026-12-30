@@ -12,12 +12,12 @@
 use mako_protocol::v774::slot::{DataComponent, Slot};
 
 use crate::bundle::{self, BundleSound};
-use crate::inventory::{InventoryState, same_kind, stack_limit};
+use crate::inventory::{InventoryState, same_kind, stack_limit, stow};
 use crate::machine_rules::{Machine, MachineRules};
 use crate::menu_results::{AnvilName, Repair, Rules};
 use crate::menus::MenuKind;
 use crate::registry::{ItemRegistry, RegistryLookups};
-use crate::worn::{Worn, WornOn};
+use crate::worn::{Worn, WornOn, is_bound};
 
 pub const MODE_PICKUP: i32 = 0;
 pub const MODE_QUICK_MOVE: i32 = 1;
@@ -586,15 +586,9 @@ impl<'a> MenuCopy<'a> {
             let cost = i32::from(self.number);
             return cost > 0 && (self.creative || self.xp_level >= cost);
         }
-        let cursed = |component: &DataComponent| match component {
-            DataComponent::Enchantments(all) => {
-                all.iter().any(|(id, _)| Some(*id) == self.binding_curse)
-            }
-            _ => false,
-        };
         self.layout != Layout::Player
             || !PLAYER_ARMOR.contains(&menu)
-            || !self.slots[menu].added.iter().any(cursed)
+            || !is_bound(&self.slots[menu], self.binding_curse)
     }
 
     fn may_place(&self, menu: usize, stack: &Slot) -> bool {
@@ -1313,45 +1307,17 @@ impl<'a> MenuCopy<'a> {
         (self.layout == Layout::Player).then_some(PLAYER_OFFHAND)
     }
 
-    /// Onto matching stacks, first the selected slot's, then the off hand's, then into the first
-    /// empty slots, hotbar first.
+    /// Puts `stack` into the player's inventory ([`stow`]); whether all of it fits.
     fn add_to_inventory(&mut self, stack: &mut Slot) -> bool {
         let start = self.layout.storage_start();
-        let order: Vec<usize> = (start + 27..start + 36).chain(start..start + 27).collect();
         let max = self.max_stack(stack);
-        self.join(self.hotbar_menu(self.held), stack);
-        self.join(self.offhand_menu(), stack);
-        for &menu in &order {
-            self.join(Some(menu), stack);
-        }
-        for &menu in &order {
-            if stack.is_empty() {
-                break;
-            }
-            if self.slots[menu].is_empty() {
-                let amount = stack.count.min(max);
-                self.slots[menu] = with_count(stack, amount);
-                stack.count -= amount;
-            }
-        }
-        empty_when_zero(stack);
-        stack.is_empty()
-    }
-
-    /// Puts what fits of `stack` onto the same item in the slot `to`, or in the off hand of a menu
-    /// that does not show it.
-    fn join(&mut self, to: Option<usize>, stack: &mut Slot) {
-        let max = self.max_stack(stack);
-        let there = match to {
-            Some(menu) => &mut self.slots[menu],
-            None => &mut self.offhand,
+        let (slots, own_offhand) = self.slots.split_at_mut(start + STORAGE);
+        let offhand = match self.layout {
+            Layout::Player => &mut own_offhand[0],
+            _ => &mut self.offhand,
         };
-        if there.is_empty() || there.count >= max || !same_kind(there, stack) {
-            return;
-        }
-        let amount = (max - there.count).min(stack.count);
-        there.count += amount;
-        stack.count -= amount;
+        stow(&mut slots[start..], offhand, self.held, max, stack);
+        stack.is_empty()
     }
 
     fn throw(&mut self, menu: usize, whole_stack: bool) {

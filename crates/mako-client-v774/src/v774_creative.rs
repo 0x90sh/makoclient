@@ -818,7 +818,9 @@ impl Creative {
         };
         match &mut self.middle_drag {
             Some(slots) => {
-                if !slots.contains(&menu) && Layout::Player.can_drag_to(inventory, items, &self.lookups, menu, 0) {
+                if !slots.contains(&menu)
+                    && Layout::Player.can_drag_to(inventory, items, &self.lookups, menu, 0)
+                {
                     slots.push(menu);
                 }
             }

@@ -10,7 +10,7 @@ use rustc_hash::FxHashMap;
 use crate::bundle::BundleSound;
 use crate::menu_results::AnvilName;
 use crate::menus::MenuKind;
-use crate::registry::{ItemRegistry, RegistryLookups};
+use crate::registry::{ItemEntry, ItemRegistry, RegistryLookups};
 
 pub const PLAYER_MENU_SLOTS: usize = 46;
 /// The menu type of a crafting table in the `minecraft:menu` registry.
@@ -19,6 +19,10 @@ pub const MENU_CRAFTING: i32 = 12;
 pub const CRAFTING_TABLE_SLOTS: usize = 46;
 /// Menu slots before the player's storage in a crafting table menu.
 pub const CRAFTING_TABLE_CRAFT_SLOTS: usize = 10;
+
+/// Numbers for what the player wears on body and saddle, after the slots of the own menu.
+pub const BODY_SLOT: usize = PLAYER_MENU_SLOTS;
+pub const SADDLE_SLOT: usize = BODY_SLOT + 1;
 
 const HOTBAR_START: usize = 36;
 const OFFHAND_SLOT: usize = 45;
@@ -64,6 +68,12 @@ pub fn max_stack_size(items: &ItemRegistry, item_id: i32) -> i32 {
 /// The most of `stack` that lie together: what its own `max_stack_size` says, else its item.
 /// Without the component it is 1 (Minecraft Wiki, "Data component format").
 pub fn stack_limit(items: &ItemRegistry, stack: &Slot) -> i32 {
+    let item = u16::try_from(stack.item_id).ok();
+    stack_limit_of(item.and_then(|id| items.item(id)), stack)
+}
+
+/// [`stack_limit`] for a stack of `item`.
+pub fn stack_limit_of(item: Option<&ItemEntry>, stack: &Slot) -> i32 {
     if stack.removed.contains(&MAX_STACK_SIZE_ID) {
         return 1;
     }
@@ -71,7 +81,43 @@ pub fn stack_limit(items: &ItemRegistry, stack: &Slot) -> i32 {
         DataComponent::MaxStackSize(most) => Some((*most).clamp(1, LARGEST_STACK)),
         _ => None,
     });
-    own.unwrap_or_else(|| max_stack_size(items, stack.item_id))
+    own.unwrap_or_else(|| item.map_or(DEFAULT_MAX_STACK, |item| item.max_stack_size))
+}
+
+/// Puts what a player gets from a click or a use into the 27 `storage` and 9 hotbar slots of `rows`:
+/// onto matching stacks, first that of the hotbar slot `held`, then the off hand's, then into the
+/// first empty slots, hotbar first. What does not fit stays in `stack`.
+pub fn stow(rows: &mut [Slot], offhand: &mut Slot, held: usize, max: i32, stack: &mut Slot) {
+    const HOTBAR: usize = 27;
+    let join = |there: &mut Slot, stack: &mut Slot| {
+        if !there.is_empty() && there.count < max && same_kind(there, stack) {
+            let amount = (max - there.count).min(stack.count);
+            there.count += amount;
+            stack.count -= amount;
+        }
+    };
+    if let Some(selected) = rows.get_mut(HOTBAR + held) {
+        join(selected, stack);
+    }
+    join(offhand, stack);
+    let order = (HOTBAR..rows.len()).chain(0..HOTBAR.min(rows.len()));
+    for at in order.clone() {
+        join(&mut rows[at], stack);
+    }
+    for at in order {
+        if stack.count <= 0 {
+            break;
+        }
+        if rows[at].is_empty() {
+            let amount = stack.count.min(max);
+            rows[at] = Slot {
+                count: amount,
+                ..stack.clone()
+            };
+            stack.count -= amount;
+        }
+    }
+    empty_when_zero(stack);
 }
 
 fn player_fill_order() -> impl Iterator<Item = usize> {
@@ -162,6 +208,9 @@ pub struct OpenContainer {
 #[derive(Debug, Clone, PartialEq)]
 pub struct InventoryState {
     pub player_slots: Vec<Slot>,
+    /// What the player wears on body and saddle ([`BODY_SLOT`] and [`SADDLE_SLOT`]): only a use from
+    /// the hand puts something there, and no window shows it (`1.21.11-wear-use/u29_body`).
+    body_and_saddle: [Slot; 2],
     pub player_state_id: i32,
     /// On the cursor in the open window.
     pub cursor: Slot,
@@ -204,6 +253,7 @@ impl Default for InventoryState {
     fn default() -> Self {
         Self {
             player_slots: vec![Slot::empty(); PLAYER_MENU_SLOTS],
+            body_and_saddle: Default::default(),
             player_state_id: 0,
             cursor: Slot::empty(),
             own_cursor: Slot::empty(),
@@ -257,6 +307,20 @@ impl InventoryState {
         self.cursor = Slot::empty();
         self.own_cursor = Slot::empty();
         self.creative_sent.fill(Slot::empty());
+        self.body_and_saddle = Default::default();
+    }
+
+    /// The stack in a slot of the own menu, [`BODY_SLOT`] or [`SADDLE_SLOT`].
+    pub fn own_slot(&self, at: usize) -> Option<&Slot> {
+        let hidden = || self.body_and_saddle.get(at.checked_sub(BODY_SLOT)?);
+        self.player_slots.get(at).or_else(hidden)
+    }
+
+    pub fn own_slot_mut(&mut self, at: usize) -> Option<&mut Slot> {
+        match at.checked_sub(BODY_SLOT) {
+            Some(hidden) => self.body_and_saddle.get_mut(hidden),
+            None => self.player_slots.get_mut(at),
+        }
     }
 
     /// Keeps the item sets the menus' shift-click rules use from a recipe update.

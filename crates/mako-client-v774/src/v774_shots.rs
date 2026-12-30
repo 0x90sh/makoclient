@@ -1102,6 +1102,9 @@ fn profile_component(components: &str) -> Option<DataComponent> {
     )))
 }
 
+/// The number of the `equippable` component.
+const EQUIPPABLE: i32 = 32;
+
 /// `"minecraft:equippable":{slot:"chest",asset_id:"minecraft:diamond"}` of a worn item.
 fn worn_as_component(components: &str) -> Option<DataComponent> {
     let (_, rest) = components.split_once("minecraft:equippable\":{")?;
@@ -5337,6 +5340,9 @@ impl Shots {
                         slot.added
                             .extend(colour_components(item_text, &self.names.potions));
                         slot.added.extend(worn_as_component(item_text));
+                        if item_text.contains("!minecraft:equippable") {
+                            slot.removed.push(EQUIPPABLE);
+                        }
                         slot.added.extend(shape_components(items, item_text));
                         // "minecraft:trim":{pattern:"minecraft:wild",material:"minecraft:gold"}
                         if let Some(trim) = item_text.split("minecraft:trim\":{").nth(1) {
