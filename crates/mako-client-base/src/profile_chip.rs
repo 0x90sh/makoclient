@@ -1,23 +1,28 @@
-use mako_render::{Ui, rgb, rgba};
+//! The small glass chips in the top right corner of the title screen and the pause menu: the account and, in Dev
+//! builds, the game version. They are Mako's own, so they use Mako's font next to any style of buttons.
+
+use mako_render::{Color, Ui, Weight, rgba};
 use mako_world::SkinModel;
 
-use crate::font::BitmapFont;
 use crate::heads;
 use crate::widgets::Rect;
 
-pub const HEIGHT: f32 = 28.0;
-const HEAD: f32 = 16.0;
-const MARGIN: f32 = 6.0;
-pub const GAP: f32 = 6.0;
-const PAD_LEFT: f32 = 6.0;
-pub const CHEVRON_W: f32 = 7.0;
-const CHEVRON_H: f32 = 3.0;
-pub const PAD_RIGHT: f32 = 10.0;
-const GLYPH_GUESS: f32 = 6.0;
-pub const NAME: u32 = 0xffffff;
-pub const NAME_HOVER: u32 = 0xffffa0;
+pub const HEIGHT: f32 = 18.0;
+pub const RADIUS: f32 = 5.0;
+/// Between the chips, and between them and the edge of the screen.
+pub const MARGIN: f32 = 6.0;
+pub const GAP: f32 = 4.5;
+pub const PAD: f32 = 6.0;
+pub const TEXT_SIZE: f32 = 6.0;
+pub const CHEVRON_W: f32 = 4.0;
+const CHEVRON_H: f32 = 2.0;
+const HEAD: f32 = 10.0;
+const FACE_PIXELS: f32 = 8.0;
+const WHITE: u32 = 0xffffff;
+/// The width of a letter until the name was drawn once.
+const GLYPH_GUESS: f32 = 3.6;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Profile {
     pub name: String,
     pub face: Option<u16>,
@@ -44,68 +49,80 @@ impl Profile {
     }
 }
 
-pub fn rect(width: f32, y: f32, name: &str) -> Rect {
-    let w = PAD_LEFT
-        + HEAD
-        + GAP
-        + name.chars().count() as f32 * GLYPH_GUESS
-        + GAP
-        + CHEVRON_W
-        + PAD_RIGHT;
-    Rect::new((width - MARGIN - w).max(0.0), y, w, HEIGHT)
+pub fn text_width(ui: &mut Ui, text: &str) -> f32 {
+    ui.text_width(text, TEXT_SIZE, Weight::SemiBold)
 }
 
-/// The dark glass of the chips in the top right corner.
-pub fn panel(ui: &mut Ui, rect: Rect, radius: f32, hover: bool) {
+pub fn guess(name: &str) -> f32 {
+    name.chars().count() as f32 * GLYPH_GUESS
+}
+
+/// A box that ends at `right`. Its width is whole, so that boxes below each other end on the same pixel.
+pub fn ending_at(right: f32, y: f32, w: f32, h: f32) -> Rect {
+    let w = w.ceil();
+    Rect::new((right - w).max(0.0), y, w, h)
+}
+
+/// The account chip for a name that is `text_w` wide.
+pub fn rect(width: f32, y: f32, text_w: f32) -> Rect {
+    let w = (HEIGHT - HEAD) / 2.0 + HEAD + GAP + text_w + GAP + CHEVRON_W + PAD;
+    ending_at(width - MARGIN, y, w, HEIGHT)
+}
+
+/// The dark glass of the chips and what opens below them.
+pub fn panel(ui: &mut Ui, rect: Rect, hover: bool) {
     let (fill, edge) = if hover {
-        (rgba(0x1c1f26, 0.88), rgba(0xffffff, 0.45))
+        (rgba(0x1b1f27, 0.8), rgba(WHITE, 0.26))
     } else {
-        (rgba(0x111317, 0.72), rgba(0xffffff, 0.24))
+        (rgba(0x0b0d11, 0.58), rgba(WHITE, 0.12))
     };
-    ui.rect(rect.x, rect.y, rect.w, rect.h, fill, radius);
-    ui.stroke(rect.x, rect.y, rect.w, rect.h, edge, radius, 1.0);
+    ui.rect(rect.x, rect.y, rect.w, rect.h, fill, RADIUS);
+    ui.stroke(rect.x, rect.y, rect.w, rect.h, edge, RADIUS, 0.7);
+}
+
+pub fn ink(hover: bool) -> Color {
+    rgba(WHITE, if hover { 1.0 } else { 0.82 })
 }
 
 /// The arrow at the right end of a chip.
 pub fn chevron(ui: &mut Ui, chip: Rect, hover: bool) {
-    let dim = rgba(0xffffff, if hover { 0.9 } else { 0.55 });
-    let x = chip.x + chip.w - PAD_RIGHT - CHEVRON_W;
-    let y = chip.y + ((HEIGHT - CHEVRON_H) / 2.0).floor() + 1.0;
-    for (dx, dy, w) in [
-        (0.0, 0.0, 2.0),
-        (5.0, 0.0, 2.0),
-        (1.0, 1.0, 2.0),
-        (4.0, 1.0, 2.0),
-        (2.0, 2.0, 3.0),
-    ] {
-        ui.rect(x + dx, y + dy, w, 1.0, dim, 0.0);
-    }
+    let color = rgba(WHITE, if hover { 0.8 } else { 0.42 });
+    let x = chip.x + chip.w - PAD - CHEVRON_W;
+    let y = chip.y + (HEIGHT - CHEVRON_H) / 2.0;
+    let tip = (x + CHEVRON_W / 2.0, y + CHEVRON_H);
+    ui.line((x, y), tip, 0.8, color);
+    ui.line(tip, (x + CHEVRON_W, y), 0.8, color);
 }
 
-pub fn draw(ui: &mut Ui, font: &BitmapFont, rect: Rect, profile: &Profile, cursor: (f32, f32)) {
-    let text_w = font.width(&profile.name);
-    let right = rect.x + rect.w;
-    let pill_w = PAD_LEFT + HEAD + GAP + text_w + GAP + CHEVRON_W + PAD_RIGHT;
-    let pill_x = right - pill_w;
+/// The text of a chip, with its capital letters in the middle of the height.
+pub fn label(ui: &mut Ui, x: f32, chip: Rect, text: &str, color: Color) {
+    let y = chip.y + (chip.h - ui.line_height(TEXT_SIZE)) / 2.0;
+    ui.text(x, y, text, TEXT_SIZE, Weight::SemiBold, color);
+}
+
+/// The size of the head for which every pixel of the face is equally large on the screen.
+fn head_size(scale: f32) -> f32 {
+    let pixel = (HEAD * scale / FACE_PIXELS).round().max(1.0);
+    pixel * FACE_PIXELS / scale.max(0.01)
+}
+
+pub fn draw(ui: &mut Ui, rect: Rect, profile: &Profile, cursor: (f32, f32)) {
     let hover = rect.contains(cursor);
-    let pill = Rect::new(pill_x, rect.y, pill_w, HEIGHT);
-    panel(ui, pill, HEIGHT / 2.0, hover);
-    let head_y = rect.y + (HEIGHT - HEAD) / 2.0;
+    panel(ui, rect, hover);
+    let size = head_size(ui.scale());
+    let inset = (HEIGHT - size) / 2.0;
     heads::draw_sized_rounded(
         ui,
-        pill_x + PAD_LEFT,
-        head_y,
-        HEAD,
+        rect.x + inset,
+        rect.y + inset,
+        size,
         profile.model,
         profile.face,
-        3.0,
+        2.0,
     );
-    let chevron_x = right - PAD_RIGHT - CHEVRON_W;
-    let text_x = (chevron_x - GAP - text_w).floor();
-    let text_y = rect.y + (HEIGHT - 8.0) / 2.0;
-    let color = if hover { NAME_HOVER } else { NAME };
-    font.draw(ui, text_x, text_y, &profile.name, rgb(color));
-    chevron(ui, pill, hover);
+    let text_x = rect.x + inset + size + GAP;
+    label(ui, text_x, rect, &profile.name, ink(hover));
+    chevron(ui, rect, hover);
 }
 
 #[cfg(test)]
@@ -114,8 +131,9 @@ mod tests {
 
     #[test]
     fn the_chip_sits_in_the_top_right_corner() {
-        let chip = rect(427.0, 4.0, "Mako");
+        let chip = rect(427.0, 4.0, 20.3);
         assert_eq!(chip.y, 4.0);
+        assert_eq!(chip.w.fract(), 0.0);
         assert_eq!(chip.x + chip.w, 421.0);
         assert!(chip.contains((chip.x + 1.0, 7.0)));
         assert!(!chip.contains((chip.x - 1.0, 7.0)));
@@ -123,6 +141,27 @@ mod tests {
 
     #[test]
     fn a_narrow_screen_keeps_the_chip_on_screen() {
-        assert_eq!(rect(20.0, 4.0, "Mako_Dev_Long_Name").x, 0.0);
+        assert_eq!(rect(20.0, 4.0, 90.0).x, 0.0);
+    }
+
+    #[test]
+    fn the_pixels_of_the_head_are_whole_and_it_fits_the_chip() {
+        for scale in [1.0, 2.0, 3.0, 4.0, 5.0, 6.0] {
+            let size = head_size(scale);
+            let pixel = size * scale / FACE_PIXELS;
+            assert!((pixel - pixel.round()).abs() < 1e-4, "{scale}: {pixel}");
+            assert!((8.0..=14.0).contains(&size), "{scale}: {size}");
+        }
+    }
+
+    #[test]
+    fn the_name_ends_before_the_arrow() {
+        let mut ui = Ui::new();
+        ui.begin(1280, 720, 3.0);
+        let text_w = text_width(&mut ui, "Sixteen_Letters_");
+        let chip = rect(427.0, 6.0, text_w);
+        let size = head_size(ui.scale());
+        let text_end = chip.x + (HEIGHT - size) / 2.0 + size + GAP + text_w;
+        assert!(text_end + 2.0 <= chip.x + chip.w - PAD - CHEVRON_W);
     }
 }

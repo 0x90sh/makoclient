@@ -5,6 +5,7 @@ use mako_world::{BlockState, ColumnPos, World};
 use super::{BlockTicks, Pos, state_at};
 
 pub(super) const FIRE: u16 = 51;
+const TNT: u16 = 46;
 const NETHERRACK: u16 = 87;
 const MAX_AGE: u8 = 15;
 const TICK_DELAY: u64 = 30;
@@ -196,6 +197,9 @@ impl BlockTicks {
             self.put(world, at, BlockState::new(FIRE, next));
         } else {
             self.put(world, at, BlockState::AIR);
+        }
+        if target.id() == TNT {
+            self.out.lit_tnt.push(at);
         }
     }
 
@@ -433,5 +437,17 @@ mod tests {
         assert_eq!(spread_degree(5, 0, 15), 1);
         assert_eq!(spread_degree(5, 0, 16), 0);
         assert_eq!(spread_degree(60, 3, 15), 2);
+    }
+
+    #[test]
+    fn fire_lights_tnt() {
+        let mut world = flat_world(60, 1);
+        let mut ticks = ticks(&mut world);
+        world.set_block(2, 61, 2, BlockState::new(NETHERRACK, 0));
+        world.set_block(2, 62, 2, BlockState::new(FIRE, 0));
+        world.set_block(3, 62, 2, BlockState::new(TNT, 0));
+        run(&mut ticks, &mut world, 2000);
+        assert_ne!(world.block(3, 62, 2).id(), TNT);
+        assert_eq!(ticks.output().lit_tnt, [[3, 62, 2]]);
     }
 }
