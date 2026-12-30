@@ -3,9 +3,10 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use mako_assets::MinecraftDir;
+use mako_auth::Endpoints;
 use mako_integrated_server::v774::{
-    Distances, FlatBlocks, Guests, HostConfig, LanDoor, LocalServer, PlayerMode, RecipeBook,
-    SavesV774, ServerConfig, TcpHost, item_blocks,
+    Distances, FlatBlocks, Guests, HostConfig, LanDoor, LocalServer, OpenWorld, PlayerMode,
+    RecipeBook, SavesV774, ServerConfig, TcpHost, item_blocks,
 };
 use mako_protocol::v774::address::offline_uuid;
 use mako_world_v774::{BlockRegistry, ItemRegistry};
@@ -37,10 +38,15 @@ impl Hosted {
     /// Lets others from the network in on `port`, where the list of LAN worlds shows this one as
     /// `<player> - <world>`.
     pub fn open_to_lan(&mut self, player: &str, guests: Guests, port: u16) -> Result<()> {
-        let motd = format!("{player} - {}", self.name);
+        let world = OpenWorld {
+            owner: player,
+            motd: &format!("{player} - {}", self.name),
+            guests,
+            ask: crate::v774_accounts::ask_at(Endpoints::default()),
+        };
         self.door = Some(
             self.host
-                .open_to_lan(HostConfig::lan(port), guests, &motd)
+                .open_to_lan(HostConfig::lan(port), &world)
                 .with_context(|| format!("cannot listen on port {port}"))?,
         );
         Ok(())

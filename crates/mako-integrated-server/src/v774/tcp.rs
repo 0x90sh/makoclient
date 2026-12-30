@@ -1,19 +1,20 @@
-use std::io::BufReader;
+use std::io::{BufReader, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use mako_protocol::frame::FrameCodec;
+use mako_protocol::frame::{FrameCodec, FrameScratch};
 
 use super::announce::LanAnnouncement;
-use super::server::{Guests, LocalConnection, LocalServer};
+use super::guests::{Gate, OpenWorld};
+use super::server::{LocalConnection, LocalServer};
 use crate::error::ServerError;
 
 pub const DEFAULT_PORT: u16 = 25565;
-const READ_TIMEOUT: Duration = Duration::from_secs(35);
-const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const READ_TIMEOUT: Duration = Duration::from_secs(35);
+pub(super) const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(50);
 const OUTBOUND_WAIT: Duration = Duration::from_millis(100);
 
@@ -77,35 +78,52 @@ impl Drop for LanDoor {
 
 type Listening = (SocketAddr, Arc<AtomicBool>, JoinHandle<()>);
 
-/// Lets players in on `config`, as guests of the world or as its owner.
+/// Lets players in on `config`: guests if the world is `open`, otherwise its owner.
 fn listen(
-    server: Arc<LocalServer>,
+    server: &Arc<LocalServer>,
     config: HostConfig,
-    guests: Option<Guests>,
+    open: Option<&OpenWorld<'_>>,
 ) -> Result<Listening, ServerError> {
     let listener = TcpListener::bind(config.bind).map_err(ServerError::Spawn)?;
     listener.set_nonblocking(true).map_err(ServerError::Spawn)?;
     let local_addr = listener.local_addr().map_err(ServerError::Spawn)?;
     let stop = Arc::new(AtomicBool::new(false));
-    let acceptor = Acceptor {
-        listener,
-        server,
-        stop: stop.clone(),
-        players: Arc::new(AtomicUsize::new(0)),
-        max_players: config.max_players,
-        guests,
-    };
-    let thread = std::thread::Builder::new()
-        .name("mako-host-accept".into())
-        .spawn(move || acceptor.run())
-        .map_err(ServerError::Spawn)?;
+    let door = std::thread::Builder::new().name("mako-host-accept".into());
+    let thread = match open {
+        Some(world) => {
+            // The player whose world it is counts too.
+            let places = config.max_players.saturating_sub(1);
+            let gate = Gate::new(server.entry(), world, places, stop.clone());
+            let stop = stop.clone();
+            door.spawn(move || match gate().map(Arc::new) {
+                Ok(gate) => accept(&listener, &stop, |stream, address| {
+                    gate.admit(stream, address.ip());
+                }),
+                Err(error) => log::error!("nobody can join the open world: {error}"),
+            })
+        }
+        None => {
+            let acceptor = Acceptor {
+                server: server.clone(),
+                stop: stop.clone(),
+                players: Arc::new(AtomicUsize::new(0)),
+                max_players: config.max_players,
+            };
+            door.spawn(move || {
+                accept(&listener, &acceptor.stop, |stream, _| {
+                    acceptor.admit(stream);
+                });
+            })
+        }
+    }
+    .map_err(ServerError::Spawn)?;
     Ok((local_addr, stop, thread))
 }
 
 impl TcpHost {
     pub fn start(server: LocalServer, config: HostConfig) -> Result<Self, ServerError> {
         let server = Arc::new(server);
-        let (local_addr, stop, thread) = listen(server.clone(), config, None)?;
+        let (local_addr, stop, thread) = listen(&server, config, None)?;
         Ok(Self {
             server: Some(server),
             local_addr,
@@ -114,20 +132,19 @@ impl TcpHost {
         })
     }
 
-    /// Opens the running world to the network and announces it there as `motd`.
+    /// Opens the running world to the network and announces it there.
     pub fn open_to_lan(
         &self,
         config: HostConfig,
-        guests: Guests,
-        motd: &str,
+        world: &OpenWorld<'_>,
     ) -> Result<LanDoor, ServerError> {
-        let server = self.server.clone().ok_or(ServerError::Disconnected)?;
-        let (local_addr, stop, thread) = listen(server, config, Some(guests))?;
+        let server = self.server.as_ref().ok_or(ServerError::Disconnected)?;
+        let (local_addr, stop, thread) = listen(server, config, Some(world))?;
         Ok(LanDoor {
             local_addr,
             stop,
             thread: Some(thread),
-            _announcement: LanAnnouncement::start(motd, local_addr.port()),
+            _announcement: LanAnnouncement::start(world.motd, local_addr.port()),
         })
     }
 
@@ -163,38 +180,29 @@ impl Drop for TcpHost {
     }
 }
 
+fn accept(listener: &TcpListener, stop: &AtomicBool, admit: impl Fn(TcpStream, SocketAddr)) {
+    while !stop.load(Ordering::Relaxed) {
+        match listener.accept() {
+            Ok((stream, address)) => admit(stream, address),
+            Err(_) => std::thread::sleep(POLL),
+        }
+    }
+}
+
 struct Acceptor {
-    listener: TcpListener,
     server: Arc<LocalServer>,
     stop: Arc<AtomicBool>,
     players: Arc<AtomicUsize>,
     max_players: usize,
-    guests: Option<Guests>,
 }
 
 impl Acceptor {
-    fn run(self) {
-        while !self.stop.load(Ordering::Relaxed) {
-            match self.listener.accept() {
-                Ok((stream, _)) => self.admit(stream),
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(POLL);
-                }
-                Err(_) => std::thread::sleep(POLL),
-            }
-        }
-    }
-
     fn admit(&self, stream: TcpStream) {
         let Some(place) = Place::take(&self.players, self.max_players) else {
             let _ = stream.shutdown(Shutdown::Both);
             return;
         };
-        let connection = match self.guests {
-            Some(guests) => self.server.connect_guest(guests),
-            None => self.server.connect(),
-        };
-        let Ok(connection) = connection else {
+        let Ok(connection) = self.server.connect() else {
             return;
         };
         if let Err(error) = bridge(stream, connection, self.stop.clone(), place) {
@@ -204,22 +212,51 @@ impl Acceptor {
 }
 
 /// One of the places for players; free again when it is dropped, however the connection ends.
-struct Place(Arc<AtomicUsize>);
+pub(super) struct Place(Arc<AtomicUsize>);
 
 impl Place {
-    /// Only the accepting thread takes places, so nobody can take one between the check and the count.
-    fn take(players: &Arc<AtomicUsize>, max: usize) -> Option<Self> {
-        if players.load(Ordering::Relaxed) >= max {
-            return None;
-        }
-        players.fetch_add(1, Ordering::Relaxed);
-        Some(Self(players.clone()))
+    pub(super) fn take(players: &Arc<AtomicUsize>, max: usize) -> Option<Self> {
+        let place = Self(players.clone());
+        (players.fetch_add(1, Ordering::Relaxed) < max).then_some(place)
     }
 }
 
 impl Drop for Place {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// Hands the player's packets to the server until one side ends it.
+pub(super) fn read_all(reader: &mut impl Read, codec: FrameCodec, connection: &LocalConnection) {
+    while let Ok(payload) = codec.read_frame(reader) {
+        if connection.send(payload).is_err() {
+            break;
+        }
+    }
+}
+
+/// Hands the server's packets to the player until one side ends it or the host stops.
+pub(super) fn write_all(
+    mut writer: impl Write,
+    codec: FrameCodec,
+    connection: &LocalConnection,
+    done: &AtomicBool,
+    stop: &AtomicBool,
+) {
+    let (mut frame, mut scratch) = (Vec::new(), FrameScratch::new());
+    while !done.load(Ordering::Relaxed) && !stop.load(Ordering::Relaxed) {
+        match connection.recv_timeout(OUTBOUND_WAIT) {
+            Ok(payload) => {
+                frame.clear();
+                let encoded = codec.encode_with(&payload, &mut frame, &mut scratch);
+                if encoded.is_err() || writer.write_all(&frame).is_err() {
+                    break;
+                }
+            }
+            Err(ServerError::Timeout) => {}
+            Err(_) => break,
+        }
     }
 }
 
@@ -243,13 +280,8 @@ fn bridge(
     std::thread::Builder::new()
         .name("mako-host-read".into())
         .spawn(move || {
-            let codec = FrameCodec::new();
             let mut reader = BufReader::new(reader_stream);
-            while let Ok(payload) = codec.read_frame(&mut reader) {
-                if upstream.send(payload).is_err() {
-                    break;
-                }
-            }
+            read_all(&mut reader, FrameCodec::new(), &upstream);
             upstream_done.store(true, Ordering::Relaxed);
             drop(place);
             let _ = shutdown_stream.shutdown(Shutdown::Both);
@@ -258,20 +290,8 @@ fn bridge(
     std::thread::Builder::new()
         .name("mako-host-write".into())
         .spawn(move || {
-            let codec = FrameCodec::new();
-            let mut writer = stream;
-            while !done.load(Ordering::Relaxed) && !stop.load(Ordering::Relaxed) {
-                match connection.recv_timeout(OUTBOUND_WAIT) {
-                    Ok(payload) => {
-                        if codec.write_frame(&mut writer, &payload).is_err() {
-                            break;
-                        }
-                    }
-                    Err(ServerError::Timeout) => {}
-                    Err(_) => break,
-                }
-            }
-            let _ = writer.shutdown(Shutdown::Both);
+            write_all(&stream, FrameCodec::new(), &connection, &done, &stop);
+            let _ = stream.shutdown(Shutdown::Both);
         })?;
     Ok(())
 }

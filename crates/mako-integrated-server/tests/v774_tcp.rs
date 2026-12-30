@@ -2,10 +2,11 @@
 
 use std::io::BufReader;
 use std::net::TcpStream;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mako_integrated_server::v774::{
-    FlatBlocks, Guests, HostConfig, LocalServer, PlayerMode, ServerConfig, TcpHost,
+    FlatBlocks, Guests, HostConfig, LocalServer, OpenWorld, PlayerMode, ServerConfig, TcpHost,
 };
 use mako_physics_v774::{
     Direction, InteractionPacket, Interactor, PlayerAttributes, WorldCollider, raycast_pick_block,
@@ -13,11 +14,10 @@ use mako_physics_v774::{
 };
 use mako_protocol::frame::FrameCodec;
 use mako_protocol::packet::{Handshake, LoginDisconnect, NextState, Packet, packet_id};
-use mako_protocol::v774::address::offline_uuid;
 use mako_protocol::v774::chunk::ChunkData;
 use mako_protocol::v774::configuration::clientbound as cfg_cb;
 use mako_protocol::v774::configuration::serverbound as cfg_sb;
-use mako_protocol::v774::login::{LoginAcknowledged, LoginStart, LoginSuccess};
+use mako_protocol::v774::login::{EncryptionRequest, LoginAcknowledged, LoginStart, LoginSuccess};
 use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::play::clientbound::SyncPosition;
 use mako_protocol::v774::{ConnectOptions, PROTOCOL, PlayEvent, PlaySender, connect};
@@ -357,14 +357,17 @@ fn a_guest_of_an_open_world_gets_neither_the_name_nor_the_id_of_the_owner() {
     let (_owner, answer) = log_in(host.local_addr().port(), "Owner", 7);
     assert_eq!(LoginSuccess::decode(&answer).unwrap().uuid, 7);
 
-    let guests = Guests {
-        mode: PlayerMode::Adventure,
-        commands: false,
+    let world = OpenWorld {
+        owner: "Owner",
+        motd: "Owner - World",
+        guests: Guests {
+            mode: PlayerMode::Adventure,
+            commands: false,
+        },
+        ask: Arc::new(|_, _| None),
     };
     // Only this computer can reach the test's door.
-    let door = host
-        .open_to_lan(HostConfig::localhost(0), guests, "Owner - World")
-        .unwrap();
+    let door = host.open_to_lan(HostConfig::localhost(0), &world).unwrap();
     assert_ne!(door.port(), host.local_addr().port());
     for name in ["Owner", "oWNER"] {
         let (_stream, answer) = log_in(door.port(), name, 7);
@@ -372,8 +375,8 @@ fn a_guest_of_an_open_world_gets_neither_the_name_nor_the_id_of_the_owner() {
         assert!(refusal.reason.contains("name_taken"), "{}", refusal.reason);
     }
     let (_guest, answer) = log_in(door.port(), "Friend", 7);
-    let guest = LoginSuccess::decode(&answer).unwrap();
-    assert_eq!(guest.uuid, offline_uuid("Friend"));
+    // Not in yet: the host asks who that is first (`v774_guests.rs`).
+    assert!(EncryptionRequest::decode(&answer).is_ok());
 
     let port = door.port();
     drop(door);

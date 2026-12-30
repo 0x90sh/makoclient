@@ -4729,6 +4729,7 @@ dependencies = [
  "glam",
  "mako-assets",
  "mako-audio",
+ "mako-auth",
  "mako-client",
  "mako-client-base",
  "mako-client-v774",
