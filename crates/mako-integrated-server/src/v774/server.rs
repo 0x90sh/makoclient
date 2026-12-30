@@ -32,7 +32,7 @@ use super::items::{ItemDrop, ItemEntities};
 use super::maps::MapStore;
 use super::mobs::{Attacker, MobOutput, Mobs, PlayerRef, World as MobWorld, weapon};
 use super::registries::{self, item_blocks};
-use super::save::{PlayerDataV774, SaveTarget, SavedSlotV774};
+use super::save::{PlayerDataV774, SaveTarget, SavedSlotV774, VANILLA_GENERATOR};
 use super::save::{SavedChunkV774, WorldTypeV774, write_player};
 use super::session::{Output, Phase, PlayerMode, ServerConfig, Session, SleepConditions};
 use super::terrain::TerrainBlocks;
@@ -225,6 +225,18 @@ impl LocalServer {
         config.blocks = target.blocks.clone();
         let mut world = match target.meta.world_type {
             WorldTypeV774::Flat => ServerWorld::flat(config.dimension, blocks),
+            WorldTypeV774::Generated if target.meta.generator >= VANILLA_GENERATOR => {
+                let files = target.vanilla.as_ref().ok_or_else(|| {
+                    ServerError::Worldgen("the player's game files were not found".into())
+                })?;
+                ServerWorld::generated_vanilla(
+                    config.dimension,
+                    files,
+                    &target.blocks,
+                    target.meta.seed,
+                )
+                .map_err(ServerError::Worldgen)?
+            }
             WorldTypeV774::Generated if target.meta.generator >= GENERATOR_VERSION => {
                 ServerWorld::generated_current(config.dimension, &target.blocks, target.meta.seed)
             }

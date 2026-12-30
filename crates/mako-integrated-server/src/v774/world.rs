@@ -12,6 +12,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::block_data::{BlockDataStore, kind_of};
 use super::chests::BlockKey;
+use super::registries::BIOME_NAMES;
+use super::terrain_vanilla::VanillaFiles;
 use crate::save::SaveError;
 
 const DIRECT_BITS: u8 = 15;
@@ -709,8 +711,25 @@ impl ServerWorld {
         Ground::Generated(world).into()
     }
 
+    pub(super) fn generated_vanilla(
+        dimension: Dimension,
+        files: &VanillaFiles,
+        registry: &BlockRegistry,
+        seed: i64,
+    ) -> Result<Self, String> {
+        let world = super::terrain::TerrainWorld::vanilla(dimension, files, registry, seed)?;
+        Ok(Ground::Generated(world).into())
+    }
+
     pub fn is_flat(&self) -> bool {
         matches!(self.ground, Ground::Flat(_))
+    }
+
+    pub(super) fn hashed_seed(&self) -> i64 {
+        match &self.ground {
+            Ground::Flat(_) => 0,
+            Ground::Generated(world) => world.hashed_seed(),
+        }
     }
 
     /// Fresh sky light for one chunk column, sent after a block change.
@@ -1051,15 +1070,79 @@ pub fn encode_chunk_biomes(
     opacity: &dyn Fn(BlockState) -> u8,
     biome_at: &dyn Fn(i32, i32) -> u8,
 ) -> ChunkData {
-    let mut data = Vec::with_capacity(sections.len() * 512);
     let mut biomes = Vec::new();
     write_biome_container(&mut biomes, cx, cz, biome_at);
-    for section in sections {
+    encode_column(dimension, cx, cz, sections, opacity, &|_, out| {
+        out.extend_from_slice(&biomes)
+    })
+}
+
+pub(super) fn encode_chunk_cells(
+    dimension: Dimension,
+    cx: i32,
+    cz: i32,
+    sections: &[Section],
+    opacity: &dyn Fn(BlockState) -> u8,
+    cells: &[u8],
+) -> ChunkData {
+    encode_column(
+        dimension,
+        cx,
+        cz,
+        sections,
+        opacity,
+        &|index, out| match cells.get(index * 64..index * 64 + 64) {
+            Some(cells) => write_cell_biomes(out, cells),
+            None => write_cell_biomes(out, &[0; 64]),
+        },
+    )
+}
+
+const MAX_INDIRECT_BIOME_BITS: u8 = 3;
+
+fn write_cell_biomes(out: &mut Vec<u8>, cells: &[u8]) {
+    let mut palette: Vec<u8> = Vec::new();
+    for &biome in cells {
+        if !palette.contains(&biome) {
+            palette.push(biome);
+        }
+    }
+    if let [only] = palette[..] {
+        write_u8(out, 0);
+        write_var_int(out, i32::from(only));
+        return;
+    }
+    let bits = bits_for(palette.len() - 1);
+    if bits <= MAX_INDIRECT_BIOME_BITS {
+        write_u8(out, bits);
+        write_var_int(out, palette.len() as i32);
+        for &biome in &palette {
+            write_var_int(out, i32::from(biome));
+        }
+        let index = |biome: &u8| palette.iter().position(|b| b == biome).unwrap_or(0) as u64;
+        write_packed(out, bits, cells.iter().map(index), cells.len());
+    } else {
+        let bits = bits_for(BIOME_NAMES.len() - 1);
+        write_u8(out, bits);
+        write_packed(out, bits, cells.iter().map(|&b| u64::from(b)), cells.len());
+    }
+}
+
+fn encode_column(
+    dimension: Dimension,
+    cx: i32,
+    cz: i32,
+    sections: &[Section],
+    opacity: &dyn Fn(BlockState) -> u8,
+    write_biomes: &dyn Fn(usize, &mut Vec<u8>),
+) -> ChunkData {
+    let mut data = Vec::with_capacity(sections.len() * 512);
+    for (index, section) in sections.iter().enumerate() {
         let count_at = data.len();
         write_i16(&mut data, 0);
         let non_air = write_block_container(&mut data, section);
         data[count_at..count_at + 2].copy_from_slice(&non_air.to_be_bytes());
-        data.extend_from_slice(&biomes);
+        write_biomes(index, &mut data);
     }
     let tops = column_tops(dimension, sections);
     let surface = heightmap(dimension, &tops);
@@ -1083,6 +1166,34 @@ mod tests {
 
     fn flat() -> FlatWorld {
         FlatWorld::classic(FlatBlocks::default())
+    }
+
+    #[test]
+    fn biomes_that_change_with_height_reach_the_client_world() {
+        let sections = vec![Section::Uniform(AIR); Dimension::OVERWORLD.sections()];
+        let mut cells = vec![7u8; sections.len() * 64];
+        for (j, id) in cells[64..128].iter_mut().enumerate() {
+            *id = if j % 2 == 0 { 3 } else { 9 };
+        }
+        for (j, id) in cells[128..192].iter_mut().enumerate() {
+            *id = 30 + (j % 20) as u8;
+        }
+        let packet = encode_chunk_cells(Dimension::OVERWORLD, 1, -2, &sections, &|_| 0, &cells);
+        let mut client = World::new(Dimension::OVERWORLD);
+        client.load_chunk(&packet).unwrap();
+        for section in 0..3usize {
+            for j in 0..64usize {
+                let x = 16 + (j & 3) as i32 * 4 + 1;
+                let y = -64 + section as i32 * 16 + (j >> 4) as i32 * 4 + 2;
+                let z = -32 + ((j >> 2) & 3) as i32 * 4 + 3;
+                let want = u32::from(cells[section * 64 + j]);
+                assert_eq!(
+                    client.biome(x, y, z),
+                    Some(want),
+                    "section {section} cell {j}"
+                );
+            }
+        }
     }
 
     #[test]

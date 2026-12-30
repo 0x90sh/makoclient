@@ -7,7 +7,10 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::registries::BIOME_NAMES;
 use super::terrain_v2::V2;
-use super::world::{LightOpacity, LitChunks, chunk_sky_light, encode_chunk_biomes, opacity_of};
+use super::terrain_vanilla::{Vanilla, VanillaFiles};
+use super::world::{
+    LightOpacity, LitChunks, chunk_sky_light, encode_chunk_biomes, encode_chunk_cells, opacity_of,
+};
 
 pub const SEA_LEVEL: i32 = 62;
 const STONE_LINE: i32 = 90;
@@ -236,6 +239,7 @@ pub struct TerrainWorld {
     /// Set for worlds of the current generator; `None` keeps a world saved with the first
     /// one (below) as it was.
     v2: Option<V2>,
+    vanilla: Option<Box<Vanilla>>,
 }
 
 /// The lake cell a lookup was for and the lakes in the nine cells around it.
@@ -267,7 +271,24 @@ impl TerrainWorld {
             lakes: Mutex::new(HashMap::new()),
             lakes_near: Mutex::new(None),
             v2: None,
+            vanilla: None,
         }
+    }
+
+    pub(super) fn vanilla(
+        dimension: Dimension,
+        files: &VanillaFiles,
+        registry: &BlockRegistry,
+        seed: i64,
+    ) -> Result<Self, String> {
+        Ok(Self {
+            vanilla: Some(Box::new(Vanilla::load(files, dimension, registry, seed)?)),
+            ..Self::new(dimension, TerrainBlocks::from_registry(registry), seed)
+        })
+    }
+
+    pub(super) fn hashed_seed(&self) -> i64 {
+        self.vanilla.as_ref().map_or(0, |v| v.hashed_seed())
     }
 
     /// A world of the current generator: see [`super::terrain_v2`].
@@ -642,6 +663,9 @@ impl TerrainWorld {
     }
 
     fn generate(&self, cx: i32, cz: i32) -> Vec<Section> {
+        if let Some(vanilla) = &self.vanilla {
+            return vanilla.generate(cx, cz);
+        }
         if let Some(v2) = &self.v2 {
             return v2.generate(self.dimension, cx, cz);
         }
@@ -680,6 +704,9 @@ impl TerrainWorld {
     }
 
     pub fn surface_y(&self) -> i32 {
+        if let Some(vanilla) = &self.vanilla {
+            return vanilla.spawn_block().1;
+        }
         if let Some(v2) = &self.v2 {
             return v2.spawn_block().1;
         }
@@ -695,6 +722,9 @@ impl TerrainWorld {
     /// player does not start at the bottom of a lake. Falls back to the
     /// water surface above the origin.
     pub fn spawn_block(&self) -> (i32, i32, i32) {
+        if let Some(vanilla) = &self.vanilla {
+            return vanilla.spawn_block();
+        }
         if let Some(v2) = &self.v2 {
             return v2.spawn_block();
         }
@@ -819,6 +849,16 @@ impl TerrainWorld {
         let table = self.opacity.as_ref();
         let filters = self.filters();
         let this = &*self;
+        if let Some(vanilla) = &this.vanilla {
+            return encode_chunk_cells(
+                dimension,
+                cx,
+                cz,
+                sections,
+                &|state| opacity_of(table, &filters, state),
+                &vanilla.chunk_biomes(cx, cz),
+            );
+        }
         encode_chunk_biomes(
             dimension,
             cx,
@@ -833,6 +873,9 @@ impl TerrainWorld {
     /// the sky by. Plains by default, river for a lake, beach and ocean by the shore, stony and
     /// frozen peaks up high.
     pub fn biome_at(&self, x: i32, z: i32) -> u8 {
+        if let Some(vanilla) = &self.vanilla {
+            return vanilla.biome_at(x, z);
+        }
         if let Some(v2) = &self.v2 {
             return v2.biome_at(x, z);
         }
