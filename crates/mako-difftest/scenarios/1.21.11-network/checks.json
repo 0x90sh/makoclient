@@ -1,0 +1,1996 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "compression_256",
+  "stage": "play",
+  "track": true,
+  "end": 4000,
+  "end_ticks": 480,
+  "login": [
+   {
+    "kind": "set_compression",
+    "threshold": 256
+   }
+  ],
+  "steps": [
+   {
+    "tick": 30,
+    "do": "say",
+    "text": "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps"
+   },
+   {
+    "tick": 50,
+    "do": "say",
+    "text": "short"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "compression_0",
+  "stage": "play",
+  "track": true,
+  "end": 2500,
+  "end_ticks": 450,
+  "login": [
+   {
+    "kind": "set_compression",
+    "threshold": 0
+   }
+  ],
+  "steps": [
+   {
+    "tick": 20,
+    "do": "say",
+    "text": "short"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "compression_1",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "login": [
+   {
+    "kind": "set_compression",
+    "threshold": 1
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "compression_off",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "login": [
+   {
+    "kind": "set_compression",
+    "threshold": -1
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "compression_most",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "login": [
+   {
+    "kind": "set_compression",
+    "threshold": 2147483647
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "compression_twice",
+  "stage": "play",
+  "track": true,
+  "end": 2500,
+  "end_ticks": 450,
+  "login": [
+   {
+    "kind": "set_compression",
+    "threshold": 256
+   },
+   {
+    "kind": "set_compression",
+    "threshold": 64
+   }
+  ],
+  "steps": [
+   {
+    "tick": 20,
+    "do": "say",
+    "text": "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick "
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "compression_then_off",
+  "stage": "play",
+  "track": true,
+  "end": 2500,
+  "end_ticks": 450,
+  "login": [
+   {
+    "kind": "set_compression",
+    "threshold": 64
+   },
+   {
+    "kind": "set_compression",
+    "threshold": -1
+   }
+  ],
+  "steps": [
+   {
+    "tick": 20,
+    "do": "say",
+    "text": "The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick "
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "packed_below_the_threshold",
+  "stage": "play",
+  "track": true,
+  "end": 2500,
+  "end_ticks": 450,
+  "login": [
+   {
+    "kind": "set_compression",
+    "threshold": 256
+   }
+  ],
+  "script": [
+   {
+    "at": 1000,
+    "kind": "ping",
+    "id": 1
+   },
+   {
+    "at": 1200,
+    "kind": "ping",
+    "id": 2,
+    "packing": "always"
+   },
+   {
+    "at": 1400,
+    "kind": "ping",
+    "id": 3
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "not_packed_above_the_threshold",
+  "stage": "play",
+  "track": true,
+  "end": 2500,
+  "end_ticks": 450,
+  "login": [
+   {
+    "kind": "set_compression",
+    "threshold": 2
+   }
+  ],
+  "script": [
+   {
+    "at": 1000,
+    "kind": "ping",
+    "id": 1
+   },
+   {
+    "at": 1200,
+    "kind": "ping",
+    "id": 2,
+    "packing": "never"
+   },
+   {
+    "at": 1400,
+    "kind": "ping",
+    "id": 3
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "odd_ids",
+  "stage": "play",
+  "track": true,
+  "end": 4000,
+  "end_ticks": 480,
+  "config": [
+   {
+    "kind": "keep_alive",
+    "id": 0
+   },
+   {
+    "kind": "keep_alive",
+    "id": -1
+   },
+   {
+    "kind": "keep_alive",
+    "id": 9223372036854775807
+   },
+   {
+    "kind": "keep_alive",
+    "id": -9223372036854775808
+   },
+   {
+    "kind": "ping",
+    "id": 0
+   },
+   {
+    "kind": "ping",
+    "id": -1
+   },
+   {
+    "kind": "ping",
+    "id": 2147483647
+   },
+   {
+    "kind": "ping",
+    "id": -2147483648
+   }
+  ],
+  "script": [
+   {
+    "at": 500,
+    "kind": "keep_alive",
+    "id": 0
+   },
+   {
+    "at": 700,
+    "kind": "keep_alive",
+    "id": -1
+   },
+   {
+    "at": 900,
+    "kind": "keep_alive",
+    "id": 9223372036854775807
+   },
+   {
+    "at": 1100,
+    "kind": "keep_alive",
+    "id": -9223372036854775808
+   },
+   {
+    "at": 1500,
+    "kind": "ping",
+    "id": 0
+   },
+   {
+    "at": 1700,
+    "kind": "ping",
+    "id": -1
+   },
+   {
+    "at": 1900,
+    "kind": "ping",
+    "id": 2147483647
+   },
+   {
+    "at": 2100,
+    "kind": "ping",
+    "id": -2147483648
+   },
+   {
+    "at": 2600,
+    "kind": "keep_alive",
+    "id": 5
+   },
+   {
+    "at": 2600,
+    "kind": "keep_alive",
+    "id": 5
+   },
+   {
+    "at": 2800,
+    "kind": "keep_alive",
+    "id": 1
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "held_in_configuration",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "keep_alive",
+    "id": 1,
+    "quiet": 12
+   },
+   {
+    "kind": "keep_alive",
+    "id": 2,
+    "quiet": 6
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "held_in_login",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "login": [
+   {
+    "kind": "query",
+    "id": 0,
+    "channel": "fixture:q0",
+    "data": "",
+    "quiet": 12
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "fall_from_above_the_world",
+  "stage": "play",
+  "track": true,
+  "end": 10000,
+  "end_ticks": 600,
+  "no_chunk": true,
+  "y": 2000.0
+ },
+ {
+  "name": "fall_no_chunks",
+  "stage": "play",
+  "track": true,
+  "end": 38000,
+  "end_ticks": 1160,
+  "no_chunk": true,
+  "y": 200.0
+ },
+ {
+  "name": "fall_chunks_late",
+  "stage": "play",
+  "track": true,
+  "end": 6000,
+  "end_ticks": 520,
+  "no_chunk": true,
+  "y": 200.0,
+  "script": [
+   {
+    "at": 2000,
+    "kind": "chunk",
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ]
+ },
+ {
+  "name": "fall_own_chunk_only",
+  "stage": "play",
+  "track": true,
+  "end": 6000,
+  "end_ticks": 520,
+  "y": 200.0,
+  "chunks": [
+   [
+    0,
+    0
+   ]
+  ]
+ },
+ {
+  "name": "fall_after_teleport_out_of_chunks",
+  "stage": "play",
+  "track": true,
+  "end": 6000,
+  "end_ticks": 520,
+  "y": 200.0,
+  "script": [
+   {
+    "at": 1500,
+    "kind": "teleport",
+    "id": 2,
+    "pos": [
+     1000.5,
+     200.0,
+     1000.5
+    ]
+   },
+   {
+    "at": 1501,
+    "kind": "ping",
+    "id": 2
+   }
+  ],
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "fall_onto_a_block",
+  "stage": "play",
+  "track": true,
+  "end": 6000,
+  "end_ticks": 520,
+  "y": 120.0,
+  "script": [
+   {
+    "at": 300,
+    "kind": "raw",
+    "id": 8,
+    "hex": "000000000000006401"
+   }
+  ],
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "fall_onto_a_block_that_goes",
+  "stage": "play",
+  "track": true,
+  "end": 6000,
+  "end_ticks": 520,
+  "y": 110.0,
+  "script": [
+   {
+    "at": 300,
+    "kind": "raw",
+    "id": 8,
+    "hex": "000000000000006401"
+   },
+   {
+    "at": 3000,
+    "kind": "raw",
+    "id": 8,
+    "hex": "000000000000006400"
+   }
+  ],
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "boat_in_the_air",
+  "stage": "play",
+  "track": true,
+  "end": 5000,
+  "end_ticks": 500,
+  "y": 200.0,
+  "script": [
+   {
+    "at": 800,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "spawn",
+      "id": 50,
+      "type": 89,
+      "pos": [
+       0.5,
+       200.0,
+       0.5
+      ]
+     },
+     {
+      "kind": "passengers",
+      "vehicle": 50,
+      "riders": [
+       1
+      ]
+     }
+    ]
+   },
+   {
+    "at": 801,
+    "kind": "ping",
+    "id": 1
+   },
+   {
+    "at": 2500,
+    "kind": "remove",
+    "ids": [
+     50
+    ]
+   },
+   {
+    "at": 3200,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "spawn",
+      "id": 51,
+      "type": 85,
+      "pos": [
+       0.5,
+       150.0,
+       0.5
+      ]
+     },
+     {
+      "kind": "passengers",
+      "vehicle": 51,
+      "riders": [
+       1
+      ]
+     }
+    ]
+   },
+   {
+    "at": 3201,
+    "kind": "ping",
+    "id": 2
+   },
+   {
+    "at": 4300,
+    "kind": "remove",
+    "ids": [
+     51
+    ]
+   }
+  ],
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "boat_in_the_void",
+  "stage": "play",
+  "track": true,
+  "end": 5000,
+  "end_ticks": 500,
+  "y": 400.0,
+  "no_chunk": true,
+  "script": [
+   {
+    "at": 800,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "spawn",
+      "id": 50,
+      "type": 89,
+      "pos": [
+       0.5,
+       400.0,
+       0.5
+      ]
+     },
+     {
+      "kind": "passengers",
+      "vehicle": 50,
+      "riders": [
+       1
+      ]
+     }
+    ]
+   },
+   {
+    "at": 801,
+    "kind": "ping",
+    "id": 1
+   },
+   {
+    "at": 2500,
+    "kind": "remove",
+    "ids": [
+     50
+    ]
+   },
+   {
+    "at": 3200,
+    "kind": "many",
+    "events": [
+     {
+      "kind": "spawn",
+      "id": 51,
+      "type": 85,
+      "pos": [
+       0.5,
+       350.0,
+       0.5
+      ]
+     },
+     {
+      "kind": "passengers",
+      "vehicle": 51,
+      "riders": [
+       1
+      ]
+     }
+    ]
+   },
+   {
+    "at": 3201,
+    "kind": "ping",
+    "id": 2
+   },
+   {
+    "at": 4300,
+    "kind": "remove",
+    "ids": [
+     51
+    ]
+   }
+  ]
+ },
+ {
+  "name": "held_slot",
+  "stage": "play",
+  "track": true,
+  "end": 3500,
+  "end_ticks": 470,
+  "script": [
+   {
+    "at": 500,
+    "kind": "raw",
+    "id": 103,
+    "hex": "04"
+   },
+   {
+    "at": 900,
+    "kind": "raw",
+    "id": 103,
+    "hex": "04"
+   },
+   {
+    "at": 1300,
+    "kind": "raw",
+    "id": 103,
+    "hex": "08"
+   },
+   {
+    "at": 1700,
+    "kind": "raw",
+    "id": 103,
+    "hex": "00"
+   },
+   {
+    "at": 2100,
+    "kind": "raw",
+    "id": 103,
+    "hex": "09"
+   },
+   {
+    "at": 2500,
+    "kind": "raw",
+    "id": 103,
+    "hex": "ffffffff0f"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "captcha_map",
+  "stage": "play",
+  "track": true,
+  "end": 5000,
+  "end_ticks": 500,
+  "y": 400.0,
+  "no_chunk": true,
+  "script": [
+   {
+    "at": 400,
+    "kind": "abilities",
+    "flags": 6,
+    "fly": 0.0,
+    "walk": 0.0
+   },
+   {
+    "at": 600,
+    "kind": "teleport",
+    "id": 2,
+    "pos": [
+     0.5,
+     400.0,
+     0.5
+    ]
+   },
+   {
+    "at": 800,
+    "kind": "raw",
+    "id": 20,
+    "hex": "0001002401d00801002c00"
+   },
+   {
+    "at": 820,
+    "kind": "map",
+    "id": 0
+   },
+   {
+    "at": 840,
+    "kind": "raw",
+    "id": 103,
+    "hex": "00"
+   }
+  ],
+  "steps": [
+   {
+    "tick": 60,
+    "do": "say",
+    "text": "k7wzq"
+   }
+  ]
+ },
+ {
+  "name": "own_data_falling",
+  "stage": "play",
+  "track": true,
+  "end": 5000,
+  "end_ticks": 500,
+  "no_chunk": true,
+  "y": 400.0,
+  "known_packs": null,
+  "registries": "own",
+  "tags": false,
+  "features": false
+ },
+ {
+  "name": "own_data_then_server",
+  "stage": "play",
+  "track": true,
+  "end": 9000,
+  "end_ticks": 580,
+  "no_chunk": true,
+  "y": 400.0,
+  "script": [
+   {
+    "at": 3500,
+    "kind": "reconfigure",
+    "quiet": 0.3,
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "known_packs": null,
+  "registries": "own",
+  "tags": false,
+  "features": false
+ },
+ {
+  "name": "own_data_then_empty_configuration",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 540,
+  "y": 200.0,
+  "script": [
+   {
+    "at": 2500,
+    "kind": "reconfigure",
+    "quiet": 0.3,
+    "known_packs": null,
+    "registries": false,
+    "tags": false,
+    "features": false,
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "known_packs": null,
+  "registries": "own",
+  "tags": false,
+  "features": false
+ },
+ {
+  "name": "own_data_then_rejoin",
+  "stage": "play",
+  "track": true,
+  "end": 7000,
+  "end_ticks": 540,
+  "no_chunk": true,
+  "y": 400.0,
+  "script": [
+   {
+    "at": 2500,
+    "kind": "rejoin",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "known_packs": null,
+  "registries": "own",
+  "tags": false,
+  "features": false
+ },
+ {
+  "name": "own_data_then_transfer",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "no_chunk": true,
+  "y": 400.0,
+  "script": [
+   {
+    "at": 2500,
+    "kind": "transfer",
+    "host": "127.0.0.1",
+    "port": 25599
+   }
+  ],
+  "then": [
+   {
+    "end": 2500,
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "known_packs": null,
+  "registries": "own",
+  "tags": false,
+  "features": false
+ },
+ {
+  "name": "payloads",
+  "stage": "play",
+  "track": true,
+  "end": 2500,
+  "end_ticks": 450,
+  "config": [
+   {
+    "kind": "payload",
+    "channel": "minecraft:register",
+    "data": "6d696e6563726166743a7800667829"
+   },
+   {
+    "kind": "payload",
+    "channel": "fixture:check",
+    "data": "00000000000000000000000000000000000000000000000000000000000000000000000000000000"
+   }
+  ],
+  "script": [
+   {
+    "at": 500,
+    "kind": "payload",
+    "channel": "minecraft:register",
+    "data": "666978747572653a63"
+   },
+   {
+    "at": 700,
+    "kind": "payload",
+    "channel": "fixture:check",
+    "data": "01020304"
+   },
+   {
+    "at": 900,
+    "kind": "payload",
+    "channel": "minecraft:brand",
+    "data": "0b4c696d626f20746573742e"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "pack_in_configuration",
+  "stage": "play",
+  "track": true,
+  "end": 2500,
+  "end_ticks": 450,
+  "config": [
+   {
+    "kind": "pack",
+    "id": 1,
+    "prompt": "Use it?",
+    "quiet": 8
+   }
+  ],
+  "presses": [
+   0
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "pack_in_configuration_wrong_hash",
+  "stage": "play",
+  "track": true,
+  "end": 2500,
+  "end_ticks": 450,
+  "config": [
+   {
+    "kind": "pack",
+    "id": 1,
+    "hash": "bad",
+    "prompt": "Use it?",
+    "quiet": 8
+   }
+  ],
+  "presses": [
+   0
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "packs_in_configuration",
+  "stage": "play",
+  "track": true,
+  "end": 2500,
+  "end_ticks": 450,
+  "config": [
+   {
+    "kind": "many",
+    "events": [
+     {
+      "kind": "pack",
+      "id": 1,
+      "prompt": "Use it?"
+     },
+     {
+      "kind": "pack",
+      "id": 2,
+      "prompt": "Use it?"
+     }
+    ],
+    "quiet": 10
+   }
+  ],
+  "presses": [
+   0,
+   0
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ }
+]
