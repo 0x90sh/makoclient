@@ -52,7 +52,7 @@ pub enum TintKind {
     State(u32),
 }
 
-/// Which sides of a see-through block are not drawn against the same block.
+/// Which sides of a see-through block are not drawn against a block of its kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Joined {
     None,
@@ -681,12 +681,10 @@ impl ModelSetV774 {
     /// Whether a block of state `beside`, which is no full block, hides `side` of the model's.
     pub(super) fn hides_side(&self, beside: BlockState, model: &V774Model, side: u8) -> bool {
         let sides = |model: &V774Model| self.sides.get(usize::from(model.sides));
-        match self.model(beside).filter(|other| other.sides != 0) {
-            Some(other) => sides(model)
-                .zip(sides(other))
-                .is_some_and(|(own, other)| own.hidden(usize::from(side), other)),
-            None => false,
-        }
+        self.model(beside)
+            .filter(|other| other.sides != 0)
+            .and_then(|other| sides(model).zip(sides(other)))
+            .is_some_and(|(own, other)| own.hidden(usize::from(side), other))
     }
 
     /// The models a block of this state at `at` is made of, when they depend on where it is;
@@ -1501,13 +1499,19 @@ fn is_blended(name: &str) -> bool {
     matches!(name, "glass" | "glass_pane" | "redstone_wire" | "tripwire")
 }
 
-/// Seen in clumps of every see-through block (`1.21.11-shots-inner-faces`, oracle run 52111006470)
-/// and in a wall of mangrove roots (oracle run 52105137377).
+/// Seen in clumps of every see-through block (`1.21.11-shots-inner-faces`, oracle run 52111006470),
+/// in a wall of mangrove roots (oracle run 52105137377), and at the ends of panes and bars
+/// (`1.21.11-shots-inner-sides`, oracle run 52833057218).
 fn joined(name: &str) -> Joined {
     match name {
         "mangrove_roots" => Joined::Stacked,
         "glass" => Joined::All,
-        _ if name.ends_with("copper_grate") => Joined::All,
+        _ if ["copper_grate", "glass_pane", "_bars"]
+            .iter()
+            .any(|kind| name.ends_with(kind)) =>
+        {
+            Joined::All
+        }
         _ => Joined::None,
     }
 }

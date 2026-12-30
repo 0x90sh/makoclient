@@ -1,6 +1,6 @@
 use mako_world::SectionPos;
 use mako_world_v774::light::LightTable;
-use mako_world_v774::{AIR, BlockRegistry, BlockState, Section, World};
+use mako_world_v774::{BlockRegistry, BlockState, Section, World};
 
 use crate::mesher::{
     FACE_SLOTS, PASS_OPAQUE, PASS_TRANSLUCENT, SectionMesh, TerrainSettings, pack_lists,
@@ -506,11 +506,13 @@ impl MesherV774 {
                                 Joined::Stacked => shape.cull < 2,
                                 Joined::All => true,
                             };
-                            let beside = around.states[next].into();
-                            if joined && same_block(registry, state, beside)
-                                || beside != AIR && models.hides_side(beside, model, shape.cull)
-                            {
-                                continue;
+                            if around.cells[next] & cell::DRAWN != 0 {
+                                let beside = around.states[next].into();
+                                if joined && same_kind(registry, state, beside)
+                                    || models.hides_side(beside, model, shape.cull)
+                                {
+                                    continue;
+                                }
                             }
                         }
 
@@ -600,12 +602,16 @@ impl MesherV774 {
 }
 
 /// Whether two states are of one block.
-fn same_block(registry: &BlockRegistry, a: BlockState, b: BlockState) -> bool {
+/// Whether two states are of one block; all kinds of bars count as one.
+fn same_kind(registry: &BlockRegistry, a: BlockState, b: BlockState) -> bool {
     a == b
         || registry
             .block(a)
             .zip(registry.block(b))
-            .is_some_and(|(a, b)| a.short_name == b.short_name)
+            .is_some_and(|(a, b)| {
+                a.short_name == b.short_name
+                    || a.short_name.ends_with("_bars") && b.short_name.ends_with("_bars")
+            })
 }
 
 /// Which sides of a section see each other, from its open cells.
@@ -1088,11 +1094,25 @@ mod tests {
             ]},
             "minecraft:mangrove_roots": {"states": [{"id": 4, "default": true}]},
             "minecraft:oak_leaves": {"states": [{"id": 5, "default": true}]},
-            "minecraft:water": {"states": [{"id": 6, "default": true, "properties": {"level": "0"}}]}
+            "minecraft:water": {"states": [{"id": 6, "default": true, "properties": {"level": "0"}}]},
+            "minecraft:glass_pane": {"states": [{"id": 7, "default": true}]},
+            "minecraft:red_stained_glass_pane": {"states": [{"id": 8, "default": true}]},
+            "minecraft:iron_bars": {"states": [{"id": 9, "default": true}]},
+            "minecraft:copper_bars": {"states": [{"id": 10, "default": true}]},
+            "minecraft:cobblestone_wall": {"states": [{"id": 11, "default": true}]}
         }"#;
         let reg = BlockRegistry::from_blocks_report(report).unwrap();
         let mut assets = sample_assets();
-        for name in ["glass", "copper_grate", "mangrove_roots"] {
+        for name in [
+            "glass",
+            "copper_grate",
+            "mangrove_roots",
+            "glass_pane",
+            "red_stained_glass_pane",
+            "iron_bars",
+            "copper_bars",
+            "cobblestone_wall",
+        ] {
             assets.insert(
                 format!("assets/minecraft/blockstates/{name}.json"),
                 br#"{"variants": {"": {"model": "minecraft:block/oak_leaves"}}}"#.to_vec(),
@@ -1107,7 +1127,7 @@ mod tests {
         let mut mesher = MesherV774::with_settings(TerrainSettings::default());
         let mesh = mesher.mesh_section(&world, &reg, &models, SectionPos { x: 0, y: -4, z: 0 });
         // Glass is blended.
-        let pass = if first == 1 {
+        let pass = if matches!(first, 1 | 7 | 8) {
             mesh.counts[PASS_CUTOUT] + mesh.counts[PASS_TRANSLUCENT]
         } else {
             mesh.counts[PASS_CUTOUT]
@@ -1125,6 +1145,20 @@ mod tests {
         }
         assert_eq!(pair_faces(4, 4, true), 10);
         assert_eq!(pair_faces(4, 4, false), 12);
+    }
+
+    /// `1.21.11-shots-inner-sides/g_panes`, oracle run 52833057218. The test's blocks are cubes.
+    #[test]
+    fn panes_and_bars_leave_out_the_ends_between_them() {
+        for same in [7, 8, 9, 10] {
+            assert_eq!(pair_faces(same, same, false), 10, "{same}");
+        }
+        // Iron bars and copper bars.
+        assert_eq!(pair_faces(9, 10, false), 10);
+        // Another colour, bars beside a pane, and a wall.
+        for (first, second) in [(7, 8), (8, 7), (9, 7), (7, 9), (7, 11), (9, 11)] {
+            assert_eq!(pair_faces(first, second, false), 12, "{first} {second}");
+        }
     }
 
     const FLUID_REPORT: &[u8] = br#"{
