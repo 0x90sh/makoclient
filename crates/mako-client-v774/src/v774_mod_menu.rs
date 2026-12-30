@@ -7,6 +7,7 @@ use mako_render::Ui;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
 
+use crate::game_options::GameOptions;
 use crate::hud_mods::{DollSpot, HudFrame};
 use crate::mods::Mods;
 use crate::v774_controls::Controls;
@@ -77,6 +78,12 @@ pub struct MenuReply {
 
 pub trait ModMenuHost {
     fn is_open(&self) -> bool;
+
+    /// The options of the game as they are now, for the rows of the menu that show some of them.
+    fn set_options(&mut self, options: &GameOptions);
+
+    /// The options once more if the player changed one of them in the menu.
+    fn take_options(&mut self) -> Option<GameOptions>;
 
     /// The server at `address` was joined: switches to the profile picked for it and gives that
     /// profile's name.

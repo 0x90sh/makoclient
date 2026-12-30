@@ -1572,13 +1572,22 @@ $("#server-remove-confirm").addEventListener("click", async () => {
   }
 });
 
+const PING_WORKERS = 4;
+let pinging = "";
+
 async function pingServers() {
   const shown =
     document.body.dataset.page === "servers"
       ? savedServers
       : quickServers(savedServers);
-  await Promise.all(
-    shown.map(async ({ address }) => {
+  const queue = shown.map(({ address }) => address);
+  const run = queue.join("\n");
+  if (run === pinging) return;
+  pinging = run;
+  let answered = 0;
+  const worker = async () => {
+    while (queue.length && pinging === run) {
+      const address = queue.shift();
       try {
         serverReach.set(
           address,
@@ -1589,8 +1598,11 @@ async function pingServers() {
       } catch {
         serverReach.set(address, null);
       }
-    }),
-  );
+      if (++answered % PING_WORKERS === 0) renderServers();
+    }
+  };
+  await Promise.all(Array.from({ length: PING_WORKERS }, worker));
+  if (pinging === run) pinging = "";
   renderServers();
 }
 

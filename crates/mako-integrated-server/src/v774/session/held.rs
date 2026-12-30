@@ -14,7 +14,7 @@ const STORAGE_MENU_FIRST: usize = 9;
 const BINDING_CURSE: i32 = 2;
 
 impl Session {
-    fn hand_menu_slot(&self, hand: i32) -> usize {
+    pub(super) fn hand_menu_slot(&self, hand: i32) -> usize {
         if hand == MAIN_HAND {
             HOTBAR_MENU_FIRST + usize::from(self.inventory.held_slot.min(8))
         } else {

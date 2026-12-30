@@ -1,6 +1,8 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::hash::{BuildHasher, RandomState};
+use std::io::Read;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -10,7 +12,7 @@ use std::time::{Duration, Instant};
 use mako_assets::{Image, MinecraftDir};
 use mako_auth::channel::{AccountInfo, AddProgress, MAX_LISTED_ACCOUNTS};
 use mako_integrated_server::Saves;
-use mako_mods::ButtonStyle;
+use mako_mods::{ButtonStyle, MAX_SERVERS, MAX_SERVERS_FILE_BYTES};
 use mako_protocol::ProtocolVersion;
 use mako_render::{McFont, Renderer, Ui, Weight, rgb, rgba};
 use mako_world::SkinModel;
@@ -38,7 +40,6 @@ use crate::world_screen::{Outcome, WorldScreen};
 use mako_inventory::text_edit::Clipboard;
 
 const PING_TIMEOUT: Duration = Duration::from_secs(5);
-const MAX_SERVERS: usize = 64;
 const MAX_NAME: usize = 32;
 const MAX_ADDRESS: usize = 128;
 const ROW_H: f32 = 36.0;
@@ -180,19 +181,27 @@ pub fn load_servers(path: Option<&Path>) -> Vec<ServerEntry> {
     let Some(path) = path else {
         return Vec::new();
     };
-    match std::fs::read_to_string(path) {
-        Ok(text) => match serde_json::from_str::<Vec<ServerEntry>>(&text) {
-            Ok(mut list) => {
-                list.truncate(MAX_SERVERS);
-                list
-            }
-            Err(error) => {
-                log::warn!("ignoring broken server list {}: {error}", path.display());
-                Vec::new()
-            }
-        },
-        Err(_) => Vec::new(),
+    let error = match read_servers(path) {
+        Ok(list) => return list,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Err(error) => error,
+    };
+    log::warn!("ignoring broken server list {}: {error}", path.display());
+    if let Err(error) = std::fs::copy(path, path.with_extension("json.bak")) {
+        log::warn!("cannot keep a copy of {}: {error}", path.display());
     }
+    Vec::new()
+}
+
+fn read_servers(path: &Path) -> std::io::Result<Vec<ServerEntry>> {
+    let mut text = String::new();
+    std::fs::File::open(path)?
+        .take(MAX_SERVERS_FILE_BYTES + 1)
+        .read_to_string(&mut text)?;
+    if text.len() as u64 > MAX_SERVERS_FILE_BYTES {
+        return Err(std::io::Error::other("the file is too large"));
+    }
+    serde_json::from_str(&text).map_err(std::io::Error::other)
 }
 
 pub fn save_servers(path: Option<&Path>, servers: &[ServerEntry]) {
@@ -416,6 +425,7 @@ pub struct Menu {
     bar_drag: Option<(f32, f32)>,
     icons: Icons,
     icons_dirty: bool,
+    icons_rows: Range<usize>,
     /// The slot of the connected server's picture, kept because the HUD asks for it every frame.
     connected_icon: Option<Option<u16>>,
     default_icon: Option<u16>,
@@ -478,9 +488,12 @@ impl Icons {
         self.slots.get(&hash).copied().flatten()
     }
 
-    fn begin_pass(&mut self, budget: usize) {
+    fn begin_pass(&mut self, budget: usize, needed: usize) {
         // A pass that continues the last one keeps the slots it already filled.
-        if !std::mem::take(&mut self.waiting) && self.full() {
+        let end = usize::from(self.next) + needed;
+        if !std::mem::take(&mut self.waiting)
+            && end >= usize::from(crate::importer::PEAKSTONE_ICON_BASE)
+        {
             self.clear();
         }
         self.budget = budget;
@@ -774,6 +787,7 @@ impl Menu {
             bar_drag: None,
             icons: Icons::default(),
             icons_dirty: true,
+            icons_rows: 0..0,
             connected_icon: None,
             default_icon: None,
             import_offer: None,
@@ -1259,14 +1273,20 @@ impl Menu {
 
     fn refresh_icons(&mut self) {
         self.connected_icon = None;
-        self.icons.begin_pass(ICONS_PER_FRAME);
-        for (slot, entry) in self.pings.iter_mut().zip(&self.servers) {
-            slot.icon = self
-                .icons
-                .resolve(entry.icon.as_deref().unwrap_or(DEFAULT_ICON));
+        let shown = self.visible_rows(self.last_size);
+        self.icons_rows = shown.clone();
+        self.icons.begin_pass(ICONS_PER_FRAME, shown.len() + 1);
+        let dragged = self.drag.map(|drag| drag.row);
+        for (row, (slot, entry)) in self.pings.iter_mut().zip(&self.servers).enumerate() {
+            slot.icon = if shown.contains(&row) || dragged == Some(row) {
+                self.icons
+                    .resolve(entry.icon.as_deref().unwrap_or(DEFAULT_ICON))
+            } else {
+                None
+            };
         }
         self.default_icon = self.icons.resolve(DEFAULT_ICON);
-        for slot in &self.pings {
+        for slot in self.pings.iter().skip(shown.start).take(shown.len()) {
             if let Ping::Online { sprites, .. } = &slot.ping {
                 for sprite in sprites {
                     if let Some(image) = &sprite.image {
@@ -1313,6 +1333,13 @@ impl Menu {
             bar_x: (size.0 / 2.0).floor() + 154.0,
             lead: 0.0,
         }
+    }
+
+    fn visible_rows(&self, size: (f32, f32)) -> Range<usize> {
+        let list = self.list(size);
+        let first = ((list.clamp(self.scroll) / ROW_H) as usize).saturating_sub(1);
+        let count = ((list.bottom - list.top).max(0.0) / ROW_H) as usize + 3;
+        first..first + count
     }
 
     fn rows_area(&self, size: (f32, f32)) -> Rect {
@@ -1362,6 +1389,7 @@ impl Menu {
         let slot = self.pings.remove(from);
         self.servers.insert(to, entry);
         self.pings.insert(to, slot);
+        self.mark_icons_dirty();
         self.last_click = None;
         self.page = Page::Servers { selected: Some(to) };
         self.show_slot(to, self.last_size);
@@ -2146,6 +2174,7 @@ impl Menu {
                 if index < self.servers.len() {
                     self.servers.remove(index);
                     self.pings.remove(index);
+                    self.mark_icons_dirty();
                     self.save();
                 }
                 self.open_servers(lang);
@@ -2456,6 +2485,9 @@ impl Menu {
         self.sync_slots();
         if matches!(self.page, Page::Servers { .. }) {
             self.clamp_scroll(ui.size());
+            if self.visible_rows(ui.size()) != self.icons_rows {
+                self.icons_dirty = true;
+            }
         }
         if self.icons_dirty && matches!(self.page, Page::Servers { .. }) {
             self.refresh_icons();
@@ -3697,6 +3729,48 @@ mod tests {
         assert!(load_servers(Some(&path)).is_empty());
         assert!(load_servers(None).is_empty());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_long_server_list_is_kept_whole_and_can_grow() {
+        let dir = std::env::temp_dir().join(format!("mako-menu-many-{}", std::process::id()));
+        let path = dir.join("servers.json");
+        let names: Vec<String> = (0..200).map(|i| format!("S{i}")).collect();
+        let list: Vec<ServerEntry> = names
+            .iter()
+            .map(|name| entry(name, "a.example:25565"))
+            .collect();
+        save_servers(Some(&path), &list);
+        assert_eq!(load_servers(Some(&path)), list);
+        std::fs::write(&path, "not json").unwrap();
+        assert!(load_servers(Some(&path)).is_empty());
+        let kept = std::fs::read_to_string(dir.join("servers.json.bak")).unwrap();
+        assert_eq!(kept, "not json");
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        assert!(enabled(&list_menu(&refs), (427.0, 240.0), Action::Add));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn rows_far_down_a_long_list_still_get_pictures() {
+        let size = (427.0, 240.0);
+        let names: Vec<String> = (0..200).map(|i| format!("S{i}")).collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut m = list_menu(&refs);
+        m.last_size = size;
+        for (i, server) in m.servers.iter_mut().enumerate() {
+            let mut image = solid_icon();
+            image.rgba[0] = i as u8;
+            server.icon = Some(favicon::data_url(&image).unwrap());
+        }
+        for row in [0, 100, 199, 0] {
+            m.show_slot(row, size);
+            m.icons_dirty = true;
+            while m.icons_dirty {
+                m.refresh_icons();
+            }
+            assert!(m.pings[row].icon.is_some(), "row {row}");
+        }
     }
 
     #[test]
