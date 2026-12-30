@@ -1071,7 +1071,6 @@ fn store_creators_catalog() {
     });
 }
 
-/// A signed-in player with some coins, so the Store shows its real states without a server.
 /// How far the player of a `-way` scene is with the cape of the first players.
 fn show_way(scene: &str) {
     let step = |kind: &str, text: &str, have, need, soon| mako_auth::UnlockStep {
@@ -1112,6 +1111,7 @@ fn show_way(scene: &str) {
     });
 }
 
+/// A signed-in player with some coins, so the Store shows its real states without a server.
 fn store_wallet(scene: &str) {
     if scene == "store-signed-out" {
         return;
