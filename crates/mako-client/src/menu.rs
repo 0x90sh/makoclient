@@ -239,6 +239,8 @@ struct Slot {
 pub enum DisconnectKind {
     Lost,
     Failed,
+    /// Only 1.21.11 has transfers.
+    Transfer,
 }
 
 impl DisconnectKind {
@@ -246,6 +248,10 @@ impl DisconnectKind {
         let (key, fallback) = match self {
             Self::Lost => ("disconnect.lost", "Connection Lost"),
             Self::Failed => ("connect.failed", "Failed to connect to the server"),
+            Self::Transfer => (
+                "connect.failed.transfer",
+                "Connection failed while transferring to the server",
+            ),
         };
         lang.get(key).unwrap_or(fallback).to_string()
     }

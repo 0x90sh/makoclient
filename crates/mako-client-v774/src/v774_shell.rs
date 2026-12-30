@@ -11,6 +11,7 @@ use anyhow::Result;
 
 use crate::net_types::Target;
 use crate::v774_game::{self, Assets, Game, Net, Start};
+use crate::v774_join::failure_text;
 
 enum AssetState {
     /// Not begun: the title screen needs the processor first.
@@ -126,8 +127,10 @@ impl Shell {
                 Ok(Ok(net)) => Start::Connected(target, net),
                 Ok(Err(error)) => {
                     let address = format!("{}:{}", target.host, target.port);
-                    let reason = crate::connect_error::friendly_connect_error(&error, &address)
-                        .unwrap_or_else(|| format!("{error:#}"));
+                    let AssetState::Ready(assets) = &self.assets else {
+                        return None;
+                    };
+                    let reason = failure_text(&error, &address, &assets.language);
                     return Some(Polled::Failed(reason));
                 }
                 Err(TryRecvError::Empty) => {

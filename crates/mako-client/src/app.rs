@@ -2525,17 +2525,19 @@ impl App {
             crate::v774_game::Exit::Quit => event_loop.exit(),
             crate::v774_game::Exit::Menu(None) => self.menu.page = Page::Title,
             crate::v774_game::Exit::Menu(Some(reason)) => {
-                let reason = reason
-                    .strip_prefix("disconnected: ")
+                let transfer = reason.strip_prefix(crate::v774_game::TRANSFER_FAILED);
+                let kind = match transfer {
+                    Some(_) => DisconnectKind::Transfer,
+                    None => DisconnectKind::Lost,
+                };
+                let reason = transfer
+                    .or(reason.strip_prefix("disconnected: "))
                     .unwrap_or(&reason)
                     .to_string();
                 let reason = vanilla_disconnect_text(&reason);
                 let reason = chat::sign_text(&chat::parse(&reason, &self.lang), 2048);
                 log::info!("disconnected: {reason}");
-                self.menu.page = Page::Disconnected {
-                    kind: DisconnectKind::Lost,
-                    reason,
-                };
+                self.menu.page = Page::Disconnected { kind, reason };
             }
         }
     }

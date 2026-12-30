@@ -230,6 +230,8 @@ pub enum Outgoing {
     PickEntity(PickItemFromEntity),
     AcknowledgeConfiguration,
     Difficulty(mako_protocol::v774::hud::serverbound::ChangeDifficulty),
+    /// No packet: the player is in the world of a Joined event, so the next tick is the first there.
+    Joined,
 }
 
 impl Outgoing {
@@ -241,7 +243,7 @@ impl Outgoing {
             Self::Move(MovePacket::Rot(packet)) => sender.send(packet),
             Self::Move(MovePacket::StatusOnly(packet)) => sender.send(packet),
             Self::Abilities(packet) => sender.send(packet),
-            Self::TickEnd(packet) => sender.send(packet),
+            Self::TickEnd(ClientTickEnd) => sender.end_tick(),
             Self::TickTimes(on) => sender.send(&DebugSubscriptionRequest {
                 samples: if *on {
                     vec![DEBUG_TICK_TIMES]
@@ -267,6 +269,10 @@ impl Outgoing {
             Self::PickEntity(packet) => sender.send(packet),
             Self::AcknowledgeConfiguration => sender.acknowledge_configuration(),
             Self::Difficulty(packet) => sender.send(packet),
+            Self::Joined => {
+                sender.joined();
+                Ok(())
+            }
         }
     }
 }

@@ -403,6 +403,15 @@ impl ChatSigner {
         Ok(u128::from_be_bytes(bytes))
     }
 
+    /// The same keys for a new chat session: its own id, and the messages count from 0 again.
+    pub fn renewed(self) -> Result<Self> {
+        Ok(Self {
+            session_id: Self::random_session_id()?,
+            message_index: 0,
+            ..self
+        })
+    }
+
     pub fn random_salt() -> Result<i64> {
         let mut bytes = [0u8; 8];
         getrandom::fill(&mut bytes).map_err(|_| Error::Random)?;

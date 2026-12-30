@@ -23,7 +23,7 @@ const MAX_STEPS: usize = 64;
 /// The part of the server's command tree that says which arguments of a command get signed. Large
 /// servers send thousands of nodes, so this keeps no allocation per node.
 #[derive(Default)]
-pub(super) struct SignTree {
+pub struct SignTree {
     nodes: Vec<SignNode>,
     children: Vec<i32>,
     names: String,
@@ -60,7 +60,7 @@ impl Span {
 }
 
 impl SignTree {
-    pub(super) fn new(commands: &Commands) -> Self {
+    pub fn new(commands: &Commands) -> Self {
         let signed = |parser: Option<i32>| parser == Some(PARSER_MESSAGE);
         if !commands.nodes.iter().any(|node| signed(node.parser)) {
             return Self::default();
@@ -105,7 +105,7 @@ impl SignTree {
     }
 
     /// The names and values of the arguments in `line` that get signed.
-    pub(super) fn signable(&self, line: &str) -> Vec<(String, String)> {
+    pub fn signable(&self, line: &str) -> Vec<(String, String)> {
         let mut signed = Vec::new();
         let Some(mut node) = self.node(self.root) else {
             return signed;
