@@ -4648,8 +4648,9 @@ impl LocalPlayer {
             return true;
         }
         // A loaded crossbow fires, without a swing and without a word to the other hand
-        // (`1.21.11-crossbow-fire`).
+        // (`1.21.11-crossbow-fire`), and comes up again from below (`1.21.11-hands-late`).
         if held.action == (UseAction::Crossbow { charged: true }) {
+            self.hand_motion.used(offhand);
             return true;
         }
         // A brush works on blocks only (`air`, `wall_far`).

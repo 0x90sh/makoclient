@@ -104,6 +104,7 @@ const SETS: &[&str] = &[
     "1.21.11-random-routes",
     "1.21.11-push-out-low",
     "1.21.11-crossbow-fire",
+    "1.21.11-hands-late",
     "1.21.11-edge-air",
     "1.21.11-edge-fine",
     "1.21.11-edge-tiny",
