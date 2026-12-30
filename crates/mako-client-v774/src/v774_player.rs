@@ -2144,6 +2144,7 @@ impl LocalPlayer {
     pub fn finish_loading(&mut self, out: &mut Vec<Outgoing>) {
         if self.loading {
             self.loading = false;
+            self.player.just_loaded = true;
             out.push(Outgoing::PlayerLoaded(PlayerLoaded));
         }
     }
@@ -3235,14 +3236,18 @@ impl LocalPlayer {
                 (METADATA_STINGS, EntityDataValue::Int(stings)) => self.stuck[1] = *stings,
                 (METADATA_LIVING_FLAGS, EntityDataValue::Byte(flags)) => {
                     // The server ends a meal or drink by clearing the flag.
-                    let active = (*flags as u8) & LIVING_FLAG_HAND_ACTIVE != 0;
+                    let mut active = (*flags as u8) & LIVING_FLAG_HAND_ACTIVE != 0;
                     if active && !self.item_user.is_using() {
                         self.using_offhand = (*flags as u8) & LIVING_FLAG_OFF_HAND != 0;
-                        self.using_id = if self.using_offhand {
-                            self.offhand.item_id
+                        let hand = if self.using_offhand {
+                            &self.offhand
                         } else {
-                            self.held.item_id
+                            &self.held
                         };
+                        self.using_id = hand.item_id;
+                        // A late answer about a bow that has left the hand starts nothing when
+                        // the hand is empty (`bow_then_nothing_120`).
+                        active = !hand.is_empty();
                     }
                     let held = self.active_use();
                     self.item_user
@@ -3308,19 +3313,14 @@ impl LocalPlayer {
         }
     }
 
-    fn expire_effects(&mut self) {
-        let mut expired = Vec::new();
-        for (id, effect) in &mut self.status {
-            if effect.duration == EFFECT_INFINITE {
-                continue;
+    /// The time left runs down to zero, and there the effect waits for the server to take it away:
+    /// 20 ticks of slow falling went on for 115 without a Remove Mob Effect, and ended on the tick
+    /// after one (oracle run 52778887234).
+    fn count_effects_down(&mut self) {
+        for effect in self.status.values_mut() {
+            if effect.duration != EFFECT_INFINITE {
+                effect.duration = (effect.duration - 1).max(0);
             }
-            effect.duration -= 1;
-            if effect.duration <= 0 {
-                expired.push(*id);
-            }
-        }
-        for id in expired {
-            self.drop_effect(id);
         }
     }
 
@@ -4647,6 +4647,11 @@ impl LocalPlayer {
             self.hand_motion.used(offhand);
             return true;
         }
+        // A loaded crossbow fires, without a swing and without a word to the other hand
+        // (`1.21.11-crossbow-fire`).
+        if held.action == (UseAction::Crossbow { charged: true }) {
+            return true;
+        }
         // A brush works on blocks only (`air`, `wall_far`).
         let context = self.use_context(world);
         if held.action.starts(context) && held.tool != Some(HeldTool::Brush) && !framed {
@@ -5114,7 +5119,7 @@ impl LocalPlayer {
             ..input
         };
         self.last_keys = rider_keys(input);
-        self.expire_effects();
+        self.count_effects_down();
         self.sight.tick(
             self.effect_left("minecraft:blindness"),
             self.effect_left("minecraft:darkness"),
@@ -6642,6 +6647,53 @@ mod tests {
         assert!(local.player().position[1] < from);
     }
 
+    /// Open ground with a roof one block above it from x 0 on.
+    struct LowRoof;
+
+    impl CollisionWorld for LowRoof {
+        fn block_physics(&self, x: i32, y: i32, _z: i32) -> BlockPhysics {
+            if y < 64 || (y == 65 && x >= 0) {
+                BlockPhysics::SOLID
+            } else {
+                BlockPhysics::AIR
+            }
+        }
+
+        fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+            if self.block_physics(x, y, z) == BlockPhysics::SOLID {
+                let (x, y, z) = (f64::from(x), f64::from(y), f64::from(z));
+                out.push(Aabb::new(x, y, z, x + 1.0, y + 1.0, z + 1.0));
+            }
+        }
+
+        fn is_loaded(&self, _chunk_x: i32, _chunk_z: i32) -> bool {
+            true
+        }
+    }
+
+    /// Whoever joins in a crawl tunnel lies in it from the first tick and is not pushed out,
+    /// also when no entity data names the pose (run 52764314575: Grim takes it out).
+    #[test]
+    fn a_player_who_joins_under_a_low_roof_is_not_pushed_out() {
+        let mut local = LocalPlayer::new();
+        local.join(5, 0, false);
+        local.begin_loading();
+        let mut out = Vec::new();
+        local.apply_position(&sync([0.4, 64.0, 0.5]), &mut out);
+        local.finish_loading(&mut out);
+        for _ in 0..5 {
+            local.advance(0.05, Input::default(), &LowRoof, &mut out);
+        }
+        assert_eq!(local.position(), [0.4, 64.0, 0.5]);
+
+        // A teleport in the middle of the game still pushes (`1.21.11-push-out`).
+        local.apply_position(&sync([-5.5, 64.0, 0.5]), &mut out);
+        local.advance(0.05, Input::default(), &LowRoof, &mut out);
+        local.apply_position(&sync([0.4, 64.0, 0.5]), &mut out);
+        local.advance(0.05, Input::default(), &LowRoof, &mut out);
+        assert!(local.position()[0] < 0.4);
+    }
+
     #[test]
     fn velocity_packet_only_applies_to_the_local_entity() {
         let (mut local, _) = joined();
@@ -7351,17 +7403,21 @@ mod tests {
     }
 
     #[test]
-    fn effects_count_down_and_expire_but_infinite_ones_stay() {
+    fn effects_count_down_and_stay_until_the_server_ends_them() {
         let mut local = hud_state();
         let mut out = Vec::new();
         local.apply_event(&PlayEvent::MobEffect(effect_packet(1, 3, 0x04)), &mut out);
         local.apply_event(&PlayEvent::MobEffect(effect_packet(4, -1, 0x04)), &mut out);
-        for left in [2, 1] {
+        for left in [2, 1, 0, 0, 0] {
             local.tick(Input::default(), &world(), &world(), &mut Vec::new());
             assert_eq!(local.status_effects().next().unwrap().1.duration, left);
         }
         assert_eq!(local.dig_effects.haste, 2);
-        local.tick(Input::default(), &world(), &world(), &mut Vec::new());
+        let remove = RemoveMobEffect {
+            entity_id: 5,
+            effect_id: 1,
+        };
+        local.apply_event(&PlayEvent::RemoveMobEffect(remove), &mut out);
         assert!(!local.has_effect("minecraft:haste"));
         assert_eq!(local.dig_effects.haste, 0);
         for _ in 0..100 {

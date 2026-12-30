@@ -100,6 +100,16 @@ const SETS: &[&str] = &[
     "1.21.11-use-map-eye",
     "1.21.11-spear-hand",
     WEAR_SET,
+    "1.21.11-late-use",
+    "1.21.11-random-routes",
+    "1.21.11-push-out-low",
+    "1.21.11-crossbow-fire",
+    "1.21.11-edge-air",
+    "1.21.11-edge-fine",
+    "1.21.11-edge-tiny",
+    "1.21.11-springy",
+    "1.21.11-springy-cover",
+    "1.21.11-sliver",
 ];
 /// Stacks that can be worn, or can't, by a use from the hand and with wings on the chest.
 const WEAR_SET: &str = "1.21.11-wear-use";
@@ -138,6 +148,7 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         "minecraft:consumable": {},
         "minecraft:food": {"nutrition": 4, "can_always_eat": true}
     });
+    let bread = json!({"minecraft:consumable": {}, "minecraft:food": {"nutrition": 5}});
     let elytra = json!({
         "minecraft:glider": {},
         "minecraft:equippable": {"slot": "chest"},
@@ -222,6 +233,7 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (936, "minecraft:diamond_sword", no_creative()),
         (1055, "minecraft:spyglass", json!({})),
         (946, "minecraft:stick", json!({})),
+        (953, "minecraft:bread", bread),
         (986, "minecraft:golden_apple", apple),
         (892, "minecraft:bowl", json!({})),
         (1012, "minecraft:bucket", json!({})),
@@ -255,6 +267,7 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (1218, "minecraft:fire_charge", json!({})),
         (1082, "minecraft:bone_meal", json!({})),
         (1331, "minecraft:trident", trident),
+        (1339, "minecraft:crossbow", json!({})),
         (
             322,
             "minecraft:torch",
