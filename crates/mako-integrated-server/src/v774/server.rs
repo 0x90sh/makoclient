@@ -12,8 +12,9 @@ use mako_protocol::packet::{Packet, packet_id};
 use mako_protocol::v774::entities::clientbound as ent_cb;
 use mako_protocol::v774::entities::serverbound::{Interact, InteractKind};
 use mako_protocol::v774::hud::clientbound::{DamageEvent, TakeItemEntity};
+use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::play::BlockPos;
-use mako_protocol::v774::play::clientbound::{self as play_cb, BlockUpdate, KeepAlive};
+use mako_protocol::v774::play::clientbound::{self as play_cb, BlockUpdate};
 use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{BlockState, menu_index_to_player_inventory_slot};
 
@@ -24,10 +25,11 @@ mod farm;
 mod hostile_tests;
 mod lids;
 mod line;
+#[cfg(test)]
+mod looks_tests;
 mod players;
 
 use self::line::{Entrance, Outlet, Queue};
-pub use self::players::Looks;
 use super::chests::ChestStore;
 use super::doubled;
 use super::guests::{DUPLICATE_LOGIN, Guest, NAME_TAKEN, goodbye};
@@ -48,7 +50,6 @@ use crate::overworld::GENERATOR_VERSION;
 use crate::save::{PlayerState, SaveError, now_ms};
 
 const TICK: Duration = Duration::from_millis(50);
-const KEEP_ALIVE_TICKS: u64 = 300;
 const AUTOSAVE_TICKS: u64 = 900;
 const TIME_SYNC_TICKS: u64 = 20;
 /// How often columns nobody is near are dropped, and how far past the view distance they stay
@@ -82,6 +83,8 @@ enum Inbound {
     Close(u64),
     SetBlock(BlockPos, u32),
     GetBlock(i32, i32, i32, Sender<Option<BlockState>>),
+    /// What the guests see of the player whose world it is.
+    OwnerSkin(Vec<ProfileProperty>),
     Shutdown,
 }
 
@@ -164,6 +167,10 @@ pub(super) struct Entry {
 }
 
 impl Entry {
+    pub(super) fn dress_owner(&self, skin: Vec<ProfileProperty>) {
+        let _ = self.inbox.send(Inbound::OwnerSkin(skin));
+    }
+
     /// `guests` is what a guest may do and, once it has logged in, who it is.
     pub(super) fn connect(
         &self,
@@ -337,7 +344,10 @@ struct Peer {
     /// The packets of a guest that wait for their turn.
     queue: Option<Queue>,
     announced: bool,
-    told_looks: Looks,
+    /// What the others were told about both hands and the armour.
+    told_equipment: [Slot; 6],
+    /// How many ticks the player has been dead for.
+    lain: u32,
     last_pos: [f64; 3],
     last_yaw: i8,
     last_pitch: i8,
@@ -449,7 +459,7 @@ impl State {
     fn tick_entities(&mut self) {
         let mut moves: Vec<(u64, Vec<Vec<u8>>)> = Vec::new();
         for (id, peer) in &mut self.peers {
-            if !peer.announced || peer.session.phase() != Phase::Play {
+            if !peer.announced || peer.session.phase() != Phase::Play || peer.gone() {
                 continue;
             }
             let entity_id = peer.session.entity_id();
@@ -1023,6 +1033,7 @@ impl State {
                     }
                 }
                 self.broadcast(&out.broadcast);
+                self.broadcast_except(id, &out.others);
                 self.spawn_drops(std::mem::take(&mut out.drops));
                 if let Some(peer) = self.peers.get(&id) {
                     for payload in out.own {
@@ -1267,18 +1278,11 @@ impl State {
                 }
             }
         }
-        self.tell_looks();
         self.tick_entities();
+        self.tell_bodies();
         self.tick_items();
         self.tick_mobs();
-        if self.tick.is_multiple_of(KEEP_ALIVE_TICKS)
-            && let Ok(payload) = (KeepAlive {
-                id: self.tick as i64,
-            })
-            .encode()
-        {
-            self.broadcast(&[payload]);
-        }
+        self.tell_pings();
         let mut sends: Vec<(u64, Vec<Vec<u8>>)> = Vec::new();
         let mut broadcasts = Vec::new();
         let mut drops = Vec::new();
@@ -1417,7 +1421,8 @@ impl State {
                         tx,
                         queue,
                         announced: false,
-                        told_looks: Looks::default(),
+                        told_equipment: Default::default(),
+                        lain: 0,
                         last_pos: [0.0; 3],
                         last_yaw: 0,
                         last_pitch: 0,
@@ -1427,6 +1432,7 @@ impl State {
                     },
                 );
             }
+            Inbound::OwnerSkin(skin) => self.dress_owner(skin),
             Inbound::Packet(id, payload) => {
                 match self.peers.get_mut(&id).map(|peer| &mut peer.queue) {
                     Some(Some(queue)) => {
@@ -1634,7 +1640,8 @@ mod tests {
                 tx: Outlet::new(tx, None),
                 queue: None,
                 announced: false,
-                told_looks: Looks::default(),
+                told_equipment: Default::default(),
+                lain: 0,
                 last_pos: [0.0; 3],
                 last_yaw: 0,
                 last_pitch: 0,

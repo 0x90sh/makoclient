@@ -68,9 +68,6 @@ class Player(chat.Talker):
                 at = lan.read_varint(body, 0)[1]
                 self.place = list(struct.unpack(">ddd", body[at : at + 24]))
                 self.write("put", place=self.place)
-            elif packet_id == 0x0B:
-                # Without it the host sends no more chunks, and nobody who stands in them.
-                self.send(0x0A, struct.pack(">f", 25.0))
             elif packet_id == 0x2B:
                 self.write("keep_alive")
                 if self.slow:
