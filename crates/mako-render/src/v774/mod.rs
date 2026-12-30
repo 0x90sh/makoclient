@@ -26,6 +26,7 @@ pub mod golem_statue;
 pub mod hand;
 pub mod hanging;
 pub mod leash;
+pub mod letters;
 pub mod mesher;
 pub mod mob_models;
 pub mod models;
@@ -67,7 +68,6 @@ pub use end_crystal::{
     crystal_quads,
 };
 pub(crate) use entities::glow::GlowOutline;
-pub use entities::hd_capes::HdFront;
 pub use entities::{
     CELL_SIZE, EntitiesV774, EntityMeshV774, EntityVertex, FineCopy, GLINT_TEX_SIZE, GlintClock,
     SHEET_HEIGHT, SHEET_SIZE, SHEET_SLOTS, SOLID_ALPHA, cell_origin, sheet_uv,
@@ -80,8 +80,8 @@ pub use mesher::{
     mesh_column, tint_rgb,
 };
 pub use mob_models::{
-    ARMOUR_TEX_SIZE, ArmourPiece, Baby, DEFAULT_STAND_POSES, Glow, GlowKind, GuardianPose,
-    MAX_PARTS, MOB_MODELS, MobModel, MobPart, MobPose, MobQuad, PartAnim, PiglinArms,
+    ARMOUR_TEX_SIZE, ArmourPiece, Baby, CROUCH_DROP, DEFAULT_STAND_POSES, Glow, GlowKind,
+    GuardianPose, MAX_PARTS, MOB_MODELS, MobModel, MobPart, MobPose, MobQuad, PartAnim, PiglinArms,
     VILLAGER_TEX_SIZE, build_quads, mob_model, phantom_beat, villager_layer_quads,
 };
 pub use models::{MAX_V774_TILES, ModelSetV774, TintKind, V774Model, V774Quad};

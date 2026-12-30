@@ -40,6 +40,14 @@ const VIEW_HAND: Vec3 = Vec3::new(0.39, -0.6, 0.3);
 
 /// The metadata index of a camel's last pose change; negative, it sits.
 const CAMEL_POSE_TICK: u8 = 19;
+/// The heights of a camel's box standing and sitting, and how far below its top the rope is tied.
+const CAMEL_STANDING: [f32; 2] = [2.375, 0.575];
+const CAMEL_SITTING: [f32; 2] = [0.945, 0.375];
+/// How a camel's tie moves while it sits down and gets up: the tick at which its speed changes,
+/// the tick it ends and how much of the way is done at the change (`1.21.11-model-lead-sit`,
+/// oracle run 52325311378).
+const SIT_DOWN: [f32; 3] = [28.0, 40.0, 0.5];
+const GET_UP: [f32; 3] = [24.0, 52.0, 0.6];
 const SLIME_SIZE: u8 = 16;
 const PUFF_STATE: u8 = 17;
 
@@ -90,10 +98,27 @@ struct Body {
     eye: f32,
     /// How much smaller than a grown one a baby is.
     age: f32,
-    sitting: bool,
+    /// How much of the box of a grown one of the usual scale this one has.
+    part: f32,
+    /// How far down a camel is, 0 standing and 1 sitting.
+    down: f32,
 }
 
-fn body(name: &str, entity: &Entity, scale: f32) -> Body {
+/// How far down a camel is at the game time `now`. `change` is the game time its pose last changed,
+/// negative when it went to sit.
+fn camel_down(change: i64, now: f64) -> f32 {
+    let sitting = change < 0;
+    let since = (now - change.unsigned_abs() as f64).max(0.0) as f32;
+    let [knee, end, first] = if sitting { SIT_DOWN } else { GET_UP };
+    let done = if since < knee {
+        first * since / knee
+    } else {
+        (first + (1.0 - first) * (since - knee) / (end - knee)).min(1.0)
+    };
+    if sitting { done } else { 1.0 - done }
+}
+
+fn body(name: &str, entity: &Entity, scale: f32, now: f64) -> Body {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
     if mako_physics_v774::pose::is_posed_player(name) {
         let size = mako_physics_v774::pose::remote_dimensions(entity, scale);
@@ -102,7 +127,8 @@ fn body(name: &str, entity: &Entity, scale: f32) -> Body {
             height: size.height,
             eye: size.eye_height,
             age: 1.0,
-            sitting: false,
+            part: scale,
+            down: 0.0,
         };
     }
     let baby = baby_metadata_index(name).is_some_and(|index| {
@@ -126,8 +152,11 @@ fn body(name: &str, entity: &Entity, scale: f32) -> Body {
         _ => 1.0,
     };
     let size = entity_size(name).map_or((0.6, 1.8), |size| (size.width, size.height));
-    let sitting = matches!(short, "camel" | "camel_husk")
-        && matches!(entity.metadata.get(&CAMEL_POSE_TICK), Some(EntityDataValue::Long(tick)) if *tick < 0);
+    let change = match entity.metadata.get(&CAMEL_POSE_TICK) {
+        Some(EntityDataValue::Long(tick)) if matches!(short, "camel" | "camel_husk") => Some(*tick),
+        _ => None,
+    };
+    let sitting = change.is_some_and(|tick| tick < 0);
     let (height, eyes) = match (short, baby) {
         _ if sitting => (size.1 - 1.43, 0.845 / 0.945),
         ("chicken" | "fox", true) => (size.1, 0.85),
@@ -141,7 +170,8 @@ fn body(name: &str, entity: &Entity, scale: f32) -> Body {
         height: height * part,
         eye: height * eyes * part,
         age,
-        sitting,
+        part,
+        down: change.map_or(0.0, |tick| camel_down(tick, now)),
     }
 }
 
@@ -153,8 +183,12 @@ fn tie_point(name: &str, body: Body) -> [f32; 2] {
     }
     let (eyes, forward) = match short {
         "camel" | "camel_husk" => {
-            let below = if body.sitting { 0.375 } else { 0.575 };
-            return [body.height - below * body.age, 0.56 * body.width];
+            let [standing, sitting] = [CAMEL_STANDING, CAMEL_SITTING]
+                .map(|[height, below]| height * body.part - below * body.age);
+            return [
+                standing + (sitting - standing) * body.down,
+                0.56 * body.width,
+            ];
         }
         "happy_ghast" => (0.0, 0.0),
         "copper_golem" => (0.75, 0.0),
@@ -260,6 +294,8 @@ struct End<'a> {
 pub struct Leashes {
     quads: Vec<MobQuad>,
     pub hand: Option<OwnHand>,
+    /// The game time in ticks, with the part of the running one.
+    game_time: f64,
 }
 
 fn light(scene: &EntityScene<'_>, feet: DVec3, eye: f32, burning: bool) -> [u8; 2] {
@@ -278,6 +314,10 @@ fn burning(name: &str, entity: &Entity) -> bool {
 }
 
 impl EntitiesV774Client {
+    pub fn set_game_time(&mut self, ticks: f64) {
+        self.leashes.game_time = ticks;
+    }
+
     pub fn set_own_hand(&mut self, hand: Option<OwnHand>) {
         self.leashes.hand = hand;
     }
@@ -295,7 +335,8 @@ impl EntitiesV774Client {
             .filter(|name| is_boat(name))
             .and_then(|_| self.motions.sample_yaw(id))
             .unwrap_or(yaw);
-        let body = body(name, entity, self.attribute_scale(entity));
+        let scale = self.attribute_scale(entity);
+        let body = body(name, entity, scale, self.leashes.game_time);
         let light = light(scene, feet, body.eye, burning(name, entity));
         Some((
             End {
@@ -322,7 +363,8 @@ impl EntitiesV774Client {
                 height: size.height,
                 eye: size.eye_height,
                 age: 1.0,
-                sitting: false,
+                part: hand.scale,
+                down: 0.0,
             };
             player_hand(hand.pose, body, &motion, hand.crouching, hand.left_handed)
         } else {
@@ -515,7 +557,7 @@ mod tests {
         if sitting {
             entries.push((CAMEL_POSE_TICK, EntityDataValue::Long(-1)));
         }
-        let body = body(&name, &entity(entries), scale);
+        let body = body(&name, &entity(entries), scale, 1000.0);
         (name, body)
     }
 
@@ -571,6 +613,38 @@ mod tests {
         let [up, forward] = tie_point(&name, body);
         let turned = turned(130.0, [0.0, up, forward]);
         assert_close("turned boat", turned, [-0.674161, 0.495, -0.565603]);
+    }
+
+    /// The height of the tie of a grown and a baby camel tick by tick as they sit down and get
+    /// up. The recording names the age of the camel, not the tick its pose changed, which is taken
+    /// as 29 and 98.6.
+    #[test]
+    fn a_camel_takes_its_rope_down_and_up_like_the_real_one() {
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../mako-difftest/traces/1.21.11-model-lead-sit/heights.json"
+        ))
+        .unwrap();
+        let mut compared = 0;
+        for (name, sign, begun) in [("sit", -1.0, 29.0), ("rise", 1.0, 98.6)] {
+            for point in trace[name].as_array().unwrap() {
+                let [age, real] = [0, 1].map(|at| point[at].as_f64().unwrap());
+                let body = Body {
+                    width: 1.7,
+                    height: 2.375,
+                    eye: 2.275,
+                    age: 1.0,
+                    part: 1.0,
+                    down: camel_down((sign * 1000.0) as i64, 1000.0 + age - begun),
+                };
+                let [up, _] = tie_point("minecraft:camel", body);
+                assert!(
+                    (f64::from(up) - real).abs() < 0.04,
+                    "{name} at {age}: {up} against {real}"
+                );
+                compared += 1;
+            }
+        }
+        assert!(compared > 80, "{compared}");
     }
 
     /// `m7_ghast2`, `m8_ghast_scaled` and `m9_big`: the corners at the front left.
@@ -633,7 +707,8 @@ mod tests {
                 height: size.height,
                 eye: size.eye_height,
                 age: 1.0,
-                sitting: false,
+                part: 1.0,
+                down: 0.0,
             };
             player_hand(pose, body, motion, crouching, left)
         };

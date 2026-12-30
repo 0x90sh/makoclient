@@ -1,0 +1,50 @@
+{
+ "name": "02_stacks",
+ "record_draws": true,
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 35.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -10,
+    3,
+    -6
+   ],
+   "to": [
+    10,
+    3,
+    14
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "kill @e[type=!minecraft:player]",
+    "summon minecraft:item -1.5 4.1 3 {PickupDelay:32767s,Item:{id:\"minecraft:stick\",count:64}}",
+    "summon minecraft:item 0 4.1 3 {PickupDelay:32767s,Item:{id:\"minecraft:stick\",count:64}}",
+    "summon minecraft:item 1.5 4.1 3 {PickupDelay:32767s,Item:{id:\"minecraft:stone\",count:64}}",
+    "summon minecraft:item -1.5 4.1 4.5 {PickupDelay:32767s,Item:{id:\"minecraft:gold_ingot\",count:49}}",
+    "summon minecraft:item 1.5 4.1 4.5 {PickupDelay:32767s,Item:{id:\"minecraft:oak_slab\",count:64}}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "a"
+  }
+ ]
+}
