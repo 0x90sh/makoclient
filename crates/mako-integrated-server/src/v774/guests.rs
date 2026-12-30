@@ -71,7 +71,7 @@ pub(super) struct Guest {
     pub properties: Vec<ProfileProperty>,
     pub has_account: bool,
     /// Its place in the world, free for the next one as soon as the server lets go of this guest.
-    pub place: Option<Place>,
+    pub _place: Option<Place>,
 }
 
 impl Guest {
@@ -86,7 +86,7 @@ impl Guest {
             uuid: account.uuid,
             properties: account.properties,
             has_account,
-            place: None,
+            _place: None,
         }
     }
 
@@ -385,7 +385,7 @@ impl Gate {
         })?;
         wire.codec.set_compression(COMPRESSION);
         let guest = Guest {
-            place: Some(place),
+            _place: Some(place),
             ..Guest::new(name, account)
         };
         let known = if guest.has_account { "with" } else { "without" };
