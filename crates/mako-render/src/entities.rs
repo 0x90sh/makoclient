@@ -4155,6 +4155,89 @@ mod tests {
         assert!(face.z < 0.0, "{face}");
     }
 
+    #[test]
+    fn a_worn_skull_faces_where_the_head_of_its_wearer_does() {
+        let side = |z: f32| mako_assets::HeldQuad {
+            corners: [[0.0, 1.0, z], [1.0, 1.0, z], [1.0, 0.0, z], [0.0, 0.0, z]],
+            uv: [[0.0; 2]; 4],
+            normal: [0.0, 0.0, z * 2.0 - 1.0],
+            tint: TINT_NONE,
+        };
+        let model = HeldModel {
+            quads: vec![side(1.0), side(0.0)],
+            block: true,
+            frame_turned: false,
+            third_person: Default::default(),
+            first_person: Default::default(),
+            head: Default::default(),
+        };
+        let crown = HeadItem {
+            held: HeldItem {
+                model: &model,
+                enchanted: false,
+                uv_shift: [0.0; 2],
+                skull_skin: None,
+                tints: [[1.0; 4]; 5],
+            },
+            skull: true,
+        };
+        let facing = |sides: &[Vec3]| {
+            let centre = |side: &[Vec3]| side.iter().copied().sum::<Vec3>() / 4.0;
+            (centre(&sides[..4]) - centre(&sides[4..8])).normalize()
+        };
+        let turned = Vec3::new(-0.866_025_4, -0.5, 0.0);
+        let mut wearer = player(SkinModel::Classic, false);
+        wearer.pose.head_yaw = 60.0;
+        wearer.pose.head_pitch = 30.0;
+
+        let mut bare = EntityMesh::default();
+        bare.player_dressed(&wearer, None, None);
+        let mut dressed = EntityMesh::default();
+        dressed.player_dressed(&wearer, None, Some(&crown));
+        let head: Vec<Vec3> = bare.positions().take(8).collect();
+        let skull: Vec<Vec3> = dressed.positions().skip(bare.positions().count()).collect();
+        assert_eq!(skull.len(), 8);
+        assert!(facing(&head).distance(turned) < 1e-3, "{}", facing(&head));
+        assert!(facing(&skull).distance(turned) < 1e-3, "{}", facing(&skull));
+
+        for mouse in [(0.0, 0.0), (60.0, -30.0), (-60.0, 30.0)] {
+            let mut bare = EntityMesh::default();
+            bare.inventory_player_items(&wearer, (100.0, 100.0), mouse, 30.0, None, None);
+            let mut dressed = EntityMesh::default();
+            dressed.inventory_player_items(
+                &wearer,
+                (100.0, 100.0),
+                mouse,
+                30.0,
+                None,
+                Some(&crown),
+            );
+            let head: Vec<Vec3> = bare.positions().take(8).collect();
+            let skull: Vec<Vec3> = dressed.positions().skip(bare.positions().count()).collect();
+            assert_eq!(skull.len(), 8);
+            assert!(
+                facing(&skull).distance(facing(&head)) < 1e-3,
+                "{mouse:?} {} {}",
+                facing(&skull),
+                facing(&head)
+            );
+        }
+
+        let mut zombie = crate::mob_model::MobInstance::new(
+            crate::mob_model::MobKind::Zombie,
+            crate::mob_model::MobLook::default(),
+            Vec3::new(0.5, 64.0, 0.5),
+        );
+        zombie.body_yaw = 30.0;
+        zombie.head_yaw = 60.0;
+        zombie.head_pitch = 30.0;
+        let mut mesh = EntityMesh::default();
+        mesh.mob_crown(&zombie, &crown);
+        let skull: Vec<Vec3> = mesh.positions().collect();
+        assert_eq!(skull.len(), 8);
+        assert!(facing(&skull).distance(turned) < 1e-3, "{}", facing(&skull));
+    }
+
     fn player(model: SkinModel, textured: bool) -> PlayerInstance {
         PlayerInstance {
             position: Vec3::new(0.5, 64.0, 0.5),

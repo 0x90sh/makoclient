@@ -18,6 +18,7 @@ bridge-back 17
 bridge-sprint-jump 18
 bridge-stairs 17
 bubble-column 21
+bubble-column-two 29
 bundle 22
 cobweb 13
 crawl 17
