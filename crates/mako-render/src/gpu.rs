@@ -1117,6 +1117,11 @@ impl Renderer {
             multi_draw,
         } = gpu;
         crate::deferred::renderer_opened(adapter_info.backend);
+        if !crate::opengl::reads_depth_texels(adapter_info.backend) {
+            log::info!(
+                "OpenGL cannot read the depth picture: Improved Transparency and kept terrain stay off"
+            );
+        }
         let drawable_ahead = metal::DrawableAhead::new(
             adapter_info.backend,
             std::env::var_os("MAKO_EARLY_DRAWABLE"),
@@ -1549,6 +1554,7 @@ impl Renderer {
 
     /// Shows clouds, rain and particles behind stained glass, ice and water (1.21.11).
     pub fn set_improved_transparency(&mut self, on: bool) {
+        let on = on && crate::opengl::reads_depth_texels(self.adapter_info.backend);
         if on != self.behind_glass.is_some() {
             self.behind_glass = on.then(|| crate::v774::BehindGlass::new(&self.device));
         }
@@ -4604,6 +4610,23 @@ mod tests {
             pollster::block_on(Renderer::offscreen(&instance, (64, 48), &atlas)).ok()?;
         renderer.build_inline = true;
         Some(renderer)
+    }
+
+    #[test]
+    fn what_reads_depth_texels_is_not_built_with_opengl() {
+        let mut renderer = test_renderer(wgpu::Backends::NOOP).unwrap();
+        for (backend, built) in [(wgpu::Backend::Vulkan, true), (wgpu::Backend::Gl, false)] {
+            renderer.adapter_info.backend = backend;
+            renderer.set_improved_transparency(true);
+            assert_eq!(renderer.behind_glass.is_some(), built, "{backend:?}");
+            let format = renderer.config.format;
+            let still = StillTerrain::new(&renderer.device, 1.0, backend, format, DEPTH_FORMAT);
+            assert_eq!(still.can_keep(), built, "{backend:?}");
+        }
+        // The GPU culling reads them too. It needs a feature that wgpu does not have for OpenGL.
+        assert!(!crate::cull::supported(
+            wgpu::Features::all() - wgpu::Features::MULTI_DRAW_INDIRECT_COUNT
+        ));
     }
 
     fn solid(width: u32, height: u32) -> Image {
