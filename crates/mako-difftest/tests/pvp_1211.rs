@@ -98,6 +98,7 @@ const SETS: &[&str] = &[
     "1.21.11-tick",
     "1.21.11-wall-hit",
     "1.21.11-use-map-eye",
+    "1.21.11-spear-hand",
     WEAR_SET,
 ];
 /// Stacks that can be worn, or can't, by a use from the hand and with wings on the chest.
@@ -237,6 +238,8 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (1036, "minecraft:bundle", bundle.clone()),
         (1051, "minecraft:red_bundle", bundle),
         (1425, "minecraft:brush", json!({"minecraft:max_damage": 64})),
+        (1296, "minecraft:wooden_spear", spear.clone()),
+        (1302, "minecraft:netherite_spear", spear.clone()),
         (1299, "minecraft:iron_spear", spear),
         (1303, "minecraft:totem_of_undying", json!({})),
         (1120, "minecraft:glass_bottle", json!({})),

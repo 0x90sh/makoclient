@@ -7,7 +7,7 @@ use mako_physics_v774::interact::HOTBAR_SLOTS;
 use mako_protocol::v774::play::serverbound::{PickItemFromBlock, PickItemFromEntity};
 use mako_world_v774::InventoryState;
 use mako_world_v774::bundle::{self, BundleSound};
-use mako_world_v774::inventory::{stack_limit_of, stow};
+use mako_world_v774::inventory::{same_kind, stack_limit_of, stow};
 use mako_world_v774::worn::PutOn;
 
 use super::*;
@@ -323,6 +323,7 @@ impl LocalPlayer {
     /// Takes one of the stack that was used, which creative mode does not.
     pub(super) fn spend(&mut self, offhand: bool) {
         if !self.player.abilities.instabuild {
+            self.hand_motion.allow_shrink();
             self.shrink(offhand, 1);
         }
     }
@@ -370,10 +371,23 @@ impl LocalPlayer {
             self.player.abilities.instabuild,
             curse.and_then(|id| i32::try_from(id).ok()),
         )?;
+        let before = [false, true].map(|offhand| self.hand(offhand).clone());
         self.set_own_slot(hand, put.hand);
         self.set_own_slot(there, put.worn);
         let fits = put.aside.is_empty() || self.stow(inventory, lookups, put.aside);
         self.refresh_hands(world);
+        // A stack that leaves a hand is gone from it at once, one that grows or shrinks there does so
+        // without a dip (`u12_offhand`, `u26_stowed`, `u27_twice`).
+        for (before, offhand) in before.iter().zip([false, true]) {
+            let now = self.hand(offhand).clone();
+            if same_kind(before, &now) {
+                self.hand_motion.changed(offhand, before, &now);
+            } else {
+                self.hand_motion.emptied(offhand);
+            }
+        }
+        // That was all of it: what the server takes away after that lowers the hand (`u29_body`).
+        self.hand_motion.left_to_server();
         // In creative mode it is gone without a throw (`u37_creative_full`).
         Some(!fits && !self.player.abilities.instabuild)
     }
