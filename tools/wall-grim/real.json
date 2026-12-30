@@ -1,0 +1,9 @@
+[
+ {
+  "name": "wall",
+  "stage": "play",
+  "track": true,
+  "input": [{"tick": 40, "keys": "W"}],
+  "end_ticks": 12000
+ }
+]
