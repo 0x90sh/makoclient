@@ -562,6 +562,7 @@ impl Player {
         if rel & REL_ROTATE_DELTA != 0 {
             let dyaw = new_yaw - self.yaw;
             let dpitch = new_pitch - self.pitch;
+            // The motion turns with the look (`teleport_flags` in `scenarios/1.21.11-network`).
             base_vel = rotate_vector(base_vel, -dpitch, -dyaw);
         }
 
@@ -588,6 +589,9 @@ impl Player {
         // The last sent position stays: the next move compares against it, so the tick after
         // a teleport sends a position even when the player stood still (`server_boat_dismount`
         // in the 1.21.11-ride traces, where the server pulls the player back every few ticks).
+
+        // The yaw is taken as it comes, the pitch only as far as a head turns (`teleport_flags`).
+        self.pitch = self.pitch.clamp(-90.0, 90.0);
     }
 
     /// A tick on a vehicle that already moved this tick. The rider sends its keys when they
@@ -707,21 +711,6 @@ impl Player {
         self.descending = input.shift;
         if !self.spectator {
             self.update_flight_toggle(input);
-        }
-        let chunk_x = floor_double(self.position[0]) >> 4;
-        let chunk_z = floor_double(self.position[2]) >> 4;
-
-        if !world.is_loaded(chunk_x, chunk_z) {
-            self.velocity = [0.0; 3];
-            return TickOutput {
-                input_packet,
-                move_packet: None,
-                client_tick_end: ClientTickEnd,
-                pose_changed: false,
-                fall_damage: 0.0,
-                start_gliding: false,
-                spin_hit: None,
-            };
         }
 
         let prev_pose = self.pose;
@@ -2302,8 +2291,8 @@ fn rotate_vector(v: [f64; 3], pitch_deg: f32, yaw_deg: f32) -> [f64; 3] {
 
     let y1 = v[1] * cp + v[2] * sp;
     let z1 = v[2] * cp - v[1] * sp;
-    let x2 = v[0] * cy - z1 * sy;
-    let z2 = v[0] * sy + z1 * cy;
+    let x2 = v[0] * cy + z1 * sy;
+    let z2 = z1 * cy - v[0] * sy;
     [x2, y1, z2]
 }
 

@@ -10,7 +10,6 @@ mod network_fixture;
 use mako_client_v774::v774_chat::ChatOrder;
 use mako_protocol::packet::Packet;
 use mako_protocol::v774::PlayEvent;
-use mako_protocol::v774::chat_sign::LastSeenTracker;
 use mako_protocol::v774::entities::clientbound::{PlayerInfoRemove, PlayerInfoUpdate};
 use mako_protocol::v774::hud::LastSeenUpdate;
 use mako_protocol::v774::hud::clientbound::{DeleteChat, PlayerChat};
@@ -147,31 +146,53 @@ fn what_the_client_has_seen_is_what_the_real_one_has_seen() {
     assert!(lines > 60, "{lines}");
 }
 
-/// Seventy signed messages in one go.
+/// Seventy signed messages: in one go, and with another join, a new configuration or a transfer
+/// after the first forty.
 #[test]
 fn seen_messages_are_counted_like_in_the_real_client() {
     let scenarios = recorded("state");
-    let scene = scenarios
-        .iter()
-        .find(|s| s["name"] == "seen_control")
-        .unwrap();
-    let real: Vec<i32> = scene["connections"][0]["events"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|e| e["dir"] == "in" && e["state"] == "play" && e["id"] == ChatAck::ID)
-        .map(|e| {
-            let body = unhex(e["hex"].as_str().unwrap());
-            ChatAck::decode_body(&mut body.as_slice()).unwrap().offset
-        })
-        .collect();
-    let mut tracker = LastSeenTracker::new();
-    let ours: Vec<i32> = (0..70)
-        .filter_map(|nth| {
-            tracker.add_pending([nth + 1; 256], true);
-            tracker.take_ack().map(|ack| ack.offset)
-        })
-        .collect();
-    assert_eq!(real, [65]);
-    assert_eq!(ours, real);
+    for (name, counts) in [
+        ("seen_control", vec![65]),
+        ("seen_rejoin", vec![65]),
+        ("seen_reconfigure", vec![40, 65]),
+        ("seen_transfer", vec![65]),
+    ] {
+        let scene = scenarios.iter().find(|s| s["name"] == name).unwrap();
+        let mut seen = SeenChat::default();
+        let (mut ours, mut real) = (Vec::new(), Vec::new());
+        let mut messages = 0;
+        for event in scene["connections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|connection| connection["events"].as_array().unwrap())
+            .filter(|event| event["state"] == "play")
+        {
+            if event["dir"] == "in" {
+                if event["id"] == ChatAck::ID {
+                    let body = unhex(event["hex"].as_str().unwrap());
+                    real.push(decode::<ChatAck>(&body).offset);
+                }
+                continue;
+            }
+            match event["kind"].as_str().unwrap() {
+                "join" => seen.join(false),
+                "start_configuration" => {
+                    seen.leave();
+                    ours.extend(seen.tracker.flush_ack().map(|ack| ack.offset));
+                }
+                "many" => {
+                    let events = event["events"].as_array().unwrap().iter();
+                    for _ in events.filter(|event| event["kind"] == "player_chat") {
+                        messages += 1;
+                        seen.tracker.add_pending([messages; 256], true);
+                        ours.extend(seen.tracker.take_ack().map(|ack| ack.offset));
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(real, counts, "{name}");
+        assert_eq!(ours, real, "{name}");
+    }
 }
