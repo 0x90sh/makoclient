@@ -1,0 +1,959 @@
+{
+ "name": "fuzz_138_150",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    2,
+    -8
+   ],
+   "to": [
+    8,
+    2,
+    100
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    100
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -9,
+    2,
+    -9
+   ],
+   "to": [
+    -9,
+    7,
+    101
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    9,
+    2,
+    -9
+   ],
+   "to": [
+    9,
+    7,
+    101
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -9,
+    2,
+    -9
+   ],
+   "to": [
+    9,
+    7,
+    -9
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -9,
+    2,
+    101
+   ],
+   "to": [
+    9,
+    7,
+    101
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    2,
+    5
+   ],
+   "to": [
+    8,
+    2,
+    9
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    5
+   ],
+   "to": [
+    8,
+    3,
+    9
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -8,
+    1,
+    4
+   ],
+   "to": [
+    8,
+    1,
+    10
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    11
+   ],
+   "to": [
+    8,
+    3,
+    15
+   ],
+   "state": "minecraft:air"
+  },
+  {
+   "from": [
+    -2,
+    3,
+    11
+   ],
+   "to": [
+    2,
+    3,
+    15
+   ],
+   "state": "minecraft:mud"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    19
+   ],
+   "to": [
+    8,
+    3,
+    19
+   ],
+   "state": "minecraft:honey_block"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    21
+   ],
+   "to": [
+    8,
+    4,
+    21
+   ],
+   "state": "minecraft:oak_slab[type=bottom,waterlogged=false]"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    23
+   ],
+   "to": [
+    8,
+    4,
+    23
+   ],
+   "state": "minecraft:oak_slab[type=bottom,waterlogged=false]"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    25
+   ],
+   "to": [
+    8,
+    4,
+    25
+   ],
+   "state": "minecraft:oak_slab[type=bottom,waterlogged=false]"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    29
+   ],
+   "to": [
+    8,
+    3,
+    32
+   ],
+   "state": "minecraft:dirt_path"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    35
+   ],
+   "to": [
+    8,
+    4,
+    37
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    38
+   ],
+   "to": [
+    8,
+    3,
+    38
+   ],
+   "state": "minecraft:oak_slab[type=bottom,waterlogged=false]"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    39
+   ],
+   "to": [
+    8,
+    4,
+    39
+   ],
+   "state": "minecraft:oak_stairs[facing=east,half=top,shape=straight,waterlogged=false]"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    40
+   ],
+   "to": [
+    8,
+    3,
+    40
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    41
+   ],
+   "to": [
+    8,
+    4,
+    42
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    43
+   ],
+   "to": [
+    8,
+    3,
+    43
+   ],
+   "state": "minecraft:oak_slab[type=bottom,waterlogged=false]"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    44
+   ],
+   "to": [
+    8,
+    4,
+    47
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    49
+   ],
+   "to": [
+    8,
+    3,
+    49
+   ],
+   "state": "minecraft:powder_snow"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    50
+   ],
+   "to": [
+    8,
+    3,
+    53
+   ],
+   "state": "minecraft:blue_ice"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    55
+   ],
+   "to": [
+    -8,
+    4,
+    55
+   ],
+   "state": "minecraft:oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]"
+  },
+  {
+   "from": [
+    -5,
+    4,
+    55
+   ],
+   "to": [
+    -5,
+    4,
+    55
+   ],
+   "state": "minecraft:oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]"
+  },
+  {
+   "from": [
+    -2,
+    4,
+    55
+   ],
+   "to": [
+    -2,
+    4,
+    55
+   ],
+   "state": "minecraft:oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]"
+  },
+  {
+   "from": [
+    1,
+    4,
+    55
+   ],
+   "to": [
+    1,
+    4,
+    55
+   ],
+   "state": "minecraft:oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]"
+  },
+  {
+   "from": [
+    4,
+    4,
+    55
+   ],
+   "to": [
+    4,
+    4,
+    55
+   ],
+   "state": "minecraft:oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]"
+  },
+  {
+   "from": [
+    7,
+    4,
+    55
+   ],
+   "to": [
+    7,
+    4,
+    55
+   ],
+   "state": "minecraft:oak_fence[east=false,north=false,south=false,waterlogged=false,west=false]"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    58
+   ],
+   "to": [
+    8,
+    4,
+    58
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    59
+   ],
+   "to": [
+    8,
+    3,
+    60
+   ],
+   "state": "minecraft:slime_block"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    62
+   ],
+   "to": [
+    8,
+    3,
+    64
+   ],
+   "state": "minecraft:slime_block"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    67
+   ],
+   "to": [
+    8,
+    4,
+    67
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    66
+   ],
+   "to": [
+    8,
+    4,
+    66
+   ],
+   "state": "minecraft:ladder[facing=north,waterlogged=false]"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    68
+   ],
+   "to": [
+    8,
+    4,
+    70
+   ],
+   "state": "minecraft:oak_slab[type=bottom,waterlogged=false]"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    73
+   ],
+   "to": [
+    8,
+    3,
+    73
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    81
+   ],
+   "to": [
+    8,
+    4,
+    82
+   ],
+   "state": "minecraft:oak_slab[type=bottom,waterlogged=false]"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    83
+   ],
+   "to": [
+    8,
+    4,
+    84
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -8,
+    5,
+    84
+   ],
+   "to": [
+    8,
+    5,
+    84
+   ],
+   "state": "minecraft:oak_slab[type=bottom,waterlogged=false]"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    85
+   ],
+   "to": [
+    8,
+    3,
+    87
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    -8,
+    4,
+    89
+   ],
+   "to": [
+    8,
+    4,
+    89
+   ],
+   "state": "minecraft:white_bed[facing=south,occupied=false,part=head]"
+  },
+  {
+   "from": [
+    -8,
+    3,
+    93
+   ],
+   "to": [
+    8,
+    3,
+    98
+   ],
+   "state": "minecraft:farmland[moisture=7]"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    93
+   ],
+   "to": [
+    -6,
+    3,
+    98
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -2,
+    3,
+    93
+   ],
+   "to": [
+    -2,
+    3,
+    98
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    2,
+    3,
+    93
+   ],
+   "to": [
+    2,
+    3,
+    98
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    6,
+    3,
+    93
+   ],
+   "to": [
+    6,
+    3,
+    98
+   ],
+   "state": "minecraft:water[level=0]"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:bow"
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:crossbow"
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:golden_apple",
+   "count": 16
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:diamond_sword"
+  },
+  {
+   "slot": 4,
+   "item": "minecraft:arrow",
+   "count": 64
+  }
+ ],
+ "offhand": {
+  "slot": 0,
+  "item": "minecraft:shield"
+ },
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "summon minecraft:zombie 0.5 4 -6.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Tags:[\"t\"]}"
+   ]
+  },
+  {
+   "tick": 77,
+   "commands": [
+    "effect give @p minecraft:levitation 1 1 true"
+   ]
+  }
+ ],
+ "cleanup": [
+  "attribute @p minecraft:step_height base reset",
+  "attribute @p minecraft:movement_efficiency base reset",
+  "kill @e[type=!minecraft:player]",
+  "effect clear @p",
+  "effect give @p minecraft:slow_falling 4 0 true",
+  "effect give @p minecraft:levitation 1 1 true",
+  "attribute @p minecraft:step_height base set 1.0",
+  "attribute @p minecraft:step_height base reset",
+  "attribute @p minecraft:movement_efficiency base set 0.6",
+  "effect give @p minecraft:instant_health 1 4 true",
+  "effect give @p minecraft:saturation 1 9 true"
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "WR"
+  },
+  {
+   "ticks": 1,
+   "keys": "N",
+   "hotbar_keys": [
+    4
+   ],
+   "yaw": 13.65,
+   "pitch": -27.97
+  },
+  {
+   "ticks": 3,
+   "keys": "WNJ",
+   "hotbar_keys": [
+    3
+   ]
+  },
+  {
+   "ticks": 2,
+   "keys": "WNJ"
+  },
+  {
+   "ticks": 1,
+   "keys": "WNJ",
+   "hotbar_keys": [
+    4
+   ]
+  },
+  {
+   "ticks": 12,
+   "keys": "WNJU",
+   "yaw": 27.58,
+   "pitch": -27.74
+  },
+  {
+   "ticks": 2,
+   "keys": "SC",
+   "yaw": 8.75,
+   "pitch": -9.75
+  },
+  {
+   "ticks": 2,
+   "keys": "WRJN"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRNJ"
+  },
+  {
+   "ticks": 3,
+   "keys": "WRNJ",
+   "yaw": 2.82,
+   "pitch": -4.05
+  },
+  {
+   "ticks": 4,
+   "keys": "JC"
+  },
+  {
+   "ticks": 2,
+   "keys": "JU"
+  },
+  {
+   "ticks": 8,
+   "keys": "J",
+   "hotbar_keys": [
+    4
+   ]
+  },
+  {
+   "ticks": 2,
+   "keys": "WAJU"
+  },
+  {
+   "ticks": 5,
+   "keys": "WRA"
+  },
+  {
+   "ticks": 1,
+   "keys": "WRA"
+  },
+  {
+   "ticks": 5,
+   "keys": "WRA"
+  },
+  {
+   "ticks": 2,
+   "keys": "WNJ",
+   "yaw": 3.42,
+   "pitch": -2.19
+  },
+  {
+   "ticks": 4,
+   "keys": "WDN"
+  },
+  {
+   "ticks": 2,
+   "keys": "JU"
+  },
+  {
+   "ticks": 8,
+   "keys": "JU",
+   "still_held": true,
+   "hotbar_keys": [
+    1
+   ],
+   "yaw": -4.07,
+   "pitch": 22.98
+  },
+  {
+   "ticks": 1,
+   "keys": "JU",
+   "still_held": true
+  },
+  {
+   "ticks": 5,
+   "keys": "WRU",
+   "still_held": true,
+   "hotbar_keys": [
+    2
+   ]
+  },
+  {
+   "ticks": 3,
+   "keys": "WNJU",
+   "still_held": true,
+   "yaw": 0.6,
+   "pitch": -34.02
+  },
+  {
+   "ticks": 20,
+   "keys": "WNU",
+   "still_held": true
+  },
+  {
+   "ticks": 20,
+   "keys": "WN"
+  },
+  {
+   "ticks": 5,
+   "keys": "WNU"
+  },
+  {
+   "ticks": 20,
+   "keys": "WN"
+  },
+  {
+   "ticks": 12,
+   "keys": "N",
+   "hotbar_keys": [
+    1
+   ],
+   "yaw": -21.16,
+   "pitch": -32.27
+  },
+  {
+   "ticks": 26,
+   "keys": "WRJU",
+   "yaw": 20.4,
+   "pitch": 23.32
+  },
+  {
+   "ticks": 1,
+   "keys": "WRJ",
+   "yaw": 21.37,
+   "pitch": -2.46
+  },
+  {
+   "ticks": 1,
+   "keys": "WRJU",
+   "yaw": 10.94,
+   "pitch": 12.36
+  },
+  {
+   "ticks": 4,
+   "keys": "WRUC",
+   "still_held": true,
+   "yaw": -14.42,
+   "pitch": 33.2
+  },
+  {
+   "ticks": 2,
+   "keys": "WRJNU",
+   "still_held": true,
+   "yaw": 4.34,
+   "pitch": -26.42
+  },
+  {
+   "ticks": 2,
+   "keys": "WRJNU",
+   "still_held": true
+  },
+  {
+   "ticks": 1,
+   "keys": "WRNJU",
+   "still_held": true
+  },
+  {
+   "ticks": 1,
+   "keys": "WRJN"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRJNU",
+   "swap_key": true,
+   "yaw": -12.28,
+   "pitch": -3.11
+  },
+  {
+   "ticks": 4,
+   "keys": "WRJNU",
+   "still_held": true,
+   "yaw": -13.65,
+   "pitch": 3.86
+  },
+  {
+   "ticks": 1,
+   "keys": "WR",
+   "yaw": -24.93,
+   "pitch": -37.09
+  },
+  {
+   "ticks": 1,
+   "keys": "WRJ",
+   "yaw": 15.23,
+   "pitch": -12.17
+  },
+  {
+   "ticks": 2,
+   "keys": "WR",
+   "yaw": -19.3,
+   "pitch": 6.8
+  },
+  {
+   "ticks": 20,
+   "keys": "WRU",
+   "yaw": -34.83,
+   "pitch": 2.36
+  },
+  {
+   "ticks": 12,
+   "keys": "WAN"
+  },
+  {
+   "ticks": 26,
+   "keys": "WAN"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ],
+ "latency_ms": 150
+}
