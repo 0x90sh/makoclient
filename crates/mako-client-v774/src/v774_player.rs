@@ -75,6 +75,7 @@ mod keys;
 use click_sounds::{ClickSound, ItemSounds, default_sounds};
 pub use keys::Key;
 use keys::{Aim, Clicks, Screen, same_item};
+use mako_world_v774::flight::{DRAGON_PARTS, dragon_sits};
 
 const TICK_US: u32 = 50_000;
 const TICK_SECONDS: f32 = 0.05;
@@ -3837,7 +3838,7 @@ impl LocalPlayer {
         let mount = self.vehicle_id();
         let riders = mount.and_then(|id| world.entities.get(id));
         let riders = riders.map_or(&[][..], |mount| &mount.passengers);
-        world.entities.iter().filter_map(move |entity| {
+        let one = move |entity: &mako_world_v774::Entity| {
             let name = world.registries.entity_type_name(entity.kind)?;
             let place = self.place_of(entity);
             let left_out = !PickTarget::may_reach(name, entity, place, scale, at, reach)
@@ -3859,6 +3860,39 @@ impl LocalPlayer {
             Some(PickTarget {
                 order: order.unwrap_or_default(),
                 ..target
+            })
+        };
+        world.entities.iter().flat_map(move |entity| {
+            let name = world.registries.entity_type_name(entity.kind);
+            let targets = if name == Some("minecraft:ender_dragon") {
+                self.dragon_targets(entity)
+            } else {
+                let mut targets = [None; DRAGON_PARTS];
+                targets[0] = one(entity);
+                targets
+            };
+            targets.into_iter().flatten()
+        })
+    }
+
+    /// The dragon itself is never hit, its parts are: a click names the part's own id.
+    fn dragon_targets(
+        &self,
+        entity: &mako_world_v774::Entity,
+    ) -> [Option<PickTarget>; DRAGON_PARTS] {
+        let parts = self.others.get(entity.id).and_then(|motion| {
+            let flight = self.others.flight(entity.id)?;
+            flight.parts(self.place_of(entity), motion.raw().yaw, dragon_sits(entity))
+        });
+        let order = self.others.get(entity.id).map(|motion| motion.order());
+        std::array::from_fn(|index| {
+            let part = parts.as_ref()?[index];
+            let [x, y, z] = part.feet;
+            Some(PickTarget {
+                // The server chooses the id, so it may be the last there is.
+                id: entity.id.wrapping_add(1 + index as i32),
+                bounds: Aabb::from_feet(x, y, z, part.width, part.height),
+                order: order.unwrap_or_default(),
             })
         })
     }
@@ -8453,6 +8487,55 @@ mod tests {
             .metadata
             .insert(9, EntityDataValue::PaintingVariant(Box::new(variant)));
         assert_eq!(width(&world, &local), 4.0);
+    }
+
+    /// Wherever the server puts a dragon, a click far from it finds none of its parts.
+    #[test]
+    fn a_dragon_at_places_that_are_no_numbers_catches_no_click() {
+        let home = [0.0, 100.0, 0.0];
+        let far = [300.0, 100.0, 300.0];
+        let looks = [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.6, 0.0, -0.8]];
+        let heights = [
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NAN,
+            1.0e300,
+            -1.0e300,
+        ];
+        let yaws = [f32::INFINITY, f32::NAN, 1.0e30, 45.0];
+        for (height, yaw) in heights.into_iter().flat_map(|h| yaws.map(|yaw| (h, yaw))) {
+            let mut world = world_with("minecraft:ender_dragon", home, 0);
+            let mut local = LocalPlayer::new();
+            let mut tick = |world: &World| {
+                let name = |kind| world.registries.entity_type_name(kind).unwrap_or("");
+                local.others.track_rules(&world.entities, |entity| {
+                    motion_rules_for(name(entity.kind), entity)
+                });
+                local.others.advance(TICK_SECONDS, &world.entities);
+                let dragon = world.entities.get(10).unwrap();
+                let parts = local.dragon_targets(dragon);
+                for look in looks {
+                    let targets = parts.into_iter().flatten();
+                    let hit = pick_entity(far, look, 5.0, None, targets);
+                    assert_eq!(hit, None, "{height} {yaw}");
+                }
+                parts.into_iter().flatten().count()
+            };
+            assert_eq!(tick(&world), DRAGON_PARTS);
+            for step in 0..60 {
+                let (place, turn) = match step % 3 {
+                    0 => ([0.0, height, 0.0], 0.0),
+                    1 => (home, yaw),
+                    _ => (home, 0.0),
+                };
+                if step < 30 {
+                    world.entities.place(10, place, turn);
+                } else {
+                    world.entities.place(10, home, 0.0);
+                }
+                tick(&world);
+            }
+        }
     }
 
     #[test]

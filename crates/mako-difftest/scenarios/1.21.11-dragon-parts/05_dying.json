@@ -1,0 +1,55 @@
+{
+ "name": "05_dying",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": -20.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    24
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "summon minecraft:ender_dragon 0.5 8 14.5 {Tags:[d],Silent:1b,DragonPhase:10}"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "data merge entity @e[tag=d,limit=1] {DragonPhase:9}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": ""
+  }
+ ]
+}
