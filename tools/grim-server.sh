@@ -301,7 +301,8 @@ fi
 
 if [[ "$background" == 1 ]]; then
   rm -f "$log"
-  nohup setsid nice -n 10 java "${java_args[@]}" </dev/null >"$dir/console.log" 2>&1 &
+  rm -f "$dir/stdin.txt"; touch "$dir/stdin.txt"
+  nohup setsid nice -n 10 java "${java_args[@]}" < <(exec tail -n +1 -f "$dir/stdin.txt") >"$dir/console.log" 2>&1 &
   started=$!
   echo "$started" > "$pid_file"
   for _ in $(seq 1 100); do
