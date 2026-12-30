@@ -7,6 +7,7 @@ use std::f32::consts::PI;
 
 use mako_protocol::v774::metadata::EntityDataValue;
 
+use crate::axolotl::{Axolotl, AxolotlMood};
 use crate::entities::Entity;
 use crate::panda::{Panda, PandaMood};
 use crate::squid::{STROKES, Swim};
@@ -31,6 +32,8 @@ const RAM_TICKS: f32 = 20.0;
 /// An allay holds its item out within five ticks (`holdingAnimationProgress` of
 /// `1.21.11-mob-items/11_turned`, oracle run 52146212719).
 const HOLD_STEP: f32 = 0.2;
+
+const AXOLOTL_PLAYS_DEAD: u8 = 18;
 
 const CAT_LIES: u8 = 20;
 const CAT_RELAXES: u8 = 21;
@@ -58,6 +61,11 @@ const SWAY_TICKS: u32 = 80;
 /// A camel begins again up to so many ticks after a sway has ended: 24 recorded pauses lie between 2
 /// and 38, 19 on average (`1.21.11-model-walks/camel_idle`, oracle run 52181544347).
 const SWAY_PAUSE: f32 = 40.0;
+/// Entity data 18 of a camel says that it dashes. Its head goes down at once and is up again after so
+/// many ticks, whether it still dashes or not; the legs begin a tick later (`1.21.11-model-dash`, oracle
+/// run 52334807539).
+const CAMEL_DASHES: u8 = 18;
+const CAMEL_TIRED: u32 = 55;
 
 /// `crouchAmount`, `headRollAngle` and so on: this tick's value and the last one's.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -96,6 +104,7 @@ pub enum MoodKind {
     /// It sways its head and tail and flicks its ears, standing, lying or walking.
     Camel,
     Allay,
+    Axolotl,
     Horse,
     Shulker,
     Squid,
@@ -112,6 +121,7 @@ impl MoodKind {
             "minecraft:parrot" | "minecraft:chicken" => Self::Parrot,
             "minecraft:cat" => Self::Cat,
             "minecraft:allay" => Self::Allay,
+            "minecraft:axolotl" => Self::Axolotl,
             "minecraft:horse"
             | "minecraft:donkey"
             | "minecraft:mule"
@@ -155,7 +165,11 @@ pub struct Moods {
     /// The ticks since a camel began to sway, and those until it begins again.
     idle: Option<u32>,
     idle_for: u32,
+    /// The ticks since a camel began to dash, while it does, and those until its head is up again.
+    dash: Option<u32>,
+    tired: u32,
     panda: Option<Box<Panda>>,
+    axolotl: Axolotl,
     noise: u32,
 }
 
@@ -172,6 +186,10 @@ pub struct Mood {
     pub hop: f32,
     /// The seconds since a camel began to sway, 4 when it has ended.
     pub idle: f32,
+    /// The seconds since a camel began to dash.
+    pub dash: Option<f32>,
+    /// How far its head hangs down after that, 0 to 1.
+    pub tired: f32,
     /// How far a parrot or a chicken has its wings up, 0 to 2.
     pub flap: f32,
     /// How far a cat has lain down, its body and its tail, and lifted its head, 0 to 1.
@@ -198,6 +216,7 @@ pub struct Mood {
     pub roll: f32,
     pub yaw: f32,
     pub panda: PandaMood,
+    pub axolotl: AxolotlMood,
 }
 
 impl Moods {
@@ -234,7 +253,10 @@ impl Moods {
             swim: (kind == MoodKind::Squid).then(|| Box::new(Swim::new(seed))),
             idle: None,
             idle_for: 0,
+            dash: None,
+            tired: 0,
             panda: (kind == MoodKind::Panda).then(Box::default),
+            axolotl: Axolotl::default(),
             noise,
         }
     }
@@ -255,7 +277,8 @@ impl Moods {
         }
     }
 
-    pub fn tick(&mut self, entity: &Entity) {
+    /// `walks` tells whether its legs still swing after this tick.
+    pub fn tick(&mut self, entity: &Entity, walks: bool) {
         let flag = |index: u8| {
             matches!(
                 entity.metadata.get(&index),
@@ -300,6 +323,10 @@ impl Moods {
                 let holds = item.is_some_and(|stack| !stack.is_empty());
                 self.holds.walk(holds, HOLD_STEP, HOLD_STEP, 1.0);
             }
+            MoodKind::Axolotl => {
+                let dead = flag(AXOLOTL_PLAYS_DEAD);
+                self.axolotl.tick(dead, !self.dry, entity.on_ground, walks);
+            }
             MoodKind::Horse => {
                 let flags = match entity.metadata.get(&HORSE_FLAGS) {
                     Some(EntityDataValue::Byte(flags)) => *flags,
@@ -330,12 +357,17 @@ impl Moods {
                     swim.tick(wet, entity.velocity, entity.yaw);
                 }
             }
-            MoodKind::Camel => self.tick_camel(),
+            MoodKind::Camel => self.tick_camel(flag(CAMEL_DASHES)),
         }
     }
 
     /// A camel sways from its first tick on.
-    fn tick_camel(&mut self) {
+    fn tick_camel(&mut self, dashes: bool) {
+        self.tired = match self.dash {
+            None if dashes => CAMEL_TIRED - 1,
+            _ => self.tired.saturating_sub(1),
+        };
+        self.dash = dashes.then(|| self.dash.map_or(0, |ticks| ticks.saturating_add(1)));
         let ticks = self.idle.map_or(self.idle_for, |ticks| ticks + 1);
         self.idle = Some(if ticks < self.idle_for {
             ticks
@@ -348,7 +380,10 @@ impl Moods {
 
     /// Whether it moves in another way out of the water.
     pub fn minds_water(&self) -> bool {
-        matches!(self.kind, MoodKind::Guardian | MoodKind::Squid)
+        matches!(
+            self.kind,
+            MoodKind::Guardian | MoodKind::Squid | MoodKind::Axolotl
+        )
     }
 
     pub fn set_dry(&mut self, dry: bool) {
@@ -429,6 +464,7 @@ impl Moods {
                 .as_ref()
                 .map(|panda| panda.at(t))
                 .unwrap_or_default(),
+            axolotl: self.axolotl.at(t),
             creep: self.creep.at(t),
             ask: self.ask.at(t),
             ram: self.ram.at(t),
@@ -438,6 +474,8 @@ impl Moods {
             idle: self.idle.map_or(0.0, |ticks| {
                 (ticks as f32 + t).min(SWAY_TICKS as f32) / 20.0
             }),
+            dash: self.dash.map(|ticks| (ticks as f32 + t) / 20.0),
+            tired: (self.tired as f32 - t).max(0.0) / CAMEL_TIRED as f32,
             flap: (self.flap.at(t).sin() + 1.0) * self.flap_speed.at(t),
             lie: self.lie.at(t),
             lie_tail: self.lie_tail.at(t),
@@ -485,13 +523,13 @@ mod tests {
     fn a_camel_sways_again_and_again() {
         let mut moods = Moods::new(MoodKind::Camel, 7);
         assert_eq!(moods.sample(0.5).idle, 0.0);
-        moods.tick_camel();
+        moods.tick_camel(false);
         assert_eq!(moods.sample(0.5).idle, 0.025);
         let mut since = 0;
         let mut pauses = Vec::new();
         for _ in 0..20_000 {
             let before = moods.sample(1.0).idle;
-            moods.tick_camel();
+            moods.tick_camel(false);
             since += 1;
             if moods.sample(0.0).idle < before {
                 assert_eq!(before, 4.0);
@@ -502,6 +540,35 @@ mod tests {
         assert!(pauses.len() > 150);
         assert_eq!(pauses.iter().min(), Some(&0));
         assert_eq!(pauses.iter().max(), Some(&39));
+    }
+
+    /// The recorded cooldown of `cd_ride_camel` and `cd_flag` (oracle run 52334807539): 53.7 ticks are
+    /// left 0.3 ticks after the legs began, and the head comes up while the flag stays.
+    #[test]
+    fn a_camels_head_comes_up_after_its_dash() {
+        let mut moods = Moods::new(MoodKind::Camel, 7);
+        moods.tick_camel(false);
+        assert_eq!(
+            (moods.sample(0.5).dash, moods.sample(0.5).tired),
+            (None, 0.0)
+        );
+        moods.tick_camel(true);
+        let first = moods.sample(0.3);
+        assert!((first.dash.unwrap() - 0.015).abs() < 1e-6);
+        assert!((first.tired - 53.7 / 55.0).abs() < 1e-6);
+        for _ in 0..12 {
+            moods.tick_camel(true);
+        }
+        assert!((moods.sample(0.9).tired - 41.1 / 55.0).abs() < 1e-6);
+        let mut stays = moods.clone();
+        moods.tick_camel(false);
+        assert_eq!(moods.sample(0.44).dash, None);
+        assert!((moods.sample(0.44).tired - 40.56 / 55.0).abs() < 1e-6);
+        for _ in 0..60 {
+            stays.tick_camel(true);
+        }
+        assert_eq!(stays.sample(0.5).tired, 0.0);
+        assert!((stays.sample(0.0).dash.unwrap() - 3.6).abs() < 1e-6);
     }
 
     /// The recorded tail and spikes of `1.21.11-model-moves/c_guardians` (oracle run 52124889723):

@@ -17,6 +17,8 @@ use crate::v774_block_noises::{self, Kind, Noise};
 use crate::v774_effects::Effects;
 use crate::v774_game::near;
 use crate::v774_more_particles;
+use crate::v774_plant_noises::{self, Ground, Plant, Site};
+use crate::v774_weather::stops_rain;
 
 use mako_world_v774::position::block_offset;
 
@@ -178,12 +180,18 @@ struct State {
     /// Its block entity makes particles, see `Ambient::block_entities`.
     entity: bool,
     noise: Option<&'static Kind>,
+    plant: Option<&'static Plant>,
+    ground: Ground,
+    /// Keeps what is below it from the open sky; leaves don't.
+    covers: bool,
 }
 
 /// What the sampler needs to know besides the world.
 pub struct Sample<'a> {
     pub feet: [f64; 3],
     pub night: bool,
+    /// The hours in which a firefly bush is heard, longer than its particles' night.
+    pub chirps: bool,
     pub game_time: i64,
     pub raining: bool,
     pub thundering: bool,
@@ -397,6 +405,10 @@ impl Ambient {
                         "campfire" | "soul_campfire" | "spawner" | "trial_spawner" | "vault"
                     ),
                     noise: v774_block_noises::of_state(registry, id),
+                    plant: v774_plant_noises::of_state(registry, id),
+                    ground: Ground::of_state(registry, id),
+                    covers: stops_rain(physics.get(registry, id).kind)
+                        && !name.ends_with("_leaves"),
                 }
             })
             .collect();
@@ -428,7 +440,7 @@ impl Ambient {
                 self.pick(world, effects, sample, &mut airs, at, noises);
             }
         }
-        self.block_entities(world, registry, effects, sample);
+        self.block_entities(world, registry, effects, sample, noises);
     }
 
     fn pick(
@@ -445,6 +457,18 @@ impl Ambient {
         };
         if let Some(noise) = state.noise {
             noise.pick(effects, at, noises);
+        }
+        if let Some(plant) = state.plant {
+            let near = |d: [i32; 3]| {
+                let block = self.state(world, std::array::from_fn(|i| at[i] + d[i]));
+                block.map_or(Ground::Other, |block| block.ground)
+            };
+            let site = Site {
+                near: &near,
+                open: &|| self.is_open(world, at),
+                chirps: sample.chirps,
+            };
+            plant.pick(&site, effects, at, noises);
         }
         if state.class != Class::None {
             self.block_effect(world, effects, sample, at, state.class, noises);
@@ -481,6 +505,14 @@ impl Ambient {
             let pos = random_in(effects, at);
             effects.spawn_id(particle, pos, [0.0; 3]);
         }
+    }
+
+    fn is_open(&self, world: &World, [x, y, z]: [i32; 3]) -> bool {
+        let top = world.dimension.min_y + world.dimension.height as i32;
+        (y + 1..top).all(|y| {
+            self.state(world, [x, y, z])
+                .is_none_or(|state| !state.covers)
+        })
     }
 
     /// A liquid above a ceiling drips through it now and then.
@@ -1002,6 +1034,7 @@ impl Ambient {
         registry: &BlockRegistry,
         effects: &mut Effects,
         sample: &Sample<'_>,
+        noises: &mut Vec<Noise>,
     ) {
         let [px, py, pz] = sample.feet;
         near::walk(world, sample.feet, ENTITY_REACH, |at, id| {
@@ -1053,6 +1086,9 @@ impl Ambient {
                     effects.spawn_id(ID_FLAME, pos, [0.0; 3]);
                 }
                 "trial_spawner" => {
+                    if let Some(noise) = v774_block_noises::of_spawner(registry, id) {
+                        noise.pick(effects, at, noises);
+                    }
                     let flame = if registry.property(id, "ominous") == Some("true") {
                         ID_SOUL_FIRE_FLAME
                     } else {
@@ -1091,7 +1127,14 @@ impl Ambient {
                         _ => {}
                     }
                 }
-                "vault" if effects.roll(0.5) => {
+                "vault" => {
+                    let entry = world.block_entity(at[0], at[1], at[2]);
+                    if shows_item(entry.and_then(|entry| entry.data.as_ref())) {
+                        v774_block_noises::VAULT.pick(effects, at, noises);
+                    }
+                    if !effects.roll(0.5) {
+                        return;
+                    }
                     let pos = [
                         x + 0.1 + effects.unit() * 0.8,
                         y + 0.25 + effects.unit() * 0.5,
@@ -1106,6 +1149,12 @@ impl Ambient {
             }
         });
     }
+}
+
+/// Whether a vault's block entity data has an item on show.
+fn shows_item(data: Option<&Nbt>) -> bool {
+    data.and_then(|data| data.get("shared_data"))
+        .is_some_and(|shared| shared.get("display_item").is_some())
 }
 
 /// The filled food slots of a campfire's block entity data.
@@ -1180,6 +1229,17 @@ mod tests {
         assert!(is_night(24000.0 * 7.0 + 18000.0));
     }
 
+    /// Of the ten vaults of Oracle run 52309597508 only the four with an item on show were heard.
+    #[test]
+    fn a_vault_shows_an_item_only_when_its_data_has_one() {
+        let compound = |name: &str, value| Nbt::Compound(vec![(name.into(), value)]);
+        let shown = compound("display_item", compound("count", Nbt::Int(1)));
+        assert!(shows_item(Some(&compound("shared_data", shown))));
+        let players = compound("connected_players", Nbt::List(Vec::new()));
+        assert!(!shows_item(Some(&compound("shared_data", players))));
+        assert!(!shows_item(None));
+    }
+
     const REPORT: &[u8] = br#"{
         "minecraft:air": {"states": [{"id": 0, "default": true}]},
         "minecraft:torch": {"states": [{"id": 1, "default": true}]},
@@ -1224,6 +1284,7 @@ mod tests {
         let sample = Sample {
             feet,
             night: false,
+            chirps: false,
             game_time: 0,
             raining: false,
             thundering: false,
@@ -1310,6 +1371,7 @@ mod tests {
         let sample = Sample {
             feet: [0.0; 3],
             night: false,
+            chirps: false,
             game_time: 0,
             raining: false,
             thundering: false,

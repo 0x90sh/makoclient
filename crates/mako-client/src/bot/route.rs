@@ -7,6 +7,40 @@ const MAX_TICKS: u64 = 1_000_000;
 const MAX_FRAMES: usize = 200_000;
 const MOUSE_DEGREES_PER_COUNT: f32 = 0.15;
 
+/// What the pointer or a key does in an open window (1.21.11 only).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum WindowAction {
+    /// The inventory key: opens the player's own inventory, or closes the window that is open.
+    Inventory,
+    Close,
+    Over(Spot),
+    Down(Spot),
+    Up(Spot),
+    /// A key while the pointer is where the last action left it.
+    Key(WindowKey),
+}
+
+/// A place in the open window.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Spot {
+    /// The middle of a slot, by its number in the click packets.
+    Slot(usize),
+    /// The bare panel, in its upper left corner.
+    Panel,
+    /// Left of the panel.
+    Beside,
+    /// GUI pixels from the panel's upper left corner.
+    At(f32, f32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowKey {
+    /// 0 to 8.
+    Hotbar(u8),
+    Offhand,
+    Drop,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Frame {
     pub input: Input,
@@ -20,6 +54,11 @@ pub struct Frame {
     pub right_held: bool,
     pub slot: Option<u8>,
     pub chat: Option<String>,
+    /// What happens in windows before the tick, in order, with this mouse button (as in the click
+    /// packets: 0 left, 1 right, 2 middle, 3 and 4 the side buttons) and Shift held or not.
+    pub window: Vec<WindowAction>,
+    pub button: u8,
+    pub shift: bool,
     /// The debug charts on screen, which only the 1.21.11 bot has: the server's tick times and the
     /// ping.
     pub tps_chart: bool,
@@ -78,6 +117,11 @@ impl Route {
 
     pub fn frame(&self, tick: u64) -> Option<&Frame> {
         self.frames.get(usize::try_from(tick).ok()?)
+    }
+
+    /// Whether the route does anything in windows.
+    pub fn uses_windows(&self) -> bool {
+        self.frames.iter().any(|frame| !frame.window.is_empty())
     }
 }
 
@@ -152,6 +196,9 @@ struct Segment {
     right_click: Option<u64>,
     right_held: bool,
     slot: Option<u8>,
+    window: Vec<WindowAction>,
+    button: u8,
+    shift: bool,
     tps_chart: bool,
     ping_chart: bool,
     late: bool,
@@ -177,6 +224,25 @@ impl Segment {
                 ("sprint", None) => segment.input.sprint = true,
                 ("lhold", None) => segment.left_held = true,
                 ("rhold", None) => segment.right_held = true,
+                ("inventory", None) => segment.window.push(WindowAction::Inventory),
+                ("close", None) => segment.window.push(WindowAction::Close),
+                ("over", Some(v)) => segment.window.push(WindowAction::Over(spot(v)?)),
+                ("down", Some(v)) => segment.window.push(WindowAction::Down(spot(v)?)),
+                ("up", Some(v)) => segment.window.push(WindowAction::Up(spot(v)?)),
+                ("click", Some(v)) => {
+                    let at = spot(v)?;
+                    segment
+                        .window
+                        .extend([WindowAction::Down(at), WindowAction::Up(at)]);
+                }
+                ("key", Some(v)) => segment.window.push(WindowAction::Key(window_key(v)?)),
+                ("button", Some(v)) => {
+                    segment.button = v.parse().context("button must be 0 to 4")?;
+                    if segment.button > 4 {
+                        bail!("button must be 0 to 4");
+                    }
+                }
+                ("shift", None) => segment.shift = true,
                 ("tps", None) => segment.tps_chart = true,
                 ("ping", None) => segment.ping_chart = true,
                 ("lclick", period) => segment.left_click = Some(period_of(period)?),
@@ -224,6 +290,13 @@ impl Segment {
             right_held: self.right_held,
             slot: self.slot.filter(|_| first),
             chat: None,
+            window: if first {
+                self.window.clone()
+            } else {
+                Vec::new()
+            },
+            button: self.button,
+            shift: self.shift,
             tps_chart: self.tps_chart,
             ping_chart: self.ping_chart,
             late: self.late,
@@ -231,6 +304,32 @@ impl Segment {
             poem: self.poem.filter(|_| first),
         }
     }
+}
+
+fn spot(value: &str) -> Result<Spot> {
+    Ok(match value {
+        "panel" => Spot::Panel,
+        "beside" => Spot::Beside,
+        _ => match value.split_once(',') {
+            Some((x, y)) => Spot::At(number("x", x)?, number("y", y)?),
+            None => Spot::Slot(
+                value
+                    .parse()
+                    .context("a place is a slot number, panel, beside or X,Y")?,
+            ),
+        },
+    })
+}
+
+fn window_key(value: &str) -> Result<WindowKey> {
+    Ok(match value {
+        "offhand" => WindowKey::Offhand,
+        "drop" => WindowKey::Drop,
+        _ => match value.parse() {
+            Ok(number @ 1..=9) => WindowKey::Hotbar(number - 1),
+            _ => bail!("key must be 1 to 9, offhand or drop"),
+        },
+    })
 }
 
 fn period_of(value: Option<&str>) -> Result<u64> {
@@ -361,6 +460,48 @@ mod tests {
             Some("/tp Bot 1 2 3")
         );
         assert!(route.frame(1).unwrap().chat.is_none());
+    }
+
+    #[test]
+    fn window_words_keep_their_order_and_happen_once() {
+        let route =
+            Route::parse("3 forward down=36 over=panel up=-4,12.5 button=1 shift\n1 click=beside")
+                .unwrap();
+        let first = route.frame(0).unwrap();
+        assert_eq!(
+            first.window,
+            [
+                WindowAction::Down(Spot::Slot(36)),
+                WindowAction::Over(Spot::Panel),
+                WindowAction::Up(Spot::At(-4.0, 12.5)),
+            ]
+        );
+        assert!(first.shift && first.button == 1 && first.input.forward);
+        assert!(route.frame(1).unwrap().window.is_empty());
+        assert_eq!(
+            route.frame(3).unwrap().window,
+            [
+                WindowAction::Down(Spot::Beside),
+                WindowAction::Up(Spot::Beside)
+            ]
+        );
+        assert!(route.uses_windows());
+        let keys = Route::parse("1 inventory over=9 key=9 key=offhand key=drop close").unwrap();
+        assert_eq!(
+            keys.frame(0).unwrap().window[2],
+            WindowAction::Key(WindowKey::Hotbar(8))
+        );
+        assert!(!Route::parse("3 forward slot=1").unwrap().uses_windows());
+        for bad in [
+            "down",
+            "down=-1",
+            "up=side",
+            "key=0",
+            "button=5",
+            "over=1,nan",
+        ] {
+            assert!(Route::parse(&format!("1 {bad}")).is_err(), "{bad}");
+        }
     }
 
     #[test]

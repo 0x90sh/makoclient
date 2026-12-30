@@ -1,0 +1,148 @@
+{
+ "name": "e5_full_off_hand",
+ "wire": true,
+ "all_packets": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 30.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    2
+   ],
+   "to": [
+    0,
+    4,
+    2
+   ],
+   "state": "minecraft:enchanting_table"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 38,
+   "keys": ""
+  }
+ ],
+ "inventory": [],
+ "hotbar": [],
+ "cleanup": [
+  "xp set @p 0 levels",
+  "clear @p",
+  "kill @e[type=item]"
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "command": "xp set @p 1000 levels"
+  },
+  {
+   "tick": 1,
+   "command": "clear @p"
+  },
+  {
+   "tick": 2,
+   "command": "item replace entity @p container.9 with minecraft:book 1"
+  },
+  {
+   "tick": 2,
+   "command": "item replace entity @p hotbar.4 with minecraft:dirt 3"
+  },
+  {
+   "tick": 2,
+   "command": "item replace entity @p weapon.offhand with minecraft:book 64"
+  },
+  {
+   "tick": 2,
+   "command": "item replace entity @p hotbar.6 with minecraft:book 5"
+  },
+  {
+   "tick": 2,
+   "command": "item replace entity @p container.12 with minecraft:book 5"
+  },
+  {
+   "tick": 16,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 17,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 21,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 22,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 26,
+   "ui": {
+    "key": 53,
+    "hover": 0
+   }
+  },
+  {
+   "tick": 31,
+   "ui": {
+    "key": 81,
+    "hover": 0,
+    "ctrl": true
+   }
+  },
+  {
+   "tick": 42,
+   "ui": {
+    "close": "escape"
+   }
+  }
+ ]
+}

@@ -1,0 +1,176 @@
+{
+ "name": "device_names",
+ "options_file": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "ui": {
+    "open": "options"
+   }
+  },
+  {
+   "tick": 26,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 80,
+    "y": 97
+   }
+  },
+  {
+   "tick": 50,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 0,
+    "y": 196
+   }
+  },
+  {
+   "tick": 70,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 0,
+    "y": 196
+   }
+  },
+  {
+   "tick": 90,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 0,
+    "y": 196
+   }
+  },
+  {
+   "tick": 110,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 0,
+    "y": 196
+   }
+  },
+  {
+   "tick": 130,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 0,
+    "y": 196
+   }
+  },
+  {
+   "tick": 150,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 0,
+    "y": 196
+   }
+  },
+  {
+   "tick": 170,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 0,
+    "y": 196
+   }
+  },
+  {
+   "tick": 190,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 0,
+    "y": 196
+   }
+  },
+  {
+   "tick": 210,
+   "ui": {
+    "mouse": "press",
+    "centered": true,
+    "x": 0,
+    "y": 196
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 46,
+   "keys": "",
+   "screenshot": "s0"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "s1"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "s2"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "s3"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "s4"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "s5"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "s6"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "s7"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "s8"
+  },
+  {
+   "ticks": 20,
+   "keys": "",
+   "screenshot": "s9"
+  }
+ ]
+}

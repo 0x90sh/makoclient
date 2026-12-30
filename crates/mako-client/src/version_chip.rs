@@ -1,16 +1,13 @@
 use mako_assets::MinecraftDir;
 use mako_protocol::ProtocolVersion;
-use mako_render::{Ui, rgb, rgba};
+use mako_render::{Ui, rgba};
 
-use crate::font::BitmapFont;
-use crate::profile_chip::{self, CHEVRON_W, GAP, HEIGHT, NAME, NAME_HOVER, PAD_RIGHT};
+use crate::profile_chip::{self, CHEVRON_W, GAP, HEIGHT, PAD};
 use crate::widgets::Rect;
 
-const PAD_LEFT: f32 = 11.0;
-const ROW_H: f32 = 16.0;
-const LIST_PAD: f32 = 3.0;
+const ROW_H: f32 = 13.0;
+const LIST_PAD: f32 = 2.5;
 const LIST_GAP: f32 = 3.0;
-const LIST_RADIUS: f32 = 9.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Choice {
@@ -40,8 +37,8 @@ pub fn choices() -> Vec<Choice> {
 
 /// The chip with its right edge at `right`, wide enough for every version so that it never jumps.
 pub fn rect(right: f32, y: f32, text_w: f32) -> Rect {
-    let w = PAD_LEFT + text_w + GAP + CHEVRON_W + PAD_RIGHT;
-    Rect::new((right - w).max(0.0), y, w, HEIGHT)
+    let w = PAD + text_w + GAP + CHEVRON_W + PAD;
+    profile_chip::ending_at(right, y, w, HEIGHT)
 }
 
 /// The open list, as wide as the chip above it.
@@ -55,35 +52,33 @@ pub fn row(list: Rect, index: usize) -> Rect {
     Rect::new(list.x, y, list.w, ROW_H)
 }
 
-pub fn draw(ui: &mut Ui, font: &BitmapFont, rect: Rect, version: ProtocolVersion, hover: bool) {
-    profile_chip::panel(ui, rect, HEIGHT / 2.0, hover);
-    let color = rgb(if hover { NAME_HOVER } else { NAME });
-    let (x, y) = ((rect.x + PAD_LEFT).floor(), rect.y + (HEIGHT - 8.0) / 2.0);
-    font.draw(ui, x, y, version.game_version(), color);
+pub fn draw(ui: &mut Ui, rect: Rect, version: ProtocolVersion, hover: bool) {
+    profile_chip::panel(ui, rect, hover);
+    let color = profile_chip::ink(hover);
+    profile_chip::label(ui, rect.x + PAD, rect, version.game_version(), color);
     profile_chip::chevron(ui, rect, hover);
 }
 
 pub fn draw_list(
     ui: &mut Ui,
-    font: &BitmapFont,
     list: Rect,
     rows: &[Choice],
     current: ProtocolVersion,
     cursor: (f32, f32),
 ) {
-    profile_chip::panel(ui, list, LIST_RADIUS, false);
+    profile_chip::panel(ui, list, false);
     for (index, choice) in rows.iter().enumerate() {
         let rect = row(list, index);
-        let color = if !choice.installed {
-            rgba(NAME, 0.3)
+        let alpha = if !choice.installed {
+            0.3
         } else if rect.contains(cursor) {
-            rgb(NAME_HOVER)
+            1.0
         } else if choice.version == current {
-            rgb(NAME)
+            0.82
         } else {
-            rgba(NAME, 0.6)
+            0.5
         };
-        let (x, y) = ((rect.x + PAD_LEFT).floor(), rect.y + (ROW_H - 8.0) / 2.0);
-        font.draw(ui, x, y, choice.version.game_version(), color);
+        let (text, color) = (choice.version.game_version(), rgba(0xffffff, alpha));
+        profile_chip::label(ui, rect.x + PAD, rect, text, color);
     }
 }

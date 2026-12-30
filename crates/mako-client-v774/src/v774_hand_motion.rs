@@ -99,8 +99,9 @@ pub struct HandTick<'a> {
     pub attacks: u32,
     /// The selected hotbar slot.
     pub selected: i16,
-    /// The main hand does not dip while its attack recovers: a spear (`first_netherite`).
-    pub stays_up: bool,
+    /// The main hand holds a spear, which a stab does not lower (`first_netherite`). When it is taken
+    /// into the hand it comes up as slowly as any weapon (`1.21.11-spear-hand`).
+    pub stabs: bool,
 }
 
 /// The hand for one frame.
@@ -144,7 +145,9 @@ impl HandMotion {
         // An attack restarts the charge before this tick's step (`sword_charge`).
         if tick.attacks != self.attacks {
             self.attacks = tick.attacks;
-            self.since = 0;
+            if !tick.stabs {
+                self.since = 0;
+            }
         }
         self.since = self.since.saturating_add(1);
         self.shrink = self.shrink.saturating_sub(1);
@@ -176,12 +179,7 @@ impl HandMotion {
         };
         let ratio = (self.since as f32 / (20.0 / speed)).clamp(0.0, 1.0);
         let shrink = self.shrink > 0;
-        let height = if tick.stays_up {
-            1.0
-        } else {
-            ratio * ratio * ratio
-        };
-        self.main.follow(tick.main, height, shrink);
+        self.main.follow(tick.main, ratio * ratio * ratio, shrink);
         self.off.follow(tick.off, 1.0, shrink);
         if changed {
             self.since = 0;
@@ -199,9 +197,41 @@ impl HandMotion {
         side.now = 0.0;
     }
 
+    /// The last one of a stack was put into the world: the hand is empty at once and does not rise again
+    /// (`hand_fill_snow`).
+    pub fn emptied(&mut self, offhand: bool) {
+        let side = if offhand {
+            &mut self.off
+        } else {
+            &mut self.main
+        };
+        side.visible = Slot::empty();
+    }
+
+    /// The held stack changed without a new one from the server: the hand shows it without a dip
+    /// (`bundle_hold`).
+    pub fn changed(&mut self, offhand: bool, before: &Slot, now: &Slot) {
+        let side = if offhand {
+            &mut self.off
+        } else {
+            &mut self.main
+        };
+        if side.visible == *before {
+            side.visible.clone_from(now);
+        }
+    }
+
     /// A use click may be about to shorten the held stack.
     pub fn allow_shrink(&mut self) {
         self.shrink = SHRINK_TICKS;
+    }
+
+    /// After this click only the server shortens the stack, so the hand goes down with its answer: an empty
+    /// map, an eye that goes into a frame, a stack that is put on a mob (`1.21.11-use-map-eye`,
+    /// `1.21.11-wear-use`), and a bundle in use, which loses what it holds and never itself
+    /// (`bundle_taken` and `bundle_switch`).
+    pub fn left_to_server(&mut self) {
+        self.shrink = 0;
     }
 
     /// The main hand for a frame; `partial` is the share of the tick that
@@ -267,7 +297,7 @@ mod tests {
             hands_busy: busy,
             attacks: 0,
             selected: 0,
-            stays_up: false,
+            stabs: false,
         });
     }
 
@@ -414,7 +444,7 @@ mod tests {
             hands_busy: false,
             attacks: 0,
             selected: 0,
-            stays_up: false,
+            stabs: false,
         });
         let frame = m.main_frame(1.0, 90.0, 0.0);
         assert!((frame.sway[1] - 45.0).abs() < 1e-4);

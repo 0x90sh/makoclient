@@ -1,0 +1,3456 @@
+{
+ "version": "1.21.11",
+ "scenarios": [
+  {
+   "name": "online_no_certificate",
+   "connections": [
+    {
+     "port": 25599,
+     "events": [
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "8606096c6f63616c686f737463ff02"
+      },
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "0a4d616b6f4f7261636c650f1c5e0a4b7d4c0e8a3a5d2f6b9e1c37"
+      },
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "out",
+       "kind": "encrypt",
+       "frames": "b0020100a60230820122300d06092a864886f70d01010105000382010f003082010a0282010100e337e86ce824832dd67783431f9dbbce884ed6848b7ec4711f6382fb780714da4ba468aa69b3f5485531e455a8fbcf8dee56f9cad3213ae2dea738808df598cdae82fbd077d22e6ffdf084dc6b56e3c9e962571b85f500b0488bac1d2eeefe216d455ffefd015463a3bc637f9b24899f7cd0af8adf4e17d0b0831e5094bfe097f319b1f881402fe62a3b93c9c19e8b01d43e4a0b270689ebffb47f6dd845153ed382e8c55c91f957a48aac4234499f6f5fcb29139aadc31cb6d7ac6357687fab14889628f69d9eb4bf339990260c55d529802a83e6da6ce7f0d858e69a9822464f51aa4d47798952d792efbe66ec65d98b3e0f32691d9602697d863390442641020301000104a224b50b01"
+      },
+      {
+       "ms": 12,
+       "state": "login",
+       "dir": "account",
+       "method": "POST",
+       "path": "/session/minecraft/join",
+       "query": "",
+       "body": {
+        "accessToken": "fixture-token",
+        "selectedProfile": "0f1c5e0a4b7d4c0e8a3a5d2f6b9e1c37",
+        "serverId": "6d95028b91fc4c2131865aa8b98dbda1ecfa70cb"
+       },
+       "type": "application/json; charset=utf-8",
+       "authorized": false,
+       "status": 204
+      },
+      {
+       "ms": 16,
+       "state": "login",
+       "dir": "in",
+       "id": 1,
+       "hex": "8002317527e904eb895d990fdce4a91ecc03a28dd656a3fc827c79d2d98aa7fa2b1c2d7f8a10e67e85e9056b526b35fe5092ec99615e08edfcb43cce8eb2a2d53f6b488867a4817395a91e7dc4a344fb344860466c82207b7bfa42f7bbcfd387956ff95ef3c5ed62cda24de0331aa5c18fa9f4f04b34affaaaf14e530e405395a074bc40f971a65c3bf34c0f2a77ab0f4eff581dd52e32e5855b53b1af26d72cd95725ef3248cabca5b81cf3383bf3388a3c9e8d7b5350a7013ed18bcc58562ae5a43fdee9e3c9ccff37aaf2fa3f002799e089203c1b25d2101924991b4cee2f8a74469bd6f6c781bc9d6a81258b47354abb71a566016ef2d6a666664f0bba5952d28002c3e7e2cc6713e6de17687aca3b135b76b9435f3b459437041b861a6f9aa90d2569f03cf0d416c18ecebf3ac35e8c84b68a72cf6f744eaa7c767f58931b5b6caacb9e42f13c95428d86482bfc14cc6c0232c223a4f9a9921e53c762ef1a09f0e2e63d92a76d9cf6693c13b812e2fd3f9c4207db552e9cc4695b775caac9297767de1427498d3fd6269781ec09492e9a71194fd93fdab1a43acefa6b6ed00dc4ef0f594318c9344c12636f7b08a907c2779925da599720485333125f4dc0a554d6a4cc33d7f5e69cece3a229e32b1300d211e085eda49d4c9f5813b628bdcb1a6d7868c009a68e15cbc9abab82a18a9195bc22e27c804674b01513c51882e78d02"
+      },
+      {
+       "ms": 418,
+       "state": "login",
+       "dir": "note",
+       "kind": "encryption",
+       "secret": 16,
+       "token": true,
+       "heard": true
+      },
+      {
+       "ms": 418,
+       "state": "login",
+       "dir": "out",
+       "kind": "login_success",
+       "frames": "1d020f1c5e0a4b7d4c0e8a3a5d2f6b9e1c370a4d616b6f4f7261636c6500"
+      },
+      {
+       "ms": 420,
+       "state": "login",
+       "dir": "in",
+       "id": 3,
+       "hex": ""
+      },
+      {
+       "ms": 420,
+       "state": "config",
+       "dir": "out",
+       "kind": "features",
+       "frames": "140c01116d696e6563726166743a76616e696c6c61"
+      },
+      {
+       "ms": 420,
+       "state": "config",
+       "dir": "out",
+       "kind": "known_packs",
+       "packs": [
+        [
+         "minecraft",
+         "core",
+         "1.21.11"
+        ]
+       ],
+       "frames": "190e01096d696e65637261667404636f726507312e32312e3131"
+      },
+      {
+       "ms": 420,
+       "state": "config",
+       "dir": "in",
+       "id": 2,
+       "hex": "0f6d696e6563726166743a6272616e6406666162726963"
+      },
+      {
+       "ms": 420,
+       "state": "config",
+       "dir": "in",
+       "id": 0,
+       "hex": "05656e5f75731000017f01000100"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "in",
+       "id": 7,
+       "hex": "01096d696e65637261667404636f726507312e32312e3131"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:worldgen/biome"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:chat_type",
+       "frames": "e00107136d696e6563726166743a636861745f74797065070e6d696e6563726166743a6368617400176d696e6563726166743a656d6f74655f636f6d6d616e64001e6d696e6563726166743a6d73675f636f6d6d616e645f696e636f6d696e67001e6d696e6563726166743a6d73675f636f6d6d616e645f6f7574676f696e6700156d696e6563726166743a7361795f636f6d6d616e6400236d696e6563726166743a7465616d5f6d73675f636f6d6d616e645f696e636f6d696e6700236d696e6563726166743a7465616d5f6d73675f636f6d6d616e645f6f7574676f696e6700"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:trim_pattern",
+       "frames": "c70207166d696e6563726166743a7472696d5f7061747465726e120e6d696e6563726166743a626f6c74000f6d696e6563726166743a636f617374000e6d696e6563726166743a64756e65000d6d696e6563726166743a657965000e6d696e6563726166743a666c6f77000e6d696e6563726166743a686f737400106d696e6563726166743a726169736572000d6d696e6563726166743a72696200106d696e6563726166743a73656e74727900106d696e6563726166743a73686170657200116d696e6563726166743a73696c656e6365000f6d696e6563726166743a736e6f7574000f6d696e6563726166743a7370697265000e6d696e6563726166743a74696465000d6d696e6563726166743a766578000e6d696e6563726166743a7761726400136d696e6563726166743a77617966696e646572000e6d696e6563726166743a77696c6400"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:trim_material",
+       "frames": "e30107176d696e6563726166743a7472696d5f6d6174657269616c0b126d696e6563726166743a616d65746879737400106d696e6563726166743a636f7070657200116d696e6563726166743a6469616d6f6e6400116d696e6563726166743a656d6572616c64000e6d696e6563726166743a676f6c64000e6d696e6563726166743a69726f6e000f6d696e6563726166743a6c6170697300136d696e6563726166743a6e657468657269746500106d696e6563726166743a71756172747a00126d696e6563726166743a72656473746f6e65000f6d696e6563726166743a726573696e00"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:wolf_variant",
+       "frames": "b80107166d696e6563726166743a776f6c665f76617269616e74090f6d696e6563726166743a617368656e000f6d696e6563726166743a626c61636b00126d696e6563726166743a63686573746e7574000e6d696e6563726166743a70616c65000f6d696e6563726166743a7275737479000f6d696e6563726166743a736e6f777900116d696e6563726166743a73706f7474656400116d696e6563726166743a73747269706564000f6d696e6563726166743a776f6f647300"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:wolf_sound_variant",
+       "frames": "9501071c6d696e6563726166743a776f6c665f736f756e645f76617269616e74070f6d696e6563726166743a616e677279000d6d696e6563726166743a62696700116d696e6563726166743a636c6173736963000e6d696e6563726166743a6375746500106d696e6563726166743a6772756d707900106d696e6563726166743a7075676c696e000d6d696e6563726166743a73616400"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:pig_variant",
+       "frames": "4d07156d696e6563726166743a7069675f76617269616e74030e6d696e6563726166743a636f6c6400136d696e6563726166743a74656d706572617465000e6d696e6563726166743a7761726d00"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:frog_variant",
+       "frames": "4e07166d696e6563726166743a66726f675f76617269616e74030e6d696e6563726166743a636f6c6400136d696e6563726166743a74656d706572617465000e6d696e6563726166743a7761726d00"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:cat_variant",
+       "frames": "e90107156d696e6563726166743a6361745f76617269616e740b136d696e6563726166743a616c6c5f626c61636b000f6d696e6563726166743a626c61636b001b6d696e6563726166743a627269746973685f73686f72746861697200106d696e6563726166743a63616c69636f00106d696e6563726166743a6a656c6c696500116d696e6563726166743a7065727369616e00116d696e6563726166743a726167646f6c6c000d6d696e6563726166743a72656400116d696e6563726166743a7369616d657365000f6d696e6563726166743a7461626279000f6d696e6563726166743a776869746500"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:cow_variant",
+       "frames": "4d07156d696e6563726166743a636f775f76617269616e74030e6d696e6563726166743a636f6c6400136d696e6563726166743a74656d706572617465000e6d696e6563726166743a7761726d00"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:chicken_variant",
+       "frames": "5107196d696e6563726166743a636869636b656e5f76617269616e74030e6d696e6563726166743a636f6c6400136d696e6563726166743a74656d706572617465000e6d696e6563726166743a7761726d00"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:zombie_nautilus_variant",
+       "frames": "4907216d696e6563726166743a7a6f6d6269655f6e617574696c75735f76617269616e7402136d696e6563726166743a74656d706572617465000e6d696e6563726166743a7761726d00"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:painting_variant"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:dimension_type",
+       "frames": "7407186d696e6563726166743a64696d656e73696f6e5f7479706504136d696e6563726166743a6f766572776f726c6400196d696e6563726166743a6f766572776f726c645f636176657300116d696e6563726166743a7468655f656e6400146d696e6563726166743a7468655f6e657468657200"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:damage_type"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:banner_pattern"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:enchantment"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:jukebox_song",
+       "frames": "8e0307166d696e6563726166743a6a756b65626f785f736f6e67150c6d696e6563726166743a3131000c6d696e6563726166743a3133000b6d696e6563726166743a3500106d696e6563726166743a626c6f636b73000d6d696e6563726166743a636174000f6d696e6563726166743a636869727000116d696e6563726166743a63726561746f72001b6d696e6563726166743a63726561746f725f6d757369635f626f78000d6d696e6563726166743a66617200166d696e6563726166743a6c6176615f636869636b656e000e6d696e6563726166743a6d616c6c00116d696e6563726166743a6d656c6c6f686900136d696e6563726166743a6f746865727369646500116d696e6563726166743a7069677374657000136d696e6563726166743a707265636970696365000f6d696e6563726166743a72656c6963000e6d696e6563726166743a7374616c000f6d696e6563726166743a7374726164000f6d696e6563726166743a7465617273000e6d696e6563726166743a77616974000e6d696e6563726166743a7761726400"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:instrument",
+       "frames": "ed0107146d696e6563726166743a696e737472756d656e74081a6d696e6563726166743a61646d6972655f676f61745f686f726e00186d696e6563726166743a63616c6c5f676f61745f686f726e00196d696e6563726166743a647265616d5f676f61745f686f726e00186d696e6563726166743a6665656c5f676f61745f686f726e001a6d696e6563726166743a706f6e6465725f676f61745f686f726e00186d696e6563726166743a7365656b5f676f61745f686f726e00186d696e6563726166743a73696e675f676f61745f686f726e00196d696e6563726166743a796561726e5f676f61745f686f726e00"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:test_environment",
+       "frames": "30071a6d696e6563726166743a746573745f656e7669726f6e6d656e7401116d696e6563726166743a64656661756c7400"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:test_instance",
+       "frames": "3107176d696e6563726166743a746573745f696e7374616e636501156d696e6563726166743a616c776179735f7061737300"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:dialog",
+       "frames": "5e07106d696e6563726166743a6469616c6f6703186d696e6563726166743a637573746f6d5f6f7074696f6e7300176d696e6563726166743a717569636b5f616374696f6e7300166d696e6563726166743a7365727665725f6c696e6b7300"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:timeline",
+       "frames": "6707126d696e6563726166743a74696d656c696e65040d6d696e6563726166743a64617900146d696e6563726166743a6561726c795f67616d65000e6d696e6563726166743a6d6f6f6e001b6d696e6563726166743a76696c6c616765725f7363686564756c6500"
+      },
+      {
+       "ms": 473,
+       "state": "config",
+       "dir": "out",
+       "kind": "tags"
+      },
+      {
+       "ms": 474,
+       "state": "config",
+       "dir": "out",
+       "kind": "finish_configuration",
+       "frames": "0103"
+      },
+      {
+       "ms": 559,
+       "state": "config",
+       "dir": "in",
+       "id": 3,
+       "hex": ""
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "join",
+       "frames": "4630000000010001136d696e6563726166743a6f766572776f726c6401080800010000136d696e6563726166743a6f766572776f726c64000000000000000000ff000000003f00"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "wait_event",
+       "frames": "06260d00000000"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "chunk_centre",
+       "frames": "035c0000"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "chunk",
+       "chunks": [
+        [
+         -1,
+         -1
+        ],
+        [
+         -1,
+         0
+        ],
+        [
+         -1,
+         1
+        ],
+        [
+         0,
+         -1
+        ],
+        [
+         0,
+         0
+        ],
+        [
+         0,
+         1
+        ],
+        [
+         1,
+         -1
+        ],
+        [
+         1,
+         0
+        ],
+        [
+         1,
+         1
+        ]
+       ],
+       "floor": true
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "teleport",
+       "id": 1,
+       "pos": [
+        0.5,
+        4.0,
+        0.5
+       ],
+       "frames": "3e46013fe000000000000040100000000000003fe0000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "commands",
+       "frames": "471008000301030601010204736179320600047465787405020101040574656c6c320201050377686f05000600076d6573736167651401010703646f32060006616374696f6e1400"
+      },
+      {
+       "ms": 5,
+       "state": "play",
+       "dir": "in",
+       "id": 10,
+       "hex": "40a80000"
+      },
+      {
+       "ms": 53,
+       "state": "play",
+       "dir": "account",
+       "method": "POST",
+       "path": "/player/certificates",
+       "query": "",
+       "body": {},
+       "type": "application/json; charset=utf-8",
+       "authorized": true,
+       "status": 500
+      },
+      {
+       "ms": 59,
+       "state": "play",
+       "dir": "in",
+       "id": 0,
+       "hex": "01"
+      },
+      {
+       "ms": 59,
+       "state": "play",
+       "dir": "in",
+       "id": 30,
+       "hex": "3fe000000000000040100000000000003fe0000000000000000000000000000000"
+      },
+      {
+       "ms": 68,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 114,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 115,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 171,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 218,
+       "state": "play",
+       "dir": "in",
+       "id": 43,
+       "hex": ""
+      },
+      {
+       "ms": 219,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000000"
+      },
+      {
+       "ms": 219,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 246,
+       "state": "play",
+       "dir": "in",
+       "id": 32,
+       "hex": "01"
+      },
+      {
+       "ms": 246,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 290,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 343,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 392,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 445,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 496,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 546,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 597,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 642,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 695,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 740,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 792,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 845,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 897,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 945,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 992,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1045,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1097,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1139,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1191,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000001"
+      },
+      {
+       "ms": 1191,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1245,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1295,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1347,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1391,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1439,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1490,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1548,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1596,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1640,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1698,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1740,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1795,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1847,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1892,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1952,
+       "state": "play",
+       "dir": "in",
+       "id": 8,
+       "hex": "0b68656c6c6f207468657265000001a2bd89a718176290184ff845f5000000000001"
+      },
+      {
+       "ms": 1954,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1996,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2043,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2098,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2143,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2197,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000001"
+      },
+      {
+       "ms": 2197,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2243,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2296,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2339,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2392,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2440,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2497,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2539,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2598,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2644,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2696,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2742,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2797,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2840,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2892,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2953,
+       "state": "play",
+       "dir": "in",
+       "id": 7,
+       "hex": "1c74656c6c3220736f6d65626f64792061207369676e65642074657874000001a2bd89ab000f50b26d59032f7b000000000001"
+      },
+      {
+       "ms": 2954,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2996,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3040,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3092,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3138,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3193,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000001"
+      },
+      {
+       "ms": 3194,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3239,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3293,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3346,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3390,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3446,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3495,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3537,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3592,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3639,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3695,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3748,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3790,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3842,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3897,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3940,
+       "state": "play",
+       "dir": "in",
+       "id": 6,
+       "hex": "1173617932206120706c61696e2074657874"
+      },
+      {
+       "ms": 3941,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3993,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4045,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4089,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4142,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4194,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000001"
+      },
+      {
+       "ms": 4194,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4245,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4296,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4339,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4391,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4446,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4491,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4539,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4595,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4646,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4689,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4740,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4794,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4845,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4896,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4947,
+       "state": "play",
+       "dir": "in",
+       "id": 7,
+       "hex": "09646f32207761766573000001a2bd89b2cc62a30da1a3625c3d000000000001"
+      },
+      {
+       "ms": 4949,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4993,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5045,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5045,
+       "state": "play",
+       "dir": "out",
+       "kind": "keep_alive",
+       "id": 5044,
+       "frames": "092b00000000000013b4"
+      },
+      {
+       "ms": 5047,
+       "state": "play",
+       "dir": "in",
+       "id": 27,
+       "hex": "00000000000013b4"
+      },
+      {
+       "ms": 5097,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5141,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5192,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000001"
+      },
+      {
+       "ms": 5192,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5247,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5290,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5343,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5395,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5439,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5497,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5539,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5591,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5641,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5693,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5745,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5797,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5838,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5890,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5944,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5996,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6038,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6096,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6148,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6195,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000001"
+      },
+      {
+       "ms": 6195,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6245,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6294,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6339,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6391,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6442,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6495,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6539,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6594,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6645,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6698,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6740,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6793,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6845,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6896,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6947,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6992,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7047,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7089,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7140,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7203,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000001"
+      },
+      {
+       "ms": 7203,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7248,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7291,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7344,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7398,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7440,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7493,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7543,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7588,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7639,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7692,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7744,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7791,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7839,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7893,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7945,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7998,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 8001,
+       "state": "play",
+       "dir": "out",
+       "kind": "disconnect",
+       "frames": "14200800106e6574206669787475726520646f6e65"
+      },
+      {
+       "ms": 11220,
+       "state": "play",
+       "dir": "account",
+       "method": "POST",
+       "path": "/player/certificates",
+       "query": "",
+       "body": {},
+       "type": "application/json; charset=utf-8",
+       "authorized": true,
+       "status": 500
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "localhost",
+      "port": 25599,
+      "intent": 2
+     },
+     "closed_by_client": true,
+     "closed_ms": 8003
+    }
+   ]
+  },
+  {
+   "name": "online_no_certificate_enforced",
+   "connections": [
+    {
+     "port": 25599,
+     "events": [
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "8606096c6f63616c686f737463ff02"
+      },
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "in",
+       "id": 0,
+       "hex": "0a4d616b6f4f7261636c650f1c5e0a4b7d4c0e8a3a5d2f6b9e1c37"
+      },
+      {
+       "ms": 0,
+       "state": "login",
+       "dir": "out",
+       "kind": "encrypt",
+       "frames": "b0020100a60230820122300d06092a864886f70d01010105000382010f003082010a0282010100e337e86ce824832dd67783431f9dbbce884ed6848b7ec4711f6382fb780714da4ba468aa69b3f5485531e455a8fbcf8dee56f9cad3213ae2dea738808df598cdae82fbd077d22e6ffdf084dc6b56e3c9e962571b85f500b0488bac1d2eeefe216d455ffefd015463a3bc637f9b24899f7cd0af8adf4e17d0b0831e5094bfe097f319b1f881402fe62a3b93c9c19e8b01d43e4a0b270689ebffb47f6dd845153ed382e8c55c91f957a48aac4234499f6f5fcb29139aadc31cb6d7ac6357687fab14889628f69d9eb4bf339990260c55d529802a83e6da6ce7f0d858e69a9822464f51aa4d47798952d792efbe66ec65d98b3e0f32691d9602697d863390442641020301000104f399a7ec01"
+      },
+      {
+       "ms": 4,
+       "state": "login",
+       "dir": "account",
+       "method": "POST",
+       "path": "/session/minecraft/join",
+       "query": "",
+       "body": {
+        "accessToken": "fixture-token",
+        "selectedProfile": "0f1c5e0a4b7d4c0e8a3a5d2f6b9e1c37",
+        "serverId": "-1e1bd8976135b0167467ef2aed30200f27611d38"
+       },
+       "type": "application/json; charset=utf-8",
+       "authorized": false,
+       "status": 204
+      },
+      {
+       "ms": 7,
+       "state": "login",
+       "dir": "in",
+       "id": 1,
+       "hex": "80021a519d5619d356f028472657aa3e0887be356655064a1e2ccf72c852190a4477ca2f8816e7d2b26f5a47d66634405565c77810f2c07292b487065e0ca2bca66515fff12cc4dad800bbed752d642303b930e9eac11060af2e0010a9cc192743c1fcaa769cfe77167ce2f9b42dfc63e48ce4ca1bc0facd22a802d1a033c734bf6c850222bef77c1e51e8e9171623cbfd24181706476b3dd729c93670b6c8e7d6a7905eb4185a18c155aff4317820c56f562036ce7f800be232ebd82f57c355023682b6027b1967c247cf3ab30d04e85d59ef66ebbad4f6492ca1dcd451723cb5e4e5f1c78e55598a22c22d96304c7c54df4519b7df02e157775d5931b6e46c111b8002733cfbf61f4418dc6d6b282f07ab24923ba460509a39c05cb81996d688395506def5ed6947c3fb6084c2130cdc374af910306c3c543e7c197d6c0468687750d5ab723d9d2b09e28a6ee6983cea30da877b33d5084e97fe6179f6c8cc5bc079192218793ea6fc13eec70e61830f85b8e7005ee285433723f0a91244db3552a69e9484dcee9639541bb5849ec951151711bf1d740697828d85aeaa9f2fdb16e94a79fa174b3b397b3b77fd05bea2f1b49bcb7df63e01e80b61b9543c1206adffdb5fb587b441f17612315eb191dd9de9d290a9c242c156d6be7a9465528c087cf179b91153d610e0f9490272fffa3dea0d23b207271dc0086bd1d1a7c7090d945f"
+      },
+      {
+       "ms": 19,
+       "state": "login",
+       "dir": "note",
+       "kind": "encryption",
+       "secret": 16,
+       "token": true,
+       "heard": true
+      },
+      {
+       "ms": 19,
+       "state": "login",
+       "dir": "out",
+       "kind": "login_success",
+       "frames": "1d020f1c5e0a4b7d4c0e8a3a5d2f6b9e1c370a4d616b6f4f7261636c6500"
+      },
+      {
+       "ms": 20,
+       "state": "login",
+       "dir": "in",
+       "id": 3,
+       "hex": ""
+      },
+      {
+       "ms": 20,
+       "state": "config",
+       "dir": "out",
+       "kind": "features",
+       "frames": "140c01116d696e6563726166743a76616e696c6c61"
+      },
+      {
+       "ms": 20,
+       "state": "config",
+       "dir": "out",
+       "kind": "known_packs",
+       "packs": [
+        [
+         "minecraft",
+         "core",
+         "1.21.11"
+        ]
+       ],
+       "frames": "190e01096d696e65637261667404636f726507312e32312e3131"
+      },
+      {
+       "ms": 23,
+       "state": "config",
+       "dir": "in",
+       "id": 2,
+       "hex": "0f6d696e6563726166743a6272616e6406666162726963"
+      },
+      {
+       "ms": 23,
+       "state": "config",
+       "dir": "in",
+       "id": 0,
+       "hex": "05656e5f75731000017f01000100"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "in",
+       "id": 7,
+       "hex": "01096d696e65637261667404636f726507312e32312e3131"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:worldgen/biome"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:chat_type",
+       "frames": "e00107136d696e6563726166743a636861745f74797065070e6d696e6563726166743a6368617400176d696e6563726166743a656d6f74655f636f6d6d616e64001e6d696e6563726166743a6d73675f636f6d6d616e645f696e636f6d696e67001e6d696e6563726166743a6d73675f636f6d6d616e645f6f7574676f696e6700156d696e6563726166743a7361795f636f6d6d616e6400236d696e6563726166743a7465616d5f6d73675f636f6d6d616e645f696e636f6d696e6700236d696e6563726166743a7465616d5f6d73675f636f6d6d616e645f6f7574676f696e6700"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:trim_pattern",
+       "frames": "c70207166d696e6563726166743a7472696d5f7061747465726e120e6d696e6563726166743a626f6c74000f6d696e6563726166743a636f617374000e6d696e6563726166743a64756e65000d6d696e6563726166743a657965000e6d696e6563726166743a666c6f77000e6d696e6563726166743a686f737400106d696e6563726166743a726169736572000d6d696e6563726166743a72696200106d696e6563726166743a73656e74727900106d696e6563726166743a73686170657200116d696e6563726166743a73696c656e6365000f6d696e6563726166743a736e6f7574000f6d696e6563726166743a7370697265000e6d696e6563726166743a74696465000d6d696e6563726166743a766578000e6d696e6563726166743a7761726400136d696e6563726166743a77617966696e646572000e6d696e6563726166743a77696c6400"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:trim_material",
+       "frames": "e30107176d696e6563726166743a7472696d5f6d6174657269616c0b126d696e6563726166743a616d65746879737400106d696e6563726166743a636f7070657200116d696e6563726166743a6469616d6f6e6400116d696e6563726166743a656d6572616c64000e6d696e6563726166743a676f6c64000e6d696e6563726166743a69726f6e000f6d696e6563726166743a6c6170697300136d696e6563726166743a6e657468657269746500106d696e6563726166743a71756172747a00126d696e6563726166743a72656473746f6e65000f6d696e6563726166743a726573696e00"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:wolf_variant",
+       "frames": "b80107166d696e6563726166743a776f6c665f76617269616e74090f6d696e6563726166743a617368656e000f6d696e6563726166743a626c61636b00126d696e6563726166743a63686573746e7574000e6d696e6563726166743a70616c65000f6d696e6563726166743a7275737479000f6d696e6563726166743a736e6f777900116d696e6563726166743a73706f7474656400116d696e6563726166743a73747269706564000f6d696e6563726166743a776f6f647300"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:wolf_sound_variant",
+       "frames": "9501071c6d696e6563726166743a776f6c665f736f756e645f76617269616e74070f6d696e6563726166743a616e677279000d6d696e6563726166743a62696700116d696e6563726166743a636c6173736963000e6d696e6563726166743a6375746500106d696e6563726166743a6772756d707900106d696e6563726166743a7075676c696e000d6d696e6563726166743a73616400"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:pig_variant",
+       "frames": "4d07156d696e6563726166743a7069675f76617269616e74030e6d696e6563726166743a636f6c6400136d696e6563726166743a74656d706572617465000e6d696e6563726166743a7761726d00"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:frog_variant",
+       "frames": "4e07166d696e6563726166743a66726f675f76617269616e74030e6d696e6563726166743a636f6c6400136d696e6563726166743a74656d706572617465000e6d696e6563726166743a7761726d00"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:cat_variant",
+       "frames": "e90107156d696e6563726166743a6361745f76617269616e740b136d696e6563726166743a616c6c5f626c61636b000f6d696e6563726166743a626c61636b001b6d696e6563726166743a627269746973685f73686f72746861697200106d696e6563726166743a63616c69636f00106d696e6563726166743a6a656c6c696500116d696e6563726166743a7065727369616e00116d696e6563726166743a726167646f6c6c000d6d696e6563726166743a72656400116d696e6563726166743a7369616d657365000f6d696e6563726166743a7461626279000f6d696e6563726166743a776869746500"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:cow_variant",
+       "frames": "4d07156d696e6563726166743a636f775f76617269616e74030e6d696e6563726166743a636f6c6400136d696e6563726166743a74656d706572617465000e6d696e6563726166743a7761726d00"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:chicken_variant",
+       "frames": "5107196d696e6563726166743a636869636b656e5f76617269616e74030e6d696e6563726166743a636f6c6400136d696e6563726166743a74656d706572617465000e6d696e6563726166743a7761726d00"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:zombie_nautilus_variant",
+       "frames": "4907216d696e6563726166743a7a6f6d6269655f6e617574696c75735f76617269616e7402136d696e6563726166743a74656d706572617465000e6d696e6563726166743a7761726d00"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:painting_variant"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:dimension_type",
+       "frames": "7407186d696e6563726166743a64696d656e73696f6e5f7479706504136d696e6563726166743a6f766572776f726c6400196d696e6563726166743a6f766572776f726c645f636176657300116d696e6563726166743a7468655f656e6400146d696e6563726166743a7468655f6e657468657200"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:damage_type"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:banner_pattern"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:enchantment"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:jukebox_song",
+       "frames": "8e0307166d696e6563726166743a6a756b65626f785f736f6e67150c6d696e6563726166743a3131000c6d696e6563726166743a3133000b6d696e6563726166743a3500106d696e6563726166743a626c6f636b73000d6d696e6563726166743a636174000f6d696e6563726166743a636869727000116d696e6563726166743a63726561746f72001b6d696e6563726166743a63726561746f725f6d757369635f626f78000d6d696e6563726166743a66617200166d696e6563726166743a6c6176615f636869636b656e000e6d696e6563726166743a6d616c6c00116d696e6563726166743a6d656c6c6f686900136d696e6563726166743a6f746865727369646500116d696e6563726166743a7069677374657000136d696e6563726166743a707265636970696365000f6d696e6563726166743a72656c6963000e6d696e6563726166743a7374616c000f6d696e6563726166743a7374726164000f6d696e6563726166743a7465617273000e6d696e6563726166743a77616974000e6d696e6563726166743a7761726400"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:instrument",
+       "frames": "ed0107146d696e6563726166743a696e737472756d656e74081a6d696e6563726166743a61646d6972655f676f61745f686f726e00186d696e6563726166743a63616c6c5f676f61745f686f726e00196d696e6563726166743a647265616d5f676f61745f686f726e00186d696e6563726166743a6665656c5f676f61745f686f726e001a6d696e6563726166743a706f6e6465725f676f61745f686f726e00186d696e6563726166743a7365656b5f676f61745f686f726e00186d696e6563726166743a73696e675f676f61745f686f726e00196d696e6563726166743a796561726e5f676f61745f686f726e00"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:test_environment",
+       "frames": "30071a6d696e6563726166743a746573745f656e7669726f6e6d656e7401116d696e6563726166743a64656661756c7400"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:test_instance",
+       "frames": "3107176d696e6563726166743a746573745f696e7374616e636501156d696e6563726166743a616c776179735f7061737300"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:dialog",
+       "frames": "5e07106d696e6563726166743a6469616c6f6703186d696e6563726166743a637573746f6d5f6f7074696f6e7300176d696e6563726166743a717569636b5f616374696f6e7300166d696e6563726166743a7365727665725f6c696e6b7300"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "out",
+       "kind": "registry",
+       "id": "minecraft:timeline",
+       "frames": "6707126d696e6563726166743a74696d656c696e65040d6d696e6563726166743a64617900146d696e6563726166743a6561726c795f67616d65000e6d696e6563726166743a6d6f6f6e001b6d696e6563726166743a76696c6c616765725f7363686564756c6500"
+      },
+      {
+       "ms": 42,
+       "state": "config",
+       "dir": "out",
+       "kind": "tags"
+      },
+      {
+       "ms": 43,
+       "state": "config",
+       "dir": "out",
+       "kind": "finish_configuration",
+       "frames": "0103"
+      },
+      {
+       "ms": 129,
+       "state": "config",
+       "dir": "in",
+       "id": 3,
+       "hex": ""
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "join",
+       "frames": "4630000000010001136d696e6563726166743a6f766572776f726c6401080800010000136d696e6563726166743a6f766572776f726c64000000000000000000ff000000003f01"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "wait_event",
+       "frames": "06260d00000000"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "chunk_centre",
+       "frames": "035c0000"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "chunk",
+       "chunks": [
+        [
+         -1,
+         -1
+        ],
+        [
+         -1,
+         0
+        ],
+        [
+         -1,
+         1
+        ],
+        [
+         0,
+         -1
+        ],
+        [
+         0,
+         0
+        ],
+        [
+         0,
+         1
+        ],
+        [
+         1,
+         -1
+        ],
+        [
+         1,
+         0
+        ],
+        [
+         1,
+         1
+        ]
+       ],
+       "floor": true
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "teleport",
+       "id": 1,
+       "pos": [
+        0.5,
+        4.0,
+        0.5
+       ],
+       "frames": "3e46013fe000000000000040100000000000003fe0000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+       "ms": 0,
+       "state": "play",
+       "dir": "out",
+       "kind": "commands",
+       "frames": "471008000301030601010204736179320600047465787405020101040574656c6c320201050377686f05000600076d6573736167651401010703646f32060006616374696f6e1400"
+      },
+      {
+       "ms": 7,
+       "state": "play",
+       "dir": "in",
+       "id": 10,
+       "hex": "40a80000"
+      },
+      {
+       "ms": 70,
+       "state": "play",
+       "dir": "account",
+       "method": "POST",
+       "path": "/player/certificates",
+       "query": "",
+       "body": {},
+       "type": "application/json; charset=utf-8",
+       "authorized": true,
+       "status": 500
+      },
+      {
+       "ms": 73,
+       "state": "play",
+       "dir": "in",
+       "id": 0,
+       "hex": "01"
+      },
+      {
+       "ms": 73,
+       "state": "play",
+       "dir": "in",
+       "id": 30,
+       "hex": "3fe000000000000040100000000000003fe0000000000000000000000000000000"
+      },
+      {
+       "ms": 114,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 115,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 173,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 213,
+       "state": "play",
+       "dir": "in",
+       "id": 43,
+       "hex": ""
+      },
+      {
+       "ms": 214,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000000"
+      },
+      {
+       "ms": 214,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 240,
+       "state": "play",
+       "dir": "in",
+       "id": 32,
+       "hex": "01"
+      },
+      {
+       "ms": 240,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 288,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 335,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 391,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 438,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 486,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 543,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 591,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 639,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 687,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 736,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 793,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 840,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 890,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 937,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 985,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1036,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1092,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1141,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1185,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000001"
+      },
+      {
+       "ms": 1185,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1235,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1292,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1341,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1390,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1440,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1489,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1539,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1589,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1638,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1685,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1735,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1792,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1841,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1892,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1942,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 1995,
+       "state": "play",
+       "dir": "in",
+       "id": 8,
+       "hex": "0b68656c6c6f207468657265000001a2bd89d40007cd6782093f9e77000000000001"
+      },
+      {
+       "ms": 1997,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2043,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2091,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2144,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2192,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000001"
+      },
+      {
+       "ms": 2193,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2238,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2286,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2336,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2393,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2441,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2491,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2540,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2589,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2639,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2689,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2739,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2789,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2838,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2886,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2935,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 2985,
+       "state": "play",
+       "dir": "in",
+       "id": 7,
+       "hex": "1c74656c6c3220736f6d65626f64792061207369676e65642074657874000001a2bd89d7df19c21a44ed2e63a0000000000001"
+      },
+      {
+       "ms": 2986,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3036,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3093,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3142,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3193,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000001"
+      },
+      {
+       "ms": 3193,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3234,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3292,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3341,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3390,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3439,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3489,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3541,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3593,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3640,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3684,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3735,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3792,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3841,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3891,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3939,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 3989,
+       "state": "play",
+       "dir": "in",
+       "id": 6,
+       "hex": "1173617932206120706c61696e2074657874"
+      },
+      {
+       "ms": 3990,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4037,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4091,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4140,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4190,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000001"
+      },
+      {
+       "ms": 4190,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4237,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4286,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4336,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4386,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4439,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4491,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4541,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4585,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4644,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4693,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4735,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4785,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4844,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4885,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4944,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 4994,
+       "state": "play",
+       "dir": "in",
+       "id": 7,
+       "hex": "09646f32207761766573000001a2bd89dfb80fff414293b5b9f9000000000001"
+      },
+      {
+       "ms": 4995,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5035,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5035,
+       "state": "play",
+       "dir": "out",
+       "kind": "keep_alive",
+       "id": 5035,
+       "frames": "092b00000000000013ab"
+      },
+      {
+       "ms": 5036,
+       "state": "play",
+       "dir": "in",
+       "id": 27,
+       "hex": "00000000000013ab"
+      },
+      {
+       "ms": 5085,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5135,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5193,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000001"
+      },
+      {
+       "ms": 5193,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5237,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5289,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5340,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5391,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5441,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5489,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5537,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5587,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5635,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5684,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5742,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5791,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5840,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5890,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5939,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 5989,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6037,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6085,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6137,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6184,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000001"
+      },
+      {
+       "ms": 6184,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6235,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6286,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6335,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6391,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6440,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6491,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6540,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6590,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6634,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6693,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6739,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6788,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6839,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6887,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6936,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 6993,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7042,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7092,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7140,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7189,
+       "state": "play",
+       "dir": "in",
+       "id": 29,
+       "hex": "3fe000000000000040100000000000003fe000000000000001"
+      },
+      {
+       "ms": 7191,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7240,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7292,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7340,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7388,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7438,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7486,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7536,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7585,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7634,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7691,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7740,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7789,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7838,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7889,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7937,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 7984,
+       "state": "play",
+       "dir": "in",
+       "id": 12,
+       "hex": ""
+      },
+      {
+       "ms": 8001,
+       "state": "play",
+       "dir": "out",
+       "kind": "disconnect",
+       "frames": "14200800106e6574206669787475726520646f6e65"
+      },
+      {
+       "ms": 11226,
+       "state": "play",
+       "dir": "account",
+       "method": "POST",
+       "path": "/player/certificates",
+       "query": "",
+       "body": {},
+       "type": "application/json; charset=utf-8",
+       "authorized": true,
+       "status": 500
+      }
+     ],
+     "handshake": {
+      "protocol": 774,
+      "host": "localhost",
+      "port": 25599,
+      "intent": 2
+     },
+     "closed_by_client": true,
+     "closed_ms": 8002
+    }
+   ]
+  }
+ ],
+ "accounts": {
+  "first": [
+   {
+    "method": "GET",
+    "path": "/session/minecraft/profile/0f1c5e0a4b7d4c0e8a3a5d2f6b9e1c37",
+    "query": "unsigned=false",
+    "body": {},
+    "type": null,
+    "authorized": false,
+    "status": 404
+   },
+   {
+    "method": "GET",
+    "path": "/player/attributes",
+    "query": "",
+    "body": {},
+    "type": null,
+    "authorized": true,
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/publickeys",
+    "query": "",
+    "body": {},
+    "type": null,
+    "authorized": false,
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/privacy/blocklist",
+    "query": "",
+    "body": {},
+    "type": null,
+    "authorized": true,
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/player/certificates",
+    "query": "",
+    "body": {},
+    "type": "application/json; charset=utf-8",
+    "authorized": true,
+    "status": 500
+   }
+  ],
+  "uuid": "0f1c5e0a4b7d4c0e8a3a5d2f6b9e1c37"
+ }
+}

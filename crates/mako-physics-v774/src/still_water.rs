@@ -16,9 +16,10 @@ pub fn floats(item: &str) -> bool {
 }
 
 /// A world whose still liquids the crosshair hits too.
-struct StillLiquid<'a, W> {
+struct StillLiquid<'a, W, B> {
     world: &'a W,
-    view: WorldCollider<'a>,
+    registry: &'a BlockRegistry,
+    block: B,
     hits: fn(&BlockRegistry, BlockState) -> bool,
 }
 
@@ -29,7 +30,9 @@ fn is_source(registry: &BlockRegistry, state: BlockState) -> bool {
             && registry.property(state, "level") == Some("0")
 }
 
-impl<W: CollisionWorld> CollisionWorld for StillLiquid<'_, W> {
+impl<W: CollisionWorld, B: Fn([i32; 3]) -> Option<BlockState>> CollisionWorld
+    for StillLiquid<'_, W, B>
+{
     fn block_physics(&self, x: i32, y: i32, z: i32) -> BlockPhysics {
         self.world.block_physics(x, y, z)
     }
@@ -40,12 +43,8 @@ impl<W: CollisionWorld> CollisionWorld for StillLiquid<'_, W> {
 
     fn pick_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
         self.world.pick_boxes(x, y, z, out);
-        let still = |y| {
-            self.view
-                .world
-                .block(x, y, z)
-                .is_some_and(|state| (self.hits)(self.view.registry, state))
-        };
+        let still =
+            |y| (self.block)([x, y, z]).is_some_and(|state| (self.hits)(self.registry, state));
         if still(y) {
             let height = if still(y + 1) {
                 1.0
@@ -77,16 +76,19 @@ pub fn raycast_still_water(
 ) -> Option<BlockHit> {
     let world = StillLiquid {
         world,
-        view,
+        registry: view.registry,
+        block: |[x, y, z]: [i32; 3]| view.world.block(x, y, z),
         hits: has_still_water,
     };
     raycast_pick_block_in(&world, origin, direction, max_distance, boxes)
 }
 
-/// The block or liquid source the player looks at with a bucket or a bottle.
+/// The block or liquid source the player looks at with a bucket or a bottle. `block` knows what the
+/// clicks of this tick already changed (`twice_two`).
 pub fn raycast_source(
     world: &impl CollisionWorld,
-    view: WorldCollider<'_>,
+    registry: &BlockRegistry,
+    block: impl Fn([i32; 3]) -> Option<BlockState>,
     origin: [f64; 3],
     direction: [f64; 3],
     max_distance: f64,
@@ -94,7 +96,8 @@ pub fn raycast_source(
 ) -> Option<BlockHit> {
     let world = StillLiquid {
         world,
-        view,
+        registry,
+        block,
         hits: is_source,
     };
     raycast_pick_block_in(&world, origin, direction, max_distance, boxes)

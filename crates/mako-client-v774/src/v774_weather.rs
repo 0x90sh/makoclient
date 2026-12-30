@@ -110,7 +110,7 @@ fn registry_climate(world: &World, id: i32) -> Climate {
 
 /// Whether a block of this kind stops falling rain: it blocks movement or
 /// holds fluid.
-fn stops_rain(kind: BlockKind) -> bool {
+pub(crate) fn stops_rain(kind: BlockKind) -> bool {
     !matches!(
         kind,
         BlockKind::Air

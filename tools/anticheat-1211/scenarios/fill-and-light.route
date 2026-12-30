@@ -1,0 +1,102 @@
+# Buckets and bottles take water, lava and powder snow out of the world, and flint and steel and a fire charge light a
+# fire: each of these clicks swings the arm after its use packet, in both hands and in creative.
+# expect-log: click with minecraft:bucket and nothing: use_item_on use_item swing
+# expect-log: click with minecraft:glass_bottle and nothing: use_item_on use_item swing
+# expect-log: click with minecraft:stick and minecraft:bucket: use_item_on use_item use_item_on use_item swing_off
+# The lava was really taken: the server finds the full bucket in the hand.
+# expect-log: chat: commands.execute.conditional.pass
+# expect-log: click with minecraft:flint_and_steel and nothing: use_item_on swing
+# expect-log: click with minecraft:fire_charge and nothing: use_item_on swing
+# expect-log: click with minecraft:stick and minecraft:flint_and_steel: use_item_on use_item use_item_on swing_off
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /gamemode survival Bot
+3
+chat /fill 233 66 -42 235 66 -40 water
+5
+chat /tp Bot 236.5 67 -40.5 90 60
+40
+chat /item replace entity Bot weapon.mainhand with bucket 16
+10
+1 slot=0 pitch=60 rclick
+15
+1 rclick
+15
+20 rhold
+20
+chat /fill 233 66 -42 235 66 -40 water
+5
+chat /item replace entity Bot weapon.mainhand with glass_bottle 16
+10
+1 rclick
+15
+20 rhold
+20
+chat /item replace entity Bot weapon.mainhand with stick
+3
+chat /item replace entity Bot weapon.offhand with bucket
+10
+1 rclick
+15
+chat /item replace entity Bot weapon.offhand with air
+3
+chat /fill 233 66 -42 235 66 -40 stone
+5
+chat /fill 233 66 -42 235 66 -40 lava
+5
+chat /item replace entity Bot weapon.mainhand with bucket
+10
+1 rclick
+15
+chat /execute if items entity Bot weapon.mainhand lava_bucket
+5
+chat /fill 233 66 -42 235 66 -40 powder_snow
+5
+chat /item replace entity Bot weapon.mainhand with bucket
+10
+1 rclick
+15
+chat /fill 233 66 -42 235 66 -40 stone
+5
+chat /item replace entity Bot weapon.mainhand with flint_and_steel
+10
+1 rclick
+15
+chat /fill 233 67 -42 235 67 -40 air
+5
+12 rhold
+10
+chat /fill 233 67 -42 235 67 -40 air
+5
+chat /item replace entity Bot weapon.mainhand with fire_charge 8
+10
+1 rclick
+15
+chat /fill 233 67 -42 235 67 -40 air
+5
+chat /item replace entity Bot weapon.mainhand with stick
+3
+chat /item replace entity Bot weapon.offhand with flint_and_steel
+10
+1 rclick
+15
+chat /fill 233 67 -42 235 67 -40 air
+5
+chat /item replace entity Bot weapon.offhand with air
+3
+chat /gamemode creative Bot
+5
+chat /fill 233 66 -42 235 66 -40 water
+5
+chat /item replace entity Bot weapon.mainhand with bucket
+10
+12 rhold
+10
+chat /fill 233 66 -42 235 66 -40 grass_block
+3
+chat /clear Bot
+3
+chat /gamemode survival Bot
+20

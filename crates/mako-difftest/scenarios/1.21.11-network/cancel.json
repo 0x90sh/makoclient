@@ -1,0 +1,288 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "cancel_in_login",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "login": [
+   {
+    "kind": "query",
+    "id": 0,
+    "channel": "fixture:q0",
+    "data": "",
+    "quiet": 12
+   }
+  ],
+  "cancel": 60
+ },
+ {
+  "name": "cancel_in_configuration",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "keep_alive",
+    "id": 0,
+    "quiet": 2
+   },
+   {
+    "kind": "keep_alive",
+    "id": 1,
+    "quiet": 2
+   },
+   {
+    "kind": "keep_alive",
+    "id": 2,
+    "quiet": 2
+   },
+   {
+    "kind": "keep_alive",
+    "id": 3,
+    "quiet": 2
+   },
+   {
+    "kind": "keep_alive",
+    "id": 4,
+    "quiet": 2
+   },
+   {
+    "kind": "keep_alive",
+    "id": 5,
+    "quiet": 2
+   }
+  ],
+  "cancel": 60,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "cancel_before_the_registries",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "keep_alive",
+    "id": 0,
+    "quiet": 2
+   },
+   {
+    "kind": "keep_alive",
+    "id": 1,
+    "quiet": 2
+   },
+   {
+    "kind": "keep_alive",
+    "id": 2,
+    "quiet": 2
+   },
+   {
+    "kind": "keep_alive",
+    "id": 3,
+    "quiet": 2
+   },
+   {
+    "kind": "keep_alive",
+    "id": 4,
+    "quiet": 2
+   },
+   {
+    "kind": "keep_alive",
+    "id": 5,
+    "quiet": 2
+   }
+  ],
+  "cancel": 60,
+  "known_packs": null,
+  "registries": false,
+  "tags": false,
+  "features": false
+ },
+ {
+  "name": "cancel_in_silence",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "config": [
+   {
+    "kind": "keep_alive",
+    "id": 1,
+    "quiet": 14
+   }
+  ],
+  "cancel": 60,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "joined_after_a_cancel",
+  "stage": "play",
+  "track": true,
+  "end": 2500,
+  "end_ticks": 450,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ }
+]

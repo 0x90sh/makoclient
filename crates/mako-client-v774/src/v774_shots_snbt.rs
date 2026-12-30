@@ -113,9 +113,23 @@ impl Reader<'_> {
                 return Ok(String::from_utf8(out)?);
             }
             if byte == b'\\' {
-                if let Some(&next) = self.bytes.get(self.at) {
-                    self.at += 1;
-                    out.push(next);
+                let Some(&next) = self.bytes.get(self.at) else {
+                    break;
+                };
+                self.at += 1;
+                // `\u00e4` is a letter by its number, as the real game reads it.
+                let hex = self
+                    .bytes
+                    .get(self.at..self.at + 4)
+                    .filter(|_| next == b'u');
+                let letter = hex
+                    .and_then(|hex| u32::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok())
+                    .and_then(char::from_u32);
+                if let Some(letter) = letter {
+                    self.at += 4;
+                    out.extend(letter.encode_utf8(&mut [0; 4]).bytes());
+                } else {
+                    out.push(if next == b'n' { b'\n' } else { next });
                 }
             } else {
                 out.push(byte);
@@ -185,6 +199,15 @@ mod tests {
         assert_eq!(lines.len(), 3);
         assert_eq!(lines[2].as_str(), Some("a\"b"));
         assert_eq!(tag.get("is_waxed"), Some(&Nbt::Byte(0)));
+    }
+
+    #[test]
+    fn letters_are_read_by_their_number() {
+        assert_eq!(
+            parse(r#""\u00e4\n\"\u65e5""#).unwrap().as_str(),
+            Some("\u{e4}\n\"\u{65e5}")
+        );
+        assert_eq!(parse(r#""\u00""#).unwrap().as_str(), Some("u00"));
     }
 
     #[test]

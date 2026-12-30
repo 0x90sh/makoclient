@@ -1,0 +1,75 @@
+{
+ "name": "horse_seagrass",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 30,
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -16
+   ],
+   "to": [
+    16,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    1,
+    7
+   ],
+   "to": [
+    5,
+    2,
+    21
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    8
+   ],
+   "to": [
+    4,
+    3,
+    20
+   ],
+   "state": "minecraft:seagrass"
+  }
+ ],
+ "mount": {
+  "type": "mob",
+  "name": "minecraft:horse",
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "saddled": true,
+  "tamed": true
+ },
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 110,
+   "keys": "W"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ]
+}
