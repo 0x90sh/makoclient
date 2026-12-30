@@ -9,15 +9,17 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 
+use mako_client_v774::v774_saved_hotbars::SavedHotbars;
 use mako_protocol::Packet;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::entities::serverbound::ContainerClick;
-use mako_protocol::v774::slot::Slot;
 use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetSlot, SetPlayerInventory,
 };
-use mako_world_v774::RegistryLookups;
+use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
+use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::menu_pointer::hashed_slot;
+use mako_world_v774::{InventoryState, RegistryLookups};
 use serde_json::Value;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -180,5 +182,64 @@ fn stacks_get_the_hashes_of_the_real_client() -> Result {
     }
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
     assert_eq!((stacks, components), (315, 327));
+    Ok(())
+}
+
+/// The real client saved nine hotbars and brought each back (`1.21.11-hotbar-file`, run
+/// 52341185166). From the file it wrote we must bring back the same stacks.
+#[test]
+fn a_hotbar_file_of_the_real_client_gives_its_stacks() -> Result {
+    let lookups = lookups()?;
+    let file = read("traces/1.21.11-hotbar-file/hotbar-nbt.json")?;
+    let file = file["hex"].as_str().ok_or("hex")?;
+    let bytes: std::result::Result<Vec<u8>, _> = (0..file.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&file[at..at + 2], 16))
+        .collect();
+    let saved = SavedHotbars::of_the_game(&bytes?).ok_or("hotbar.nbt")?;
+    let trace = read("traces/1.21.11-hotbar-file/hotbar_file.json")?;
+    // Components and enchantments are maps, whose order the real client changes.
+    let sorted = |mut stack: Slot| {
+        for component in &mut stack.added {
+            if let DataComponent::Enchantments(all) | DataComponent::StoredEnchantments(all) =
+                component
+            {
+                all.sort_unstable();
+            }
+        }
+        stack
+            .added
+            .sort_by_cached_key(|component| format!("{component:?}"));
+        stack.removed.sort_unstable();
+        stack
+    };
+    let mut wrong = Vec::new();
+    let (mut rows, mut with_components) = (0, 0);
+    for tick in trace["ticks"].as_array().ok_or("ticks")? {
+        let mut real = Vec::new();
+        for packet in tick["packets"].as_array().into_iter().flatten() {
+            if packet["type"] == "creative_action" {
+                let wire = packet["wire"].as_str().ok_or("wire")?;
+                let packet = decode::<SetCreativeModeSlot>(wire)?;
+                real.push((packet.slot, sorted(packet.item)));
+            }
+        }
+        if real.is_empty() {
+            continue;
+        }
+        let ours = saved.restore(rows, &mut InventoryState::default(), &lookups);
+        assert_eq!(ours.len(), real.len(), "row {rows}");
+        for ((slot, ours), (real_slot, real)) in ours.into_iter().zip(real) {
+            assert_eq!(slot, real_slot, "row {rows}");
+            with_components += usize::from(!real.added.is_empty() || !real.removed.is_empty());
+            let ours = sorted(ours);
+            if ours != real {
+                wrong.push(format!("row {rows} slot {slot}:\n  {ours:?}\n  {real:?}"));
+            }
+        }
+        rows += 1;
+    }
+    assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
+    assert_eq!((rows, with_components), (9, 64));
     Ok(())
 }

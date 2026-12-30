@@ -112,7 +112,7 @@ fn fields() -> Fields {
     Fields::default()
 }
 
-const DYES: [&str; 16] = [
+pub(crate) const DYES: [&str; 16] = [
     "white",
     "orange",
     "magenta",
@@ -130,14 +130,15 @@ const DYES: [&str; 16] = [
     "red",
     "black",
 ];
-const RARITIES: [&str; 4] = ["common", "uncommon", "rare", "epic"];
-const OPERATIONS: [&str; 3] = ["add_value", "add_multiplied_base", "add_multiplied_total"];
-const SLOT_GROUPS: [&str; 11] = [
+pub(crate) const RARITIES: [&str; 4] = ["common", "uncommon", "rare", "epic"];
+pub(crate) const OPERATIONS: [&str; 3] =
+    ["add_value", "add_multiplied_base", "add_multiplied_total"];
+pub(crate) const SLOT_GROUPS: [&str; 11] = [
     "any", "mainhand", "offhand", "hand", "feet", "legs", "chest", "head", "armor", "body",
     "saddle",
 ];
-const EXPLOSIONS: [&str; 5] = ["small_ball", "large_ball", "star", "creeper", "burst"];
-const USES: [&str; 12] = [
+pub(crate) const EXPLOSIONS: [&str; 5] = ["small_ball", "large_ball", "star", "creeper", "burst"];
+pub(crate) const USES: [&str; 12] = [
     "none",
     "eat",
     "drink",
@@ -152,12 +153,12 @@ const USES: [&str; 12] = [
     "spear",
 ];
 const SWINGS: [&str; 3] = ["none", "whack", "stab"];
-const WORN_ON: [&str; 8] = [
+pub(crate) const WORN_ON: [&str; 8] = [
     "mainhand", "feet", "legs", "chest", "head", "offhand", "body", "saddle",
 ];
-const AXOLOTLS: [&str; 5] = ["lucy", "wild", "gold", "cyan", "blue"];
-const FOXES: [&str; 2] = ["red", "snow"];
-const HORSES: [&str; 7] = [
+pub(crate) const AXOLOTLS: [&str; 5] = ["lucy", "wild", "gold", "cyan", "blue"];
+pub(crate) const FOXES: [&str; 2] = ["red", "snow"];
+pub(crate) const HORSES: [&str; 7] = [
     "white",
     "creamy",
     "chestnut",
@@ -166,14 +167,15 @@ const HORSES: [&str; 7] = [
     "gray",
     "dark_brown",
 ];
-const LLAMAS: [&str; 4] = ["creamy", "white", "brown", "gray"];
-const MOOSHROOMS: [&str; 2] = ["red", "brown"];
-const PARROTS: [&str; 5] = ["red_blue", "blue", "green", "yellow_blue", "gray"];
-const RABBITS: [&str; 6] = ["brown", "white", "black", "white_splotched", "gold", "salt"];
-const EVIL_RABBIT: i32 = 99;
-const SALMONS: [&str; 3] = ["small", "medium", "large"];
+pub(crate) const LLAMAS: [&str; 4] = ["creamy", "white", "brown", "gray"];
+pub(crate) const MOOSHROOMS: [&str; 2] = ["red", "brown"];
+pub(crate) const PARROTS: [&str; 5] = ["red_blue", "blue", "green", "yellow_blue", "gray"];
+pub(crate) const RABBITS: [&str; 6] =
+    ["brown", "white", "black", "white_splotched", "gold", "salt"];
+pub(crate) const EVIL_RABBIT: i32 = 99;
+pub(crate) const SALMONS: [&str; 3] = ["small", "medium", "large"];
 /// The small shapes of tropical fish, then the large ones.
-const FISH: [[&str; 6]; 2] = [
+pub(crate) const FISH: [[&str; 6]; 2] = [
     ["kob", "sunstreak", "snooper", "dasher", "brinely", "spotty"],
     [
         "flopper",
@@ -679,6 +681,11 @@ fn profile(profile: &ResolvableProfile) -> Form {
         .maybe("elytra", patch.elytra.as_ref())
         .maybe("model", model)
         .done()
+}
+
+/// The written form of a whole stack, `None` where a part of it is not known.
+pub fn stack_form(stack: &Slot, lookups: &RegistryLookups) -> Option<Form> {
+    Names(lookups).stack(stack).map(Fields::done)
 }
 
 /// The written form of a component's value, `None` where it is not known.
