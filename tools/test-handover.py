@@ -330,7 +330,9 @@ def main():
         raise SystemExit('Our real server can be reached. The workflow has to block it first.')
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix='mako-handover-'))
+    # Not in the temporary folder: on Windows that is another drive, and Tauri finds no resources there.
+    (ROOT / '.local').mkdir(exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix='handover-', dir=ROOT / '.local'))
     key = work / 'test.key'
     run(['cargo', 'tauri', 'signer', 'generate', '--ci', '--password', '', '-w', key], stdout=subprocess.DEVNULL)
     # Windows releases are signed with a key file, Linux ones with the text of a secret.
