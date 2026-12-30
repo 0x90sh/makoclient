@@ -1326,6 +1326,7 @@ pub struct RegistryLookups {
     paintings: Vec<Painting>,
 }
 
+const REGISTRY_BIOME: &str = "minecraft:worldgen/biome";
 pub const REGISTRY_DIALOG: &str = "minecraft:dialog";
 
 pub const REGISTRY_JUKEBOX_SONG: &str = "minecraft:jukebox_song";
@@ -1666,7 +1667,7 @@ impl RegistryLookups {
             if registry.entries.len() > MAX_REGISTRY_ENTRIES {
                 return Err(RegistryError::TooManyEntries(registry.entries.len()));
             }
-            if registry.id == "minecraft:worldgen/biome" {
+            if registry.id == REGISTRY_BIOME {
                 biomes = registry
                     .entries
                     .iter()
@@ -1765,6 +1766,38 @@ impl RegistryLookups {
         let names: Vec<String> = entries.iter().map(|entry| entry.id.clone()).collect();
         self.set_names(PAINTING_VARIANTS, &names);
         self.paintings = entries.iter().map(Painting::of_entry).collect();
+    }
+
+    /// The biomes alone, for the worlds of the threads that build meshes.
+    pub fn only_biomes(&self) -> Self {
+        let biomes = self.orders.get_key_value(REGISTRY_BIOME);
+        Self {
+            orders: biomes
+                .map(|(id, order)| (id.clone(), order.clone()))
+                .into_iter()
+                .collect(),
+            biomes: self.biomes.clone(),
+            ..Self::default()
+        }
+    }
+
+    /// The dev shot harness gives a hosted world the biomes of a scene's own data pack. One the
+    /// server has already is described anew, the others come after them.
+    pub fn put_biomes(&mut self, entries: &[RegistryEntry]) {
+        let order = self.orders.entry(REGISTRY_BIOME.into()).or_default();
+        self.biomes.resize(order.names.len(), None);
+        for entry in entries {
+            let info = entry.data.as_ref().and_then(environment::biome_info);
+            match order.by_name.get(entry.id.as_str()) {
+                Some(&id) => self.biomes[id as usize] = info,
+                None => {
+                    let id = order.names.len() as u32;
+                    order.by_name.insert(entry.id.as_str().into(), id);
+                    order.names.push(entry.id.as_str().into());
+                    self.biomes.push(info);
+                }
+            }
+        }
     }
 
     pub fn painting(&self, variant: i32) -> Option<&Painting> {
@@ -1987,6 +2020,42 @@ mod tests {
             "states": [{"id": 22, "default": true, "properties": {"level": "0"}}]
         }
     }"#;
+
+    /// The threads that build meshes colour a biome of the server's own like everybody else.
+    #[test]
+    fn the_biomes_alone_keep_their_ids_and_their_looks() {
+        let grey = serde_json::json!({
+            "temperature": 0.0, "effects": {"foliage_color": "#a8aca8"}
+        });
+        let entry = |id: &str, data| RegistryEntry {
+            id: id.into(),
+            data,
+        };
+        let all = RegistryLookups::from_registries(
+            &[
+                Registry {
+                    id: REGISTRY_BIOME.into(),
+                    entries: vec![
+                        entry("minecraft:plains", None),
+                        entry("lobby:winter", Nbt::from_json(&grey)),
+                    ],
+                },
+                Registry {
+                    id: "minecraft:chat_type".into(),
+                    entries: vec![entry("minecraft:chat", None)],
+                },
+            ],
+            &[],
+        )
+        .unwrap();
+        let biomes = all.only_biomes();
+        assert_eq!(biomes.name(REGISTRY_BIOME, 1), Some("lobby:winter"));
+        assert_eq!(biomes.biome_info(0), None);
+        assert_eq!(biomes.biome_info(1), all.biome_info(1));
+        let winter = biomes.biome_info(1).unwrap();
+        assert_eq!(winter.look.foliage, Some([0xA8, 0xAC, 0xA8]));
+        assert_eq!(biomes.name("minecraft:chat_type", 0), None);
+    }
 
     #[test]
     fn a_full_cube_is_opaque_though_it_is_called_a_lantern_or_roots() {

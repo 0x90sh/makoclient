@@ -6,7 +6,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use mako_assets::{MinecraftDir, VersionJar};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::{KnownData, KnownDataHook};
-use serde_json::Value;
 
 use crate::v774_game::VERSION_ID;
 
@@ -18,7 +17,7 @@ impl KnownData for JarData {
         let mut jar = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let bytes = jar.read(&path).ok()?;
         match serde_json::from_slice(&bytes) {
-            Ok(value) => nbt(&value),
+            Ok(value) => Nbt::from_json(&value),
             Err(error) => {
                 log::warn!("cannot read {path}: {error}");
                 None
@@ -49,25 +48,6 @@ fn entry_path(registry: &str, id: &str) -> Option<String> {
     (plain(registry) && plain(id)).then(|| format!("data/minecraft/{registry}/{id}.json"))
 }
 
-fn nbt(value: &Value) -> Option<Nbt> {
-    Some(match value {
-        Value::Null => return None,
-        Value::Bool(flag) => Nbt::Byte(i8::from(*flag)),
-        Value::Number(number) => match number.as_i64() {
-            Some(whole) => i32::try_from(whole).map_or(Nbt::Long(whole), Nbt::Int),
-            None => Nbt::Double(number.as_f64()?),
-        },
-        Value::String(text) => Nbt::String(text.clone()),
-        Value::Array(items) => Nbt::List(items.iter().filter_map(nbt).collect()),
-        Value::Object(fields) => Nbt::Compound(
-            fields
-                .iter()
-                .filter_map(|(key, field)| Some((key.clone(), nbt(field)?)))
-                .collect(),
-        ),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -82,24 +62,5 @@ mod tests {
         assert_eq!(entry_path("custom:things", "minecraft:chat"), None);
         assert_eq!(entry_path("minecraft:..", "minecraft:chat"), None);
         assert_eq!(entry_path("minecraft:chat_type", "minecraft:../x"), None);
-    }
-
-    #[test]
-    fn json_becomes_the_nbt_a_server_would_send() {
-        let value = serde_json::json!({
-            "height": 384, "min_y": -64, "ambient_light": 0.5, "has_skylight": true,
-            "seed": 9_000_000_000i64, "list": ["a"], "none": null
-        });
-        let tag = nbt(&value).unwrap();
-        assert_eq!(tag.get("height"), Some(&Nbt::Int(384)));
-        assert_eq!(tag.get("min_y"), Some(&Nbt::Int(-64)));
-        assert_eq!(tag.get("ambient_light"), Some(&Nbt::Double(0.5)));
-        assert_eq!(tag.get("has_skylight"), Some(&Nbt::Byte(1)));
-        assert_eq!(tag.get("seed"), Some(&Nbt::Long(9_000_000_000)));
-        assert_eq!(
-            tag.get("list"),
-            Some(&Nbt::List(vec![Nbt::String("a".into())]))
-        );
-        assert_eq!(tag.get("none"), None);
     }
 }

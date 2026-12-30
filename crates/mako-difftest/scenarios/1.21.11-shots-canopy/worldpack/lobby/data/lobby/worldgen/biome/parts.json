@@ -1,0 +1,43 @@
+{
+ "has_precipitation": true,
+ "temperature": 0.5,
+ "downfall": 0.5,
+ "effects": {
+  "water_color": [
+   0.9,
+   0.5,
+   0.1
+  ],
+  "foliage_color": [
+   0.2,
+   0.4,
+   0.9
+  ],
+  "grass_color": [
+   0.9,
+   0.2,
+   0.6
+  ],
+  "dry_foliage_color": [
+   0.1,
+   0.9,
+   0.3
+  ]
+ },
+ "attributes": {
+  "minecraft:visual/sky_color": [
+   0.8,
+   0.7,
+   0.2
+  ],
+  "minecraft:visual/fog_color": [
+   0.5,
+   0.2,
+   0.7
+  ]
+ },
+ "spawners": {},
+ "spawn_costs": {},
+ "carvers": [],
+ "features": []
+}

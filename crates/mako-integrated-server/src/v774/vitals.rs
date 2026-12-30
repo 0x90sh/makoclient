@@ -140,8 +140,6 @@ pub struct Surroundings {
 pub struct EnvironmentTick {
     pub damage: Option<(Hazard, VitalsChange)>,
     pub air_changed: bool,
-    /// The player started or stopped burning.
-    pub burning_changed: bool,
     /// Water or rain put a burning player out.
     pub extinguished: bool,
 }
@@ -349,13 +347,11 @@ impl Vitals {
         let mut out = EnvironmentTick {
             damage: None,
             air_changed: false,
-            burning_changed: false,
             extinguished: false,
         };
         if self.dead {
             return out;
         }
-        let burning = self.fire > 0;
         let air = self.air;
         let mut hit = |vitals: &mut Self, hazard: Hazard, amount: f32| {
             let change = vitals.hazard(hazard, armour(hazard, amount));
@@ -405,7 +401,6 @@ impl Vitals {
             self.fire = self.fire.min(-FIRE_CONTACT_TICKS);
         }
         out.air_changed = self.air != air;
-        out.burning_changed = (self.fire > 0) != burning;
         out
     }
 
