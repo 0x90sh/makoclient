@@ -1781,9 +1781,10 @@ impl LocalPlayer {
         }
     }
 
-    /// The world was emptied: none of its entities is left to have an age.
+    /// The world was emptied: none of its entities is left to have an age or a way to go.
     pub fn world_emptied(&mut self) {
         self.spawned.clear();
+        self.others.clear();
     }
 
     /// Remove Entities: a removed vehicle drops its rider.
@@ -2187,9 +2188,11 @@ impl LocalPlayer {
         let bases = std::mem::take(&mut self.attribute_bases);
         let world_ticks = self.world_ticks;
         let spawned = std::mem::take(&mut self.spawned);
+        let others = std::mem::take(&mut self.others);
         self.join(entity_id, game_mode, hardcore);
         self.world_ticks = world_ticks;
         self.spawned = spawned;
+        self.others = others;
         self.apply_attributes(&UpdateAttributes {
             entity_id,
             attributes: bases
@@ -8211,6 +8214,30 @@ mod tests {
                 data,
             });
         world
+    }
+
+    /// A Respawn into the same world keeps its entities (`respawn_same_keeps_entities` in
+    /// `1.21.11-network/limbo-again`): one that has walked is where it walked to, not where it once
+    /// came into view.
+    #[test]
+    fn a_respawn_into_the_same_world_moves_none_of_its_entities() {
+        let mut world = world_with("minecraft:zombie", [0.0, 64.0, 0.0], 0);
+        world.entities.place(10, [20.0, 64.0, 0.0], 0.0);
+        let registry = BlockRegistry::empty();
+        let mut local = LocalPlayer::new();
+        local.join(1, 0, false);
+        let place = |local: &mut LocalPlayer, ticks: u32| {
+            for _ in 0..ticks {
+                local.follow_others(&WorldCollider::new(&world, &registry));
+            }
+            local.place_of(world.entities.get(10).unwrap())
+        };
+        assert_eq!(place(&mut local, 5), [20.0, 64.0, 0.0]);
+        local.respawn(1, 0, false, 0);
+        assert_eq!(place(&mut local, 1), [20.0, 64.0, 0.0]);
+        // In a new world everything has just come.
+        local.world_emptied();
+        assert!(place(&mut local, 1)[0] < 20.0);
     }
 
     #[test]

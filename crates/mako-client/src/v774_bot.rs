@@ -579,7 +579,10 @@ impl Bot {
 fn receive(bot: &mut Bot, message: NetMessage) -> Result<()> {
     match message {
         NetMessage::Event(event) => bot.apply(*event),
-        NetMessage::Dimension(dimension) => bot.world.reset(dimension),
+        NetMessage::Dimension(dimension) => {
+            bot.world.reset(dimension);
+            bot.local.world_emptied();
+        }
         NetMessage::Ultrawarm(flag) => bot.ultrawarm = flag,
         NetMessage::SkyLight(flag) => bot.world.set_has_sky_light(flag),
         NetMessage::DimensionType(_)
