@@ -28,10 +28,12 @@ mod special;
 mod tcp;
 mod terrain;
 mod terrain_v2;
+mod terrain_vanilla;
 mod turned;
 mod vitals;
 mod weather;
 mod world;
+pub mod worldgen;
 
 pub use announce::{LAN_GROUP, LAN_PORT, LanAnnouncement};
 pub use chests::{CHEST_SLOTS, ChestStore};
@@ -56,6 +58,7 @@ pub use server::{Guests, LocalConnection, LocalServer, last_tick, tick_millis};
 pub use session::{Distances, Output, Phase, PlayerMode, ServerConfig, Session, SessionError};
 pub use tcp::{DEFAULT_PORT, HostConfig, LanDoor, TcpHost};
 pub use terrain::{SEA_LEVEL, TerrainBlocks, TerrainWorld};
+pub use terrain_vanilla::VanillaFiles;
 pub use vitals::{
     HURT_MOTION, Vitals, VitalsChange, fall_damage_scale, fall_reset_states, resets_fall,
 };

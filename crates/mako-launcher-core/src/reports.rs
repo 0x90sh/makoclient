@@ -11,6 +11,7 @@ pub const REPORT_VERSION: &str = "1.21.11";
 const MIN_JAVA: u32 = 21;
 const REPORT_FILES: [&str; 3] = ["blocks.json", "items.json", "registries.json"];
 const REQUIRED_FILES: [&str; 2] = ["blocks.json", "items.json"];
+const BIOME_REPORT: &str = "biome_parameters/minecraft/overworld.json";
 const MAX_REPORT_BYTES: u64 = 256 * 1024 * 1024;
 const RUN_LIMIT: Duration = Duration::from_secs(600);
 const POLL: Duration = Duration::from_millis(100);
@@ -48,6 +49,11 @@ pub fn reports_dir(minecraft_dir: &Path, version_id: &str) -> PathBuf {
 pub fn present(minecraft_dir: &Path, version_id: &str) -> bool {
     let dir = reports_dir(minecraft_dir, version_id);
     REQUIRED_FILES.iter().all(|name| dir.join(name).is_file())
+        && (!wants_biomes() || dir.join(BIOME_REPORT).is_file())
+}
+
+fn wants_biomes() -> bool {
+    std::env::var_os("MAKO_VANILLA_WORLDGEN").is_some_and(|value| value == "1")
 }
 
 pub fn parse_java_major(output: &str) -> Option<u32> {
@@ -284,6 +290,14 @@ pub fn install(generated: &Path, dest: &Path) -> Result<(), ReportError> {
         if path.is_file() {
             fs::copy(&path, staging.join(name))?;
         }
+    }
+    let biomes = generated.join(BIOME_REPORT);
+    if wants_biomes() && fs::metadata(&biomes).is_ok_and(|meta| meta.len() <= MAX_REPORT_BYTES) {
+        let target = staging.join(BIOME_REPORT);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::copy(&biomes, target)?;
     }
     let _ = fs::remove_dir_all(dest);
     fs::rename(&staging, dest)?;
