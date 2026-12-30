@@ -1,0 +1,18 @@
+//! Structure starts and single-template pieces for 1.21.11.
+//!
+//! Sources:
+//! - Structure sets, structures, biome tags, template pools and templates are read at runtime from
+//!   the player's own jar. Nothing from them is stored here.
+//! - Placement math: cubiomes (MIT, commit e61f905) `finders.h` and `finders.c`; Minecraft Wiki
+//!   "Structure set" (oldid 3850209) for the meaning of the JSON fields. See [`placement`] and
+//!   [`starts`].
+//! - Template NBT layout: Minecraft Wiki "Structure file". See [`template`].
+
+pub mod data;
+pub mod placement;
+pub mod starts;
+pub mod template;
+
+pub use data::{Placement, Reduction, Structure, StructureData, StructureSet};
+pub use starts::{Start, StartFinder, StartWorker};
+pub use template::{Rotation, Template};

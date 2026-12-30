@@ -1,0 +1,366 @@
+//! Where structures start: placement chunk, weighted choice inside the set, biome check.
+//!
+//! Sources, all cubiomes (MIT, commit e61f905) unless said otherwise:
+//! - weighted choice with the large feature seed: the bastion case of `getStructurePos` (weights 2
+//!   and 3 in the set file give its `nextInt(5) >= 2`); trying the rest of the list after a failed
+//!   biome check: Minecraft Wiki "Structure set" (oldid 3850209);
+//! - the biome sample point of each kind: `isViableStructurePos` and `getVariant`;
+//! - the biome preference of rings: `locateBiome` (quart cells, radius 112 blocks, reservoir
+//!   choice).
+//!
+//! cubiomes samples surface structures at Y 319. Here the Y is the surface of our own terrain
+//! shape, without surface rules.
+
+use std::sync::OnceLock;
+
+use serde_json::Value;
+
+use super::super::ShapeGenerator;
+use super::super::biome::BiomeTable;
+use super::super::climate::{BiomeEval, BiomeSource};
+use super::super::data::{WorldgenData, full_id};
+use super::super::density::{Eval, Options};
+use super::super::noise::PerlinRandom;
+use super::data::{Placement, Structure, StructureData, StructureSet};
+use super::placement::{is_placement_chunk, large_feature_random, ring_chunks};
+use super::template::Rotation;
+
+const RING_SEARCH_QUARTS: i32 = 112 >> 2;
+const MONUMENT_RADIUS: i32 = 29;
+const MONUMENT_FLOOR_Y: i32 = 36;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Start {
+    pub set: String,
+    pub structure: String,
+    pub cx: i32,
+    pub cz: i32,
+}
+
+pub struct StartFinder {
+    seed: i64,
+    data: StructureData,
+    shape: ShapeGenerator,
+    biomes: BiomeSource,
+    active: Vec<usize>,
+    rings: Vec<OnceLock<Vec<(i32, i32)>>>,
+}
+
+pub struct StartWorker {
+    biome: BiomeEval,
+    eval: Eval,
+    column: Vec<f64>,
+}
+
+#[derive(Clone, Copy)]
+enum Surface {
+    World,
+    OceanFloor,
+}
+
+impl StartFinder {
+    pub fn new(
+        worldgen: &WorldgenData,
+        data: StructureData,
+        settings: &str,
+        seed: i64,
+        table: BiomeTable,
+    ) -> Result<Self, String> {
+        let shape = ShapeGenerator::new(worldgen, settings, seed, Options::default())?;
+        let biomes = BiomeSource::new(worldgen, settings, seed, table)?;
+        let active = data
+            .sets
+            .iter()
+            .enumerate()
+            .filter(|(_, set)| {
+                set.structures.iter().any(|(id, _)| {
+                    data.structures
+                        .get(id)
+                        .is_some_and(|s| biomes.names().iter().any(|n| s.biomes.contains(n)))
+                })
+            })
+            .map(|(i, _)| i)
+            .collect();
+        let rings = data.sets.iter().map(|_| OnceLock::new()).collect();
+        Ok(Self {
+            seed,
+            data,
+            shape,
+            biomes,
+            active,
+            rings,
+        })
+    }
+
+    pub fn data(&self) -> &StructureData {
+        &self.data
+    }
+
+    pub fn new_worker(&self) -> StartWorker {
+        StartWorker {
+            biome: self.biomes.new_eval(),
+            eval: self.shape.new_eval(),
+            column: vec![0.0; self.shape.height as usize],
+        }
+    }
+
+    pub fn rings(&self, index: usize) -> &[(i32, i32)] {
+        let (Some(set), Some(cell)) = (self.data.sets.get(index), self.rings.get(index)) else {
+            return &[];
+        };
+        let Placement::ConcentricRings {
+            distance,
+            count,
+            spread,
+            preferred,
+        } = &set.placement
+        else {
+            return &[];
+        };
+        cell.get_or_init(|| {
+            let wanted: Vec<bool> = self
+                .biomes
+                .names()
+                .iter()
+                .map(|n| preferred.binary_search(n).is_ok())
+                .collect();
+            ring_chunks(
+                self.seed,
+                *distance,
+                *count,
+                *spread,
+                |cx, cz, mut random| {
+                    let mut biome = self.biomes.new_eval();
+                    let (qx, qz) = (cx * 4 + 2, cz * 4 + 2);
+                    let mut chosen = (cx, cz);
+                    let mut found = 0u32;
+                    for dz in -RING_SEARCH_QUARTS..=RING_SEARCH_QUARTS {
+                        for dx in -RING_SEARCH_QUARTS..=RING_SEARCH_QUARTS {
+                            let id = self.biomes.biome(&mut biome, qx + dx, 0, qz + dz);
+                            if !wanted[usize::from(id)] {
+                                continue;
+                            }
+                            if found == 0 || random.next_int(found + 1) == 0 {
+                                chosen = ((qx + dx) >> 2, (qz + dz) >> 2);
+                            }
+                            found += 1;
+                        }
+                    }
+                    chosen
+                },
+            )
+        })
+    }
+
+    pub fn start_in_set(
+        &self,
+        index: usize,
+        cx: i32,
+        cz: i32,
+        worker: &mut StartWorker,
+    ) -> Option<Start> {
+        let set: &StructureSet = self.data.sets.get(index)?;
+        let placed = match &set.placement {
+            Placement::RandomSpread { .. } => {
+                is_placement_chunk(&self.data, &set.placement, self.seed, cx, cz)
+            }
+            Placement::ConcentricRings { .. } => self.rings(index).contains(&(cx, cz)),
+        };
+        if !placed {
+            return None;
+        }
+        let mut left: Vec<&(String, u32)> = set.structures.iter().collect();
+        let mut random = large_feature_random(self.seed, cx, cz);
+        while !left.is_empty() {
+            let chosen = if set.structures.len() == 1 {
+                0
+            } else {
+                let total: u32 = left.iter().map(|(_, w)| *w).sum();
+                if total == 0 {
+                    return None;
+                }
+                let mut pick = random.next_int(total);
+                left.iter().position(|(_, w)| match pick.checked_sub(*w) {
+                    Some(rest) => {
+                        pick = rest;
+                        false
+                    }
+                    None => true,
+                })?
+            };
+            let (id, _) = left.remove(chosen);
+            let generates = self
+                .data
+                .structures
+                .get(id)
+                .is_some_and(|s| self.biome_allows(s, cx, cz, worker));
+            if generates {
+                return Some(Start {
+                    set: set.id.clone(),
+                    structure: id.clone(),
+                    cx,
+                    cz,
+                });
+            }
+        }
+        None
+    }
+
+    pub fn starts_at(&self, cx: i32, cz: i32, worker: &mut StartWorker) -> Vec<Start> {
+        self.active
+            .iter()
+            .filter_map(|&i| self.start_in_set(i, cx, cz, worker))
+            .collect()
+    }
+
+    fn height(&self, x: i32, z: i32, surface: Surface, worker: &mut StartWorker) -> i32 {
+        let (cx, cz) = (x >> 4, z >> 4);
+        self.shape.prepare_chunk(cx, cz, &mut worker.eval);
+        self.shape
+            .column_density(cx, cz, x & 15, z & 15, &mut worker.eval, &mut worker.column);
+        let solid = worker
+            .column
+            .iter()
+            .rposition(|d| *d > 0.0)
+            .map_or(self.shape.min_y, |i| self.shape.min_y + i as i32 + 1);
+        match surface {
+            Surface::World => solid.max(self.shape.sea_level),
+            Surface::OceanFloor => solid,
+        }
+    }
+
+    fn biome_at(&self, x: i32, y: i32, z: i32, worker: &mut StartWorker) -> &str {
+        worker.biome = self.biomes.new_eval();
+        let id = self.biomes.biome(&mut worker.biome, x >> 2, y >> 2, z >> 2);
+        &self.biomes.names()[usize::from(id)]
+    }
+
+    fn biome_allows(
+        &self,
+        structure: &Structure,
+        cx: i32,
+        cz: i32,
+        worker: &mut StartWorker,
+    ) -> bool {
+        let (x, z) = (cx * 16 + 8, cz * 16 + 8);
+        let (x, y, z) = match structure.kind.as_str() {
+            "minecraft:jigsaw" => match self.jigsaw_center(structure, cx, cz, worker) {
+                Some(point) => point,
+                None => return false,
+            },
+            "minecraft:ocean_monument" => return self.monument_allows(structure, x, z, worker),
+            "minecraft:ocean_ruin" | "minecraft:buried_treasure" => {
+                (x, self.height(x, z, Surface::OceanFloor, worker), z)
+            }
+            "minecraft:shipwreck" => {
+                let beached = structure.json.get("is_beached") == Some(&Value::Bool(true));
+                let surface = if beached {
+                    Surface::World
+                } else {
+                    Surface::OceanFloor
+                };
+                (x, self.height(x, z, surface, worker), z)
+            }
+            _ => (x, self.height(x, z, Surface::World, worker), z),
+        };
+        let biome = self.biome_at(x, y, z, worker);
+        structure.biomes.contains(biome)
+    }
+
+    fn monument_allows(
+        &self,
+        structure: &Structure,
+        x: i32,
+        z: i32,
+        worker: &mut StartWorker,
+    ) -> bool {
+        let center = self.biome_at(x, MONUMENT_FLOOR_Y, z, worker);
+        if !structure.biomes.contains(center) {
+            return false;
+        }
+        let Some(around) = self
+            .data
+            .biome_tags
+            .get("minecraft:required_ocean_monument_surrounding")
+        else {
+            return false;
+        };
+        let y = (self.shape.sea_level - MONUMENT_RADIUS) >> 2;
+        worker.biome = self.biomes.new_eval();
+        for qx in (x - MONUMENT_RADIUS) >> 2..=(x + MONUMENT_RADIUS) >> 2 {
+            for qz in (z - MONUMENT_RADIUS) >> 2..=(z + MONUMENT_RADIUS) >> 2 {
+                let id = self.biomes.biome(&mut worker.biome, qx, y, qz);
+                if !around.contains(&self.biomes.names()[usize::from(id)]) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    fn jigsaw_center(
+        &self,
+        structure: &Structure,
+        cx: i32,
+        cz: i32,
+        worker: &mut StartWorker,
+    ) -> Option<(i32, i32, i32)> {
+        let json = &structure.json;
+        let mut random = large_feature_random(self.seed, cx, cz);
+        let start = json.get("start_height")?;
+        let absolute = |v: &Value| v.get("absolute").and_then(Value::as_i64).map(|v| v as i32);
+        let mut y = match absolute(start) {
+            Some(y) => y,
+            None => {
+                let low = absolute(start.get("min_inclusive")?)?;
+                let high = absolute(start.get("max_inclusive")?)?;
+                low + random.next_int(u32::try_from(high - low + 1).ok()?) as i32
+            }
+        };
+        let rotation = Rotation::ALL[random.next_int(4) as usize];
+        let pool = self.data.pool(json.get("start_pool")?.as_str()?)?;
+        let elements = pool.get("elements")?.as_array()?;
+        let weight = |e: &Value| {
+            e.get("weight")
+                .and_then(Value::as_u64)
+                .map_or(0, |w| w.min(1 << 16) as u32)
+        };
+        let total: u32 = elements.iter().map(weight).sum();
+        if total == 0 {
+            return None;
+        }
+        let mut pick = random.next_int(total);
+        let element = elements
+            .iter()
+            .find(|e| match pick.checked_sub(weight(e)) {
+                Some(rest) => {
+                    pick = rest;
+                    false
+                }
+                None => true,
+            })?;
+        let location = element.get("element")?.get("location")?.as_str()?;
+        let template = self.data.template(location).ok()?;
+        let anchor = match json.get("start_jigsaw_name").and_then(Value::as_str) {
+            Some(name) => {
+                let name = full_id(name);
+                template
+                    .blocks
+                    .iter()
+                    .find(|b| b.jigsaw_name.as_deref() == Some(name.as_str()))?
+                    .pos
+            }
+            None => [0; 3],
+        };
+        let moved = rotation.apply(anchor, [0; 3]);
+        let far = rotation.apply([template.size[0] - 1, 0, template.size[2] - 1], [0; 3]);
+        let min_x = cx * 16 - moved[0] + far[0].min(0);
+        let min_z = cz * 16 - moved[2] + far[2].min(0);
+        let x = (2 * min_x + far[0].abs()) / 2;
+        let z = (2 * min_z + far[2].abs()) / 2;
+        if json.get("project_start_to_heightmap").is_some() {
+            y += self.height(x, z, Surface::World, worker);
+        }
+        Some((x, y, z))
+    }
+}

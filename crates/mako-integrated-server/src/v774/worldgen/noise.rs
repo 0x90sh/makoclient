@@ -34,7 +34,7 @@ impl JavaRandom {
         Self((seed as u64 ^ 0x5_DEEC_E66D) & Self::MASK)
     }
 
-    fn next(&mut self, bits: u32) -> i32 {
+    pub(super) fn next(&mut self, bits: u32) -> i32 {
         self.0 = (self.0.wrapping_mul(0x5_DEEC_E66D).wrapping_add(0xB)) & Self::MASK;
         (self.0 >> (48 - bits)) as i64 as i32
     }

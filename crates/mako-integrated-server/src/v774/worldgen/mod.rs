@@ -15,6 +15,7 @@ pub mod density;
 pub mod md5;
 pub mod noise;
 pub mod rng;
+pub mod structure;
 pub mod zoom;
 
 pub use biome::BiomeTable;

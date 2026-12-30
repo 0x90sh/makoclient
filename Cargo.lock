@@ -4769,6 +4769,7 @@ dependencies = [
  "base64 0.22.1",
  "crossbeam-channel",
  "divan",
+ "flate2",
  "log",
  "lz4_flex",
  "mako-physics",
