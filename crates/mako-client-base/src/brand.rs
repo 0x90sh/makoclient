@@ -338,7 +338,8 @@ pub fn mark(ui: &mut Ui, (x, y): (f32, f32), height: f32, colors: Colors) -> f32
     height * MARK_ASPECT
 }
 
-fn fill(
+/// Fills a shape whose points are shares of `height`, one row of `step` at a time.
+pub fn fill(
     ui: &mut Ui,
     shape: &[(f32, f32)],
     (x, y): (f32, f32),

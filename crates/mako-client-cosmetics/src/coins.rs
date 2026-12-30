@@ -26,6 +26,30 @@ pub enum Buy {
     Failed(&'static str),
 }
 
+/// Coins the player just got, for the notice on the title screen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Earned {
+    pub coins: u64,
+    pub why: String,
+}
+
+impl Earned {
+    pub fn daily(coins: u64, streak: u32) -> Self {
+        let why = format!("Daily reward, day {streak}");
+        Self { coins, why }
+    }
+
+    pub fn play(coins: u64) -> Self {
+        let why = "For playing".to_string();
+        Self { coins, why }
+    }
+
+    pub fn code(coins: u64) -> Self {
+        let why = "From your code".to_string();
+        Self { coins, why }
+    }
+}
+
 /// Why no balance is known.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Missing {
@@ -42,7 +66,7 @@ struct State {
     buy: Buy,
     /// The prices that are no longer those of the catalog, which is read once at the start.
     prices: Vec<(String, u32)>,
-    toast: Option<String>,
+    toast: Option<Earned>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -174,24 +198,12 @@ pub fn set_status(status: CoinStatus) {
     state.status = Some(status);
 }
 
-pub fn push_toast(text: String) {
-    state().toast = Some(text);
+pub fn push_toast(earned: Earned) {
+    state().toast = Some(earned);
 }
 
-pub fn take_toast() -> Option<String> {
+pub fn take_toast() -> Option<Earned> {
     state().toast.take()
-}
-
-pub fn daily_toast(coins: u64, streak: u32) -> String {
-    format!("+{coins} coins, daily reward, day {streak}")
-}
-
-pub fn play_toast(coins: u64) -> String {
-    format!("+{coins} coins for playing")
-}
-
-pub fn code_toast(coins: u64) -> String {
-    format!("+{coins} coins from your code")
 }
 
 pub fn label(balance: u64) -> String {
@@ -219,10 +231,10 @@ mod tests {
     }
 
     #[test]
-    fn toasts_are_short_and_plain() {
-        assert_eq!(daily_toast(25, 3), "+25 coins, daily reward, day 3");
-        assert_eq!(play_toast(10), "+10 coins for playing");
-        assert_eq!(code_toast(100), "+100 coins from your code");
+    fn a_notice_says_what_the_coins_are_for() {
+        assert_eq!(Earned::daily(25, 3).why, "Daily reward, day 3");
+        assert_eq!(Earned::play(10).why, "For playing");
+        assert_eq!(Earned::code(100).why, "From your code");
     }
 
     #[test]
