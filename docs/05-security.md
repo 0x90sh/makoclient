@@ -86,6 +86,19 @@ Marketing: "A mod can never steal your account."
   - fuzzing of packet decoders (`cargo-fuzz`),
   - `unsafe` only in small, reviewed modules.
 
+## Guests of an open world (1.21.11)
+
+"Start LAN World" opens a port that everybody in the same network can reach. What the host does with who comes (#1306) is what the real 1.21.11 client does, recorded in `scenarios/1.21.11-lan-guests`:
+
+- The host asks every guest for encryption, with a key pair that is made anew for each world, and asks Mojang (`hasJoined`) which account the guest has. The guest gets the ID and the skin from Mojang's answer. The ID its own game sends is never used.
+- **A guest whom Mojang does not know gets in too.** That is so in the real game: without an account, with a wrong one, and also when Mojang does not answer within 5 seconds. Such a guest gets an ID made from the name it gave.
+- What is saved for a guest with an account belongs to that account. Nobody else gets it, also not under the same name.
+- What is saved for a guest without an account belongs to whoever gives that name. **This is the risk that stays:** in a network with people you do not trust, a name alone says nothing, and a guest without an account can lose their items to another one. A world is open only after a click, and only until it is closed.
+- Nobody gets in under the name or with the account of the player whose world it is.
+- Items that guests left in a world before guests were checked (development builds of December 2026) were saved by name only, so nobody can say whose they are. Nobody gets them. The files stay in the world's `players` folder, and the log names the file when a guest of that name joins.
+- A guest has 30 seconds to say who it is. At most 32 guests do that at the same time, at most 8 of them from one address. Each has a thread of its own, so a slow or silent guest, or a session service that hangs, does not hold up the game or the other guests.
+- `--host --lan` on the command line, a flat world for development that is not saved, does not check its guests.
+
 ## Backend
 
 - Hosted in the EU (for example Hetzner). TLS everywhere.

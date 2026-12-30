@@ -5,6 +5,7 @@
 use std::borrow::Cow;
 use std::sync::{Arc, OnceLock};
 pub(crate) mod glow;
+pub(crate) mod hd_capes;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat4, Vec3};
@@ -328,6 +329,7 @@ pub struct EntityMeshV774 {
     glow: glow::GlowMesh,
     gui_lamps: bool,
     fine: FineCells,
+    hd_fronts: hd_capes::ShownFronts,
 }
 
 impl EntityMeshV774 {
@@ -387,6 +389,28 @@ impl EntityMeshV774 {
     /// A mesh in GUI space: its faces are lit by the lamps of the screens, not the world's.
     pub fn set_gui_lamps(&mut self, on: bool) {
         self.gui_lamps = on;
+    }
+
+    /// Draws a mob of the world into a window, until [`Self::leave_window`]: what is pushed goes
+    /// through `pose` and is lit by the lamps of the screens.
+    pub fn place_in_window(&mut self, pose: Mat4) {
+        self.gui_lamps = true;
+        self.set_pose(Some(pose));
+    }
+
+    /// Ends [`Self::place_in_window`]. A window has no see-through bodies, so what the mob wears and
+    /// holds simply comes after its body, in the one list that is drawn there.
+    pub fn leave_window(&mut self) {
+        self.gui_lamps = false;
+        self.set_pose(None);
+        self.opaque.append(&self.worn, Vec3::ZERO);
+        self.worn.clear();
+    }
+
+    /// Cuts the mob in the window off at the frame around it (left, top, right, bottom, from where
+    /// the mob stands).
+    pub fn crop_window(&mut self, frame: [f32; 4]) {
+        self.opaque.crop(frame);
     }
 
     fn shade(&self, normal: Vec3) -> f32 {
@@ -459,6 +483,7 @@ impl EntityMeshV774 {
         self.starfield.clear();
         self.glow.clear();
         self.fine.near = 0;
+        self.hd_fronts = Default::default();
     }
 
     pub fn is_empty(&self) -> bool {
@@ -1317,11 +1342,14 @@ impl EntitiesV774 {
         at: [u32; 2],
         image: &mako_assets::Image,
     ) -> bool {
-        let size = [image.width, image.height];
+        self.write_rect(queue, at, [image.width, image.height], &image.rgba)
+    }
+
+    fn write_rect(&self, queue: &GatedQueue, at: [u32; 2], size: [u32; 2], rgba: &[u8]) -> bool {
         let fits = |axis: usize, side: u32| size[axis] > 0 && at[axis] + size[axis] <= side;
         if !fits(0, SHEET_SIZE)
             || !fits(1, SHEET_HEIGHT)
-            || image.rgba.len() != size[0] as usize * size[1] as usize * 4
+            || rgba.len() != size[0] as usize * size[1] as usize * 4
         {
             return false;
         }
@@ -1336,7 +1364,7 @@ impl EntitiesV774 {
                 },
                 aspect: wgpu::TextureAspect::All,
             },
-            &image.rgba,
+            rgba,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(size[0] * 4),
@@ -2100,6 +2128,30 @@ mod tests {
             same(&mesh.worn.flattened(), &kept.worn.flattened());
             assert!(!kept.translucent_vertices.is_empty() && !kept.worn.is_empty());
         }
+    }
+
+    /// A window's y points down, so a mob is mirrored on its way there, and its light with it.
+    #[test]
+    fn a_mob_in_a_window_is_lit_from_above_with_what_it_wears_on_top() {
+        let face = |normal: Vec3| MobQuad {
+            normal,
+            ..quad(0.0)
+        };
+        let mut mesh = EntityMeshV774::default();
+        mesh.place_in_window(Mat4::from_scale(Vec3::new(17.0, -17.0, 17.0)));
+        mesh.toggle_worn();
+        mesh.push(&[face(Vec3::Y)], false, 2, [64, 64], 1.0, false);
+        mesh.toggle_worn();
+        mesh.push(&[face(Vec3::Y)], false, 1, [64, 64], 1.0, false);
+        mesh.push(&[face(Vec3::NEG_Y)], false, 1, [64, 64], 1.0, false);
+        mesh.leave_window();
+        let drawn = mesh.vertices();
+        assert_eq!(drawn.len(), 12, "the saddle too");
+        let [back, belly, saddle] = [0, 4, 8].map(|first| drawn[first]);
+        assert!(back.color[0] > belly.color[0]);
+        assert_eq!(saddle.color, back.color);
+        assert_ne!(saddle.uv, back.uv, "the saddle comes last");
+        assert_eq!(mesh.worn.quad_count(), 0);
     }
 
     /// The shared indices draw the corners 0, 3, 2 and 0, 2, 1 of each quad.

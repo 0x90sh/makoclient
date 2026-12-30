@@ -92,6 +92,10 @@ def main():
         for at, index in enumerate(few_index):
             if row[at] != first[at]:
                 full[index] = row[at]
+        # The eye is none of the few. A frame that has one takes no second
+        # (`1.21.11-use-map-eye/e08_frame`).
+        if name == "end_portal_frame" and props[state]["eye"] == "true":
+            full[items.index("ender_eye")] = ""
         described = " ".join(
             f"{kind}{ranges([i for i, k in enumerate(full) if k == kind])}"
             for kind in "SCV"

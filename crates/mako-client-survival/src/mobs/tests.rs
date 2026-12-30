@@ -948,3 +948,71 @@ fn only_living_hostiles_inside_the_bed_box_count_as_nearby() {
     mobs.add(Species::Skeleton, [-7.5, 60.0, 8.0]);
     assert!(mobs.hostile_near(bed, 8.0, 5.0));
 }
+
+const TNT: BlockState = BlockState::new(46, 0);
+
+fn primed(rig: &Rig) -> usize {
+    let tnt = |kind| matches!(kind, EntityKind::Object { kind: 50, .. });
+    rig.world
+        .entities
+        .iter()
+        .filter(|(_, e)| tnt(e.kind))
+        .count()
+}
+
+#[test]
+fn lit_tnt_burns_for_four_seconds_and_blows_a_crater() {
+    let mut rig = Rig::new(stone_ground(), NOON);
+    rig.mobs.set_spawning(false);
+    rig.mobs.light_tnt(&mut rig.world, [8, 64, 8]);
+    assert_eq!(
+        rig.mobs.drain_sounds().next().map(|s| s.event),
+        Some("game.tnt.primed")
+    );
+    rig.run(79);
+    assert_eq!(primed(&rig), 1);
+    assert!(rig.changed.is_empty());
+    rig.run(1);
+    assert_eq!(primed(&rig), 0);
+    assert!(!rig.changed.is_empty());
+    assert!(rig.health() < 20.0);
+    assert!(rig.mobs.drain_sounds().any(|s| s.event == "random.explode"));
+    assert_eq!(rig.mobs.drain_blasts().count(), 1);
+}
+
+#[test]
+fn a_blast_lights_the_tnt_beside_it_instead_of_dropping_it() {
+    let mut rig = Rig::new(stone_ground(), NOON);
+    rig.mobs.set_spawning(false);
+    rig.world.set_block(10, 64, 8, TNT);
+    rig.mobs.light_tnt(&mut rig.world, [8, 64, 8]);
+    rig.run(80);
+    assert!(rig.world.block(10, 64, 8).is_air());
+    assert!(rig.changed.contains(&[10, 64, 8]));
+    assert_eq!(primed(&rig), 1);
+    assert!(!rig.items().contains(&46));
+    rig.run(30);
+    assert_eq!(primed(&rig), 0);
+    assert_eq!(rig.mobs.drain_blasts().count(), 2);
+}
+
+#[test]
+fn a_blast_throws_lit_tnt() {
+    let mut rig = Rig::new(stone_ground(), NOON);
+    rig.mobs.set_spawning(false);
+    rig.mobs.light_tnt(&mut rig.world, [8, 64, 8]);
+    rig.run(40);
+    rig.mobs.light_tnt(&mut rig.world, [10, 64, 8]);
+    rig.run(39);
+    let speed = |rig: &Rig| {
+        rig.world
+            .entities
+            .iter()
+            .map(|(_, e)| e.velocity[0])
+            .max()
+            .unwrap_or(0)
+    };
+    assert!(speed(&rig) < 400);
+    rig.run(1);
+    assert!(speed(&rig) > 1000, "{}", speed(&rig));
+}

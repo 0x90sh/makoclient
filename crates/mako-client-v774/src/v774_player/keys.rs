@@ -5,6 +5,10 @@
 use mako_physics_v774::combat::{EntityHit, entity_reach_distance};
 use mako_physics_v774::interact::HOTBAR_SLOTS;
 use mako_protocol::v774::play::serverbound::{PickItemFromBlock, PickItemFromEntity};
+use mako_world_v774::InventoryState;
+use mako_world_v774::bundle::{self, BundleSound};
+use mako_world_v774::inventory::{same_kind, stack_limit_of, stow};
+use mako_world_v774::worn::PutOn;
 
 use super::*;
 
@@ -13,6 +17,8 @@ const ACTION_DROP_STACK: i32 = 3;
 const ACTION_DROP_ITEM: i32 = 4;
 const ACTION_SWAP_HANDS: i32 = 6;
 const OFF_HAND_MENU_SLOT: usize = 45;
+const STORAGE_START: usize = 9;
+const HOTBAR: usize = 36;
 /// A miss delay that does not run down: a key held while a screen closes does nothing until it is
 /// released (`close_held_long`, 390 ticks).
 const UNTIL_RELEASED: u8 = u8::MAX;
@@ -301,19 +307,116 @@ impl LocalPlayer {
         }
     }
 
+    /// A filled bottle can be drunk from by the next click of the same tick (`twice_bottle`).
+    pub(super) fn read_use(&mut self, world: &impl CollisionWorld, offhand: bool) {
+        let Some(view) = world.dig_world() else {
+            return;
+        };
+        let lookups = &view.world.registries;
+        if offhand {
+            self.offhand_use = self.dig_data.held_use(&self.offhand, lookups);
+        } else {
+            self.held_use = self.dig_data.held_use(&self.held, lookups);
+        }
+    }
+
     /// Takes one of the stack that was used, which creative mode does not.
     pub(super) fn spend(&mut self, offhand: bool) {
         if !self.player.abilities.instabuild {
+            self.hand_motion.allow_shrink();
             self.shrink(offhand, 1);
         }
     }
 
-    fn shrink(&mut self, offhand: bool, by: i32) {
-        let slot = if offhand {
-            Some(OFF_HAND_MENU_SLOT)
+    /// What lies in a slot after the clicks of this tick so far, see [`InventoryState::own_slot`].
+    pub(super) fn own_slot<'a>(&'a self, inventory: &'a InventoryState, at: usize) -> &'a Slot {
+        static EMPTY: Slot = Slot::empty();
+        let changed = self.spent.iter().find(|(slot, _)| *slot == at);
+        let changed = changed.map(|(_, stack)| stack);
+        changed.or(inventory.own_slot(at)).unwrap_or(&EMPTY)
+    }
+
+    /// The menu slot of the selected hotbar slot.
+    pub(super) fn selected_menu_slot(&self) -> usize {
+        player_inventory_slot_to_menu_index(i32::from(self.selected_slot())).unwrap_or(HOTBAR)
+    }
+
+    fn set_own_slot(&mut self, at: usize, stack: Slot) {
+        self.spent.retain(|(slot, _)| *slot != at);
+        self.spent.push((at, stack));
+    }
+
+    /// Puts the stack of a hand on where its `equippable` component says, without waiting for the
+    /// server. `None` if it stays in the hand, else whether the piece worn before was dropped because
+    /// the inventory is full.
+    pub(super) fn put_on(
+        &mut self,
+        world: &impl CollisionWorld,
+        offhand: bool,
+        on: WornOn,
+    ) -> Option<bool> {
+        let view = world.dig_world()?;
+        let (inventory, lookups) = (&view.world.inventory, &view.world.registries);
+        let selected = self.selected_menu_slot();
+        let hand = if offhand {
+            OFF_HAND_MENU_SLOT
         } else {
-            player_inventory_slot_to_menu_index(i32::from(self.selected_slot()))
+            selected
         };
+        let there = on.own_slot(selected);
+        let curse = lookups.id(REGISTRY_ENCHANTMENT, "minecraft:binding_curse");
+        let put = PutOn::of(
+            self.own_slot(inventory, hand),
+            self.own_slot(inventory, there),
+            self.player.abilities.instabuild,
+            curse.and_then(|id| i32::try_from(id).ok()),
+        )?;
+        let before = [false, true].map(|offhand| self.hand(offhand).clone());
+        self.set_own_slot(hand, put.hand);
+        self.set_own_slot(there, put.worn);
+        let fits = put.aside.is_empty() || self.stow(inventory, lookups, put.aside);
+        self.refresh_hands(world);
+        // A stack that leaves a hand is gone from it at once, one that grows or shrinks there does so
+        // without a dip (`u12_offhand`, `u26_stowed`, `u27_twice`).
+        for (before, offhand) in before.iter().zip([false, true]) {
+            let now = self.hand(offhand).clone();
+            if same_kind(before, &now) {
+                self.hand_motion.changed(offhand, before, &now);
+            } else {
+                self.hand_motion.emptied(offhand);
+            }
+        }
+        // That was all of it: what the server takes away after that lowers the hand (`u29_body`).
+        self.hand_motion.left_to_server();
+        // In creative mode it is gone without a throw (`u37_creative_full`).
+        Some(!fits && !self.player.abilities.instabuild)
+    }
+
+    /// Puts `stack` into the own inventory. Whether all of it fits.
+    fn stow(
+        &mut self,
+        inventory: &InventoryState,
+        lookups: &RegistryLookups,
+        mut stack: Slot,
+    ) -> bool {
+        let own = |at: usize| self.own_slot(inventory, at).clone();
+        let mut rows: Vec<Slot> = (STORAGE_START..OFF_HAND_MENU_SLOT).map(own).collect();
+        let mut offhand = own(OFF_HAND_MENU_SLOT);
+        let max = stack_limit_of(self.dig_data.item(&stack, lookups), &stack);
+        let held = self.selected_menu_slot() - HOTBAR;
+        stow(&mut rows, &mut offhand, held, max, &mut stack);
+        let fits = stack.is_empty();
+        rows.push(offhand);
+        for (row, stack) in rows.into_iter().enumerate() {
+            let at = STORAGE_START + row;
+            if stack != *self.own_slot(inventory, at) {
+                self.set_own_slot(at, stack);
+            }
+        }
+        fits
+    }
+
+    fn shrink(&mut self, offhand: bool, by: i32) {
         let (stack, held_use) = if offhand {
             (&mut self.offhand, &mut self.offhand_use)
         } else {
@@ -336,9 +439,48 @@ impl LocalPlayer {
                 self.item_user.set_block_delay(None);
             }
         }
+        self.keep(offhand);
+    }
+
+    /// A bundle in use throws its first stack out and the main hand swings for it, whichever hand holds the
+    /// bundle (`bundle_offhand`). The client takes the stack out itself, before the server's answer
+    /// (`bundle_late`).
+    pub(super) fn empty_bundle(&mut self, out: &mut Vec<Outgoing>) {
+        let offhand = self.using_offhand;
+        if !self.item_user.is_using()
+            || self.active_use().tool != Some(HeldTool::Bundle)
+            || !v774_item_use::bundle_throw_due(self.item_user.use_ticks())
+        {
+            return;
+        }
+        let stack = if offhand {
+            &mut self.offhand
+        } else {
+            &mut self.held
+        };
+        let before = stack.clone();
+        if !bundle::throw_first(stack) {
+            return;
+        }
+        self.hand_motion.changed(offhand, &before, stack);
+        self.keep(offhand);
+        out.push(Outgoing::Interact(self.interactor.swing_in(MAIN_HAND)));
+        self.click_sounds.push(crate::v774_click_sounds::on_bundle(
+            BundleSound::Remove,
+            self.player.position,
+        ));
+    }
+
+    /// What the hand holds now goes into the inventory, before the server answers.
+    fn keep(&mut self, offhand: bool) {
+        let slot = if offhand {
+            Some(OFF_HAND_MENU_SLOT)
+        } else {
+            player_inventory_slot_to_menu_index(i32::from(self.selected_slot()))
+        };
         if let Some(slot) = slot {
-            self.spent.retain(|(at, _)| *at != slot);
-            self.spent.push((slot, stack.clone()));
+            let stack = self.hand(offhand).clone();
+            self.set_own_slot(slot, stack);
         }
     }
 
@@ -362,18 +504,13 @@ impl LocalPlayer {
         let Some(view) = world.dig_world() else {
             return;
         };
-        let empty = Slot::empty();
-        let spent = |menu: usize| {
-            let left = self.spent.iter().find(|(at, _)| *at == menu);
-            left.map(|(_, left)| left)
-        };
-        let current = player_inventory_slot_to_menu_index(i32::from(self.selected_slot()))
-            .and_then(|menu| spent(menu).or(view.world.inventory.player_slots.get(menu)))
-            .unwrap_or(&empty);
-        let offhand = spent(OFF_HAND_MENU_SLOT).unwrap_or(view.world.inventory.offhand_item());
+        let inventory = &view.world.inventory;
+        let current = self.own_slot(inventory, self.selected_menu_slot());
+        let offhand = self.own_slot(inventory, OFF_HAND_MENU_SLOT);
         let offhand = (*offhand != self.offhand).then(|| offhand.clone());
-        if *current != self.held {
-            self.held = current.clone();
+        let held = (*current != self.held).then(|| current.clone());
+        if let Some(held) = held {
+            self.held = held;
             let registries = &view.world.registries;
             self.held_use = self.dig_data.held_use(&self.held, registries);
             self.held_attack = self.dig_data.held_attack(&self.held, registries);
@@ -416,7 +553,7 @@ impl LocalPlayer {
     /// Puts what drops and uses left into the inventory, before the server answers.
     pub fn commit_spent(&mut self, world: &mut World) {
         for (slot, left) in self.spent.drain(..) {
-            if let Some(cell) = world.inventory.player_slots.get_mut(slot) {
+            if let Some(cell) = world.inventory.own_slot_mut(slot) {
                 *cell = left;
             }
         }

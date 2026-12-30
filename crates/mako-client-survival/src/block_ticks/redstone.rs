@@ -38,6 +38,7 @@ const LAMP_OFF: u16 = 123;
 const LAMP_ON: u16 = 124;
 const GLOWSTONE: u16 = 89;
 const HOPPER: u16 = 154;
+const TNT: u16 = 46;
 pub(super) const PISTON: u16 = 33;
 pub(super) const STICKY_PISTON: u16 = 29;
 pub(super) const PISTON_HEAD: u16 = 34;
@@ -93,6 +94,7 @@ pub(super) fn is_redstone(id: u16) -> bool {
             | PISTON
             | STICKY_PISTON
             | PISTON_HEAD
+            | TNT
     ) || is_door(id)
         || is_trapdoor(id)
         || is_gate(id)
@@ -571,6 +573,12 @@ impl BlockTicks {
                 let r = &self.redstone;
                 if r.comparator_target(world, at, state) != r.comparator_output(at, state) {
                     self.schedule(at, 2);
+                }
+            }
+            TNT => {
+                if self.redstone.powered(world, at) {
+                    self.light_tnt(world, at);
+                    self.redstone_around(at);
                 }
             }
             LAMP_OFF => {
@@ -1354,5 +1362,19 @@ mod tests {
             assert!(get(&world, [2, y, 0]).is_air());
         }
         assert!(ticks.out.sounds.iter().any(|s| s.name == "tile.piston.in"));
+    }
+
+    #[test]
+    fn redstone_lights_tnt() {
+        let mut world = flat_world(60, 1);
+        let mut ticks = ticks(&mut world);
+        world.set_block(3, 61, 3, BlockState::new(TNT, 0));
+        run(&mut ticks, &mut world, 5);
+        assert_eq!(world.block(3, 61, 3).id(), TNT);
+        assert!(ticks.output().lit_tnt.is_empty());
+        world.set_block(4, 61, 3, BlockState::new(REDSTONE_BLOCK, 0));
+        run(&mut ticks, &mut world, 2);
+        assert!(world.block(3, 61, 3).is_air());
+        assert_eq!(ticks.output().lit_tnt, [[3, 61, 3]]);
     }
 }

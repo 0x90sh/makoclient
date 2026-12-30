@@ -1,14 +1,17 @@
 //! The nine hotbars a player saves in creative mode (hold C and press a number; X brings one back).
 //! They are kept in Mako's own folder. A stack is stored as the protocol writes it, with the names of
-//! the registry entries it refers to, because every server numbers those itself.
+//! the registry entries it refers to, because every server numbers those itself. Where none was saved
+//! here, the one saved in Minecraft itself shows; its file is only read.
 
 use std::fs;
 use std::io::{Error, ErrorKind, Read, Result, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use mako_assets::MinecraftDir;
+use mako_protocol::v774::nbt::{Nbt, read_network_nbt};
 use mako_protocol::v774::slot::{DataComponent, EitherHolder, RegistryHolder, Slot};
-use mako_world_v774::{InventoryState, RegistryLookups};
+use mako_world_v774::{InventoryState, RegistryLookups, component_read};
 use serde_json::{Value, json};
 
 use crate::v774_creative::Writes;
@@ -18,6 +21,10 @@ const SLOTS: usize = 9;
 const MENU_SLOTS: std::ops::Range<usize> = 36..45;
 const FILE: &str = "saved-hotbars-1.21.11.json";
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
+const GAME_FILE: &str = "hotbar.nbt";
+/// Before 1.21.5 a name was written as JSON in a string (Minecraft Wiki, "Data component format" and
+/// "Data version").
+const OLDEST_GAME_FILE: i32 = 4325;
 /// How often a save looks whether another client is done with the file, and how long in between.
 const LOCK_TRIES: usize = 25;
 const LOCK_WAIT: Duration = Duration::from_millis(10);
@@ -35,7 +42,11 @@ struct Stored {
     unread: Option<Value>,
 }
 
-type Rows = [[Stored; SLOTS]; HOTBARS];
+type Row = [Stored; SLOTS];
+/// `None` where no hotbar was ever saved here.
+type Rows = [Option<Row>; HOTBARS];
+/// The hotbars of Minecraft's own file: its item names only get numbers on a server.
+type GameRows = [Vec<Nbt>; HOTBARS];
 
 #[derive(Debug, Default, PartialEq)]
 enum Place {
@@ -50,17 +61,32 @@ enum Place {
 pub struct SavedHotbars {
     place: Place,
     rows: Rows,
+    game: GameRows,
 }
 
 impl SavedHotbars {
     pub fn load() -> Self {
-        match mako_mods::config_dir() {
+        let own = match mako_mods::config_dir() {
             Some(dir) => Self::open(dir.join(FILE)),
             None => Self {
                 place: Place::Nowhere,
                 ..Self::default()
             },
+        };
+        let file = MinecraftDir::locate().map(|dir| dir.root().join(GAME_FILE));
+        let game = file.ok().and_then(|file| read_file(&file).ok());
+        Self {
+            game: game.and_then(|bytes| game_rows(&bytes)).unwrap_or_default(),
+            ..own
         }
+    }
+
+    /// The hotbars of a `hotbar.nbt` alone, for replays.
+    pub fn of_the_game(bytes: &[u8]) -> Option<Self> {
+        Some(Self {
+            game: game_rows(bytes)?,
+            ..Self::default()
+        })
     }
 
     fn open(path: PathBuf) -> Self {
@@ -73,16 +99,22 @@ impl SavedHotbars {
         Self {
             place: Place::File(path),
             rows,
+            game: GameRows::default(),
         }
     }
 
     /// Hotbar `row` with this server's numbers. A stack with something it does not have is left out.
     pub fn row(&self, row: usize, lookups: &RegistryLookups) -> [Slot; SLOTS] {
-        let stored = self.rows.get(row);
+        let stored = self.rows.get(row).and_then(Option::as_ref);
+        let game = self.game.get(row);
         std::array::from_fn(|at| {
-            stored
-                .and_then(|row| resolve(&row[at], lookups))
-                .unwrap_or_default()
+            match stored {
+                Some(row) => resolve(&row[at], lookups),
+                None => game
+                    .and_then(|row| component_read::stack(row.get(at)?, lookups))
+                    .filter(|stack| !stack.is_empty()),
+            }
+            .unwrap_or_default()
         })
     }
 
@@ -111,7 +143,7 @@ impl SavedHotbars {
         lookups: &RegistryLookups,
     ) -> Result<()> {
         let slots = &inventory.player_slots[MENU_SLOTS];
-        let new: [Stored; SLOTS] = std::array::from_fn(|at| {
+        let new: Row = std::array::from_fn(|at| {
             let stack = slots.get(at);
             stack.map(|stack| store(stack, lookups)).unwrap_or_default()
         });
@@ -119,7 +151,7 @@ impl SavedHotbars {
             return Err(ErrorKind::InvalidInput.into());
         };
         match &self.place {
-            Place::Memory => *kept = new,
+            Place::Memory => *kept = Some(new),
             Place::File(path) => self.rows = replace(path, &self.rows, row, new)?,
             Place::Nowhere => return Err(Error::other("there is no folder for settings")),
         }
@@ -130,7 +162,7 @@ impl SavedHotbars {
 /// Writes one row into the file and returns what it then holds. Another client may have saved
 /// hotbars since we read it, so the other rows come from the file; `ours` stand in for one that is
 /// damaged or gone.
-fn replace(path: &Path, ours: &Rows, row: usize, new: [Stored; SLOTS]) -> Result<Rows> {
+fn replace(path: &Path, ours: &Rows, row: usize, new: Row) -> Result<Rows> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
@@ -144,7 +176,7 @@ fn replace(path: &Path, ours: &Rows, row: usize, new: [Stored; SLOTS]) -> Result
         }
         Err(error) => return Err(error),
     };
-    rows[row] = new;
+    rows[row] = Some(new);
     write(path, &rows)?;
     Ok(rows)
 }
@@ -274,10 +306,7 @@ fn either<T>(holder: &mut EitherHolder<T>, visit: impl FnOnce(&mut T) -> bool) -
 /// Only called with the lock held, so the temporary file is ours. It is on the disk before it takes
 /// the name: after a power cut there is the old file or the new one, never an empty one.
 fn write(path: &Path, rows: &Rows) -> Result<()> {
-    let rows: Vec<Vec<Value>> = rows
-        .iter()
-        .map(|row| row.iter().map(to_json).collect::<Result<_>>())
-        .collect::<Result<_>>()?;
+    let rows: Vec<Vec<Value>> = rows.iter().map(row_to_json).collect::<Result<_>>()?;
     let text = json!({ "hotbars": rows }).to_string();
     if text.len() as u64 > MAX_FILE_BYTES {
         return Err(ErrorKind::FileTooLarge.into());
@@ -294,26 +323,64 @@ fn write(path: &Path, rows: &Rows) -> Result<()> {
         })
 }
 
-/// A file that is none of ours is `InvalidData`.
-fn read(path: &Path) -> Result<Rows> {
+fn damaged(reason: &str) -> Error {
+    Error::new(ErrorKind::InvalidData, reason.to_owned())
+}
+
+fn read_file(path: &Path) -> Result<Vec<u8>> {
     let file = fs::File::open(path)?;
     let mut bytes = Vec::new();
     file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
-    let damaged = |reason: &str| Error::new(ErrorKind::InvalidData, reason.to_owned());
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err(damaged("it is too long"));
     }
+    Ok(bytes)
+}
+
+/// The lists `0` to `8` of a `hotbar.nbt` (Minecraft Wiki, "hotbar.nbt format").
+fn game_rows(bytes: &[u8]) -> Option<GameRows> {
+    // A file gives its first tag a name, which a packet leaves out.
+    let (&kind, rest) = bytes.split_first()?;
+    let (length, rest) = rest.split_first_chunk()?;
+    let rest = rest.get(usize::from(u16::from_be_bytes(*length))..)?;
+    let file = read_network_nbt(&mut [&[kind], rest].concat().as_slice()).ok()?;
+    if !matches!(file.get("DataVersion")?, Nbt::Int(OLDEST_GAME_FILE..)) {
+        return None;
+    }
+    Some(std::array::from_fn(|row| {
+        match file.get(&row.to_string()) {
+            Some(Nbt::List(stacks)) => stacks.iter().take(SLOTS).cloned().collect(),
+            _ => Vec::new(),
+        }
+    }))
+}
+
+/// A file that is none of ours is `InvalidData`.
+fn read(path: &Path) -> Result<Rows> {
+    let bytes = read_file(path)?;
     let file: Value =
         serde_json::from_slice(&bytes).map_err(|error| damaged(&error.to_string()))?;
     let hotbars = file["hotbars"].as_array();
     let hotbars = hotbars.filter(|rows| rows.iter().all(Value::is_array));
     let hotbars = hotbars.ok_or_else(|| damaged("it holds no hotbars"))?;
     Ok(std::array::from_fn(|row| {
-        std::array::from_fn(|at| {
-            let stored = hotbars.get(row).and_then(|row| row.get(at));
-            stored.map(from_json).unwrap_or_default()
-        })
+        row_from_json(hotbars.get(row)?.as_array()?)
     }))
+}
+
+/// Files from before could not say whether an empty hotbar was saved: they hold nine empty places for
+/// it, and for one that never was. Now a saved one has no places at all, which they read as empty too.
+fn row_to_json(row: &Option<Row>) -> Result<Vec<Value>> {
+    match row {
+        None => Ok(vec![Value::Null; SLOTS]),
+        Some(row) if *row == Row::default() => Ok(Vec::new()),
+        Some(row) => row.iter().map(to_json).collect(),
+    }
+}
+
+fn row_from_json(places: &[Value]) -> Option<Row> {
+    let row: Row = std::array::from_fn(|at| places.get(at).map(from_json).unwrap_or_default());
+    (places.is_empty() || row != Row::default()).then_some(row)
 }
 
 fn to_json(stored: &Stored) -> Result<Value> {
@@ -520,5 +587,148 @@ mod tests {
         );
         assert!(again.row(2, &lookups(&[]))[0].is_empty());
         assert!(again.row(0, &here).iter().all(Slot::is_empty));
+    }
+
+    fn compound(entries: &[(&str, Nbt)]) -> Nbt {
+        let entries = entries
+            .iter()
+            .map(|(key, value)| ((*key).into(), value.clone()));
+        Nbt::Compound(entries.collect())
+    }
+
+    fn game_file(version: i32, rows: &[(&str, Vec<Nbt>)]) -> Vec<u8> {
+        let mut file = vec![("DataVersion", Nbt::Int(version))];
+        file.extend(rows.iter().map(|(row, all)| (*row, Nbt::List(all.clone()))));
+        let mut bytes = Vec::new();
+        mako_protocol::v774::nbt::write_network_nbt(&mut bytes, &compound(&file)).unwrap();
+        bytes.splice(1..1, [0, 0]);
+        bytes
+    }
+
+    fn sharp(count: i32, damage: Nbt) -> Nbt {
+        let level = compound(&[("minecraft:smite", Nbt::Int(4))]);
+        let parts = [
+            ("minecraft:damage", damage),
+            ("minecraft:enchantments", level),
+        ];
+        compound(&[
+            ("id", Nbt::String("minecraft:sword".into())),
+            ("count", Nbt::Int(count)),
+            ("components", compound(&parts)),
+        ])
+    }
+
+    fn with_items() -> RegistryLookups {
+        let mut here = lookups(&["minecraft:sharpness", "minecraft:smite"]);
+        let numbered = |at: i32, name: &str| -> Vec<String> {
+            let names = (0..at).map(|other| format!("minecraft:other_{other}"));
+            names.chain([name.to_owned()]).collect()
+        };
+        here.set_names("minecraft:item", &numbered(5, "minecraft:sword"));
+        let mut parts = numbered(73, "minecraft:container");
+        for (at, name) in [
+            (1, "max_stack_size"),
+            (3, "damage"),
+            (13, "enchantments"),
+            (48, "bundle_contents"),
+        ] {
+            parts[at] = format!("minecraft:{name}");
+        }
+        here.set_names("minecraft:data_component_type", &parts);
+        here
+    }
+
+    #[test]
+    fn a_hotbar_of_the_game_shows_until_one_is_saved_here() {
+        let here = with_items();
+        let row = vec![sharp(1, Nbt::Int(3)), sharp(1, Nbt::String("3".into()))];
+        let file = game_file(4671, &[("0", row.clone()), ("2", row)]);
+        let mut saved = SavedHotbars::of_the_game(&file).unwrap();
+        let expected = [sword(1), Slot::empty()];
+        assert_eq!(saved.row(0, &here)[..2], expected);
+        assert!(saved.row(1, &here).iter().all(Slot::is_empty));
+        saved.save(2, &holding(sword(0)), &here).unwrap();
+        assert_eq!(saved.row(2, &here)[0], sword(0));
+        assert_eq!(saved.row(0, &here)[..2], expected);
+        assert!(saved.row(0, &lookups(&[]))[0].is_empty());
+    }
+
+    #[test]
+    fn an_empty_hotbar_saved_here_hides_the_one_of_the_game() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join(FILE);
+        let here = with_items();
+        let row = vec![sharp(1, Nbt::Int(3))];
+        let bytes = game_file(4671, &[("0", row.clone()), ("1", row)]);
+        let start = || SavedHotbars {
+            game: game_rows(&bytes).unwrap(),
+            ..open(&path)
+        };
+        let nothing = vec![vec![Value::Null; SLOTS]; HOTBARS];
+        fs::write(&path, json!({ "hotbars": nothing }).to_string()).unwrap();
+        let mut saved = start();
+        assert_eq!(saved.row(0, &here)[0], sword(1), "a file from before");
+        saved.save(0, &holding(Slot::empty()), &here).unwrap();
+        saved.save(5, &holding(sword(0)), &here).unwrap();
+        for client in [saved, start()] {
+            assert!(client.row(0, &here).iter().all(Slot::is_empty));
+            assert_eq!(client.row(1, &here)[0], sword(1));
+            assert_eq!(client.row(5, &here)[0], sword(0));
+        }
+    }
+
+    /// The Minecraft Wiki allows 1 to 99 ("Item format"), also in a bundle or a container.
+    #[test]
+    fn stacks_of_the_game_with_a_count_it_does_not_allow_are_left_out() {
+        let here = with_items();
+        let part = |name: &str, value: Nbt| {
+            compound(&[
+                ("id", Nbt::String("minecraft:sword".into())),
+                ("count", Nbt::Int(1)),
+                ("components", compound(&[(name, value)])),
+            ])
+        };
+        let shown = |stack: Nbt| {
+            let file = game_file(4671, &[("0", vec![stack])]);
+            !SavedHotbars::of_the_game(&file).unwrap().row(0, &here)[0].is_empty()
+        };
+        for (count, allowed) in [
+            (i32::MIN, false),
+            (-5, false),
+            (0, false),
+            (1, true),
+            (99, true),
+            (100, false),
+            (1000, false),
+        ] {
+            let stack = sharp(count, Nbt::Int(3));
+            let slot = compound(&[("slot", Nbt::Int(2)), ("item", stack.clone())]);
+            let bundle = part("minecraft:bundle_contents", Nbt::List(vec![stack.clone()]));
+            let container = part("minecraft:container", Nbt::List(vec![slot]));
+            let limit = part("minecraft:max_stack_size", Nbt::Int(count));
+            assert_eq!(shown(stack), allowed, "{count}");
+            assert_eq!(shown(bundle), allowed, "{count} in a bundle");
+            assert_eq!(shown(container), allowed, "{count} in a container");
+            assert_eq!(shown(limit), allowed, "a limit of {count}");
+        }
+    }
+
+    #[test]
+    fn a_file_of_the_game_that_cannot_be_read_shows_nothing() {
+        let row = vec![sharp(1, Nbt::Int(3))];
+        assert!(SavedHotbars::of_the_game(&game_file(4189, &[("0", row.clone())])).is_none());
+        let whole = game_file(4671, &[("0", row)]);
+        for length in 0..whole.len() {
+            assert!(
+                SavedHotbars::of_the_game(&whole[..length]).is_none(),
+                "{length}"
+            );
+        }
+        let odd = compound(&[("DataVersion", Nbt::Int(4671)), ("0", Nbt::Int(1))]);
+        let mut bytes = Vec::new();
+        mako_protocol::v774::nbt::write_network_nbt(&mut bytes, &odd).unwrap();
+        bytes.splice(1..1, [0, 0]);
+        let saved = SavedHotbars::of_the_game(&bytes).unwrap();
+        assert!(saved.row(0, &with_items()).iter().all(Slot::is_empty));
     }
 }

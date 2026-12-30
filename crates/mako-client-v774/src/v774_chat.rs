@@ -1103,17 +1103,26 @@ fn word_choices(before: &str, text: String, offers: Offers) -> Option<SuggestLis
     Some(SuggestList::new(text, start, length, offers.items)).filter(SuggestList::offers)
 }
 
+/// What Enter sends. Several spaces in a row go out as one, and a slash alone is an empty command
+/// (`typed_spaces` in `scenarios/1.21.11-network/typed.json`).
 fn submit_line(history: &mut ChatHistory, input: &InputState) -> Option<Send> {
-    let text = input.edit.text().trim().to_string();
+    let text = input.edit.text();
+    let text = text.trim();
     if text.is_empty() {
         return None;
     }
-    history.push(&text);
-    match text.strip_prefix('/') {
-        Some(command) if !command.is_empty() => Some(Send::Command(command.to_string())),
-        Some(_) => None,
-        None => Some(Send::Message(text)),
+    history.push(text);
+    let mut line = String::with_capacity(text.len());
+    for word in text.split(' ').filter(|word| !word.is_empty()) {
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
     }
+    Some(match line.strip_prefix('/') {
+        Some(command) => Send::Command(command.to_owned()),
+        None => Send::Message(line),
+    })
 }
 
 /// Online names and the server's additions that start with the word before the cursor.
@@ -2639,6 +2648,9 @@ fn tooltip_rect(
 /// The dark box with its corner pixels cut away and, one pixel inside it, the purple outline
 /// fading from 80,0,255 to 40,0,127 (31 % opaque).
 fn draw_tooltip_box(ui: &mut Ui, x: f32, y: f32, w: f32, h: f32) {
+    if crate::v774_frames::tooltip(ui, (x, y, w, h)) {
+        return;
+    }
     let back = rgba(0x100010, 0.94);
     ui.rect(x + 1.0, y, w - 2.0, 1.0, back, 0.0);
     ui.rect(x, y + 1.0, w, h - 2.0, back, 0.0);
@@ -3186,9 +3198,32 @@ mod tests {
         type_text(&mut overlay, "/kill all");
         let outcome = press(&mut overlay, KeyCode::Enter);
         assert_eq!(outcome.send, Some(Send::Command("kill all".into())));
-        let mut bare = open_overlay();
-        type_text(&mut bare, "/");
-        assert_eq!(press(&mut bare, KeyCode::Enter).send, None);
+    }
+
+    /// The lines of `typed_spaces` and what the real client sent for them (run 52336978176).
+    #[test]
+    fn spaces_of_a_typed_line_go_out_like_the_real_clients() {
+        let command = |text: &str| Some(Send::Command(text.into()));
+        let message = |text: &str| Some(Send::Message(text.into()));
+        for (typed, sent) in [
+            ("  before and after  ", message("before and after")),
+            ("one two  three   four", message("one two three four")),
+            ("/say2 a  b   c", command("say2 a b c")),
+            ("/tell2 somebody   a  b", command("tell2 somebody a b")),
+            (" /say2 a space first", command("say2 a space first")),
+            ("/ say2 a space after", command(" say2 a space after")),
+            ("/", command("")),
+            (
+                "/say2  two spaces after the name",
+                command("say2 two spaces after the name"),
+            ),
+            ("//say2 twice", command("/say2 twice")),
+            ("   ", None),
+        ] {
+            let mut overlay = open_overlay();
+            type_text(&mut overlay, typed);
+            assert_eq!(press(&mut overlay, KeyCode::Enter).send, sent, "{typed:?}");
+        }
     }
 
     #[test]

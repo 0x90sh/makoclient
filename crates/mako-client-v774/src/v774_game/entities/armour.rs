@@ -8,8 +8,9 @@
 use std::borrow::Cow;
 
 use glam::Vec3;
-use mako_protocol::v774::slot::{DataComponent, Equippable, Slot};
+use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::v774::{ArmourPiece, MobQuad};
+use mako_world_v774::worn::own_equippable;
 
 use crate::v774_game::sheet::Area;
 
@@ -133,18 +134,7 @@ pub enum Asset<'a> {
     Custom(&'a str),
 }
 
-/// The `equippable` component of a stack, `Some(None)` if the item's own was taken away.
-fn equippable(stack: &Slot) -> Option<Option<&Equippable>> {
-    let own = stack.added.iter().find_map(|component| match component {
-        DataComponent::Equippable(equippable) => Some(Some(&**equippable)),
-        _ => None,
-    });
-    own.or_else(|| stack.removed.contains(&EQUIPPABLE_ID).then_some(None))
-}
-
-/// The id of the `equippable` component, and its number for the place of a piece (feet 1 .. head 4).
-const EQUIPPABLE_ID: i32 = 32;
-
+/// The number of a piece's place in the `equippable` component (feet 1 .. head 4).
 const fn component_slot(piece: ArmourPiece) -> i32 {
     equipment_slot(piece) as i32 - 1
 }
@@ -156,7 +146,7 @@ fn short(id: &str) -> &str {
 /// A component decides over the item: a stick may be worn as a diamond chestplate
 /// (`1.21.11-shots-equippable`, oracle run 52146212719).
 pub fn asset_of<'a>(item: &str, stack: &'a Slot, piece: ArmourPiece) -> Option<Asset<'a>> {
-    let Some(own) = equippable(stack) else {
+    let Some(own) = own_equippable(stack) else {
         return material(item, piece).map(Asset::Material);
     };
     let own = own.filter(|own| own.slot == component_slot(piece))?;
@@ -170,7 +160,7 @@ pub fn asset_of<'a>(item: &str, stack: &'a Slot, piece: ArmourPiece) -> Option<A
 
 /// Whether the stack on the chest is worn as wings.
 pub fn wears_wings(item: Option<&str>, stack: &Slot) -> bool {
-    match equippable(stack) {
+    match own_equippable(stack) {
         None => item == Some("minecraft:elytra"),
         Some(own) => own.is_some_and(|own| {
             own.slot == component_slot(ArmourPiece::Chest)
@@ -184,7 +174,7 @@ const BODY: i32 = 6;
 
 /// The item a mob's body armour, carpet or harness looks like, by its name without namespace.
 pub fn body_item<'a>(item: &'a str, stack: &'a Slot) -> Option<Cow<'a, str>> {
-    let Some(own) = equippable(stack) else {
+    let Some(own) = own_equippable(stack) else {
         return Some(short(item).into());
     };
     let id = short(own.filter(|own| own.slot == BODY)?.model.as_deref()?);
@@ -239,6 +229,7 @@ pub fn worn(item: &str, stack: &Slot, piece: ArmourPiece) -> Option<Worn> {
 #[cfg(test)]
 mod tests {
     use mako_protocol::v774::hud::SoundHolder;
+    use mako_protocol::v774::slot::Equippable;
 
     use super::*;
 

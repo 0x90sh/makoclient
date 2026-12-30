@@ -22,6 +22,9 @@ const STILL_FLAP: f32 = 0.5;
 /// Wing beats a tick.
 const SITTING_BEAT: f32 = 0.1;
 const FLYING_BEAT: f32 = 0.2;
+/// How far into a beat the wings are heard: all 3112 flaps of Oracle run 52332745507 came in the
+/// tick that passed a point between 0.70146 and 0.70152.
+const STROKE: f32 = 0.7015;
 
 /// Whether the dragon sits on the portal or hovers in one place: its head hangs down.
 pub fn dragon_sits(entity: &Entity) -> bool {
@@ -41,6 +44,7 @@ pub struct Flight {
     started: bool,
     flap: f32,
     prev_flap: f32,
+    strokes: u32,
 }
 
 /// A dragon's flight as of a frame.
@@ -60,6 +64,7 @@ impl Default for Flight {
             started: false,
             flap: 0.0,
             prev_flap: 0.0,
+            strokes: 0,
         }
     }
 }
@@ -92,6 +97,14 @@ impl Flight {
             let [x, y, z] = entity.velocity;
             FLYING_BEAT / (10.0 * x.hypot(z) as f32 + 1.0) * (y as f32).exp2()
         };
+        if (self.flap - STROKE).floor() > (self.prev_flap - STROKE).floor() {
+            self.strokes = self.strokes.wrapping_add(1);
+        }
+    }
+
+    /// How often the wings have been heard so far.
+    pub fn strokes(&self) -> u32 {
+        self.strokes
     }
 
     /// The flight `t` of the way from the last tick to the next.
