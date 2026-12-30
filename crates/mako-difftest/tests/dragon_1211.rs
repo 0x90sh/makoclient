@@ -11,6 +11,7 @@ use std::fs;
 use std::path::Path;
 
 use glam::{EulerRot, Mat4, Quat, Vec3};
+use mako_client_v774::v774_mob_sounds::Growl;
 use mako_protocol::Packet;
 use mako_protocol::v774::entities::clientbound::{
     MoveEntityPos, MoveEntityPosRot, MoveEntityRot, RotateHead, SetEntityMotion, SpawnEntity,
@@ -228,5 +229,144 @@ fn a_dragon_is_posed_like_the_real_clients() -> Result {
         assert!(report.turn < 0.02, "{file}: turned by {}", report.turn);
         assert!(report.worst.0 < 0.002, "{file}: {:?}", report.worst);
     }
+    Ok(())
+}
+
+/// What a dragon was heard to do in the recording, and where.
+fn heard(tick: &Value, what: &str) -> Result<Vec<Vec<f64>>> {
+    let mut places = Vec::new();
+    for sound in tick["heard"].as_array().into_iter().flatten() {
+        let sound = sound.as_array().ok_or("sound")?;
+        if sound[0] == what {
+            let place = sound[1..].iter().map(|v| v.as_f64().ok_or("place"));
+            places.push(place.collect::<std::result::Result<_, _>>()?);
+        }
+    }
+    Ok(places)
+}
+
+/// `1.21.11-dragon-sounds` (Oracle run 52332745507): one flying, two hovering, one sitting that
+/// rises, one dying, one going through its phases, three without AI and two silent ones. The wings
+/// are heard in the same ticks and at the same places, the first growl comes after 100 ticks of
+/// flight and the next ones after 200 to 399.
+#[test]
+fn a_dragon_is_heard_when_and_where_the_real_one_was() -> Result {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("traces/1.21.11-mob-sounds/dragon.json");
+    let table: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
+    let (mut flaps, mut growls) = (0, 0);
+    let mut farthest: f64 = 0.0;
+    for scene in table["scenes"].as_array().ok_or("scenes")? {
+        let name = scene["scene"].as_str().ok_or("scene")?;
+        let silent = name == "ds_silent";
+        let mut store = EntityStore::new();
+        let mut motions = Motions::default();
+        let mut strokes: HashMap<i32, u32> = HashMap::new();
+        // How long each has flown since it was last heard to growl, and whether it was.
+        let mut waited: HashMap<i32, (u32, bool)> = HashMap::new();
+        for (number, tick) in scene["ticks"].as_array().ok_or("ticks")?.iter().enumerate() {
+            motions.advance(TICK_SECONDS as f32, &store);
+            let mut ours = Vec::new();
+            for entity in store.iter() {
+                let now = motions.flight(entity.id).ok_or("flight")?.strokes();
+                if strokes.insert(entity.id, now).unwrap_or(0) != now {
+                    let motion = motions.get(entity.id).ok_or("motion")?;
+                    ours.push(motion.sample(1.0).position);
+                }
+                if !dragon_sits(entity) {
+                    waited.entry(entity.id).or_default().0 += 1;
+                }
+            }
+            if silent {
+                ours.clear();
+            }
+            let real = heard(tick, "flap")?;
+            assert_eq!(ours.len(), real.len(), "{name} tick {number}");
+            flaps += real.len();
+            for place in &real {
+                let off = ours.iter().map(|at| {
+                    let [x, y, z] = [0, 1, 2].map(|axis| at[axis] - place[axis]);
+                    x.hypot(y).hypot(z)
+                });
+                farthest = farthest.max(off.fold(f64::MAX, f64::min));
+            }
+            for place in heard(tick, "growl")? {
+                let growler = store.iter().min_by(|a, b| {
+                    let away = |entity: &mako_world_v774::Entity| {
+                        (entity.position[0] - place[0]).hypot(entity.position[2] - place[2])
+                    };
+                    away(a).total_cmp(&away(b))
+                });
+                let (ticks, before) = waited
+                    .get_mut(&growler.ok_or("growler")?.id)
+                    .ok_or("a dragon that growls has flown")?;
+                let expected = if *before { 200..=399 } else { 100..=100 };
+                assert!(expected.contains(ticks), "{name} tick {number}: {ticks}");
+                (*ticks, *before) = (0, true);
+                growls += 1;
+            }
+            if !silent {
+                assert!(
+                    waited
+                        .values()
+                        .all(|(ticks, before)| *ticks < 400 && (*before || *ticks < 101)),
+                    "{name} tick {number}: {waited:?}"
+                );
+            }
+            for packet in tick["packets"].as_array().into_iter().flatten() {
+                handle(&mut store, packet)?;
+            }
+            motions.track_rules(&store, |_| motion_rules("minecraft:ender_dragon"));
+        }
+    }
+    eprintln!("{flaps} flaps, {growls} growls, farthest {farthest}");
+    assert_eq!((flaps, growls), (356, 12));
+    assert!(farthest < 1e-3, "{farthest}");
+    Ok(())
+}
+
+/// `1.21.11-dragon-growls` (Oracle run 52340511944): 50 dragons without AI, of which some sat for a
+/// while and ten were dying. Given the pauses the real client drew, ours growl in the same ticks.
+#[test]
+fn a_dragon_growls_in_the_ticks_of_the_real_one() -> Result {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("traces/1.21.11-mob-sounds/growls.json");
+    let table: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
+    let numbers =
+        |list: &Value| -> Option<Vec<u64>> { list.as_array()?.iter().map(Value::as_u64).collect() };
+    let (mut growls, mut pauses) = (0, Vec::new());
+    for scene in table["scenes"].as_array().ok_or("scenes")? {
+        let dragons = scene["dragons"].as_array().ok_or("dragons")?;
+        let last = scene["ticks"].as_u64().ok_or("ticks")?;
+        let all: Vec<Vec<u64>> = dragons
+            .iter()
+            .map(|dragon| numbers(&dragon["growls"]).ok_or("growls"))
+            .collect::<std::result::Result<_, _>>()?;
+        for (dragon, real) in dragons.iter().zip(&all) {
+            let phases = dragon["phases"].as_array().ok_or("phases")?;
+            let sits = |tick: u64| {
+                // Packets of a tick come after it, but once a dragon growled in the very tick in
+                // which its phase let it.
+                let early = all.iter().any(|growls| growls.contains(&tick));
+                let until = tick + u64::from(early);
+                let now = phases.iter().rev().find(|p| p[0].as_u64() < Some(until));
+                now.is_none_or(|p| matches!(p[1].as_u64(), Some(5..=7 | 10)))
+            };
+            let mut growl = Growl::default();
+            let mut ours = Vec::new();
+            for tick in dragon["born"].as_u64().ok_or("born")?..=last {
+                let next = real.iter().find(|at| **at > tick);
+                // The roll with which the pause of the real client comes out.
+                let pause = next.map(|next| (tick + 1..=*next).filter(|t| !sits(*t)).count());
+                let roll = pause.map_or(1e3, |pause| (pause as f32 - 199.5) / 200.0);
+                if growl.tick(sits(tick), roll) {
+                    ours.push(tick);
+                    pauses.extend(pause);
+                }
+            }
+            assert_eq!(&ours, real, "{} {}", scene["scene"], dragon["born"]);
+            growls += ours.len();
+        }
+    }
+    assert_eq!((growls, pauses.len()), (405, 355));
+    assert!(pauses.iter().all(|pause| (200..400).contains(pause)));
     Ok(())
 }
