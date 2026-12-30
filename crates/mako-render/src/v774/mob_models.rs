@@ -2366,7 +2366,13 @@ impl MobModel {
                     part.translucent,
                 );
             };
-            for cube in skin_layers::shown_cubes(self.name, part, pose.layers) {
+            let mane = PartAnim::Hostile(HostileAnim::HoglinMane);
+            let cubes = if pose.baby && part.anim == mane {
+                &HOGLIN_YOUNG_MANE
+            } else {
+                skin_layers::shown_cubes(self.name, part, pose.layers)
+            };
+            for cube in cubes {
                 if part.hollow {
                     // The insides first: only faces seen from the front are drawn, and what is drawn
                     // later covers them.
@@ -2459,6 +2465,14 @@ pub enum HostileAnim {
     BreezeHead,
     BreezeRods,
     Creaking(&'static WalkLines),
+    /// A hoglin's leg with its phase. It takes longer steps than others.
+    HoglinLeg(f32),
+    /// A hoglin's ear, 1 for the left one: it flaps with the steps.
+    HoglinEar(f32),
+    /// A hoglin's mane: a young one's hangs from another place (`HOGLIN_YOUNG_MANE`).
+    HoglinMane,
+    /// The ring of a silverfish or an endermite with this number, and how far it turns and moves aside.
+    Wiggle(u8, f32, f32),
 }
 
 fn hostile_anim(kind: HostileAnim, joint: &mut Joint, pose: &MobPose) {
@@ -2494,7 +2508,40 @@ fn hostile_anim(kind: HostileAnim, joint: &mut Joint, pose: &MobPose) {
             }
             creaking_walk(walk, joint, pose);
         }
+        // Fitted with everything open to 139 frames of grown ones and 144 of young ones, worst 0.0002
+        // radians (`1.21.11-model-mobs`, oracle run 52117287179).
+        HostileAnim::HoglinLeg(phase) => {
+            joint.angles.x = (pose.limb_swing + phase).cos() * 1.2 * pose.limb_amount;
+        }
+        HostileAnim::HoglinEar(side) => {
+            joint.angles.z = side * (HOGLIN_EAR + pose.limb_amount * pose.limb_swing.sin());
+        }
+        HostileAnim::HoglinMane => {
+            if pose.baby {
+                joint.pivot.z += HOGLIN_YOUNG_MANE_BACK;
+            }
+        }
+        // From the same run: every ring of 73 frames within 0.0001 radians and pixels.
+        HostileAnim::Wiggle(ring, turn, aside) => {
+            let from_third = (f32::from(ring) - 2.0).abs();
+            let (sin, cos) = (pose.age * 0.9 + f32::from(ring) * 0.15 * PI).sin_cos();
+            joint.angles.y = cos * PI * turn * (1.0 + from_third);
+            joint.pivot.x += sin * PI * aside * from_third;
+        }
     }
+}
+
+const fn wiggle(name: &'static str, cubes: &'static [Cube], at: [f32; 3], ring: u8) -> MobPart {
+    part(name, cubes, at).anim(PartAnim::Hostile(HostileAnim::Wiggle(ring, 0.05, 0.2)))
+}
+
+const fn small_wiggle(
+    name: &'static str,
+    cubes: &'static [Cube],
+    at: [f32; 3],
+    ring: u8,
+) -> MobPart {
+    part(name, cubes, at).anim(PartAnim::Hostile(HostileAnim::Wiggle(ring, 0.01, 0.1)))
 }
 
 /// Seconds into the two seconds a breeze hovers; they began at its first tick
@@ -2663,6 +2710,16 @@ static PILLAGER_PARTS: [MobPart; 7] = [
 
 const HOGLIN_BODY: [Cube; 1] = [c([1.0, 1.0], [-8.0, -7.0, -13.0], [16.0, 14.0, 26.0])];
 const HOGLIN_MANE: [Cube; 1] = [c([90.0, 33.0], [0.0, 0.0, 0.0], [0.0, 10.0, 19.0]).grow(0.001)];
+/// How much further back a young one's mane hangs (the recorded parts of oracle run 52117287179). Its box
+/// starts as much further forward: in the pictures of that run (`a4_baby`) it is in the same place on the
+/// body as a grown one's.
+const HOGLIN_YOUNG_MANE_BACK: f32 = 4.0;
+const HOGLIN_YOUNG_MANE: [Cube; 1] = [c(
+    [90.0, 33.0],
+    [0.0, 0.0, -HOGLIN_YOUNG_MANE_BACK],
+    [0.0, 10.0, 19.0],
+)
+.grow(0.001)];
 const HOGLIN_HEAD: [Cube; 1] = [c([61.0, 1.0], [-7.0, -3.0, -19.0], [14.0, 6.0, 19.0])];
 const HOGLIN_EAR_R: [Cube; 1] = [c([1.0, 1.0], [-6.0, -1.0, -2.0], [6.0, 1.0, 4.0])];
 const HOGLIN_EAR_L: [Cube; 1] = [c([1.0, 6.0], [0.0, -1.0, -2.0], [6.0, 1.0, 4.0])];
@@ -2673,25 +2730,38 @@ const HOGLIN_LEG_FL: [Cube; 1] = [c([41.0, 42.0], [-3.0, 0.0, -3.0], [6.0, 14.0,
 const HOGLIN_LEG_HR: [Cube; 1] = [c([21.0, 45.0], [-2.5, 0.0, -2.5], [5.0, 11.0, 5.0])];
 const HOGLIN_LEG_HL: [Cube; 1] = [c([0.0, 45.0], [-2.5, 0.0, -2.5], [5.0, 11.0, 5.0])];
 
+const HOGLIN_EAR: f32 = 0.698_131_7;
+
+const fn hoglin_leg(
+    name: &'static str,
+    cubes: &'static [Cube],
+    at: [f32; 3],
+    phase: f32,
+) -> MobPart {
+    part(name, cubes, at).anim(PartAnim::Hostile(HostileAnim::HoglinLeg(phase)))
+}
+
 static HOGLIN_PARTS: [MobPart; 11] = [
     part("body", &HOGLIN_BODY, [0.0, 7.0, 0.0]),
-    part("mane", &HOGLIN_MANE, [0.0, -14.0, -7.0]).of(0),
+    part("mane", &HOGLIN_MANE, [0.0, -14.0, -7.0])
+        .of(0)
+        .anim(PartAnim::Hostile(HostileAnim::HoglinMane)),
     part("head", &HOGLIN_HEAD, [0.0, 2.0, -12.0])
         .rot(0.872_664_6, 0.0, 0.0)
         .anim(PartAnim::Hostile(HostileAnim::LookFrom(0.872_664_6)))
         .head(),
     part("right_ear", &HOGLIN_EAR_R, [-6.0, -2.0, -3.0])
-        .rot(0.0, 0.0, -0.698_131_7)
+        .anim(PartAnim::Hostile(HostileAnim::HoglinEar(-1.0)))
         .of(2),
     part("left_ear", &HOGLIN_EAR_L, [6.0, -2.0, -3.0])
-        .rot(0.0, 0.0, 0.698_131_7)
+        .anim(PartAnim::Hostile(HostileAnim::HoglinEar(1.0)))
         .of(2),
     part("right_horn", &HOGLIN_HORN_R, [-7.0, 2.0, -12.0]).of(2),
     part("left_horn", &HOGLIN_HORN_L, [7.0, 2.0, -12.0]).of(2),
-    part("right_front_leg", &HOGLIN_LEG_FR, [-4.0, 10.0, -8.5]).limb(0.0, 1.2),
-    part("left_front_leg", &HOGLIN_LEG_FL, [4.0, 10.0, -8.5]).limb(PI, 1.2),
-    part("right_hind_leg", &HOGLIN_LEG_HR, [-5.0, 13.0, 10.0]).limb(PI, 1.2),
-    part("left_hind_leg", &HOGLIN_LEG_HL, [5.0, 13.0, 10.0]).limb(0.0, 1.2),
+    hoglin_leg("right_front_leg", &HOGLIN_LEG_FR, [-4.0, 10.0, -8.5], 0.0),
+    hoglin_leg("left_front_leg", &HOGLIN_LEG_FL, [4.0, 10.0, -8.5], PI),
+    hoglin_leg("right_hind_leg", &HOGLIN_LEG_HR, [-5.0, 13.0, 10.0], PI),
+    hoglin_leg("left_hind_leg", &HOGLIN_LEG_HL, [5.0, 13.0, 10.0], 0.0),
 ];
 
 // ---- Silverfish and endermite: stacked segments --------------------------------------------
@@ -2721,16 +2791,16 @@ const SF_LAYER1: [Cube; 1] = [c([20.0, 11.0], [-3.0, 0.0, -1.5], [6.0, 4.0, 3.0]
 const SF_LAYER2: [Cube; 1] = [c([20.0, 18.0], [-3.0, 0.0, -1.0], [6.0, 5.0, 2.0])];
 
 static SILVERFISH_PARTS: [MobPart; 10] = [
-    part("seg0", &SF0, [0.0, 22.0, -3.5]),
-    part("seg1", &SF1, [0.0, 21.0, -1.5]),
-    part("seg2", &SF2, [0.0, 20.0, 1.0]),
-    part("seg3", &SF3, [0.0, 21.0, 4.0]),
-    part("seg4", &SF4, [0.0, 22.0, 7.0]),
-    part("seg5", &SF5, [0.0, 23.0, 9.5]),
-    part("seg6", &SF6, [0.0, 23.0, 11.5]),
-    part("layer0", &SF_LAYER0, [0.0, 16.0, 1.0]),
-    part("layer1", &SF_LAYER1, [0.0, 20.0, 7.0]),
-    part("layer2", &SF_LAYER2, [0.0, 19.0, -1.5]),
+    wiggle("segment0", &SF0, [0.0, 22.0, -3.5], 0),
+    wiggle("segment1", &SF1, [0.0, 21.0, -1.5], 1),
+    wiggle("segment2", &SF2, [0.0, 20.0, 1.0], 2),
+    wiggle("segment3", &SF3, [0.0, 21.0, 4.0], 3),
+    wiggle("segment4", &SF4, [0.0, 22.0, 7.0], 4),
+    wiggle("segment5", &SF5, [0.0, 23.0, 9.5], 5),
+    wiggle("segment6", &SF6, [0.0, 23.0, 11.5], 6),
+    wiggle("layer0", &SF_LAYER0, [0.0, 16.0, 1.0], 2),
+    wiggle("layer1", &SF_LAYER1, [0.0, 20.0, 7.0], 4),
+    wiggle("layer2", &SF_LAYER2, [0.0, 19.0, -1.5], 1),
 ];
 
 const ENDERMITE_0: [Cube; 1] = [c([0.0, 0.0], [-2.0, 0.0, -1.0], [4.0, 3.0, 2.0])];
@@ -2739,10 +2809,10 @@ const ENDERMITE_2: [Cube; 1] = [c([0.0, 14.0], [-1.5, 0.0, -0.5], [3.0, 3.0, 1.0
 const ENDERMITE_3: [Cube; 1] = [c([0.0, 18.0], [-0.5, 0.0, -0.5], [1.0, 2.0, 1.0])];
 
 static ENDERMITE_PARTS: [MobPart; 4] = [
-    part("seg0", &ENDERMITE_0, [0.0, 21.0, -3.5]),
-    part("seg1", &ENDERMITE_1, [0.0, 20.0, 0.0]),
-    part("seg2", &ENDERMITE_2, [0.0, 21.0, 3.0]),
-    part("seg3", &ENDERMITE_3, [0.0, 22.0, 4.0]),
+    small_wiggle("segment0", &ENDERMITE_0, [0.0, 21.0, -3.5], 0),
+    small_wiggle("segment1", &ENDERMITE_1, [0.0, 20.0, 0.0], 1),
+    small_wiggle("segment2", &ENDERMITE_2, [0.0, 21.0, 3.0], 2),
+    small_wiggle("segment3", &ENDERMITE_3, [0.0, 22.0, 4.0], 3),
 ];
 
 // ---- Phantom -------------------------------------------------------------------------------
@@ -3103,28 +3173,39 @@ const RAVAGER_BODY: [Cube; 2] = [
     c([0.0, 91.0], [-6.0, 6.0, -7.0], [12.0, 13.0, 18.0]),
 ];
 const RAVAGER_NECK: [Cube; 1] = [c([68.0, 73.0], [-5.0, -1.0, -18.0], [10.0, 10.0, 18.0])];
-const RAVAGER_HEAD: [Cube; 1] = [c([0.0, 0.0], [-8.0, -20.0, -14.0], [16.0, 20.0, 16.0])];
-const RAVAGER_HORN_R: [Cube; 1] = [c([74.0, 55.0], [-1.0, -7.0, -2.0], [2.0, 7.0, 4.0])];
-const RAVAGER_HORN_L: [Cube; 1] = [c([74.0, 55.0], [-1.0, -7.0, -2.0], [2.0, 7.0, 4.0]).flip()];
+// The nose and the horns are fitted to pictures of the real client and to the texture's nets, with every
+// place left open (`1.21.11-shots-walks/rv_front`, oracle run 52352827673).
+const RAVAGER_HEAD: [Cube; 2] = [
+    c([0.0, 0.0], [-8.0, -20.0, -14.0], [16.0, 20.0, 16.0]),
+    c([0.0, 0.0], [-2.0, -6.0, -18.0], [4.0, 8.0, 4.0]),
+];
+const RAVAGER_HORN_R: [Cube; 1] = [c([74.0, 55.0], [0.0, -14.0, -2.0], [2.0, 14.0, 4.0])];
+const RAVAGER_HORN_L: [Cube; 1] = [c([74.0, 55.0], [0.0, -14.0, -2.0], [2.0, 14.0, 4.0]).flip()];
 const RAVAGER_MOUTH: [Cube; 1] = [c([0.0, 36.0], [-8.0, 0.0, -16.0], [16.0, 3.0, 16.0])];
-const RAVAGER_LEG_R: [Cube; 1] = [c([96.0, 0.0], [-4.0, 0.0, -4.0], [8.0, 37.0, 8.0])];
-const RAVAGER_LEG_L: [Cube; 1] = [c([64.0, 0.0], [-4.0, 0.0, -4.0], [8.0, 37.0, 8.0])];
+// Hind and front legs have a drawing each, and a left leg is its right one mirrored: counted for both
+// drawings, plain and mirrored, on each leg's pixels in the five pictures of that run.
+const RAVAGER_HIND_R: [Cube; 1] = [c([96.0, 0.0], [-4.0, 0.0, -4.0], [8.0, 37.0, 8.0])];
+const RAVAGER_HIND_L: [Cube; 1] = [RAVAGER_HIND_R[0].flip()];
+const RAVAGER_FRONT_R: [Cube; 1] = [c([64.0, 0.0], [-4.0, 0.0, -4.0], [8.0, 37.0, 8.0])];
+const RAVAGER_FRONT_L: [Cube; 1] = [RAVAGER_FRONT_R[0].flip()];
 
 static RAVAGER_PARTS: [MobPart; 10] = [
     part("body", &RAVAGER_BODY, [0.0, 1.0, 2.0]).rot(1.570_796_4, 0.0, 0.0),
     part("neck", &RAVAGER_NECK, [0.0, -7.0, 5.5]),
     part("head", &RAVAGER_HEAD, [0.0, 16.0, -17.0]).of(1).look(),
-    part("right_horn", &RAVAGER_HORN_R, [-7.0, -19.0, -10.0])
-        .rot(1.099_557_4, 0.0, 0.0)
+    part("right_horn", &RAVAGER_HORN_R, [-10.0, -14.0, -8.0])
+        .rot(1.0996, 0.0, 0.0)
         .of(2),
-    part("left_horn", &RAVAGER_HORN_L, [7.0, -19.0, -10.0])
-        .rot(1.099_557_4, 0.0, 0.0)
+    part("left_horn", &RAVAGER_HORN_L, [8.0, -14.0, -8.0])
+        .rot(1.0996, 0.0, 0.0)
         .of(2),
-    part("mouth", &RAVAGER_MOUTH, [0.0, -1.0, 2.0]).of(2),
-    part("right_hind", &RAVAGER_LEG_R, [-8.0, -13.0, 9.0]).limb(0.0, LEG_SWING),
-    part("left_hind", &RAVAGER_LEG_L, [8.0, -13.0, 9.0]).limb(PI, LEG_SWING),
-    part("right_front", &RAVAGER_LEG_R, [-8.0, -13.0, -5.0]).limb(PI, LEG_SWING),
-    part("left_front", &RAVAGER_LEG_L, [8.0, -13.0, -5.0]).limb(0.0, LEG_SWING),
+    part("mouth", &RAVAGER_MOUTH, [0.0, -2.0, 2.0])
+        .rot(0.0314, 0.0, 0.0)
+        .of(2),
+    part("right_hind_leg", &RAVAGER_HIND_R, [-8.0, -13.0, 18.0]).limb(0.0, 0.4),
+    part("left_hind_leg", &RAVAGER_HIND_L, [8.0, -13.0, 18.0]).limb(PI, 0.4),
+    part("right_front_leg", &RAVAGER_FRONT_R, [-8.0, -13.0, -5.0]).limb(PI, 0.4),
+    part("left_front_leg", &RAVAGER_FRONT_L, [8.0, -13.0, -5.0]).limb(0.0, 0.4),
 ];
 
 // ---- Wither (texture 64x64; every box 100 % on the texture) ----------------------------------
@@ -5361,6 +5442,65 @@ mod tests {
                 );
             }
             assert!(!model.quads(&pose()).is_empty(), "{name}");
+        }
+    }
+
+    /// Hind and front legs of a ravager have a drawing each and a left leg is its right one mirrored
+    /// (`1.21.11-shots-walks`, oracle run 52352827673, five pictures: 72,251 of the legs' 72,965 visible
+    /// pixels agree; with one drawing for the right side and one for the left it was 57,639).
+    #[test]
+    fn a_ravagers_legs_wear_the_recorded_drawings() {
+        let quads = build_quads("minecraft:ravager", &MobPose::default()).unwrap();
+        let leg = |name: &str| -> Vec<_> { quads.iter().filter(|q| q.part == name).collect() };
+        let across = |at: Vec3| Vec3::new(-at.x, at.y, at.z);
+        for (right, left, first) in [
+            ("right_hind_leg", "left_hind_leg", 96.0),
+            ("right_front_leg", "left_front_leg", 64.0),
+        ] {
+            let (right, left) = (leg(right), leg(left));
+            assert_eq!((right.len(), left.len()), (6, 6));
+            let columns = || right.iter().flat_map(|q| q.uvs).map(|uv| uv[0] * 128.0);
+            assert_eq!(columns().fold(f32::MAX, f32::min), first);
+            assert_eq!(columns().fold(0.0, f32::max), first + 32.0);
+            for quad in &right {
+                let normal = across(quad.normal);
+                let other = left.iter().find(|q| q.normal.distance(normal) < 1e-3);
+                let other = other.expect("a side across the body");
+                for (corner, uv) in quad.corners.iter().zip(quad.uvs) {
+                    let mut corners = other.corners.iter().zip(other.uvs);
+                    assert!(
+                        corners.any(|(at, texel)| {
+                            at.distance(across(*corner)) < 1e-3 && texel == uv
+                        })
+                    );
+                }
+            }
+            // Which way round the right one is: the last column of its net is on its outer side.
+            let back = &right[1];
+            let outer = (0..4).max_by(|&a, &b| {
+                let [a, b] = [a, b].map(|i: usize| back.corners[i].x.abs());
+                a.total_cmp(&b)
+            });
+            assert_eq!(back.uvs[outer.unwrap()][0] * 128.0, first + 32.0);
+        }
+    }
+
+    /// A young hoglin's mane hangs from a joint further back and still lies where a grown one's lies on
+    /// the body (`1.21.11-model-mobs/a4_baby`, oracle run 52117287179).
+    #[test]
+    fn a_young_hoglins_mane_lies_where_a_grown_ones_does() {
+        let from_body = |baby: bool| {
+            let pose = MobPose {
+                baby,
+                ..MobPose::default()
+            };
+            let quads = build_quads("minecraft:hoglin", &pose).unwrap();
+            let first = |name: &str| quads.iter().find(|q| q.part == name).unwrap().corners;
+            let (body, mane) = (first("body"), first("mane"));
+            mane.map(|corner| corner - body[0])
+        };
+        for (grown, young) in from_body(false).into_iter().zip(from_body(true)) {
+            assert!(grown.distance(young * 2.0) < 1e-4, "{grown} {young}");
         }
     }
 }
