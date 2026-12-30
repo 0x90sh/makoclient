@@ -56,6 +56,7 @@ final class DisplayInput {
 		Map<String, Object> state = new LinkedHashMap<>();
 		state.put("window_active", mc.isWindowActive());
 		state.put("grabbed", mc.mouseHandler.isMouseGrabbed());
+		state.put("camera", mc.options.getCameraType().name());
 		state.put("held", held);
 		state.put("events", events);
 		events = new ArrayList<>();
