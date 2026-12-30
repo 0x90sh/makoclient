@@ -94,14 +94,16 @@
    "entity_event": {
     "tag": "e",
     "status": 3
-   }
+   },
+   "harness_tick": 31
   },
   {
    "tick": 31,
    "entity_event": {
     "tag": "p",
     "status": 3
-   }
+   },
+   "harness_tick": 32
   },
   {
    "tick": 40,
@@ -137,157 +139,188 @@
    "ticks": 30,
    "keys": "",
    "screenshot": "before",
-   "f1": true
+   "f1": true,
+   "harness_partial": 0.08
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t01"
+   "screenshot": "t01",
+   "harness_partial": 0.08
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t03"
+   "screenshot": "t03",
+   "harness_partial": 0.1
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t05"
+   "screenshot": "t05",
+   "harness_partial": 0.12
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t07"
+   "screenshot": "t07",
+   "harness_partial": 0.12
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t09"
+   "screenshot": "t09",
+   "harness_partial": 0.14
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t11"
+   "screenshot": "t11",
+   "harness_partial": 0.14
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t13"
+   "screenshot": "t13",
+   "harness_partial": 0.14
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t15"
+   "screenshot": "t15",
+   "harness_partial": 0.16
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t17"
+   "screenshot": "t17",
+   "harness_partial": 0.16
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t19"
+   "screenshot": "t19",
+   "harness_partial": 0.16
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t21"
+   "screenshot": "t21",
+   "harness_partial": 0.18
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t23"
+   "screenshot": "t23",
+   "harness_partial": 0.18
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t25"
+   "screenshot": "t25",
+   "harness_partial": 0.2
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t27"
+   "screenshot": "t27",
+   "harness_partial": 0.2
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t29"
+   "screenshot": "t29",
+   "harness_partial": 0.22
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t31"
+   "screenshot": "t31",
+   "harness_partial": 0.22
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t33"
+   "screenshot": "t33",
+   "harness_partial": 0.22
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t35"
+   "screenshot": "t35",
+   "harness_partial": 0.24
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t37"
+   "screenshot": "t37",
+   "harness_partial": 0.24
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t39"
+   "screenshot": "t39",
+   "harness_partial": 0.28
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t41"
+   "screenshot": "t41",
+   "harness_partial": 0.28
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t43"
+   "screenshot": "t43",
+   "harness_partial": 0.3
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t45"
+   "screenshot": "t45",
+   "harness_partial": 0.3
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t47"
+   "screenshot": "t47",
+   "harness_partial": 0.3
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t49"
+   "screenshot": "t49",
+   "harness_partial": 0.32
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t51"
+   "screenshot": "t51",
+   "harness_partial": 0.32
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t53"
+   "screenshot": "t53",
+   "harness_partial": 0.34
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t55"
+   "screenshot": "t55",
+   "harness_partial": 0.34
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t57"
+   "screenshot": "t57",
+   "harness_partial": 0.34
   },
   {
    "ticks": 2,
    "keys": "",
-   "screenshot": "t59"
+   "screenshot": "t59",
+   "harness_partial": 0.36
   }
  ]
 }

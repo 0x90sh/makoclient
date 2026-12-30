@@ -687,6 +687,7 @@ pub struct Shots {
     border: BorderCommands,
     /// The lightning bolts in the scene and the tick each goes.
     bolts: Vec<(u32, i32)>,
+    deaths: crate::v774_shot_deaths::Deaths,
     /// The time of day `time set` chose: sent again every frame, because our integrated server
     /// keeps its own clock and sends it once a second.
     time_pin: Option<i64>,
@@ -1311,6 +1312,7 @@ impl Shots {
                 ("client_waypoint", "waypoint_hex"),
                 ("client_experience", "experience_hex"),
                 ("client_crack", "crack_hex"),
+                ("client_entity_data", "entity_data_hex"),
             ] {
                 for hex in event[key].as_array().into_iter().flatten() {
                     if let Some(hex) = hex.as_str() {
@@ -1323,6 +1325,19 @@ impl Shots {
             if let Some([x, y, z]) = event["harness_bobber"].as_array().map(Vec::as_slice) {
                 let angler = event["harness_angler"].as_str().unwrap_or("@p");
                 commands.push(format!("bobber {angler} {x} {y} {z}"));
+            }
+            if let Some(status) = event["entity_event"]["status"].as_i64() {
+                let tag = event["entity_event"]["tag"].as_str().unwrap_or("");
+                commands.push(format!("entity_event {tag} {status}"));
+            }
+            // `harness_gone`: the tick the real server took the killed ones away.
+            if let Some(gone) = event["harness_gone"].as_u64() {
+                for command in commands
+                    .iter_mut()
+                    .filter(|c| c.starts_with("kill @e[tag="))
+                {
+                    command.push_str(&format!(" until={gone}"));
+                }
             }
             // `server_swing` makes the tagged entities swing: an internal `swing <tag> <hand>`.
             if let Some(swing) = event["server_swing"].as_object() {
@@ -1681,7 +1696,9 @@ impl Shots {
                 || close_screens
             {
                 events.push(Timed {
-                    tick: event["tick"].as_u64().unwrap_or(0) as u32,
+                    // `harness_tick`: when the real client heard of it.
+                    tick: (event["harness_tick"].as_u64().or(event["tick"].as_u64())).unwrap_or(0)
+                        as u32,
                     screen,
                     menu,
                     worlds,
@@ -2049,6 +2066,7 @@ impl Shots {
             with_uuid: Vec::new(),
             game_mode: 0,
             bolts: Vec::new(),
+            deaths: Default::default(),
             weather: WeatherRamp::default(),
             border: BorderCommands::default(),
             time_pin: None,
@@ -2486,6 +2504,10 @@ impl Shots {
                 None => {}
             }
             for command in commands {
+                if let Some((tag, gone)) = crate::v774_shot_deaths::killed(&command) {
+                    self.kill_tagged(tag, tick, gone);
+                    continue;
+                }
                 match self.command(&command, entity_id, (items, ctx.blocks)) {
                     Ok(mut events) => {
                         if command.starts_with("summon minecraft:lightning_bolt") {
@@ -2506,6 +2528,7 @@ impl Shots {
                 }
             }
         }
+        self.deaths.advance(tick, &mut frame.events);
         frame.events.extend(self.weather.advance(tick));
         if self.turn_back.is_some_and(|at| at <= tick) {
             self.turn_back = None;
@@ -5216,6 +5239,23 @@ impl Shots {
                 }
                 out.push(PlayEvent::TrackedWaypoint(Box::new(packet)));
             }
+            ("entity_event", tag) => {
+                let status = word(2).parse().context("an entity event needs a status")?;
+                let entity_id = self.tagged(tag).context("no entity with that tag")?;
+                out.push(PlayEvent::EntityEvent(entity_cb::EntityEvent {
+                    entity_id,
+                    status,
+                }));
+            }
+            ("entity_data_hex", hex) => {
+                let hex = crate::v774_shot_deaths::with_id(hex, |tag| self.tagged(tag))
+                    .context("no entity with that tag")?;
+                out.push(PlayEvent::SetEntityData(
+                    <meta_cb::SetEntityData as mako_protocol::Packet>::decode_body(
+                        &mut hex_bytes(&hex).as_slice(),
+                    )?,
+                ));
+            }
             ("experience_hex", hex) => out.push(PlayEvent::Experience(
                 <play_cb::SetExperience as mako_protocol::Packet>::decode_body(
                     &mut hex_bytes(hex).as_slice(),
@@ -6257,6 +6297,34 @@ impl Shots {
             _ => bail!("not supported by the shot harness"),
         }
         Ok(out)
+    }
+
+    /// The entity, a mob or a second player, that has this tag.
+    fn tagged(&self, tag: &str) -> Option<i32> {
+        let mobs = self.summoned.iter().map(|(id, .., tags)| (Some(*id), tags));
+        let players = self.fakes.iter().map(|fake| (fake.entity, &fake.tags));
+        let mut all = mobs.chain(players);
+        all.find(|(_, tags)| tags.iter().any(|t| t == tag))?.0
+    }
+
+    fn kill_tagged(&mut self, tag: &str, tick: u32, gone: Option<u32>) {
+        for (id, _, kind, tags) in &self.summoned {
+            if tags.iter().any(|t| t == tag) {
+                // Whatever is no mob, and an armour stand, is gone at once.
+                let mob = mako_world_v774::sizes::is_living(kind) && !kind.ends_with("armor_stand");
+                self.deaths
+                    .kill(*id, false, tick, gone.or((!mob).then_some(tick + 1)));
+            }
+        }
+        for fake in self
+            .fakes
+            .iter()
+            .filter(|f| f.tags.iter().any(|t| t == tag))
+        {
+            if let Some(id) = fake.entity {
+                self.deaths.kill(id, true, tick, gone);
+            }
+        }
     }
 
     /// Ties an entity whose summon names a holder (`leash:{UUID:[I;...]}`) or a fence

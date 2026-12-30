@@ -70,32 +70,38 @@
    "ticks": 30,
    "keys": "",
    "screenshot": "before",
-   "f1": true
+   "f1": true,
+   "harness_partial": 0.08
   },
   {
    "ticks": 5,
    "keys": "",
-   "screenshot": "t04"
+   "screenshot": "t04",
+   "harness_partial": 0.44
   },
   {
    "ticks": 5,
    "keys": "",
-   "screenshot": "t09"
+   "screenshot": "t09",
+   "harness_partial": 0.12
   },
   {
    "ticks": 5,
    "keys": "",
-   "screenshot": "t14"
+   "screenshot": "t14",
+   "harness_partial": 0.48
   },
   {
    "ticks": 5,
    "keys": "",
-   "screenshot": "t19"
+   "screenshot": "t19",
+   "harness_partial": 0.16
   },
   {
    "ticks": 5,
    "keys": "",
-   "screenshot": "t24"
+   "screenshot": "t24",
+   "harness_partial": 0.52
   }
  ]
 }
