@@ -5294,6 +5294,7 @@ impl App {
             pumpkin: first && gui && helmet.is_some_and(|stack| stack.item == PUMPKIN),
             block,
             vignette,
+            vignette_red: false,
             portal,
             sleep,
             freeze: None,

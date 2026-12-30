@@ -683,6 +683,7 @@ pub struct Shots {
     spawned: Vec<i32>,
     /// The server's weather: what `weather` asked for and where the levels are on their way.
     weather: WeatherRamp,
+    border: BorderCommands,
     /// The lightning bolts in the scene and the tick each goes.
     bolts: Vec<(u32, i32)>,
     /// The time of day `time set` chose: sent again every frame, because our integrated server
@@ -1949,6 +1950,12 @@ impl Shots {
                     crate::v774_game::entities::SHOT_TICK_CLOCK
                         .store(true, std::sync::atomic::Ordering::Relaxed);
                 }
+                if let Some(seconds) = json["harness_border_seconds"].as_f64() {
+                    crate::v774_game::SHOT_BORDER_SECONDS.store(
+                        (seconds as f32).to_bits(),
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
+                }
                 if normal_world {
                     crate::v774_game::entities::SHOT_SKY_LIFT
                         .store(-Y_SHIFT, std::sync::atomic::Ordering::Relaxed);
@@ -2019,6 +2026,7 @@ impl Shots {
             game_mode: 0,
             bolts: Vec::new(),
             weather: WeatherRamp::default(),
+            border: BorderCommands::default(),
             time_pin: None,
             listed_entities: listed_entities(&json),
             experience_level: 0,
@@ -2527,6 +2535,72 @@ struct WeatherRamp {
     thunder: f32,
     /// The last scenario tick the levels moved on.
     tick: Option<u32>,
+}
+
+/// `worldborder center | set | warning`: what a vanilla server sends for them.
+struct BorderCommands {
+    diameter: f64,
+}
+
+impl Default for BorderCommands {
+    fn default() -> Self {
+        Self {
+            diameter: 59_999_968.0,
+        }
+    }
+}
+
+impl BorderCommands {
+    fn command(&mut self, kind: &str, words: &[&str]) -> Option<PlayEvent> {
+        let number = |i: usize| words.get(i)?.parse::<f64>().ok();
+        // A whole number means the middle of that block.
+        let middle = |i: usize| {
+            let shift = if words.get(i)?.contains('.') {
+                0.0
+            } else {
+                0.5
+            };
+            Some(number(i)? + shift)
+        };
+        // `5s`, `100t` or `100`, in ticks.
+        let ticks = |i: usize| {
+            let word = words.get(i)?;
+            let whole = word.trim_end_matches(['t', 's']);
+            let unit = if word.ends_with('s') { 20 } else { 1 };
+            Some(whole.parse::<i64>().ok()? * unit)
+        };
+        match (kind, *words.first()?) {
+            ("center", _) => Some(PlayEvent::BorderCenter(hud_cb::SetBorderCenter {
+                x: middle(0)?,
+                z: middle(1)?,
+            })),
+            ("set", _) => {
+                let old_diameter = std::mem::replace(&mut self.diameter, number(0)?);
+                let new_diameter = self.diameter;
+                Some(match ticks(1) {
+                    Some(lerp_time) => PlayEvent::BorderLerpSize(hud_cb::SetBorderLerpSize {
+                        old_diameter,
+                        new_diameter,
+                        lerp_time,
+                    }),
+                    None => PlayEvent::BorderSize(hud_cb::SetBorderSize {
+                        diameter: new_diameter,
+                    }),
+                })
+            }
+            ("warning", "distance") => Some(PlayEvent::BorderWarningDistance(
+                hud_cb::SetBorderWarningDistance {
+                    warning_blocks: number(1)? as i32,
+                },
+            )),
+            ("warning", "time") => Some(PlayEvent::BorderWarningDelay(
+                hud_cb::SetBorderWarningDelay {
+                    warning_time: ticks(1)? as i32,
+                },
+            )),
+            _ => None,
+        }
+    }
 }
 
 impl WeatherRamp {
@@ -4071,10 +4145,16 @@ impl Shots {
                 })));
             }
             // `particle minecraft:falling_dust{block_state:"<block>"} x y z dx dy dz speed count`, or
-            // `minecraft:item{item:"<item>"}`.
+            // `minecraft:block{block_state:"<block>"}`, `minecraft:item{item:"<item>"}` or
+            // `minecraft:dust{color:[r,g,b],scale:s}`.
             ("particle", kind)
-                if kind.starts_with("minecraft:falling_dust{")
-                    || kind.starts_with("minecraft:item{") =>
+                if ["falling_dust", "block", "item", "dust"]
+                    .iter()
+                    .any(|name| {
+                        let options = kind.strip_prefix("minecraft:");
+                        options
+                            .is_some_and(|o| o.split('{').next() == Some(name) && o.contains('{'))
+                    }) =>
             {
                 let name = kind.split('"').nth(1).unwrap_or_default();
                 let particle = if kind.starts_with("minecraft:item{") {
@@ -4084,11 +4164,28 @@ impl Shots {
                         id: crate::v774_more_particles::ID_ITEM,
                         data: ParticleData::Item(Box::new(stack)),
                     }
+                } else if kind.starts_with("minecraft:dust{") {
+                    let list = kind.split(['[', ']']).nth(1).unwrap_or_default();
+                    let mut parts = list.split(',').map(|v| v.parse::<f32>().unwrap_or(1.0));
+                    let mut part = || (parts.next().unwrap_or(1.0).clamp(0.0, 1.0) * 255.0) as i32;
+                    Particle {
+                        id: crate::v774_more_particles::ID_DUST,
+                        data: ParticleData::Dust {
+                            color: (0..3).fold(0, |rest, _| (rest << 8) | part()),
+                            scale: kind
+                                .split("scale:")
+                                .nth(1)
+                                .and_then(|scale| scale.trim_end_matches('}').parse().ok())
+                                .unwrap_or(1.0),
+                        },
+                    }
                 } else {
                     let state = Self::state_id(blocks, name)
                         .with_context(|| format!("dust needs a known block: {kind}"))?;
+                    let plain = kind.split('{').next().unwrap_or(kind);
+                    let id = self.names.particles.get(plain).copied();
                     Particle {
-                        id: crate::v774_more_particles::ID_FALLING_DUST,
+                        id: id.unwrap_or(crate::v774_more_particles::ID_FALLING_DUST),
                         data: ParticleData::BlockState(state as i32),
                     }
                 };
@@ -4468,6 +4565,10 @@ impl Shots {
                 self.time_pin = Some(time_of_day);
             }
             ("weather", kind) => out.extend(self.weather.set(kind)),
+            ("worldborder", kind) => out.extend(
+                self.border
+                    .command(kind, words.get(2..).unwrap_or_default()),
+            ),
             ("say", _) => out.push(PlayEvent::DisguisedChat(Box::new(say(rest(line, 1))))),
             ("playsound", _) => out.push(PlayEvent::Sound(Box::new(play_sound(line)?))),
             ("tellraw", _) => {

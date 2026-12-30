@@ -482,6 +482,26 @@ impl WorldBorder {
         self.duration - self.elapsed
     }
 
+    /// How red the edge of the screen gets for a player at a place: nothing from the warning
+    /// distance on, 1 at the border and outside. A moving border also warns that many ticks ahead,
+    /// but not of more than it still has to go (`1.21.11-shots-border2`, `-border4`, `-border8`).
+    /// Outside it is 1 even without any warning distance, and on the edge then 0 (`-border10`).
+    pub fn warning(&self, at: [f64; 2]) -> f32 {
+        let ahead =
+            (self.speed() * f64::from(self.warning_time)).min((self.target - self.size(1.0)).abs());
+        let within = ahead.max(f64::from(self.warning_blocks));
+        let distance = self.distance_to(at, 1.0);
+        if distance < within {
+            if distance > 0.0 {
+                (1.0 - distance / within) as f32
+            } else {
+                1.0
+            }
+        } else {
+            0.0
+        }
+    }
+
     /// How far the nearest edge is from a place, negative outside.
     pub fn distance_to(&self, [x, z]: [f64; 2], partial: f32) -> f64 {
         let [min_x, min_z, max_x, max_z] = self.edges(partial);
@@ -995,6 +1015,131 @@ mod tests {
         assert_eq!(ui.tab_footer, Some(text("Bottom")));
         assert_eq!(ui.server_motd, Some(text("Mako")));
         assert_eq!(ui.server_icon.as_deref(), Some(&[1, 2, 3][..]));
+    }
+
+    #[test]
+    fn the_border_warns_as_the_real_client_does() {
+        let border = |warning_blocks, warning_time, from: f64, target: f64, lerp_time, ticks| {
+            let mut border = WorldBorder::default();
+            border.apply_initialize(&InitializeBorder {
+                center_x: -459.5,
+                center_z: 0.5,
+                old_diameter: from,
+                new_diameter: target,
+                lerp_time,
+                portal_teleport_boundary: DEFAULT_BORDER_PORTAL,
+                warning_blocks,
+                warning_time,
+            });
+            for _ in 0..ticks {
+                border.tick();
+            }
+            border
+        };
+        // By distance at the east side, the strength measured in the pictures (oracle runs
+        // 52210231271 and 52213571330).
+        for (blocks, size, x, recorded) in [
+            (10, 1000.0, 31.5, 0.094),
+            (10, 1000.0, 32.5, 0.191),
+            (10, 1000.0, 35.5, 0.490),
+            (10, 1000.0, 37.5, 0.689),
+            (10, 1000.0, 39.5, 0.887),
+            (10, 1000.0, 41.0, 1.0),
+            (10, 1000.0, 30.5, 0.0),
+            (10, 991.0, 30.5, 0.447),
+            (50, 991.0, 30.5, 0.886),
+            (6, 991.0, 30.5, 0.081),
+            (5, 991.0, 30.5, 0.0),
+        ] {
+            let ours = border(blocks, 0, size, size, 0, 0).warning([x, 0.5]);
+            assert!(
+                (ours - recorded).abs() < 0.015,
+                "{blocks} {size} {x}: {ours}"
+            );
+        }
+        // At the other sides (oracle run 52302224061).
+        for (center, size, at, recorded) in [
+            ([496.5, 0.5], 1000.0, [0.1, 0.5], 0.639),
+            ([496.5, 0.5], 1000.0, [0.9, 0.5], 0.557),
+            ([496.5, 0.5], 1000.0, [-0.9, 0.5], 0.735),
+            ([0.5, 496.5], 1000.0, [0.5, 0.1], 0.639),
+            ([0.5, 496.5], 1000.0, [0.5, -0.9], 0.737),
+            ([0.5, -495.5], 1000.0, [0.5, 0.1], 0.555),
+            ([0.5, -495.5], 1000.0, [0.5, -0.9], 0.457),
+            ([496.5, 0.5], 1001.0, [0.9, 0.5], 0.509),
+        ] {
+            let mut side = border(10, 0, size, size, 0, 0);
+            side.center = center;
+            let ours = side.warning(at);
+            assert!((ours - recorded).abs() < 0.01, "{center:?} {at:?}: {ours}");
+        }
+        // Without a warning distance (oracle run 52339208630): the west side 5 and 0.5 blocks away,
+        // right on it, and 0.5, 5 and 50 blocks outside; then with a warning time or a move.
+        for (center, target, takes, time, recorded) in [
+            (495.5, 1000.0, 0, 0, 0.0),
+            (500.0, 1000.0, 0, 0, 0.0),
+            (500.5, 1000.0, 0, 0, 0.0),
+            (501.0, 1000.0, 0, 0, 1.0),
+            (505.5, 1000.0, 0, 0, 1.0),
+            (550.5, 1000.0, 0, 0, 1.0),
+            (505.5, 1000.0, 0, 15, 1.0),
+            (505.5, 900.0, 8000, 0, 1.0),
+            (505.5, 1100.0, 8000, 0, 1.0),
+            (505.5, 900.0, 8000, 15, 1.0),
+            (495.5, 900.0, 8000, 15, 0.0),
+        ] {
+            let mut edge = border(0, time, 1000.0, target, takes, 4);
+            edge.center = [center, 0.5];
+            let ours = edge.warning([0.5, 0.5]);
+            assert_eq!(ours, recorded, "{center} {target} {time}");
+        }
+        // Whatever a server sends, the strength is a number.
+        let odd = [0.0, -1.0, 1e300, f64::INFINITY, f64::NEG_INFINITY, f64::NAN];
+        for (from, target) in odd.into_iter().flat_map(|a| odd.map(|b| (a, b))) {
+            for (blocks, time, takes) in [(0, 0, 0), (-5, -5, 100), (i32::MAX, i32::MAX, 1)] {
+                for x in [0.5, 1e9, f64::NAN] {
+                    let ours = border(blocks, time, from, target, takes, 1).warning([x, 0.5]);
+                    assert!(
+                        (0.0..=1.0).contains(&ours),
+                        "{from} {target} {blocks}: {ours}"
+                    );
+                }
+            }
+        }
+        // By time (oracle run 52215304613): size, target, ticks of the move, warning time.
+        for (from, target, takes, time, ticks, recorded) in [
+            (1020.0, 220.0, 8000, 1000, 2, 0.801),
+            (986.0, 186.0, 8000, 1000, 2, 0.969),
+            (986.0, 186.0, 800, 15, 2, 0.867),
+            (1020.0, 220.0, 8000, 1_000_000, 2, 0.973),
+            (1020.0, 1820.0, 8000, 1_000_000, 2, 0.973),
+            (1020.0, 1820.0, 8000, 15, 2, 0.0),
+            (1020.0, 220.0, 800, 15, 2, 0.0),
+        ] {
+            let ours = border(0, time, from, target, takes, ticks).warning([30.5, 0.5]);
+            assert!(
+                (ours - recorded).abs() < 0.01,
+                "{from} {target} {time}: {ours}"
+            );
+        }
+        // Towards the end of a move (oracle run 52302224061).
+        for (from, target, ticks, recorded) in [
+            (1040.0, 940.0, 100, 0.431),
+            (1040.0, 940.0, 200, 0.395),
+            (1040.0, 940.0, 300, 0.293),
+            (1040.0, 940.0, 360, 0.0),
+            (940.0, 1040.0, 20, 0.921),
+            (940.0, 1040.0, 100, 0.768),
+            (940.0, 1040.0, 300, 0.0),
+        ] {
+            let mut moving = border(0, 1_000_000, from, target, 400, ticks);
+            moving.center[0] = -464.5;
+            let ours = moving.warning([0.5, 0.5]);
+            assert!(
+                (ours - recorded).abs() < 0.01,
+                "{from} {target} {ticks}: {ours}"
+            );
+        }
     }
 
     fn objective(sb: &mut Scoreboard, name: &str) {
