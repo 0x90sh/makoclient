@@ -36,6 +36,7 @@ import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -160,12 +161,14 @@ public final class Oracle {
 	private static final Oracle INSTANCE = new Oracle();
 	private static final String WORLD = "mako-oracle";
 	private static final int MAX_WAIT_TICKS = 400;
+	/** How long a scene with `rejoin` looks at the player who is back in the world. */
+	private static final int REJOIN_TICKS = 40;
 	private static final int FIRST_ENTITY_ID = 90000;
 
 	/** The player changed dimension for the scenario being set up: its fall distance starts again. */
 	private boolean hopped;
 
-	private enum Phase { BOOT, WAIT_WORLD, SETUP, HOP, WAIT_SETUP, SETTLE, RUN, DONE }
+	private enum Phase { BOOT, WAIT_WORLD, SETUP, HOP, WAIT_SETUP, SETTLE, RUN, LEAVE, REJOIN, DONE }
 
 	private final Gson gson = new GsonBuilder().disableHtmlEscaping().create();
 	private final List<File> scenarioFiles = new ArrayList<>();
@@ -186,6 +189,8 @@ public final class Oracle {
 	private boolean freeLook;
 	private LookRecorder look;
 	private DisplayInput displayInput;
+	/** What a scene with `rejoin` saw after its last tick, null until it leaves the world. */
+	private List<Map<String, Object>> rejoin;
 	private float pitch;
 	private List<Map<String, Object>> packets = new ArrayList<>();
 	private boolean capturing;
@@ -353,6 +358,9 @@ public final class Oracle {
 				tickStart = System.nanoTime();
 				stall();
 				break;
+			case LEAVE:
+			case REJOIN:
+				break;
 			default:
 				releaseKeys(mc);
 				break;
@@ -460,6 +468,29 @@ public final class Oracle {
 					ModelRecorder.start(scenario.recordModel);
 					DrawRecorder.start(scenario.recordDraws, scenario.recordDrawFrames);
 					phase = Phase.RUN;
+				}
+				break;
+			case LEAVE:
+				noteRejoin(mc);
+				if (++waited > MAX_WAIT_TICKS) {
+					fail(mc, "the title screen did not open");
+				} else if (mc.level == null && mc.getSingleplayerServer() == null && mc.screen instanceof TitleScreen) {
+					waited = 0;
+					phase = Phase.REJOIN;
+					mc.createWorldOpenFlows().openWorld(WORLD, () -> fail(mc, "the world did not open again"));
+				}
+				break;
+			case REJOIN:
+				noteRejoin(mc);
+				if (++waited > MAX_WAIT_TICKS) {
+					fail(mc, "the player did not join again");
+				} else if (mc.player != null && mc.screen == null && ++settled >= REJOIN_TICKS) {
+					for (Scenario.Event event : scenario.events) {
+						if (event.tick >= scenario.totalTicks() && !event.loadOptions.isEmpty()) {
+							loadOptions(mc, event.loadOptions);
+						}
+					}
+					finishScenario(mc);
 				}
 				break;
 			case RUN:
@@ -825,7 +856,35 @@ public final class Oracle {
 		}
 	}
 
+	/** Leaves the world as the player does, with the button of the open game menu. */
+	private void leave(Minecraft mc) {
+		rejoin = new ArrayList<>();
+		waited = 0;
+		settled = 0;
+		phase = Phase.LEAVE;
+		try {
+			PackSession.pressText(mc.screen, "Save and Quit");
+		} catch (Exception e) {
+			throw new IllegalStateException("cannot leave the world", e);
+		}
+	}
+
+	private void noteRejoin(Minecraft mc) {
+		Map<String, Object> state = new LinkedHashMap<>();
+		state.put("screen", mc.screen == null ? "" : mc.screen.getClass().getSimpleName());
+		state.put("in_world", mc.player != null);
+		state.put("display", displayInput.take(mc));
+		if (mc.player != null) {
+			state.put("input", inputBits(((LocalPlayerAccessor) mc.player).makoLastInput()));
+		}
+		rejoin.add(state);
+	}
+
 	private void finishScenario(Minecraft mc) {
+		if (scenario.rejoin && rejoin == null) {
+			leave(mc);
+			return;
+		}
 		if (look != null) {
 			look.stop(mc);
 			look = null;
@@ -3693,6 +3752,10 @@ public final class Oracle {
 		out.put("scenario", scenario.name);
 		out.put("version", "1.21.11");
 		out.put("ticks", trace);
+		if (rejoin != null) {
+			out.put("rejoin", rejoin);
+			rejoin = null;
+		}
 		if (!scenario.dumpResources.isEmpty()) {
 			Map<String, String> resources = new LinkedHashMap<>();
 			for (String path : scenario.dumpResources) {

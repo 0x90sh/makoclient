@@ -126,6 +126,10 @@ Same skeleton as oracle-189, with modern block states:
   gets a `display`: the binds the game counts as held (`held`), the `camera` and in `events` what the window reported
   since the tick before (`key` or `button`, `action` 1 press, 0 release, 2 repeat, all as GLFW counts them)
   with the number of packets that had arrived by then.
+- `rejoin`: with `display_input`. After the last tick, which has to leave the game menu open, the player
+  leaves the world by the menu's button and opens it again. The trace gets a `rejoin`: for every tick until
+  2 seconds after the player is back the `screen`, `in_world`, `display` and `input`. A `load_options`
+  event after the last step runs when that is over.
 - `all_packets`: list the class name of every serverbound packet the recorder
   does not classify (as `other`), not only in combat scenarios.
 - `play_packets`: also list the clientbound packets that change the own player or its blocks

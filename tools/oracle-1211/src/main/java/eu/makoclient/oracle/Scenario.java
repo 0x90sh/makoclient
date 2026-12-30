@@ -51,6 +51,12 @@ final class Scenario {
 	/** Only the display's own keyboard and mouse play the run (ui hold_keys, hold_buttons); steps[].keys press nothing. */
 	@SerializedName("display_input")
 	boolean displayInput;
+	/**
+	 * After the last tick, with the game menu open and display_input on: the player leaves the world by the menu's
+	 * button and opens it again. The trace gets a `rejoin` with one state per tick. A load_options event after the
+	 * last step runs when that is over.
+	 */
+	boolean rejoin;
 	/** Writes `entity-range-<name>.json`: from which distance on the client stops drawing each entity type. */
 	@SerializedName("entity_range")
 	boolean entityRange;
@@ -775,6 +781,9 @@ final class Scenario {
 	void validate(String file) {
 		if (name == null || start == null || steps.isEmpty()) {
 			throw new IllegalStateException(file + ": name, start and steps are required");
+		}
+		if (rejoin && !displayInput) {
+			throw new IllegalStateException(file + ": rejoin needs display_input");
 		}
 		for (Box box : blocks) {
 			if (box.from == null || box.to == null || box.from.length != 3 || box.to.length != 3) {
