@@ -206,7 +206,12 @@ fn armoured_players_200(bencher: Bencher) {
 /// A made-up hat: a stack of 16 boxes.
 fn hat(moving: bool) -> WornModel {
     let boxes: Vec<String> = (0..16)
-        .map(|y| format!(r#"{{"origin":[-4,{},-4],"size":[8,1,8],"uv":[0,0]}}"#, 32 + y))
+        .map(|y| {
+            format!(
+                r#"{{"origin":[-4,{},-4],"size":[8,1,8],"uv":[0,0]}}"#,
+                32 + y
+            )
+        })
         .collect();
     let file = format!(
         r#"{{"format_version":"1.12.0","minecraft:geometry":[{{"description":{{"identifier":"geometry.t","texture_width":32,"texture_height":32}},"bones":[{{"name":"hat","cubes":[{}]}}]}}]}}"#,

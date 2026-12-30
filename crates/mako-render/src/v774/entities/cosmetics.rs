@@ -464,7 +464,11 @@ mod tests {
                 + size_of_val(mesh.opaque.vertices())
                 + size_of_val(&mesh.charge_vertices[..])
         };
-        for worn in [worn(Attach::Head), worn(Attach::Feet)].iter().cycle().take(100) {
+        for worn in [worn(Attach::Head), worn(Attach::Feet)]
+            .iter()
+            .cycle()
+            .take(100)
+        {
             mesh.push_cosmetic(worn, &wearer(parts, 1.0), FIRST, &mut Vec::new());
         }
         assert_eq!(mesh.opaque.runs().count(), 1);
