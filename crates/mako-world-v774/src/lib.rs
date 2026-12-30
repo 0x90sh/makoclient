@@ -34,6 +34,7 @@ pub mod sizes;
 mod squid;
 pub mod tool;
 pub mod ui_state;
+pub mod worn;
 
 use mako_protocol::v774::ConfiguredSession;
 use mako_protocol::v774::chunk::{
@@ -76,6 +77,7 @@ pub use ui_state::{
     DISPLAY_SLOT_TEAM_FIRST, Objective, ScoreEntry, Scoreboard, Team, TickingState, TitleState,
     UiState, WorldBorder,
 };
+pub use worn::{Worn, WornOn};
 
 pub type BlockState = u32;
 pub type BiomeId = u32;

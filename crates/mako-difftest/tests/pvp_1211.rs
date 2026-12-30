@@ -95,7 +95,11 @@ const SETS: &[&str] = &[
     "1.21.11-tick",
     "1.21.11-wall-hit",
     "1.21.11-fill-swing",
+    "1.21.11-use-map-eye",
+    WEAR_SET,
 ];
+/// Stacks that can be worn, or can't, by a use from the hand and with wings on the chest.
+const WEAR_SET: &str = "1.21.11-wear-use";
 const TICK: f32 = 0.05;
 /// The hands start lowered in the test; by this tick both clients have raised them.
 const HANDS_RAISED: i64 = 7;
@@ -123,7 +127,10 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         {"blocks": "#minecraft:incorrect_for_wooden_tool", "correct_for_drops": false},
         {"blocks": "#minecraft:mineable/shovel", "correct_for_drops": true, "speed": 2.0}
     ]}});
-    let shield = json!({"minecraft:blocks_attacks": {"block_delay_seconds": 0.25}});
+    let shield = json!({
+        "minecraft:blocks_attacks": {"block_delay_seconds": 0.25},
+        "minecraft:equippable": {"slot": "offhand", "swappable": false}
+    });
     let apple = json!({
         "minecraft:consumable": {},
         "minecraft:food": {"nutrition": 4, "can_always_eat": true}
@@ -164,8 +171,38 @@ fn items() -> Vec<(i32, &'static str, Value)> {
     // Weapons that break no blocks in Creative (Minecraft Wiki, tool component).
     let no_creative =
         || json!({"minecraft:tool": {"rules": [], "can_destroy_blocks_in_creative": false}});
+    let mut trident = no_creative();
+    trident["minecraft:max_damage"] = json!(250);
     let block = |name: &str| json!({"translation": format!("block.minecraft.{name}")});
+    let armour = |slot: &str, life: i32| json!({"minecraft:equippable": {"slot": slot}, "minecraft:max_damage": life});
+    let kept_on = json!({"minecraft:equippable": {"slot": "head", "swappable": false}});
+    let for_mobs = |slot: &str, tag: &str| {
+        json!({"minecraft:equippable": {
+            "slot": slot, "allowed_entities": format!("#minecraft:{tag}")
+        }})
+    };
     vec![
+        (357, "minecraft:carved_pumpkin", kept_on.clone()),
+        (
+            837,
+            "minecraft:saddle",
+            for_mobs("saddle", "can_equip_saddle"),
+        ),
+        (966, "minecraft:iron_helmet", armour("head", 165)),
+        (967, "minecraft:iron_chestplate", armour("chest", 240)),
+        (968, "minecraft:iron_leggings", armour("legs", 225)),
+        (969, "minecraft:iron_boots", armour("feet", 195)),
+        (970, "minecraft:diamond_helmet", armour("head", 363)),
+        (1233, "minecraft:skeleton_skull", kept_on),
+        (
+            1256,
+            "minecraft:iron_horse_armor",
+            for_mobs("body", "can_wear_horse_armor"),
+        ),
+        (1352, "minecraft:goat_horn", json!({})),
+        (1104, "minecraft:filled_map", json!({})),
+        (1128, "minecraft:ender_eye", json!({})),
+        (1231, "minecraft:map", json!({})),
         (1, "minecraft:stone", block("stone")),
         (28, "minecraft:dirt", block("dirt")),
         (321, "minecraft:obsidian", block("obsidian")),
@@ -206,7 +243,7 @@ fn items() -> Vec<(i32, &'static str, Value)> {
         (1015, "minecraft:powder_snow_bucket", json!({})),
         (1218, "minecraft:fire_charge", json!({})),
         (1082, "minecraft:bone_meal", json!({})),
-        (1331, "minecraft:trident", no_creative()),
+        (1331, "minecraft:trident", trident),
         (
             322,
             "minecraft:torch",
@@ -352,6 +389,30 @@ fn entity_types(ticks: &[Value]) -> Result<Vec<String>> {
     by_id(kinds)
 }
 
+/// Every item of 1.21.11 with its number and `max_stack_size`.
+fn item_list() -> Result<Vec<Value>> {
+    let list = dir("traces", "1.21.11-wear-creative").join("items.json");
+    Ok(serde_json::from_slice(&fs::read(list)?)?)
+}
+
+/// The numbers of entity types and enchantments that the stacks of [`WEAR_SET`] name.
+fn name_registries(lookups: &mut RegistryLookups, ticks: &[Value]) -> Result {
+    let enchantments = dir("traces", "1.21.11-wear-creative").join("enchantments.json");
+    let enchantments: Vec<String> = serde_json::from_slice(&fs::read(enchantments)?)?;
+    lookups.set_names("minecraft:enchantment", &enchantments);
+    let known = dir("fixtures", "static-registries-1211.json");
+    let known: Value = serde_json::from_slice(&fs::read(known)?)?;
+    let kinds = known["minecraft:entity_type"].as_object().ok_or("types")?;
+    let mut names = entity_types(ticks)?;
+    for (name, id) in kinds {
+        let id = usize::try_from(int(id)?)?;
+        names.resize(names.len().max(id + 1), String::new());
+        names[id].clone_from(name);
+    }
+    lookups.set_names("minecraft:entity_type", &names);
+    Ok(())
+}
+
 fn body<P: Packet>(packet: &Value) -> Result<P> {
     let bytes = unhex(
         packet["wire"]
@@ -411,6 +472,8 @@ struct Game {
     table: BlockPhysicsTable,
     local: LocalPlayer,
     out: Vec<Outgoing>,
+    /// The scene is one of [`WEAR_SET`], which also compares the slots of the own menu.
+    wears: bool,
 }
 
 impl Game {
@@ -419,7 +482,16 @@ impl Game {
         // (oracle run 52119094109).
         let report = dir("traces", "1.21.11-adventure").join("blocks.json");
         let blocks = BlockRegistry::from_file(&report)?;
-        let listing = items();
+        let wears = scenario["set"] == WEAR_SET;
+        let every_item = if wears { item_list()? } else { Vec::new() };
+        let mut listing = items();
+        for item in &every_item {
+            let name = item["name"].as_str().ok_or("name")?;
+            if !listing.iter().any(|(_, known, _)| *known == name) {
+                let most = json!({"minecraft:max_stack_size": item["max"]});
+                listing.push((int(&item["id"])?, name, most));
+            }
+        }
         let report: serde_json::Map<String, Value> = listing
             .iter()
             .map(|(_, name, components)| {
@@ -444,6 +516,9 @@ impl Game {
             ],
             &[],
         )?;
+        if wears {
+            name_registries(&mut world.registries, ticks)?;
+        }
         // `dig_tag` names this tag; the client gets its blocks from the server.
         let dirt = blocks.default_state("minecraft:dirt").ok_or("dirt")?;
         let dirt = blocks.block_protocol_id(dirt).ok_or("dirt")?;
@@ -510,6 +585,7 @@ impl Game {
             blocks,
             local,
             out: Vec::new(),
+            wears,
         };
         game.start(scenario, ticks)?;
         Ok(game)
@@ -927,6 +1003,17 @@ impl Game {
                     let theirs = f64::from_bits(hex64(theirs)?);
                     check(&name, format!("{ours:e}"), format!("{theirs:e}"));
                 }
+            }
+        }
+        if let Some(theirs) = want["ui"]["slots"].as_array().filter(|_| self.wears) {
+            let registries = &self.world.registries;
+            let slots = self.world.inventory.player_slots.iter().map(|stack| {
+                let name = registries.item_name(stack.item_id).unwrap_or("?");
+                (!stack.is_empty()).then(|| format!("{name}*{}", stack.count))
+            });
+            for (menu, (ours, theirs)) in slots.zip(theirs).enumerate() {
+                let ours = ours.unwrap_or_default();
+                check(&format!("slot {menu}"), ours, string(theirs));
             }
         }
         Ok(diffs)
@@ -1494,7 +1581,8 @@ fn fights_match_the_real_client_tick_for_tick() -> Result {
         }
         paths.sort();
         for path in paths {
-            let scenario: Value = serde_json::from_slice(&fs::read(&path)?)?;
+            let mut scenario: Value = serde_json::from_slice(&fs::read(&path)?)?;
+            scenario["set"] = json!(set);
             let name = scenario["name"].as_str().ok_or("name")?;
             // The smooth camera is missing (`v774_controls.rs` has no part of it).
             if name == "warmup"

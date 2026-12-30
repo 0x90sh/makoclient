@@ -2811,12 +2811,9 @@ impl EntitiesV774Client {
         let Some(item) = world.item_name(stack.item_id) else {
             return;
         };
-        if armour::asset_of(item, stack, ArmourPiece::Head).is_some() {
-            return;
-        }
         let matrix = self.part_mats.0[part];
         let Some(kind) = worn_head::HeadKind::of_item(item) else {
-            if worn_head::is_item_head(item)
+            if worn_head::is_item_head(item, stack)
                 && let Some(look) = item_look(world, stack, Place::Head)
             {
                 let look = hand_model(&look);
