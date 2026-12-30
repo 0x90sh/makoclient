@@ -2021,6 +2021,42 @@ mod tests {
         }
     }"#;
 
+    /// The threads that build meshes colour a biome of the server's own like everybody else.
+    #[test]
+    fn the_biomes_alone_keep_their_ids_and_their_looks() {
+        let grey = serde_json::json!({
+            "temperature": 0.0, "effects": {"foliage_color": "#a8aca8"}
+        });
+        let entry = |id: &str, data| RegistryEntry {
+            id: id.into(),
+            data,
+        };
+        let all = RegistryLookups::from_registries(
+            &[
+                Registry {
+                    id: REGISTRY_BIOME.into(),
+                    entries: vec![
+                        entry("minecraft:plains", None),
+                        entry("lobby:winter", Nbt::from_json(&grey)),
+                    ],
+                },
+                Registry {
+                    id: "minecraft:chat_type".into(),
+                    entries: vec![entry("minecraft:chat", None)],
+                },
+            ],
+            &[],
+        )
+        .unwrap();
+        let biomes = all.only_biomes();
+        assert_eq!(biomes.name(REGISTRY_BIOME, 1), Some("lobby:winter"));
+        assert_eq!(biomes.biome_info(0), None);
+        assert_eq!(biomes.biome_info(1), all.biome_info(1));
+        let winter = biomes.biome_info(1).unwrap();
+        assert_eq!(winter.look.foliage, Some([0xA8, 0xAC, 0xA8]));
+        assert_eq!(biomes.name("minecraft:chat_type", 0), None);
+    }
+
     #[test]
     fn a_full_cube_is_opaque_though_it_is_called_a_lantern_or_roots() {
         for name in ["jack_o_lantern", "muddy_mangrove_roots", "sea_lantern"] {
