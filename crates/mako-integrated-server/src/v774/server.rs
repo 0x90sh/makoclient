@@ -1,7 +1,7 @@
 mod commands;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -18,10 +18,15 @@ use mako_protocol::v774::slot::Slot;
 use mako_world_v774::{BlockState, menu_index_to_player_inventory_slot};
 
 mod farm;
+#[cfg(test)]
+mod hostile_tests;
 mod lids;
+mod line;
 
+use self::line::{Entrance, Outlet, Queue};
 use super::chests::ChestStore;
 use super::doubled;
+use super::guests::{DUPLICATE_LOGIN, Guest, NAME_TAKEN, goodbye};
 use super::item_data::{Budget, to_saved};
 use super::items::{ItemDrop, ItemEntities};
 use super::maps::MapStore;
@@ -29,7 +34,7 @@ use super::mobs::{Attacker, MobOutput, Mobs, PlayerRef, World as MobWorld, weapo
 use super::registries::{self, item_blocks};
 use super::save::{PlayerDataV774, SaveTarget, SavedSlotV774};
 use super::save::{SavedChunkV774, WorldTypeV774, write_player};
-use super::session::{Output, Phase, ServerConfig, Session, SleepConditions};
+use super::session::{Output, Phase, PlayerMode, ServerConfig, Session, SleepConditions};
 use super::terrain::TerrainBlocks;
 use super::vitals::fall_reset_states;
 use super::weather::Weather;
@@ -66,7 +71,7 @@ fn info_payload(session: &Session) -> Option<Vec<u8>> {
         entries: vec![ent_cb::PlayerInfoEntry {
             uuid: session.uuid(),
             name: Some(session.name().to_string()),
-            properties: Vec::new(),
+            properties: session.properties().to_vec(),
             chat_session: None,
             game_mode: None,
             listed: None,
@@ -96,8 +101,15 @@ fn spawn_payload(session: &Session) -> Option<Vec<u8>> {
     .ok()
 }
 
+/// What the owner of an open world chose for the others who join it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Guests {
+    pub mode: PlayerMode,
+    pub commands: bool,
+}
+
 enum Inbound {
-    Open(u64, Sender<Vec<u8>>),
+    Open(u64, Outlet, Option<(Guests, Queue, Option<Guest>)>),
     Packet(u64, Vec<u8>),
     Close(u64),
     SetBlock(BlockPos, u32),
@@ -109,10 +121,20 @@ pub struct LocalConnection {
     peer: u64,
     to_server: Sender<Inbound>,
     from_server: Receiver<Vec<u8>>,
+    guest: Option<GuestSide>,
+}
+
+struct GuestSide {
+    entrance: Entrance,
+    unread: Arc<AtomicUsize>,
 }
 
 impl LocalConnection {
+    /// Hands a packet to the server. A guest waits here while the server has too many of its own.
     pub fn send(&self, payload: Vec<u8>) -> Result<(), ServerError> {
+        if let Some(guest) = &self.guest {
+            guest.entrance.wait(payload.len())?;
+        }
         self.to_server
             .send(Inbound::Packet(self.peer, payload))
             .map_err(|_| ServerError::Disconnected)
@@ -120,7 +142,7 @@ impl LocalConnection {
 
     pub fn try_recv(&self) -> Result<Option<Vec<u8>>, ServerError> {
         match self.from_server.try_recv() {
-            Ok(payload) => Ok(Some(payload)),
+            Ok(payload) => Ok(Some(self.taken(payload))),
             Err(TryRecvError::Empty) => Ok(None),
             Err(TryRecvError::Disconnected) => Err(ServerError::Disconnected),
         }
@@ -128,10 +150,17 @@ impl LocalConnection {
 
     pub fn recv_timeout(&self, timeout: Duration) -> Result<Vec<u8>, ServerError> {
         match self.from_server.recv_timeout(timeout) {
-            Ok(payload) => Ok(payload),
+            Ok(payload) => Ok(self.taken(payload)),
             Err(RecvTimeoutError::Timeout) => Err(ServerError::Timeout),
             Err(RecvTimeoutError::Disconnected) => Err(ServerError::Disconnected),
         }
+    }
+
+    fn taken(&self, payload: Vec<u8>) -> Vec<u8> {
+        if let Some(guest) = &self.guest {
+            line::taken(&guest.unread, &payload);
+        }
+        payload
     }
 }
 
@@ -159,9 +188,47 @@ pub fn last_tick() -> (u32, f32) {
     ((packed >> 32) as u32, packed as u32 as f32 / 1000.0)
 }
 
-pub struct LocalServer {
+/// The way into a running world. It does not keep the world open.
+#[derive(Clone)]
+pub(super) struct Entry {
     inbox: Sender<Inbound>,
     next_peer: Arc<AtomicU64>,
+}
+
+impl Entry {
+    /// `guests` is what a guest may do and, once it has logged in, who it is.
+    pub(super) fn connect(
+        &self,
+        guests: Option<(Guests, Option<Guest>)>,
+    ) -> Result<LocalConnection, ServerError> {
+        let peer = self.next_peer.fetch_add(1, Ordering::Relaxed);
+        let (tx, from_server) = crossbeam_channel::unbounded();
+        let (guests, side) = match guests {
+            Some((guests, guest)) => {
+                let (entrance, queue) = line::queue();
+                let unread = Arc::new(AtomicUsize::new(0));
+                (
+                    Some((guests, queue, guest)),
+                    Some(GuestSide { entrance, unread }),
+                )
+            }
+            None => (None, None),
+        };
+        let outlet = Outlet::new(tx, side.as_ref().map(|side| side.unread.clone()));
+        self.inbox
+            .send(Inbound::Open(peer, outlet, guests))
+            .map_err(|_| ServerError::Disconnected)?;
+        Ok(LocalConnection {
+            peer,
+            to_server: self.inbox.clone(),
+            from_server,
+            guest: side,
+        })
+    }
+}
+
+pub struct LocalServer {
+    entry: Entry,
     thread: Option<JoinHandle<Option<SaveError>>>,
 }
 
@@ -236,34 +303,33 @@ impl LocalServer {
             .spawn(move || thread_main(rx, config, world, save))
             .map_err(ServerError::Spawn)?;
         Ok(Self {
-            inbox,
-            next_peer: Arc::new(AtomicU64::new(1)),
+            entry: Entry {
+                inbox,
+                next_peer: Arc::new(AtomicU64::new(1)),
+            },
             thread: Some(thread),
         })
     }
 
     pub fn connect(&self) -> Result<LocalConnection, ServerError> {
-        let peer = self.next_peer.fetch_add(1, Ordering::Relaxed);
-        let (tx, from_server) = crossbeam_channel::unbounded();
-        self.inbox
-            .send(Inbound::Open(peer, tx))
-            .map_err(|_| ServerError::Disconnected)?;
-        Ok(LocalConnection {
-            peer,
-            to_server: self.inbox.clone(),
-            from_server,
-        })
+        self.entry.connect(None)
+    }
+
+    pub(super) fn entry(&self) -> Entry {
+        self.entry.clone()
     }
 
     pub fn set_block(&self, pos: BlockPos, state: u32) -> Result<(), ServerError> {
-        self.inbox
+        self.entry
+            .inbox
             .send(Inbound::SetBlock(pos, state))
             .map_err(|_| ServerError::Disconnected)
     }
 
     pub fn block(&self, x: i32, y: i32, z: i32) -> Result<Option<BlockState>, ServerError> {
         let (tx, rx) = crossbeam_channel::bounded(1);
-        self.inbox
+        self.entry
+            .inbox
             .send(Inbound::GetBlock(x, y, z, tx))
             .map_err(|_| ServerError::Disconnected)?;
         rx.recv_timeout(Duration::from_secs(5))
@@ -271,7 +337,8 @@ impl LocalServer {
     }
 
     pub fn shutdown(mut self) -> Result<(), ServerError> {
-        self.inbox
+        self.entry
+            .inbox
             .send(Inbound::Shutdown)
             .map_err(|_| ServerError::Disconnected)?;
         if let Some(thread) = self.thread.take() {
@@ -287,7 +354,7 @@ impl LocalServer {
 
 impl Drop for LocalServer {
     fn drop(&mut self) {
-        let _ = self.inbox.send(Inbound::Shutdown);
+        let _ = self.entry.inbox.send(Inbound::Shutdown);
         if let Some(thread) = self.thread.take()
             && let Ok(Some(error)) = thread.join()
         {
@@ -298,7 +365,9 @@ impl Drop for LocalServer {
 
 struct Peer {
     session: Session,
-    tx: Sender<Vec<u8>>,
+    tx: Outlet,
+    /// The packets of a guest that wait for their turn.
+    queue: Option<Queue>,
     announced: bool,
     last_pos: [f64; 3],
     last_yaw: i8,
@@ -307,9 +376,9 @@ struct Peer {
 }
 
 impl Peer {
-    /// The one life of a hardcore world is over.
+    /// The one life of a hardcore world is over. A guest's death ends the world for nobody else.
     fn lost(&self) -> bool {
-        self.session.vitals().dead || self.session.is_spectator()
+        !self.session.is_guest() && (self.session.vitals().dead || self.session.is_spectator())
     }
 }
 
@@ -638,9 +707,14 @@ impl State {
             items: &self.config.items,
             physics: &self.physics,
         };
+        let storm = self.weather.thundering();
+        self.mobs.set_sky(match (self.weather.raining(), storm) {
+            (_, true) => super::commands::Sky::Thunder,
+            (true, false) => super::commands::Sky::Rain,
+            (false, false) => super::commands::Sky::Clear,
+        });
         self.mobs
             .tick(&mut ctx, &players, self.time_of_day, &mut out);
-        let storm = self.weather.thundering();
         self.mobs
             .tick_lightning(&mut ctx, &players, storm, &mut out);
         self.apply_mob_output(out);
@@ -820,6 +894,13 @@ impl State {
         {
             return true;
         }
+        let near = self
+            .mobs
+            .get(interact.target)
+            .is_some_and(|mob| farm::within_reach(peer.session.position(), mob.position));
+        if !near {
+            return true;
+        }
         let held = peer.session.held_item_name();
         let (base, speed) = weapon(held.as_deref());
         let attacker = Attacker {
@@ -829,6 +910,7 @@ impl State {
             sprinting: peer.session.is_sprinting(),
             falling: peer.session.is_falling(),
             since_last_attack: tick.saturating_sub(peer.last_attack),
+            looting: peer.session.held_enchantment(super::mobs::LOOTING),
         };
         peer.last_attack = tick;
         let (_, out) =
@@ -836,6 +918,88 @@ impl State {
                 .player_attack(interact.target, attacker, base, speed, &self.config.items);
         self.apply_mob_output(out);
         true
+    }
+
+    /// The player file for a guest that logs in. Nobody gets in as the player whose world it is;
+    /// the real host is thrown out of its own world by a guest with its account (run 52754128808).
+    /// Whoever is in with the same id already has to go, as in the real game.
+    fn guest_file(&mut self, guest: &Guest) -> Result<u128, &'static str> {
+        for peer in self.peers.values().filter(|peer| !peer.session.is_guest()) {
+            if peer.session.name().eq_ignore_ascii_case(&guest.name) {
+                return Err(NAME_TAKEN);
+            }
+            if peer.session.uuid() == guest.uuid {
+                return Err(DUPLICATE_LOGIN);
+            }
+        }
+        let is_twin = |other: &Guest| other.uuid == guest.uuid;
+        let twins: Vec<u64> = self
+            .peers
+            .iter()
+            .filter(|(_, peer)| peer.session.identity().is_some_and(is_twin))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in twins {
+            if let Some(peer) = self.peers.get(&id)
+                && let Some(payload) = goodbye(peer.session.phase(), DUPLICATE_LOGIN)
+            {
+                let _ = peer.tx.send(payload);
+            }
+            self.leave(id);
+        }
+        let owner = self.save.as_ref().and_then(SaveTarget::owner);
+        let file = guest.file(owner);
+        if let Some(save) = &self.save
+            && let Some(old) = guest.unchecked_file()
+            && save.has_player(old)
+            && owner != Some(old)
+        {
+            log::info!(
+                "items saved for a guest named {} before guests were checked stay in players/{old:032x}.json",
+                guest.name
+            );
+        }
+        Ok(file)
+    }
+
+    /// Reads what a guest sent, as far as its share of the tick goes.
+    fn read_guest(&mut self, id: u64) {
+        loop {
+            let begun = Instant::now();
+            let queue = self.peers.get_mut(&id).and_then(|peer| peer.queue.as_mut());
+            let Some(payload) = queue.and_then(Queue::take_next) else {
+                return;
+            };
+            self.packet(id, &payload);
+            if let Some(queue) = self.peers.get_mut(&id).and_then(|peer| peer.queue.as_mut()) {
+                queue.spend(begun.elapsed());
+            }
+        }
+    }
+
+    /// Gives a guest a new share of time and reads on with it.
+    fn next_turn(&mut self, id: u64) {
+        if let Some(queue) = self.peers.get_mut(&id).and_then(|peer| peer.queue.as_mut()) {
+            queue.next_tick();
+            self.read_guest(id);
+        }
+    }
+
+    /// The guests' part of a tick: who reads nothing goes, the others are read on.
+    fn tick_guests(&mut self) {
+        let guests: Vec<(u64, bool)> = self
+            .peers
+            .iter()
+            .filter(|(_, peer)| peer.queue.is_some())
+            .map(|(id, peer)| (*id, peer.tx.overrun()))
+            .collect();
+        for (id, overrun) in guests {
+            if overrun {
+                self.leave(id);
+            } else {
+                self.next_turn(id);
+            }
+        }
     }
 
     fn packet(&mut self, id: u64, payload: &[u8]) {
@@ -858,7 +1022,7 @@ impl State {
             return;
         };
         peer.session.set_online(online);
-        if self.config.one_player
+        if peer.session.one_player()
             && peer.session.phase() == Phase::Configuration
             && let Some(target) = &mut self.save
         {
@@ -891,7 +1055,7 @@ impl State {
                 if let Some(typed) = out.command.take()
                     && self.run_command(id, &typed, &mut out).is_err()
                 {
-                    self.peers.remove(&id);
+                    self.leave(id);
                     return;
                 }
                 if entered {
@@ -906,7 +1070,7 @@ impl State {
                 if let Some(peer) = self.peers.get(&id) {
                     for payload in out.own {
                         if peer.tx.send(payload).is_err() {
-                            self.peers.remove(&id);
+                            self.leave(id);
                             return;
                         }
                     }
@@ -915,9 +1079,7 @@ impl State {
                     self.announce_join(id);
                 }
             }
-            Err(_) => {
-                self.peers.remove(&id);
-            }
+            Err(_) => self.leave(id),
         }
     }
 
@@ -1022,7 +1184,7 @@ impl State {
         if let Err(error) = target.write_item_entities(&self.items.to_saved(&self.config.items)) {
             first_error.get_or_insert(error);
         }
-        if let Err(error) = target.write_mobs(&self.mobs.to_saved()) {
+        if let Err(error) = target.write_mobs(&self.mobs.to_saved(&self.config.items)) {
             first_error.get_or_insert(error);
         }
         let containers = self
@@ -1096,7 +1258,7 @@ impl State {
             }
             self.broadcast(&payloads);
         }
-        if self.save.is_some() {
+        if self.save.is_some() && peer.session.phase() == Phase::Play {
             let result = self
                 .save_player(&peer.session)
                 .and_then(|()| self.save_world());
@@ -1106,6 +1268,7 @@ impl State {
 
     fn tick(&mut self) {
         self.tick += 1;
+        self.tick_guests();
         self.update_lids(true);
         self.world_age += 1;
         self.time_of_day += 1;
@@ -1155,11 +1318,10 @@ impl State {
         let mut broadcasts = Vec::new();
         let mut drops = Vec::new();
         let raining = self.weather.raining();
-        let mut slept = false;
+        let slept = self.sleep_tick();
         for (id, peer) in &mut self.peers {
             let mut out = Output::default();
-            let done = peer.session.sleep_tick();
-            slept |= done;
+            let done = slept && peer.session.is_sleeping();
             let day =
                 SleepConditions::day_again(self.time_of_day, self.weather.dark_enough_to_sleep());
             if (done
@@ -1178,10 +1340,11 @@ impl State {
                     .session
                     .environment_tick(&mut self.world, raining, &mut out)
                     .is_err()
-                || peer
-                    .session
-                    .follow_distances(&mut self.world, &mut out)
-                    .is_err()
+                || (!peer.tx.is_behind()
+                    && peer
+                        .session
+                        .follow_distances(&mut self.world, &mut out)
+                        .is_err())
             {
                 continue;
             }
@@ -1228,6 +1391,20 @@ impl State {
         }
     }
 
+    /// Whether the night ends: everybody who plays has slept long enough.
+    fn sleep_tick(&mut self) -> bool {
+        let (mut anybody, mut everybody) = (false, true);
+        for peer in self.peers.values_mut() {
+            if peer.session.phase() != Phase::Play || peer.session.is_spectator() {
+                continue;
+            }
+            let rested = peer.session.sleep_tick();
+            anybody |= rested;
+            everybody &= rested;
+        }
+        anybody && everybody
+    }
+
     fn evict_chunks(&mut self) {
         let centres: Vec<(i32, i32)> = self
             .peers
@@ -1244,8 +1421,27 @@ impl State {
 
     fn handle(&mut self, message: Inbound) -> bool {
         match message {
-            Inbound::Open(id, tx) => {
-                let mut session = Session::new(self.config.clone());
+            Inbound::Open(id, tx, guests) => {
+                let (mut session, queue) = match guests {
+                    Some((guests, queue, guest)) => {
+                        let file = match guest.as_ref().map(|guest| self.guest_file(guest)) {
+                            Some(Err(reason)) => {
+                                if let Some(payload) = goodbye(Phase::Login, reason) {
+                                    let _ = tx.send(payload);
+                                }
+                                return true;
+                            }
+                            Some(Ok(file)) => Some(file),
+                            None => None,
+                        };
+                        let mut session = Session::guest(self.config.clone(), guests, guest);
+                        if let Some(file) = file {
+                            session.set_file(file);
+                        }
+                        (session, Some(queue))
+                    }
+                    None => (Session::new(self.config.clone()), None),
+                };
                 session.set_entity_id(id as i32);
                 session.set_difficulty(self.mobs.difficulty().index());
                 session.set_time(self.world_age, self.time_of_day);
@@ -1254,6 +1450,7 @@ impl State {
                     Peer {
                         session,
                         tx,
+                        queue,
                         announced: false,
                         last_pos: [0.0; 3],
                         last_yaw: 0,
@@ -1263,10 +1460,18 @@ impl State {
                 );
             }
             Inbound::Packet(id, payload) => {
-                self.packet(id, &payload);
+                match self.peers.get_mut(&id).map(|peer| &mut peer.queue) {
+                    Some(Some(queue)) => {
+                        queue.push(payload);
+                        self.read_guest(id);
+                    }
+                    Some(None) => self.packet(id, &payload),
+                    None => {}
+                }
                 self.update_lids(false);
             }
             Inbound::Close(id) => {
+                self.next_turn(id);
                 self.leave(id);
                 self.update_lids(false);
             }
@@ -1323,8 +1528,9 @@ fn thread_main(
         weather: Weather::new(Default::default(), 0),
         lids: lids::Lids::new(),
     };
+    state.mobs.set_spawn_lists(state.config.spawns.clone());
     if let Some(target) = &state.save {
-        state.mobs.restore(&target.mobs);
+        state.mobs.restore(&target.mobs, &state.config.items);
         state.mobs.set_difficulty(
             super::mobs::Difficulty::from_index(i32::from(target.meta.difficulty))
                 .unwrap_or_default(),
@@ -1378,7 +1584,7 @@ mod tests {
     use super::super::session::bed_tests::sleeper;
     use super::*;
 
-    fn state_with(config: ServerConfig, world: ServerWorld) -> State {
+    pub(super) fn state_with(config: ServerConfig, world: ServerWorld) -> State {
         State {
             items: ItemEntities::new(),
             mobs: Mobs::new(1),
@@ -1455,7 +1661,8 @@ mod tests {
             let (tx, _rx) = crossbeam_channel::unbounded();
             let peer = Peer {
                 session,
-                tx,
+                tx: Outlet::new(tx, None),
+                queue: None,
                 announced: false,
                 last_pos: [0.0; 3],
                 last_yaw: 0,

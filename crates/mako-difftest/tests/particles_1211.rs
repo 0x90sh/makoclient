@@ -18,11 +18,15 @@ use std::path::Path;
 
 use mako_client_v774::v774_effects::{EffectMarks, Effects, sheet_cells};
 use mako_client_v774::v774_more_particles::{self as more, ItemTexture};
+use mako_client_v774::v774_registry_particles::LANDS;
 use mako_particles::{Behaviour, Rng, Sprite, step};
 use mako_protocol::v774::metadata::{Particle as WireParticle, ParticleData};
 use mako_protocol::v774::play::clientbound::LevelParticles;
 use mako_world::World;
 use serde_json::Value;
+
+/// The splash's number among the particle types.
+const SPLASH: i32 = 68;
 
 fn fixture() -> Value {
     let path =
@@ -500,7 +504,7 @@ fn born_state_matches_the_real_particles() {
         let mut packet = packet(&c);
         packet.count = if c.count > 0 { 100 } else { 0 };
         for _ in 0..reps {
-            effects.on_packet_with_item(&packet, c.at, |_| None, Some(item()));
+            effects.on_packet_with(&packet, c.at, |_| None, |_| None, Some(item()));
         }
         let ours = effects.particles();
         if ours.is_empty() {
@@ -1407,7 +1411,8 @@ fn a_falling_drip_lands_as_a_splash() {
         // The step that ends it is the one after the last recorded row.
         assert_eq!(ticks + 1, steps, "{label}: landed after {ticks} ticks");
         let req = p.spawn.take().expect("a landing request");
-        assert_eq!(req.kind, mako_particles::DRIP_LAND);
+        let land = usize::from(req.kind - mako_particles::DRIP_LAND);
+        assert_eq!(LANDS[land], SPLASH, "{label}");
         for axis in 0..3 {
             assert!(
                 (req.pos[axis] - num(&landed_at[axis])).abs() < 1e-3,

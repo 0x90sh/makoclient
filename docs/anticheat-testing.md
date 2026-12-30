@@ -83,9 +83,11 @@ The bot only sends movement input and arm swings. These are missing, in order of
 
 ## Route scenarios (issue #214)
 
-Run: `toolsnticheat-test.ps1` builds the world from `tools/anticheat/world.route`, then runs every scenario in `tools/anticheat/scenarios/`. `--bot-route <file>` runs one route. Route format: one line per segment, `<ticks> <tokens>`; tokens: forward back left right jump sneak sprint lhold rhold lclick[=N] rclick[=N] yaw=F pitch=F turn=F aim=player slot=N, and for 1.21.11 `tps` and `ping` (the debug charts of F3+2 and F3+3 are open), late (the view turns after the tick) and sens=F (0 to 1). `chat <text>` sends chat or a command. `repeat N` ... `end` loops. `# target: <name>` starts a second client (Target) from `tools/anticheat/targets/<name>.route`.
+Run: `toolsnticheat-test.ps1` builds the world from `tools/anticheat/world.route`, then runs every scenario in `tools/anticheat/scenarios/`. `--bot-route <file>` runs one route. Route format: one line per segment, `<ticks> <tokens>`; tokens: forward back left right jump sneak sprint lhold rhold lclick[=N] rclick[=N] yaw=F pitch=F turn=F aim=player slot=N, and for 1.21.11 `tps` and `ping` (the debug charts of F3+2 and F3+3 are open), late (the view turns after the tick), sens=F (0 to 1) and poem=N (how many ticks an end poem stays open). `chat <text>` sends chat or a command. `repeat N` ... `end` loops. `# target: <name>` starts a second client (Target) from `tools/anticheat/targets/<name>.route`.
 
 One full run on 2026-11-17 (Paper 1.8.8, GrimAC 2.3.74): 0 flags in all 23 route scenarios. An earlier hit-stand run had 2 Reach flags (3.0217 and 3.0052 blocks). It did not repeat after the bot picked targets before entity smoothing, like app.rs. Needs repeat runs.
+
+Words for windows in a route, 1.21.11 only, on the first tick of their line and in their order: `inventory` (the inventory key: opens the own inventory or closes the window), `close`, `over=P`, `down=P`, `up=P`, `click=P` (down and up) and `key=1..9`, `key=offhand`, `key=drop` over the place the pointer was left at. With a button held a stack spreads over the slots the pointer moves on; `over=P` where the pointer already is moves it within that slot. `P` is a slot number of the window, `panel` (bare panel), `beside` (outside the window) or `X,Y` in GUI pixels from the panel's corner. `button=0..4` (left, right, middle, the two side buttons) and `shift` count for the whole line. While a window is open the movement keys and the mouse do nothing, as in the game, and a word without an open window ends the route with an error. The log has a line for every click, `window clicks: N`, and `window answers: N corrected, N repeated` for the slots the server sent after a click.
 
 Not done: repeat runs for Reach, GitHub issues, .sh scripts untested on Linux.
 
@@ -267,6 +269,29 @@ GrimAC 2.3.74 flags `Simulation` for a few ticks when a player mounts something 
 | Camel walking off (`ride-camel`, run 51047891094, flagged once in 7 runs) | the mount slides on, about 0.54 of the speed left each tick (0.204671, 0.110340, 0.058835) | in `camel_pushed` the client receives a motion of 0.4 one tick before the ride, has no sideways motion on the first ridden tick, finishes the interpolation it had started and stands still |
 
 So `ride-boat` waits 80 ticks before the mount, and the animals are summoned with a movement speed of 0 that is set to the normal value (from the recordings) five ticks after the mount. A flag on these routes after that is a real finding.
+
+**Checked again on 2026-12-30 with GrimAC 2.3.75, after `ride-mount-walking` was flagged.** Looking into it showed a fault of Mako: 17 of 51 new recordings of the real client (`1.21.11-ride-late`: horses, camels and boats that land, are pushed, turn or are lifted as the player sits down) moved differently in ours. All 51 replay exactly now. What is left is Grim, which flags the real client as well. Horses on one server, no key held (runs 52796146335 and 52796151349 in 0x90sh/makoclient, 90 rides of each kind for each client):
+
+| The horse, before the player sits down | Real client flagged | Mako, game window |
+| --- | --- | --- |
+| could not move until the same tick | 0 of 90 | 0 of 90 |
+| can walk for about 0.25 seconds | 2 of 90 | 5 of 90 |
+| gets its own will 2 ticks before | 8 of 90 | 2 of 90 |
+
+So the horses of `ride-mount-walking` get their speed five ticks after the mount too.
+
+### A mount that dies under its rider (1.21.11, 2026-12-28)
+
+GrimAC 2.3.74 flags `Simulation` when a saddled pig is killed under a rider who holds a carrot on a stick, and the rider falls the quarter of a block to the ground. The real 1.21.11 client gets the same flag with the same value every time (run 52386822693 in 0x90sh/makoclient, 20 rides of each kind for each client, ours in two builds, with animals that cannot walk):
+
+| How the ride ends | Real client | Mako, headless bot | Mako, game window |
+| --- | --- | --- | --- |
+| Pig killed, carrot in the hand | 20 of 20, always .004600 | 20 of 20, always .004600 | 20 of 20, always .004600 |
+| Pig killed, empty hand | 2 of 20, .004218 | 2 of 20 | 2 and 5 of 20 |
+| Horse killed, empty hand | 2 of 20 | 0 of 20 | 5 and 7 of 20 |
+| `/ride ... dismount` from the pig | 0 of 20 | 0 of 20 | 0 of 20 |
+
+So `ride-mount-walking` lets the player get off before the mount is killed. Not looked into: whether the horse's flags come more often in our window than in the real client by chance.
 
 ### Flags in the scheduled run (2026-12-27)
 

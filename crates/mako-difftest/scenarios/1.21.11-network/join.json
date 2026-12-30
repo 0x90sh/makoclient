@@ -1856,5 +1856,55 @@
     1
    ]
   ]
+ },
+ {
+  "name": "own_data_no_tags",
+  "stage": "play",
+  "track": true,
+  "end": 1000,
+  "end_ticks": 420,
+  "known_packs": null,
+  "registries": "own",
+  "tags": false,
+  "features": false,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
  }
 ]

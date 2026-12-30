@@ -6,8 +6,8 @@ use glam::{Mat4, Vec3};
 use mako_render::v774::farm_animals;
 use mako_render::v774::passive_models::{BASE, CAT_NAMES, PModel, WOLF_NAMES};
 use mako_render::v774::{
-    DragonPose, EntityMeshV774, Look, MAX_PARTS, MobPose, MobQuad, PandaLook, drop_lower_lip,
-    is_dragon, keep_dragon_eyes, pose_dragon, state_model,
+    AxolotlLook, DragonPose, EntityMeshV774, Look, MAX_PARTS, MobPose, MobQuad, PandaLook,
+    drop_lower_lip, is_dragon, keep_dragon_eyes, pose_dragon, state_model,
 };
 use mako_world_v774::Entity;
 use mako_world_v774::World;
@@ -195,9 +195,9 @@ pub(super) fn wounds(world: &World, entity: &Entity) -> f32 {
     }
 }
 
-/// What the entity data of `entity` says about its look. The indices are those of the 1.21.11
-/// entity data of each type, read from the real client's synced data (checklist row).
-pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
+/// What the entity data of `entity` says about its look at this age of the world. The indices are those
+/// of the 1.21.11 entity data of each type, read from the real client's synced data (checklist row).
+pub fn look_of(name: &str, world: &World, entity: &Entity, world_age: i64) -> Look {
     use mako_protocol::v774::metadata::EntityDataValue as V;
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
     let meta = |index: u8| entity.metadata.get(&index);
@@ -210,6 +210,8 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
         _ => 0,
     };
     let flag = |index: u8| matches!(meta(index), Some(V::Boolean(true)));
+    // The server says until when bees and wolves are angry (`1.21.11-shots-anger`, oracle run 52362720135).
+    let angry = |index: u8| matches!(meta(index), Some(V::Long(end)) if *end > world_age);
     let registry_name = |registry: &str, index: u8| -> Option<&str> {
         let id = match meta(index) {
             Some(
@@ -288,7 +290,7 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
         }
         "bee" => {
             let flags = byte(17);
-            look.angry = flags & 0x02 != 0;
+            look.angry = angry(18);
             look.flag = flags & 0x08 != 0;
             look.stung = flags & 0x04 != 0;
         }
@@ -299,10 +301,6 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
         }
         "llama" | "trader_llama" => {
             look.variant = int(20).unwrap_or(0).clamp(0, 3) as u8;
-        }
-        "camel" | "camel_husk" => {
-            // Negative last pose change tick: the camel sits (measured with `LastPoseTick`).
-            look.sitting = matches!(meta(19), Some(V::Long(t)) if *t < 0);
         }
         // The pumpkin bit is set by default (measured: the default byte is 0x10).
         "snow_golem" => {
@@ -331,7 +329,7 @@ pub fn look_of(name: &str, world: &World, entity: &Entity) -> Look {
             }
             look.tame = byte(17) & 4 != 0;
             look.sitting = byte(17) & 1 != 0;
-            look.angry = matches!(meta(21), Some(V::Long(t)) if *t > 0);
+            look.angry = angry(21);
             look.flag = dyed;
             look.wounds = wounds(world, entity);
             if look.tame {
@@ -480,7 +478,7 @@ impl EntitiesV774Client {
             let Some(name) = name() else {
                 continue;
             };
-            let look = look_of(name, world, entity);
+            let look = look_of(name, world, entity, self.world_age);
             let model = state_model(model, &look, is_baby(name, entity));
             for layer in model.layers_of(&look).as_slice() {
                 textures.want(layer.path, layer.tex_size, rank);
@@ -504,6 +502,12 @@ impl EntitiesV774Client {
         self.passive.drain_uploads()
     }
 
+    /// The game time that animals are drawn at, for those that tell when they began something.
+    pub fn set_game_time_of_animals(&mut self, ticks: f64) {
+        self.motions.set_game_time(ticks);
+        self.leashes.game_time = ticks;
+    }
+
     /// Draws one passive mob; false when its textures are not loaded yet.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_passive(
@@ -520,7 +524,7 @@ impl EntitiesV774Client {
     ) {
         let world = scene.world;
         let eye = self.eye(scene);
-        let mut look = look_of(name, world, entity);
+        let mut look = look_of(name, world, entity, self.world_age);
         let swimming_water = scene
             .water
             .as_ref()
@@ -529,7 +533,7 @@ impl EntitiesV774Client {
         (look.creep, look.ask, look.ram, look.hop) = (mood.creep, mood.ask, mood.ram, mood.hop);
         look.flap = mood.flap;
         (look.arms, look.tilt, look.roll) = (mood.arms, mood.tilt, mood.roll);
-        look.idle = mood.idle;
+        (look.idle, look.dash, look.tired) = (mood.idle, mood.dash, mood.tired);
         (look.rears, look.grazes, look.wags) = (mood.rears, mood.grazes, mood.wags);
         look.chews = mood.chews;
         let panda = mood.panda;
@@ -542,10 +546,19 @@ impl EntitiesV774Client {
             eats: panda.eats,
             sulks: panda.sulks,
         };
+        look.axolotl = AxolotlLook {
+            dead: mood.axolotl.dead,
+            water: mood.axolotl.water,
+            ground: mood.axolotl.ground,
+            moving: mood.axolotl.moving,
+        };
         look.holds = mood.holds;
         if name == "minecraft:copper_golem" {
             let item = entity.equipment.get(&super::dropped::MAIN_HAND);
             look.holds = f32::from(u8::from(item.is_some_and(|stack| !stack.is_empty())));
+        }
+        if matches!(name, "minecraft:camel" | "minecraft:camel_husk") {
+            (look.sitting, look.since_change) = self.motions.camel_rest(entity);
         }
         look.lid = mood.lid;
         look.paddle = self.pictures as f32 * 0.937;
@@ -641,7 +654,7 @@ impl EntitiesV774Client {
         match (&vehicle, flight) {
             (Some(vehicle), _) => mako_render::v774::pose_vehicle(model, vehicle, mats),
             (None, Some(flight)) => {
-                let flight = flight.sample(self.motions.partial());
+                let flight = flight.sample(self.motions.partial_of(entity.id));
                 let pose = DragonPose {
                     position,
                     flap: flight.flap,
@@ -768,7 +781,11 @@ impl EntitiesV774Client {
                 self.dropped
                     .draw_primed(None, grown, [brightness; 3], white, mesh);
             } else {
-                self.dropped.draw_content(content, matrix, brightness, mesh);
+                let skull = matches!(content, super::vehicles::Content::State(state)
+                    if self.draw_skull_state(state, matrix, entity.uuid, brightness, mesh));
+                if !skull {
+                    self.dropped.draw_content(content, matrix, brightness, mesh);
+                }
             }
         }
         // A leaning cart would show its flat shadow in mid-air.
@@ -831,6 +848,47 @@ mod tests {
         "oak", "spruce", "birch", "jungle", "acacia", "cherry", "dark_oak", "pale_oak", "mangrove",
         "bamboo",
     ];
+
+    /// The four values the recording gives them, at the world's age of its pictures (`1.21.11-shots-anger`,
+    /// oracle run 52362720135). A bee's other flags were once taken for its anger.
+    #[test]
+    fn bees_and_wolves_are_angry_until_the_time_the_server_names() {
+        use mako_protocol::v774::entities::{LpVec3, clientbound::SpawnEntity};
+        use mako_protocol::v774::metadata::clientbound::SetEntityData;
+        use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
+
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        world.entities.spawn(&SpawnEntity {
+            entity_id: 1,
+            uuid: 1,
+            kind: 0,
+            position: [0.0; 3],
+            velocity: LpVec3([0.0; 3]),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        let mut angry = |name: &str, index: u8, value: EntityDataValue, world_age: i64| {
+            let entries = vec![EntityDataEntry { index, value }];
+            let entity_id = 1;
+            world
+                .entities
+                .apply_metadata(&SetEntityData { entity_id, entries });
+            look_of(name, &world, world.entities.get(1).unwrap(), world_age).angry
+        };
+        for (name, index) in [("minecraft:bee", 18), ("minecraft:wolf", 21)] {
+            let mut until =
+                |end: i64, age: i64| angry(name, index, EntityDataValue::Long(end), age);
+            assert!(!until(-1, 62), "{name}");
+            assert!(!until(5, 96), "{name}");
+            assert!(until(110, 96), "{name}");
+            assert!(!until(110, 116), "{name}");
+            assert!(until(1_000_000_000, 186), "{name}");
+        }
+        assert!(!angry("minecraft:bee", 18, EntityDataValue::Long(-1), 0));
+        assert!(!angry("minecraft:bee", 17, EntityDataValue::Byte(2), 0));
+    }
 
     /// Every texture that a mob or vehicle can show, with its size.
     fn all_textures() -> Vec<(&'static str, [u32; 2])> {

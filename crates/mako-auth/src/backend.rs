@@ -87,8 +87,17 @@ pub struct Played {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Purchase {
-    Bought { balance: u64 },
-    NotEnough { price: u64, balance: u64 },
+    Bought {
+        balance: u64,
+    },
+    NotEnough {
+        price: u64,
+        balance: u64,
+    },
+    /// It costs another price than the one that was shown; nothing was bought.
+    PriceChanged {
+        price: u32,
+    },
     Owned,
     NotForSale,
 }
@@ -153,6 +162,21 @@ struct EquipReply {
 #[derive(Deserialize)]
 struct LookupReply {
     players: Vec<PlayerCosmetics>,
+    #[serde(default)]
+    ttl: Option<LookupAge>,
+}
+
+/// After how many seconds the server wants to be asked again about players with Mako and others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct LookupAge {
+    pub mako: u64,
+    pub other: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lookup {
+    pub players: Vec<PlayerCosmetics>,
+    pub age: Option<LookupAge>,
 }
 
 impl Me {
@@ -437,7 +461,13 @@ impl Auth {
         Ok(played)
     }
 
-    pub fn backend_buy(&self, token: &Secret, item: &str) -> Result<Purchase, AuthError> {
+    /// Buys `item` for the `price` the player was shown.
+    pub fn backend_buy(
+        &self,
+        token: &Secret,
+        item: &str,
+        price: u32,
+    ) -> Result<Purchase, AuthError> {
         if !valid_item(item) {
             return Err(AuthError::Unexpected(BACKEND));
         }
@@ -446,7 +476,7 @@ impl Auth {
             self.http()
                 .post(url)
                 .bearer_auth(token.expose())
-                .json(&json!({ "item": item })),
+                .json(&json!({ "item": item, "price": price })),
         )?;
         match reply.status.as_u16() {
             200..=299 => {
@@ -467,6 +497,11 @@ impl Auth {
                         price: refused.price,
                         balance: refused.balance,
                     }),
+                    "price_changed" => u32::try_from(refused.price)
+                        .ok()
+                        .filter(|price| (1..=MAX_COINS).contains(&u64::from(*price)))
+                        .map(|price| Purchase::PriceChanged { price })
+                        .ok_or(AuthError::Unexpected(BACKEND)),
                     "already_owned" => Ok(Purchase::Owned),
                     "not_for_sale" => Ok(Purchase::NotForSale),
                     _ => Err(status_error(status)),
@@ -476,7 +511,7 @@ impl Auth {
         }
     }
 
-    pub fn backend_lookup(&self, uuids: &[String]) -> Result<Vec<PlayerCosmetics>, AuthError> {
+    pub fn backend_lookup(&self, uuids: &[String]) -> Result<Lookup, AuthError> {
         if uuids.len() > MAX_LOOKUP || !uuids.iter().all(|uuid| valid_uuid(uuid)) {
             return Err(AuthError::Unexpected(BACKEND));
         }
@@ -485,7 +520,7 @@ impl Auth {
         if !reply.status.is_success() {
             return Err(status_error(reply.status.as_u16()));
         }
-        let LookupReply { mut players } = reply.json(BACKEND)?;
+        let LookupReply { mut players, ttl } = reply.json(BACKEND)?;
         if players.len() > uuids.len() {
             return Err(AuthError::Unexpected(BACKEND));
         }
@@ -499,7 +534,7 @@ impl Auth {
                 && player.cape.as_deref().is_none_or(valid_item)
                 && player.hat.as_deref().is_none_or(valid_item)
         });
-        Ok(players)
+        Ok(Lookup { players, age: ttl })
     }
 }
 
@@ -798,11 +833,12 @@ mod tests {
                 ]}),
             )
         });
-        let players = auth(&server)
+        let found = auth(&server)
             .backend_lookup(&[UUID.to_string(), other])
             .unwrap();
+        assert_eq!(found.age, None);
         assert_eq!(
-            players,
+            found.players,
             [PlayerCosmetics {
                 uuid: UUID.to_lowercase(),
                 cape: Some("mako_beta".into()),
@@ -818,14 +854,22 @@ mod tests {
         let server = MockServer::start(|_| {
             json(
                 200,
-                serde_json::json!({"players": [{"uuid": "F".repeat(32)}]}),
+                serde_json::json!({
+                    "players": [{"uuid": "F".repeat(32)}],
+                    "ttl": {"mako": 60, "other": 600}
+                }),
             )
         });
-        let players = auth(&server)
+        let found = auth(&server)
             .backend_lookup(&[UUID.to_string(), other.clone()])
             .unwrap();
+        let age = LookupAge {
+            mako: 60,
+            other: 600,
+        };
+        assert_eq!(found.age, Some(age));
         assert_eq!(
-            players,
+            found.players,
             [PlayerCosmetics {
                 uuid: other,
                 cape: None,
@@ -1007,11 +1051,14 @@ mod tests {
     }
 
     #[test]
-    fn buy_sends_the_item_and_reads_every_answer() {
+    fn buy_sends_the_item_with_the_shown_price_and_reads_every_answer() {
         let token = Secret::new("m1.a.b".into());
         let server = MockServer::start(|request| {
             assert_eq!(request.header("authorization"), Some("Bearer m1.a.b"));
-            assert_eq!(request.json(), serde_json::json!({"item": "some_cape"}));
+            assert_eq!(
+                request.json(),
+                serde_json::json!({"item": "some_cape", "price": 500})
+            );
             json(
                 200,
                 serde_json::json!({
@@ -1020,7 +1067,7 @@ mod tests {
             )
         });
         assert_eq!(
-            auth(&server).backend_buy(&token, "some_cape"),
+            auth(&server).backend_buy(&token, "some_cape", 500),
             Ok(Purchase::Bought { balance: 20 })
         );
         assert_eq!(server.paths(), ["POST /v1/me/buy"]);
@@ -1033,6 +1080,16 @@ mod tests {
                     price: 500,
                     balance: 12,
                 }),
+            ),
+            (
+                409,
+                serde_json::json!({"error": "price_changed", "price": 700}),
+                Ok(Purchase::PriceChanged { price: 700 }),
+            ),
+            (
+                409,
+                serde_json::json!({"error": "price_changed"}),
+                Err(AuthError::Unexpected(BACKEND)),
             ),
             (
                 409,
@@ -1064,18 +1121,21 @@ mod tests {
             ),
         ] {
             let server = MockServer::start(move |_| json(status, body.clone()));
-            assert_eq!(auth(&server).backend_buy(&token, "some_cape"), expected);
+            assert_eq!(
+                auth(&server).backend_buy(&token, "some_cape", 500),
+                expected
+            );
         }
 
         let server =
             MockServer::start(|_| json(200, serde_json::json!({"item": "other", "balance": 1})));
         assert_eq!(
-            auth(&server).backend_buy(&token, "some_cape"),
+            auth(&server).backend_buy(&token, "some_cape", 500),
             Err(AuthError::Unexpected(BACKEND))
         );
         let server = MockServer::start(|_| panic!("must not be called"));
         assert_eq!(
-            auth(&server).backend_buy(&token, "Bad Item"),
+            auth(&server).backend_buy(&token, "Bad Item", 500),
             Err(AuthError::Unexpected(BACKEND))
         );
     }

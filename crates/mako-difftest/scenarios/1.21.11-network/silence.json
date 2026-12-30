@@ -1,0 +1,164 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "silent_in_play",
+  "stage": "play",
+  "track": true,
+  "end": 50000,
+  "end_ticks": 1400,
+  "keep_alive_every": 1000,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "late_in_play",
+  "stage": "play",
+  "track": true,
+  "end": 32000,
+  "end_ticks": 1040,
+  "keep_alive_every": 1000,
+  "script": [
+   {
+    "at": 27000,
+    "kind": "ping",
+    "id": 1
+   },
+   {
+    "at": 29000,
+    "kind": "ping",
+    "id": 2
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "silent_in_the_void",
+  "stage": "play",
+  "track": true,
+  "end": 50000,
+  "end_ticks": 1400,
+  "keep_alive_every": 1000,
+  "no_chunk": true,
+  "y": 400.0
+ }
+]

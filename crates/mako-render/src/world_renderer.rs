@@ -1,6 +1,6 @@
 use mako_assets::Image;
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -582,6 +582,8 @@ pub struct WorldRenderer {
     /// The same passes for a 1.21.11 atlas, built when one is set.
     pipelines_v774: Option<Deferred<[wgpu::RenderPipeline; 4]>>,
     translucent_depth: std::sync::OnceLock<wgpu::RenderPipeline>,
+    /// The same for the terrain of 1.21.11 (`v774::BehindGlass`).
+    glass_depth: std::sync::OnceLock<wgpu::RenderPipeline>,
     color_format: wgpu::TextureFormat,
     bind_group: wgpu::BindGroup,
     layout: wgpu::BindGroupLayout,
@@ -621,6 +623,10 @@ pub struct WorldRenderer {
     fade_clock: f64,
     /// The sections that are coming out of the fog, and since when.
     fading: HashMap<SectionPos, f64, CoordBuild>,
+    /// Sections that are here without a face. Their first block shows at once (oracle run
+    /// 52338154374). Only kept once `remember_empty_sections` was called.
+    empty: HashSet<SectionPos, CoordBuild>,
+    remember_empty: bool,
     fade_eye: Vec3,
     regions: HashMap<(i32, i32), Region, CoordBuild>,
     /// Where each slot is in the list of its region.
@@ -1380,6 +1386,7 @@ impl WorldRenderer {
                 .is_some()
                 .then(|| v774_pipelines(device, &layout, color_format)),
             translucent_depth: Default::default(),
+            glass_depth: Default::default(),
             color_format,
             bind_group,
             layout,
@@ -1414,6 +1421,8 @@ impl WorldRenderer {
             fade_seconds: 0.0,
             fade_clock: 0.0,
             fading: HashMap::default(),
+            empty: HashSet::default(),
+            remember_empty: false,
             fade_eye: Vec3::ZERO,
             regions: HashMap::default(),
             places: Vec::new(),
@@ -1496,6 +1505,7 @@ impl WorldRenderer {
         self.companions = [None, None];
         self.checked = [false; 2];
         self.translucent_depth.take();
+        self.glass_depth.take();
     }
 
     /// Starts (or stops) keeping the block of each vertex on the GPU.
@@ -1590,6 +1600,39 @@ impl WorldRenderer {
             entities: false,
         };
         self.draw_kind(pass, TRANSLUCENT, false, Some(&look));
+    }
+
+    /// Whether see-through terrain of 1.21.11 is in view, which hides what is behind it.
+    pub(crate) fn shows_glass(&self) -> bool {
+        self.see_through_hides() && !self.translucent.is_empty()
+    }
+
+    /// Draws only the depth of the see-through terrain of 1.21.11.
+    pub(crate) fn draw_glass_depth(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let look = PackTerrain {
+            pipeline: self.glass_depth.get_or_init(|| {
+                let make = terrain_pipeline_factory(
+                    &self.device,
+                    &self.layout,
+                    self.color_format,
+                    crate::v774::TERRAIN_SHADER.into(),
+                    "vs_v774",
+                );
+                let back = Some(wgpu::Face::Back);
+                let hidden = wgpu::ColorWrites::empty();
+                make(
+                    "glass depth",
+                    "fs_v774_translucent",
+                    back,
+                    None,
+                    true,
+                    hidden,
+                )
+            }),
+            group: 0,
+            entities: false,
+        };
+        self.draw_translucent_with(pass, Some(&look));
     }
 
     /// Finds the sections for `draw_shadow`. `view_proj` maps positions relative to the render origin, and nothing
@@ -1884,6 +1927,11 @@ impl WorldRenderer {
             Some(section) => mesh.digest != 0 && section.digest == mesh.digest,
             None => mesh.is_empty(),
         };
+        let was_empty = if mesh.is_empty() {
+            self.remember_empty && !self.empty.insert(pos)
+        } else {
+            self.empty.remove(&pos)
+        };
         if same && !opened {
             return None;
         }
@@ -1916,7 +1964,8 @@ impl WorldRenderer {
                 };
                 self.lookup.insert(pos, slot);
                 let center = section_min(pos) + Vec3::splat(SECTION_EXTENT * 0.5);
-                if self.fade_seconds > 0.0 && center.distance(self.fade_eye) > FADE_NEAR {
+                let far = center.distance(self.fade_eye) > FADE_NEAR;
+                if self.fade_seconds > 0.0 && far && !was_empty {
                     self.fading.insert(pos, self.fade_clock);
                 }
                 slot
@@ -2079,6 +2128,14 @@ impl WorldRenderer {
     pub fn reset_fades(&mut self) {
         self.fade_seconds = 0.0;
         self.fading.clear();
+        self.empty.clear();
+        self.remember_empty = false;
+    }
+
+    /// From now on the first block of a section that was here without one does not fade. Has to be
+    /// called before the first section comes: most of them do while the loading screen is open.
+    pub fn remember_empty_sections(&mut self) {
+        self.remember_empty = true;
     }
 
     /// Brings new sections out of the fog, one frame of `dt` seconds on. The shader does the
@@ -2368,6 +2425,7 @@ impl WorldRenderer {
             translucent: _,
             pipelines_v774: _,
             translucent_depth: _,
+            glass_depth: _,
             companion_source: _,
             companions: _,
             checked: _,
@@ -2379,6 +2437,8 @@ impl WorldRenderer {
             fade_seconds: _,
             fade_clock: _,
             fading: _,
+            empty: _,
+            remember_empty: _,
             fade_eye: _,
             see_through: _,
             atlas_sampler: _,
@@ -2460,6 +2520,7 @@ impl WorldRenderer {
         self.generation += 1;
         self.looks += 1;
         self.occlusion.clear();
+        self.empty.clear();
         let resident: Vec<SectionPos> = self.resident_positions().collect();
         for pos in resident {
             self.remove_section(pos);
@@ -2482,6 +2543,7 @@ impl WorldRenderer {
         self.generation += 1;
         self.looks_changed_at(pos);
         self.occlusion.forget(pos);
+        self.empty.remove(&pos);
         self.drop_resident(pos);
     }
 
@@ -3508,6 +3570,27 @@ mod tests {
         assert_eq!(r.fading.len(), 1);
         r.advance_fades(0.75, Vec3::ZERO, 0.5);
         assert_eq!(r.fading.len(), 0);
+    }
+
+    /// Blocks placed over 50 blocks away into sections without any, and into one that was emptied before,
+    /// stand there in full from their first picture on (`s0_first_block`, oracle run 52338154374).
+    #[test]
+    fn the_first_block_of_an_empty_section_shows_at_once() {
+        let mut r = renderer();
+        let far = SectionPos { x: 9, y: 4, z: 9 };
+        r.remember_empty_sections();
+        // It came while the loading screen was open, before the first frame of the world.
+        r.update_section(far, empty(Connectivity::OPEN));
+        r.advance_fades(0.75, Vec3::ZERO, 0.05);
+        r.upload_section(far, &quad());
+        assert!(r.fading.is_empty());
+        r.update_section(far, empty(Connectivity::OPEN));
+        r.upload_section(far, &quad());
+        assert!(r.fading.is_empty());
+        r.update_section(far, empty(Connectivity::OPEN));
+        r.remove_section(far);
+        r.upload_section(far, &quad());
+        assert_eq!(r.fading.len(), 1, "it was unloaded in between");
     }
 
     #[test]

@@ -1,0 +1,23 @@
+{"name": "u15_other_use_worn", "combat": true, "wire": true, "all_packets": true, "play_packets": true, "remote_motion": true, "fall": true, "hand": true, "latency_ms": 170, "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": -60.0}, "settle": 20, "blocks": [{"from": [-8, 3, -8], "to": [8, 3, 40], "state": "minecraft:stone"}], "events": [
+  {"tick": 0, "command": "time set 6000"},
+  {"tick": 0, "commands": ["clear @p", "item replace entity @p weapon.mainhand with minecraft:golden_apple[equippable={slot:\"head\"}] 3", "item replace entity @p armor.head with minecraft:iron_helmet[enchantments={binding_curse:1}] 1"]},
+  {"tick": 27, "commands": ["clear @p", "item replace entity @p weapon.mainhand with minecraft:shield[equippable={slot:\"head\"}] 1", "item replace entity @p armor.head with minecraft:iron_helmet[enchantments={binding_curse:1}] 1"]},
+  {"tick": 61, "commands": ["clear @p", "item replace entity @p weapon.mainhand with minecraft:bow[equippable={slot:\"head\"}] 1", "item replace entity @p armor.head with minecraft:iron_helmet[enchantments={binding_curse:1}] 1"]},
+  {"tick": 88, "commands": ["clear @p", "item replace entity @p weapon.mainhand with minecraft:goat_horn[equippable={slot:\"head\",swappable:false}] 1"]},
+  {"tick": 115, "commands": ["clear @p", "item replace entity @p weapon.mainhand with minecraft:spyglass[equippable={slot:\"head\",allowed_entities:\"minecraft:zombie\"}] 1"]}], "cleanup": ["kill @e[type=!minecraft:player]", "clear @p"], 
+ "steps": [
+  {"ticks": 10, "keys": ""},
+  {"ticks": 1, "keys": "V"},
+  {"ticks": 16, "keys": ""},
+  {"ticks": 10, "keys": ""},
+  {"ticks": 8, "keys": "U"},
+  {"ticks": 16, "keys": ""},
+  {"ticks": 10, "keys": ""},
+  {"ticks": 1, "keys": "V"},
+  {"ticks": 16, "keys": ""},
+  {"ticks": 10, "keys": ""},
+  {"ticks": 1, "keys": "V"},
+  {"ticks": 16, "keys": ""},
+  {"ticks": 10, "keys": ""},
+  {"ticks": 6, "keys": "U"},
+  {"ticks": 16, "keys": ""}]}

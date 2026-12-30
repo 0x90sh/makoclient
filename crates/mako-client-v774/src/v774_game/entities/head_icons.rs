@@ -77,7 +77,7 @@ impl HeadIcons {
             };
             let job = Job {
                 hash: hash.clone(),
-                url: url.clone(),
+                source: super::Source::Url(url.clone()),
                 cape: false,
             };
             let state = if jobs.is_some_and(|jobs| jobs.send(job).is_ok()) {

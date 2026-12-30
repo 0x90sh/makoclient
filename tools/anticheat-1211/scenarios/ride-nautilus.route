@@ -1,0 +1,58 @@
+# Steer a saddled nautilus of the player's own through a tank: all keys, up and down, and two dashes (scenes `1.21.11-ride-nautilus`). The tank stands in the arena of ride-horse-water.
+# expect-log: steering mount on
+# expect-log: mount jump sent
+# The mount stands still until the rider sits: docs/anticheat-testing.md, "Mounting a moving mount".
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /kill @e[type=minecraft:nautilus]
+3
+chat /forceload add 395 416 435 448
+5
+chat /fill 396 66 420 434 66 444 stone
+3
+chat /fill 396 67 420 434 77 444 stone
+3
+chat /fill 397 67 421 433 76 443 water
+3
+chat /fill 396 77 420 434 77 444 air
+3
+chat /effect give Bot minecraft:water_breathing 100000 0 true
+3
+chat /tp Bot 404.5 71 432.5 -90 0
+30
+chat /summon minecraft:nautilus 404.5 70 432.5 {Rotation:[-90f,0f],attributes:[{id:"minecraft:movement_speed",base:0.0d}],equipment:{saddle:{id:"minecraft:saddle",count:1}}}
+5
+chat /data modify entity @e[type=minecraft:nautilus,limit=1,sort=nearest] Owner set from entity Bot UUID
+5
+chat /ride Bot mount @e[type=minecraft:nautilus,limit=1,sort=nearest]
+5
+chat /attribute @e[type=minecraft:nautilus,limit=1,sort=nearest] minecraft:movement_speed base set 1.0
+25
+20
+40 forward
+20 forward pitch=-30
+20 back pitch=20
+20 left pitch=0
+20 right yaw=0
+20 yaw=-90
+10 forward
+20 jump
+60
+12 jump pitch=-20
+60
+20 forward pitch=0
+20
+chat /kill @e[type=minecraft:nautilus]
+20
+chat /effect clear Bot
+3
+chat /tp Bot 200.5 67 0.5 -90 0
+10
+chat /fill 396 67 420 434 77 444 air
+10
+chat /fill 396 63 420 434 66 444 air
+10
+chat /forceload remove 395 416 435 448
+3

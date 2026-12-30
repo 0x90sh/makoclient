@@ -21,6 +21,7 @@ pub mod chunk_borders;
 pub mod chunk_ram;
 pub mod clipboard;
 pub mod connect_error;
+pub mod crash_log;
 pub mod crosshair;
 pub mod debug_screen;
 pub mod demo;

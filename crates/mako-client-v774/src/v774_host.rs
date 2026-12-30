@@ -3,9 +3,10 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use mako_assets::MinecraftDir;
+use mako_auth::Endpoints;
 use mako_integrated_server::v774::{
-    Distances, FlatBlocks, HostConfig, LocalServer, RecipeBook, SavesV774, ServerConfig, TcpHost,
-    item_blocks,
+    Distances, FlatBlocks, Guests, HostConfig, LanDoor, LocalServer, OpenWorld, PlayerMode,
+    RecipeBook, SavesV774, ServerConfig, SpawnLists, TcpHost, item_blocks,
 };
 use mako_protocol::v774::address::offline_uuid;
 use mako_world_v774::{BlockRegistry, ItemRegistry};
@@ -14,15 +15,42 @@ const VERSION_ID: &str = "1.21.11";
 const ITEM_TAG_DIR: &str = "data/minecraft/tags/item/";
 const RECIPE_DIR: &str = "data/minecraft/recipe/";
 const ADVANCEMENT_DIR: &str = "data/minecraft/advancement/recipes/";
+const BIOME_DIR: &str = "data/minecraft/worldgen/biome/";
 
 pub struct Hosted {
+    /// Open to the network until the world closes; goes before the host.
+    door: Option<LanDoor>,
     host: TcpHost,
     distances: Arc<Distances>,
+    name: String,
+    owner: Guests,
 }
 
 impl Hosted {
     pub fn address(&self) -> SocketAddr {
         self.host.local_addr()
+    }
+
+    /// What the world lets its owner do.
+    pub fn owner(&self) -> Guests {
+        self.owner
+    }
+
+    /// Lets others from the network in on `port`, where the list of LAN worlds shows this one as
+    /// `<player> - <world>`.
+    pub fn open_to_lan(&mut self, player: &str, guests: Guests, port: u16) -> Result<()> {
+        let world = OpenWorld {
+            owner: player.to_owned(),
+            motd: format!("{player} - {}", self.name),
+            guests,
+            ask: crate::v774_accounts::ask_at(Endpoints::default()),
+        };
+        self.door = Some(
+            self.host
+                .open_to_lan(HostConfig::lan(port), world)
+                .with_context(|| format!("cannot listen on port {port}"))?,
+        );
+        Ok(())
     }
 
     /// The player's Render Distance and Simulation Distance, which a running world follows.
@@ -119,6 +147,23 @@ pub(crate) fn read_recipes(items: &ItemRegistry) -> RecipeBook {
     book
 }
 
+/// What appears in which biome, from the player's own 1.21.11 jar.
+fn read_spawn_lists() -> SpawnLists {
+    let Some(mut jar) = MinecraftDir::locate()
+        .ok()
+        .and_then(|dir| dir.version(VERSION_ID).ok())
+    else {
+        log::warn!("the 1.21.11 jar is missing; every biome has the mobs of the plains");
+        return SpawnLists::default();
+    };
+    let paths = jar.names_with(BIOME_DIR, ".json");
+    let files = jar.read_all(&paths);
+    SpawnLists::read(paths.iter().zip(&files).filter_map(|(path, file)| {
+        let name = path.strip_prefix(BIOME_DIR)?.strip_suffix(".json")?;
+        Some((name, file.as_ref().ok()?.as_slice()))
+    }))
+}
+
 /// The 1.21.11 singleplayer worlds, next to the 1.8.9 `saves` folder.
 pub fn saves() -> SavesV774 {
     SavesV774::new(
@@ -143,6 +188,7 @@ pub fn open_world(
     let items = Arc::new(items.clone());
     let config_with_recipes = ServerConfig {
         recipes: Arc::new(read_recipes(&items)),
+        spawns: Arc::new(read_spawn_lists()),
         distances: Some(distances.clone()),
         one_player: config.bind.ip().is_loopback(),
         ..ServerConfig::default()
@@ -153,13 +199,24 @@ pub fn open_world(
     if let Some(name) = nameless {
         target.hand_over_nameless_player(offline_uuid(name));
     }
+    let name = target.meta.name.clone();
+    let owner = Guests {
+        mode: target.meta.game_mode.into(),
+        commands: target.meta.allows_commands(),
+    };
     let flat = FlatBlocks::from_registry(&blocks);
     let server = LocalServer::spawn_saved(config_with_recipes, flat, target)
         .context("cannot start the server")?;
     let host = TcpHost::start(server, config)
         .with_context(|| format!("cannot listen on {}", config.bind))?;
     log::info!("1.21.11 world {folder} is open on {}", host.local_addr());
-    Ok(Hosted { host, distances })
+    Ok(Hosted {
+        door: None,
+        host,
+        distances,
+        name,
+        owner,
+    })
 }
 
 pub fn start(config: HostConfig) -> Result<Hosted> {
@@ -172,6 +229,7 @@ pub fn start(config: HostConfig) -> Result<Hosted> {
                     .map(|items| item_blocks(items, &blocks))
                     .unwrap_or_default(),
                 recipes: Arc::new(items.as_ref().map_or_else(RecipeBook::empty, read_recipes)),
+                spawns: Arc::new(read_spawn_lists()),
                 ..ServerConfig::default()
             },
         ),
@@ -208,8 +266,14 @@ pub fn start(config: HostConfig) -> Result<Hosted> {
         .with_context(|| format!("cannot listen on {}", config.bind))?;
     log::info!("1.21.11 world is open on {}", host.local_addr());
     Ok(Hosted {
+        door: None,
         host,
         distances: Arc::new(Distances::new(8, 8)),
+        name: String::new(),
+        owner: Guests {
+            mode: PlayerMode::Creative,
+            commands: false,
+        },
     })
 }
 

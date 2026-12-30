@@ -1,0 +1,106 @@
+{
+ "name": "strider_kelp",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 30,
+ "blocks": [
+  {
+   "from": [
+    -16,
+    3,
+    -16
+   ],
+   "to": [
+    16,
+    3,
+    60
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -5,
+    -1,
+    7
+   ],
+   "to": [
+    5,
+    2,
+    21
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -4,
+    1,
+    8
+   ],
+   "to": [
+    4,
+    1,
+    20
+   ],
+   "state": "minecraft:kelp_plant"
+  },
+  {
+   "from": [
+    -4,
+    2,
+    8
+   ],
+   "to": [
+    4,
+    2,
+    20
+   ],
+   "state": "minecraft:kelp_plant"
+  },
+  {
+   "from": [
+    -4,
+    3,
+    8
+   ],
+   "to": [
+    4,
+    3,
+    20
+   ],
+   "state": "minecraft:kelp[age=25]"
+  }
+ ],
+ "mount": {
+  "type": "mob",
+  "name": "minecraft:strider",
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "saddled": true
+ },
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 110,
+   "keys": "W"
+  },
+  {
+   "ticks": 20,
+   "keys": ""
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:warped_fungus_on_a_stick"
+  }
+ ]
+}

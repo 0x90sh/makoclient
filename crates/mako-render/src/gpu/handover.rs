@@ -21,6 +21,7 @@ impl Renderer {
     /// Every field is named, so that a new one does not compile until somebody has decided here
     /// whether it may outlive the game.
     pub fn leave_game(&mut self) {
+        self.set_interface_pictures(&[]);
         let Self {
             world,
             ui,
@@ -35,6 +36,7 @@ impl Renderer {
             hand_entities,
             outline_target,
             outline_shape,
+            outline_blended,
             water_overlay,
             screen_overlay,
             clouds,
@@ -44,6 +46,7 @@ impl Renderer {
             starfield_backdrop,
             end_sky,
             flash_now,
+            border_now,
             view_bob,
             view_roll,
             view_warp,
@@ -58,11 +61,13 @@ impl Renderer {
             particle_batch,
             crack_list,
             face_crack_list,
+            behind_glass,
             sky_state: _,
             weather: _,
             surface: _,
             starfield: _,
             end_flash: _,
+            border: _,
             glow_outline: _,
             still,
             device: _,
@@ -156,6 +161,7 @@ impl Renderer {
         hand_entities.clear();
         outline_target.clear();
         outline_shape.set(&[]);
+        *outline_blended = false;
         water_overlay.set_view(None);
         screen_overlay.set_view(OverlayView::default());
         clouds.set_layer(None);
@@ -165,6 +171,7 @@ impl Renderer {
         *starfield_backdrop = false;
         *end_sky = false;
         *flash_now = None;
+        *border_now = None;
         *view_bob = Bobbing::default();
         *view_roll = 0.0;
         *view_warp = Mat4::IDENTITY;
@@ -179,6 +186,7 @@ impl Renderer {
         particle_batch.clear();
         crack_list.clear();
         face_crack_list.clear();
+        *behind_glass = None;
         self.set_custom_sky(None);
         self.set_outline_style(OutlineStyle::default());
         self.set_camera_overlay_texture(None);
@@ -241,11 +249,12 @@ mod tests {
             (
                 "End",
                 format!(
-                    "{} {} {} {}",
+                    "{} {} {} {} {}",
                     r.starfield_ticks,
                     r.starfield_backdrop,
                     r.end_sky,
-                    r.flash_now.is_some()
+                    r.flash_now.is_some(),
+                    r.border_now.is_some()
                 ),
             ),
             (
@@ -360,6 +369,12 @@ mod tests {
         r.set_starfield_backdrop(true);
         r.set_end_sky(true);
         r.set_end_flash(Some((crate::v774::end_flash::EndFlash::at(100.0), 1.0)));
+        r.set_border(Some(crate::v774::border::BorderView {
+            edges: [-5.0, -5.0, 5.0, 5.0],
+            color: crate::v774::border::STANDS,
+            reach: 192.0,
+            seconds: 0.0,
+        }));
         r.set_screen_overlay(OverlayView {
             freeze: Some(1.0),
             nausea: Some(1.0),

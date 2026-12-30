@@ -1,0 +1,13 @@
+{"name": "h4_swap", "combat": true, "wire": true, "all_packets": true, "play_packets": true, "remote_motion": true, "fall": true, "hand": true, "latency_ms": 170, "start": {"x": 0.5, "y": 4.0, "z": 0.5, "yaw": 0.0, "pitch": -60.0}, "settle": 20, "blocks": [{"from": [-8, 3, -8], "to": [8, 3, 110], "state": "minecraft:stone"}], "events": [
+  {"tick": 0, "command": "time set 6000"},
+  {"tick": 0, "commands": ["clear @p", "item replace entity @p weapon.mainhand with minecraft:iron_spear 1", "item replace entity @p container.1 with minecraft:stick", "item replace entity @p container.2 with minecraft:iron_spear"]}], "cleanup": ["kill @e[type=!minecraft:player]", "clear @p"], 
+ "steps": [
+  {"ticks": 45, "keys": ""},
+  {"ticks": 12, "keys": "", "slot": 1},
+  {"ticks": 45, "keys": "", "slot": 0},
+  {"ticks": 1, "keys": "C"},
+  {"ticks": 4, "keys": ""},
+  {"ticks": 12, "keys": "", "slot": 1},
+  {"ticks": 45, "keys": "", "slot": 0},
+  {"ticks": 3, "keys": "", "slot": 2},
+  {"ticks": 40, "keys": "", "slot": 0}]}

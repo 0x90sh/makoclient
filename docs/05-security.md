@@ -86,6 +86,19 @@ Marketing: "A mod can never steal your account."
   - fuzzing of packet decoders (`cargo-fuzz`),
   - `unsafe` only in small, reviewed modules.
 
+## Guests of an open world (1.21.11)
+
+"Start LAN World" opens a port that everybody in the same network can reach. What the host does with who comes (#1306) is what the real 1.21.11 client does, recorded in `scenarios/1.21.11-lan-guests`:
+
+- The host asks every guest for encryption, with a key pair that is made anew for each world, and asks Mojang (`hasJoined`) which account the guest has. The guest gets the ID and the skin from Mojang's answer. The ID its own game sends is never used.
+- **A guest whom Mojang does not know gets in too.** That is so in the real game: without an account, with a wrong one, and also when Mojang does not answer within 5 seconds. Such a guest gets an ID made from the name it gave.
+- What is saved for a guest with an account belongs to that account. Nobody else gets it, also not under the same name.
+- What is saved for a guest without an account belongs to whoever gives that name. **This is the risk that stays:** in a network with people you do not trust, a name alone says nothing, and a guest without an account can lose their items to another one. A world is open only after a click, and only until it is closed.
+- Nobody gets in under the name or with the account of the player whose world it is.
+- Items that guests left in a world before guests were checked (development builds of December 2026) were saved by name only, so nobody can say whose they are. Nobody gets them. The files stay in the world's `players` folder, and the log names the file when a guest of that name joins.
+- A guest has 30 seconds to say who it is. At most 32 guests do that at the same time, at most 8 of them from one address. Each has a thread of its own, so a slow or silent guest, or a session service that hangs, does not hold up the game or the other guests.
+- `--host --lan` on the command line, a flat world for development that is not saved, does not check its guests.
+
 ## Backend
 
 - Hosted in the EU (for example Hetzner). TLS everywhere.
@@ -102,7 +115,7 @@ Marketing: "A mod can never steal your account."
 - Bug bounty paid in cosmetics.
 - Crash reports and usage statistics go to our own Worker, `telemetry.makoclient.com` (`services/telemetry-worker`, Cloudflare D1, rows deleted after 90 days). No third party, no IP address, no player name, account, server address or chat is stored.
   - Crash reports are sent automatically (founder decision 2026-11-18) and can be turned off in the launcher settings (`--no-crash-reports`). They carry the client version, OS, graphics card, the panic message, location and backtrace with tokens, the home folder and the user name removed, and no install id. A run that ends without a clean exit or a panic report (native or driver crash, kill) sends an "unexpected exit" report with no text.
-  - The local crash report (`<config>/crash-reports/crash-<time>-client.txt`) is for the player and is never uploaded as a file. It adds the git commit, the graphics card and the last 200 client log lines. Each log line passes the token redaction, the text after "connecting to" and that server's address in every later line are replaced by `<server>`, and every IPv4 address by `<ip>`. Home folder and user name are replaced as for the telemetry text, and the report is cut to a fixed size. Panics on every thread and a lost graphics device write a report. The launcher offers to open or copy it after a crash.
+  - The local crash report (`<config>/crash-reports/crash-<time>-client.txt`) is for the player and is never uploaded as a file. It adds the git commit, the graphics card and the last 200 client log lines. Each log line passes the token redaction, the text after "connecting to" and that server's address in every later line are replaced by `<server>` (the join code names the server, so text from a server cannot push it out; a server the player is transferred to counts too), and every IPv4 address by `<ip>`. Home folder and user name are replaced as for the telemetry text, and the report is cut to a fixed size. Panics on every thread and a lost graphics device write a report. The launcher offers to open or copy it after a crash.
   - Usage statistics and benchmark results only after consent: the launcher asks once ("Allow" or "No thanks", nothing pre-selected, "Allow" highlighted) and passes `--analytics` (founder decision 2026-11-19). A session summary holds a random install id, client and game version, the exact OS (Windows build and edition, macOS version, Linux distribution, version, kernel, desktop and display server), graphics card, play time in a single-player world and on a server, average FPS, 1 % low, the settings that affect speed, slow frame counts by cause, render distance and resolution (message version 2, 2026-12-11). Turning it off deletes the install id and queued summaries.
   - The client keeps a small outbox (`<config>/telemetry/outbox`, at most 50 files) and sends it on the next start. Debug and Dev builds never send.
 - The website loads no third-party scripts, fonts or trackers.

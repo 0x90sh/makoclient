@@ -1,5 +1,7 @@
 use std::f32::consts::PI;
 
+use crate::v774::spear_arm::{levelled_hand, stab_hand};
+use crate::v774::use_arms::SpearUse;
 use glam::{Mat3, Mat4, Vec3};
 use mako_physics::{cos, sin, sqrt_float};
 
@@ -43,6 +45,12 @@ pub enum HandUse {
     Horn,
     /// The spin of a riptide launch.
     Spin,
+    /// A spear levelled at the enemy.
+    Spear(SpearUse),
+    /// A stab with a spear, 0 to 1.
+    Stab {
+        progress: f32,
+    },
 }
 
 /// Ticks a trident takes to reach its aimed pose.
@@ -405,8 +413,10 @@ impl HandPose {
                 self.bob() * arm * crossbow_modern(drawn, charge, s)
             }
             HandUse::Trident { drawn } => self.bob() * arm * trident_modern(drawn, s),
-            // The brush does not dip as a use starts.
+            // Brush and spear do not dip as a use starts (`first_netherite`).
             HandUse::Brush { remaining } => self.bob() * rest * brush_modern(remaining, s),
+            HandUse::Spear(using) => self.bob() * rest * levelled_hand(using, s),
+            HandUse::Stab { progress } => self.bob() * arm * stab_hand(progress, s),
             HandUse::Loaded if self.swing <= 0.0 => {
                 self.bob() * arm * shift(s * -0.641_86, 0.0, 0.0) * rot_y(s * 10.0)
             }

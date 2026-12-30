@@ -30,9 +30,11 @@ use winit::keyboard::KeyCode;
 use crate::v774_containers::{Background, ContainerTextures, Sprite, draw_item, item_label};
 use crate::v774_crafting::table_slot_rect;
 use crate::v774_edit::{Field, Mods};
+use crate::v774_frames;
 use crate::v774_hud::{
     IconResolver, SlotIcon, inventory_origin, inventory_slot_rect, item_icon, layout_width,
 };
+use crate::widgets::Rect;
 
 const BOOK_WIDTH: f32 = 147.0;
 const BOOK_HEIGHT: f32 = 166.0;
@@ -77,7 +79,6 @@ const TEXT_SIZE: f32 = 10.0;
 const WHITE: u32 = 0xffffff;
 pub(crate) const HINT: u32 = 0xa8a8a8;
 pub(crate) const HINT_SHADOW: u32 = 0x2a2a2a;
-const SEARCH_BORDER: u32 = 0xa0a0a0;
 const MAX_SEARCH_CHARS: usize = 50;
 const GRID_PLAYER: usize = 2;
 const GRID_TABLE: usize = 3;
@@ -421,28 +422,6 @@ fn overlay_cell(x: f32, y: f32, columns: usize, index: usize) -> (f32, f32) {
     )
 }
 
-/// Draws a nine-slice sprite: corners and edges `border` pixels wide, the middle stretched.
-fn nine_slice(ui: &mut Ui, src: [f32; 4], (x, y, w, h): (f32, f32, f32, f32), border: f32) {
-    let [u, v, sw, sh] = src;
-    let b = border;
-    let (mw, mh) = (w - 2.0 * b, h - 2.0 * b);
-    let (smw, smh) = (sw - 2.0 * b, sh - 2.0 * b);
-    let parts = [
-        (x, y, b, b, u, v, b, b),
-        (x + b, y, mw, b, u + b, v, smw, b),
-        (x + w - b, y, b, b, u + sw - b, v, b, b),
-        (x, y + b, b, mh, u, v + b, b, smh),
-        (x + b, y + b, mw, mh, u + b, v + b, smw, smh),
-        (x + w - b, y + b, b, mh, u + sw - b, v + b, b, smh),
-        (x, y + h - b, b, b, u, v + sh - b, b, b),
-        (x + b, y + h - b, mw, b, u + b, v + sh - b, smw, b),
-        (x + w - b, y + h - b, b, b, u + sw - b, v + sh - b, b, b),
-    ];
-    for (dx, dy, dw, dh, su, sv, sw2, sh2) in parts {
-        ui.sprite(dx, dy, dw, dh, [su, sv, sw2, sh2], rgb(WHITE));
-    }
-}
-
 /// The ingredient each cell of the overlay's 3 x 3 picture shows, top left first.
 fn overlay_cells(display: &RecipeDisplay, lookups: &RegistryLookups) -> [Option<i32>; 9] {
     let mut cells = [None; 9];
@@ -475,9 +454,9 @@ fn overlay_cells(display: &RecipeDisplay, lookups: &RegistryLookups) -> [Option<
 }
 
 /// The fuels a furnace's ghost shows in turn, a `#` for the items of a tag without those in
-/// `#non_flammable_wood`: 151 turns of the real client (oracle runs 52147519512, `first_fuel`, and
-/// 52145649419, `ghost_fuels`). The fuels after the banners were not recorded.
-const GHOST_FUELS: [&str; 28] = [
+/// `#non_flammable_wood`: a whole round of the real client and the start of the next one (oracle runs
+/// 52147519512, `first_fuel`, 52145649419, `ghost_fuels`, and 52340249219, `z_fuels_after_banners`).
+const GHOST_FUELS: [&str; 62] = [
     "lava_bucket",
     "coal_block",
     "blaze_rod",
@@ -506,9 +485,44 @@ const GHOST_FUELS: [&str; 28] = [
     "crafting_table",
     "daylight_detector",
     "#banners",
+    "bow",
+    "fishing_rod",
+    "ladder",
+    "#signs",
+    "#hanging_signs",
+    "wooden_shovel",
+    "wooden_sword",
+    "wooden_spear",
+    "wooden_hoe",
+    "wooden_axe",
+    "wooden_pickaxe",
+    "#wooden_doors",
+    "#boats",
+    "#wool",
+    "#wooden_buttons",
+    "stick",
+    "#saplings",
+    "bowl",
+    "#wool_carpets",
+    "dried_kelp_block",
+    "crossbow",
+    "bamboo",
+    "dead_bush",
+    "short_dry_grass",
+    "tall_dry_grass",
+    "scaffolding",
+    "loom",
+    "barrel",
+    "cartography_table",
+    "fletching_table",
+    "smithing_table",
+    "composter",
+    "mangrove_roots",
+    "leaf_litter",
 ];
 
-fn ghost_fuels(lookups: &RegistryLookups, out: &mut Vec<i32>) {
+/// Every fuel in the order the ghost shows them.
+pub fn ghost_fuels(lookups: &RegistryLookups, out: &mut Vec<i32>) {
     let some = |tag| {
         let items = lookups.item_tag(tag).unwrap_or_default();
         &items[..items.len().min(MAX_GHOST_ITEMS)]
@@ -1421,7 +1435,7 @@ impl RecipeBookUi {
         let size = ui.size();
         let ((x, y, w, h), columns) = Self::overlay_plate(overlay, size);
         match textures.sprite(Sprite::OverlayPlate) {
-            Some(src) => nine_slice(ui, src, (x, y, w, h), 4.0),
+            Some(src) => ui.sprite(x, y, w, h, src, rgb(WHITE)),
             None => ui.rect(x, y, w, h, rgb(0xc6c6c6), 0.0),
         }
         let furnace = !matches!(screen, Screen::Inventory | Screen::Table);
@@ -1661,16 +1675,8 @@ impl RecipeBookUi {
 
     fn draw_search(&self, ui: &mut Ui, book: (f32, f32)) {
         let (x, y) = (book.0 + SEARCH_X, book.1 + SEARCH_Y);
-        let border = if self.typing() { WHITE } else { SEARCH_BORDER };
-        ui.rect(x, y, SEARCH_WIDTH, SEARCH_HEIGHT, rgb(border), 0.0);
-        ui.rect(
-            x + 1.0,
-            y + 1.0,
-            SEARCH_WIDTH - 2.0,
-            SEARCH_HEIGHT - 2.0,
-            rgb(0x000000),
-            0.0,
-        );
+        let field = Rect::new(x, y, SEARCH_WIDTH, SEARCH_HEIGHT);
+        v774_frames::field(ui, field, self.typing());
         if self.search.text().is_empty() {
             let top = y + 3.0;
             for (offset, color) in [(1.0, HINT_SHADOW), (0.0, HINT)] {
@@ -2058,6 +2064,7 @@ mod tests {
             state_id: 0,
             slots,
             properties: Default::default(),
+            mount: None,
         });
         prepare(&mut book, &inventory);
         assert!(book.craftable[0]);

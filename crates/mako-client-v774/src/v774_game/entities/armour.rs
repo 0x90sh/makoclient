@@ -7,8 +7,10 @@
 
 use std::borrow::Cow;
 
-use mako_protocol::v774::slot::{DataComponent, Equippable, Slot};
-use mako_render::v774::ArmourPiece;
+use glam::Vec3;
+use mako_protocol::v774::slot::{DataComponent, Slot};
+use mako_render::v774::{ArmourPiece, MobQuad};
+use mako_world_v774::worn::own_equippable;
 
 use crate::v774_game::sheet::Area;
 
@@ -27,6 +29,27 @@ const LEATHER: usize = 0;
 const TURTLE: usize = 7;
 /// Leather that was never dyed (the `dyed_color` default).
 const UNDYED_LEATHER: u32 = 0xa0_65_40;
+
+/// How much nearer to the eye each layer over a piece of armour is drawn, as a part of its distance,
+/// and in the flat picture of the inventory, in its pixels.
+const LAYER_NEARER: f32 = 1.0 / 8192.0;
+const LAYER_NEARER_FLAT: f32 = 0.02;
+
+/// Lays the `layer`th texture (the leather overlay, then the trim) over its armour. It has the same
+/// place as the armour and wins on every side: on one seen from inside, a larger box would be hidden
+/// behind it (`1.21.11-shots-packhelmet/hl_leather`, oracle run 52309913922). A piece's boxes overlap
+/// in one plane (the leggings' waist and legs), where rounding would let a leg's plain armour cover
+/// the trim of the waist (run 51050061287), so each layer is a hair nearer to the `eye`, which moves
+/// nothing on the screen. `None` is the inventory's picture, seen along z.
+pub fn lay_over(quads: &mut [MobQuad], layer: u8, eye: Option<Vec3>) {
+    let layer = f32::from(layer);
+    for corner in quads.iter_mut().flat_map(|quad| &mut quad.corners) {
+        *corner += match eye {
+            Some(eye) => (eye - *corner) * (LAYER_NEARER * layer),
+            None => Vec3::Z * (LAYER_NEARER_FLAT * layer),
+        };
+    }
+}
 
 /// Texture cells: the outer layer of each material, the leggings layer of each
 /// material but turtle, then the two leather overlays.
@@ -111,18 +134,7 @@ pub enum Asset<'a> {
     Custom(&'a str),
 }
 
-/// The `equippable` component of a stack, `Some(None)` if the item's own was taken away.
-fn equippable(stack: &Slot) -> Option<Option<&Equippable>> {
-    let own = stack.added.iter().find_map(|component| match component {
-        DataComponent::Equippable(equippable) => Some(Some(&**equippable)),
-        _ => None,
-    });
-    own.or_else(|| stack.removed.contains(&EQUIPPABLE_ID).then_some(None))
-}
-
-/// The id of the `equippable` component, and its number for the place of a piece (feet 1 .. head 4).
-const EQUIPPABLE_ID: i32 = 32;
-
+/// The number of a piece's place in the `equippable` component (feet 1 .. head 4).
 const fn component_slot(piece: ArmourPiece) -> i32 {
     equipment_slot(piece) as i32 - 1
 }
@@ -134,7 +146,7 @@ fn short(id: &str) -> &str {
 /// A component decides over the item: a stick may be worn as a diamond chestplate
 /// (`1.21.11-shots-equippable`, oracle run 52146212719).
 pub fn asset_of<'a>(item: &str, stack: &'a Slot, piece: ArmourPiece) -> Option<Asset<'a>> {
-    let Some(own) = equippable(stack) else {
+    let Some(own) = own_equippable(stack) else {
         return material(item, piece).map(Asset::Material);
     };
     let own = own.filter(|own| own.slot == component_slot(piece))?;
@@ -148,7 +160,7 @@ pub fn asset_of<'a>(item: &str, stack: &'a Slot, piece: ArmourPiece) -> Option<A
 
 /// Whether the stack on the chest is worn as wings.
 pub fn wears_wings(item: Option<&str>, stack: &Slot) -> bool {
-    match equippable(stack) {
+    match own_equippable(stack) {
         None => item == Some("minecraft:elytra"),
         Some(own) => own.is_some_and(|own| {
             own.slot == component_slot(ArmourPiece::Chest)
@@ -162,7 +174,7 @@ const BODY: i32 = 6;
 
 /// The item a mob's body armour, carpet or harness looks like, by its name without namespace.
 pub fn body_item<'a>(item: &'a str, stack: &'a Slot) -> Option<Cow<'a, str>> {
-    let Some(own) = equippable(stack) else {
+    let Some(own) = own_equippable(stack) else {
         return Some(short(item).into());
     };
     let id = short(own.filter(|own| own.slot == BODY)?.model.as_deref()?);
@@ -217,6 +229,7 @@ pub fn worn(item: &str, stack: &Slot, piece: ArmourPiece) -> Option<Worn> {
 #[cfg(test)]
 mod tests {
     use mako_protocol::v774::hud::SoundHolder;
+    use mako_protocol::v774::slot::Equippable;
 
     use super::*;
 
@@ -332,6 +345,29 @@ mod tests {
             dyed.overlay,
             Some(armour_start() + OUTER_CELLS + LEGGINGS_CELLS + 1)
         );
+    }
+
+    #[test]
+    fn a_layer_is_nearer_to_the_eye_on_every_side_and_moves_nothing_on_the_screen() {
+        let eye = Vec3::new(0.3, 1.6, -2.0);
+        let model = mako_render::v774::mob_model("minecraft:zombie").unwrap();
+        let mut mats = [glam::Mat4::IDENTITY; mako_render::v774::MAX_PARTS];
+        model.quads_and_parts(&Default::default(), &mut Vec::new(), &mut mats);
+        let mut armour = Vec::new();
+        assert!(model.armour_quads(&mats, ArmourPiece::Head, 0.0, &mut armour));
+        let mut trim = armour.clone();
+        lay_over(&mut trim, 2, Some(eye));
+        let mut flat = armour.clone();
+        lay_over(&mut flat, 1, None);
+        for ((under, over), flat) in armour.iter().zip(&trim).zip(&flat) {
+            for ((under, over), flat) in under.corners.iter().zip(over.corners).zip(flat.corners) {
+                let (far, near) = (*under - eye, over - eye);
+                assert!(near.length() < far.length());
+                assert!((near.normalize() - far.normalize()).length() < 1e-6);
+                assert_eq!((flat.x, flat.y), (under.x, under.y));
+                assert!(flat.z > under.z);
+            }
+        }
     }
 
     #[test]

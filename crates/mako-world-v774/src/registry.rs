@@ -670,6 +670,14 @@ fn classify_render_class(short_name: &str) -> BlockRenderClass {
     {
         return BlockRenderClass::Translucent;
     }
+    // Full cubes that stop light in the real client (oracle run 52352274960), whatever their names
+    // end with.
+    if matches!(
+        short_name,
+        "jack_o_lantern" | "muddy_mangrove_roots" | "sea_lantern"
+    ) {
+        return BlockRenderClass::Opaque;
+    }
     if short_name.starts_with("potted_")
         || [
             "_leaves",
@@ -1298,12 +1306,16 @@ struct RegistryOrder {
 #[derive(Debug, Clone, Default)]
 pub struct RegistryLookups {
     songs: Vec<JukeboxSong>,
+    /// By instrument registry id; `None` where the server sent no data.
+    instruments: Vec<Option<Instrument>>,
     orders: FxHashMap<String, RegistryOrder>,
     tags: FxHashMap<String, FxHashMap<String, Box<[i32]>>>,
     /// Highest level of each enchantment, by registry id, from the server's registry data.
     enchantment_max_levels: Vec<i32>,
     /// What each enchantment adds to its wearer's attributes, by registry id.
     enchantment_attributes: Vec<Box<[EnchantmentAttribute]>>,
+    /// What an anvil needs to know of each enchantment, by registry id.
+    enchantment_rules: Vec<EnchantmentRule>,
     /// By biome registry id; `None` where the server sent no data.
     biomes: Vec<Option<BiomeInfo>>,
     /// By dimension type registry id.
@@ -1334,6 +1346,97 @@ fn jukebox_song(data: &Nbt) -> Option<JukeboxSong> {
     Some(JukeboxSong {
         sound_event: strip_minecraft_prefix(sound_event).to_string(),
         description: data.get("description")?.clone(),
+    })
+}
+
+/// What an enchantment costs in an anvil, and what it goes on and not together with (Minecraft
+/// Wiki, "Enchantment definition").
+#[derive(Debug, Clone, Default)]
+struct EnchantmentRule {
+    anvil_cost: i32,
+    supported_items: Members,
+    exclusive_set: Members,
+}
+
+impl EnchantmentRule {
+    fn read(data: &Nbt) -> Self {
+        let members = |key: &str| data.get(key).map(Members::read).unwrap_or_default();
+        Self {
+            anvil_cost: data.get("anvil_cost").and_then(whole).unwrap_or(0),
+            supported_items: members("supported_items"),
+            exclusive_set: members("exclusive_set"),
+        }
+    }
+}
+
+/// Entries of a registry as data files name them: a tag, or names.
+#[derive(Debug, Clone)]
+enum Members {
+    Tag(Box<str>),
+    Names(Box<[Box<str>]>),
+}
+
+impl Default for Members {
+    fn default() -> Self {
+        Self::Names(Box::default())
+    }
+}
+
+impl Members {
+    fn read(value: &Nbt) -> Self {
+        let name = |value: &Nbt| {
+            let name = value.as_str()?;
+            Some(if name.contains(':') {
+                name.into()
+            } else {
+                format!("minecraft:{name}").into()
+            })
+        };
+        match value {
+            Nbt::String(text) => match text.strip_prefix('#') {
+                Some(tag) if tag.contains(':') => Self::Tag(tag.into()),
+                Some(tag) => Self::Tag(format!("minecraft:{tag}").into()),
+                None => Self::Names(name(value).into_iter().collect()),
+            },
+            Nbt::List(list) => Self::Names(list.iter().filter_map(name).collect()),
+            _ => Self::default(),
+        }
+    }
+}
+
+fn whole(value: &Nbt) -> Option<i32> {
+    match value {
+        Nbt::Int(v) => Some(*v),
+        Nbt::Byte(v) => Some(i32::from(*v)),
+        Nbt::Short(v) => Some(i32::from(*v)),
+        _ => None,
+    }
+}
+
+const REGISTRY_INSTRUMENT: &str = "minecraft:instrument";
+
+/// What a goat horn plays, from the server's registry, and how many blocks away it is heard.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Instrument {
+    pub sound_event: String,
+    pub range: f32,
+}
+
+fn instrument(data: &Nbt) -> Option<Instrument> {
+    let sound = data.get("sound_event")?;
+    let sound_event = match sound {
+        Nbt::String(name) => name.as_str(),
+        other => other.get("sound_id")?.as_str()?,
+    };
+    let range = match data.get("range")? {
+        Nbt::Float(range) => *range,
+        Nbt::Double(range) => *range as f32,
+        Nbt::Int(range) => *range as f32,
+        _ => return None,
+    };
+    Some(Instrument {
+        sound_event: strip_minecraft_prefix(sound_event).to_string(),
+        range,
     })
 }
 
@@ -1515,6 +1618,11 @@ impl RegistryLookups {
         self.songs.get(usize::try_from(id).ok()?)
     }
 
+    /// The horn sound with registry id `id`.
+    pub fn instrument(&self, id: i32) -> Option<&Instrument> {
+        self.instruments.get(usize::try_from(id).ok()?)?.as_ref()
+    }
+
     pub fn empty() -> Self {
         Self::default()
     }
@@ -1532,8 +1640,10 @@ impl RegistryLookups {
         }
         let mut orders = FxHashMap::default();
         let mut songs = Vec::new();
+        let mut instruments = Vec::new();
         let mut enchantment_max_levels = Vec::new();
         let mut enchantment_attributes = Vec::new();
+        let mut enchantment_rules = Vec::new();
         let mut biomes = Vec::new();
         let mut dimension_types = Vec::new();
         let mut dialogs = Vec::new();
@@ -1545,13 +1655,10 @@ impl RegistryLookups {
                         .data
                         .as_ref()
                         .and_then(|data| data.get("max_level"))
-                        .and_then(|level| match level {
-                            Nbt::Int(v) => Some(*v),
-                            Nbt::Byte(v) => Some(i32::from(*v)),
-                            Nbt::Short(v) => Some(i32::from(*v)),
-                            _ => None,
-                        });
+                        .and_then(whole);
                     enchantment_max_levels.push(max.unwrap_or(1));
+                    let rule = entry.data.as_ref().map(EnchantmentRule::read);
+                    enchantment_rules.push(rule.unwrap_or_default());
                     let attributes = entry.data.as_ref().map(enchantment_attributes_of);
                     enchantment_attributes.push(attributes.unwrap_or_default());
                 }
@@ -1587,6 +1694,13 @@ impl RegistryLookups {
                     .entries
                     .iter()
                     .map(|entry| entry.data.clone())
+                    .collect();
+            }
+            if registry.id == REGISTRY_INSTRUMENT {
+                instruments = registry
+                    .entries
+                    .iter()
+                    .map(|entry| entry.data.as_ref().and_then(instrument))
                     .collect();
             }
             if registry.id == REGISTRY_JUKEBOX_SONG {
@@ -1633,10 +1747,12 @@ impl RegistryLookups {
         }
         Ok(Self {
             songs,
+            instruments,
             orders,
             tags: tag_map,
             enchantment_max_levels,
             enchantment_attributes,
+            enchantment_rules,
             biomes,
             dimension_types,
             dialogs,
@@ -1733,6 +1849,39 @@ impl RegistryLookups {
         self.enchantment_max_levels
             .get(usize::try_from(id).ok()?)
             .copied()
+    }
+
+    fn enchantment_rule(&self, id: i32) -> Option<&EnchantmentRule> {
+        self.enchantment_rules.get(usize::try_from(id).ok()?)
+    }
+
+    fn is_member(&self, registry: &str, members: &Members, id: i32) -> bool {
+        match members {
+            Members::Tag(tag) => self.tag(registry, tag).is_some_and(|ids| ids.contains(&id)),
+            Members::Names(names) => self
+                .name(registry, id)
+                .is_some_and(|name| names.iter().any(|listed| &**listed == name)),
+        }
+    }
+
+    /// Levels an anvil asks for one level of the enchantment.
+    pub fn enchantment_anvil_cost(&self, id: i32) -> i32 {
+        self.enchantment_rule(id).map_or(0, |rule| rule.anvil_cost)
+    }
+
+    /// Whether the enchantment goes on the item.
+    pub fn enchantment_supports(&self, id: i32, item: i32) -> bool {
+        self.enchantment_rule(id)
+            .is_some_and(|rule| self.is_member("minecraft:item", &rule.supported_items, item))
+    }
+
+    /// Whether the two enchantments exclude each other.
+    pub fn enchantments_exclude(&self, a: i32, b: i32) -> bool {
+        let excludes = |a: i32, b: i32| {
+            self.enchantment_rule(a)
+                .is_some_and(|rule| self.is_member("minecraft:enchantment", &rule.exclusive_set, b))
+        };
+        excludes(a, b) || excludes(b, a)
     }
 
     pub fn item_name(&self, id: i32) -> Option<&str> {
@@ -1838,6 +1987,20 @@ mod tests {
             "states": [{"id": 22, "default": true, "properties": {"level": "0"}}]
         }
     }"#;
+
+    #[test]
+    fn a_full_cube_is_opaque_though_it_is_called_a_lantern_or_roots() {
+        for name in ["jack_o_lantern", "muddy_mangrove_roots", "sea_lantern"] {
+            assert_eq!(classify_render_class(name), BlockRenderClass::Opaque);
+        }
+        for name in ["soul_lantern", "mangrove_roots", "warped_roots"] {
+            assert_eq!(
+                classify_render_class(name),
+                BlockRenderClass::Cutout,
+                "{name}"
+            );
+        }
+    }
 
     #[test]
     fn parses_blocks_report_and_sorts_variant_keys() {

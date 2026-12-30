@@ -4,11 +4,12 @@ host.mako.test:25599, two.mako.test and owt.mako.test have two records in opposi
 127.0.0.1 but ptr.mako.test (127.0.0.2), the reverse names of 127.0.0.2 and 127.0.0.3 are ptr.mako.test and
 lies.mako.test, every other question goes to the resolver given.
 
-    sudo python3 -I tools/fixture-dns.py 127.0.0.53
+    sudo python3 -I tools/fixture-dns.py NAME_SERVER   (not one that asks this one)
 """
 import socket
 import struct
 import sys
+import threading
 
 # (priority, port) of each SRV record, in the order of the answer.
 SERVICES = {
@@ -35,6 +36,16 @@ def question(query):
     return ".".join(parts).lower(), kind, query[12 : i + 5]
 
 
+def forward(server, upstream, query, client):
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as other:
+        other.settimeout(3)
+        try:
+            other.sendto(query, (upstream, 53))
+            server.sendto(other.recv(4096), client)
+        except OSError:
+            pass
+
+
 def main():
     upstream = sys.argv[1]
     server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -59,15 +70,8 @@ def main():
             answers = b"".join(b"\xc0\x0c" + struct.pack(">HHIH", kind, 1, 1, len(one)) + one for one in data)
             server.sendto(head + asked + answers, client)
             continue
-        forward = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        forward.settimeout(3)
-        try:
-            forward.sendto(query, (upstream, 53))
-            server.sendto(forward.recv(4096), client)
-        except OSError:
-            pass
-        finally:
-            forward.close()
+        # On a thread, so that a slow answer does not hold up the names above.
+        threading.Thread(target=forward, args=(server, upstream, query, client), daemon=True).start()
 
 
 if __name__ == "__main__":

@@ -34,9 +34,6 @@ const NOTICE_SHOWN_MS: f32 = 10_000.0;
 /// A download toast is as wide as its longer line plus 30 (real frames, run 50994930648: 190 and
 /// 217), and never narrower than the sprite (160 under the short Chinese title, run 51052406522).
 const DOWNLOAD_PAD: f32 = 30.0;
-const NOTICE_SOURCE: (f32, f32) = (160.0, 64.0);
-/// Left, top, right, bottom.
-const NOTICE_BORDER: [f32; 4] = [17.0, 30.0, 4.0, 4.0];
 const TITLE_WRAP: f32 = 125.0;
 const TEXT_SIZE: f32 = 8.0;
 const RECIPE_TITLE: u32 = 0x500050;
@@ -94,32 +91,6 @@ impl Kind {
 
 fn notice_height(lines: usize) -> f32 {
     20.0 + lines.max(1) as f32 * 12.0
-}
-
-/// The nine pieces of a `w` by `h` box: each is its place in the box and in the sprite, as
-/// `[x, y, width, height]`.
-fn toast_slices(w: f32, h: f32) -> [([f32; 4], [f32; 4]); 9] {
-    // Compared row by row with `toast/system.png`: the real 32 high download toast is the
-    // sprite's rows from the top and then its last four (the bottom border), with no error
-    // (run 50994930648, frames `play_140` and `play_160`).
-    let [left, top, right, bottom] = NOTICE_BORDER;
-    let top = top.min(h - bottom);
-    let (sw, sh) = NOTICE_SOURCE;
-    let columns = [
-        (0.0, left, 0.0, left),
-        (left, w - left - right, left, sw - left - right),
-        (w - right, right, sw - right, right),
-    ];
-    let rows = [
-        (0.0, top, 0.0, top),
-        (top, h - top - bottom, top, sh - top - bottom),
-        (h - bottom, bottom, sh - bottom, bottom),
-    ];
-    std::array::from_fn(|i| {
-        let (x, width, u, source_width) = columns[i % 3];
-        let (y, height, v, source_height) = rows[i / 3];
-        ([x, y, width, height], [u, v, source_width, source_height])
-    })
 }
 
 struct Shown {
@@ -509,12 +480,7 @@ fn draw_system_box(
     textures: &ContainerTextures,
 ) {
     match textures.sprite(Sprite::ToastSystem) {
-        Some([u0, v0, _, _]) => {
-            for ([px, py, pw, ph], [u, v, uw, vh]) in toast_slices(w, h) {
-                let src = [u0 + u, v0 + v, uw, vh];
-                ui.sprite(x + px, y + py, pw, ph, src, rgb(0xffffff));
-            }
-        }
+        Some(src) => ui.sprite(x, y, w, h, src, rgb(0xffffff)),
         None => ui.rect(x, y, w, h, rgb(0x2b2b2b), 0.0),
     }
 }
@@ -593,28 +559,6 @@ mod tests {
 
     fn shown(toasts: &Toasts) -> usize {
         toasts.shown.len()
-    }
-
-    #[test]
-    fn the_download_toast_keeps_the_top_of_the_sprite() {
-        let slices = toast_slices(190.0, 32.0);
-        assert_eq!(slices[0].0, [0.0, 0.0, 17.0, 28.0]);
-        assert_eq!(slices[3].0[3], 0.0);
-        assert_eq!(slices[6].0, [0.0, 28.0, 17.0, 4.0]);
-    }
-
-    #[test]
-    fn the_unverified_chat_toast_is_sliced_to_230_by_56() {
-        let pieces = toast_slices(NOTICE_W, 56.0);
-        assert_eq!(pieces[0], ([0.0, 0.0, 17.0, 30.0], [0.0, 0.0, 17.0, 30.0]));
-        assert_eq!(
-            pieces[4],
-            ([17.0, 30.0, 209.0, 22.0], [17.0, 30.0, 139.0, 30.0])
-        );
-        assert_eq!(
-            pieces[8],
-            ([226.0, 52.0, 4.0, 4.0], [156.0, 60.0, 4.0, 4.0])
-        );
     }
 
     #[test]

@@ -724,7 +724,7 @@ fn hex_bytes(hex: &str) -> Result<Vec<u8>> {
 /// `swing_time` 1 to 5 with `anim` = swing_time / 6, which `v774_hand::Swing` reproduces when it
 /// is triggered by the swing packet.
 fn swing_of(name: &str, thrown_item: &str, swings: bool) -> Result {
-    use mako_client_v774::v774_hand::Swing;
+    use mako_client_v774::v774_hand::{Blow, Swing};
     let ticks = trace(name)?;
     let mut used = None;
     for (i, tick) in ticks.iter().enumerate() {
@@ -743,7 +743,7 @@ fn swing_of(name: &str, thrown_item: &str, swings: bool) -> Result {
     }
     let used = used.ok_or("no use packet")?;
     assert_eq!(
-        mako_client_v774::v774_item_use::is_thrown(thrown_item),
+        mako_client_v774::v774_item_use::works_at_once(thrown_item),
         swings,
         "{thrown_item}"
     );
@@ -755,20 +755,26 @@ fn swing_of(name: &str, thrown_item: &str, swings: bool) -> Result {
     }
     // The tick of the packet has swinging true and anim 0; then anim = k / 6 for k = 1 to 5, and
     // the swing is over after the sixth.
+    let blow = Blow {
+        ticks: 6,
+        stabs: false,
+    };
     let mut swing = Swing::default();
-    swing.trigger();
+    swing.trigger(false, blow);
+    swing.tick(|_| blow);
     for (k, tick) in ticks[used..used + 8].iter().enumerate() {
         let own = &tick["own_swing"];
         let anim = f32_bits(&own["anim"])?;
+        // Where a tick has brought it is where the next one starts.
+        swing.tick(|_| blow);
+        let ours = swing.progress(false, 0.0);
         assert!(
-            (anim - swing.progress()).abs() < 1e-6,
-            "{name}: swing tick {k}: real {anim}, ours {}",
-            swing.progress()
+            (anim - ours).abs() < 1e-6,
+            "{name}: swing tick {k}: real {anim}, ours {ours}"
         );
         if k < 6 {
             assert_eq!(own["arm"], "MAIN_HAND", "{name}");
         }
-        swing.advance(0.05);
     }
     Ok(())
 }

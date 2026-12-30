@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
 use mako_client_base::pack_download::download;
-use mako_client_base::server_packs::{Flow, Offer, Step};
+use mako_client_base::server_packs::{FetchError, Flow, Offer, Step};
 use mako_protocol::Packet;
 use mako_protocol::v774::configuration::clientbound::AddResourcePack;
 use mako_protocol::v774::play::serverbound::ResourcePackResponse;
@@ -91,7 +91,7 @@ fn run(offer: Offer, press: Option<u64>, base: &str) -> Vec<Vec<u8>> {
                 }
                 Step::Download(offer) => {
                     let result = download(&offer.url, &offer.hash, None, &cancelled, &|_, _| {})
-                        .map_err(|error| format!("{error:#}"));
+                        .map_err(FetchError::from);
                     next.extend(flow.downloaded(offer.uuid, result));
                 }
                 Step::Reload => next.extend(flow.reloaded(true)),
@@ -132,7 +132,7 @@ fn responses_match_the_real_client_byte_for_byte() {
             url,
             hash,
             forced,
-            prompt: prompt.map(|p| p.plain_text()),
+            prompt,
         };
         let ours = run(offer, press, &base);
         let real: Vec<Vec<u8>> = scenario["frames"]
