@@ -198,6 +198,8 @@ pub type Baker<'a> = &'a mut dyn FnMut(&str) -> Bake;
 /// The display contexts of an item display, 0 (none) to 9 (on a shelf).
 const CONTEXTS: usize = 10;
 const HEAD: u8 = 5;
+/// The special kind of a model that no light changes.
+pub(crate) const UNLIT: &str = "unlit";
 const GROUND: u8 = 7;
 const FIXED: u8 = 8;
 
@@ -249,6 +251,8 @@ struct Baked {
     item: Option<Item>,
     skull: Option<HeadKind>,
     trident: bool,
+    /// No light changes it and no side is darker.
+    unlit: bool,
     /// The model, or the models of a composite.
     shown: Vec<Shown>,
     /// The middle and half the size of the box around the quads; an entity model and a composite
@@ -285,6 +289,7 @@ impl Baked {
             key: key.into(),
             skull: special.and_then(|special| HeadKind::of_special(&special.kind)),
             trident: special.is_some_and(|special| special.kind == "trident"),
+            unlit: special.is_some_and(|special| special.kind == UNLIT),
             shown: shown.collect(),
             bounds: known.and_then(bounds),
             closed: known.is_some_and(closed),
@@ -647,6 +652,11 @@ impl DroppedItems {
         self.key = key;
     }
 
+    /// The head that `state` is; it has no model here, its faces are drawn like a head item's.
+    pub fn skull_of_state(&self, state: i32) -> Option<HeadKind> {
+        self.models.of_state(state, 0)?.skull
+    }
+
     /// Draws a block's 1x1x1 model under `pose`.
     pub fn draw_state(
         &mut self,
@@ -690,6 +700,15 @@ impl DroppedItems {
                 self.viewer,
                 &mut self.quads,
             );
+            let brightness = if baked.unlit {
+                mesh.set_light_tint(None);
+                for quad in &mut self.quads {
+                    quad.normal = Vec3::Y;
+                }
+                1.0
+            } else {
+                brightness
+            };
             mesh.push(&self.quads, false, slot, [HELD_ATLAS; 2], brightness, false);
         }
     }

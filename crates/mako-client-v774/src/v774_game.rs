@@ -3294,6 +3294,7 @@ impl Game {
                 self.server_hud.tags.set_font(font);
                 self.sign_text.set_font(font);
                 self.displays.set_font(font);
+                self.displays.set_text_font(self.assets.text_font.clone());
             } else {
                 log::warn!("{LABEL_FONT} is not a 128x128 glyph sheet; name tags stay hidden");
             }
@@ -7335,6 +7336,9 @@ impl Game {
                     light: &|sky, block| lighting.light(sky, block),
                 };
                 self.displays.fill(&displays, gfx.renderer.entities_mut());
+                for (cell, picture) in self.displays.letters().take_fresh() {
+                    gfx.renderer.set_letter(cell, &picture);
+                }
             }
             let mut input = HudInput::from_player(&self.local, self.grabbed, self.freecam);
             input.attack_indicator =
@@ -12744,10 +12748,11 @@ fn item_source(name: &str, registry: &BlockRegistry) -> Option<item_baker::Sourc
     Some(Source::State(short, properties, choice))
 }
 
-/// A chest, shulker box, bed or head carried by a block display: the block entity shape with
+/// A chest, shulker box, bed or sign carried by a block display: the block entity shape with
 /// its entity texture, `None` for every other block. The real client draws these as it draws
-/// their items: chests face south whatever the state says, and a bed state shows both halves
-/// (`1.21.11-shots-displays3/block_entities`).
+/// their items: chests face south whatever the state says, a bed state shows both halves
+/// (`1.21.11-shots-displays3/block_entities`), and every sign stands on its post or hangs on
+/// crossed chains (`1.21.11-shots-displays4/02_blocks_b`, oracle run 52336741424).
 fn block_entity_sprite(
     jar: &mut VersionJar,
     short_name: &str,
@@ -12757,6 +12762,9 @@ fn block_entity_sprite(
     let property = |key: &str, value: &str| (Box::<str>::from(key), Box::<str>::from(value));
     let shape = if block_entities::is_chest(short_name) {
         shape_of(short_name, &[property("facing", "south")])
+    } else if short_name.ends_with("shulker_box") {
+        // It stands, whichever way the state opens (`1.21.11-shots-displays4/02_blocks_b`).
+        shape_of(short_name, &[property("facing", "up")])
     } else if short_name.ends_with("_bed") {
         let mut head = shape_of(short_name, &[property("part", "head")])?;
         let foot = shape_of(short_name, &[property("part", "foot")])?;
@@ -12767,20 +12775,42 @@ fn block_entity_sprite(
             quad
         }));
         Some(head)
-    } else {
-        let mut shape = shape_of(short_name, properties)?;
-        // A player head's faces come with its skin; with no profile it wears the default.
-        if shape.quads.is_empty()
-            && let Some(skull) = block_entities::skull_of(short_name)
-        {
-            shape.quads = block_entities::player_head_quads(skull, properties);
+    } else if let Some((wood, kind)) = block_entities::sign_of(short_name) {
+        use block_entities::SignKind;
+        if matches!(kind, SignKind::Hanging | SignKind::WallHanging) {
+            let attached = [property("attached", "true")];
+            shape_of(&format!("{wood}_hanging_sign"), &attached)
+        } else {
+            shape_of(&format!("{wood}_sign"), &[])
         }
-        Some(shape)
+    } else {
+        shape_of(short_name, properties)
     }?;
     let path = format!("assets/minecraft/textures/{}.png", shape.texture);
-    let image = decode_png(&jar.read(&path).ok()?).ok()?;
-    held_shape(&shape, &image)
+    let mut image = decode_png(&jar.read(&path).ok()?).ok()?;
+    let hangs = short_name.ends_with("_hanging_sign");
+    if hangs {
+        for texel in image.rgba.as_chunks_mut::<4>().0 {
+            [texel[0], texel[1], texel[2]] = DISPLAYED_HANGING_SIGN;
+        }
+    }
+    let mut sprite = held_shape(&shape, &image)?;
+    if hangs {
+        sprite.special = Some(mako_assets::SpecialItem {
+            kind: entities::dropped::UNLIT.to_string(),
+            ground: Default::default(),
+            fixed: Default::default(),
+            gui: Default::default(),
+            on_shelf: Default::default(),
+        });
+    }
+    Some(sprite)
 }
+
+/// What the real client draws every hanging sign in a block display in, whatever its wood, the hour
+/// and the brightness the display was given (`1.21.11-shots-displays5`, oracle run 52351350761:
+/// twelve signs, at noon and at night).
+const DISPLAYED_HANGING_SIGN: [u8; 3] = [10, 0, 0];
 
 /// `shape` as a held model, its texture at the top left of the model's own atlas.
 fn held_shape(
@@ -12806,10 +12836,8 @@ fn held_shape(
     {
         to[..row].copy_from_slice(from);
     }
-    let scale = [
-        image.width as f32 / shape.size[0],
-        image.height as f32 / shape.size[1],
-    ];
+    // A shape's size is that of its square tile; a sign's picture fills only the upper half of it.
+    let scale = [image.width as f32 / shape.size[0]; 2];
     // The order of `block_entities`' directions.
     let normals = [
         [0.0, 1.0, 0.0],
@@ -13212,18 +13240,6 @@ mod font_tests {
         assert!(!font_file_comes_from_assets(
             "assets/minecraft/textures/font/ascii.png"
         ));
-    }
-}
-
-#[cfg(test)]
-mod block_entity_sprite_tests {
-    use mako_render::v774::block_entities::{player_head_quads, shape_of, skull_of};
-
-    #[test]
-    fn a_displayed_player_head_has_faces() {
-        assert!(shape_of("player_head", &[]).unwrap().quads.is_empty());
-        let skull = skull_of("player_head").unwrap();
-        assert_eq!(player_head_quads(skull, &[]).len(), 12);
     }
 }
 

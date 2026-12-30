@@ -2886,6 +2886,22 @@ impl EntitiesV774Client {
         }
     }
 
+    /// Draws a head that an entity carries as a block, placed by `matrix`; false for any other block.
+    fn draw_skull_state(
+        &mut self,
+        state: i32,
+        matrix: Mat4,
+        owner: u128,
+        brightness: f32,
+        mesh: &mut EntityMeshV774,
+    ) -> bool {
+        let Some(kind) = self.dropped.skull_of_state(state) else {
+            return false;
+        };
+        self.draw_skull_item(kind, matrix, owner, None, brightness, mesh);
+        true
+    }
+
     /// The texture cell of a player head's profile: its skin once loaded, a default skin named
     /// by the profile's texture patch, else Steve.
     fn profile_skin_slot(&mut self, wearer: u128, stack: &Slot) -> u16 {
@@ -3851,7 +3867,9 @@ impl EntitiesV774Client {
             * self.display_motion.matrix(entity.id, &base);
         match kind {
             display::Kind::Block => {
-                if let Some(state) = display::block_state(entity) {
+                if let Some(state) = display::block_state(entity)
+                    && !self.draw_skull_state(state, pose, entity.uuid, brightness, mesh)
+                {
                     mesh.with_block_outline(|mesh| {
                         self.dropped
                             .draw_displayed_state(state, pose, brightness, mesh);
@@ -4789,10 +4807,12 @@ impl EntitiesV774Client {
         }
         if let (Some(state), Some(body)) = (carried_block, model.part_index("body")) {
             let matrix = mako_render::v774::mob_models::carried_block(self.part_mats.0[body]);
-            // Only the fronts of its sides (`1.21.11-shots-carried/ender_flowers`, oracle run
-            // 52306416297).
-            self.dropped
-                .draw_displayed_state(state, matrix, brightness, mesh);
+            if !self.draw_skull_state(state, matrix, entity.uuid, brightness, mesh) {
+                // Only the fronts of its sides (`1.21.11-shots-carried/ender_flowers`, oracle run
+                // 52306416297).
+                self.dropped
+                    .draw_displayed_state(state, matrix, brightness, mesh);
+            }
         }
         for (item, used) in hands.iter_mut().zip(used) {
             // Its texture may still be on the way.
