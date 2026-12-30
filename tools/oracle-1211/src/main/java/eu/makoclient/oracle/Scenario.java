@@ -48,6 +48,9 @@ final class Scenario {
 	/** Leaves a chat screen open that something else than a step opened. */
 	@SerializedName("keep_chat")
 	boolean keepChat;
+	/** Only the display's own keyboard and mouse play the run (ui hold_keys, hold_buttons); steps[].keys press nothing. */
+	@SerializedName("display_input")
+	boolean displayInput;
 	/** Writes `entity-range-<name>.json`: from which distance on the client stops drawing each entity type. */
 	@SerializedName("entity_range")
 	boolean entityRange;
@@ -624,6 +627,11 @@ final class Scenario {
 		/** X key names from hold_keys let go of. */
 		@SerializedName("release_keys")
 		List<String> releaseKeys = new ArrayList<>();
+		/** Mouse buttons of the display (1 left, 3 right) held down and let go of. */
+		@SerializedName("hold_buttons")
+		List<String> holdButtons = new ArrayList<>();
+		@SerializedName("release_buttons")
+		List<String> releaseButtons = new ArrayList<>();
 		/** Wheel notches through the real mouse handler, positive is away from the user. */
 		Double wheel;
 		/** Sideways wheel notches through the real mouse handler. */

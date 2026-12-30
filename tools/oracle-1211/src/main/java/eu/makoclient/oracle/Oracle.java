@@ -599,6 +599,9 @@ public final class Oracle {
 				if (scenario.recordDrawFrames) {
 					state.put("draw_frames", DrawRecorder.takeFrames());
 				}
+				if (scenario.displayInput) {
+					state.put("input", DisplayInput.state(mc));
+				}
 				if (scenario.recordHand) {
 					state.put("hand", HandRecorder.take());
 				}
@@ -2300,6 +2303,10 @@ public final class Oracle {
 
 	private void applyInput(Minecraft mc, Input input) {
 		current = input;
+		if (scenario.displayInput) {
+			pinRotation(mc);
+			return;
+		}
 		Options o = mc.options;
 		o.keyUp.setDown(input.forward);
 		o.keyDown.setDown(input.back);
@@ -4089,9 +4096,12 @@ public final class Oracle {
 					action.window[1]);
 			return;
 		}
-		if (!action.holdKeys.isEmpty() || !action.releaseKeys.isEmpty()) {
+		if (!action.holdKeys.isEmpty() || !action.releaseKeys.isEmpty() || !action.holdButtons.isEmpty()
+				|| !action.releaseButtons.isEmpty()) {
 			displayKeys("keydown", action.holdKeys);
 			displayKeys("keyup", action.releaseKeys);
+			displayKeys("mousedown", action.holdButtons);
+			displayKeys("mouseup", action.releaseButtons);
 			return;
 		}
 		if ("inventory".equals(action.open)) {
