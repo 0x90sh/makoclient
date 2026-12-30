@@ -43,6 +43,7 @@ use mako_render::screen_overlay::{
     spyglass_opening, view_distortion,
 };
 use mako_render::v774::biome_tint;
+use mako_render::v774::border::{self, BorderView};
 use mako_render::v774::end_flash::{self, EndFlash};
 use mako_render::v774::fog::{END_COLOR, FogMedium, Sight, rain_range};
 use mako_render::v774::sky_light::{DimensionLight, sky_darkening};
@@ -55,8 +56,8 @@ use mako_world::SectionPos;
 use mako_world_v774::hanging::Hanging;
 use mako_world_v774::registry::REGISTRY_DIALOG;
 use mako_world_v774::{
-    BlockRegistry, BlockState, Dimension, InventoryState, ItemRegistry, MenuKind, MotionEvent,
-    Motions, RegistryLookups, World,
+    BlockRegistry, BlockState, BorderMove, Dimension, InventoryState, ItemRegistry, MenuKind,
+    MotionEvent, Motions, RegistryLookups, World, WorldBorder,
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalPosition;
@@ -393,6 +394,8 @@ pub struct Assets {
     /// The pictures of the End's starfield: its stars and its ground.
     starfield: Option<(mako_assets::Image, mako_assets::Image)>,
     end_flash: Option<mako_assets::Image>,
+    /// The wall of the world border (`textures/misc/forcefield.png`).
+    border: Option<mako_assets::Image>,
     /// The frames of the portal texture, which moves behind the loading screen.
     portal_frames: Vec<mako_assets::Image>,
     /// The darkness vignette (`textures/misc/vignette.png`).
@@ -1211,7 +1214,8 @@ pub struct Game {
     cracks: v774_overlay::Cracks,
     /// Game ticks since the window opened, which the fire overlay animates by.
     fire_clock: f32,
-    /// Seconds the item glint has scrolled (the oracle's pinned clock in a shot).
+    /// Seconds the item glint and the wall of the world border have scrolled (the oracle's pinned
+    /// clock in a shot).
     glint_seconds: f32,
     weather: Weather,
     server_hud: ServerHud,
@@ -1718,9 +1722,12 @@ fn touched_sides(cells: impl IntoIterator<Item = [u8; 3]>) -> [bool; 6] {
     touched
 }
 
-/// The vignette to draw: none with Show Vignette off.
-fn vignette_drawn(in_view: bool, option: bool, strength: f32) -> Option<f32> {
-    (in_view && option).then_some(strength)
+/// The vignette to draw and whether it is the red one of the world border, which takes the place
+/// of the dark one. None with Show Vignette off.
+fn vignette_drawn(in_view: bool, option: bool, dark: f32, warning: f32) -> (Option<f32>, bool) {
+    let red = warning > 0.0;
+    let strength = if red { warning } else { dark };
+    ((in_view && option).then_some(strength), red)
 }
 
 /// The vignette strength one frame on: it follows the darkness at the eyes (1 minus the light brightness) a
@@ -1730,6 +1737,29 @@ fn vignette_next(current: f32, eye_light: u8, dt: f32) -> f32 {
     let target = 1.0 - mako_render::daylight::light_brightness(eye_light, 0.0);
     let follow = 1.0 - 0.99f32.powf(dt * 20.0);
     current + (target - current) * follow
+}
+
+/// Shot harness value (scenario key `harness_border_seconds`), the bits of a float: how far the clock
+/// of the border's texture is ahead of the glint's, which the real client starts at another time.
+pub static SHOT_BORDER_SECONDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The world border as it is drawn `partial` of a tick after the last one.
+fn border_view(
+    border: &WorldBorder,
+    partial: f32,
+    render_distance: u32,
+    seconds: f64,
+) -> BorderView {
+    BorderView {
+        edges: border.edges(partial),
+        color: match border.moves() {
+            BorderMove::Stands => border::STANDS,
+            BorderMove::Shrinks => border::SHRINKS,
+            BorderMove::Grows => border::GROWS,
+        },
+        reach: f64::from(render_distance) * 16.0,
+        seconds,
+    }
 }
 
 /// The mesher settings of the Smooth Lighting, Mipmap Levels and See-Through
@@ -2281,6 +2311,11 @@ fn load_pictures(
         .and_then(|bytes| decode_png(&bytes))
         .map_err(|error| log::warn!("cannot read the vignette, it is not drawn: {error}"))
         .ok();
+    let border = jar
+        .read("assets/minecraft/textures/misc/forcefield.png")
+        .and_then(|bytes| decode_png(&bytes))
+        .map_err(|error| log::warn!("cannot read the world border's wall: {error}"))
+        .ok();
     let cloud_mask = jar
         .read("assets/minecraft/textures/environment/clouds.png")
         .and_then(|bytes| decode_png(&bytes))
@@ -2392,6 +2427,7 @@ fn load_pictures(
         panorama,
         starfield,
         end_flash,
+        border,
         portal_frames,
         vignette,
         cloud_mask,
@@ -3141,6 +3177,11 @@ impl Game {
             && !renderer.set_end_flash_texture(picture)
         {
             log::warn!("the picture of the End's flashes was rejected");
+        }
+        if let Some(picture) = &self.assets.border
+            && !renderer.set_border_texture(picture)
+        {
+            log::warn!("the picture of the world border was rejected");
         }
         if let Some(underwater) = &self.assets.underwater
             && !renderer.set_water_overlay_texture(underwater)
@@ -6646,6 +6687,13 @@ impl Game {
             } else {
                 SPYGLASS_OPENING
             };
+            let [x, _, z] = self.local.position();
+            let (vignette, vignette_red) = vignette_drawn(
+                vignette_shown,
+                self.options.modern.on(Setting::Vignette),
+                self.vignette,
+                self.world.ui.border.warning([x, z]),
+            );
             gfx.renderer.set_screen_overlay(OverlayView {
                 pumpkin: vignette_shown && first_person && worn_overlay,
                 portal: (vignette_shown && portal > 0.0).then(|| PortalView {
@@ -6659,11 +6707,8 @@ impl Game {
                     drop: 0.0,
                     alpha: FIRE_ALPHA,
                 }),
-                vignette: vignette_drawn(
-                    vignette_shown,
-                    self.options.modern.on(Setting::Vignette),
-                    self.vignette,
-                ),
+                vignette,
+                vignette_red,
                 freeze: Some(freeze_alpha(self.local.frozen_ticks()))
                     .filter(|alpha| vignette_shown && *alpha > 0.0),
                 ..OverlayView::default()
@@ -8613,6 +8658,16 @@ impl Game {
                 .set_end_sky(self.dimension_air.has_end_sky(blind));
             gfx.renderer.set_starfield_ticks(world_age);
             gfx.renderer.set_end_flash(flash);
+            let partial = (self.particle_clock / PARTICLE_TICK).clamp(0.0, 1.0);
+            gfx.renderer.set_border(Some(border_view(
+                &self.world.ui.border,
+                partial,
+                self.render_distance,
+                f64::from(self.glint_seconds)
+                    + f64::from(f32::from_bits(
+                        SHOT_BORDER_SECONDS.load(std::sync::atomic::Ordering::Relaxed),
+                    )),
+            )));
             // The panorama blurs itself; the scene blur would draw the world over it.
             let screen_look =
                 mako_render::BlurLook::menu(self.options.modern.int(Setting::MenuBlur));
@@ -12976,9 +13031,15 @@ mod vignette_tests {
 
     #[test]
     fn show_vignette_off_draws_none() {
-        assert_eq!(vignette_drawn(true, true, 0.5), Some(0.5));
-        assert_eq!(vignette_drawn(true, false, 0.5), None);
-        assert_eq!(vignette_drawn(false, true, 0.5), None);
+        assert_eq!(vignette_drawn(true, true, 0.5, 0.0), (Some(0.5), false));
+        assert_eq!(vignette_drawn(true, false, 0.5, 0.0).0, None);
+        assert_eq!(vignette_drawn(false, true, 0.5, 0.0).0, None);
+        assert_eq!(vignette_drawn(true, false, 0.5, 0.3).0, None);
+    }
+
+    #[test]
+    fn the_warning_of_the_border_takes_the_place_of_the_dark() {
+        assert_eq!(vignette_drawn(true, true, 1.0, 0.1), (Some(0.1), true));
     }
 
     #[test]
@@ -13198,6 +13259,7 @@ mod second_game_tests {
             spyglass: None,
             starfield: None,
             end_flash: None,
+            border: None,
             portal_strip: None,
             nausea: None,
             files: GameFiles::new(jar, Vec::new()),
