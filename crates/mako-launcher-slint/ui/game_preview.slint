@@ -494,34 +494,35 @@ export component GamePreview inherits Rectangle {
 
         // The account chip in the top right (`profile_chip`), a plain square for the head.
         Rectangle {
-            width: (6 + 16 + 6 + 6 * 6 + 6 + 7 + 10) * root.u;
-            height: 28 * root.u;
+            width: (4 + 10 + 4.5 + 6 * 3.6 + 4.5 + 4 + 6) * root.u;
+            height: 18 * root.u;
             x: parent.width - 6 * root.u - self.width;
             y: 6 * root.u;
-            border-radius: 14 * root.u;
-            background: #111317b8;
-            border-width: 1 * root.u;
-            border-color: #ffffff3d;
+            border-radius: 5 * root.u;
+            background: #0b0d1194;
+            border-width: 0.7 * root.u;
+            border-color: #ffffff1f;
             Rectangle {
-                x: 6 * root.u;
-                width: 16 * root.u;
-                height: 16 * root.u;
-                border-radius: 3 * root.u;
-                background: #3a404a;
+                x: 4 * root.u;
+                width: 10 * root.u;
+                height: 10 * root.u;
+                border-radius: 2 * root.u;
+                background: #4a515c;
             }
             Text {
-                x: 28 * root.u;
+                x: 18.5 * root.u;
                 text: "Player";
-                color: white;
-                font-size: 7 * root.u;
+                color: #ffffffd1;
+                font-size: 6 * root.u;
+                font-weight: 600;
                 vertical-alignment: center;
             }
             Glyph {
-                x: parent.width - 17 * root.u;
-                width: 7 * root.u;
-                height: 7 * root.u;
+                x: parent.width - 11 * root.u;
+                width: 6 * root.u;
+                height: 6 * root.u;
                 icon: "M5 9l7 7 7-7";
-                tint: #ffffff8c;
+                tint: #ffffff6b;
             }
             SafeZone {
                 slot: 24;
