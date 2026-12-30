@@ -428,7 +428,7 @@ impl Ambient {
                 self.pick(world, effects, sample, &mut airs, at, noises);
             }
         }
-        self.block_entities(world, registry, effects, sample);
+        self.block_entities(world, registry, effects, sample, noises);
     }
 
     fn pick(
@@ -1002,6 +1002,7 @@ impl Ambient {
         registry: &BlockRegistry,
         effects: &mut Effects,
         sample: &Sample<'_>,
+        noises: &mut Vec<Noise>,
     ) {
         let [px, py, pz] = sample.feet;
         near::walk(world, sample.feet, ENTITY_REACH, |at, id| {
@@ -1053,6 +1054,9 @@ impl Ambient {
                     effects.spawn_id(ID_FLAME, pos, [0.0; 3]);
                 }
                 "trial_spawner" => {
+                    if let Some(noise) = v774_block_noises::of_spawner(registry, id) {
+                        noise.pick(effects, at, noises);
+                    }
                     let flame = if registry.property(id, "ominous") == Some("true") {
                         ID_SOUL_FIRE_FLAME
                     } else {
@@ -1091,7 +1095,14 @@ impl Ambient {
                         _ => {}
                     }
                 }
-                "vault" if effects.roll(0.5) => {
+                "vault" => {
+                    let entry = world.block_entity(at[0], at[1], at[2]);
+                    if shows_item(entry.and_then(|entry| entry.data.as_ref())) {
+                        v774_block_noises::VAULT.pick(effects, at, noises);
+                    }
+                    if !effects.roll(0.5) {
+                        return;
+                    }
                     let pos = [
                         x + 0.1 + effects.unit() * 0.8,
                         y + 0.25 + effects.unit() * 0.5,
@@ -1106,6 +1117,12 @@ impl Ambient {
             }
         });
     }
+}
+
+/// Whether a vault's block entity data has an item on show.
+fn shows_item(data: Option<&Nbt>) -> bool {
+    data.and_then(|data| data.get("shared_data"))
+        .is_some_and(|shared| shared.get("display_item").is_some())
 }
 
 /// The filled food slots of a campfire's block entity data.
@@ -1178,6 +1195,17 @@ mod tests {
         assert!(is_night(22999.0));
         assert!(!is_night(23000.0));
         assert!(is_night(24000.0 * 7.0 + 18000.0));
+    }
+
+    /// Of the ten vaults of Oracle run 52309597508 only the four with an item on show were heard.
+    #[test]
+    fn a_vault_shows_an_item_only_when_its_data_has_one() {
+        let compound = |name: &str, value| Nbt::Compound(vec![(name.into(), value)]);
+        let shown = compound("display_item", compound("count", Nbt::Int(1)));
+        assert!(shows_item(Some(&compound("shared_data", shown))));
+        let players = compound("connected_players", Nbt::List(Vec::new()));
+        assert!(!shows_item(Some(&compound("shared_data", players))));
+        assert!(!shows_item(None));
     }
 
     const REPORT: &[u8] = br#"{

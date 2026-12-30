@@ -1782,6 +1782,14 @@ impl LocalPlayer {
         self.riding.as_ref().map(|riding| riding.vehicle_id)
     }
 
+    /// How the mount moves that the player steers, in blocks a tick.
+    pub fn steered_motion(&self) -> Option<[f64; 3]> {
+        match &self.riding.as_ref()?.kind {
+            RideKind::Mount(ride) => Some(ride.mount.velocity),
+            _ => None,
+        }
+    }
+
     /// The fill (0 to 1) of the jump bar and whether the mount is resting from a dash, while
     /// the player steers a horse or a camel (the bar replaces the experience bar); `None` for
     /// any other ride.
@@ -5129,6 +5137,15 @@ impl LocalPlayer {
             fall_damage,
         };
         self.steps.tick(&motion, &mut self.motion_scratch);
+        let on_honey =
+            world.block_physics(bx, (y - 0.2).floor() as i32, bz).kind == BlockKind::Honey;
+        if on_honey && player.on_ground && motion.moved[1] < 0.0 && !player.in_water {
+            self.motion_scratch.push(MotionKind::Honey { chance: 1.0 });
+        } else if player.honey_slide {
+            self.motion_scratch.push(MotionKind::Honey {
+                chance: v774_motion_sounds::HONEY_SLIDE_CHANCE,
+            });
+        }
         let probe = if self.motion_scratch.is_empty() {
             position
         } else {
