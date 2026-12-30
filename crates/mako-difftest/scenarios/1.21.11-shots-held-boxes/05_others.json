@@ -1,0 +1,56 @@
+{
+ "name": "05_others",
+ "harness_tick_clock": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 20.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -12,
+    3,
+    -8
+   ],
+   "to": [
+    12,
+    3,
+    24
+   ],
+   "state": "minecraft:white_concrete"
+  }
+ ],
+ "events": [
+  {
+   "tick": 0,
+   "commands": [
+    "time set 6000",
+    "gamerule doDaylightCycle false",
+    "kill @e[type=!minecraft:player]"
+   ]
+  },
+  {
+   "tick": 2,
+   "commands": [
+    "summon minecraft:mannequin -1.0 4 3.5 {Rotation:[180f,0f],immovable:1b,equipment:{mainhand:{id:\"minecraft:chest\",count:1},offhand:{id:\"minecraft:ender_chest\",count:1}}}",
+    "summon minecraft:mannequin 2.0 4 3.5 {Rotation:[180f,0f],immovable:1b,equipment:{mainhand:{id:\"minecraft:stone\",count:1},offhand:{id:\"minecraft:oak_planks\",count:1}}}",
+    "summon minecraft:item 0.5 4 2.5 {Item:{id:\"minecraft:chest\",count:1},PickupDelay:32767}",
+    "summon minecraft:item 1.0 4 2.5 {Item:{id:\"minecraft:stone\",count:1},PickupDelay:32767}"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "clear @p"
+ ],
+ "steps": [
+  {
+   "ticks": 30,
+   "keys": "",
+   "screenshot": "s"
+  }
+ ]
+}
