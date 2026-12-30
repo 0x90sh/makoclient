@@ -1,7 +1,7 @@
 # Get on with the use key while the player still walks or sprints: a horse, a pig that looks up at the player, and a minecart that was hit (scenes `1.21.11-mount-touch`).
 # expect-log: sat down while walking
 # expect-log: steering mount on
-# The player clicks before it touches the horse, so the horse stands still until the rider sits: docs/anticheat-testing.md, "Mounting a moving mount".
+# The player clicks before it touches the horse, and the horse gets its speed only then, so it stands still until the rider sits: docs/anticheat-testing.md, "Mounting a moving mount".
 # The player gets off before the mount is killed: the same file, "A mount that dies under its rider".
 chat /effect clear Bot
 3
@@ -18,9 +18,10 @@ chat /tp Bot 200.5 67 -140.5 -90 20
 20
 chat /summon minecraft:horse 204.0 67 -140.5 {Rotation:[-90f,0f],attributes:[{id:"minecraft:movement_speed",base:0.0d}],Tame:1b,equipment:{saddle:{id:"minecraft:saddle",count:1}}}
 20
-chat /attribute @e[type=minecraft:horse,limit=1,sort=nearest] minecraft:movement_speed base set 0.225
 3 forward
 1 forward rclick
+5 forward
+chat /attribute @e[type=minecraft:horse,limit=1,sort=nearest] minecraft:movement_speed base set 0.225
 40 forward
 20
 20 forward left
@@ -33,9 +34,10 @@ chat /tp Bot 200.5 67 -140.5 -90 20
 20
 chat /summon minecraft:horse 204.5 67 -140.5 {Rotation:[-90f,0f],attributes:[{id:"minecraft:movement_speed",base:0.0d}],Tame:1b,equipment:{saddle:{id:"minecraft:saddle",count:1}}}
 20
-chat /attribute @e[type=minecraft:horse,limit=1,sort=nearest] minecraft:movement_speed base set 0.225
 5 forward sprint
 1 forward sprint rclick
+5 forward sprint
+chat /attribute @e[type=minecraft:horse,limit=1,sort=nearest] minecraft:movement_speed base set 0.225
 40 forward sprint
 20
 20 forward left

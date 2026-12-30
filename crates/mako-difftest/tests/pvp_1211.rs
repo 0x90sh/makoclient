@@ -93,13 +93,13 @@ const SETS: &[&str] = &[
     "1.21.11-spectator-more",
     "1.21.11-spectator-switch",
     "1.21.11-attribute-limits",
-    "1.21.11-fill-swing",
-    "1.21.11-bundle-use",
     "1.21.11-tick",
     "1.21.11-wall-hit",
+    "1.21.11-fill-swing",
     "1.21.11-use-map-eye",
     "1.21.11-spear-hand",
     WEAR_SET,
+    "1.21.11-bundle-use",
     "1.21.11-late-use",
     "1.21.11-random-routes",
     "1.21.11-push-out-low",
@@ -186,9 +186,9 @@ fn items() -> Vec<(i32, &'static str, Value)> {
     // Weapons that break no blocks in Creative (Minecraft Wiki, tool component).
     let no_creative =
         || json!({"minecraft:tool": {"rules": [], "can_destroy_blocks_in_creative": false}});
-    let bundle = json!({"minecraft:bundle_contents": []});
     let mut trident = no_creative();
     trident["minecraft:max_damage"] = json!(250);
+    let bundle = json!({"minecraft:bundle_contents": []});
     let block = |name: &str| json!({"translation": format!("block.minecraft.{name}")});
     let armour = |slot: &str, life: i32| json!({"minecraft:equippable": {"slot": slot}, "minecraft:max_damage": life});
     let kept_on = json!({"minecraft:equippable": {"slot": "head", "swappable": false}});

@@ -270,6 +270,16 @@ GrimAC 2.3.74 flags `Simulation` for a few ticks when a player mounts something 
 
 So `ride-boat` waits 80 ticks before the mount, and the animals are summoned with a movement speed of 0 that is set to the normal value (from the recordings) five ticks after the mount. A flag on these routes after that is a real finding.
 
+**Checked again on 2026-12-30 with GrimAC 2.3.75, after `ride-mount-walking` was flagged.** Looking into it showed a fault of Mako: 17 of 51 new recordings of the real client (`1.21.11-ride-late`: horses, camels and boats that land, are pushed, turn or are lifted as the player sits down) moved differently in ours. All 51 replay exactly now. What is left is Grim, which flags the real client as well. Horses on one server, no key held (runs 52796146335 and 52796151349 in 0x90sh/makoclient, 90 rides of each kind for each client):
+
+| The horse, before the player sits down | Real client flagged | Mako, game window |
+| --- | --- | --- |
+| could not move until the same tick | 0 of 90 | 0 of 90 |
+| can walk for about 0.25 seconds | 2 of 90 | 5 of 90 |
+| gets its own will 2 ticks before | 8 of 90 | 2 of 90 |
+
+So the horses of `ride-mount-walking` get their speed five ticks after the mount too.
+
 ### A mount that dies under its rider (1.21.11, 2026-12-28)
 
 GrimAC 2.3.74 flags `Simulation` when a saddled pig is killed under a rider who holds a carrot on a stick, and the rider falls the quarter of a block to the ground. The real 1.21.11 client gets the same flag with the same value every time (run 52386822693 in 0x90sh/makoclient, 20 rides of each kind for each client, ours in two builds, with animals that cannot walk):

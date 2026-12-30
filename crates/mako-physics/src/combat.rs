@@ -304,6 +304,7 @@ pub struct Clicker {
     sounds: Vec<ClickSound>,
     particles: Vec<ClickParticle>,
     destroyed: Vec<([i32; 3], BlockState, Option<ItemStack>)>,
+    lit_tnt: Vec<[i32; 3]>,
     next_map_id: i16,
     love: Vec<(i32, i32)>,
     turn: Option<[f32; 2]>,
@@ -343,6 +344,7 @@ impl Default for Clicker {
             sounds: Vec::new(),
             particles: Vec::new(),
             destroyed: Vec::new(),
+            lit_tnt: Vec::new(),
             next_map_id: 0,
             love: Vec::new(),
             turn: None,
@@ -367,6 +369,11 @@ impl Clicker {
 
     pub fn drain_particles(&mut self) -> std::vec::Drain<'_, ClickParticle> {
         self.particles.drain(..)
+    }
+
+    /// TNT blocks lit by a click since the last call. A server lights them itself; singleplayer has to.
+    pub fn drain_lit_tnt(&mut self) -> std::vec::Drain<'_, [i32; 3]> {
+        self.lit_tnt.drain(..)
     }
 
     pub fn drain_destroyed(
@@ -587,6 +594,9 @@ impl Clicker {
                         if let Some(([x, y, z], changed)) = change {
                             world.set_block(x, y, z, changed);
                             out.push(ClickAction::Changed { block: [x, y, z] });
+                        }
+                        if activation.ignited {
+                            self.lit_tnt.push(block);
                         }
                         if activation.ignited && !env.creative {
                             if stack
@@ -3115,8 +3125,10 @@ mod interaction_tests {
         }));
         assert!(!sent_use(&out));
         let mut world = world_with(46, ItemStack::new(385, 2, 0));
-        click(&mut world, &mut Clicker::default(), &block_pick(), &env());
+        let mut clicker = Clicker::default();
+        click(&mut world, &mut clicker, &block_pick(), &env());
         assert_eq!(world.inventory.held().map(|s| s.count), Some(1));
+        assert_eq!(clicker.drain_lit_tnt().collect::<Vec<_>>(), [BLOCK]);
     }
 
     #[test]
