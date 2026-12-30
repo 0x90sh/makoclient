@@ -291,8 +291,10 @@ fn expand(
 mod tests {
     use super::*;
 
+    type Files = (Vec<String>, HashMap<String, Vec<u8>>, Vec<Vec<String>>);
+
     /// One entry in every registry, and a few built in names in an order that is not ours.
-    fn files() -> (Vec<String>, HashMap<String, Vec<u8>>, Vec<Vec<String>>) {
+    fn files() -> Files {
         let mut names: Vec<String> = SENT
             .iter()
             .map(|registry| format!("{DATA_DIR}{}/one.json", path_of(registry)))

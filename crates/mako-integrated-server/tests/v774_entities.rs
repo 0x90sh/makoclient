@@ -2,13 +2,19 @@
 
 use std::time::Duration;
 
-use mako_integrated_server::v774::{FlatBlocks, LocalConnection, LocalServer, ServerConfig};
+use mako_integrated_server::v774::{
+    FlatBlocks, LocalConnection, LocalServer, PlayerMode, ServerConfig,
+};
 use mako_protocol::packet::{Handshake, NextState, Packet, packet_id};
 use mako_protocol::v774::PROTOCOL;
 use mako_protocol::v774::configuration::clientbound as cfg_cb;
 use mako_protocol::v774::configuration::serverbound as cfg_sb;
 use mako_protocol::v774::entities::clientbound as ent_cb;
+use mako_protocol::v774::hud::serverbound::ClientInformation;
 use mako_protocol::v774::login::{LoginAcknowledged, LoginStart, LoginSuccess};
+use mako_protocol::v774::metadata::EntityDataValue;
+use mako_protocol::v774::metadata::clientbound::SetEntityData;
+use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound as play_cb;
 use mako_protocol::v774::play::serverbound as play_sb;
 
@@ -110,6 +116,46 @@ impl Client {
     }
 }
 
+/// The names in a player list packet, which has to be whole.
+fn listed(info: &ent_cb::PlayerInfoUpdate) -> Vec<String> {
+    assert_eq!(info.actions, 0xff);
+    let entries = info.entries.iter();
+    entries
+        .map(|entry| {
+            assert_eq!(entry.game_mode, Some(PlayerMode::Creative.id().into()));
+            assert_eq!((entry.listed, entry.show_hat), (Some(true), Some(true)));
+            assert_eq!((entry.latency, entry.list_order), (Some(0), Some(0)));
+            entry.name.clone().unwrap()
+        })
+        .collect()
+}
+
+/// The key, the colour and the player of a line about somebody who comes or goes.
+fn told(line: &play_cb::SystemChat) -> (&str, &str, &str) {
+    fn string(nbt: Option<&Nbt>) -> &str {
+        match nbt {
+            Some(Nbt::String(text)) => text,
+            other => panic!("no text: {other:?}"),
+        }
+    }
+    let Some(Nbt::List(with)) = line.content.get("with") else {
+        panic!("nobody is named: {line:?}");
+    };
+    (
+        string(line.content.get("translate")),
+        string(line.content.get("color")),
+        string(with[0].get("text")),
+    )
+}
+
+/// Whose entity data it is, and what it says.
+fn data(client: &Client) -> (i32, Vec<(u8, EntityDataValue)>) {
+    let data: SetEntityData = client.pump_until();
+    let entries = data.entries.into_iter();
+    let entries = entries.map(|entry| (entry.index, entry.value)).collect();
+    (data.entity_id, entries)
+}
+
 #[test]
 fn two_players_see_each_other_spawn_move_and_leave() {
     let server = LocalServer::spawn(ServerConfig::default(), FlatBlocks::default()).unwrap();
@@ -118,17 +164,37 @@ fn two_players_see_each_other_spawn_move_and_leave() {
     assert_ne!(alpha.entity_id, beta.entity_id);
     let beta_id = beta.entity_id;
 
-    let info: ent_cb::PlayerInfoUpdate = alpha.pump_until();
-    assert!(info.actions & ent_cb::ACTION_ADD_PLAYER != 0);
-    assert_eq!(info.entries.len(), 1);
-    assert_eq!(info.entries[0].uuid, BETA_UUID);
-    assert_eq!(info.entries[0].name.as_deref(), Some("Beta"));
+    // As the real host tells it (Oracle traces run 52754128808): a newcomer first hears of all who
+    // are there already, then of itself; the others read who comes and then get its entry. Every
+    // time with all eight fields.
+    assert_eq!(listed(&alpha.pump_until()), Vec::<String>::new());
+    assert_eq!(listed(&alpha.pump_until()), ["Alpha"]);
+    assert_eq!(listed(&beta.pump_until()), ["Alpha"]);
+    assert_eq!(listed(&beta.pump_until()), ["Beta"]);
+    let line: play_cb::SystemChat = alpha.pump_until();
+    assert_eq!(told(&line), ("multiplayer.player.joined", "yellow", "Beta"));
+    assert_eq!(listed(&alpha.pump_until()), ["Beta"]);
 
     let spawn: ent_cb::SpawnEntity = alpha.pump_until();
     assert_eq!(spawn.entity_id, beta.entity_id);
     assert_eq!(spawn.uuid, BETA_UUID);
     assert_eq!(spawn.kind, 0);
     assert_eq!(spawn.position, [0.5, -60.0, 0.5]);
+    let whole_skin = vec![(16, EntityDataValue::Byte(0x7f))];
+    assert_eq!(data(&alpha), (beta_id, whole_skin.clone()));
+    assert_eq!(data(&beta), (alpha.entity_id, whole_skin));
+
+    let mut options = cfg_sb::ClientInformation {
+        skin_parts: 0x01,
+        ..Default::default()
+    };
+    beta.send(&ClientInformation(options.clone()));
+    let cape = vec![(16, EntityDataValue::Byte(0x01))];
+    assert_eq!(data(&alpha), (beta_id, cape));
+    options.main_hand = 0;
+    beta.send(&ClientInformation(options));
+    let left = vec![(15, EntityDataValue::HumanoidArm(0))];
+    assert_eq!(data(&alpha), (beta_id, left));
 
     beta.send(&play_sb::MovePlayerPosRot {
         x: 2.5,
@@ -168,6 +234,8 @@ fn two_players_see_each_other_spawn_move_and_leave() {
     assert_eq!(removed.entity_ids, vec![beta_id]);
     let unlisted: ent_cb::PlayerInfoRemove = alpha.pump_until();
     assert_eq!(unlisted.players, vec![BETA_UUID]);
+    let line: play_cb::SystemChat = alpha.pump_until();
+    assert_eq!(told(&line), ("multiplayer.player.left", "yellow", "Beta"));
 
     server.shutdown().unwrap();
 }
@@ -176,9 +244,8 @@ fn two_players_see_each_other_spawn_move_and_leave() {
 fn the_first_player_is_not_spawned_for_itself() {
     let server = LocalServer::spawn(ServerConfig::default(), FlatBlocks::default()).unwrap();
     let client = Client::connect(&server, "Solo", ALPHA_UUID);
-    assert!(
-        client.connection.try_recv().unwrap().is_none(),
-        "no packets besides the join stream"
-    );
+    while let Some(payload) = client.connection.try_recv().unwrap() {
+        assert_ne!(packet_id(&payload).unwrap(), ent_cb::SpawnEntity::ID);
+    }
     server.shutdown().unwrap();
 }

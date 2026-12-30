@@ -11,7 +11,7 @@ use super::game_data::{EntityIds, GameData};
 use super::guests::Guest;
 use super::items::{BLOCK_PICKUP_DELAY, ItemDrop, Rng, THROWN_PICKUP_DELAY};
 use super::maps::MapStore;
-use super::server::Guests;
+use super::server::{Guests, Looks};
 use mako_protocol::Error as ProtocolError;
 use mako_protocol::codec::{read_string, write_string};
 use mako_protocol::packet::{
@@ -370,6 +370,7 @@ pub struct Session {
     uuid: u128,
     name: String,
     client_view_distance: i8,
+    looks: Looks,
     client_brand: Option<String>,
     entity_id: i32,
     position: [f64; 3],
@@ -621,6 +622,7 @@ impl Session {
             uuid: 0,
             name: String::new(),
             client_view_distance: 8,
+            looks: Looks::default(),
             client_brand: None,
             entity_id: 1,
             position: [0.0; 3],
@@ -737,6 +739,10 @@ impl Session {
 
     pub fn mode(&self) -> PlayerMode {
         self.mode
+    }
+
+    pub fn looks(&self) -> Looks {
+        self.looks
     }
 
     /// The name of the item in the main hand.
@@ -1115,6 +1121,7 @@ impl Session {
             cfg_sb::ClientInformation::ID => {
                 let info = cfg_sb::ClientInformation::decode(payload)?;
                 self.client_view_distance = info.view_distance;
+                self.looks = Looks::of(&info);
                 Ok(())
             }
             cfg_sb::PluginMessage::ID => {
@@ -1943,6 +1950,12 @@ impl Session {
             }
             play_sb::ChunkBatchReceived::ID => {
                 play_sb::ChunkBatchReceived::decode(payload)?;
+                Ok(())
+            }
+            mako_protocol::v774::hud::serverbound::ClientInformation::ID => {
+                let info =
+                    mako_protocol::v774::hud::serverbound::ClientInformation::decode(payload)?;
+                self.looks = Looks::of(&info.0);
                 Ok(())
             }
             mako_protocol::v774::hud::serverbound::PingRequest::ID => {
