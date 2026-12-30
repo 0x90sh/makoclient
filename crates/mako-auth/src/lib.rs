@@ -12,6 +12,7 @@ mod redact;
 mod secret;
 mod session;
 mod skin;
+mod unlocks;
 mod xbox;
 
 use std::io::Read;
@@ -35,6 +36,7 @@ pub use minecraft::{Account, Profile};
 pub use redact::redact;
 pub use secret::{Secret, SecretBytes};
 pub use session::{GameSession, HandoffError, MAX_HANDOFF_BYTES};
+pub use unlocks::{Unlock, UnlockStep, Unlocks};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);

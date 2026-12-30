@@ -342,6 +342,39 @@ struct TitleInks {
     footer: crate::launcher_look::Ink,
 }
 
+/// What the title screen tells the player under the account chip.
+enum NoticeCard {
+    Coins(coins::Earned),
+    Item(crate::unlocks::News),
+}
+
+impl NoticeCard {
+    fn next() -> Option<Self> {
+        let item = || crate::unlocks::take_news().map(Self::Item);
+        coins::take_toast().map(Self::Coins).or_else(item)
+    }
+
+    fn draw(&self, ui: &mut Ui, top: f32, age: std::time::Duration) {
+        let news = match self {
+            Self::Coins(earned) => return coin_toast::draw(ui, top, earned, age),
+            Self::Item(news) => news,
+        };
+        let title = format!("{} unlocked", news.name);
+        let texts = (&*title, "Open the Locker to wear it.");
+        let (w, h) = if news.cape.is_some() {
+            (10.5, 17.0)
+        } else {
+            (0.0, 0.0)
+        };
+        coin_toast::draw_notice(ui, top, texts, (w, h), age, |ui, (x, y)| {
+            if let Some(cape) = news.cape {
+                let center = (x + w / 2.0, y + h / 2.0);
+                crate::mod_menu::cape_art(ui, cape, center, h, 1.0);
+            }
+        });
+    }
+}
+
 pub struct Menu {
     pub page: Page,
     worlds: Option<WorldScreen>,
@@ -381,7 +414,7 @@ pub struct Menu {
     connected_icon: Option<Option<u16>>,
     default_icon: Option<u16>,
     import_offer: Option<String>,
-    coin_toast: Option<(coins::Earned, Instant)>,
+    notice_card: Option<(NoticeCard, Instant)>,
     notice: Option<&'static [&'static str]>,
     accounts_available: bool,
     button_style: ButtonStyle,
@@ -738,7 +771,7 @@ impl Menu {
             connected_icon: None,
             default_icon: None,
             import_offer: None,
-            coin_toast: None,
+            notice_card: None,
             notice: None,
             accounts_available: false,
             button_style: ButtonStyle::default(),
@@ -2458,15 +2491,15 @@ impl Menu {
         }
         let elapsed = now.saturating_duration_since(self.started_at).as_millis();
         let blink = (elapsed / 300).is_multiple_of(2);
-        if title && let Some(earned) = coins::take_toast() {
-            self.coin_toast = Some((earned, now));
-        }
         if self
-            .coin_toast
+            .notice_card
             .as_ref()
             .is_some_and(|(_, at)| now.saturating_duration_since(*at) >= coin_toast::SHOWN_FOR)
         {
-            self.coin_toast = None;
+            self.notice_card = None;
+        }
+        if title && self.notice_card.is_none() {
+            self.notice_card = NoticeCard::next().map(|card| (card, now));
         }
         let wide = matches!(self.page, Page::Servers { .. })
             .then(|| self.wide_font())
@@ -2478,10 +2511,10 @@ impl Menu {
         match &self.page {
             Page::Title => {
                 let layout = self.title_layout(size);
-                if let Some((earned, at)) = &self.coin_toast {
+                if let Some((card, at)) = &self.notice_card {
                     let top = self.profile_top() + profile_chip::HEIGHT + CHIP_GAP;
                     let age = now.saturating_duration_since(*at);
-                    coin_toast::draw(ui, top, earned, age);
+                    card.draw(ui, top, age);
                 }
                 let alpha = self.wallpaper.map_or(0.0, |(_, alpha)| alpha);
                 if let Some(pool) = look.as_ref().and_then(|look| look.particles.as_deref()) {

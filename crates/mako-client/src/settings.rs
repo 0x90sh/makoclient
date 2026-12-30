@@ -121,7 +121,8 @@ mod tests {
         settings.save(Some(&path)).unwrap();
         assert_eq!(Settings::load(Some(&path)).cape, CapeChoice::MAKO_BETA);
         std::fs::write(&path, r#"{"cape":"contributor"}"#).unwrap();
-        assert_eq!(Settings::load(Some(&path)).cape, CapeChoice::CONTRIBUTOR);
+        let old_name = Settings::load(Some(&path)).cape;
+        assert_eq!(old_name.item().as_deref(), Some("mako_contributor"));
         std::fs::write(&path, r#"{"cape":"later_cape"}"#).unwrap();
         let later = Settings::load(Some(&path)).cape;
         assert_eq!(later.item().as_deref(), Some("later_cape"));
