@@ -116,7 +116,7 @@ jobs:
           first="$(ls bins | head -n 1)"
           printf 'enable-rcon=true\nrcon.password=join\nrcon.port=25575\nnetwork-compression-threshold=-1\n' > .local/grim-server/server.properties
           MAKO_CLIENT_BIN="$root/bins/$first/mako-client" bash tools/anticheat-test.sh --mc-version 1.21.11 --scenarios idle --keep-running | tee "$out/server-start.log"
-          join() { python3 -I tools/grim-join.py --hops 2 --falls 12 --listen 25599 --server 25571 --rcon 25575 --password join --log .local/grim-server/logs/latest.log "$@"; }
+          join() { python3 -I tools/grim-join.py --hops 1 --wander 40 --listen 25599 --server 25571 --rcon 25575 --password join --log .local/grim-server/logs/latest.log "$@"; }
           export MAKO_MINECRAFT_DIR="$root/.local/grim-server/minecraft" MAKO_BOT_TICKS=1
           printf '9000\n' > stand.route
           for name in $(ls bins); do

@@ -227,6 +227,46 @@ def falls(join, rounds):
     return answers
 
 
+def wander(join, rounds):
+    """What Grim says when the player sits down on a horse that may already walk by itself (as in the first
+    form of the route ride-mount-walking), and on one that had no will of its own until then."""
+    x, y, z = -100.5, 67, -100.5
+    horse = "@e[tag=ridden,limit=1]"
+    answers = []
+    for number in range(rounds):
+        for kind in ("early", "still"):
+            speed, ai = ("0.0d", "0b") if kind == "early" else ("0.225d", "1b")
+            rcon(args.rcon, args.password, [
+                "kill @e[tag=ridden]", "kill @e[type=minecraft:item]", f"tp {join.name} {x} {y} {z} -90 20",
+                f'summon minecraft:horse {x + 3.5} {y} {z} {{Tags:["ridden"],Tame:1b,NoAI:{ai},Rotation:[-90f,0f],'
+                f'attributes:[{{id:"minecraft:movement_speed",base:{speed}}}],'
+                'equipment:{saddle:{id:"minecraft:saddle",count:1}}}'])
+            if join.over.wait(1):
+                return answers
+            before, _ = flags(0)
+            first = len(join.events)
+            if kind == "early":
+                rcon(args.rcon, args.password, [f"attribute {horse} minecraft:movement_speed base set 0.225"])
+                time.sleep(0.25)
+                said = rcon(args.rcon, args.password, [f"data get entity {horse} Pos",
+                                                       f"ride {join.name} mount {horse}"])
+            else:
+                said = rcon(args.rcon, args.password, [f"data merge entity {horse} {{NoAI:0b}}",
+                                                       f"data get entity {horse} Pos",
+                                                       f"ride {join.name} mount {horse}"])
+            if join.over.wait(1.2):
+                return answers
+            after, _ = flags(0)
+            answers.append({"kind": kind, "first": first, "last": len(join.events), "said": said,
+                            "flags": after[len(before):]})
+            print(args.client, number, kind, said, [line.split("Simulation")[-1] for line in after[len(before):]],
+                  flush=True)
+            rcon(args.rcon, args.password, [f"ride {join.name} dismount"])
+            if join.over.wait(0.4):
+                return answers
+    return answers
+
+
 parser = argparse.ArgumentParser()
 for name in ("--listen", "--server", "--rcon"):
     parser.add_argument(name, type=int, required=True)
@@ -236,6 +276,7 @@ parser.add_argument("--command")
 parser.add_argument("--hops", type=int, default=0, help="join this often and teleport between HOPS instead")
 parser.add_argument("--blasts", type=int, default=0, help="this many rounds of blasts in each of the --hops joins")
 parser.add_argument("--falls", type=int, default=0, help="this many rounds of far falls in each of the --hops joins")
+parser.add_argument("--wander", type=int, default=0, help="this many rounds on a horse that may walk")
 args = parser.parse_args()
 
 listener = socket.create_server(("127.0.0.1", args.listen))
@@ -253,7 +294,10 @@ for number, place in enumerate([None] * args.hops or [None, *PLACES]):
     join.run()
     join.moved.wait(60)
     join.over.wait(STAY)
-    if args.falls:
+    if args.wander:
+        answers = wander(join, args.wander)
+        rcon(args.rcon, args.password, [f"kick {join.name} done"])
+    elif args.falls:
         answers = falls(join, args.falls)
         rcon(args.rcon, args.password, [f"kick {join.name} done"])
     elif args.blasts:
