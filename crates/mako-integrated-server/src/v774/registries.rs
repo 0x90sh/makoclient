@@ -1,26 +1,20 @@
-use mako_protocol::v774::configuration::{Registry, RegistryEntry, RegistryTags};
+use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::nbt::Nbt;
 use std::collections::HashMap;
 
 use mako_world_v774::{AIR, BlockRegistry, Dimension, ItemRegistry, placed_block_name};
+
+use super::game_data::{EntityIds, GameData};
 
 pub const OVERWORLD: &str = "minecraft:overworld";
 pub const REGISTRY_DIMENSION_TYPE: &str = "minecraft:dimension_type";
 pub const REGISTRY_BIOME: &str = "minecraft:worldgen/biome";
 pub const REGISTRY_ENTITY_TYPE: &str = "minecraft:entity_type";
 pub const PLAYER: &str = "minecraft:player";
-pub const PLAYER_KIND: i32 = 0;
 pub const ITEM: &str = "minecraft:item";
-pub const ITEM_KIND: i32 = 1;
 pub const EXPERIENCE_ORB: &str = "minecraft:experience_orb";
-pub const EXPERIENCE_ORB_KIND: i32 = 2;
 pub const ARROW: &str = "minecraft:arrow";
-pub const ARROW_KIND: i32 = 3;
-/// The first mob in the entity type registry; the rest follow in `MobKind::ALL` order.
-pub const MOB_KIND_BASE: i32 = 4;
 pub const LIGHTNING_BOLT: &str = "minecraft:lightning_bolt";
-/// Behind the mobs.
-pub const LIGHTNING_KIND: i32 = MOB_KIND_BASE + super::mobs::MobKind::ALL.len() as i32;
 
 fn flag(value: bool) -> Nbt {
     Nbt::Byte(i8::from(value))
@@ -121,61 +115,49 @@ pub const BIOME_NAMES: [&str; 65] = [
     "minecraft:wooded_badlands",
 ];
 
-pub fn registries(dimension: Dimension) -> Vec<Registry> {
+/// The registries a client gets before it joins. With the game's data they are the ones of a real
+/// host; without it, only what our own client needs.
+pub(super) fn registries(dimension: Dimension, data: Option<&GameData>) -> Vec<Registry> {
+    let overworld = || RegistryEntry {
+        id: OVERWORLD.into(),
+        data: Some(overworld_dimension_type(dimension)),
+    };
+    if let Some(data) = data {
+        let mut registries = data.registries.clone();
+        if dimension != Dimension::OVERWORLD {
+            // Not the height the game's own data names.
+            let types = registries
+                .iter_mut()
+                .find(|registry| registry.id == REGISTRY_DIMENSION_TYPE);
+            let entries = types.into_iter().flat_map(|types| &mut types.entries);
+            for entry in entries.filter(|entry| entry.id == OVERWORLD) {
+                *entry = overworld();
+            }
+        }
+        return registries;
+    }
+    let named = |names: &mut dyn Iterator<Item = &str>| {
+        names
+            .map(|name| RegistryEntry {
+                id: name.into(),
+                data: None,
+            })
+            .collect()
+    };
     vec![
         Registry {
             id: REGISTRY_DIMENSION_TYPE.into(),
-            entries: vec![RegistryEntry {
-                id: OVERWORLD.into(),
-                data: Some(overworld_dimension_type(dimension)),
-            }],
+            entries: vec![overworld()],
         },
         Registry {
             id: REGISTRY_BIOME.into(),
-            entries: BIOME_NAMES
-                .iter()
-                .map(|name| RegistryEntry {
-                    id: (*name).into(),
-                    data: None,
-                })
-                .collect(),
+            entries: named(&mut BIOME_NAMES.into_iter()),
         },
         Registry {
             id: REGISTRY_ENTITY_TYPE.into(),
-            entries: vec![
-                RegistryEntry {
-                    id: PLAYER.into(),
-                    data: None,
-                },
-                RegistryEntry {
-                    id: ITEM.into(),
-                    data: None,
-                },
-                RegistryEntry {
-                    id: EXPERIENCE_ORB.into(),
-                    data: None,
-                },
-                RegistryEntry {
-                    id: ARROW.into(),
-                    data: None,
-                },
-            ]
-            .into_iter()
-            .chain(super::mobs::MobKind::ALL.iter().map(|kind| RegistryEntry {
-                id: kind.name().into(),
-                data: None,
-            }))
-            .chain([RegistryEntry {
-                id: LIGHTNING_BOLT.into(),
-                data: None,
-            }])
-            .collect(),
+            entries: named(&mut EntityIds::own_names()),
         },
     ]
-}
-
-pub fn tags() -> Vec<RegistryTags> {
-    Vec::new()
 }
 
 pub fn item_blocks(items: &ItemRegistry, blocks: &BlockRegistry) -> HashMap<i32, u32> {

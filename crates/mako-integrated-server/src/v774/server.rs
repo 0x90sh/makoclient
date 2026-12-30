@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, TryRecvError};
 use mako_protocol::packet::{Packet, packet_id};
-use mako_protocol::v774::entities::LpVec3;
 use mako_protocol::v774::entities::clientbound as ent_cb;
 use mako_protocol::v774::entities::serverbound::{Interact, InteractKind};
 use mako_protocol::v774::hud::clientbound::{DamageEvent, TakeItemEntity};
@@ -22,8 +21,10 @@ mod farm;
 mod hostile_tests;
 mod lids;
 mod line;
+mod players;
 
 use self::line::{Entrance, Outlet, Queue};
+pub use self::players::Looks;
 use super::chests::ChestStore;
 use super::doubled;
 use super::guests::{DUPLICATE_LOGIN, Guest, NAME_TAKEN, goodbye};
@@ -31,7 +32,7 @@ use super::item_data::{Budget, to_saved};
 use super::items::{ItemDrop, ItemEntities};
 use super::maps::MapStore;
 use super::mobs::{Attacker, MobOutput, Mobs, PlayerRef, World as MobWorld, weapon};
-use super::registries::{self, item_blocks};
+use super::registries::item_blocks;
 use super::save::{PlayerDataV774, SaveTarget, SavedSlotV774};
 use super::save::{SavedChunkV774, WorldTypeV774, write_player};
 use super::session::{Output, Phase, PlayerMode, ServerConfig, Session, SleepConditions};
@@ -63,42 +64,6 @@ pub(super) fn angle_byte(degrees: f32) -> i8 {
 
 pub(super) fn quantized(position: [f64; 3]) -> [i64; 3] {
     position.map(|v| (v * POSITION_QUANTUM).floor() as i64)
-}
-
-fn info_payload(session: &Session) -> Option<Vec<u8>> {
-    (ent_cb::PlayerInfoUpdate {
-        actions: ent_cb::ACTION_ADD_PLAYER,
-        entries: vec![ent_cb::PlayerInfoEntry {
-            uuid: session.uuid(),
-            name: Some(session.name().to_string()),
-            properties: session.properties().to_vec(),
-            chat_session: None,
-            game_mode: None,
-            listed: None,
-            latency: None,
-            display_name: None,
-            list_order: None,
-            show_hat: None,
-        }],
-    })
-    .encode()
-    .ok()
-}
-
-fn spawn_payload(session: &Session) -> Option<Vec<u8>> {
-    (ent_cb::SpawnEntity {
-        entity_id: session.entity_id(),
-        uuid: session.uuid(),
-        kind: registries::PLAYER_KIND,
-        position: session.position(),
-        velocity: LpVec3([0.0; 3]),
-        pitch: angle_byte(session.pitch()),
-        yaw: angle_byte(session.yaw()),
-        head_yaw: angle_byte(session.yaw()),
-        data: 0,
-    })
-    .encode()
-    .ok()
 }
 
 /// What the owner of an open world chose for the others who join it.
@@ -369,6 +334,7 @@ struct Peer {
     /// The packets of a guest that wait for their turn.
     queue: Option<Queue>,
     announced: bool,
+    told_looks: Looks,
     last_pos: [f64; 3],
     last_yaw: i8,
     last_pitch: i8,
@@ -470,32 +436,6 @@ impl State {
         {
             log::warn!("cannot use a bed: {error}");
         }
-    }
-
-    fn announce_join(&mut self, id: u64) {
-        let mut own: Vec<Vec<u8>> = Vec::new();
-        for (other, peer) in &self.peers {
-            if *other == id || peer.session.phase() != Phase::Play {
-                continue;
-            }
-            own.extend(info_payload(&peer.session));
-            own.extend(spawn_payload(&peer.session));
-        }
-        own.extend(self.items.announce());
-        own.extend(self.mobs.announce());
-        let mut about: Vec<Vec<u8>> = Vec::new();
-        if let Some(joiner) = self.peers.get_mut(&id) {
-            about.extend(info_payload(&joiner.session));
-            about.extend(spawn_payload(&joiner.session));
-            for payload in own {
-                let _ = joiner.tx.send(payload);
-            }
-            joiner.announced = true;
-            joiner.last_pos = joiner.session.position();
-            joiner.last_yaw = angle_byte(joiner.session.yaw());
-            joiner.last_pitch = angle_byte(joiner.session.pitch());
-        }
-        self.broadcast_except(id, &about);
     }
 
     fn tick_entities(&mut self) {
@@ -1256,6 +1196,7 @@ impl State {
             {
                 payloads.push(payload);
             }
+            payloads.extend(players::line("multiplayer.player.left", &peer.session));
             self.broadcast(&payloads);
         }
         if self.save.is_some() && peer.session.phase() == Phase::Play {
@@ -1303,6 +1244,7 @@ impl State {
                 }
             }
         }
+        self.tell_looks();
         self.tick_entities();
         self.tick_items();
         self.tick_mobs();
@@ -1452,6 +1394,7 @@ impl State {
                         tx,
                         queue,
                         announced: false,
+                        told_looks: Looks::default(),
                         last_pos: [0.0; 3],
                         last_yaw: 0,
                         last_pitch: 0,
@@ -1529,6 +1472,8 @@ fn thread_main(
         lids: lids::Lids::new(),
     };
     state.mobs.set_spawn_lists(state.config.spawns.clone());
+    state.mobs.set_entity_ids(state.config.entity_ids());
+    state.items.set_entity_ids(state.config.entity_ids());
     if let Some(target) = &state.save {
         state.mobs.restore(&target.mobs, &state.config.items);
         state.mobs.set_difficulty(
@@ -1664,6 +1609,7 @@ mod tests {
                 tx: Outlet::new(tx, None),
                 queue: None,
                 announced: false,
+                told_looks: Looks::default(),
                 last_pos: [0.0; 3],
                 last_yaw: 0,
                 last_pitch: 0,

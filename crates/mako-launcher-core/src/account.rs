@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -75,6 +76,7 @@ pub struct Listed {
     pub uuid: String,
     pub name: String,
     pub active: bool,
+    pub head: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -107,6 +109,8 @@ pub struct Accounts {
     roster_path: Option<PathBuf>,
     beta: Arc<Beta>,
     verify: Mutex<()>,
+    /// The heads of the listed accounts by skin hash.
+    heads: Mutex<HashMap<String, String>>,
     inner: Mutex<Inner>,
 }
 
@@ -229,6 +233,7 @@ impl Accounts {
             skin_cache,
             roster_path,
             verify: Mutex::new(()),
+            heads: Mutex::default(),
             inner: Mutex::new(Inner {
                 phase: Phase::SignedOut,
                 account: None,
@@ -260,22 +265,25 @@ impl Accounts {
     }
 
     pub fn view(&self) -> View {
-        let (phase, warning, accounts) = self
+        let (phase, warning, roster) = self
             .with(|inner| {
-                let active = inner.roster.active();
-                let accounts = inner
-                    .roster
-                    .entries()
-                    .iter()
-                    .map(|entry| Listed {
-                        uuid: entry.uuid.clone(),
-                        name: entry.name.clone(),
-                        active: active == Some(entry.uuid.as_str()),
-                    })
-                    .collect();
-                (inner.phase.clone(), inner.warning.clone(), accounts)
+                (
+                    inner.phase.clone(),
+                    inner.warning.clone(),
+                    inner.roster.clone(),
+                )
             })
-            .unwrap_or((Phase::SignedOut, None, Vec::new()));
+            .unwrap_or((Phase::SignedOut, None, Roster::default()));
+        let accounts = roster
+            .entries()
+            .iter()
+            .map(|entry| Listed {
+                uuid: entry.uuid.clone(),
+                name: entry.name.clone(),
+                active: roster.active() == Some(entry.uuid.as_str()),
+                head: entry.skin.as_deref().and_then(|hash| self.known_head(hash)),
+            })
+            .collect();
         View {
             available: self.client_id.is_some(),
             accounts,
@@ -319,6 +327,17 @@ impl Accounts {
     fn cached_head(&self, hash: &str) -> Option<String> {
         let path = self.skin_cache.as_ref()?.join(format!("{hash}.png"));
         head_data_url(&read_cached_skin(&path)?)
+    }
+
+    /// [`Self::cached_head`] for every view: the file is read once.
+    fn known_head(&self, hash: &str) -> Option<String> {
+        let mut heads = self.heads.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(head) = heads.get(hash) {
+            return Some(head.clone());
+        }
+        let head = self.cached_head(hash)?;
+        heads.insert(hash.to_owned(), head.clone());
+        Some(head)
     }
 
     fn head(&self, skin_url: &str) -> Option<String> {
@@ -701,8 +720,14 @@ impl Accounts {
             }
         }
         let Ok(Some(token)) = token else {
-            if let Some(expected) = expected {
-                self.set_phase(expected, Phase::SignedOut);
+            match expected {
+                Some(expected) => {
+                    self.set_phase(expected, Phase::SignedOut);
+                }
+                // Nothing may keep showing the account that was active before.
+                None => {
+                    self.next_attempt(Phase::SignedOut);
+                }
             }
             return;
         };
@@ -1264,6 +1289,44 @@ mod tests {
         accounts.restore_in_background();
         assert!(matches!(accounts.view().phase, Phase::SignedIn { .. }));
         assert_eq!(accounts.session_for_launch().unwrap().name, "Notch");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn an_account_whose_sign_in_was_not_saved_stays_known_with_its_head() {
+        let mock = mock(true);
+        let (accounts, items, path) = saved_account(&mock, "known");
+        items.0.lock().unwrap().clear();
+        accounts.restore_in_background();
+        let phase = wait_for(&accounts, |p| *p == Phase::SignedOut);
+        assert_eq!(phase, Phase::SignedOut);
+        let known = accounts.view().accounts;
+        assert_eq!((known.len(), known[0].name.as_str()), (1, "Notch"));
+        assert!(known[0].active);
+        let head = known[0].head.as_deref().expect("the head is in the cache");
+        assert_eq!(head_color(head), [1, 1, 1, 255]);
+        assert_eq!(mock.requests.load(Ordering::SeqCst), 0);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn switching_to_an_account_without_a_saved_sign_in_does_not_keep_the_old_one_shown() {
+        let mock = mock(true);
+        let (accounts, items, path) = saved_account(&mock, "switch-unsaved");
+        accounts.with(|inner| {
+            inner.roster.add("bbbb", "Other");
+            inner.roster.switch(NOTCH)
+        });
+        accounts.session_for_launch().unwrap();
+        items
+            .0
+            .lock()
+            .unwrap()
+            .remove("microsoft-refresh-token.bbbb");
+        accounts.switch_account("bbbb").unwrap();
+        assert_eq!(accounts.view().phase, Phase::SignedOut);
+        assert_eq!(accounts.active_player(), None);
+        assert!(accounts.view().accounts[1].active);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 

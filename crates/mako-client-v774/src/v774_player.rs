@@ -75,6 +75,7 @@ mod keys;
 use click_sounds::{ClickSound, ItemSounds, default_sounds};
 pub use keys::Key;
 use keys::{Aim, Clicks, Screen, same_item};
+use mako_world_v774::flight::{DRAGON_PARTS, dragon_sits};
 
 const TICK_US: u32 = 50_000;
 const TICK_SECONDS: f32 = 0.05;
@@ -2144,7 +2145,6 @@ impl LocalPlayer {
     pub fn finish_loading(&mut self, out: &mut Vec<Outgoing>) {
         if self.loading {
             self.loading = false;
-            self.player.just_loaded = true;
             out.push(Outgoing::PlayerLoaded(PlayerLoaded));
         }
     }
@@ -3818,7 +3818,7 @@ impl LocalPlayer {
     /// Where the client has an entity: a mob walks toward the place the server gave it in three
     /// ticks, and the crosshair and pushing go by that (`1.21.11-pvp-moving`). Objects jump there
     /// (`1.21.11-every-type`).
-    fn place_of(&self, entity: &mako_world_v774::Entity) -> [f64; 3] {
+    pub fn place_of(&self, entity: &mako_world_v774::Entity) -> [f64; 3] {
         self.others
             .of(entity)
             .map_or(entity.position, |motion| motion.place(entity))
@@ -3837,7 +3837,7 @@ impl LocalPlayer {
         let mount = self.vehicle_id();
         let riders = mount.and_then(|id| world.entities.get(id));
         let riders = riders.map_or(&[][..], |mount| &mount.passengers);
-        world.entities.iter().filter_map(move |entity| {
+        let one = move |entity: &mako_world_v774::Entity| {
             let name = world.registries.entity_type_name(entity.kind)?;
             let place = self.place_of(entity);
             let left_out = !PickTarget::may_reach(name, entity, place, scale, at, reach)
@@ -3859,6 +3859,39 @@ impl LocalPlayer {
             Some(PickTarget {
                 order: order.unwrap_or_default(),
                 ..target
+            })
+        };
+        world.entities.iter().flat_map(move |entity| {
+            let name = world.registries.entity_type_name(entity.kind);
+            let targets = if name == Some("minecraft:ender_dragon") {
+                self.dragon_targets(entity)
+            } else {
+                let mut targets = [None; DRAGON_PARTS];
+                targets[0] = one(entity);
+                targets
+            };
+            targets.into_iter().flatten()
+        })
+    }
+
+    /// The dragon itself is never hit, its parts are: a click names the part's own id.
+    fn dragon_targets(
+        &self,
+        entity: &mako_world_v774::Entity,
+    ) -> [Option<PickTarget>; DRAGON_PARTS] {
+        let parts = self.others.get(entity.id).and_then(|motion| {
+            let flight = self.others.flight(entity.id)?;
+            flight.parts(self.place_of(entity), motion.raw().yaw, dragon_sits(entity))
+        });
+        let order = self.others.get(entity.id).map(|motion| motion.order());
+        std::array::from_fn(|index| {
+            let part = parts.as_ref()?[index];
+            let [x, y, z] = part.feet;
+            Some(PickTarget {
+                // The server chooses the id, so it may be the last there is.
+                id: entity.id.wrapping_add(1 + index as i32),
+                bounds: Aabb::from_feet(x, y, z, part.width, part.height),
+                order: order.unwrap_or_default(),
             })
         })
     }
@@ -6648,69 +6681,6 @@ mod tests {
         assert!(local.player().position[1] < from);
     }
 
-    /// Open ground with a roof one block above it from x 0 on.
-    struct LowRoof;
-
-    impl CollisionWorld for LowRoof {
-        fn block_physics(&self, x: i32, y: i32, _z: i32) -> BlockPhysics {
-            if y < 64 || (y == 65 && x >= 0) {
-                BlockPhysics::SOLID
-            } else {
-                BlockPhysics::AIR
-            }
-        }
-
-        fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
-            if self.block_physics(x, y, z) == BlockPhysics::SOLID {
-                let (x, y, z) = (f64::from(x), f64::from(y), f64::from(z));
-                out.push(Aabb::new(x, y, z, x + 1.0, y + 1.0, z + 1.0));
-            }
-        }
-
-        fn is_loaded(&self, _chunk_x: i32, _chunk_z: i32) -> bool {
-            true
-        }
-    }
-
-    /// Whoever joins in a crawl tunnel lies in it from the first tick and is not pushed out,
-    /// also when no entity data names the pose (run 52764314575: Grim takes it out).
-    #[test]
-    fn a_player_who_joins_under_a_low_roof_is_not_pushed_out() {
-        let mut local = LocalPlayer::new();
-        local.join(5, 0, false);
-        local.begin_loading();
-        let mut out = Vec::new();
-        local.apply_position(&sync([0.4, 64.0, 0.5]), &mut out);
-        local.finish_loading(&mut out);
-        for _ in 0..5 {
-            local.advance(0.05, Input::default(), &LowRoof, &mut out);
-        }
-        assert_eq!(local.position(), [0.4, 64.0, 0.5]);
-
-        // A teleport in the middle of the game still pushes (`1.21.11-push-out`).
-        local.apply_position(&sync([-5.5, 64.0, 0.5]), &mut out);
-        local.advance(0.05, Input::default(), &LowRoof, &mut out);
-        local.apply_position(&sync([0.4, 64.0, 0.5]), &mut out);
-        local.advance(0.05, Input::default(), &LowRoof, &mut out);
-        assert!(local.position()[0] < 0.4);
-    }
-
-    /// Whoever sits in a boat when the screen closes has had that first tick there: a teleport under
-    /// the roof later pushes them out like anybody (`1.21.11-push-out`).
-    #[test]
-    fn the_first_tick_after_loading_is_over_when_it_was_a_ride() {
-        let (mut local, mut out) = joined();
-        local.begin_loading();
-        local.update_mount(Some(boat_mount(true)));
-        local.finish_loading(&mut out);
-        local.advance(0.05, Input::default(), &LowRoof, &mut out);
-        assert!(local.is_riding());
-        local.update_mount(None);
-        local.apply_position(&sync([0.4, 64.0, 0.5]), &mut out);
-        local.advance(0.05, Input::default(), &LowRoof, &mut out);
-        assert!(local.position()[0] < 0.4);
-    }
-
     #[test]
     fn velocity_packet_only_applies_to_the_local_entity() {
         let (mut local, _) = joined();
@@ -8453,6 +8423,55 @@ mod tests {
             .metadata
             .insert(9, EntityDataValue::PaintingVariant(Box::new(variant)));
         assert_eq!(width(&world, &local), 4.0);
+    }
+
+    /// Wherever the server puts a dragon, a click far from it finds none of its parts.
+    #[test]
+    fn a_dragon_at_places_that_are_no_numbers_catches_no_click() {
+        let home = [0.0, 100.0, 0.0];
+        let far = [300.0, 100.0, 300.0];
+        let looks = [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.6, 0.0, -0.8]];
+        let heights = [
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NAN,
+            1.0e300,
+            -1.0e300,
+        ];
+        let yaws = [f32::INFINITY, f32::NAN, 1.0e30, 45.0];
+        for (height, yaw) in heights.into_iter().flat_map(|h| yaws.map(|yaw| (h, yaw))) {
+            let mut world = world_with("minecraft:ender_dragon", home, 0);
+            let mut local = LocalPlayer::new();
+            let mut tick = |world: &World| {
+                let name = |kind| world.registries.entity_type_name(kind).unwrap_or("");
+                local.others.track_rules(&world.entities, |entity| {
+                    motion_rules_for(name(entity.kind), entity)
+                });
+                local.others.advance(TICK_SECONDS, &world.entities);
+                let dragon = world.entities.get(10).unwrap();
+                let parts = local.dragon_targets(dragon);
+                for look in looks {
+                    let targets = parts.into_iter().flatten();
+                    let hit = pick_entity(far, look, 5.0, None, targets);
+                    assert_eq!(hit, None, "{height} {yaw}");
+                }
+                parts.into_iter().flatten().count()
+            };
+            assert_eq!(tick(&world), DRAGON_PARTS);
+            for step in 0..60 {
+                let (place, turn) = match step % 3 {
+                    0 => ([0.0, height, 0.0], 0.0),
+                    1 => (home, yaw),
+                    _ => (home, 0.0),
+                };
+                if step < 30 {
+                    world.entities.place(10, place, turn);
+                } else {
+                    world.entities.place(10, home, 0.0);
+                }
+                tick(&world);
+            }
+        }
     }
 
     #[test]

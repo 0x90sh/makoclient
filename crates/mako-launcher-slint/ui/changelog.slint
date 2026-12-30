@@ -1,12 +1,18 @@
 import { Theme, UiSound } from "theme.slint";
 import { Pressable, FocusTrap } from "pressable.slint";
 
-/// "Changelog" on the Play page opens this dialog (the web launcher's build dialog). A heading's `lead` is its kind
-/// ("Fix", "New"; empty for a topic such as "Game"); an entry's `lead` is its topic before a colon ("Riding").
+/// "Full changelog" on the Play page opens this dialog. A heading's `lead` is its kind ("Fix", "New"; empty for a
+/// topic such as "Game"); an entry's `lead` is its topic before a colon ("Riding").
 export struct NoteLine {
     text: string,
     lead: string,
     heading: bool,
+}
+
+export struct ReleaseEntry {
+    version: string,
+    /// When it came out: "2 days ago"; empty when unknown.
+    released: string,
 }
 
 /// One entry of the Play page's "What's new": its kind ("New", "Fix", "Faster", "Preview"), a few words and an
@@ -18,51 +24,53 @@ export struct Highlight {
     detail: string,
 }
 
-/// The notes come from this version's GitHub release (`src/release_notes.rs`).
+/// The notes of our releases (`src/release_notes.rs`).
 export global ChangelogState {
     in-out property <bool> open;
+    /// This launcher's release, for the Play page's "What's new", with a few short entries.
     in property <string> version;
-    /// When the release came out: "2 days ago"; empty when unknown.
     in property <string> released;
-    in property <[NoteLine]> notes;
-    /// A few short entries, for the Play page's "What's new".
     in property <[Highlight]> highlights;
-    /// The notes have loaded or failed to; until then "What's new" shows nothing.
+    /// All releases, newest first, and where this launcher's is.
+    in property <[ReleaseEntry]> releases;
+    in property <int> current;
+    /// The release the dialog shows, with its notes.
+    in property <int> chosen;
+    in property <[NoteLine]> notes;
+    /// The releases have loaded or failed to; until then "What's new" shows nothing.
     in property <bool> loaded;
-    /// Shown instead of the notes while they load or when there are none.
-    in property <string> status: "Loading the notes…";
-    callback open-releases();
+    callback choose(int);
 }
 
-/// The small tinted label of a change's kind. Cards and the changelog draw on `Theme.surface`; on a light surface
-/// the plain accent reads better than the bright one.
+/// The label of a change's kind, in front of its title. Something new stands out, a fix is green and a preview grey.
 export component KindTag inherits Rectangle {
     in property <string> label;
     in property <bool> quiet;
+    property <bool> solid: root.label == "New" && !root.quiet;
+    // On a light surface the plain colours read better than the bright ones.
     property <bool> light-surface: Theme.surface.to-hsv().value > 0.6 && Theme.surface.to-hsv().saturation < 0.4;
-    property <color> ink: root.quiet ? Theme.soft : root.light-surface ? Theme.accent : Theme.accent-bright;
-    width: tag-text.preferred-width + 0.875 * Theme.rem;
-    height: 1.25 * Theme.rem;
+    property <color> ink: root.quiet ? Theme.soft
+        : root.label == "Fix" ? (root.light-surface ? Theme.good.darker(0.5) : Theme.good)
+        : root.light-surface ? Theme.accent : Theme.accent-bright;
+    width: tag-text.preferred-width + 1.125 * Theme.rem;
+    height: 1.625 * Theme.rem;
     border-radius: 6px;
-    background: root.quiet ? Theme.a(Theme.text, 14) : Theme.a(Theme.accent, root.light-surface ? 26 : 46);
-    border-width: 1px;
-    border-color: root.quiet ? Theme.a(Theme.text, 20) : Theme.a(root.ink, 46);
+    background: root.solid ? Theme.accent : Theme.a(root.ink, 38);
     accessible-role: text;
     accessible-label: root.label;
 
     tag-text := Text {
         text: root.label;
-        color: root.ink;
-        font-size: 0.6875 * Theme.rem;
+        color: root.solid ? Theme.white : root.ink;
+        font-size: 0.8125 * Theme.rem;
         font-weight: Theme.semibold;
-        letter-spacing: 0.04 * Theme.rem;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
 }
 
 export component CloseButton inherits Rectangle {
-    in property <string> label: "Close build notes";
+    in property <string> label: "Close changelog";
     callback clicked;
     width: 2.5 * Theme.rem;
     height: 2.5 * Theme.rem;
@@ -93,87 +101,57 @@ export component CloseButton inherits Rectangle {
     }
 }
 
-component DoneLink inherits Rectangle {
+component ReleaseRow inherits Rectangle {
+    in property <ReleaseEntry> entry;
+    in property <bool> chosen;
     callback clicked;
-    width: row.preferred-width;
-    height: 1.75 * Theme.rem;
+    callback step(int);
+    height: 2.5 * Theme.rem;
+    border-radius: 6px;
+    background: root.chosen ? Theme.surface-3 : touch.has-hover ? Theme.a(Theme.surface-3, 140) : transparent;
+    animate background { duration: Theme.fast; }
     accessible-role: button;
-    accessible-label: "Done";
+    accessible-label: root.entry.version + ", " + root.entry.released;
+    accessible-checkable: true;
+    accessible-checked: root.chosen;
     accessible-action-default => { root.clicked(); }
 
-    row := HorizontalLayout {
-        spacing: 0.375 * Theme.rem;
+    HorizontalLayout {
+        padding-left: 0.75 * Theme.rem;
+        padding-right: 0.75 * Theme.rem;
+        spacing: 0.5 * Theme.rem;
 
-        Path {
-            y: (root.height - self.height) / 2;
-            width: Theme.rem;
-            height: Theme.rem;
-            viewbox-width: 24;
-            viewbox-height: 24;
-            commands: "m5 12 4 4L19 6";
-            stroke: touch.has-hover ? Theme.text : Theme.accent-bright;
-            stroke-width: 1.5px * 16 / 24;
-            stroke-line-cap: round;
-            stroke-line-join: round;
-        }
         Text {
-            text: "Done";
-            color: touch.has-hover ? Theme.text : Theme.accent-bright;
-            font-size: 0.9375 * Theme.rem;
+            text: root.entry.version;
+            color: root.chosen || touch.has-hover ? Theme.text : Theme.soft;
+            font-size: 0.875 * Theme.rem;
             font-weight: Theme.semibold;
             vertical-alignment: center;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.entry.released;
+            color: Theme.muted;
+            font-size: 0.75 * Theme.rem;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
         }
     }
 
     touch := Pressable {
         mouse-cursor: pointer;
+        arrows: true;
         clicked => { UiSound.click(); root.clicked(); }
-        changed has-hover => { if self.has-hover { UiSound.hover(); } }
-    }
-}
-
-component ReleasesLink inherits Rectangle {
-    callback clicked;
-    width: row.preferred-width;
-    height: 1.75 * Theme.rem;
-    accessible-role: button;
-    accessible-label: "All releases on GitHub";
-    accessible-action-default => { root.clicked(); }
-
-    row := HorizontalLayout {
-        spacing: 0.375 * Theme.rem;
-
-        Path {
-            y: (root.height - self.height) / 2;
-            width: Theme.rem;
-            height: Theme.rem;
-            viewbox-width: 24;
-            viewbox-height: 24;
-            commands: "M4 12h15m-5-5 5 5-5 5";
-            stroke: touch.has-hover ? Theme.text : Theme.soft;
-            stroke-width: 1.5px * 16 / 24;
-            stroke-line-cap: round;
-            stroke-line-join: round;
-        }
-        Text {
-            text: "All releases";
-            color: touch.has-hover ? Theme.text : Theme.soft;
-            font-size: 0.9375 * Theme.rem;
-            font-weight: Theme.semibold;
-            vertical-alignment: center;
-        }
-    }
-
-    touch := Pressable {
-        mouse-cursor: pointer;
-        clicked => { UiSound.click(); root.clicked(); }
-        changed has-hover => { if self.has-hover { UiSound.hover(); } }
+        step(delta) => { root.step(delta); }
     }
 }
 
 export component ChangelogDialog inherits Rectangle {
-    in property <string> version;
     background: Theme.a(Theme.bg, 224);
+    property <length> pad: 1.5 * Theme.rem;
+    property <length> side: 12 * Theme.rem;
+    property <length> top: 4.75 * Theme.rem;
 
     TouchArea {
         clicked => { ChangelogState.open = false; }
@@ -185,8 +163,8 @@ export component ChangelogDialog inherits Rectangle {
         }
 
         panel := Rectangle {
-            width: min(36 * Theme.rem, root.width - 48px);
-            height: content.preferred-height;
+            width: min(48 * Theme.rem, root.width - 48px);
+            height: min(36 * Theme.rem, root.height - 64px);
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
             background: Theme.surface;
@@ -200,153 +178,121 @@ export component ChangelogDialog inherits Rectangle {
             // Swallows clicks so the backdrop does not close the dialog from inside it.
             TouchArea { }
 
-            content := VerticalLayout {
-                padding: 1.5 * Theme.rem;
-                padding-top: 1.25 * Theme.rem;
-                spacing: 0;
+            Text {
+                x: root.pad;
+                y: 0;
+                height: root.top;
+                text: "Changelog";
+                color: Theme.text;
+                font-family: Theme.brand-font;
+                font-size: 1.375 * Theme.rem;
+                font-weight: Theme.semibold;
+                vertical-alignment: center;
+            }
+            CloseButton {
+                x: parent.width - self.width - 1.125 * Theme.rem;
+                y: (root.top - self.height) / 2;
+                clicked => { ChangelogState.open = false; }
+            }
+            Rectangle {
+                y: root.top;
+                height: 1px;
+                background: Theme.a(Theme.text, 20);
+            }
 
-                Rectangle {
-                    height: min(12 * Theme.rem, root.height * 0.22);
-                    border-radius: Theme.radius-lg;
-                    clip: true;
+            if ChangelogState.releases.length == 0: Text {
+                x: root.pad;
+                y: root.top + root.pad;
+                text: ChangelogState.loaded ? "The changelog could not be loaded." : "Loading…";
+                color: Theme.soft;
+                font-size: 0.9375 * Theme.rem;
+            }
 
-                    Image {
-                        width: parent.width;
-                        height: parent.height;
-                        source: @image-url("../../../launcher/assets/dusk.png");
-                        image-fit: cover;
-                        image-rendering: pixelated;
-                    }
-                    // The web page fades the art out from 62% of its height with a mask.
-                    Rectangle {
-                        y: parent.height * 0.62;
-                        height: parent.height * 0.38;
-                        background: @linear-gradient(180deg, Theme.a(Theme.surface, 0) 0%, Theme.surface 100%);
-                    }
-                    Image {
-                        x: 1.25 * Theme.rem;
-                        y: parent.height - 2.25 * Theme.rem - self.height;
-                        width: 3.5 * Theme.rem;
-                        source: @image-url("../../../launcher/assets/mark.svg");
+            // Every release, newest first.
+            if ChangelogState.releases.length > 0: Flickable {
+                x: root.pad - 0.75 * Theme.rem;
+                y: root.top + 1px;
+                width: root.side;
+                height: parent.height - self.y - 1px;
+                content-height: versions.preferred-height;
+
+                versions := VerticalLayout {
+                    width: parent.width;
+                    padding-top: 0.75 * Theme.rem;
+                    padding-bottom: 0.75 * Theme.rem;
+                    spacing: 0.125 * Theme.rem;
+
+                    for entry[index] in ChangelogState.releases: ReleaseRow {
+                        entry: entry;
+                        chosen: index == ChangelogState.chosen;
+                        clicked => { ChangelogState.choose(index); notes-view.content-y = 0; }
+                        step(delta) => { ChangelogState.choose(ChangelogState.chosen + delta); notes-view.content-y = 0; }
                     }
                 }
+            }
+            if ChangelogState.releases.length > 0: Rectangle {
+                x: root.pad + root.side;
+                y: root.top;
+                width: 1px;
+                height: parent.height - self.y;
+                background: Theme.a(Theme.text, 20);
+            }
 
-                Rectangle { height: 1.5 * Theme.rem; }
+            notes-view := Flickable {
+                x: 2 * root.pad + root.side;
+                y: root.top + 1px;
+                width: parent.width - self.x - root.pad;
+                height: parent.height - self.y - 1px;
+                content-height: notes.preferred-height;
 
-                HorizontalLayout {
-                    VerticalLayout {
+                notes := VerticalLayout {
+                    width: parent.width;
+                    padding-top: root.pad;
+                    padding-bottom: root.pad;
+                    spacing: 0.5 * Theme.rem;
+
+                    if ChangelogState.releases.length > 0 && ChangelogState.notes.length == 0: Text {
+                        text: "No notes for this version.";
+                        color: Theme.soft;
+                        font-size: 0.9375 * Theme.rem;
+                    }
+
+                    for note[index] in ChangelogState.notes: VerticalLayout {
+                        padding-top: note.heading && index > 0 ? 1.25 * Theme.rem : 0px;
                         spacing: 0.125 * Theme.rem;
 
-                        Text {
-                            text: "Changelog";
-                            color: Theme.muted;
-                            font-size: 0.75 * Theme.rem;
-                            font-weight: Theme.semibold;
-                            letter-spacing: 0.06 * Theme.rem;
-                        }
-                        HorizontalLayout {
+                        // A section: its kind as a tag, or its topic as a small heading.
+                        if note.heading: HorizontalLayout {
                             alignment: start;
-                            spacing: 0.75 * Theme.rem;
+                            spacing: 0.5 * Theme.rem;
+                            padding-bottom: 0.25 * Theme.rem;
 
-                            Text {
-                                text: ChangelogState.version != "" ? ChangelogState.version : root.version;
-                                color: Theme.text;
-                                font-family: Theme.brand-font;
-                                font-size: 1.75 * Theme.rem;
-                                font-weight: Theme.semibold;
-                                vertical-alignment: bottom;
+                            if note.lead != "": KindTag {
+                                label: note.lead;
+                                quiet: note.lead == "Preview";
                             }
-                            if ChangelogState.released != "": Text {
-                                text: ChangelogState.released;
-                                color: Theme.muted;
-                                font-size: 0.875 * Theme.rem;
-                                vertical-alignment: bottom;
-                            }
-                        }
-                    }
-                    CloseButton {
-                        clicked => { ChangelogState.open = false; }
-                    }
-                }
-
-                Rectangle { height: 1.5 * Theme.rem; }
-
-                if ChangelogState.notes.length == 0: Text {
-                    text: ChangelogState.status;
-                    color: Theme.soft;
-                    font-size: 0.9375 * Theme.rem;
-                    wrap: word-wrap;
-                }
-
-                // A long release scrolls inside the dialog.
-                if ChangelogState.notes.length > 0: Flickable {
-                    height: min(notes.preferred-height, max(6 * Theme.rem, root.height * 0.36));
-                    content-height: notes.preferred-height;
-
-                    notes := VerticalLayout {
-                        width: parent.width;
-                        spacing: 0.5 * Theme.rem;
-
-                        for note[index] in ChangelogState.notes: VerticalLayout {
-                            padding-top: note.heading && index > 0 ? 1.25 * Theme.rem : 0px;
-                            spacing: 0.125 * Theme.rem;
-
-                            // A section: its kind as a tag, or its topic as a small heading.
-                            if note.heading: HorizontalLayout {
-                                alignment: start;
-                                spacing: 0.5 * Theme.rem;
-                                padding-bottom: 0.25 * Theme.rem;
-
-                                if note.lead != "": KindTag {
-                                    label: note.lead;
-                                    quiet: note.lead == "Preview";
-                                }
-                                if note.text != "": Text {
-                                    text: note.text;
-                                    color: Theme.muted;
-                                    font-size: 0.8125 * Theme.rem;
-                                    font-weight: Theme.semibold;
-                                    vertical-alignment: center;
-                                }
-                            }
-                            if !note.heading && note.lead != "": Text {
-                                text: note.lead;
-                                color: Theme.text;
-                                font-size: 0.9375 * Theme.rem;
-                                font-weight: Theme.semibold;
-                                wrap: word-wrap;
-                            }
-                            if !note.heading: Text {
+                            if note.text != "": Text {
                                 text: note.text;
-                                color: note.lead != "" ? Theme.soft : Theme.text;
-                                font-size: 0.9375 * Theme.rem;
-                                wrap: word-wrap;
+                                color: Theme.muted;
+                                font-size: 0.8125 * Theme.rem;
+                                font-weight: Theme.semibold;
+                                vertical-alignment: center;
                             }
-                            if !note.heading: Rectangle { height: 0.375 * Theme.rem; }
                         }
-                    }
-                }
-
-                Rectangle { height: Theme.rem; }
-
-                Text {
-                    text: "Playing needs a Microsoft account that owns Minecraft: Java Edition. The same account works on online-mode servers.";
-                    color: Theme.muted;
-                    font-size: 0.8125 * Theme.rem;
-                    wrap: word-wrap;
-                }
-
-                Rectangle { height: 1.75 * Theme.rem; }
-
-                HorizontalLayout {
-                    alignment: end;
-                    spacing: 2 * Theme.rem;
-
-                    ReleasesLink {
-                        clicked => { ChangelogState.open-releases(); }
-                    }
-                    DoneLink {
-                        clicked => { ChangelogState.open = false; }
+                        if !note.heading && note.lead != "": Text {
+                            text: note.lead;
+                            color: Theme.text;
+                            font-size: 0.9375 * Theme.rem;
+                            font-weight: Theme.semibold;
+                            wrap: word-wrap;
+                        }
+                        if !note.heading: Text {
+                            text: note.text;
+                            color: note.lead != "" ? Theme.soft : Theme.text;
+                            font-size: 0.9375 * Theme.rem;
+                            wrap: word-wrap;
+                        }
+                        if !note.heading: Rectangle { height: 0.375 * Theme.rem; }
                     }
                 }
             }

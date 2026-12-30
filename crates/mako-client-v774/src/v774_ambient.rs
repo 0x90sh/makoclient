@@ -415,8 +415,7 @@ impl Ambient {
                     noise: v774_block_noises::of_state(registry, id),
                     plant: v774_plant_noises::of_state(registry, id),
                     ground: Ground::of_state(registry, id),
-                    covers: stops_rain(physics.get(registry, id).kind)
-                        && !name.ends_with("_leaves"),
+                    covers: stops_rain(registry, physics, id) && !name.ends_with("_leaves"),
                 }
             })
             .collect();
