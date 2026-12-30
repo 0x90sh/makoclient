@@ -342,9 +342,10 @@ fn replay_keys(scenario: &Value, trace: &Value) -> Result<Option<String>> {
             Perspective::Back => "THIRD_PERSON_BACK",
             Perspective::Front => "THIRD_PERSON_FRONT",
         };
-        if want["display"]["camera"] != camera {
-            let real = &want["display"]["camera"];
-            diffs.push(format!("camera: ours {camera} vs vanilla {real}"));
+        // The recorder wrote the camera down only from the second set on.
+        let real = want["display"]["camera"].as_str();
+        if real.is_some_and(|real| real != camera) {
+            diffs.push(format!("camera: ours {camera} vs vanilla {real:?}"));
         }
         if !diffs.is_empty() {
             return Ok(Some(format!("tick {tick}: {}", diffs.join("\n    "))));

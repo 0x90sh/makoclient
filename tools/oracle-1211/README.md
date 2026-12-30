@@ -121,7 +121,7 @@ Same skeleton as oracle-189, with modern block states:
 - `ui` with `hold_keys` or `release_keys`: X key names (`Shift_L`) pressed on the display
   itself with `xdotool`. The game then sees the key as held, for example for a shift-click in the chat;
   `press` and `shift` only send one event.
-  `hold_buttons` and `release_buttons` do the same with the mouse (1 left, 3 right).
+  `hold_buttons` and `release_buttons` do the same with the mouse (1 left, 2 middle, 3 right; a press of 4 or 5 is a notch of the wheel up or down).
 - `display_input`: only these keys and buttons play the scene, `steps[].keys` press nothing. Every tick
   gets a `display`: the binds the game counts as held (`held`), the `camera` and in `events` what the window reported
   since the tick before (`key` or `button`, `action` 1 press, 0 release, 2 repeat, all as GLFW counts them)
