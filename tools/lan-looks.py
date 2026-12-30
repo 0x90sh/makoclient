@@ -34,8 +34,8 @@ ABOUT = {
 }
 # Of these everything is kept.
 OTHERS = {
-    0x20: "disconnect", 0x22: "event", 0x26: "game_event", 0x43: "info_remove", 0x44: "info", 0x4B: "remove",
-    0x50: "respawn", 0x72: "entity_sound", 0x73: "sound",
+    0x14: "slot", 0x20: "disconnect", 0x22: "event", 0x26: "game_event", 0x43: "info_remove", 0x44: "info", 0x4B: "remove",
+    0x50: "respawn", 0x6A: "own_slot", 0x72: "entity_sound", 0x73: "sound",
 }
 # Numbers of the 1.21.11 items report.
 ITEMS = {
@@ -68,6 +68,9 @@ class Player(chat.Talker):
                 at = lan.read_varint(body, 0)[1]
                 self.place = list(struct.unpack(">ddd", body[at : at + 24]))
                 self.write("put", place=self.place)
+            elif packet_id == 0x0B:
+                # Without it the host sends no more chunks, and nobody who stands in them.
+                self.send(0x0A, struct.pack(">f", 25.0))
             elif packet_id == 0x2B:
                 self.write("keep_alive")
                 if self.slow:
@@ -167,6 +170,11 @@ def gestures(alice):
     for number in range(6):
         alice.act(f"swing again {number}", swing(0), wait=0.1)
     time.sleep(0.6)
+    for ticks in (1, 3, 4):
+        for number in range(8):
+            alice.act(f"swing every {ticks} ticks, {number}", swing(0), wait=ticks * 0.05)
+        time.sleep(0.6)
+    alice.act("swing five times at once", *(swing(0) for _ in range(5)))
     alice.act("sneak", keys(SNEAK))
     alice.act("stand up", keys(0))
     alice.act("sneak and stand up at once", keys(SNEAK), keys(0))
@@ -310,7 +318,7 @@ def main():
         alice.act("dressed for the late guest", put(HEAD, "pumpkin"), put(CHEST, "chestplate"), put(HOTBAR, "sword"), held(0))
         alice.act("sneaking for the late guest", keys(SNEAK), alice.order(START_SPRINTING))
         late = Player(room, "Late")
-        time.sleep(1)
+        time.sleep(3)
         alice.act("nothing on", put(HEAD), put(CHEST), put(HOTBAR), keys(0), alice.order(STOP_SPRINTING))
         late.leave()
         time.sleep(0.5)
