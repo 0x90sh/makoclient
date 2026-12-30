@@ -102,6 +102,9 @@ public final class NetSession {
 		if (levelTicks <= 1) {
 			hold(mc, "");
 		}
+		if (Boolean.TRUE.equals(scenario.get("aim"))) {
+			aim(mc);
+		}
 		for (Map<String, Object> entry : list) {
 			if (((Number) entry.get("tick")).intValue() != levelTicks) {
 				continue;
@@ -126,6 +129,23 @@ public final class NetSession {
 				KeyMapping.click(mc.options.keyHotbarSlots[slot.intValue() - 1].getDefaultKey());
 			}
 		}
+	}
+
+	/** Turns the view to the nearest other player, as somebody in a fight does. */
+	private static void aim(Minecraft mc) {
+		Entity nearest = null;
+		for (Entity entity : mc.level.entitiesForRendering()) {
+			if (entity instanceof net.minecraft.world.entity.player.Player && entity != mc.player
+					&& (nearest == null || entity.distanceToSqr(mc.player) < nearest.distanceToSqr(mc.player))) {
+				nearest = entity;
+			}
+		}
+		if (nearest == null) {
+			return;
+		}
+		double yaw = Math.toDegrees(Math.atan2(mc.player.getX() - nearest.getX(), nearest.getZ() - mc.player.getZ()));
+		double turn = Math.IEEEremainder(yaw - mc.player.getYRot(), 360.0);
+		mc.player.turn(turn / 0.15, 0.0);
 	}
 
 	private static void hold(Minecraft mc, String keys) {

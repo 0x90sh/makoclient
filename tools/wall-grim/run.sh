@@ -8,7 +8,7 @@ export MAKO_CLIENT_BIN="$bin" MAKO_BOT_TICKS=1 MAKO_TICK_TRACE=1
 bash "$root/tools/anticheat-test.sh" --mc-version 1.21.11 --scenarios idle --keep-running > "$out/server-start.log" 2>&1
 export MAKO_MINECRAFT_DIR="$root/.local/grim-server/minecraft"
 connect=(--connect localhost:25571 --game-version 1.21.11 --headless)
-printf '1\n9000 forward\n' > "$root/hold.route"
+printf '1\n9000 aim=player forward\n' > "$root/hold.route"
 joined() { for _ in $(seq 1 "$2"); do grep -q "$1 joined the game" "$log" && return 0; sleep 1; done; echo "$1 never came"; return 1; }
 fights() { # label, player, seed
   python3 -I "$root/tools/wall-grim/route.py" "$2" "$3" "$plays" > "$out/$1.route"
