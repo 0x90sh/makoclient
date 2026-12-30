@@ -3651,7 +3651,7 @@ impl LocalPlayer {
     fn goes_on_digging(&mut self, aim: Aim, out: &mut Vec<Outgoing>) -> bool {
         let Some(hit) = aim.block.filter(|_| aim.entity.is_none()) else {
             if let Some(packet) = self.interactor.interrupt() {
-                self.interactor.reset_attack();
+                self.interactor.restart_charge();
                 out.push(Outgoing::Interact(packet));
             }
             return false;
@@ -3673,7 +3673,7 @@ impl LocalPlayer {
             self.miss_delay = 0;
             let packets = self.interactor.release_attack();
             if !packets.is_empty() {
-                self.interactor.reset_attack();
+                self.interactor.restart_charge();
             }
             self.interact(packets, out);
             return;
@@ -3703,7 +3703,7 @@ impl LocalPlayer {
         }
         if aim.entity.is_some() {
             if let Some(packet) = self.interactor.interrupt() {
-                self.interactor.reset_attack();
+                self.interactor.restart_charge();
                 out.push(Outgoing::Interact(packet));
             }
             return;

@@ -122,6 +122,12 @@ impl LocalPlayer {
         self.use_down = use_item;
     }
 
+    /// Keyboard keys bound to attack or use that are still down when a screen closes.
+    pub fn hold_again(&mut self, attack: bool, use_item: bool) {
+        self.attack_held |= attack;
+        self.use_down |= use_item;
+    }
+
     pub fn release_attack(&mut self) {
         self.attack_held = false;
     }
@@ -273,7 +279,10 @@ impl LocalPlayer {
         if self.held.is_empty() {
             return;
         }
+        let before = self.held.clone();
         self.shrink(false, if whole { self.held.count } else { 1 });
+        // The hand shows what is left at once and without a dip (`64_drop_held` to `66_drop_stack`).
+        self.hand_motion.changed(false, &before, &self.held);
         out.push(Outgoing::Interact(self.interactor.swing_in(MAIN_HAND)));
     }
 

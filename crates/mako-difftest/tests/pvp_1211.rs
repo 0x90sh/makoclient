@@ -45,6 +45,9 @@ use mako_world_v774::{
 };
 use serde_json::{Value, json};
 
+#[path = "pvp_1211/held_keys.rs"]
+mod held_keys;
+
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
 const SETS: &[&str] = &[

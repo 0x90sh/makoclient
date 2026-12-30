@@ -3355,7 +3355,13 @@ impl Game {
         if grab {
             self.set_fullscreen(self.options.fullscreen);
             let held: Vec<Bind> = self.held_keys.iter().map(|k| Bind::Key(*k)).collect();
-            self.controls.resume(&held);
+            let again = self.controls.resume(&held);
+            self.server_hud.tab_held |= again.contains(&Action::PlayerList);
+            self.highlights_players |= again.contains(&Action::SpectatorOutlines);
+            if !self.freecam {
+                let [attack, use_item] = [Action::Attack, Action::Use].map(|a| again.contains(&a));
+                self.local.hold_again(attack, use_item);
+            }
         }
         if !grab {
             self.local.release_use();
@@ -12540,6 +12546,7 @@ impl Game {
                     return;
                 };
                 let pressed = event.state == ElementState::Pressed;
+                let clicks = pressed && (!event.repeat || crate::v774_controls::repeats(code));
                 self.track_key(code, pressed);
                 let zoom_code = crate::keybinds::input_code(Some(code), None);
                 if self.zoom_input(zoom_code, pressed, event.repeat) {
@@ -12757,17 +12764,13 @@ impl Game {
                             return;
                         }
                     }
-                    if pressed
-                        && !event.repeat
-                        && self.options.keys.get(Action::Inventory) == Bind::Key(code)
-                    {
+                    if clicks && self.options.keys.get(Action::Inventory) == Bind::Key(code) {
                         self.close_inventory();
                         self.set_grab(true);
                     }
                     return;
                 }
-                if pressed
-                    && !event.repeat
+                if clicks
                     && self.options.modern.bind(ModernBind::Advancements) == Bind::Key(code)
                     && self.grabbed
                     && self.net.is_some()
@@ -12801,15 +12804,19 @@ impl Game {
                         self.hud_hidden = !self.hud_hidden;
                     }
                     self.spectator_bind(bind);
-                    if self.options.modern.bind(ModernBind::SwapOffhand) == bind && !self.freecam {
-                        self.local.press(Key::SwapHands);
-                    }
+                }
+                if clicks
+                    && self.options.modern.bind(ModernBind::SwapOffhand) == Bind::Key(code)
+                    && !self.freecam
+                {
+                    self.local.press(Key::SwapHands);
                 }
                 for action in self
                     .controls
-                    .bind_changed(Bind::Key(code), pressed, event.repeat)
+                    .bind_changed(Bind::Key(code), pressed, pressed && !clicks)
                 {
-                    if !event.repeat {
+                    let once = matches!(action, Action::Screenshot | Action::Fullscreen);
+                    if !event.repeat || clicks && !once {
                         self.action(action, pressed);
                     }
                 }
