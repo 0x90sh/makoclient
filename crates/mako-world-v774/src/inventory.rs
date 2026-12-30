@@ -1,7 +1,7 @@
 use mako_protocol::v774::entities::clientbound::{CloseContainer, OpenScreen};
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::slot::clientbound::{
-    ContainerSetContent, ContainerSetData, ContainerSetSlot, Cooldown, SetCursorItem,
+    ContainerSetContent, ContainerSetData, ContainerSetSlot, Cooldown, SetCursorItem, SetEquipment,
     SetPlayerInventory,
 };
 use mako_protocol::v774::slot::{DataComponent, HolderSet, MAX_CONTAINER_SLOTS, Slot};
@@ -9,7 +9,7 @@ use rustc_hash::FxHashMap;
 
 use crate::bundle::BundleSound;
 use crate::menu_results::AnvilName;
-use crate::menus::MenuKind;
+use crate::menus::{MOUNT_WEARS, MenuKind};
 use crate::registry::{ItemEntry, ItemRegistry, RegistryLookups};
 
 pub const PLAYER_MENU_SLOTS: usize = 46;
@@ -406,6 +406,23 @@ impl InventoryState {
             properties: FxHashMap::default(),
             mount: Some((kind, mob)),
         });
+    }
+
+    /// The first two slots of a mount's window are what the mob wears, so Set Equipment changes them too
+    /// (`1.21.11-wear-mounts`).
+    pub fn apply_mount_equipment(&mut self, p: &SetEquipment) {
+        let Some(open) = &mut self.open_container else {
+            return;
+        };
+        if open.mount.is_none_or(|(_, mob)| mob != p.entity_id) {
+            return;
+        }
+        for (shown, on) in open.slots.iter_mut().zip(MOUNT_WEARS) {
+            let worn = p.slots.iter().find(|(at, _)| *at == on.equipment_slot());
+            if let Some((_, stack)) = worn {
+                shown.clone_from(stack);
+            }
+        }
     }
 
     /// The trade list the server sent for the open screen.

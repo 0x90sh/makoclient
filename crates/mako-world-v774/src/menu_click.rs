@@ -15,7 +15,7 @@ use crate::bundle::{self, BundleSound};
 use crate::inventory::{InventoryState, same_kind, stack_limit, stow};
 use crate::machine_rules::{Machine, MachineRules};
 use crate::menu_results::{AnvilName, Repair, Rules};
-use crate::menus::{MOUNT_SLOTS, MenuKind, MountBody};
+use crate::menus::{MOUNT_SLOTS, MOUNT_WEARS, MenuKind, MountBody};
 use crate::registry::{ItemRegistry, RegistryLookups};
 use crate::worn::{Worn, WornOn, is_bound};
 
@@ -66,6 +66,8 @@ pub enum Layout {
     /// The window of a mount: its saddle, what its body wears, `container` slots in all with those of
     /// its chest, then the player's storage.
     Mount {
+        /// The mob's entity type.
+        mob: &'static str,
         container: usize,
         saddle: bool,
         body: Option<MountBody>,
@@ -106,7 +108,10 @@ impl Layout {
             MenuKind::Beacon => Self::Machine(Machine::Beacon),
             MenuKind::Merchant => Self::Merchant,
             MenuKind::Crafter => Self::Crafter,
-            kind @ MenuKind::Mount { saddle, body, .. } => Self::Mount {
+            kind @ MenuKind::Mount {
+                mob, saddle, body, ..
+            } => Self::Mount {
+                mob,
                 container: kind.container_slots(),
                 saddle,
                 body,
@@ -220,14 +225,12 @@ impl Layout {
                 container,
                 shulker: true,
             } if menu < container => !is_shulker_box(items, stack),
-            Self::Mount { saddle, body, .. } if menu < MOUNT_SLOTS => {
-                if menu == 0 {
-                    saddle && is_named(items, stack, "minecraft:saddle")
-                } else {
-                    let name = u16::try_from(stack.item_id).ok();
-                    let name = name.and_then(|id| items.name(id));
-                    body.zip(name).is_some_and(|(body, name)| body.takes(name))
-                }
+            // Also a slot that the window does not show: a donkey's for its body takes a stone that a
+            // server made to be worn there (`1.21.11-wear-mounts`).
+            Self::Mount { mob, .. } if menu < MOUNT_SLOTS => {
+                let on = MOUNT_WEARS[menu];
+                Worn::by_id(items, stack)
+                    .is_some_and(|worn| worn.on() == Some(on) && worn.is_for(mob, lookups))
             }
             Self::Machine(machine) if menu < machine.slots() => {
                 let name = u16::try_from(stack.item_id)

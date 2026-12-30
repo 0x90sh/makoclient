@@ -20,14 +20,14 @@ use mako_protocol::Packet;
 use mako_protocol::v774::configuration::clientbound::UpdateTags;
 use mako_protocol::v774::configuration::{Registry, RegistryEntry};
 use mako_protocol::v774::containers::clientbound::DeclareRecipes;
-use mako_protocol::v774::entities::clientbound::{CloseContainer, OpenScreen};
+use mako_protocol::v774::entities::clientbound::{CloseContainer, OpenScreen, SpawnEntity};
 use mako_protocol::v774::entities::serverbound::ContainerClick;
 use mako_protocol::v774::nbt::Nbt;
 use mako_protocol::v774::play::clientbound::SetExperience;
 use mako_protocol::v774::play::serverbound::{ContainerButtonClick, SelectTrade};
 use mako_protocol::v774::slot::clientbound::{
     ContainerSetContent, ContainerSetData, ContainerSetSlot, MerchantOffers, SetCursorItem,
-    SetPlayerInventory,
+    SetEquipment, SetPlayerInventory,
 };
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_world_v774::InventoryState;
@@ -47,6 +47,8 @@ type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 const SET: &str = "1.21.11-inventory";
 /// Stacks whose own `equippable` component differs from that of their item, and slots for armour.
 const WEAR_SET: &str = "1.21.11-wear-clicks";
+/// The same stacks in the window of a horse, a llama and a donkey (oracle run 52753902180).
+const MOUNT_WEAR_SET: &str = "1.21.11-wear-mounts";
 const KEY_ESCAPE_CLOSE: &str = "escape";
 const GLFW_1: i64 = 49;
 const GLFW_9: i64 = 57;
@@ -98,6 +100,20 @@ fn fixture(name: &str) -> Result<Vec<u8>> {
     Ok(fs::read(path)?)
 }
 
+/// Who may wear an item that is not for everybody (`allowed_entities` in the game's items report).
+fn wearers_of(item: &str) -> Option<Value> {
+    let kind = item.rsplit_once('_').map_or(item, |(_, kind)| kind);
+    Some(match kind {
+        "minecraft:saddle" => json!("#minecraft:can_equip_saddle"),
+        "carpet" => json!(["minecraft:llama", "minecraft:trader_llama"]),
+        "harness" => json!("#minecraft:can_equip_harness"),
+        _ if item.ends_with("_horse_armor") => json!("#minecraft:can_wear_horse_armor"),
+        _ if item.ends_with("_nautilus_armor") => json!("#minecraft:can_wear_nautilus_armor"),
+        _ if item == "minecraft:wolf_armor" => json!("minecraft:wolf"),
+        _ => return None,
+    })
+}
+
 fn registry(path: &Path) -> Result<(ItemRegistry, HashMap<String, i32>)> {
     let list: Value = serde_json::from_slice(&fs::read(path)?)?;
     let durability: Value = serde_json::from_slice(&fixture("item-durability-1211.json")?)?;
@@ -110,10 +126,11 @@ fn registry(path: &Path) -> Result<(ItemRegistry, HashMap<String, i32>)> {
         }
         let mut components = serde_json::Map::new();
         if let Some(slot) = entry["equip"].as_str() {
-            components.insert(
-                "minecraft:equippable".into(),
-                serde_json::json!({ "slot": slot }),
-            );
+            let mut equippable = json!({ "slot": slot });
+            if let Some(wearers) = wearers_of(&name) {
+                equippable["allowed_entities"] = wearers;
+            }
+            components.insert("minecraft:equippable".into(), equippable);
         }
         let wears = &durability[&name];
         if let Some(most) = wears.get("max_damage") {
@@ -296,6 +313,7 @@ struct Replay<'a> {
     trade_list: TradeList,
     /// The mob the scene puts the player on.
     mount: Option<String>,
+    mount_id: Option<i32>,
     /// The buttons, the name field and the lists of our screens.
     screen: ContainerScreen,
     textures: ContainerTextures,
@@ -324,6 +342,7 @@ impl<'a> Replay<'a> {
             extra_held: None,
             trade_list: TradeList::default(),
             mount: None,
+            mount_id: None,
             screen,
             textures: ContainerTextures::empty(),
             language: HashMap::from([("item.minecraft.iron_sword".into(), "Iron Sword".into())]),
@@ -387,7 +406,8 @@ impl<'a> Replay<'a> {
                 {
                     let columns = (packet.items.len() - MOUNT_SLOTS - 36) / 3;
                     let kind = mount_menu(mount, columns as i32).ok_or("a mob without a window")?;
-                    inventory.open_mount(packet.container_id, kind, 0, Nbt::String("".into()));
+                    let mob = self.mount_id.ok_or("a window before its mob")?;
+                    inventory.open_mount(packet.container_id, kind, mob, Nbt::String("".into()));
                 }
                 inventory.apply_content(&packet, self.items);
             }
@@ -421,12 +441,17 @@ impl<'a> Replay<'a> {
                 inventory.xp_level = decode_clientbound::<SetExperience>(wire)?.level;
             }
             // Traders, mounts, dropped items, unlocked recipes and blocks, which no slot depends on.
-            "recv_add_entity"
-            | "recv_set_entity_data"
+            "recv_add_entity" => {
+                let mob = decode_clientbound::<SpawnEntity>(wire)?.entity_id;
+                self.mount_id.get_or_insert(mob);
+            }
+            "recv_set_equipment" => {
+                inventory.apply_mount_equipment(&decode_clientbound::<SetEquipment>(wire)?);
+            }
+            "recv_set_entity_data"
             | "recv_move_entity"
             | "recv_entity_position_sync"
             | "recv_set_passengers"
-            | "recv_set_equipment"
             | "recv_set_entity_motion"
             | "recv_remove_entities"
             | "recv_recipe_book_add"
@@ -937,6 +962,13 @@ fn clicks_in_the_window_of_a_mount_match_the_real_client() -> Result {
     replay_set("1.21.11-mount-clicks", 7, &[])
 }
 
+/// A mount wears what the stack's own component names, if it is for that mob, also in a slot that its
+/// window does not show.
+#[test]
+fn stacks_a_mount_can_wear_match_the_real_client() -> Result {
+    replay_set(MOUNT_WEAR_SET, 3, &[])
+}
+
 /// The off-hand key over every kind of slot. Only the player's own menu shows the off hand itself.
 #[test]
 fn the_off_hand_key_matches_the_real_client() -> Result {
@@ -996,7 +1028,7 @@ fn replay_set(set: &str, matching: usize, skipped: &[&str]) -> Result {
     let (items, ids) = registry(&traces.join("items.json"))?;
     let lookups = lookups(&traces.join("enchantments.json"))?;
     let recipes = recorded_recipes()?;
-    let shows = set.starts_with("1.21.11-menu-") || set == WEAR_SET;
+    let shows = set.starts_with("1.21.11-menu-") || [WEAR_SET, MOUNT_WEAR_SET].contains(&set);
     let mut names: Vec<String> = fs::read_dir(dir_in(set, "scenarios"))?
         .filter_map(|e| e.ok())
         .filter_map(|e| e.file_name().to_str().map(str::to_owned))

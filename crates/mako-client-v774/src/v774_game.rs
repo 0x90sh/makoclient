@@ -4711,6 +4711,7 @@ impl Game {
             }
             PlayEvent::SetEquipment(p) => {
                 self.world.entities.apply_equipment(&p);
+                self.world.inventory.apply_mount_equipment(&p);
             }
             PlayEvent::PlayerInfoUpdate(p) => {
                 for entry in &p.entries {
