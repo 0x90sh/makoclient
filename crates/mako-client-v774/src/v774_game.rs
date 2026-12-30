@@ -9646,6 +9646,7 @@ impl Game {
             thundering: weather.thunder > 0.9,
             held: held.flatten(),
             biome_name: &biome_name,
+            biome_blend: self.biome_blend,
         };
         let (ambient, registry) = (&self.assets.ambient, &self.assets.registry);
         ambient.tick(

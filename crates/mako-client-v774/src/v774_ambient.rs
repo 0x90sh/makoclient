@@ -10,6 +10,7 @@
 use mako_physics_v774::collision::{BlockPhysicsTable, push_block_boxes};
 use mako_protocol::v774::metadata::ParticleData;
 use mako_protocol::v774::nbt::Nbt;
+use mako_render::v774::{TintKind, block_tint};
 use mako_world_v774::registry::BlockRegistry;
 use mako_world_v774::{BiomeId, World};
 
@@ -69,9 +70,9 @@ const ID_ELECTRIC_SPARK: i32 = 101;
 const ID_FIREFLY: i32 = 114;
 const ID_COPPER_FLAME: i32 = 5;
 
-/// The foliage colour the real client showed on falling leaves in plains.
-const FOLIAGE: i32 = 0x70A64D;
-const AZALEA: i32 = 0x70922D;
+/// The leaves that fall from an azalea, in every biome (`1.21.11-leaf-fall`, oracle run
+/// 52821447541).
+const AZALEA: u32 = 0x70922D;
 const REDSTONE_RED: i32 = 0xFF0000;
 
 const BIOMES: [(&str, i32, f64); 4] = [
@@ -146,7 +147,8 @@ enum Class {
         wet: bool,
     },
     FireflyBush,
-    Leaves(i32, i32),
+    /// The particle that falls from them and what gives it its colour.
+    Leaves(i32, TintKind),
     DripstoneTip,
     BubbleColumn {
         down: bool,
@@ -198,6 +200,8 @@ pub struct Sample<'a> {
     /// The block a creative player holds, for the barrier and light markers.
     pub held: Option<&'a str>,
     pub biome_name: &'a dyn Fn(BiomeId) -> Option<&'a str>,
+    /// The Biome Blend option.
+    pub biome_blend: u8,
 }
 
 /// What every block state makes. Built with the assets: naming all of them takes longer than a
@@ -325,10 +329,14 @@ fn classify_block(registry: &BlockRegistry, id: u32) -> Class {
             wet: property("waterlogged") == Some("true"),
         },
         "firefly_bush" => Class::FireflyBush,
-        "cherry_leaves" => Class::Leaves(ID_CHERRY, 0),
-        "pale_oak_leaves" => Class::Leaves(ID_PALE_OAK, 0),
-        "azalea_leaves" | "flowering_azalea_leaves" => Class::Leaves(ID_TINTED, AZALEA),
-        name if name.ends_with("_leaves") => Class::Leaves(ID_TINTED, FOLIAGE),
+        "cherry_leaves" => Class::Leaves(ID_CHERRY, TintKind::None),
+        "pale_oak_leaves" => Class::Leaves(ID_PALE_OAK, TintKind::None),
+        "azalea_leaves" | "flowering_azalea_leaves" => {
+            Class::Leaves(ID_TINTED, TintKind::State(AZALEA))
+        }
+        "birch_leaves" => Class::Leaves(ID_TINTED, TintKind::Birch),
+        "spruce_leaves" => Class::Leaves(ID_TINTED, TintKind::Spruce),
+        name if name.ends_with("_leaves") => Class::Leaves(ID_TINTED, TintKind::Foliage),
         "pointed_dripstone"
             if property("vertical_direction") == Some("down")
                 && property("thickness") == Some("tip")
@@ -846,7 +854,7 @@ impl Ambient {
                     effects.spawn_id(ID_FIREFLY, near(a * 5.0, b * 5.0, c * 5.0), still);
                 }
             }
-            Class::Leaves(id, colour) => {
+            Class::Leaves(id, tint) => {
                 let under = self.state(world, below);
                 let open = under.is_some_and(|s| !s.top);
                 let chance = match id {
@@ -856,7 +864,8 @@ impl Ambient {
                 };
                 if open && effects.roll(chance) {
                     let pos = [x + effects.unit(), y - 0.05, z + effects.unit()];
-                    effects.spawn_id_with(id, pos, still, &ParticleData::Color(colour));
+                    let colour = block_tint(world, tint, at, sample.biome_blend);
+                    effects.spawn_id_with(id, pos, still, &ParticleData::Color(colour as i32));
                 }
                 if sample.raining
                     && open
@@ -1218,6 +1227,8 @@ pub fn is_night(time: f64) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use mako_render::v774::tint_rgb;
+
     use super::*;
 
     #[test]
@@ -1227,6 +1238,45 @@ mod tests {
         assert!(is_night(22999.0));
         assert!(!is_night(23000.0));
         assert!(is_night(24000.0 * 7.0 + 18000.0));
+    }
+
+    /// What fell from every tree in snowy plains, a savanna and a swamp (`1.21.11-leaf-fall`, oracle
+    /// run 52821447541): the colour of the tree there, and always the same one from an azalea.
+    #[test]
+    fn leaves_fall_in_the_colour_of_their_tree() {
+        const TREES: [(&str, i32, Option<u32>); 11] = [
+            ("oak", ID_TINTED, None),
+            ("jungle", ID_TINTED, None),
+            ("acacia", ID_TINTED, None),
+            ("dark_oak", ID_TINTED, None),
+            ("mangrove", ID_TINTED, None),
+            ("birch", ID_TINTED, Some(0x80_A755)),
+            ("spruce", ID_TINTED, Some(0x61_9961)),
+            ("azalea", ID_TINTED, Some(0x70_922D)),
+            ("flowering_azalea", ID_TINTED, Some(0x70_922D)),
+            ("cherry", ID_CHERRY, Some(0xFF_FFFF)),
+            ("pale_oak", ID_PALE_OAK, Some(0xFF_FFFF)),
+        ];
+        let report: serde_json::Map<_, _> = TREES
+            .iter()
+            .enumerate()
+            .map(|(id, (tree, ..))| {
+                let states = serde_json::json!({"states": [{"id": id, "default": true}]});
+                (format!("minecraft:{tree}_leaves"), states)
+            })
+            .collect();
+        let report = serde_json::to_vec(&report).unwrap();
+        let registry = BlockRegistry::from_blocks_report(&report).unwrap();
+        for (state, (tree, particle, always)) in TREES.into_iter().enumerate() {
+            let Class::Leaves(id, tint) = classify_block(&registry, state as u32) else {
+                panic!("nothing falls from {tree}");
+            };
+            assert_eq!(id, particle, "{tree}");
+            match always {
+                Some(colour) => assert_eq!(tint_rgb(tint), colour, "{tree}"),
+                None => assert_eq!(tint, TintKind::Foliage, "{tree}"),
+            }
+        }
     }
 
     /// Of the ten vaults of Oracle run 52309597508 only the four with an item on show were heard.
@@ -1290,6 +1340,7 @@ mod tests {
             thundering: false,
             held: None,
             biome_name: &|_| None,
+            biome_blend: 2,
         };
         for _ in 0..ticks {
             ambient.tick(world, registry, &mut effects, &sample, &mut noises);
@@ -1377,6 +1428,7 @@ mod tests {
             thundering: false,
             held: None,
             biome_name: &name,
+            biome_blend: 2,
         };
         let mut airs = Airs::new();
         for _ in 0..3 {
