@@ -7,6 +7,7 @@ mod crafting;
 mod doubled;
 mod drops;
 mod environment;
+mod guests;
 mod item_data;
 mod items;
 mod joined;
@@ -32,6 +33,7 @@ mod world;
 
 pub use announce::{LAN_GROUP, LAN_PORT, LanAnnouncement};
 pub use chests::{CHEST_SLOTS, ChestStore};
+pub use guests::{Account, AskAccount, OpenWorld};
 pub use mobs::{Difficulty, MobKind, Mobs, SpawnLists, armour_piece, armour_reduction};
 pub use placement::{
     Placement, PlacementClick, PlacementWorld, Target, find_target, predict as predict_placement,
