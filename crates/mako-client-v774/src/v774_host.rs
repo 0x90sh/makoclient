@@ -37,14 +37,21 @@ impl Hosted {
     }
 
     /// Lets others from the network in on `port`, where the list of LAN worlds shows this one as
-    /// `<player> - <world>`.
-    pub fn open_to_lan(&mut self, player: &str, guests: Guests, port: u16) -> Result<()> {
-        self.open_with(player, guests, port, Endpoints::default())
+    /// `<player> - <world>`. The player's `account` is the one the guests see the skin of.
+    pub fn open_to_lan(
+        &mut self,
+        player: &str,
+        account: Option<String>,
+        guests: Guests,
+        port: u16,
+    ) -> Result<()> {
+        self.open_with(player, account, guests, port, Endpoints::default())
     }
 
     pub fn open_with(
         &mut self,
         player: &str,
+        account: Option<String>,
         guests: Guests,
         port: u16,
         accounts: Endpoints,
@@ -53,7 +60,8 @@ impl Hosted {
             owner: player.to_owned(),
             motd: format!("{player} - {}", self.name),
             guests,
-            ask: crate::v774_accounts::ask_at(accounts),
+            ask: crate::v774_accounts::ask_at(accounts.clone()),
+            skin: crate::v774_accounts::skin_at(accounts, account),
         };
         self.door = Some(
             self.host

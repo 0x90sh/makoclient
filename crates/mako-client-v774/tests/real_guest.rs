@@ -9,30 +9,74 @@ use mako_auth::Endpoints;
 use mako_client_v774::v774_host;
 use mako_integrated_server::GameMode;
 use mako_integrated_server::v774::{Distances, Guests, HostConfig, PlayerMode, WorldTypeV774};
-use mako_protocol::v774::entities::serverbound::PlayerAction;
-use mako_protocol::v774::play::BlockPos;
+use mako_protocol::v774::play::serverbound::{MovePlayerRot, PlayerInput, SwingArm};
+use mako_protocol::v774::slot::Slot;
+use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_protocol::v774::{ConnectOptions, PlaySender, log_in};
 use mako_world_v774::{BlockRegistry, ItemRegistry};
 
 const GUEST: &str = "MakoOracle";
 
+/// Puts `item` into a slot of the owner's window.
+fn wear(owner: &PlaySender, slot: i16, item_id: i32) {
+    let mut item = Slot::empty();
+    (item.item_id, item.count) = (item_id, 1);
+    owner.send(&SetCreativeModeSlot { slot, item }).unwrap();
+}
+
 fn act(owner: &PlaySender, asked: &str) {
     let run = |command: &str| owner.send_command(command).unwrap();
-    let say = |line: &str| owner.send_chat(line).unwrap();
+    let look = |yaw: f32| {
+        let (pitch, flags) = (0.0, 1);
+        owner.send(&MovePlayerRot { yaw, pitch, flags }).unwrap();
+    };
+    let keys = |inputs: u8| owner.send(&PlayerInput { inputs }).unwrap();
     if asked.contains("ready") {
         run("time set 1000");
         run("weather clear");
         run("difficulty peaceful");
-        run("tp Owner 2.5 -60 6.5 160 10");
-        run("tp Carol -1.5 -60 6.5 180 0");
+        run("gamemode creative Carol");
+        run("tp Owner 2.5 -60 5.5 180 0");
+        run("tp Carol -1.5 -60 5.5 180 0");
         run(&format!("tp {GUEST} 0.5 -60 0.5 0 15"));
-        say("hello from the owner");
-        run("me waves");
-        run("say to all");
-        run(&format!("msg {GUEST} psst"));
-        say("your turn");
-    } else if asked.contains("goodbye") {
-        say("goodbye");
+        owner.send_chat("your turn").unwrap();
+    } else if asked.contains("dressed") {
+        for (slot, item) in [(5, 357), (6, 862), (36, 322), (45, 1)] {
+            wear(owner, slot, item);
+        }
+    } else if asked.contains("turned") {
+        look(0.0);
+        keys(0x20);
+    } else if asked.contains("swinging") {
+        look(180.0);
+        keys(0);
+        let owner = owner.clone();
+        std::thread::spawn(move || {
+            for _ in 0..12 {
+                owner.send(&SwingArm { hand: 1 }).unwrap();
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        });
+    } else if asked.contains("crawling") {
+        run("setblock -2 -59 5 stone");
+    } else if asked.contains("gliding") {
+        run("setblock -2 -59 5 air");
+        run("tp Carol -1.5 -57.5 5.5 180 0");
+    } else if asked.contains("asleep") {
+        run("tp Carol -1.5 -60 5.5 180 0");
+        run("time set midnight");
+    } else if asked.contains("burning") {
+        run("time set 1000");
+        run("gamemode survival Carol");
+        run("tp Carol -1.5 -60 5.5 180 0");
+        run("setblock -2 -60 5 fire");
+    } else if asked.contains("dying") {
+        run("setblock -2 -60 5 air");
+        run("kill Carol");
+    } else if asked.contains("back") {
+        run("tp Carol -1.5 -60 5.5 180 0");
+        run(&format!("give {GUEST} iron_sword"));
+        run(&format!("give {GUEST} torch"));
     }
 }
 
@@ -83,12 +127,12 @@ fn a_world_for_the_real_client() {
         commands: false,
     };
     let accounts = Endpoints::local("http://127.0.0.1:25590");
-    host.open_with("Owner", guests, 25599, accounts).unwrap();
+    host.open_with("Owner", None, guests, 25599, accounts).unwrap();
     write("open".into());
     if std::env::var_os("MAKO_GUEST_DRY").is_some() {
         let talk = owner.sender();
         std::thread::spawn(move || {
-            for word in ["ready", "goodbye"] {
+            for word in ["ready", "dressed", "turned", "swinging", "crawling", "gliding", "asleep", "burning", "dying", "back"] {
                 std::thread::sleep(Duration::from_secs(2));
                 talk.send_command(&format!("me {GUEST} {word}")).unwrap();
             }

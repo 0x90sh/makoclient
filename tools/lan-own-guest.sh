@@ -30,23 +30,19 @@ hold() { xdotool keydown "$1"; sleep "$2"; xdotool keyup "$1"; }
 
 join
 shot in
-say "/me ready"; sleep 3.5
-shot greeted
-say "hello from the guest"
-say "/me waves back"
-say "/msg Owner psst Owner"
-say "/tell Carol psst Carol"
-say "/msg Nobody psst"
-say "/msg @a psst"
-say "/teammsg psst"
-say "/say to all"
-sleep 1
-shot lines
-xdotool key t; sleep 0.6
-shot open
-xdotool key Escape; sleep 0.4
+say "/me ready"; sleep 2.5
+for act in dressed turned swinging crawling gliding asleep burning; do
+  say "/me $act"; sleep 1.6; shot $act; sleep 1
+done
+say "/me dying"; sleep 0.6; shot dying; sleep 1.4; shot gone
+say "/me back"; sleep 1.6; shot back
+hold shift 0.5; sleep 0.3
+xdotool click 1; sleep 0.3; xdotool click 1; sleep 0.3
+xdotool key f; sleep 0.5; xdotool key f; sleep 0.5; xdotool key 2; sleep 0.5; xdotool key 1; sleep 0.5
+xdotool keydown Control_L; hold w 0.5; xdotool keyup Control_L; hold s 0.5
+sleep 6
+xdotool keydown Tab; sleep 1; shot tab; xdotool keyup Tab
 say "/me goodbye"; sleep 1.5
-shot last
 shot end
 kill $game; wait $game 2>/dev/null
 [ "$(stat -c %s "$out/end.png")" -gt 5000 ]

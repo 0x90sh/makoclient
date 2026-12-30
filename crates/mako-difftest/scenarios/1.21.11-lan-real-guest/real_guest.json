@@ -3,7 +3,7 @@
   "name": "plays",
   "stage": "play",
   "track": true,
-  "end_ticks": 520,
+  "end_ticks": 940,
   "steps": [
    {
     "tick": 40,
@@ -16,148 +16,165 @@
     "text": "/me ready"
    },
    {
-    "tick": 115,
+    "tick": 110,
+    "do": "say",
+    "text": "/me dressed"
+   },
+   {
+    "tick": 146,
     "do": "shot",
-    "name": "greeted"
-   },
-   {
-    "tick": 130,
-    "do": "say",
-    "text": "hello from the guest"
-   },
-   {
-    "tick": 140,
-    "do": "say",
-    "text": "/me waves back"
-   },
-   {
-    "tick": 150,
-    "do": "say",
-    "text": "/msg Owner psst Owner"
-   },
-   {
-    "tick": 160,
-    "do": "say",
-    "text": "/tell Carol psst Carol"
+    "name": "dressed"
    },
    {
     "tick": 170,
     "do": "say",
-    "text": "/msg Nobody psst"
+    "text": "/me turned"
    },
    {
-    "tick": 180,
-    "do": "say",
-    "text": "/msg @a psst"
-   },
-   {
-    "tick": 190,
-    "do": "say",
-    "text": "/teammsg psst"
-   },
-   {
-    "tick": 200,
-    "do": "say",
-    "text": "/say to all"
-   },
-   {
-    "tick": 225,
+    "tick": 206,
     "do": "shot",
-    "name": "lines"
+    "name": "turned"
    },
    {
-    "tick": 235,
-    "do": "open",
-    "screen": "chat"
-   },
-   {
-    "tick": 245,
-    "do": "shot",
-    "name": "open"
-   },
-   {
-    "tick": 255,
-    "do": "close"
-   },
-   {
-    "tick": 260,
+    "tick": 230,
     "do": "say",
-    "text": "/me goodbye"
+    "text": "/me swinging"
+   },
+   {
+    "tick": 266,
+    "do": "shot",
+    "name": "swinging"
    },
    {
     "tick": 290,
+    "do": "say",
+    "text": "/me crawling"
+   },
+   {
+    "tick": 326,
     "do": "shot",
-    "name": "last"
+    "name": "crawling"
    },
    {
-    "tick": 420,
+    "tick": 350,
     "do": "say",
-    "text": "fast 0"
+    "text": "/me gliding"
    },
    {
-    "tick": 421,
-    "do": "say",
-    "text": "fast 1"
+    "tick": 386,
+    "do": "shot",
+    "name": "gliding"
    },
    {
-    "tick": 422,
+    "tick": 410,
     "do": "say",
-    "text": "fast 2"
+    "text": "/me asleep"
    },
    {
-    "tick": 423,
-    "do": "say",
-    "text": "fast 3"
+    "tick": 446,
+    "do": "shot",
+    "name": "asleep"
    },
    {
-    "tick": 424,
+    "tick": 470,
     "do": "say",
-    "text": "fast 4"
+    "text": "/me burning"
    },
    {
-    "tick": 425,
-    "do": "say",
-    "text": "fast 5"
+    "tick": 506,
+    "do": "shot",
+    "name": "burning"
    },
    {
-    "tick": 426,
+    "tick": 530,
     "do": "say",
-    "text": "fast 6"
+    "text": "/me dying"
    },
    {
-    "tick": 427,
-    "do": "say",
-    "text": "fast 7"
+    "tick": 546,
+    "do": "shot",
+    "name": "dying"
    },
    {
-    "tick": 428,
-    "do": "say",
-    "text": "fast 8"
+    "tick": 575,
+    "do": "shot",
+    "name": "gone"
    },
    {
-    "tick": 429,
+    "tick": 590,
     "do": "say",
-    "text": "fast 9"
+    "text": "/me back"
    },
    {
-    "tick": 430,
-    "do": "say",
-    "text": "fast 10"
+    "tick": 626,
+    "do": "shot",
+    "name": "back"
    },
    {
-    "tick": 431,
-    "do": "say",
-    "text": "fast 11"
+    "tick": 840,
+    "do": "shot",
+    "name": "tab"
    },
    {
-    "tick": 432,
+    "tick": 900,
     "do": "say",
-    "text": "fast 12"
+    "text": "/me goodbye"
+   }
+  ],
+  "input": [
+   {
+    "tick": 680,
+    "keys": "N"
    },
    {
-    "tick": 433,
-    "do": "say",
-    "text": "fast 13"
+    "tick": 690,
+    "keys": ""
+   },
+   {
+    "tick": 695,
+    "keys": "C"
+   },
+   {
+    "tick": 700,
+    "keys": "C"
+   },
+   {
+    "tick": 705,
+    "keys": "F"
+   },
+   {
+    "tick": 715,
+    "keys": "F"
+   },
+   {
+    "tick": 725,
+    "keys": "",
+    "slot": 2
+   },
+   {
+    "tick": 735,
+    "keys": "",
+    "slot": 1
+   },
+   {
+    "tick": 745,
+    "keys": "WR"
+   },
+   {
+    "tick": 755,
+    "keys": "S"
+   },
+   {
+    "tick": 765,
+    "keys": ""
+   },
+   {
+    "tick": 820,
+    "keys": "T"
+   },
+   {
+    "tick": 850,
+    "keys": ""
    }
   ]
  }
