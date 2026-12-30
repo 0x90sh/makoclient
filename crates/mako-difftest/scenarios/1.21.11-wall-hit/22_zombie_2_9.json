@@ -1,0 +1,34 @@
+{
+ "name": "zombie_2_9",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {"x": 3.4, "y": 4.0, "z": 0.5, "yaw": 90.0, "pitch": 0.0},
+ "settle": 20,
+ "blocks": [
+  {"from": [-5, 3, -6], "to": [8, 3, 7], "state": "minecraft:stone"},
+  {"from": [-1, 4, -2], "to": [-1, 6, 3], "state": "minecraft:stone"},
+  {"from": [4, 4, -2], "to": [4, 6, 3], "state": "minecraft:stone"},
+  {"from": [-1, 4, -2], "to": [4, 6, -2], "state": "minecraft:stone"},
+  {"from": [-1, 4, 3], "to": [4, 6, 3], "state": "minecraft:stone"}
+ ],
+ "events": [
+  {"tick": 0, "commands": ["summon minecraft:zombie 2.9 4 0.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,Rotation:[-90f,0f],Tags:[\"t\"],attributes:[{id:\"minecraft:max_health\",base:1000}],Health:1000f}"]},
+  {"tick": 8, "commands": ["damage @p 1 minecraft:mob_attack by @e[tag=t,limit=1]"]},
+  {"tick": 20, "commands": ["damage @p 1 minecraft:mob_attack by @e[tag=t,limit=1]"]},
+  {"tick": 32, "commands": ["damage @p 1 minecraft:mob_attack by @e[tag=t,limit=1]"]},
+  {"tick": 44, "commands": ["damage @p 1 minecraft:mob_attack by @e[tag=t,limit=1]"]},
+  {"tick": 56, "commands": ["damage @p 1 minecraft:mob_attack by @e[tag=t,limit=1]"]},
+  {"tick": 68, "commands": ["damage @p 1 minecraft:mob_attack by @e[tag=t,limit=1]"]},
+  {"tick": 80, "commands": ["damage @p 1 minecraft:mob_attack by @e[tag=t,limit=1]"]},
+  {"tick": 92, "commands": ["damage @p 1 minecraft:mob_attack by @e[tag=t,limit=1]"]}
+ ],
+ "cleanup": ["kill @e[type=!minecraft:player]", "effect clear @p", "fill -5 4 -6 8 12 7 minecraft:air"],
+ "steps": [
+  {"ticks": 4, "keys": ""},
+  {"ticks": 112, "keys": "W"}
+ ]
+}

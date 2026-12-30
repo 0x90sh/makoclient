@@ -84,6 +84,7 @@ const SETS: &[&str] = &[
     "1.21.11-spectator-switch",
     "1.21.11-attribute-limits",
     "1.21.11-tick",
+    "1.21.11-wall-hit",
 ];
 const TICK: f32 = 0.05;
 /// The key as GLFW counts it.
