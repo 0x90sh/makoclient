@@ -303,6 +303,7 @@ class Linux:
 
 
 def update(system, site, log, out, old, new, arguments):
+    site.requests.clear()
     system.start(arguments, log)
     wait_for(f'{old} asks its channel', 90, lambda: site.asked_by(old, feed_name()))
     screenshot(out, f'{old}-running')
