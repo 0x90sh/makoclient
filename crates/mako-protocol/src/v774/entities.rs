@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use super::login::{ProfileProperty, read_properties_bounded, write_properties_bounded};
 use super::nbt::{Nbt, read_network_nbt, write_network_nbt};
 use super::play::BlockPos;
-use super::wire::{read_byte_array, read_string, read_var_int};
+use super::wire::{read_byte_array, read_identifier, read_string, read_var_int};
 use super::{read_count, write_count};
 use crate::codec::{
     MAX_STRING_CHARS, read_bool, read_f32, read_f64, read_i8, read_i16, read_i32, read_i64,
@@ -881,7 +881,7 @@ pub mod clientbound {
                 let mut modifiers = Vec::with_capacity(mod_count.min(64));
                 for _ in 0..mod_count {
                     modifiers.push(AttributeModifier {
-                        id: read_string(s, MAX_STRING_CHARS)?,
+                        id: read_identifier(s, MAX_STRING_CHARS)?,
                         amount: read_f64(s)?,
                         operation: read_i8(s)?,
                     });
@@ -1375,6 +1375,30 @@ mod tests {
         let one = || vec![modifier("mako:a", 0.3), modifier("mako:b", 0.7)];
         assert!(decode(vec![attribute(3, one()), attribute(4, one())]).is_ok());
         assert!(decode(vec![attribute(3, one()), attribute(3, one())]).is_ok());
+    }
+
+    /// ViaVersion on a server of 1.20.4 writes `sprinting`, and the real client runs no faster
+    /// there (run 52756479275).
+    #[test]
+    fn a_modifier_id_without_a_namespace_belongs_to_minecraft() {
+        let modifier = |id: &str| cb::AttributeModifier {
+            id: id.into(),
+            amount: 0.3,
+            operation: 2,
+        };
+        let packet = cb::UpdateAttributes {
+            entity_id: 1,
+            attributes: vec![cb::EntityAttribute {
+                id: 22,
+                base: 0.1,
+                modifiers: vec![modifier("sprinting"), modifier("mako:a")],
+            }],
+        };
+        let decoded = cb::UpdateAttributes::decode(&packet.encode().unwrap()).unwrap();
+        assert_eq!(
+            decoded.attributes[0].modifiers,
+            [modifier("minecraft:sprinting"), modifier("mako:a")]
+        );
     }
 
     #[test]

@@ -1,0 +1,317 @@
+{
+ "name": "island_mud_sneak",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {
+  "x": -3.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "events": [
+  {
+   "tick": 4,
+   "commands": [
+    "tp @p 3.8000 3.8750 3.8000"
+   ]
+  },
+  {
+   "tick": 7,
+   "commands": [
+    "tp @p 3.8000 3.8750 4.0500"
+   ]
+  },
+  {
+   "tick": 10,
+   "commands": [
+    "tp @p 3.8000 3.8750 4.2500"
+   ]
+  },
+  {
+   "tick": 13,
+   "commands": [
+    "tp @p 3.8000 3.8750 5.5000"
+   ]
+  },
+  {
+   "tick": 16,
+   "commands": [
+    "tp @p 3.8000 3.8750 6.7500"
+   ]
+  },
+  {
+   "tick": 19,
+   "commands": [
+    "tp @p 3.8000 3.8750 6.9500"
+   ]
+  },
+  {
+   "tick": 22,
+   "commands": [
+    "tp @p 3.8000 3.8750 7.2000"
+   ]
+  },
+  {
+   "tick": 25,
+   "commands": [
+    "tp @p 4.0500 3.8750 3.8000"
+   ]
+  },
+  {
+   "tick": 28,
+   "commands": [
+    "tp @p 4.0500 3.8750 4.0500"
+   ]
+  },
+  {
+   "tick": 31,
+   "commands": [
+    "tp @p 4.0500 3.8750 4.2500"
+   ]
+  },
+  {
+   "tick": 34,
+   "commands": [
+    "tp @p 4.0500 3.8750 5.5000"
+   ]
+  },
+  {
+   "tick": 37,
+   "commands": [
+    "tp @p 4.0500 3.8750 6.7500"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "tp @p 4.0500 3.8750 6.9500"
+   ]
+  },
+  {
+   "tick": 43,
+   "commands": [
+    "tp @p 4.0500 3.8750 7.2000"
+   ]
+  },
+  {
+   "tick": 46,
+   "commands": [
+    "tp @p 4.2500 3.8750 3.8000"
+   ]
+  },
+  {
+   "tick": 49,
+   "commands": [
+    "tp @p 4.2500 3.8750 4.0500"
+   ]
+  },
+  {
+   "tick": 52,
+   "commands": [
+    "tp @p 4.2500 3.8750 6.9500"
+   ]
+  },
+  {
+   "tick": 55,
+   "commands": [
+    "tp @p 4.2500 3.8750 7.2000"
+   ]
+  },
+  {
+   "tick": 58,
+   "commands": [
+    "tp @p 5.5000 3.8750 3.8000"
+   ]
+  },
+  {
+   "tick": 61,
+   "commands": [
+    "tp @p 5.5000 3.8750 4.0500"
+   ]
+  },
+  {
+   "tick": 64,
+   "commands": [
+    "tp @p 5.5000 3.8750 6.9500"
+   ]
+  },
+  {
+   "tick": 67,
+   "commands": [
+    "tp @p 5.5000 3.8750 7.2000"
+   ]
+  },
+  {
+   "tick": 70,
+   "commands": [
+    "tp @p 6.7500 3.8750 3.8000"
+   ]
+  },
+  {
+   "tick": 73,
+   "commands": [
+    "tp @p 6.7500 3.8750 4.0500"
+   ]
+  },
+  {
+   "tick": 76,
+   "commands": [
+    "tp @p 6.7500 3.8750 6.9500"
+   ]
+  },
+  {
+   "tick": 79,
+   "commands": [
+    "tp @p 6.7500 3.8750 7.2000"
+   ]
+  },
+  {
+   "tick": 82,
+   "commands": [
+    "tp @p 6.9500 3.8750 3.8000"
+   ]
+  },
+  {
+   "tick": 85,
+   "commands": [
+    "tp @p 6.9500 3.8750 4.0500"
+   ]
+  },
+  {
+   "tick": 88,
+   "commands": [
+    "tp @p 6.9500 3.8750 4.2500"
+   ]
+  },
+  {
+   "tick": 91,
+   "commands": [
+    "tp @p 6.9500 3.8750 5.5000"
+   ]
+  },
+  {
+   "tick": 94,
+   "commands": [
+    "tp @p 6.9500 3.8750 6.7500"
+   ]
+  },
+  {
+   "tick": 97,
+   "commands": [
+    "tp @p 6.9500 3.8750 6.9500"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "tp @p 6.9500 3.8750 7.2000"
+   ]
+  },
+  {
+   "tick": 103,
+   "commands": [
+    "tp @p 7.2000 3.8750 3.8000"
+   ]
+  },
+  {
+   "tick": 106,
+   "commands": [
+    "tp @p 7.2000 3.8750 4.0500"
+   ]
+  },
+  {
+   "tick": 109,
+   "commands": [
+    "tp @p 7.2000 3.8750 4.2500"
+   ]
+  },
+  {
+   "tick": 112,
+   "commands": [
+    "tp @p 7.2000 3.8750 5.5000"
+   ]
+  },
+  {
+   "tick": 115,
+   "commands": [
+    "tp @p 7.2000 3.8750 6.7500"
+   ]
+  },
+  {
+   "tick": 118,
+   "commands": [
+    "tp @p 7.2000 3.8750 6.9500"
+   ]
+  },
+  {
+   "tick": 121,
+   "commands": [
+    "tp @p 7.2000 3.8750 7.2000"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "blocks": [
+  {
+   "from": [
+    -6,
+    2,
+    -6
+   ],
+   "to": [
+    24,
+    2,
+    24
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    -2,
+    3,
+    -2
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    4,
+    3,
+    4
+   ],
+   "to": [
+    6,
+    3,
+    6
+   ],
+   "state": "minecraft:mud"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 120,
+   "keys": "N"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ]
+}
