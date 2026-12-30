@@ -168,6 +168,13 @@ fn variants() -> Vec<(String, Tuning)> {
     all
 }
 
+fn ratchet() -> f64 {
+    include_str!("golden/1.21.11/ratchet.txt")
+        .lines()
+        .find_map(|l| l.strip_prefix("T0 ")?.trim().parse().ok())
+        .unwrap_or(100.0)
+}
+
 #[test]
 fn surface_matches_vanilla() {
     let (Ok(jar), Ok(dir), Ok(params)) = (
@@ -196,6 +203,7 @@ fn surface_matches_vanilla() {
     let text = std::fs::read_to_string(params).expect("biome parameter report");
     let table = BiomeTable::from_report(&text).expect("biome parameter report");
     let mut report = String::new();
+    let mut worst = 100.0f64;
     for file in files {
         let golden = read_golden(&file);
         let seed = seed_from_text(&golden.seed_text).unwrap_or(0);
@@ -208,6 +216,7 @@ fn surface_matches_vanilla() {
         let mut surface = Surface::new(&data, &settings, seed, table.clone()).expect("surface");
         let start = std::time::Instant::now();
         let st = compare(&shape, &surface, &golden, golden.chunks.len());
+        worst = worst.min(st.surface_right as f64 * 100.0 / st.surface.max(1) as f64);
         let _ = writeln!(
             report,
             "surface seed {} preset {}: {} wrong blocks; surface blocks right {} of {}; exact chunks {} of {}; {:.2} ms per chunk",
@@ -221,7 +230,7 @@ fn surface_matches_vanilla() {
             start.elapsed().as_secs_f64() * 1000.0 / golden.chunks.len().max(1) as f64
         );
         let mut kinds: Vec<_> = st.kinds.into_iter().collect();
-        kinds.sort_by(|a, b| b.1.cmp(&a.1));
+        kinds.sort_by_key(|k| std::cmp::Reverse(k.1));
         for ((want, got), n) in kinds.into_iter().take(30) {
             let _ = writeln!(report, "    vanilla {want} / ours {got}: {n}");
         }
@@ -243,4 +252,9 @@ fn surface_matches_vanilla() {
         let path = Path::new(&path).with_file_name("surface-report.txt");
         let _ = std::fs::write(path, &report);
     }
+    let floor = ratchet();
+    assert!(
+        worst >= floor,
+        "surface blocks {worst:.4} % fell below the ratchet {floor:.4} %"
+    );
 }

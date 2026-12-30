@@ -1,3 +1,4 @@
 # stage  minimum match over all golden seeds (may only go up)
 S0 100
 B0 0
+T0 86.8

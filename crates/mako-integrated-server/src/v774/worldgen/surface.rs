@@ -9,8 +9,11 @@
 //! - The block position hash: the one `mako-render` uses for block model variants.
 //! - Seeding of the positional randoms follows the named noises in [`super::rng`].
 //!
-//! What no public page states is a field of [`Tuning`] or a hypothesis that the oracle stage T0
-//! checks (`crates/mako-difftest/tests/worldgen_surface_1211.rs`).
+//! What no public page states is a field of [`Tuning`], measured with the oracle stage T0
+//! (`crates/mako-difftest/tests/worldgen_surface_1211.rs`, run 52794666570): the preliminary
+//! surface margin of -8 plus the surface depth, the steep height difference of 4, the stone depth
+//! counted from 1 and the water and `y_above` shifts of 0. Amplified worlds still differ in some
+//! floors below the surface.
 //!
 //! Not done: the clay bands of `bandlands` (plain terracotta instead), eroded badlands pillars,
 //! frozen ocean icebergs and the noise in the temperature.
@@ -49,7 +52,7 @@ pub struct Tuning {
 impl Default for Tuning {
     fn default() -> Self {
         Self {
-            preliminary_offset: 0,
+            preliminary_offset: -8,
             preliminary_adds_depth: true,
             preliminary_cell: 16,
             steep_threshold: 4,
