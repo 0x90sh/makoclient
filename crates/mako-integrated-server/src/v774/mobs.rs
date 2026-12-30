@@ -691,6 +691,45 @@ fn clip(
     allowed
 }
 
+/// Whether a box of this size has room at `position` (its bottom centre).
+pub(super) fn fits(
+    world: &mut ServerWorld,
+    blocks: &BlockRegistry,
+    table: &BlockPhysicsTable,
+    position: [f64; 3],
+    size: (f64, f64),
+) -> bool {
+    let half = size.0 / 2.0;
+    let low = [position[0] - half, position[1], position[2] - half].map(|v| v + EPSILON);
+    let high = [position[0] + half, position[1] + size.1, position[2] + half].map(|v| v - EPSILON);
+    let first = low.map(|v| v.floor() as i32);
+    let last = high.map(|v| v.floor() as i32);
+    let hits = |b: &Aabb| {
+        (0..3).all(|axis| {
+            let (near, far) = box_range(b, axis);
+            near < high[axis] && far > low[axis]
+        })
+    };
+    BOXES.with_borrow_mut(|boxes| {
+        for x in first[0]..=last[0] {
+            // A fence or wall reaches half a block above its cell.
+            for y in first[1] - 1..=last[1] {
+                for z in first[2]..=last[2] {
+                    let Some(state) = world.block(x, y, z).filter(|state| *state != AIR) else {
+                        continue;
+                    };
+                    boxes.clear();
+                    push_block_boxes(table.get(blocks, state), x, y, z, boxes);
+                    if boxes.iter().any(hits) {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    })
+}
+
 /// Whether the segment from `from` to `to` passes every block shape.
 fn clear_line(
     world: &mut ServerWorld,

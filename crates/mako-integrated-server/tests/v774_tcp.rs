@@ -365,6 +365,7 @@ fn a_guest_of_an_open_world_gets_neither_the_name_nor_the_id_of_the_owner() {
             commands: false,
         },
         ask: Arc::new(|_, _| None),
+        skin: Arc::new(Vec::new),
     };
     // Only this computer can reach the test's door.
     let door = host.open_to_lan(HostConfig::localhost(0), world).unwrap();

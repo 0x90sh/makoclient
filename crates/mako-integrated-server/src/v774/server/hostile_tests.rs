@@ -49,6 +49,8 @@ const BLOCKS: &[u8] = br#"{
         {"id": 94, "properties": {"rotation": "8", "waterlogged": "false"}}
     ]},
     "minecraft:oak_wall_sign": {"states": [{"id": 95, "default": true, "properties": {"facing": "north", "waterlogged": "false"}}]},
+    "minecraft:fire": {"states": [{"id": 97, "default": true, "properties": {"age": "0"}}]},
+    "minecraft:stone_slab": {"states": [{"id": 96, "default": true, "properties": {"type": "top", "waterlogged": "false"}}]},
     "minecraft:red_bed": {"states": [
         {"id": 100, "default": true, "properties": {"facing": "south", "occupied": "false", "part": "foot"}},
         {"id": 101, "properties": {"facing": "south", "occupied": "false", "part": "head"}},
@@ -181,7 +183,7 @@ impl Server {
         guest
     }
 
-    fn give(&mut self, id: u64, payload: Vec<u8>) {
+    pub(super) fn give(&mut self, id: u64, payload: Vec<u8>) {
         self.state.handle(Inbound::Packet(id, payload));
         self.state.next_turn(id);
     }
