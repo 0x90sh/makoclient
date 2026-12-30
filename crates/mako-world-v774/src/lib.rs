@@ -67,7 +67,7 @@ pub use registry::{
     EntityTypeRegistry, ItemEntry, ItemRegistry, JukeboxSong, RegistryError, RegistryLookups,
     ReportNames, SoundEventRegistry, placed_block_name,
 };
-pub use rider::rider_body_yaw;
+pub use rider::{Walk, rider_body_yaw};
 pub use section::{PackedCells, Section};
 pub use tool::{BlockSet, Tool, ToolRule};
 pub use ui_state::{

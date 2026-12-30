@@ -13,6 +13,7 @@ pub mod dropped;
 pub mod entity_use;
 pub mod falling;
 mod fire;
+mod footing;
 pub mod hurt;
 pub mod instruments;
 pub mod interact;

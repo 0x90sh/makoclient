@@ -10,6 +10,7 @@ use std::f32::consts::PI;
 use crate::entities::{Entity, EntityStore, flagged_item};
 use crate::flight::Flight;
 use crate::moods::{Mood, MoodKind, Moods};
+use crate::rider::Walk;
 
 pub const TICK_SECONDS: f64 = 0.05;
 
@@ -209,6 +210,7 @@ pub struct RawMotion {
     pub prev_head_yaw: f32,
     pub body_yaw: f32,
     pub prev_body_yaw: f32,
+    pub walk: Walk,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -263,7 +265,7 @@ fn table_sin(angle: f32) -> f32 {
     sine_table()[((f64::from(angle) * TABLE_PER_RADIAN) as i64 & 65535) as usize]
 }
 
-fn table_cos(angle: f32) -> f32 {
+pub(crate) fn table_cos(angle: f32) -> f32 {
     sine_table()[((f64::from(angle) * TABLE_PER_RADIAN + 16384.0) as i64 & 65535) as usize]
 }
 
@@ -405,6 +407,8 @@ pub struct Seat {
     pub villager_extra: f64,
     /// A baby's scale of the sideways and forward places (its height is measured, not scaled).
     pub scale: f64,
+    /// The seat goes up and down with the vehicle's walk (a strider).
+    pub walks: bool,
 }
 
 fn seat(y: f64, z: f64, turn: RiderTurn) -> Option<Seat> {
@@ -416,6 +420,7 @@ fn seat(y: f64, z: f64, turn: RiderTurn) -> Option<Seat> {
         seats: &[],
         villager_extra: 0.0,
         scale: 1.0,
+        walks: false,
     })
 }
 
@@ -710,6 +715,7 @@ pub fn baby_vehicle_seat(name: &str) -> Option<Seat> {
                 y: BABY_SEATS[index].1,
                 z: BABY_SEATS[index].2,
                 scale: f64::from(crate::sizes::baby_hitbox_scale(name)),
+                walks: false,
                 ..adult
             },
             Err(_) => Seat {
@@ -756,6 +762,7 @@ pub fn vehicle_seat(name: &str) -> Option<Seat> {
                     },
                     villager_extra: 0.0,
                     scale: 1.0,
+                    walks: name == "minecraft:strider",
                 }
             }),
     }
@@ -1201,7 +1208,12 @@ impl Motion {
         } else {
             0.0
         };
-        let y = vehicle.pos[1] + seat.y - self.rider_drop - villager;
+        let lift = if seat.walks {
+            vehicle.legs().strider_lift()
+        } else {
+            0.0
+        };
+        let y = vehicle.pos[1] + (seat.y + lift) - self.rider_drop - villager;
         self.pos = [
             vehicle.pos[0] + x * cos + z * sin,
             y,
@@ -1558,6 +1570,14 @@ impl Motion {
             prev_head_yaw: self.prev_head_yaw,
             body_yaw: self.body_yaw,
             prev_body_yaw: self.prev_body_yaw,
+            walk: self.legs(),
+        }
+    }
+
+    fn legs(&self) -> Walk {
+        Walk {
+            far: self.limb_swing,
+            hard: self.limb_amount,
         }
     }
 

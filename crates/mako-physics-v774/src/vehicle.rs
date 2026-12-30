@@ -117,6 +117,7 @@ pub struct Glide {
     steps: u32,
     stepped: Option<[f64; 3]>,
     stepped_yaw: f32,
+    stepped_pitch: f32,
 }
 
 impl Glide {
@@ -127,6 +128,7 @@ impl Glide {
         steps: 0,
         stepped: None,
         stepped_yaw: 0.0,
+        stepped_pitch: 0.0,
     };
 
     pub fn new(target: [f64; 3], steps: u32) -> Self {
@@ -137,6 +139,7 @@ impl Glide {
             steps,
             stepped: None,
             stepped_yaw: 0.0,
+            stepped_pitch: 0.0,
         }
     }
 
@@ -152,9 +155,9 @@ impl Glide {
         self
     }
 
-    /// One step toward the target. What the vehicle moved on its own since the last step
-    /// moves the target first.
-    pub fn step(&mut self, position: &mut [f64; 3], yaw: &mut f32) {
+    /// One step toward the target. What the vehicle moved and turned on its own since the last step
+    /// moves the target first (up and down too: `nautilus_turn_dash`, ticks 21 and 22).
+    pub fn step(&mut self, position: &mut [f64; 3], yaw: &mut f32, pitch: &mut f32) {
         if self.steps == 0 {
             return;
         }
@@ -165,6 +168,9 @@ impl Glide {
             if let Some(to) = &mut self.yaw {
                 *to += wrap_degrees_f32(*yaw - self.stepped_yaw);
             }
+            if let Some(to) = &mut self.pitch {
+                *to += *pitch - self.stepped_pitch;
+            }
         }
         let delta = 1.0 / f64::from(self.steps);
         for (p, t) in position.iter_mut().zip(self.target) {
@@ -173,9 +179,13 @@ impl Glide {
         if let Some(to) = self.yaw {
             *yaw += wrap_degrees_f32(to - *yaw) / self.steps as f32;
         }
+        if let Some(to) = self.pitch {
+            *pitch += (to - *pitch) / self.steps as f32;
+        }
         self.steps -= 1;
         self.stepped = Some(*position);
         self.stepped_yaw = *yaw;
+        self.stepped_pitch = *pitch;
     }
 
     pub fn active(&self) -> bool {
@@ -317,7 +327,8 @@ impl Boat {
         if !splashes {
             self.push_by_fluid(world);
         }
-        self.glide.step(&mut self.position, &mut self.yaw);
+        self.glide
+            .step(&mut self.position, &mut self.yaw, &mut self.pitch);
         self.float(previous, status, world);
         let paddles = self.steer();
         self.travel(world);

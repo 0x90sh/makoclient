@@ -7,7 +7,8 @@ use mako_protocol::v774::play::serverbound::{
 
 use crate::aabb::Aabb;
 use crate::attributes::{Abilities, PlayerAttributes, PlayerEffects, in_range};
-use crate::collision::{BlockKind, CollisionWorld, collide_swept, has_collision, with_boxes};
+use crate::collision::{BlockKind, CollisionWorld, collide_swept, has_collision};
+use crate::footing;
 use crate::item_use::UseEffects;
 use crate::math::{
     cos, cos_wide, floor_double, sin, sin_wide, sqrt_float, view_vector, wrap_degrees_f32,
@@ -18,7 +19,7 @@ const DEG_TO_RAD: f32 = std::f32::consts::PI / 180.0;
 const VELOCITY_CUTOFF: f64 = 0.003;
 /// A move shorter than this (squared) leaves the player where they are: in `current_past_wet` a
 /// step of 1.02e-7 still counts and one of 6.9e-8 does not.
-const MIN_MOVE_SQ: f64 = 1.0e-7;
+pub(crate) const MIN_MOVE_SQ: f64 = 1.0e-7;
 const MAX_POS_HEARTBEAT: i32 = 20;
 const MIN_POS_DELTA_SQ: f64 = 4.0e-8;
 pub const SPRINT_SPEED_MODIFIER: f64 = 0.30000001192092896;
@@ -1690,48 +1691,9 @@ impl Player {
     /// After the tick's move, every bubble column block the box overlaps where it ended
     /// pushes the player: up or down, harder where air is above the block.
     fn apply_bubble_columns(&mut self, world: &impl CollisionWorld, start: &Aabb) {
-        let now = self.aabb();
-        if !now.union(start).is_searchable() {
-            return;
-        }
-        let (min_x, max_x) = (
-            floor_double(now.min_x.min(start.min_x) + 1.0e-5),
-            floor_double(now.max_x.max(start.max_x) - 1.0e-5),
-        );
-        let (min_y, max_y) = (
-            floor_double(now.min_y + 1.0e-5),
-            floor_double(now.max_y - 1.0e-5),
-        );
-        let (min_z, max_z) = (
-            floor_double(now.min_z.min(start.min_z) + 1.0e-5),
-            floor_double(now.max_z.max(start.max_z) - 1.0e-5),
-        );
-        // The cells are taken in the direction the player moved.
         let down = self.move_dy < 0.0;
-        for z in min_z..=max_z {
-            for step in 0..=(max_y - min_y) {
-                let y = if down { max_y - step } else { min_y + step };
-                for x in min_x..=max_x {
-                    let kind = world.block_physics(x, y, z).kind;
-                    if !matches!(
-                        kind,
-                        BlockKind::BubbleColumnUp | BlockKind::BubbleColumnDown
-                    ) {
-                        continue;
-                    }
-                    let above = world.block_physics(x, y + 1, z);
-                    let air_above = matches!(above.kind, BlockKind::Air | BlockKind::Passable)
-                        && world.fluid_state(x, y + 1, z).is_empty();
-                    let vy = self.velocity[1];
-                    self.velocity[1] = match (kind, air_above) {
-                        (BlockKind::BubbleColumnUp, true) => (vy + 0.1).min(1.8),
-                        (BlockKind::BubbleColumnUp, false) => (vy + 0.06).min(0.7),
-                        (_, true) => (vy - 0.03).max(-0.9),
-                        (_, false) => (vy - 0.03).max(-0.3),
-                    };
-                }
-            }
-        }
+        self.velocity[1] =
+            footing::pushed_by_columns(self.velocity[1], &self.aabb(), start, down, false, world);
     }
 
     /// Whether the box moved on by the leftover velocity and 0.6 above where this tick's move
@@ -1832,86 +1794,17 @@ impl Player {
     }
 
     fn block_below_pos(&self, world: &impl CollisionWorld) -> [i32; 3] {
-        const OFFSET: f64 = 0.500001;
-        let y = floor_double(self.position[1] - OFFSET);
-        if let Some([x, sy, z]) = self.main_support {
-            let kind = world.block_physics(x, sy, z).kind;
-            return if kind.is_fence_or_wall() {
-                [x, sy, z]
-            } else {
-                [x, y, z]
-            };
-        }
-        let (x, z) = (
-            floor_double(self.position[0]),
-            floor_double(self.position[2]),
-        );
-        if world.block_physics(x, y, z).kind == BlockKind::Air
-            && world.block_physics(x, y - 1, z).kind.is_fence_or_wall()
-        {
-            return [x, y - 1, z];
-        }
-        [x, y, z]
+        footing::block_below(self.main_support, self.position, world)
     }
 
-    /// Vanilla's `checkSupportingBlock`, run after each move.
     fn update_main_support(&mut self, world: &impl CollisionWorld, dx: f64, dz: f64) {
-        if !self.on_ground {
-            self.main_support = None;
-            return;
-        }
-        let found = self.find_support(world, 0.0, 0.0);
-        if found.is_some() {
-            self.main_support = found;
-        } else if self.horizontal_collision {
-            self.main_support = self.find_support(world, -dx, -dz);
-        }
-    }
-
-    /// The block under the feet whose collision touches a sliver just below the box, the
-    /// closest to the feet by centre, the lowest position on a tie.
-    fn find_support(&self, world: &impl CollisionWorld, ox: f64, oz: f64) -> Option<[i32; 3]> {
-        let b = self.aabb();
-        let probe = Aabb::new(
-            b.min_x + ox,
-            b.min_y - 1.0e-6,
-            b.min_z + oz,
-            b.max_x + ox,
-            b.min_y,
-            b.max_z + oz,
+        self.main_support = footing::support(
+            self.main_support,
+            (&self.aabb(), self.position),
+            (self.on_ground, self.horizontal_collision),
+            [dx, dz],
+            world,
         );
-        with_boxes(|boxes| self.closest_touching(&probe, world, boxes))
-    }
-
-    fn closest_touching(
-        &self,
-        probe: &Aabb,
-        world: &impl CollisionWorld,
-        boxes: &mut Vec<Aabb>,
-    ) -> Option<[i32; 3]> {
-        let mut best: Option<([i32; 3], f64)> = None;
-        for y in floor_double(probe.min_y)..=floor_double(probe.max_y) {
-            for z in floor_double(probe.min_z)..=floor_double(probe.max_z) {
-                for x in floor_double(probe.min_x)..=floor_double(probe.max_x) {
-                    boxes.clear();
-                    world.block_boxes(x, y, z, boxes);
-                    if !boxes.iter().any(|b| b.intersects(probe)) {
-                        continue;
-                    }
-                    let d = (f64::from(x) + 0.5 - self.position[0]).powi(2)
-                        + (f64::from(y) + 0.5 - self.position[1]).powi(2)
-                        + (f64::from(z) + 0.5 - self.position[2]).powi(2);
-                    let better = match best {
-                        None => true,
-                        Some((at, bd)) => d < bd || (d == bd && (y, z, x) < (at[1], at[2], at[0])),
-                    };
-                    if better {
-                        best = Some(([x, y, z], d));
-                    }
-                }
-            }
-        }
-        best.map(|(pos, _)| pos)
     }
 
     fn supporting_block(&self, world: &impl CollisionWorld) -> crate::collision::BlockPhysics {

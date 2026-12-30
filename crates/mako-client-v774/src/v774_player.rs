@@ -48,7 +48,7 @@ use mako_world_v774::hanging::Hanging;
 use mako_world_v774::motion::wrap_degrees;
 use mako_world_v774::{
     AttributeInstance, BlockRegistry, Entity, ItemRegistry, Motions, RawMotion, RegistryLookups,
-    ReportNames, Team, Tool, World, WorldBorder, motion_rules_for, placed_block_name,
+    ReportNames, Team, Tool, Walk, World, WorldBorder, motion_rules_for, placed_block_name,
     player_inventory_slot_to_menu_index, registry::holds_water, sizes,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -899,8 +899,18 @@ pub struct LocalPlayer {
 const EQUIPMENT_BODY: u8 = 6;
 /// Entity data index: a happy ghast told to stay.
 const GHAST_STAYS_STILL: u8 = 18;
+/// Entity data index and bit: a pet that has an owner.
+const PET_FLAGS: u8 = 17;
+const PET_TAMED: i8 = 0x04;
 /// A teleported vehicle walks to its new place in this many ticks.
 const TELEPORT_STEPS: u32 = 3;
+
+fn is_tame_pet(entity: &Entity) -> bool {
+    matches!(
+        entity.metadata.get(&PET_FLAGS),
+        Some(EntityDataValue::Byte(flags)) if flags & PET_TAMED != 0
+    )
+}
 
 /// Whether getting on turns the rider the way the mount's head faces.
 fn is_horse_family(name: &str) -> bool {
@@ -950,7 +960,8 @@ struct Riding {
 enum RideKind {
     /// The rider steers the boat here and reports where it went.
     Boat(Box<Boat>),
-    /// The rider steers a saddled horse, camel, pig or strider here and reports where it went.
+    /// The rider steers a saddled horse, camel, pig, strider or nautilus here and reports where it
+    /// went.
     Mount(Box<MountRide>),
     /// The server moves the vehicle; the rider sits on it.
     Passive(Box<PassiveRide>),
@@ -973,6 +984,8 @@ struct PassiveRide {
     rear: Rear,
     last_standing: bool,
     boat: bool,
+    /// Set on a strider, whose rider goes up and down with its walk.
+    walk: Option<Walk>,
 }
 
 impl PassiveRide {
@@ -1002,6 +1015,8 @@ impl PassiveRide {
             rear: waiting.map_or_else(Rear::default, Waiting::rear),
             last_standing: mount.standing,
             boat: vehicle::is_boat(mount.name),
+            walk: (MountKind::of(mount.name) == Some(MountKind::Strider))
+                .then(|| mount.shown.map_or_else(Walk::default, |shown| shown.walk)),
         }
     }
 
@@ -1030,8 +1045,13 @@ impl PassiveRide {
 
     /// One game tick: the rider's feet afterwards.
     fn tick(&mut self) -> [f64; 3] {
-        self.glide.step(&mut self.at, &mut self.yaw);
+        let from = self.at;
+        self.glide.step(&mut self.at, &mut self.yaw, &mut 0.0);
         let (mut up, mut forward, side) = self.seat;
+        if let Some(walk) = &mut self.walk {
+            walk.step(from, self.at);
+            up += walk.strider_lift();
+        }
         self.rear.tick();
         let (lift, back) = self.rear.seat();
         up += lift;
@@ -1081,6 +1101,7 @@ impl MountRide {
         mount.on_ground = drive.on_ground;
         mount.set_cold(drive.cold.unwrap_or(false));
         mount.set_keys(keys);
+        mount.walk = at.shown.map_or_else(Walk::default, |shown| shown.walk);
         if let Some(waiting) = waiting {
             waiting.carry_into(&mut mount);
         }
@@ -1105,7 +1126,7 @@ impl MountRide {
     /// The rider's feet on this mob.
     fn rider_position(&self) -> [f64; 3] {
         let [x, y, z] = self.mount.position;
-        let up = self.mount.posture.map_or(self.seat.0, Posture::seat_up);
+        let up = self.mount.posture.map_or(self.seat.0, Posture::seat_up) + self.mount.walk_lift();
         let (lift, back) = self.mount.rear.seat();
         let (dx, dz) = seat_offset(self.mount.yaw, self.seat.1 + back, 0.0);
         [x + dx, y + up + lift - PLAYER_RIDING_OFFSET, z + dz]
@@ -1249,7 +1270,7 @@ impl LocalPlayer {
                 continue;
             };
             let boat = vehicle::is_boat(name);
-            let ridden_along = ["nautilus", "llama", "minecart"]
+            let ridden_along = ["llama", "minecart"]
                 .iter()
                 .any(|kind| name.ends_with(kind));
             if !boat && !ridden_along && MountKind::of(name).is_none() {
@@ -1516,6 +1537,11 @@ impl LocalPlayer {
         if kind == MountKind::HappyGhast
             && entity.metadata.get(&GHAST_STAYS_STILL) == Some(&EntityDataValue::Boolean(true))
         {
+            return None;
+        }
+        // The real client leaves a saddled nautilus nobody tamed to the server (`nautilus_swim` of
+        // `1.21.11-ride-finish`), and steers a tamed one (`1.21.11-ride-nautilus`).
+        if kind == MountKind::Nautilus && !is_tame_pet(entity) {
             return None;
         }
         if let Some(item) = kind.steering_item() {
