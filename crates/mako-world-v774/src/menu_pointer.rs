@@ -140,6 +140,7 @@ impl MenuPointer {
         &mut self,
         inventory: &InventoryState,
         items: &ItemRegistry,
+        lookups: &RegistryLookups,
         layout: Layout,
         slot: i16,
     ) {
@@ -152,7 +153,7 @@ impl MenuPointer {
         if self.drag_slots.contains(&menu) {
             return;
         }
-        if layout.can_drag_to(inventory, items, menu, self.drag_slots.len()) {
+        if layout.can_drag_to(inventory, items, lookups, menu, self.drag_slots.len()) {
             self.drag_slots.push(menu);
         }
     }

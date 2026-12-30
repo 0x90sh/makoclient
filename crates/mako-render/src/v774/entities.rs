@@ -5,6 +5,7 @@
 use std::borrow::Cow;
 use std::sync::{Arc, OnceLock};
 pub(crate) mod glow;
+pub(crate) mod hd_capes;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{IVec3, Mat4, Vec3};
@@ -328,6 +329,7 @@ pub struct EntityMeshV774 {
     glow: glow::GlowMesh,
     gui_lamps: bool,
     fine: FineCells,
+    hd_fronts: hd_capes::ShownFronts,
 }
 
 impl EntityMeshV774 {
@@ -481,6 +483,7 @@ impl EntityMeshV774 {
         self.starfield.clear();
         self.glow.clear();
         self.fine.near = 0;
+        self.hd_fronts = Default::default();
     }
 
     pub fn is_empty(&self) -> bool {
@@ -1339,11 +1342,14 @@ impl EntitiesV774 {
         at: [u32; 2],
         image: &mako_assets::Image,
     ) -> bool {
-        let size = [image.width, image.height];
+        self.write_rect(queue, at, [image.width, image.height], &image.rgba)
+    }
+
+    fn write_rect(&self, queue: &GatedQueue, at: [u32; 2], size: [u32; 2], rgba: &[u8]) -> bool {
         let fits = |axis: usize, side: u32| size[axis] > 0 && at[axis] + size[axis] <= side;
         if !fits(0, SHEET_SIZE)
             || !fits(1, SHEET_HEIGHT)
-            || image.rgba.len() != size[0] as usize * size[1] as usize * 4
+            || rgba.len() != size[0] as usize * size[1] as usize * 4
         {
             return false;
         }
@@ -1358,7 +1364,7 @@ impl EntitiesV774 {
                 },
                 aspect: wgpu::TextureAspect::All,
             },
-            &image.rgba,
+            rgba,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(size[0] * 4),

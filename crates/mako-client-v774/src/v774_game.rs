@@ -34,7 +34,7 @@ use mako_protocol::v774::session::DimensionLightData;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_protocol::v774::{
-    ConfigHook, ConfigRequest, ConnectOptions, PlayEvent, PlaySender, PlaySession,
+    Cancel, ConfigHook, ConfigRequest, ConnectOptions, PlayEvent, PlaySender, PlaySession,
 };
 use mako_render::boxes::LineView;
 use mako_render::first_person::Bobbing;
@@ -785,6 +785,7 @@ fn refresh_player_preview(
         input.left_handed,
         input.layers,
         [false, true].map(|wings| entities.shown_cape(world, input.uuid, wings)),
+        entities.cosmetics.hd_front(input.uuid, true),
     )
         .hash(&mut hasher);
     for menu in (5..9).chain([hotbar_menu(input.selected), OFF_HAND_MENU]) {
@@ -1829,10 +1830,11 @@ fn connection_ended(reason: &str) -> anyhow::Error {
 }
 
 /// Joins with the saved options; used off the main thread by the title screen.
-pub fn connect_saved(target: &Target) -> Result<Net> {
-    connect(
+pub fn connect_saved(target: &Target, cancel: Cancel) -> Result<Net> {
+    connect_until(
         target,
         &GameOptions::load_modern(crate::wheel::options_path().as_deref()),
+        cancel,
     )
 }
 
@@ -1842,7 +1844,12 @@ fn chunk_threads() -> bool {
 }
 
 pub fn connect(target: &Target, game_options: &GameOptions) -> Result<Net> {
+    connect_until(target, game_options, Cancel::default())
+}
+
+fn connect_until(target: &Target, game_options: &GameOptions, cancel: Cancel) -> Result<Net> {
     let (mut options, signing) = v774_join::connect_options(target);
+    options.cancel = cancel;
     // No pack of an earlier server is on the stack.
     mako_client_base::server_packs::publish(Vec::new());
     let (messages, rx) = mpsc::channel();
@@ -4227,11 +4234,6 @@ impl Game {
         if let PlayEvent::ProjectilePower(power) = &event {
             self.world.entities.set_power(power);
         }
-        if let PlayEvent::Position(sync) = &event
-            && self.loading.waits_for_placement()
-        {
-            self.loading.place(&self.world, sync.position);
-        }
         if let PlayEvent::Experience(experience) = &event {
             self.hud.locator.experience(experience.progress);
         }
@@ -4241,6 +4243,9 @@ impl Game {
             && !self.loading.is_open())
         .then(|| self.before_correction());
         let consumed = self.local.apply_event(&event, &mut self.outgoing);
+        if matches!(event, PlayEvent::Position(_)) {
+            self.loading.place(&self.world, self.local.position());
+        }
         // Before the next packet, which has the last word about the same slot.
         self.local.commit_spent(&mut self.world);
         if let Some(before) = before {
@@ -4711,6 +4716,7 @@ impl Game {
             }
             PlayEvent::SetEquipment(p) => {
                 self.world.entities.apply_equipment(&p);
+                self.world.inventory.apply_mount_equipment(&p);
             }
             PlayEvent::PlayerInfoUpdate(p) => {
                 for entry in &p.entries {
@@ -6200,6 +6206,7 @@ impl Game {
             .is_some_and(|shots| shots.holds_loading());
         #[cfg(not(feature = "dev"))]
         let held = false;
+        self.loading.follow(&self.world, self.local.position());
         let ready = !held
             && self.loading.terrain_in(&self.world, &self.local, |cx, cz| {
                 self.gfx.is_none() || !self.mesh_waits(cx, cz)
@@ -6213,6 +6220,8 @@ impl Game {
                 if ready { "terrain loaded" } else { "timed out" }
             );
             self.take_mouse_after_loading();
+        } else if let Some(missing) = self.loading.overdue(now) {
+            log::warn!("the loading screen stays, the server has sent {missing}");
         }
     }
 
@@ -8819,6 +8828,7 @@ impl Game {
             }
             let stats_phase = self.stats_live.then(|| lap.lap());
             self.view_cam.fov_y = self.camera.fov_y;
+            mako_client_cosmetics::cosmetics::pump_hd(&mut gfx.renderer);
             let rendered = gfx.renderer.render(&self.view_cam);
             if rendered {
                 let timings = gfx.renderer.last_timings();

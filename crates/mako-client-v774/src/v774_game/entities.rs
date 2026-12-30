@@ -2683,6 +2683,7 @@ impl EntitiesV774Client {
             }
             place(&mut self.accessory_quads);
             let alpha = if wings { 1.0 } else { SOLID_ALPHA };
+            self.show_hd_cape(uuid, cell, mesh);
             let quads = &self.accessory_quads;
             mesh.push_alpha(quads, false, cell, size, 1.0, false, [1.0; 3], alpha);
         }
@@ -2842,12 +2843,9 @@ impl EntitiesV774Client {
         let Some(item) = world.item_name(stack.item_id) else {
             return;
         };
-        if armour::asset_of(item, stack, ArmourPiece::Head).is_some() {
-            return;
-        }
         let matrix = self.part_mats.0[part];
         let Some(kind) = worn_head::HeadKind::of_item(item) else {
-            if worn_head::is_item_head(item)
+            if worn_head::is_item_head(item, stack)
                 && let Some(look) = item_look(world, stack, Place::Head)
             {
                 let look = hand_model(&look);
@@ -4532,6 +4530,7 @@ impl EntitiesV774Client {
             } else {
                 1.0
             };
+            self.show_hd_cape(entity.uuid, cell, mesh);
             let wings = accessories & 2 != 0;
             if wings {
                 mesh.toggle_worn();
@@ -5801,6 +5800,10 @@ mod tests {
             (
                 "shot objects",
                 run(shot_objects::first_cell(), shot_objects::CELLS.into()),
+            ),
+            (
+                "hd capes",
+                run(Area::HdCapes.start(), cosmetics::HD_CELLS.into()),
             ),
             (
                 "dragon",

@@ -5,10 +5,13 @@ use crate::collision::{BlockKind, CollisionWorld, with_boxes};
 use crate::math::floor_double;
 
 /// The block a body rests on after a move by `moved`; `before` is the one from the tick before.
+/// When none is under the feet, `back` looks for one where the move began. The player always does:
+/// who lands on the last sliver of a block and slides off still rests on it (`1.21.11-sliver`). Of
+/// mounts it is only known after a wall.
 pub(crate) fn support(
     before: Option<[i32; 3]>,
     (body, feet): (&Aabb, [f64; 3]),
-    (on_ground, blocked): (bool, bool),
+    (on_ground, back): (bool, bool),
     moved: [f64; 2],
     world: &impl CollisionWorld,
 ) -> Option<[i32; 3]> {
@@ -18,7 +21,7 @@ pub(crate) fn support(
     let found = touched(body, feet, [0.0; 2], world);
     if found.is_some() {
         found
-    } else if blocked {
+    } else if back {
         touched(body, feet, moved.map(|part| -part), world)
     } else {
         before
@@ -82,8 +85,17 @@ pub(crate) fn block_below(
     feet: [f64; 3],
     world: &impl CollisionWorld,
 ) -> [i32; 3] {
-    const OFFSET: f64 = 0.500001;
-    let y = floor_double(feet[1] - OFFSET);
+    block_under(support, feet, 0.500001, world)
+}
+
+/// The block `depth` below `feet`, in the column of the block the body rests on.
+pub(crate) fn block_under(
+    support: Option<[i32; 3]>,
+    feet: [f64; 3],
+    depth: f64,
+    world: &impl CollisionWorld,
+) -> [i32; 3] {
+    let y = floor_double(feet[1] - depth);
     if let Some([x, sy, z]) = support {
         let kind = world.block_physics(x, sy, z).kind;
         return if kind.is_fence_or_wall() {

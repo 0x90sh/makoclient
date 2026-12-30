@@ -6,17 +6,27 @@ import {
   MODES,
   QUICK_SETUP_WAIT,
   canOfferQuickSetup,
-  describeCap,
+  errorReport,
   modeLabel,
+  resultDetails,
   resultLine,
   validMode,
 } from "../quick-setup-ui.js";
 
 const video = { render_distance: 6, fancy: false, smooth_lighting: 0 };
-const report = (mode, cap, overrides = {}) => ({
+const run = (overrides = {}) => ({
+  api: "vulkan",
+  video,
+  outcome: "ok",
+  fps: 1500.4,
+  held: false,
+  ...overrides,
+});
+const report = (mode, overrides = {}) => ({
   mode,
   applied: true,
-  choice: { api: "vulkan", video, cap },
+  choice: { api: "vulkan", video },
+  runs: [run()],
   ...overrides,
 });
 
@@ -39,27 +49,31 @@ test("unknown saved modes fall back to the default", () => {
   assert.equal(modeLabel("nope"), "Max performance");
 });
 
-test("the result line names the mode and the frame rate cap", () => {
+test("the result is in plain words with the settings on a details line", () => {
   assert.equal(
-    resultLine(report("max", { kind: "uncapped" })),
-    "Max performance: Vulkan, render distance 6, Fast, smooth lighting off. No frame rate limit, VSync off.",
+    resultLine(report("max")),
+    "Done. Your game now uses simple graphics for more speed, with no FPS limit. It reached about 1,500 FPS in the test.",
   );
   assert.equal(
-    resultLine(report("power_saver", { kind: "limit", fps: 60 })),
-    "Power saver: Vulkan, render distance 6, Fast, smooth lighting off. Frame rate capped at 60 FPS.",
+    resultLine(report("power_saver", { runs: [run({ fps: 60, held: true })] })),
+    "Done. Your game now uses simple graphics for more speed, with no FPS limit. Your screen held the test back, so the real speed is unknown.",
   );
   assert.equal(
-    resultLine(report("balanced", { kind: "keep" })),
-    "Balanced: Vulkan, render distance 6, Fast, smooth lighting off.",
+    resultDetails(report("balanced")),
+    "Balanced · Vulkan · render distance 6, Fast, smooth lighting off · no FPS limit, VSync off",
   );
-  assert.equal(describeCap(undefined), "");
 });
 
 test("the result line explains failures without a mode", () => {
-  assert.match(resultLine(report("max", null, { choice: null })), /Nothing was changed/);
-  assert.match(
-    resultLine(report("max", { kind: "keep" }, { applied: false })),
-    /could not be saved/,
+  assert.match(resultLine(report("max", { choice: null })), /Nothing was changed/);
+  assert.match(resultLine(report("max", { applied: false })), /could not be saved/);
+  assert.equal(resultDetails(report("max", { applied: false })), "");
+});
+
+test("an error report carries no paths", () => {
+  assert.equal(
+    errorReport("cannot open C:\\Users\\Jan Novak\\a.json: denied"),
+    "Mako optimize report\nError: cannot open <path>",
   );
 });
 

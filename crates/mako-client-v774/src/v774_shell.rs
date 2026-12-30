@@ -8,6 +8,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread::JoinHandle;
 
 use anyhow::Result;
+use mako_protocol::v774::Cancel;
 
 use crate::net_types::Target;
 use crate::v774_game::{self, Assets, Game, Net, Start};
@@ -24,7 +25,7 @@ enum AssetState {
 }
 
 enum Pending {
-    Connect(Target, Receiver<Result<Net>>),
+    Connect(Target, Receiver<Result<Net>>, Cancel),
     Worlds(Target),
 }
 
@@ -78,10 +79,12 @@ impl Shell {
         self.load();
         let (sender, receiver) = channel();
         let join = target.clone();
+        let cancel = Cancel::default();
+        let joining = cancel.clone();
         std::thread::spawn(move || {
-            let _ = sender.send(v774_game::connect_saved(&join));
+            let _ = sender.send(v774_game::connect_saved(&join, joining));
         });
-        self.pending = Some(Pending::Connect(target, receiver));
+        self.pending = Some(Pending::Connect(target, receiver, cancel));
     }
 
     pub fn open_worlds(&mut self, player: Target) {
@@ -89,10 +92,11 @@ impl Shell {
         self.pending = Some(Pending::Worlds(player));
     }
 
-    /// Drops a join in progress; its thread finishes on its own and the
-    /// connection closes with it.
+    /// Drops a join in progress and closes its connection.
     pub fn cancel(&mut self) {
-        self.pending = None;
+        if let Some(Pending::Connect(_, _, cancel)) = self.pending.take() {
+            cancel.cancel();
+        }
     }
 
     /// The game ended and returned its assets for the next start.
@@ -123,7 +127,7 @@ impl Shell {
         }
         let start = match self.pending.take()? {
             Pending::Worlds(player) => Start::Singleplayer(player),
-            Pending::Connect(target, receiver) => match receiver.try_recv() {
+            Pending::Connect(target, receiver, cancel) => match receiver.try_recv() {
                 Ok(Ok(net)) => Start::Connected(target, net),
                 Ok(Err(error)) => {
                     let address = format!("{}:{}", target.host, target.port);
@@ -134,7 +138,7 @@ impl Shell {
                     return Some(Polled::Failed(reason));
                 }
                 Err(TryRecvError::Empty) => {
-                    self.pending = Some(Pending::Connect(target, receiver));
+                    self.pending = Some(Pending::Connect(target, receiver, cancel));
                     return None;
                 }
                 Err(TryRecvError::Disconnected) => {
@@ -157,5 +161,36 @@ impl Shell {
                 Some(Polled::Failed(format!("{error:#}")))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Error, ErrorKind, Read};
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn cancel_closes_the_connection_of_the_join() -> Result<()> {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let mut shell = Shell {
+            assets: AssetState::Failed("not needed".into()),
+            pending: None,
+        };
+        let address = listener.local_addr()?.to_string();
+        shell.connect(Target::parse(&address, "Tester")?);
+        let (mut stream, _) = listener.accept()?;
+        stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+        assert!(stream.read(&mut [0; 256])? > 0, "the client logs in");
+        shell.cancel();
+        // Without the cancel the client waits for an answer, and this read runs into its timeout.
+        let left = std::iter::repeat_with(|| stream.read(&mut [0; 256]))
+            .take(10)
+            .find(|read| !matches!(read, Ok(1..)))
+            .unwrap_or(Err(Error::from(ErrorKind::Other)))?;
+        assert_eq!(left, 0);
+        Ok(())
     }
 }

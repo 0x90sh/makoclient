@@ -47,10 +47,12 @@ use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_render::first_person::{Bobbing, HandUse};
 use mako_world_v774::hanging::Hanging;
 use mako_world_v774::motion::wrap_degrees;
+use mako_world_v774::worn::own_equippable;
 use mako_world_v774::{
-    AttributeInstance, BlockRegistry, Entity, ItemRegistry, Motions, RawMotion, RegistryLookups,
-    ReportNames, Team, Tool, Walk, World, WorldBorder, motion_rules_for, placed_block_name,
-    player_inventory_slot_to_menu_index, registry::holds_water, sizes,
+    AttributeInstance, BlockRegistry, Entity, ItemEntry, ItemRegistry, Motions, RawMotion,
+    RegistryLookups, ReportNames, Team, Tool, Walk, World, WorldBorder, Worn, WornOn,
+    motion_rules_for, placed_block_name, player_inventory_slot_to_menu_index,
+    registry::holds_water, sizes,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value;
@@ -305,10 +307,7 @@ struct DigData {
     /// mounts the player steers move with.
     mount_attributes: [Option<i32>; 4],
     effects: ReportNames,
-    /// Items worn in the chest slot that glide (`glider` and a chest `equippable`).
-    gliders: FxHashSet<Box<str>>,
-    /// Armour that draws a picture over the view by default: its slot and the texture id.
-    camera_overlays: FxHashMap<Box<str>, (&'static str, Box<str>)>,
+    items: ItemRegistry,
     /// The `max_damage` of durable items.
     max_damage: FxHashMap<Box<str>, i32>,
 }
@@ -387,8 +386,6 @@ impl DigData {
         let mut attacks = FxHashMap::default();
         let mut sounds = FxHashMap::default();
         let mut remainders = FxHashMap::default();
-        let mut gliders = FxHashSet::default();
-        let mut camera_overlays = FxHashMap::default();
         let mut max_damage = FxHashMap::default();
         let mut block_items = FxHashSet::default();
         for index in 0..items.item_count() {
@@ -404,25 +401,6 @@ impl DigData {
             }
             if let Some(tool) = &item.tool {
                 tools.insert(item.name.as_str().into(), tool.clone());
-            }
-            if item.components.contains_key("minecraft:glider")
-                && item
-                    .components
-                    .get("minecraft:equippable")
-                    .and_then(|value| value.get("slot"))
-                    .and_then(Value::as_str)
-                    == Some("chest")
-            {
-                gliders.insert(item.name.as_str().into());
-            }
-            if let Some(equippable) = item.components.get("minecraft:equippable")
-                && let Some(texture) = equippable.get("camera_overlay").and_then(Value::as_str)
-                && let Some(slot) = equippable
-                    .get("slot")
-                    .and_then(Value::as_str)
-                    .and_then(|slot| ARMOUR_SLOT_NAMES.iter().find(|name| **name == slot))
-            {
-                camera_overlays.insert(item.name.as_str().into(), (*slot, texture.into()));
             }
             if let Some(max) = item
                 .components
@@ -481,8 +459,7 @@ impl DigData {
             max_health_attribute,
             mount_attributes,
             effects,
-            gliders,
-            camera_overlays,
+            items: items.clone(),
             max_damage,
         }
     }
@@ -578,13 +555,26 @@ impl DigData {
         v774_item_use::on_last_point(slot, max)
     }
 
-    /// The chest slot holds a glider that is not on its last durability point.
-    fn gliding_gear(&self, chest: &Slot, lookups: &RegistryLookups) -> bool {
-        !chest.is_empty()
-            && self
-                .item_name(chest.item_id, lookups)
-                .is_some_and(|name| self.gliders.contains(name))
-            && !self.on_last_point(chest, lookups)
+    fn item(&self, stack: &Slot, lookups: &RegistryLookups) -> Option<&ItemEntry> {
+        self.items.by_name(self.item_name(stack.item_id, lookups)?)
+    }
+
+    fn worn<'a>(&'a self, stack: &'a Slot, lookups: &RegistryLookups) -> Option<Worn<'a>> {
+        Worn::of(self.item(stack, lookups), stack)
+    }
+
+    /// Whether `stack`, worn on `on`, is a glider that is not on its last durability point. Each
+    /// equipment slot counts, whoever the stack is for (`1.21.11-wear-use`, `w01` to `w16`).
+    fn glides(&self, stack: &Slot, on: WornOn, lookups: &RegistryLookups) -> bool {
+        let usual = || {
+            let item = self.item(stack, lookups);
+            !stack.removed.contains(&GLIDER_COMPONENT)
+                && item.is_some_and(|item| item.components.contains_key("minecraft:glider"))
+        };
+        !stack.is_empty()
+            && (stack.added.contains(&DataComponent::Glider) || usual())
+            && self.worn(stack, lookups).and_then(Worn::on) == Some(on)
+            && !self.on_last_point(stack, lookups)
     }
 }
 
@@ -688,8 +678,6 @@ const BODY_TICKS: u8 = 20;
 const KEEP_ATTRIBUTES: u8 = 0x01;
 pub const KEEP_METADATA: u8 = 0x02;
 
-/// The armour slots in the order of the menu's slots 5 to 8.
-const ARMOUR_SLOT_NAMES: [&str; 4] = ["head", "chest", "legs", "feet"];
 /// How fast the distortions build and the portal's fades, per tick.
 const PORTAL_GAIN: f32 = 1.0 / 80.0;
 const PORTAL_FADE: f32 = 1.0 / 20.0;
@@ -700,8 +688,8 @@ const NAUSEA_LAST_TICKS: i32 = 60;
 /// How far the view distortion turns per tick, degrees.
 const PORTAL_TURN: f32 = 20.0;
 const NAUSEA_TURN: f32 = 7.0;
-/// The wire id of the `equippable` component.
-const EQUIPPABLE_COMPONENT: i32 = 32;
+/// The wire id of the `glider` component.
+const GLIDER_COMPONENT: i32 = 34;
 
 /// One tick inside or outside a portal: the distortion after it, and whether the portal is heard
 /// beginning. It is only when nothing is left of the last time.
@@ -975,6 +963,9 @@ struct Riding {
     seatings: u32,
     /// A teleport too far to walk to: say where the vehicle is now.
     answer_teleport: bool,
+    /// The vehicle's chunk is not there. The real client moves neither it nor its rider then and
+    /// sends only the end of the tick (`void.json` in `scenarios/1.21.11-network`).
+    adrift: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -986,6 +977,16 @@ enum RideKind {
     Mount(Box<MountRide>),
     /// The server moves the vehicle; the rider sits on it.
     Passive(Box<PassiveRide>),
+}
+
+impl RideKind {
+    fn position(&self) -> [f64; 3] {
+        match self {
+            Self::Boat(boat) => boat.position,
+            Self::Mount(ride) => ride.mount.position,
+            Self::Passive(ride) => ride.at,
+        }
+    }
 }
 
 /// A vehicle the server moves: the client walks it to each new place like any other entity and
@@ -1079,7 +1080,8 @@ impl PassiveRide {
             item.tick(world, &mut Vec::new());
             self.at = item.position();
         } else {
-            self.glide.step(&mut self.at, &mut self.yaw, &mut 0.0);
+            self.glide
+                .step(&mut self.at, &mut self.yaw, &mut 0.0, |_| true);
         }
         let (mut up, mut forward, side) = self.seat;
         if let Some(walk) = &mut self.walk {
@@ -1330,16 +1332,15 @@ impl LocalPlayer {
             if !boat && !ridden_along && MountKind::of(name).is_none() {
                 continue;
             }
+            let aboard = entity.passengers.contains(&self.entity_id);
             match self
                 .waiting
                 .iter_mut()
                 .find(|waiting| waiting.id == entity.id)
             {
-                Some(waiting) => {
-                    waiting.observe(entity, entity.passengers.contains(&self.entity_id));
-                }
+                Some(waiting) => waiting.observe(entity, aboard),
                 None => {
-                    let mut waiting = Waiting::new(entity, boat);
+                    let mut waiting = Waiting::new(entity, boat, aboard);
                     // One that has had ticks is where it is now (`boat_moved_far_off`,
                     // `boat_again_at_once` in `1.21.11-border-last`).
                     if self.others.of(entity).is_none()
@@ -1759,6 +1760,7 @@ impl LocalPlayer {
                 teleports: mount.teleports,
                 seatings: mount.seatings,
                 answer_teleport: false,
+                adrift: false,
             });
         }
         // Getting on turns the rider the way the client shows a boat, or a horse one tick before
@@ -2142,6 +2144,7 @@ impl LocalPlayer {
     pub fn finish_loading(&mut self, out: &mut Vec<Outgoing>) {
         if self.loading {
             self.loading = false;
+            self.player.just_loaded = true;
             out.push(Outgoing::PlayerLoaded(PlayerLoaded));
         }
     }
@@ -2769,28 +2772,12 @@ impl LocalPlayer {
     /// blur, or any `equippable` camera overlay), bottom one first: feet up to head.
     pub fn camera_overlays<'a>(&'a self, world: &'a World) -> [Option<&'a str>; 4] {
         std::array::from_fn(|from_feet| {
-            let index = ARMOUR_SLOT_NAMES.len() - 1 - from_feet;
             // Menu slots 5 to 8 are head, chest, legs, feet.
-            let stack = world.inventory.player_slots.get(5 + index)?;
-            if stack.is_empty() {
-                return None;
-            }
-            let patched = stack.added.iter().find_map(|component| match component {
-                DataComponent::Equippable(equippable) => Some(equippable),
-                _ => None,
-            });
-            if let Some(equippable) = patched {
-                // Equipment slot ids: feet 1, legs 2, chest 3, head 4 (the `equippable` component
-                // in the protocol documentation, minecraft.wiki Java_Edition_protocol/Slot_data).
-                let worn = equippable.slot == 4 - index as i32;
-                return equippable.camera_overlay.as_deref().filter(|_| worn);
-            }
-            if stack.removed.contains(&EQUIPPABLE_COMPONENT) {
-                return None;
-            }
-            let name = self.dig_data.item_name(stack.item_id, &world.registries)?;
-            let (slot, texture) = self.dig_data.camera_overlays.get(name)?;
-            (*slot == ARMOUR_SLOT_NAMES[index]).then_some(&**texture)
+            let menu = 8 - from_feet;
+            let stack = world.inventory.player_slots.get(menu)?;
+            let worn = self.dig_data.worn(stack, &world.registries)?;
+            let here = worn.on().and_then(WornOn::menu_slot) == Some(menu);
+            worn.camera_overlay().filter(|_| here)
         })
     }
 
@@ -3249,14 +3236,18 @@ impl LocalPlayer {
                 (METADATA_STINGS, EntityDataValue::Int(stings)) => self.stuck[1] = *stings,
                 (METADATA_LIVING_FLAGS, EntityDataValue::Byte(flags)) => {
                     // The server ends a meal or drink by clearing the flag.
-                    let active = (*flags as u8) & LIVING_FLAG_HAND_ACTIVE != 0;
+                    let mut active = (*flags as u8) & LIVING_FLAG_HAND_ACTIVE != 0;
                     if active && !self.item_user.is_using() {
                         self.using_offhand = (*flags as u8) & LIVING_FLAG_OFF_HAND != 0;
-                        self.using_id = if self.using_offhand {
-                            self.offhand.item_id
+                        let hand = if self.using_offhand {
+                            &self.offhand
                         } else {
-                            self.held.item_id
+                            &self.held
                         };
+                        self.using_id = hand.item_id;
+                        // A late answer about a bow that has left the hand starts nothing when
+                        // the hand is empty (`bow_then_nothing_120`).
+                        active = !hand.is_empty();
                     }
                     let held = self.active_use();
                     self.item_user
@@ -3322,19 +3313,14 @@ impl LocalPlayer {
         }
     }
 
-    fn expire_effects(&mut self) {
-        let mut expired = Vec::new();
-        for (id, effect) in &mut self.status {
-            if effect.duration == EFFECT_INFINITE {
-                continue;
+    /// The time left runs down to zero, and there the effect waits for the server to take it away:
+    /// 20 ticks of slow falling went on for 115 without a Remove Mob Effect, and ended on the tick
+    /// after one (oracle run 52778887234).
+    fn count_effects_down(&mut self) {
+        for effect in self.status.values_mut() {
+            if effect.duration != EFFECT_INFINITE {
+                effect.duration = (effect.duration - 1).max(0);
             }
-            effect.duration -= 1;
-            if effect.duration <= 0 {
-                expired.push(*id);
-            }
-        }
-        for id in expired {
-            self.drop_effect(id);
         }
     }
 
@@ -3366,14 +3352,12 @@ impl LocalPlayer {
         let Some(view) = world.dig_world() else {
             return;
         };
-        let empty = Slot::empty();
-        let chest = view
-            .world
-            .inventory
-            .player_slots
-            .get(CHEST_MENU_SLOT)
-            .unwrap_or(&empty);
-        self.player.has_glider = self.dig_data.gliding_gear(chest, &view.world.registries);
+        let (inventory, lookups) = (&view.world.inventory, &view.world.registries);
+        let selected = self.selected_menu_slot();
+        self.player.has_glider = WornOn::ALL.into_iter().any(|on| {
+            let stack = self.own_slot(inventory, on.own_slot(selected));
+            self.dig_data.glides(stack, on, lookups)
+        });
         let leather = |slot: usize, piece: &str| {
             view.world
                 .inventory
@@ -3395,15 +3379,6 @@ impl LocalPlayer {
             || leather(HEAD_MENU_SLOT, "helmet")
             || leather(CHEST_MENU_SLOT, "chestplate")
             || leather(LEGS_MENU_SLOT, "leggings");
-    }
-
-    fn active_spear(&self, offhand: bool) -> Option<[i32; 4]> {
-        let held = if offhand {
-            self.offhand_use
-        } else {
-            self.held_use
-        };
-        held.spear
     }
 
     fn active_use(&self) -> HeldUse {
@@ -4491,10 +4466,14 @@ impl LocalPlayer {
                     HitUseResult::Pass => {}
                     HitUseResult::Swing => {
                         let crystal = self.is_crystal(world, stack);
+                        let framed = self.is_eye_in_frame(world, stack, hit.pos);
                         let bucket = self.bucket_of_snow(world, stack);
                         out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
                         if crystal {
                             self.spend(offhand);
+                        }
+                        if framed {
+                            self.hand_motion.left_to_server();
                         }
                         if self.placed.get().is_none() {
                             self.sound_on_block(world, hit, offhand, bypass_actions);
@@ -4610,11 +4589,17 @@ impl LocalPlayer {
             self.dig_data
                 .item_name(stack.item_id, &view.world.registries)
         });
-        let thrown = name.is_some_and(v774_item_use::is_thrown);
+        let at_once = name.is_some_and(v774_item_use::works_at_once);
         let pours = on_block.is_some_and(|hit| self.may_use_on(world, stack, hit.pos))
             && name.is_some_and(v774_item_use::pours_fluid);
         let rocket = held.action == UseAction::Rocket && self.player.fall_flying;
         let used_up = name.is_some_and(v774_item_use::is_used_up);
+        // An eye does nothing when it points at a frame that has one (`e08_frame`).
+        let framed = on_block.is_some_and(|hit| self.is_eye_in_frame(world, stack, hit.pos));
+        let put_on = world.dig_world().and_then(|view| {
+            let lookups = &view.world.registries;
+            WornOn::by_use(self.dig_data.item(stack, lookups), stack, lookups)
+        });
         if name.is_some_and(|item| floats(item) && self.float_succeeds(world, stack, item)) {
             out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
             self.show_placed(sequence, offhand);
@@ -4631,11 +4616,13 @@ impl LocalPlayer {
         if let Some(hit) = on_block.filter(|_| pours) {
             self.sound_of_pouring(world, hit, offhand);
         }
-        if thrown || pours || rocket {
+        if at_once || pours || rocket {
             out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
             self.hand_motion.used(offhand);
             if used_up || pours {
                 self.spend(offhand);
+            } else if at_once {
+                self.hand_motion.left_to_server();
             }
             // The empty bucket is in the hand at once (`use_water_match`).
             if let Some(bucket) = bucket {
@@ -4643,13 +4630,36 @@ impl LocalPlayer {
             }
             return true;
         }
+        // Before a stack blocks attacks or a spear is lowered it is put on, and one that stays off
+        // does neither (`1.21.11-wear-use`: `u14_other_use`, `u15_other_use_worn`).
+        if let Some(on) = put_on {
+            let Some(dropped) = self.put_on(world, offhand, on) else {
+                // The server may know better what is worn (`u29_body`).
+                self.hand_motion.left_to_server();
+                return false;
+            };
+            if dropped {
+                // The player threw the old piece before Use Item went out (`u25_full`).
+                let swing = self.interactor.swing_in(MAIN_HAND);
+                out.insert(out.len() - 1, Outgoing::Interact(swing));
+            }
+            out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
+            self.hand_motion.used(offhand);
+            return true;
+        }
+        // A loaded crossbow fires, without a swing and without a word to the other hand
+        // (`1.21.11-crossbow-fire`), and comes up again from below (`1.21.11-hands-late`).
+        if held.action == (UseAction::Crossbow { charged: true }) {
+            self.hand_motion.used(offhand);
+            return true;
+        }
         // A brush works on blocks only (`air`, `wall_far`).
         let context = self.use_context(world);
-        if held.action.starts(context) && held.tool != Some(HeldTool::Brush) {
+        if held.action.starts(context) && held.tool != Some(HeldTool::Brush) && !framed {
             self.start_use(offhand);
             self.sound_of_start(world, offhand);
             if held.tool == Some(HeldTool::Bundle) {
-                self.hand_motion.uses_bundle();
+                self.hand_motion.left_to_server();
                 out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
             }
             return true;
@@ -4667,6 +4677,32 @@ impl LocalPlayer {
         }
         self.click_sounds.push(filling.sound);
         true
+    }
+
+    /// Whether `stack` holds ender eyes and the block at `at` is an end portal frame.
+    fn is_eye_in_frame(&self, world: &impl CollisionWorld, stack: &Slot, at: [i32; 3]) -> bool {
+        world.dig_world().is_some_and(|view| {
+            let lookups = &view.world.registries;
+            let block = self.block_now(&view, at);
+            self.dig_data.item_name(stack.item_id, lookups) == Some("minecraft:ender_eye")
+                && block.and_then(|state| view.registry.short_name(state))
+                    == Some("end_portal_frame")
+        })
+    }
+
+    /// Whether a click with `stack` puts it on the entity `target`.
+    fn dresses(&self, world: &impl CollisionWorld, stack: &Slot, target: i32) -> bool {
+        let Some(view) = world.dig_world() else {
+            return false;
+        };
+        let lookups = &view.world.registries;
+        let Some(wearer) = view.world.entities.get(target) else {
+            return false;
+        };
+        let worn = self.dig_data.worn(stack, lookups);
+        let name = lookups.entity_type_name(wearer.kind);
+        worn.zip(name)
+            .is_some_and(|(worn, name)| worn.dresses(name, wearer, lookups))
     }
 
     fn use_context(&self, world: &impl CollisionWorld) -> UseContext {
@@ -4764,16 +4800,35 @@ impl LocalPlayer {
                         .and_then(|view| view.world.registries.item_name(held_slot.item_id))
                 })
                 .flatten();
-            let item = held_item_key(held_name, held_slot, offhand);
+            // The recorded answers are those of usual items. A saddle that lost its component, or has
+            // another one, is like any item to a pig (`1.21.11-wear-use/u35_equip_pig`).
+            let usual = world.dig_world().and_then(|view| {
+                let item = self.dig_data.item(held_slot, &view.world.registries)?;
+                Some(item.is_equippable)
+            });
+            let item = if usual == Some(true) && own_equippable(held_slot).is_some() {
+                "changed"
+            } else {
+                held_item_key(held_name, held_slot, offhand)
+            };
             let kind = target_state
                 .as_ref()
                 .map(|(name, state)| EntityUse::of_state(name, state, item))
                 .unwrap_or(EntityUse::Pass);
+            let dresses = kind == EntityUse::Pass && self.dresses(world, held_slot, target);
+            let kind = if dresses {
+                EntityUse::ConsumeSwing
+            } else {
+                kind
+            };
             let (packets, consumed) =
                 self.interactor
                     .use_on_entity(hand, target, location, self.player.crouching, kind);
             self.interact(packets, out);
             if consumed {
+                if dresses || usual == Some(true) || kind == EntityUse::ConsumeAt {
+                    self.hand_motion.left_to_server();
+                }
                 self.sound_on_entity(world, target, kind, offhand);
                 return;
             }
@@ -4784,10 +4839,7 @@ impl LocalPlayer {
     }
 
     fn start_use(&mut self, offhand: bool) {
-        // A spear is levelled from where it is (`first_netherite`).
-        if self.active_spear(offhand).is_none() {
-            self.hand_motion.used(offhand);
-        }
+        self.hand_motion.used(offhand);
         self.using_offhand = offhand;
         self.using_id = if offhand {
             self.offhand.item_id
@@ -4877,6 +4929,10 @@ impl LocalPlayer {
                 },
                 edges: self.border.edges(0.0),
             };
+            if let Some(riding) = &mut self.riding {
+                let [x, _, z] = riding.kind.position();
+                riding.adrift = !world.is_loaded((x.floor() as i32) >> 4, (z.floor() as i32) >> 4);
+            }
             self.tick(input, &shown, &moving, out);
             // The real client moves the border after the player (`grow_hold`).
             self.border.tick();
@@ -4954,6 +5010,7 @@ impl LocalPlayer {
             // is told all the same (`state_rejoin` in `scenarios/1.21.11-network`).
             self.send_selected_before(out.len(), out);
             self.named_slot = self.sent_slot;
+            self.ride_while_loading(input, moving, out);
             out.push(Outgoing::TickEnd(ClientTickEnd));
             return;
         }
@@ -5063,7 +5120,7 @@ impl LocalPlayer {
             ..input
         };
         self.last_keys = rider_keys(input);
-        self.expire_effects();
+        self.count_effects_down();
         self.sight.tick(
             self.effect_left("minecraft:blindness"),
             self.effect_left("minecraft:darkness"),
@@ -5101,6 +5158,29 @@ impl LocalPlayer {
         self.push_apart(world);
     }
 
+    /// A boat or a passive seat moves with its rider also behind the loading screen, but only the
+    /// paddles of the boat go out (`boarding.json` in `scenarios/1.21.11-network`; a steered horse
+    /// was not recorded).
+    fn ride_while_loading(
+        &mut self,
+        input: Input,
+        moving: &impl CollisionWorld,
+        out: &mut Vec<Outgoing>,
+    ) {
+        let Some(riding) = self.riding.as_mut().filter(|riding| !riding.adrift) else {
+            return;
+        };
+        match &mut riding.kind {
+            RideKind::Boat(boat) => {
+                out.push(Outgoing::SteerBoat(boat.tick(moving)));
+                boat.set_keys(input);
+                self.player.position = boat.rider_position();
+            }
+            RideKind::Passive(ride) => self.player.position = ride.tick(moving),
+            RideKind::Mount(_) => {}
+        }
+    }
+
     /// A tick on a vehicle. A steered boat moves first and sends its paddles; the rider sends
     /// its keys and look and turns with the boat; then the boat's new place goes out. No
     /// sprint commands go out while riding a passive seat; a steered boat reports a sprint change right after its place.
@@ -5122,6 +5202,10 @@ impl LocalPlayer {
                 RideKind::Passive(_) => None,
             };
             out.extend(answer.map(Outgoing::MoveVehicle));
+        }
+        if riding.adrift {
+            out.push(Outgoing::TickEnd(ClientTickEnd));
+            return;
         }
         let (tick, vehicle_move) = match &mut riding.kind {
             RideKind::Boat(boat) => {
@@ -5208,7 +5292,7 @@ impl LocalPlayer {
             hands_busy: self.hands_busy,
             attacks: self.interactor.attacks(),
             selected: self.selected_slot(),
-            stays_up: self.held_use.spear.is_some(),
+            stabs: self.held_use.spear.is_some(),
         });
     }
 
@@ -6564,6 +6648,69 @@ mod tests {
         assert!(local.player().position[1] < from);
     }
 
+    /// Open ground with a roof one block above it from x 0 on.
+    struct LowRoof;
+
+    impl CollisionWorld for LowRoof {
+        fn block_physics(&self, x: i32, y: i32, _z: i32) -> BlockPhysics {
+            if y < 64 || (y == 65 && x >= 0) {
+                BlockPhysics::SOLID
+            } else {
+                BlockPhysics::AIR
+            }
+        }
+
+        fn block_boxes(&self, x: i32, y: i32, z: i32, out: &mut Vec<Aabb>) {
+            if self.block_physics(x, y, z) == BlockPhysics::SOLID {
+                let (x, y, z) = (f64::from(x), f64::from(y), f64::from(z));
+                out.push(Aabb::new(x, y, z, x + 1.0, y + 1.0, z + 1.0));
+            }
+        }
+
+        fn is_loaded(&self, _chunk_x: i32, _chunk_z: i32) -> bool {
+            true
+        }
+    }
+
+    /// Whoever joins in a crawl tunnel lies in it from the first tick and is not pushed out,
+    /// also when no entity data names the pose (run 52764314575: Grim takes it out).
+    #[test]
+    fn a_player_who_joins_under_a_low_roof_is_not_pushed_out() {
+        let mut local = LocalPlayer::new();
+        local.join(5, 0, false);
+        local.begin_loading();
+        let mut out = Vec::new();
+        local.apply_position(&sync([0.4, 64.0, 0.5]), &mut out);
+        local.finish_loading(&mut out);
+        for _ in 0..5 {
+            local.advance(0.05, Input::default(), &LowRoof, &mut out);
+        }
+        assert_eq!(local.position(), [0.4, 64.0, 0.5]);
+
+        // A teleport in the middle of the game still pushes (`1.21.11-push-out`).
+        local.apply_position(&sync([-5.5, 64.0, 0.5]), &mut out);
+        local.advance(0.05, Input::default(), &LowRoof, &mut out);
+        local.apply_position(&sync([0.4, 64.0, 0.5]), &mut out);
+        local.advance(0.05, Input::default(), &LowRoof, &mut out);
+        assert!(local.position()[0] < 0.4);
+    }
+
+    /// Whoever sits in a boat when the screen closes has had that first tick there: a teleport under
+    /// the roof later pushes them out like anybody (`1.21.11-push-out`).
+    #[test]
+    fn the_first_tick_after_loading_is_over_when_it_was_a_ride() {
+        let (mut local, mut out) = joined();
+        local.begin_loading();
+        local.update_mount(Some(boat_mount(true)));
+        local.finish_loading(&mut out);
+        local.advance(0.05, Input::default(), &LowRoof, &mut out);
+        assert!(local.is_riding());
+        local.update_mount(None);
+        local.apply_position(&sync([0.4, 64.0, 0.5]), &mut out);
+        local.advance(0.05, Input::default(), &LowRoof, &mut out);
+        assert!(local.position()[0] < 0.4);
+    }
+
     #[test]
     fn velocity_packet_only_applies_to_the_local_entity() {
         let (mut local, _) = joined();
@@ -7273,17 +7420,21 @@ mod tests {
     }
 
     #[test]
-    fn effects_count_down_and_expire_but_infinite_ones_stay() {
+    fn effects_count_down_and_stay_until_the_server_ends_them() {
         let mut local = hud_state();
         let mut out = Vec::new();
         local.apply_event(&PlayEvent::MobEffect(effect_packet(1, 3, 0x04)), &mut out);
         local.apply_event(&PlayEvent::MobEffect(effect_packet(4, -1, 0x04)), &mut out);
-        for left in [2, 1] {
+        for left in [2, 1, 0, 0, 0] {
             local.tick(Input::default(), &world(), &world(), &mut Vec::new());
             assert_eq!(local.status_effects().next().unwrap().1.duration, left);
         }
         assert_eq!(local.dig_effects.haste, 2);
-        local.tick(Input::default(), &world(), &world(), &mut Vec::new());
+        let remove = RemoveMobEffect {
+            entity_id: 5,
+            effect_id: 1,
+        };
+        local.apply_event(&PlayEvent::RemoveMobEffect(remove), &mut out);
         assert!(!local.has_effect("minecraft:haste"));
         assert_eq!(local.dig_effects.haste, 0);
         for _ in 0..100 {
