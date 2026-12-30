@@ -1,0 +1,164 @@
+[
+ {
+  "name": "plays",
+  "stage": "play",
+  "track": true,
+  "end_ticks": 520,
+  "steps": [
+   {
+    "tick": 40,
+    "do": "state",
+    "name": "in"
+   },
+   {
+    "tick": 45,
+    "do": "say",
+    "text": "/me ready"
+   },
+   {
+    "tick": 115,
+    "do": "shot",
+    "name": "greeted"
+   },
+   {
+    "tick": 130,
+    "do": "say",
+    "text": "hello from the guest"
+   },
+   {
+    "tick": 140,
+    "do": "say",
+    "text": "/me waves back"
+   },
+   {
+    "tick": 150,
+    "do": "say",
+    "text": "/msg Owner psst Owner"
+   },
+   {
+    "tick": 160,
+    "do": "say",
+    "text": "/tell Carol psst Carol"
+   },
+   {
+    "tick": 170,
+    "do": "say",
+    "text": "/msg Nobody psst"
+   },
+   {
+    "tick": 180,
+    "do": "say",
+    "text": "/msg @a psst"
+   },
+   {
+    "tick": 190,
+    "do": "say",
+    "text": "/teammsg psst"
+   },
+   {
+    "tick": 200,
+    "do": "say",
+    "text": "/say to all"
+   },
+   {
+    "tick": 225,
+    "do": "shot",
+    "name": "lines"
+   },
+   {
+    "tick": 235,
+    "do": "open",
+    "screen": "chat"
+   },
+   {
+    "tick": 245,
+    "do": "shot",
+    "name": "open"
+   },
+   {
+    "tick": 255,
+    "do": "close"
+   },
+   {
+    "tick": 260,
+    "do": "say",
+    "text": "/me goodbye"
+   },
+   {
+    "tick": 290,
+    "do": "shot",
+    "name": "last"
+   },
+   {
+    "tick": 420,
+    "do": "say",
+    "text": "fast 0"
+   },
+   {
+    "tick": 421,
+    "do": "say",
+    "text": "fast 1"
+   },
+   {
+    "tick": 422,
+    "do": "say",
+    "text": "fast 2"
+   },
+   {
+    "tick": 423,
+    "do": "say",
+    "text": "fast 3"
+   },
+   {
+    "tick": 424,
+    "do": "say",
+    "text": "fast 4"
+   },
+   {
+    "tick": 425,
+    "do": "say",
+    "text": "fast 5"
+   },
+   {
+    "tick": 426,
+    "do": "say",
+    "text": "fast 6"
+   },
+   {
+    "tick": 427,
+    "do": "say",
+    "text": "fast 7"
+   },
+   {
+    "tick": 428,
+    "do": "say",
+    "text": "fast 8"
+   },
+   {
+    "tick": 429,
+    "do": "say",
+    "text": "fast 9"
+   },
+   {
+    "tick": 430,
+    "do": "say",
+    "text": "fast 10"
+   },
+   {
+    "tick": 431,
+    "do": "say",
+    "text": "fast 11"
+   },
+   {
+    "tick": 432,
+    "do": "say",
+    "text": "fast 12"
+   },
+   {
+    "tick": 433,
+    "do": "say",
+    "text": "fast 13"
+   }
+  ]
+ }
+]

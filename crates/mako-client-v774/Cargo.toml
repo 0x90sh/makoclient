@@ -43,6 +43,7 @@ dev = ["mako-client-base/dev", "mako-render/dev"]
 workspace = true
 
 [dev-dependencies]
+env_logger.workspace = true
 tempfile = "3"
 wat = "1"
 wgpu = { workspace = true, features = ["noop"] }

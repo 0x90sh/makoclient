@@ -1011,6 +1011,22 @@ impl Session {
         out: &mut Output,
     ) -> Result<(), SessionError> {
         let id = packet_id(payload)?;
+        if let Some(path) = std::env::var_os("MAKO_GUEST_WIRE")
+            && let Ok(mut file) = std::fs::File::options()
+                .create(true)
+                .append(true)
+                .open(path)
+        {
+            use std::io::Write;
+            let hex: String = payload
+                .iter()
+                .take(96)
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            let now = std::time::UNIX_EPOCH.elapsed().map_or(0, |t| t.as_millis());
+            let line = format!("{now} {:?} {:?} {hex}\n", self.name, self.phase);
+            file.write_all(line.as_bytes()).ok();
+        }
         match self.phase {
             Phase::Handshake => self.handshake(id, payload),
             Phase::Status => self.status(id, payload, out),

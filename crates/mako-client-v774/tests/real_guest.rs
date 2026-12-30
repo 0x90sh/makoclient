@@ -1,0 +1,125 @@
+//! Holds a world of ours open for the real 1.21.11 client (branch for the recording only).
+#![allow(clippy::unwrap_used)]
+
+use std::io::Write;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use mako_auth::Endpoints;
+use mako_client_v774::v774_host;
+use mako_integrated_server::GameMode;
+use mako_integrated_server::v774::{Distances, Guests, HostConfig, PlayerMode, WorldTypeV774};
+use mako_protocol::v774::entities::serverbound::PlayerAction;
+use mako_protocol::v774::play::BlockPos;
+use mako_protocol::v774::{ConnectOptions, PlaySender, log_in};
+use mako_world_v774::{BlockRegistry, ItemRegistry};
+
+const GUEST: &str = "MakoOracle";
+
+fn act(owner: &PlaySender, asked: &str) {
+    let run = |command: &str| owner.send_command(command).unwrap();
+    let say = |line: &str| owner.send_chat(line).unwrap();
+    if asked.contains("ready") {
+        run("time set 1000");
+        run("weather clear");
+        run("difficulty peaceful");
+        run("tp Owner 2.5 -60 6.5 160 10");
+        run("tp Carol -1.5 -60 6.5 180 0");
+        run(&format!("tp {GUEST} 0.5 -60 0.5 0 15"));
+        say("hello from the owner");
+        run("me waves");
+        run("say to all");
+        run(&format!("msg {GUEST} psst"));
+        say("your turn");
+    } else if asked.contains("goodbye") {
+        say("goodbye");
+    }
+}
+
+#[test]
+#[ignore = "needs the real client"]
+fn a_world_for_the_real_client() {
+    env_logger::builder().is_test(false).try_init().ok();
+    let dir = mako_assets::MinecraftDir::locate().unwrap();
+    let report = dir.blocks_report_path("1.21.11").unwrap();
+    let blocks = BlockRegistry::from_file(&report).unwrap();
+    let items = ItemRegistry::from_file(&report.with_file_name("items.json")).unwrap();
+    let flat = WorldTypeV774::Flat;
+    let made = v774_host::saves().create("Real guest", 0, GameMode::Creative, flat, 1);
+    let (folder, _) = made.unwrap();
+    v774_host::saves().set_commands(&folder, true).unwrap();
+    // Our own client has no account here: it takes the door of the owner.
+    let port = std::env::var("MAKO_GUEST_PORT").map_or(0, |port| port.parse().unwrap());
+    let config = HostConfig::localhost(port);
+    let distances = Distances::new(8, 8);
+    let mut host =
+        v774_host::open_world(&folder, config, None, &blocks, &items, distances).unwrap();
+    let out = std::env::var("MAKO_GUEST_LOG").unwrap();
+    let log = Arc::new(Mutex::new(std::fs::File::create(out).unwrap()));
+    let began = Instant::now();
+    let write = move |line: String| {
+        let line = format!("{:.2} s: {line}", began.elapsed().as_secs_f32());
+        println!("{line}");
+        writeln!(log.lock().unwrap(), "{line}").unwrap();
+    };
+    let options = ConnectOptions::default();
+    let session = log_in(
+        "127.0.0.1",
+        host.address().port(),
+        "Owner",
+        7,
+        None,
+        &options,
+    );
+    let mut owner = session.unwrap().play_from_login().unwrap();
+    let ticks = owner.sender();
+    std::thread::spawn(move || {
+        while ticks.end_tick().is_ok() {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    });
+    let guests = Guests {
+        mode: PlayerMode::Survival,
+        commands: false,
+    };
+    let accounts = Endpoints::local("http://127.0.0.1:25590");
+    host.open_with("Owner", guests, 25599, accounts).unwrap();
+    write("open".into());
+    if std::env::var_os("MAKO_GUEST_DRY").is_some() {
+        let talk = owner.sender();
+        std::thread::spawn(move || {
+            for word in ["ready", "goodbye"] {
+                std::thread::sleep(Duration::from_secs(2));
+                talk.send_command(&format!("me {GUEST} {word}")).unwrap();
+            }
+            std::thread::sleep(Duration::from_secs(2));
+            talk.close();
+        });
+    }
+    loop {
+        match owner.next_event(&options) {
+            Ok(event) => {
+                let text = format!("{event:?}");
+                let quiet = [
+                    "Chunk",
+                    "Time",
+                    "Light",
+                    "MoveEntity",
+                    "RotateHead",
+                    "EntityMotion",
+                    "Other",
+                ];
+                if !quiet.iter().any(|name| text.starts_with(name)) {
+                    write(text.chars().take(400).collect());
+                }
+                if text.contains("Chat") && text.contains(GUEST) {
+                    act(&owner.sender(), &text);
+                }
+            }
+            Err(error) => {
+                write(format!("the owner is out: {error}"));
+                return;
+            }
+        }
+    }
+}

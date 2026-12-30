@@ -152,7 +152,29 @@ jobs:
                 accounts+=("-PoracleAccounts=http://127.0.0.1:25590")
                 ;;
             esac
-            python3 -I "$server" --scenarios "$PACK_SERVER" --zip crates/mako-difftest/fixtures/mako-test-pack.zip --out "$out/packserver.json" --port 25599 "${also[@]}" > "$out/server.log" 2>&1 &
+            case "$PACK_SERVER" in
+              */1.21.11-lan-real-guest/*)
+                sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libwayland-dev libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev libssl-dev libudev-dev libfontconfig1-dev pkg-config
+                accounts+=("-PoracleAccounts=http://127.0.0.1:25590")
+                python3 -I tools/account-fixture.py --port 25590 --player fixture-token:MakoOracle:0f1c5e0a4b7d4c0e8a3a5d2f6b9e1c37 --log "$out/accounts.json" > "$out/accounts.log" 2>&1 &
+                MAKO_GAME_VERSION=1.21.11 bash tools/fetch-minecraft-files.sh "$HOME/.minecraft"
+                work="$RUNNER_TEMP/report-work"; reports="$HOME/.minecraft/versions/1.21.11/reports"
+                mkdir -p "$work" "$reports"
+                meta="$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r '.versions[] | select(.id == "1.21.11") | .url')"
+                curl -fsSL "$meta" -o "$work/version.json"
+                read -r url sha < <(jq -r '.downloads.server | "\(.url) \(.sha1)"' "$work/version.json")
+                curl -fsSL "$url" -o "$work/server.jar"
+                echo "$sha  $work/server.jar" | sha1sum -c -
+                (cd "$work" && java -DbundlerMainClass=net.minecraft.data.Main -jar server.jar --reports --output out > generator.log 2>&1) || { tail -n 30 "$work/generator.log"; exit 1; }
+                cp "$work"/out/reports/{blocks,items,registries}.json "$reports/"
+                cargo test -p mako-client-v774 --test real_guest --no-run || exit 1
+                RUST_LOG=warn MAKO_GUEST_WIRE="$out/wire.txt" MAKO_GUEST_LOG="$out/packserver.json" cargo test -p mako-client-v774 --test real_guest -- --ignored --nocapture > "$out/server.log" 2>&1 &
+                for i in $(seq 60); do grep -q ": open" "$out/packserver.json" 2>/dev/null && break; sleep 1; done
+                python3 -I -c 'import cryptography' || sudo apt-get install -y python3-cryptography
+                python3 -I tools/lan-second-guest.py "$out/carol.json" > "$out/carol.log" 2>&1 &
+                ;;
+              *) python3 -I "$server" --scenarios "$PACK_SERVER" --zip crates/mako-difftest/fixtures/mako-test-pack.zip --out "$out/packserver.json" --port 25599 "${also[@]}" > "$out/server.log" 2>&1 & ;;
+            esac
             sleep 1
             cd tools/oracle-1211
             shots=()
@@ -214,9 +236,9 @@ jobs:
               python3 -I -c 'import cryptography' || sudo apt-get install -y python3-cryptography
               extra+=("-PoracleAccounts=http://127.0.0.1:25590")
               case "$SCENARIOS" in *-offline) extra+=("-PoracleNoAccount=true") ;; esac
-              guests=tools/lan-guest.py
-              case "$SCENARIOS" in *-chat) guests=tools/lan-chat.py ;; esac
-              python3 -I "$guests" --port 25571 --accounts 25590 --out "$out/guests.json" > "$out/guests.log" 2>&1 &
+              also=()
+              case "$SCENARIOS" in *-blocks) also+=(--chunks "$out/chunks.txt") ;; esac
+              python3 -I tools/lan-guest.py --port 25571 --accounts 25590 --out "$out/guests.json" "${also[@]}" > "$out/guests.log" 2>&1 &
               ;;
           esac
           cd "tools/$ORACLE"

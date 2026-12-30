@@ -248,7 +248,13 @@ final class PackSession {
 				case "probe" -> probe(mc, (String) step.get("name"));
 				case "shot" -> takeShot(mc, (String) step.get("name"));
 				case "burst" -> burst(mc, (String) step.get("name"));
-				case "close" -> mc.setScreen(null);
+				case "close" -> {
+					// Tells the server that the menu is closed, as leaving it with a key does.
+					if (mc.player != null && mc.screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) {
+						mc.player.closeContainer();
+					}
+					mc.setScreen(null);
+				}
 				case "state" -> playerState(mc, (String) step.get("name"));
 				case "language" -> setLanguage(mc, (String) step.get("code"));
 				case "relayout" -> mc.resizeDisplay();

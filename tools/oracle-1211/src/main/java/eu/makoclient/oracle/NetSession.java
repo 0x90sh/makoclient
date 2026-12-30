@@ -175,6 +175,7 @@ public final class NetSession {
 		mc.options.keySprint.setDown(keys.indexOf('R') >= 0);
 		mc.options.keyAttack.setDown(keys.indexOf('L') >= 0);
 		mc.options.keyUse.setDown(keys.indexOf('U') >= 0);
+		mc.options.keyPlayerList.setDown(keys.indexOf('T') >= 0);
 	}
 
 	static void track(Minecraft mc, Map<String, Object> scenario, int levelTicks) {
@@ -215,6 +216,26 @@ public final class NetSession {
 		entry.put("game_time", mc.level.getGameTime());
 		entry.put("day_time", mc.level.getDayTime());
 		entry.put("border", mc.level.getWorldBorder().getSize());
+		List<String> seen = new ArrayList<>();
+		for (Entity e : mc.level.entitiesForRendering()) {
+			seen.add(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()) + " " + e.getId() + " "
+					+ e.getName().getString() + " " + e.getX() + " " + e.getY() + " " + e.getZ());
+		}
+		entry.put("entities", seen);
+		List<String> blocks = new ArrayList<>();
+		for (int x = -3; x <= 1; x++) {
+			for (int y = -62; y <= -60; y++) {
+				for (int z = 0; z <= 4; z++) {
+					blocks.add(x + " " + y + " " + z + " " + mc.level.getBlockState(new net.minecraft.core.BlockPos(x, y, z)));
+				}
+			}
+		}
+		entry.put("blocks", blocks);
+		List<String> items = new ArrayList<>();
+		for (int i = 0; i < 9; i++) {
+			items.add(mc.player.getInventory().getItem(i).toString());
+		}
+		entry.put("hotbar", items);
 	}
 
 	private static String bits(double value) {
