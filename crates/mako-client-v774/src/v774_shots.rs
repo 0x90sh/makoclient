@@ -813,6 +813,10 @@ pub struct Shots {
     jump_cooldown: i64,
     game_time: Option<f64>,
     real_time: Option<f64>,
+    /// The real world's age at tick 0 of the scene, as the last state file has it.
+    age_at_start: Option<f64>,
+    /// Camels told to sit down (or to get up) before that was known, and the tick of the command.
+    resting: Vec<(i32, bool, u32)>,
     glint_millis: Option<f64>,
     lid_openness: Option<f32>,
     partial_tick: Option<f32>,
@@ -2055,6 +2059,8 @@ impl Shots {
             packs: vec!["one".to_owned()],
             jump_cooldown: 0,
             game_time: None,
+            age_at_start: None,
+            resting: Vec::new(),
             // A world age for a scene the oracle has no state of (`harness_world_time`).
             real_time: json["harness_world_time"].as_f64(),
             glint_millis: None,
@@ -3331,6 +3337,19 @@ impl Shots {
         }));
     }
 
+    /// A camel begins to sit down or get up. The real client saw it begin two ticks after the command's
+    /// (`1.21.11-model-camel-sit`, oracle run 52350082307).
+    fn camel_rests(&self, entity_id: i32, sits: bool, at: u32) -> Option<PlayEvent> {
+        let pose_tick = self.age_at_start? as i64 + i64::from(at) + 2;
+        Some(PlayEvent::SetEntityData(meta_cb::SetEntityData {
+            entity_id,
+            entries: vec![EntityDataEntry {
+                index: 19,
+                value: EntityDataValue::Long(if sits { -pose_tick } else { pose_tick }),
+            }],
+        }))
+    }
+
     /// The oracle's own numbers for the frame of this step, when its state file is at hand.
     fn begin_step(&mut self, entity_id: i32, out: &mut Vec<PlayEvent>) {
         if let Some(slot) = self.steps.get(self.step).and_then(|s| s.selects) {
@@ -3403,6 +3422,10 @@ impl Shots {
         }
         // Banners wave by block height, and ours sit 64 lower than the oracle's.
         self.real_time = state["game_time"].as_f64();
+        self.age_at_start = self.real_time.map(|age| age - f64::from(self.step_end));
+        for (id, sits, at) in std::mem::take(&mut self.resting) {
+            out.extend(self.camel_rests(id, sits, at));
+        }
         self.glint_millis = state["nano_millis"].as_f64();
         self.game_time = state["game_time"]
             .as_f64()
@@ -5054,6 +5077,29 @@ impl Shots {
             // `execute in <dimension> run fill ...`: the oracle builds terrain in the End; ours
             // draws the scenario's `blocks` instead.
             ("execute", _) if line.contains(" run fill ") => {}
+            // `execute store result entity @e[tag=x,limit=1] LastPoseTick long -1 run time query gametime`:
+            // a camel sits down, with 1 instead of -1 it gets up.
+            ("execute", "store") if word(5) == "LastPoseTick" => {
+                let tag = word(4).split("tag=").nth(1).unwrap_or("");
+                let tag = tag.split([',', ']']).next().unwrap_or("");
+                let camel = self
+                    .summoned
+                    .iter()
+                    .find(|(.., tags)| tags.iter().any(|t| t == tag))
+                    .map(|(id, ..)| *id);
+                if let Some(id) = camel {
+                    let at = self
+                        .next_event
+                        .checked_sub(1)
+                        .and_then(|i| self.events.get(i));
+                    let (sits, at) = (word(7) == "-1", at.map_or(0, |event| event.tick));
+                    if self.age_at_start.is_some() {
+                        out.extend(self.camel_rests(id, sits, at));
+                    } else {
+                        self.resting.push((id, sits, at));
+                    }
+                }
+            }
             ("execute", _) if line.contains(" run tp ") => {
                 let dimension = line
                     .split(" in ")
