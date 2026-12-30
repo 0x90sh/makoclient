@@ -1896,11 +1896,11 @@ const WITHER_CHARGE_GROWS: f32 = 0.5;
 fn wither_charge_shift(age: f32) -> [f32; 2] {
     [(age * 0.02).cos() * 3.0, age * CHARGE_RATE].map(|shift| shift.rem_euclid(1.0))
 }
-/// How many arrows and stings stick in a living entity.
 const META_HEALTH: u8 = 9;
 /// For how many ticks after its death the own body is there (`1.21.11-shots-dying/30_own_behind`, oracle run
 /// 52849102119). The body of anybody else stays until the server takes it away.
 const OWN_BODY_LIES: f32 = 20.0;
+/// How many arrows and stings stick in a living entity.
 const META_ARROWS: u8 = 12;
 const META_STINGS: u8 = 13;
 /// The block an enderman carries.
