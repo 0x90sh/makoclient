@@ -88,6 +88,10 @@ fn low_blocks_hold_a_player_up() {
     assert_eq!(boxes("dirt_path"), [[0.0, 0.0, 0.0, 16.0, 15.0, 16.0]]);
     assert_eq!(boxes("mangrove_roots"), [[0.0, 0.0, 0.0, 16.0, 16.0, 16.0]]);
     assert_eq!(boxes("potted_poppy"), [[5.0, 0.0, 5.0, 11.0, 6.0, 11.0]]);
+    assert_eq!(
+        boxes("calibrated_sculk_sensor"),
+        [[0.0, 0.0, 0.0, 16.0, 8.0, 16.0]]
+    );
 }
 
 /// A misspelled name would silently stay a full cube.

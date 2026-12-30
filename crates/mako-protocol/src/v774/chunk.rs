@@ -208,13 +208,13 @@ impl<'a> SectionReader<'a> {
         })
     }
 
-    /// The next section, which the next call overwrites. After the last one comes `None`, or an
-    /// error when there is data left.
+    /// The next section, which the next call overwrites, or `None` after the last one.
+    ///
+    /// Bytes left over after it do not matter, as for the real client: small servers send sections
+    /// in an older layout, which reads the same when they are empty (`falling` in
+    /// `scenarios/1.21.11-network`).
     pub fn next_section(&mut self) -> Result<Option<&ChunkSection>> {
         if self.left == 0 {
-            if !self.data.is_empty() {
-                return Err(Error::TrailingBytes(self.data.len()));
-            }
             return Ok(None);
         }
         self.left -= 1;
@@ -223,6 +223,7 @@ impl<'a> SectionReader<'a> {
     }
 }
 
+/// All sections at once. What is left over does not matter here either.
 pub fn read_sections(data: &[u8], sections: usize) -> Result<Vec<ChunkSection>> {
     if sections > MAX_SECTIONS {
         return Err(Error::InvalidChunk("too many sections"));
@@ -233,9 +234,6 @@ pub fn read_sections(data: &[u8], sections: usize) -> Result<Vec<ChunkSection>> 
         let mut section = ChunkSection::empty();
         section.read_over(&mut r)?;
         out.push(section);
-    }
-    if !r.is_empty() {
-        return Err(Error::TrailingBytes(r.len()));
     }
     Ok(out)
 }
@@ -509,6 +507,15 @@ mod tests {
     }
 
     #[test]
+    fn empty_sections_in_the_older_layout_are_air() {
+        // Block count, then palette bits, value and an array length for blocks and for biomes.
+        let sections = read_sections(&[0; 24 * 8], 24).unwrap();
+        assert_eq!(sections.len(), 24);
+        assert!(sections.iter().all(|s| s.block(0, 0, 0) == Some(0)));
+        assert!(read_sections(&[0; 24 * 6 - 1], 24).is_err());
+    }
+
+    #[test]
     fn sections_read_single_indirect_and_direct_palettes() {
         let flat = flat_section();
         let air = ChunkSection {
@@ -547,7 +554,7 @@ mod tests {
         assert_eq!(read[1].block(7, 7, 7), Some(0));
         assert_eq!(read[2].blocks.get(4095), Some(direct_ids[4095]));
         assert_eq!(read[0].block(16, 0, 0), None);
-        assert!(read_sections(&data, 2).is_err());
+        assert_eq!(read_sections(&data, 2).unwrap(), read[..2]);
         assert!(read_sections(&data, 4).is_err());
     }
 
@@ -610,7 +617,7 @@ mod tests {
         for _ in 1..written.len() {
             assert!(short.next_section().unwrap().is_some());
         }
-        assert!(matches!(short.next_section(), Err(Error::TrailingBytes(_))));
+        assert_eq!(short.next_section().unwrap(), None);
         let mut long = SectionReader::new(&data, written.len() + 1).unwrap();
         for _ in 0..written.len() {
             assert!(long.next_section().unwrap().is_some());

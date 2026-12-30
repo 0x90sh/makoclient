@@ -10,6 +10,7 @@ publish.workspace = true
 glam.workspace = true
 mako-assets.workspace = true
 mako-audio.workspace = true
+mako-auth.workspace = true
 mako-client.workspace = true
 mako-client-base.workspace = true
 mako-client-v774.workspace = true

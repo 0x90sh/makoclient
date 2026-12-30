@@ -577,8 +577,8 @@ static GOLEM_PARTS: [MobPart; 7] = [
     part("waist", &GOLEM_WAIST, [0.0, -7.0, 0.0]),
     part("right_arm", &GOLEM_ARM_R, [0.0, -7.0, 0.0]).anim(PartAnim::GolemArm { side: 1.0 }),
     part("left_arm", &GOLEM_ARM_L, [0.0, -7.0, 0.0]).anim(PartAnim::GolemArm { side: -1.0 }),
-    part("left_leg", &GOLEM_LEG_L, [-4.0, 11.0, 0.0]).anim(PartAnim::GolemLeg { side: -1.0 }),
-    part("right_leg", &GOLEM_LEG_R, [5.0, 11.0, 0.0]).anim(PartAnim::GolemLeg { side: 1.0 }),
+    part("right_leg", &GOLEM_LEG_L, [-4.0, 11.0, 0.0]).anim(PartAnim::GolemLeg { side: -1.0 }),
+    part("left_leg", &GOLEM_LEG_R, [5.0, 11.0, 0.0]).anim(PartAnim::GolemLeg { side: 1.0 }),
 ];
 
 const PLAYER_HEAD: [Cube; 2] = [
@@ -627,6 +627,9 @@ const CAPE_REST: f32 = 6.0 * PI / 180.0;
 // The wings hang from the model's root, not from the body: these are their own offsets and turns,
 // read from the real client's elytra model (model recorder, oracle run 51050258324).
 const WING_SNEAK_DROP: f32 = 3.0;
+/// How far below its feet a crouching player is drawn, in blocks (`mannequins`, oracle run
+/// 52325879995).
+pub const CROUCH_DROP: f32 = 0.125;
 /// The turns of folded wings, see [`MobPose::wings`].
 const WINGS_FOLDED: [f32; 3] = [PI / 12.0, 0.0, -PI / 12.0];
 const CAPE_CUBE: [Cube; 1] = [c([0.0, 0.0], [-5.0, 0.0, -1.0], [10.0, 16.0, 1.0])];
@@ -1303,7 +1306,8 @@ pub struct MobPose {
     pub piglin_arms: PiglinArms,
     /// The yaw of the bed a sleeper lies in: the body is on its back, head towards it.
     pub lying: Option<f32>,
-    /// A player crouching: the body leans, the arms and legs follow.
+    /// A player crouching: the body leans, the arms and legs follow. Its position is `CROUCH_DROP`
+    /// below its feet.
     pub sneaking: bool,
     /// A rider on a mount: the legs are bent forward and spread, the arms follow a little.
     pub riding: bool,
@@ -1441,6 +1445,16 @@ const VEX_ARM_RATE: f32 = 5.5 * PI / 180.0;
 const VEX_ARM_SPREAD: f32 = 0.2 * PI;
 const VEX_ARM_SWAY: f32 = 0.1;
 const VEX_LEAN: f32 = 0.05 * PI;
+
+/// A walking iron golem leans from one side to the other, about its feet. The recorded matrices of
+/// `1.21.11-model-mobs/b3_walk_big` (oracle run 52117287179, 111 frames) with size, period and shift
+/// left open, worst 0.001 degrees; there is none in the frames below this speed.
+fn golem_sway(pose: &MobPose) -> Mat4 {
+    if pose.limb_amount < 0.01 {
+        return Mat4::IDENTITY;
+    }
+    Mat4::from_rotation_z((6.5 * triangle(pose.limb_swing + 6.0, 13.0)).to_radians())
+}
 
 fn triangle(p: f32, q: f32) -> f32 {
     ((p % q - q * 0.5).abs() - q * 0.25) / (q * 0.25)
@@ -2189,6 +2203,11 @@ impl MobModel {
         } else {
             Mat4::IDENTITY
         };
+        let sway = if self.name == "minecraft:iron_golem" {
+            golem_sway(pose)
+        } else {
+            Mat4::IDENTITY
+        };
         // A phantom flies along its look (the recorded matrices of `1.21.11-model-mobs`).
         let tilt = if self.name == "minecraft:phantom" {
             Mat4::from_rotation_x(pose.head_pitch.to_radians())
@@ -2196,6 +2215,7 @@ impl MobModel {
             Mat4::IDENTITY
         };
         let root = body_frame(pose)
+            * sway
             * tilt
             * flip
             * Mat4::from_scale(Vec3::new(-scale, -scale, scale))
@@ -3879,7 +3899,8 @@ mod tests {
     }
 
     /// Every part of every player model the real client drew while swimming, crawling and
-    /// swinging, against ours for the same state (`1.21.11-model-pose`).
+    /// swinging, and of standing, crouching and posed mannequins with wide and slim arms, against
+    /// ours for the same state (`1.21.11-model-pose`, the mannequins from oracle run 52325879995).
     #[test]
     fn player_parts_match_the_recorded_model_poses() {
         let model = mob_model("minecraft:player").unwrap();
@@ -3890,7 +3911,15 @@ mod tests {
         let camera = Vec3::new(0.5, 5.62, 0.5);
         let mut compared = 0;
         let mut off = Vec::new();
-        for name in ["swim", "swim_player", "swing_mobs", "own_walk_sneak"] {
+        let slim = mob_model("minecraft:player_slim").unwrap();
+        let wide = model;
+        for name in [
+            "swim",
+            "swim_player",
+            "swing_mobs",
+            "own_walk_sneak",
+            "mannequins",
+        ] {
             let text = std::fs::read_to_string(format!("{dir}{name}.json")).unwrap();
             let trace: serde_json::Value = serde_json::from_str(&text).unwrap();
             for tick in trace["ticks"].as_array().unwrap() {
@@ -3901,8 +3930,20 @@ mod tests {
                     let state = &record["state"];
                     let number = |key: &str| state[key].as_f64().unwrap() as f32;
                     let flag = |key: &str| state[key].as_bool().unwrap();
+                    // The slim mannequins stand west of the camera.
+                    let model = if name == "mannequins" && number("x") < 0.0 {
+                        slim
+                    } else {
+                        wide
+                    };
+                    let drop = if flag("isCrouching") {
+                        CROUCH_DROP
+                    } else {
+                        0.0
+                    };
+                    let feet = Vec3::new(number("x"), number("y"), number("z"));
                     let pose = MobPose {
-                        position: Vec3::new(number("x"), number("y"), number("z")) - camera,
+                        position: feet - Vec3::Y * drop - camera,
                         body_yaw: number("bodyRot"),
                         head_yaw: number("yRot"),
                         head_pitch: number("xRot"),

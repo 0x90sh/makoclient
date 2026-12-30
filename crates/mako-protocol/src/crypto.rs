@@ -2,10 +2,11 @@ use std::io::{self, BufReader, Read, Write};
 
 use aes::Aes128;
 use aes::cipher::{BlockCipherEncrypt, KeyIvInit};
-use rsa::pkcs8::DecodePublicKey;
+use rsa::pkcs8::{DecodePublicKey, EncodePublicKey};
 use sha1::{Digest, Sha1};
 
 use crate::error::{Error, Result};
+use crate::packet::EncryptionResponse;
 
 pub const SECRET_LEN: usize = 16;
 
@@ -57,6 +58,66 @@ pub fn encrypt_for_server(public_key: &[u8], data: &[u8]) -> Result<Vec<u8>> {
     let key =
         rsa::PublicKey::from_public_key_der(public_key).map_err(|_| Error::InvalidPublicKey)?;
     key.pkcs1v15_encrypt(data).map_err(|_| Error::Encryption)
+}
+
+pub const VERIFY_TOKEN_LEN: usize = 4;
+/// As long as the key of the real 1.21.11 host (`1.21.11-lan-guests`).
+const HOST_KEY_BITS: usize = 1024;
+
+/// The key pair of a host, made anew for every world it opens. Guests encrypt their answer to the
+/// Encryption Request with the public half.
+pub struct HostKey {
+    private: rsa::PrivateKey,
+    public: Vec<u8>,
+}
+
+impl HostKey {
+    pub fn generate() -> Result<Self> {
+        let private = rsa::PrivateKey::new(&mut getrandom::SysRng, HOST_KEY_BITS)
+            .map_err(|_| Error::Random)?;
+        let public = private
+            .to_public_key()
+            .to_public_key_der()
+            .map_err(|_| Error::InvalidPublicKey)?
+            .into_vec();
+        Ok(Self { private, public })
+    }
+
+    /// The public half as it goes into the Encryption Request.
+    pub fn public(&self) -> &[u8] {
+        &self.public
+    }
+
+    /// The shared secret of a guest's answer, if the guest gave back the token it was sent. Data that
+    /// was not encrypted for this key decrypts to noise, so it fails at the same comparison.
+    pub fn open_response(
+        &self,
+        response: &EncryptionResponse,
+        token: &[u8; VERIFY_TOKEN_LEN],
+    ) -> Result<[u8; SECRET_LEN]> {
+        let open = |data: &[u8]| {
+            let opened = self.private.pkcs1v15_decrypt(data);
+            opened.map_err(|_| Error::Encryption)
+        };
+        let returned = open(&response.verify_token)?;
+        let secret = open(&response.shared_secret)?;
+        if !same_bytes(&returned, token) {
+            return Err(Error::Encryption);
+        }
+        secret.try_into().map_err(|_| Error::Encryption)
+    }
+}
+
+pub fn verify_token() -> Result<[u8; VERIFY_TOKEN_LEN]> {
+    let mut token = [0; VERIFY_TOKEN_LEN];
+    getrandom::fill(&mut token).map_err(|_| Error::Random)?;
+    Ok(token)
+}
+
+/// Takes as long for a wrong first byte as for a wrong last one.
+fn same_bytes(a: &[u8], b: &[u8]) -> bool {
+    let differences = a.iter().zip(b).fold(0, |found, (a, b)| found | (a ^ b));
+    a.len() == b.len() && std::hint::black_box(differences) == 0
 }
 
 /// AES-128 in CFB8 mode, decrypting many bytes at once. Every byte needs its own AES block, but
@@ -116,6 +177,10 @@ impl<R> CipherReader<R> {
 
     pub fn is_encrypted(&self) -> bool {
         self.cipher.is_some()
+    }
+
+    pub fn get_mut(&mut self) -> &mut R {
+        &mut self.inner
     }
 }
 
@@ -185,8 +250,6 @@ impl<W: Write> Write for CipherWriter<W> {
 
 #[cfg(test)]
 mod tests {
-    use rsa::pkcs8::EncodePublicKey;
-
     use super::*;
 
     fn digest_of(name: &str) -> String {
@@ -308,6 +371,49 @@ mod tests {
         assert_eq!(private.pkcs1v15_decrypt(&encrypted).unwrap(), secret);
         let again = encrypt_for_server(der.as_bytes(), &secret).unwrap();
         assert_ne!(encrypted, again);
+    }
+
+    #[test]
+    fn a_host_reads_the_answer_of_its_guest_and_nothing_else() {
+        let key = HostKey::generate().unwrap();
+        let (secret, token) = (shared_secret().unwrap(), verify_token().unwrap());
+        let answer = |secret: &[u8], token: &[u8]| EncryptionResponse {
+            shared_secret: encrypt_for_server(key.public(), secret).unwrap(),
+            verify_token: encrypt_for_server(key.public(), token).unwrap(),
+        };
+        let right = answer(&secret, &token);
+        assert_eq!(key.open_response(&right, &token).unwrap(), secret);
+
+        let other_key = HostKey::generate().unwrap();
+        assert_ne!(other_key.public(), key.public());
+        assert!(other_key.open_response(&right, &token).is_err());
+        let mut other_token = token;
+        other_token[3] ^= 1;
+        for wrong in [
+            answer(&secret, &other_token),
+            answer(&secret, &token[..3]),
+            answer(&secret, &[]),
+            answer(&secret[..8], &token),
+            answer(&[7; 32], &token),
+            answer(&[], &token),
+            EncryptionResponse {
+                shared_secret: vec![0xff; right.shared_secret.len()],
+                verify_token: right.verify_token.clone(),
+            },
+            EncryptionResponse {
+                shared_secret: right.shared_secret.clone(),
+                verify_token: Vec::new(),
+            },
+            EncryptionResponse {
+                shared_secret: vec![1; 1024],
+                verify_token: vec![1; 1024],
+            },
+        ] {
+            assert!(matches!(
+                key.open_response(&wrong, &token),
+                Err(Error::Encryption)
+            ));
+        }
     }
 
     #[test]

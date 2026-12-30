@@ -1,0 +1,567 @@
+{
+ "name": "b_pause_big",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    8
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 20,
+   "commands": [
+    "forceload add 200 -256 455 -1",
+    "forceload add 200 0 455 255",
+    "forceload add 456 -256 711 -1",
+    "forceload add 456 0 711 255"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "fill 200 20 -256 327 21 -129 minecraft:bricks",
+    "fill 200 20 -128 327 21 -1 minecraft:bricks",
+    "fill 200 20 0 327 21 127 minecraft:bricks",
+    "fill 200 20 128 327 21 255 minecraft:bricks"
+   ]
+  },
+  {
+   "tick": 124,
+   "commands": [
+    "fill 328 20 -256 455 21 -129 minecraft:bricks",
+    "fill 328 20 -128 455 21 -1 minecraft:bricks",
+    "fill 328 20 0 455 21 127 minecraft:bricks",
+    "fill 328 20 128 455 21 255 minecraft:bricks"
+   ]
+  },
+  {
+   "tick": 128,
+   "commands": [
+    "fill 456 20 -256 583 21 -129 minecraft:bricks",
+    "fill 456 20 -128 583 21 -1 minecraft:bricks",
+    "fill 456 20 0 583 21 127 minecraft:bricks",
+    "fill 456 20 128 583 21 255 minecraft:bricks"
+   ]
+  },
+  {
+   "tick": 132,
+   "commands": [
+    "fill 584 20 -256 711 21 -129 minecraft:bricks",
+    "fill 584 20 -128 711 21 -1 minecraft:bricks",
+    "fill 584 20 0 711 21 127 minecraft:bricks",
+    "fill 584 20 128 711 21 255 minecraft:bricks"
+   ]
+  },
+  {
+   "tick": 136,
+   "commands": [
+    "fill 200 36 -256 327 37 -129 minecraft:bricks",
+    "fill 200 36 -128 327 37 -1 minecraft:bricks",
+    "fill 200 36 0 327 37 127 minecraft:bricks",
+    "fill 200 36 128 327 37 255 minecraft:bricks"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "fill 328 36 -256 455 37 -129 minecraft:bricks",
+    "fill 328 36 -128 455 37 -1 minecraft:bricks",
+    "fill 328 36 0 455 37 127 minecraft:bricks",
+    "fill 328 36 128 455 37 255 minecraft:bricks"
+   ]
+  },
+  {
+   "tick": 144,
+   "commands": [
+    "fill 456 36 -256 583 37 -129 minecraft:bricks",
+    "fill 456 36 -128 583 37 -1 minecraft:bricks",
+    "fill 456 36 0 583 37 127 minecraft:bricks",
+    "fill 456 36 128 583 37 255 minecraft:bricks"
+   ]
+  },
+  {
+   "tick": 148,
+   "commands": [
+    "fill 584 36 -256 711 37 -129 minecraft:bricks",
+    "fill 584 36 -128 711 37 -1 minecraft:bricks",
+    "fill 584 36 0 711 37 127 minecraft:bricks",
+    "fill 584 36 128 711 37 255 minecraft:bricks"
+   ]
+  },
+  {
+   "tick": 152,
+   "commands": [
+    "fill 200 52 -256 327 53 -129 minecraft:bricks",
+    "fill 200 52 -128 327 53 -1 minecraft:bricks",
+    "fill 200 52 0 327 53 127 minecraft:bricks",
+    "fill 200 52 128 327 53 255 minecraft:bricks"
+   ]
+  },
+  {
+   "tick": 156,
+   "commands": [
+    "fill 328 52 -256 455 53 -129 minecraft:bricks",
+    "fill 328 52 -128 455 53 -1 minecraft:bricks",
+    "fill 328 52 0 455 53 127 minecraft:bricks",
+    "fill 328 52 128 455 53 255 minecraft:bricks"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "fill 456 52 -256 583 53 -129 minecraft:bricks",
+    "fill 456 52 -128 583 53 -1 minecraft:bricks",
+    "fill 456 52 0 583 53 127 minecraft:bricks",
+    "fill 456 52 128 583 53 255 minecraft:bricks"
+   ]
+  },
+  {
+   "tick": 164,
+   "commands": [
+    "fill 584 52 -256 711 53 -129 minecraft:bricks",
+    "fill 584 52 -128 711 53 -1 minecraft:bricks",
+    "fill 584 52 0 711 53 127 minecraft:bricks",
+    "fill 584 52 128 711 53 255 minecraft:bricks"
+   ]
+  },
+  {
+   "tick": 168,
+   "commands": [
+    "fill 200 68 -256 327 69 -129 minecraft:bricks",
+    "fill 200 68 -128 327 69 -1 minecraft:bricks",
+    "fill 200 68 0 327 69 127 minecraft:bricks",
+    "fill 200 68 128 327 69 255 minecraft:bricks"
+   ]
+  },
+  {
+   "tick": 172,
+   "commands": [
+    "fill 328 68 -256 455 69 -129 minecraft:bricks",
+    "fill 328 68 -128 455 69 -1 minecraft:bricks",
+    "fill 328 68 0 455 69 127 minecraft:bricks",
+    "fill 328 68 128 455 69 255 minecraft:bricks"
+   ]
+  },
+  {
+   "tick": 176,
+   "commands": [
+    "fill 456 68 -256 583 69 -129 minecraft:bricks",
+    "fill 456 68 -128 583 69 -1 minecraft:bricks",
+    "fill 456 68 0 583 69 127 minecraft:bricks",
+    "fill 456 68 128 583 69 255 minecraft:bricks"
+   ]
+  },
+  {
+   "tick": 180,
+   "commands": [
+    "fill 584 68 -256 711 69 -129 minecraft:bricks",
+    "fill 584 68 -128 711 69 -1 minecraft:bricks",
+    "fill 584 68 0 711 69 127 minecraft:bricks",
+    "fill 584 68 128 711 69 255 minecraft:bricks"
+   ]
+  },
+  {
+   "tick": 184,
+   "commands": [
+    "fill 200 84 -256 327 85 -129 minecraft:bricks",
+    "fill 200 84 -128 327 85 -1 minecraft:bricks",
+    "fill 200 84 0 327 85 127 minecraft:bricks",
+    "fill 200 84 128 327 85 255 minecraft:bricks"
+   ]
+  },
+  {
+   "tick": 188,
+   "commands": [
+    "fill 328 84 -256 455 85 -129 minecraft:bricks",
+    "fill 328 84 -128 455 85 -1 minecraft:bricks",
+    "fill 328 84 0 455 85 127 minecraft:bricks",
+    "fill 328 84 128 455 85 255 minecraft:bricks"
+   ]
+  },
+  {
+   "tick": 192,
+   "commands": [
+    "fill 456 84 -256 583 85 -129 minecraft:bricks",
+    "fill 456 84 -128 583 85 -1 minecraft:bricks",
+    "fill 456 84 0 583 85 127 minecraft:bricks",
+    "fill 456 84 128 583 85 255 minecraft:bricks"
+   ]
+  },
+  {
+   "tick": 196,
+   "commands": [
+    "fill 584 84 -256 711 85 -129 minecraft:bricks",
+    "fill 584 84 -128 711 85 -1 minecraft:bricks",
+    "fill 584 84 0 711 85 127 minecraft:bricks",
+    "fill 584 84 128 711 85 255 minecraft:bricks"
+   ]
+  },
+  {
+   "tick": 200,
+   "commands": [
+    "fill 200 100 -256 327 101 -129 minecraft:bricks",
+    "fill 200 100 -128 327 101 -1 minecraft:bricks",
+    "fill 200 100 0 327 101 127 minecraft:bricks",
+    "fill 200 100 128 327 101 255 minecraft:bricks"
+   ]
+  },
+  {
+   "tick": 204,
+   "commands": [
+    "fill 328 100 -256 455 101 -129 minecraft:bricks",
+    "fill 328 100 -128 455 101 -1 minecraft:bricks",
+    "fill 328 100 0 455 101 127 minecraft:bricks",
+    "fill 328 100 128 455 101 255 minecraft:bricks"
+   ]
+  },
+  {
+   "tick": 208,
+   "commands": [
+    "fill 456 100 -256 583 101 -129 minecraft:bricks",
+    "fill 456 100 -128 583 101 -1 minecraft:bricks",
+    "fill 456 100 0 583 101 127 minecraft:bricks",
+    "fill 456 100 128 583 101 255 minecraft:bricks"
+   ]
+  },
+  {
+   "tick": 212,
+   "commands": [
+    "fill 584 100 -256 711 101 -129 minecraft:bricks",
+    "fill 584 100 -128 711 101 -1 minecraft:bricks",
+    "fill 584 100 0 711 101 127 minecraft:bricks",
+    "fill 584 100 128 711 101 255 minecraft:bricks"
+   ]
+  },
+  {
+   "tick": 276,
+   "ui": {
+    "open": "pause"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 276,
+   "keys": ""
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p00"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p01"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p02"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p03"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p04"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p05"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p06"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p07"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p08"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p09"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p10"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p11"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p12"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p13"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p14"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p15"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p16"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p17"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p18"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p19"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p20"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p21"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p22"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p23"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p24"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p25"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p26"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p27"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p28"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p29"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p30"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p31"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p32"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p33"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p34"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p35"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p36"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p37"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p38"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p39"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p40"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p41"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p42"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p43"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p44"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p45"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p46"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p47"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p48"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p49"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p50"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p51"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p52"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p53"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p54"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p55"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p56"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p57"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p58"
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "screenshot": "p59"
+  }
+ ],
+ "cleanup": [
+  "forceload remove all"
+ ]
+}

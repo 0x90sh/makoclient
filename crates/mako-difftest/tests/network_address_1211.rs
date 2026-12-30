@@ -1,7 +1,8 @@
 //! Addresses and server list pings on 1.21.11 against the real client: SRV records, the name in
 //! the handshake, the id of a player without an account, odd status answers and the ping of
 //! clients before 1.7. Recorded by Oracle traces runs 52112146328, 52112143183 and 52174349774
-//! (reverse names, two SRV records) from `scenarios/1.21.11-network/dns.json` and `list.json`.
+//! (reverse names, two SRV records) from `scenarios/1.21.11-network/dns.json` and `list.json`, and
+//! 52340864739 (transfers) from `dns_transfer.json`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -77,6 +78,28 @@ fn joins_look_up_and_announce_the_address_like_the_real_client() {
         assert_eq!(address.endpoint.port, real["port"], "{name}");
         assert_eq!(address.endpoint.port, real["handshake"]["port"], "{name}");
         assert_eq!(address.announced, real["handshake"]["host"], "{name}");
+    }
+}
+
+/// The address of a Transfer packet is looked up like a typed one, also after a join by an SRV
+/// record.
+#[test]
+fn transfers_look_up_and_announce_the_address_like_the_real_client() {
+    for name in [
+        "transfer_srv",
+        "transfer_srv_other_port",
+        "transfer_name",
+        "transfer_after_srv",
+    ] {
+        let transfer = scenario("dns_transfer", name)["script"][0].clone();
+        let host = transfer["host"].as_str().unwrap();
+        let port = u16::try_from(transfer["port"].as_u64().unwrap()).unwrap();
+        let address = named(find_with(&record, host, Some(port)), pointer);
+        let real = connections("dns_transfer", name).remove(1);
+        assert_eq!(address.endpoint.port, real["port"], "{name}");
+        assert_eq!(address.endpoint.port, real["handshake"]["port"], "{name}");
+        assert_eq!(address.announced, real["handshake"]["host"], "{name}");
+        assert_eq!(real["handshake"]["intent"], 3, "{name}");
     }
 }
 

@@ -223,6 +223,66 @@ impl BoxRecord {
     }
 }
 
+/// The vertex this far of the way from `a` to `b`.
+fn between(a: &EntityVertex, b: &EntityVertex, part: f32) -> EntityVertex {
+    let mix = |a: f32, b: f32| a + (b - a) * part;
+    EntityVertex {
+        pos: std::array::from_fn(|i| mix(a.pos[i], b.pos[i])),
+        uv: std::array::from_fn(|i| mix(a.uv[i], b.uv[i])),
+        color: std::array::from_fn(|i| mix(a.color[i], b.color[i])),
+        hurt: a.hurt,
+        behind: a.behind,
+    }
+}
+
+/// Adds what of `quad` lies inside `rect` (left, top, right, bottom), as quads: each side of `rect`
+/// cuts at most one corner off, so there are at most eight.
+fn crop_quad(
+    quad: [EntityVertex; 4],
+    [left, top, right, bottom]: [f32; 4],
+    out: &mut Vec<EntityVertex>,
+) {
+    let mut shape = [quad[0]; 8];
+    shape[..4].copy_from_slice(&quad);
+    let mut len = 4;
+    for (axis, limit, side) in [
+        (0, left, 1.0),
+        (1, top, 1.0),
+        (0, right, -1.0),
+        (1, bottom, -1.0),
+    ] {
+        let within = |vertex: &EntityVertex| (vertex.pos[axis] - limit) * side;
+        let before = shape;
+        let corners = &before[..len];
+        len = 0;
+        let mut add = |vertex| {
+            if let Some(corner) = shape.get_mut(len) {
+                *corner = vertex;
+                len += 1;
+            }
+        };
+        for (a, b) in corners.iter().zip(corners.iter().cycle().skip(1)) {
+            let (from, to) = (within(a), within(b));
+            if from >= 0.0 {
+                add(*a);
+            }
+            if (from >= 0.0) != (to >= 0.0) {
+                let mut cut = between(a, b, from / (from - to));
+                cut.pos[axis] = limit;
+                add(cut);
+            }
+        }
+    }
+    for i in (1..len.saturating_sub(1)).step_by(2) {
+        out.extend([
+            shape[0],
+            shape[i],
+            shape[i + 1],
+            shape[(i + 2).min(len - 1)],
+        ]);
+    }
+}
+
 /// Boxes drawn between the vertices of a [`BoxedQuads`].
 #[derive(Debug, Clone, Copy)]
 struct Cut {
@@ -381,6 +441,15 @@ impl BoxedQuads {
         })
     }
 
+    /// Keeps only what lies inside `rect` (left, top, right, bottom), in the same order.
+    pub(super) fn crop(&mut self, rect: [f32; 4]) {
+        let all = self.flattened();
+        self.clear();
+        for &quad in all.as_chunks::<4>().0 {
+            crop_quad(quad, rect, &mut self.vertices);
+        }
+    }
+
     /// Every quad as vertices, in drawing order.
     pub(super) fn flattened(&self) -> Vec<EntityVertex> {
         self.vertices_after(0).collect()
@@ -411,6 +480,76 @@ mod tests {
             push_cube(&mut quads, m, &cube, uv, "part", false, false);
         }
         quads
+    }
+
+    /// The area on the screen and the same weighted by a coordinate of the texture.
+    fn area(vertices: &[EntityVertex]) -> [f32; 2] {
+        let mut sums = [0.0; 2];
+        for quad in vertices.as_chunks::<4>().0 {
+            for [a, b, c] in [[0, 1, 2], [0, 2, 3]].map(|corners| corners.map(|i| quad[i])) {
+                let [p, q] = [b, c].map(|v| [v.pos[0] - a.pos[0], v.pos[1] - a.pos[1]]);
+                let half = (p[0] * q[1] - p[1] * q[0]) / 2.0;
+                sums[0] += half;
+                sums[1] += half * (a.uv[0] + b.uv[0] + c.uv[0]) / 3.0;
+            }
+        }
+        sums
+    }
+
+    #[test]
+    fn a_window_cuts_its_mob_off_at_the_frame() {
+        let corner = |x: f32, y: f32| EntityVertex {
+            pos: [x, y, 2.0 * x],
+            uv: [x, y],
+            color: [1.0; 4],
+            hurt: [0; 4],
+            behind: 0.5,
+        };
+        let square = [(0.0, 0.0), (8.0, 0.0), (8.0, 8.0), (0.0, 8.0)].map(|(x, y)| corner(x, y));
+        let tilted =
+            [(4.0, -2.0), (10.0, 4.0), (4.0, 10.0), (-2.0, 4.0)].map(|(x, y)| corner(x, y));
+        let cropped = |quad, rect| {
+            let mut out = Vec::new();
+            crop_quad(quad, rect, &mut out);
+            out
+        };
+        let whole = cropped(square, [-1.0, -1.0, 9.0, 9.0]);
+        assert_eq!(whole.len(), 4);
+        assert!(whole.iter().zip(&square).all(|(a, b)| a.pos == b.pos));
+        assert!(cropped(square, [9.0, 0.0, 12.0, 8.0]).is_empty());
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
+        let part = cropped(square, [2.0, 1.0, 5.0, 20.0]);
+        let [covers, shows] = area(&part);
+        assert!(near(covers, 21.0) && near(shows, 21.0 * 3.5));
+        // A square on its corner loses all four: a shape with eight.
+        let eight = cropped(tilted, [0.0, 0.0, 8.0, 8.0]);
+        assert_eq!(eight.len(), 12);
+        assert!(near(area(&eight)[0], 72.0 - 4.0 * 4.0));
+        for EntityVertex {
+            pos, uv, behind, ..
+        } in part.iter().chain(&eight)
+        {
+            assert_eq!(*behind, 0.5);
+            assert!(near(uv[0], pos[0]) && near(uv[1], pos[1]) && near(pos[2], 2.0 * pos[0]));
+        }
+    }
+
+    #[test]
+    fn a_box_is_cut_like_its_faces() {
+        let mut quads = BoxedQuads::default();
+        for faces in cube(20).as_chunks::<FACES>().0 {
+            quads.push_record(record(faces).unwrap());
+        }
+        let before = area(&quads.flattened());
+        let all = quads.flattened();
+        quads.crop([-100.0, -100.0, 100.0, 100.0]);
+        assert_eq!(area(&quads.flattened()), before);
+        assert_eq!(quads.flattened().len(), all.len());
+        quads.crop([3.0, -100.0, 5.0, 100.0]);
+        assert!(!quads.is_empty() && quads.quad_count() < all.len() / 4);
+        for vertex in quads.flattened() {
+            assert!((3.0..=5.0).contains(&vertex.pos[0]));
+        }
     }
 
     fn record(faces: &[MobQuad; FACES]) -> Option<BoxRecord> {

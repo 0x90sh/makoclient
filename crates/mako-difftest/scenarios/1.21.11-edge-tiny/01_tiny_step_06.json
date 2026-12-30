@@ -1,0 +1,210 @@
+{
+ "name": "tiny_step_06",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    1,
+    -6
+   ],
+   "to": [
+    6,
+    1,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    2,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    0
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [
+  {
+   "tick": 6,
+   "commands": [
+    "tp @p 0.5 4.60000010 1.2950"
+   ]
+  },
+  {
+   "tick": 22,
+   "commands": [
+    "tp @p 0.5 4.60000010 1.2800"
+   ]
+  },
+  {
+   "tick": 38,
+   "commands": [
+    "tp @p 0.5 4.60000050 1.2950"
+   ]
+  },
+  {
+   "tick": 54,
+   "commands": [
+    "tp @p 0.5 4.60000050 1.2800"
+   ]
+  },
+  {
+   "tick": 70,
+   "commands": [
+    "tp @p 0.5 4.60000100 1.2950"
+   ]
+  },
+  {
+   "tick": 86,
+   "commands": [
+    "tp @p 0.5 4.60000100 1.2800"
+   ]
+  },
+  {
+   "tick": 102,
+   "commands": [
+    "tp @p 0.5 4.60000200 1.2950"
+   ]
+  },
+  {
+   "tick": 118,
+   "commands": [
+    "tp @p 0.5 4.60000200 1.2800"
+   ]
+  },
+  {
+   "tick": 134,
+   "commands": [
+    "tp @p 0.5 4.60000500 1.2950"
+   ]
+  },
+  {
+   "tick": 150,
+   "commands": [
+    "tp @p 0.5 4.60000500 1.2800"
+   ]
+  },
+  {
+   "tick": 166,
+   "commands": [
+    "tp @p 0.5 4.60000900 1.2950"
+   ]
+  },
+  {
+   "tick": 182,
+   "commands": [
+    "tp @p 0.5 4.60000900 1.2800"
+   ]
+  },
+  {
+   "tick": 198,
+   "commands": [
+    "tp @p 0.5 4.60001100 1.2950"
+   ]
+  },
+  {
+   "tick": 214,
+   "commands": [
+    "tp @p 0.5 4.60001100 1.2800"
+   ]
+  },
+  {
+   "tick": 230,
+   "commands": [
+    "tp @p 0.5 4.60002000 1.2950"
+   ]
+  },
+  {
+   "tick": 246,
+   "commands": [
+    "tp @p 0.5 4.60002000 1.2800"
+   ]
+  },
+  {
+   "tick": 262,
+   "commands": [
+    "tp @p 0.5 4.60005000 1.2950"
+   ]
+  },
+  {
+   "tick": 278,
+   "commands": [
+    "tp @p 0.5 4.60005000 1.2800"
+   ]
+  },
+  {
+   "tick": 294,
+   "commands": [
+    "tp @p 0.5 4.60010000 1.2950"
+   ]
+  },
+  {
+   "tick": 310,
+   "commands": [
+    "tp @p 0.5 4.60010000 1.2800"
+   ]
+  },
+  {
+   "tick": 326,
+   "commands": [
+    "tp @p 0.5 4.60020000 1.2950"
+   ]
+  },
+  {
+   "tick": 342,
+   "commands": [
+    "tp @p 0.5 4.60020000 1.2800"
+   ]
+  },
+  {
+   "tick": 358,
+   "commands": [
+    "tp @p 0.5 4.60030000 1.2950"
+   ]
+  },
+  {
+   "tick": 374,
+   "commands": [
+    "tp @p 0.5 4.60030000 1.2800"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "effect give @p minecraft:instant_health 1 4 true",
+  "attribute @p minecraft:step_height base reset"
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 390,
+   "keys": "WN"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ]
+}
