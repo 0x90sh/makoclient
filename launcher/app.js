@@ -49,6 +49,9 @@ import {
   API_NAMES,
   QUICK_SETUP_WAIT,
   canOfferQuickSetup,
+  errorReport,
+  fpsText,
+  resultDetails,
   resultLine,
   validMode,
 } from "./quick-setup-ui.js";
@@ -1754,20 +1757,23 @@ function crashStatus(message) {
   $("#crash-status").textContent = message;
 }
 
+async function writeClipboard(text) {
+  try {
+    if (navigator.clipboard?.writeText)
+      await navigator.clipboard.writeText(text);
+    else copyText(text);
+  } catch {
+    copyText(text);
+  }
+}
+
 $("#crash-copy").addEventListener("click", async () => {
   if (!crashView) return;
   try {
-    if (navigator.clipboard?.writeText)
-      await navigator.clipboard.writeText(crashView.text);
-    else copyText(crashView.text);
+    await writeClipboard(crashView.text);
     crashStatus("Crash report copied.");
-  } catch {
-    try {
-      copyText(crashView.text);
-      crashStatus("Crash report copied.");
-    } catch (error) {
-      crashStatus(errorText(error));
-    }
+  } catch (error) {
+    crashStatus(errorText(error));
   }
 });
 $("#crash-open").addEventListener("click", async () => {
@@ -2428,7 +2434,10 @@ function renderQuickSetup() {
     renderQuickResult(progress);
     setQuickStage("done");
   } else if (progress.state === "failed" && quickStage === "running") {
-    showQuickError(`Quick setup failed. ${progress.message}`);
+    showQuickError(
+      `Quick setup failed. ${progress.message}`,
+      progress.copy_text,
+    );
   } else if (progress.state === "cancelled" && quickStage === "running") {
     setQuickStage("intro");
   }
@@ -2450,7 +2459,7 @@ function renderQuickResult(report) {
     const value = document.createElement("span");
     value.textContent =
       run.outcome === "ok"
-        ? `${Math.round(run.fps)} FPS`
+        ? fpsText(run)
         : { crashed: "Crashed", timeout: "Did not start", failed: "Not working" }[
             run.outcome
           ];
@@ -2460,6 +2469,8 @@ function renderQuickResult(report) {
     list.append(item);
   }
   $("#quick-setup-choice").textContent = resultLine(report);
+  $("#quick-setup-details").textContent = resultDetails(report);
+  setQuickReport(report.copy_text);
   $("#quick-setup-undo").hidden = !report.applied;
 }
 
@@ -2471,7 +2482,16 @@ function openQuickSetup() {
   quickDialog.showModal();
 }
 
-function showQuickError(message) {
+let quickReport = "";
+
+function setQuickReport(text) {
+  quickReport = text;
+  for (const button of quickDialog.querySelectorAll("[data-quick-copy]"))
+    button.textContent = "Copy report";
+}
+
+function showQuickError(message, report = errorReport(message)) {
+  setQuickReport(report);
   $("#quick-setup-error").textContent = message;
   setQuickStage("error");
   if (!quickDialog.open) quickDialog.showModal();
@@ -2528,6 +2548,15 @@ $("#quick-setup-cancel").addEventListener("click", () =>
   quickAction("cancel_quick_setup"),
 );
 $("#quick-setup-done").addEventListener("click", () => quickDialog.close());
+for (const button of quickDialog.querySelectorAll("[data-quick-copy]"))
+  button.addEventListener("click", async () => {
+    try {
+      await writeClipboard(quickReport);
+      button.textContent = "Copied";
+    } catch (error) {
+      button.textContent = errorText(error);
+    }
+  });
 $("#quick-setup-undo").addEventListener("click", async () => {
   if (!(await quickAction("undo_quick_setup"))) return;
   quickDialog.close();
