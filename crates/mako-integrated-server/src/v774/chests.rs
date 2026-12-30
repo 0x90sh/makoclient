@@ -1,25 +1,25 @@
-//! Chest and barrel storage of the integrated server: 27 slots per block,
-//! shared by every player through the server config, saved with the world.
-//! The open menu is a `generic_9x3` screen; its clicks reuse the vanilla
-//! pickup and shift-click math of `InventoryState`.
+//! Container storage of the integrated server: up to 27 slots per block, shared by every player
+//! through the server config, saved with the world. Clicks in the open window are played out by
+//! the same `MenuCopy` the client predicts them with.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use mako_protocol::v774::slot::Slot;
-use mako_world_v774::ItemRegistry;
+use mako_world_v774::{ItemRegistry, MenuKind};
 
 use super::doubled::is_chest;
+use super::furnace::{Cooker, STOVE_SLOTS, Stove};
 use super::item_data::{Budget, from_saved, to_saved};
-use super::save::{SavedContainerV774, SavedSlotV774};
+use super::recipes::RecipeBook;
+use super::save::{SavedContainerV774, SavedSlotV774, SavedStoveV774};
 
 pub const CHEST_SLOTS: usize = 27;
-/// `generic_9x3` in the `minecraft:menu` registry.
-pub const MENU_CHEST: i32 = 2;
-/// `generic_9x6`, for two chests that are one.
-pub const MENU_DOUBLE_CHEST: i32 = 5;
 pub const MAX_CONTAINERS: usize = 65_536;
 
 pub type BlockKey = (i32, i32, i32);
+
+const MAX_STOVE_VALUE: i32 = i16::MAX as i32;
+const MAX_STOVE_EXPERIENCE: i64 = 100_000_000;
 
 /// What one window shows: a chest, or the right and then the left half of a double one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -37,20 +37,44 @@ impl Storage {
     pub fn title(self, block: &str) -> &'static str {
         match block {
             "barrel" => "container.barrel",
+            "hopper" => "container.hopper",
+            "furnace" => "container.furnace",
+            "blast_furnace" => "container.blast_furnace",
+            "smoker" => "container.smoker",
             _ if self.second.is_some() => "container.chestDouble",
             _ => "container.chest",
         }
     }
 }
 
-/// Whether a click on the block opens its 27 places.
+/// Whether a click on the block opens its window.
 pub fn stores_items(block: &str) -> bool {
+    has_lid(block) || block == "hopper" || Cooker::of(block).is_some()
+}
+
+/// Whether the block sounds and moves when it is looked into.
+pub fn has_lid(block: &str) -> bool {
     block == "barrel" || is_chest(block)
+}
+
+/// The `minecraft:menu` number of the window of a block.
+pub fn menu_of(block: &str, double: bool) -> i32 {
+    let kind = match Cooker::of(block) {
+        Some(Cooker::Furnace) => MenuKind::Furnace,
+        Some(Cooker::BlastFurnace) => MenuKind::BlastFurnace,
+        Some(Cooker::Smoker) => MenuKind::Smoker,
+        None if block == "hopper" => MenuKind::Hopper,
+        None => MenuKind::Generic {
+            rows: if double { 6 } else { 3 },
+        },
+    };
+    kind.id()
 }
 
 #[derive(Debug, Default)]
 pub struct ChestStore {
     chests: HashMap<BlockKey, Vec<Slot>>,
+    stoves: HashMap<BlockKey, Stove>,
 }
 
 impl ChestStore {
@@ -81,12 +105,58 @@ impl ChestStore {
 
     /// Empties the block at `key` (broken): returns the stacks to drop.
     pub fn take(&mut self, key: BlockKey) -> Vec<Slot> {
+        self.stoves.remove(&key);
         self.chests
             .remove(&key)
             .unwrap_or_default()
             .into_iter()
             .filter(|slot| !slot.is_empty())
             .collect()
+    }
+
+    pub(super) fn stove(&self, key: BlockKey) -> Stove {
+        self.stoves.get(&key).copied().unwrap_or_default()
+    }
+
+    pub(super) fn wake_stove(&mut self, key: BlockKey) {
+        if self.stoves.contains_key(&key) || self.stoves.len() < MAX_CONTAINERS {
+            self.stoves.entry(key).or_default();
+        }
+    }
+
+    pub(super) fn take_experience(&mut self, key: BlockKey) -> f32 {
+        self.stoves
+            .get_mut(&key)
+            .map_or(0.0, |stove| std::mem::take(&mut stove.experience))
+    }
+
+    pub(super) fn stove_keys(&self) -> Vec<BlockKey> {
+        let mut keys: Vec<BlockKey> = self.stoves.keys().copied().collect();
+        keys.sort_unstable();
+        keys
+    }
+
+    pub(super) fn tick_stove(
+        &mut self,
+        key: BlockKey,
+        cooker: Cooker,
+        recipes: &RecipeBook,
+        items: &ItemRegistry,
+    ) -> bool {
+        let mut stove = self.stove(key);
+        let mut rows = self.slots(key);
+        let mut slots: [Slot; STOVE_SLOTS] = std::array::from_fn(|slot| rows[slot].clone());
+        stove.tick(cooker, &mut slots, recipes, items);
+        if rows[..STOVE_SLOTS] != slots {
+            rows[..STOVE_SLOTS].clone_from_slice(&slots);
+            self.set(key, &rows);
+        }
+        if stove.is_idle() {
+            self.stoves.remove(&key);
+        } else {
+            self.stoves.insert(key, stove);
+        }
+        stove.lit()
     }
 
     pub fn len(&self) -> usize {
@@ -99,15 +169,23 @@ impl ChestStore {
 
     pub fn to_saved(&self, items: &ItemRegistry) -> Vec<SavedContainerV774> {
         let mut budget = Budget::world();
-        let mut saved: Vec<SavedContainerV774> = self
+        let keys: BTreeSet<BlockKey> = self
             .chests
-            .iter()
-            .map(|(&(x, y, z), slots)| {
+            .keys()
+            .chain(self.stoves.keys())
+            .copied()
+            .collect();
+        keys.into_iter()
+            .map(|key| {
                 budget.next_block();
+                let (x, y, z) = key;
                 SavedContainerV774 {
                     position: [x, y, z],
-                    items: slots
-                        .iter()
+                    items: self
+                        .chests
+                        .get(&key)
+                        .into_iter()
+                        .flatten()
                         .enumerate()
                         .filter_map(|(index, slot)| {
                             Some(SavedSlotV774 {
@@ -116,12 +194,22 @@ impl ChestStore {
                             })
                         })
                         .collect(),
+                    furnace: self
+                        .stoves
+                        .get(&key)
+                        .filter(|stove| !stove.is_idle())
+                        .map(|stove| SavedStoveV774 {
+                            lit_left: stove.lit_left,
+                            lit_total: stove.lit_total,
+                            cook: stove.cook,
+                            cook_total: stove.cook_total,
+                            experience_hundredths: (f64::from(stove.experience) * 100.0).round()
+                                as i64,
+                        }),
                 }
             })
-            .filter(|container| !container.items.is_empty())
-            .collect();
-        saved.sort_by_key(|container| container.position);
-        saved
+            .filter(|container| !container.items.is_empty() || container.furnace.is_some())
+            .collect()
     }
 
     pub fn restore(saved: &[SavedContainerV774], items: &ItemRegistry) -> Self {
@@ -138,6 +226,22 @@ impl ChestStore {
             }
             let [x, y, z] = container.position;
             store.set((x, y, z), &slots);
+            if let Some(furnace) = &container.furnace {
+                let value = |value: i32| value.clamp(0, MAX_STOVE_VALUE);
+                let experience = furnace.experience_hundredths.clamp(0, MAX_STOVE_EXPERIENCE);
+                let input = &slots[0];
+                store.stoves.insert(
+                    (x, y, z),
+                    Stove {
+                        lit_left: value(furnace.lit_left),
+                        lit_total: value(furnace.lit_total),
+                        cook: value(furnace.cook),
+                        cook_total: value(furnace.cook_total),
+                        experience: (experience as f64 / 100.0) as f32,
+                        input: if input.is_empty() { 0 } else { input.item_id },
+                    },
+                );
+            }
         }
         store
     }
@@ -184,6 +288,55 @@ mod tests {
     }
 
     #[test]
+    fn a_stored_furnace_lights_smelts_and_goes_out() {
+        let items = ItemRegistry::from_items_report(
+            br#"{"minecraft:air": {}, "minecraft:charcoal": {}, "minecraft:oak_log": {},
+                "minecraft:stick": {}}"#,
+        )
+        .unwrap();
+        let recipe = r#"{"type":"minecraft:smelting","ingredient":"minecraft:oak_log","cookingtime":100,"result":{"id":"minecraft:charcoal"}}"#;
+        let recipes = RecipeBook::load(&items, &[recipe.as_bytes().to_vec()], &mut |_| None);
+        let stack = |name: &str| Slot {
+            count: 1,
+            item_id: i32::from(items.index(name).unwrap()),
+            added: Vec::new(),
+            removed: Vec::new(),
+        };
+        let mut rows = vec![Slot::empty(); CHEST_SLOTS];
+        rows[0] = stack("minecraft:oak_log");
+        rows[1] = stack("minecraft:stick");
+        let mut store = ChestStore::new();
+        store.set((0, 0, 0), &rows);
+        store.wake_stove((0, 0, 0));
+        let lit: Vec<bool> = (0..101)
+            .map(|_| store.tick_stove((0, 0, 0), Cooker::Furnace, &recipes, &items))
+            .collect();
+        assert!(lit[0] && lit[99] && !lit[100]);
+        let rows = store.slots((0, 0, 0));
+        assert_eq!(rows[2], stack("minecraft:charcoal"));
+        assert!(rows[0].is_empty() && rows[1].is_empty());
+        assert!(store.stove_keys().is_empty());
+    }
+
+    #[test]
+    fn a_furnace_keeps_its_fire_through_the_save() {
+        let items = items();
+        let mut store = ChestStore::new();
+        store.wake_stove((4, 5, 6));
+        let stove = Stove {
+            lit_left: 30,
+            lit_total: 1600,
+            cook: 7,
+            cook_total: 200,
+            experience: 0.7,
+            input: 0,
+        };
+        store.stoves.insert((4, 5, 6), stove);
+        let restored = ChestStore::restore(&store.to_saved(&items), &items);
+        assert_eq!(restored.stove((4, 5, 6)), stove);
+    }
+
+    #[test]
     fn storage_blocks_have_their_titles() {
         let first = (0, 0, 0);
         let one = Storage {
@@ -198,6 +351,10 @@ mod tests {
         assert_eq!(two.title("copper_chest"), "container.chestDouble");
         assert_eq!(one.title("barrel"), "container.barrel");
         assert!(stores_items("waxed_exposed_copper_chest"));
-        assert!(!stores_items("ender_chest") && !stores_items("furnace"));
+        assert!(stores_items("furnace") && !has_lid("furnace"));
+        assert!(stores_items("hopper") && !has_lid("hopper"));
+        assert_eq!(menu_of("hopper", false), MenuKind::Hopper.id());
+        assert_eq!(MenuKind::Hopper.container_slots(), 5);
+        assert!(!stores_items("crafting_table"));
     }
 }

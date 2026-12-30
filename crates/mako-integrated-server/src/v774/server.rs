@@ -16,6 +16,7 @@ use mako_protocol::v774::login::ProfileProperty;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::play::clientbound::{self as play_cb, BlockUpdate};
 use mako_protocol::v774::slot::Slot;
+use mako_world_v774::block_sounds::use_event;
 use mako_world_v774::{BlockState, menu_index_to_player_inventory_slot};
 
 #[cfg(test)]
@@ -28,6 +29,7 @@ mod line;
 #[cfg(test)]
 mod looks_tests;
 mod players;
+mod stoves;
 
 use self::line::{Entrance, Outlet, Queue};
 use super::chests::ChestStore;
@@ -36,6 +38,8 @@ use super::guests::{DUPLICATE_LOGIN, Guest, NAME_TAKEN, goodbye};
 use super::item_data::{Budget, to_saved};
 use super::items::{ItemDrop, ItemEntities};
 use super::maps::MapStore;
+use super::mob_sounds::SOUND_CATEGORY_BLOCKS;
+use super::mobs::named_sound_payload;
 use super::mobs::{Attacker, MobOutput, Mobs, PlayerRef, World as MobWorld, weapon};
 use super::registries::item_blocks;
 use super::save::{PlayerDataV774, SaveTarget, SavedSlotV774, VANILLA_GENERATOR};
@@ -427,6 +431,7 @@ struct State {
     physics: mako_physics_v774::BlockPhysicsTable,
     weather: Weather,
     lids: lids::Lids,
+    pressed: BTreeMap<(i32, i32, i32), u64>,
 }
 
 impl State {
@@ -883,6 +888,7 @@ impl State {
             looting: peer.session.held_enchantment(super::mobs::LOOTING),
         };
         peer.last_attack = tick;
+        peer.session.attacked();
         let (_, out) =
             self.mobs
                 .player_attack(interact.target, attacker, base, speed, &self.config.items);
@@ -1011,6 +1017,11 @@ impl State {
                         .peers
                         .get(&id)
                         .is_some_and(|p| p.session.phase() == Phase::Play);
+                if let Some((button, ticks)) = out.pressed.take() {
+                    let due = self.tick + ticks;
+                    let key = (button.x, button.y, button.z);
+                    self.pressed.entry(key).or_insert(due);
+                }
                 if let Some(broken) = out.broken.take() {
                     self.close_windows(broken);
                 }
@@ -1089,6 +1100,44 @@ impl State {
             return Vec::new();
         }
         self.empty(pos)
+    }
+
+    fn release_buttons(&mut self, all: bool) {
+        let tick = self.tick;
+        let due: Vec<(i32, i32, i32)> = self
+            .pressed
+            .iter()
+            .filter(|&(_, &at)| all || at <= tick)
+            .map(|(&key, _)| key)
+            .collect();
+        for key in due {
+            self.pressed.remove(&key);
+            let (x, y, z) = key;
+            let blocks = self.config.blocks.clone();
+            let Some(state) = self.world.block(x, y, z) else {
+                continue;
+            };
+            let Some(name) = blocks.short_name(state) else {
+                continue;
+            };
+            if !name.ends_with("_button") || blocks.property(state, "powered") != Some("true") {
+                continue;
+            }
+            let Some(off) = blocks.with_property(state, "powered", "false") else {
+                continue;
+            };
+            drop(self.set_block(BlockPos { x, y, z }, off));
+            let event = use_event(name, "button", false).replace("click_on", "click_off");
+            let sound = named_sound_payload(
+                &event,
+                SOUND_CATEGORY_BLOCKS,
+                [f64::from(x) + 0.5, f64::from(y) + 0.5, f64::from(z) + 0.5],
+                1.0,
+                1.0,
+                tick as i64,
+            );
+            self.broadcast(&sound.into_iter().collect::<Vec<_>>());
+        }
     }
 
     /// Closes the windows of a block that goes away and hands back what it held.
@@ -1257,6 +1306,8 @@ impl State {
         }
         self.tick_guests();
         self.update_lids(true);
+        self.release_buttons(false);
+        self.tick_stoves();
         self.world_age += 1;
         self.time_of_day += 1;
         let events: Vec<Vec<u8>> = self
@@ -1297,6 +1348,7 @@ impl State {
         self.tell_pings();
         let mut sends: Vec<(u64, Vec<Vec<u8>>)> = Vec::new();
         let mut broadcasts = Vec::new();
+        let mut others: Vec<(u64, Vec<Vec<u8>>)> = Vec::new();
         let mut drops = Vec::new();
         let raining = self.weather.raining();
         let slept = self.sleep_tick();
@@ -1333,6 +1385,9 @@ impl State {
                 sends.push((*id, out.own));
             }
             broadcasts.extend(out.broadcast);
+            if !out.others.is_empty() {
+                others.push((*id, out.others));
+            }
             drops.extend(out.drops);
         }
         for (id, payloads) in sends {
@@ -1343,6 +1398,9 @@ impl State {
             }
         }
         self.broadcast(&broadcasts);
+        for (id, payloads) in others {
+            self.broadcast_except(id, &payloads);
+        }
         self.spawn_drops(drops);
         if slept {
             self.time_of_day = SleepConditions {
@@ -1467,6 +1525,7 @@ impl State {
             }
             Inbound::Shutdown => {
                 self.shut_lids();
+                self.release_buttons(true);
                 // Nobody may stay in bed: the saved bed would count as taken for ever.
                 for peer in self.peers.values_mut() {
                     let _ = peer.session.wake(&mut self.world, &mut Output::default());
@@ -1513,6 +1572,7 @@ fn thread_main(
         time_of_day: 0,
         weather: Weather::new(Default::default(), 0),
         lids: lids::Lids::new(),
+        pressed: BTreeMap::new(),
     };
     state.mobs.set_spawn_lists(state.config.spawns.clone());
     state.mobs.set_entity_ids(state.config.entity_ids());
@@ -1587,7 +1647,35 @@ mod tests {
             time_of_day: 13_000,
             weather: Weather::new(Default::default(), 0),
             lids: lids::Lids::new(),
+            pressed: BTreeMap::new(),
         }
+    }
+
+    #[test]
+    fn a_pressed_button_comes_back_out() {
+        const BLOCKS: &[u8] = br#"{
+            "minecraft:air": {"states": [{"id": 0, "default": true}]},
+            "minecraft:stone_button": {"states": [
+                {"id": 5, "default": true, "properties": {"powered": "false"}},
+                {"id": 6, "properties": {"powered": "true"}}]}
+        }"#;
+        let config = ServerConfig {
+            blocks: std::sync::Arc::new(
+                mako_world_v774::BlockRegistry::from_blocks_report(BLOCKS).unwrap(),
+            ),
+            ..Default::default()
+        };
+        let (_, world, _, at) = sleeper();
+        let mut state = state_with(config, world);
+        state.world.set_block(at.x, at.y, at.z, 6);
+        state.pressed.insert((at.x, at.y, at.z), 20);
+        state.tick = 19;
+        state.release_buttons(false);
+        assert_eq!(state.world.block(at.x, at.y, at.z), Some(6));
+        state.tick = 20;
+        state.release_buttons(false);
+        assert_eq!(state.world.block(at.x, at.y, at.z), Some(5));
+        assert!(state.pressed.is_empty());
     }
 
     /// The next chest at the place of a blown up one must not have the same items again.
