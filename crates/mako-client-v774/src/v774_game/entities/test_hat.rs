@@ -23,13 +23,12 @@ pub const COLOURS: [[u8; 3]; 6] = [
 pub const MOVING: &str = r#","mako_animation":{"loop_seconds":4,"bob":1,"turns":1,"tilt":10,"glow":0.4,"sparkles":6}"#;
 
 /// `more` are further keys of the geometry file.
-pub fn hat(name: &str, attach: Attach, more: &str) -> ModelItem {
+pub fn hat(name: &str, attach: Attach, more: &str) -> anyhow::Result<ModelItem> {
     let geometry = format!(
         r#"{{"format_version":"1.12.0","minecraft:geometry":[{{"description":{{"identifier":"geometry.test","texture_width":{SIZE},"texture_height":{SIZE}}},"bones":[{{"name":"hat","cubes":[{{"origin":[-4,32,-4],"size":[8,6,8],"uv":[0,0]}},{{"origin":[-3,32,-7],"size":[6,1,3],"uv":[0,32]}}]}}]}}]{more}}}"#
     );
-    let model = CosmeticModel::parse(geometry.as_bytes(), attach, (SIZE, SIZE))
-        .expect("the geometry of the test hat");
-    ModelItem {
+    let model = CosmeticModel::parse(geometry.as_bytes(), attach, (SIZE, SIZE))?;
+    Ok(ModelItem {
         item: name.into(),
         label: name.into(),
         hint: "".into(),
@@ -42,7 +41,7 @@ pub fn hat(name: &str, attach: Attach, more: &str) -> ModelItem {
         texture: Arc::new(painted(&model)),
         model: Arc::new(model),
         meta: ItemMeta::default(),
-    }
+    })
 }
 
 /// Each face filled with the colour of its side.

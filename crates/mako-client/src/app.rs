@@ -2495,10 +2495,11 @@ impl App {
                 self.menu.set_cursor(x as f32 / scale, y as f32 / scale);
             }
             self.gfx = Some(Gfx { window, renderer });
-            // The game saved what its video settings changed; the title must not write it back.
+            // The game saved what its video settings and its menu changed; the title must not write it back.
             if !crate::safe_mode::active() {
                 self.game_options.reload_video(options_path().as_deref());
             }
+            self.game_options.hat_replaces_helmet = crate::model_cosmetics::hats_replace_helmets();
             // The renderer has the textures of the other game, so there is nothing to show until these are there.
             let loaded = LoadedPacks::load(
                 self.local_packs.clone(),

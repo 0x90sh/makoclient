@@ -8,25 +8,15 @@ use glam::{Mat4, Vec3};
 use mako_client_cosmetics::model_cosmetics::{self, Slots};
 use mako_protocol::v774::slot::Slot;
 use mako_render::v774::{
-    ArmourPiece, EntityMeshV774, MobModel, Wearer, cosmetic_texture_at, cosmetic_white_at,
+    ArmourPiece, COSMETIC_PLACES, EntityMeshV774, MobModel, Wearer, body_parts, cosmetic_texture_at,
+    cosmetic_white_at,
 };
 use mako_render::{Attach, WornModel};
 use mako_world_v774::{Entity, World};
 
-use super::cosmetics::Cosmetics;
+use super::cosmetics::{Cosmetics, hat_cells};
 use super::{EntitiesV774Client, armour, worn_head};
-use crate::v774_game::sheet::Area;
 use crate::v774_server_hud::PLAYER;
-
-/// The parts of the player models in the order of `PartKind`, which the cosmetics follow.
-const PARTS: [&str; 6] = [
-    "head",
-    "body",
-    "right_arm",
-    "left_arm",
-    "right_leg",
-    "left_leg",
-];
 
 /// The armour in the order of [`Attach::armour_slot`], and where the inventory has it.
 const PIECES: [ArmourPiece; 4] = [
@@ -37,7 +27,6 @@ const PIECES: [ArmourPiece; 4] = [
 ];
 const ARMOUR_MENU: [usize; 4] = [8, 7, 6, 5];
 
-#[derive(Default)]
 pub(super) struct Hats {
     pub(super) own: Option<Arc<str>>,
     slots: Slots,
@@ -45,6 +34,18 @@ pub(super) struct Hats {
     /// What everybody wears in the pictures of the shot tool.
     #[cfg(feature = "dev")]
     pub(super) shown_on_all: Option<Arc<str>>,
+}
+
+impl Default for Hats {
+    fn default() -> Self {
+        Self {
+            own: None,
+            slots: Slots::new(COSMETIC_PLACES),
+            white: false,
+            #[cfg(feature = "dev")]
+            shown_on_all: None,
+        }
+    }
 }
 
 #[cfg(feature = "dev")]
@@ -58,8 +59,8 @@ impl Hats {
             return;
         };
         let item = match choice.to_str() {
-            Some("test") => Ok(hat(NAME, Attach::Head, "")),
-            Some("test_moving") => Ok(hat(NAME, Attach::Head, MOVING)),
+            Some("test") => hat(NAME, Attach::Head, ""),
+            Some("test_moving") => hat(NAME, Attach::Head, MOVING),
             _ => read_hat(NAME, std::path::Path::new(&choice)),
         };
         match item {
@@ -83,7 +84,7 @@ fn read_hat(
     Ok(model_cosmetics::ModelItem {
         model: Arc::new(model),
         texture: Arc::new(image),
-        ..super::test_hat::hat(name, Attach::Head, "")
+        ..super::test_hat::hat(name, Attach::Head, "")?
     })
 }
 
@@ -127,7 +128,7 @@ impl Cosmetics {
 
     /// Once per frame: puts textures that are missing on the sheet, `write` takes the place of a picture.
     pub fn load_hats(&mut self, write: impl Fn([u32; 2], &mako_assets::Image) -> bool) {
-        let first = Area::Hats.start();
+        let first = hat_cells();
         if !self.hats.white {
             let white = mako_assets::Image {
                 width: 1,
@@ -220,24 +221,12 @@ impl EntitiesV774Client {
         eye: Vec3,
         mesh: &mut EntityMeshV774,
     ) {
-        let mats = &self.part_mats.0;
-        let parts = PARTS.map(|name| {
-            model.part_index(name).map_or(Mat4::IDENTITY, |part| {
-                let joint = Vec3::from(model.parts[part].pivot) / 16.0;
-                scene * mats[part] * Mat4::from_translation(-joint)
-            })
-        });
         let wearer = Wearer {
-            parts,
+            parts: body_parts(model, &self.part_mats.0, scene),
             brightness,
             eye,
         };
-        mesh.push_cosmetic(
-            &hat.worn,
-            &wearer,
-            Area::Hats.start(),
-            &mut self.armour_quads,
-        );
+        mesh.push_cosmetic(&hat.worn, &wearer, hat_cells(), &mut self.armour_quads);
     }
 }
 
@@ -250,4 +239,346 @@ pub(super) struct HatOn {
 /// Whether `hat` takes this piece of armour off.
 pub(super) fn off(piece: ArmourPiece, hat: &Option<HatOn>) -> bool {
     piece == ArmourPiece::Head && hat.as_ref().is_some_and(|hat| hat.helmet_off)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::sync::{Mutex, MutexGuard, Once, PoisonError};
+
+    use mako_protocol::v774::configuration::{Registry, RegistryEntry};
+    use mako_protocol::v774::entities::LpVec3;
+    use mako_protocol::v774::entities::clientbound::{
+        ACTION_ADD_PLAYER, ACTION_UPDATE_GAME_MODE, PlayerInfoEntry,
+        PlayerInfoUpdate, SpawnEntity,
+    };
+    use mako_render::v774::{
+        CELL_SIZE, COSMETIC_CELLS, EntityVertex, SHEET_HEIGHT, SHEET_SIZE,
+    };
+
+    use super::super::test_hat::hat;
+    use super::super::*;
+    use super::*;
+
+    const PLAYER_UUID: u128 = 0x5a << 90;
+    const ID: i32 = 2;
+    const HAT: &str = "hat_test_head";
+    const PACK: &str = "hat_test_back";
+    const PLATE: &str = "hat_test_body";
+    const ITEMS: [&str; 6] = [
+        "air",
+        "diamond_helmet",
+        "elytra",
+        "carved_pumpkin",
+        "skeleton_skull",
+        "diamond_chestplate",
+    ];
+    const HELMET: i32 = 1;
+    const ELYTRA: i32 = 2;
+    const PUMPKIN: i32 = 3;
+    const SKULL: i32 = 4;
+    const CHESTPLATE: i32 = 5;
+    /// The corners of a box, of which the test hat has two.
+    const BOX: usize = 24;
+
+    /// The setting is one for the whole program: a test that reads it holds this.
+    fn hats_replace_helmets(on: bool) -> MutexGuard<'static, ()> {
+        static SETTING: Mutex<()> = Mutex::new(());
+        let guard = SETTING.lock().unwrap_or_else(PoisonError::into_inner);
+        static ITEMS: Once = Once::new();
+        ITEMS.call_once(|| {
+            let items = [
+                (HAT, Attach::Head),
+                (PACK, Attach::Back),
+                (PLATE, Attach::Body),
+            ];
+            model_cosmetics::apply(items.map(|(n, at)| hat(n, at, "").unwrap()).to_vec());
+        });
+        model_cosmetics::set_hats_replace_helmets(on);
+        guard
+    }
+
+    fn registry(id: &str, names: &[&str]) -> Registry {
+        let entry = |name: &&str| RegistryEntry {
+            id: format!("minecraft:{name}"),
+            data: None,
+        };
+        Registry {
+            id: format!("minecraft:{id}"),
+            entries: names.iter().map(entry).collect(),
+        }
+    }
+
+    fn stack(item_id: i32) -> Slot {
+        Slot {
+            count: 1,
+            item_id,
+            ..Slot::default()
+        }
+    }
+
+    /// One player with these items in the slots of the entity's equipment.
+    fn world(gear: &[(u8, i32)]) -> World {
+        let mut world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        let registries = [
+            registry("entity_type", &["player"]),
+            registry("item", &ITEMS),
+        ];
+        world.registries =
+            mako_world_v774::RegistryLookups::from_registries(&registries, &[]).unwrap();
+        world.entities.spawn(&SpawnEntity {
+            entity_id: ID,
+            uuid: PLAYER_UUID,
+            kind: 0,
+            position: [4.0, 64.0, 0.0],
+            velocity: LpVec3([0.0; 3]),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        let entity = world.entities.get_mut(ID).unwrap();
+        for &(slot, item) in gear {
+            entity.equipment.insert(slot, stack(item));
+        }
+        world.players.apply_update(&PlayerInfoUpdate {
+            actions: ACTION_ADD_PLAYER,
+            entries: vec![PlayerInfoEntry {
+                uuid: PLAYER_UUID,
+                name: Some("Player".into()),
+                ..Default::default()
+            }],
+        });
+        world
+    }
+
+    fn client(item: Option<&str>) -> EntitiesV774Client {
+        let mut client = EntitiesV774Client::default();
+        client.own_profile.uuid = Some(PLAYER_UUID);
+        client.cosmetics.hats.own = item.map(Arc::from);
+        client
+    }
+
+    /// The player as drawn; `loaded`: once the textures are there.
+    fn drawn_by(client: &mut EntitiesV774Client, world: &World, loaded: bool) -> EntityMeshV774 {
+        let camera = Camera::new(Vec3::new(0.0, 64.0, 0.0), -std::f32::consts::FRAC_PI_2, 0.0);
+        let mut mesh = EntityMeshV774::default();
+        for _ in 0..if loaded { 3 } else { 1 } {
+            client.fill(
+                &EntityScene {
+                    world,
+                    camera: &camera,
+                    aspect: 16.0 / 9.0,
+                    dt: 0.0,
+                    local_id: 99,
+                    viewer: Viewer::default(),
+                    render_distance: 8,
+                    water: None,
+                },
+                &mut mesh,
+            );
+            client.cosmetics.load_hats(|_, _| true);
+        }
+        mesh
+    }
+
+    /// What the player wears, with the items of the hat's own cells last.
+    fn worn(item: Option<&str>, world: &World) -> Vec<EntityVertex> {
+        let mut mesh = drawn_by(&mut client(item), world, true);
+        mesh.toggle_worn();
+        mesh.vertices()
+    }
+
+    fn of_a_hat(vertices: &[EntityVertex]) -> usize {
+        let cells = hat_cells()..hat_cells() + COSMETIC_CELLS;
+        let cell = |v: &&EntityVertex| {
+            let [x, y] = [
+                v.uv[0] * SHEET_SIZE as f32,
+                v.uv[1] * SHEET_HEIGHT as f32,
+            ];
+            cells.contains(&((y as u32 / CELL_SIZE) as u16 * COLUMNS + (x as u32 / CELL_SIZE) as u16))
+        };
+        vertices.iter().filter(cell).count()
+    }
+
+    fn text(vertices: &[EntityVertex]) -> String {
+        format!("{vertices:?}")
+    }
+
+    #[test]
+    fn a_hat_is_two_boxes_more_on_the_player() {
+        let _setting = hats_replace_helmets(true);
+        let bare = worn(None, &world(&[]));
+        let hatted = worn(Some(HAT), &world(&[]));
+        assert_eq!(of_a_hat(&bare), 0);
+        assert_eq!(of_a_hat(&hatted), 2 * BOX);
+        assert_eq!(hatted.len(), bare.len() + 2 * BOX);
+    }
+
+    #[test]
+    fn a_hat_takes_the_helmet_off_or_stays_away_as_the_setting_says() {
+        let helmet = world(&[(worn_head::HEAD, HELMET)]);
+        {
+            let _setting = hats_replace_helmets(true);
+            let bare_headed = worn(Some(HAT), &world(&[]));
+            assert_eq!(text(&worn(Some(HAT), &helmet)), text(&bare_headed));
+        }
+        let _setting = hats_replace_helmets(false);
+        let without = worn(None, &helmet);
+        assert!(!without.is_empty());
+        assert_eq!(text(&worn(Some(HAT), &helmet)), text(&without));
+    }
+
+    #[test]
+    fn a_block_or_a_skull_on_the_head_hides_the_hat() {
+        for on in [true, false] {
+            let _setting = hats_replace_helmets(on);
+            for item in [PUMPKIN, SKULL] {
+                let crowned = world(&[(worn_head::HEAD, item)]);
+                let hatted = worn(Some(HAT), &crowned);
+                assert_eq!(text(&hatted), text(&worn(None, &crowned)));
+            }
+        }
+    }
+
+    #[test]
+    fn a_helmet_stays_until_the_texture_of_the_hat_is_there() {
+        let _setting = hats_replace_helmets(true);
+        let helmet = world(&[(worn_head::HEAD, HELMET)]);
+        let mut early = drawn_by(&mut client(Some(HAT)), &helmet, false);
+        early.toggle_worn();
+        assert_eq!(text(&early.vertices()), text(&worn(None, &helmet)));
+    }
+
+    #[test]
+    fn nobody_unseen_wears_a_hat() {
+        let _setting = hats_replace_helmets(true);
+        let mut invisible = world(&[(worn_head::HEAD, HELMET)]);
+        let entity = invisible.entities.get_mut(ID).unwrap();
+        entity.metadata.insert(0, EntityDataValue::Byte(0x20));
+        let helmet = worn(None, &invisible);
+        assert!(!helmet.is_empty());
+        assert_eq!(text(&worn(Some(HAT), &invisible)), text(&helmet));
+
+        invisible.players.apply_update(&PlayerInfoUpdate {
+            actions: ACTION_UPDATE_GAME_MODE,
+            entries: vec![PlayerInfoEntry {
+                uuid: PLAYER_UUID,
+                game_mode: Some(3),
+                ..Default::default()
+            }],
+        });
+        assert_eq!(of_a_hat(&worn(Some(HAT), &invisible)), 0);
+    }
+
+    #[test]
+    fn a_server_can_forbid_hats() {
+        let _setting = hats_replace_helmets(true);
+        let helmet = world(&[(worn_head::HEAD, HELMET)]);
+        let mut client = client(Some(HAT));
+        client.cosmetics.allowed = false;
+        let mut mesh = drawn_by(&mut client, &helmet, true);
+        mesh.toggle_worn();
+        assert_eq!(text(&mesh.vertices()), text(&worn(None, &helmet)));
+    }
+
+    #[test]
+    fn other_players_wear_what_the_backend_says() {
+        let _setting = hats_replace_helmets(true);
+        let world = world(&[]);
+        let mut client = client(None);
+        client.own_profile.uuid = Some(1);
+        model_cosmetics::remember(&[PLAYER_UUID], [(PLAYER_UUID, HAT.into())]);
+        let mut mesh = drawn_by(&mut client, &world, true);
+        model_cosmetics::remember(&[PLAYER_UUID], []);
+        mesh.toggle_worn();
+        assert_eq!(of_a_hat(&mesh.vertices()), 2 * BOX);
+    }
+
+    #[test]
+    fn an_unknown_hat_is_no_hat() {
+        let _setting = hats_replace_helmets(true);
+        let helmet = world(&[(worn_head::HEAD, HELMET)]);
+        let unknown = worn(Some("hat_of_nobody"), &helmet);
+        assert_eq!(text(&unknown), text(&worn(None, &helmet)));
+    }
+
+    #[test]
+    fn wings_and_a_chestplate_leave_no_room_for_what_hangs_there() {
+        let _setting = hats_replace_helmets(true);
+        let winged = world(&[(4, ELYTRA)]);
+        let plated = world(&[(4, CHESTPLATE)]);
+        assert_eq!(of_a_hat(&worn(Some(PACK), &world(&[]))), 2 * BOX);
+        assert_eq!(of_a_hat(&worn(Some(PACK), &plated)), 2 * BOX);
+        assert_eq!(of_a_hat(&worn(Some(PACK), &winged)), 0);
+        assert_eq!(of_a_hat(&worn(Some(PLATE), &world(&[]))), 2 * BOX);
+        assert_eq!(of_a_hat(&worn(Some(PLATE), &plated)), 0);
+        assert_eq!(of_a_hat(&worn(Some(PLATE), &winged)), 0);
+        assert_eq!(of_a_hat(&worn(Some(HAT), &winged)), 2 * BOX);
+    }
+
+    #[test]
+    fn the_player_in_the_inventory_wears_the_hat_by_the_same_rules() {
+        let doll = |item: Option<&str>, helmet: Option<i32>, hidden: bool| {
+            let mut world = world(&[]);
+            if let Some(helmet) = helmet {
+                world.inventory.player_slots.resize(46, Slot::default());
+                world.inventory.player_slots[5] = stack(helmet);
+            }
+            let mut client = client(item);
+            let mut mesh = EntityMeshV774::default();
+            for _ in 0..2 {
+                let hands = PreviewHands {
+                    selected: 0,
+                    left_handed: false,
+                    hidden,
+                    layers: 0x7f,
+                };
+                let look = mako_render::player_model::InventoryLook::new(0.0, 0.0);
+                client.fill_inventory_player(
+                    &world,
+                    PLAYER_UUID,
+                    hands,
+                    look,
+                    Mat4::IDENTITY,
+                    &mut mesh,
+                );
+                client.cosmetics.load_hats(|_, _| true);
+            }
+            mesh.vertices()
+        };
+        {
+            let _setting = hats_replace_helmets(true);
+            let hatted = doll(Some(HAT), None, false);
+            assert_eq!(of_a_hat(&hatted), 2 * BOX);
+            assert_eq!(
+                text(&doll(Some(HAT), Some(HELMET), false)),
+                text(&hatted)
+            );
+            assert_eq!(of_a_hat(&doll(Some(HAT), Some(PUMPKIN), false)), 0);
+            assert_eq!(of_a_hat(&doll(Some(HAT), None, true)), 0);
+        }
+        let _setting = hats_replace_helmets(false);
+        assert_eq!(
+            text(&doll(Some(HAT), Some(HELMET), false)),
+            text(&doll(None, Some(HELMET), false))
+        );
+    }
+
+    #[test]
+    fn a_kept_picture_is_made_again_when_the_hat_or_the_setting_changes() {
+        let key = |item: Option<&str>, on: bool| {
+            let _setting = hats_replace_helmets(on);
+            let mut client = client(item);
+            client.cosmetics.own_hat_key(PLAYER_UUID);
+            client.cosmetics.load_hats(|_, _| true);
+            let key = client.cosmetics.own_hat_key(PLAYER_UUID);
+            assert_eq!(client.cosmetics.own_hat_key(PLAYER_UUID), key);
+            key
+        };
+        assert_eq!(key(None, true), None);
+        assert!(key(Some(HAT), true).is_some());
+        assert_ne!(key(Some(HAT), true), key(Some(HAT), false));
+        assert_ne!(key(Some(HAT), true), key(Some(PACK), true));
+    }
 }

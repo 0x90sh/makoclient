@@ -5824,7 +5824,16 @@ mod tests {
             ),
             (
                 "hd capes",
-                run(Area::HdCapes.start(), cosmetics::HD_CELLS.into()),
+                [0, COLUMNS]
+                    .map(|row| run(Area::HdCapes.start() + row, cosmetics::HD_COLUMNS.into()))
+                    .concat(),
+            ),
+            (
+                "hats",
+                run(
+                    cosmetics::hat_cells(),
+                    mako_render::v774::COSMETIC_CELLS.into(),
+                ),
             ),
             (
                 "dragon",

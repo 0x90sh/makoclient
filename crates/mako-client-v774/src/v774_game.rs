@@ -11252,6 +11252,7 @@ impl Game {
         let Some(menu) = &mut self.mod_menu else {
             return;
         };
+        menu.set_options(&self.options);
         let centre = menu.open(screen);
         self.set_grab(false);
         if let (Some((x, y)), Some(gfx)) = (centre, &self.gfx) {
@@ -11299,6 +11300,7 @@ impl Game {
         let Some(menu) = &mut self.mod_menu else {
             return false;
         };
+        menu.set_options(&self.options);
         let reply = self
             .mod_hud
             .with_seen(Instant::now(), |mods, frame| {
@@ -11306,6 +11308,13 @@ impl Game {
             })
             .unwrap_or_default();
         let closed = reply.closed || !menu.is_open();
+        // The one option of the game that its rows change.
+        if let Some(options) = menu.take_options() {
+            self.options.hat_replaces_helmet = options.hat_replaces_helmet;
+            if let Err(error) = self.options.save(crate::wheel::options_path().as_deref()) {
+                log::warn!("cannot save the options: {error}");
+            }
+        }
         if reply.click {
             self.sounds.play_event(
                 "ui.button.click",

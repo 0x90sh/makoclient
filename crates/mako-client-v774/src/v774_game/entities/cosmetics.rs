@@ -7,7 +7,7 @@ use std::time::Instant;
 use mako_client_cosmetics::cosmetics::{self, CapeChoice};
 use mako_client_cosmetics::cosmetics_sync::CosmeticsSync;
 use mako_client_cosmetics::model_cosmetics;
-use mako_render::v774::{CELL_SIZE, EntityMeshV774, HdFront, cell_origin};
+use mako_render::v774::{CELL_SIZE, COSMETIC_CELLS, EntityMeshV774, HdFront, cell_origin};
 use mako_render::{HD_CAPE_FRONT, HD_CAPES};
 
 use super::EntitiesV774Client;
@@ -17,12 +17,18 @@ use crate::v774_game::sheet::{Area, COLUMNS};
 /// The pictures of the HD capes lie side by side in a block of this many columns and two rows of the
 /// entity sheet. The block starts at a multiple of it, so it never runs over the end of a row.
 pub const HD_COLUMNS: u16 = 4;
-/// From the first cell of the block to its last one, with what lies beside it.
+/// From the first cell of the block to its last one, with what lies beside it: the hats ([`hat_cells`]).
 pub const HD_CELLS: u16 = COLUMNS + HD_COLUMNS;
 const _: () = assert!(
     HD_CAPES as u32 * HD_CAPE_FRONT.0 <= HD_COLUMNS as u32 * CELL_SIZE
         && HD_CAPE_FRONT.1 <= 2 * CELL_SIZE
+        && COSMETIC_CELLS <= COLUMNS - HD_COLUMNS
 );
+
+/// The first of the `COSMETIC_CELLS` cells of the hats. The sheet has no others left.
+pub(super) fn hat_cells() -> u16 {
+    Area::HdCapes.start() + HD_COLUMNS
+}
 
 fn hd_front(index: u16) -> HdFront {
     let [x, y] = cell_origin(Area::HdCapes.start());
@@ -412,6 +418,7 @@ mod tests {
         let (width, height) = HD_CAPE_FRONT;
         let first = Area::HdCapes.start();
         let last = Area::DragonAndSkins.start();
+        let hats = hat_cells()..hat_cells() + COSMETIC_CELLS;
         let mut taken = std::collections::HashSet::new();
         for index in 0..HD_CAPES {
             let [x, y] = hd_front(index).at;
@@ -419,6 +426,7 @@ mod tests {
             for (x, y) in (x..x + width).flat_map(|x| (y..y + height).map(move |y| (x, y))) {
                 let cell = (y / CELL_SIZE) as u16 * COLUMNS + (x / CELL_SIZE) as u16;
                 assert!((first..last).contains(&cell), "{index}: cell {cell}");
+                assert!(!hats.contains(&cell), "{index}: cell {cell}");
                 assert!(taken.insert((x, y)), "{index}: {x}, {y}");
             }
         }
