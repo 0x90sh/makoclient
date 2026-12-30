@@ -1,64 +1,69 @@
 package eu.makoclient.oracle;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntSupplier;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.glfw.GLFW;
+import org.lwjgl.glfw.GLFWKeyCallback;
+import org.lwjgl.glfw.GLFWMouseButtonCallback;
 
-/** What the display's keyboard and mouse report, and what the game makes of it. */
+/** What the display's keyboard and mouse tell the game, and which binds it then counts as held. */
 final class DisplayInput {
-	private List<Map<String, Object>> frames = new ArrayList<>();
-	private Map<String, Object> last = Map.of();
+	private final long window;
+	private final GLFWKeyCallback keys;
+	private final GLFWMouseButtonCallback buttons;
+	private List<Map<String, Object>> events = new ArrayList<>();
 
-	/** "down": the binds whose key or button is pressed on the display, "held": those the game counts as held. */
-	private static Map<String, Object> state(Minecraft mc) {
-		long window = GLFW.glfwGetCurrentContext();
-		List<String> down = new ArrayList<>();
+	/** Listens in front of the game's own callbacks; `packets` is how many packets of the running tick came so far. */
+	DisplayInput(Minecraft mc, IntSupplier packets) {
+		window = mc.getWindow().handle();
+		keys = GLFW.glfwSetKeyCallback(window, null);
+		buttons = GLFW.glfwSetMouseButtonCallback(window, null);
+		if (keys == null || buttons == null) {
+			throw new IllegalStateException("no key or mouse button callback");
+		}
+		GLFW.glfwSetKeyCallback(window, (handle, key, scancode, action, mods) -> {
+			note("key", key, action, packets.getAsInt());
+			keys.invoke(handle, key, scancode, action, mods);
+		});
+		GLFW.glfwSetMouseButtonCallback(window, (handle, button, action, mods) -> {
+			note("button", button, action, packets.getAsInt());
+			buttons.invoke(handle, button, action, mods);
+		});
+	}
+
+	private void note(String kind, int code, int action, int packets) {
+		Map<String, Object> event = new LinkedHashMap<>();
+		event.put(kind, code);
+		event.put("action", action);
+		event.put("packets", packets);
+		events.add(event);
+	}
+
+	/** The state after a tick, with the presses, releases and repeats since the tick before. */
+	Map<String, Object> take(Minecraft mc) {
 		List<String> held = new ArrayList<>();
 		for (KeyMapping key : mc.options.keyMappings) {
-			String bound = key.saveString();
-			int code = InputConstants.getKey(bound).getValue();
-			if (bound.startsWith("key.mouse") ? GLFW.glfwGetMouseButton(window, code) == GLFW.GLFW_PRESS
-					: code > 0 && GLFW.glfwGetKey(window, code) == GLFW.GLFW_PRESS) {
-				down.add(key.getName());
-			}
-			if (key.isDown()) {
+			// The debug keys share their letters with the others.
+			if (key.isDown() && !key.getName().startsWith("key.debug.")) {
 				held.add(key.getName());
 			}
 		}
 		Map<String, Object> state = new LinkedHashMap<>();
 		state.put("window_active", mc.isWindowActive());
 		state.put("grabbed", mc.mouseHandler.isMouseGrabbed());
-		state.put("screen", mc.screen == null ? "" : mc.screen.getClass().getSimpleName());
-		state.put("escape", GLFW.glfwGetKey(window, GLFW.GLFW_KEY_ESCAPE) == GLFW.GLFW_PRESS);
-		state.put("down", down);
 		state.put("held", held);
+		state.put("events", events);
+		events = new ArrayList<>();
 		return state;
 	}
 
-	/** Once a frame is over: kept if something changed, with the packets that had arrived in this tick by then. */
-	void frame(Minecraft mc, int packets) {
-		Map<String, Object> state = state(mc);
-		if (state.equals(last)) {
-			return;
-		}
-		last = state;
-		Map<String, Object> frame = new LinkedHashMap<>(state);
-		frame.put("packets", packets);
-		frames.add(frame);
-	}
-
-	/** The state after a tick and in "frames" what changed between it and the tick before. */
-	Map<String, Object> take(Minecraft mc) {
-		Map<String, Object> state = state(mc);
-		last = state;
-		Map<String, Object> taken = new LinkedHashMap<>(state);
-		taken.put("frames", frames);
-		frames = new ArrayList<>();
-		return taken;
+	void stop() {
+		GLFW.glfwSetKeyCallback(window, keys).free();
+		GLFW.glfwSetMouseButtonCallback(window, buttons).free();
 	}
 }

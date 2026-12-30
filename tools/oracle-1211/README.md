@@ -123,8 +123,9 @@ Same skeleton as oracle-189, with modern block states:
   `press` and `shift` only send one event.
   `hold_buttons` and `release_buttons` do the same with the mouse (1 left, 3 right).
 - `display_input`: only these keys and buttons play the scene, `steps[].keys` press nothing. Every tick
-  gets a `display`: the binds pressed on the display (`down`), those the game counts as held (`held`),
-  the open screen, and in `frames` each change since the tick before with the packets that had arrived.
+  gets a `display`: the binds the game counts as held (`held`) and in `events` what the window reported
+  since the tick before (`key` or `button`, `action` 1 press, 0 release, 2 repeat, all as GLFW counts them)
+  with the number of packets that had arrived by then.
 - `all_packets`: list the class name of every serverbound packet the recorder
   does not classify (as `other`), not only in combat scenarios.
 - `play_packets`: also list the clientbound packets that change the own player or its blocks

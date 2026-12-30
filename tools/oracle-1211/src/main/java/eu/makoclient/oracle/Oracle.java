@@ -185,7 +185,7 @@ public final class Oracle {
 	/** The mouse turned the player: leave the rotation alone until a step sets one. */
 	private boolean freeLook;
 	private LookRecorder look;
-	private final DisplayInput displayInput = new DisplayInput();
+	private DisplayInput displayInput;
 	private float pitch;
 	private List<Map<String, Object>> packets = new ArrayList<>();
 	private boolean capturing;
@@ -830,6 +830,10 @@ public final class Oracle {
 			look.stop(mc);
 			look = null;
 		}
+		if (displayInput != null) {
+			displayInput.stop();
+			displayInput = null;
+		}
 		Latency.set(0);
 		Capture.recordSounds(false);
 		mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
@@ -894,9 +898,6 @@ public final class Oracle {
 				look.start(mc);
 			}
 			look.frame(mc, tick, packets.size());
-		}
-		if (capturing && scenario != null && scenario.displayInput && mc.player != null) {
-			displayInput.frame(mc, packets.size());
 		}
 		if (lateShots.isEmpty() || mc.player == null) {
 			return;
@@ -2308,6 +2309,9 @@ public final class Oracle {
 	private void applyInput(Minecraft mc, Input input) {
 		current = input;
 		if (scenario.displayInput) {
+			if (displayInput == null) {
+				displayInput = new DisplayInput(mc, () -> packets.size());
+			}
 			pinRotation(mc);
 			return;
 		}
