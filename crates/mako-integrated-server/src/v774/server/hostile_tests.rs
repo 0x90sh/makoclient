@@ -26,7 +26,7 @@ use super::tests::state_with;
 use super::*;
 use crate::save::GameMode;
 
-const OWNER: u64 = 1;
+pub(super) const OWNER: u64 = 1;
 const GUEST: u64 = 2;
 
 const BLOCKS: &[u8] = br#"{
@@ -86,19 +86,19 @@ const RECIPES: [&str; 3] = [
     r#"{"type":"minecraft:crafting_shapeless","ingredients":["minecraft:oak_planks"],"result":{"id":"minecraft:stick","count":2}}"#,
 ];
 
-struct Guest {
-    rx: Receiver<Vec<u8>>,
+pub(super) struct Guest {
+    pub(super) rx: Receiver<Vec<u8>>,
     _entrance: Entrance,
 }
 
-struct Server {
-    state: State,
-    owner: Receiver<Vec<u8>>,
+pub(super) struct Server {
+    pub(super) state: State,
+    pub(super) owner: Receiver<Vec<u8>>,
     /// The floor beside the spawn, where the blocks to use stand.
     y: i32,
 }
 
-fn config() -> ServerConfig {
+pub(super) fn config() -> ServerConfig {
     let blocks = BlockRegistry::from_blocks_report(BLOCKS).unwrap();
     let items = ItemRegistry::from_items_report(ITEMS).unwrap();
     let recipes = RECIPES.map(|recipe| recipe.as_bytes().to_vec());
@@ -116,6 +116,10 @@ fn config() -> ServerConfig {
 
 impl Server {
     fn new(config: ServerConfig) -> Self {
+        Self::owned_by("Owner", 7, config)
+    }
+
+    pub(super) fn owned_by(name: &str, uuid: u128, config: ServerConfig) -> Self {
         let mut world = ServerWorld::flat(config.dimension, FlatBlocks::default());
         world.set_registry(config.blocks.clone());
         let y = world.surface_y();
@@ -136,7 +140,7 @@ impl Server {
         let (tx, owner) = crossbeam_channel::unbounded();
         state.handle(Inbound::Open(OWNER, Outlet::new(tx, None), None));
         let mut server = Self { state, owner, y };
-        server.join(OWNER, "Owner");
+        server.join(OWNER, name, uuid);
         server.send(OWNER, &command("summon minecraft:cow 2.5 ~ 4.5"));
         server.send(OWNER, &command("summon minecraft:sheep 4.5 ~ 4.5"));
         server
@@ -163,10 +167,16 @@ impl Server {
         self.guest_known(Known::new(name.into(), None), id, mode, commands)
     }
 
-    fn guest_known(&mut self, known: Known, id: u64, mode: PlayerMode, commands: bool) -> Guest {
+    pub(super) fn guest_known(
+        &mut self,
+        known: Known,
+        id: u64,
+        mode: PlayerMode,
+        commands: bool,
+    ) -> Guest {
         let name = known.name.clone();
         let guest = self.open(id, Guests { mode, commands }, Some(known));
-        self.join(id, &name);
+        self.join(id, &name, 7);
         assert!(self.playing(id));
         guest
     }
@@ -176,15 +186,15 @@ impl Server {
         self.state.next_turn(id);
     }
 
-    fn send(&mut self, id: u64, packet: &impl Packet) {
+    pub(super) fn send(&mut self, id: u64, packet: &impl Packet) {
         self.give(id, packet.encode().unwrap());
     }
 
-    fn join(&mut self, id: u64, name: &str) {
+    fn join(&mut self, id: u64, name: &str, uuid: u128) {
         self.send(id, &handshake(PROTOCOL, NextState::Login));
         let start = LoginStart {
             name: name.into(),
-            uuid: 7,
+            uuid,
         };
         self.send(id, &start);
         self.send(id, &LoginAcknowledged);
@@ -193,7 +203,7 @@ impl Server {
         self.send(id, &cfg_sb::AcknowledgeFinishConfiguration);
     }
 
-    fn playing(&self, id: u64) -> bool {
+    pub(super) fn playing(&self, id: u64) -> bool {
         let peer = self.state.peers.get(&id);
         peer.is_some_and(|peer| peer.session.phase() == Phase::Play)
     }
@@ -503,7 +513,7 @@ fn nobody_logs_in_past_the_check() {
         commands: false,
     };
     let guest = server.open(GUEST, guests, None);
-    server.join(GUEST, "Guest");
+    server.join(GUEST, "Guest", 7);
     assert!(!server.state.peers.contains_key(&GUEST));
     assert!(guest.rx.try_recv().is_err());
 }
