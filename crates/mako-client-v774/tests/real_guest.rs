@@ -52,6 +52,23 @@ fn act(owner: &PlaySender, asked: &str) {
         run(&format!("tp {GUEST} 0.5 -60 0.5 0 5"));
     } else if asked.contains("quiet") {
         run("difficulty peaceful");
+        let row = [
+            "oak_sign",
+            "red_bed",
+            "white_banner",
+            "bell",
+            "skeleton_skull",
+            "campfire",
+            "decorated_pot",
+            "enchanting_table",
+            "red_shulker_box",
+            "oak_shelf",
+            "trapped_chest",
+        ];
+        for (x, block) in (-5..).zip(row) {
+            run(&format!("setblock {x} -60 8 minecraft:{block}"));
+        }
+        run("tp Owner 7.5 -60 6.5 160 10");
     } else if asked.contains("spectate") {
         run("gamemode spectator Owner");
     } else if asked.contains("alone") {

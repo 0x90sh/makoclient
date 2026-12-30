@@ -2,8 +2,8 @@
 # Recording only: our own client plays what the real one does in 1.21.11-lan-real-guest.
 # Usage: lan-own-guest.sh <client> <out>
 set -u
-client="$1"; out="$2"
-mkdir -p "$out"
+mkdir -p "$2"
+client="$(realpath "$1")"; out="$(realpath "$2")"
 export DISPLAY=:77 MAKO_CONFIG_DIR="$RUNNER_TEMP/config" WGPU_BACKEND=vulkan
 icd="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)"
 export VK_ICD_FILENAMES="$icd" VK_DRIVER_FILES="$icd" MAKO_MINECRAFT_DIR="$HOME/.minecraft"
@@ -17,7 +17,7 @@ for _ in $(seq 60); do grep -q ": open" "$out/host.txt" 2>/dev/null && break; sl
 
 join() {
   RUST_LOG=warn "$client" --game-version 1.21.11 --connect 127.0.0.1:25598 --name MakoOracle >> "$out/client.log" 2>&1 & game=$!
-  sleep 45
+  sleep 30
   window="$(xdotool search --onlyvisible --name . | tail -n 1)"
   xdotool getwindowgeometry "$window"
   xdotool windowmove "$window" 0 0 windowsize "$window" 854 480 windowfocus "$window"
@@ -65,4 +65,4 @@ xdotool keyup Tab
 say "/me alone"; sleep 4
 shot end
 kill $game; wait $game 2>/dev/null
-[ -f "$out/end.png" ]
+[ "$(stat -c %s "$out/end.png")" -gt 5000 ]
