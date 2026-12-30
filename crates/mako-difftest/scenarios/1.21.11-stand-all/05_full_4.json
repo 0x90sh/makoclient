@@ -1,0 +1,622 @@
+{
+ "name": "full_4",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {
+  "x": -1.5,
+  "y": 4.0,
+  "z": -1.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -2,
+    3,
+    -2
+   ],
+   "to": [
+    34,
+    3,
+    34
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    0
+   ],
+   "to": [
+    0,
+    4,
+    0
+   ],
+   "state": "minecraft:waxed_oxidized_copper_grate"
+  },
+  {
+   "from": [
+    3,
+    4,
+    0
+   ],
+   "to": [
+    3,
+    4,
+    0
+   ],
+   "state": "minecraft:waxed_oxidized_cut_copper"
+  },
+  {
+   "from": [
+    6,
+    4,
+    0
+   ],
+   "to": [
+    6,
+    4,
+    0
+   ],
+   "state": "minecraft:waxed_oxidized_cut_copper_slab"
+  },
+  {
+   "from": [
+    9,
+    4,
+    0
+   ],
+   "to": [
+    9,
+    4,
+    0
+   ],
+   "state": "minecraft:waxed_weathered_chiseled_copper"
+  },
+  {
+   "from": [
+    12,
+    4,
+    0
+   ],
+   "to": [
+    12,
+    4,
+    0
+   ],
+   "state": "minecraft:waxed_weathered_copper"
+  },
+  {
+   "from": [
+    15,
+    4,
+    0
+   ],
+   "to": [
+    15,
+    4,
+    0
+   ],
+   "state": "minecraft:waxed_weathered_copper_bulb"
+  },
+  {
+   "from": [
+    18,
+    4,
+    0
+   ],
+   "to": [
+    18,
+    4,
+    0
+   ],
+   "state": "minecraft:waxed_weathered_copper_grate"
+  },
+  {
+   "from": [
+    21,
+    4,
+    0
+   ],
+   "to": [
+    21,
+    4,
+    0
+   ],
+   "state": "minecraft:waxed_weathered_cut_copper"
+  },
+  {
+   "from": [
+    24,
+    4,
+    0
+   ],
+   "to": [
+    24,
+    4,
+    0
+   ],
+   "state": "minecraft:waxed_weathered_cut_copper_slab"
+  },
+  {
+   "from": [
+    27,
+    4,
+    0
+   ],
+   "to": [
+    27,
+    4,
+    0
+   ],
+   "state": "minecraft:weathered_chiseled_copper"
+  },
+  {
+   "from": [
+    30,
+    4,
+    0
+   ],
+   "to": [
+    30,
+    4,
+    0
+   ],
+   "state": "minecraft:weathered_copper"
+  },
+  {
+   "from": [
+    0,
+    4,
+    3
+   ],
+   "to": [
+    0,
+    4,
+    3
+   ],
+   "state": "minecraft:weathered_copper_bulb"
+  },
+  {
+   "from": [
+    3,
+    4,
+    3
+   ],
+   "to": [
+    3,
+    4,
+    3
+   ],
+   "state": "minecraft:weathered_copper_grate"
+  },
+  {
+   "from": [
+    6,
+    4,
+    3
+   ],
+   "to": [
+    6,
+    4,
+    3
+   ],
+   "state": "minecraft:weathered_cut_copper"
+  },
+  {
+   "from": [
+    9,
+    4,
+    3
+   ],
+   "to": [
+    9,
+    4,
+    3
+   ],
+   "state": "minecraft:weathered_cut_copper_slab"
+  },
+  {
+   "from": [
+    12,
+    4,
+    3
+   ],
+   "to": [
+    12,
+    4,
+    3
+   ],
+   "state": "minecraft:wet_sponge"
+  },
+  {
+   "from": [
+    15,
+    4,
+    3
+   ],
+   "to": [
+    15,
+    4,
+    3
+   ],
+   "state": "minecraft:white_concrete"
+  },
+  {
+   "from": [
+    18,
+    4,
+    3
+   ],
+   "to": [
+    18,
+    4,
+    3
+   ],
+   "state": "minecraft:white_concrete_powder"
+  },
+  {
+   "from": [
+    21,
+    4,
+    3
+   ],
+   "to": [
+    21,
+    4,
+    3
+   ],
+   "state": "minecraft:white_glazed_terracotta"
+  },
+  {
+   "from": [
+    24,
+    4,
+    3
+   ],
+   "to": [
+    24,
+    4,
+    3
+   ],
+   "state": "minecraft:white_shulker_box"
+  },
+  {
+   "from": [
+    27,
+    4,
+    3
+   ],
+   "to": [
+    27,
+    4,
+    3
+   ],
+   "state": "minecraft:white_stained_glass"
+  },
+  {
+   "from": [
+    30,
+    4,
+    3
+   ],
+   "to": [
+    30,
+    4,
+    3
+   ],
+   "state": "minecraft:white_terracotta"
+  },
+  {
+   "from": [
+    0,
+    4,
+    6
+   ],
+   "to": [
+    0,
+    4,
+    6
+   ],
+   "state": "minecraft:white_wool"
+  },
+  {
+   "from": [
+    3,
+    4,
+    6
+   ],
+   "to": [
+    3,
+    4,
+    6
+   ],
+   "state": "minecraft:yellow_concrete"
+  },
+  {
+   "from": [
+    6,
+    4,
+    6
+   ],
+   "to": [
+    6,
+    4,
+    6
+   ],
+   "state": "minecraft:yellow_concrete_powder"
+  },
+  {
+   "from": [
+    9,
+    4,
+    6
+   ],
+   "to": [
+    9,
+    4,
+    6
+   ],
+   "state": "minecraft:yellow_glazed_terracotta"
+  },
+  {
+   "from": [
+    12,
+    4,
+    6
+   ],
+   "to": [
+    12,
+    4,
+    6
+   ],
+   "state": "minecraft:yellow_shulker_box"
+  },
+  {
+   "from": [
+    15,
+    4,
+    6
+   ],
+   "to": [
+    15,
+    4,
+    6
+   ],
+   "state": "minecraft:yellow_stained_glass"
+  },
+  {
+   "from": [
+    18,
+    4,
+    6
+   ],
+   "to": [
+    18,
+    4,
+    6
+   ],
+   "state": "minecraft:yellow_terracotta"
+  },
+  {
+   "from": [
+    21,
+    4,
+    6
+   ],
+   "to": [
+    21,
+    4,
+    6
+   ],
+   "state": "minecraft:yellow_wool"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "commands": [
+    "tp @p 0.5000 5.0200 0.5000"
+   ]
+  },
+  {
+   "tick": 8,
+   "commands": [
+    "tp @p 3.5000 5.0200 0.5000"
+   ]
+  },
+  {
+   "tick": 12,
+   "commands": [
+    "tp @p 6.5000 5.0200 0.5000"
+   ]
+  },
+  {
+   "tick": 16,
+   "commands": [
+    "tp @p 9.5000 5.0200 0.5000"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "tp @p 12.5000 5.0200 0.5000"
+   ]
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "tp @p 15.5000 5.0200 0.5000"
+   ]
+  },
+  {
+   "tick": 28,
+   "commands": [
+    "tp @p 18.5000 5.0200 0.5000"
+   ]
+  },
+  {
+   "tick": 32,
+   "commands": [
+    "tp @p 21.5000 5.0200 0.5000"
+   ]
+  },
+  {
+   "tick": 36,
+   "commands": [
+    "tp @p 24.5000 5.0200 0.5000"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "tp @p 27.5000 5.0200 0.5000"
+   ]
+  },
+  {
+   "tick": 44,
+   "commands": [
+    "tp @p 30.5000 5.0200 0.5000"
+   ]
+  },
+  {
+   "tick": 48,
+   "commands": [
+    "tp @p 0.5000 5.0200 3.5000"
+   ]
+  },
+  {
+   "tick": 52,
+   "commands": [
+    "tp @p 3.5000 5.0200 3.5000"
+   ]
+  },
+  {
+   "tick": 56,
+   "commands": [
+    "tp @p 6.5000 5.0200 3.5000"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "tp @p 9.5000 5.0200 3.5000"
+   ]
+  },
+  {
+   "tick": 64,
+   "commands": [
+    "tp @p 12.5000 5.0200 3.5000"
+   ]
+  },
+  {
+   "tick": 68,
+   "commands": [
+    "tp @p 15.5000 5.0200 3.5000"
+   ]
+  },
+  {
+   "tick": 72,
+   "commands": [
+    "tp @p 18.5000 5.0200 3.5000"
+   ]
+  },
+  {
+   "tick": 76,
+   "commands": [
+    "tp @p 21.5000 5.0200 3.5000"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "tp @p 24.5000 5.0200 3.5000"
+   ]
+  },
+  {
+   "tick": 84,
+   "commands": [
+    "tp @p 27.5000 5.0200 3.5000"
+   ]
+  },
+  {
+   "tick": 88,
+   "commands": [
+    "tp @p 30.5000 5.0200 3.5000"
+   ]
+  },
+  {
+   "tick": 92,
+   "commands": [
+    "tp @p 0.5000 5.0200 6.5000"
+   ]
+  },
+  {
+   "tick": 96,
+   "commands": [
+    "tp @p 3.5000 5.0200 6.5000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "tp @p 6.5000 5.0200 6.5000"
+   ]
+  },
+  {
+   "tick": 104,
+   "commands": [
+    "tp @p 9.5000 5.0200 6.5000"
+   ]
+  },
+  {
+   "tick": 108,
+   "commands": [
+    "tp @p 12.5000 5.0200 6.5000"
+   ]
+  },
+  {
+   "tick": 112,
+   "commands": [
+    "tp @p 15.5000 5.0200 6.5000"
+   ]
+  },
+  {
+   "tick": 116,
+   "commands": [
+    "tp @p 18.5000 5.0200 6.5000"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "tp @p 21.5000 5.0200 6.5000"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "effect give @p minecraft:instant_health 1 4 true"
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 120,
+   "keys": ""
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ]
+}

@@ -1,0 +1,2351 @@
+{
+ "name": "full_3",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {
+  "x": -1.5,
+  "y": 4.0,
+  "z": -1.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -2,
+    3,
+    -2
+   ],
+   "to": [
+    34,
+    3,
+    34
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    0
+   ],
+   "to": [
+    0,
+    4,
+    0
+   ],
+   "state": "minecraft:red_glazed_terracotta"
+  },
+  {
+   "from": [
+    3,
+    4,
+    0
+   ],
+   "to": [
+    3,
+    4,
+    0
+   ],
+   "state": "minecraft:red_mushroom_block"
+  },
+  {
+   "from": [
+    6,
+    4,
+    0
+   ],
+   "to": [
+    6,
+    4,
+    0
+   ],
+   "state": "minecraft:red_nether_brick_slab"
+  },
+  {
+   "from": [
+    9,
+    4,
+    0
+   ],
+   "to": [
+    9,
+    4,
+    0
+   ],
+   "state": "minecraft:red_nether_bricks"
+  },
+  {
+   "from": [
+    12,
+    4,
+    0
+   ],
+   "to": [
+    12,
+    4,
+    0
+   ],
+   "state": "minecraft:red_sand"
+  },
+  {
+   "from": [
+    15,
+    4,
+    0
+   ],
+   "to": [
+    15,
+    4,
+    0
+   ],
+   "state": "minecraft:red_sandstone"
+  },
+  {
+   "from": [
+    18,
+    4,
+    0
+   ],
+   "to": [
+    18,
+    4,
+    0
+   ],
+   "state": "minecraft:red_sandstone_slab"
+  },
+  {
+   "from": [
+    21,
+    4,
+    0
+   ],
+   "to": [
+    21,
+    4,
+    0
+   ],
+   "state": "minecraft:red_shulker_box"
+  },
+  {
+   "from": [
+    24,
+    4,
+    0
+   ],
+   "to": [
+    24,
+    4,
+    0
+   ],
+   "state": "minecraft:red_stained_glass"
+  },
+  {
+   "from": [
+    27,
+    4,
+    0
+   ],
+   "to": [
+    27,
+    4,
+    0
+   ],
+   "state": "minecraft:red_terracotta"
+  },
+  {
+   "from": [
+    30,
+    4,
+    0
+   ],
+   "to": [
+    30,
+    4,
+    0
+   ],
+   "state": "minecraft:red_wool"
+  },
+  {
+   "from": [
+    0,
+    4,
+    3
+   ],
+   "to": [
+    0,
+    4,
+    3
+   ],
+   "state": "minecraft:redstone_block"
+  },
+  {
+   "from": [
+    3,
+    4,
+    3
+   ],
+   "to": [
+    3,
+    4,
+    3
+   ],
+   "state": "minecraft:redstone_lamp"
+  },
+  {
+   "from": [
+    6,
+    4,
+    3
+   ],
+   "to": [
+    6,
+    4,
+    3
+   ],
+   "state": "minecraft:redstone_ore"
+  },
+  {
+   "from": [
+    9,
+    4,
+    3
+   ],
+   "to": [
+    9,
+    4,
+    3
+   ],
+   "state": "minecraft:reinforced_deepslate"
+  },
+  {
+   "from": [
+    12,
+    4,
+    3
+   ],
+   "to": [
+    12,
+    4,
+    3
+   ],
+   "state": "minecraft:repeating_command_block"
+  },
+  {
+   "from": [
+    15,
+    4,
+    3
+   ],
+   "to": [
+    15,
+    4,
+    3
+   ],
+   "state": "minecraft:resin_block"
+  },
+  {
+   "from": [
+    18,
+    4,
+    3
+   ],
+   "to": [
+    18,
+    4,
+    3
+   ],
+   "state": "minecraft:resin_brick_slab"
+  },
+  {
+   "from": [
+    21,
+    4,
+    3
+   ],
+   "to": [
+    21,
+    4,
+    3
+   ],
+   "state": "minecraft:resin_bricks"
+  },
+  {
+   "from": [
+    24,
+    4,
+    3
+   ],
+   "to": [
+    24,
+    4,
+    3
+   ],
+   "state": "minecraft:respawn_anchor"
+  },
+  {
+   "from": [
+    27,
+    4,
+    3
+   ],
+   "to": [
+    27,
+    4,
+    3
+   ],
+   "state": "minecraft:rooted_dirt"
+  },
+  {
+   "from": [
+    30,
+    4,
+    3
+   ],
+   "to": [
+    30,
+    4,
+    3
+   ],
+   "state": "minecraft:rose_bush"
+  },
+  {
+   "from": [
+    0,
+    4,
+    6
+   ],
+   "to": [
+    0,
+    4,
+    6
+   ],
+   "state": "minecraft:sand"
+  },
+  {
+   "from": [
+    3,
+    4,
+    6
+   ],
+   "to": [
+    3,
+    4,
+    6
+   ],
+   "state": "minecraft:sandstone"
+  },
+  {
+   "from": [
+    6,
+    4,
+    6
+   ],
+   "to": [
+    6,
+    4,
+    6
+   ],
+   "state": "minecraft:sandstone_slab"
+  },
+  {
+   "from": [
+    9,
+    4,
+    6
+   ],
+   "to": [
+    9,
+    4,
+    6
+   ],
+   "state": "minecraft:sculk"
+  },
+  {
+   "from": [
+    12,
+    4,
+    6
+   ],
+   "to": [
+    12,
+    4,
+    6
+   ],
+   "state": "minecraft:sculk_catalyst"
+  },
+  {
+   "from": [
+    15,
+    4,
+    6
+   ],
+   "to": [
+    15,
+    4,
+    6
+   ],
+   "state": "minecraft:sculk_shrieker"
+  },
+  {
+   "from": [
+    18,
+    4,
+    6
+   ],
+   "to": [
+    18,
+    4,
+    6
+   ],
+   "state": "minecraft:sea_lantern"
+  },
+  {
+   "from": [
+    21,
+    4,
+    6
+   ],
+   "to": [
+    21,
+    4,
+    6
+   ],
+   "state": "minecraft:shroomlight"
+  },
+  {
+   "from": [
+    24,
+    4,
+    6
+   ],
+   "to": [
+    24,
+    4,
+    6
+   ],
+   "state": "minecraft:shulker_box"
+  },
+  {
+   "from": [
+    27,
+    4,
+    6
+   ],
+   "to": [
+    27,
+    4,
+    6
+   ],
+   "state": "minecraft:slime_block"
+  },
+  {
+   "from": [
+    30,
+    4,
+    6
+   ],
+   "to": [
+    30,
+    4,
+    6
+   ],
+   "state": "minecraft:smithing_table"
+  },
+  {
+   "from": [
+    0,
+    4,
+    9
+   ],
+   "to": [
+    0,
+    4,
+    9
+   ],
+   "state": "minecraft:smoker"
+  },
+  {
+   "from": [
+    3,
+    4,
+    9
+   ],
+   "to": [
+    3,
+    4,
+    9
+   ],
+   "state": "minecraft:smooth_basalt"
+  },
+  {
+   "from": [
+    6,
+    4,
+    9
+   ],
+   "to": [
+    6,
+    4,
+    9
+   ],
+   "state": "minecraft:smooth_quartz"
+  },
+  {
+   "from": [
+    9,
+    4,
+    9
+   ],
+   "to": [
+    9,
+    4,
+    9
+   ],
+   "state": "minecraft:smooth_quartz_slab"
+  },
+  {
+   "from": [
+    12,
+    4,
+    9
+   ],
+   "to": [
+    12,
+    4,
+    9
+   ],
+   "state": "minecraft:smooth_red_sandstone"
+  },
+  {
+   "from": [
+    15,
+    4,
+    9
+   ],
+   "to": [
+    15,
+    4,
+    9
+   ],
+   "state": "minecraft:smooth_red_sandstone_slab"
+  },
+  {
+   "from": [
+    18,
+    4,
+    9
+   ],
+   "to": [
+    18,
+    4,
+    9
+   ],
+   "state": "minecraft:smooth_sandstone"
+  },
+  {
+   "from": [
+    21,
+    4,
+    9
+   ],
+   "to": [
+    21,
+    4,
+    9
+   ],
+   "state": "minecraft:smooth_sandstone_slab"
+  },
+  {
+   "from": [
+    24,
+    4,
+    9
+   ],
+   "to": [
+    24,
+    4,
+    9
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    27,
+    4,
+    9
+   ],
+   "to": [
+    27,
+    4,
+    9
+   ],
+   "state": "minecraft:smooth_stone_slab"
+  },
+  {
+   "from": [
+    30,
+    4,
+    9
+   ],
+   "to": [
+    30,
+    4,
+    9
+   ],
+   "state": "minecraft:snow_block"
+  },
+  {
+   "from": [
+    0,
+    4,
+    12
+   ],
+   "to": [
+    0,
+    4,
+    12
+   ],
+   "state": "minecraft:soul_sand"
+  },
+  {
+   "from": [
+    3,
+    4,
+    12
+   ],
+   "to": [
+    3,
+    4,
+    12
+   ],
+   "state": "minecraft:soul_soil"
+  },
+  {
+   "from": [
+    6,
+    4,
+    12
+   ],
+   "to": [
+    6,
+    4,
+    12
+   ],
+   "state": "minecraft:spawner"
+  },
+  {
+   "from": [
+    9,
+    4,
+    12
+   ],
+   "to": [
+    9,
+    4,
+    12
+   ],
+   "state": "minecraft:sponge"
+  },
+  {
+   "from": [
+    12,
+    4,
+    12
+   ],
+   "to": [
+    12,
+    4,
+    12
+   ],
+   "state": "minecraft:spruce_leaves"
+  },
+  {
+   "from": [
+    15,
+    4,
+    12
+   ],
+   "to": [
+    15,
+    4,
+    12
+   ],
+   "state": "minecraft:spruce_log"
+  },
+  {
+   "from": [
+    18,
+    4,
+    12
+   ],
+   "to": [
+    18,
+    4,
+    12
+   ],
+   "state": "minecraft:spruce_planks"
+  },
+  {
+   "from": [
+    21,
+    4,
+    12
+   ],
+   "to": [
+    21,
+    4,
+    12
+   ],
+   "state": "minecraft:spruce_slab"
+  },
+  {
+   "from": [
+    24,
+    4,
+    12
+   ],
+   "to": [
+    24,
+    4,
+    12
+   ],
+   "state": "minecraft:spruce_wood"
+  },
+  {
+   "from": [
+    27,
+    4,
+    12
+   ],
+   "to": [
+    27,
+    4,
+    12
+   ],
+   "state": "minecraft:sticky_piston"
+  },
+  {
+   "from": [
+    30,
+    4,
+    12
+   ],
+   "to": [
+    30,
+    4,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    15
+   ],
+   "to": [
+    0,
+    4,
+    15
+   ],
+   "state": "minecraft:stone_brick_slab"
+  },
+  {
+   "from": [
+    3,
+    4,
+    15
+   ],
+   "to": [
+    3,
+    4,
+    15
+   ],
+   "state": "minecraft:stone_bricks"
+  },
+  {
+   "from": [
+    6,
+    4,
+    15
+   ],
+   "to": [
+    6,
+    4,
+    15
+   ],
+   "state": "minecraft:stone_slab"
+  },
+  {
+   "from": [
+    9,
+    4,
+    15
+   ],
+   "to": [
+    9,
+    4,
+    15
+   ],
+   "state": "minecraft:stripped_acacia_log"
+  },
+  {
+   "from": [
+    12,
+    4,
+    15
+   ],
+   "to": [
+    12,
+    4,
+    15
+   ],
+   "state": "minecraft:stripped_acacia_wood"
+  },
+  {
+   "from": [
+    15,
+    4,
+    15
+   ],
+   "to": [
+    15,
+    4,
+    15
+   ],
+   "state": "minecraft:stripped_bamboo_block"
+  },
+  {
+   "from": [
+    18,
+    4,
+    15
+   ],
+   "to": [
+    18,
+    4,
+    15
+   ],
+   "state": "minecraft:stripped_birch_log"
+  },
+  {
+   "from": [
+    21,
+    4,
+    15
+   ],
+   "to": [
+    21,
+    4,
+    15
+   ],
+   "state": "minecraft:stripped_birch_wood"
+  },
+  {
+   "from": [
+    24,
+    4,
+    15
+   ],
+   "to": [
+    24,
+    4,
+    15
+   ],
+   "state": "minecraft:stripped_cherry_log"
+  },
+  {
+   "from": [
+    27,
+    4,
+    15
+   ],
+   "to": [
+    27,
+    4,
+    15
+   ],
+   "state": "minecraft:stripped_cherry_wood"
+  },
+  {
+   "from": [
+    30,
+    4,
+    15
+   ],
+   "to": [
+    30,
+    4,
+    15
+   ],
+   "state": "minecraft:stripped_crimson_hyphae"
+  },
+  {
+   "from": [
+    0,
+    4,
+    18
+   ],
+   "to": [
+    0,
+    4,
+    18
+   ],
+   "state": "minecraft:stripped_crimson_stem"
+  },
+  {
+   "from": [
+    3,
+    4,
+    18
+   ],
+   "to": [
+    3,
+    4,
+    18
+   ],
+   "state": "minecraft:stripped_dark_oak_log"
+  },
+  {
+   "from": [
+    6,
+    4,
+    18
+   ],
+   "to": [
+    6,
+    4,
+    18
+   ],
+   "state": "minecraft:stripped_dark_oak_wood"
+  },
+  {
+   "from": [
+    9,
+    4,
+    18
+   ],
+   "to": [
+    9,
+    4,
+    18
+   ],
+   "state": "minecraft:stripped_jungle_log"
+  },
+  {
+   "from": [
+    12,
+    4,
+    18
+   ],
+   "to": [
+    12,
+    4,
+    18
+   ],
+   "state": "minecraft:stripped_jungle_wood"
+  },
+  {
+   "from": [
+    15,
+    4,
+    18
+   ],
+   "to": [
+    15,
+    4,
+    18
+   ],
+   "state": "minecraft:stripped_mangrove_log"
+  },
+  {
+   "from": [
+    18,
+    4,
+    18
+   ],
+   "to": [
+    18,
+    4,
+    18
+   ],
+   "state": "minecraft:stripped_mangrove_wood"
+  },
+  {
+   "from": [
+    21,
+    4,
+    18
+   ],
+   "to": [
+    21,
+    4,
+    18
+   ],
+   "state": "minecraft:stripped_oak_log"
+  },
+  {
+   "from": [
+    24,
+    4,
+    18
+   ],
+   "to": [
+    24,
+    4,
+    18
+   ],
+   "state": "minecraft:stripped_oak_wood"
+  },
+  {
+   "from": [
+    27,
+    4,
+    18
+   ],
+   "to": [
+    27,
+    4,
+    18
+   ],
+   "state": "minecraft:stripped_pale_oak_log"
+  },
+  {
+   "from": [
+    30,
+    4,
+    18
+   ],
+   "to": [
+    30,
+    4,
+    18
+   ],
+   "state": "minecraft:stripped_pale_oak_wood"
+  },
+  {
+   "from": [
+    0,
+    4,
+    21
+   ],
+   "to": [
+    0,
+    4,
+    21
+   ],
+   "state": "minecraft:stripped_spruce_log"
+  },
+  {
+   "from": [
+    3,
+    4,
+    21
+   ],
+   "to": [
+    3,
+    4,
+    21
+   ],
+   "state": "minecraft:stripped_spruce_wood"
+  },
+  {
+   "from": [
+    6,
+    4,
+    21
+   ],
+   "to": [
+    6,
+    4,
+    21
+   ],
+   "state": "minecraft:stripped_warped_hyphae"
+  },
+  {
+   "from": [
+    9,
+    4,
+    21
+   ],
+   "to": [
+    9,
+    4,
+    21
+   ],
+   "state": "minecraft:stripped_warped_stem"
+  },
+  {
+   "from": [
+    12,
+    4,
+    21
+   ],
+   "to": [
+    12,
+    4,
+    21
+   ],
+   "state": "minecraft:structure_block"
+  },
+  {
+   "from": [
+    15,
+    4,
+    21
+   ],
+   "to": [
+    15,
+    4,
+    21
+   ],
+   "state": "minecraft:sunflower"
+  },
+  {
+   "from": [
+    18,
+    4,
+    21
+   ],
+   "to": [
+    18,
+    4,
+    21
+   ],
+   "state": "minecraft:suspicious_gravel"
+  },
+  {
+   "from": [
+    21,
+    4,
+    21
+   ],
+   "to": [
+    21,
+    4,
+    21
+   ],
+   "state": "minecraft:suspicious_sand"
+  },
+  {
+   "from": [
+    24,
+    4,
+    21
+   ],
+   "to": [
+    24,
+    4,
+    21
+   ],
+   "state": "minecraft:tall_grass"
+  },
+  {
+   "from": [
+    27,
+    4,
+    21
+   ],
+   "to": [
+    27,
+    4,
+    21
+   ],
+   "state": "minecraft:target"
+  },
+  {
+   "from": [
+    30,
+    4,
+    21
+   ],
+   "to": [
+    30,
+    4,
+    21
+   ],
+   "state": "minecraft:terracotta"
+  },
+  {
+   "from": [
+    0,
+    4,
+    24
+   ],
+   "to": [
+    0,
+    4,
+    24
+   ],
+   "state": "minecraft:test_block"
+  },
+  {
+   "from": [
+    3,
+    4,
+    24
+   ],
+   "to": [
+    3,
+    4,
+    24
+   ],
+   "state": "minecraft:test_instance_block"
+  },
+  {
+   "from": [
+    6,
+    4,
+    24
+   ],
+   "to": [
+    6,
+    4,
+    24
+   ],
+   "state": "minecraft:tinted_glass"
+  },
+  {
+   "from": [
+    9,
+    4,
+    24
+   ],
+   "to": [
+    9,
+    4,
+    24
+   ],
+   "state": "minecraft:tnt"
+  },
+  {
+   "from": [
+    12,
+    4,
+    24
+   ],
+   "to": [
+    12,
+    4,
+    24
+   ],
+   "state": "minecraft:trial_spawner"
+  },
+  {
+   "from": [
+    15,
+    4,
+    24
+   ],
+   "to": [
+    15,
+    4,
+    24
+   ],
+   "state": "minecraft:tube_coral_block"
+  },
+  {
+   "from": [
+    18,
+    4,
+    24
+   ],
+   "to": [
+    18,
+    4,
+    24
+   ],
+   "state": "minecraft:tuff"
+  },
+  {
+   "from": [
+    21,
+    4,
+    24
+   ],
+   "to": [
+    21,
+    4,
+    24
+   ],
+   "state": "minecraft:tuff_brick_slab"
+  },
+  {
+   "from": [
+    24,
+    4,
+    24
+   ],
+   "to": [
+    24,
+    4,
+    24
+   ],
+   "state": "minecraft:tuff_bricks"
+  },
+  {
+   "from": [
+    27,
+    4,
+    24
+   ],
+   "to": [
+    27,
+    4,
+    24
+   ],
+   "state": "minecraft:tuff_slab"
+  },
+  {
+   "from": [
+    30,
+    4,
+    24
+   ],
+   "to": [
+    30,
+    4,
+    24
+   ],
+   "state": "minecraft:vault"
+  },
+  {
+   "from": [
+    0,
+    4,
+    27
+   ],
+   "to": [
+    0,
+    4,
+    27
+   ],
+   "state": "minecraft:verdant_froglight"
+  },
+  {
+   "from": [
+    3,
+    4,
+    27
+   ],
+   "to": [
+    3,
+    4,
+    27
+   ],
+   "state": "minecraft:warped_hyphae"
+  },
+  {
+   "from": [
+    6,
+    4,
+    27
+   ],
+   "to": [
+    6,
+    4,
+    27
+   ],
+   "state": "minecraft:warped_nylium"
+  },
+  {
+   "from": [
+    9,
+    4,
+    27
+   ],
+   "to": [
+    9,
+    4,
+    27
+   ],
+   "state": "minecraft:warped_planks"
+  },
+  {
+   "from": [
+    12,
+    4,
+    27
+   ],
+   "to": [
+    12,
+    4,
+    27
+   ],
+   "state": "minecraft:warped_slab"
+  },
+  {
+   "from": [
+    15,
+    4,
+    27
+   ],
+   "to": [
+    15,
+    4,
+    27
+   ],
+   "state": "minecraft:warped_stem"
+  },
+  {
+   "from": [
+    18,
+    4,
+    27
+   ],
+   "to": [
+    18,
+    4,
+    27
+   ],
+   "state": "minecraft:warped_wart_block"
+  },
+  {
+   "from": [
+    21,
+    4,
+    27
+   ],
+   "to": [
+    21,
+    4,
+    27
+   ],
+   "state": "minecraft:waxed_chiseled_copper"
+  },
+  {
+   "from": [
+    24,
+    4,
+    27
+   ],
+   "to": [
+    24,
+    4,
+    27
+   ],
+   "state": "minecraft:waxed_copper_block"
+  },
+  {
+   "from": [
+    27,
+    4,
+    27
+   ],
+   "to": [
+    27,
+    4,
+    27
+   ],
+   "state": "minecraft:waxed_copper_bulb"
+  },
+  {
+   "from": [
+    30,
+    4,
+    27
+   ],
+   "to": [
+    30,
+    4,
+    27
+   ],
+   "state": "minecraft:waxed_copper_grate"
+  },
+  {
+   "from": [
+    0,
+    4,
+    30
+   ],
+   "to": [
+    0,
+    4,
+    30
+   ],
+   "state": "minecraft:waxed_cut_copper"
+  },
+  {
+   "from": [
+    3,
+    4,
+    30
+   ],
+   "to": [
+    3,
+    4,
+    30
+   ],
+   "state": "minecraft:waxed_cut_copper_slab"
+  },
+  {
+   "from": [
+    6,
+    4,
+    30
+   ],
+   "to": [
+    6,
+    4,
+    30
+   ],
+   "state": "minecraft:waxed_exposed_chiseled_copper"
+  },
+  {
+   "from": [
+    9,
+    4,
+    30
+   ],
+   "to": [
+    9,
+    4,
+    30
+   ],
+   "state": "minecraft:waxed_exposed_copper"
+  },
+  {
+   "from": [
+    12,
+    4,
+    30
+   ],
+   "to": [
+    12,
+    4,
+    30
+   ],
+   "state": "minecraft:waxed_exposed_copper_bulb"
+  },
+  {
+   "from": [
+    15,
+    4,
+    30
+   ],
+   "to": [
+    15,
+    4,
+    30
+   ],
+   "state": "minecraft:waxed_exposed_copper_grate"
+  },
+  {
+   "from": [
+    18,
+    4,
+    30
+   ],
+   "to": [
+    18,
+    4,
+    30
+   ],
+   "state": "minecraft:waxed_exposed_cut_copper"
+  },
+  {
+   "from": [
+    21,
+    4,
+    30
+   ],
+   "to": [
+    21,
+    4,
+    30
+   ],
+   "state": "minecraft:waxed_exposed_cut_copper_slab"
+  },
+  {
+   "from": [
+    24,
+    4,
+    30
+   ],
+   "to": [
+    24,
+    4,
+    30
+   ],
+   "state": "minecraft:waxed_oxidized_chiseled_copper"
+  },
+  {
+   "from": [
+    27,
+    4,
+    30
+   ],
+   "to": [
+    27,
+    4,
+    30
+   ],
+   "state": "minecraft:waxed_oxidized_copper"
+  },
+  {
+   "from": [
+    30,
+    4,
+    30
+   ],
+   "to": [
+    30,
+    4,
+    30
+   ],
+   "state": "minecraft:waxed_oxidized_copper_bulb"
+  }
+ ],
+ "events": [
+  {
+   "tick": 4,
+   "commands": [
+    "tp @p 0.5000 5.0200 0.5000"
+   ]
+  },
+  {
+   "tick": 8,
+   "commands": [
+    "tp @p 3.5000 5.0200 0.5000"
+   ]
+  },
+  {
+   "tick": 12,
+   "commands": [
+    "tp @p 6.5000 5.0200 0.5000"
+   ]
+  },
+  {
+   "tick": 16,
+   "commands": [
+    "tp @p 9.5000 5.0200 0.5000"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "tp @p 12.5000 5.0200 0.5000"
+   ]
+  },
+  {
+   "tick": 24,
+   "commands": [
+    "tp @p 15.5000 5.0200 0.5000"
+   ]
+  },
+  {
+   "tick": 28,
+   "commands": [
+    "tp @p 18.5000 5.0200 0.5000"
+   ]
+  },
+  {
+   "tick": 32,
+   "commands": [
+    "tp @p 21.5000 5.0200 0.5000"
+   ]
+  },
+  {
+   "tick": 36,
+   "commands": [
+    "tp @p 24.5000 5.0200 0.5000"
+   ]
+  },
+  {
+   "tick": 40,
+   "commands": [
+    "tp @p 27.5000 5.0200 0.5000"
+   ]
+  },
+  {
+   "tick": 44,
+   "commands": [
+    "tp @p 30.5000 5.0200 0.5000"
+   ]
+  },
+  {
+   "tick": 48,
+   "commands": [
+    "tp @p 0.5000 5.0200 3.5000"
+   ]
+  },
+  {
+   "tick": 52,
+   "commands": [
+    "tp @p 3.5000 5.0200 3.5000"
+   ]
+  },
+  {
+   "tick": 56,
+   "commands": [
+    "tp @p 6.5000 5.0200 3.5000"
+   ]
+  },
+  {
+   "tick": 60,
+   "commands": [
+    "tp @p 9.5000 5.0200 3.5000"
+   ]
+  },
+  {
+   "tick": 64,
+   "commands": [
+    "tp @p 12.5000 5.0200 3.5000"
+   ]
+  },
+  {
+   "tick": 68,
+   "commands": [
+    "tp @p 15.5000 5.0200 3.5000"
+   ]
+  },
+  {
+   "tick": 72,
+   "commands": [
+    "tp @p 18.5000 5.0200 3.5000"
+   ]
+  },
+  {
+   "tick": 76,
+   "commands": [
+    "tp @p 21.5000 5.0200 3.5000"
+   ]
+  },
+  {
+   "tick": 80,
+   "commands": [
+    "tp @p 24.5000 5.0200 3.5000"
+   ]
+  },
+  {
+   "tick": 84,
+   "commands": [
+    "tp @p 27.5000 5.0200 3.5000"
+   ]
+  },
+  {
+   "tick": 88,
+   "commands": [
+    "tp @p 30.5000 5.0200 3.5000"
+   ]
+  },
+  {
+   "tick": 92,
+   "commands": [
+    "tp @p 0.5000 5.0200 6.5000"
+   ]
+  },
+  {
+   "tick": 96,
+   "commands": [
+    "tp @p 3.5000 5.0200 6.5000"
+   ]
+  },
+  {
+   "tick": 100,
+   "commands": [
+    "tp @p 6.5000 5.0200 6.5000"
+   ]
+  },
+  {
+   "tick": 104,
+   "commands": [
+    "tp @p 9.5000 5.0200 6.5000"
+   ]
+  },
+  {
+   "tick": 108,
+   "commands": [
+    "tp @p 12.5000 5.0200 6.5000"
+   ]
+  },
+  {
+   "tick": 112,
+   "commands": [
+    "tp @p 15.5000 5.0200 6.5000"
+   ]
+  },
+  {
+   "tick": 116,
+   "commands": [
+    "tp @p 18.5000 5.0200 6.5000"
+   ]
+  },
+  {
+   "tick": 120,
+   "commands": [
+    "tp @p 21.5000 5.0200 6.5000"
+   ]
+  },
+  {
+   "tick": 124,
+   "commands": [
+    "tp @p 24.5000 5.0200 6.5000"
+   ]
+  },
+  {
+   "tick": 128,
+   "commands": [
+    "tp @p 27.5000 5.0200 6.5000"
+   ]
+  },
+  {
+   "tick": 132,
+   "commands": [
+    "tp @p 30.5000 5.0200 6.5000"
+   ]
+  },
+  {
+   "tick": 136,
+   "commands": [
+    "tp @p 0.5000 5.0200 9.5000"
+   ]
+  },
+  {
+   "tick": 140,
+   "commands": [
+    "tp @p 3.5000 5.0200 9.5000"
+   ]
+  },
+  {
+   "tick": 144,
+   "commands": [
+    "tp @p 6.5000 5.0200 9.5000"
+   ]
+  },
+  {
+   "tick": 148,
+   "commands": [
+    "tp @p 9.5000 5.0200 9.5000"
+   ]
+  },
+  {
+   "tick": 152,
+   "commands": [
+    "tp @p 12.5000 5.0200 9.5000"
+   ]
+  },
+  {
+   "tick": 156,
+   "commands": [
+    "tp @p 15.5000 5.0200 9.5000"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "tp @p 18.5000 5.0200 9.5000"
+   ]
+  },
+  {
+   "tick": 164,
+   "commands": [
+    "tp @p 21.5000 5.0200 9.5000"
+   ]
+  },
+  {
+   "tick": 168,
+   "commands": [
+    "tp @p 24.5000 5.0200 9.5000"
+   ]
+  },
+  {
+   "tick": 172,
+   "commands": [
+    "tp @p 27.5000 5.0200 9.5000"
+   ]
+  },
+  {
+   "tick": 176,
+   "commands": [
+    "tp @p 30.5000 5.0200 9.5000"
+   ]
+  },
+  {
+   "tick": 180,
+   "commands": [
+    "tp @p 0.5000 5.0200 12.5000"
+   ]
+  },
+  {
+   "tick": 184,
+   "commands": [
+    "tp @p 3.5000 5.0200 12.5000"
+   ]
+  },
+  {
+   "tick": 188,
+   "commands": [
+    "tp @p 6.5000 5.0200 12.5000"
+   ]
+  },
+  {
+   "tick": 192,
+   "commands": [
+    "tp @p 9.5000 5.0200 12.5000"
+   ]
+  },
+  {
+   "tick": 196,
+   "commands": [
+    "tp @p 12.5000 5.0200 12.5000"
+   ]
+  },
+  {
+   "tick": 200,
+   "commands": [
+    "tp @p 15.5000 5.0200 12.5000"
+   ]
+  },
+  {
+   "tick": 204,
+   "commands": [
+    "tp @p 18.5000 5.0200 12.5000"
+   ]
+  },
+  {
+   "tick": 208,
+   "commands": [
+    "tp @p 21.5000 5.0200 12.5000"
+   ]
+  },
+  {
+   "tick": 212,
+   "commands": [
+    "tp @p 24.5000 5.0200 12.5000"
+   ]
+  },
+  {
+   "tick": 216,
+   "commands": [
+    "tp @p 27.5000 5.0200 12.5000"
+   ]
+  },
+  {
+   "tick": 220,
+   "commands": [
+    "tp @p 30.5000 5.0200 12.5000"
+   ]
+  },
+  {
+   "tick": 224,
+   "commands": [
+    "tp @p 0.5000 5.0200 15.5000"
+   ]
+  },
+  {
+   "tick": 228,
+   "commands": [
+    "tp @p 3.5000 5.0200 15.5000"
+   ]
+  },
+  {
+   "tick": 232,
+   "commands": [
+    "tp @p 6.5000 5.0200 15.5000"
+   ]
+  },
+  {
+   "tick": 236,
+   "commands": [
+    "tp @p 9.5000 5.0200 15.5000"
+   ]
+  },
+  {
+   "tick": 240,
+   "commands": [
+    "tp @p 12.5000 5.0200 15.5000"
+   ]
+  },
+  {
+   "tick": 244,
+   "commands": [
+    "tp @p 15.5000 5.0200 15.5000"
+   ]
+  },
+  {
+   "tick": 248,
+   "commands": [
+    "tp @p 18.5000 5.0200 15.5000"
+   ]
+  },
+  {
+   "tick": 252,
+   "commands": [
+    "tp @p 21.5000 5.0200 15.5000"
+   ]
+  },
+  {
+   "tick": 256,
+   "commands": [
+    "tp @p 24.5000 5.0200 15.5000"
+   ]
+  },
+  {
+   "tick": 260,
+   "commands": [
+    "tp @p 27.5000 5.0200 15.5000"
+   ]
+  },
+  {
+   "tick": 264,
+   "commands": [
+    "tp @p 30.5000 5.0200 15.5000"
+   ]
+  },
+  {
+   "tick": 268,
+   "commands": [
+    "tp @p 0.5000 5.0200 18.5000"
+   ]
+  },
+  {
+   "tick": 272,
+   "commands": [
+    "tp @p 3.5000 5.0200 18.5000"
+   ]
+  },
+  {
+   "tick": 276,
+   "commands": [
+    "tp @p 6.5000 5.0200 18.5000"
+   ]
+  },
+  {
+   "tick": 280,
+   "commands": [
+    "tp @p 9.5000 5.0200 18.5000"
+   ]
+  },
+  {
+   "tick": 284,
+   "commands": [
+    "tp @p 12.5000 5.0200 18.5000"
+   ]
+  },
+  {
+   "tick": 288,
+   "commands": [
+    "tp @p 15.5000 5.0200 18.5000"
+   ]
+  },
+  {
+   "tick": 292,
+   "commands": [
+    "tp @p 18.5000 5.0200 18.5000"
+   ]
+  },
+  {
+   "tick": 296,
+   "commands": [
+    "tp @p 21.5000 5.0200 18.5000"
+   ]
+  },
+  {
+   "tick": 300,
+   "commands": [
+    "tp @p 24.5000 5.0200 18.5000"
+   ]
+  },
+  {
+   "tick": 304,
+   "commands": [
+    "tp @p 27.5000 5.0200 18.5000"
+   ]
+  },
+  {
+   "tick": 308,
+   "commands": [
+    "tp @p 30.5000 5.0200 18.5000"
+   ]
+  },
+  {
+   "tick": 312,
+   "commands": [
+    "tp @p 0.5000 5.0200 21.5000"
+   ]
+  },
+  {
+   "tick": 316,
+   "commands": [
+    "tp @p 3.5000 5.0200 21.5000"
+   ]
+  },
+  {
+   "tick": 320,
+   "commands": [
+    "tp @p 6.5000 5.0200 21.5000"
+   ]
+  },
+  {
+   "tick": 324,
+   "commands": [
+    "tp @p 9.5000 5.0200 21.5000"
+   ]
+  },
+  {
+   "tick": 328,
+   "commands": [
+    "tp @p 12.5000 5.0200 21.5000"
+   ]
+  },
+  {
+   "tick": 332,
+   "commands": [
+    "tp @p 15.5000 5.0200 21.5000"
+   ]
+  },
+  {
+   "tick": 336,
+   "commands": [
+    "tp @p 18.5000 5.0200 21.5000"
+   ]
+  },
+  {
+   "tick": 340,
+   "commands": [
+    "tp @p 21.5000 5.0200 21.5000"
+   ]
+  },
+  {
+   "tick": 344,
+   "commands": [
+    "tp @p 24.5000 5.0200 21.5000"
+   ]
+  },
+  {
+   "tick": 348,
+   "commands": [
+    "tp @p 27.5000 5.0200 21.5000"
+   ]
+  },
+  {
+   "tick": 352,
+   "commands": [
+    "tp @p 30.5000 5.0200 21.5000"
+   ]
+  },
+  {
+   "tick": 356,
+   "commands": [
+    "tp @p 0.5000 5.0200 24.5000"
+   ]
+  },
+  {
+   "tick": 360,
+   "commands": [
+    "tp @p 3.5000 5.0200 24.5000"
+   ]
+  },
+  {
+   "tick": 364,
+   "commands": [
+    "tp @p 6.5000 5.0200 24.5000"
+   ]
+  },
+  {
+   "tick": 368,
+   "commands": [
+    "tp @p 9.5000 5.0200 24.5000"
+   ]
+  },
+  {
+   "tick": 372,
+   "commands": [
+    "tp @p 12.5000 5.0200 24.5000"
+   ]
+  },
+  {
+   "tick": 376,
+   "commands": [
+    "tp @p 15.5000 5.0200 24.5000"
+   ]
+  },
+  {
+   "tick": 380,
+   "commands": [
+    "tp @p 18.5000 5.0200 24.5000"
+   ]
+  },
+  {
+   "tick": 384,
+   "commands": [
+    "tp @p 21.5000 5.0200 24.5000"
+   ]
+  },
+  {
+   "tick": 388,
+   "commands": [
+    "tp @p 24.5000 5.0200 24.5000"
+   ]
+  },
+  {
+   "tick": 392,
+   "commands": [
+    "tp @p 27.5000 5.0200 24.5000"
+   ]
+  },
+  {
+   "tick": 396,
+   "commands": [
+    "tp @p 30.5000 5.0200 24.5000"
+   ]
+  },
+  {
+   "tick": 400,
+   "commands": [
+    "tp @p 0.5000 5.0200 27.5000"
+   ]
+  },
+  {
+   "tick": 404,
+   "commands": [
+    "tp @p 3.5000 5.0200 27.5000"
+   ]
+  },
+  {
+   "tick": 408,
+   "commands": [
+    "tp @p 6.5000 5.0200 27.5000"
+   ]
+  },
+  {
+   "tick": 412,
+   "commands": [
+    "tp @p 9.5000 5.0200 27.5000"
+   ]
+  },
+  {
+   "tick": 416,
+   "commands": [
+    "tp @p 12.5000 5.0200 27.5000"
+   ]
+  },
+  {
+   "tick": 420,
+   "commands": [
+    "tp @p 15.5000 5.0200 27.5000"
+   ]
+  },
+  {
+   "tick": 424,
+   "commands": [
+    "tp @p 18.5000 5.0200 27.5000"
+   ]
+  },
+  {
+   "tick": 428,
+   "commands": [
+    "tp @p 21.5000 5.0200 27.5000"
+   ]
+  },
+  {
+   "tick": 432,
+   "commands": [
+    "tp @p 24.5000 5.0200 27.5000"
+   ]
+  },
+  {
+   "tick": 436,
+   "commands": [
+    "tp @p 27.5000 5.0200 27.5000"
+   ]
+  },
+  {
+   "tick": 440,
+   "commands": [
+    "tp @p 30.5000 5.0200 27.5000"
+   ]
+  },
+  {
+   "tick": 444,
+   "commands": [
+    "tp @p 0.5000 5.0200 30.5000"
+   ]
+  },
+  {
+   "tick": 448,
+   "commands": [
+    "tp @p 3.5000 5.0200 30.5000"
+   ]
+  },
+  {
+   "tick": 452,
+   "commands": [
+    "tp @p 6.5000 5.0200 30.5000"
+   ]
+  },
+  {
+   "tick": 456,
+   "commands": [
+    "tp @p 9.5000 5.0200 30.5000"
+   ]
+  },
+  {
+   "tick": 460,
+   "commands": [
+    "tp @p 12.5000 5.0200 30.5000"
+   ]
+  },
+  {
+   "tick": 464,
+   "commands": [
+    "tp @p 15.5000 5.0200 30.5000"
+   ]
+  },
+  {
+   "tick": 468,
+   "commands": [
+    "tp @p 18.5000 5.0200 30.5000"
+   ]
+  },
+  {
+   "tick": 472,
+   "commands": [
+    "tp @p 21.5000 5.0200 30.5000"
+   ]
+  },
+  {
+   "tick": 476,
+   "commands": [
+    "tp @p 24.5000 5.0200 30.5000"
+   ]
+  },
+  {
+   "tick": 480,
+   "commands": [
+    "tp @p 27.5000 5.0200 30.5000"
+   ]
+  },
+  {
+   "tick": 484,
+   "commands": [
+    "tp @p 30.5000 5.0200 30.5000"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "effect give @p minecraft:instant_health 1 4 true"
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 484,
+   "keys": ""
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ]
+}
