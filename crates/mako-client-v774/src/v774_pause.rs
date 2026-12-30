@@ -539,6 +539,15 @@ impl Pause {
         self.options.release();
     }
 
+    pub fn open_options(&mut self, options: &GameOptions) {
+        self.open();
+        self.activate(Widget::Options, options);
+    }
+
+    pub fn at_main(&self) -> bool {
+        self.page == Page::Main
+    }
+
     /// Whether a key pressed a button since the last call.
     pub fn take_click(&mut self) -> bool {
         std::mem::take(&mut self.clicked) || self.options.take_click()
