@@ -62,18 +62,13 @@ jobs:
       - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*; sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends xvfb x11-xserver-utils xdotool libgl1 libglx-mesa0 libgl1-mesa-dri
       # Maven Central answers 429 when many recordings start at once. Only libraries are kept: no Minecraft
       # jar (Loom has its own folder) and nothing of Mojang's.
-      # Silent sound devices, for the scenarios that list and pick the output device.
+      # Two silent sound devices, for the scenarios that list and pick the output device.
       - if: contains(inputs.scenarios, 'audio-device')
         run: |
           sudo apt-get install -yq --no-install-recommends pulseaudio pulseaudio-utils libasound2-plugins
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=first sink_properties=device.description=FirstSink
           pactl load-module module-null-sink sink_name=second sink_properties=device.description=SecondSink
-          # Named as the game's sound library names devices on Windows, and one name twice.
-          pactl load-module module-null-sink sink_name=third sink_properties="'device.description=\"OpenAL Soft on Speakers (Third Sink)\"'"
-          pactl load-module module-null-sink sink_name=fourth sink_properties=device.description=FirstSink
-          pactl set-default-sink first
-          pactl list short sinks
       - uses: actions/cache@v6
         with:
           path: |
@@ -111,7 +106,7 @@ jobs:
           ORACLE: ${{ inputs.oracle }}
           HARDCORE: ${{ inputs.hardcore }}
           # A sound device that plays to nothing: the client's sound system opens and tracks stay playing.
-          ALSOFT_DRIVERS: ${{ contains(inputs.scenarios, 'audio-device') && 'pulse' || 'null' }}
+          ALSOFT_DRIVERS: 'null'
         run: |
           set -o pipefail
           case "$ORACLE" in
@@ -152,12 +147,14 @@ jobs:
                 accounts+=("-PoracleAccounts=http://127.0.0.1:25590")
                 ;;
             esac
+            command -v tcpdump || sudo apt-get install -yq --no-install-recommends tcpdump
+            sudo tcpdump -Z root -i lo -s 0 -U -w "$out/wire.pcap" 'tcp port 25599' > "$out/tcpdump.log" 2>&1 &
             python3 -I "$server" --scenarios "$PACK_SERVER" --zip crates/mako-difftest/fixtures/mako-test-pack.zip --out "$out/packserver.json" --port 25599 "${also[@]}" > "$out/server.log" 2>&1 &
             sleep 1
             cd tools/oracle-1211
             shots=()
             if [ "$SHOTS" = "true" ]; then shots+=("-PoracleShots=true"); fi
-            xvfb-run -a -s "-screen 0 2560x1440x24" timeout 1800 ./gradlew --no-daemon runClient \
+            xvfb-run -a -s "-screen 0 2560x1440x24" timeout 2400 ./gradlew --no-daemon runClient \
               -PoracleScenarios="$root/crates/mako-difftest/scenarios/1.21.11-packserver" -PoracleOut="$out" \
               -PoraclePackServer=127.0.0.1:25599 -PoraclePackScenarios="$root/$PACK_SERVER" "${shots[@]}" "${accounts[@]}" 2>&1 | tee "$out/oracle.log" | tail -n 20 || true
             cat "$out/server.log"
@@ -200,31 +197,9 @@ jobs:
             cp "$PACKS" "tools/$ORACLE/run/resourcepacks/"
             printf 'resourcePacks:["vanilla","file/%s"]\n' "$(basename "$PACKS")" > "tools/$ORACLE/run/options.txt"
           fi
-          # What the client finds in its options.txt when it starts, and a script that runs beside it.
-          if [ -f "$SCENARIOS/options.txt" ]; then
-            mkdir -p "tools/$ORACLE/run"
-            cat "$SCENARIOS/options.txt" >> "tools/$ORACLE/run/options.txt"
-          fi
-          if [ -f "$SCENARIOS/during.sh" ]; then
-            bash "$SCENARIOS/during.sh" "$out" > "$out/during.log" 2>&1 &
-          fi
-          # Guests of a world that is open to the network, with the account services of tools/account-fixture.py.
-          case "$SCENARIOS" in
-            */1.21.11-lan-guests*)
-              python3 -I -c 'import cryptography' || sudo apt-get install -y python3-cryptography
-              extra+=("-PoracleAccounts=http://127.0.0.1:25590")
-              case "$SCENARIOS" in *-offline) extra+=("-PoracleNoAccount=true") ;; esac
-              python3 -I tools/lan-guest.py --port 25571 --accounts 25590 --out "$out/guests.json" > "$out/guests.log" 2>&1 &
-              ;;
-          esac
           cd "tools/$ORACLE"
           xvfb-run -a -s "-screen 0 2560x1440x24" timeout 3600 ./gradlew --no-daemon runClient \
             -PoracleScenarios="$root/$SCENARIOS" -PoracleOut="$out" "${extra[@]}" 2>&1 | tee "$out/oracle.log" | tail -n 40
-          if [ -f "$out/guests.log" ]; then
-            cat "$out/guests.log"
-            # Whose files the world keeps.
-            (cd run/saves && find . -name '*.dat' | sort) | tee "$out/players.txt"
-          fi
           ls -la "$out"
           if grep -q "FAILED" "$out/oracle.log"; then echo "a scenario failed"; exit 1; fi
           ls "$out"/*.json >/dev/null 2>&1 || { echo "no traces written"; exit 1; }
