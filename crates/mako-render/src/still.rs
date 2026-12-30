@@ -250,8 +250,7 @@ impl StillTerrain {
             immediate_size: 0,
         });
         let timer = GpuTimer::new(device, period_ns);
-        // OpenGL cannot read single texels of a depth picture.
-        let possible = backend != wgpu::Backend::Gl;
+        let possible = crate::opengl::reads_depth_texels(backend);
         let switch = std::env::var("MAKO_STILL_TERRAIN");
         let wanted = match switch.as_deref() {
             _ if !possible => Use::Never,

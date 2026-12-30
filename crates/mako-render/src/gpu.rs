@@ -1115,6 +1115,11 @@ impl Renderer {
             multi_draw,
         } = gpu;
         crate::deferred::renderer_opened(adapter_info.backend);
+        if !crate::opengl::reads_depth_texels(adapter_info.backend) {
+            log::info!(
+                "OpenGL cannot read the depth picture: Improved Transparency and kept terrain stay off"
+            );
+        }
         let drawable_ahead = metal::DrawableAhead::new(
             adapter_info.backend,
             std::env::var_os("MAKO_EARLY_DRAWABLE"),
@@ -1546,6 +1551,7 @@ impl Renderer {
 
     /// Shows clouds, rain and particles behind stained glass, ice and water (1.21.11).
     pub fn set_improved_transparency(&mut self, on: bool) {
+        let on = on && crate::opengl::reads_depth_texels(self.adapter_info.backend);
         if on != self.behind_glass.is_some() {
             self.behind_glass = on.then(|| crate::v774::BehindGlass::new(&self.device));
         }
