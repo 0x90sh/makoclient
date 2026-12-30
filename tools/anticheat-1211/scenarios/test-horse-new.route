@@ -1,0 +1,49 @@
+# Get on with the use key while the player still walks or sprints: a horse, a pig that looks up at the player, and a minecart that was hit (scenes `1.21.11-mount-touch`).
+# expect-log: sat down while walking
+# expect-log: steering mount on
+# The horse has no will of its own until two ticks before the click, so it does not walk off before the rider sits: docs/anticheat-testing.md, "Mounting a moving mount".
+# The player gets off before the mount is killed: the same file, "A mount that dies under its rider".
+chat /effect clear Bot
+3
+chat /clear Bot
+3
+chat /kill @e[type=minecraft:horse]
+3
+chat /kill @e[type=minecraft:pig]
+3
+chat /kill @e[type=minecraft:minecart]
+3
+repeat 12
+chat /tp Bot 200.5 67 -140.5 -90 20
+20
+chat /summon minecraft:horse 204.0 67 -140.5 {Rotation:[-90f,0f],attributes:[{id:"minecraft:movement_speed",base:0.225d}],Tame:1b,NoAI:1b,equipment:{saddle:{id:"minecraft:saddle",count:1}}}
+20
+3 forward
+chat /data merge entity @e[type=minecraft:horse,limit=1,sort=nearest] {NoAI:0b}
+1 forward
+1 forward rclick
+40 forward
+20
+20 forward left
+20
+chat /ride Bot dismount
+20
+chat /kill @e[type=minecraft:horse]
+20
+chat /tp Bot 200.5 67 -140.5 -90 20
+20
+chat /summon minecraft:horse 204.5 67 -140.5 {Rotation:[-90f,0f],attributes:[{id:"minecraft:movement_speed",base:0.225d}],Tame:1b,NoAI:1b,equipment:{saddle:{id:"minecraft:saddle",count:1}}}
+20
+5 forward sprint
+chat /data merge entity @e[type=minecraft:horse,limit=1,sort=nearest] {NoAI:0b}
+1 forward sprint
+1 forward sprint rclick
+40 forward sprint
+20
+20 forward left
+20
+chat /ride Bot dismount
+20
+chat /kill @e[type=minecraft:horse]
+20
+end
