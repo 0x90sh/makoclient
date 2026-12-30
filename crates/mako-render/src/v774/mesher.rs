@@ -1,6 +1,6 @@
 use mako_world::SectionPos;
 use mako_world_v774::light::LightTable;
-use mako_world_v774::{BlockRegistry, BlockState, Section, World};
+use mako_world_v774::{AIR, BlockRegistry, BlockState, Section, World};
 
 use crate::mesher::{
     FACE_SLOTS, PASS_OPAQUE, PASS_TRANSLUCENT, SectionMesh, TerrainSettings, pack_lists,
@@ -506,7 +506,10 @@ impl MesherV774 {
                                 Joined::Stacked => shape.cull < 2,
                                 Joined::All => true,
                             };
-                            if joined && same_block(registry, state, around.states[next].into()) {
+                            let beside = around.states[next].into();
+                            if joined && same_block(registry, state, beside)
+                                || beside != AIR && models.hides_side(beside, model, shape.cull)
+                            {
                                 continue;
                             }
                         }
