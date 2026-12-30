@@ -4767,6 +4767,7 @@ impl LocalPlayer {
             // is told all the same (`state_rejoin` in `scenarios/1.21.11-network`).
             self.send_selected_before(out.len(), out);
             self.named_slot = self.sent_slot;
+            self.ride_while_loading(input, moving, out);
             out.push(Outgoing::TickEnd(ClientTickEnd));
             return;
         }
@@ -4908,6 +4909,29 @@ impl LocalPlayer {
         // By id, also when one with a lower id came into view later (`order_a`, `order_ab`).
         self.pushing.sort_unstable();
         self.push_apart(world);
+    }
+
+    /// A boat or a passive seat moves with its rider also behind the loading screen, but only the
+    /// paddles of the boat go out (`boarding.json` in `scenarios/1.21.11-network`; a steered horse
+    /// was not recorded).
+    fn ride_while_loading(
+        &mut self,
+        input: Input,
+        moving: &impl CollisionWorld,
+        out: &mut Vec<Outgoing>,
+    ) {
+        let Some(riding) = self.riding.as_mut().filter(|riding| !riding.adrift) else {
+            return;
+        };
+        match &mut riding.kind {
+            RideKind::Boat(boat) => {
+                out.push(Outgoing::SteerBoat(boat.tick(moving)));
+                boat.set_keys(input);
+                self.player.position = boat.rider_position();
+            }
+            RideKind::Passive(ride) => self.player.position = ride.tick(moving),
+            RideKind::Mount(_) => {}
+        }
     }
 
     /// A tick on a vehicle. A steered boat moves first and sends its paddles; the rider sends

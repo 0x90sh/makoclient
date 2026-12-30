@@ -243,6 +243,7 @@ pub fn failure_text(
             let reason = known.map_or_else(|| reason.clone(), |(key, text)| word(key, text));
             word("disconnect.loginFailedInfo", "Failed to log in: %s").replacen("%s", &reason, 1)
         }
+        Some(mako_protocol::Error::Silent) => word("disconnect.timeout", "Timed out"),
         // No address for the name.
         Some(mako_protocol::Error::Connect(_)) => word("disconnect.unknownHost", "Unknown host"),
         _ => crate::connect_error::friendly_connect_error(error, address)
