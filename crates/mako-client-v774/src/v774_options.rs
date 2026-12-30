@@ -24,6 +24,7 @@ use crate::game_options::{
     ChatVisibility, Clouds, GameOptions, Particles, SkinPart, Slider, SmoothLighting, UNLIMITED_FPS,
 };
 use crate::keybinds::{Action, Bind};
+use crate::v774_devices;
 use crate::v774_edit::{Field, Mods};
 use crate::v774_focus::{Way, step};
 use crate::v774_frames::{self, Behind};
@@ -868,20 +869,6 @@ fn number_with(
 }
 
 /// Writes the widget text of an option into `texts.out`.
-/// The device after `current` in the list, the system default (empty) before the first and
-/// after the last; a saved device that is gone goes back to the default.
-fn next_device(current: &str, devices: &[String]) -> String {
-    let next = if current.is_empty() {
-        devices.first()
-    } else {
-        devices
-            .iter()
-            .position(|name| name == current)
-            .and_then(|at| devices.get(at + 1))
-    };
-    next.cloned().unwrap_or_default()
-}
-
 fn write_label(opt: Opt, options: &GameOptions, lang: &Lang, texts: &mut Texts) {
     let Texts { out, a, b } = texts;
     out.clear();
@@ -1794,6 +1781,10 @@ impl OptionsScreen {
         self.keyboard = false;
         self.sliding = false;
         self.focus = hit.spot().or(self.focus);
+        if let Hit::Item(_, rect) = hit {
+            self.size = size;
+            self.reveal(rect);
+        }
         if let Hit::Item(Item::Opt(opt), rect) = hit
             && opt.slider(options).is_some()
         {
@@ -1862,7 +1853,7 @@ impl OptionsScreen {
             }
             Hit::Item(Item::Device, _) => {
                 options.sound_device =
-                    next_device(&options.sound_device, &mako_audio::output_devices());
+                    v774_devices::after(&options.sound_device, &v774_devices::listed());
                 Outcome::Changed
             }
             Hit::Item(Item::Off(..) | Item::Plain(..) | Item::Narrator | Item::Difficulty, _) => {
@@ -2340,7 +2331,7 @@ impl OptionsScreen {
             let thumb = (track * track / (track + max))
                 .floor()
                 .clamp(32.0, track - 8.0);
-            let thumb_y = top + (track - thumb) * self.scroll / max;
+            let thumb_y = top + ((track - thumb) * self.scroll / max).floor();
             // 8 right of the row's right edge: 155 (buttons), 135 (languages), 168 (key binds).
             let bar_x = x + match self.page {
                 Page::Language => 143.0,
@@ -2471,7 +2462,7 @@ impl OptionsScreen {
                     let name = if options.sound_device.is_empty() {
                         tr(&self.lang, "options.audioDevice.default", "System Default")
                     } else {
-                        &options.sound_device
+                        v774_devices::label(&options.sound_device)
                     };
                     generic(
                         out,
@@ -3017,16 +3008,6 @@ pub fn load_translations(code: &str) -> Lang {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_device_button_goes_round_the_devices_and_the_default() {
-        let devices = ["a".to_string(), "b".to_string()];
-        assert_eq!(next_device("", &devices), "a");
-        assert_eq!(next_device("a", &devices), "b");
-        assert_eq!(next_device("b", &devices), "");
-        assert_eq!(next_device("gone", &devices), "");
-        assert_eq!(next_device("", &[]), "");
-    }
-
     const SIZE: (f32, f32) = (427.0, 240.0);
 
     fn screen(page: Page) -> OptionsScreen {
@@ -3527,6 +3508,20 @@ mod tests {
                 ..
             }
         )));
+    }
+
+    /// `1.21.11-audio-device-lost/03_after`: a click on the Device button, whose row ends 5 px below
+    /// the list, scrolls the list by those 5 px and the second click by nothing.
+    #[test]
+    fn a_click_on_a_row_that_is_cut_off_scrolls_it_into_the_list() {
+        let mut options = GameOptions::default();
+        let mut screen = screen(Page::Sounds);
+        for _ in 0..2 {
+            let rect = rect_of(&screen, Item::Device);
+            let at = (rect.x + 5.0, rect.y + 5.0);
+            screen.press(MouseButton::Left, at, SIZE, &mut options);
+            assert_eq!(screen.scroll, 5.0);
+        }
     }
 
     #[test]
