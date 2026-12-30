@@ -4233,11 +4233,6 @@ impl Game {
         if let PlayEvent::ProjectilePower(power) = &event {
             self.world.entities.set_power(power);
         }
-        if let PlayEvent::Position(sync) = &event
-            && self.loading.waits_for_placement()
-        {
-            self.loading.place(&self.world, sync.position);
-        }
         if let PlayEvent::Experience(experience) = &event {
             self.hud.locator.experience(experience.progress);
         }
@@ -4247,6 +4242,9 @@ impl Game {
             && !self.loading.is_open())
         .then(|| self.before_correction());
         let consumed = self.local.apply_event(&event, &mut self.outgoing);
+        if matches!(event, PlayEvent::Position(_)) {
+            self.loading.place(&self.world, self.local.position());
+        }
         // Before the next packet, which has the last word about the same slot.
         self.local.commit_spent(&mut self.world);
         if let Some(before) = before {
@@ -6207,6 +6205,7 @@ impl Game {
             .is_some_and(|shots| shots.holds_loading());
         #[cfg(not(feature = "dev"))]
         let held = false;
+        self.loading.follow(&self.world, self.local.position());
         let ready = !held
             && self.loading.terrain_in(&self.world, &self.local, |cx, cz| {
                 self.gfx.is_none() || !self.mesh_waits(cx, cz)
