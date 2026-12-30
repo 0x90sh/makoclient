@@ -1044,28 +1044,6 @@ pub fn default_skin_model(uuid: u128) -> SkinModel {
     }
 }
 
-const DEATH_FALL_TICKS: f32 = 20.0 / 1.6;
-
-fn death_fall(name: &str, dying: f32, feet: Vec3, body_yaw: f32) -> Option<Mat4> {
-    let most = match name {
-        "minecraft:armor_stand" | "minecraft:ender_dragon" => return None,
-        "minecraft:spider"
-        | "minecraft:cave_spider"
-        | "minecraft:silverfish"
-        | "minecraft:endermite" => std::f32::consts::PI,
-        _ => std::f32::consts::FRAC_PI_2,
-    };
-    let fallen = ((dying - 1.0).max(0.0) / DEATH_FALL_TICKS).sqrt().min(1.0);
-    let facing = (180.0 - body_yaw).to_radians();
-    Some(
-        Mat4::from_translation(feet)
-            * Mat4::from_rotation_y(facing)
-            * Mat4::from_rotation_z(fallen * most)
-            * Mat4::from_rotation_y(-facing)
-            * Mat4::from_translation(-feet),
-    )
-}
-
 /// Entities named Dinnerbone or Grumm are drawn upside down (Minecraft Wiki, "Easter eggs").
 fn is_upside_down_name(name: &str) -> bool {
     matches!(name, "Dinnerbone" | "Grumm")
@@ -1635,6 +1613,8 @@ pub struct OwnView<'a> {
     pub pitch: f32,
     pub pose: mako_physics_v774::Pose,
     pub burning: bool,
+    /// Without health, until it respawns.
+    pub dead: bool,
     pub invisible: bool,
     pub glowing: bool,
     pub left_handed: bool,
@@ -1912,6 +1892,10 @@ fn wither_charge_shift(age: f32) -> [f32; 2] {
     [(age * 0.02).cos() * 3.0, age * CHARGE_RATE].map(|shift| shift.rem_euclid(1.0))
 }
 /// How many arrows and stings stick in a living entity.
+const META_HEALTH: u8 = 9;
+/// For how many ticks after its death the own body is there (`1.21.11-shots-dying/30_own_behind`, oracle run
+/// 52849102119). The body of anybody else stays until the server takes it away.
+const OWN_BODY_LIES: f32 = 20.0;
 const META_ARROWS: u8 = 12;
 const META_STINGS: u8 = 13;
 /// The block an enderman carries.
@@ -2266,7 +2250,8 @@ impl EntitiesV774Client {
         if view.shown {
             self.own_profile.set(view.uuid, fetch_own_profile);
         }
-        if !self.own.active || self.own.id != view.id {
+        let revived = !view.dead && self.own.motions.dying(view.id).is_some();
+        if !self.own.active || self.own.id != view.id || revived {
             self.own.store.clear();
             self.own.motions.clear();
             self.own.store.spawn(&SpawnEntity {
@@ -2301,6 +2286,9 @@ impl EntitiesV774Client {
         entity
             .metadata
             .insert(6, EntityDataValue::Pose(view.pose.id()));
+        entity
+            .metadata
+            .insert(META_HEALTH, EntityDataValue::Float(f32::from(!view.dead)));
         entity.metadata.insert(
             skin_parts::META_SKIN_PARTS,
             EntityDataValue::Byte(view.skin_parts as i8),
@@ -3736,13 +3724,7 @@ impl EntitiesV774Client {
             if hidden_spectator {
                 continue;
             }
-            let fall = self
-                .motions
-                .dying(entity.id)
-                .and_then(|dying| death_fall(name, dying, position, pose.body_yaw));
-            mesh.set_pose(fall);
             self.draw_living(scene, entity, name, &kind, &pose, absolute, position, mesh);
-            mesh.set_pose(None);
             mesh.set_light_tint(None);
         }
         mesh.set_light_tint(None);
@@ -3991,6 +3973,7 @@ impl EntitiesV774Client {
         own.motions.advance(own_dt, &own.store);
         if own.shown
             && let (Some(entity), Some(mut pose)) = (own.store.get(own.id), own.pose())
+            && pose.dying.is_none_or(|ticks| ticks < OWN_BODY_LIES)
         {
             if let Some(mount) = self.mount_yaw(scene.world, entity.id) {
                 pose.turn_on_mount(mount);
@@ -4455,6 +4438,9 @@ impl EntitiesV774Client {
             show_base_plate,
             stand_poses,
             upside_down: flip,
+            fall: pose
+                .dying
+                .and_then(|ticks| mako_render::v774::death_fall(name, ticks)),
             accessories: 0,
             layers: skin_parts::shown_layers(name, entity),
             cape: cape_swing(
@@ -5722,6 +5708,7 @@ mod tests {
             pitch: 0.0,
             pose: mako_physics_v774::Pose::FallFlying,
             burning: false,
+            dead: false,
             invisible: false,
             glowing: false,
             left_handed: false,
@@ -5738,6 +5725,55 @@ mod tests {
             mako_physics_v774::Pose::FallFlying
         );
         assert!(!skin_parts::shows_cape("minecraft:player", entity));
+    }
+
+    #[test]
+    fn the_own_body_lies_for_a_second_and_is_back_with_new_health() {
+        let empty = Slot::default();
+        let world = World::new(mako_world_v774::Dimension::OVERWORLD);
+        let camera = Camera::new(Vec3::ZERO, 0.0, 0.0);
+        let mut client = EntitiesV774Client::default();
+        let mut mesh = EntityMeshV774::default();
+        let mut frame = |dead| {
+            client.set_own(OwnView {
+                id: 7,
+                uuid: 0,
+                shown: true,
+                feet: [0.0, 0.0, 3.0],
+                yaw: 0.0,
+                pitch: 0.0,
+                pose: mako_physics_v774::Pose::Standing,
+                burning: false,
+                dead,
+                stuck: [0; 2],
+                invisible: false,
+                glowing: false,
+                left_handed: false,
+                spinning: false,
+                cape_step: 0.0,
+                using: None,
+                skin_parts: 0x7e,
+                equipment: [&empty; 6],
+            });
+            let scene = EntityScene {
+                world: &world,
+                camera: &camera,
+                aspect: 16.0 / 9.0,
+                dt: 0.05,
+                local_id: 7,
+                render_distance: 8,
+                viewer: Viewer::default(),
+                water: None,
+            };
+            client.fill(&scene, &mut mesh);
+            let ticks = client.own.pose().and_then(|pose| pose.dying);
+            (ticks.map(|ticks| ticks as i32), mesh.is_empty())
+        };
+        assert_eq!(frame(false), (None, false));
+        for tick in 1..40 {
+            assert_eq!(frame(true), (Some(tick), tick >= 20));
+        }
+        assert_eq!(frame(false), (None, false));
     }
 
     #[test]
@@ -5758,6 +5794,7 @@ mod tests {
                     pitch: if shown { 30.0 } else { 0.0 },
                     pose: mako_physics_v774::Pose::Swimming,
                     burning: false,
+                    dead: false,
                     stuck: [0; 2],
                     invisible: false,
                     glowing: false,
@@ -5886,25 +5923,6 @@ mod tests {
         assert!(held_item_slot() >= skin_ring_start() + SKIN_RING_SLOTS as u16);
         assert!(usize::from(offhand_item_slot()) < usize::from(SHEET_SLOTS));
         assert!(plan.iter().any(|(_, path, _)| *path == ALEX_TEXTURE));
-    }
-
-    #[test]
-    fn the_dead_tip_over_about_their_feet() {
-        let feet = Vec3::new(3.0, 5.0, -2.0);
-        let head = feet + Vec3::Y;
-        let at = |name, dying| {
-            death_fall(name, dying, feet, 0.0)
-                .expect("falls")
-                .transform_point3(head)
-        };
-        let player = "minecraft:player";
-        assert!(at(player, 1.0).abs_diff_eq(head, 1e-5));
-        assert!(at(player, 20.0).abs_diff_eq(feet + Vec3::X, 1e-5));
-        let half = at(player, 1.0 + DEATH_FALL_TICKS / 4.0) - feet;
-        assert!(half.abs_diff_eq(Vec3::new(1.0, 1.0, 0.0).normalize(), 1e-5));
-        assert!(at("minecraft:spider", 20.0).abs_diff_eq(feet - Vec3::Y, 1e-5));
-        assert!(death_fall("minecraft:armor_stand", 20.0, feet, 0.0).is_none());
-        assert!(death_fall("minecraft:ender_dragon", 20.0, feet, 0.0).is_none());
     }
 
     #[test]

@@ -5377,6 +5377,11 @@ impl Game {
             (0, Some("arrow")) => {
                 v774_entity_events::draw(&mut self.effects, status, &body);
             }
+            (3, Some(name)) => {
+                if let Some(entity) = self.world.entities.get_mut(entity_id) {
+                    mako_world_v774::motion::die(name, entity);
+                }
+            }
             (0 | 3 | 4, _) => {}
             _ => v774_entity_events::draw(&mut self.effects, status, &body),
         }
@@ -6311,7 +6316,7 @@ impl Game {
         } else {
             None
         };
-        if self.perspective.is_first() || !self.in_world_view() {
+        if self.perspective.is_first() || !self.world_on_screen() {
             if let Some(bed) = sleeping {
                 self.view_cam.yaw = (-bed).to_radians();
                 self.view_cam.pitch = 0.0;
@@ -6578,7 +6583,8 @@ impl Game {
         let first_person = self.perspective.is_first();
         self.local.set_first_person(first_person);
         let scoping = self.in_world_view() && first_person && self.local.scoping();
-        let third_person = !first_person && self.in_world_view();
+        // The death screen keeps the view, and the body in it (`1.21.11-shots-dying/30_own_behind`).
+        let third_person = !first_person && self.world_on_screen();
         let in_bed = self.local.sleeping() && self.in_world_view();
         let zoom_hides_hand = v774_hud_mods::zoom_hides_hand(&self.mod_hud.mods);
         let hand_visible = self.world_on_screen()
@@ -7120,6 +7126,7 @@ impl Game {
             let own_shown = third_person || in_bed;
             self.entities.set_own(entities::OwnView {
                 shown: own_shown,
+                dead: self.death.is_dead(),
                 ..Self::own_view(
                     &self.local,
                     &self.world,
@@ -9152,6 +9159,7 @@ impl Game {
             pitch: local.pitch(),
             pose: local.physics().pose,
             burning: local.fire_overlay(),
+            dead: false,
             invisible: crate::v774_hand::own_skin_hidden(
                 local.has_effect("minecraft:invisibility"),
                 local.game_mode() == 3,
