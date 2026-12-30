@@ -3,8 +3,8 @@
 
 #![allow(clippy::new_without_default, clippy::len_without_is_empty)]
 
-// Paths such as `crate::font::X` keep working inside this crate.
-pub use mako_client_base::{font, owner_badge, widgets};
+// Paths such as `crate::widgets::X` keep working inside this crate.
+pub use mako_client_base::{brand, owner_badge, profile_chip, widgets};
 
 pub mod cape_cloth;
 pub mod coin_toast;
