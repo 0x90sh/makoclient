@@ -189,7 +189,8 @@ pub fn hat_of(uuid: u128) -> Option<Arc<str>> {
     remote().get(&uuid).cloned()
 }
 
-struct Slots {
+/// Which textures lie in the cosmetic slots of an entity sheet.
+pub struct Slots {
     held: [Option<Arc<str>>; SLOTS],
     used: [u64; SLOTS],
     wanted: Vec<Arc<ModelItem>>,
@@ -203,8 +204,14 @@ fn slots() -> MutexGuard<'static, Slots> {
     SLOT_STATE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+impl Default for Slots {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Slots {
-    const fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             held: [const { None }; SLOTS],
             used: [0; SLOTS],
@@ -212,6 +219,25 @@ impl Slots {
             broken: Vec::new(),
             frame: 1,
         }
+    }
+
+    /// The item as `owner` wears it: another player, or 0 for the own player and previews. `None` until its
+    /// texture is in a slot.
+    pub fn worn_by(&mut self, item: &str, owner: u128) -> Option<WornModel> {
+        let item = get(item)?;
+        let texture = self.want(&item)?;
+        Some(WornModel {
+            model: item.model.clone(),
+            texture,
+            over_armour: item.over_armour,
+            replaces_helmet: hats_replace_helmets(),
+            phase: phase_of(&item.model, owner),
+        })
+    }
+
+    /// Once per frame: uploads a few of the textures asked for. A slot drawn since the last call keeps its own.
+    pub fn load(&mut self, mut upload: impl FnMut(u16, &mako_assets::Image) -> bool) {
+        self.pump(UPLOADS_PER_PUMP, |index, item| upload(index, &item.texture));
     }
 
     fn slot_of(&self, key: &str) -> Option<usize> {
@@ -283,15 +309,7 @@ pub fn worn(item: &str) -> Option<WornModel> {
 }
 
 pub fn worn_by(item: &str, owner: u128) -> Option<WornModel> {
-    let item = get(item)?;
-    let texture = slots().want(&item)?;
-    Some(WornModel {
-        model: item.model.clone(),
-        texture,
-        over_armour: item.over_armour,
-        replaces_helmet: hats_replace_helmets(),
-        phase: phase_of(&item.model, owner),
-    })
+    slots().worn_by(item, owner)
 }
 
 /// `owner` is the other player wearing the item, or 0 for the own player and previews.
@@ -302,9 +320,7 @@ pub fn wear(mesh: &mut mako_render::EntityMesh, item: Option<&str>, owner: u128)
 }
 
 pub fn pump(renderer: &mako_render::Renderer) {
-    slots().pump(UPLOADS_PER_PUMP, |index, item| {
-        renderer.set_cosmetic_texture(index, &item.texture)
-    });
+    slots().load(|index, texture| renderer.set_cosmetic_texture(index, texture));
 }
 
 #[cfg(test)]

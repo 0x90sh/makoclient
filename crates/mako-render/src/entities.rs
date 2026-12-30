@@ -409,14 +409,34 @@ pub struct WornModel {
     pub phase: f32,
 }
 
+impl WornModel {
+    /// Whether the rest of the player's gear hides it. `armour` tells which slots hold armour (boots 0,
+    /// helmet 3), `crowned` whether there is a block or a skull on the head.
+    pub fn is_hidden(&self, armour: impl Fn(usize) -> bool, crowned: bool) -> bool {
+        if self.over_armour {
+            return false;
+        }
+        let attach = self.model.attach();
+        if crowned && attach == Attach::Head {
+            return true;
+        }
+        !self.takes_helmet_off(crowned) && attach.armour_slot().is_some_and(armour)
+    }
+
+    /// Whether the helmet is not drawn while this is.
+    pub fn takes_helmet_off(&self, crowned: bool) -> bool {
+        self.replaces_helmet && !self.over_armour && !crowned && self.model.attach() == Attach::Head
+    }
+}
+
 pub const LEATHER_DEFAULT: u32 = 0xa06540;
 const LEATHER_MATERIAL: u8 = 0;
-const GLOW_FLOOR: f32 = 0.82;
-const AURA: [(f32, f32); 2] = [(0.3, 0.2), (0.75, 0.08)];
+pub(crate) const GLOW_FLOOR: f32 = 0.82;
+pub(crate) const AURA: [(f32, f32); 2] = [(0.3, 0.2), (0.75, 0.08)];
 const TEXEL_MIDDLE: [f32; 2] = [0.5; 2];
-const SPARKLE_EDGE: f32 = 0.75;
-const SPARKLE_SHARPEN: f32 = 1.6;
-const SPARKLE_FAINTEST: f32 = 0.08;
+pub(crate) const SPARKLE_EDGE: f32 = 0.75;
+pub(crate) const SPARKLE_SHARPEN: f32 = 1.6;
+pub(crate) const SPARKLE_FAINTEST: f32 = 0.08;
 const CUBE_FACES: [[u8; 4]; 6] = [
     [0, 1, 3, 2],
     [4, 6, 7, 5],
@@ -500,28 +520,6 @@ pub(crate) fn head_item_lifted(crown: &HeadItem<'_>, lift: f32) -> Mat4 {
         * Mat4::from_rotation_y(std::f32::consts::PI)
         * Mat4::from_scale(Vec3::new(BLOCK_ON_HEAD, -BLOCK_ON_HEAD, -BLOCK_ON_HEAD))
         * display_matrix(&crown.held.model.head)
-}
-
-fn hidden_by_gear(
-    item: &WornModel,
-    armour: &[Option<Armour>; ARMOUR_SLOTS],
-    crowned: bool,
-) -> bool {
-    if item.over_armour {
-        return false;
-    }
-    let attach = item.model.attach();
-    if crowned && attach == Attach::Head {
-        return true;
-    }
-    !replaces_helmet(item, crowned)
-        && attach
-            .armour_slot()
-            .is_some_and(|slot| armour[slot].is_some())
-}
-
-fn replaces_helmet(item: &WornModel, crowned: bool) -> bool {
-    item.replaces_helmet && !item.over_armour && !crowned && item.model.attach() == Attach::Head
 }
 
 fn texel_of(origin: (u32, u32), uv: [[f32; 2]; 4]) -> [f32; 2] {
@@ -1155,7 +1153,7 @@ impl EntityMesh {
         if !self.ghost {
             let rest = PlayerPose::default().skeleton(player.model);
             for item in &worn {
-                if hidden_by_gear(item, &player.armour, crowned) {
+                if item.is_hidden(|slot| player.armour[slot].is_some(), crowned) {
                     continue;
                 }
                 let mut matrices = [Mat4::IDENTITY; 6];
@@ -1652,7 +1650,7 @@ impl EntityMesh {
             && self
                 .worn
                 .iter()
-                .any(|item| replaces_helmet(item, crown.is_some()))
+                .any(|item| item.takes_helmet_off(crown.is_some()))
         {
             armour[helmet] = None;
         }

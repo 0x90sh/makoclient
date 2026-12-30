@@ -1,4 +1,4 @@
-//! The Mako capes of the players. Who wears which one comes from the same [`CosmeticsSync`] as in
+//! The Mako cosmetics of the players; what is said here of the capes goes for the hats too (`hats`). Who wears which one comes from the same [`CosmeticsSync`] as in
 //! 1.8.9, which the title screen lends to the game: one sign-in for both, and play time goes on.
 
 use std::sync::Arc;
@@ -6,10 +6,12 @@ use std::time::Instant;
 
 use mako_client_cosmetics::cosmetics::{self, CapeChoice};
 use mako_client_cosmetics::cosmetics_sync::CosmeticsSync;
+use mako_client_cosmetics::model_cosmetics;
 use mako_render::v774::{CELL_SIZE, EntityMeshV774, HdFront, cell_origin};
 use mako_render::{HD_CAPE_FRONT, HD_CAPES};
 
 use super::EntitiesV774Client;
+use super::hats::Hats;
 use crate::v774_game::sheet::{Area, COLUMNS};
 
 /// The pictures of the HD capes lie side by side in a block of this many columns and two rows of the
@@ -37,8 +39,9 @@ pub struct Cosmetics {
     /// `None` in a run that measures or takes pictures.
     sync: Option<CosmeticsSync>,
     own: CapeChoice,
+    pub(super) hats: Hats,
     /// A server can turn Mako's cosmetics off.
-    allowed: bool,
+    pub(super) allowed: bool,
     /// Asks for the HD picture of a cape and gives the place that has it.
     hd: fn(CapeChoice) -> Option<u16>,
 }
@@ -48,6 +51,7 @@ impl Default for Cosmetics {
         Self {
             sync: None,
             own: CapeChoice::NONE,
+            hats: Hats::default(),
             allowed: true,
             hd: cosmetics::hd_worn,
         }
@@ -61,6 +65,7 @@ impl Cosmetics {
 
     pub fn give_back(&mut self) -> CosmeticsSync {
         self.own = CapeChoice::NONE;
+        self.hats.own = None;
         self.sync.take().unwrap_or_else(CosmeticsSync::disabled)
     }
 
@@ -78,6 +83,7 @@ impl Cosmetics {
         };
         self.allowed = allowed;
         self.own = cosmetics::effective();
+        self.hats.own = model_cosmetics::effective_hat();
         sync.play(now, playing);
         let players = players.filter(|_| allowed);
         sync.tick(now, cosmetics::current(), own_uuid, players);
@@ -104,11 +110,13 @@ impl Cosmetics {
         (self.hd)(self.choice(uuid, own)?).map(hd_front)
     }
 
-    /// The cape the own player wears in the pictures of the shot tool (`MAKO_SHOT_CAPE=mako_beta`).
+    /// What is worn in the pictures of the shot tool: the own player's cape (`MAKO_SHOT_CAPE=mako_beta`) and
+    /// everybody's hat.
     #[cfg(feature = "dev")]
     pub fn wear_for_pictures(&mut self) {
         let item = std::env::var("MAKO_SHOT_CAPE").unwrap_or_default();
         self.own = CapeChoice::from_item(&item).unwrap_or(CapeChoice::NONE);
+        self.hats.wear_for_pictures();
     }
 
     #[cfg(test)]

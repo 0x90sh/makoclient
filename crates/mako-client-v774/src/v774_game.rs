@@ -14,6 +14,7 @@ use mako_client_base::auto_quality::Quality;
 use mako_client_base::hardware::{FirstStart, Machine};
 use mako_client_base::quality_control::{GameFrame, QualityControl};
 use mako_client_cosmetics::cosmetics_sync::CosmeticsSync;
+use mako_client_cosmetics::model_cosmetics;
 use mako_physics_v774::{
     BlockHit, BlockPhysicsTable, CollisionWorld, Input, InteractionPacket, UseAction,
     WorldCollider, raycast_pick_block, view_vector,
@@ -786,6 +787,7 @@ fn refresh_player_preview(
         input.layers,
         [false, true].map(|wings| entities.shown_cape(world, input.uuid, wings)),
         entities.cosmetics.hd_front(input.uuid, true),
+        entities.cosmetics.own_hat_key(input.uuid),
     )
         .hash(&mut hasher);
     for menu in (5..9).chain([hotbar_menu(input.selected), OFF_HAND_MENU]) {
@@ -6413,6 +6415,7 @@ impl Game {
         self.poll_packs(event_loop);
         self.update_loading(now);
         let playing = self.in_world();
+        model_cosmetics::set_hats_replace_helmets(self.options.hat_replaces_helmet);
         self.entities.cosmetics.update(
             now,
             playing,
@@ -8836,6 +8839,10 @@ impl Game {
             let stats_phase = self.stats_live.then(|| lap.lap());
             self.view_cam.fov_y = self.camera.fov_y;
             mako_client_cosmetics::cosmetics::pump_hd(&mut gfx.renderer);
+            let renderer = &gfx.renderer;
+            self.entities
+                .cosmetics
+                .load_hats(|at, image| renderer.write_entity_v774_region(at, image));
             let rendered = gfx.renderer.render(&self.view_cam);
             if rendered {
                 let timings = gfx.renderer.last_timings();

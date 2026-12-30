@@ -68,6 +68,7 @@ pub use end_crystal::{
     crystal_quads,
 };
 pub(crate) use entities::glow::GlowOutline;
+pub use entities::cosmetics::{COSMETIC_CELLS, Wearer, cosmetic_texture_at, cosmetic_white_at};
 pub use entities::hd_capes::HdFront;
 pub use entities::{
     CELL_SIZE, EntitiesV774, EntityMeshV774, EntityVertex, FineCopy, GLINT_TEX_SIZE, GlintClock,

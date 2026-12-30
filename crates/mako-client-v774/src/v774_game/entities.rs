@@ -13,6 +13,7 @@ pub(crate) mod falling;
 pub mod fine_cells;
 mod fishing;
 pub(super) mod hanging;
+mod hats;
 pub mod head_icons;
 mod holders;
 pub(super) mod item_cells;
@@ -28,6 +29,8 @@ pub(crate) mod projectiles;
 mod shadow_size;
 pub(super) mod shot_objects;
 mod skin_parts;
+#[cfg(any(test, feature = "dev"))]
+mod test_hat;
 pub(super) mod trims;
 mod using;
 pub(super) mod vehicles;
@@ -2687,7 +2690,13 @@ impl EntitiesV774Client {
             let quads = &self.accessory_quads;
             mesh.push_alpha(quads, false, cell, size, 1.0, false, [1.0; 3], alpha);
         }
+        let hat = (!hands.hidden)
+            .then(|| self.own_hat(world, uuid))
+            .flatten();
         for piece in ArmourPiece::ALL {
+            if hats::off(piece, &hat) {
+                continue;
+            }
             let menu = match piece {
                 ArmourPiece::Head => 5,
                 ArmourPiece::Chest => 6,
@@ -2787,6 +2796,9 @@ impl EntitiesV774Client {
                 self.dropped
                     .draw_held(hand_model(&item), arm, left, 1.0, glint, mesh);
             }
+        }
+        if let Some(hat) = &hat {
+            self.draw_hat(hat, model, matrix, 1.0, Vec3::ZERO, mesh);
         }
     }
 
@@ -4715,9 +4727,15 @@ impl EntitiesV774Client {
             }
         }
         mesh.toggle_worn();
+        let hat = (shown && !only_head)
+            .then(|| self.hat_on(world, entity, name))
+            .flatten();
         // Armour and worn heads never take the red hurt flash (measured,
         // `1.21.11-shots-flash3` and `flash4`).
         for piece in ArmourPiece::ALL {
+            if hats::off(piece, &hat) {
+                continue;
+            }
             let Some(stack) = entity
                 .equipment
                 .get(&armour::equipment_slot(piece))
@@ -4807,6 +4825,9 @@ impl EntitiesV774Client {
         }
         if let Some(part) = model.part_index("head") {
             self.draw_worn_head(world, entity, part, brightness, mesh);
+        }
+        if let Some(hat) = &hat {
+            self.draw_hat(hat, model, Mat4::IDENTITY, brightness, viewer, mesh);
         }
         if humanoid {
             self.draw_stuck(entity, model, viewer, brightness, mesh);

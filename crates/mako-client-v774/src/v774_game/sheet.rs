@@ -3,7 +3,7 @@
 
 use std::sync::LazyLock;
 
-use mako_render::v774::{CELL_SIZE, SHEET_SIZE, SHEET_SLOTS};
+use mako_render::v774::{CELL_SIZE, COSMETIC_CELLS, SHEET_SIZE, SHEET_SLOTS};
 
 use super::entities::{self, armour, cosmetics, hanging, item_cells, shot_objects, trims};
 use super::{banners, block_things, lids, maps, sheet_pool};
@@ -58,6 +58,7 @@ areas! {
     ShotObjects: shot_objects::CELLS, 1;
     /// A block of cells in two rows, see [`cosmetics::HD_CELLS`].
     HdCapes: cosmetics::HD_CELLS, cosmetics::HD_COLUMNS;
+    Hats: COSMETIC_CELLS, 1;
     /// Two rows with the dragon in the last two columns and more skins in the others.
     DragonAndSkins: 2 * COLUMNS, COLUMNS;
 }
