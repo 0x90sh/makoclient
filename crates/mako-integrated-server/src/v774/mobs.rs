@@ -3934,11 +3934,8 @@ mod tests {
     }
 
     #[test]
-    fn kind_ids_follow_the_registry_order() {
-        let names: Vec<&str> = EntityIds::own_names().collect();
+    fn every_kind_is_known_by_its_name() {
         for kind in MobKind::ALL {
-            let id = EntityIds::default().mob(kind);
-            assert_eq!(names[id as usize], kind.name());
             assert_eq!(MobKind::from_name(kind.name()), Some(kind));
         }
     }

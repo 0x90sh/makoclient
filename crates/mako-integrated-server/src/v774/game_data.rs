@@ -121,17 +121,17 @@ impl EntityIds {
     }
 }
 
+/// The numbers in [`EntityIds::own_names`].
 impl Default for EntityIds {
     fn default() -> Self {
-        let id = |name: &str| Self::own_names().position(|own| own == name);
-        Self::named(|name| id(name).and_then(|id| i32::try_from(id).ok())).unwrap_or(Self {
+        Self {
             player: 0,
-            item: 0,
-            experience_orb: 0,
-            arrow: 0,
-            lightning_bolt: 0,
-            mobs: [0; MobKind::ALL.len()],
-        })
+            item: 1,
+            experience_orb: 2,
+            arrow: 3,
+            mobs: std::array::from_fn(|index| 4 + index as i32),
+            lightning_bolt: 4 + MobKind::ALL.len() as i32,
+        }
     }
 }
 
@@ -372,6 +372,13 @@ mod tests {
         assert_eq!(ids.lightning_bolt, 0);
         assert_eq!(ids.mob(MobKind::Pig), last - 4);
         assert_eq!(ids.mob(MobKind::Spider), 1);
+    }
+
+    #[test]
+    fn our_own_numbers_follow_our_own_names() {
+        let names: HashMap<&str, i32> = numbered(EntityIds::own_names());
+        let named = EntityIds::named(|name| names.get(name).copied());
+        assert_eq!(named, Some(EntityIds::default()));
     }
 
     #[test]
