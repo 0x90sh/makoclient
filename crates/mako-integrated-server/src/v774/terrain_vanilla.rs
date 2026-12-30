@@ -89,7 +89,9 @@ impl Vanilla {
         self.shape.generate(cx, cz, &mut eval, &mut blocks);
         let mut cells = Box::new([AIR; SECTION_BLOCKS]);
         blocks
-            .chunks_exact(SECTION_BLOCKS)
+            .as_chunks::<SECTION_BLOCKS>()
+            .0
+            .iter()
             .map(|section| {
                 for (cell, &class) in cells.iter_mut().zip(section) {
                     *cell = self.states[usize::from(class & 3)];
