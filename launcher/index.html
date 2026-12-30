@@ -681,19 +681,19 @@
           <label class="quick-setup-mode"
             ><input type="radio" name="quick-setup-mode" value="max" checked /><span
               ><strong>Max performance</strong
-              ><small>The highest FPS. Picks the fastest graphics API and light video settings that stay playable.</small></span
+              ><small>The highest FPS. Simple graphics that still play well.</small></span
             ></label
           >
           <label class="quick-setup-mode"
             ><input type="radio" name="quick-setup-mode" value="balanced" /><span
               ><strong>Balanced</strong
-              ><small>The best-looking settings that stay smooth on your monitor.</small></span
+              ><small>The best-looking graphics that stay smooth on your screen.</small></span
             ></label
           >
           <label class="quick-setup-mode"
             ><input type="radio" name="quick-setup-mode" value="power_saver" /><span
               ><strong>Power saver</strong
-              ><small>Caps FPS at your monitor refresh rate and uses light settings. Less heat and battery use.</small></span
+              ><small>The simplest graphics, for weak PCs and laptops. No FPS limit.</small></span
             ></label
           >
         </fieldset>
@@ -715,10 +715,14 @@
           <button class="btn" id="quick-setup-close" type="button">Close</button>
           <button class="btn accent" id="quick-setup-retry" type="button">Try again</button>
         </div>
+        <div class="dialog-actions">
+          <button class="btn" type="button" data-quick-copy>Copy report</button>
+        </div>
       </section>
       <section data-stage="done" hidden>
         <ul class="quick-setup-results" id="quick-setup-apis"></ul>
         <p class="quick-setup-choice" id="quick-setup-choice"></p>
+        <p class="quick-setup-details" id="quick-setup-details"></p>
         <p class="dialog-description">
           Measured full screen in a heavy forest world. Other programs and a hot
           laptop lower the FPS.
@@ -726,6 +730,9 @@
         <div class="dialog-actions consent-actions">
           <button class="btn" id="quick-setup-undo" type="button">Undo</button>
           <button class="btn accent" id="quick-setup-done" type="button">Done</button>
+        </div>
+        <div class="dialog-actions">
+          <button class="btn" type="button" data-quick-copy>Copy report</button>
         </div>
       </section>
     </dialog>
