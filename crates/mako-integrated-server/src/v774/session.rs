@@ -63,6 +63,7 @@ use super::crafting::{Crafting, MODE_PICKUP, MODE_QUICK_MOVE};
 use super::doubled;
 use super::item_data;
 use super::mob_sounds::{GENERIC_BURN as SOUND_BURN, GENERIC_EXTINGUISH as SOUND_EXTINGUISH};
+use super::mobs::SpawnLists;
 use super::placement;
 use super::recipes::{RecipeBook, UnlockEvent};
 use super::registries;
@@ -204,6 +205,8 @@ pub struct ServerConfig {
     pub items: Arc<ItemRegistry>,
     pub blocks: Arc<BlockRegistry>,
     pub recipes: Arc<RecipeBook>,
+    /// What may appear in each biome.
+    pub spawns: Arc<SpawnLists>,
     /// Chest and barrel contents, shared by every session of the server.
     pub chests: Arc<Mutex<ChestStore>>,
     /// Map ids, shared by every session of the server.
@@ -229,6 +232,7 @@ impl Default for ServerConfig {
             items: Arc::new(ItemRegistry::empty()),
             blocks: Arc::new(BlockRegistry::empty()),
             recipes: Arc::new(RecipeBook::empty()),
+            spawns: Arc::default(),
             chests: Arc::new(Mutex::new(ChestStore::new())),
             maps: Arc::default(),
         }
