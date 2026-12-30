@@ -934,6 +934,9 @@ struct Riding {
     seatings: u32,
     /// A teleport too far to walk to: say where the vehicle is now.
     answer_teleport: bool,
+    /// The vehicle's chunk is not there. The real client moves neither it nor its rider then and
+    /// sends only the end of the tick (`void.json` in `scenarios/1.21.11-network`).
+    adrift: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -944,6 +947,16 @@ enum RideKind {
     Mount(Box<MountRide>),
     /// The server moves the vehicle; the rider sits on it.
     Passive(Box<PassiveRide>),
+}
+
+impl RideKind {
+    fn position(&self) -> [f64; 3] {
+        match self {
+            Self::Boat(boat) => boat.position,
+            Self::Mount(ride) => ride.mount.position,
+            Self::Passive(ride) => ride.at,
+        }
+    }
 }
 
 /// A vehicle the server moves: the client walks it to each new place like any other entity and
@@ -1626,6 +1639,7 @@ impl LocalPlayer {
                 teleports: mount.teleports,
                 seatings: mount.seatings,
                 answer_teleport: false,
+                adrift: false,
             });
         }
         // Getting on turns the rider the way the client shows a boat, or a horse one tick before
@@ -4528,6 +4542,10 @@ impl LocalPlayer {
                 (ChunkAck::WaitingForPing(n), true) => ChunkAck::WaitingForPing(n + 1),
                 (state, true) => state,
             };
+            if let Some(riding) = &mut self.riding {
+                let [x, _, z] = riding.kind.position();
+                riding.adrift = !world.is_loaded((x.floor() as i32) >> 4, (z.floor() as i32) >> 4);
+            }
             let shown = PredictedCells {
                 world,
                 cells: &cells,
@@ -4766,6 +4784,10 @@ impl LocalPlayer {
                 RideKind::Passive(_) => None,
             };
             out.extend(answer.map(Outgoing::MoveVehicle));
+        }
+        if riding.adrift {
+            out.push(Outgoing::TickEnd(ClientTickEnd));
+            return;
         }
         let (tick, vehicle_move) = match &mut riding.kind {
             RideKind::Boat(boat) => {

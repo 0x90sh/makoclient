@@ -206,11 +206,22 @@ fn framed(codec: &FrameCodec, frames: Vec<u8>) -> Vec<u8> {
 pub struct Served {
     pub handshake: Vec<u8>,
     pub sent: Vec<Sent>,
+    /// The client closed the connection after the last event, without another packet.
+    pub left: bool,
 }
 
 /// Plays the server's side of a recorded connection up to the end of configuration to whoever
 /// connects to the port.
 pub fn replay(connection: &Value) -> (u16, JoinHandle<Served>) {
+    replay_then(connection, || {})
+}
+
+/// The same; `played` runs after the last event, before the server looks whether the client leaves.
+pub fn replay_then(
+    connection: &Value,
+    played: impl FnOnce() + Send + 'static,
+) -> (u16, JoinHandle<Served>) {
+    let leaves = connection["closed_by_client"] == true;
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let events = connection["events"].as_array().unwrap().clone();
@@ -261,7 +272,13 @@ pub fn replay(connection: &Value) -> (u16, JoinHandle<Served>) {
                 packed,
             });
         }
-        Served { handshake, sent }
+        played();
+        let left = leaves && matches!(stream.read(&mut [0]), Ok(0));
+        Served {
+            handshake,
+            sent,
+            left,
+        }
     });
     (port, handle)
 }

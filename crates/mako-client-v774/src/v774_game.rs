@@ -34,7 +34,7 @@ use mako_protocol::v774::session::DimensionLightData;
 use mako_protocol::v774::slot::serverbound::SetCreativeModeSlot;
 use mako_protocol::v774::slot::{DataComponent, Slot};
 use mako_protocol::v774::{
-    ConfigHook, ConfigRequest, ConnectOptions, PlayEvent, PlaySender, PlaySession,
+    Cancel, ConfigHook, ConfigRequest, ConnectOptions, PlayEvent, PlaySender, PlaySession,
 };
 use mako_render::boxes::LineView;
 use mako_render::first_person::Bobbing;
@@ -1773,10 +1773,11 @@ fn connection_ended(reason: &str) -> anyhow::Error {
 }
 
 /// Joins with the saved options; used off the main thread by the title screen.
-pub fn connect_saved(target: &Target) -> Result<Net> {
-    connect(
+pub fn connect_saved(target: &Target, cancel: Cancel) -> Result<Net> {
+    connect_until(
         target,
         &GameOptions::load_modern(crate::wheel::options_path().as_deref()),
+        cancel,
     )
 }
 
@@ -1786,7 +1787,12 @@ fn chunk_threads() -> bool {
 }
 
 pub fn connect(target: &Target, game_options: &GameOptions) -> Result<Net> {
+    connect_until(target, game_options, Cancel::default())
+}
+
+fn connect_until(target: &Target, game_options: &GameOptions, cancel: Cancel) -> Result<Net> {
     let (mut options, signing) = v774_join::connect_options(target);
+    options.cancel = cancel;
     // No pack of an earlier server is on the stack.
     mako_client_base::server_packs::publish(Vec::new());
     let (messages, rx) = mpsc::channel();
