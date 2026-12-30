@@ -18,7 +18,9 @@ import time
 root = pathlib.Path(__file__).resolve().parents[2]
 PORT = 26000
 out = pathlib.Path(sys.argv[1]).resolve()
-rtt, mode = sys.argv[2], sys.argv[3]
+rtt, _, grim = sys.argv[2].partition('#')
+rtt, _, version = rtt.partition('@')
+mode = sys.argv[3]
 builds = dict(part.split('=', 1) for part in sys.argv[4:])
 server_log = root / '.local/grim-server/logs/latest.log'
 console = root / '.local/grim-server/stdin.txt'
@@ -26,6 +28,7 @@ out.mkdir(parents=True, exist_ok=True)
 (out / 'cap').mkdir(exist_ok=True)
 marks = open(out / 'marks.txt', 'a')
 NAME = 'Win'
+rng = random.Random(7)
 
 
 def mark(what):
@@ -48,6 +51,8 @@ class Hands:
     def __init__(self):
         self.tool = subprocess.Popen(['xdotool', '-'], stdin=subprocess.PIPE, text=True)
         self.down = set()
+        self.turns = None
+        self.pull = 0.0
 
     def do(self, line):
         self.tool.stdin.write(line + '\n')
@@ -66,7 +71,14 @@ class Hands:
             self.hold(keys)
             for extra in more:
                 self.do(extra)
-            time.sleep(seconds)
+            if not self.turns:
+                time.sleep(seconds)
+                continue
+            end = time.monotonic() + seconds
+            while (left := end - time.monotonic()) > 0:
+                self.pull = (self.pull * 0.95 + rng.uniform(-9, 9)) if self.turns == 'aim' else 14
+                self.do(f'mousemove_relative -- {round(self.pull)} {rng.randint(-1, 1)}')
+                time.sleep(min(left, 0.008))
         self.hold('')
 
 
@@ -81,7 +93,6 @@ def field():
             say(line[6:])
 
 
-rng = random.Random(7)
 
 
 def taps(keys, count, low, high, pause):
@@ -105,6 +116,16 @@ def scenes(h):
         yield f'slab-field-sprint-{run}', lambda: (at(slab_field), h.play((6, 'wR')))
         yield f'slab-field-jump-{run}', lambda: (at(slab_field), h.play((7, 'wRJ')))
         yield f'slab-field-hops-{run}', lambda: (at(slab_field), h.play(*[(rng.uniform(.1, .4), k) for _ in range(12) for k in ('wRJ', 'wR')]))
+    def turning(kind, steps):
+        at(bow)
+        h.turns = kind
+        h.play(*steps)
+        h.turns = None
+    for kind in ('aim', 'spin'):
+        yield f'turn-walk-{kind}', lambda: turning(kind, [(4, 'w'), (4, 'wR'), (5, 'wRJ'), (2, 'wRa'), (2, 'wRJd')])
+        yield f'turn-bow-walk-{kind}', lambda: turning(kind, list(taps('w', 12, .05, 1.2, (.05, .4))))
+        yield f'turn-bow-sprint-{kind}', lambda: turning(kind, list(taps('wR', 12, .05, 1.2, (.05, .4))))
+        yield f'turn-bow-jump-{kind}', lambda: turning(kind, list(taps('wRJ', 12, .05, 1.2, (.05, .4))))
     yield 'switch', lambda: (at(bow), h.play((1, 'wR'), *[s for _ in range(8) for s in ((rng.uniform(.1, .6), 'wRU'), (.05, 'wRU', 'key 2'), (.3, 'wR'), (.1, 'wR', 'key 1'))]))
     yield 'idle', lambda: time.sleep(3)
 
@@ -116,9 +137,9 @@ def hitches(pid, stop):
         os.kill(pid, signal.SIGCONT)
 
 
-env = dict(os.environ, MAKO_CLIENT_BIN=next(iter(builds.values())), MAKO_ACCEPT_EULA='1')
+env = dict(os.environ, MAKO_CLIENT_BIN=next(iter(builds.values())), MAKO_ACCEPT_EULA='1', LAG_GRIM=grim)
 with open(out / 'server-start.log', 'w') as log:
-    subprocess.run(['bash', str(root / 'tools/anticheat-test.sh'), '--mc-version', os.environ.get('LAG_SERVER', '1.21.11'), '--scenarios', 'idle',
+    subprocess.run(['bash', str(root / 'tools/anticheat-test.sh'), '--mc-version', version or '1.21.11', '--scenarios', 'idle',
                     '--keep-running'], stdout=log, stderr=subprocess.STDOUT, env=env)
 proxy = subprocess.Popen([sys.executable, str(root / 'tools/lag/proxy.py'), '--out', str(out / 'cap'), f'{PORT}:{rtt}'],
                          stdout=open(out / 'proxy.log', 'w'), stderr=subprocess.STDOUT)
