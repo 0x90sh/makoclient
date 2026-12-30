@@ -2,9 +2,7 @@ use super::hud::{
     SoundHolder, bounded_count, check_len, read_opt_nbt, write_opt_nbt, write_plus_one,
 };
 use super::login::{ProfileProperty, read_properties_bounded, write_properties_bounded};
-use super::nbt::{
-    Nbt, read_network_nbt, read_optional_network_nbt, write_network_nbt, write_optional_network_nbt,
-};
+use super::nbt::{Nbt, read_network_nbt, write_network_nbt};
 use super::play::GlobalPos;
 use super::read_count;
 use super::wire::{read_string, read_var_int};
@@ -657,7 +655,10 @@ impl KineticCondition {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PropertyValue {
     Exact(String),
-    Range { min: String, max: String },
+    Range {
+        min: Option<String>,
+        max: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -666,9 +667,17 @@ pub struct PropertyMatcher {
     pub value: PropertyValue,
 }
 
+/// What a condition on a block's component asks: a predicate of its own registry, or only whether
+/// the block has the component.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MatcherKind {
+    Predicate(i32),
+    Component(i32),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct PartialMatcher {
-    pub id: i32,
+    pub kind: MatcherKind,
     pub value: Nbt,
 }
 
@@ -682,8 +691,13 @@ impl DataComponentMatchers {
     fn read_depth(r: &mut &[u8], depth: usize) -> Result<Self> {
         let exact = read_vec(r, MAX_COMPONENTS, |s| DataComponent::read_depth(s, depth))?;
         let partial = read_vec(r, MAX_COMPONENTS, |s| {
+            let kind = if read_bool(s)? {
+                MatcherKind::Predicate
+            } else {
+                MatcherKind::Component
+            };
             Ok(PartialMatcher {
-                id: read_var_int(s)?,
+                kind: kind(read_var_int(s)?),
                 value: read_network_nbt(s)?,
             })
         })?;
@@ -695,7 +709,12 @@ impl DataComponentMatchers {
             c.write_depth(o, depth)
         })?;
         write_vec(out, &self.partial, MAX_COMPONENTS, |p, o| {
-            write_var_int(o, p.id);
+            let (own, id) = match p.kind {
+                MatcherKind::Predicate(id) => (true, id),
+                MatcherKind::Component(id) => (false, id),
+            };
+            write_bool(o, own);
+            write_var_int(o, id);
             write_network_nbt(o, &p.value)
         })
     }
@@ -719,14 +738,14 @@ impl BlockPredicate {
                     PropertyValue::Exact(read_string(s, MAX_STRING_CHARS)?)
                 } else {
                     PropertyValue::Range {
-                        min: read_string(s, MAX_STRING_CHARS)?,
-                        max: read_string(s, MAX_STRING_CHARS)?,
+                        min: read_opt(s, |s| read_string(s, MAX_STRING_CHARS))?,
+                        max: read_opt(s, |s| read_string(s, MAX_STRING_CHARS))?,
                     }
                 };
                 Ok(PropertyMatcher { name, value })
             })
         })?;
-        let nbt = read_optional_network_nbt(r)?;
+        let nbt = read_opt_nbt(r)?;
         let components = DataComponentMatchers::read_depth(r, depth)?;
         Ok(Self {
             blocks,
@@ -748,13 +767,17 @@ impl BlockPredicate {
                     }
                     PropertyValue::Range { min, max } => {
                         write_bool(o, false);
-                        write_string(o, min, MAX_STRING_CHARS)?;
-                        write_string(o, max, MAX_STRING_CHARS)
+                        for bound in [min, max] {
+                            write_opt(o, bound.as_ref(), |v, o| {
+                                write_string(o, v, MAX_STRING_CHARS)
+                            })?;
+                        }
+                        Ok(())
                     }
                 }
             })
         })?;
-        write_optional_network_nbt(out, self.nbt.as_ref())?;
+        write_opt_nbt(out, self.nbt.as_ref())?;
         self.components.write_depth(out, depth)
     }
 }
@@ -1361,7 +1384,7 @@ impl DataComponent {
                 pages: read_list(r, |s| {
                     Ok(FilterableNbt {
                         raw: read_network_nbt(s)?,
-                        filtered: read_optional_network_nbt(s)?,
+                        filtered: read_opt_nbt(s)?,
                     })
                 })?,
                 resolved: read_bool(r)?,
@@ -1695,7 +1718,7 @@ impl DataComponent {
                 write_var_int(out, book.generation);
                 write_list(out, &book.pages, |p, o| {
                     write_network_nbt(o, &p.raw)?;
-                    write_optional_network_nbt(o, p.filtered.as_ref())
+                    write_opt_nbt(o, p.filtered.as_ref())
                 })?;
                 write_bool(out, book.resolved);
                 Ok(())
@@ -2577,8 +2600,8 @@ mod tests {
                 PropertyMatcher {
                     name: "stage".into(),
                     value: PropertyValue::Range {
-                        min: "0".into(),
-                        max: "5".into(),
+                        min: Some("0".into()),
+                        max: None,
                     },
                 },
             ]),
@@ -2586,7 +2609,7 @@ mod tests {
             components: DataComponentMatchers {
                 exact: vec![DataComponent::Unbreakable],
                 partial: vec![PartialMatcher {
-                    id: 2,
+                    kind: MatcherKind::Component(2),
                     value: Nbt::Compound(Vec::new()),
                 }],
             },
@@ -2964,15 +2987,15 @@ mod tests {
             properties: Some(vec![PropertyMatcher {
                 name: "p".into(),
                 value: PropertyValue::Range {
-                    min: "1".into(),
-                    max: "2".into(),
+                    min: Some("1".into()),
+                    max: Some("2".into()),
                 },
             }]),
             nbt: Some(Nbt::Compound(Vec::new())),
             components: DataComponentMatchers {
                 exact: Vec::new(),
                 partial: vec![PartialMatcher {
-                    id: 4,
+                    kind: MatcherKind::Predicate(4),
                     value: Nbt::Compound(Vec::new()),
                 }],
             },
@@ -2981,7 +3004,9 @@ mod tests {
         predicate.write_depth(&mut out, 0).unwrap();
         assert_eq!(
             out,
-            [0, 1, 1, 1, b'p', 0, 1, b'1', 1, b'2', 10, 0, 0, 1, 4, 10, 0]
+            [
+                0, 1, 1, 1, b'p', 0, 1, 1, b'1', 1, 1, b'2', 1, 10, 0, 0, 1, 1, 4, 10, 0
+            ]
         );
         let mut r = &out[..];
         assert_eq!(BlockPredicate::read_depth(&mut r, 0).unwrap(), predicate);
@@ -2993,7 +3018,7 @@ mod tests {
         };
         let mut out = Vec::new();
         absent.write_depth(&mut out, 0).unwrap();
-        assert_eq!(out[10], 0);
+        assert_eq!(out[12], 0);
         assert_eq!(
             BlockPredicate::read_depth(&mut &out[..], 0).unwrap(),
             absent
@@ -3011,6 +3036,32 @@ mod tests {
         bees.write_depth(&mut out, 0).unwrap();
         assert_eq!(out, [75, 1, 11, 10, 0, 1, 2]);
         assert_eq!(DataComponent::read_depth(&mut &out[..], 0).unwrap(), bees);
+    }
+
+    /// `can_place_on` with a range, `can_break` with stored data and a book with filtered pages, as
+    /// the real server sent them (`1.21.11-item-hashes`, runs 52309773949 and 52318299114).
+    #[test]
+    fn recorded_predicates_and_filtered_pages_decode_and_encode_back() {
+        for wire in [
+            "0e02010231010104617869730001017801017900000001020900000000",
+            "0f010000010a0300016100000001000000",
+            "3501540101550141000308000171010800017a0a08000474657874000170010004626f6c640100010a\
+             080004746578740001720100066974616c696301000800016e0000",
+            "0f01000000000101000a0a000a6475726162696c6974790300036d696e000000010300036d6178000000030000",
+            "0f01000000000101040800057b613a317d",
+            "0f010000000001002a0a00",
+        ] {
+            let bytes: Vec<u8> = (0..wire.len())
+                .step_by(2)
+                .map(|at| u8::from_str_radix(&wire[at..at + 2], 16).unwrap())
+                .collect();
+            let mut r = &bytes[..];
+            let component = DataComponent::read_depth(&mut r, 0).unwrap();
+            assert!(r.is_empty(), "{component:?}");
+            let mut out = Vec::new();
+            component.write_depth(&mut out, 0).unwrap();
+            assert_eq!(out, bytes);
+        }
     }
 
     #[test]
