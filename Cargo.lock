@@ -4770,6 +4770,7 @@ dependencies = [
  "divan",
  "log",
  "lz4_flex",
+ "mako-auth",
  "mako-physics",
  "mako-physics-v774",
  "mako-protocol",

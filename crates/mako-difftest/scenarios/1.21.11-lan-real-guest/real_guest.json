@@ -1,0 +1,4 @@
+[
+ {"name": "joins", "stage": "play", "end_ticks": 400, "steps": [{"tick": 100, "do": "state", "name": "in"}, {"tick": 390, "do": "state", "name": "later"}]},
+ {"name": "again", "stage": "play", "end_ticks": 1000, "steps": [{"tick": 100, "do": "state", "name": "in"}, {"tick": 990, "do": "state", "name": "later"}]}
+]
