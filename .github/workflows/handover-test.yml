@@ -57,6 +57,7 @@ jobs:
           workspaces: |
             .
             old
+          cache-on-failure: true
       - uses: taiki-e/install-action@v2
         with:
           tool: tauri-cli@2

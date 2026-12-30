@@ -8,7 +8,7 @@ the launcher's own build script.
   windows  portable folder and zip, and the per-user NSIS installer (needs makensis; it also runs on Linux)
   linux    AppImage (needs appimagetool, or APPIMAGETOOL pointing at it)
 
-Without --launcher/--client the tool builds them with cargo (--release). With --release it also signs the installer or
+Without --launcher/--client the tool builds them with cargo (--release); with --client alone only the launcher. With --release it also signs the installer or
 AppImage with `cargo tauri signer sign --app-version`, using the key in TAURI_SIGNING_PRIVATE_KEY (text or file path)
 and TAURI_SIGNING_PRIVATE_KEY_PASSWORD. Nothing here prints or stores key material.
 
@@ -112,8 +112,6 @@ def target_dir():
 def build_binaries(args, suffix):
     if args.launcher and args.client:
         return Path(args.launcher), Path(args.client)
-    if args.client and (args.v3 or args.pgo):
-        raise SystemExit('--v3 and --pgo build the client, so they do not go with --client.')
     fast = args.v3 or args.pgo
     command = ['cargo', 'build', '--release', '-p', 'mako-launcher-slint']
     if not fast and not args.client:
@@ -129,7 +127,7 @@ def build_binaries(args, suffix):
     client = Path(args.client) if args.client else release / f'mako-client{suffix}'
     if fast:
         client = build_fast_client(args, suffix)
-    return Path(args.launcher) if args.launcher else release / f'{SLINT_BIN}{suffix}', client
+    return release / f'{SLINT_BIN}{suffix}', client
 
 
 def build_fast_client(args, suffix):
@@ -487,8 +485,8 @@ def main():
     args = parser.parse_args()
     if args.dev and args.release:
         parser.error('--dev cannot be used with --release: Dev builds are never published')
-    if bool(args.launcher) != bool(args.client):
-        parser.error('--launcher and --client go together')
+    if args.launcher and not args.client:
+        parser.error('--launcher needs --client')
     if (args.v3 or args.pgo) and (args.client or args.target):
         parser.error('--v3 and --pgo build the client for this machine; do not combine them with --client or --target')
     if args.release:
