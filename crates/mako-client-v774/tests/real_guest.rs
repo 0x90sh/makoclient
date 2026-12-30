@@ -7,10 +7,12 @@ use std::time::{Duration, Instant};
 
 use mako_auth::Endpoints;
 use mako_client_v774::v774_host;
-use mako_integrated_server::v774::{Guests, HostConfig, PlayerMode};
+use mako_integrated_server::GameMode;
+use mako_integrated_server::v774::{Distances, Guests, HostConfig, PlayerMode, WorldTypeV774};
 use mako_protocol::v774::entities::serverbound::PlayerAction;
 use mako_protocol::v774::play::BlockPos;
 use mako_protocol::v774::{ConnectOptions, PlaySender, log_in};
+use mako_world_v774::{BlockRegistry, ItemRegistry};
 
 const GUEST: &str = "MakoOracle";
 
@@ -54,7 +56,18 @@ fn act(owner: &PlaySender, asked: &str) {
 #[ignore = "needs the real client"]
 fn a_world_for_the_real_client() {
     env_logger::builder().is_test(false).try_init().ok();
-    let mut host = v774_host::start(HostConfig::localhost(0)).unwrap();
+    let dir = mako_assets::MinecraftDir::locate().unwrap();
+    let report = dir.blocks_report_path("1.21.11").unwrap();
+    let blocks = BlockRegistry::from_file(&report).unwrap();
+    let items = ItemRegistry::from_file(&report.with_file_name("items.json")).unwrap();
+    let flat = WorldTypeV774::Flat;
+    let made = v774_host::saves().create("Real guest", 0, GameMode::Creative, flat, 1);
+    let (folder, _) = made.unwrap();
+    v774_host::saves().set_commands(&folder, true).unwrap();
+    let config = HostConfig::localhost(0);
+    let distances = Distances::new(8, 8);
+    let mut host =
+        v774_host::open_world(&folder, config, None, &blocks, &items, distances).unwrap();
     let out = std::env::var("MAKO_GUEST_LOG").unwrap();
     let log = Arc::new(Mutex::new(std::fs::File::create(out).unwrap()));
     let began = Instant::now();
