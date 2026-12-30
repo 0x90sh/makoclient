@@ -1,0 +1,539 @@
+{
+ "name": "d_transparency_0",
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "loose": true,
+ "harness_gamma": 0.5,
+ "harness_view_distance": 16,
+ "creative": true,
+ "harness_tick_clock": true,
+ "options": {
+  "improvedTransparency": 0,
+  "cloudStatus": 2
+ },
+ "blocks": [
+  {
+   "from": [
+    -24,
+    3,
+    -24
+   ],
+   "to": [
+    24,
+    3,
+    24
+   ],
+   "state": "minecraft:smooth_stone"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    6
+   ],
+   "to": [
+    -1,
+    12,
+    6
+   ],
+   "state": "minecraft:red_stained_glass"
+  },
+  {
+   "from": [
+    1,
+    4,
+    6
+   ],
+   "to": [
+    6,
+    12,
+    6
+   ],
+   "state": "minecraft:glass"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    10
+   ],
+   "to": [
+    6,
+    9,
+    10
+   ],
+   "state": "minecraft:blue_stained_glass"
+  },
+  {
+   "from": [
+    -6,
+    4,
+    14
+   ],
+   "to": [
+    6,
+    4,
+    18
+   ],
+   "state": "minecraft:slime_block"
+  },
+  {
+   "from": [
+    -6,
+    5,
+    14
+   ],
+   "to": [
+    6,
+    5,
+    18
+   ],
+   "state": "minecraft:honey_block"
+  },
+  {
+   "from": [
+    -14,
+    3,
+    2
+   ],
+   "to": [
+    -6,
+    3,
+    10
+   ],
+   "state": "minecraft:water[level=0]"
+  },
+  {
+   "from": [
+    -15,
+    2,
+    1
+   ],
+   "to": [
+    -5,
+    2,
+    11
+   ],
+   "state": "minecraft:sand"
+  },
+  {
+   "from": [
+    -10,
+    4,
+    5
+   ],
+   "to": [
+    -8,
+    6,
+    5
+   ],
+   "state": "minecraft:lime_stained_glass"
+  },
+  {
+   "from": [
+    -12,
+    4,
+    8
+   ],
+   "to": [
+    -12,
+    7,
+    8
+   ],
+   "state": "minecraft:ice"
+  }
+ ],
+ "events": [
+  {
+   "tick": 2,
+   "commands": [
+    "time set 6000",
+    "weather clear 1000000",
+    "summon minecraft:slime 9 4 6 {NoAI:1b,Size:3,Rotation:[90f,0f],PersistenceRequired:1b}",
+    "summon minecraft:slime 13 4 7.5 {NoAI:1b,Size:3,Rotation:[90f,0f],PersistenceRequired:1b}",
+    "fill 11 4 3 11 8 9 minecraft:yellow_stained_glass",
+    "summon minecraft:text_display 8 6 3 {text:\"Mako\",background:-2147418113,billboard:\"center\"}",
+    "summon minecraft:block_display 7 4 9 {block_state:{Name:\"minecraft:magenta_stained_glass\"}}",
+    "summon minecraft:allay 14 6 4 {NoAI:1b,PersistenceRequired:1b}"
+   ]
+  },
+  {
+   "tick": 81,
+   "commands": [
+    "particle minecraft:dust{color:[1.0,0.9,0.1],scale:4.0} -3 6 5 0.8 0.8 0 0 40 force",
+    "particle minecraft:dust{color:[0.1,1.0,0.2],scale:4.0} -3 6 8 0.8 0.8 0 0 40 force",
+    "particle minecraft:campfire_signal_smoke 3 5 8 0.4 0.4 0.2 0 20 force",
+    "particle minecraft:dust{color:[1.0,0.1,1.0],scale:4.0} -9 5 7 1.0 0.6 0.4 0 40 force",
+    "particle minecraft:cloud 12 5 6 0.4 0.6 0.4 0 20 force"
+   ]
+  },
+  {
+   "tick": 166,
+   "commands": [
+    "particle minecraft:dust{color:[1.0,0.9,0.1],scale:4.0} -3 6 5 0.8 0.8 0 0 40 force",
+    "particle minecraft:dust{color:[0.1,1.0,0.2],scale:4.0} -3 6 8 0.8 0.8 0 0 40 force",
+    "particle minecraft:campfire_signal_smoke 3 5 8 0.4 0.4 0.2 0 20 force",
+    "particle minecraft:dust{color:[1.0,0.1,1.0],scale:4.0} -9 5 7 1.0 0.6 0.4 0 40 force",
+    "particle minecraft:cloud 12 5 6 0.4 0.6 0.4 0 20 force"
+   ]
+  },
+  {
+   "tick": 251,
+   "commands": [
+    "particle minecraft:dust{color:[1.0,0.9,0.1],scale:4.0} -3 6 5 0.8 0.8 0 0 40 force",
+    "particle minecraft:dust{color:[0.1,1.0,0.2],scale:4.0} -3 6 8 0.8 0.8 0 0 40 force",
+    "particle minecraft:campfire_signal_smoke 3 5 8 0.4 0.4 0.2 0 20 force",
+    "particle minecraft:dust{color:[1.0,0.1,1.0],scale:4.0} -9 5 7 1.0 0.6 0.4 0 40 force",
+    "particle minecraft:cloud 12 5 6 0.4 0.6 0.4 0 20 force"
+   ]
+  },
+  {
+   "tick": 336,
+   "commands": [
+    "particle minecraft:dust{color:[1.0,0.9,0.1],scale:4.0} -3 6 5 0.8 0.8 0 0 40 force",
+    "particle minecraft:dust{color:[0.1,1.0,0.2],scale:4.0} -3 6 8 0.8 0.8 0 0 40 force",
+    "particle minecraft:campfire_signal_smoke 3 5 8 0.4 0.4 0.2 0 20 force",
+    "particle minecraft:dust{color:[1.0,0.1,1.0],scale:4.0} -9 5 7 1.0 0.6 0.4 0 40 force",
+    "particle minecraft:cloud 12 5 6 0.4 0.6 0.4 0 20 force"
+   ]
+  },
+  {
+   "tick": 421,
+   "commands": [
+    "particle minecraft:dust{color:[1.0,0.9,0.1],scale:4.0} -3 6 5 0.8 0.8 0 0 40 force",
+    "particle minecraft:dust{color:[0.1,1.0,0.2],scale:4.0} -3 6 8 0.8 0.8 0 0 40 force",
+    "particle minecraft:campfire_signal_smoke 3 5 8 0.4 0.4 0.2 0 20 force",
+    "particle minecraft:dust{color:[1.0,0.1,1.0],scale:4.0} -9 5 7 1.0 0.6 0.4 0 40 force",
+    "particle minecraft:cloud 12 5 6 0.4 0.6 0.4 0 20 force"
+   ]
+  },
+  {
+   "tick": 426,
+   "commands": [
+    "weather rain 1000000"
+   ]
+  },
+  {
+   "tick": 586,
+   "commands": [
+    "particle minecraft:dust{color:[1.0,0.9,0.1],scale:4.0} -3 6 5 0.8 0.8 0 0 40 force",
+    "particle minecraft:dust{color:[0.1,1.0,0.2],scale:4.0} -3 6 8 0.8 0.8 0 0 40 force",
+    "particle minecraft:campfire_signal_smoke 3 5 8 0.4 0.4 0.2 0 20 force",
+    "particle minecraft:dust{color:[1.0,0.1,1.0],scale:4.0} -9 5 7 1.0 0.6 0.4 0 40 force",
+    "particle minecraft:cloud 12 5 6 0.4 0.6 0.4 0 20 force"
+   ]
+  },
+  {
+   "tick": 671,
+   "commands": [
+    "particle minecraft:dust{color:[1.0,0.9,0.1],scale:4.0} -3 6 5 0.8 0.8 0 0 40 force",
+    "particle minecraft:dust{color:[0.1,1.0,0.2],scale:4.0} -3 6 8 0.8 0.8 0 0 40 force",
+    "particle minecraft:campfire_signal_smoke 3 5 8 0.4 0.4 0.2 0 20 force",
+    "particle minecraft:dust{color:[1.0,0.1,1.0],scale:4.0} -9 5 7 1.0 0.6 0.4 0 40 force",
+    "particle minecraft:cloud 12 5 6 0.4 0.6 0.4 0 20 force"
+   ]
+  },
+  {
+   "tick": 756,
+   "commands": [
+    "particle minecraft:dust{color:[1.0,0.9,0.1],scale:4.0} -3 6 5 0.8 0.8 0 0 40 force",
+    "particle minecraft:dust{color:[0.1,1.0,0.2],scale:4.0} -3 6 8 0.8 0.8 0 0 40 force",
+    "particle minecraft:campfire_signal_smoke 3 5 8 0.4 0.4 0.2 0 20 force",
+    "particle minecraft:dust{color:[1.0,0.1,1.0],scale:4.0} -9 5 7 1.0 0.6 0.4 0 40 force",
+    "particle minecraft:cloud 12 5 6 0.4 0.6 0.4 0 20 force"
+   ]
+  },
+  {
+   "tick": 841,
+   "commands": [
+    "particle minecraft:dust{color:[1.0,0.9,0.1],scale:4.0} -3 6 5 0.8 0.8 0 0 40 force",
+    "particle minecraft:dust{color:[0.1,1.0,0.2],scale:4.0} -3 6 8 0.8 0.8 0 0 40 force",
+    "particle minecraft:campfire_signal_smoke 3 5 8 0.4 0.4 0.2 0 20 force",
+    "particle minecraft:dust{color:[1.0,0.1,1.0],scale:4.0} -9 5 7 1.0 0.6 0.4 0 40 force",
+    "particle minecraft:cloud 12 5 6 0.4 0.6 0.4 0 20 force"
+   ]
+  },
+  {
+   "tick": 926,
+   "commands": [
+    "particle minecraft:dust{color:[1.0,0.9,0.1],scale:4.0} -3 6 5 0.8 0.8 0 0 40 force",
+    "particle minecraft:dust{color:[0.1,1.0,0.2],scale:4.0} -3 6 8 0.8 0.8 0 0 40 force",
+    "particle minecraft:campfire_signal_smoke 3 5 8 0.4 0.4 0.2 0 20 force",
+    "particle minecraft:dust{color:[1.0,0.1,1.0],scale:4.0} -9 5 7 1.0 0.6 0.4 0 40 force",
+    "particle minecraft:cloud 12 5 6 0.4 0.6 0.4 0 20 force"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 80,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "clear_glass"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "clear_glass_dust"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -35.0,
+   "screenshot": "clear_glass_up"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -35.0,
+   "screenshot": "clear_glass_up_dust"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 20.0,
+   "screenshot": "clear_water"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 20.0,
+   "screenshot": "clear_water_dust"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "yaw": -60.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -60.0,
+   "pitch": 8.0,
+   "screenshot": "clear_mobs"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": -60.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -60.0,
+   "pitch": 8.0,
+   "screenshot": "clear_mobs_dust"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -50.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -50.0,
+   "screenshot": "clear_sky"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -50.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -50.0,
+   "screenshot": "clear_sky_dust"
+  },
+  {
+   "ticks": 160,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "rain_glass"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": 0.0,
+   "screenshot": "rain_glass_dust"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -35.0,
+   "screenshot": "rain_glass_up"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -35.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 0.0,
+   "pitch": -35.0,
+   "screenshot": "rain_glass_up_dust"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 20.0,
+   "screenshot": "rain_water"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 20.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 60.0,
+   "pitch": 20.0,
+   "screenshot": "rain_water_dust"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "yaw": -60.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -60.0,
+   "pitch": 8.0,
+   "screenshot": "rain_mobs"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": -60.0,
+   "pitch": 8.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": -60.0,
+   "pitch": 8.0,
+   "screenshot": "rain_mobs_dust"
+  },
+  {
+   "ticks": 80,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -50.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -50.0,
+   "screenshot": "rain_sky"
+  },
+  {
+   "ticks": 3,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -50.0
+  },
+  {
+   "ticks": 1,
+   "keys": "",
+   "yaw": 180.0,
+   "pitch": -50.0,
+   "screenshot": "rain_sky_dust"
+  }
+ ],
+ "cleanup": [
+  "weather clear 1000000",
+  "kill @e[type=!minecraft:player]",
+  "fill -24 2 -24 24 16 24 minecraft:air"
+ ]
+}
