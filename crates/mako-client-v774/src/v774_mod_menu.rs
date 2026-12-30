@@ -144,6 +144,7 @@ pub fn has(id: &str) -> bool {
             mako_mods::NAMETAG,
             mako_mods::TAB_LIST,
             mako_mods::SHADERS,
+            mako_mods::WAVY_CAPE,
         ]
         .contains(&id)
 }

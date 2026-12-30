@@ -1885,6 +1885,15 @@ pub const BUILTIN: &[ModInfo] = &[
         settings: &[],
     },
     ModInfo {
+        id: crate::WAVY_CAPE,
+        name: "Wavy cape",
+        description: "Capes ripple in waves while their wearer moves, yours and other players'. Drawing only.",
+        category: Category::Visual,
+        new: true,
+        hud: None,
+        settings: &[],
+    },
+    ModInfo {
         id: crate::KILL_SOUNDS,
         name: "Kill sounds",
         description: "Plays a sound of your choice on your screen when a player you just hit dies. Only you hear it.",

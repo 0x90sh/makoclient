@@ -7,6 +7,7 @@ pub mod block_things;
 pub mod border;
 mod by_name;
 mod camel_rest;
+mod cape_wave;
 pub mod clouds;
 pub mod conduit;
 pub mod dev_pose;
@@ -59,6 +60,7 @@ mod young;
 pub use animal_poses::panda_paws;
 pub use axolotl::AxolotlLook;
 pub(crate) use behind_glass::BehindGlass;
+pub use cape_wave::wave_cape;
 pub use dragon::{
     DRAGON_DISSOLVE, DRAGON_EYES, DRAGON_EYES_AT, DRAGON_MODEL, DRAGON_TEX_SIZE, DRAGON_TEXTURE,
     DRAGON_TRAIL, DragonPose, is_dragon, keep_dragon_eyes, pose_dragon,

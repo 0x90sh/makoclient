@@ -6496,6 +6496,7 @@ impl Game {
         self.poll_packs(event_loop);
         self.update_loading(now);
         let playing = self.in_world();
+        self.entities.wavy_capes = self.mod_hud.mods.active(mako_mods::WAVY_CAPE);
         self.entities.cosmetics.update(
             now,
             playing,

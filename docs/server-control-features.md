@@ -68,6 +68,7 @@ The table is generated from the client's mod registry and checked by the `mako-m
 | `hitbox` | Hitbox | Colors the F3+B hitboxes. The boxes keep the vanilla size and never show whether a target is in reach. | Off |
 | `items_2d` | 2D items | Draws dropped items as flat pictures that face you, one per stack. Blocks stay 3D. Drawing only. | Off |
 | `item_physics` | Item physics | Dropped items lie flat on the ground instead of floating and spinning. Drawing only: where items are and when you pick them up stays vanilla. | Off |
+| `wavy_cape` | Wavy cape | Capes ripple in waves while their wearer moves, yours and other players'. Drawing only. | Off |
 | `kill_sounds` | Kill sounds | Plays a sound of your choice on your screen when a player you just hit dies. Only you hear it. | Off |
 | `scroll_tooltips` | Scrollable tooltips | Scroll item tooltips that are taller than the screen with the mouse wheel. | Off |
 | `environment` | Environment | Sets your own time of day, weather, fog and clouds. Only you see it. | Off |
