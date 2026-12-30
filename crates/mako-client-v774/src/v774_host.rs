@@ -39,14 +39,14 @@ impl Hosted {
     /// `<player> - <world>`.
     pub fn open_to_lan(&mut self, player: &str, guests: Guests, port: u16) -> Result<()> {
         let world = OpenWorld {
-            owner: player,
-            motd: &format!("{player} - {}", self.name),
+            owner: player.to_owned(),
+            motd: format!("{player} - {}", self.name),
             guests,
             ask: crate::v774_accounts::ask_at(Endpoints::default()),
         };
         self.door = Some(
             self.host
-                .open_to_lan(HostConfig::lan(port), &world)
+                .open_to_lan(HostConfig::lan(port), world)
                 .with_context(|| format!("cannot listen on port {port}"))?,
         );
         Ok(())

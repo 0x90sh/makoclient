@@ -358,8 +358,8 @@ fn a_guest_of_an_open_world_gets_neither_the_name_nor_the_id_of_the_owner() {
     assert_eq!(LoginSuccess::decode(&answer).unwrap().uuid, 7);
 
     let world = OpenWorld {
-        owner: "Owner",
-        motd: "Owner - World",
+        owner: "Owner".into(),
+        motd: "Owner - World".into(),
         guests: Guests {
             mode: PlayerMode::Adventure,
             commands: false,
@@ -367,7 +367,7 @@ fn a_guest_of_an_open_world_gets_neither_the_name_nor_the_id_of_the_owner() {
         ask: Arc::new(|_, _| None),
     };
     // Only this computer can reach the test's door.
-    let door = host.open_to_lan(HostConfig::localhost(0), &world).unwrap();
+    let door = host.open_to_lan(HostConfig::localhost(0), world).unwrap();
     assert_ne!(door.port(), host.local_addr().port());
     for name in ["Owner", "oWNER"] {
         let (_stream, answer) = log_in(door.port(), name, 7);

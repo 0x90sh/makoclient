@@ -54,22 +54,24 @@ pub struct Account {
 pub type AskAccount = dyn Fn(&str, &str) -> Option<Account> + Send + Sync;
 
 /// A world as the player opens it to the network.
-pub struct OpenWorld<'a> {
+pub struct OpenWorld {
     /// The name of the player whose world it is. No guest gets it.
-    pub owner: &'a str,
+    pub owner: String,
     /// What the list of LAN worlds shows.
-    pub motd: &'a str,
+    pub motd: String,
     pub guests: Guests,
     pub ask: Arc<AskAccount>,
 }
 
 /// A guest whose login is through.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub(super) struct Guest {
     pub name: String,
     pub uuid: u128,
     pub properties: Vec<ProfileProperty>,
     pub has_account: bool,
+    /// Its place in the world, free for the next one as soon as the server lets go of this guest.
+    pub place: Option<Place>,
 }
 
 impl Guest {
@@ -84,6 +86,7 @@ impl Guest {
             uuid: account.uuid,
             properties: account.properties,
             has_account,
+            place: None,
         }
     }
 
@@ -148,8 +151,11 @@ impl LoginError {
         match self {
             Self::Refused(key) => Some(serde_json::json!({ "translate": key })),
             Self::Name => Some(generic("Invalid characters in username")),
+            Self::Protocol(mako_protocol::Error::Io(_) | mako_protocol::Error::UnexpectedEof)
+            | Self::Io(_)
+            | Self::Server(_)
+            | Self::Version => None,
             Self::Protocol(_) => Some(generic("Protocol error")),
-            Self::Io(_) | Self::Server(_) | Self::Version => None,
         }
     }
 }
@@ -267,9 +273,7 @@ impl Wire {
 /// from closing.
 pub(super) struct Gate {
     entry: Entry,
-    owner: String,
-    guests: Guests,
-    ask: Arc<AskAccount>,
+    world: OpenWorld,
     key: HostKey,
     logins: Arc<Logins>,
     players: Arc<AtomicUsize>,
@@ -278,27 +282,22 @@ pub(super) struct Gate {
 }
 
 impl Gate {
+    /// Makes the key of this world, which takes a moment.
     pub(super) fn new(
         entry: Entry,
-        world: &OpenWorld<'_>,
+        world: OpenWorld,
         max_players: usize,
         stop: Arc<AtomicBool>,
-    ) -> impl FnOnce() -> Result<Self, mako_protocol::Error> + Send + 'static {
-        let (owner, guests, ask) = (world.owner.to_owned(), world.guests, world.ask.clone());
-        // The key takes a moment, so it is made on the thread that waits for the guests.
-        move || {
-            Ok(Self {
-                entry,
-                owner,
-                guests,
-                ask,
-                key: HostKey::generate()?,
-                logins: Arc::default(),
-                players: Arc::default(),
-                max_players,
-                stop,
-            })
-        }
+    ) -> Result<Self, mako_protocol::Error> {
+        Ok(Self {
+            entry,
+            world,
+            key: HostKey::generate()?,
+            logins: Arc::default(),
+            players: Arc::default(),
+            max_players,
+            stop,
+        })
     }
 
     pub(super) fn admit(self: &Arc<Self>, stream: TcpStream, address: IpAddr) {
@@ -320,18 +319,18 @@ impl Gate {
         }
     }
 
-    /// The whole visit of a guest, from its first packet to its last.
+    /// The whole visit of a guest, from its first packet to its last. Who only asks for the server
+    /// list has as long as a login.
     fn welcome(&self, stream: &TcpStream, slot: LoginSlot) -> Result<(), LoginError> {
         let mut wire = Wire::new(stream, Instant::now() + LOGIN_TIME, self.stop.clone())?;
         let first = wire.read()?;
         if Handshake::decode(&first)?.next_state == NextState::Status {
-            let connection = self.entry.connect(Some((self.guests, None)))?;
+            let connection = self.entry.connect(Some((self.world.guests, None)))?;
             connection.send(first)?;
-            login_is_over(&mut wire.reader)?;
             return self.pass_on(wire, stream, connection, None);
         }
-        let (guest, place) = match self.log_in(&mut wire, &first) {
-            Ok(welcome) => welcome,
+        let guest = match self.log_in(&mut wire, &first) {
+            Ok(guest) => guest,
             Err(error) => {
                 if let Some(reason) = error.reason() {
                     let _ = wire.write(&LoginDisconnect {
@@ -345,14 +344,14 @@ impl Gate {
             name: guest.name.clone(),
             uuid: guest.uuid,
         };
-        let connection = self.entry.connect(Some((self.guests, Some(guest))))?;
+        let connection = self.entry.connect(Some((self.world.guests, Some(guest))))?;
         connection.send(first)?;
         connection.send(start.encode()?)?;
-        self.pass_on(wire, stream, connection, Some((slot, place)))
+        self.pass_on(wire, stream, connection, Some(slot))
     }
 
     /// The login up to the point where it is clear who the guest is.
-    fn log_in(&self, wire: &mut Wire, first: &[u8]) -> Result<(Guest, Place), LoginError> {
+    fn log_in(&self, wire: &mut Wire, first: &[u8]) -> Result<Guest, LoginError> {
         if Handshake::decode(first)?.protocol_version != PROTOCOL {
             return Err(LoginError::Version);
         }
@@ -360,7 +359,7 @@ impl Gate {
         if !valid(&name) {
             return Err(LoginError::Name);
         }
-        if name.eq_ignore_ascii_case(&self.owner) {
+        if name.eq_ignore_ascii_case(&self.world.owner) {
             return Err(LoginError::Refused(NAME_TAKEN));
         }
         let token = verify_token()?;
@@ -375,7 +374,7 @@ impl Gate {
         wire.reader.enable(&secret);
         wire.writer.enable(&secret);
 
-        let account = (self.ask)(&name, &server_hash("", &secret, self.key.public()));
+        let account = (self.world.ask)(&name, &server_hash("", &secret, self.key.public()));
         if self.stop.load(Ordering::Relaxed) {
             return Err(ServerError::Disconnected.into());
         }
@@ -385,10 +384,13 @@ impl Gate {
             threshold: COMPRESSION,
         })?;
         wire.codec.set_compression(COMPRESSION);
-        let guest = Guest::new(name, account);
+        let guest = Guest {
+            place: Some(place),
+            ..Guest::new(name, account)
+        };
         let known = if guest.has_account { "with" } else { "without" };
         log::info!("{} joins {known} an account", guest.name);
-        Ok((guest, place))
+        Ok(guest)
     }
 
     /// Hands packets on in both directions until one side ends it.
@@ -397,7 +399,7 @@ impl Gate {
         wire: Wire,
         stream: &TcpStream,
         connection: LocalConnection,
-        login: Option<(LoginSlot, Place)>,
+        login: Option<LoginSlot>,
     ) -> Result<(), LoginError> {
         let Wire {
             mut reader,
@@ -415,16 +417,12 @@ impl Gate {
                 let _ = closing.shutdown(Shutdown::Both);
             })?;
         let read = || {
-            // The place stays taken to the end, the slot only until the guest says that it is in.
-            let _place = match login {
-                Some((slot, place)) => {
-                    connection.send(codec.read_frame(&mut reader)?)?;
-                    login_is_over(&mut reader)?;
-                    drop(slot);
-                    Some(place)
-                }
-                None => None,
-            };
+            // The login ends when the guest says that it is in.
+            if let Some(slot) = login {
+                connection.send(codec.read_frame(&mut reader)?)?;
+                login_is_over(&mut reader)?;
+                drop(slot);
+            }
             read_all(&mut reader, codec, &connection);
             Ok(())
         };

@@ -82,7 +82,7 @@ type Listening = (SocketAddr, Arc<AtomicBool>, JoinHandle<()>);
 fn listen(
     server: &Arc<LocalServer>,
     config: HostConfig,
-    open: Option<&OpenWorld<'_>>,
+    open: Option<OpenWorld>,
 ) -> Result<Listening, ServerError> {
     let listener = TcpListener::bind(config.bind).map_err(ServerError::Spawn)?;
     listener.set_nonblocking(true).map_err(ServerError::Spawn)?;
@@ -93,14 +93,15 @@ fn listen(
         Some(world) => {
             // The player whose world it is counts too.
             let places = config.max_players.saturating_sub(1);
-            let gate = Gate::new(server.entry(), world, places, stop.clone());
-            let stop = stop.clone();
-            door.spawn(move || match gate().map(Arc::new) {
-                Ok(gate) => accept(&listener, &stop, |stream, address| {
-                    gate.admit(stream, address.ip());
-                }),
-                Err(error) => log::error!("nobody can join the open world: {error}"),
-            })
+            let (entry, stop) = (server.entry(), stop.clone());
+            door.spawn(
+                move || match Gate::new(entry, world, places, stop.clone()).map(Arc::new) {
+                    Ok(gate) => accept(&listener, &stop, |stream, address| {
+                        gate.admit(stream, address.ip());
+                    }),
+                    Err(error) => log::error!("nobody can join the open world: {error}"),
+                },
+            )
         }
         None => {
             let acceptor = Acceptor {
@@ -136,15 +137,16 @@ impl TcpHost {
     pub fn open_to_lan(
         &self,
         config: HostConfig,
-        world: &OpenWorld<'_>,
+        world: OpenWorld,
     ) -> Result<LanDoor, ServerError> {
         let server = self.server.as_ref().ok_or(ServerError::Disconnected)?;
+        let motd = world.motd.clone();
         let (local_addr, stop, thread) = listen(server, config, Some(world))?;
         Ok(LanDoor {
             local_addr,
             stop,
             thread: Some(thread),
-            _announcement: LanAnnouncement::start(world.motd, local_addr.port()),
+            _announcement: LanAnnouncement::start(&motd, local_addr.port()),
         })
     }
 
@@ -212,6 +214,7 @@ impl Acceptor {
 }
 
 /// One of the places for players; free again when it is dropped, however the connection ends.
+#[derive(Debug)]
 pub(super) struct Place(Arc<AtomicUsize>);
 
 impl Place {

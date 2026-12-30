@@ -41,15 +41,15 @@ fn world(ask: Arc<AskAccount>) -> World {
     let address = host.local_addr();
     let owner = join_at(address.port(), "Owner", 7, None).unwrap().1;
     let world = OpenWorld {
-        owner: "Owner",
-        motd: "Owner - World",
+        owner: "Owner".into(),
+        motd: "Owner - World".into(),
         guests: Guests {
             mode: PlayerMode::Survival,
             commands: false,
         },
         ask,
     };
-    let door = host.open_to_lan(HostConfig::localhost(0), &world).unwrap();
+    let door = host.open_to_lan(HostConfig::localhost(0), world).unwrap();
     World {
         _owner: owner,
         door,
