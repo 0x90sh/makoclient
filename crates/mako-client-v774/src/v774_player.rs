@@ -3191,15 +3191,6 @@ impl LocalPlayer {
             || leather(LEGS_MENU_SLOT, "leggings");
     }
 
-    fn active_spear(&self, offhand: bool) -> Option<[i32; 4]> {
-        let held = if offhand {
-            self.offhand_use
-        } else {
-            self.held_use
-        };
-        held.spear
-    }
-
     fn active_use(&self) -> HeldUse {
         if self.using_offhand {
             self.offhand_use
@@ -4285,10 +4276,14 @@ impl LocalPlayer {
                     HitUseResult::Pass => {}
                     HitUseResult::Swing => {
                         let crystal = self.is_crystal(world, stack);
+                        let framed = self.is_eye_in_frame(world, stack, hit.pos);
                         let bucket = self.bucket_of_snow(world, stack);
                         out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
                         if crystal {
                             self.spend(offhand);
+                        }
+                        if framed {
+                            self.hand_motion.left_to_server();
                         }
                         if self.placed.get().is_none() {
                             self.sound_on_block(world, hit, offhand, bypass_actions);
@@ -4410,8 +4405,7 @@ impl LocalPlayer {
         let rocket = held.action == UseAction::Rocket && self.player.fall_flying;
         let used_up = name.is_some_and(v774_item_use::is_used_up);
         // An eye does nothing when it points at a frame that has one (`e08_frame`).
-        let framed = name == Some("minecraft:ender_eye")
-            && on_block.is_some_and(|hit| self.is_portal_frame(world, hit.pos));
+        let framed = on_block.is_some_and(|hit| self.is_eye_in_frame(world, stack, hit.pos));
         let put_on = world.dig_world().and_then(|view| {
             let lookups = &view.world.registries;
             WornOn::by_use(self.dig_data.item(stack, lookups), stack, lookups)
@@ -4437,6 +4431,8 @@ impl LocalPlayer {
             self.hand_motion.used(offhand);
             if used_up || pours {
                 self.spend(offhand);
+            } else if at_once {
+                self.hand_motion.left_to_server();
             }
             // The empty bucket is in the hand at once (`use_water_match`).
             if let Some(bucket) = bucket {
@@ -4448,6 +4444,8 @@ impl LocalPlayer {
         // does neither (`1.21.11-wear-use`: `u14_other_use`, `u15_other_use_worn`).
         if let Some(on) = put_on {
             let Some(dropped) = self.put_on(world, offhand, on) else {
+                // The server may know better what is worn (`u29_body`).
+                self.hand_motion.left_to_server();
                 return false;
             };
             if dropped {
@@ -4470,7 +4468,7 @@ impl LocalPlayer {
             self.start_use(offhand);
             self.sound_of_start(world, offhand);
             if held.tool == Some(HeldTool::Bundle) {
-                self.hand_motion.uses_bundle();
+                self.hand_motion.left_to_server();
                 out.push(Outgoing::Interact(self.interactor.swing_in(hand)));
             }
             return true;
@@ -4490,11 +4488,14 @@ impl LocalPlayer {
         true
     }
 
-    fn is_portal_frame(&self, world: &impl CollisionWorld, at: [i32; 3]) -> bool {
+    /// Whether `stack` holds ender eyes and the block at `at` is an end portal frame.
+    fn is_eye_in_frame(&self, world: &impl CollisionWorld, stack: &Slot, at: [i32; 3]) -> bool {
         world.dig_world().is_some_and(|view| {
-            self.block_now(&view, at)
-                .and_then(|state| view.registry.short_name(state))
-                == Some("end_portal_frame")
+            let lookups = &view.world.registries;
+            let block = self.block_now(&view, at);
+            self.dig_data.item_name(stack.item_id, lookups) == Some("minecraft:ender_eye")
+                && block.and_then(|state| view.registry.short_name(state))
+                    == Some("end_portal_frame")
         })
     }
 
@@ -4623,17 +4624,20 @@ impl LocalPlayer {
                 .as_ref()
                 .map(|(name, state)| EntityUse::of_state(name, state, item))
                 .unwrap_or(EntityUse::Pass);
-            let kind = match kind {
-                EntityUse::Pass if self.dresses(world, held_slot, target) => {
-                    EntityUse::ConsumeSwing
-                }
-                kind => kind,
+            let dresses = kind == EntityUse::Pass && self.dresses(world, held_slot, target);
+            let kind = if dresses {
+                EntityUse::ConsumeSwing
+            } else {
+                kind
             };
             let (packets, consumed) =
                 self.interactor
                     .use_on_entity(hand, target, location, self.player.crouching, kind);
             self.interact(packets, out);
             if consumed {
+                if dresses || usual == Some(true) || kind == EntityUse::ConsumeAt {
+                    self.hand_motion.left_to_server();
+                }
                 self.sound_on_entity(world, target, kind, offhand);
                 return;
             }
@@ -4644,10 +4648,7 @@ impl LocalPlayer {
     }
 
     fn start_use(&mut self, offhand: bool) {
-        // A spear is levelled from where it is (`first_netherite`).
-        if self.active_spear(offhand).is_none() {
-            self.hand_motion.used(offhand);
-        }
+        self.hand_motion.used(offhand);
         self.using_offhand = offhand;
         self.using_id = if offhand {
             self.offhand.item_id
@@ -5102,7 +5103,7 @@ impl LocalPlayer {
             hands_busy: self.hands_busy,
             attacks: self.interactor.attacks(),
             selected: self.selected_slot(),
-            stays_up: self.held_use.spear.is_some(),
+            stabs: self.held_use.spear.is_some(),
         });
     }
 
