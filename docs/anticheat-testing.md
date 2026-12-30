@@ -293,6 +293,17 @@ GrimAC 2.3.74 flags `Simulation` when a saddled pig is killed under a rider who 
 
 So `ride-mount-walking` lets the player get off before the mount is killed. Not looked into: whether the horse's flags come more often in our window than in the real client by chance.
 
+### Two bubble columns at once (1.21.11, 2026-12-30)
+
+`ride-horse-slow-blocks` was flagged in one run (`Simulation`, 50 times from .046000 down, 52819687193 in 0x90sh/makoclient). The horse that the player had left bumped into them, and they drifted into the edge of the rising column, where they stood in two of its blocks at once. This was a fault of Mako. On one Grim server with GrimAC 2.3.75 (runs 52829439815 and 52829446684):
+
+| The player rises | Real client flagged | Mako before, game window |
+| --- | --- | --- |
+| in one column, in the middle or at its edge | 0 of 72 | 0 of 72 |
+| in two columns, in the middle or at their edge | 0 of 72 | 72 of 72 |
+
+The columns push level by level, so all top blocks push last: the real client rises 0.9 a tick between two columns, ours rose 0.8. A move of a block or more also counts the blocks on its way, for a player as for a mount. The recordings are in `1.21.11-bubble-edge` and `1.21.11-bubble-fall`, and the route `bubble-column-two` stands in two and four columns.
+
 ### Flags in the scheduled run (2026-12-27)
 
 Runs 51924161710 (`ladder-hit`, 2026-12-26) and 52085259090 (`hit-sprint`, 2026-12-27) failed on the commit that had passed on 2026-12-24 and 25. A repeat on that commit (run 52100094535, 120 `hit-sprint` and 60 `ladder-hit`) flagged 1 and 2 times. None of the causes is a difference from vanilla.
