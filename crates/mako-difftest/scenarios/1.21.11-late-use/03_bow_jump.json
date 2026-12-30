@@ -1,0 +1,144 @@
+{
+ "name": "bow_jump",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -8,
+    3,
+    -8
+   ],
+   "to": [
+    8,
+    3,
+    90
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:bow"
+  },
+  {
+   "slot": 1,
+   "item": "minecraft:diamond_sword"
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:arrow",
+   "count": 40
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]"
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 8,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 22,
+   "keys": "WRJU"
+  },
+  {
+   "ticks": 4,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 5,
+   "keys": "WRJU"
+  },
+  {
+   "ticks": 1,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRJU"
+  },
+  {
+   "ticks": 1,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 1,
+   "keys": "WRJU"
+  },
+  {
+   "ticks": 2,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 1,
+   "keys": "WRJU"
+  },
+  {
+   "ticks": 1,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 12,
+   "keys": "WRJU"
+  },
+  {
+   "ticks": 1,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 21,
+   "keys": "WRJU"
+  },
+  {
+   "ticks": 1,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 4,
+   "keys": "WRJU"
+  },
+  {
+   "ticks": 3,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 3,
+   "keys": "WRJU"
+  },
+  {
+   "ticks": 6,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 30,
+   "keys": "WRJU"
+  },
+  {
+   "ticks": 12,
+   "keys": "WRJ"
+  },
+  {
+   "ticks": 10,
+   "keys": ""
+  }
+ ]
+}
