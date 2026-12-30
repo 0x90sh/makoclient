@@ -1,0 +1,457 @@
+{
+ "name": "s3_same_again",
+ "wire": true,
+ "all_packets": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": 0.5,
+  "yaw": 0.0,
+  "pitch": 30.0
+ },
+ "blocks": [
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    12
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    0,
+    4,
+    2
+   ],
+   "to": [
+    0,
+    4,
+    2
+   ],
+   "state": "minecraft:stonecutter"
+  }
+ ],
+ "steps": [
+  {
+   "ticks": 6,
+   "keys": ""
+  },
+  {
+   "ticks": 2,
+   "keys": "U"
+  },
+  {
+   "ticks": 152,
+   "keys": ""
+  }
+ ],
+ "inventory": [],
+ "hotbar": [],
+ "cleanup": [
+  "xp set @p 0 levels",
+  "clear @p",
+  "kill @e[type=item]"
+ ],
+ "events": [
+  {
+   "tick": 1,
+   "command": "xp set @p 1000 levels"
+  },
+  {
+   "tick": 14,
+   "command": "clear @p"
+  },
+  {
+   "tick": 14,
+   "command": "kill @e[type=item]"
+  },
+  {
+   "tick": 14,
+   "command": "item replace entity @p container.9 with minecraft:stone 64"
+  },
+  {
+   "tick": 14,
+   "command": "item replace entity @p container.10 with minecraft:stone 9"
+  },
+  {
+   "tick": 19,
+   "ui": {
+    "mouse": "press",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 20,
+   "ui": {
+    "mouse": "release",
+    "slot": 2,
+    "button": 0,
+    "shift": true
+   }
+  },
+  {
+   "tick": 24,
+   "ui": {
+    "mouse": "press",
+    "x": 60,
+    "y": 22,
+    "button": 0
+   }
+  },
+  {
+   "tick": 25,
+   "ui": {
+    "mouse": "release",
+    "x": 60,
+    "y": 22,
+    "button": 0
+   }
+  },
+  {
+   "tick": 31,
+   "ui": {
+    "mouse": "press",
+    "x": 60,
+    "y": 22,
+    "button": 0
+   }
+  },
+  {
+   "tick": 32,
+   "ui": {
+    "mouse": "release",
+    "x": 60,
+    "y": 22,
+    "button": 0
+   }
+  },
+  {
+   "tick": 38,
+   "ui": {
+    "mouse": "press",
+    "x": 76,
+    "y": 22,
+    "button": 1
+   }
+  },
+  {
+   "tick": 39,
+   "ui": {
+    "mouse": "release",
+    "x": 76,
+    "y": 22,
+    "button": 1
+   }
+  },
+  {
+   "tick": 45,
+   "ui": {
+    "mouse": "press",
+    "x": 92,
+    "y": 22,
+    "button": 2
+   }
+  },
+  {
+   "tick": 46,
+   "ui": {
+    "mouse": "release",
+    "x": 92,
+    "y": 22,
+    "button": 2
+   }
+  },
+  {
+   "tick": 52,
+   "ui": {
+    "mouse": "press",
+    "x": 76,
+    "y": 22,
+    "button": 0
+   }
+  },
+  {
+   "tick": 53,
+   "ui": {
+    "mouse": "release",
+    "x": 76,
+    "y": 22,
+    "button": 0
+   }
+  },
+  {
+   "tick": 59,
+   "ui": {
+    "mouse": "press",
+    "x": 76,
+    "y": 22,
+    "button": 1
+   }
+  },
+  {
+   "tick": 60,
+   "ui": {
+    "mouse": "release",
+    "x": 76,
+    "y": 22,
+    "button": 1
+   }
+  },
+  {
+   "tick": 66,
+   "ui": {
+    "mouse": "press",
+    "x": 124,
+    "y": 62,
+    "button": 1
+   }
+  },
+  {
+   "tick": 67,
+   "ui": {
+    "mouse": "release",
+    "x": 124,
+    "y": 62,
+    "button": 1
+   }
+  },
+  {
+   "tick": 73,
+   "ui": {
+    "mouse": "press",
+    "x": 60,
+    "y": 22,
+    "button": 0
+   }
+  },
+  {
+   "tick": 74,
+   "ui": {
+    "mouse": "release",
+    "x": 60,
+    "y": 22,
+    "button": 0
+   }
+  },
+  {
+   "tick": 80,
+   "ui": {
+    "mouse": "press",
+    "x": 124,
+    "y": 62,
+    "button": 0
+   }
+  },
+  {
+   "tick": 81,
+   "ui": {
+    "mouse": "release",
+    "x": 124,
+    "y": 62,
+    "button": 0
+   }
+  },
+  {
+   "tick": 87,
+   "ui": {
+    "mouse": "press",
+    "x": 60,
+    "y": 22,
+    "button": 0
+   }
+  },
+  {
+   "tick": 88,
+   "ui": {
+    "mouse": "release",
+    "x": 60,
+    "y": 22,
+    "button": 0
+   }
+  },
+  {
+   "tick": 94,
+   "ui": {
+    "mouse": "press",
+    "x": 60,
+    "y": 22,
+    "button": 0
+   }
+  },
+  {
+   "tick": 95,
+   "ui": {
+    "mouse": "release",
+    "x": 60,
+    "y": 22,
+    "button": 0
+   }
+  },
+  {
+   "tick": 101,
+   "ui": {
+    "mouse": "press",
+    "x": 124,
+    "y": 18,
+    "button": 0
+   }
+  },
+  {
+   "tick": 102,
+   "ui": {
+    "mouse": "release",
+    "x": 124,
+    "y": 18,
+    "button": 0
+   }
+  },
+  {
+   "tick": 108,
+   "ui": {
+    "mouse": "press",
+    "x": 76,
+    "y": 22,
+    "button": 0
+   }
+  },
+  {
+   "tick": 109,
+   "ui": {
+    "mouse": "release",
+    "x": 76,
+    "y": 22,
+    "button": 0
+   }
+  },
+  {
+   "tick": 115,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 116,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 120,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 121,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 125,
+   "ui": {
+    "mouse": "press",
+    "slot": 0,
+    "button": 1,
+    "shift": false
+   }
+  },
+  {
+   "tick": 126,
+   "ui": {
+    "mouse": "release",
+    "slot": 0,
+    "button": 1,
+    "shift": false
+   }
+  },
+  {
+   "tick": 130,
+   "ui": {
+    "mouse": "press",
+    "slot": 3,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 131,
+   "ui": {
+    "mouse": "release",
+    "slot": 3,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 135,
+   "ui": {
+    "mouse": "press",
+    "slot": 1,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 136,
+   "ui": {
+    "mouse": "release",
+    "slot": 1,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 140,
+   "ui": {
+    "mouse": "press",
+    "slot": 4,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 141,
+   "ui": {
+    "mouse": "release",
+    "slot": 4,
+    "button": 0,
+    "shift": false
+   }
+  },
+  {
+   "tick": 145,
+   "ui": {
+    "key": 81,
+    "hover": 0,
+    "ctrl": true
+   }
+  },
+  {
+   "tick": 156,
+   "ui": {
+    "close": "escape"
+   }
+  }
+ ]
+}

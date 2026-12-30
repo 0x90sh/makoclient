@@ -10,6 +10,7 @@ use crate::frame_uniforms::{FrameUniforms, Slot};
 use crate::frustum::Frustum;
 use crate::quad_indices::{QUAD_WINDING, QuadIndices};
 use crate::queue_gate::GatedQueue;
+use crate::v774::BehindGlass;
 
 pub const GRID: usize = 256;
 pub const CELL: f32 = 12.0;
@@ -376,6 +377,70 @@ struct Pipelines {
     culled_color: wgpu::RenderPipeline,
 }
 
+impl Pipelines {
+    /// The clouds with two fragment functions, one for the colour and one for the depth alone.
+    fn new(
+        device: &wgpu::Device,
+        layouts: &[Option<&wgpu::BindGroupLayout>],
+        [color_format, depth_format]: [wgpu::TextureFormat; 2],
+        [color, depth]: [&'static str; 2],
+    ) -> Self {
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("clouds"),
+            bind_group_layouts: layouts,
+            immediate_size: 0,
+        });
+        let shader = device.create_shader_module(wgpu::include_wgsl!("clouds.wgsl"));
+        let targets = |mask| {
+            [Some(wgpu::ColorTargetState {
+                format: color_format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: mask,
+            })]
+        };
+        let visible = targets(wgpu::ColorWrites::ALL);
+        let hidden = targets(wgpu::ColorWrites::empty());
+        let make = |label, with_color: bool, cull: Option<wgpu::Face>| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(CLOUD_VERTICES)],
+                },
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: cull,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: depth_format,
+                    depth_write_enabled: Some(!with_color),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(if with_color { color } else { depth }),
+                    compilation_options: Default::default(),
+                    targets: if with_color { &visible } else { &hidden },
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        Self {
+            depth: make("cloud depth", false, None),
+            color: make("clouds", true, None),
+            culled_depth: make("cloud depth culled", false, Some(wgpu::Face::Back)),
+            culled_color: make("clouds culled", true, Some(wgpu::Face::Back)),
+        }
+    }
+}
+
 pub struct CloudRenderer {
     device: wgpu::Device,
     queue: GatedQueue,
@@ -391,6 +456,9 @@ pub struct CloudRenderer {
     vertex_count: u32,
     mask: Option<CloudMask>,
     pipelines: Deferred<Pipelines>,
+    /// The clouds behind glass, made when they are first drawn.
+    behind: std::sync::OnceLock<Pipelines>,
+    formats: [wgpu::TextureFormat; 2],
     active: bool,
     fancy: bool,
     cull: bool,
@@ -427,68 +495,19 @@ impl CloudRenderer {
                     .binding(Slot::Clouds, std::mem::size_of::<CloudUniform>() as u64),
             }],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("clouds"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
+        let formats = [color_format, depth_format];
         let pipelines = {
-            let device = device.clone();
+            let (device, layout) = (device.clone(), layout.clone());
             Deferred::now(move || {
-                let shader = device.create_shader_module(wgpu::include_wgsl!("clouds.wgsl"));
-                let targets = |mask| {
-                    [Some(wgpu::ColorTargetState {
-                        format: color_format,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                        write_mask: mask,
-                    })]
-                };
-                let visible = targets(wgpu::ColorWrites::ALL);
-                let hidden = targets(wgpu::ColorWrites::empty());
-                let make = |label, with_color: bool, cull: Option<wgpu::Face>| {
-                    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                        label: Some(label),
-                        layout: Some(&pipeline_layout),
-                        vertex: wgpu::VertexState {
-                            module: &shader,
-                            entry_point: Some("vs_main"),
-                            compilation_options: Default::default(),
-                            buffers: &[Some(CLOUD_VERTICES)],
-                        },
-                        primitive: wgpu::PrimitiveState {
-                            cull_mode: cull,
-                            ..Default::default()
-                        },
-                        depth_stencil: Some(wgpu::DepthStencilState {
-                            format: depth_format,
-                            depth_write_enabled: Some(!with_color),
-                            depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                            stencil: Default::default(),
-                            bias: Default::default(),
-                        }),
-                        multisample: Default::default(),
-                        fragment: Some(wgpu::FragmentState {
-                            module: &shader,
-                            entry_point: Some(if with_color { "fs_main" } else { "fs_depth" }),
-                            compilation_options: Default::default(),
-                            targets: if with_color { &visible } else { &hidden },
-                        }),
-                        multiview_mask: None,
-                        cache: None,
-                    })
-                };
-                Pipelines {
-                    depth: make("cloud depth", false, None),
-                    color: make("clouds", true, None),
-                    culled_depth: make("cloud depth culled", false, Some(wgpu::Face::Back)),
-                    culled_color: make("clouds culled", true, Some(wgpu::Face::Back)),
-                }
+                Pipelines::new(&device, &[Some(&layout)], formats, ["fs_main", "fs_depth"])
             })
         };
         Self {
             device: device.clone(),
             queue: queue.clone(),
             pipelines,
+            behind: Default::default(),
+            formats,
             vertices: Self::buffer(device, INITIAL_VERTICES),
             capacity: INITIAL_VERTICES,
             indices: QuadIndices::new(device, "cloud indices", INITIAL_QUADS, QUAD_WINDING),
@@ -657,6 +676,24 @@ impl CloudRenderer {
             (&self.pipelines.depth, &self.pipelines.color)
         };
         self.draw_with(pass, 0, depth, color);
+    }
+
+    /// Draws only the clouds behind see-through blocks.
+    pub(crate) fn draw_behind(&self, pass: &mut wgpu::RenderPass<'_>, glass: &BehindGlass) {
+        let (true, Some(group)) = (self.active, glass.group()) else {
+            return;
+        };
+        let behind = self.behind.get_or_init(|| {
+            let layouts = [Some(&self.layout), Some(glass.layout())];
+            let entries = ["fs_behind", "fs_depth_behind"];
+            Pipelines::new(&self.device, &layouts, self.formats, entries)
+        });
+        pass.set_bind_group(1, group, &[]);
+        if self.cull {
+            self.draw_with(pass, 0, &behind.culled_depth, &behind.culled_color);
+        } else {
+            self.draw_with(pass, 0, &behind.depth, &behind.color);
+        }
     }
 
     pub(crate) fn draw_pack(&self, pass: &mut wgpu::RenderPass<'_>, look: &PackClouds<'_>) {

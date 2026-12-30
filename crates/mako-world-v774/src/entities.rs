@@ -109,12 +109,16 @@ pub struct Entity {
     /// How many move, turn and place packets it has had, with riders or without: a vehicle
     /// starts a new walk at each.
     pub places: u32,
+    /// How many of those packets named a yaw.
+    pub turns: u32,
     /// How many times the server has set this entity's motion.
     pub motions: u32,
     /// How much a fireball, skull or wind charge pushes itself each tick, once the server said it.
     pub power: Option<f64>,
     /// How many times the server has listed who sits on it.
     pub seatings: u32,
+    /// Whether it was on the ground when the server last did.
+    pub seated_on_ground: bool,
 }
 
 impl Entity {
@@ -154,8 +158,10 @@ fn angle(degrees: f32) -> f32 {
 #[derive(Debug, Clone, Default)]
 pub struct EntityStore {
     entities: FxHashMap<i32, Entity>,
-    /// Numbers the entities in the order the server added them.
-    arrivals: FxHashMap<i32, u64>,
+    /// Numbers the entities in the order the server added them, with the place each came to.
+    arrivals: FxHashMap<i32, (u64, [f64; 3])>,
+    /// The place the server named last, for what the local player has moved since.
+    told: FxHashMap<i32, [f64; 3]>,
     arrived: u64,
     /// The item an entity had in its hand when the server said that it uses it.
     used: FxHashMap<i32, i32>,
@@ -185,12 +191,23 @@ impl EntityStore {
 
     /// The place of an entity in the order the server added them.
     pub fn arrival(&self, id: i32) -> u64 {
-        self.arrivals.get(&id).copied().unwrap_or(0)
+        self.arrivals.get(&id).map_or(0, |(number, _)| *number)
+    }
+
+    /// Where the server added an entity. `None` if it was moved more than 64 blocks since: then it
+    /// is there at once (`order_a` in `1.21.11-pvp-heights`, 189 blocks; `boat_tp_far`).
+    pub fn first_place(&self, id: i32) -> Option<[f64; 3]> {
+        let (_, first) = self.arrivals.get(&id)?;
+        let now = self.entities.get(&id)?.position;
+        let apart: f64 = (0..3).map(|axis| (now[axis] - first[axis]).powi(2)).sum();
+        (apart <= 4096.0).then_some(*first)
     }
 
     pub fn spawn(&mut self, p: &SpawnEntity) {
         self.arrived += 1;
-        self.arrivals.insert(p.entity_id, self.arrived);
+        self.arrivals
+            .insert(p.entity_id, (self.arrived, p.position));
+        self.told.remove(&p.entity_id);
         self.used.remove(&p.entity_id);
         self.entities.insert(
             p.entity_id,
@@ -216,7 +233,9 @@ impl EntityStore {
                 motions: 0,
                 power: None,
                 places: 0,
+                turns: 0,
                 seatings: 0,
+                seated_on_ground: false,
             },
         );
     }
@@ -225,6 +244,7 @@ impl EntityStore {
         let mut removed = 0;
         for id in &p.entity_ids {
             self.arrivals.remove(id);
+            self.told.remove(id);
             self.used.remove(id);
             if self.entities.remove(id).is_some() {
                 removed += 1;
@@ -237,7 +257,8 @@ impl EntityStore {
         let Some(e) = self.entities.get_mut(&p.entity_id) else {
             return false;
         };
-        e.position = moved(e.position, p.dx, p.dy, p.dz);
+        let from = self.told.remove(&p.entity_id).unwrap_or(e.position);
+        e.position = moved(from, p.dx, p.dy, p.dz);
         e.on_ground = p.on_ground;
         e.count_move();
         true
@@ -247,10 +268,12 @@ impl EntityStore {
         let Some(e) = self.entities.get_mut(&p.entity_id) else {
             return false;
         };
-        e.position = moved(e.position, p.dx, p.dy, p.dz);
+        let from = self.told.remove(&p.entity_id).unwrap_or(e.position);
+        e.position = moved(from, p.dx, p.dy, p.dz);
         e.yaw = byte_angle(p.yaw);
         e.pitch = byte_angle(p.pitch);
         e.on_ground = p.on_ground;
+        e.turns = e.turns.wrapping_add(1);
         e.count_move();
         true
     }
@@ -262,6 +285,7 @@ impl EntityStore {
         e.yaw = byte_angle(p.yaw);
         e.pitch = byte_angle(p.pitch);
         e.on_ground = p.on_ground;
+        e.turns = e.turns.wrapping_add(1);
         e.count_move();
         true
     }
@@ -278,10 +302,12 @@ impl EntityStore {
         let Some(e) = self.entities.get_mut(&p.entity_id) else {
             return false;
         };
+        self.told.remove(&p.entity_id);
         e.position = p.position;
         e.yaw = angle(p.yaw);
         e.pitch = angle(p.pitch);
         e.on_ground = p.on_ground;
+        e.turns = e.turns.wrapping_add(1);
         e.count_move();
         true
     }
@@ -297,6 +323,7 @@ impl EntityStore {
                 incoming
             }
         };
+        self.told.remove(&p.entity_id);
         e.position = [
             apply(REL_X, e.position[0], p.position[0]),
             apply(REL_Y, e.position[1], p.position[1]),
@@ -319,6 +346,7 @@ impl EntityStore {
         });
         e.on_ground = p.on_ground;
         e.teleports = e.teleports.wrapping_add(1);
+        e.turns = e.turns.wrapping_add(1);
         e.count_move();
         e.motions = e.motions.wrapping_add(1);
         true
@@ -331,6 +359,7 @@ impl EntityStore {
         let Some(step) = p.steps.last() else {
             return true;
         };
+        self.told.remove(&p.entity_id);
         e.position = [
             f64::from(step.position[0]),
             f64::from(step.position[1]),
@@ -343,6 +372,7 @@ impl EntityStore {
         ];
         e.yaw = angle(step.yaw);
         e.pitch = angle(step.pitch);
+        e.turns = e.turns.wrapping_add(1);
         e.count_move();
         e.motions = e.motions.wrapping_add(1);
         true
@@ -365,11 +395,14 @@ impl EntityStore {
         true
     }
 
-    /// Puts an entity the local player moves itself (the boat it steers) where it went.
+    /// Puts an entity the local player moves itself (the boat it steers) where it went. The next
+    /// move of the server still counts from the place the server named last (`boat_again_soon`,
+    /// `horse_again_at_once` in `1.21.11-border-last`).
     pub fn place(&mut self, id: i32, position: [f64; 3], yaw: f32) -> bool {
         let Some(e) = self.entities.get_mut(&id) else {
             return false;
         };
+        self.told.entry(id).or_insert(e.position);
         e.position = position;
         e.yaw = yaw;
         true
@@ -390,6 +423,7 @@ impl EntityStore {
         };
         e.passengers = p.passengers.clone();
         e.seatings = e.seatings.wrapping_add(1);
+        e.seated_on_ground = e.on_ground;
         true
     }
 
@@ -505,6 +539,7 @@ impl EntityStore {
     pub fn clear(&mut self) {
         self.entities.clear();
         self.used.clear();
+        self.told.clear();
     }
 }
 
@@ -725,6 +760,55 @@ mod tests {
         assert_eq!(flags(&mut store, 1), Some(SHIELD));
         assert_eq!(hold(&mut store, 0, BOW), None);
         assert_eq!(flags(&mut store, 1), Some(BOW));
+    }
+
+    /// Moves and passengers may come in one frame, so the store has to remember the order
+    /// (`ground_3_2` and `turned_before_1` in `1.21.11-ride-late`).
+    #[test]
+    fn a_mount_remembers_its_ground_from_the_moment_of_sitting_down() {
+        let mut store = EntityStore::new();
+        store.spawn(&SpawnEntity {
+            entity_id: 10,
+            uuid: 0xabcd,
+            kind: 55,
+            position: [0.0; 3],
+            velocity: LpVec3([0.0; 3]),
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        });
+        let step = |on_ground| MoveEntityPos {
+            entity_id: 10,
+            dx: 4096,
+            dy: 0,
+            dz: 0,
+            on_ground,
+        };
+        let seat = |passengers| SetPassengers {
+            entity_id: 10,
+            passengers,
+        };
+        store.move_rel(&step(true));
+        store.set_passengers(&seat(vec![1]));
+        store.move_rel(&step(false));
+        let mount = store.get(10).unwrap();
+        assert!(mount.seated_on_ground);
+        assert!(!mount.on_ground);
+        assert_eq!((mount.places, mount.turns), (2, 0));
+
+        store.set_passengers(&seat(vec![]));
+        store.set_passengers(&seat(vec![1]));
+        store.move_rel(&step(true));
+        assert!(!store.get(10).unwrap().seated_on_ground);
+
+        store.rotate(&MoveEntityRot {
+            entity_id: 10,
+            yaw: 64,
+            pitch: 0,
+            on_ground: true,
+        });
+        assert_eq!(store.get(10).unwrap().turns, 1);
     }
 
     #[test]

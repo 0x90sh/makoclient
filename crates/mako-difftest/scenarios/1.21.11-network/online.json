@@ -1,0 +1,1396 @@
+[
+ {
+  "name": "warmup",
+  "stage": "play",
+  "track": true,
+  "end": 3000,
+  "end_ticks": 460,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_joined",
+  "stage": "play",
+  "track": true,
+  "end": 8000,
+  "end_ticks": 560,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "script": [
+   {
+    "at": 0,
+    "kind": "commands"
+   }
+  ],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "say",
+    "text": "hello there"
+   },
+   {
+    "tick": 60,
+    "do": "say",
+    "text": "/tell2 somebody a signed text"
+   },
+   {
+    "tick": 80,
+    "do": "say",
+    "text": "/say2 a plain text"
+   },
+   {
+    "tick": 100,
+    "do": "say",
+    "text": "/do2 waves"
+   },
+   {
+    "tick": 120,
+    "do": "say",
+    "text": "second message with \u00fc and  two spaces"
+   },
+   {
+    "tick": 140,
+    "do": "say",
+    "text": "/tell2 nobody"
+   }
+  ],
+  "enforce": false,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_enforced",
+  "stage": "play",
+  "track": true,
+  "end": 8000,
+  "end_ticks": 560,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "script": [
+   {
+    "at": 0,
+    "kind": "commands"
+   }
+  ],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "say",
+    "text": "hello there"
+   },
+   {
+    "tick": 60,
+    "do": "say",
+    "text": "/tell2 somebody a signed text"
+   },
+   {
+    "tick": 80,
+    "do": "say",
+    "text": "/say2 a plain text"
+   },
+   {
+    "tick": 100,
+    "do": "say",
+    "text": "/do2 waves"
+   },
+   {
+    "tick": 120,
+    "do": "say",
+    "text": "second message with \u00fc and  two spaces"
+   },
+   {
+    "tick": 140,
+    "do": "say",
+    "text": "/tell2 nobody"
+   }
+  ],
+  "enforce": true,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_no_session",
+  "stage": "play",
+  "track": true,
+  "end": 8000,
+  "end_ticks": 560,
+  "login": [
+   {
+    "kind": "encrypt",
+    "authenticate": false
+   }
+  ],
+  "script": [
+   {
+    "at": 0,
+    "kind": "commands"
+   }
+  ],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "say",
+    "text": "hello there"
+   },
+   {
+    "tick": 60,
+    "do": "say",
+    "text": "/tell2 somebody a signed text"
+   },
+   {
+    "tick": 80,
+    "do": "say",
+    "text": "/say2 a plain text"
+   },
+   {
+    "tick": 100,
+    "do": "say",
+    "text": "/do2 waves"
+   },
+   {
+    "tick": 120,
+    "do": "say",
+    "text": "second message with \u00fc and  two spaces"
+   },
+   {
+    "tick": 140,
+    "do": "say",
+    "text": "/tell2 nobody"
+   }
+  ],
+  "enforce": false,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_no_encryption",
+  "stage": "play",
+  "track": true,
+  "end": 8000,
+  "end_ticks": 560,
+  "script": [
+   {
+    "at": 0,
+    "kind": "commands"
+   }
+  ],
+  "steps": [
+   {
+    "tick": 40,
+    "do": "say",
+    "text": "hello there"
+   },
+   {
+    "tick": 60,
+    "do": "say",
+    "text": "/tell2 somebody a signed text"
+   },
+   {
+    "tick": 80,
+    "do": "say",
+    "text": "/say2 a plain text"
+   },
+   {
+    "tick": 100,
+    "do": "say",
+    "text": "/do2 waves"
+   },
+   {
+    "tick": 120,
+    "do": "say",
+    "text": "second message with \u00fc and  two spaces"
+   },
+   {
+    "tick": 140,
+    "do": "say",
+    "text": "/tell2 nobody"
+   }
+  ],
+  "enforce": false,
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_seen",
+  "stage": "play",
+  "track": true,
+  "end": 8000,
+  "end_ticks": 560,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "enforce": false,
+  "script": [
+   {
+    "at": 0,
+    "kind": "commands"
+   },
+   {
+    "at": 300,
+    "kind": "player_info",
+    "players": [
+     {
+      "sender": 2,
+      "name": "Someone",
+      "session": 7
+     }
+    ]
+   },
+   {
+    "at": 500,
+    "kind": "player_chat",
+    "global": 0,
+    "sender": 2,
+    "index": 0,
+    "text": "message 0",
+    "signature": 1,
+    "signed": true,
+    "time": "now",
+    "name": "Someone"
+   },
+   {
+    "at": 600,
+    "kind": "player_chat",
+    "global": 1,
+    "sender": 2,
+    "index": 1,
+    "text": "message 1",
+    "signature": 2,
+    "signed": true,
+    "time": "now",
+    "name": "Someone",
+    "seen": [
+     1
+    ],
+    "previous": [
+     1
+    ]
+   },
+   {
+    "at": 700,
+    "kind": "player_chat",
+    "global": 2,
+    "sender": 2,
+    "index": 2,
+    "text": "message 2",
+    "signature": 3,
+    "signed": true,
+    "time": "now",
+    "name": "Someone",
+    "seen": [
+     1,
+     2
+    ],
+    "previous": [
+     1,
+     2
+    ]
+   }
+  ],
+  "steps": [
+   {
+    "tick": 30,
+    "do": "say",
+    "text": "three seen"
+   },
+   {
+    "tick": 40,
+    "do": "say",
+    "text": "still three"
+   },
+   {
+    "tick": 60,
+    "do": "say",
+    "text": "/tell2 somebody with a list"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_reconfigure",
+  "stage": "play",
+  "track": true,
+  "end": 8000,
+  "end_ticks": 560,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "enforce": false,
+  "script": [
+   {
+    "at": 0,
+    "kind": "commands"
+   },
+   {
+    "at": 3000,
+    "kind": "reconfigure",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "enforce": false
+   },
+   {
+    "at": 4000,
+    "kind": "commands"
+   }
+  ],
+  "steps": [
+   {
+    "tick": 30,
+    "do": "say",
+    "text": "before"
+   },
+   {
+    "tick": 40,
+    "do": "say",
+    "text": "and once more"
+   },
+   {
+    "tick": 130,
+    "do": "say",
+    "text": "after"
+   },
+   {
+    "tick": 145,
+    "do": "say",
+    "text": "/do2 waves"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_rejoin",
+  "stage": "play",
+  "track": true,
+  "end": 8000,
+  "end_ticks": 560,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "enforce": false,
+  "script": [
+   {
+    "at": 0,
+    "kind": "commands"
+   },
+   {
+    "at": 3000,
+    "kind": "rejoin",
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "enforce": false
+   }
+  ],
+  "steps": [
+   {
+    "tick": 30,
+    "do": "say",
+    "text": "before"
+   },
+   {
+    "tick": 130,
+    "do": "say",
+    "text": "after"
+   },
+   {
+    "tick": 145,
+    "do": "say",
+    "text": "/do2 waves"
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_transfer",
+  "stage": "play",
+  "track": true,
+  "end": 6000,
+  "end_ticks": 560,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "enforce": false,
+  "script": [
+   {
+    "at": 0,
+    "kind": "commands"
+   },
+   {
+    "at": 2500,
+    "kind": "transfer",
+    "host": "localhost",
+    "port": 25599
+   }
+  ],
+  "steps": [
+   {
+    "tick": 30,
+    "do": "say",
+    "text": "before"
+   },
+   {
+    "tick": 130,
+    "do": "say",
+    "text": "after"
+   }
+  ],
+  "then": [
+   {
+    "login": [
+     {
+      "kind": "encrypt"
+     }
+    ],
+    "end": 6000,
+    "enforce": false,
+    "script": [
+     {
+      "at": 0,
+      "kind": "commands"
+     }
+    ],
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_transfer_in_configuration",
+  "stage": "play",
+  "track": true,
+  "end": 1500,
+  "end_ticks": 430,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "enforce": false,
+  "config": [
+   {
+    "kind": "transfer",
+    "host": "127.0.0.1",
+    "port": 25599,
+    "quiet": 3
+   }
+  ],
+  "steps": [
+   {
+    "tick": 30,
+    "do": "say",
+    "text": "after"
+   }
+  ],
+  "then": [
+   {
+    "login": [
+     {
+      "kind": "encrypt"
+     }
+    ],
+    "end": 4000,
+    "enforce": false,
+    "floor": true,
+    "chunks": [
+     [
+      -1,
+      -1
+     ],
+     [
+      -1,
+      0
+     ],
+     [
+      -1,
+      1
+     ],
+     [
+      0,
+      -1
+     ],
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      -1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ]
+   }
+  ],
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_session_refused",
+  "stage": "play",
+  "track": true,
+  "end": 2000,
+  "end_ticks": 560,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "refuse": {
+   "/session/minecraft/join": [
+    403,
+    {
+     "path": "/session/minecraft/join",
+     "error": "ForbiddenOperationException"
+    }
+   ]
+  },
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_session_no_multiplayer",
+  "stage": "play",
+  "track": true,
+  "end": 2000,
+  "end_ticks": 560,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "refuse": {
+   "/session/minecraft/join": [
+    403,
+    {
+     "path": "/session/minecraft/join",
+     "error": "InsufficientPrivilegesException"
+    }
+   ]
+  },
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_session_banned",
+  "stage": "play",
+  "track": true,
+  "end": 2000,
+  "end_ticks": 560,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "refuse": {
+   "/session/minecraft/join": [
+    403,
+    {
+     "path": "/session/minecraft/join",
+     "error": "UserBannedException"
+    }
+   ]
+  },
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_session_unauthorized",
+  "stage": "play",
+  "track": true,
+  "end": 2000,
+  "end_ticks": 560,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "refuse": {
+   "/session/minecraft/join": [
+    401,
+    {
+     "path": "/session/minecraft/join",
+     "error": "UNAUTHORIZED"
+    }
+   ]
+  },
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_session_down",
+  "stage": "play",
+  "track": true,
+  "end": 2000,
+  "end_ticks": 560,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "refuse": {
+   "/session/minecraft/join": [
+    503,
+    {
+     "path": "/session/minecraft/join",
+     "error": "SERVICE_UNAVAILABLE"
+    }
+   ]
+  },
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "online_session_too_many",
+  "stage": "play",
+  "track": true,
+  "end": 2000,
+  "end_ticks": 560,
+  "login": [
+   {
+    "kind": "encrypt"
+   }
+  ],
+  "refuse": {
+   "/session/minecraft/join": [
+    429,
+    {
+     "path": "/session/minecraft/join",
+     "error": "TooManyRequestsException"
+    }
+   ]
+  },
+  "floor": true,
+  "chunks": [
+   [
+    -1,
+    -1
+   ],
+   [
+    -1,
+    0
+   ],
+   [
+    -1,
+    1
+   ],
+   [
+    0,
+    -1
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    1
+   ],
+   [
+    1,
+    -1
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ]
+ }
+]

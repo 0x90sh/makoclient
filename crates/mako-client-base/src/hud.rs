@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -251,6 +251,8 @@ pub struct Hud {
     pub local: bool,
     pub account_switch: bool,
     pub profile: Profile,
+    /// How wide the name in the account chip is, once it was drawn.
+    profile_w: Cell<Option<f32>>,
     pub stats: Stats,
     pub achievements: Map,
     pub server_ui: ServerUi,
@@ -340,6 +342,7 @@ impl Hud {
             local: false,
             account_switch: false,
             profile: Profile::default(),
+            profile_w: Cell::new(None),
             stats: Stats::default(),
             achievements: Map::default(),
             server_ui: ServerUi::default(),
@@ -621,8 +624,11 @@ impl Hud {
     }
 
     fn profile_rect(&self, size: (f32, f32)) -> Option<Rect> {
-        (self.account_switch && !self.profile.name.is_empty())
-            .then(|| profile_chip::rect(size.0, PROFILE_TOP, &self.profile.name))
+        (self.account_switch && !self.profile.name.is_empty()).then(|| {
+            let guess = || profile_chip::guess(&self.profile.name);
+            let text_w = self.profile_w.get().unwrap_or_else(guess);
+            profile_chip::rect(size.0, PROFILE_TOP, text_w)
+        })
     }
 
     fn pause_buttons(&self) -> impl Iterator<Item = &'static Button> {
@@ -1269,8 +1275,10 @@ impl Hud {
                 self.cursor,
             );
         }
+        let text_w = profile_chip::text_width(ui, &self.profile.name);
+        self.profile_w.set(Some(text_w));
         if let Some(rect) = self.profile_rect(size) {
-            profile_chip::draw(ui, &self.font, rect, &self.profile, self.cursor);
+            profile_chip::draw(ui, rect, &self.profile, self.cursor);
         }
     }
 }
@@ -1436,7 +1444,7 @@ mod tests {
         hud.screen = Screen::Paused;
         hud.profile
             .set("Mako", None, mako_world::SkinModel::Classic);
-        let chip = profile_chip::rect(size.0, PROFILE_TOP, "Mako");
+        let chip = profile_chip::rect(size.0, PROFILE_TOP, profile_chip::guess("Mako"));
         hud.set_cursor(chip.x + 1.0, chip.y + 1.0);
         assert_eq!(hud.click(size), None);
         hud.account_switch = true;

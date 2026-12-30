@@ -145,8 +145,7 @@ fn texel_at(uv: vec2<f32>, size: vec2<u32>) -> vec2<u32> {
     return min(vec2<u32>(fract(uv) * vec2<f32>(size)), size - 1u);
 }
 
-@fragment
-fn fs_streak(v: StreakOut) -> @location(0) vec4<f32> {
+fn streak(v: StreakOut) -> vec4<f32> {
     if weather.origin.w > 0.5 {
         // 1.21.11 takes the nearest texel.
         var near: vec4<f32>;
@@ -170,6 +169,26 @@ fn fs_streak(v: StreakOut) -> @location(0) vec4<f32> {
     let light = max(sky * weather.params.z, block);
     let shade = 0.15 + 0.85 * clamp(light, 0.0, 1.0);
     return vec4<f32>(fogged(texel.rgb * shade, v.reach), texel.a * v.alpha);
+}
+
+@fragment
+fn fs_streak(v: StreakOut) -> @location(0) vec4<f32> {
+    return streak(v);
+}
+
+/// The depth of the nearest see-through block of every pixel (`v774/behind_glass.rs`).
+@group(1) @binding(0) var see_through: texture_depth_2d;
+
+fn before_glass(clip: vec4<f32>) -> bool {
+    return clip.z <= textureLoad(see_through, vec2<i32>(clip.xy), 0);
+}
+
+@fragment
+fn fs_streak_behind(v: StreakOut) -> @location(0) vec4<f32> {
+    if before_glass(v.clip) {
+        discard;
+    }
+    return streak(v);
 }
 
 struct BoltIn {

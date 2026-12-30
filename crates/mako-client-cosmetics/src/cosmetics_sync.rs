@@ -486,7 +486,7 @@ fn worker(
                 }) = &answer
                 {
                     coins::set_balance(*balance);
-                    coins::push_toast(coins::code_toast(*earned));
+                    coins::push_toast(coins::Earned::code(*earned));
                 }
                 if outbox.send(Answer::Claim(claim_text(answer))).is_err() {
                     return;
@@ -502,7 +502,7 @@ fn worker(
                         balance,
                     }) => {
                         coins::set_balance(balance);
-                        coins::push_toast(coins::daily_toast(earned, streak));
+                        coins::push_toast(coins::Earned::daily(earned, streak));
                     }
                     Ok(Daily::Already { balance, .. }) => coins::set_balance(balance),
                     Err(error) => log::info!("cannot claim the daily reward: {error}"),
@@ -516,7 +516,7 @@ fn worker(
                     Ok(played) => {
                         coins::set_balance(played.balance);
                         if played.coins > 0 {
-                            coins::push_toast(coins::play_toast(played.coins));
+                            coins::push_toast(coins::Earned::play(played.coins));
                         }
                     }
                     Err(error) => log::info!("cannot report play time: {error}"),

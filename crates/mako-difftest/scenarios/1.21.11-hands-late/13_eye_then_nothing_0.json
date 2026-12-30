@@ -1,0 +1,173 @@
+{
+ "name": "eye_then_nothing_0",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    2,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    44
+   ],
+   "state": "minecraft:stone"
+  }
+ ],
+ "events": [],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "effect give @p minecraft:instant_health 1 4 true",
+  "attribute @p minecraft:movement_efficiency base reset",
+  "attribute @p minecraft:step_height base reset"
+ ],
+ "steps": [
+  {
+   "ticks": 10,
+   "keys": ""
+  },
+  {
+   "ticks": 12,
+   "keys": "W",
+   "hotbar_keys": [
+    1
+   ]
+  },
+  {
+   "ticks": 1,
+   "keys": "WU"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "hotbar_keys": [
+    2
+   ]
+  },
+  {
+   "ticks": 14,
+   "keys": "W"
+  },
+  {
+   "ticks": 4,
+   "keys": "W",
+   "hotbar_keys": [
+    1
+   ]
+  },
+  {
+   "ticks": 2,
+   "keys": "WU"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "hotbar_keys": [
+    2
+   ]
+  },
+  {
+   "ticks": 14,
+   "keys": "W"
+  },
+  {
+   "ticks": 4,
+   "keys": "W",
+   "hotbar_keys": [
+    1
+   ]
+  },
+  {
+   "ticks": 4,
+   "keys": "WU"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "hotbar_keys": [
+    2
+   ]
+  },
+  {
+   "ticks": 14,
+   "keys": "W"
+  },
+  {
+   "ticks": 4,
+   "keys": "W",
+   "hotbar_keys": [
+    1
+   ]
+  },
+  {
+   "ticks": 9,
+   "keys": "WU"
+  },
+  {
+   "ticks": 1,
+   "keys": "W",
+   "hotbar_keys": [
+    2
+   ]
+  },
+  {
+   "ticks": 14,
+   "keys": "W"
+  },
+  {
+   "ticks": 4,
+   "keys": "W",
+   "hotbar_keys": [
+    1
+   ]
+  },
+  {
+   "ticks": 12,
+   "keys": "U"
+  },
+  {
+   "ticks": 12,
+   "keys": ""
+  },
+  {
+   "ticks": 3,
+   "keys": "U"
+  },
+  {
+   "ticks": 12,
+   "keys": ""
+  }
+ ],
+ "hotbar": [
+  {
+   "slot": 0,
+   "item": "minecraft:ender_eye",
+   "count": 16
+  },
+  {
+   "slot": 2,
+   "item": "minecraft:diamond_sword"
+  },
+  {
+   "slot": 3,
+   "item": "minecraft:golden_apple",
+   "count": 16
+  }
+ ],
+ "hand": true
+}

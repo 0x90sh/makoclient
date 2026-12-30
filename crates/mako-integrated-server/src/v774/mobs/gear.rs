@@ -411,6 +411,7 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
     use std::error::Error;
 
+    use super::super::tests::{Fixture, player, quiet};
     use super::super::{DAMAGE_PLAYER_ATTACK, Mob, MobOutput, Mobs};
     use super::*;
 
@@ -640,6 +641,42 @@ mod tests {
         assert!(!gear.has_helmet());
         assert_eq!(gear.armour, (0.0, 0.0));
         Ok(())
+    }
+
+    /// Six skeletons with helmets at noon: none caught fire in 300 ticks and none ran to the roof
+    /// (`1.21.11-mobs-sun/sun_helmet`, run 52341356066). How fast helmets wear is from
+    /// `1.21.11-mob-gear-2/d_sun`, run 52342336122: 740 times in 38,790 ticks.
+    #[test]
+    fn a_helmet_keeps_the_sun_off_and_nobody_runs_from_it() {
+        let items = items();
+        let mut fx = Fixture::new();
+        let ground = fx.surface();
+        let mut mobs = quiet();
+        for x in 0..6 {
+            mobs.spawn(MobKind::Skeleton, [f64::from(x) * 4.0, ground, 0.5], 0.0);
+        }
+        for mob in &mut mobs.list {
+            let helmet = items.index("minecraft:iron_helmet").map(|index| Slot {
+                count: 1,
+                item_id: i32::from(index),
+                added: Vec::new(),
+                removed: Vec::new(),
+            });
+            mob.gear = Some(Gear::of([None, None, None, None, helmet], &items));
+        }
+        let players = [player([0.5, ground, -60.5])];
+        for _ in 0..300 {
+            let mut ctx = fx.ctx();
+            ctx.items = &items;
+            mobs.tick(&mut ctx, &players, 6000, &mut MobOutput::default());
+            let calm = |mob: &Mob| mob.burning == 0 && mob.refuge.is_none();
+            assert!(mobs.list.iter().all(calm));
+        }
+        let helmets = mobs.list.iter().filter_map(|mob| mob.gear.as_ref());
+        let worn = helmets.map(|gear| gear.worn[HEAD].as_ref().and_then(Slot::damage));
+        let worn: i32 = worn.map(Option::unwrap_or_default).sum();
+        // 34 in the recording's proportion.
+        assert!((18..=54).contains(&worn), "worn {worn} times");
     }
 
     /// What a player's blow of 4, 8 and 16 costs a zombie in no armour, five materials and iron with

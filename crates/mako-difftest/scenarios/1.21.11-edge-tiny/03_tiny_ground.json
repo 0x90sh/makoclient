@@ -1,0 +1,184 @@
+{
+ "name": "tiny_ground",
+ "combat": true,
+ "wire": true,
+ "all_packets": true,
+ "play_packets": true,
+ "remote_motion": true,
+ "fall": true,
+ "start": {
+  "x": 0.5,
+  "y": 4.0,
+  "z": -3.5,
+  "yaw": 0.0,
+  "pitch": 0.0
+ },
+ "settle": 20,
+ "blocks": [
+  {
+   "from": [
+    -6,
+    1,
+    -6
+   ],
+   "to": [
+    6,
+    2,
+    8
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    -6
+   ],
+   "to": [
+    6,
+    3,
+    0
+   ],
+   "state": "minecraft:stone"
+  },
+  {
+   "from": [
+    -6,
+    3,
+    1
+   ],
+   "to": [
+    6,
+    3,
+    8
+   ],
+   "state": "minecraft:oak_slab[type=bottom,waterlogged=false]"
+  }
+ ],
+ "events": [
+  {
+   "tick": 6,
+   "commands": [
+    "attribute @p minecraft:step_height base set 0.50000000",
+    "tp @p 0.5 4.0 1.25"
+   ]
+  },
+  {
+   "tick": 20,
+   "commands": [
+    "attribute @p minecraft:step_height base set 0.49999990",
+    "tp @p 0.5 4.0 1.25"
+   ]
+  },
+  {
+   "tick": 34,
+   "commands": [
+    "attribute @p minecraft:step_height base set 0.49999900",
+    "tp @p 0.5 4.0 1.25"
+   ]
+  },
+  {
+   "tick": 48,
+   "commands": [
+    "attribute @p minecraft:step_height base set 0.49999500",
+    "tp @p 0.5 4.0 1.25"
+   ]
+  },
+  {
+   "tick": 62,
+   "commands": [
+    "attribute @p minecraft:step_height base set 0.49999100",
+    "tp @p 0.5 4.0 1.25"
+   ]
+  },
+  {
+   "tick": 76,
+   "commands": [
+    "attribute @p minecraft:step_height base set 0.49998900",
+    "tp @p 0.5 4.0 1.25"
+   ]
+  },
+  {
+   "tick": 90,
+   "commands": [
+    "attribute @p minecraft:step_height base set 0.49998000",
+    "tp @p 0.5 4.0 1.25"
+   ]
+  },
+  {
+   "tick": 104,
+   "commands": [
+    "attribute @p minecraft:step_height base set 0.49990000",
+    "tp @p 0.5 4.0 1.25"
+   ]
+  },
+  {
+   "tick": 118,
+   "commands": [
+    "attribute @p minecraft:step_height base set 0.49900000",
+    "tp @p 0.5 4.0 1.25"
+   ]
+  },
+  {
+   "tick": 132,
+   "commands": [
+    "attribute @p minecraft:step_height base set 0.49500000",
+    "tp @p 0.5 4.0 1.25"
+   ]
+  },
+  {
+   "tick": 146,
+   "commands": [
+    "attribute @p minecraft:step_height base set 0.49100000",
+    "tp @p 0.5 4.0 1.25"
+   ]
+  },
+  {
+   "tick": 160,
+   "commands": [
+    "attribute @p minecraft:step_height base set 0.49010000",
+    "tp @p 0.5 4.0 1.25"
+   ]
+  },
+  {
+   "tick": 174,
+   "commands": [
+    "attribute @p minecraft:step_height base set 0.48990000",
+    "tp @p 0.5 4.0 1.25"
+   ]
+  },
+  {
+   "tick": 188,
+   "commands": [
+    "attribute @p minecraft:step_height base set 0.48900000",
+    "tp @p 0.5 4.0 1.25"
+   ]
+  },
+  {
+   "tick": 202,
+   "commands": [
+    "attribute @p minecraft:step_height base set 0.48000000",
+    "tp @p 0.5 4.0 1.25"
+   ]
+  }
+ ],
+ "cleanup": [
+  "kill @e[type=!minecraft:player]",
+  "effect give @p minecraft:instant_health 1 4 true",
+  "attribute @p minecraft:step_height base reset"
+ ],
+ "steps": [
+  {
+   "ticks": 4,
+   "keys": ""
+  },
+  {
+   "ticks": 216,
+   "keys": "WN"
+  },
+  {
+   "ticks": 4,
+   "keys": ""
+  }
+ ]
+}

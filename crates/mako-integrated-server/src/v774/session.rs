@@ -7,6 +7,7 @@ use mako_physics_v774::dig::{self, DigBlock, DigState};
 use mako_physics_v774::{Direction, Spot};
 
 use super::drops;
+use super::guests::Guest;
 use super::items::{BLOCK_PICKUP_DELAY, ItemDrop, Rng, THROWN_PICKUP_DELAY};
 use super::maps::MapStore;
 use super::server::Guests;
@@ -16,7 +17,6 @@ use mako_protocol::packet::{
     Handshake, NextState, Packet, Ping, Pong, StatusRequest, StatusResponse, packet_id,
 };
 use mako_protocol::v774::PROTOCOL;
-use mako_protocol::v774::address::offline_uuid;
 use mako_protocol::v774::chunk::UnloadChunk;
 use mako_protocol::v774::configuration::KnownPack;
 use mako_protocol::v774::configuration::clientbound as cfg_cb;
@@ -28,10 +28,10 @@ use mako_protocol::v774::entities::clientbound::{
 };
 use mako_protocol::v774::entities::serverbound::{
     COMMAND_START_SPRINTING, COMMAND_STOP_SPRINTING, CloseContainer, ContainerClick, PlayerAction,
-    PlayerCommand, UseItemOn,
+    PlayerCommand, UseItem, UseItemOn,
 };
 use mako_protocol::v774::hud::clientbound as hud_cb;
-use mako_protocol::v774::login::{LoginAcknowledged, LoginStart, LoginSuccess};
+use mako_protocol::v774::login::{LoginAcknowledged, LoginStart, LoginSuccess, ProfileProperty};
 use mako_protocol::v774::metadata::clientbound::SetEntityData;
 use mako_protocol::v774::metadata::{EntityDataEntry, EntityDataValue};
 use mako_protocol::v774::nbt::Nbt;
@@ -63,6 +63,7 @@ use super::crafting::{Crafting, MODE_PICKUP, MODE_QUICK_MOVE};
 use super::doubled;
 use super::item_data;
 use super::mob_sounds::{GENERIC_BURN as SOUND_BURN, GENERIC_EXTINGUISH as SOUND_EXTINGUISH};
+use super::mobs::SpawnLists;
 use super::placement;
 use super::recipes::{RecipeBook, UnlockEvent};
 use super::registries;
@@ -204,6 +205,8 @@ pub struct ServerConfig {
     pub items: Arc<ItemRegistry>,
     pub blocks: Arc<BlockRegistry>,
     pub recipes: Arc<RecipeBook>,
+    /// What may appear in each biome.
+    pub spawns: Arc<SpawnLists>,
     /// Chest and barrel contents, shared by every session of the server.
     pub chests: Arc<Mutex<ChestStore>>,
     /// Map ids, shared by every session of the server.
@@ -229,6 +232,7 @@ impl Default for ServerConfig {
             items: Arc::new(ItemRegistry::empty()),
             blocks: Arc::new(BlockRegistry::empty()),
             recipes: Arc::new(RecipeBook::empty()),
+            spawns: Arc::default(),
             chests: Arc::new(Mutex::new(ChestStore::new())),
             maps: Arc::default(),
         }
@@ -337,6 +341,8 @@ pub struct Session {
     config: ServerConfig,
     /// Joined through the open door of somebody else's world.
     guest: bool,
+    /// Who that is, once it has logged in (`guests.rs`).
+    identity: Option<Guest>,
     /// The world's difficulty, for the join stream.
     difficulty: u8,
     /// The mob that last hurt the player (entity type name, such as `zombie`) and when.
@@ -551,12 +557,13 @@ impl Session {
     }
 
     /// Somebody who joined the open world of another player.
-    pub fn guest(mut config: ServerConfig, guests: Guests) -> Self {
+    pub(super) fn guest(mut config: ServerConfig, guests: Guests, identity: Option<Guest>) -> Self {
         config.one_player = false;
         config.commands = guests.commands;
         Self {
             mode: guests.mode,
             guest: true,
+            identity,
             ..Self::new(config)
         }
     }
@@ -573,16 +580,22 @@ impl Session {
         self.config.commands
     }
 
-    /// Whether this player has the name, or the saved player that a guest of that name would get.
-    pub fn goes_by(&self, name: &str) -> bool {
-        self.phase != Phase::Status
-            && (self.name.eq_ignore_ascii_case(name) || self.file() == offline_uuid(name))
+    pub(super) fn identity(&self) -> Option<&Guest> {
+        self.identity.as_ref()
+    }
+
+    /// The skin of a guest with an account, signed by Mojang.
+    pub(super) fn properties(&self) -> &[ProfileProperty] {
+        self.identity
+            .as_ref()
+            .map_or(&[], |guest| &guest.properties)
     }
 
     pub fn new(config: ServerConfig) -> Self {
         let mode = PlayerMode::from(config.game_mode);
         Self {
             guest: false,
+            identity: None,
             crafting: Crafting::new(config.maps.clone()),
             config,
             difficulty: 2,
@@ -1034,13 +1047,14 @@ impl Session {
         }
         let mut start = LoginStart::decode(payload)?;
         if self.guest {
-            // The id a guest sends could be anybody's, also that of the world's owner.
-            start.uuid = offline_uuid(&start.name);
+            // What the guest itself says could be anybody's name and id.
+            let guest = self.identity.as_ref().ok_or(self.unexpected(id))?;
+            (start.name, start.uuid) = (guest.name.clone(), guest.uuid);
         }
         out.send(&LoginSuccess {
             uuid: start.uuid,
             name: start.name.clone(),
-            properties: Vec::new(),
+            properties: self.properties().to_vec(),
         })?;
         self.uuid = start.uuid;
         self.rng = Rng::new(start.uuid as u64 ^ (start.uuid >> 64) as u64);
@@ -1752,6 +1766,7 @@ impl Session {
                     | ContainerClick::ID
                     | play_sb::PlaceRecipe::ID
                     | play_sb::SignUpdate::ID
+                    | UseItem::ID
                     | UseItemOn::ID
             )
         {
@@ -1894,6 +1909,13 @@ impl Session {
                     return Ok(());
                 }
                 self.place_block(&action, world, out)
+            }
+            UseItem::ID => {
+                let used = UseItem::decode(payload)?;
+                if self.vitals.dead {
+                    return Ok(());
+                }
+                self.put_on_held(&used, out)
             }
             play_sb::SignUpdate::ID => {
                 let update = play_sb::SignUpdate::decode(payload)?;
@@ -2149,6 +2171,7 @@ impl Session {
             state_id: 0,
             slots: Vec::new(),
             properties: Default::default(),
+            mount: None,
         });
         out.send(&OpenScreen {
             container_id: id,
