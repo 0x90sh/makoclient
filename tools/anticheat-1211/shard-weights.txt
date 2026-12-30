@@ -32,6 +32,7 @@ elytra-glide 20
 elytra-land 17
 elytra-rocket 19
 end-poem 65
+ender-eye 35
 fall-damage 15
 fall-ground 13
 fall-hay 14
